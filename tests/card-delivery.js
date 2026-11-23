@@ -536,6 +536,22 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     const later = 16 * DAY;
     H.window.Date.now = () => real() + later * 1000;
     keepHeader(H, now() + later);
+    {
+      // (red team DEP-C3: the mint saying PENDING of a piece is no word either way: nothing taken back, and the send not marked on the card)
+      const outBefore = H.W.cardDropRows().filter((r) => r.state === 'out').map((r) => r.id);
+      H.fate = (m) => {
+        if (!/\/v1\/checkstate$/.test(new URL(m.url).pathname)) return null;
+        const said = String(H.mint.handle(m));
+        const head = said.slice(0, said.indexOf('\n')), body = JSON.parse(said.slice(said.indexOf('\n') + 1));
+        (body.states || []).forEach((x) => { x.state = 'PENDING'; });
+        return head + '\n' + JSON.stringify(body);
+      };
+      const pend = await H.W.cardDropTakeBack();
+      H.fate = null;
+      const stillOut = (JSON.parse(H.storage.getItem('foxy.card.deliveries') || '[]') || []).filter((r) => outBefore.indexOf(r.id) >= 0);
+      ok(pend.sat === 0 && outBefore.length > 0 && stillOut.length === outBefore.length && stillOut.every((r) => r.state === 'out' && !!r.token),
+         '10 DEP-C3: the mint saying its pieces are PENDING: nothing taken back, and the send kept as it was, token and all', JSON.stringify({ pend, states: stillOut.map((r) => r.state) }));
+    }
     const before = await H.W.balanceSats();
     const back = await H.W.cardDropTakeBack();
     await settle();

@@ -446,7 +446,8 @@
       // the mint list asked for a transfer's mint, or for the one a card moves to: money, not a list
       transfer: !!s.trStep,
       // (and the till's lists: who its tips go to, and its cashier codes, 26p-till-tips.js)
-      pick: !!s.fcPick || !!s.tillList || !!s.bankPick,
+      // (and every other list the mint list is opened as: WITHDRAW TO, HISTORY's mints, the till's set, a removal's edit, CRD-M9)
+      pick: !!s.fcPick || !!s.tillList || !!s.bankPick || !!s.wdPick || !!s.histPick || !!s.tillPick || !!s.mrEdit,
       // the till, which has no card screen whatever screen of its own is up (26m-till.js)
       till: !!s.till,
       over: starting ? '' : this.cardTapOver(),
@@ -1627,6 +1628,9 @@
     const ask = (usd && !usd.both) ? { cents: Math.round(Number(usd.cents) || 0), bolt11: '', hash: '', sats: 0 } : usd;
     const n = (usd && !usd.both) ? 0 : sats;
     this._fcTillAway = x;
+    /* (the card's change or put-back owed at that mint goes on from here too, whatever mint this phone is at by then, `fcWriteAsk`:
+     * a change tap dismissed and asked again from home was A DIFFERENT MINT and SWITCH MINT, which the till throws out, POS-H2) */
+    this._fcXmAt = Object.assign({}, this._fcXmAt || {}, { [x.mint]: true });
     console.log('[foxy] card: its money is at ' + x.mint + ', one of the till’s mints; taken there');
     this.fcXmGo(x, () => this.fcPayStart(n, false, null, null, ask));
   }
@@ -1726,6 +1730,21 @@
     // a card at another mint paying this very code from there (`fcXmPay`): kept until that payment is over
     const x = this._fcXmLive;
     if (x && hash && x.hash === hash) return true;
+    /* Its melt at the card's mint pending, with this phone home again: kept until the mint answers it (the wallet's own asking settles
+     * it), then twenty seconds for the watch, as a card's sats paying a dollar code (POS-L2). */
+    const xp = this._fcXmPending;
+    if (xp && hash && xp.hash === hash) {
+      if (this.fcUsdInFlight(xp)) return true;
+      if (!xp.until) xp.until = Date.now() + 20000;
+      if (Date.now() < xp.until) return true;
+      this._fcXmPending = null;
+    }
+    /* A dollar card's cents paying this very bitcoin code (`fcBtcPay`): kept while they melt, and while that melt is with the mint
+     * unanswered (CRD-L4). */
+    const b = this._fcBtcLive;
+    if (b && hash && b.hash === hash && !b.done) {
+      if (b.melting || this.fcUsdInFlight(b)) return true;
+    }
     const u = this._fcUsd;
     if (!u || !hash || u.hash !== hash || u.done) return false;
     /* Its sats' payment with the mint, unanswered: the code is the one being paid, and stays until the mint answers
@@ -1797,8 +1816,10 @@
       return [{ unit: 'usd', amount: Math.round(Number(terms.pay) || 0), terms: kept }];
     }
     if (!usd) return [Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {})];
-    const asks = [{ unit: 'usd', amount: Math.round(Number(usd.cents) || 0) }];
-    if (n > 0) asks.push(Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {}));
+    // (dollars asked only where there are cents to ask: a receive under a cent asks no card for $0.00, which every card refuses, CRD-M6)
+    const cents = Math.max(0, Math.round(Number(usd.cents) || 0));
+    const asks = cents > 0 ? [{ unit: 'usd', amount: cents }] : [];
+    if (n > 0 || !asks.length) asks.push(Object.assign({ unit: 'sat', amount: n }, terms ? { terms } : {}));
     return asks;
   }
 
@@ -2313,7 +2334,12 @@
         this.fcDropConfirm();
         /* A card at another mint than this phone's, at a receive (not a share of a bill, nor a card paying out of this phone): it pays
          * this phone's own invoice from its mint, online, with the charge shown first (`fcXmBegin`); with no route it is refused. */
-        if (e && e.card === 'other-mint' && !send && !share && !xm) { this.fcXmBegin(e, sats, offline, usd); return; }
+        /* (Not a payment in the card's other currency already agreed to, `cross`, of a card at another of the keeper's till's mints: sent
+         * there again it was asked as at first, said "other currency" again, and agreed to again, round and round: a dollar card at a
+         * till's other mint, the till in bitcoin, POS-H2. It is refused as at a different mint, and nothing is taken.) */
+        const atTillMint = !!(e && e.mint && this.tillRole && this.tillRole() === 'keeper'
+          && (this.tillMintsNow ? this.tillMintsNow() : []).some((m) => this.fcMintKey(m) === this.fcMintKey(e.mint)));
+        if (e && e.card === 'other-mint' && !send && !share && !xm && !(cross && atTillMint)) { this.fcXmBegin(e, sats, offline, usd); return; }
         /* Taken at another of the till's mints, and not paid: home, except for a PIN's second tap, which is at the same mint (its
          * pad's back comes home, `fcPayAsk`), or a tap left part way, taken up there (`fcTillAwayHome` waits for it). */
         if (away && !(e && e.card === 'pin-needed' && !pin) && !(e && e.card === 'waiting')) this.fcTillAwayHome();
@@ -2322,7 +2348,10 @@
         /* (And the card wanting its PIN, whose pad comes up next: the tap after it is at the same mint, and backing out of the pad comes
          * home, `fcPayAsk`.) */
         if (xm) {
-          const goesOn = (e && e.card === 'interrupted' && e.resumable) || (e && e.card === 'waiting') || (e && e.card === 'pin-needed' && !pin);
+          /* (and a wrong PIN or a card gone before it signed, whose TRY AGAIN is a tap at the same mint for the same code: the visit and the
+           * code's hold stay for it, CRD-H10, POS-L2) */
+          const goesOn = (e && e.card === 'interrupted' && e.resumable) || (e && e.card === 'waiting') || (e && e.card === 'pin-needed' && !pin)
+            || (e && (e.card === 'wrong-pin' || e.card === 'gone'));
           if (goesOn) this.fcXmStay(); else this.fcXmHome();
         }
         // the unit of the card read, for TRY AGAIN's pad: a dollar card is asked its PIN for the cents it pays
@@ -2759,6 +2788,8 @@
       return;
     }
     btc.melting = true;
+    // (the code it pays is held while the cents melt into it, `fcUsdHolds`)
+    this._fcBtcLive = btc;
     const end = (paid) => {
       btc.melting = false;
       btc.done = true;
@@ -2808,6 +2839,8 @@
     const W = this.fcW();
     const said = String(plain || (e ? (W && W.reason ? W.reason(e) : e.message) : '') || '').trim();
     console.log('[foxy] card: the bitcoin invoice was not paid; the card’s cents stay in dollars — ' + said);
+    // (nothing is being checked now: the VERIFYING over the code goes, CRD-L4)
+    if (this.hideStage) this.hideStage('paidCheck');
     this.haptic && this.haptic('error');
     this.blockedCard('fc-btc-kept', {
       tone: 'warn', title: 'PAID IN DOLLARS',
@@ -3128,6 +3161,8 @@
     /* The mint has not said yet: the wallet's own asking settles the melt (from home as well), and the invoice lands when it is paid;
      * the melt's change, and the whole of a melt found not to have gone, are the card's, owed to it at its mint (`cardAwayLeft`). */
     const waiting = () => {
+      // (the code it pays is held until the mint answers, home or not: `fcUsdHolds`)
+      if (xm.hash && xm.bolt11) this._fcXmPending = { hash: xm.hash, bolt11: xm.bolt11 };
       this.fcXmHome();
       console.log('[foxy] card: the payment from the card’s mint is pending');
       this.toast('The card’s mint has not answered yet. The payment lands when it does.', true);
@@ -3781,6 +3816,15 @@
     });
   }
 
+  /* Card PINs kept for a screen's next step, let go as the app locks (10-pin.js `pinLock`, red team CRD-H5): NOT ON THE CARD YET's
+   * (`fcNotYet`), and a load at the card's other mint's (`fcXl`, a send's PIN typed before its confirmation). TRY AGAIN and PAY on those
+   * screens then ask for the PIN again. Not one a tap in flight holds, which ends with its tap. */
+  fcPinsForget() {
+    this.fcNotYetDrop();
+    const xl = this.state && this.state.fcXl;
+    if (xl && xl.pin && !xl.busy) this.setState({ fcXl: Object.assign({}, xl, { pin: '' }) });
+  }
+
   /* The PIN NOT ON THE CARD YET keeps, let go (`fcNotYet`): that holder's, or whichever is held. */
   fcNotYetDrop(only) {
     const held = this._fcNotYetHeld;
@@ -4423,7 +4467,8 @@
       this.blockedCard('fc-other-mint', {
         tone: 'warn', title: 'A DIFFERENT MINT',
         reason: 'This card holds nothing, and is set up at ' + at + '. This phone is at ' + here + '.',
-        retry: 'SWITCH TO ' + String(here).toUpperCase(), go: () => this.fcAmount('cardAdd'), shut: { label: 'CANCEL' },
+        // (the currency of no earlier flow carried in: SET AMOUNT as ADD FUNDS opens it fresh, red team CRD-L3)
+        retry: 'SWITCH TO ' + String(here).toUpperCase(), go: () => { this._fcFlowUnit = null; this._fcAddFirst = false; this.fcAmount('cardAdd'); }, shut: { label: 'CANCEL' },
       });
       return;
     }
@@ -4762,7 +4807,7 @@
     const u = unit === 'usd' ? 'usd' : 'sat';
     const fc = this.state.fc;
     this._fcDep = { key: String((fc && fc.key) || ''), amount: Math.round(Number(amount) || 0), unit: u,
-                    flowUnit: this._fcFlowUnit || null, hash: '', arrived: false };
+                    flowUnit: this._fcFlowUnit || null, hash: '', arrived: false, codes: [] };
     console.log('[foxy] card: a deposit of ' + this.fcBoth(amount, u) + ' is more than this phone holds; asking for it by invoice');
     this.setState(p => ({
       screen: 'confirm', stack: p.screen === 'amount' ? p.stack : p.stack.concat([p.screen]),
@@ -4781,14 +4826,18 @@
     const d = this._fcDep;
     if (!d || d.arrived) return;
     const s = this.state;
+    /* The deposit's own invoices, as RECEIVE shows them (a code that ran out is replaced by another): only one of those paid is the
+     * deposit, never another payment that comes in meanwhile of the same currency and amount (CRD-H6). */
+    if (!Array.isArray(d.codes)) d.codes = [];
+    if (s.screen === 'confirm' && s.flow === 'receive' && s.invoiceHash && d.codes.indexOf(String(s.invoiceHash)) < 0) d.codes.push(String(s.invoiceHash));
     if (s.screen === 'paid' && !s.payOut && (!prev || prev.screen !== 'paid')) {
       const u = s.paidUnit === 'usd' ? 'usd' : 'sat';
-      if (u !== d.unit || !(Math.round(Number(s.paidAmount) || 0) >= d.amount)) {
+      if (!s.paidHash || d.codes.indexOf(String(s.paidHash)) < 0 || u !== d.unit || !(Math.round(Number(s.paidAmount) || 0) >= d.amount)) {
         console.log('[foxy] card: money came in that is not the deposit asked for; the card is not asked');
         return;
       }
       d.arrived = true;
-      d.hash = String(s.invoiceHash || '');
+      d.hash = String(s.paidHash);
       setTimeout(() => this.fcDepArrived(d), 0);
       return;
     }
@@ -5702,8 +5751,21 @@
            * name no card: in the card's history it is the two taps. The quote the swap screen asked is marked here, a new one is asked with it. */
           if (fresh) q.card = sc.key;
           // a new one asked as the figure was typed (`mode` on `asked`), so what arrives is still that figure
-          const again = q.mode ? W.swapQuote(from, to, q.asked, { card: sc.key, [q.mode]: true }) : W.swapQuote(from, to, took, { card: sc.key });
-          this._swapRun = (fresh ? Promise.resolve(q) : again).then((q2) => W.swapRun(q2, (stage) => console.log('[foxy] card: swap ' + stage)));
+          /* What the swap spends is held to what came off the card (CRD-H8): a quote asked again that would spend more is asked once more
+           * for what came off, and one still over is not run (what came off is in this phone, NOT SWAPPED puts it back). */
+          const spends = (x) => Math.round(Number(x && (x.spend || x.total)) || 0);
+          const capped = (x) => {
+            if (spends(x) <= took) return x;
+            console.log('[foxy] card: the swap asked again would spend ' + spends(x) + ', more than the ' + took + ' that came off; asked for what came off');
+            return W.swapQuote(from, to, took, { card: sc.key }).then((x2) => {
+              if (spends(x2) <= took) return x2;
+              const over = /** @type {any} */ (new Error('The swap now costs more than came off the card. Nothing was swapped.'));
+              over.swapOver = true;
+              throw over;
+            });
+          };
+          const again = () => (q.mode ? W.swapQuote(from, to, q.asked, { card: sc.key, [q.mode]: true }) : W.swapQuote(from, to, took, { card: sc.key })).then(capped);
+          this._swapRun = (fresh ? Promise.resolve(q) : again()).then((q2) => W.swapRun(q2, (stage) => console.log('[foxy] card: swap ' + stage)));
           return this._swapRun.then((sw) => { this._swapRun = null; return sw; }, (e) => { this._swapRun = null; throw e; });
         })
         .then((sw) => {
@@ -5720,6 +5782,12 @@
         }, (e) => {
           this.hideMelt();
           this.setState({ swapBusy: false });
+          // (a tap cut short after part came off: that part is in this phone, and is put back or kept as any that came off, CRD-H8)
+          if (!(took > 0) && e && e.card === 'partial' && this.fcAmt(e) > 0) {
+            took = this.fcAmt(e);
+            if (e.hash) this.txIsNew(e.hash);
+            this.refreshBalance();
+          }
           // nothing came off the card: said as any card's refusal is, and the confirmation stays
           if (!(took > 0)) { this.fcFailed(e, { taken: true, again: () => this.fcSwapGo(q) }); return; }
           this.fcSwapBack(took, from, pin, sc.key, seen);
@@ -5939,11 +6007,17 @@
 
   /* A mint tapped on that list. */
   fcSwitchPick(url) {
+    if (!this.state.fcPick) return;
+    this.fcMoveOpen(url, false);
+  }
+
+  /* The TRANSFER confirmation for the mint `url`: in the list's place (`fcSwitchPick`), or over the card's screen (`again`: TRY AGAIN
+   * after a TRANSFER that moved nothing, `fcMoveCut`, whose confirmation had gone; red team CRD-M4). */
+  fcMoveOpen(url, again) {
     const fc = this.state.fc;
     const W = this.fcW();
     const to = String(url || '').replace(/\/+$/, '');
-    if (!this.state.fcPick) return;
-    if (!fc || !W || !to) { this.setState({ fcPick: false }); this.back(); return; }
+    if (!fc || !W || !to) { if (!again) { this.setState({ fcPick: false }); this.back(); } return; }
     this._fcMoveWas = String(W.mintUrl || '').replace(/\/+$/, '');
     if (!this.fcAnyMoney(fc)) {
       // nothing to move: off the list, and the card is told its new mint in one tap, with this phone's proof that it owns it
@@ -5953,11 +6027,10 @@
     }
     const unit = (fc.bal && !(fc.bal[fc.unit] > 0) && fc.bal[fc.unit === 'usd' ? 'sat' : 'usd'] > 0) ? (fc.unit === 'usd' ? 'sat' : 'usd') : fc.unit;
     const have = fc.bal ? fc.bal[unit] : fc.balance;
-    // the confirmation takes the list's place: back from it is the card's own screen
-    this.setState({
-      fcPick: false, screen: 'fcMoveConfirm',
-      fcMove: { from: String(fc.mint || '').replace(/\/+$/, ''), to, unit, have, sats: have, quote: null, fee: null, lands: 0, err: '', busy: false },
-    });
+    // the confirmation takes the list's place: back from it is the card's own screen (over that screen, for TRY AGAIN)
+    const move = { from: String(fc.mint || '').replace(/\/+$/, ''), to, unit, have, sats: have, quote: null, fee: null, lands: 0, err: '', busy: false };
+    if (again) this.setState((p) => ({ fcPick: false, screen: 'fcMoveConfirm', stack: p.stack.concat([p.screen]), fcMove: move }));
+    else this.setState({ fcPick: false, screen: 'fcMoveConfirm', fcMove: move });
     this.fcMoveQuote();
   }
 
@@ -6128,7 +6201,8 @@
     if (!e || !e.stage || e.stage === 'card') {
       end();
       this.fcMoveEnd(null);
-      this.fcFailed(e, { again: () => this.fcMoveGo() });
+      // (the confirmation has gone with the move: TRY AGAIN opens it again, for the same mint, CRD-M4)
+      this.fcFailed(e, { again: () => this.fcMoveOpen(m.to, true) });
       return;
     }
     // made for the card and owed to it at the new mint: the next tap writes it, with the phone still there
@@ -6300,17 +6374,29 @@
       title: 'CARD PIN',
       subtitle: 'Its money is good until ' + this.fcDay(fc.first) + '. Renew it for ' + this.fcHoldDays() + ' days: ' + this.fcWholeWords(fc) + '.',
       cta: 'RENEW',
-    }, (pin) => this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
-      (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: (fc && fc.key) || undefined })))
-      .then((r) => {
-        (r.hashes || []).forEach(h => this.txIsNew(h));
-        this.fcWrote(r, { renewed: true });
-      }, (e) => {
-        ((e && e.hashes) || []).forEach(h => this.txIsNew(h));
-        this.refreshBalance();
-        this.loadHistory();
-        this.fcFailed(e, { again: () => this.fcRenew() });
-      }));
+    }, (pin) => {
+      // (the rows owed to this card before the renew: one cut short after the card was emptied leaves its money owed to it, CRD-H9)
+      const key = String((fc && fc.key) || '');
+      const owedNow = () => ((W.cardOwed && W.cardOwed()) || []).filter((r) => r && r.card === key).length;
+      const owedBefore = owedNow();
+      return this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
+        (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: key || undefined })))
+        .then((r) => {
+          (r.hashes || []).forEach(h => this.txIsNew(h));
+          this.fcWrote(r, { renewed: true });
+        }, (e) => {
+          ((e && e.hashes) || []).forEach(h => this.txIsNew(h));
+          this.refreshBalance();
+          this.loadHistory();
+          /* Cut short once its money came off and was made again for it: the card is empty and that money is owed to it. Renewing again
+           * would find nothing to renew, so the choices are NOT ON THE CARD YET's: the write, held to this card, or later (CRD-H9). */
+          if (key && owedNow() > owedBefore && (!e || (e.card !== 'wrong-card' && e.card !== 'wrong-pin'))) {
+            this.fcNotYet(Object.assign({ noPin: !pin, only: key }, fc && fc.unit === 'usd' ? { unit: 'usd' } : {}), pin);
+            return;
+          }
+          this.fcFailed(e, { again: () => this.fcRenew() });
+        });
+    });
   }
 
   /* Its owner's phone, online, reads a card whose money has under FC_RENEW_DAYS left: it is offered the renewal at once,
@@ -7234,7 +7320,9 @@
         if (e && (e.card === 'cancelled' || e.card === 'gone')) {
           this.setState({ screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
           // (`dropOff`: a send's money, dropped off for the card where it is left: PUT ON CARD LATER, `fcNotYet`)
-          this.fcNotYet(Object.assign({ noPin: !pin, only: card.key, dropOff: true }, unit === 'usd' ? { unit } : {}), pin);
+          // (in the unit of the pieces made: a bitcoin card's load typed in dollars is sats, red team CRD-L2)
+          const madeUnit = made.unit === 'usd' ? 'usd' : made.unit ? 'sat' : unit;
+          this.fcNotYet(Object.assign({ noPin: !pin, only: card.key, dropOff: true }, madeUnit === 'usd' ? { unit: 'usd' } : {}), pin);
           return;
         }
         // (the PIN is not kept for a TRY AGAIN: the pad asks it again, and the write is held to this card, `cardWrite`'s `only`)
@@ -7783,6 +7871,28 @@
     if (!paid) { this._fcPaidOff = null; return; }
     if (o.change > 0 && this.fcOwedAfterPaying()) this.fcChangeWaiting(o.change, 0, o.unit);
     else if (o.changeLater > 0) this.fcChangeLater(o.changeLater, 0, o.unit);
+  }
+
+  /* The sats a card holds, as its screen read it: a card of 1.23's bitcoin balance, a bitcoin card's balance, and none on a dollar card
+   * (whose `balance` is cents). What a payment on chain from the card is held to (26b-onchain.js, red team CRD-M8). */
+  fcSatsHeld(fc) {
+    if (!fc) return 0;
+    if (fc.bal && typeof fc.bal === 'object') return Math.max(0, Math.round(Number(fc.bal.sat) || 0));
+    return fc.unit === 'usd' ? 0 : Math.max(0, Math.round(Number(fc.balance) || 0));
+  }
+
+  /* A payment from the card that did not end paid (03-send.js, `startSendNow`): one pending with the mint keeps its hold marked in use
+   * (its melt holds the pieces, and the mint's answer settles it, as any pending payment), and is over for the screen; anything else is
+   * over as not made (`fcOutSettled`). The pending check came after the settling, which let the hold go (red team CRD-H11). */
+  fcOutFailedSettle(o, e) {
+    if (!o) return;
+    if (e && e.pending) {
+      if (o.done) return;
+      o.done = true;
+      this._fcPaidOff = null;
+      return;
+    }
+    this.fcOutSettled(o, false);
   }
 
   /* A bitcoin address read in card mode (12-receive.js, `acceptTarget`). Whether this mint pays on chain at all is asked of it

@@ -380,6 +380,37 @@ const booksGood = (name, ...pages) => {
     booksGood('the books add up', R5);
   }
 
+  /* ---- 5m: red team 2026-11-22 P2-M12: the outputs' keyset gone from the mint's keys, and a refusal that is not of the keyset ----
+   * The same signed swap is posted on the keyset active then (`cardSwapFixed`): one refusal of its signature, with the outputs' keyset
+   * gone from the mint's listing, is no ending (`cardKeptChanged` is asked of the fee alone). */
+  {
+    const Wm = await world();
+    const { R, H } = Wm;
+    const gotM = await payOffline(R, Wm.card, 592);
+    const idM = gotM.hash.slice(4);
+    const old = H.mint.keysetId();
+    H.mint.rotate();
+    const hideOld = (m) => {
+      const p = new URL(m.url).pathname;
+      if (/\/v1\/swap$/.test(p)) return '400\n{"code":20008,"detail":"Witness signature is not valid"}';
+      if (/\/v1\/keysets$/.test(p) || /\/v1\/keys$/.test(p)) {
+        const said = String(H.mint.handle(m));
+        const head = said.slice(0, said.indexOf('\n')), body = JSON.parse(said.slice(said.indexOf('\n') + 1));
+        body.keysets = (body.keysets || []).filter((k) => k.id !== old);
+        return head + '\n' + JSON.stringify(body);
+      }
+      if (p === '/v1/keys/' + old) return '400\n{"code":12001,"detail":"keyset not known"}';
+      return null;
+    };
+    R.fate = hideOld;
+    online(R);
+    await R.W.claimUnclaimed(); await settle();
+    const recM = R.W.cardKept(idM) || {};
+    ok(recM.state === 'kept' && !(recM.endedAt > 0) && !!unclaimedRows(R)[idM],
+       'P2-M12: one refusal of the signature with the outputs’ keyset gone from the mint’s keys: kept, to be posted on the keyset active, not retired', JSON.stringify({ s: recM.state, why: recM.why }));
+    R.fate = null;
+  }
+
   /* ---- 5c: the mint says the pieces are pending (NUT error 11002 since the renumbering, "not balanced" before it) ----
    * Nutshell 0.21 and CDK 0.15 on say 11002 for pieces another request holds. Read as the old table's "not balanced", it
    * ended the kept payment as retired: the entry failed and the row and its swap went, while the pieces were only held. */

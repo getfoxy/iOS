@@ -3502,12 +3502,16 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     const stageWas = dep.stageScreen.bind(dep);
     dep.stageScreen = (name, o) => { staged.push(name); return stageWas(name, o); };
     // the money for an invoice, in as RECEIVE's watch lands it: claimed, and PAID up over the invoice
+    // (the invoice on RECEIVE's screen first, as `openReceive` puts it up: the deposit is that invoice paid, CRD-H6)
     const comesIn = async (sats) => {
       const inv = await DH.W.invoice(sats, '');
+      const up = Object.assign({}, dep.state);
+      dep.setState({ invoiceHash: inv.hash });
+      dep.syncFcDep(up);
       await DH.W.claim(inv.hash);
       await dep.refreshBalance();
       const prev = Object.assign({}, dep.state);
-      dep.setState((p) => ({ screen: 'paid', stack: p.stack.concat([p.screen]), paidUnit: 'sat', paidAmount: sats, invoiceHash: inv.hash, payOut: false }));
+      dep.setState((p) => ({ screen: 'paid', stack: p.stack.concat([p.screen]), paidUnit: 'sat', paidAmount: sats, invoiceHash: inv.hash, paidHash: inv.hash, payOut: false }));
       dep.syncFcDep(prev);
       await settle();
       return inv.hash;
@@ -3665,6 +3669,18 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     dep.fcAdd();
     keyIn(dep, Math.ceil((dep.have + 1000) / 1000) * 1000);
     ok(!!dep._fcDep, 'an invoice up for more than the phone holds');
+    {
+      // another payment of the same currency and amount, paid while the deposit's invoice is up, is not the deposit (CRD-H6)
+      const d = dep._fcDep;
+      dep.setState({ invoiceHash: 'ab'.repeat(32) });
+      dep.syncFcDep(Object.assign({}, dep.state));
+      const prevO = Object.assign({}, dep.state);
+      dep.setState((p) => ({ screen: 'paid', stack: p.stack.concat([p.screen]), paidUnit: 'sat', paidAmount: d.amount, paidHash: 'cd'.repeat(32), payOut: false }));
+      dep.syncFcDep(prevO);
+      await settle();
+      ok(dep._fcDep === d && !d.arrived && !pad(dep), 'a payment of the same amount for another invoice does not start the card load: no PIN pad', JSON.stringify({ arrived: d.arrived, pad: !!pad(dep) }));
+      dep.setState((p) => ({ screen: 'confirm', stack: p.stack.slice(0, -1) }));
+    }
     dep.setState({ screen: 'flashcard', stack: [] });
     dep.syncFcDep({ screen: 'confirm' });
     ok(!dep._fcDep, 'the invoice left with nothing in: the deposit is let go');

@@ -922,7 +922,8 @@
         }
         var nonces = ps.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
         // (a drop-off's copy comes back as one: checked when it was filed, never posted from here, and kept off the card where it was then)
-        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
+        // (what its pieces come to, never the figure the copy says: P2-H12)
+        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: sumProofs(ps),
                 D: j.D, at: Number(j.at) || 0, weeks: j.incoming === true ? [] : cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
                 state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || ''),
                 checks: 0, nextCheck: 0 });
@@ -2160,8 +2161,9 @@
             var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
             if (!ps.length) return null;
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
-              // (no answer for a piece: nothing of that row is taken back now)
-              if (states.some(function (x) { return !x; })) return null;
+              // (no answer for a piece, or a piece PENDING, which is in a payment being made and is no word either way: nothing of that row
+              // is taken back now, nor is it marked as on the card, which would let its token go, DEP-C3)
+              if (states.some(function (x) { return !x || x === 'PENDING'; })) return null;
               /* (pieces this phone's own read saw on the card, under this row or any other of the card's, as a twin of a piece another
                * drop-off put on it, are the card's: taken back, if ever, as the card's, `cardTakeBack`, never here as well) */
               var onIt = cdOnCardNonces(r.card);

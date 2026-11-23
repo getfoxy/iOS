@@ -294,6 +294,41 @@ const NOT_YET = 'NOT ON THE CARD YET | The money is made for this card. Tap the 
     ok(!!H.W.cardsKnown()[other.key], '7B and the other card is not reset (still on file)');
   }
 
+  /* ---- 8: red team 2026-11-22 CRD-H9: a RENEW cut short once the card was emptied and its money made again for it -------------- */
+  {
+    await open();
+    // (the wallet's renew stood in for: it took the card's money off and made it again for the card, owed, and the card left)
+    const realRenew = H.W.cardRenew, realOwed = H.W.cardOwed;
+    let madeFor = false;
+    H.W.cardRenew = () => { madeFor = true; return Promise.reject(Object.assign(new Error('The card was taken away.'), { card: 'gone' })); };
+    H.W.cardOwed = function () { return realOwed.apply(this, arguments).concat(madeFor ? [{ card: c.key, kind: 'load', amount: 500, sats: 500, unit: 'sat' }] : []); };
+    const realPinOr = a.fcPinOr, realReady = a.fcReady, realApprove = a.fcApprove;
+    a.fcPinOr = (spec, go) => go('1234');
+    a.fcReady = () => true;
+    a.fcApprove = () => Promise.resolve();
+    let renewsAgain = 0;
+    const realRun = a.fcRenew;
+    a.fcRenew();
+    a.fcRenew = function () { renewsAgain += 1; };
+    await until('the card over the screen', () => !!card(a) && !(a._fcTaps > 0));
+    await settle();
+    const k = card(a);
+    ok(!!k && /NOT ON THE CARD YET/.test(k.all) && held(a) === '1234',
+       '8  RENEW cut short with its money owed to the card: NOT ON THE CARD YET, the write held to this card, not the renew again', k && k.all);
+    let wrote = null;
+    const realWriteRun = a.fcWriteRun;
+    a.fcWriteRun = (pin, o) => { wrote = { pin, only: o && o.only }; };
+    if (k && k.has('TRY AGAIN')) k.press('TRY AGAIN');
+    await settle();
+    ok(renewsAgain === 0 && !!wrote && wrote.only === c.key && wrote.pin === '1234', '8  TRY AGAIN writes what is owed to this card, and does not renew an empty card', JSON.stringify({ renewsAgain, wrote }));
+    a.fcWriteRun = realWriteRun;
+    a.fcRenew = realRun;
+    a.fcPinOr = realPinOr; a.fcReady = realReady; a.fcApprove = realApprove;
+    H.W.cardRenew = realRenew; H.W.cardOwed = realOwed;
+    if (!a.fcPinOr) delete a.fcPinOr;
+    while (card(a)) { const k2 = card(a); a.dismissCard(a._blockedKind); await settle(); if (card(a) === k2) break; }
+  }
+
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' flashcard-not-yet-pin check(s) failed' : '\nflashcard-not-yet-pin: all passed');
   process.exit(failed || until.failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

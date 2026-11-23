@@ -863,6 +863,8 @@
       .forEach(n => n.remove());
     // and a card set-up's kept entries, its PIN among them (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
+    // and the card PINs kept for a screen's TRY AGAIN: asked again once the app is unlocked (26f-flashcard.js `fcPinsForget`, red team CRD-H5)
+    if (this.fcPinsForget) this.fcPinsForget();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
