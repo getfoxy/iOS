@@ -592,7 +592,11 @@ final class WebHostController: UIViewController {
                         self.loadStaged()
                     case .wait:
                         // the file could not be read: back to the lock gate, a moment later
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openStore() }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                            // this launch's retry only: one begun since is not abandoned for it (red team 2026-11-23)
+                            guard let self, run == self.storeRun else { return }
+                            self.openStore()
+                        }
                     case .stop(let words):
                         self.bridge.storeLink = nil
                         print("[foxy] store: THE PAGE IS NOT STARTED:", words.prefix(80))
@@ -1624,9 +1628,12 @@ final class WebHostController: UIViewController {
              * the home screen — for the moment before the launch screen came
              * back up, which read as a flash on every return. The page says when it is covering itself
              * (FoxyBridge.pageCovered); this is the backstop for a page that
-             * says nothing, so a return can never strand the cover on screen. */
+             * says nothing, so a return can never strand the cover on screen. Only for this return: a trip away since put up a
+             * cover of its own, which this backstop leaves where it is (red team 2026-11-23, `removeCover` 4 s timer). */
+            let run = parkRun
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                self?.removeCover()
+                guard let self, run == self.parkRun else { return }
+                self.removeCover()
             }
         }
         reloadIfUnlocked()

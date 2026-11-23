@@ -149,4 +149,21 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(body(src, "    func cancelAll() {").contains("(shown.dismissAtOnce ?? shown.dismiss)()"))
         XCTAssertTrue(src.contains("alert.dismiss(animated: false)"))
     }
+
+    // MARK: The web view
+
+    /// The cover's 4 s backstop takes away only the cover of its own return, and the store's 0.5 s retry is only its own launch's.
+    func testTheCoversBackstopAndTheStoresRetryAreTheirOwnRunsOnly() throws {
+        let src = try source("Foxy/FoxyWebView.swift")
+        XCTAssertTrue(src.contains("""
+                    let run = parkRun
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
+                        guard let self, run == self.parkRun else { return }
+                        self.removeCover()
+        """))
+        let open = body(src, "    private func openStore() {")
+        guard let wait = open.range(of: "case .wait:") else { return XCTFail("no wait") }
+        XCTAssertTrue(open[wait.upperBound...].prefix(500).contains("guard let self, run == self.storeRun else { return }"), String(open[wait.upperBound...].prefix(500)))
+        XCTAssertFalse(src.contains("asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.openStore() }"))
+    }
 }
