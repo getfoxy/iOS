@@ -172,6 +172,9 @@ final class BridgeTests: XCTestCase {
 
     func testFaceIDSaysOnlyFoxysWords() {
         XCTAssertEqual(FoxyBridge.biometricReason("Leave POS mode"), "Leave POS mode")
+        // the till's steps say which (POS-M7)
+        XCTAssertEqual(FoxyBridge.biometricReason("To close the till"), "To close the till")
+        XCTAssertEqual(FoxyBridge.biometricReason("To close the till and send 1 BTC"), "Unlock Foxy")
         XCTAssertEqual(FoxyBridge.biometricReason("Approve sending 1 BTC"), "Unlock Foxy")
         // asked once when a PIN was set, and asked by nothing now
         XCTAssertEqual(FoxyBridge.biometricReason("Use Face ID to unlock Foxy?"), "Unlock Foxy")

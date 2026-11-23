@@ -80,5 +80,19 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
     'M5: a sheet that did not open (or met no card) ends the card session begun for it');
 }
 
+// ---- POS-M7 part 3: every reason the page puts in front of its lock is one the phone shows -----------------------------
+{
+  const bridge = read('Foxy/Bridge/FoxyBridge.swift');
+  const list = (bridge.match(/static let biometricReasons = \[([\s\S]*?)\]/) || [])[1] || '';
+  const allowed = new Set((list.match(/"[^"]*"/g) || []).map((q) => q.slice(1, -1)));
+  const app = fs.readdirSync(path.join(ROOT, 'build', 'app')).filter((f) => f.endsWith('.js')).map((f) => read('build/app/' + f)).join('\n');
+  const asked = new Set();
+  const pats = [/tillGate\([^;]*?'([^']+)'\)/g, /mintGate\([^;]*?'(To [^']+)'/g, /lockAsk\([^;]*?'(To [^']+)'/g, /biometric\('([^']+)'/g];
+  for (const re of pats) for (const m of app.matchAll(re)) asked.add(m[1].replace(/\.$/, ''));
+  const missing = [...asked].filter((r) => !allowed.has(r));
+  ok(asked.size >= 10 && missing.length === 0, 'POS-M7: every reason the page asks the lock with is the phone\'s own (' + asked.size + ' found; missing: ' + missing.join(', ') + ')');
+  ok(asked.has('To close the till') && asked.has('To show the cashier codes') && asked.has('To open the till'), 'POS-M7: the till\'s three steps among them');
+}
+
 if (failed) { console.log(failed + ' failed'); process.exit(1); }
 console.log('all lowsa-swift-static checks pass');

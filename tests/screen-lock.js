@@ -171,7 +171,7 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
     ok(!/Use Face ID to unlock Foxy\?/.test(app),
        'and no question about a face is put as a PIN is set');
     const bridge = fs.readFileSync(path.join(ROOT, 'Foxy', 'Bridge', 'FoxyBridge.swift'), 'utf8');
-    ok(/static let biometricReasons = \["Unlock Foxy", "Leave POS mode"\]/.test(bridge),
+    ok(/static let biometricReasons = \["Unlock Foxy", "Leave POS mode",/.test(bridge) && !/Use Face ID to unlock Foxy\?/.test(bridge),
        'so the phone has no such prompt left to show');
   }
 
