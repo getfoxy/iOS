@@ -612,9 +612,11 @@
     if (!W || !W.tillJoin) { this.toast('This Foxy cannot work a till.', true); return; }
     // a payment or a claim under way finishes at the mint it started on (`refuseSwitchWhileBusy`)
     if (!this.onMint(pass.mint) && this.refuseSwitchWhileBusy && this.refuseSwitchWhileBusy()) return;
-    /* Working the till puts the keeper's mint on this phone's list: where it is new here, past this phone's own lock first
-     * (09-melt-paste-switch.js `mintGate`). Given up, nothing is joined. */
-    if (!passed && this.mintGate) { this.mintGate(pass.mint, () => this.tillJoinGo(pass, true), 'To work a till at a new mint.'); return; }
+    /* Working the till takes the phone to the keeper's mint: where it is new here, past this phone's own lock first
+     * (09-melt-paste-switch.js `mintGate`). Given up, nothing is joined. Not chosen as one of this phone's own mints
+     * (`choose: false`): the till's connect is a visit, and the cashier's own upkeep never runs at the keeper's mint
+     * (red team 2026-11-22, POS-H15). */
+    if (!passed && this.mintGate) { this.mintGate(pass.mint, () => this.tillJoinGo(pass, true), 'To work a till at a new mint.', { choose: false }); return; }
     let cancelled = false;
     this.stageScreen('tillJoin', {
       art: '', title: 'CONNECTING', body: String(pass.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''),
@@ -723,6 +725,9 @@
       };
       if (this.onMint(pass.mint)) return enter();
       return Promise.resolve(W.tillJoin ? W.tillJoin(pass) : null).then(enter, (e) => {
+        /* Asked again on the next return to the foreground (`tillWake`): the wallet still works the code, and until the
+         * phone is back in its till its money coming home went to the keeper's mint (red team 2026-11-22, POS-H15). */
+        this._tillResumed = false;
         console.warn('[foxy] till: could not get back to the keeper\u2019s mint:', (e && e.message) || e);
         return false;
       });
@@ -736,6 +741,12 @@
   tillWake() {
     const W = window.FoxyWallet;
     if (!W) return;
+    /* A cashier's till a relaunch could not get back to (`tillResume`): tried again, from home only, so nothing under way
+     * is taken off the screen. */
+    if (!this.state.till && this._tillResumed === false && this.state.screen === 'home' && this.tillResume) {
+      this._tillResumed = true;
+      Promise.resolve(this.tillResume()).catch(() => {});
+    }
     try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }

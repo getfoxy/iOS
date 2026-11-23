@@ -2299,7 +2299,10 @@
     var held = tillOtherHeld(pass);
     if (held) return Promise.reject(held);
     var before = tillCashierRaw();
-    var homeBefore = load(K.tillHome, null);
+    /* The mint to go back to is the one written as this till began, only while its row is still there: a code that ended
+     * clears its row and not always this, and a later till went "home" to that stale mint and saved the phone there
+     * (red team 2026-11-22, POS-H15). */
+    var homeBefore = before ? load(K.tillHome, null) : null;
     var home = homeBefore && typeof homeBefore === 'object' && typeof homeBefore.mint === 'string' ? homeBefore
       : { mint: canonicalMint(mintUrl || '') };
     var since = before && before.pass && before.pass.id === pass.id && before.since > 0 ? before.since : Date.now();

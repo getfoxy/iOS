@@ -218,6 +218,36 @@ test('POS-H9', () => {
   ok(r._invoiceRun === 5 && r.state.recvAmount == null, 'POS-H9 a new code asked: the old one’s run is over and its amount gone before Tor is asked', JSON.stringify([r._invoiceRun, r.state.recvAmount]));
 });
 
+/* ---- POS-H15: a cashier's own mint list, a stale way home, and a till a relaunch could not get back to ---------- */
+test('POS-H15', async () => {
+  const m26 = app('26m-till.js');
+  ok(/this\.mintGate\(pass\.mint, \(\) => this\.tillJoinGo\(pass, true\), '[^']*', \{ choose: false \}\)/.test(methodSrc(m26, 'tillJoinGo')),
+    'POS-H15 joining a till does not choose the keeper’s mint as one of the cashier’s own');
+  // a stale way home, left by a code that ended, is not used by the next till
+  const store = { 'k.home': { mint: 'https://stale.test' } };
+  const J = liftAuto(wallet('08d-till.js'), ['tillJoinAt'], {
+    tillOtherHeld: () => null, tillCashierRaw: () => null, K: { tillHome: 'k.home', tillCashier: 'k.cashier' },
+    load: (k, d) => (k in store ? store[k] : d), mustSave: (k, v) => { store[k] = v; }, save: (k, v) => { store[k] = v; },
+    tillClear: (k) => { delete store[k]; }, canonicalMint: (m) => m, mintUrl: 'https://mine.test', wallet: {},
+    FoxyWallet: { connect: () => Promise.resolve() }, tillMintsOf: () => ['https://keeper.test'], hostOf: (m) => m, console: { log() {} },
+  });
+  await J.tillJoinAt({ id: 'abcdef0123456789', mint: 'https://keeper.test', unit: 'sat' });
+  ok(store['k.home'] && store['k.home'].mint === 'https://mine.test', 'POS-H15 a till joined after a code ended goes home to the mint the phone is on, not a stale one', JSON.stringify(store['k.home']));
+  // a relaunch that could not get back to the till asks again on the next return to the foreground, from home
+  const C = new Function('return class { ' + methodSrc(m26, 'tillResume') + methodSrc(m26, 'tillWake') + ' }')();
+  const c = new C();
+  let joins = 0;
+  global.window = { FoxyWallet: { tillCashier: () => ({ pass: { id: 'p', mint: 'https://keeper.test' }, since: 1 }),
+    tillJoin: () => { joins += 1; return Promise.reject(new Error('no route')); } } };
+  c.state = { till: null, screen: 'home' };
+  c.onMint = () => false;
+  c._tillResumed = true;
+  await c.tillResume();
+  c.tillWake();
+  await new Promise((r) => setTimeout(r, 0));
+  ok(joins === 2, 'POS-H15 a till a relaunch could not reach is tried again on the next wake', String(joins));
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
