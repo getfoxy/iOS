@@ -307,6 +307,30 @@ test('POS-H3', async () => {
   ok(asked.length === 0, 'POS-H3 the fee is not asked of a new mint whose screen has closed');
 });
 
+/* ---- POS-H4, POS-H6: cards about the owner's own money wait until the till ends ------------------------------------- */
+test('POS-H4 POS-H6', () => {
+  const c11 = app('11-cards.js');
+  const has = (n) => { try { methodSrc(c11, n); return true; } catch (e) { return false; } };
+  const C = new Function('return class { ' + ['tillLaterCard', 'tillLater', 'blockedCard'].filter(has).map((n) => methodSrc(c11, n)).join('\n')
+    + methodSrc(app('26m-till.js'), 'syncTill') + ' }')();
+  const c = new C();
+  const drawn = [];
+  c.BLOCKED_INFO = () => null;
+  c.state = { till: { role: 'keeper' }, screen: 'amount', flow: 'receive' };
+  c.TILL_SCREENS = ['amount']; c.homeState = () => ({}); c.setState = () => {};
+  const real = c.blockedCard.bind(c);
+  c.blockedCard = function (kind, over) { if (!(this.state && this.state.till) || !(this.tillLaterCard && this.tillLaterCard(kind))) { drawn.push(kind); return; } return real(kind, over); };
+  c.blockedCard('cidOffer-k1', { title: 'PAID AT ANOTHER MINT' });
+  c.blockedCard('fc-money-waiting', { title: 'YOUR CARD HAS MONEY WAITING' });
+  c.blockedCard('tillShort', { title: 'SHORT' });
+  ok(drawn.join() === 'tillShort', 'POS-H4 over a till, an Ecash ID’s or a card’s own-money card is not drawn; the till’s own is', JSON.stringify(drawn));
+  c.state = { till: null, screen: 'home' };
+  c.syncTill({ till: { role: 'keeper' } });
+  return new Promise((r) => setTimeout(r, 5)).then(() => {
+    ok(drawn.indexOf('cidOffer-k1') >= 0 && drawn.indexOf('fc-money-waiting') >= 0, 'POS-H6 and they come up once the till ends', JSON.stringify(drawn));
+  });
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

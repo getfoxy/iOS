@@ -952,6 +952,12 @@
     const cashier = !!s.till && s.till.role === 'cashier';
     if (cashier && !this._tillTickT) this._tillTickT = setInterval(() => this.tillTick(), 60000);
     if (!cashier && this._tillTickT) { clearInterval(this._tillTickT); this._tillTickT = null; }
+    // the till ended: what was kept for after it is shown now (11-cards.js `tillLater`)
+    if (!s.till && (this._tillLater || []).length) {
+      const later = this._tillLater;
+      this._tillLater = [];
+      setTimeout(() => later.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] till: kept for after it:', (e && e.message) || e); } }), 0);
+    }
     if (!s.till) return;
     if (s.screen === 'home') {
       console.log('[foxy] till: a way home ended at the till instead');
