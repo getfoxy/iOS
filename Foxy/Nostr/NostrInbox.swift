@@ -166,6 +166,8 @@ final class NostrInbox {
     /// The REQs a relay cut short (a full page with no page left to ask for and
     /// more before it, `pageEnded`), by the relay's place and the REQ's.
     private var cutBy: [Int: [Int: Int]] = [:]
+    /// For each REQ, by its place in `asks`: how many relays have ended it with nothing cut (`onAskEnded` once `relaysWanted`).
+    private var endedWhole: [Int: Int] = [:]
     /// The relays that answered every REQ to its end, by place: only their cuts count.
     private var endedPlaces = Set<Int>()
     /// The REQs cut short by a relay that is counted (one that answered every REQ to
@@ -298,8 +300,11 @@ final class NostrInbox {
     /// set of codes is asked for on every wake). Their order is the same too.
     /// `mostOpen`: at most this many REQs open at once (`mostOpenAsks` for the Ecash ID's many), the rest sent in turn
     /// as each ends, in the order given. Each secret's ID (`Wanted.whose`) is handed to `onPaymentFrom`.
+    /// `padSalt`: secret bytes the stable fillers are worked out from as well (the Ecash ID's: from its seed and the
+    /// day), so a REQ with no real key is the same REQ again the same day and still one nobody else can work out. Without
+    /// one such a REQ's fillers are fresh: from nothing secret they would be the same for everyone. Copied.
     init?(asks wanted: [Wanted], label: String, pages: Int = 1, everyRelay: Bool = false, stablePads: Bool = false,
-          mostOpen: Int = Int.max,
+          padSalt: [UInt8]? = nil, mostOpen: Int = Int.max,
           onPayment: @escaping (_ body: String) -> Void) {
         guard !wanted.isEmpty, wanted.contains(where: { !$0.secrets.isEmpty }),
               wanted.allSatisfy({ $0.secrets.count <= Self.askKeys }),
@@ -312,10 +317,13 @@ final class NostrInbox {
         var held: [String: [UInt8]] = [:]
         var byKey: [String: Int] = [:]
         var later: [Int: Wanted] = [:]
+        // (a copy of its own, not a second name for the caller's bytes: each side's wipe reaches its own, red team M9.3)
+        var salt = padSalt.map { $0.withUnsafeBufferPointer { Array($0) } } ?? []
         for (at, one) in wanted.enumerated() {
             if at < now {
-                guard let b = Self.build(one, stablePads: stablePads) else {
+                guard let b = Self.build(one, stablePads: stablePads, salt: salt, at: at) else {
                     for k in Array(held.keys) { NUT13.wipe(&held[k]!) }
+                    NUT13.wipe(&salt)
                     return nil
                 }
                 for (k, v) in b.held { held[k] = v }
@@ -330,8 +338,10 @@ final class NostrInbox {
         guard let firstSecret = wanted.first(where: { !$0.secrets.isEmpty })?.secrets.first,
               let first = try? NostrCrypto.publicKey(of: firstSecret) else {
             for k in Array(held.keys) { NUT13.wipe(&held[k]!) }
+            NUT13.wipe(&salt)
             return nil
         }
+        self.padSalt = salt
         self.secrets = held
         self.whose = byKey
         self.unbuilt = later
@@ -356,10 +366,15 @@ final class NostrInbox {
     /// not taken for every ID in it heard (FoxyBridge+CashuID.swift answers the page 0, and the page asks those days again).
     var everyAskAsked: Bool { unasked.isEmpty }
     private var stablePads = false
+    /// `init(asks:…)`'s `padSalt`, held for the REQs built later; wiped at `close`.
+    private var padSalt: [UInt8] = []
 
     /// One REQ's keys from its secrets: the real ones' public halves, in order, then filler to `askKeys` (`stablePad`, or
     /// fresh), shuffled or sorted; with the secrets by key and whose each is. nil for a secret that is not a key.
-    private static func build(_ one: Wanted, stablePads: Bool) -> (keys: [[UInt8]], held: [String: [UInt8]], byKey: [String: Int])? {
+    /// `salt` and `at` (the REQ's place) go into stable fillers' material, `salt` first: a REQ with no real key gets
+    /// stable fillers only with a salt to make them from (red team EID-P3), and fresh ones without.
+    private static func build(_ one: Wanted, stablePads: Bool, salt: [UInt8] = [], at: Int = 0)
+        -> (keys: [[UInt8]], held: [String: [UInt8]], byKey: [String: Int])? {
         var keys: [[UInt8]] = []
         var held: [String: [UInt8]] = [:]
         var byKey: [String: Int] = [:]
@@ -373,33 +388,37 @@ final class NostrInbox {
             if one.whose.indices.contains(at) { byKey[NostrEvent.hex(p)] = one.whose[at] }
             keys.append(p)
         }
-        // the REQ's own secrets, in their keys' order: what its stable fillers are worked out from (`stablePad`)
+        /* The REQ's own secrets, in their keys' order (the keys made above: a sort that worked each out again cost a
+         * multiplication on the curve per comparison), after the salt where there is one: what its stable fillers are
+         * worked out from (`stablePad`). A REQ with no real key adds its place, or every such REQ would be the same. */
+        let stable = stablePads && !(one.secrets.isEmpty && salt.isEmpty)
         var material = [UInt8]()
-        if stablePads {
-            for secret in one.secrets.sorted(by: { a, b in
-                let x = (try? NostrCrypto.publicKey(of: a)).map { NostrEvent.hex($0) } ?? ""
-                let y = (try? NostrCrypto.publicKey(of: b)).map { NostrEvent.hex($0) } ?? ""
-                return x < y
-            }) { material.append(contentsOf: secret) }
+        if stable {
+            material.append(contentsOf: salt)
+            for i in keys.indices.sorted(by: { NostrEvent.hex(keys[$0]) < NostrEvent.hex(keys[$1]) }) {
+                material.append(contentsOf: one.secrets[i])
+            }
+            if one.secrets.isEmpty { withUnsafeBytes(of: UInt32(at).bigEndian) { material.append(contentsOf: $0) } }
         }
         defer { NUT13.wipe(&material) }
         var n = 0
         while keys.count < Self.askKeys {
-            let made = stablePads ? Self.stablePad(material, n) : (try? NostrCrypto.newKey())
-            n += 1
-            guard var pad = made else {
-                if stablePads, n < Self.askKeys * 4 { continue }
+            // (made straight into `pad`: a copy held beside it kept the bytes the wipe below missed, red team M9.3)
+            guard var pad = stable ? Self.stablePad(material, n) : (try? NostrCrypto.newKey()) else {
+                n += 1
+                if stable, n < Self.askKeys * 4 { continue }
                 return fail()
             }
+            n += 1
             guard let p = try? NostrCrypto.publicKey(of: pad) else {
                 NUT13.wipe(&pad)
-                if stablePads, n < Self.askKeys * 4 { continue }
+                if stable, n < Self.askKeys * 4 { continue }
                 return fail()
             }
             NUT13.wipe(&pad)
             keys.append(p)
         }
-        if stablePads { keys.sort { NostrEvent.hex($0) < NostrEvent.hex($1) } } else { keys.shuffle() }
+        if stable { keys.sort { NostrEvent.hex($0) < NostrEvent.hex($1) } } else { keys.shuffle() }
         return (keys, held, byKey)
     }
 
@@ -408,7 +427,7 @@ final class NostrInbox {
     private func built(_ index: Int) -> Ask {
         guard var one = unbuilt.removeValue(forKey: index) else { return asks[index] }
         defer { for i in one.secrets.indices { NUT13.wipe(&one.secrets[i]) } }
-        let b = Self.build(one, stablePads: stablePads)
+        let b = Self.build(one, stablePads: stablePads, salt: padSalt, at: index)
             ?? Self.build(Wanted(secrets: [], since: one.since, until: one.until), stablePads: false)
         if let b {
             if b.held.isEmpty && !one.secrets.isEmpty {
@@ -669,9 +688,18 @@ final class NostrInbox {
         p.oldest = Int.max
         p.fresh = 0
         p.newest = Int.min
-        // (a full page, older wraps before it, and no page left to ask: the answer is cut short, and the look says so)
-        if full, p.asked >= pages, oldest != Int.max, oldest > since { cutBy[relay, default: [:]][index] = oldest }
-        guard full, p.asked < pages, oldest != Int.max, oldest > since else { return nil }
+        guard full else { return nil }
+        /* A full page that is not read to its end is a cut answer, and the look says so (`cutBy`): with no page left to
+         * ask, and also where the relay's ceiling was filled by wraps too large to read (`took` counts them, but they say
+         * no second), by a page whose wraps all sat in one second (stepped past below: what else sat in it is not read), or
+         * by one that reached `since` itself. Each was taken for the whole answer, and the Ecash ID's listen marked every ID
+         * of that REQ heard (red team M9.1, EID-S4). Where several cut one REQ, the newest second counts: a look asked
+         * again `until` it reads past all of them. */
+        let cut: (Int) -> Void = { at in self.cutBy[relay, default: [:]][index] = max(self.cutBy[relay]?[index] ?? Int.min, at) }
+        guard oldest != Int.max, oldest > since else { cut(oldest == Int.max ? since : oldest); return nil }
+        let sameSecond = newest == oldest || (p.until.map { oldest >= $0 } ?? false)
+        if sameSecond { cut(oldest) }
+        guard p.asked < pages else { cut(oldest); return nil }
         // a page that opened nothing new since an earlier open is the end of what there is to read back (`remembered`)
         if remembered != nil, fresh == 0 {
             print("[foxy] \(label): a page brought nothing new; not asking further back")
@@ -685,7 +713,7 @@ final class NostrInbox {
         // a page whose wraps all sat in one second is asked past it, or the same page comes back for ever
         /* (a page whose wraps all sat in one second, the first page's too, is asked past that second: asked again `until` it, the same
          * page would come back, as a relay can be asked no finer than a second) */
-        let until = ((p.until.map { oldest >= $0 } ?? false) || newest == oldest) ? oldest - 1 : oldest
+        let until = sameSecond ? oldest - 1 : oldest
         guard until > since else { return nil }
         p.until = until
         p.asked += 1
@@ -745,8 +773,21 @@ final class NostrInbox {
     /// `relay`: the relay's place in `open`'s list, -1 where no page is followed.
     func took(_ text: String, relay: Int = -1) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard !closed, text.utf8.count <= Self.largestPayment,
-              let data = text.data(using: .utf8),
+        guard !closed else { return }
+        if text.utf8.count > Self.largestPayment {
+            /* Too large to read, but the relay's limit counted it: so does its page. One such wrap and the limit less one of
+             * small ones read as a page not full, and the answer as whole (red team EID-S4). */
+            if relay >= 0, pages > 1, let sub = Self.eventSubscription(text),
+               let index = asks.firstIndex(where: { $0.subscription == sub }) {
+                let key = PageKey(relay: relay, ask: index)
+                var p = paging[key] ?? Paging()
+                p.count += 1
+                paging[key] = p
+                eventsBy[relay, default: 0] += 1
+            }
+            return
+        }
+        guard let data = text.data(using: .utf8),
               let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return }
         // a NOTICE while the Ecash ID's listen waits for its REQs' ends is a refusal (a relay over its limits says so)
         if (parts.first as? String) == "NOTICE", relay >= 0, noticeAnswersClose(parts, relay: relay) { return }
@@ -765,7 +806,12 @@ final class NostrInbox {
             if oneRelay, answer != nil { armDeadline(relay) }
             guard more == nil else { return }
             guard finished[relay, default: []].insert(index).inserted else { return }
-            if oneRelay, !unasked.contains(index) { onAskEnded?(index) }
+            /* A REQ is heard once `relaysWanted` relays have each ended it whole: never where this relay cut it short (its
+             * day is asked again), and not at the first relay where more are wanted (red team M9.1, EID-S3, EID-S4). */
+            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil {
+                endedWhole[index, default: 0] += 1
+                if endedWhole[index] == relaysWanted { onAskEnded?(index) }
+            }
             sendNextAsk(after: index, relay: relay)
             guard finished[relay]?.count == asks.count else { return }
             if oneRelay {
@@ -858,6 +904,32 @@ final class NostrInbox {
         }
     }
 
+    /// Lets go of the secret of one key, by its x-only public half in hex (a till code thrown away,
+    /// FoxyBridge+Till.swift `TillInboxes.drop`): nothing addressed to it opens here from now on. The REQs on the air
+    /// still name the key until the inbox is opened again. Whether this inbox held it.
+    @discardableResult
+    func forget(_ key: String) -> Bool {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let hex = key.lowercased()
+        // (taken out of the table first: the bytes in hand are then the only copy, and the wipe reaches them)
+        guard var secret = secrets.removeValue(forKey: hex) else { return false }
+        NUT13.wipe(&secret)
+        whose[hex] = nil
+        return true
+    }
+
+    /// Whether this inbox holds the secret of a key, by its x-only public half in hex. A test reads it.
+    func holds(_ key: String) -> Bool { secrets[key.lowercased()] != nil }
+
+    /// The subscription an `["EVENT", <sub>, …]` names, read from its first bytes alone: for a line too large to parse.
+    static func eventSubscription(_ text: String) -> String? {
+        let head = String(decoding: Array(text.utf8.prefix(200)), as: UTF8.self)
+        guard let re = try? NSRegularExpression(pattern: "^\\s*\\[\\s*\"EVENT\"\\s*,\\s*\"([0-9A-Za-z_-]{1,64})\""),
+              let m = re.firstMatch(in: head, range: NSRange(head.startIndex..., in: head)),
+              let r = Range(m.range(at: 1), in: head) else { return nil }
+        return String(head[r])
+    }
+
     /// End the keys and the sockets. The relays keep whatever they were given;
     /// nothing here can take that back, which is the part of this transport the
     /// onion does not have.
@@ -881,6 +953,7 @@ final class NostrInbox {
         for at in Array(unbuilt.keys) { for i in unbuilt[at]!.secrets.indices { NUT13.wipe(&unbuilt[at]!.secrets[i]) } }
         unbuilt.removeAll()
         secrets.removeAll()
+        NUT13.wipe(&padSalt)
         print("[foxy] \(label) closed")
     }
 

@@ -114,8 +114,12 @@ enum OnionPost {
     }
     /// nil rather than a trap: the URL is built from page-supplied text
     /// (handleOnionPost), the host checks constrain the name and not the port,
-    /// and `UInt16(_:)` crashes on anything that will not fit.
-    private static func portOf(_ url: URL) -> UInt16? { UInt16(exactly: url.port ?? 80) }
+    /// and `UInt16(_:)` crashes on anything that will not fit. Nor port 0, which
+    /// no service listens on (red team TAP-M9).
+    static func portOf(_ url: URL) -> UInt16? {
+        guard let port = UInt16(exactly: url.port ?? 80), port > 0 else { return nil }
+        return port
+    }
 
     /// One exchange: SOCKS5 to Tor's port, then `request`, then one answer.
     /// The returned closure drops it without an answer.
@@ -128,7 +132,8 @@ enum OnionPost {
             done(.failure(.noTor)); return {}
         }
         #else
-        done(.failure(.noTor)); return {}
+        // (a build without Tor, as tools/nativetests is: nothing is sent)
+        guard let socks = NWEndpoint.Port(rawValue: 0), false else { done(.failure(.noTor)); return {} }
         #endif
         let conn = NWConnection(host: "127.0.0.1", port: socks, using: .tcp)
         let exchange = Exchange(conn: conn, done: done)
@@ -272,11 +277,21 @@ enum OnionPost {
                 var buffer = buffer
                 if let data { buffer.append(data) }
                 if buffer.count > OnionPost.largestAnswer { self.finish(.failure(.broken)); return }
-                if complete || error != nil {
+                /* An error is a broken answer, unless what had come by then is whole by its own Content-Length: it was
+                 * read as the whole answer, and a connection cut half way through a body was taken for what the other
+                 * side said (red team TAP-M9). */
+                if let error {
+                    if let answer = HTTPAnswer.parse(buffer, lengthNeeded: true) { self.finish(.success(answer)); return }
+                    #if DEBUG
+                    print("[foxy] onion http: the answer broke off after \(buffer.count) bytes, \(error)")
+                    #endif
+                    self.finish(.failure(.broken))
+                    return
+                }
+                if complete {
                     guard let answer = HTTPAnswer.parse(buffer) else {
                         #if DEBUG
-                        print("[foxy] onion http: the answer was \(buffer.count) bytes"
-                              + (error.map { ", \($0)" } ?? "") + (complete ? ", closed" : ""))
+                        print("[foxy] onion http: the answer was \(buffer.count) bytes, closed")
                         #endif
                         self.finish(.failure(.broken))
                         return
@@ -292,14 +307,33 @@ enum OnionPost {
 
 /// The status line and body of an answer read to its end.
 enum HTTPAnswer {
-    static func parse(_ data: Data) -> (status: Int, body: String)? {
+    /// nil for an answer with no whole head, a status line that is not "HTTP/1.x NNN", or a body shorter than the
+    /// Content-Length the head declared (a connection that closed half way through it). A body longer than that is
+    /// read to the length declared. With no Content-Length the body is what came (red team TAP-M9, TAP-L5).
+    /// `lengthNeeded`: nil, too, for an answer that declares no Content-Length (one read where the connection did not
+    /// close cleanly: nothing else says it is whole).
+    static func parse(_ data: Data, lengthNeeded: Bool = false) -> (status: Int, body: String)? {
         guard let end = data.range(of: Data("\r\n\r\n".utf8)),
               let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else { return nil }
-        let first = head.components(separatedBy: "\r\n")[0].split(separator: " ")
+        let lines = head.components(separatedBy: "\r\n")
+        let first = lines[0].split(separator: " ", omittingEmptySubsequences: false)
         // three figures, and they must be figures: Int(_:) also reads "+200"
-        guard first.count >= 2, first[0].hasPrefix("HTTP/1."),
+        guard first.count >= 2, first[0].count == 8, first[0].hasPrefix("HTTP/1."),
+              first[0].last.map({ $0.isASCII && $0.isNumber }) == true,
               first[1].count == 3, first[1].allSatisfy({ $0.isASCII && $0.isNumber }),
               let status = Int(first[1]), (100...599).contains(status) else { return nil }
-        return (status, String(decoding: data[end.upperBound...], as: UTF8.self))
+        var body = data[end.upperBound...]
+        var declared = false
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":"), line[..<colon].lowercased() == "content-length" else { continue }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+            guard !value.isEmpty, value.allSatisfy({ $0.isASCII && $0.isNumber }), let length = Int(value) else { return nil }
+            guard body.count >= length else { return nil }
+            body = body.prefix(length)
+            declared = true
+            break
+        }
+        guard declared || !lengthNeeded else { return nil }
+        return (status, String(decoding: body, as: UTF8.self))
     }
 }

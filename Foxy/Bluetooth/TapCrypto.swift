@@ -98,9 +98,12 @@ enum TapCrypto {
         return Data(h.finalize())
     }
 
+    /// Fresh bytes from the system's generator, or a stop: a nonce of zeros where it failed would be the same for every
+    /// handshake, and the transcript and keys made from it with it (red team TAP-L2).
     static func randomNonce() -> Data {
         var b = [UInt8](repeating: 0, count: nonceLength)
-        _ = SecRandomCopyBytes(kSecRandomDefault, b.count, &b)
+        let status = SecRandomCopyBytes(kSecRandomDefault, b.count, &b)
+        precondition(status == errSecSuccess, "the system's random generator failed")
         return Data(b)
     }
 

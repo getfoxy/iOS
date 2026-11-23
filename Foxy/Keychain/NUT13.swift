@@ -310,6 +310,10 @@ enum NUT13 {
         bytes.reduce(0) { $0 | $1 } == 0
     }
 
+    /// Zeroes `bytes` where they are, when nothing else holds them. An array shares its bytes with every copy of it, and
+    /// a write to a shared one makes a copy first: the wipe then zeroes the copy and the original lives on in the other
+    /// holder (a `Result` a value was read out of, a `let` beside the `var`). So a secret is wiped by its last holder,
+    /// and handed between queues in a `HandOff`, which keeps no copy of it (red team M9.3).
     static func wipe(_ bytes: inout [UInt8]) {
         bytes.withUnsafeMutableBytes { buffer in
             guard let base = buffer.baseAddress else { return }
@@ -340,6 +344,19 @@ enum NUT13 {
             }
         }
         return try stride(from: 0, to: chars.count, by: 2).map { try nibble(chars[$0]) << 4 | nibble(chars[$0 + 1]) }
+    }
+}
+
+/// A value handed from one queue to another with one holder at a time: `take` hands it over and keeps nothing, so
+/// secrets read on the seed queue and wiped on the main queue are wiped where they are (`NUT13.wipe`). A `Result`
+/// captured by the closure that carried it kept the bytes the wipe of the copy read out of it missed (red team M9.3).
+final class HandOff<Value> {
+    private var value: Value?
+    init(_ value: Value) { self.value = value }
+    /// The value, once; nil after.
+    func take() -> Value? {
+        defer { value = nil }
+        return value
     }
 }
 

@@ -13,14 +13,13 @@ enum LoopbackHTTP {
         var buffer = Data()
         var finished = false
 
-        func finish() {
+        /// `closed`: the other side ended the answer cleanly.
+        func finish(closed: Bool) {
             if finished { return }
             finished = true
             conn.cancel()
-            let text = String(data: buffer, encoding: .utf8) ?? ""
-            let code = text.split(separator: " ", maxSplits: 2).dropFirst().first.flatMap { Int($0) }
-            let body = text.components(separatedBy: "\r\n\r\n").dropFirst().joined(separator: "\r\n\r\n")
-            DispatchQueue.main.async { done(code, body) }
+            let answer = Self.answer(buffer, closed: closed)
+            DispatchQueue.main.async { done(answer?.status, answer?.body ?? "") }
         }
 
         func receive() {
@@ -28,8 +27,8 @@ enum LoopbackHTTP {
                 if let data { buffer.append(data) }
                 // Orbot's answer is a few hundred bytes. Anything else listening on
                 // this port could send without end and run Foxy out of memory.
-                if buffer.count > 65536 { buffer.removeAll(); finish(); return }
-                if complete || error != nil { finish() } else { receive() }
+                if buffer.count > 65536 { buffer.removeAll(); finish(closed: false); return }
+                if complete || error != nil { finish(closed: complete && error == nil) } else { receive() }
             }
         }
 
@@ -41,11 +40,19 @@ enum LoopbackHTTP {
                 req += "\r\n"
                 conn.send(content: req.data(using: .utf8), completion: .contentProcessed { _ in })
                 receive()
-            case .failed, .waiting: finish()      // refused: nothing is listening
+            case .failed, .waiting: finish(closed: false)      // refused: nothing is listening
             default: break
             }
         }
         conn.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + timeout) { finish() }
+        queue.asyncAfter(deadline: .now() + timeout) { finish(closed: false) }
+    }
+
+    /// What an answer read so far says: its status and body where it is whole, nil otherwise (no code, as for nothing
+    /// listening). Whole is a head ended by a blank line, a status line "HTTP/1.x NNN", and a body as long as its
+    /// Content-Length; with none declared, only an answer the other side closed cleanly. It was any second word of
+    /// whatever came, read on an error or a timeout too (red team TAP-L5).
+    static func answer(_ buffer: Data, closed: Bool) -> (status: Int, body: String)? {
+        HTTPAnswer.parse(buffer, lengthNeeded: !closed)
     }
 }
