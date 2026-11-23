@@ -153,10 +153,11 @@ final class CardTapDelivery {
     /// An address arrived, by whichever way iOS delivered it. Anything but the card's own is
     /// dropped without a word, except on a first run, where a build's own readers may know it.
     /// The card's own is read for its route (CardTag) off a first run; on a first run it is the
-    /// arrival it always was, whatever its fragment.
+    /// arrival it always was, whatever its fragment, and its address is kept unread: a page whose
+    /// first run was over ("over") is told it as the tap it then is, its route read then.
     func received(_ url: URL?) {
         if CardAddress.isCard(url) {
-            unread = firstRun ? nil : url
+            unread = url
             route = .plain
             if !arrive(.card) { cardTapped() }
             return
@@ -227,6 +228,7 @@ final class CardTapDelivery {
         if now().timeIntervalSince(began) >= Self.arrivalLapse {
             arrival = nil
             arrivalSince = nil
+            if since == nil { unread = nil }
             say("an arrival given up, the first run did not reach home within half an hour")
             return
         }
@@ -242,6 +244,8 @@ final class CardTapDelivery {
                 self.arrival = nil
                 self.arrivalSince = nil
                 self.firstRun = false
+                // the page opened the card's screen itself: its address is not told as a tap after it
+                if found == .card, self.since == nil { self.unread = nil }
                 self.say("the page showed the arrival")
             case "over":
                 self.arrival = nil
