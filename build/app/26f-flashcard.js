@@ -3816,6 +3816,15 @@
     });
   }
 
+  /* Card PINs kept for a screen's next step, let go as the app locks (10-pin.js `pinLock`, red team CRD-H5): NOT ON THE CARD YET's
+   * (`fcNotYet`), and a load at the card's other mint's (`fcXl`, a send's PIN typed before its confirmation). TRY AGAIN and PAY on those
+   * screens then ask for the PIN again. Not one a tap in flight holds, which ends with its tap. */
+  fcPinsForget() {
+    this.fcNotYetDrop();
+    const xl = this.state && this.state.fcXl;
+    if (xl && xl.pin && !xl.busy) this.setState({ fcXl: Object.assign({}, xl, { pin: '' }) });
+  }
+
   /* The PIN NOT ON THE CARD YET keeps, let go (`fcNotYet`): that holder's, or whichever is held. */
   fcNotYetDrop(only) {
     const held = this._fcNotYetHeld;

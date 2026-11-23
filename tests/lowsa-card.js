@@ -331,6 +331,19 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(reads === 1 && state.stack.join() === 'home,myCards' && state.screen === 'flashcard', 'one card screen and one sheet', JSON.stringify({ reads, stack: state.stack }));
   });
 
+  /* ---- CRD-H5: the card PINs kept for a screen's next step are let go as the app locks ---------------------------------------------- */
+  await section('h5', 'card PINs scrubbed at the lock', async () => {
+    const pin = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '10-pin.js'), 'utf8');
+    const lockAt = pin.indexOf('\n  pinLock() {');
+    ok(lockAt >= 0 && pin.slice(lockAt, pin.indexOf('if (this._pinLocked) return;', lockAt)).indexOf('this.fcPinsForget()') >= 0, 'the lock lets the card PINs go, even when it is up already');
+    const m = methods('26f-flashcard.js', ['fcPinsForget() {', 'fcNotYetDrop(only) {']);
+    const state = { fcXl: { key: 'k', pin: '1234', busy: false } };
+    Object.assign(m, { state, setState: (x) => Object.assign(state, typeof x === 'function' ? x(state) : x), _fcNotYetHeld: { pin: '1234' } });
+    const held = m._fcNotYetHeld;
+    m.fcPinsForget();
+    ok(state.fcXl.pin === '' && held.pin === '' && !m._fcNotYetHeld, 'NOT ON THE CARD YET’s PIN and a load at the other mint’s PIN are gone', JSON.stringify({ xl: state.fcXl.pin, held: held.pin }));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
