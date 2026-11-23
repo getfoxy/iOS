@@ -1844,7 +1844,8 @@
           this.blockedCard('theyRefused', {
             tone: 'warn',
             title: 'NOT PAID',
-            reason: W.reason(e),
+            // Foxy's own words, and the till's only after "They said:" (red team 2026-11-22, TAP-M12)
+            reason: W.reason(e) + (e.theySaid ? ' They said: ' + String(e.theySaid).slice(0, 200) : ''),
             chip: 'To get your ' + (madeUsd ? this.unitFigure(Math.round(Number(made.amount != null ? made.amount : amt) || 0), 'usd')
               : '\u20bf ' + this.group(made.sats)) + ' back, ask the cashier.',
             shut: { label: 'CLOSE', tap: () => this.setState({ screen: 'home', stack: [] }) },

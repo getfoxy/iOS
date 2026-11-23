@@ -1651,6 +1651,9 @@
    * payer's Foxy knows the keeper has the money (`deliverToOnion`, `tapSend` strip it): it then says so, and never shows
    * the token or watches it as a payment on its way. One word the payer's Foxy reads; an older Foxy shows it. */
   var TILL_KEPT_MARK = '[keeper] ';
+  /* What the payer's phone says of that mark, in its own words: the till's text is only ever shown after "They said:"
+   * (red team 2026-11-22, TAP-M12). */
+  var TILL_KEPT_SAY = 'Their till did not take this as a sale. The money went to the till\u2019s keeper, who can give it back.';
 
   function tillRequestPaid(p, answer, body, over, loaded, closed) {
     /* One payment to a sale at a time, from its mint check to its answer, a cashier's question included: a second that

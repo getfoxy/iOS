@@ -2087,9 +2087,11 @@ async function run() {
       return { threw, meta, row };
     };
     const on = await payOnce(422, '[keeper] ' + NOT, false);
-    ok(on.threw && on.threw.foxyRefused && on.threw.foxyKeeperHas && on.threw.message === NOT && !on.meta.token && on.meta.keeperHas === true
+    // Foxy's own words, the till's kept apart for "They said:" (red team 2026-11-22, TAP-M12)
+    ok(on.threw && on.threw.foxyRefused && on.threw.foxyKeeperHas && /^Their till did not take this as a sale/.test(on.threw.message)
+       && on.threw.theySaid === NOT && !on.meta.token && on.meta.keeperHas === true
        && !on.row.highRisk && on.row.settled === true,
-      'R1: over the onion a till’s NOT PAID is a refusal the keeper has: its words without the mark, no token left to show or watch, not at risk, the row settled',
+      'R1: over the onion a till’s NOT PAID is a refusal the keeper has: Foxy’s words, theirs apart, no token left to show or watch, not at risk, the row settled',
       JSON.stringify({ refused: on.threw && on.threw.foxyRefused, keeper: on.threw && on.threw.foxyKeeperHas, msg: on.threw && on.threw.message, token: !!on.meta.token, risk: on.row.highRisk, settled: on.row.settled }));
     const tap = await payOnce(422, '[keeper] ' + NOT, true);
     ok(tap.threw && tap.threw.foxyKeeperHas && !tap.meta.token && !tap.row.highRisk,

@@ -3301,16 +3301,33 @@
         if (code === 200) return true;
         var said = '';
         try { said = String((JSON.parse(s.slice(nl + 1)) || {}).error || ''); } catch (e) {}
-        if (code === 404 || code === 410) throw new Error('That request is no longer open on their phone.');
-        /* A 422 is their no, in words, after they had the pieces: a refusal, as one over the tap is (`tapSend`), and
-         * `payRequest` deals with it as one (`afterRefusal`). It was read as a delivery that failed: the token screen,
-         * "Show them this token instead", and a watch that later said it was taken (review 2 of b19/till, R1). Their
-         * till's mark (`TILL_KEPT_MARK`) says its keeper has the money, taken as no sale. */
-        var kept = said.indexOf(TILL_KEPT_MARK) === 0;
+        /* A 5xx is no answer about the payment: their phone had the pieces and may have taken them. The token stays
+         * as it is and its claim watch decides, as for a website that did not answer (`foxyMaybeSent`). */
+        if (code >= 500) {
+          var maybe = /** @type {any} */ (new Error(HTTPS_MAYBE));
+          maybe.foxyMaybeSent = true;
+          throw maybe;
+        }
+        /* Any other 4xx but a 409 is their no after they had the pieces: a refusal, as one over the tap is (`tapSend`),
+         * and `payRequest` deals with it as one (`afterRefusal`), which swaps the pieces back at once. Only a 422 was,
+         * and a 400, 404 or 410 left plain ecash they had seen in a token on screen (red team 2026-11-22, TAP-H9).
+         * A 422 used to be read as a delivery that failed: the token screen, "Show them this token instead", and a
+         * watch that later said it was taken (review 2 of b19/till, R1). A 409 says the request is being paid at
+         * this moment, which the tap reads as unconfirmed: the token and its watch, as before. */
+        var refused = code >= 400 && code < 500 && code !== 409;
+        if (code === 404 || code === 410) {
+          var gone = /** @type {any} */ (new Error('That request is no longer open on their phone.'));
+          gone.foxyRefused = true;
+          throw gone;
+        }
+        /* Their till's mark (`TILL_KEPT_MARK`) says its keeper has the money, taken as no sale: only on a 422, and said
+         * in Foxy's own words, their text after "They said:" (red team 2026-11-22, TAP-M12). */
+        var kept = code === 422 && said.indexOf(TILL_KEPT_MARK) === 0;
         if (kept) said = said.slice(TILL_KEPT_MARK.length);
-        var e = /** @type {any} */ (new Error(said ? (kept ? said.slice(0, 200) : 'Their wallet did not take the payment: ' + said.slice(0, 200))
+        var e = /** @type {any} */ (new Error(kept ? TILL_KEPT_SAY
+          : said ? 'Their wallet did not take the payment: ' + said.slice(0, 200)
           : 'Their wallet did not take the payment (' + code + ').'));
-        if (code === 422) { e.foxyRefused = true; if (kept) e.foxyKept = true; }
+        if (refused) { e.foxyRefused = true; if (kept) { e.foxyKept = true; if (said) e.theySaid = said.slice(0, 200); } }
         throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
