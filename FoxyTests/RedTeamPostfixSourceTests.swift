@@ -59,4 +59,43 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(stop.contains(".now() + (askingSent ? Self.askingWait : Self.resultWait) + 2"), stop)
         XCTAssertTrue(body(src, "    func sendAsking() -> Bool {").contains("askingSent = true"))
     }
+
+    // MARK: The lock (NATIVE.md)
+
+    /// F8: a share or export sheet asked for before a trip to the background is not presented after it: the generation is
+    /// taken before the async, and the block refuses unless Foxy is active and the generation unchanged, answering "cancelled".
+    func testASheetAskedBeforeTheBackgroundIsNeverPresentedAfterIt() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        XCTAssertTrue(body(src, "    func closeForBackground() {").contains("backgroundGen += 1"))
+        for signature in ["    private func presentShare(id: String, text: String) {",
+                          "    private func presentTextExport(id: String, text: String, label: String) {"] {
+            let b = body(src, signature)
+            guard let gen = b.range(of: "let gen = backgroundGen\n        DispatchQueue.main.async {"),
+                  let guardAt = b.range(of: "guard UIApplication.shared.applicationState == .active, gen == self.backgroundGen else {"),
+                  let present = b.range(of: "presenter.present(sheet, animated: true)") else {
+                return XCTFail("\(signature): \(b.prefix(300))")
+            }
+            XCTAssertLessThan(gen.lowerBound, guardAt.lowerBound)
+            XCTAssertLessThan(guardAt.lowerBound, present.lowerBound)
+            XCTAssertTrue(b[guardAt.upperBound...].prefix(260).contains("self.resolve(id: id, text: \"cancelled\", error: nil)"), signature)
+        }
+        // the export's file is written only after the check, so a refused one leaves none behind
+        let export = body(src, "    private func presentTextExport(id: String, text: String, label: String) {")
+        if let check = export.range(of: "gen == self.backgroundGen"), let write = export.range(of: "TextExport.write(") {
+            XCTAssertLessThan(check.lowerBound, write.lowerBound)
+        } else { XCTFail("no check or write") }
+    }
+
+    /// LOCK-H2/H3b: going to the background takes the paste button away, and a check in flight places none.
+    func testThePasteButtonGoesWithTheBackgroundAndALateCheckPlacesNone() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        let close = body(src, "    func closeForBackground() {")
+        XCTAssertTrue(close.contains("pasteGen += 1") && close.contains("pasteHost?.removeFromSuperview()") && close.contains("pasteHost = nil"))
+        let start = body(src, "    private func startPasteControl(id: String, body: [String: Any]) {")
+        guard let gen = start.range(of: "let gen = pasteGen\n        PasteAffordance.check("),
+              let check = start.range(of: "guard gen == self.pasteGen else {"),
+              let place = start.range(of: "self.placePasteControl(") else { return XCTFail(String(start.suffix(800))) }
+        XCTAssertLessThan(gen.lowerBound, check.lowerBound)
+        XCTAssertLessThan(check.lowerBound, place.lowerBound)
+    }
 }
