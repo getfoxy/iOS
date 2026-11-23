@@ -630,13 +630,16 @@
     };
     var until = wait();
     var every = Number(FoxyWallet._swapPollMs) > 0 ? Number(FoxyWallet._swapPollMs) : 2000;
+    /* Claimed with the swap's own wallet, at the mint the invoice is from: the person may have moved to another mint inside
+     * the half minute, and a claim with the connected wallet then went there, was refused and waited for the sweep (SWP-M3). */
+    var own = tw ? { w: tw } : undefined;
     var ask = function () {
       if (!routeOpen()) return Promise.resolve(false);
       var w = tw ? onCircuit(tw, 'quote:' + quoteId) : null;
       if (!w) return Promise.resolve(false);
       return withTimeout(w.checkMintQuoteBolt11(quoteId), 20000, 'the swap’s invoice').then(function (st) {
         var s = String((st && st.state) || '').toUpperCase();
-        if (s === 'PAID') return FoxyWallet.claim(quoteId).then(function () { return true; });
+        if (s === 'PAID') return FoxyWallet.claim(quoteId, own).then(function () { return true; });
         if (s === 'ISSUED') return FoxyWallet.recoverIssued(quoteId).then(function () { return !quoteRecord(quoteId); });
         return null;
       }).then(function (done) {
@@ -652,7 +655,7 @@
     };
     if (!paidHere) return ask();
     if (!routeOpen()) return Promise.resolve(false);
-    return FoxyWallet.claim(quoteId).then(function () { return true; }, function (e) {
+    return FoxyWallet.claim(quoteId, own).then(function () { return true; }, function (e) {
       if (quoteNotPaidYet(e)) {
         console.log('[foxy] swap: the mint has not marked its invoice paid yet (' + FoxyWallet.reason(e) + ') — asking until it has');
         // the half minute starts now: a slow refusal over Tor does not eat into it
@@ -1026,8 +1029,8 @@
    * own FROM row, comes off the pile every later claim in that unit saw.
    * Those claims counted this payment's money as not theirs, and with it
    * gone that share is smaller by as much. Earlier claims never counted it
-   * and are left alone, and so are claims of the other unit, whose pile it
-   * never was. A record whose swap is not found is left alone too: the
+   * and are left alone, and so are claims of the other unit, or at another
+   * mint, whose pile it never was. A record whose swap is not found is left alone too: the
    * share then stays larger, and a later payment swaps less, never more. */
   function convertSpent(rec) {
     var u = convertUnits(rec).from;
@@ -1041,6 +1044,8 @@
     converts().forEach(function (r) {
       if (r.id === rec.id || !(Number(r.seq) > Number(rec.seq)) || typeof r.pileAt !== 'number') return;
       if (convertUnits(r).from !== u) return;
+      // a pile is one mint's: a swap at one mint never made another mint's pile smaller (SWP-H5)
+      if (canonicalMint(String(r.mint || '')) !== canonicalMint(String(rec.mint || ''))) return;
       if (['claimed', 'quoting', 'swapping'].indexOf(r.state) < 0) return;
       r.pileAt = Math.max(0, r.pileAt - n);
       putConvert(r);

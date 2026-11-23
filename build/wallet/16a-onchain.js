@@ -958,12 +958,14 @@
          * melt whose answer was lost. Restored from the counters its outputs were made at (`outputs`, written as cashu-ts
          * reserved them), as a Lightning melt's lost change is (`recoverMeltChange`), and only what the mint calls UNSPENT
          * and nothing here holds. A card's goes into a hold of its own for the card, never this phone's pile, and the
-         * caller owes it to the card (`cardOutsLeft`); this phone's goes back to its pile. A restore that fails where the
-         * mint says it signed change leaves the record as it is, for the next follow: dropped, the counters were the only
-         * note of where it is. */
+         * caller owes it to the card (`cardOutsLeft`); this phone's goes back to its pile. A restore that fails leaves the
+         * record as it is, for the next follow: dropped, the counters were the only note of where it is. */
         var restoring = state === 'PAID' && (hit.outputs || []).length
           ? recoverMeltChange(w, hit.outputs, hit.mint || at).catch(function (e) {
-            if (((q && q.change) || []).length) throw e;
+            /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
+             * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
+             * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give. */
+            if (((q && q.change) || []).length || !mintRefused(e)) throw e;
             return [];
           })
           : Promise.resolve([]);

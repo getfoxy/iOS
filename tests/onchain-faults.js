@@ -1762,6 +1762,36 @@ async function payTwice() {
     String(p.pile()));
 }
 
+/* ---- the change of a confirmed payout, its restore failing (ONC-H1) ------
+ *
+ * A melt whose answer was lost confirms with no change in the mint's answer. The
+ * change is rebuilt from the counters its outputs were made at (NUT-09). A
+ * restore that fails on that pass (a 5xx, a dropped circuit) was read as "no
+ * change": the counters were cleared and the unused reserve booked as fee. It
+ * now leaves the record for the next follow, which finds it; only a mint that
+ * refuses the restore outright (a 4xx) is read as having nothing to give.
+ */
+async function changeRestoreFails() {
+  const p = await page({ splitFee: 0 });
+  const plan = planFor(p.m, 50000, 1000);
+  p.reset(60000);
+  p.m.meltThrows = 'the mint did not answer within 60s.';
+  try { await p.W.onchainPay(plan, 0); } catch (e) {}
+  const list = p.read(K.out, '[]');
+  list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+  p.storage.setItem(K.out, JSON.stringify(list));
+  p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+  p.m.restoreThrows = '503 Service Unavailable';
+  const first = await p.W.onchainFollow('oc-melt-1');
+  check('ONC-H1: a confirmed payout whose change cannot be restored on this pass stays followed',
+    first.state === 'PENDING' && ((p.out('oc-melt-1') || {}).outputs || []).length === 1, JSON.stringify({ first, out: p.out('oc-melt-1') }));
+  p.m.restoreThrows = null;
+  p.m.restorable = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4, proofs: [proof(512), proof(256)] }];
+  const second = await p.W.onchainFollow('oc-melt-1');
+  check('ONC-H1: and the next follow brings the change back',
+    second.state === 'PAID' && p.pile() === 9000 + 768 && twice(p).length === 0, JSON.stringify({ second, pile: p.pile() }));
+}
+
 async function run() {
   /* Each scenario races a five-second clock. Nothing here does real work, so a
    * scenario that takes longer is not slow, it is stuck — and a stuck suite
@@ -1780,6 +1810,7 @@ async function run() {
     ['one quote paid twice', payTwice],
     ['a payout the mint cannot settle', stuckPayout],
     ['a quote paid at the mint that made it', quotedElsewhere],
+    ['a confirmed payout whose change restore fails', changeRestoreFails],
   ]) {
     await within(5, name, scenario);
   }
