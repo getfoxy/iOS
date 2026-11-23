@@ -969,8 +969,16 @@
           return 'kept';
         });
       }
+      /* At the mint the phone is on: its keys read again, once, and the payment read again. A mint that made a new
+       * keyset since the phone last read them had every cashier's payment refused here (red team 2026-11-22, P2-M11). */
+      if (here && !loaded && routeOpen() && !claimAway) {
+        var uw = (unitOf(unit) || 'sat') !== 'sat' ? unitWalletNow(unit) : null;
+        return keysReadAgain(mint).then(function () {
+          return uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null;
+        }).then(function () { return tillArriveOne(passId, body, true); });
+      }
       if (!kw || !loaded) {
-        if (here) return refuse('its pieces are not of ' + hostOf(mint) + '’s keysets');
+        if (here && loaded) return refuse('its pieces are not of ' + hostOf(mint) + '’s keysets');
         try { tillInboxKeep(id, j, text); }
         catch (e) { return refuse('this phone has no keys for it on file, and it could not be written down (' + ((e && e.message) || e) + ')'); }
         console.log('[foxy] till: a payment from a cashier is kept until the keys of ' + hostOf(mint) + ' can be had');

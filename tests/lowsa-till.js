@@ -57,6 +57,12 @@ function liftAuto(text, names, deps) {
   const body = 'with (scope) {\n' + names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};\n}';
   return new Function('scope', body)(scope);
 }
+/* The one-line `var NAME = …;` constants of a wallet file whose names start with `prefix`, as an object. */
+function consts(text, prefix) {
+  const lines = text.split('\n').filter((l) => new RegExp('^  var ' + prefix + '[A-Z_]* = .*;$').test(l));
+  const names = lines.map((l) => l.match(/var ([A-Z_]+)/)[1]);
+  return new Function(lines.join('\n') + '\nreturn {' + names.join(',') + '};')();
+}
 const W = {};
 const wallet = (f) => W[f] || (W[f] = read('build/wallet/' + f));
 const app = (f) => read('build/app/' + f);
@@ -137,6 +143,35 @@ test('DEP-T8 part 1', () => {
   ok(!carryBad.threw && carryBad.store['k.jobs'].length === 1 && carryBad.store['k.sales'][0] === 'h1', 'DEP-T8 the carry refused: the jobs stand and the sale is marked once');
   const good = run('');
   ok(good.store['k.jobs'].length === 1 && good.store['k.sales'][0] === 'h1' && good.amended[0] === 'h1', 'DEP-T8 the usual road: one job, the sale marked');
+});
+
+/* ---- P2-M11: a cashier's payment on a keyset the phone has not read yet, at the mint it is on ------------------- */
+/* tillArriveOne lifted, its world stubbed: one cashier code (an old one, with no sale keys), at the phone's own mint. */
+function arriveWorld(o) {
+  const calls = { reread: 0, kept: 0, taken: 0, mintLoad: [] };
+  let fresh = false;
+  const pass = Object.assign({ id: 'abcdef0123456789', lock: '02' + 'b'.repeat(64), exp: Math.floor(Date.now() / 1000) + 3600, mint: 'https://m.test', unit: 'sat' }, o && o.pass);
+  const deps = Object.assign({}, consts(wallet('08d-till.js'), 'TILL_'), {
+    tillPassById: (id) => (id === pass.id ? pass : null), canonicalMint: (m) => String(m || '').replace(/\/+$/, ''),
+    tillHasMint: () => true, unitOf: (u) => u, tillTakesUnit: () => true, repeatedProof: () => false, satsOf: (x) => Number(x) || 0,
+    onlyLockedTo: () => true, tillKeysAt: () => ({}), keysetsOf: () => ({}), keysetUnit: () => (fresh ? 'sat' : undefined),
+    wallet: {}, mintUrl: (o && o.here) || 'https://m.test', routeOpen: () => true, claimAway: false, hostOf: (m) => m,
+    keysReadAgain: () => { calls.reread += 1; fresh = true; return Promise.resolve(true); },
+    tillMintLoad: (m, again) => { calls.mintLoad.push([m, again]); fresh = true; return Promise.resolve(); },
+    unitWalletNow: () => null, tillInboxKeep: () => { calls.kept += 1; }, tillInboxDrop: () => {}, tillInboxKey: (id) => id,
+    dleqAudit: () => ({ invalid: 0 }), mintSigned: () => true, tillSeenList: () => [], encodeToken: () => 'cashuB',
+    tillSeenAdd: () => {}, tillSaleRec: () => ({}), tillSaleFiled: () => {},
+    FoxyWallet: { receiveToken: () => { calls.taken += 1; return Promise.resolve({ hash: 'h' }); } },
+    console: { log() {}, warn() {}, error() {} },
+  }, o && o.deps);
+  const T = liftAuto(wallet('08d-till.js'), ['tillArriveOne'], deps);
+  const body = { mint: 'https://m.test', unit: 'sat', proofs: [{ id: '00new', amount: 8, secret: 's1', C: 'c' }] };
+  return { T, calls, pass, body };
+}
+test('P2-M11', async () => {
+  const w = arriveWorld();
+  const got = await w.T.tillArriveOne(w.pass.id, JSON.stringify(w.body));
+  ok(got === 'taken' && w.calls.reread === 1, 'P2-M11 a new keyset at the phone’s own mint: its keys read again once, and the payment taken', JSON.stringify([got, w.calls]));
 });
 
 (async () => {
