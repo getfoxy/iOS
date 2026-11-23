@@ -244,6 +244,23 @@ test('POS-H10 part 2', async () => {
   ok(paid.length === 4 && paid[3].unit === 'sat', 'POS-H10 the last try failed (the record says failed): the tip goes in sats', JSON.stringify(paid));
 });
 
+/* ---- L1 (review 2026-11-23): what a locking swap leaves over is put in this phone's pile, never dropped ---------- */
+test('POS-H1 L1', async () => {
+  const added = [];
+  const pub = '02' + 'ab'.repeat(32);
+  const locked = [{ amount: 8, secret: '["P2PK",{"data":"' + pub + '"}]' }];
+  const T = liftAuto(wallet('08d-till.js'), ['tillRelock'], {
+    onlyLockedTo: (pr, k) => String(pr.secret).indexOf(k) >= 0, quoteRecord: () => null, swapFeeFor: () => 2,
+    sumProofs: (l) => (l || []).reduce((n, p) => n + p.amount, 0), watchLockedOutputs: () => () => {}, mintOf: () => 'https://m.test',
+    addProofs: (l, url, w, unit) => added.push({ n: l.length, url, unit }), console: { log() {}, warn() {}, error() {} },
+  });
+  const w = { send: () => Promise.resolve({ send: locked, keep: [{ amount: 1, secret: 'k1' }] }) };
+  const fresh = [{ amount: 8, secret: 'a' }, { amount: 2, secret: 'b' }];
+  const got = await T.tillRelock(w, { lockPub: pub }, 'q1', fresh, 'usd').then((x) => x, (e) => 'refused: ' + e.message);
+  ok(Array.isArray(got) && got === locked && added.length === 1 && added[0].n === 1 && added[0].url === 'https://m.test' && added[0].unit === 'usd',
+    'POS-H1 L1 what a locking swap leaves over, unlocked, goes into this phone’s pile in the sale’s unit', JSON.stringify([got, added]));
+});
+
 /* ---- POS-H9: a tip on a request asked in dollars, and the code for the amount before a tip ---------------------- */
 test('POS-H9', () => {
   const T = new Function('return class { ' + methodSrc(app('26p-till-tips.js'), 'tillTipOpt') + methodSrc(app('26p-till-tips.js'), 'tillTipPartOf') + ' }')();

@@ -2009,7 +2009,7 @@
      * its secrets, so it is swapped at the mint into ecash locked to the sale's key (`tillRelock`) and goes as any other. */
     if (!fresh.every(function (pr) { return onlyLockedTo(pr, entry.lockPub); })) {
       console.error('[foxy] till: the mint signed an invoice’s ecash that is not all locked to the keeper; locking it now');
-      return tillRelock(w, entry, quoteId, fresh).then(function (locked) {
+      return tillRelock(w, entry, quoteId, fresh, unit).then(function (locked) {
         return tillQuoteLanded(w, entry, quoteId, unit, locked, drop);
       });
     }
@@ -2043,7 +2043,7 @@
    * request leaves (`tillRelocked`), as a claim's are (`tillMintLocked`), and a lost answer is rebuilt from them. A swap
    * that went before and cannot be rebuilt is made again only while the unlocked pieces are still unspent. Ecash locked
    * to some other key or way cannot be swapped by this phone: refused, its record kept. Resolves the locked proofs. */
-  function tillRelock(w, entry, quoteId, fresh) {
+  function tillRelock(w, entry, quoteId, fresh, unit) {
     var pub = String(entry.lockPub || '').toLowerCase();
     var lockedAll = function (ps) {
       return Array.isArray(ps) && ps.length > 0 && ps.every(function (pr) { return onlyLockedTo(pr, pub); });
@@ -2071,8 +2071,14 @@
       } catch (e) { asked = Promise.reject(e); }
       asked.then(stop, stop);
       return asked.then(function (split) {
+        /* Over, unlocked (the mint's fee less than was set aside): this phone's own ecash, into its pile as any swap's
+         * change, never dropped (review 2026-11-23, L1). A pile that cannot be written does not stop the sale. */
         var keep = (split && split.keep) || [];
-        if (keep.length) console.warn('[foxy] till: locking an invoice’s ecash left ' + sumProofs(keep) + ' over, not locked');
+        if (keep.length) {
+          try { addProofs(keep, mintOf(w), w, unit || 'sat'); }
+          catch (eKeep) { console.error('[foxy] till: what was over from locking an invoice’s ecash could not be written:', (eKeep && eKeep.message) || eKeep); }
+          console.warn('[foxy] till: locking an invoice’s ecash left ' + sumProofs(keep) + ' over, kept in this phone’s balance');
+        }
         if (!lockedAll(split && split.send)) throw new Error('The mint did not lock this payment to the keeper. Its record is kept on this phone.');
         console.log('[foxy] till: an invoice’s unlocked ecash was locked to the keeper');
         return split.send;
