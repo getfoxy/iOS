@@ -44,7 +44,12 @@
       return;
     }
     this.stopReceive();
-    this.setState({ invoice: '', invoiceHash: '', invoiceErr: '' });
+    /* The code for the amount before goes now, not once Tor has said it is quiet: its run is over (`_invoiceRun`), so a
+     * late answer or renewal of it never comes back on screen, and its amount (`recvAmount`) goes, so the Cashu request
+     * and a tap meanwhile ask what is on screen now. A tip added was charged as the amount before it (red team 2026-11-22,
+     * POS-H9). */
+    this._invoiceRun = (this._invoiceRun || 0) + 1;
+    this.setState({ invoice: '', invoiceHash: '', invoiceErr: '', recvAmount: null, recvExpiresAt: null });
     if (!W || !W.connected) { this.setState({ invoiceErr: 'No wallet connected.' }); return; }
     /* An invoice being made at the mint the phone is on, from here to the mint's answer (`_invMaking`): the trip home
      * waits for it (`homeWaitsFor`). The hold began only once the mint had answered (`_watching`), so the trip's
@@ -120,7 +125,7 @@
     const kept = why === 'receive' && this.recvPicked(inUsd ? 'usd' : 'sat');
     // `ways` is { onion, nostr }, either of which may be missing
     // the part that is a tip, on a cashier's code that offers tips (26p-till-tips.js `tillTipOpt`)
-    const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats)) : {};
+    const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats), inUsd ? 0 : cents) : {};
     const make = ways => {
       const text = inUsd
         ? W.paymentRequest(Math.round(Number(sats) || 0), Object.assign({ deliverTo: ways, purpose: why, unit: 'usd', kept: kept }, tillOpts, tipOpt))
@@ -294,7 +299,7 @@
     const tillMints = this.tillMintsNow ? this.tillMintsNow() : [];
     const opts = Object.assign({ purpose: tillLock ? 'till' : 'receive', kept: true, twin: String(first) },
       other === 'usd' ? { unit: 'usd' } : (usd > 0 ? { usd: usd } : {}),
-      tillLock ? { lockPub: tillLock } : {}, tillMints.length ? { mints: tillMints } : {}, this.tillTipOpt ? this.tillTipOpt(n) : {});
+      tillLock ? { lockPub: tillLock } : {}, tillMints.length ? { mints: tillMints } : {}, this.tillTipOpt ? this.tillTipOpt(n, usd) : {});
     const text = W.paymentRequest(n, opts);
     if (!text) return '';
     this._creqs[key] = { text: text };

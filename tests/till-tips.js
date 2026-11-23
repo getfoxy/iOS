@@ -335,6 +335,12 @@ async function run() {
   const inv = await C.W.invoice(70, '', { lockPub: pass.lock, tillTip: 20 });
   const quote = (C.store('foxy.cashu.quotes', []) || []).find((q) => q.quote === inv.hash) || {};
   ok(quote.tillTip === 20 && quote.tillPass === pass.id, 'an invoice’s tip is on its quote’s record', JSON.stringify({ t: quote.tillTip }));
+  // POS-H9: a request asked in dollars with no route keeps its tip, put into the sats it asks at the phone's price
+  C.W._rate = 100000; C.W._rateAt = Date.now();
+  const offReq = C.W.decodeRequest(C.W.paymentRequest(0, { usd: 1000, lockPub: pass.lock, purpose: 'till', tillTipCents: 200 })) || {};
+  const offOpen = C.store('foxy.req.open', {})[offReq.id] || {};
+  ok(offOpen.tillUsd === 1000 && offOpen.tillTip > 0 && offOpen.tillTip === Math.floor(Number(offReq.amount) * 200 / 1000),
+    'a request in dollars with no route keeps its $2 tip, as so many of the sats it asks (POS-H9)', JSON.stringify({ usd: offOpen.tillUsd, tip: offOpen.tillTip, amount: offReq.amount }));
 
   relay = [];
   const pay = await P.W.sendToken(60, { unit: 'sat', lockTo: req.lockTo });

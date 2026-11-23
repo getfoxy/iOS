@@ -196,6 +196,28 @@ test('POS-H10', () => {
   ok(kept.refused && jobs.length === 0, 'POS-H10 a sale whose sats were kept as sats takes no dollar tip');
 });
 
+/* ---- POS-H9: a tip on a request asked in dollars, and the code for the amount before a tip ---------------------- */
+test('POS-H9', () => {
+  const T = new Function('return class { ' + methodSrc(app('26p-till-tips.js'), 'tillTipOpt') + methodSrc(app('26p-till-tips.js'), 'tillTipPartOf') + ' }')();
+  const a = new T();
+  a.tillRole = () => 'cashier';
+  a.tillTipNow = () => ({ num: 200, den: 1000 });
+  const o = a.tillTipOpt(0, 1000);
+  ok(o.tillTipCents === 200, 'POS-H9 a cashier’s request in dollars with no sats names its tip in cents', JSON.stringify(o));
+  const rr = methodSrc(app('12-receive.js'), 'railRequest');
+  ok(/this\.tillTipOpt\(inUsd \? [^;]*, inUsd \? 0 : cents\)/.test(rr), 'POS-H9 railRequest hands the dollars to tillTipOpt');
+  // openReceive: the code before is over at once, not once Tor is quiet
+  const R = new Function('return class { ' + methodSrc(app('12-receive.js'), 'openReceive') + ' }')();
+  const r = new R();
+  r.state = { screen: 'confirm', recvAmount: 500, recvExpiresAt: 1 };
+  r.setState = function (x) { this.state = Object.assign({}, this.state, x); };
+  r.stopReceive = () => {};
+  r._invoiceRun = 4;
+  global.window = { FoxyWallet: { connected: true }, FoxyGate: { quiet: () => new Promise(() => {}) } };
+  r.openReceive();
+  ok(r._invoiceRun === 5 && r.state.recvAmount == null, 'POS-H9 a new code asked: the old one’s run is over and its amount gone before Tor is asked', JSON.stringify([r._invoiceRun, r.state.recvAmount]));
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

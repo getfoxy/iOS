@@ -461,8 +461,14 @@
   }
 
   // a cashier's request or invoice: the tip part named for the wallet to tell the keeper (`tillTip`), {} otherwise
-  tillTipOpt(n) {
+  /* `cents`, for a request asked in dollars with no sats (no route, `dollarsOnly`): its tip in cents, which the wallet puts
+   * into the sats it asks at its price (`tillTipCents`). It was dropped (red team 2026-11-22, POS-H9). */
+  tillTipOpt(n, cents) {
     if (!(this.tillRole && this.tillRole() === 'cashier')) return {};
+    if (!(Number(n) > 0) && Number(cents) > 0) {
+      const c = this.tillTipPartOf(cents);
+      return c > 0 ? { tillTipCents: c } : {};
+    }
     const k = this.tillTipPartOf(n);
     return k > 0 ? { tillTip: k } : {};
   }

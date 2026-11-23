@@ -1037,6 +1037,10 @@
               return '';
             }
             n = tillPriced.sats;
+            /* Its tip, typed in dollars as the sale was (`o.tillTipCents`): the same part of the sats asked. It was
+             * dropped, and the whole tip stayed with the keeper (red team 2026-11-22, POS-H9). */
+            var tipCents = Math.round(Number(o.tillTipCents) || 0);
+            if (tipCents > 0 && !(Number(o.tillTip) > 0)) o = Object.assign({}, o, { tillTip: Math.floor(n * Math.min(tipCents, Number(o.usd)) / Number(o.usd)) });
           }
           /* Locked to a key of this request's own, the code's key moved by a nonce (08d-till.js `tillSaleKey`), never to
            * the code's key itself: a payment to it is good at this request alone, on this till alone. */
