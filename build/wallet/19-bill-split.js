@@ -806,6 +806,19 @@
         var dw = unit === 'sat' ? wallet : (unitWalletNow(unit) || wallet);
         var inUnit = function (n) { return { sats: unit === 'sat' ? n : 0, unit: unit, amount: n }; };
         var said = function (n) { return unit === 'sat' ? n + ' sats' : moneyWords(n, unit); };
+        /* What it is worth here: net of the fee the mint keeps when its pieces are swapped in, by the keysets on file,
+         * as a payment over the air is counted (`readPayment`). It was the gross, with no limit on pieces: at a mint that
+         * charges per piece, a token of many small pieces was counted at its face and netted far less, or nothing, on
+         * the next connect (red team 2026-11-22, TAP-H10). More pieces than the mint takes in one swap could never be
+         * swapped in at all. */
+        if ((tok.proofs || []).length > mintArrayCap(dw)) {
+          throw new Error('That token has more pieces than ' + hostOf(tok.mint || mintUrl || '') + ' takes at once, so it was not taken. It is still theirs.');
+        }
+        var inFee = swapFeeFor(dw, tok.proofs || []);
+        var net = Math.round(Number(tok.amount) || 0) - inFee;
+        if (!(net > 0)) {
+          throw new Error('That token is worth nothing after ' + hostOf(tok.mint || mintUrl || '') + '\u2019s fee, so it was not taken. It is still theirs.');
+        }
         var mine = key ? FoxyWallet._lockPubOf(key) : '';
         var oursAlone = !!mine && !!locked.length && locked.length === tok.proofs.length
           && tok.proofs.every(function (pr) { return onlyLockedTo(pr, mine); });
@@ -856,24 +869,24 @@
            * before the person is asked: a token names no payer, so it is
            * counted with every other payment that names none. Refused, it is
            * still theirs. */
-          var capNo = tillRefusal(tok.amount, unit, '', false);
+          var capNo = tillRefusal(net, unit, '', false);
           if (capNo) throw new Error(capNo);
-          // the HIGH RISK card is asked in the token's unit: `amount` and `unit`, `sats` only for sats
-          return Promise.resolve(ask(Object.assign(inUnit(tok.amount), { id: fp, purpose: 'scan', scanned: true })))
+          // the HIGH RISK card is asked in the token's unit: `amount` and `unit`, `sats` only for sats; net of the fee
+          return Promise.resolve(ask(Object.assign(inUnit(net), { id: fp, purpose: 'scan', scanned: true })))
             .then(function (yes) {
               if (yes !== true) {
                 throw new Error('This phone is offline and that ecash was not taken. It is still theirs.');
               }
-              keepUnclaimed(fp, FoxyWallet.unwrap(text), tok.amount, true, false, unit, { payer: '' });
+              keepUnclaimed(fp, FoxyWallet.unwrap(text), net, true, false, unit, { payer: '' });
               logTx(unitRow(unit, {
-                dir: 'in', sats: tok.amount, feeSats: 0, settled: false, state: 'pending',
+                dir: 'in', sats: net, feeSats: inFee, settled: false, state: 'pending',
                 trusted: true, memo: 'ecash, offline', hash: 'req-' + fp,
                 // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
                 fp: FoxyWallet.piecesFingerprint(tok.proofs),
               }));
-              console.log('[foxy] offline: ' + said(tok.amount) + ' of plain ecash taken on trust,'
+              console.log('[foxy] offline: ' + said(net) + ' of plain ecash taken on trust,'
                 + ' to be swapped in when there is a route');
-              return Object.assign(inUnit(tok.amount), { host: hostOf(mintUrl || ''),
+              return Object.assign(inUnit(net), { host: hostOf(mintUrl || ''),
                        hash: 'req-' + fp, switched: false, kept: true, trusted: true });
             });
         }
@@ -933,10 +946,11 @@
         }
         /* And for no less than the request asked (its row's `amount`, in its unit): a payer who paid [price, 1] online
          * could show [price] again here (TAP-C2). A row with no amount (any amount, or change) asks none. */
+        // (net of the mint's fee, as `readPayment` counts one over the air: TAP-H10)
         var rowWants = Math.round(satsOf((lockKeys()[row] || {}).amount) || 0);
-        if (rowWants > 0 && tok.amount < rowWants) {
-          throw new Error(unit === 'sat' ? 'That payment would be ' + tok.amount + ' sats; the request is for ' + rowWants + '.'
-            : 'That payment would be ' + moneyWords(tok.amount, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
+        if (rowWants > 0 && net < rowWants) {
+          throw new Error(unit === 'sat' ? 'That payment would be ' + net + ' sats; the request is for ' + rowWants + '.'
+            : 'That payment would be ' + moneyWords(net, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
         }
         var id = 'scan-' + FoxyWallet.piecesFingerprint(tok.proofs);
         var before = lockTaken(row);
@@ -961,7 +975,7 @@
         /* Locked to this phone, so already this phone's: taken whatever the till
          * caps say (refusing it would only strand it), and counted toward them,
          * as a payment that names no payer. */
-        keepUnclaimed(id, FoxyWallet.unwrap(text), tok.amount, false, false, unit, { payer: '' });
+        keepUnclaimed(id, FoxyWallet.unwrap(text), net, false, false, unit, { payer: '' });
         markLockTaken(row, id);
         /* Received, not pending. It is locked to this phone alone: nobody else
          * can spend it and the giver cannot take it back, which is the whole of
@@ -971,14 +985,14 @@
          * money that was as final as money gets. The swap
          * on the next connect is bookkeeping and finishes this same entry. */
         logTx(unitRow(unit, {
-          dir: 'in', sats: tok.amount, feeSats: 0, settled: true, state: 'success',
+          dir: 'in', sats: net, feeSats: inFee, settled: true, state: 'success',
           memo: 'ecash', hash: 'req-' + id,
           // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
           fp: FoxyWallet.piecesFingerprint(tok.proofs),
         }));
-        console.log('[foxy] offline: ' + said(tok.amount) + ' locked to this phone kept,'
+        console.log('[foxy] offline: ' + said(net) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
-        return Object.assign(inUnit(tok.amount), { host: hostOf(at || mintUrl || ''),
+        return Object.assign(inUnit(net), { host: hostOf(at || mintUrl || ''),
                  hash: 'req-' + id, switched: false, kept: true });
       });
 
