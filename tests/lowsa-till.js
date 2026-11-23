@@ -355,6 +355,14 @@ test('POS-H8', async () => {
   ok(w.calls.mintLoad.length === 1 && w.calls.kept === 1, 'POS-H8 two forged deliveries in a minute: the mint is asked once, the second kept unchecked', JSON.stringify(w.calls));
 });
 
+/* ---- POS-L1: a till invoice claimed late, at another mint, is not raised as PAYMENT RECEIVED --------------------- */
+test('POS-L1', () => {
+  const r15 = wallet('15-receiving.js');
+  const at = r15.indexOf('var said = function (got, more)');
+  ok(at > 0 && /entry\.lockPub \? \{ till: true \} : \{\}/.test(r15.slice(at, at + 1500)), 'POS-L1 a till invoice’s claim says it is the till’s');
+  ok(app('06-wallet-boot-and-restore.js').indexOf('c.away && c.awayAt && !(c.till && !this.state.till) &&') > 0, 'POS-L1 and the page raises no PAYMENT RECEIVED for it outside the till');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
