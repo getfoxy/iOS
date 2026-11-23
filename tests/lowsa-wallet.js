@@ -126,6 +126,24 @@ test('STR-H9', () => {
     && /releaseHeld\(rec\.id, true\);\s*\n\s*dropSwap\(rec\.id\);/.test(lost), 'STR-H9 the three sites put the pieces back first');
 });
 
+/* ---- STR-H10 / POS-H1 part 2: the archive cap never drops a cashier invoice's locked outputs ------------------------- */
+test('STR-H10', () => {
+  const f = liftAuto(wallet('08c-units.js'), ['archiveHolds'], { awayDown: {}, canonicalMint: String });
+  ok(f.archiveHolds({ quote: 'q', state: 'UNPAID', tillLocked: [{ B_: 'x' }] }) === true, 'STR-H10 a record holding tillLocked outputs is held');
+  ok(f.archiveHolds({ quote: 'q', state: 'UNPAID' }) === false, 'STR-H10 a plain unpaid one is not');
+});
+
+/* ---- STR-M4: a crossing's claim asks for store room first; a dollar carry's entry goes back in cents ----------------- */
+test('STR-M4', () => {
+  ok(/claimQuote: function[\s\S]{0,600}roomFor\('mint'\);[\s\S]{0,80}\} catch \(e\) \{ return Promise\.reject\(e\); \}/.test(wallet('12-reading-and-price.js')),
+    'STR-M4 claimQuote asks roomFor(\'mint\') before anything leaves');
+  ok(/amendTx\(job\.hash, amountFields\(job\.unit, Number\(job\.was\) \|\| 0,/.test(wallet('04-lost-answers.js')) && !/amendTx\(job\.hash, \{ sats: Number\(job\.was\)/.test(wallet('04-lost-answers.js')),
+    'STR-M4 a carry put back writes its figure in the job’s own unit');
+  const f = liftAuto(wallet('08c-units.js'), ['amountFields'], { unitOf: (u) => u || 'sat' });
+  const usd = f.amountFields('usd', 350, { changeSats: 0 });
+  ok(usd.amount === 350 && usd.sats === undefined, 'STR-M4 in dollars it is `amount`, cents', JSON.stringify(usd));
+});
+
 //@@CASES@@
 
 (async () => {

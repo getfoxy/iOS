@@ -565,6 +565,8 @@
     if (!e) return false;
     if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED') return true;
     if (e.outputs && e.outputs.length) return true;
+    // a cashier's invoice whose outputs are locked to the keeper at random (`tillQuoteNote`): this record is their only copy (STR-H10, POS-H1)
+    if (e.tillLocked && e.tillLocked.length) return true;
     return !!e.mint && (awayDown[canonicalMint(String(e.mint))] || 0) > Date.now();
   }
   function archiveCapped(list) {
