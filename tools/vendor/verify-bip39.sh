@@ -144,8 +144,8 @@ if [ "$FROM_SOURCE" = "1" ]; then
   ' "$WORK/build/meta.json" > "$WORK/inputs.txt" || bad "esbuild read a file outside node_modules/@scope/pkg"
   while read -r pkg rels; do
     case "$pkg" in
-      @scure/bip39)  repo="https://github.com/paulmillr/scure-bip39.git";  tag="2.4.0"; pin="2c8cf46fb4da10ea715aa56fee846142a2c0fa80" ;;
-      @noble/hashes) repo="https://github.com/paulmillr/noble-hashes.git"; tag="2.4.0"; pin="663c2aeeffc308ac0cded59bd32f7c212adacfc2" ;;
+      @scure/bip39)  repo="https://github.com/paulmillr/scure-bip39.git";  tag="2.4.0"; commit="2c8cf46fb4da10ea715aa56fee846142a2c0fa80" ;;
+      @noble/hashes) repo="https://github.com/paulmillr/noble-hashes.git"; tag="2.4.0"; commit="663c2aeeffc308ac0cded59bd32f7c212adacfc2" ;;
       *) bad "$pkg is bundled but has no source recipe here"; continue ;;
     esac
     dir="$WORK/src-${pkg//\//-}"
@@ -153,7 +153,7 @@ if [ "$FROM_SOURCE" = "1" ]; then
     git clone -q --depth 1 --branch "$tag" "$repo" "$dir" </dev/null 2>/dev/null || { bad "$pkg: clone failed"; continue; }
     printf '        commit %s\n' "$(git -C "$dir" rev-parse HEAD)"
     # the tag is a name its owner can move: the commit it pointed at when this was checked is pinned (REL-M6)
-    [ "$(git -C "$dir" rev-parse HEAD)" = "$pin" ] || { bad "$pkg: tag $tag is $(git -C "$dir" rev-parse HEAD), expected $pin"; continue; }
+    if [ "$(git -C "$dir" rev-parse HEAD)" != "$commit" ]; then bad "$pkg: tag $tag is $(git -C "$dir" rev-parse HEAD), expected $commit"; continue; fi
     ( cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund </dev/null >/dev/null 2>&1 && CI=true npm run build </dev/null >/dev/null 2>&1 ) \
       || { bad "$pkg: build failed"; continue; }
     for rel in $rels; do
