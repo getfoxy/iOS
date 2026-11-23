@@ -47,12 +47,17 @@
   fcDropSend(key, sats, unit) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !key) return;
+    // (one send at a time: SEND FOR PICKUP pressed again while this one is on its way sends nothing more, red team P2-M14)
+    if (this._fcDropBusy) return;
+    this._fcDropBusy = true;
     W.cardDropSend(key, sats, { unit }).then((r) => {
+      this._fcDropBusy = false;
       this.fcLeaveAmount();
       this.toast(this.fcBoth(r.amount, r.unit) + ' sent for pickup. It goes on at the card’s next tap with its PIN.');
       if (this.haptic) this.haptic('success');
       this.setState({});
     }, (e) => {
+      this._fcDropBusy = false;
       const kind = String((e && e.card) || '');
       const words = kind === 'too-many' && e.most > 0
         ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'

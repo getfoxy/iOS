@@ -171,6 +171,29 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
        'gone and taken back: dropped; said spent by the mint, given up, or only gone: kept, with the card’s own pieces', JSON.stringify(['aa01', 'aa02', 'aa03', 'aa04', 'aa05'].map((n) => !!after[n])));
   });
 
+  /* ---- P2-M14: SEND FOR PICKUP and a drop-off's NEXT pressed twice send once ---------------------------------------------------- */
+  await section('m14', 'drop-off sends busy-guarded', async () => {
+    let sends = 0, done;
+    const W = { dropIdRefresh: () => Promise.resolve(), dropIdSend: () => { sends += 1; return new Promise((r) => { done = r; }); },
+      cardDropSend: () => { sends += 1; return new Promise((r) => { done = r; }); } };
+    const a = methods('26w-card-dropoff.js', ['dropToNext() {'], { window: { FoxyWallet: W } });
+    Object.assign(a, { _dropTo: { tag: 't', name: 'Gran' }, fcTyped: () => 500, toast: () => {}, fcLeaveAmount: () => {}, fcBoth: (n) => String(n), back: () => {}, blockedCard: () => {} });
+    a.dropToNext(); a.dropToNext();
+    await settle();
+    ok(sends === 1, 'NEXT pressed twice for a drop-off sends once', String(sends));
+    done({ amount: 500, unit: 'sat' }); await settle();
+    sends = 0;
+    const b = methods('26v-card-delivery.js', ['fcDropSend(key, sats, unit) {'], { window: { FoxyWallet: W } });
+    Object.assign(b, { fcW: () => W, toast: () => {}, fcLeaveAmount: () => {}, fcBoth: (n) => String(n), setState: () => {}, blockedCard: () => {} });
+    b.fcDropSend('k', 500, 'sat'); b.fcDropSend('k', 500, 'sat');
+    await settle();
+    ok(sends === 1, 'SEND FOR PICKUP pressed twice sends once', String(sends));
+    done({ amount: 500, unit: 'sat' }); await settle();
+    b.fcDropSend('k', 500, 'sat');
+    await settle();
+    ok(sends === 2, 'and once it is over, the next press sends', String(sends));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
