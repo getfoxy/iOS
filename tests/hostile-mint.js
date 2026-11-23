@@ -79,6 +79,8 @@ async function fund(c, at, sats, times) {
 let passed = 0;
 const failures = [];
 async function test(name, fn) {
+  // ONLY=<text>: just the cases whose name holds it
+  if (process.env.ONLY && name.indexOf(process.env.ONLY) < 0) return;
   try {
     const problem = await fn();
     if (problem) { failures.push(name); console.log('FAIL  ' + name + '\n      ' + problem); }
