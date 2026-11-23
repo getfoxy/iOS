@@ -187,8 +187,12 @@
               var onFile = load(K.quotes, []).concat(load(K.quotesOld, []))
                 .filter(function (e) { return e && e.quote === r.hash; })[0];
               var u = onFile && onFile.unclaimed;
+              /* The person paid: the mint says so. The share is ticked as paid, and the money is the invoice's card's to
+               * collect (paid, not collected, with TRY AGAIN): left unticked, the collecting screen said they still owed
+               * it (red team 2026-11-22, SPL-H3). The invoice's record stays, as a PAID one always does. */
               if (u && (u.gaveUp || u.badSignatures || u.refused >= 3)) {
-                console.log('[foxy] split: a share\u2019s invoice Foxy gave up claiming is left for its card');
+                console.log('[foxy] split: a share\u2019s invoice is paid and Foxy gave up claiming it: ticked, and left for its card');
+                mark(r);
                 return;
               }
               // paid and never claimed: the money is at the mint waiting

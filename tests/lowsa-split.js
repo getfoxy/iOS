@@ -134,8 +134,12 @@ async function h3() {
     ctx.mint().payQuote(inv.hash);
     const n = await W.splitReconcile();
     await settle();
-    ok(n === 0 && ctx.mint().quotes[inv.hash].state === 'PAID' && rowsOf(ctx)[0].paid === false,
-      'SPL-H3: a paid invoice Foxy gave up claiming is not claimed by the reconcile', 'marked ' + n + ', state ' + ctx.mint().quotes[inv.hash].state);
+    ok(ctx.mint().quotes[inv.hash].state === 'PAID',
+      'SPL-H3: a paid invoice Foxy gave up claiming is not claimed by the reconcile', 'state ' + ctx.mint().quotes[inv.hash].state);
+    const onFile = get(ctx, 'foxy.cashu.quotes', []).concat(get(ctx, 'foxy.cashu.quotes.old', [])).filter((x) => x && x.quote === inv.hash)[0];
+    ok(n === 1 && rowsOf(ctx)[0].paid === true && !!(onFile && onFile.unclaimed),
+      'SPL-H3: its share shows paid (not owed), and the invoice stays on file as paid and not collected',
+      'marked ' + n + ', row ' + JSON.stringify(rowsOf(ctx)[0] && rowsOf(ctx)[0].paid) + ', on file ' + JSON.stringify(onFile && onFile.unclaimed));
   }
   // a claim that fails is filed as paid and not collected
   {
