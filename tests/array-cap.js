@@ -94,6 +94,9 @@ function check(name, ok, detail) {
   const restore = fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', '13-restore.js'), 'utf8');
   check('the restore walk takes the smaller of its batch and the cap',
     /Math\.min\(FoxyWallet\.RESTORE_BATCH \|\| 100, mintArrayCap\(ww\)\)/.test(restore));
+  // STR-H4: the scan's state check over every proof found, in pieces, each with its own time
+  check('the restore\u2019s state check asks in pieces, each timed on its own',
+    /inChunks\(asked, mintArrayCap\(w\), function \(part\) \{\s*return withTimeout\(w\.checkProofsStates\(part\), 45000/.test(restore));
 
   console.log('\n' + (R.fail ? R.pass + ' passed, ' + R.fail + ' failed' : 'all ' + R.pass + ' array cap checks pass'));
   process.exit(R.fail ? 1 : 0);
