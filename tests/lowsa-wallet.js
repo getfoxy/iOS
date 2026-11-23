@@ -81,6 +81,26 @@ test('P2-M1', () => {
     && /p\.secret\.replace\(\/\^\\s\+\/, ''\)\.charAt\(0\) === '\['/.test(wallet('04-lost-answers.js')), 'P2-M1 the pile check and the token tidy trim too');
 });
 
+/* ---- P2-M13 / CRD-C2: a used place whose secret cannot be made does not shift the mint's answers onto other places ---- */
+test('P2-M13', async () => {
+  const noted = [], filed = [];
+  const card = { key: 'k'.repeat(64), record: { refundKey: 'R' } };
+  const f = liftAuto(wallet('08a-flashcard.js'), ['cardSpentAsk'], {
+    routeOpen: () => true, wallet: null, cardFullId: () => '',
+    cardSecretOf: (c, nonce) => { if (nonce === 'n1') throw new Error('no date key'); return 'sec-' + nonce; },
+    cardStatesAt: (m, proofs) => Promise.resolve(proofs.map((p) => (p.secret === 'sec-n2' ? 'UNSPENT' : 'SPENT'))),
+    cardSpentSaidNote: (k, ys) => noted.push(...ys), cardsOnFile: () => ({ [card.key]: { refundKey: 'R' } }),
+    cardFileUsed: (c, xs) => filed.push(...xs.map((x) => x.nonce)), console: { log() {}, warn() {} },
+  });
+  await f.cardSpentAsk(card, 'https://m.test', [
+    { y: 'y1', x: { nonce: 'n1', keyset: '00', amount: 1, C: 'c1', date: 1 } },
+    { y: 'y2', x: { nonce: 'n2', keyset: '00', amount: 2, C: 'c2', date: 1 } },
+    { y: 'y3', x: { nonce: 'n3', keyset: '00', amount: 4, C: 'c3', date: 1 } },
+  ]);
+  ok(filed.join() === 'n2' && noted.join() === 'y3', 'P2-M13 the unspent place is n2 and the spent one y3, not shifted by the place left out',
+    JSON.stringify({ filed, noted }));
+});
+
 //@@CASES@@
 
 (async () => {

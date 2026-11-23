@@ -7012,13 +7012,22 @@
   function cardSpentAsk(card, mint, asked) {
     if (!asked.length || !mint || !routeOpen()) return Promise.resolve();
     var w = wallet;
-    var proofs = asked.map(function (a) {
-      return { id: (w && cardFullId(w, a.x.keyset)) || a.x.keyset, amount: a.x.amount, C: a.x.C,
-               secret: (function () { try { return cardSecretOf(card, a.x.nonce, a.x.date); } catch (e) { return ''; } })() };
-    }).filter(function (pr) { return !!pr.secret; });
+    /* Each proof stays paired with the place it was made for. A place whose secret cannot be made here (its date keys unknown)
+     * is left out of the question, and the answers come back in the order of what was asked: read by the pairs, never by
+     * `asked`'s own index, or one left out moved every answer after it onto the wrong place (red team 2026-11-22, P2-M13). */
+    var pairs = asked.map(function (a) {
+      return { a: a, pr: { id: (w && cardFullId(w, a.x.keyset)) || a.x.keyset, amount: a.x.amount, C: a.x.C,
+               secret: (function () { try { return cardSecretOf(card, a.x.nonce, a.x.date); } catch (e) { return ''; } })() } };
+    }).filter(function (p) { return !!p.pr.secret; });
+    if (!pairs.length) return Promise.resolve();
+    var proofs = pairs.map(function (p) { return p.pr; });
     return cardStatesAt(mint, proofs, 'card:' + card.key.slice(-16), 30000, 'the mint\u2019s word on a card\u2019s used places').then(function (states) {
       var spent = [], live = [];
-      states.forEach(function (st, k) { if (st === 'SPENT') spent.push(asked[k].y); else if (st === 'UNSPENT') live.push(asked[k].x); });
+      states.forEach(function (st, k) {
+        var p = pairs[k];
+        if (!p) return;
+        if (st === 'SPENT') spent.push(p.a.y); else if (st === 'UNSPENT') live.push(p.a.x);
+      });
       cardSpentSaidNote(card.key, spent);
       if (live.length) {
         var row = cardsOnFile()[card.key];
