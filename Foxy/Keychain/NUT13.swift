@@ -75,7 +75,8 @@ enum NUT13 {
     /// copy and the derived bytes made here are.
     static func seed(mnemonic: String) throws -> Seed {
         let nfkd = mnemonic.decomposedStringWithCompatibilityMapping
-        let words = nfkd.split(separator: " ", omittingEmptySubsequences: false).count
+        // (by Unicode scalar, as @scure/bip39 splits: a space followed by a combining mark is one Character in Swift and still a space there; FSV-L2)
+        let words = nfkd.unicodeScalars.split(separator: " ", omittingEmptySubsequences: false).count
         guard [12, 15, 18, 21, 24].contains(words) else { throw Failure.badMnemonic }
         var password = Array(nfkd.utf8)
         let salt = Array("mnemonic".utf8)
@@ -246,6 +247,9 @@ enum NUT13 {
     /// compressed public key of k, which only libsecp256k1 computes.
     static func child(_ parent: ExtendedKey, _ index: UInt32, _ ctx: OpaquePointer,
                       publicKey point: [UInt8]? = nil) throws -> ExtendedKey {
+        /* Every buffer libsecp256k1 reads or writes here is 32 bytes (the key, the chain), or 33 (a point given): checked, so a
+         * shorter one is an error and never a read or write past its end (red team FSV-H3). */
+        guard parent.key.count == 32, parent.chain.count == 32, point == nil || point?.count == 33 else { throw Failure.invalidKey }
         // 37 bytes at most, reserved first, so no append moves the private key
         // into a second buffer that is freed unwiped
         var data = [UInt8]()
@@ -281,6 +285,7 @@ enum NUT13 {
 
     /// The 33-byte compressed public key of a secret key.
     static func publicKey(_ key: [UInt8], _ ctx: OpaquePointer) throws -> [UInt8] {
+        guard key.count == 32 else { throw Failure.invalidKey }
         var point = secp256k1_pubkey()
         guard secp256k1_ec_pubkey_create(ctx, &point, key) == 1 else { throw Failure.invalidKey }
         var out = [UInt8](repeating: 0, count: 33)
@@ -1485,7 +1490,7 @@ extension NUT13 {
 
     /// a + b mod n for two secret keys, where b is below n and above 0 and the sum is not 0.
     static func addScalar(_ a: [UInt8], _ b: [UInt8], _ ctx: OpaquePointer) throws -> [UInt8] {
-        guard secp256k1_ec_seckey_verify(ctx, b) == 1 else { throw Failure.invalidKey }
+        guard a.count == 32, b.count == 32, secp256k1_ec_seckey_verify(ctx, b) == 1 else { throw Failure.invalidKey }
         var sum = a
         guard secp256k1_ec_seckey_tweak_add(ctx, &sum, b) == 1 else { wipe(&sum); throw Failure.invalidKey }
         return sum
@@ -1516,6 +1521,7 @@ extension NUT13 {
 
     /// n − k for a secret key k. The caller wipes it.
     static func negated(scalar k: [UInt8], _ ctx: OpaquePointer) throws -> [UInt8] {
+        guard k.count == 32 else { throw Failure.invalidKey }
         var out = k
         guard secp256k1_ec_seckey_negate(ctx, &out) == 1 else { wipe(&out); throw Failure.invalidKey }
         return out
@@ -1538,6 +1544,7 @@ extension NUT13 {
 
     /// The x-only public key of a secret key (BIP-340), 32 bytes.
     static func xOnlyKey(_ key: [UInt8], _ ctx: OpaquePointer) throws -> [UInt8] {
+        guard key.count == 32 else { throw Failure.invalidKey }
         var pair = secp256k1_keypair()
         defer { withUnsafeMutableBytes(of: &pair) { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) } }
         guard secp256k1_keypair_create(ctx, &pair, key) == 1 else { throw Failure.invalidKey }
@@ -1576,6 +1583,7 @@ extension NUT13 {
     /// must come out the same each time (the Ecash ID's binding, all zeros).
     static func schnorr(digest: [UInt8], key: [UInt8], _ ctx: OpaquePointer, aux fixed: [UInt8]? = nil) throws -> [UInt8] {
         guard digest.count == 32 else { throw Failure.platform }
+        guard key.count == 32 else { throw Failure.invalidKey }
         var pair = secp256k1_keypair()
         defer { withUnsafeMutableBytes(of: &pair) { _ = memset_s($0.baseAddress, $0.count, 0, $0.count) } }
         guard secp256k1_keypair_create(ctx, &pair, key) == 1 else { throw Failure.invalidKey }

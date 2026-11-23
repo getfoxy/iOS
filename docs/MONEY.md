@@ -903,7 +903,9 @@ unit (`unit`). Only a payment brought home (below) asks for this now.
 
 **A payment to the Ecash ID at a mint this phone does not use**
 (`08e-cashu-id.js`, `ECASH-ID.md`). Its receiver decides on a card: BRING IT
-HOME, KEEP IT THERE or SEND IT BACK. Before the card, the way home is quoted
+HOME, KEEP IT THERE or SEND IT BACK. Nothing is asked of any mint before the
+card is answered; BRING IT HOME on one not quoted yet quotes the way home
+first, and the card shows the fee before anything is taken. It is quoted
 with nothing in hand (`cidHomeQuote`, `transferQuote(…, { quoteOnly: true })`):
 the default mint's invoice, the source's melt quote for it, the source's fee for
 the pieces and for the swap that takes them in, stepped down until the whole

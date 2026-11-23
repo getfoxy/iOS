@@ -5512,9 +5512,11 @@
     return JSON.stringify(body);
   }
 
+  /* Strict: a key said twice is refused, not read as whichever came last (a hostile mint's answer, or a delivery
+   * `{"amount":1,"amount":999999}`; red team FSV-M3). */
   function parseBody(text) {
     var C = window.CashuTS;
-    if (C && C.JSONInt && C.JSONInt.parse) return C.JSONInt.parse(text);
+    if (C && C.JSONInt && C.JSONInt.parse) return C.JSONInt.parse(text, undefined, { strict: true });
     return JSON.parse(text);
   }
 
@@ -21384,6 +21386,10 @@
      * holds, by refusing them (`on-card`, below). */
     var onCard = {};
     card.slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce) onCard[x.nonce] = true; });
+    /* And by its C, where the read gave it: a piece of a row with a nonce on the card and another C is not this piece but a twin of it
+     * (one the mint signed again for a secret somebody read, DEP-C2's shape), and the row is never taken as on the card for it (`twins`). */
+    var onCardC = /** @type {Object<string, string>} */ ({});
+    card.slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce && x.C) onCardC[x.nonce] = String(x.C).toLowerCase(); });
     /* How many pieces there are to write, for the line that says "writing 2 of
      * 4": those in the rows that fit this card, that are not on it yet. */
     var toWrite = 0, written = 0;
@@ -21506,23 +21512,39 @@
            * A piece that has the whole of the mint's proof goes onto a card of software 1.20 alone, with P1 = 1, which takes the piece
            * and the proof together (177 bytes) and answers its place and whether the proof was kept (`sendProved`). */
           var todo = pieces.filter(function (piece) { return !onCard[piece.nonce]; });
+          // (a twin on the card of one of this row's pieces: that piece is not on it, and the row stays owed, below)
+          var twins = row.blind ? [] : pieces.filter(function (piece) {
+            return onCard[piece.nonce] && !!onCardC[piece.nonce] && !!piece.C && String(piece.C).toLowerCase() !== onCardC[piece.nonce];
+          });
+          if (twins.length) console.warn('[foxy] card: ' + twins.length + ' piece(s) owed to it have a twin on the card (the same nonce, another C); not taken as on it, still owed');
           var size = (card.info && card.info.quick) ? 3 : 1;
           /* 6A94 at LOAD_PROOF (2.3) is either "this piece is on the card already" (a tap cut short wrote it) or "the card has signed for
            * this piece before" (its paid list: spent by an earlier payment). Only a whole listing tells them apart: a piece it shows is on
            * the card; one it does not was paid with, and the row stays owed until the mint says its pieces are spent (`cardOwedPrune`,
            * which strikes it off then), never closed on the card's 6A94 alone. After a short read the card is listed whole once. */
-          var doubted = [];
+          var doubted = twins.map(function (piece) { return piece.nonce; });
+          // (true where the card lists this piece, 'twin' where it lists its nonce under another C: not this piece, DEP-C2's shape)
           var onCardNow = function (piece) {
-            if (!card.bare) return Promise.resolve(!!onCard[piece.nonce]);
+            var sameC = function (c) { return !c || !piece.C || String(piece.C).toLowerCase() === c; };
+            if (!card.bare) return Promise.resolve(onCard[piece.nonce] ? (sameC(onCardC[piece.nonce]) ? true : 'twin') : false);
             var listed = wholeSeen || (wholeSeen = cardSlotsRead(t, card.info, false).then(function (slots) {
-              var seen = /** @type {Object<string, boolean>} */ ({});
-              slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce) seen[x.nonce] = true; });
+              var seen = /** @type {Object<string, string|boolean>} */ ({});
+              slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce) seen[x.nonce] = x.C ? String(x.C).toLowerCase() : true; });
               return seen;
             }));
-            return listed.then(function (seen) { return !!seen[piece.nonce]; });
+            return listed.then(function (seen) {
+              var c = seen[piece.nonce];
+              if (!c) return false;
+              return sameC(typeof c === 'string' ? c : '') ? true : 'twin';
+            });
           };
           var refusedAt = function (piece) {
             return onCardNow(piece).then(function (yes) {
+              if (yes === 'twin') {
+                doubted.push(piece.nonce);
+                console.warn('[foxy] card: it holds a twin of a piece owed to it (the same nonce, another C): that piece is not on it, and the money it was owed is kept');
+                return null;
+              }
               if (yes) { onCard[piece.nonce] = true; return null; }
               doubted.push(piece.nonce);
               console.warn('[foxy] card: it would not take a piece it does not hold (its paid list): the money it was owed is kept until the mint says that piece is spent');
@@ -34022,7 +34044,8 @@
     return { key: r.key, name: String(r.name || ''), mint: r.mint, host: hostOf(r.mint), unit: unit, amount: satsOf(r.amount) || 0,
              at: r.at, drop: Number(r.drop) || 0, back: !!(r.from && cidBackTo(r.from)),
              lands: Math.max(0, Math.round(Number(q.lands) || 0)), toUnit: unitOf(q.toUnit) || unit, fee: Math.max(0, Math.round(Number(q.fee) || 0)),
-             why: String(q.why || (q.lands > 0 ? '' : 'The way home has not been quoted yet.')), small: !!q.small,
+             why: String(q.why || (q.lands > 0 || q.unquoted ? '' : 'The way home has not been quoted yet.')), small: !!q.small,
+             unquoted: !!q.unquoted,
              others: Math.max(0, same.length - 1), total: total, choice: cidChoiceOf(r.mint) };
   }
 
@@ -34554,6 +34577,34 @@
     if (!(drop > Date.now())) return Promise.resolve(refuse('its payer can have it back within the day'));
     var home = canonicalMint(String(load(K.mint, '') || mintUrl || ''));
     if (!home || home === mint) return Promise.resolve(refuse('this phone has no mint of its own to bring it to'));
+    /* Nothing is asked of that mint, or of this phone's own, until its receiver answers (red team EID-P2): with no
+     * answer given and none remembered for that mint, it is written down as it came, unquoted, and the card asks.
+     * A delivery that reached a mint it named at once told whoever runs that mint that this phone had opened Foxy,
+     * and its invoice for the way home named this phone's default mint — for anyone who knows an ID, with no tap. */
+    if (!decided && !cidChoiceOf(mint)) {
+      /* Within the same cap of five an hour, and outside the same backoff, as asking that mint was: a stranger who knows the
+       * ID raises no more cards, and fills no more of the ten places, than it could make this phone ask a mint before. */
+      if (cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
+      if (!cidForeignSpend()) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
+      return cidWho(d.got).then(function (who) {
+        var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
+                    from: who.back ? who.back.id : '', drop: drop,
+                    q: { lands: 0, toUnit: '', fee: 0, why: '', unquoted: true, at: Date.now() } };
+        var kept = false;
+        try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
+        if (!kept) return refuse('it could not be written down to wait for its receiver');
+        console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ', a mint this phone does not use, waits for its receiver;'
+          + ' nothing is asked of that mint until they answer');
+        cidHistoryChanged();
+        if (typeof FoxyWallet._onCashuIdOffer === 'function') {
+          var mine = cidOfferRows().filter(function (r) { return r.key === d.at; })[0];
+          if (mine) { try { FoxyWallet._onCashuIdOffer(cidOfferView(mine)); } catch (x) {} }
+        }
+        return 'waiting';
+      });
+    }
+    // BRING IT HOME on one never quoted asks the way home first, and the card shows its fee before anything is taken
+    var unquoted = decided === 'home' && cidOfferRows().some(function (r) { return r.key === d.at && r.q && r.q.unquoted; });
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('it is at a mint this phone does not use, and cannot be looked at now (the relays still hold it)'));
     if (!decided && cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
     if (!d.loaded) {
@@ -34568,12 +34619,14 @@
     }
     var kw = d.kw;
     var sets = kw ? keysetsOf(mint, kw) : null;
+    // one written down unchecked (above) that its mint's own keys now refuse is let go: it was never money
     if (!kw || !sets || !d.proofs.every(function (pr) { return typeof pr.id === 'string' && !!keysetUnit(mint, pr.id, kw, sets); })) {
       cidBackOff(mint);
+      cidOfferDrop(d.at);
       return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets'));
     }
     var bad = cidMintProblem(mint, unit, kw, sets, d.proofs);
-    if (bad) { cidBackOff(mint); return Promise.resolve(refuse(bad)); }
+    if (bad) { cidBackOff(mint); cidOfferDrop(d.at); return Promise.resolve(refuse(bad)); }
     var item = { text: d.text, got: d.got, proofs: d.proofs, at: d.at, amount: d.amount, opts: o };
     return cidWho(d.got).then(function (who) {
       var choice = decided || cidChoiceOf(mint);
@@ -34618,7 +34671,7 @@
         return 'waiting';
       };
       return cidHomeQuote(mint, home, unit, total, pieces, kw).then(function (q) {
-        if (choice === 'home' && q.lands > 0) return cidBringHome(mint, home, items, unit, q);
+        if (choice === 'home' && q.lands > 0 && !unquoted) return cidBringHome(mint, home, items, unit, q);
         return wait(q);
       }, function (e) {
         cidBackOff(mint);
@@ -37733,9 +37786,23 @@
     return hexOf(sha256(cardAscii(CD_HANDOFF_LABEL).concat(cardBytesOf(String(cardKey).toLowerCase()), cardBytesOf(cdU32(W)))));
   }
   function cdHandOffBox(cardKey, W) { return cdBox(cdHandOffName(cardKey, W), 0); }
+  /* A piece by more than its nonce: its nonce and its C. Two pieces with one nonce and two Cs are twins (the mint signed the same secret
+   * twice, for whoever read it), and neither is taken for the other (DEP-C2's shape, as the drop-offs keep a shared piece off the card). */
+  function cdPieceId(nonce, C) { return String(nonce || '') + '|' + String(C || '').toLowerCase(); }
+  /* Drop-offs found for a card with every piece that has a twin in another of them (the same nonce, another C) left out: neither is put
+   * on, since the card would take whichever came first and refuse the other as held already. */
+  function cdHandOffNoTwins(drops) {
+    var cOf = /** @type {Object<string, Object<string, boolean>>} */ ({});
+    drops.forEach(function (d) { (d.ids || []).forEach(function (id) { var n = id.split('|')[0]; (cOf[n] = cOf[n] || {})[id] = true; }); });
+    return drops.filter(function (d) {
+      var twin = (d.ids || []).some(function (id) { return Object.keys(cOf[id.split('|')[0]] || {}).length > 1; });
+      if (twin) console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin in another drop-off (the same nonce, another C)');
+      return !twin;
+    });
+  }
   /* A token's pieces as a card's: all of one date D, dated with a refund key or undated with none, each locked to a key. { D, nonces } or null. */
   function cdHandOffParts(ps) {
-    var D = -1, nonces = [];
+    var D = -1, nonces = [], ids = [];
     for (var i = 0; i < ps.length; i++) {
       var parts = cardSecretParts(ps[i] && ps[i].secret);
       if (!parts || !parts.all || !CD_HEX33.test(String(parts.key || '')) || !CD_HEX32.test(String(parts.nonce || ''))) return null;
@@ -37744,8 +37811,9 @@
       if (D < 0) D = d;
       if (d !== D) return null;
       nonces.push(parts.nonce);
+      ids.push(cdPieceId(parts.nonce, ps[i].C));
     }
-    return ps.length ? { D: D, nonces: nonces } : null;
+    return ps.length ? { D: D, nonces: nonces, ids: ids } : null;
   }
 
   /* ---- the maker's side ---- */
@@ -37843,8 +37911,9 @@
   // at a read of any card: noted, and its boxes looked in once its sheet is gone (`cdHandOffSoon`)
   function cdHandOffNote(card) {
     if (!CARD_HANDOFF || !card || !card.key || !card.record || !card.record.mint || !card.info) return;
+    // (each piece on the card by its nonce, with its C where the read gave it: `cdHandOffCheck` tells a twin from the piece itself)
     var onCard = {}, sets = {};
-    (card.pieces || []).forEach(function (x) { if (x && x.nonce) onCard[x.nonce] = true; if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
+    (card.pieces || []).forEach(function (x) { if (x && x.nonce) onCard[x.nonce] = x.C ? String(x.C).toLowerCase() : true; if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
     (card.keysets || []).forEach(function (x) { if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
     cdHandSeen[card.key] = { at: Date.now(), onCard: onCard, sets: sets,
       card: { key: card.key, record: { mint: canonicalMint(card.record.mint), unit: card.record.unit || 'sat', refundKey: String(card.record.refundKey || '').toLowerCase() },
@@ -37883,6 +37952,8 @@
       var had = (cdHandFound[cardKey] && Date.now() - cdHandFound[cardKey].at < CD_HANDOFF_FOUND_MS) ? cdHandFound[cardKey].drops : [];
       var ids = {};
       var all = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return true; });
+      // (a twin between what this look found and what an earlier one did: neither is offered)
+      all = cdHandOffNoTwins(all);
       cdHandFound[cardKey] = { at: Date.now(), drops: all };
       var sums = cdByUnit(all);
       if (all.length) console.log('[foxy] card: ' + cardSaid(sums.amount, sums.unit || 'sat') + ' another phone made for this card is waiting for it; it goes on at its next tap here with the PIN');
@@ -37891,7 +37962,7 @@
   }
   function cdHandOffCheck(seen, bodies, weeks) {
     var card = seen.card, key = card.key, mint = card.record.mint;
-    var nonceSeen = {}, read = [];
+    var idSeen = {}, read = [];
     bodies.forEach(function (b) {
       var j = null;
       try { j = JSON.parse(b); } catch (e) { j = null; }
@@ -37909,12 +37980,21 @@
       /* (the card's owner holds its secret c: every secret rebuilt from it for the date, and money locked to anything else is never offered
        * there; any other phone has the card rebuild them at the PIN tap, `cardWriteKeys`, which writes nothing that does not fit) */
       if (!cdHandOffHolderFits(card, j.D, ps)) { console.log('[foxy] card: a drop-off for it was left: not locked to this card'); return; }
-      // (on the card already, or a piece of one read already: once)
+      /* (a piece whose nonce the card holds under another C is a twin of the one on it, not that piece: never put on, DEP-C2's shape) */
+      var onC = function (i) { var c = seen.onCard && seen.onCard[shape.nonces[i]]; return typeof c === 'string' ? c : ''; };
+      if (shape.ids.some(function (id, i) { return !!onC(i) && id !== cdPieceId(shape.nonces[i], onC(i)); })) {
+        console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin on the card (the same nonce, another C)'); return;
+      }
+      // (on the card already, or the same pieces read already in another message: once. A piece read with another C is a twin: below)
       if (shape.nonces.every(function (n) { return seen.onCard && seen.onCard[n]; })) return;
-      if (shape.nonces.some(function (n) { return nonceSeen[n]; })) return;
-      shape.nonces.forEach(function (n) { nonceSeen[n] = true; });
-      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, D: j.D, ps: ps, handoff: true });
+      if (shape.ids.every(function (id) { return idSeen[id]; })) return;
+      shape.ids.forEach(function (id) { idSeen[id] = true; });
+      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, ids: shape.ids, D: j.D, ps: ps, handoff: true });
     });
+    // (pieces two messages hold under one nonce and two Cs, or one message holds some of again: neither offered, each kept once)
+    read = cdHandOffNoTwins(read);
+    var once = /** @type {Object<string, boolean>} */ ({});
+    read = read.filter(function (d) { if (d.ids.some(function (id) { return once[id]; })) return false; d.ids.forEach(function (id) { once[id] = true; }); return true; });
     if (!read.length) return Promise.resolve([]);
     var home = !!wallet && mintOf(wallet) === mint;
     var units = {};
@@ -38061,8 +38141,13 @@
     if (!f) return;
     var done = {}, landed = {};
     ((wrote && wrote.done) || []).forEach(function (id) { done[id] = true; });
-    ((wrote && wrote.pieces) || []).forEach(function (p) { if (p && p.nonce) landed[p.nonce] = true; });
-    f.drops = f.drops.filter(function (d) { return !(done['pickup-' + d.id] || d.nonces.every(function (n) { return landed[n]; })); });
+    // (a piece landed by its nonce and its C: a twin that went on is not this drop-off's piece)
+    var bare = {};
+    ((wrote && wrote.pieces) || []).forEach(function (p) { if (p && p.nonce) { if (p.C) landed[cdPieceId(p.nonce, p.C)] = true; else bare[p.nonce] = true; } });
+    f.drops = f.drops.filter(function (d) {
+      if (done['pickup-' + d.id]) return false;
+      return !d.nonces.every(function (n, i) { return bare[n] || (d.ids ? !!landed[d.ids[i]] : Object.keys(landed).some(function (k) { return k.split('|')[0] === n; })); });
+    });
   }
 
   var cdPosting = null;
@@ -49808,6 +49893,61 @@
       var usdSaid = said ? Number(said[1]) : 0, rateSaid = saidRate ? Number(saidRate[1]) : 0;
       if (reqUnit === 'sat' && amount > 0 && usdSaid > 0
           && !(rateSaid > 0 && Math.abs(amount - Math.ceil(usdSaid * 1e6 / rateSaid)) <= 1)) { usdSaid = 0; rateSaid = 0; saidAt = null; }
+      /* The lock a request asks for (NUT-10 inside NUT-18), read whole or refused whole.
+       *
+       * Foxy makes one shape of lock (`sendToken`): one compressed key, with or
+       * without a date and one refund key after it, with or without the
+       * one-signature flag. A request asking for that is paid with exactly
+       * that lock. Anything else — another kind (HTLC), a key that is not a
+       * compressed point on the curve, more keys or more signatures, a tag
+       * Foxy does not know, a tag said twice, a refund key with no date — is
+       * refused, never paid as the part of it that could be read. */
+      var lockRead = (function (n10) {
+        if (n10 == null) return null;
+        var NO = 'That request asks for a lock Foxy can\u2019t make. Nothing was sent.';
+        var KEY = /^0[23][0-9a-f]{64}$/;
+        var onCurve = function (k) {
+          if (typeof k !== 'string' || !KEY.test(k.toLowerCase())) return false;
+          try { CT.pointFromHex(k.toLowerCase()); return true; } catch (eK) { return false; }
+        };
+        if (typeof n10 !== 'object' || n10.kind !== 'P2PK' || !onCurve(n10.data)) return { refused: NO };
+        var out = { key: String(n10.data).toLowerCase(), until: 0, refund: '', sigAll: false };
+        var tags = n10.tags == null ? [] : n10.tags;
+        if (!Array.isArray(tags)) return { refused: NO };
+        var seen = {}, refunds = 0, refundSigs = '';
+        for (var i = 0; i < tags.length; i++) {
+          var tg = tags[i];
+          if (!Array.isArray(tg) || typeof tg[0] !== 'string') return { refused: NO };
+          var name = tg[0], vals = tg.slice(1);
+          if (vals.some(function (v) { return typeof v !== 'string'; })) return { refused: NO };
+          if (seen[name]) return { refused: NO };
+          seen[name] = true;
+          if (name === 'sigflag') {
+            if (vals.length !== 1 || (vals[0] !== 'SIG_INPUTS' && vals[0] !== 'SIG_ALL')) return { refused: NO };
+            out.sigAll = vals[0] === 'SIG_ALL';
+          } else if (name === 'n_sigs') {
+            if (vals.length !== 1 || vals[0] !== '1') return { refused: NO };
+          } else if (name === 'pubkeys') {
+            if (vals.length) return { refused: NO };          // a second key: Foxy locks to one
+          } else if (name === 'locktime') {
+            if (vals.length !== 1 || !/^[1-9][0-9]{0,11}$/.test(vals[0])) return { refused: NO };
+            out.until = Number(vals[0]);
+          } else if (name === 'refund') {
+            if (vals.length !== 1 || !onCurve(vals[0])) return { refused: NO };
+            out.refund = vals[0].toLowerCase();
+            refunds = 1;
+          } else if (name === 'n_sigs_refund') {
+            if (vals.length !== 1) return { refused: NO };
+            refundSigs = vals[0];
+          } else {
+            return { refused: NO };
+          }
+        }
+        // a refund key works only after a date, and Foxy names one refund key and asks one signature of it
+        if (refunds && !out.until) return { refused: NO };
+        if (refundSigs && (refundSigs !== '1' || !refunds)) return { refused: NO };
+        return out;
+      })(r.nut10);
       return {
         id: str(r.id),
         unit: reqUnit,
@@ -49815,12 +49955,18 @@
         sats: reqUnit === 'sat' ? amount : null,
         /* The key the payer must lock its ecash to, if this request asks for
          * one. Checked for shape here so nothing downstream has to wonder: a
-         * compressed secp256k1 point and nothing else. */
-        lockTo: (function () {
-          var n10 = r.nut10;
-          if (!n10 || n10.kind !== 'P2PK' || typeof n10.data !== 'string') return '';
-          return /^0[23][0-9a-f]{64}$/i.test(n10.data) ? n10.data : '';
-        })(),
+         * compressed secp256k1 point on the curve and nothing else. */
+        lockTo: lockRead && lockRead.key ? lockRead.key : '',
+        /* The whole lock, as Foxy will make it (`lockTo` above, and what goes
+         * with it: a date after which a refund key may take it back, and the
+         * one-signature flag), or null where none was asked for. */
+        lock: lockRead && lockRead.key ? lockRead : null,
+        /* Why the lock asked for cannot be made, or ''. A lock Foxy read in
+         * part was paid as the part it read: an HTLC or an x-only key paid
+         * with no lock at all, and a 2-of-2 lock paid to one of its keys with
+         * the rest dropped (red team FSV-H1). Such a request is now refused
+         * whole, by `payRequest` and by the screen that opens it. */
+        lockRefused: lockRead && lockRead.refused ? lockRead.refused : '',
         /* Text only: a crafted request carried numbers and byte arrays here.
          * In the wallet's own spelling (`canonicalMint`), so a mint written
          * with capitals or :443 is the mint it is, wherever it is compared. */
@@ -50254,11 +50400,30 @@
        * the case this function exists to handle. getTokenMetadata reads the
        * mint and the amounts without needing any of it.
        */
-      var d = null;
+      /* A v3 token's keyset ids as written, before the decoder reads them: it widens a short id to whichever of the wallet's
+       * keysets begins with it, so `01` was taken for a whole keyset (red team FSV-M4). An id is 8 or 33 bytes, or an old
+       * 12-character one, or the token is not read. (A v4 token's ids are bytes the decoder alone reads; the mint checks the
+       * id at the swap.) */
+      if (/^cashuA/.test(t)) {
+        var rawIds = [];
+        try {
+          var bin3 = atob(t.slice(6).replace(/-/g, '+').replace(/_/g, '/'));
+          var j3 = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin3, function (ch) { return ch.charCodeAt(0); })));
+          (Array.isArray(j3 && j3.token) ? j3.token : []).forEach(function (part) {
+            (Array.isArray(part && part.proofs) ? part.proofs : []).forEach(function (pr) { rawIds.push(pr && pr.id); });
+          });
+        } catch (eRaw) { rawIds = []; }
+        if (rawIds.some(function (id) { return typeof id !== 'string' || !(/^[0-9a-f]{16}$|^[0-9a-f]{66}$/i.test(id) || /^[A-Za-z0-9+/]{12}$/.test(id)); })) {
+          console.warn('[foxy] token names a keyset id no mint has (not 8 or 33 bytes)');
+          return null;
+        }
+      }
+      var d = null, fromMeta = false;
       try {
         d = window.CashuTS.getDecodedToken(t, keysetIdsFor(wallet));
       } catch (e1) {
         try {
+          fromMeta = true;
           var meta = window.CashuTS.getTokenMetadata(t);
           d = {
             mint: meta.mint,
@@ -50302,6 +50467,28 @@
       });
       if (badAmount || !Number.isSafeInteger(sumProofs(proofs))) {
         console.warn('[foxy] token holds an amount no mint issues');
+        return null;
+      }
+      /* And every proof the shape a mint signs: a secret of text, C a compressed point (33 bytes), a keyset id of 8 or 33 bytes
+       * (or an old 12-character one), and where they are given a DLEQ of three 32-byte numbers and a blinding key of 33 bytes.
+       * A v3 token is decoded with no type checks at all: `secret: null` read as an ordinary 5,000, and the checks after this
+       * one passed over a proof with no secret as if it were not there (red team FSV-H2, FSV-M4). */
+      var HEX32 = /^[0-9a-f]{64}$/i, POINT = /^0[23][0-9a-f]{64}$/i;
+      var badShape = proofs.some(function (pr) {
+        if (!pr || typeof pr.secret !== 'string' || !pr.secret || pr.secret.length > 10000) return true;
+        if (typeof pr.C !== 'string' || !POINT.test(pr.C)) return true;
+        // (read by `getTokenMetadata`, a token of a mint whose keysets are not here: its proofs come with no id, read again at the take)
+        if (!(fromMeta && pr.id == null)
+            && (typeof pr.id !== 'string' || !(/^[0-9a-f]{16}$|^[0-9a-f]{66}$/i.test(pr.id) || /^[A-Za-z0-9+/]{12}$/.test(pr.id)))) return true;
+        if (pr.dleq != null) {
+          if (typeof pr.dleq !== 'object' || !HEX32.test(String(pr.dleq.e)) || !HEX32.test(String(pr.dleq.s))) return true;
+          if (pr.dleq.r != null && !HEX32.test(String(pr.dleq.r))) return true;
+        }
+        if (pr.p2pk_e != null && !(typeof pr.p2pk_e === 'string' && POINT.test(pr.p2pk_e))) return true;
+        return false;
+      });
+      if (badShape || typeof (mint == null ? '' : mint) !== 'string') {
+        console.warn('[foxy] token holds a proof no mint signs (its secret, C, keyset id or DLEQ is not one)');
         return null;
       }
       var amount = sumProofs(proofs);
@@ -50651,6 +50838,11 @@
         } catch (e) { return false; }
         return locked.every(function (pr) {
           if (!pr || !pr.witness) return false;
+          /* A P2PK lock, and only that: the verifier checks the signature of an HTLC's key too and not its preimage, so an HTLC
+           * proof signed by its own key passed, and the phone swapped what the mint then refused (red team FSV-M2). */
+          var kind = '';
+          try { kind = CT.getSecretKind ? CT.getSecretKind(pr.secret) : JSON.parse(pr.secret)[0]; } catch (eK) { kind = ''; }
+          if (kind !== 'P2PK') return false;
           try { return CT.isP2PKSpendAuthorised(pr); } catch (e) { return false; }
         });
       })();
@@ -52324,6 +52516,23 @@
      * Both for ecash taken with no route, where the mint cannot be asked
      * whether these proofs have been through here before (19-bill-split.js). */
     piecesFingerprint: function (list) { return piecesFingerprint(list); },
+
+    /* What `sendToken` is told to make a request's lock with: the key, and
+     * where the request asked for them (`decodeRequest` `lock`) its date, its
+     * refund key and its one-signature flag. `base` is the rest of the send's
+     * options. Used by `payRequest` and by the screen that makes a token for
+     * a request, so both make the same lock. */
+    requestLockOpts: function (lockTo, lock, base) {
+      var o = Object.assign({}, base || {}, { lockTo: lockTo });
+      if (lock && lock.key === lockTo) {
+        if (lock.until > 0) {
+          o.lockUntil = lock.until;
+          if (lock.refund) o.refundTo = lock.refund;
+        }
+        if (lock.sigAll) o.sigAll = true;
+      }
+      return o;
+    },
     txSeen: function (hash) { return txSeen(hash); },
 
     unwrap: function (text) {
@@ -54801,6 +55010,8 @@
        * request's unit. A request that names none is in sats. */
       var reqUnit = unitOf((req && req.unit) || 'sat') || String((req && req.unit) || '');
       if (reqUnit !== 'sat' && reqUnit !== 'usd') return Promise.reject(new Error('That request is not for sats or dollars.'));
+      /* A lock Foxy cannot make exactly is refused, before anything (`decodeRequest` `lockRefused`, red team FSV-H1). */
+      if (req && req.lockRefused) return Promise.reject(new Error(String(req.lockRefused)));
       var want = Math.round(Number(reqUnit === 'sat' ? (req.sats != null ? req.sats : req.amount) : req.amount) || 0);
       /* Whether the lock the request asked for can be made is decided by the
        * route, once, a few lines down. A route two seconds off is waited for
@@ -54844,6 +55055,9 @@
        * only by the phone that asked, so a token taken off the air or off a
        * relay is worthless. Without a lock it is what it always was. */
       var lockTo = typeof req.lockTo === 'string' ? req.lockTo : '';
+      // and the rest of the lock, made as asked: a date with its refund key, the one-signature flag (`decodeRequest` `lock`)
+      var lockMore = (lockTo && req.lock && req.lock.key === lockTo) ? req.lock : null;
+      var lockExtra = !!(lockMore && (lockMore.until > 0 || lockMore.refund || lockMore.sigAll));
       /* A lock this phone cannot make is dropped, not failed on.
        *
        * Locking means swapping at the mint, which needs a route. A request
@@ -54863,6 +55077,12 @@
        *
        * The link itself is not the exposure a lock guards against: the tap is
        * sealed and the four digits are on both screens. */
+      /* Only a plain lock, one key and nothing else. A lock with a date, a
+       * refund key or the one-signature flag says more than who may spend it,
+       * so it is made as asked or not at all. */
+      if (lockExtra && !routeOpen()) {
+        return Promise.reject(new Error('A locked payment needs the mint, and this phone is offline. Nothing was sent.'));
+      }
       if (lockTo && !routeOpen()) {
         console.log('[foxy] this phone has no route, so the lock the request asked for'
           + ' is dropped and the exact amount is paid from pieces on hand');
@@ -54989,7 +55209,7 @@
             + ' while it was being made, from ' + (boundAt || 'no mint'));
           throw new Error('The phone moved to another mint while this payment was being made, so it was stopped. Nothing was sent.');
         }
-        return FoxyWallet.sendToken(want, lockTo ? { unit: reqUnit, lockTo: lockTo, inflight: true }
+        return FoxyWallet.sendToken(want, lockTo ? FoxyWallet.requestLockOpts(lockTo, lockMore, { unit: reqUnit, inflight: true })
                                                  : { unit: reqUnit, cover: !!req.viaTap,
                                                      inflight: true, changeKey: changeKeyEarly,
                                                      overpayOk: !!(opts && opts.overpayOk) });
@@ -59932,8 +60152,8 @@
           return new Promise(function (go) { setTimeout(go, 1500); }).then(function () { return ask(''); }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
-        var parsed = null;
-        try { parsed = raw ? parseBody(raw) : null; } catch (e) {}
+        var parsed = null, unread = false;
+        try { parsed = raw ? parseBody(raw) : null; } catch (e) { unread = true; }
         // any answer is a mint that is there; 502-504 is a proxy saying it is
         // not. Counted in 98-mint-health.js. (Not for what is not a mint: a record is kept for each address
         // asked, and a block explorer's has the block's hash in it, so every block would add one.)
@@ -59963,6 +60183,9 @@
           /* `foxyText`: the answer as it came, for the few things asked of this road that are not a mint's JSON (a block
            * explorer's hex: build/wallet/08b-block-headers.js). Nothing of a mint's is read out of it. */
           if (o.foxyText) return raw;
+          /* A 2xx whose answer cannot be read (not JSON, or a key said twice) is no answer: it was handed on as null, and a caller
+           * that reads null as "nothing to say" went on (red team FSV-M3). */
+          if (unread) throw new Error('The mint\u2019s answer could not be read, so it was not used.');
           // keys this phone will not use are refused before they are cached
           var badKey = mintKeysProblem(parsed);
           if (badKey) { console.warn('[foxy]', badKey); throw new Error(badKey); }
@@ -60287,51 +60510,11 @@
 
     /* ---- the screen being recorded, mirrored or photographed -------------
      *
-     * Anything marked data-foxy-secret — the seed words — is blurred while the
-     * screen is recorded or shared, with a line saying why. A screenshot
-     * cannot be stopped; the app is told, so it can say what the picture
-     * holds. The native side pushes both; captureCheck asks at start. */
-    _captureState: false,
-    /** @type {Array<function(boolean): void>} */
-    _captureFns: [],
-    /** @type {Array<function(): void>} */
-    _screenshotFns: [],
-
-    _captured: function (on) {
-      FoxyWallet._captureState = !!on;
-      FoxyWallet._captureStyle();
-      try { document.documentElement.classList.toggle('foxy-captured', !!on); } catch (e) {}
-      FoxyWallet._captureFns.forEach(function (fn) { try { fn(!!on); } catch (e) {} });
-    },
-
-    _screenshot: function () {
-      FoxyWallet._screenshotFns.forEach(function (fn) { try { fn(); } catch (e) {} });
-    },
-
-    _captureStyle: function () {
-      if (document.getElementById('foxy-capture-style')) return;
-      var st = document.createElement('style');
-      st.id = 'foxy-capture-style';
-      st.textContent =
-        'html.foxy-captured [data-foxy-secret]{position:relative}' +
-        'html.foxy-captured [data-foxy-secret]>*{filter:blur(18px)!important;pointer-events:none}' +
-        'html.foxy-captured [data-foxy-secret]::after{content:"Hidden while the screen is recorded or shared";' +
-        'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;' +
-        'padding:0 24px;font:700 17px/1.35 system-ui,sans-serif;color:#F5F1EC}';
-      (document.head || document.documentElement).appendChild(st);
-    },
-
-    captured: function () { return FoxyWallet._captureState; },
-    onCapture: function (fn) { if (typeof fn === 'function') FoxyWallet._captureFns.push(fn); },
-    onScreenshot: function (fn) { if (typeof fn === 'function') FoxyWallet._screenshotFns.push(fn); },
-
-    captureCheck: function () {
-      if (!bridged()) return Promise.resolve(false);
-      return bridgeAsk('captured', null, 3000).then(function (t) {
-        FoxyWallet._captured(t === 'yes');
-        return t === 'yes';
-      }).catch(function () { return FoxyWallet._captureState; });
-    },
+     * Nothing here: the seed words are on the phone's own screens (SeedScreens.swift), which hide them while the screen is
+     * recorded and say what a screenshot holds. The page's blur for `[data-foxy-secret]`, with no such element left in it,
+     * its listeners, with nobody listening, and its question at start, whose answer nothing read, were taken out (red team
+     * CAP-M3). The phone's pushes (`FoxyBridge.pushCapture`, `pushScreenshot`) ask for `_captured` and `_screenshot` first,
+     * and find none. */
 
     /* 'sent' or 'received'. The native side turns it into fixed words; it no
      * longer takes text from the page, which let any script post anything. */
@@ -61071,4 +61254,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e5cff325d464453f34fb951b9cce59862af5c8ec02e86a4b00a15667a1147909';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e4af113812a594721e283fe91328abb5127615a9a8ac1fa3172b8dd85d145c83';

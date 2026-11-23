@@ -60,6 +60,18 @@ ahead" and fails on one. The same mock is `tools/live/harness.js`'s phone.
 The mock tests each rule ("phone mock: …" in `run.js`); the rules come from the
 contract, not from Swift, and `FoxyTests` is where native itself is checked.
 
+**`proof-shapes.js`** holds what Foxy reads to the shapes a mint makes: a token's
+proofs (a secret of text, C a point, a keyset id of 8 or 33 bytes, a DLEQ of
+32-byte numbers), an HTLC proof signed by its own key never taken as signed for,
+and a mint's answer that names a key twice, or cannot be read, refused.
+**`vendor-pins.js`** checks that the from-source vendor checks hold each clone
+to the commit its tag named.
+
+**`request-locks.js`** pays payment requests that ask for a lock: the lock Foxy
+makes (one key, a date with one refund key, the one-signature flag) goes on
+every proof exactly as asked, and every other lock (an HTLC, an x-only key, two
+keys, a tag Foxy does not know) is refused whole, with nothing made or sent.
+
 **`p2pk-round-trip.js`** runs a payment request's lock end to end with the real
 cashu-ts and the harness's mint: the lock goes into the request, a token is made
 against it, and only the right key opens it — with every NUT-11 shape that names

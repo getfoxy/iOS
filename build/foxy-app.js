@@ -2626,7 +2626,6 @@ class Component extends DCLogic {
         }
         /* No screen in this page shows the words any more: the phone's own
          * screens hide them from a recording and warn after a screenshot. */
-        if (W.captureCheck) W.captureCheck();
         /* The native side says when Foxy returns, and for how long it was away.
          * watchWake registers for that when it first runs, which can be before
          * this script had loaded, and then the registration silently never
@@ -4200,6 +4199,14 @@ class Component extends DCLogic {
      * set is a stale one. */
     this.setState({ reqBusy: false });
     if (!req) { this.toast('That request could not be read.', true); return; }
+    /* A lock Foxy cannot make exactly (an HTLC, an x-only key, two keys): refused here, before any screen, and the
+     * other phone of a tap is told (`decodeRequest` `lockRefused`, red team FSV-H1). */
+    if (req.lockRefused) {
+      console.warn('[foxy] request: it asks for a lock Foxy cannot make, so it is refused');
+      if (opts && opts.viaTap && W.tapQuote) W.tapQuote(JSON.stringify({ gaveUp: req.lockRefused })).catch(() => {});
+      this.toast(req.lockRefused, true);
+      return;
+    }
     /* A request in dollars is paid in dollar ecash, from the dollar balance,
      * at the mint that issues it, with no price anywhere. Only at the mint this
      * phone is on, and only where that mint holds dollars: dollar ecash is not
@@ -4928,8 +4935,12 @@ class Component extends DCLogic {
        * cannot make exactly is covered and the difference is change, which is
        * the person's to agree to first. It used to fall through to a swap and
        * say "this needs a connection" about a payment that needed none. */
-      : W.sendToken(amt, (req.lockTo && !(this.offlineNow && this.offlineNow()))
-          ? { unit: req.unit || 'sat', lockTo: req.lockTo }
+      /* A lock with more than a key (a date, a refund key, the one-signature flag) is made as asked or not at all:
+       * offline, `sendToken` refuses it rather than drop it. */
+      : W.sendToken(amt, (req.lockTo && (!(this.offlineNow && this.offlineNow())
+            || (req.lock && (req.lock.until > 0 || req.lock.refund || req.lock.sigAll))))
+          ? (W.requestLockOpts ? W.requestLockOpts(req.lockTo, req.lock, { unit: req.unit || 'sat' })
+            : { unit: req.unit || 'sat', lockTo: req.lockTo })
           : ((this.offlineNow && this.offlineNow())
             ? { unit: req.unit || 'sat', cover: true, overpayOk: !!(go && go.overpayOk) }
             : { unit: req.unit || 'sat' }))).then(r => {
@@ -42508,14 +42519,17 @@ class Component extends DCLogic {
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')
         + ', ' + this.cidMoney(v.total, unit) + ' in all: BRING IT HOME brings them together.';
     }
-    const off = !(v.lands > 0);
+    /* Not quoted yet (`unquoted`): nothing has been asked of that mint, and BRING IT HOME asks it the fee first, then
+     * shows this card again with it (`cidDecideGo`). */
+    const off = !(v.lands > 0) && !v.unquoted;
     const lands = v.toUnit && v.toUnit !== unit ? ' \u00b7 lands as ' + this.cidMoney(v.lands, v.toUnit) : '';
     const answer = (choice) => (always) => this.cidDecideGo(v, choice, !!always);
     this.blockedCard('cidOffer-' + v.key, {
       tone: 'ask', title: 'PAID AT ANOTHER MINT', reason: reason,
       tick: { label: 'Always do this for ' + at },
       retry: 'BRING IT HOME', go: (words, always) => this.cidDecideGo(v, 'home', !!always),
-      retryOff: off, retryNote: off ? (v.why || 'It cannot be brought home now.') : 'fee about ' + this.cidMoney(v.fee, unit) + lands,
+      retryOff: off, retryNote: v.unquoted ? 'Foxy asks ' + at + ' for the fee first.'
+        : off ? (v.why || 'It cannot be brought home now.') : 'fee about ' + this.cidMoney(v.fee, unit) + lands,
       /* KEEP IT THERE makes that mint one of this phone's: past the lock first, as a token's KEEP IT THERE is
        * (09-melt-paste-switch.js `mintGate`). Given up, the payment still waits in HISTORY. */
       shut: { label: 'KEEP IT THERE', pill: true, tap: (always) => (this.mintGate
@@ -42532,13 +42546,16 @@ class Component extends DCLogic {
     if (!W || !W.cashuIdDecide) return;
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'that mint';
     const who = v.name || 'them';
-    this.showMelt(choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
+    this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
+      : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
     Promise.resolve(W.cashuIdDecide(v.key, choice, always)).then((r) => {
       this.hideMelt();
       if (this.refreshBalance) this.refreshBalance();
       this.loadHistory();
       const st = String((r && r.state) || '');
       const why = String((r && r.why) || '');
+      // BRING IT HOME on one not quoted yet: the fee was asked, and the same card shows it before anything is taken
+      if (st === 'waiting' && choice === 'home' && v.unquoted && r && r.view && !r.view.unquoted) { this.cidOfferCard(r.view); return; }
       if (st === 'taken' && choice === 'home') this.toast('It came home from ' + at + '.');
       else if (st === 'away') this.toast('It is yours at ' + at + ' and on its way home. Foxy finishes it when it can.', true);
       else if (st === 'there' && choice === 'back') this.toast('It could not be sent back' + (why ? ' (' + why + ')' : '') + '. It is yours at ' + at + '.', true);

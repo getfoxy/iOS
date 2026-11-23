@@ -80,6 +80,19 @@ function later(c, ms) {
   c.window.Date.now = () => real() + ms;
   return () => { c.window.Date.now = real; };
 }
+const N = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
+// a twin of a piece: the mint paid (with `pay`, the payer's own pieces) to sign the very secret given, for `amount` (as tests/card-dropoff-redteam.js)
+function twinOf(Mw, mint, secret, amount, pay) {
+  const CT = Mw.CashuTS;
+  const r = (BigInt('0x' + crypto.randomBytes(32).toString('hex')) % (N - 1n)) + 1n;
+  const Y = CT.hashToCurve(new Mw.Uint8Array(Buffer.from(secret, 'utf8')));
+  const B_ = Y.add(CT.pointFromHex(G).multiply(r));
+  const id = pay[0].id;
+  const res = mint.handle({ url: 'https://m.test/v1/swap', method: 'POST', body: JSON.stringify({ inputs: pay, outputs: [{ amount, id, B_: B_.toHex(true) }] }) });
+  const sg = JSON.parse(res.slice(res.indexOf('\n') + 1)).signatures[0];
+  const Cp = CT.pointFromHex(sg.C_).add(CT.pointFromHex(mint.pubs[String(amount)]).multiply(r).negate());
+  return { id, amount, secret, C: Cp.toHex(true), dleq: { e: sg.dleq.e, s: sg.dleq.s, r: r.toString(16).padStart(64, '0') } };
+}
 const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).type === 'foxy-card-handoff'; } catch (x) { return false; } });
 // what the hand-offs come to, each token once (every message is posted twice, `cdPostTwice`)
 const handedSum = (W, list) => { const seen = {}; let n = 0; list.forEach((e) => { const t = JSON.parse(e.body).token; if (seen[t]) return; seen[t] = 1; n += W.tokenInfo(t).proofs.reduce((m, p) => m + Number(p.amount), 0); }); return n; };
@@ -339,6 +352,91 @@ async function brokenLoad(S, card, sats) {
     ok(posted && row8.length === 1 && row8[0].elsewhere === true && row8[0].outUnsure === true && !row8[0].handedAt && k8.balance() === 0,
        '8  a relay took the drop-off and the post never answered: the row is marked as possibly out, and no tap writes it without the mint\u2019s fresh word',
        JSON.stringify({ posted, row: row8.map((r) => ({ elsewhere: r.elsewhere, outUnsure: r.outUnsure, handedAt: r.handedAt })), card: k8.balance(), w: w8.sats || w8.error }));
+  }
+
+  /* ---- 9: a twin (the same nonce, another C) is never taken for the piece (DEP-C2's shape, BACKLOG 449's build 3 watch) -------------- */
+  {
+    const k9 = newCard(H);
+    await H.W.cardSetUp(k9, { pin: '1234', recoverable: true });
+    // the maker's load breaks, and its drop-off is not posted yet (relays down)
+    S.holder.relaysDown = true;
+    await brokenLoad(S, k9, 200);
+    await settle(); await settle();
+    S.holder.relaysDown = false;
+    const row9 = JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === k9.key)[0];
+    const real = S.W.tokenInfo(row9.token).proofs;
+    /* (the biggest piece, its twin signed for 1 sat: a twin for the same amount is the same proof, C = k·Y, and harmless; one for
+     * another amount has another C, and the card would hold 1 sat under the nonce of 64) */
+    const small = real.slice().sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+    const D9 = Number(JSON.parse(small.secret)[1].tags.filter((t) => t[0] === 'locktime')[0][1]);
+    // Mallory read the secret (anybody who knows the card's key can read its box) and had the mint sign it again, for 1 sat
+    const pay = S.W.tokenInfo((await S.W.sendToken(1, { unit: 'sat', denominations: [1] })).token).proofs;
+    const twin = twinOf(S.window, H.mint, small.secret, 1, pay);
+    const W0 = Math.floor(now() / 604800);
+    const b9 = S.W._cardHandOffBox(k9.key, W0);
+    const post = (token) => {
+      const m = { v: 1, type: 'foxy-card-handoff', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D: D9, token };
+      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest()), b9.s);
+      relay.push({ to: b9.Q, body: JSON.stringify(m) });
+    };
+    post(S.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: [twin] }));
+    // a reader finds the twin alone, and puts it on: 1 sat under the nonce of the maker's piece
+    const R9 = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
+    k9.tap(); await R9.W.cardLook(k9);
+    await settle(); await settle();
+    ok(R9.W.cardHandOffWaiting(k9.key).amount === 1, '9  a twin of a piece dropped off alone is found as what it is (1 sat)', JSON.stringify(R9.W.cardHandOffWaiting(k9.key)));
+    await R9.W.cardHandOffFresh(k9.key);
+    k9.tap();
+    await R9.W.cardPickup(k9, { pin: '1234', card: k9.key }).catch(() => null);
+    ok(k9.balance() === 1, '9  and goes on the card (the card cannot tell)', String(k9.balance()));
+    // the maker's own tap: its piece's nonce is on the card under another C, so that piece is not on it, and its row stays owed
+    k9.tap();
+    await S.W.cardWrite(k9, { pin: '1234' }).catch(() => null);
+    const left9 = JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === k9.key);
+    ok(left9.length === 1 && k9.balance() === 1 + 200 - Number(small.amount) && Number(small.amount) > 1,
+       '9  the maker\u2019s tap puts the rest on and keeps its row owed: a twin on the card is not its piece', JSON.stringify({ rows: left9.length, card: k9.balance() }));
+    // its drop-off posted now, and the twin again beside it: a reader offers neither (the twin is on the card, the real piece is its twin)
+    const withSmall = (list) => { for (let q = 0; q < list.length; q += 16) { const part = list.slice(q, q + 16); if (part.includes(small)) return part; } return []; };
+    post(S.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: withSmall(real) }));
+    // (the card's holder reads it whole, every piece with its C)
+    k9.tap(); await H.W.cardLook(k9);
+    await settle(); await settle();
+    ok(H.W.cardHandOffWaiting(k9.key).amount === 0, '9  a drop-off whose piece has a twin on the card is never offered', JSON.stringify(H.W.cardHandOffWaiting(k9.key)));
+  }
+  /* ---- 10: two drop-offs that hold one nonce under two Cs: neither is offered -------------------------------------------------- */
+  {
+    const k10 = newCard(H);
+    await H.W.cardSetUp(k10, { pin: '1234', recoverable: true });
+    S.holder.relaysDown = true;
+    await brokenLoad(S, k10, 200);
+    await settle(); await settle();
+    S.holder.relaysDown = false;
+    const row10 = JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === k10.key)[0];
+    const real = S.W.tokenInfo(row10.token).proofs;
+    const small = real.slice().sort((a, b) => Number(b.amount) - Number(a.amount))[0];
+    const D10 = Number(JSON.parse(small.secret)[1].tags.filter((t) => t[0] === 'locktime')[0][1]);
+    const pay = S.W.tokenInfo((await S.W.sendToken(1, { unit: 'sat', denominations: [1] })).token).proofs;
+    const twin = twinOf(S.window, H.mint, small.secret, 1, pay);
+    const W0 = Math.floor(now() / 604800);
+    const b10 = S.W._cardHandOffBox(k10.key, W0);
+    const post = (token) => {
+      const m = { v: 1, type: 'foxy-card-handoff', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D: D10, token };
+      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest()), b10.s);
+      relay.push({ to: b10.Q, body: JSON.stringify(m) });
+    };
+    // the real one first, the twin after it (read first: the look reads the newest first)
+    for (let q = 0; q < real.length; q += 16) post(S.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: real.slice(q, q + 16) }));
+    post(S.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: [twin] }));
+    const R11 = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
+    k10.tap(); await R11.W.cardLook(k10);
+    await settle(); await settle();
+    const w10 = R11.W.cardHandOffWaiting(k10.key);
+    await R11.W.cardHandOffFresh(k10.key);
+    k10.tap();
+    const t10 = await R11.W.cardPickup(k10, { pin: '1234', card: k10.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
+    const smallIn = (() => { for (let q = 0; q < real.length; q += 16) { const part = real.slice(q, q + 16); if (part.includes(small)) return part.reduce((n, p) => n + Number(p.amount), 0); } return 0; })();
+    ok(w10.amount === 200 - smallIn && k10.balance() === 200 - smallIn, '10 a drop-off and a twin of one of its pieces in another: neither is offered or written (the rest is), so the twin never takes the piece\u2019s place',
+       JSON.stringify({ offered: w10.amount, tap: t10.error || t10.amount, card: k10.balance() }));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

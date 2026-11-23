@@ -135,6 +135,7 @@ let package = Package(
             sources: [
                 "RepoRoot.swift",
                 "NUT13Tests.swift",
+                "NUT13LengthGuardTests.swift",
                 "P2PKTests.swift",
                 "CashuIDTests.swift",
                 "TillSaleKeyTests.swift",
@@ -171,6 +172,7 @@ let package = Package(
                 "BetaReportsTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
+                "SeedStoreDeleteAllTests.swift",
                 "DeliveryRulesTests.swift",
                 "CardReselectTests.swift",
                 "BackgroundCloseTests.swift",

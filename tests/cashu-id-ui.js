@@ -311,6 +311,33 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(decided.length === 1 && decided[0].key === 'cid:k1' && decided[0].choice === 'home' && decided[0].always === true, 'BRING IT HOME with the tick: remembered for that mint', JSON.stringify(decided));
     ok(toasts.some((t) => /It came home from/.test(t)), 'and said', toasts.join(' | '));
     shutCard();
+    /* as it arrives, nothing asked of any mint yet (red team EID-P2): BRING IT HOME is not grey, says the fee is asked first, asks it
+     * (the wallet answers 'waiting' with the quoted card), and the same card comes back with the fee; a second press takes it */
+    {
+      const decide0 = W.cashuIdDecide;
+      W.cashuIdDecide = (key, choice, always) => {
+        decided.push({ key, choice, always });
+        return Promise.resolve(decided.length === 2
+          ? { state: 'waiting', why: '', view: offer({ key: 'cid:k0' }) }
+          : { state: 'taken', why: '' });
+      };
+      waiting = [offer({ key: 'cid:k0', lands: 0, fee: 0, toUnit: '', unquoted: true })];
+      W._onCashuIdOffer(waiting[0]);
+      await settle();
+      const homeBtn = root() && Array.prototype.slice.call(root().querySelectorAll('div')).filter((d) => d.textContent === 'BRING IT HOME').pop();
+      ok(!!homeBtn && homeBtn.getAttribute('aria-disabled') !== 'true' && card().indexOf('Foxy asks ' + at + ' for the fee first.') >= 0 && !/fee about/.test(card()),
+        'not quoted yet: BRING IT HOME says the fee is asked first', card());
+      press(root(), 'BRING IT HOME');
+      await settle();
+      ok(decided.length === 2 && decided[1].key === 'cid:k0' && decided[1].choice === 'home' && /fee about 10 sats/.test(card()) && /PAID AT ANOTHER MINT/.test(card()),
+        'pressed: the fee is asked, and the same card shows it', card());
+      press(root(), 'BRING IT HOME');
+      await settle();
+      ok(decided.length === 3 && toasts.some((t) => /It came home from/.test(t)), 'pressed again: it comes home', JSON.stringify(decided.slice(1)));
+      decided.splice(1);
+      W.cashuIdDecide = decide0;
+      shutCard();
+    }
     // KEEP IT THERE, no tick; no SEND IT BACK for a payer who did not prove who it is
     waiting = [offer({ key: 'cid:k2', back: false, name: '' })];
     W._onCashuIdOffer(waiting[0]);

@@ -99,9 +99,11 @@ enum NostrCrypto {
         return secp256k1_schnorrsig_verify(ctx, signature, digest, 32, &xonly) == 1
     }
 
+    /// memset_s, which the optimiser may not remove as a write nothing reads after (red team FSV-L1): copyBytes could be.
     private static func wipe(_ pair: inout secp256k1_keypair) {
         withUnsafeMutableBytes(of: &pair.data) { raw in
-            raw.copyBytes(from: [UInt8](repeating: 0, count: raw.count))
+            guard let base = raw.baseAddress else { return }
+            _ = memset_s(base, raw.count, 0, raw.count)
         }
     }
 

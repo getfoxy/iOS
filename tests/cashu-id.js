@@ -726,9 +726,20 @@ async function run() {
     const fake = envelope(relay[0].body, { token: reToken(B, PLAIN, 'sat', proofsOf(B, real.token)) });
     const aBefore = await balance(A);
     const signsF = A.said.sign;
-    ok((await A.W._cashuIdArrived(fake)) === 'refused' && A.said.sign === signsF && (await balance(A)) === aBefore
+    const plainAsked0 = A.said.asked.filter((x) => x.url.indexOf('plain.test') >= 0).length;
+    // (nothing is asked of plain.test until the receiver answers, EID-P2: it waits on the card, unchecked)
+    const offersF = A.W._onCashuIdOffer;
+    const seenF = [];
+    A.W._onCashuIdOffer = (v) => seenF.push(v);
+    const firstF = await A.W._cashuIdArrived(fake);
+    A.W._onCashuIdOffer = offersF;
+    ok(firstF === 'waiting' && seenF.length === 1 && seenF[0].unquoted === true
+      && A.said.asked.filter((x) => x.url.indexOf('plain.test') >= 0).length === plainAsked0,
+      'F4: m.test’s pieces said to be plain.test’s wait for the receiver, with plain.test asked nothing', firstF);
+    const decF = await A.W.cashuIdDecide(seenF[0] && seenF[0].key, 'home', false);
+    ok(decF.state === 'refused' && A.said.sign === signsF && (await balance(A)) === aBefore
       && A.W.cashuIdWaiting().length === 0 && !(A.store('foxy.cashu.carry', []) || []).length,
-      'F4: m.test’s pieces said to be plain.test’s: refused at its keys, nothing signed, kept or brought home');
+      'F4: BRING IT HOME on it: refused at plain.test’s keys, nothing signed, kept or brought home, and it waits no more', JSON.stringify(decF));
     const plainAsked = A.said.asked.filter((x) => x.url.indexOf('plain.test') >= 0).length;
     ok((await A.W._cashuIdArrived(fake)) === 'refused' && A.said.asked.filter((x) => x.url.indexOf('plain.test') >= 0).length === plainAsked,
       'F4: and plain.test is backed off: not asked again at once');
@@ -747,10 +758,12 @@ async function run() {
   ok(j0 === 'refused' && deadHosts().size === 0, 'L2: forged pieces with no DLEQ are dropped before any mint is asked');
   const answers = [];
   for (let i = 1; i <= 12; i++) answers.push(await A.W._cashuIdArrived(junk(i, true)));
-  ok(answers.every((x) => x === 'refused'), 'H1: forged pieces at mints that do not answer are refused', answers.join(','));
-  ok(deadHosts().size === 1, 'H1: and only one of those mints is asked: five foreign mints an hour (four were asked above), the rest refused unasked',
-    JSON.stringify([...deadHosts()]));
-  ok(A.W.cashuIdWaiting().length === 0 && A.store('foxy.cid.offers', []).length === 0 && A.store('foxy.cid.inbox', []).length === 0, 'H1: nothing of them is stored');
+  /* (no mint is asked on arrival any more, EID-P2: the first waits for its receiver, unchecked, and the cap of five an hour, four
+   * spent above, refuses the rest unasked and unstored) */
+  ok(answers[0] === 'waiting' && answers.slice(1).every((x) => x === 'refused'),
+    'H1: of forged pieces at mints that do not answer, one waits for its receiver, the rest are refused', answers.join(','));
+  ok(deadHosts().size === 0, 'H1: and none of those mints is asked', JSON.stringify([...deadHosts()]));
+  ok(A.W.cashuIdWaiting().length === 1 && A.store('foxy.cid.offers', []).length === 1 && A.store('foxy.cid.inbox', []).length === 0, 'H1: only the one that waits is stored');
   ok(A.store('foxy.cid.foreign', []).length === 5, 'H1: the hour’s count is in storage');
 
   /* ---- H2: a mint this phone uses whose keys will not come: fetched once, then backed off ---- */

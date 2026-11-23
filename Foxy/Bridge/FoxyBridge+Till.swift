@@ -154,7 +154,8 @@ extension FoxyBridge {
         return text
     }
 
-    static func tillKeyName(_ id: String) -> String { "till.nostr." + id }
+    static let tillKeyPrefix = "till.nostr."
+    static func tillKeyName(_ id: String) -> String { tillKeyPrefix + id }
 
     /// A secret as it is kept: 64 lowercase hex, 32 bytes.
     private static func tillSecret(_ hex: String) -> [UInt8]? {

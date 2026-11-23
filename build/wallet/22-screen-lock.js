@@ -588,8 +588,8 @@
           return new Promise(function (go) { setTimeout(go, 1500); }).then(function () { return ask(''); }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
-        var parsed = null;
-        try { parsed = raw ? parseBody(raw) : null; } catch (e) {}
+        var parsed = null, unread = false;
+        try { parsed = raw ? parseBody(raw) : null; } catch (e) { unread = true; }
         // any answer is a mint that is there; 502-504 is a proxy saying it is
         // not. Counted in 98-mint-health.js. (Not for what is not a mint: a record is kept for each address
         // asked, and a block explorer's has the block's hash in it, so every block would add one.)
@@ -619,6 +619,9 @@
           /* `foxyText`: the answer as it came, for the few things asked of this road that are not a mint's JSON (a block
            * explorer's hex: build/wallet/08b-block-headers.js). Nothing of a mint's is read out of it. */
           if (o.foxyText) return raw;
+          /* A 2xx whose answer cannot be read (not JSON, or a key said twice) is no answer: it was handed on as null, and a caller
+           * that reads null as "nothing to say" went on (red team FSV-M3). */
+          if (unread) throw new Error('The mint\u2019s answer could not be read, so it was not used.');
           // keys this phone will not use are refused before they are cached
           var badKey = mintKeysProblem(parsed);
           if (badKey) { console.warn('[foxy]', badKey); throw new Error(badKey); }

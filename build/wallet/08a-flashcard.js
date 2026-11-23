@@ -7110,6 +7110,10 @@
      * holds, by refusing them (`on-card`, below). */
     var onCard = {};
     card.slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce) onCard[x.nonce] = true; });
+    /* And by its C, where the read gave it: a piece of a row with a nonce on the card and another C is not this piece but a twin of it
+     * (one the mint signed again for a secret somebody read, DEP-C2's shape), and the row is never taken as on the card for it (`twins`). */
+    var onCardC = /** @type {Object<string, string>} */ ({});
+    card.slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce && x.C) onCardC[x.nonce] = String(x.C).toLowerCase(); });
     /* How many pieces there are to write, for the line that says "writing 2 of
      * 4": those in the rows that fit this card, that are not on it yet. */
     var toWrite = 0, written = 0;
@@ -7232,23 +7236,39 @@
            * A piece that has the whole of the mint's proof goes onto a card of software 1.20 alone, with P1 = 1, which takes the piece
            * and the proof together (177 bytes) and answers its place and whether the proof was kept (`sendProved`). */
           var todo = pieces.filter(function (piece) { return !onCard[piece.nonce]; });
+          // (a twin on the card of one of this row's pieces: that piece is not on it, and the row stays owed, below)
+          var twins = row.blind ? [] : pieces.filter(function (piece) {
+            return onCard[piece.nonce] && !!onCardC[piece.nonce] && !!piece.C && String(piece.C).toLowerCase() !== onCardC[piece.nonce];
+          });
+          if (twins.length) console.warn('[foxy] card: ' + twins.length + ' piece(s) owed to it have a twin on the card (the same nonce, another C); not taken as on it, still owed');
           var size = (card.info && card.info.quick) ? 3 : 1;
           /* 6A94 at LOAD_PROOF (2.3) is either "this piece is on the card already" (a tap cut short wrote it) or "the card has signed for
            * this piece before" (its paid list: spent by an earlier payment). Only a whole listing tells them apart: a piece it shows is on
            * the card; one it does not was paid with, and the row stays owed until the mint says its pieces are spent (`cardOwedPrune`,
            * which strikes it off then), never closed on the card's 6A94 alone. After a short read the card is listed whole once. */
-          var doubted = [];
+          var doubted = twins.map(function (piece) { return piece.nonce; });
+          // (true where the card lists this piece, 'twin' where it lists its nonce under another C: not this piece, DEP-C2's shape)
           var onCardNow = function (piece) {
-            if (!card.bare) return Promise.resolve(!!onCard[piece.nonce]);
+            var sameC = function (c) { return !c || !piece.C || String(piece.C).toLowerCase() === c; };
+            if (!card.bare) return Promise.resolve(onCard[piece.nonce] ? (sameC(onCardC[piece.nonce]) ? true : 'twin') : false);
             var listed = wholeSeen || (wholeSeen = cardSlotsRead(t, card.info, false).then(function (slots) {
-              var seen = /** @type {Object<string, boolean>} */ ({});
-              slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce) seen[x.nonce] = true; });
+              var seen = /** @type {Object<string, string|boolean>} */ ({});
+              slots.forEach(function (x) { if (x.state === 'unspent' && x.nonce) seen[x.nonce] = x.C ? String(x.C).toLowerCase() : true; });
               return seen;
             }));
-            return listed.then(function (seen) { return !!seen[piece.nonce]; });
+            return listed.then(function (seen) {
+              var c = seen[piece.nonce];
+              if (!c) return false;
+              return sameC(typeof c === 'string' ? c : '') ? true : 'twin';
+            });
           };
           var refusedAt = function (piece) {
             return onCardNow(piece).then(function (yes) {
+              if (yes === 'twin') {
+                doubted.push(piece.nonce);
+                console.warn('[foxy] card: it holds a twin of a piece owed to it (the same nonce, another C): that piece is not on it, and the money it was owed is kept');
+                return null;
+              }
               if (yes) { onCard[piece.nonce] = true; return null; }
               doubted.push(piece.nonce);
               console.warn('[foxy] card: it would not take a piece it does not hold (its paid list): the money it was owed is kept until the mint says that piece is spent');

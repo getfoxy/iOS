@@ -162,6 +162,31 @@ enum SeedStore {
         return gone
     }
 
+    /// Every item of Foxy's whose account begins with `prefix`, deleted, reading no value: attributes only, with nobody
+    /// asked anything. Never a seed item. How many went. A reinstall's way to the items named one per card or per code
+    /// (`CardSecrets.prefix`, a till code's key), which nothing names in advance (red team FSG-H5).
+    @discardableResult
+    static func deleteAll(prefix: String) -> Int {
+        guard !prefix.isEmpty else { return 0 }
+        let quiet = LAContext()
+        quiet.interactionNotAllowed = true
+        let find: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: "io.getfoxi.foxy",
+            kSecReturnAttributes: true,
+            kSecMatchLimit: kSecMatchLimitAll,
+            kSecUseAuthenticationContext: quiet,
+        ]
+        var out: CFTypeRef?
+        guard calls.copy(find as CFDictionary, &out) == errSecSuccess, let list = out as? [[String: Any]] else { return 0 }
+        var gone = 0
+        for one in list {
+            guard let account = one[kSecAttrAccount as String] as? String, account.hasPrefix(prefix), !isSeedItem(account) else { continue }
+            if deleteIfPresent(key: account) { gone += 1 }
+        }
+        return gone
+    }
+
     // MARK: The seed behind Face ID or the passcode
 
     /// The seed's item: readable only with the person's

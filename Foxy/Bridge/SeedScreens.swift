@@ -95,10 +95,10 @@ enum SeedEntry {
         c.isASCII && c >= "a" && c <= "z"
     }
 
-    /// The words in what was typed, as the page reads a cell: lowercased, and
-    /// split at anything that is not a letter.
+    /// The words in what was typed, as the page reads a cell: in NFKD form first, as BIP-39 reads the words (a word typed
+    /// in fullwidth letters is that word), lowercased, and split at anything that is not a letter (red team FSV-L2).
     static func parts(_ typed: String) -> [String] {
-        typed.lowercased().split(whereSeparator: { !isLetter($0) }).map(String.init)
+        typed.decomposedStringWithCompatibilityMapping.lowercased().split(whereSeparator: { !isLetter($0) }).map(String.init)
     }
 
     /// Cell `index` after `typed`. Several words, a pasted phrase, fill that cell

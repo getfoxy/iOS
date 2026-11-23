@@ -1336,6 +1336,9 @@ function cards() {
   const CID_OFFER = { key: 'cid:k1', name: 'Carol', mint: 'https://home.example.com', host: 'home.example.com', unit: 'sat', amount: 300, at: 0, drop: 0,
     back: true, lands: 290, toUnit: 'sat', fee: 10, why: '', small: false, others: 0, total: 300, choice: '' };
   add('card: paid at another mint', (a) => a.cidOfferCard(CID_OFFER));
+  // as it arrives: nothing asked of any mint yet, so no fee; BRING IT HOME asks it first (red team EID-P2)
+  add('card: paid at another mint, not quoted yet', (a) => a.cidOfferCard(Object.assign({}, CID_OFFER,
+    { lands: 0, fee: 0, toUnit: '', unquoted: true })));
   add('card: paid at another mint, too small to bring home, from an unnamed payer', (a) => a.cidOfferCard(Object.assign({}, CID_OFFER,
     { name: '', back: false, amount: 5, total: 5, lands: 0, fee: 0, small: true, why: 'Too small to bring home: the fee would take all of it.' })));
   add('card: paid at another mint, dollars that land as sats, with another waiting', (a) => a.cidOfferCard(Object.assign({}, CID_OFFER,
