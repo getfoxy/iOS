@@ -308,6 +308,11 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: problem)
             return
         }
+        // and only what a payment holds goes: made again from it, anything else the page put in it left out (red team 2026-11-23 F9)
+        guard let sent = DeliveryRules.onionPaymentBody(payment) else {
+            resolve(id: id, text: nil, error: "That is not a payment Foxy will send.")
+            return
+        }
         /* How long this one attempt may take, from the page's own budget.
          *
          * Left to itself `OnionPost.send` waits 120 seconds, which is also
@@ -319,7 +324,7 @@ extension FoxyBridge {
          * is going to. */
         let seconds = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         let ceiling = seconds > 0 ? min(max(seconds / 1000, 3), 120) : 120
-        OnionPost.send(url, body: payment, circuit: MintCircuit.label(body["circuit"]),
+        OnionPost.send(url, body: sent, circuit: MintCircuit.label(body["circuit"]),
                        timeout: ceiling) { [weak self] result in
             switch result {
             case .success(let answer):
