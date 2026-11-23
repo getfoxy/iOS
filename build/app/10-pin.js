@@ -679,7 +679,7 @@
       Array.from(body.children).forEach(shut);
       const was = /** @type {HTMLElement | null} */ (doc.activeElement);
       if (was && was !== body && typeof was.blur === 'function' && !(this._pinEl && this._pinEl.contains(was))) was.blur();
-      const Watch = (doc.defaultView && doc.defaultView.MutationObserver) || (typeof MutationObserver !== 'undefined' ? MutationObserver : null);
+      const Watch = (doc.defaultView && doc.defaultView.MutationObserver) || null;
       if (Watch) {
         this._lockWatch = new Watch((changes) => {
           if (!this._pinLocked) return;
