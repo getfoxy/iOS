@@ -1972,6 +1972,22 @@
        * DLEQ is checked against the dollar keyset this phone keeps for the
        * mint, and a keyset it does not hold is a no, never a pass. */
       var held = lockedToUs && mintSigned(dw, p.proofs);
+      /* Change for ecash locked to this phone goes back before the claim, and only for pieces whose lock is a key this
+       * phone holds a row for, which is what the claim signs with (`lockRowFor`; red team 2026-11-23, tap finding 1).
+       * Any other piece makes no change at all: the payment is kept whole, as one at another mint is. Waiting for the
+       * claim to send it instead lost it to any other claim that landed first (`syncClaim`, `claimUnclaimed`): the
+       * change was set aside for good and never made (review 2026-11-23). */
+      var signable = held && p.proofs.every(function (pr) {
+        var to = '';
+        try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+        return !!lockRowFor(to);
+      });
+      if (held && !signable && giveBack > 0) {
+        console.warn('[foxy] a payment locked to this phone is over by ' + said(giveBack)
+          + ', and a piece of it is locked to a key this phone has no row for; kept whole, no change made');
+        giveBack = 0;
+        kept = Math.max(0, satsOf(p.amount) - (Number(p.inFee) || 0));
+      }
       if (lockedToUs && !held) {
         console.warn('[foxy] a payment is locked to this phone but its signatures cannot be checked here;'
           + ' it is announced only once the mint has taken it');
@@ -2307,14 +2323,8 @@
            * pieces ones this phone cannot sign for (a witness the payer filled in, a blinded lock's key) is taken off or
            * refused in `readPayment` (`plainProof`, red team 2026-11-22, TAP-H7). Waiting for the claim instead left the
            * change made after the payer had let the link go (tests/change-leg.js 9). */
-          /* Only for pieces whose lock is a key this phone holds a row for, which is what the claim signs with
-           * (`lockRowFor`). Any other piece's change waits for the claim to land: a payment this phone turns out not to
-           * be able to claim sends nothing back (red team 2026-11-23, tap finding 1). */
-          var signable = p.proofs.every(function (pr) {
-            var to = '';
-            try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
-            return !!lockRowFor(to);
-          });
+          /* Only for pieces whose lock is a key this phone holds a row for (`signable`, above): any other payment was
+           * kept whole, with no change to make. */
           if (!away && signable) changeBack(p, over);
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);
@@ -2350,7 +2360,7 @@
             fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
-          claim().then(function () { if (!away && !signable) changeBack(p, over); }, function (e) {
+          claim().then(null, function (e) {
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first

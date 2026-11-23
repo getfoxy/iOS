@@ -74,6 +74,10 @@ function page(o) {
   let mint = null;
   let ctx = null;
   const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+  // a page on another copy of the wallet (case 13), and every other page on the one the run was given
+  const was = process.env.FOXY_WALLET_JS;
+  if (opts.walletJs) process.env.FOXY_WALLET_JS = opts.walletJs;
+  try {
   ctx = loadReal({
     storage: opts.storage,
     bridge: (w, m) => {
@@ -144,6 +148,9 @@ function page(o) {
     },
     before: (w) => { phone.attach(w); mint = opts.sharedMint || fakeMint(w, { p2pk: true, feePpk: opts.feePpk }); },
   });
+  } finally {
+    if (was === undefined) delete process.env.FOXY_WALLET_JS; else process.env.FOXY_WALLET_JS = was;
+  }
   ctx.deaf = !!opts.deaf;
   ctx.mint = mint;
   ctx.answers = answers;
@@ -174,7 +181,7 @@ async function pair(opts) {
   const carried = dump(seed);
   const shared = seed.mint;
 
-  const rx = page({ sharedMint: shared,
+  const rx = page({ sharedMint: shared, walletJs: o.rxWalletJs,
     words: 'legal winner thank year wave sausage worth useful legal winner thank yellow' });
   await rx.W.connect(MINT, null, null, { remember: true });
   const rinv = await rx.W.invoice(2000, '');
@@ -796,6 +803,53 @@ async function run() {
        'and neither is an entry of nothing', JSON.stringify({ sats: nil.sats, fee: nil.feeSats, topUp: nil.topUpFee }));
     ok(history(t).reduce((a, e) => a + (e.dir === 'in' ? Number(e.sats) : 0), 0) === await t.W.balanceSats(),
        'so what the receive says it kept is what the wallet holds', String(await t.W.balanceSats()));
+  }
+
+  /* ---- 13: change for a locked payment this phone holds no row for -------
+   * Ecash locked to this phone sends its change back before the claim, but only
+   * for pieces whose lock is a key with a row here (`lockRowFor`, red team
+   * 2026-11-23). Any other payment's change was left to the claim: and when
+   * another claim landed it first (`syncClaim`, `claimUnclaimed`), the change
+   * was never made, and what was set aside for it stayed set aside for good,
+   * the entry saying "making" for ever. Now such a payment makes no change at
+   * all and is kept whole, as one at another mint is. The rows cannot go
+   * missing today, so this page is on a copy of the wallet whose
+   * `lockRowFor` can be told to find nothing, only while the payment is read. */
+  {
+    const fs = require('fs'), os = require('os'), path = require('path');
+    const src = fs.readFileSync(process.env.FOXY_WALLET_JS || path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+    const at = 'function lockRowFor(pub) {';
+    ok(src.split(at).length === 2, 'the wallet still has the one lockRowFor this case hides rows from');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'change-leg-'));
+    const copy = path.join(dir, 'foxy-wallet.js');
+    fs.writeFileSync(copy, src.replace(at, at + " if (window.__noLockRows) return '';"));
+    const t = await pair({ rxWalletJs: copy });
+    fs.rmSync(dir, { recursive: true, force: true });
+    goOnline(t.payer.W); t.payer.deaf = false;
+    const real = t.rx.W._requestPaid;
+    t.rx.W._requestPaid = function () {
+      t.rx.window.__noLockRows = true;
+      try { return real.apply(this, arguments); } finally { t.rx.window.__noLockRows = false; }
+    };
+    const rxBefore = await t.rx.W.balanceSats();
+    // the claim that would make the change after it is refused, and a later one lands the payment
+    t.rx.swapFate = 'refused';
+    const ask = t.rx.W.decodeRequest(t.rx.W.paymentRequest(100, { purpose: 'receive' })) || {};
+    const paid = await t.payer.W.payRequest(Object.assign({}, ask, { sats: 128, unit: 'sat', viaTap: true }),
+      () => {}, { overpayOk: true }).then((r) => ({ made: r }), (e) => ({ why: (e && e.message) || String(e) }));
+    await settle(900);
+    t.rx.swapFate = null;
+    const took = await t.rx.W.claimUnclaimed();
+    await settle(900);
+    const row = history(t.rx).filter((e) => e.dir === 'in' && e.hash === 'req-' + ask.id)[0] || {};
+    const rise = (await t.rx.W.balanceSats()) - rxBefore;
+    const said = JSON.stringify({ took, sats: row.sats, change: row.changeSats, state: row.changeState,
+                                  aside: t.rx.W._changeLeavingSats(), rise, log: t.L.log });
+    ok(!!paid.made && took === 128, 'a payment of 128 for 100, locked to a key with no row here, lands on a later claim',
+       paid.made ? said : paid.why);
+    ok(t.L.log.filter((l) => l === 'M7 change').length === 0, 'no change is made for it', said);
+    ok(t.rx.W._changeLeavingSats() === 0 && rise === 128, 'nothing is left set aside, and the balance is all 128', said);
+    ok(Number(row.sats) === 128 && row.changeState !== 'making', 'and its entry says 128 kept, with no change being made', said);
   }
 
   console.log('\n' + (failed ? failed + ' change-leg check(s) failed'
