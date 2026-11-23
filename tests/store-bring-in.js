@@ -465,6 +465,41 @@ async function main() {
     ok(seen[K1] && seen[K1].at === 5 && seen[K2] && seen[K2].sat === 2, 'card rows: a card as last seen: the file\'s kept, one it lacked joins', JSON.stringify(seen));
   }
 
+  // STR-H12 / POS-H13: a shop's and a till's rows join sensibly: a sale key the file has keeps the file's row, the older
+  // kept aside; one it lacks joins; a tip job joins by id; a carried share the file lacks joins; a shop run joins by shop
+  {
+    store.setMode(3);
+    const sk = (k, paid) => Object.assign({ k: k, n: 'ab'.repeat(16), pass: 'p1', exp: 1, at: 1, amount: 5, unit: 'sat', tip: 0 }, paid ? { paidAt: 9 } : {});
+    const items = [
+      ['foxy.till.issued', JSON.stringify([sk('02' + 'a'.repeat(64), false), sk('02' + 'b'.repeat(64), false)])],
+      ['foxy.till.tips.jobs', JSON.stringify([{ id: 'tip1', cid: '02' + 'c'.repeat(64), unit: 'sat', amount: 50, state: 'due' }])],
+      ['foxy.till.tips.carry', JSON.stringify({ x: 7, y: 3 })],
+      ['foxy.shop.runs', JSON.stringify({ s1: { pend: {} }, s2: { pend: {} } })],
+      ['foxy.shops', JSON.stringify([{ id: 's1' }])],
+    ];
+    const file = Object.assign({}, w.file, {
+      'foxy.till.issued': JSON.stringify([sk('02' + 'a'.repeat(64), true)]),
+      'foxy.till.tips.carry': JSON.stringify({ y: 4 }),
+      'foxy.shop.runs': JSON.stringify({ s1: { pend: { o: 1 } } }),
+      [BRING]: JSON.stringify({ rounds: [{ fp: 'ef'.repeat(16), at: 1700000400, items }] }),
+    });
+    const c = page({ storage: file, mint: w.mint, phone: w.phone });
+    await c.W.connect(MINT, { remember: true });
+    const r = await c.W.bringIn();
+    await settle(50);
+    ok(r && r.done === true, 'till rows: brought in', JSON.stringify(r));
+    const issued = read(c, 'foxy.till.issued', []);
+    const ofA = issued.filter((x) => x.k === '02' + 'a'.repeat(64));
+    ok(ofA.length === 1 && ofA[0].paidAt === 9, 'till rows: a sale key the file has keeps the file\'s row, once', JSON.stringify(issued));
+    ok(issued.some((x) => x.k === '02' + 'b'.repeat(64)), 'till rows: a sale key the file lacked joins');
+    ok(read(c, 'foxy.till.tips.jobs', []).some((x) => x.id === 'tip1'), 'till rows: a tip still to pass on joins');
+    const carry = read(c, 'foxy.till.tips.carry', {});
+    ok(carry.x === 7 && carry.y === 4, 'till rows: a share the file lacked joins, the file\'s own stays', JSON.stringify(carry));
+    const runs = read(c, 'foxy.shop.runs', {});
+    ok(runs.s1 && runs.s1.pend && runs.s1.pend.o === 1 && !!runs.s2, 'shop rows: a collection the file lacked joins, the file\'s own stays', JSON.stringify(runs));
+    ok((read(c, 'foxy.shops', []) || []).some((x) => x.id === 's1'), 'shop rows: the shops join');
+  }
+
   // no native store (a browser): a record is never read as one, nothing written
   {
     store.setMode(0);

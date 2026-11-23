@@ -87,10 +87,16 @@ final class PasteHost: UIView {
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.tapCheck = nil
-            guard !self.pastedOnce, self.window != nil,
-                  UIApplication.shared.applicationState == .active else { return }
+            guard !self.pastedOnce else { return }
+            // iOS's "Allow Paste" alert has focus: the window stays open for it
+            guard UIApplication.shared.applicationState == .active else { return }
+            /* Active, and nothing pasted: no prompt is coming, so the thirty-second window the touch opened is cut on
+             * every way out here, and a loss of focus from now on is leaving (STR-L3). */
+            let cut = { FoxyBridge.pastePromptUntil = min(FoxyBridge.pastePromptUntil, Date()) }
+            guard self.window != nil else { cut(); return }
             let state = self.control.map { $0.isEnabled ? "enabled" : "disabled" } ?? "gone"
             guard UIPasteboard.general.hasStrings else {
+                cut()
                 print("[foxy] paste control took a tap and pasted nothing (\(state)); the pasteboard has no text")
                 return
             }
@@ -152,8 +158,10 @@ final class PasteHost: UIView {
 /// place is checked against the page itself, by a script in a world of its own
 /// (WKContentWorld.defaultClient), where the page's own scripts cannot change
 /// what the browser's functions answer: what is drawn at the middle of that
-/// rectangle must be one of the registered paste buttons, shown, its label
-/// PASTE, and its box the rectangle asked for. Anything else is refused.
+/// rectangle must be one of the registered paste buttons, shown, the words it
+/// shows PASTE and nothing else (never its aria-label, which nobody sees: a
+/// CONFIRM button labelled PASTE for a screen reader was taken, P2-M9), and its
+/// box the rectangle asked for. Anything else is refused.
 enum PasteAffordance {
     /// The mark each paste button carries, and its value.
     static let mark = "data-foxy-paste"
@@ -174,9 +182,9 @@ enum PasteAffordance {
           if (!b) return { found: false };
           var r = b.getBoundingClientRect();
           var s = window.getComputedStyle(b);
-          var words = ((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')).toUpperCase();
+          var shownWords = String(b.innerText || '').replace(/\\s+/g, ' ').trim().toUpperCase();
           return { found: true, x: r.left, y: r.top, w: r.width, h: r.height,
-                   word: words.indexOf('\(word)') >= 0,
+                   word: shownWords === '\(word)',
                    shown: s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.5 };
         })()
         """

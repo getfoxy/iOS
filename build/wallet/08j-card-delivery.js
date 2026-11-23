@@ -181,7 +181,7 @@
   function cdOwnerKey(cardKey) {
     var file = cardsOnFile()[cardKey];
     if (!file || !CD_HEX33.test(String(file.refundKey || '')) || !(Number(file.refundIndex) >= 0)) return Promise.resolve('');
-    return nativeJson('p2pkKey', { index: Number(file.refundIndex) }, 60000).then(function (k) {
+    return p2pkKeyAt(Number(file.refundIndex), 60000).then(function (k) {
       var r = String((k && k.privkey) || '').toLowerCase();
       if (!CD_HEX32.test(r) || String((k && k.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return '';
       return cdOwnerPriv(r, file.refundKey);
@@ -2146,7 +2146,7 @@
         var file = cardsOnFile()[r.card];
         if (!file || canonicalMint(r.mint) !== mintOf(w0)) return null;
         return cardSecretsLoad(r.card).then(function () {
-          return nativeJson('p2pkKey', { index: Number(file.refundIndex) }, 60000);
+          return p2pkKeyAt(Number(file.refundIndex), 60000);
         }).then(function (j) {
           var key = String((j && j.privkey) || '').toLowerCase();
           if (!CD_HEX32.test(key) || String((j && j.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return null;

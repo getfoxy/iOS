@@ -32,6 +32,9 @@ struct SeedEnvironment {
     var protection: () -> SeedVault.Protection = { SeedVault.protection }
     /// SeedVault.setProtection: nil when the seed is where the mode says.
     var setProtection: (_ mode: SeedVault.Protection) -> String? = { SeedVault.setProtection($0) }
+    /// An ERASE's new wallet starts as a new installation's does, with nothing in front of its seed (SeedVault.protection
+    /// `.none`): the page, wiped too, offers SECURE FOXY again, and kept at `.device` the phone said otherwise (STR-M7).
+    var resetProtection: () -> Void = { SeedVault.protection = .none }
     /// CounterStore.moveAside, for a seed that has just been replaced. FoxyTests
     /// stands in one that fails, which is the case `adopt` must survive.
     var setCountersAside: (_ store: CounterStore) throws -> Void = { try $0.moveAside() }
@@ -193,6 +196,16 @@ enum SeedActions {
     static func seedForCounters(_ env: SeedEnvironment) throws -> NUT13.Seed {
         let seed = try readSavedSeed(env)
         try env.counters.belongTo(seed)
+        return seed
+    }
+
+    /// The saved seed for a lock-key walk (p2pkPubkeys) and the key a walk opened (p2pkKey): the files made the seed's
+    /// where they can be, as `seedForCounters` does, but a counter or index file that cannot be read, or made the seed's,
+    /// does not stop them: they read neither, and a walk is the only way a locked token whose row is gone is opened
+    /// (STR-L1). What a walk served goes with any seed change (CounterStore.moveAside).
+    static func seedForWalk(_ env: SeedEnvironment) throws -> NUT13.Seed {
+        let seed = try readSavedSeed(env)
+        do { try env.counters.belongTo(seed) } catch { print("[foxy] lock keys: the files are not settled for the seed (\(problem(error))); the walk goes on") }
         return seed
     }
 
@@ -536,7 +549,9 @@ enum SeedActions {
     /// unreadable, it is told as 0.
     static func p2pkPubkeys(_ range: P2PKRange, env: SeedEnvironment) -> SeedReply {
         do {
-            let seed = try seedForCounters(env)
+            /* The saved seed, with the files made its own where they can be; a counter or index file that cannot be
+             * read must not stop a walk that reads neither (STR-L1). A seed change resets what was served either way. */
+            let seed = try seedForWalk(env)
             let keys = try P2PK.publicKeys(seed: seed, start: range.start, count: range.count)
             let next = (try? env.counters.p2pkNext()) ?? 0
             env.counters.noteP2PKServed(end: range.start + UInt64(range.count))
@@ -575,11 +590,22 @@ enum SeedActions {
                 return P2PK.keyAllowed(index: index, next: try env.counters.p2pkNext(), served: served)
             }
             guard try inside() else { throw Refusal(message: "outside the lock-key window") }
-            let seed = try seedForCounters(env)
+            /* Inside what a scan walked this session: the saved seed is enough, and a counter or index file that
+             * cannot be read (or made the seed's) does not stop it (STR-L1). The walk was this seed's: a seed change
+             * clears what was served. Otherwise the files are made the seed's first, as every use of them is. */
+            let seed: NUT13.Seed
+            if index < env.counters.highestP2PKServed() {
+                seed = try seedForWalk(env)
+            } else {
+                seed = try seedForCounters(env)
+            }
             // and again once the index is the seed's
             guard try inside() else { throw Refusal(message: "outside the lock-key window") }
             var pair = try P2PK.key(seed: seed, index: index)
             defer { pair.wipe() }
+            /* A key asked for at an index a scan found is one this seed used: the index file moved past it, so the key
+             * is still answered after a relaunch and no new request reuses it (STR-H5). Not written is not refused. */
+            _ = try? env.counters.p2pkConfirm(index)
             return .answer(P2PK.keyReply(pair))
         } catch {
             return .refuse(problem(error))
@@ -1024,6 +1050,7 @@ enum SeedActions {
         env.step(stepDeleted)
         SeedEnvironment.seedChanged?(nil)
         env.candidates.forgetAll()
+        env.resetProtection()
         do {
             try env.counters.moveAside()
         } catch {

@@ -244,8 +244,22 @@ final class StoreLink {
     /// Runs a line of script in the page.
     var evaluate: (String) -> Void
     var log: (String) -> Void
-    /// The store went down broken; the host loads the page again from the file.
+    /// The store went down broken; the host loads the page again from the file, or opens the store again
+    /// (`afterBroken`).
     var onBroken: ((String) -> Void)?
+    /// Whether it went down because SQLite said the file itself is damaged or not a database (CORRUPT, NOTADB): loading
+    /// the page again against the same connection only meets it again (P2-M8).
+    private(set) var brokenByDamage = false
+
+    /// What the host does when the store goes down broken, `times` the times it already did something this app
+    /// launch: load the page again from the file; for a damaged file, open the store again (a launch sees the damage
+    /// and shows its stop); and past `mostAgain`, stop and say so rather than load forever (P2-M8).
+    enum AfterBroken: Equatable { case reload, reopen, stop }
+    static let mostAgain = 3
+    static func afterBroken(damaged: Bool, times: Int) -> AfterBroken {
+        guard times < mostAgain else { return .stop }
+        return damaged ? .reopen : .reload
+    }
     /// Milliseconds since 1970: the page's `dl` is on the same clock.
     var now: () -> Double = { Date().timeIntervalSince1970 * 1000 }
 
@@ -389,6 +403,7 @@ final class StoreLink {
         if retrying && !error.isBroken {
             told(stalled: error.description)
         } else {
+            if error.isDamage { brokenByDamage = true }
             told(broken: error.description)
         }
     }

@@ -1692,7 +1692,8 @@ function cardGate() {
     if (yes && m.label === 'set-limit' && g.seen.limits) g.seen.limits = Object.assign({}, g.seen.limits, asked);
     if (yes && m.label === 'set-limit' && rateOf(value) !== null) { g.seen.rate = rateOf(value); g.seen.rateSigned = true; }
     // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
-    if (yes && m.label === 'reset') g.seen.resetSigned = key;
+    // (a whole reset only, an empty value: a give-up with a value leaves the card set up, CRD-H1)
+    if (yes && m.label === 'reset' && !m.value) g.seen.resetSigned = key;
     g.trace.push({ step: 'sign', body: { key: m.key, label: m.label, nonce: m.nonce, value: m.value }, allowed: yes });
     if (!yes) {
       g.declined.push(m.label + ' ' + m.value);
@@ -2051,6 +2052,8 @@ function nativePhone(opts) {
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkKey', 'read')) return no(SAYS.unreadable);
       const pair = lockKeyAt(words(), m.index);
+      // CounterStore.p2pkConfirm: a key a walk found moves the lock index past it (STR-H5)
+      if (m.index >= next && m.index < phone.lockServed) phone.locks.set(words(), m.index + 1);
       return ok({ index: m.index, privkey: pair.priv, pubkey: pair.pub });
     },
     /* handleCashuIdPublic, SeedActions.cashuIdPublic: the ID key's public half

@@ -1068,6 +1068,11 @@ enum CardOwner {
     /// reset for that key in this tap, against the keeper's yes. A device that answers 9000 to a reset nobody signed moves nothing.
     static func dropsAtReset(seen: Seen, key: [UInt8]) -> Bool { seen.resetSigned == key }
 
+    /// Whether a reset signed lets a RESET_CARD answered 9000 in this tap forget the card (`Seen.resetSigned`): only a whole reset,
+    /// whose value is empty. A reset with a value (a 1-byte give-up) leaves the card set up, so what this phone kept for it stays
+    /// (CRD-H1).
+    static func signsWholeReset(_ request: SignRequest) -> Bool { request.label == .reset && request.value.isEmpty }
+
     /// A bitcoin card's figures as the keeper set them in dollars, in the sats they were at the moment the keeper chose them (a limit
     /// signed against the keeper's yes, or the holder's numbers written at its set-up): a later write of the same dollars at another
     /// price signs with nobody asked while each figure stays within half and twice of these sats (`repegged`). Nil is a figure not

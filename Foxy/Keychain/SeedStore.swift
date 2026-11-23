@@ -28,10 +28,13 @@ enum SeedStore {
                                    delete: { SecItemDelete($0) }, copy: { SecItemCopyMatching($0, $1) })
     static var calls = systemCalls
 
+    /// The service every item of this app is kept under.
+    static let service = "io.getfoxi.foxy"
+
     private static func query(_ key: String) -> [CFString: Any] {
         [
             kSecClass: kSecClassGenericPassword,
-            kSecAttrService: "io.getfoxi.foxy",
+            kSecAttrService: service,
             kSecAttrAccount: key,
         ]
     }
@@ -145,11 +148,22 @@ enum SeedStore {
         let quiet = LAContext()
         quiet.interactionNotAllowed = true
         find[kSecUseAuthenticationContext] = quiet
-        var out: AnyObject?
-        switch SecItemCopyMatching(find as CFDictionary, &out) {
+        var out: CFTypeRef?
+        switch calls.copy(find as CFDictionary, &out) {
         case errSecSuccess, errSecInteractionNotAllowed, errSecAuthFailed: return true
         case errSecItemNotFound: return false
         default: return nil
+        }
+    }
+
+    /// A list kept as JSON in one item: [] for no item (or one this build cannot read as such a list), nil when the
+    /// keychain would not answer. A list read as [] for a keychain that did not answer, then saved with one change,
+    /// wrote over every other card's record (CRD-H4): a caller that changes the list refuses on nil.
+    static func readList<T: Decodable>(key: String, of: T.Type) -> [T]? {
+        switch read(key: key) {
+        case .failed: return nil
+        case .absent: return []
+        case .found(let text): return (try? JSONDecoder().decode([T].self, from: Data(text.utf8))) ?? []
         }
     }
 
@@ -160,6 +174,22 @@ enum SeedStore {
         let gone = calls.delete(query(key) as CFDictionary) == errSecSuccess
         if gone && isSeedItem(key) { seedItemDeleted?() }
         return gone
+    }
+
+    /// Every item a deleted installation left in this app's keychain: `named` first, one by one (the names deleted come
+    /// back, to be logged), then every other item of the app's service in one delete, which reads nothing and so asks for
+    /// no Face ID: a card's secret (`foxy.card.secret.v1.<card>`), a till's Nostr key (`till.nostr.<code>`), the store's
+    /// seed note, the card pegs, and anything a later build keeps there (P2-M5, STR-M7, POS-M6). Only for an installation
+    /// that has never run: nothing in the keychain is this installation's yet. `swept`: false when the sweep was refused.
+    @discardableResult
+    static func forgetInstallation(named keys: [String]) -> (named: [String], swept: Bool) {
+        let gone = keys.filter { deleteIfPresent(key: $0) }
+        let all: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service]
+        let status = calls.delete(all as CFDictionary)
+        if status != errSecSuccess && status != errSecItemNotFound {
+            print("[foxy] keychain: what a previous installation left could not all be removed (\(status))")
+        }
+        return (gone, status == errSecSuccess || status == errSecItemNotFound)
     }
 
     // MARK: The seed behind Face ID or the passcode
@@ -868,7 +898,8 @@ enum SeedVault {
     static func write(_ words: String, replace: Bool, keepCandidate: String? = nil,
                       confirmReplace: () -> Bool = { false }) -> String? {
         let ctx = context("Save your wallet's seed")
-        switch writeStep(current: read(ctx), words: words, replace: replace) {
+        let current = read(ctx)
+        switch writeStep(current: current, words: words, replace: replace) {
         case .refuse(let why):
             if why.hasPrefix("A different seed") { print("[foxy] seed write refused: a different seed is already saved") }
             return why
@@ -884,7 +915,7 @@ enum SeedVault {
         // for nothing in front of the seed; the rule above has already run against it
         let attempt = (passcodeSet && protection == .device)
             ? protect(words, ctx)
-            : writePlain(words)
+            : writePlain(words, inForce: { if case .found(let w) = current { return w } else { return nil } }())
         // secrets from the words replaced would be the old wallet's, and a write
         // that failed may still have landed
         forgetNativeSeed(keepingCandidate: keepCandidate)
@@ -906,11 +937,20 @@ enum SeedVault {
     /// finding; the same two-seeds trap `setProtection` documents for its
     /// own failure path). So the copy goes with the write, and a copy that will
     /// not go is a write that did not happen.
-    private static func writePlain(_ words: String) -> String? {
+    ///
+    /// `inForce`: the words read before the write, the seed in force. A copy behind Face ID that will not go leaves
+    /// them in force (`read` asks it first), and the new words just written here had already noted their tag as the
+    /// seed's (StoreSeedTag): the next launch then found the store "different" and stopped the wallet. So the words
+    /// in force are put back here, which notes their tag again; where even that is refused, their tag is noted alone
+    /// (STR-H2). The copy is not deleted before the write: a write that then failed would leave no seed at all.
+    static func writePlain(_ words: String, inForce: String?) -> String? {
         if let problem = SeedStore.writeSeed(words, replace: true) { return problem }
         guard SeedStore.exists(key: SeedStore.protectedKey) != false else { return nil }
         SeedStore.delete(key: SeedStore.protectedKey)
         guard SeedStore.exists(key: SeedStore.protectedKey) == false else {
+            if let inForce, inForce != words, SeedStore.writeSeed(inForce, replace: true) != nil {
+                SeedStore.seedItemWritten?(inForce)
+            }
             return "an older copy of the seed behind Face ID could not be removed, so the saved seed was not changed"
         }
         SeedStore.delete(key: SeedStore.heldKey)

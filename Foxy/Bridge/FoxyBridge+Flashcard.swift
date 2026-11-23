@@ -85,7 +85,13 @@ extension FoxyBridge {
             link.begin(text: text.isEmpty ? "Hold the card to the top of the phone" : text) { [weak self, weak link] why in
                 guard let self else { return }
                 if let why {
-                    if let link, self.cardLink === link { self.cardLink = nil }
+                    /* No sheet, or none that met a card: the session begun for it ends here too, so nothing is signed
+                     * as if a card were held (red team 2026-11-22 M5: a load signed with no card in the field). */
+                    if let link, self.cardLink === link {
+                        self.cardLink = nil
+                        self.cardSelected = false
+                        self.cardSessionEnded()
+                    }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
                 }
@@ -205,7 +211,13 @@ extension FoxyBridge {
             link.again(text: text.isEmpty ? "Hold the card here again" : text) { [weak self, weak link] why in
                 guard let self else { return }
                 if let why {
-                    if let link, self.cardLink === link { self.cardLink = nil }
+                    /* No sheet, or none that met a card: the session begun for it ends here too, so nothing is signed
+                     * as if a card were held (red team 2026-11-22 M5: a load signed with no card in the field). */
+                    if let link, self.cardLink === link {
+                        self.cardLink = nil
+                        self.cardSelected = false
+                        self.cardSessionEnded()
+                    }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
                 }

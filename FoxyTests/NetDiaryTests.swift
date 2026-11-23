@@ -127,6 +127,21 @@ final class NetDiaryTests: XCTestCase {
         XCTAssertTrue(kept.contains("<cashu token,") && kept.contains("<lightning invoice,") && kept.contains("<hex, 64 chars"), kept)
     }
 
+    /// P2-M10: a token or request in standard base64 goes whole, past its + and /, and an LNURL and a Nostr public key go.
+    func testRedactionTakesOutAWholeBase64TokenAnLNURLAndANpub() {
+        let token = "cashuAeyJ0b2tlbiI6W3sibWludCI6Imh0dHBzOi8vbS50ZXN0" + "+/" + String(repeating: "aGVsbG8+d29ybGQ/", count: 4) + "=="
+        let request = "creqA" + String(repeating: "pWFpaGI0NT+/", count: 3)
+        let lnurl = "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS"
+        let npub = "npub180cvv07tjdrrgpa0j7j7tmnyl2yr6yr7l8j4s3evf6u64th6gkwsyjh6w6"
+        let kept = LogRedaction.redact("[foxy] got \(token) and \(request) via \(lnurl) from \(npub) done")
+        for secret in [token, request, lnurl, npub, "aGVsbG8", "d29ybGQ", "pWFpaGI0NT"] {
+            XCTAssertFalse(kept.contains(secret), "\(secret) in \(kept)")
+        }
+        XCTAssertTrue(kept.contains("<cashu token, \(token.count) chars") && kept.contains("<payment request, \(request.count) chars"), kept)
+        XCTAssertTrue(kept.contains("<lnurl,") && kept.contains("<nostr public key,"), kept)
+        XCTAssertTrue(kept.hasPrefix("[foxy] got ") && kept.hasSuffix(" done"), kept)
+    }
+
     /// A Lightning address names a person: the whole of it goes, the host after the at-sign with the name before it, and the
     /// key names that carry an at-sign before a unit (a pile "...@usd") are not mistaken for one.
     func testRedactionTakesOutALightningAddress() {

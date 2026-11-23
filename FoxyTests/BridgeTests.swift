@@ -172,6 +172,9 @@ final class BridgeTests: XCTestCase {
 
     func testFaceIDSaysOnlyFoxysWords() {
         XCTAssertEqual(FoxyBridge.biometricReason("Leave POS mode"), "Leave POS mode")
+        // the till's steps say which (POS-M7)
+        XCTAssertEqual(FoxyBridge.biometricReason("To close the till"), "To close the till")
+        XCTAssertEqual(FoxyBridge.biometricReason("To close the till and send 1 BTC"), "Unlock Foxy")
         XCTAssertEqual(FoxyBridge.biometricReason("Approve sending 1 BTC"), "Unlock Foxy")
         // asked once when a PIN was set, and asked by nothing now
         XCTAssertEqual(FoxyBridge.biometricReason("Use Face ID to unlock Foxy?"), "Unlock Foxy")
@@ -210,7 +213,8 @@ final class PasteAffordanceTests: XCTestCase {
     <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
     <style>body{margin:0} div{position:absolute;left:20px;width:300px;height:60px}</style></head><body>
     <div id="paste" data-foxy-paste="1" style="top:500px"><span>PASTE</span></div>
-    <div id="home" data-foxy-paste="1" aria-label="PASTE" style="top:420px;width:80px;height:82px"></div>
+    <div id="home" data-foxy-paste="1" aria-label="PASTE" style="top:420px;width:80px;height:82px"><div style="position:static">PASTE</div></div>
+    <div id="labelled" data-foxy-paste="1" aria-label="PASTE" style="top:760px">CONFIRM</div>
     <div id="send" style="top:600px">SEND 21 SATS</div>
     <div id="lure" data-foxy-paste="1" style="top:680px">CONFIRM</div>
     <div id="faint" data-foxy-paste="1" style="top:340px;opacity:0.1">PASTE</div>
@@ -267,6 +271,8 @@ final class PasteAffordanceTests: XCTestCase {
         XCTAssertFalse(check(CGRect(x: 20, y: 600, width: 300, height: 60), in: web),
                        "a confirm button, even with the page's own functions saying otherwise")
         XCTAssertFalse(check(CGRect(x: 20, y: 680, width: 300, height: 60), in: web), "marked, but its label is not PASTE")
+        XCTAssertFalse(check(CGRect(x: 20, y: 760, width: 300, height: 60), in: web),
+                       "marked, named PASTE for a screen reader, but showing CONFIRM (P2-M9)")
         XCTAssertFalse(check(CGRect(x: 20, y: 340, width: 300, height: 60), in: web), "a paste button that cannot be seen")
         // and that one was found, and turned away for being faint, not for not being there
         var faint: [String: Any]?
@@ -831,6 +837,8 @@ final class CardApprovalTests: XCTestCase {
     private final class Keychain {
         var items: [String: Data] = [:]
         var stuck: Set<String> = []
+        /// Items whose reads fail (errSecInteractionNotAllowed).
+        var unreadable: Set<String> = []
         func calls() -> SeedStore.Calls {
             func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
             return SeedStore.Calls(
@@ -854,6 +862,7 @@ final class CardApprovalTests: XCTestCase {
                     return self.items.removeValue(forKey: k) == nil ? errSecItemNotFound : errSecSuccess
                 },
                 copy: { q, out in
+                    if self.unreadable.contains(account(q)) { return errSecInteractionNotAllowed }
                     guard let d = self.items[account(q)] else { return errSecItemNotFound }
                     out?.pointee = d as CFData
                     return errSecSuccess
@@ -867,6 +876,26 @@ final class CardApprovalTests: XCTestCase {
         SeedStore.calls = keychain.calls()
         defer { SeedStore.calls = saved }
         try body(keychain)
+    }
+
+    /// CRD-H4: a card store whose list the keychain will not give saves nothing over the other cards' records.
+    /// (App test: needs Foxy.app, sh tools/unit-tests.sh.)
+    func testACardStoreTheKeychainWillNotReadSavesNothingOverOtherCards() {
+        withKeychain { keychain in
+            let a = [UInt8]([0x02] + [UInt8](repeating: 0x11, count: 32))
+            let b = [UInt8]([0x02] + [UInt8](repeating: 0x22, count: 32))
+            XCTAssertTrue(CardPegs.keep(card: a, rate: 100))
+            XCTAssertTrue(CardsSetUp.keep(a))
+            let pegs = keychain.items[CardPegs.key], setUp = keychain.items[CardsSetUp.key]
+            keychain.unreadable = [CardPegs.key, CardsSetUp.key]
+            XCTAssertFalse(CardPegs.keep(card: b, rate: 200))
+            XCTAssertFalse(CardsSetUp.keep(b))
+            XCTAssertFalse(CardPegs.drop(card: a))
+            XCTAssertEqual(keychain.items[CardPegs.key], pegs, "card a's peg is still there")
+            XCTAssertEqual(keychain.items[CardsSetUp.key], setUp)
+            keychain.unreadable = []
+            XCTAssertEqual(CardPegs.rate(card: a), 100)
+        }
     }
 
     /// A lift is signed only once what the card's limits were is kept on the phone to put them back from: a lift with nothing

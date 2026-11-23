@@ -587,7 +587,7 @@ final class WebHostController: UIViewController {
                     switch outcome {
                     case .load:
                         self.bridge.storeLink = launch.link
-                        launch.link?.onBroken = { [weak self] _ in self?.reloadFromFile() }
+                        launch.link?.onBroken = { [weak self] _ in self?.storeBroke() }
                         launch.preparePage(webView: self.webView, server: self.pageServer)
                         self.loadStaged()
                     case .wait:
@@ -711,6 +711,39 @@ final class WebHostController: UIViewController {
                 self.fatalViews = []
                 self.openStore()
             })
+    }
+
+    /// Times this app launch loaded the page again or opened the store again after the store broke (P2-M8).
+    private var brokenAgain = 0
+
+    /// The store went down broken (StoreLink.afterBroken): the page loaded again from the file; a file SQLite calls
+    /// damaged opened again, so the launch finds the damage and shows its stop instead of a page against the same
+    /// connection; and after StoreLink.mostAgain of either, this launch stops and says so, never loading forever.
+    private func storeBroke() {
+        guard let launch = storeLaunch, let link = launch.link, bridge.storeLink === link else { return }
+        let next = StoreLink.afterBroken(damaged: link.brokenByDamage, times: brokenAgain)
+        if next != .stop { brokenAgain += 1 }
+        switch next {
+        case .reload:
+            reloadFromFile()
+        case .reopen, .stop:
+            // the page is still up until the blank page replaces it: its gated actions are refused, never run ungated
+            bridge.storeShut = true
+            bridge.storeLink = nil
+            bridge.pageGone()
+            webView.stopLoading()
+            webView.load(PageNavigation.request(WebStore.blankURL))
+            if next == .reopen {
+                print("[foxy] store: the file is damaged; the store is opened again")
+                openStore()
+            } else {
+                print("[foxy] store: THE SESSION IS STOPPED: the store broke again after \(brokenAgain) reloads")
+                storeRun += 1
+                storeLaunch?.abandon()
+                storeLaunch = nil
+                showFatal(StoreLaunch.stopWords("cannotOpen"))
+            }
+        }
     }
 
     /// The store went down broken. The page is loaded again from the file, which is where the wallet's
@@ -1341,7 +1374,8 @@ final class WebHostController: UIViewController {
     }
 
     @objc private func resigningActive() {
-        if FoxyBridge.pastePromptExpected {
+        // never skipped over the seed's own screens, whatever a paste's window says (STR-L3)
+        if FoxyBridge.pastePromptExpected, !Self.seedScreenUp(from: self) {
             print("[foxy] no app-switcher cover: the paste prompt has focus")
             return
         }
@@ -1353,6 +1387,17 @@ final class WebHostController: UIViewController {
             return
         }
         coverScreen()
+    }
+
+    /// Whether one of the seed's own screens (SeedScreenController: the words shown, or typed in) is up over `root`.
+    static func seedScreenUp(from root: UIViewController) -> Bool {
+        var at: UIViewController? = root.presentedViewController
+        while let c = at {
+            if c is SeedScreenController { return true }
+            if let nav = c as? UINavigationController, nav.viewControllers.contains(where: { $0 is SeedScreenController }) { return true }
+            at = c.presentedViewController
+        }
+        return false
     }
 
     @objc private func coverScreen() {
@@ -1804,13 +1849,16 @@ final class WebHostController: UIViewController {
      * hosts that installation approved, and its Orbot key. Deleting reads
      * nothing, so it asks for no Face ID. */
     private static func forgetPreviousInstallation() {
+        /* Named first, so each is logged: both seed items, the note that a seed was behind the passcode (which a new wallet
+         * must not inherit), the hosts, the Orbot key and the card stores. Then every other item of the app's service in
+         * one delete: a card's secret, a till's Nostr keys, the store's seed note (P2-M5, STR-M7, POS-M6). */
         let seeds = [SeedStore.protectedKey, SeedStore.mnemonicKey]
-            .map { SeedStore.deleteIfPresent(key: $0) }
-        if seeds.contains(true) { print("[foxy] a seed from a previous installation was removed") }
-        // and its note that a seed was behind the passcode, which a new wallet must not inherit
-        SeedStore.deleteIfPresent(key: SeedStore.heldKey)
-        for key in [HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key, CardLifts.key, CardsSetUp.key] {
-            if SeedStore.deleteIfPresent(key: key) { print("[foxy] \(key) from a previous installation was removed") }
+        let named = seeds + [SeedStore.heldKey, HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key,
+                             CardLifts.key, CardsSetUp.key, CardPegs.key, StoreSeedTag.noteKey]
+        let gone = SeedStore.forgetInstallation(named: named)
+        if gone.named.contains(where: { seeds.contains($0) }) { print("[foxy] a seed from a previous installation was removed") }
+        for key in gone.named where !seeds.contains(key) && key != SeedStore.heldKey {
+            print("[foxy] \(key) from a previous installation was removed")
         }
 
         /* And nothing stands in front of a new wallet until its user puts it

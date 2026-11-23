@@ -265,4 +265,50 @@ final class SeedVaultTests: XCTestCase {
     func testTheSeedChangedNotificationIsTheOneTheScreensCloseOn() {
         XCTAssertEqual(SeedVault.seedChanged.rawValue, "FoxySeedChanged")
     }
+
+    /// STR-H2: a replace on the older item whose copy behind Face ID will not go puts the seed in force back, so the
+    /// store's seed note names the seed in force and not the words that were refused. Run on a keychain of the
+    /// test's own (SeedStore.calls).
+    func testACopyBehindFaceIDThatWillNotGoLeavesTheSeedInForceNoted() {
+        var items: [String: Data] = [SeedStore.protectedKey: Data(words.utf8)]
+        func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
+        let saved = SeedStore.calls
+        let savedHook = SeedStore.seedItemWritten
+        var noted: [String] = []
+        SeedStore.calls = SeedStore.Calls(
+            update: { q, change in
+                let k = account(q)
+                guard items[k] != nil, let d = (change as NSDictionary)[kSecValueData as String] as? Data else { return errSecItemNotFound }
+                items[k] = d
+                return errSecSuccess
+            },
+            add: { q in
+                let k = account(q)
+                guard items[k] == nil, let d = (q as NSDictionary)[kSecValueData as String] as? Data else { return errSecDuplicateItem }
+                items[k] = d
+                return errSecSuccess
+            },
+            delete: { q in
+                let k = account(q)
+                if k == SeedStore.protectedKey { return errSecIO }   // the copy behind Face ID will not go
+                return items.removeValue(forKey: k) == nil ? errSecItemNotFound : errSecSuccess
+            },
+            copy: { q, out in
+                guard let d = items[account(q)] else { return errSecItemNotFound }
+                out?.pointee = d as CFData
+                return errSecSuccess
+            })
+        SeedStore.seedItemWritten = { noted.append($0) }
+        defer {
+            SeedStore.calls = saved
+            SeedStore.seedItemWritten = savedHook
+        }
+
+        let problem = SeedVault.writePlain(other, inForce: words)
+        XCTAssertEqual(problem, "an older copy of the seed behind Face ID could not be removed, so the saved seed was not changed")
+        XCTAssertEqual(noted.last, words, "the seed in force is the last one noted")
+        XCTAssertEqual(items[SeedStore.mnemonicKey].flatMap { String(data: $0, encoding: .utf8) }, words,
+                       "the refused words are not left in the older item")
+        XCTAssertEqual(items[SeedStore.protectedKey].flatMap { String(data: $0, encoding: .utf8) }, words)
+    }
 }
