@@ -511,7 +511,8 @@ final class BetaReports {
             self.sending = false
             if took {
                 self.queue.removeAll { ids.contains($0.id) }
-                self.writeQueue()
+                // switched off while the batch was out: the queue's file was deleted then, and is not written again
+                if !self.saved.off { self.writeQueue() }
             }
             self.lock.unlock()
             done?(took)
