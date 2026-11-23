@@ -1099,8 +1099,10 @@
         }
         return {
           // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
-          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
-          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
+          /* (a till's own row says "till" by its memo: its QUICK CODE in its place, so the sale can be told by it at the counter,
+           * red team 2026-11-22, POS-M10) */
+          name: ((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'Received',
+          initial: String(((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting ? amber : ok,
           stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',

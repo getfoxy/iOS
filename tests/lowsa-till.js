@@ -510,6 +510,28 @@ test('POS-M9', () => {
   ok(/nolock\.test does not lock payments/.test(threw) && self, 'POS-M9 tips to an Ecash ID are refused at a mint with no lock; kept by the keeper they are not', threw);
 });
 
+/* ---- POS-M10: a sale found by its invoice's hash, its QUICK CODE in THIS SESSION, a late token held to the code's unit */
+test('POS-M10', () => {
+  const t = wallet('20-helpers.js');
+  const at = t.indexOf('findPayment: function (text) {');
+  const body = t.slice(at + 'findPayment: function (text) {'.length, t.indexOf('\n    },', at));
+  const sale = 'ab'.repeat(32);
+  const deps = { load: (k, d) => (k === 'k.log' ? [{ hash: 'till-1', dir: 'in', saleHash: sale }, { hash: 'x', dir: 'in' }] : d), K: { log: 'k.log' },
+    hexOf: (b) => Buffer.from(b).toString('hex'), sha256: () => [0], bytesOfHex: () => [], invoicePaymentHash: () => '', wordsAsked: () => '',
+    wordsOf: () => '', wordsInputOf: () => null, FoxyWallet: { classify: () => '' }, piecesOfText: () => [], piecesFingerprint: () => '' };
+  const f = new Function(...Object.keys(deps), 'return function (text) {' + body + '\n};')(...Object.values(deps));
+  const r = f(sale);
+  ok(r.hits.length === 1 && r.hits[0].hash === 'till-1', 'POS-M10 a payment hash finds the keeper’s row of the sale its cashier says it paid', JSON.stringify(r.hits));
+  const L = lift(wallet('08d-till.js'), ['tillLateFor'], { tillSaleAddress: () => 'nprofile1x', tillMintList: (m) => m });
+  const late = L.tillLateFor({ pass: 'p', exp: 1, cm: ['https://m.test'], pu: 'usd' }, 'https://m.test', null, 0);
+  const old = L.tillLateFor({ pass: 'p', exp: 1, cm: ['https://m.test'] }, 'https://m.test', null, 0);
+  ok(late && late.unit === 'usd' && old && old.unit === 'both', 'POS-M10 a late token is held to the unit its code took', JSON.stringify([late && late.unit, old && old.unit]));
+  ok(/row\.pu = pass\.unit/.test(fnSrc(wallet('08d-till.js'), 'tillIssuedKeep')), 'POS-M10 a sale’s note keeps what its code took');
+  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
+  const h = keeper.tillHistory({ s: { till: { since: 0 }, history: [{ label: 'TODAY', items: [{ dir: 'in', till: true, atMs: 1, name: 'Till', quick: 'apple bear cat', time: 'now' }] }] }, sc: {} });
+  ok(/"name":"apple bear cat"/.test(JSON.stringify(h)), 'POS-M10 THIS SESSION names a till row by its QUICK CODE');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

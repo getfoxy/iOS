@@ -1234,6 +1234,8 @@
      * shown (a copy of the code's id with another address joined after leaving it, say). */
     var row = { k: sale.lock, n: sale.nonce, pass: pass.id, to: pass.to, exp: Number(pass.exp) || 0, at: now,
                 amount: Math.round(Number(o && o.amount) || 0), unit: unitOf(o && o.unit) || 'sat', tip: Math.round(Number(o && o.tip) || 0) };
+    // and what the code takes (`tillLateFor`: a late token is held to it, not to either unit, red team 2026-11-22, POS-M10)
+    if (pass.unit === 'sat' || pass.unit === 'usd' || pass.unit === 'both') row.pu = pass.unit;
     /* The mints the request named, where they are not the code's own (a dollar request leaves off a mint of sats alone):
      * a token to the key is held to them as a post to the request is (`tillTake`). A row with none takes the code's. */
     var named = Array.isArray(o && o.mints) ? o.mints.map(function (m) { return canonicalMint(String(m || '')); }).filter(Boolean) : [];
@@ -2063,7 +2065,9 @@
       : Array.isArray(issued.cm) && issued.cm.length ? issued.cm : [at];
     var list = tillMintList(mints, mints[0]);
     if (!list.length) return null;
-    return { id: issued.pass, to: to, exp: Number(issued.exp) || 0, mint: list[0], mints: list, unit: 'both', late: true };
+    // in what the code took, where its note says (a note from before says nothing, and either is taken as before)
+    var pu = issued.pu === 'sat' || issued.pu === 'usd' ? issued.pu : 'both';
+    return { id: issued.pass, to: to, exp: Number(issued.exp) || 0, mint: list[0], mints: list, unit: pu, late: true };
   }
 
   /* `o.short`: the cashier's answer about a payment more than 2% under a sale asked with no route, 'paid' or 'not'

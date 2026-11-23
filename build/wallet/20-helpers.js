@@ -750,7 +750,8 @@
           if (!r) return;
           if (lc(r.bolt11) && lc(r.bolt11) === plain.toLowerCase()) { hit(r); return; }
           if (!ph) return;
-          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph)) hit(r);
+          // (and a till keeper's row of a sale its cashier says this invoice paid, `saleHash`: POS-M10)
+          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph) || lc(r.saleHash) === ph) hit(r);
         });
         return out;
       }
@@ -760,9 +761,9 @@
         var ofHex = hashed(hex);
         rows.forEach(function (r) {
           if (!r) return;
-          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage);
+          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage), sale = lc(r.saleHash);
           var m = tags[r.hash] || {};
-          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex))
+          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex)) || (sale && (sale === hex || sale === ofHex))
               || (pre && (pre === hex || hashed(pre) === hex)) || lc(m.txid).replace(/:\d+$/, '') === hex || lc(r.hash) === hex) hit(r);
         });
         return out;
