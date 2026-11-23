@@ -189,4 +189,11 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            setUp(\"Orbot changed\")\n            return\n        }"), reapply)
     }
 
+    // MARK: Tools
+
+    /// The pre-push hook runs FoxyTests once: inside check-all when a simulator is named, never again after it.
+    func testThePrePushHookRunsFoxyTestsOnce() throws {
+        let src = try source("tools/hooks/pre-push")
+        XCTAssertFalse(src.contains("sh tools/unit-tests.sh"), "tests/pre-push-hook.js runs the hook itself")
+    }
 }
