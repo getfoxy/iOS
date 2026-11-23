@@ -717,6 +717,8 @@ final class NativeSeedTests: XCTestCase {
         XCTAssertEqual(SeedEntry.apply(other, at: 0, to: empty), words(other))
         XCTAssertEqual(SeedEntry.apply("zoo", at: 12, to: empty), empty)
         XCTAssertEqual(SeedEntry.parts("über café"), ["ber", "caf"], "only a to z are letters of a seed word")
+        XCTAssertEqual(SeedEntry.parts("\u{FF41}\u{FF42}\u{FF41}\u{FF4E}\u{FF44}\u{FF4F}\u{FF4E} \u{FF3A}\u{FF2F}\u{FF2F}"), ["abandon", "zoo"],
+                       "fullwidth letters are read in NFKD form, as BIP-39 reads them: the words they are")
     }
 
     func testTheCheckOfTypedWords() throws {

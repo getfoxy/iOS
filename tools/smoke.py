@@ -1290,7 +1290,8 @@ if not forget28:
     problems28.append('forgetSeedIfReinstalled is gone')
 else:
     body28 = forget28.group(1)
-    for key in ('SeedStore.protectedKey', 'SeedStore.mnemonicKey', 'HostApprovals.storeKey', 'HostApprovals.carriedKey', 'OrbotLink.tokenKey'):
+    for key in ('SeedStore.protectedKey', 'SeedStore.mnemonicKey', 'HostApprovals.storeKey', 'HostApprovals.carriedKey', 'OrbotLink.tokenKey',
+                'CardMoves.key', 'CardLifts.key', 'CardsSetUp.key', 'CardPegs.key', 'CardSecrets.prefix', 'FoxyBridge.tillKeyPrefix'):
         if key not in body28:
             problems28.append('a reinstall no longer deletes ' + key)
     if 'SeedStore.has(key: SeedStore.protectedKey)' in body28 or 'SeedStore.load(key: SeedStore.protectedKey)' in body28:
@@ -1298,7 +1299,7 @@ else:
 if problems28:
     fail('reinstall: ' + '; '.join(problems28))
 else:
-    ok('a reinstall deletes both seed items, the approved hosts and the Orbot key, reading nothing, and only once its marker is written and read back')
+    ok('a reinstall deletes both seed items, the approved hosts, the Orbot key and every card and cashier-code item, reading nothing, and only once its marker is written and read back')
 
 # ---- 29. the seed changes only with a yes iOS draws; proofs and literals ------
 # A page script could delete the seed with no approval and write one it knew, or

@@ -1809,8 +1809,15 @@ final class WebHostController: UIViewController {
         if seeds.contains(true) { print("[foxy] a seed from a previous installation was removed") }
         // and its note that a seed was behind the passcode, which a new wallet must not inherit
         SeedStore.deleteIfPresent(key: SeedStore.heldKey)
-        for key in [HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key, CardLifts.key, CardsSetUp.key] {
+        for key in [HostApprovals.storeKey, HostApprovals.carriedKey, OrbotLink.tokenKey, CardMoves.key, CardLifts.key, CardsSetUp.key, CardPegs.key] {
             if SeedStore.deleteIfPresent(key: key) { print("[foxy] \(key) from a previous installation was removed") }
+        }
+        /* And the items named one per card (its secret c) or per cashier code (its Nostr key): the cards and codes they were
+         * for were the previous installation's, and nothing here names them now (red team FSG-H5). A card's c is read again
+         * from the card under its PIN by a phone restored from the words. */
+        for prefix in [CardSecrets.prefix, FoxyBridge.tillKeyPrefix] {
+            let gone = SeedStore.deleteAll(prefix: prefix)
+            if gone > 0 { print("[foxy] \(gone) \(prefix)… item(s) from a previous installation were removed") }
         }
 
         /* And nothing stands in front of a new wallet until its user puts it

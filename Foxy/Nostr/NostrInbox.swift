@@ -884,7 +884,13 @@ final class NostrInbox {
         print("[foxy] \(label) closed")
     }
 
-    deinit { if !closed { sockets.forEach { $0.end() } } }
+    /* And the keys it was handed, wiped as `close` wipes them, however it ends: an inbox let go without a close kept them in
+     * freed memory (red team FSV-L1). */
+    deinit {
+        if !closed { sockets.forEach { $0.end() } }
+        for key in Array(secrets.keys) { NUT13.wipe(&secrets[key]!) }
+        for at in Array(unbuilt.keys) { for i in unbuilt[at]!.secrets.indices { NUT13.wipe(&unbuilt[at]!.secrets[i]) } }
+    }
 }
 
 /// One relay's socket, as NostrInbox uses it: send a line, read a line, let go.
