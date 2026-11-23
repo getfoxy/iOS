@@ -6787,11 +6787,12 @@ class Component extends DCLogic {
     const sats = Number(opts.sats) > 0 ? this.group(Math.round(opts.sats)) : '';
     const mintName = String(opts.mint || (this.mintNameOf && this.mintNameOf(W && W.mintUrl)) || '');
     const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    // replaced by functions: a mint named with $' or $& in it no longer had those read as replacement patterns (FST-M2)
     root.innerHTML = this.loaderVerifying()
-      .replace('{{TITLE}}', esc(title))
-      .replace('{{SATS}}', esc(sats))
-      .replace('{{MINT}}', esc(mintName.toUpperCase()))
-      .replace('{{CANCEL}}', '');
+      .replace('{{TITLE}}', () => esc(title))
+      .replace('{{SATS}}', () => esc(sats))
+      .replace('{{MINT}}', () => esc(mintName.toUpperCase()))
+      .replace('{{CANCEL}}', () => '');
 
     /* The caption the old overlay carried, kept: `meltSays` writes to it while
      * a wait goes on, and several callers do. Under the dots, quiet. */
@@ -6948,7 +6949,8 @@ class Component extends DCLogic {
       const t = String(text || '').trim();
       console.log('[foxy] clipboard:', t.length, 'chars, starts',
                   JSON.stringify(t.slice(0, 24)), '| classify', W.classify(t));
-      if (!t) { this.toast('Nothing on the clipboard.', true); return; }
+      // the clipboard's wait comes down with each of these, not 45 s later (QR-L3)
+      if (!t) { this.hideMelt(); this.toast('Nothing on the clipboard.', true); return; }
       if (W.classify(t) !== 'token') {
         this.hideMelt();
         console.log('[foxy] clipboard rejected:', t.length, 'chars, starts',
@@ -6956,7 +6958,7 @@ class Component extends DCLogic {
         this.toast('That is not a Cashu token.', true);
         return;
       }
-      if (this.offerNewMint(t)) return;
+      if (this.offerNewMint(t)) { this.hideMelt(); return; }
       if (this.tokenSwitchRefused(t)) { this.hideMelt(); return; }
       const info = W.tokenInfo(t);
       // the figure before the claim, for the count-up
@@ -44919,7 +44921,10 @@ class Component extends DCLogic {
     try {
       const end = Date.now() - g.t0;
       const s = (ms) => (ms / 1000).toFixed(2);
-      const how = e ? 'stopped (' + String((e && (e.card || e.message)) || e).slice(0, 80) + ')' : 'done';
+      /* one line, and no long hex in it: a line break or a key cut short by the slice got past the log's redaction
+       * (red team 2026-11-22 NFC-L1) */
+      const why = String((e && (e.card || e.message)) || e).replace(/[\r\n]+/g, ' ').replace(/[0-9a-fA-F]{32,}/g, '…');
+      const how = e ? 'stopped (' + why.slice(0, 80) + ')' : 'done';
       const fieldEnd = g.released || end;
       let line = '[foxy] card: tap ' + g.flow + (g.paying ? ' (paying)' : '') + ' ' + how + ' in ' + s(end) + ' s';
       if (g.found) line += ': card found ' + s(g.found) + ' s after the sheet, in the field ' + s(Math.max(0, fieldEnd - g.found)) + ' s';

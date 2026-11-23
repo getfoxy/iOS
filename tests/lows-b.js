@@ -10,6 +10,16 @@
  *
  *   1  SWP-H5   a dollar swap at one mint does not shrink a later payment's share at another mint (convertSpent)
  *   2  SWP-M3   the swap's invoice is claimed with the swap's own wallet, not the one the phone is on now (swapClaim)
+ *   3  ONC-M4   a confirmed payout that holds nothing more does not keep its mint on the list; one still open does
+ *   4  ONC-M2   an "address" from the mint that is not one (a URI with fields of its own) is never kept or drawn
+ *   5  ONC-M3   a bitcoin: URI with a token= field is the address it names, not the token; a link's token= still reads
+ *   6  BKP-M4   a lost answer's outputs are asked back in the mint's own batch size where it is under a hundred
+ *   7  SWP-H2   a sat invoice made out for more than the sats asked is refused before it is paid or shown
+ *   8  NFC-L1   a card tap's log line is one line, with no long hex cut short in it
+ *   9  FST-H1   a stage that arrives after the send overlay ended runs no hidden frame loop; a late complete() hands back
+ *  10  FST-M2   a mint named with $' or $& in it is written on the wait screen as it is spelled
+ *  11  QR-L3    PASTE with an empty clipboard, or a token from another mint, takes READING THE CLIPBOARD down at once
+ *  12  NET-M3   an LNURL callback's answer keeps no row in the mint health record; a mint's still does
  */
 process.env.TZ = 'UTC';
 const fs = require('fs');
@@ -39,6 +49,16 @@ function lift(src, name, deps) {
   const keys = Object.keys(deps || {});
   return new Function(...keys, fnText(src, name) + '\nreturn ' + name + ';')(...keys.map((k) => deps[k]));
 }
+const { loadReal } = require('./harness');
+// a method of the app's, out of build/foxy-app.js, as tests/mint-remove.js lifts them
+function appMethod(name) {
+  const m = new RegExp('\\n  ' + name + '\\([^)]*\\) \\{').exec(appSrc);
+  if (!m) throw new Error('missing app method ' + name);
+  let i = appSrc.indexOf('{', m.index + 3), depth = 0;
+  for (; i < appSrc.length; i++) { if (appSrc[i] === '{') depth++; else if (appSrc[i] === '}') { depth--; if (depth === 0) break; } }
+  return appSrc.slice(m.index + 3, i + 1);
+}
+const appMethods = (names) => new Function('return {' + names.map(appMethod).join(',\n') + '}')();
 const canonicalMint = (u) => String(u || '').trim().toLowerCase().replace(/\/+$/, '');
 
 async function main() {
@@ -77,6 +97,171 @@ async function main() {
     await swapClaim(tw, 'q2', true);
     ok(claims.length === 2 && claims.every((c) => c === 'swap-wallet'),
       '2: both claims (asked first, and at once after the melt) go with the swap’s wallet, not the connected one (SWP-M3)', JSON.stringify(claims));
+  }
+
+  // ---- 3. ONC-M4: a confirmed payout no longer holds the mint ------------------------------------------------------
+  {
+    const M = 'https://pay.test';
+    const R = loadReal();
+    const set = (rows) => R.storage.setItem('foxy.cashu.onchain.out', JSON.stringify(rows));
+    set([{ quote: 'q1', mint: M, state: 'PAID', proofs: [], outputs: [], sats: 50000, at: Date.now() - 86400000 }]);
+    const done = R.W.mintRemoveHolds(M);
+    set([{ quote: 'q2', mint: M, state: 'UNKNOWN', proofs: [{ amount: 8, secret: 's', C: '02', id: '00' }], outputs: [], sats: 50000, at: Date.now() }]);
+    const open = R.W.mintRemoveHolds(M);
+    set([{ quote: 'q3', mint: M, state: 'PAID', proofs: [], outputs: [{ keysetId: '00', start: 1, count: 2 }], sats: 50000, at: Date.now() }]);
+    const change = R.W.mintRemoveHolds(M);
+    ok(done.length === 0, '3: a confirmed payout holding nothing does not keep its mint on the list (ONC-M4)', JSON.stringify(done));
+    ok(open.length === 1 && change.length === 1, '3: one still with the mint, or with change to rebuild, does', JSON.stringify({ open, change }));
+  }
+
+  // ---- 4. ONC-M2: the mint's address is checked before it is kept and drawn ------------------------------------------
+  {
+    const R = loadReal();
+    const good = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const mintW = (request) => ({ mint: { mintUrl: 'https://pay.test' }, mintUrl: 'https://pay.test',
+      createLockedMintQuote: () => {}, getMintInfo: () => ({ isSupported: () => ({ supported: true }) }),
+      createMintQuoteOnchain: () => Promise.resolve({ quote: 'q-' + request.length, request, pubkey: '02' + '11'.repeat(32) }) });
+    let bad = '', made = null;
+    try { await R.W._onchainAddressNew(mintW('bitcoin:' + good + '?amount=5')); } catch (e) { bad = String(e && e.message); }
+    try { made = await R.W._onchainAddressNew(mintW(good)); } catch (e) { made = String(e && e.message); }
+    const kept = JSON.parse(R.storage.getItem('foxy.cashu.onchain') || '[]');
+    ok(/bitcoin address/.test(bad) && !kept.some((r) => /amount=/.test(r.address)),
+      '4: a URI in place of the mint’s address is refused and never kept (ONC-M2)', JSON.stringify({ bad, kept: kept.map((r) => r.address) }));
+    ok(made && made.address === good, '4: a real address is kept as before', JSON.stringify(made));
+    ok(R.W.bip21('bitcoin:' + good + '?amount=5', 1000) === '' && R.W.bip21(good, 1000) === 'bitcoin:' + good + '?amount=0.00001',
+      '4: BIP-21 is made for an address only', R.W.bip21('bitcoin:' + good + '?amount=5', 1000));
+  }
+
+  // ---- 5. ONC-M3 / QR-M3: token= only where it holds a token, never inside a bitcoin: URI ----------------------------
+  {
+    const R = loadReal();
+    const tok = 'cashuB' + 'o2FteBhodHRwczovL21pbnQudGVzdC5leGFtcGxl'.repeat(2);
+    const good = 'bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4';
+    const uri = 'bitcoin:' + good + '?amount=0.001&token=' + tok;
+    const read = R.W.readAddress(uri);
+    ok(R.W.unwrap(uri) === uri && R.W.classify(uri) === 'address' && read && read.address === good && read.sats === 100000,
+      '5: a bitcoin: URI carrying token= is the address and its amount (ONC-M3)', JSON.stringify({ u: R.W.unwrap(uri).slice(0, 30), c: R.W.classify(uri), read }));
+    ok(R.W.unwrap('https://wallet.example/?token=' + tok) === tok && R.W.unwrap('cashu:' + tok) === tok,
+      '5: a web wallet link’s token= and a cashu: URI still give the token');
+    ok(R.W.unwrap('https://x.example/?a=1&token=hello') !== 'hello', '5: a token= field holding something else is not taken as one');
+  }
+
+  // ---- 6. BKP-M4: restoreRanges keeps to the mint's cap -----------------------------------------------------------
+  {
+    const asked = [];
+    const restoreRanges = lift(walletSrc, 'restoreRanges', {
+      withTimeout: (p) => p, restoreFrom: (w, from, n) => { asked.push(n); return Promise.resolve({ proofs: [] }); },
+      mintArrayCap: (w) => { const n = Number(w && w.maxArrayLength); return Number.isSafeInteger(n) && n > 0 ? n : 500; },
+    });
+    await restoreRanges({ restore: () => {}, maxArrayLength: 40 }, [{ keysetId: '00ab', start: 0, count: 130 }], 'test');
+    ok(asked.length === 4 && asked.every((n) => n <= 40), '6: a mint capping at 40 is asked 40 at a time (BKP-M4)', JSON.stringify(asked));
+    asked.length = 0;
+    await restoreRanges({ restore: () => {} }, [{ keysetId: '00ab', start: 0, count: 130 }], 'test');
+    ok(JSON.stringify(asked) === '[100,30]', '6: a mint with no cap is asked a hundred at a time, as before', JSON.stringify(asked));
+  }
+
+  // ---- 7. SWP-H2: a sat invoice for another amount than asked is refused -----------------------------------------------
+  {
+    const msatOf = (b) => { const m = /^ln(?:bc|tb|bcrt)(\d+)([munp])1/i.exec(String(b || '')); if (!m) return null;
+      return Number(m[1]) * ({ m: 1e8, u: 1e5, n: 100, p: 0.1 }[m[2]]); };
+    const make = (request, unit) => lift(walletSrc, 'createQuote', {
+      hostOf: () => 'mint.test', mintOf: () => 'https://mint.test', askedAgain: null, quoteLock: () => null,
+      quoteAmountOf: (q) => Number(q.amount) || 0, QUOTE_ROUNDING: 1, FoxyWallet: { msatOf, _invoiceAgainOff: true },
+      unitOf: (u) => u, learnMintNode: () => {}, noteMintRate: () => {}, console: { warn: () => {}, log: () => {} },
+    })({ unit: unit || 'sat', createMintQuoteBolt11: (amount) => Promise.resolve({ quote: 'q', amount, request }) }, 1000, '', null, true);
+    let big = '', right = null, usd = null;
+    try { await make('lnbc15u1pvjluez'); } catch (e) { big = String(e.message); }
+    try { right = await make('lnbc10u1pvjluez'); } catch (e) { right = String(e.message); }
+    try { usd = await make('lnbc15u1pvjluez', 'usd'); } catch (e) { usd = String(e.message); }
+    ok(/1500 sats, not the 1000/.test(big), '7: an invoice for 1,500 sats asked as 1,000 is refused (SWP-H2)', big);
+    ok(right && right.quote === 'q' && usd && usd.quote === 'q', '7: the right amount, and a dollar quote (whose invoice is in sats at the mint’s rate), go on as before',
+      JSON.stringify({ right, usd }));
+  }
+
+  // ---- 8. NFC-L1: the card tap's log line ---------------------------------------------------------------------------
+  {
+    const lines = [];
+    const was = console.log;
+    const a = Object.assign({ _fcLog: { t0: Date.now(), flow: 'pay', order: [], steps: {}, plan: 0, wrote: 0, waits: 0, lost: 0 } },
+      appMethods(['fcTapLogEnd']));
+    console.log = (l) => lines.push(String(l));
+    try { a.fcTapLogEnd(null, new Error('the card said\nno ' + 'ab'.repeat(40))); } finally { console.log = was; }
+    const line = lines[0] || '';
+    ok(lines.length === 1 && !/\n/.test(line) && !/[0-9a-f]{16,}/.test(line) && /stopped \(the card said no …\)/.test(line),
+      '8: a card tap’s log line is one line with no long hex in it (NFC-L1)', JSON.stringify(line));
+  }
+
+  // ---- 9. FST-H1: no frame loop for an overlay that has ended -------------------------------------------------------
+  {
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM('<body></body>', { runScripts: 'outside-only', pretendToBeVisual: false });
+    const w = dom.window;
+    let queued = [];
+    w.requestAnimationFrame = (fn) => { queued.push(fn); return queued.length; };
+    Object.defineProperty(w, 'console', { value: { log: () => {}, warn: () => {}, error: () => {} } });
+    w.eval(fs.readFileSync(process.env.FOXY_PROGRESS_JS || path.join(ROOT, 'Web', 'foxy-send-progress.js'), 'utf8'));
+    const P = w.FoxyProgress;
+    const run = (n) => { let frames = 0; for (let i = 0; i < n && queued.length; i++) { const q = queued; queued = []; q.forEach((f) => { frames++; f(Date.now()); }); } return frames; };
+    P.begin(); run(3); P.end(); run(5);
+    queued = [];
+    P.stage('inflight');
+    const after = run(50);
+    let handed = false;
+    P.complete(() => { handed = true; });
+    ok(after === 0 && !P.visible(), '9: a stage after end() starts no hidden frame loop (FST-H1)', String(after));
+    ok(handed, '9: and complete() after end() hands back at once');
+  }
+
+  // ---- 10. FST-M2: the wait screen's template filled by functions --------------------------------------------------
+  {
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM('<body></body>');
+    const had = { window: global.window, document: global.document };
+    global.window = dom.window; global.document = dom.window.document;
+    try {
+      const a = Object.assign({ state: {}, group: (n) => String(n), _meltT: 0, setTimeoutish: null },
+        appMethods(['showMelt', 'hideMelt', 'loaderVerifying']));
+      a.showMelt('Verifying ecash', 1000, { mint: "Bob$'s $& mint", sats: 21 });
+      const html = dom.window.document.getElementById('foxy-melt').innerHTML;
+      ok(html.includes("BOB$'S $&amp;AMP; MINT") || html.includes("BOB$'S $&amp; MINT"),
+        '10: a mint’s name with $\' and $& in it is shown as spelled (FST-M2)', html.slice(html.indexOf('right:16px'), html.indexOf('right:16px') + 160));
+      ok((html.match(/\{\{|loaderVerifying/g) || []).length === 0 && (html.match(/<h1/g) || []).length === 1, '10: and nothing of the template is copied into it');
+      a.hideMelt();
+    } finally { global.window = had.window; global.document = had.document; }
+  }
+
+  // ---- 11. QR-L3: PASTE's wait comes down on every early return -----------------------------------------------------
+  {
+    const run = async (clip, offer) => {
+      const ev = [];
+      const a = Object.assign({
+        state: { screen: 'amount', amount: '' }, toast: (t) => ev.push('toast:' + t), takingToken: (fn) => fn(),
+        showMelt: () => ev.push('show'), hideMelt: () => ev.push('hide'), offerNewMint: () => offer, tokenSwitchRefused: () => false,
+      }, appMethods(['pasteEcashToken']));
+      const had = global.window;
+      global.window = { FoxyWallet: { clipboard: () => Promise.resolve(clip), classify: () => 'token', tokenInfo: () => ({}),
+        receiveToken: () => new Promise(() => {}) } };
+      const was = console.log; console.log = () => {};
+      try { a.pasteEcashToken(); await new Promise((r) => setTimeout(r, 30)); } finally { console.log = was; global.window = had; }
+      return ev;
+    };
+    const empty = await run('', false);
+    const other = await run('cashuBxyz', true);
+    ok(empty[empty.length - 1] !== 'show' && empty.lastIndexOf('hide') > empty.indexOf('show'),
+      '11: an empty clipboard takes the wait down (QR-L3)', JSON.stringify(empty));
+    ok(other.lastIndexOf('hide') > other.indexOf('show'), '11: and so does a token offered to move to this mint', JSON.stringify(other));
+  }
+
+  // ---- 12. NET-M3: only a mint's own address is kept in the health record ------------------------------------------
+  {
+    const R = loadReal();
+    const cb = 'https://pay.example.com/lnurlp/alice/callback?amount=21000&comment=for%20lunch';
+    R.W._noteMintAnswer(cb, 'ok', Date.now());
+    R.W._noteMintAnswer(cb.replace('21000', '22000'), 'fail', Date.now());
+    R.W._noteMintAnswer('https://m.test/v1/info', 'ok', Date.now());
+    const rec = JSON.parse(R.storage.getItem('foxy.mint.health') || '{}');
+    ok(Object.keys(rec).length === 1 && /m\.test/.test(Object.keys(rec)[0]),
+      '12: an LNURL callback keeps no row in the mint health record, a mint does (NET-M3)', JSON.stringify(Object.keys(rec)));
   }
 
   console.log('\n' + passed + ' ok, ' + failed + ' failed');

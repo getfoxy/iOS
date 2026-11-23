@@ -151,9 +151,15 @@
       (load(K.onchain, []) || []).forEach(function (r) {
         if (!r || !at(r.mint)) return;
         if (onchainSince(r) > watchFrom) add('An on-chain address there is still watched.');
-        if (r.privkey && onchainOwed(r)) add('An on-chain payment there is not collected yet.');
+        if (r.privkey && (onchainOwed(r) || onchainClaimOpen(r))) add('An on-chain payment there is not collected yet.');
       });
-      (load(K.onchainOut, []) || []).forEach(function (r) { if (r && at(r.mint)) add('An on-chain payment from there has not confirmed.'); });
+      /* A payout that has confirmed and holds nothing more (no proofs, no change to rebuild) is kept on file for history
+       * only: up to thirty of them held the mint on the list for good (ONC-M4). */
+      (load(K.onchainOut, []) || []).forEach(function (r) {
+        if (!r || !at(r.mint)) return;
+        var done = String(r.state || '').toUpperCase() === 'PAID' && !(r.proofs || []).length && !(r.outputs || []).length;
+        if (!done) add('An on-chain payment from there has not confirmed.');
+      });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       var till = tillKeeperNow();
       if (till && till.mints.some(at)) add('Your till is open at it.');

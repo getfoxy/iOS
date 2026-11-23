@@ -122,6 +122,9 @@
         var at = mintOf(w);
         var address = q && q.request;
         if (!address) throw new Error('The mint did not give an address.');
+        /* Only an address, by its own checksum, goes on a QR (ONC-M2): what the mint sends there is drawn as it is, and a
+         * URI or anything else in its place would carry its own amount or fields to the payer's wallet. */
+        if (typeof address !== 'string' || !bitcoinAddress(address)) throw new Error('The mint did not give a bitcoin address.');
         var pending = load(K.onchain, []);
         pending.unshift({
           quote: q.quote, address: address, at: Date.now(), mint: at,
@@ -1048,7 +1051,8 @@
     /* BIP-21, so a payer's wallet fills the amount in for them. */
     bip21: function (address, sats) {
       var to = String(address || '').trim();
-      if (!to) return '';
+      // an address alone, never a URI of someone else's making with fields of its own (ONC-M2)
+      if (!to || !bitcoinAddress(to)) return '';
       var n = Math.round(Number(sats) || 0);
       if (!(n > 0)) return 'bitcoin:' + to;
       var btc = (n / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');

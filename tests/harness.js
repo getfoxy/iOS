@@ -634,10 +634,20 @@ function fakeMint(w, opts) {
   };
   // an address of the shape a payer's wallet would see, made from the quote's number
   const BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  /* A segwit v0 address of twenty bytes made from k, with its checksum (BIP-173): the wallet keeps only a real address from
+   * a mint (ONC-M2). */
   function chainAddress(k) {
-    let out = '';
-    for (let i = 0; i < 38; i++) out += BECH32[(k * 7 + i * 11) % 32];
-    return 'bc1q' + out;
+    const prog = require('crypto').createHash('sha256').update('fake-mint-address-' + k).digest().subarray(0, 20);
+    const data = [0];
+    let acc = 0, bits = 0;
+    for (const b of prog) { acc = (acc << 8) | b; bits += 8; while (bits >= 5) { bits -= 5; data.push((acc >> bits) & 31); } }
+    if (bits) data.push((acc << (5 - bits)) & 31);
+    const GEN = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+    const polymod = (v) => { let c = 1; for (const x of v) { const t = c >> 25; c = ((c & 0x1ffffff) << 5) ^ x; for (let i = 0; i < 5; i++) if ((t >> i) & 1) c ^= GEN[i]; } return c; };
+    const hrp = [...'bc'].map((ch) => ch.charCodeAt(0) >> 5).concat([0], [...'bc'].map((ch) => ch.charCodeAt(0) & 31));
+    const pm = polymod(hrp.concat(data, [0, 0, 0, 0, 0, 0])) ^ 1;
+    const sum = [0, 1, 2, 3, 4, 5].map((i) => (pm >> (5 * (5 - i))) & 31);
+    return 'bc1' + data.concat(sum).map((x) => BECH32[x]).join('');
   }
   const chainTxid = (quote) => String(quote).replace(/[^0-9a-f]/g, '').padStart(64, 'd');
   /* A mint quote as the mint answers it. Its state is read off the two amounts

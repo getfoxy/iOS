@@ -12,8 +12,12 @@
 
     unwrap: function (text) {
       var t = String(text || '').trim();
-      var m = /[?&]token=([A-Za-z0-9\-_=+/]+)/.exec(t);
-      if (m) return decodeURIComponent(m[1]);
+      /* A bitcoin: or lightning: URI is a payment to make, and is read as one, whatever else it carries: a `token=` field in
+       * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
+      if (/^(bitcoin|lightning):/i.test(t)) return t;
+      // a link's token= field, where it holds a token or a request
+      var m = /[?&]token=((?:cashu|creq)[AB][A-Za-z0-9\-_=+/]+)/.exec(t);
+      if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
       // Wallets share tokens inside a sentence, behind an emoji, or with a

@@ -2073,6 +2073,19 @@
        * ecash. */
       var unit = 'sat';
       try { unit = unitOf(w && w.unit) || 'sat'; } catch (e) {}
+      /* A sat invoice is for the sats asked, past a sat of rounding. The quote's own amount is checked above, but the
+       * invoice is what a payer, or this phone's own transfer from another mint, pays: one made out for more than the
+       * quote mints would take the difference from whoever pays it (SWP-H2). An invoice with no amount in it says
+       * nothing here, and the paying mint's quote reads it. */
+      if (unit === 'sat') {
+        var msat = null;
+        try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
+        if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
+          console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
+          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+            + ' asked for. Nothing was paid.');
+        }
+      }
       try { learnMintNode(mintOf(w), q && q.request, unit); } catch (e) {}
       // the dollar price this mint is quoting, held in memory for the screens (`mintRate`)
       if (unit === 'usd') { try { noteMintRate(mintOf(w), q && q.request, amount); } catch (e) {} }
@@ -7145,16 +7158,18 @@
                count: Math.min(max, Number(r && r.count) || 0) };
     }).filter(function (r) { return r.id && r.start >= 0 && r.count > 0; });
     var rows = [];
+    // asked in the mint's own batch size where it is under a hundred: a mint that caps lower refused every recovery (BKP-M4)
+    var step = Math.max(1, Math.min(100, mintArrayCap(w)));
     return ranges.reduce(function (chain, r) {
       var row = { range: r, proofs: [] };
       rows.push(row);
-      for (var at = r.start; at < r.start + r.count; at += 100) {
+      for (var at = r.start; at < r.start + r.count; at += step) {
         (function (from, n) {
           chain = chain.then(function () {
             return withTimeout(restoreFrom(w, from, n, r.id), 30000, label)
               .then(function (res) { row.proofs = row.proofs.concat((res && res.proofs) || []); });
           });
-        })(at, Math.min(100, r.start + r.count - at));
+        })(at, Math.min(step, r.start + r.count - at));
       }
       return chain;
     }, Promise.resolve()).then(function () { return rows; });
@@ -41446,9 +41461,15 @@
       (load(K.onchain, []) || []).forEach(function (r) {
         if (!r || !at(r.mint)) return;
         if (onchainSince(r) > watchFrom) add('An on-chain address there is still watched.');
-        if (r.privkey && onchainOwed(r)) add('An on-chain payment there is not collected yet.');
+        if (r.privkey && (onchainOwed(r) || onchainClaimOpen(r))) add('An on-chain payment there is not collected yet.');
       });
-      (load(K.onchainOut, []) || []).forEach(function (r) { if (r && at(r.mint)) add('An on-chain payment from there has not confirmed.'); });
+      /* A payout that has confirmed and holds nothing more (no proofs, no change to rebuild) is kept on file for history
+       * only: up to thirty of them held the mint on the list for good (ONC-M4). */
+      (load(K.onchainOut, []) || []).forEach(function (r) {
+        if (!r || !at(r.mint)) return;
+        var done = String(r.state || '').toUpperCase() === 'PAID' && !(r.proofs || []).length && !(r.outputs || []).length;
+        if (!done) add('An on-chain payment from there has not confirmed.');
+      });
       cidOutboxRows().forEach(function (r) { if (tokenAt(r.token)) add('A payment to an Ecash ID from there is not collected yet.'); });
       var till = tillKeeperNow();
       if (till && till.mints.some(at)) add('Your till is open at it.');
@@ -46952,6 +46973,9 @@
         var at = mintOf(w);
         var address = q && q.request;
         if (!address) throw new Error('The mint did not give an address.');
+        /* Only an address, by its own checksum, goes on a QR (ONC-M2): what the mint sends there is drawn as it is, and a
+         * URI or anything else in its place would carry its own amount or fields to the payer's wallet. */
+        if (typeof address !== 'string' || !bitcoinAddress(address)) throw new Error('The mint did not give a bitcoin address.');
         var pending = load(K.onchain, []);
         pending.unshift({
           quote: q.quote, address: address, at: Date.now(), mint: at,
@@ -47878,7 +47902,8 @@
     /* BIP-21, so a payer's wallet fills the amount in for them. */
     bip21: function (address, sats) {
       var to = String(address || '').trim();
-      if (!to) return '';
+      // an address alone, never a URI of someone else's making with fields of its own (ONC-M2)
+      if (!to || !bitcoinAddress(to)) return '';
       var n = Math.round(Number(sats) || 0);
       if (!(n > 0)) return 'bitcoin:' + to;
       var btc = (n / 1e8).toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
@@ -52137,8 +52162,12 @@
 
     unwrap: function (text) {
       var t = String(text || '').trim();
-      var m = /[?&]token=([A-Za-z0-9\-_=+/]+)/.exec(t);
-      if (m) return decodeURIComponent(m[1]);
+      /* A bitcoin: or lightning: URI is a payment to make, and is read as one, whatever else it carries: a `token=` field in
+       * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
+      if (/^(bitcoin|lightning):/i.test(t)) return t;
+      // a link's token= field, where it holds a token or a request
+      var m = /[?&]token=((?:cashu|creq)[AB][A-Za-z0-9\-_=+/]+)/.exec(t);
+      if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
       // Wallets share tokens inside a sentence, behind an emoji, or with a
@@ -60338,6 +60367,14 @@
       var t = typeof now === 'number' ? now : Date.now();
       var mint = mintOfEndpoint(endpoint);
       if (!mint || (outcome !== 'ok' && outcome !== 'fail')) return null;
+      /* Only a mint's own address (<mint>/v1/...) is kept on the record. An LNURL or bank callback came through here with
+       * its whole address (amount, comment, name) as the key, one row per payment, never pruned, and a failure could raise
+       * MINT NOT ANSWERING for something that is not a mint (red team 2026-11-22 NET-M3). Its answer still shows Tor is
+       * carrying traffic. */
+      if (String(endpoint || '').indexOf('/v1/') <= 0) {
+        if (outcome === 'ok') answeredAt[mint] = t;
+        return null;
+      }
       /* A mint that did not answer, or whose proxy said it was not there, is
        * asked what it is on the next connect, not answered from this session's
        * copy (`INFO_TTL_MS`): that connect is how a trip home waits for a mint
@@ -60857,4 +60894,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'abf7210a0af04f75ac6821074a9314ce5add53feb04573e27947f1fe683318ab';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5623ad24c0abc38bf755af134472f51907936f6afbc194c24cdfb2157a1a8550';

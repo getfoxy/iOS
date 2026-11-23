@@ -391,6 +391,10 @@
 
     stage: function (name) {
       if (!root) this.begin();
+      /* A stage that arrives after end() (a send's answer landing after it went pending, or after the backstop) is for an
+       * overlay that is gone: it ran a hidden frame loop, about 58 a second, until the next send (red team 2026-11-22
+       * FST-H1). */
+      if (!nodes) return;
       var pct = LADDER[name];
       if (pct == null) return;
       console.log('[foxy] stage', name, '-> target', pct, '(showing', Math.round(value) + '%)');
@@ -418,6 +422,8 @@
     complete: function (done, holdMs) {
       var self = this;
       var hold = typeof holdMs === 'number' ? holdMs : FADE_MS;
+      // an overlay already ended has nothing to drive to 100: the caller is handed back at once, never left waiting
+      if (root && !nodes) { if (typeof done === 'function') done(); return; }
       self.stage('done');
       self.whenFull(function () {
         console.log('[foxy] burst fired, holding', hold, 'ms');

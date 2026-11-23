@@ -68,10 +68,10 @@ function mints(reserve, o) {
     createMintQuoteBolt11(amount) {
       asked.mint.push({ mint: this.mintUrl, amount: amount });
       return Promise.resolve({ quote: 'q' + asked.mint.length, amount: amount,
-        request: 'lnbc' + amount + 'n1pfoxytest', state: 'UNPAID' });
+        request: 'lnbc' + amount * 10 + 'n1pfoxytest', state: 'UNPAID' });   // n is a tenth of a sat (BOLT11), and Foxy reads it (SWP-H2)
     }
     createMeltQuoteBolt11(request) {
-      const amount = Number(/^lnbc(\d+)n/.exec(request)[1]);
+      const amount = Number(/^lnbc(\d+)n/.exec(request)[1]) / 10;
       asked.melt.push({ mint: this.mintUrl, amount: amount });
       return Promise.resolve({ quote: 'm' + asked.melt.length, amount: amount,
         fee_reserve: reserve, request: request, state: 'UNPAID' });

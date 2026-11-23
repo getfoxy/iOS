@@ -56,7 +56,10 @@
     try {
       const end = Date.now() - g.t0;
       const s = (ms) => (ms / 1000).toFixed(2);
-      const how = e ? 'stopped (' + String((e && (e.card || e.message)) || e).slice(0, 80) + ')' : 'done';
+      /* one line, and no long hex in it: a line break or a key cut short by the slice got past the log's redaction
+       * (red team 2026-11-22 NFC-L1) */
+      const why = String((e && (e.card || e.message)) || e).replace(/[\r\n]+/g, ' ').replace(/[0-9a-fA-F]{32,}/g, '…');
+      const how = e ? 'stopped (' + why.slice(0, 80) + ')' : 'done';
       const fieldEnd = g.released || end;
       let line = '[foxy] card: tap ' + g.flow + (g.paying ? ' (paying)' : '') + ' ' + how + ' in ' + s(end) + ' s';
       if (g.found) line += ': card found ' + s(g.found) + ' s after the sheet, in the field ' + s(Math.max(0, fieldEnd - g.found)) + ' s';
