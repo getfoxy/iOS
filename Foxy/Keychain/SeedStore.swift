@@ -153,6 +153,17 @@ enum SeedStore {
         }
     }
 
+    /// A list kept as JSON in one item: [] for no item (or one this build cannot read as such a list), nil when the
+    /// keychain would not answer. A list read as [] for a keychain that did not answer, then saved with one change,
+    /// wrote over every other card's record (CRD-H4): a caller that changes the list refuses on nil.
+    static func readList<T: Decodable>(key: String, of: T.Type) -> [T]? {
+        switch read(key: key) {
+        case .failed: return nil
+        case .absent: return []
+        case .found(let text): return (try? JSONDecoder().decode([T].self, from: Data(text.utf8))) ?? []
+        }
+    }
+
     /// Deleted, and true only if there was something to delete. Reads nothing,
     /// so an item behind Face ID asks for nothing.
     @discardableResult

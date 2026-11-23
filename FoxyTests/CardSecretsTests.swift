@@ -244,4 +244,20 @@ final class CardSecretsTests: XCTestCase {
         k.broken = []
         XCTAssertEqual(route(restored, listed: [card]), .other)
     }
+
+    /// CRD-H4: a list kept in one item reads as nil, never [], when the keychain does not answer, so the card stores that
+    /// change it (CardMoves, CardLifts, CardPegs, CardsSetUp) refuse rather than save over every other card's record.
+    func testAListTheKeychainWillNotGiveIsNotTakenAsEmpty() {
+        withKeychain { keychain in
+            let key = "foxy.tests.list"
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "no item: an empty list")
+            XCTAssertTrue(SeedStore.save(#"["a","b"]"#, key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), ["a", "b"])
+            keychain.stuck = true
+            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a keychain that will not answer: not known")
+            keychain.stuck = false
+            XCTAssertTrue(SeedStore.save("not a list", key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list reads as none, as before")
+        }
+    }
 }
