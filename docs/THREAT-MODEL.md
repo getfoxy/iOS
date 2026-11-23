@@ -653,8 +653,13 @@ to one circuit label and one scheme, host and port; it is never handed to
 another label, it is `.ephemeral` like every Tor session, and it is let go
 three seconds after the job's last answer (under the five seconds a mint's
 server may keep an idle connection), on any failure, when Tor's SOCKS port
-moves, and at once when Foxy is put away or Tor's network goes off. Only a
-label the page made for a job is pooled. What the host sees is the job's
+moves, when Tor is asked for new circuits (NEWNYM), and at once when Foxy is
+put away or Tor's network goes off. Put away or on new circuits, a request
+still out finishes on it (a payment is never cut there); only the network
+going off cancels. Only a label the page made for a job is pooled, and a job
+label is never shared by two people's payments: a till's check of a
+customer's ecash is labelled by that payment's pieces (`till:check:` and
+their fingerprint), not one label for every customer. What the host sees is the job's
 requests on one connection from the job's one exit, which it saw already.
 An invoice's polls and claim go on the circuit that made the invoice
 (`bindCircuit`); a poll that has said nothing for eight seconds is asked once

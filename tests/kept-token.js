@@ -369,7 +369,9 @@ ok(/\}, 13000\);/.test(read('build/app/19-update-keypad-balance.js')) && /\}, 13
      && /let wait = TorReturn\.linkAnswerWait\(onReturn: setUpOnReturn, relinked: deadLinks\)/.test(tor)
      && /deadLinks = 0\s*\} else \{[^\n]*\n[^\n]*\n\s*setUpOnReturn = false\s*\}/.test(tor),
      'a silent control link is connected again twice a set-up at most, the set-up’s clock kept, and the new link given the full wait');
-  ok(/if args\.contains\("DisableNetwork=1"\) \{ Route\.dropWarm\(\) \}/.test(tor) && /\n    static func dropWarm\(\) \{/.test(routeSrc),
+  // (through dropAllForNetworkOff, which lets go of every job's kept connection too: build 3, speed 1A)
+  ok(/if args\.contains\("DisableNetwork=1"\) \{ Route\.dropAllForNetworkOff\(\) \}/.test(tor) && /\n    static func dropWarm\(\) \{/.test(routeSrc)
+     && /static func dropAllForNetworkOff\(\) \{\s*dropWarm\(\)/.test(routeSrc),
      'Tor’s network going off lets go of the spare’s kept connection');
   ok(/const picked = !send && !xm && !!\(this\.recvPicked && this\.recvPicked\(usd \? 'usd' : 'sat'\)\);[\s\S]{0,1500}?picked \? \{ kept: true \} : \{\}/.test(read('build/app/26f-flashcard.js'))
      && /kept: opts\.kept === true \};/.test(read('build/wallet/08a-flashcard.js')),

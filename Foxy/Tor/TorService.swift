@@ -2023,7 +2023,11 @@ enum TorService {
             guard ready, !parked, let ctrl = controller else { return false }
             control(ctrl, "SIGNAL", ["NEWNYM"], timeout: 4, claims: { c, _ in
                 c.count == 1 && (c[0] == 250 || c[0] >= 500)
-            }, done: { c, _ in done(c.first == 250) })
+            }, done: { c, _ in
+                // the jobs' kept connections ride circuits Tor has just retired: let go, never cut (Route.letJobsGo)
+                if c.first == 250 { Route.letJobsGo() }
+                done(c.first == 250)
+            })
             return true
         }
         r.told = { took in
@@ -2204,7 +2208,7 @@ enum TorService {
                                 done: @escaping (_ ok: Bool, _ message: String) -> Void) {
         /* Tor's network going off closes every connection through it: the spare's kept connection to the mint (Route's warm
          * session) is let go with it, so the route coming back opens a new one instead of handing a job one Tor dropped. */
-        if args.contains("DisableNetwork=1") { Route.dropWarm() }
+        if args.contains("DisableNetwork=1") { Route.dropAllForNetworkOff() }
         control(ctrl, "SETCONF", args, timeout: timeout, claims: { c, l in
             c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
         }, done: { c, l in

@@ -204,6 +204,10 @@ enum Route {
 #if canImport(Tor)
         // and the spare's connection, which a suspended app would lose anyway
         dropWarm()
+        /* And every job's kept connection, out of the pool, each let go once what it has out is over: a melt, a swap or a
+         * claim still out as Foxy is put away is the request Tor is held on the network for (`holding`), and is never cut
+         * here. Only Tor's network going off cancels them (`dropWarm`'s caller, TorService.setConf). */
+        letJobsGo()
 #endif
     }
     static func openDoor() {
@@ -361,12 +365,27 @@ enum Route {
         return taken?.session
     }
 
-    /// Let go of the kept session, and of every job's kept connection
-    /// (`jobs`): Foxy is being put away, or Tor's network is going off
-    /// (TorService.setConf).
+    /// Let go of the kept session: Foxy is being put away (`shutDoor`), or
+    /// Tor's network is going off (TorService.setConf).
     static func dropWarm() {
         warm.exchange { _ in nil }?.session.invalidateAndCancel()
+    }
+
+    /// Tor's network is going off (TorService.setConf, DisableNetwork=1):
+    /// every connection through Tor goes with it, so the spare's and every
+    /// job's kept session are cancelled now.
+    static func dropAllForNetworkOff() {
+        dropWarm()
         jobs.drain().forEach { $0.invalidateAndCancel() }
+    }
+
+    /// Every job's kept connection out of the pool, each session let go once
+    /// what it has out is over (`finishTasksAndInvalidate`): a request in
+    /// flight is never cut. Foxy put away (`shutDoor`), and Tor asked for new
+    /// circuits (TorService's NEWNYM): a job's next request then opens a
+    /// stream on a new circuit rather than riding one Tor has retired.
+    static func letJobsGo() {
+        jobs.drain().forEach { $0.finishTasksAndInvalidate() }
     }
 
     /* A job's connection to a host, kept three seconds after each answer for

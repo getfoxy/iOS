@@ -607,6 +607,8 @@ shut_fn = re.search(r'static func shutDoor\((.*?)\n    \}', route_src, re.S)
 start_fn = re.search(r'static func start\(_ request: URLRequest(.*?)\n    \}', route_src, re.S)
 pooled_fn = re.search(r'private static func startPooled\((.*?)\n    \}', route_src, re.S)
 drop_fn = re.search(r'static func dropWarm\(\)(.*?)\n    \}', route_src, re.S)
+letgo_fn = re.search(r'static func letJobsGo\(\)(.*?)\n    \}', route_src, re.S)
+netoff_fn = re.search(r'static func dropAllForNetworkOff\(\)(.*?)\n    \}', route_src, re.S)
 task_files = sorted(p for p in swift_files
                     if '.dataTask(' in swift_code(open(p, encoding='utf8').read()) and not p.endswith('Route.swift'))
 needs = [
@@ -639,8 +641,14 @@ needs = [
      and 'jobs.expire(now:' in pooled_fn.group(1)
      and re.search(r'static let jobs = JobPool<URLSession>\(idle: [345](\.\d+)?, most: \d+\)', route_src),
      "a job's kept session is shared beyond its circuit and host, kept past a failure, or idle longer than five seconds"),
-    (bool(drop_fn) and 'jobs.drain()' in drop_fn.group(1),
-     "a job's kept session outlives Foxy being put away or Tor's network going off"),
+    # Put away (and Tor's NEWNYM): out of the pool, each let go once what it has out is over, never cancelled: a melt still out
+    # is what Tor is held on the network for. Only Tor's network going off cancels them.
+    (bool(shut_fn) and 'letJobsGo()' in shut_fn.group(1)
+     and bool(letgo_fn) and 'jobs.drain().forEach { $0.finishTasksAndInvalidate() }' in letgo_fn.group(1)
+     and 'invalidateAndCancel' not in letgo_fn.group(1)
+     and bool(netoff_fn) and 'jobs.drain().forEach { $0.invalidateAndCancel() }' in netoff_fn.group(1)
+     and 'jobs.' not in (drop_fn.group(1) if drop_fn else ''),
+     "a job's kept session outlives Foxy being put away or Tor's network going off, or a request still out is cut when Foxy is put away"),
     ('pool: sent.job' in bridge_src and 'let job = body["circuit"] as? String == circuit' in bridge_src,
      "a request with no label of the page's own is pooled: a circuit made for it alone is nobody's job"),
 ]

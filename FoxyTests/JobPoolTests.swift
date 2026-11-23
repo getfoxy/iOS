@@ -115,6 +115,35 @@ final class JobPoolTests: XCTestCase {
         XCTAssertTrue(pool.take(key("job2"), port: 9050, now: 0.7).session === b)
     }
 
+    // MARK: where Route lets them go (its source: Route needs the app)
+
+    private func route() throws -> String {
+        try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Network/Route.swift"), encoding: .utf8)
+    }
+    private func body(_ src: String, _ signature: String) -> String {
+        guard let start = src.range(of: signature) else { return "" }
+        let rest = src[start.lowerBound...]
+        guard let end = rest.range(of: "\n    }\n") else { return String(rest) }
+        return String(rest[..<end.upperBound])
+    }
+
+    /// Put away, a job's request still out (a melt Tor is held on the network for) is never cut: the pool is emptied and each
+    /// session finishes what it has out. Only Tor's network going off cancels them; a NEWNYM lets them go the same gentle way.
+    func testPuttingFoxyAwayNeverCutsARequestStillOut() throws {
+        let src = try route()
+        let shut = body(src, "static func shutDoor(")
+        XCTAssertTrue(shut.contains("letJobsGo()"), "put away empties the pool")
+        let letGo = body(src, "static func letJobsGo()")
+        XCTAssertTrue(letGo.contains("jobs.drain().forEach { $0.finishTasksAndInvalidate() }"))
+        XCTAssertFalse(letGo.contains("invalidateAndCancel"), "never cancelled when put away")
+        XCTAssertFalse(body(src, "static func dropWarm()").contains("jobs."), "the spare's drop, which put away calls, leaves the jobs alone")
+        XCTAssertTrue(body(src, "static func dropAllForNetworkOff()").contains("jobs.drain().forEach { $0.invalidateAndCancel() }"),
+                      "Tor's network going off takes every connection with it")
+        let tor = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        XCTAssertTrue(tor.contains("if args.contains(\"DisableNetwork=1\") { Route.dropAllForNetworkOff() }"))
+        XCTAssertTrue(tor.contains("if c.first == 250 { Route.letJobsGo() }"), "Tor's new circuits empty the pool")
+    }
+
     func testTwoRequestsRacingForOneJobLeaveOneKept() {
         let pool = Pool()
         let a = S(), b = S()

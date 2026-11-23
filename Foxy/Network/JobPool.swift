@@ -25,7 +25,10 @@ import Foundation
 /// request takes to cross Tor, keep inside five. Let go before that when Tor's
 /// listener has moved (`port`), when a request on it fails, when there are
 /// more than `most` (the one idle longest goes first), and all at once when
-/// Foxy is put away or Tor's network goes off (`drain`).
+/// Foxy is put away, when Tor is asked for new circuits, and when Tor's network
+/// goes off (`drain`). Put away and new circuits, each session finishes what it
+/// has out first (a melt still out is what Tor is held on the network for);
+/// only the network going off cancels (Route.letJobsGo, dropAllForNetworkOff).
 ///
 /// No Tor and no URLSession here, so tools/nativetests can build it on a Mac
 /// (FoxyJobPool) and JobPoolTests can hold the rules. Thread-safe: Route calls
