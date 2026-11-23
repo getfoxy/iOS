@@ -356,7 +356,7 @@
     if (sale.convert !== 'failed' && sale.convert !== 'kept') return null;
     var asked = r.unit === 'usd' ? Number(sale.usdAsked) : Number(sale.satsAsked);
     var landed = saleUnit !== 'sat' ? satsOf(sale.amount) : satsOf(sale.sats != null ? sale.sats : sale.amount);
-    var amount = asked > 0 && landed > 0 ? Math.floor(Number(r.amount) * landed / asked) : 0;
+    var amount = asked > 0 && landed > 0 ? Math.floor(satsOf(r.amount) * landed / asked) : 0;
     console.log('[foxy] till: a tip’s sale was not swapped after all; the tip goes in ' + (saleUnit === 'usd' ? 'dollars' : 'sats'));
     return { unit: saleUnit, amount: Math.min(amount, landed) };
   }
