@@ -179,6 +179,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private var talkingTo: UUID?
     private var arriving = TapProtocol.Bytes()
     private var queued: [(CBCentral, Data)] = []
+    /// When the payer's M12 last made this receiver say again (`TapAgain`).
+    private var again = TapAgain()
     private var added = false
     private var armed = false
     private var linked = false
@@ -450,18 +452,31 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     /// the wire. The link outlives the screen by as long as the answer is
     /// allowed to take, and no longer.
     func stop(whenIdle: (() -> Void)? = nil) -> Bool {
-        if busy, !stopping {
+        /* A second stop while the first waits waits too, on the first's one deadline: it let go at once before, and the
+         * payment the first stop had waited for went with it (red team TAP-H4). Its `whenIdle` is called with the first's. */
+        switch TapPlace.stopStep(busy: busy, stopping: stopping) {
+        case .stillWaiting:
+            if let whenIdle { idleWaiters.append(whenIdle) }
+            return false
+        case .wait:
             stopping = true
+            if let whenIdle { idleWaiters.append(whenIdle) }
             print("[tap] receive: a payment is crossing; the link stays until it is answered")
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.resultWait + 2) { [weak self] in
-                self?.reallyStop()
-                whenIdle?()
+                guard let self else { return }
+                self.reallyStop()
+                let waiting = self.idleWaiters
+                self.idleWaiters = []
+                waiting.forEach { $0() }
             }
             return false
+        case .now:
+            reallyStop()
+            return true
         }
-        reallyStop()
-        return true
     }
+    /// The `whenIdle` of every stop that waits on the one deadline.
+    private var idleWaiters: [() -> Void] = []
 
     /// The session is over: counted when it gave this phone's key and put
     /// no code on the screen (`TapGuesses`).
@@ -810,6 +825,13 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     }
                 case .again(let from):
                     let frames = made.framesSince(from)
+                    // once in two seconds, and only while the queue stays under its cap (`TapAgain`, red team TAP-M2)
+                    let waiting = queued.reduce(0) { $0 + $1.1.count }
+                    guard again.allow(now: ProcessInfo.processInfo.systemUptime, queued: waiting,
+                                      adding: frames.reduce(0) { $0 + $1.count + 2 }) else {
+                        print("[tap] receive: asked to say \(frames.count) message(s) again too soon or too much; not now")
+                        break
+                    }
                     print("[tap] receive: the payer was away; saying \(frames.count) message(s) again")
                     for f in frames { push(f, to: first.central) }
                 case .changeTaken:
@@ -1141,6 +1163,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var ackOut = false
     /// `stop` was asked for while a write was still going out: the link closes once it has.
     private var closingAfterWrites = false
+    /// The payers whose `stop` waits for a write to go out: held here until it has, or two seconds have passed.
+    private static var draining: [TapPayer] = []
 
     func start() {
         manager = CBCentralManager(delegate: self, queue: .main,
@@ -1153,8 +1177,13 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
          * still in the write queue when the link was cut: the receiver, put
          * away mid-handover, never heard it and showed the change as owed.
          * Two seconds at most. */
-        if (writing || !outgoing.isEmpty), let t = target, t.state == .connected, !closingAfterWrites {
+        /* A stop while that drain runs waits for it too: it cut the word off as before. And the drain holds this payer
+         * itself (`draining`): the bridge lets go of its payer as it stops it, and with only a weak hold the two seconds
+         * never came, nor did the closing once the write was out (red team TAP-H4). */
+        if closingAfterWrites { return }
+        if (writing || !outgoing.isEmpty), let t = target, t.state == .connected {
             closingAfterWrites = true
+            Self.draining.append(self)
             print("[tap] pay: a word is still going out; the link closes once it has")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self, self.closingAfterWrites else { return }
@@ -1165,6 +1194,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             return
         }
         closingAfterWrites = false
+        Self.draining.removeAll { $0 === self }
         finished = true
         tick?.invalidate(); tick = nil
         giveUp?.invalidate(); giveUp = nil
@@ -1798,7 +1828,17 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         switch incoming.add(piece) {
         case .more: return
-        case .bad: retry("a message that would not read")
+        case .bad:
+            /* Read from a clean start next time (the assembler lets go of what would not read). Before the link a retry
+             * looks again; after it `retry` does nothing, and a payment waiting on its answer waited the whole forty
+             * seconds while every piece after went into the same bad message: it ends now, as lost (red team TAP-M1). */
+            incoming = TapProtocol.Bytes()
+            if linked {
+                print("[tap] pay: a message from the receiver would not read")
+                if sendDone != nil { finishSend(.lost("A message from that phone would not read.")) }
+                return
+            }
+            retry("a message that would not read")
         case .done(let body):
             switch made.received(body) {
             case .send(let out): write(out, to: p)
@@ -2444,6 +2484,8 @@ final class SimTapReceiver {
     }
 
     func stop(whenIdle: (() -> Void)? = nil) -> Bool {
+        // (a second stop while the first waits waits too, on the first's deadline, as TapReceiver's: red team TAP-H4)
+        if TapPlace.stopStep(busy: busy, stopping: stopping) == .stillWaiting { return false }
         if busy, !stopping {
             stopping = true
             print("[tap] sim receive: a payment is crossing; the link stays until it is answered")
