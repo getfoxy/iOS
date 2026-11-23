@@ -28,11 +28,11 @@ const RUN = [
 ];
 const NOT_RUN = {
   'flashcard-model': 'replays the 2.3 recording byte for byte; 3.0 has its own replay (flashcard-model-30)',
-  'flashcard-select': 'pins the 2.3 answer to SELECT; the 3.0 choosing is in flashcard-model-30 and flashcard-vectors-30',
+  'flashcard-select': 'stand-in answers, no card model: check-all runs it on its own (the name, versions and labels hold for 3.1)',
   'flashcard-read23': 'reads 2.3 bytes written by hand; the 3.0 layouts are read in flashcard-vectors-30',
   'flashcard-vectors': 'the 2.3 vectors; the 3.0 ones are flashcard-vectors-30',
   'flashcard-applet': 'runs the 2.3 applet beside the model where a JDK and the card repository are at hand',
-  'card-delivery-off': 'holds a read to what Build 27’s own wallet sent, and Build 27 reads no 3.0 card',
+  'card-delivery-off': 'holds a read to what Build 27’s own wallet sent, and Build 27 reads no 3.x card (check-all runs it on 3.1 with that comparison left out)',
 };
 
 /* flashcard-31-runs.js runs this same list with VERSION='3.1' */

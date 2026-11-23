@@ -794,8 +794,10 @@ function makeCard(opts) {
     const data = b.length > 5 ? b.subarray(5, 5 + b[4]) : Buffer.alloc(0);
 
     if (s.pinState === 1 && s.tries === 0) s.pinState = 2;
-    // 3.1 (D231): whether the card had a PIN when this time in the field began, read at its first command
-    if (!s.tapBegun) { s.tapBegun = true; s.tapHadPin = s.pinState !== 0; }
+    // 3.1 (D234): whether the card had a PIN when this time in the field began, read at its first command; (D236) or had one before a
+    // reset: the persistent hadPin, read at the same first command, as the applet does (CashuApplet TAP_HADPIN). Read at the tap's start,
+    // not as the claim is asked: a blank card's own SET_PIN in its set-up tap sets hadPin and must not take its one-asking claim away.
+    if (!s.tapBegun) { s.tapBegun = true; s.tapHadPin = s.pinState !== 0 || s.hadPin; }
     // a held tap is the same command asked again: anything else begins its count again
     const holding = { 0x43: 0, 0x18: HELD_HISTORY, 0x40: HELD_PIN, 0x51: HELD_RESET }[ins];
     if (s.held.mark !== holding) s.held = { count: 0, mark: 0 };
@@ -1641,7 +1643,8 @@ function makeCard(opts) {
           const asked = hex(sha256(key));
           if (s.held.count === 0 || s.claimHash !== asked) { s.claimHash = asked; s.held = { count: 0, mark: 0 }; }
           // 3.0: one asking right after this set-up's record written under its PIN in this time in the field (D221)
-          // (3.1, D231: one asking for a card that had no PIN when the tap began, a blank card, alone)
+          // (3.1, D234 with D236: one asking for a blank card alone: no PIN when the tap began and none ever before it (tapHadPin takes in
+          // the persistent hadPin), so a card reset by its PIN in an earlier tap, its field cut after the reset, is held for every asking)
           const hold = holdOn(V30 && s.tapSetup && !(V31 && s.tapHadPin) ? 1 : CLAIM_ASKINGS, 0);
           if (hold) return hold;
         }

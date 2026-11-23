@@ -23,7 +23,7 @@
  * first with the screen's swap to sats, the card sent cents or sats as before. No card in this suite makes change: every payment here
  * is of exact pieces (the change a card makes for itself, mended or given up, is tests/flashcard-mend.js). */
 const crypto = require('crypto');
-const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX, historyHold } = require('./flashcard-kit');
+const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX, historyHold, resetHold } = require('./flashcard-kit');
 // the seconds the line says four limits' worth holds a card: the tap's own work, then the wait past the limit (2.3, 3.0: 13; 3.1: 2 askings a limit's worth past the first, about 4)
 // (a phone with no card read yet says 10 and 4, the 3.0 numbers, as `fcWaitOver` does for a card not read: those lines stay 13)
 const SECS = CARD_V === '3.1' ? 4 : 13;
@@ -292,10 +292,14 @@ function amt(a) {
     ok(c.balance() === 0 && was.tap === 300 && was.noPin === 40, 'emptied at a till, its limit on one payment 300 and its allowance 40', JSON.stringify(was));
     c.tap();
     const held = [];
+    const claimFrom = c.sent.length;
     const mineNow = await G.W.cardClaim(c, { pin: '5555', onHold: (n) => held.push(n) });
     const row = G.W.cardsKnown()[c.key];
-    ok(mineNow.mine === true && !!c.state.owner && c.sent.some((a) => /^b05100ad/.test(a)) && held.length >= 6,
-       'emptied, it is tied to the phone: reset by its PIN, held for, then claimed in its first set-up', JSON.stringify([held.length, !!c.state.owner]));
+    const claimAsked = c.sent.slice(claimFrom).filter((a) => /^b0430000/.test(a)).length;
+    // 3.1: the reset held for 4, the claim for all 4 askings (the card had a PIN before its reset: D234, with D236's hadPin), the history 3
+    ok(mineNow.mine === true && !!c.state.owner && c.sent.some((a) => /^b05100ad/.test(a))
+       && (CARD_V === '3.1' ? held.length === resetHold() + 4 + historyHold() && claimAsked === 4 : held.length >= 6),
+       'emptied, it is tied to the phone: reset by its PIN, held for, then claimed in its first set-up (3.1: the claim held for all four askings)', JSON.stringify([held.length, claimAsked, !!c.state.owner]));
     ok(c.state.pin === hexOf('5555') && c.state.record.mint === was.mint && c.state.record.unit === was.unit && c.state.record.design === was.design,
        'set up again under the same PIN, at the mint, in the unit and the design it had', JSON.stringify([c.state.record.mint, c.state.record.unit, c.state.record.design]));
     ok(c.state.tapLimit === was.tap && c.state.noPinLimit === was.noPin && c.state.record.limit === 0,
@@ -744,13 +748,17 @@ function amt(a) {
        && pad(friend).sub === 'We set the card up again under this PIN to connect it to this phone. Hold it still for about a minute when you tap it.',
        'CONNECT TO PHONE goes straight to the card’s PIN, and says the card is set up again under it and held for about a minute', pad(friend) && pad(friend).sub);
     G.sheet.length = 0;
+    const tieFrom = cash.sent.length;
     cash.tap();
     pad(friend).type('8642');
     await until('the claim', () => friend.state.fc && friend.state.fc.ownedHere === true);
     v = vals(friend);
-    ok(!!cash.state.owner && G.sheet.filter((x) => x === 'say: Keep holding.').length >= (CARD_V === '3.1' ? 7 : 20) && friend.toasts.indexOf('Connected to this phone.') >= 0
+    // 3.1: the reset 4, the claim's 4 askings (a card that had a PIN before its reset keeps the full claim: D234, D236), the history 3, and one more
+    const keepSaid = G.sheet.filter((x) => x === 'say: Keep holding.').length;
+    const tieClaims = cash.sent.slice(tieFrom).filter((a) => /^b0430000/.test(a)).length;
+    ok(!!cash.state.owner && (CARD_V === '3.1' ? keepSaid === resetHold() + 4 + historyHold() + 1 && tieClaims === 4 : keepSaid >= 20) && friend.toasts.indexOf('Connected to this phone.') >= 0
        && v.fcUsable && !v.fcGuest && friend.state.fc.recoverable,
-       'the claim, Keep holding at every asking: this phone owns the card now, with its own key in it, and its screen is an owner’s', friend.toasts.slice(-1)[0]);
+       'the claim, Keep holding at every asking: this phone owns the card now, with its own key in it, and its screen is an owner’s', JSON.stringify([keepSaid, tieClaims, friend.toasts.slice(-1)[0]]));
   }
 
   /* ---- B9: RESTORE LOST CARD from home's MENU -------------------------------------------------------------------------- */

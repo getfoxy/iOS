@@ -226,6 +226,10 @@ check "card logic"     1 node tests/cards-logic.js
 check "pin pad"        1 node tests/pin-pad.js
 check "secure foxy on any money" 1 node tests/secure-foxy-dollars.js
 check "flashcard model of software 3.1" 1 node tests/flashcard-model-31.js
+# 3.1 keeps the 3.0 wire (it answers 03 01): the card libraries' vectors still hold for the app's parsers, the per-load lock keys, AUTH and the tag's address
+check "flashcard vectors of software 3.0, kept by 3.1" 1 node tests/flashcard-vectors-30.js
+# stand-in answers, no card model: the applet name, which versions are read, an AUTH over another label refused, the seal and PIN key labels
+check "flashcard name and labels" 1 node tests/flashcard-select.js
 # 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
@@ -236,6 +240,8 @@ check "my cards after this phone's own taps, with no new read" 1 node tests/flas
 check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js
 # a recovery copy of a send is not read switched off, and is checked at the mint before anything of it goes on a card (red team 2026-11-20, L1)
 check "card delivery copies"  1 node tests/card-delivery-copy.js
+# with the delivery switch off as shipped, nobody's phone looks, posts or offers any of it (Build 27's read is compared on a 2.3 card only)
+check "card delivery switched off" 1 node tests/card-delivery-off.js
 # the card held only for its own work: the set-up's read after it, a holder's card set up in three taps with the mint asked between them (2026-11-21)
 check "flashcard set-up holds" 1 node tests/flashcard-setup-holds.js
 check "flashcard take back, the mint's word" 1 node tests/flashcard-takeback-word.js
