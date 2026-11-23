@@ -659,14 +659,14 @@ extension NativeStoreTests {
         waitOnQueue(w)
         Thread.sleep(forTimeInterval: 0.3)
         waitOnQueue(w)
-        XCTAssertTrue(w.checkpointTimes.isEmpty, "the log was folded while an action was held")
+        XCTAssertTrue(w.queue.sync { w.checkpointTimes.isEmpty }, "the log was folded while an action was held")
         // past what SQLite's own checkpoint (1,000 pages) would have folded inside a commit
         XCTAssertGreaterThan(s.logBytes(), 1000 * 4096, "SQLite folded the log itself")
         w.setHolding(false)
         w.put(.init(gen: 1, seq: 13, ops: [["foxy.x", "1"]]))
         let deadline = Date().addingTimeInterval(5)
-        while w.checkpointTimes.isEmpty && Date() < deadline { Thread.sleep(forTimeInterval: 0.05); waitOnQueue(w) }
-        XCTAssertFalse(w.checkpointTimes.isEmpty, "the log was never folded once nothing was held")
+        while w.queue.sync(execute: { w.checkpointTimes.isEmpty }) && Date() < deadline { Thread.sleep(forTimeInterval: 0.05); waitOnQueue(w) }
+        XCTAssertFalse(w.queue.sync { w.checkpointTimes.isEmpty }, "the log was never folded once nothing was held")
         // put away: folded whole and emptied
         let away = DispatchSemaphore(value: 0)
         var ok = false

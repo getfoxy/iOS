@@ -1068,11 +1068,24 @@ final class StoreWriter {
     /// Where the callbacks run; the main queue in the app.
     var callbackQueue = DispatchQueue.main
 
-    /// Commits made and their times in milliseconds, for the report.
-    private(set) var commitTimes: [Double] = []
+    /// Commits made and their times in milliseconds, for the report. The writer's queue's: read on it (`onQueue`), never
+    /// from another thread while a commit appends (STR-H14); a debug build stops a read anywhere else.
+    var commitTimes: [Double] {
+        #if DEBUG
+        dispatchPrecondition(condition: .onQueue(queue))
+        #endif
+        return commitTimesKept
+    }
+    private var commitTimesKept: [Double] = []
     /// Checkpoints run by the writer and their times in milliseconds, apart
-    /// from the commits' (the report carries both).
-    private(set) var checkpointTimes: [Double] = []
+    /// from the commits' (the report carries both). The queue's, as `commitTimes`.
+    var checkpointTimes: [Double] {
+        #if DEBUG
+        dispatchPrecondition(condition: .onQueue(queue))
+        #endif
+        return checkpointTimesKept
+    }
+    private var checkpointTimesKept: [Double] = []
 
     // MARK: Folding the log, never in front of a held action
 
@@ -1140,8 +1153,8 @@ final class StoreWriter {
         store.checkpoint(how)
         lastFoldAt = Date()
         unfolded = false
-        checkpointTimes.append(Date().timeIntervalSince(t0) * 1000)
-        if checkpointTimes.count > 1000 { checkpointTimes.removeFirst(checkpointTimes.count - 1000) }
+        checkpointTimesKept.append(Date().timeIntervalSince(t0) * 1000)
+        if checkpointTimesKept.count > 1000 { checkpointTimesKept.removeFirst(checkpointTimesKept.count - 1000) }
     }
 
     /// Foxy put away (inside a background task): after every batch put before
@@ -1296,8 +1309,8 @@ final class StoreWriter {
             return
         }
         carried = []
-        commitTimes.append(Date().timeIntervalSince(started) * 1000)
-        if commitTimes.count > 1000 { commitTimes.removeFirst(commitTimes.count - 1000) }
+        commitTimesKept.append(Date().timeIntervalSince(started) * 1000)
+        if commitTimesKept.count > 1000 { commitTimesKept.removeFirst(commitTimesKept.count - 1000) }
         lastBatchAt = Date()
         unfolded = true
         var last: [Int: Int] = [:]

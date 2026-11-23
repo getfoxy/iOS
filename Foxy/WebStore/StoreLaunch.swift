@@ -1366,12 +1366,15 @@ final class StoreLaunch {
     /// Foxy put away: the log folded inside a background task, and how this session's door went kept for the report.
     func putAway(_ done: @escaping () -> Void) {
         guard let w = writer, let l = link else { done(); return }
-        var last = l.measures()
-        last["commitP95"] = Self.p95(w.commitTimes)
-        last["checkpointP95"] = Self.p95(w.checkpointTimes)
-        let text = (try? JSONSerialization.data(withJSONObject: last, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
+        let measured = l.measures()
         w.putAway { ok in
             w.onQueue { st in
+                /* The writer's times are its queue's, read on it (STR-H14): read from the main queue they raced the
+                 * commit appending to them. */
+                var last = measured
+                last["commitP95"] = Self.p95(w.commitTimes)
+                last["checkpointP95"] = Self.p95(w.checkpointTimes)
+                let text = (try? JSONSerialization.data(withJSONObject: last, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) }
                 var meta: [String: String?] = ["quiet": ok ? "1" : "0"]
                 if let text { meta["lastSession"] = text }
                 try? st.setMeta(meta)

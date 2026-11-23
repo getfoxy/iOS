@@ -181,7 +181,7 @@ final class StoreBridgeTests: XCTestCase {
         XCTAssertEqual(r.router.refused, [])
         XCTAssertEqual(r.link.gate.received, 10000)
         XCTAssertEqual(try r.store.readAll().first { $0.key == "foxy.n" }?.value, "9999")
-        print("[store timing] 10,000 writes each followed by a held send: \(Int(Date().timeIntervalSince(started) * 1000)) ms, \(r.writer.commitTimes.count) commits")
+        print("[store timing] 10,000 writes each followed by a held send: \(Int(Date().timeIntervalSince(started) * 1000)) ms, \(r.writer.queue.sync { r.writer.commitTimes.count }) commits")
     }
 
     /// The commit held back: a send posted in the same run as a write does not

@@ -262,6 +262,25 @@ final class StoreLaunchTests: XCTestCase {
         XCTAssertFalse(NativeStore.exists(in: folder), "and no file made")
     }
 
+    /// STR-H14: Foxy put away writes the session's report with the writer's times, read on the writer's queue (a debug
+    /// build stops a read of them anywhere else, as the main queue's read did).
+    func testPutAwayReportsTheWritersTimesReadOnItsQueue() throws {
+        let r = launch()
+        XCTAssertEqual(kind(r.outcome), "load")
+        write(r, [(pile, piece)])
+        let away = expectation(description: "away")
+        r.launch.putAway { away.fulfill() }
+        wait(for: [away], timeout: 30)
+        r.launch.abandon()
+        drainOpens()
+        guard case .good(let s) = NativeStore.open(folder: folder) else { return XCTFail("no file") }
+        defer { s.close() }
+        let last = try XCTUnwrap(s.meta("lastSession").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] })
+        XCTAssertNotNil(last["commitP95"])
+        XCTAssertNotNil(last["checkpointP95"])
+        XCTAssertEqual(s.meta("quiet"), "1")
+    }
+
     /// STR-H15: each look reads in a folder of its own; a later look takes only a folder a killed app left long ago.
     func testALookLeavesAnotherLooksCopiesAlone() throws {
         let scratch = temp.appendingPathComponent("scratch", isDirectory: true)
