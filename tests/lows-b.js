@@ -295,6 +295,23 @@ async function main() {
     ev.length = 0; phoneAt = 'https://elsewhere.test'; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
     await restore();
     ok(ev.includes('walk') && !ev.includes('file') && !runs.s1.pend.o1.done, '13: and nothing is filed when the phone is on another mint', JSON.stringify(ev));
+    /* At the home mint no visit is taken and the phone is not walked anywhere (review of lows-b, 3); a sale at another
+     * mint beside it still is, in a visit of its own. */
+    ev.length = 0; phoneAt = 'https://shop.test'; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    deps.load = (k, d) => (k === 'mint' ? 'https://shop.test/' : k === 'foxy.shop.runs' ? JSON.parse(JSON.stringify(runs)) : d);
+    deps.shopLeftWalk = lift(walletSrc, 'shopLeftWalk', deps);
+    const restoreHome = lift(walletSrc, 'shopLeftRestore', deps);
+    await restoreHome();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(!ev.includes('visit') && !ev.includes('walk') && !ev.includes('home') && ev.includes('file') && runs.s1.pend.o1.done === true,
+      '13: a sale at the home mint is restored with no visit and no walk', JSON.stringify(ev));
+    ev.length = 0; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
+    runs.s2 = { pend: { o2: { s: 'm', o: [{ keysetId: '01', start: 1, count: 2 }], g: 'https://other.test|sat' } } };
+    await restoreHome();
+    await new Promise((r) => setTimeout(r, 5));
+    ok(ev.indexOf('visit') > ev.indexOf('file') && ev.filter((x) => x === 'walk').length === 1 && ev.indexOf('end') > ev.indexOf('home'),
+      '13: and a sale at another mint beside it is walked to in a visit, after the home one', JSON.stringify(ev));
+    delete runs.s2;
   } catch (e) { ok(false, '13: a shop sale left part done (FSU-H1)', String(e && e.message)); }
 
   // ---- 14. ONC-M5: an old address with money owed is asked often ------------------------------------------------------
