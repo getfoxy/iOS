@@ -2049,6 +2049,16 @@
           + ' Try again when either phone is online.');
         return;
       }
+      /* Pieces this phone already took (and swapped) are refused before the trusted path weighs them, as a scan's are
+       * (`takenAnyBefore`): dormant while OFFLINE_TO_OFFLINE is off, and ready before it is ever turned on (red team
+       * 2026-11-23, finding 7b). */
+      if (bothOffline && takenAnyBefore(p.proofs || [])) {
+        console.warn('[foxy] a payment arrived with no route holding ecash this phone has already taken; refusing it');
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        tell('failed');
+        answer(409, 'This phone already has that ecash. Nothing more was taken.');
+        return;
+      }
       if (bothOffline && over !== 'tap') {
         console.warn('[foxy] a payment arrived unlocked over ' + (over || 'a relay or an onion')
           + ' and this phone has no route; refusing it');

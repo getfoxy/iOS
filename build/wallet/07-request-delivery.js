@@ -1889,6 +1889,10 @@
     var no = function (why) { return { ok: false, why: why, short: false, signed: false, sats: u === 'sat' ? sum : 0, unit: u, amount: sum }; };
     if (!info || !list.length) return no('it could not be read');
     if (repeatedProof(list)) return no('it names the same ecash more than once');
+    /* As the mint made it, as change must be (`checkChange`): a blinded lock's key or a witness the sender put on a piece
+     * locked to this phone passed, the wait said YOUR PAYMENT CAME BACK, and the claim could never sign it (red team
+     * 2026-11-23, finding 6). */
+    if (list.some(addedToProof)) return no('its pieces carry a witness or a key this phone did not ask for');
     if ((unitOf(info.unit) || String(info.unit || 'sat')) !== u) return no('it is not ' + (u === 'sat' ? 'sats' : balanceWord(u)));
     if (wallet && wrongUnitPieces(list, String(info.mint || ''), u, wallet).length) return no('it is not ' + (u === 'sat' ? 'sats' : balanceWord(u)));
     var here = wallet ? mintOf(wallet) : '';
@@ -2600,12 +2604,23 @@
     if (sum > Number(owed) + changeAllowance(owed)) {
       return no('it is more than the ' + (u === 'sat' ? owed + ' sats' : moneyWords(owed, u)) + ' owed');
     }
+    /* Locked to a key this phone asked for change on: a `change-` row, never a till's, an Ecash ID's or a receive
+     * request's. A payment a stranger made to this phone's `cid-any-` code, already taken online, passed as change, and
+     * passed again for the next payment (red team 2026-11-23, finding 7a). */
     var rows = lockKeys(), pubs = [];
-    Object.keys(rows).forEach(function (id) { var p = lockPubOf(rows[id]); if (p) pubs.push(p); });
+    Object.keys(rows).forEach(function (id) {
+      if (id.indexOf('change-') !== 0) return;
+      var p = lockPubOf(rows[id]); if (p) pubs.push(p);
+    });
     var locked = list.every(function (pr) {
       return pubs.some(function (pub) { return onlyLockedTo(pr, pub); });
     });
     if (!locked) return no('it is not locked to a key this phone asked for');
+    // and never pieces this phone already took, or already holds: the same change "came back" twice (finding 7a)
+    if (takenAnyBefore(list)) return no('this phone has already taken that ecash');
+    var heldAs = '';
+    try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
+    if (heldAs) return no('this phone already holds that ecash');
     // its pieces, so a later scan of the same change is known for what it is (`dropScannedTwice`)
     try { changeSeenNote(list); } catch (eSeen) {}
     return inUnit({ ok: true, why: '', signed: mintSigned(wallet, list) });

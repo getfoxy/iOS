@@ -202,6 +202,10 @@ async function pair(opts) {
     const sats = (bits.proofs || []).reduce((a, pr) => a + Number(pr.amount || 0), 0);
     payer.changes.push(sats);
     payer.lastChange = token;
+    /* The app checks before it keeps (W.checkChange); once kept, the same change is refused as held already (red team
+     * 2026-11-23, 7a), so the checks the cases below read are the ones made here, before the keep. */
+    payer.preKeep = {};
+    [sats, sats - 3, sats - 8, 0].forEach((n) => { payer.preKeep[n] = payer.W.checkChange(token, n); });
     try {
       payer.W.keepChange(token, sats);
       // what it is worth here, as the app settles it: the token less this mint's fee for taking it
@@ -242,15 +246,18 @@ async function run() {
      * this phone asked for. M7 is the other phone's word. */
     {
       const tok = t.payer.lastChange;
-      const good = tok ? t.payer.W.checkChange(tok, 28) : { ok: false, why: 'no change arrived' };
+      const pre = t.payer.preKeep || {};
+      const good = tok ? pre[28] || { ok: false, why: 'not checked' } : { ok: false, why: 'no change arrived' };
       ok(good.ok === true && good.sats === 28, 'the real change passes the check', JSON.stringify(good));
-      const none = t.payer.W.checkChange(tok, 0);
+      const twice = tok ? t.payer.W.checkChange(tok, 28) : { ok: true };
+      ok(twice.ok === false && /already holds/.test(twice.why), 'and once kept, the same change is not taken again', twice.why);
+      const none = pre[0] || { ok: true };
       ok(none.ok === false && /no change was owed/.test(none.why), 'change nobody was owed is refused', none.why);
       /* A fee's worth over is the receiver padding for this phone's swap and is
        * kept (853 for 850 across mints); well over is refused. */
-      const near = t.payer.W.checkChange(tok, 25);
+      const near = pre[25] || { ok: false, why: 'not checked' };
       ok(near.ok === true && near.sats === 28, 'change a few sats over what was owed is kept: the receiver paid the fee', JSON.stringify(near));
-      const more = t.payer.W.checkChange(tok, 20);
+      const more = pre[20] || { ok: true };
       ok(more.ok === false && /more than/.test(more.why), 'change well over what was owed is refused', more.why);
       // a token locked to somebody else's key (the generator point), and one locked to nobody
       const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
