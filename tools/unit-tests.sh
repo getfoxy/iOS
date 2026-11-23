@@ -49,6 +49,9 @@ if [ -f "$PBX" ]; then
     echo "run: xcodegen generate && LANG=en_US.UTF-8 pod install" >&2
     exit 1
   fi
+else
+  # said, not silent: with no project file here the list of files it builds was not checked (FSG-L3)
+  echo "note: no $PBX, so whether it lists every Swift file was not checked" >&2
 fi
 
 cached="$DD/Build/Products/Debug-iphonesimulator/XCFrameworkIntermediates/Tor/CTor/tor.framework/tor"
