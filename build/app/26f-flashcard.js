@@ -6325,17 +6325,29 @@
       title: 'CARD PIN',
       subtitle: 'Its money is good until ' + this.fcDay(fc.first) + '. Renew it for ' + this.fcHoldDays() + ' days: ' + this.fcWholeWords(fc) + '.',
       cta: 'RENEW',
-    }, (pin) => this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
-      (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: (fc && fc.key) || undefined })))
-      .then((r) => {
-        (r.hashes || []).forEach(h => this.txIsNew(h));
-        this.fcWrote(r, { renewed: true });
-      }, (e) => {
-        ((e && e.hashes) || []).forEach(h => this.txIsNew(h));
-        this.refreshBalance();
-        this.loadHistory();
-        this.fcFailed(e, { again: () => this.fcRenew() });
-      }));
+    }, (pin) => {
+      // (the rows owed to this card before the renew: one cut short after the card was emptied leaves its money owed to it, CRD-H9)
+      const key = String((fc && fc.key) || '');
+      const owedNow = () => ((W.cardOwed && W.cardOwed()) || []).filter((r) => r && r.card === key).length;
+      const owedBefore = owedNow();
+      return this.fcApprove({ label: 'set-limit', lift: true }).then(() => this.fcTap({ flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
+        (link, on, progress) => W.cardRenew(link, { pin, on, progress, only: key || undefined })))
+        .then((r) => {
+          (r.hashes || []).forEach(h => this.txIsNew(h));
+          this.fcWrote(r, { renewed: true });
+        }, (e) => {
+          ((e && e.hashes) || []).forEach(h => this.txIsNew(h));
+          this.refreshBalance();
+          this.loadHistory();
+          /* Cut short once its money came off and was made again for it: the card is empty and that money is owed to it. Renewing again
+           * would find nothing to renew, so the choices are NOT ON THE CARD YET's: the write, held to this card, or later (CRD-H9). */
+          if (key && owedNow() > owedBefore && (!e || (e.card !== 'wrong-card' && e.card !== 'wrong-pin'))) {
+            this.fcNotYet(Object.assign({ noPin: !pin, only: key }, fc && fc.unit === 'usd' ? { unit: 'usd' } : {}), pin);
+            return;
+          }
+          this.fcFailed(e, { again: () => this.fcRenew() });
+        });
+    });
   }
 
   /* Its owner's phone, online, reads a card whose money has under FC_RENEW_DAYS left: it is offered the renewal at once,
