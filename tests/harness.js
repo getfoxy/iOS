@@ -1692,7 +1692,8 @@ function cardGate() {
     if (yes && m.label === 'set-limit' && g.seen.limits) g.seen.limits = Object.assign({}, g.seen.limits, asked);
     if (yes && m.label === 'set-limit' && rateOf(value) !== null) { g.seen.rate = rateOf(value); g.seen.rateSigned = true; }
     // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
-    if (yes && m.label === 'reset') g.seen.resetSigned = key;
+    // (a whole reset only, an empty value: a give-up with a value leaves the card set up, CRD-H1)
+    if (yes && m.label === 'reset' && !m.value) g.seen.resetSigned = key;
     g.trace.push({ step: 'sign', body: { key: m.key, label: m.label, nonce: m.nonce, value: m.value }, allowed: yes });
     if (!yes) {
       g.declined.push(m.label + ' ' + m.value);
