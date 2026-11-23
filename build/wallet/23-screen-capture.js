@@ -1,50 +1,10 @@
     /* ---- the screen being recorded, mirrored or photographed -------------
      *
-     * Anything marked data-foxy-secret — the seed words — is blurred while the
-     * screen is recorded or shared, with a line saying why. A screenshot
-     * cannot be stopped; the app is told, so it can say what the picture
-     * holds. The native side pushes both; captureCheck asks at start. */
-    _captureState: false,
-    /** @type {Array<function(boolean): void>} */
-    _captureFns: [],
-    /** @type {Array<function(): void>} */
-    _screenshotFns: [],
-
-    _captured: function (on) {
-      FoxyWallet._captureState = !!on;
-      FoxyWallet._captureStyle();
-      try { document.documentElement.classList.toggle('foxy-captured', !!on); } catch (e) {}
-      FoxyWallet._captureFns.forEach(function (fn) { try { fn(!!on); } catch (e) {} });
-    },
-
-    _screenshot: function () {
-      FoxyWallet._screenshotFns.forEach(function (fn) { try { fn(); } catch (e) {} });
-    },
-
-    _captureStyle: function () {
-      if (document.getElementById('foxy-capture-style')) return;
-      var st = document.createElement('style');
-      st.id = 'foxy-capture-style';
-      st.textContent =
-        'html.foxy-captured [data-foxy-secret]{position:relative}' +
-        'html.foxy-captured [data-foxy-secret]>*{filter:blur(18px)!important;pointer-events:none}' +
-        'html.foxy-captured [data-foxy-secret]::after{content:"Hidden while the screen is recorded or shared";' +
-        'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;' +
-        'padding:0 24px;font:700 17px/1.35 system-ui,sans-serif;color:#F5F1EC}';
-      (document.head || document.documentElement).appendChild(st);
-    },
-
-    captured: function () { return FoxyWallet._captureState; },
-    onCapture: function (fn) { if (typeof fn === 'function') FoxyWallet._captureFns.push(fn); },
-    onScreenshot: function (fn) { if (typeof fn === 'function') FoxyWallet._screenshotFns.push(fn); },
-
-    captureCheck: function () {
-      if (!bridged()) return Promise.resolve(false);
-      return bridgeAsk('captured', null, 3000).then(function (t) {
-        FoxyWallet._captured(t === 'yes');
-        return t === 'yes';
-      }).catch(function () { return FoxyWallet._captureState; });
-    },
+     * Nothing here: the seed words are on the phone's own screens (SeedScreens.swift), which hide them while the screen is
+     * recorded and say what a screenshot holds. The page's blur for `[data-foxy-secret]`, with no such element left in it,
+     * its listeners, with nobody listening, and its question at start, whose answer nothing read, were taken out (red team
+     * CAP-M3). The phone's pushes (`FoxyBridge.pushCapture`, `pushScreenshot`) ask for `_captured` and `_screenshot` first,
+     * and find none. */
 
     /* 'sent' or 'received'. The native side turns it into fixed words; it no
      * longer takes text from the page, which let any script post anything. */

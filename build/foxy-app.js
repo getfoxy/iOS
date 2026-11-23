@@ -2626,7 +2626,6 @@ class Component extends DCLogic {
         }
         /* No screen in this page shows the words any more: the phone's own
          * screens hide them from a recording and warn after a screenshot. */
-        if (W.captureCheck) W.captureCheck();
         /* The native side says when Foxy returns, and for how long it was away.
          * watchWake registers for that when it first runs, which can be before
          * this script had loaded, and then the registration silently never
