@@ -48,7 +48,24 @@ final class LowsaTapTests: XCTestCase {
                        "both receivers ask the rule")
         // and the payer's drain holds the payer: the bridge lets go of it as it stops it
         XCTAssertTrue(source.contains("Self.draining.append(self)"), "the payer's two-second drain holds nothing")
-        XCTAssertTrue(source.contains("if closingAfterWrites { return }"), "a second stop cuts the drain short")
+        XCTAssertTrue(source.contains("if closingAfterWrites, !force { return }"), "a second stop cuts the drain short")
+    }
+
+    /// The payer's two seconds' end closes the link: it called `stop()`, which saw the write still going and began another
+    /// two seconds, for as long as the write hung; and a clock set for an earlier drain cut a later one short.
+    func testThePayersDrainEndClosesOnlyItsOwnDrain() throws {
+        XCTAssertTrue(TapPlace.drainEndCloses(closing: true, run: 3, current: 3))
+        XCTAssertFalse(TapPlace.drainEndCloses(closing: false, run: 3, current: 3), "the write went out: closed already")
+        XCTAssertFalse(TapPlace.drainEndCloses(closing: true, run: 2, current: 3), "an earlier drain's clock")
+        let source = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bluetooth/TapLink.swift"), encoding: .utf8)
+        guard let a = source.range(of: "private func stop(force: Bool) {"),
+              let b = source.range(of: "Self.draining.removeAll { $0 === self }", range: a.upperBound..<source.endIndex) else {
+            return XCTFail("the payer's stop")
+        }
+        let body = String(source[a.upperBound..<b.lowerBound])
+        XCTAssertTrue(body.contains("self.stop(force: true)"), "the two seconds' end closes whatever is still going out")
+        XCTAssertFalse(body.contains("self.stop()\n"), "not a stop that drains again")
+        XCTAssertTrue(body.contains("TapPlace.drainEndCloses(closing: self.closingAfterWrites, run: run, current: self.drainRun)"))
     }
 
     /// M12 is answered once in two seconds, and only while the queue stays under 256 KB.

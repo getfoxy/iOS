@@ -1163,6 +1163,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var ackOut = false
     /// `stop` was asked for while a write was still going out: the link closes once it has.
     private var closingAfterWrites = false
+    /// Which drain the two seconds' clock was set for: one set for an earlier drain does nothing.
+    private var drainRun = 0
     /// The payers whose `stop` waits for a write to go out: held here until it has, or two seconds have passed.
     private static var draining: [TapPayer] = []
 
@@ -1171,7 +1173,9 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                                    options: [CBCentralManagerOptionShowPowerAlertKey: false])
     }
 
-    func stop() {
+    func stop() { stop(force: false) }
+
+    private func stop(force: Bool) {
         /* Not with a word half-written. The page lets the link go the moment
          * its change is written down, and the word that it was kept (M8) was
          * still in the write queue when the link was cut: the receiver, put
@@ -1180,16 +1184,21 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         /* A stop while that drain runs waits for it too: it cut the word off as before. And the drain holds this payer
          * itself (`draining`): the bridge lets go of its payer as it stops it, and with only a weak hold the two seconds
          * never came, nor did the closing once the write was out (red team TAP-H4). */
-        if closingAfterWrites { return }
-        if (writing || !outgoing.isEmpty), let t = target, t.state == .connected {
+        /* The two seconds' end closes the link whatever is still going out (`force`): it asked `stop()` again, which saw the
+         * write still going and began another two seconds, for as long as the write hung. And only the drain it was set for:
+         * one that ended by its write going out, followed by another drain, is not cut short by the first one's clock. */
+        if closingAfterWrites, !force { return }
+        if !force, (writing || !outgoing.isEmpty), let t = target, t.state == .connected {
             closingAfterWrites = true
-            Self.draining.append(self)
+            drainRun += 1
+            let run = drainRun
+            if !Self.draining.contains(where: { $0 === self }) { Self.draining.append(self) }
             print("[tap] pay: a word is still going out; the link closes once it has")
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                guard let self, self.closingAfterWrites else { return }
+                guard let self, TapPlace.drainEndCloses(closing: self.closingAfterWrites, run: run, current: self.drainRun) else { return }
                 print("[tap] pay: the word did not finish going out in 2s; closing anyway")
                 self.closingAfterWrites = false
-                self.stop()
+                self.stop(force: true)
             }
             return
         }

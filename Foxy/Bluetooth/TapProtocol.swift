@@ -681,6 +681,9 @@ enum TapPlace {
         guard busy else { return .now }
         return stopping ? .stillWaiting : .wait
     }
+    /// Whether a payer's two seconds' drain, set for drain `run`, closes the link when its time is up: only while that same
+    /// drain is still waiting on its write; and then it closes it, whatever is still going out.
+    static func drainEndCloses(closing: Bool, run: Int, current: Int) -> Bool { closing && run == current }
 }
 
 /// How often, and how much, a payer's M12 ("say it again") makes the receiver say again: once in `gap` seconds, and
