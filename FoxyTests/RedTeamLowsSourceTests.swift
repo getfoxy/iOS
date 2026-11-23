@@ -52,4 +52,19 @@ final class RedTeamLowsSourceTests: XCTestCase {
         let src = try source("Foxy/Bridge/FoxyBridge.swift")
         XCTAssertTrue(src.contains("if case .bypass(_, let onionOnly) = orbot, !onionOnly, keyStored {"))
     }
+
+    /// QR-L1: an animated code's part number past 32 bits is refused, not cut to 0.
+    func testAnAnimatedCodesPartNumberIsNeverCutShort() throws {
+        let src = try source("Foxy/Scanner/AnimatedQR.swift")
+        XCTAssertTrue(src.contains("n <= UInt64(UInt32.max)") && src.contains("return (UInt32(n), count)"))
+        XCTAssertFalse(src.contains("UInt32(truncatingIfNeeded: n)"))
+        XCTAssertTrue(src.contains("frame.seqNum >= 1"))
+    }
+
+    /// NOSTR-L2: a subscription's name never falls back to one fixed value.
+    func testASubscriptionNameHasNoFixedFallback() throws {
+        let src = try source("Foxy/Nostr/NostrInbox.swift")
+        XCTAssertFalse(src.contains("?? [0, 1, 2, 3]"))
+        XCTAssertTrue(src.contains("UInt8.random(in: 0...255)"))
+    }
 }

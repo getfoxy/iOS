@@ -84,7 +84,7 @@ final class AnimatedQRReader {
         guard let (seqNum, count) = Self.sequence(parts[1]),
               let payload = Bytewords.decodeMinimal(parts[2]),
               let frame = MiniCBOR.fountainPart(payload),
-              frame.seqNum == seqNum, frame.seqLength == count
+              frame.seqNum == seqNum, frame.seqNum >= 1, frame.seqLength == count
         else { return skip() }
 
         guard frame.seqLength >= 1, frame.seqLength <= Self.maxFragments,
@@ -204,9 +204,11 @@ final class AnimatedQRReader {
         let bits = s.split(separator: "-", omittingEmptySubsequences: false)
         guard bits.count == 2, !bits[0].isEmpty, !bits[1].isEmpty, bits[0].count <= 10, bits[1].count <= 6,
               bits[0].allSatisfy(\.isASCII), bits[0].allSatisfy(\.isNumber), bits[1].allSatisfy(\.isASCII), bits[1].allSatisfy(\.isNumber),
-              let n = UInt64(bits[0]), let count = Int(bits[1]), n >= 1, count >= 1
+              let n = UInt64(bits[0]), let count = Int(bits[1]), n >= 1, count >= 1,
+              // a number past 32 bits is refused, not cut short: 2^32 became 0 and an index of -1 (red team 2026-11-22 QR-L1)
+              n <= UInt64(UInt32.max)
         else { return nil }
-        return (UInt32(truncatingIfNeeded: n), count)
+        return (UInt32(n), count)
     }
 
     /// The UR's CBOR: one byte string, read as UTF-8 text.
