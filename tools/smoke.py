@@ -691,7 +691,7 @@ needs = [
     (cover_fn and 'addSubview(image)' in cover_fn.group(1) and 'view.window' in cover_fn.group(1),
      'the app-switcher cover no longer goes over the window'),
     # (the lines before it hold a closure now, so this reads on past a brace)
-    (re.search(r'func appBecameActive\(\) \{[\s\S]{0,2600}?if Self\.coverOffAtOnce\(wentAway: wentAway, away: away\) \{\s*removeCover\(\)', wv_src),
+    (re.search(r'func appBecameActive\(\) \{[\s\S]{0,3400}?if Self\.coverOffAtOnce\(wentAway: wentAway, away: away\) \{\s*removeCover\(\)', wv_src),
      'the app-switcher cover is never taken down on return'),
     (delegate and re.search(r'shouldAllowExtensionPointIdentifier[^{]*\{\s*extensionPointIdentifier != \.keyboard\s*\}', delegate.group(1)),
      'third-party keyboards are no longer refused (application(_:shouldAllowExtensionPointIdentifier:) in the app delegate)'),
@@ -1190,9 +1190,13 @@ if leaving:
                 problems26.append(why)
     if not re.search(r'SeedVault\.endLeaving\(\)\n.*?Route\.shutDoor\(\)\n\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ after\) \{ hold\(\) \}', body26, re.S):
         problems26.append('the seed is no longer dropped and the door shut before Tor is held')
-# And the cover over a return: off at once where the page will say nothing.
-if 'if Self.coverOffAtOnce(wentAway: wentAway, away: away) {' not in host26 or '!wentAway || away < 1' not in host26:
-    problems26.append('a return of under a second leaves the cover up for its four seconds: the page does nothing for one and never says it has the screen')
+# And the cover over a return: off at once only where Foxy never left (a focus given back, which the page is told as 0).
+# A real trip, however short, is told as one second at least and locks, and the cover waits for the lock (LOCK-C1: the
+# grace under a second came back to an open wallet, and was dropped by the keeper's decision of 2026-11-22).
+if ('if Self.coverOffAtOnce(wentAway: wentAway, away: away) {' not in host26
+        or 'static func coverOffAtOnce(wentAway: Bool, away: Int) -> Bool {\n        !wentAway\n    }' not in host26
+        or '_resumed(\\(TorReturn.pageAway(wentAway: wentAway, away: away)))' not in host26):
+    problems26.append('a return is not told to the page as a trip of one second at least, or its cover does not wait for the lock (LOCK-C1)')
 if 'static let holdReserve: TimeInterval = 6' not in route26 or 'static let holdAtMost: TimeInterval = 26' not in route26:
     problems26.append('the hold no longer leaves six seconds to take Tor off the network, or runs past twenty-six')
 if problems26:

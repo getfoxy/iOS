@@ -1173,6 +1173,9 @@
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+     * would be paid or taken under the lock, out of sight. */
+    if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');
     const kind = W.classify(t);
     /* In the till nothing is paid and nothing is joined: a token is taken, the rest is said no to (26m-till.js, `tillAccept`).
@@ -1308,9 +1311,20 @@
                             recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN' }));
       return true;
     }
-    if (off && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
-      console.log('[foxy] offline, and the invoice is from this mint: paying it with a token');
-      this.payThisMintWithToken(sats);
+    /* To the confirmation first, its amount and "paid as a token" said, and SEND makes the token (QR-C1). The token was
+     * made and put on screen at the scan once: a payee standing there who showed a QR for more than was agreed could scan
+     * it off the screen before the payer had read the amount. One tap more, offline only.
+     *
+     * And only with no connection coming. At every launch, and on a return where Tor connects again, the phone works
+     * offline until it is up (home first), so this came first then too and an online phone made a bearer token at the
+     * scan. With a connection on its way the invoice goes to the ordinary confirmation below, which waits at CHECKING
+     * and pays through the mint. */
+    if (off && !this.connecting() && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
+      console.log('[foxy] offline, and the invoice is from this mint: to the confirmation, to be paid with a token');
+      this.setState(p => ({
+        screen: 'sendConfirm', stack: p.stack.concat([p.screen]), flow: 'send', asset: 'BITCOIN', network: 'LIGHTNING',
+        recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN', payAsToken: t,
+      }));
       return true;
     }
     if (off && !this.connecting()) {

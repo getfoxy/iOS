@@ -647,9 +647,54 @@
       root.appendChild(b);
     }
 
+    // the lock is a dialog of its own, and the only thing VoiceOver and a keyboard reach while it is up (`lockInert`)
+    if (o.lock) { root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); }
     document.body.appendChild(root);
     this._pinEl = root;
     return root;
+  }
+
+  /* Everything under the lock out of reach while it is up (LOCK-C2).
+   *
+   * The lock is drawn over the home screen, which stays drawn under it. Opaque was enough for the eye and nothing for
+   * VoiceOver or a keyboard: they read what is in the page, not what is on top, so swiping on from FOXY IS LOCKED read the
+   * balance and pressed SEND and COPY behind it. So every other child of the body is made inert and hidden from
+   * assistive technology while locked, and so is anything put in the body while it is up; the field that had the focus
+   * gives it up. Undone on unlock, for what this put there only. */
+  lockInert(on) {
+    const doc = document, body = doc.body;
+    if (!body) return;
+    const MARK = 'data-lock-inert';
+    const shut = (n) => {
+      if (!n || n.nodeType !== 1 || n === this._pinEl || n.hasAttribute(MARK)) return;
+      if (n.tagName === 'SCRIPT' || n.tagName === 'STYLE') return;
+      // what was hidden or inert already is left as it was, and as it was on unlock
+      if (n.hasAttribute('inert') && n.getAttribute('aria-hidden') === 'true') return;
+      n.setAttribute(MARK, (n.hasAttribute('inert') ? 'i' : '') + (n.getAttribute('aria-hidden') === 'true' ? 'h' : ''));
+      n.setAttribute('inert', '');
+      n.setAttribute('aria-hidden', 'true');
+    };
+    if (this._lockWatch) { this._lockWatch.disconnect(); this._lockWatch = null; }
+    if (on) {
+      Array.from(body.children).forEach(shut);
+      const was = /** @type {HTMLElement | null} */ (doc.activeElement);
+      if (was && was !== body && typeof was.blur === 'function' && !(this._pinEl && this._pinEl.contains(was))) was.blur();
+      const Watch = (doc.defaultView && doc.defaultView.MutationObserver) || null;
+      if (Watch) {
+        this._lockWatch = new Watch((changes) => {
+          if (!this._pinLocked) return;
+          changes.forEach((c) => Array.from(c.addedNodes || []).forEach(shut));
+        });
+        this._lockWatch.observe(body, { childList: true });
+      }
+      return;
+    }
+    Array.from(body.querySelectorAll('[' + MARK + ']')).forEach((n) => {
+      const had = n.getAttribute(MARK) || '';
+      if (had.indexOf('i') < 0) n.removeAttribute('inert');
+      if (had.indexOf('h') < 0) n.removeAttribute('aria-hidden');
+      n.removeAttribute(MARK);
+    });
   }
 
   pinDismiss() {
@@ -836,6 +881,9 @@
     const unlocked = () => {
       this._pinLocked = false;
       this.pinDismiss();
+      // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it
+      this.lockInert(false);
+      if (this.syncPreview) this.syncPreview();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
@@ -896,6 +944,9 @@
       });
     };
     ask();
+    // and nothing under it is in reach while it is up: no live camera over it, no paste control (`syncPreview`)
+    this.lockInert(true);
+    if (this.syncPreview) this.syncPreview();
     tryFace(true);
     /* And the phone is told the page has the screen: the lock is drawn, opaque
      * and without a fade, so the launch image over it, or the cover put up as

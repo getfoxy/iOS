@@ -653,18 +653,23 @@
     // an on-chain payout keeps its proofs on its own record (16a-onchain.js)
     load(K.onchainOut, []).forEach(function (m) { out = out.concat((m && m.proofs) || []); });
     quarantineEntries().forEach(function (q) { out.push(q.proof); });
-    // a card's pieces held for its payment out of this phone (08a-flashcard.js, `cardOutHold`): the card's, and not to be filed again
-    cardOutProofs().forEach(function (p) { out.push(p); });
+    // every piece held in K.held: a swap's, held until its lost answer is known (04-lost-answers.js), and a card's for its payment out of this phone
+    heldRowProofs().forEach(function (p) { out.push(p); });
     return out;
   }
 
-  /* The pieces held for a card's payments out of this phone ('card out' in K.held, 08a-flashcard.js). Unspent at the mint
-   * and from this phone's seed, so a restore or a lost answer's recovery finds them; they are the card's, held for it. */
-  function cardOutProofs() {
+  /* The pieces of every row of K.held, whatever it is held for: a swap whose answer was lost (`holdUnanswered`,
+   * 04-lost-answers.js) and a card's payment out of this phone ('card out', 08a-flashcard.js). They are out of the pile and
+   * not to be filed again, and their "imported" mark is kept while they are held.
+   *
+   * Only the card's rows were read here once (BKP-H2): a PUT IT BACK or a seed replaced while a swap's pieces were held
+   * dropped their mark, and when the swap was let go and they were back in the pile, a later RESTORE that replaced the
+   * words threw them out with the old seed's money. */
+  function heldRowProofs() {
     var all = load(K.held, {}) || {}, out = [];
     Object.keys(all).forEach(function (id) {
       var h = all[id];
-      if (h && h.kind === 'card out') out = out.concat(h.proofs || []);
+      if (h && Array.isArray(h.proofs)) out = out.concat(h.proofs);
     });
     return out;
   }

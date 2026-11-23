@@ -378,6 +378,39 @@ class Component extends DCLogic {
     return this.shortId(s.recipient || '');
   }
 
+  /* The send confirmation is for a token, not Lightning: offline with no connection coming, for the invoice from this
+   * phone's own mint that the scan sent here (`acceptTarget`). Back online, or with a connection on its way, the same
+   * invoice is the ordinary confirmation again, paid through the mint. */
+  /** @returns {boolean} */
+  payingAsToken() {
+    const s = this.state;
+    return s.screen === 'sendConfirm' && s.recipientKind === 'invoice' && !!s.payAsToken && s.payAsToken === s.recipient
+      && !!(this.offlineNow && this.offlineNow()) && !(this.connecting && this.connecting());
+  }
+
+  /* Offline, an invoice from this phone's own mint (QR-C1): the amount, that it is paid as a token they scan off this
+   * screen, and SEND, which makes the token (`payThisMintWithToken`). Nothing is made before it. */
+  /** @returns {ConfirmSpec} */
+  payAsTokenSpec() {
+    const s = this.state;
+    const W = window.FoxyWallet;
+    const sats = (W && W.amountOf && W.amountOf(s.recipient)) || Math.round(parseFloat(s.amount) || 0);
+    const m = this.money(sats);
+    const spec = {
+      title: 'CONFIRMATION', amountLabel: 'SENDING', amount: m.main, rows: [],
+      cta: 'SEND ' + m.main, ctaTone: 'go', go: () => this.payThisMintWithToken(sats),
+      stack: [
+        { label: 'RECEIVER GETS', value: m.main, sub: m.sub || '' },
+        { label: 'PAID AS', value: 'A TOKEN', small: true, sub: 'You\u2019re offline, so they scan it from your screen.' },
+        { label: 'PAYING', value: m.main, big: true, ink: 'var(--acc)' },
+        { label: 'RECEIVER', value: this.sendToText(), small: true },
+      ],
+      from: { word: String(s.payFrom || 'BITCOIN'), go: null },
+      close: () => this.setState({ screen: 'home', stack: [] }),
+    };
+    return spec;
+  }
+
   /** @typedef {{ label: string, go: () => void, filled?: boolean }} ConfirmSecondary */
   /** @typedef {{ title?: string, titleInk?: string, subtitle?: string, code?: string, amountLabel?: string,
    *    amount?: string, amountInk?: string, amountSub?: string, rows?: any[], warn?: string,
@@ -420,6 +453,8 @@ class Component extends DCLogic {
     if (s.screen === 'cidConfirm') return this.cidSpec();
     // sendConfirm
     const W = window.FoxyWallet;
+    // offline, an invoice from this phone's own mint: paid with a token, made once SEND is pressed (`payAsTokenSpec`)
+    if (this.payingAsToken && this.payingAsToken()) return this.payAsTokenSpec();
     // paid from another mint than this phone's, chosen on PAY FROM: that mint's quote and its own confirmation (26l-pay-from.js)
     if (s.screen === 'sendConfirm' && (s.recipientKind === 'invoice' || s.recipientKind === 'email')
         && this.pfAway && this.pfAway('send') && !(this.cardSendNow && this.cardSendNow())) return this.payAwaySpec();
@@ -1481,6 +1516,9 @@ class Component extends DCLogic {
       this._sendWaited = null;
       return;
     }
+    /* Offline, paid with a token (`payingAsToken`): no fee to quote and no connection waited for, and no card for being
+     * offline over its own confirmation. Back online, the same invoice is quoted as any other. */
+    if (this.payingAsToken && this.payingAsToken()) { this._sendWaited = null; return; }
     const key = String(s.recipient || '');
     // a Lightning payment, an invoice or an address: the others (on chain) need a connection their own way
     const lightning = s.recipientKind === 'invoice' || s.recipientKind === 'email';
@@ -8571,9 +8609,54 @@ class Component extends DCLogic {
       root.appendChild(b);
     }
 
+    // the lock is a dialog of its own, and the only thing VoiceOver and a keyboard reach while it is up (`lockInert`)
+    if (o.lock) { root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); }
     document.body.appendChild(root);
     this._pinEl = root;
     return root;
+  }
+
+  /* Everything under the lock out of reach while it is up (LOCK-C2).
+   *
+   * The lock is drawn over the home screen, which stays drawn under it. Opaque was enough for the eye and nothing for
+   * VoiceOver or a keyboard: they read what is in the page, not what is on top, so swiping on from FOXY IS LOCKED read the
+   * balance and pressed SEND and COPY behind it. So every other child of the body is made inert and hidden from
+   * assistive technology while locked, and so is anything put in the body while it is up; the field that had the focus
+   * gives it up. Undone on unlock, for what this put there only. */
+  lockInert(on) {
+    const doc = document, body = doc.body;
+    if (!body) return;
+    const MARK = 'data-lock-inert';
+    const shut = (n) => {
+      if (!n || n.nodeType !== 1 || n === this._pinEl || n.hasAttribute(MARK)) return;
+      if (n.tagName === 'SCRIPT' || n.tagName === 'STYLE') return;
+      // what was hidden or inert already is left as it was, and as it was on unlock
+      if (n.hasAttribute('inert') && n.getAttribute('aria-hidden') === 'true') return;
+      n.setAttribute(MARK, (n.hasAttribute('inert') ? 'i' : '') + (n.getAttribute('aria-hidden') === 'true' ? 'h' : ''));
+      n.setAttribute('inert', '');
+      n.setAttribute('aria-hidden', 'true');
+    };
+    if (this._lockWatch) { this._lockWatch.disconnect(); this._lockWatch = null; }
+    if (on) {
+      Array.from(body.children).forEach(shut);
+      const was = /** @type {HTMLElement | null} */ (doc.activeElement);
+      if (was && was !== body && typeof was.blur === 'function' && !(this._pinEl && this._pinEl.contains(was))) was.blur();
+      const Watch = (doc.defaultView && doc.defaultView.MutationObserver) || null;
+      if (Watch) {
+        this._lockWatch = new Watch((changes) => {
+          if (!this._pinLocked) return;
+          changes.forEach((c) => Array.from(c.addedNodes || []).forEach(shut));
+        });
+        this._lockWatch.observe(body, { childList: true });
+      }
+      return;
+    }
+    Array.from(body.querySelectorAll('[' + MARK + ']')).forEach((n) => {
+      const had = n.getAttribute(MARK) || '';
+      if (had.indexOf('i') < 0) n.removeAttribute('inert');
+      if (had.indexOf('h') < 0) n.removeAttribute('aria-hidden');
+      n.removeAttribute(MARK);
+    });
   }
 
   pinDismiss() {
@@ -8760,6 +8843,9 @@ class Component extends DCLogic {
     const unlocked = () => {
       this._pinLocked = false;
       this.pinDismiss();
+      // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it
+      this.lockInert(false);
+      if (this.syncPreview) this.syncPreview();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
@@ -8820,6 +8906,9 @@ class Component extends DCLogic {
       });
     };
     ask();
+    // and nothing under it is in reach while it is up: no live camera over it, no paste control (`syncPreview`)
+    this.lockInert(true);
+    if (this.syncPreview) this.syncPreview();
     tryFace(true);
     /* And the phone is told the page has the screen: the lock is drawn, opaque
      * and without a fade, so the launch image over it, or the cover put up as
@@ -11460,6 +11549,9 @@ class Component extends DCLogic {
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+     * would be paid or taken under the lock, out of sight. */
+    if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');
     const kind = W.classify(t);
     /* In the till nothing is paid and nothing is joined: a token is taken, the rest is said no to (26m-till.js, `tillAccept`).
@@ -11595,9 +11687,20 @@ class Component extends DCLogic {
                             recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN' }));
       return true;
     }
-    if (off && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
-      console.log('[foxy] offline, and the invoice is from this mint: paying it with a token');
-      this.payThisMintWithToken(sats);
+    /* To the confirmation first, its amount and "paid as a token" said, and SEND makes the token (QR-C1). The token was
+     * made and put on screen at the scan once: a payee standing there who showed a QR for more than was agreed could scan
+     * it off the screen before the payer had read the amount. One tap more, offline only.
+     *
+     * And only with no connection coming. At every launch, and on a return where Tor connects again, the phone works
+     * offline until it is up (home first), so this came first then too and an online phone made a bearer token at the
+     * scan. With a connection on its way the invoice goes to the ordinary confirmation below, which waits at CHECKING
+     * and pays through the mint. */
+    if (off && !this.connecting() && W.invoiceFromThisMint && W.invoiceFromThisMint(t)) {
+      console.log('[foxy] offline, and the invoice is from this mint: to the confirmation, to be paid with a token');
+      this.setState(p => ({
+        screen: 'sendConfirm', stack: p.stack.concat([p.screen]), flow: 'send', asset: 'BITCOIN', network: 'LIGHTNING',
+        recipientKind: 'invoice', recipient: t, unit: 'SATS', amount: String(sats), payFrom: 'BITCOIN', payAsToken: t,
+      }));
       return true;
     }
     if (off && !this.connecting()) {
@@ -12875,6 +12978,13 @@ class Component extends DCLogic {
       const W = window.FoxyWallet;
       // the native side says how long Foxy was really in the background
       if (typeof away === 'number') {
+        /* The native side stopped the camera pane as Foxy went (LOCK-H2): it is put back by `syncPreview`, now where
+         * nothing is over the scan screen, or once the lock is down. */
+        if (this._previewOn) {
+          this._previewOn = false; this._previewKey = '';
+          // after the lock below, which is up by then where there is one
+          setTimeout(() => { if (this.syncPreview) this.syncPreview(); }, 0);
+        }
         /* Face ID and Control Center take focus without the background: Foxy never left. So does the phone's card sheet, and its going is the page
          * coming back with no time away: the screen behind the sheet can stop telling a person to remove a card that is long gone. */
         if (away < 1) { this.fcSheetGone(); return; }
@@ -13216,7 +13326,10 @@ class Component extends DCLogic {
      * the page and the pane is above it. */
     const R = window.FoxyReceiving, M = window.FoxyMoving, G = window.FoxyGate;
     const gated = !!(G && G.visible && G.visible());
-    const covered = gated || !!this._takingToken
+    /* Nor under FOXY IS LOCKED (QR-H1, LOCK-H3). Back from the background on a scan screen, the pane came back above the
+     * lock, live, and what it read went to `acceptTarget` under it; Apple's paste control sat over home's PASTE above the
+     * lock pad the same way. The camera starts once the lock is down. */
+    const covered = gated || !!this._pinLocked || !!this._takingToken
       || !!(R && R.visible && R.visible()) || !!(M && M.visible && M.visible())
       || !!(typeof document !== 'undefined' && document.getElementById('foxy-stage'));
     // (an invoice is no longer checked against the mint's node before the confirmation, so nothing holds the camera for that any more)
@@ -13252,6 +13365,7 @@ class Component extends DCLogic {
       const scanning = sc === 'sendHow' || sc === 'sendScan';
       const why = !scanning ? '' : this._blockedEl ? 'a card is up'
         : gated ? 'the connection screen is up'
+        : this._pinLocked ? 'Foxy is locked'
         : covered ? 'what it read is being taken' : 'an invoice is being checked';
       if (why !== (this._noCameraWhy || '')) {
         this._noCameraWhy = why;
@@ -13314,7 +13428,7 @@ class Component extends DCLogic {
       this._slideWait = setTimeout(() => this.syncPreview(), 150);
     };
     this._previewOn = W.startPreview(el, text => {
-      if (!this._previewOn) {
+      if (!this._previewOn || this._pinLocked) {
         console.log('[foxy] scan: a code came after the camera had been let go; ignored');
         return;
       }

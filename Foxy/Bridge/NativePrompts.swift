@@ -140,6 +140,18 @@ final class PromptQueue {
         answer(entry, false)
     }
 
+    /// Every prompt, the one on screen and every one waiting, answered no and taken down: Foxy going to the background
+    /// (LOCK-H2). An alert left up was above FOXY IS LOCKED on the way back, answerable by whoever held the phone.
+    func cancelAll() {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let all = (current.map { [$0] } ?? []) + waiting
+        waiting.removeAll()
+        for entry in all {
+            if entry === current { entry.shown?.dismiss() }
+            answer(entry, false)
+        }
+    }
+
     /// The alert on screen, if it is gone without an answer — it failed to
     /// present, or went down with the screen it was shown over — is a no.
     /// Two checks in a row must miss it, so a tap still being delivered as the

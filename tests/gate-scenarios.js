@@ -272,6 +272,34 @@ const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fai
         + JSON.stringify(t.title().slice(0, 40)));
     ok(!/ORBOT DETECTED/.test(t.title()), 'nor the Orbot one'); }
 
+  /* And once the tunnel is off and Tor comes up, the phone gets in. The
+   * launch's check resolved false when VPN DETECTED came up, so nothing was
+   * left to take the connecting screen down: it sat at SECURING YOUR
+   * CONNECTION with Tor up until the app was force-quit (REL-H3). The boot
+   * runs again, as it does when CANNOT CONNECT clears. */
+  { const t = boot(); let boots = 0;
+    const retry = () => { boots++; return t.G.check(retry); };
+    await t.set({ tor: 'failed', vpn: true, orbot: 'none' });
+    ok(await t.G.check(retry) === false && /VPN DETECTED/.test(t.title()), 'VPN DETECTED is up');
+    await t.set({ tor: 'connecting', vpn: false, orbot: 'none' });
+    ok(!/VPN DETECTED/.test(t.title()), 'the VPN turned off takes VPN DETECTED down');
+    ok(boots === 1, 'and runs the boot again (' + boots + ')');
+    await t.set({ tor: 'up', everUp: true, vpn: false, progress: 100 });
+    for (let i = 0; i < 40 && t.title() !== ''; i++) await sleep(100);
+    ok(t.title() === '', 'Tor up after the VPN was turned off: the gate is down :: '
+      + JSON.stringify(t.title().slice(0, 40))); }
+
+  /* The clock that names a tunnel Tor cannot get through looks again when it
+   * runs out: a VPN turned off in the meantime is not named. */
+  { const t = boot(); t.G.vpnPatienceMs = 200;
+    await t.set({ tor: 'connecting', vpn: true, orbot: 'none' });
+    t.G.check(() => {});
+    await sleep(60);                    // the clock is running
+    await t.set({ tor: 'connecting', vpn: false, orbot: 'none' });
+    await sleep(500);
+    ok(!/VPN DETECTED/.test(t.title()),
+      'a VPN turned off before the patience ran out is not named :: ' + JSON.stringify(t.title().slice(0, 40))); }
+
   /* On a tunnel the quick part stops at 80, not 90, so there is more bar left
    * for the slow crawl. Orbot takes minutes where a direct connect takes
    * seconds, and a number that reaches 90 and sits reads as stuck. */

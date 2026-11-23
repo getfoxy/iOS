@@ -301,3 +301,52 @@ final class TorReturnTests: XCTestCase {
                       "the route opens only with directory info and the SOCKS port known")
     }
 }
+
+/// How long Foxy was away, as the page is told it and the lock is raised by (LOCK-C1).
+final class SecondsAwayTests: XCTestCase {
+    private let s: UInt64 = 1_000_000_000
+
+    func testTheDateSetBackWhileAwayIsALongTripNotNone() {
+        // ten minutes away on the clock that counts sleep, the date set back a day meanwhile
+        let away = TorReturn.secondsAway(monoLeft: 5 * s, monoNow: 605 * s, wallLeft: 1_000_000, wallNow: 1_000_000 - 86_400)
+        XCTAssertGreaterThanOrEqual(away, 1, "the lock is raised: setting the date back is no way past it")
+        XCTAssertEqual(away, 600)
+        // a few seconds away and the date set back: still a long trip
+        XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: 2 * s, wallLeft: 1_000_000, wallNow: 999_000),
+                       Int(TorReturn.upLeftAlone))
+        // the date set back, and only a moment away on the other clock: still locked
+        XCTAssertGreaterThanOrEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: s / 2, wallLeft: 1_000_000, wallNow: 999_999), 1)
+    }
+
+    func testTimeAwayIsTheClockThatCountsSleepAndNotTheDate() {
+        // the date moved forward a year: the time away is what passed
+        XCTAssertEqual(TorReturn.secondsAway(monoLeft: 10 * s, monoNow: 70 * s, wallLeft: 0, wallNow: 31_536_000), 60)
+        // an ordinary hour in a pocket, asleep
+        XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: 3_600 * s, wallLeft: 100, wallNow: 3_700), 3_600)
+    }
+
+    func testTheAppMeasuresTimeAwayThisWay() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        guard let start = src.range(of: "@objc private func appBecameActive()") else { return XCTFail("appBecameActive not found") }
+        let active = String(src[start.lowerBound...].prefix(6_000))
+        XCTAssertTrue(active.contains("TorReturn.secondsAway("), "the time away the page is told comes from secondsAway")
+        XCTAssertTrue(active.contains("CLOCK_MONOTONIC_RAW"), "on the clock that counts sleep")
+        XCTAssertFalse(active.contains("max(0, Int(Date().timeIntervalSince"), "not the wall clock held at 0")
+        XCTAssertTrue(active.contains("_resumed(\\(TorReturn.pageAway(wentAway: wentAway, away: away)))"),
+                      "the page is told a real trip as one second at least")
+        XCTAssertTrue(src.contains("static func coverOffAtOnce(wentAway: Bool, away: Int) -> Bool {\n        !wentAway\n    }"),
+                      "the cover comes off at once only where Foxy never left")
+        XCTAssertTrue(src.contains("backgroundedMono = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)"), "the moment Foxy left, on that clock")
+    }
+
+    func testAnyRealTripLocksAndAFocusGivenBackDoesNot() {
+        // half a second in the background, through the app switcher: the page is told 1, and locks
+        let half = TorReturn.secondsAway(monoLeft: 0, monoNow: s / 2, wallLeft: 100, wallNow: 100.5)
+        XCTAssertEqual(half, 0)
+        XCTAssertEqual(TorReturn.pageAway(wentAway: true, away: half), 1, "a real trip under a second locks")
+        XCTAssertEqual(TorReturn.pageAway(wentAway: true, away: 600), 600)
+        // a Face ID prompt (or Control Center, the card's sheet): no background at all, told 0, which the page lets by
+        XCTAssertEqual(TorReturn.pageAway(wentAway: false, away: 0), 0, "a focus taken and given back does not lock")
+        XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: s, wallLeft: 100, wallNow: 101), 1)
+    }
+}

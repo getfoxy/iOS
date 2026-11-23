@@ -347,6 +347,8 @@ check "screen log"      1 node tests/screen-log.js
 check "connection diary" 1 node tests/connection-diary.js
 check "claim guards"    1 node tests/claim-guards.js
 check "screen lock"     1 node tests/screen-lock.js
+check "lock inert"      1 node tests/lock-inert.js
+check "same-mint invoice" 1 node tests/same-mint-invoice.js
 check "deep links"      1 node tests/deep-links.js
 check "arrival"         1 node tests/arrival.js
 check "amount entry"    1 node tests/amount-entry.js

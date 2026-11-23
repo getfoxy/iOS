@@ -3679,18 +3679,23 @@
     // an on-chain payout keeps its proofs on its own record (16a-onchain.js)
     load(K.onchainOut, []).forEach(function (m) { out = out.concat((m && m.proofs) || []); });
     quarantineEntries().forEach(function (q) { out.push(q.proof); });
-    // a card's pieces held for its payment out of this phone (08a-flashcard.js, `cardOutHold`): the card's, and not to be filed again
-    cardOutProofs().forEach(function (p) { out.push(p); });
+    // every piece held in K.held: a swap's, held until its lost answer is known (04-lost-answers.js), and a card's for its payment out of this phone
+    heldRowProofs().forEach(function (p) { out.push(p); });
     return out;
   }
 
-  /* The pieces held for a card's payments out of this phone ('card out' in K.held, 08a-flashcard.js). Unspent at the mint
-   * and from this phone's seed, so a restore or a lost answer's recovery finds them; they are the card's, held for it. */
-  function cardOutProofs() {
+  /* The pieces of every row of K.held, whatever it is held for: a swap whose answer was lost (`holdUnanswered`,
+   * 04-lost-answers.js) and a card's payment out of this phone ('card out', 08a-flashcard.js). They are out of the pile and
+   * not to be filed again, and their "imported" mark is kept while they are held.
+   *
+   * Only the card's rows were read here once (BKP-H2): a PUT IT BACK or a seed replaced while a swap's pieces were held
+   * dropped their mark, and when the swap was let go and they were back in the pile, a later RESTORE that replaced the
+   * words threw them out with the old seed's money. */
+  function heldRowProofs() {
     var all = load(K.held, {}) || {}, out = [];
     Object.keys(all).forEach(function (id) {
       var h = all[id];
-      if (h && h.kind === 'card out') out = out.concat(h.proofs || []);
+      if (h && Array.isArray(h.proofs)) out = out.concat(h.proofs);
     });
     return out;
   }
@@ -7129,8 +7134,8 @@
       ((m && m.proofs) || []).forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
     });
     quarantineEntries().forEach(function (q) { out[q.proof.secret] = true; });
-    // and a card's pieces held for its payment out of this phone: a restore filed them as balance as well as held
-    cardOutProofs().forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
+    // and every piece held in K.held, a swap's or a card's: a restore filed them as balance as well as held
+    heldRowProofs().forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
     FoxyWallet._sentTokens().forEach(function (e) {
       var info = null;
       try { info = FoxyWallet.tokenInfo(e.token); } catch (x) {}
@@ -10180,9 +10185,14 @@
   }
 
   /* The node that signed a BOLT11 invoice, as compressed public key hex, or
-   * null. Its `n` field when it has one; otherwise recovered from the
-   * signature, which BOLT11 makes over SHA-256 of the human-readable part and
-   * the data words as bytes. Tested against BOLT11's own example invoice. */
+   * null. Recovered from the signature, which BOLT11 makes over SHA-256 of the
+   * human-readable part and the data words as bytes; where the invoice names
+   * its node (`n`), that node, and only when it is the one that signed. Tested
+   * against BOLT11's own example invoice.
+   *
+   * The `n` field was taken as it stood once (QR-C1): any QR could name the
+   * mint's node, which every invoice of that mint carries, over a signature by
+   * nobody, and be read as the mint's own. */
   function invoicePayee(bolt11) {
     try {
       var CT = window.CashuTS;
@@ -10197,11 +10207,14 @@
         words.push(v);
       }
       var data = words.slice(0, words.length - 104);
-      var at = 7;
+      var at = 7, named = '';
       while (at + 3 <= data.length) {
         var type = data[at], len = data[at + 1] * 32 + data[at + 2], start = at + 3;
         if (start + len > data.length) return null;
-        if (type === 19) return len === 53 ? hexOf(wordsToBytes(data.slice(start, start + len), false).slice(0, 33)) : null;
+        if (type === 19) {
+          if (len !== 53 || named) return null;
+          named = hexOf(wordsToBytes(data.slice(start, start + len), false).slice(0, 33));
+        }
         at = start + len;
       }
       if (!CT || typeof CT.pointFromHex !== 'function') return null;
@@ -10219,10 +10232,51 @@
       var u1 = ((CURVE_N - e) % CURVE_N) * ri % CURVE_N;
       var u2 = s * ri % CURVE_N;
       var Q = u1 === zero ? R.multiply(u2) : CT.pointFromHex(CURVE_G).multiply(u1).add(R.multiply(u2));
-      return String(Q.toHex(true)).toLowerCase();
+      var signer = String(Q.toHex(true)).toLowerCase();
+      // a node named and not the one that signed: no payee at all
+      if (named && named.toLowerCase() !== signer) return null;
+      return signer;
     } catch (x) {
       return null;
     }
+  }
+
+  /* Whether a BOLT11 invoice can still be paid by its own clock: its time (the
+   * first seven data words, seconds) plus its expiry (`x`, an hour where it
+   * says none) is still ahead. False for anything that does not read. */
+  function invoiceUnexpired(bolt11, nowMs) {
+    try {
+      var t = String(bolt11 || '').trim().toLowerCase().replace(/^lightning:/, '');
+      var sep = t.lastIndexOf('1');
+      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return false;
+      var words = [];
+      for (var i = sep + 1; i < t.length - 6; i++) {
+        var v = BECH32.indexOf(t.charAt(i));
+        if (v < 0) return false;
+        words.push(v);
+      }
+      var data = words.slice(0, words.length - 104);
+      var made = 0;
+      for (var k = 0; k < 7; k++) made = made * 32 + data[k];
+      var expiry = 3600, at = 7;
+      while (at + 3 <= data.length) {
+        var type = data[at], len = data[at + 1] * 32 + data[at + 2], start = at + 3;
+        if (start + len > data.length) return false;
+        if (type === 6) {
+          expiry = 0;
+          for (var j = start; j < start + len; j++) expiry = expiry * 32 + data[j];
+        }
+        at = start + len;
+      }
+      var now = (nowMs == null ? Date.now() : nowMs) / 1000;
+      return made > 0 && now < made + expiry;
+    } catch (e) { return false; }
+  }
+
+  /* A bitcoin (mainnet) invoice: `lnbc` and its amount, never testnet's `lntb`
+   * or regtest's `lnbcrt`. */
+  function mainnetInvoice(bolt11) {
+    return /^lnbc(\d+[munp]?)?1[02-9ac-hj-np-z]+$/.test(String(bolt11 || '').trim().toLowerCase().replace(/^lightning:/, ''));
   }
 
   function mintNodeOf(mint) {
@@ -51735,10 +51789,13 @@
     },
 
     /* Was this invoice made by the mint this wallet pays from? True only when
-     * its signing node is that mint's known node (05-paying-this-mint.js). */
+     * its signing node is that mint's known node (05-paying-this-mint.js), the
+     * signature checked against the node it names, and only for a bitcoin
+     * invoice that has not expired (QR-C1): a testnet or regtest invoice, or
+     * one past its time, is not a payment to make with a token. */
     invoiceFromThisMint: function (bolt11) {
       var node = mintUrl ? mintNodeOf(mintUrl) : null;
-      return !!(node && invoicePayee(bolt11) === node);
+      return !!(node && mainnetInvoice(bolt11) && invoiceUnexpired(bolt11) && invoicePayee(bolt11) === node);
     },
 
     /* Back in the foreground: the seed read now, while the person is looking,
@@ -59576,4 +59633,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fa096f7585f29b2684f75cc487347322fdb9db30a71367978623ed810baf5a10';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b95e4ec9c93ae39b61930dc77d0d8f41b48580af776c4eb15a4d651c358f114f';

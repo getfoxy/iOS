@@ -800,10 +800,13 @@
     },
 
     /* Was this invoice made by the mint this wallet pays from? True only when
-     * its signing node is that mint's known node (05-paying-this-mint.js). */
+     * its signing node is that mint's known node (05-paying-this-mint.js), the
+     * signature checked against the node it names, and only for a bitcoin
+     * invoice that has not expired (QR-C1): a testnet or regtest invoice, or
+     * one past its time, is not a payment to make with a token. */
     invoiceFromThisMint: function (bolt11) {
       var node = mintUrl ? mintNodeOf(mintUrl) : null;
-      return !!(node && invoicePayee(bolt11) === node);
+      return !!(node && mainnetInvoice(bolt11) && invoiceUnexpired(bolt11) && invoicePayee(bolt11) === node);
     },
 
     /* Back in the foreground: the seed read now, while the person is looking,

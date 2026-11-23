@@ -122,7 +122,11 @@ extension FoxyBridge {
                 // an answer from before the card was looked for again is not this card's
                 let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
-                if choosing, current { self.cardSelected = CardGate.chosen(answer) }
+                if choosing, current {
+                    self.cardSelected = CardGate.chosen(answer)
+                    // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
+                    self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
+                }
                 // what the card said of its limits and its record, for what the owner key will sign unasked
                 if current { self.cardSaw(apdu, answer) }
                 self.resolve(id: id, text: CardGate.hex(answer), error: nil)

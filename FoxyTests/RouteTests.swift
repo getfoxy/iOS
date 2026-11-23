@@ -240,8 +240,8 @@ final class ReturnCoverTests: XCTestCase {
     func testAReturnThePageDoesNothingForIsUncoveredAtOnce() {
         XCTAssertTrue(WebHostController.coverOffAtOnce(wentAway: false, away: 0),
                       "Face ID, Control Center, a screenshot: Foxy never left")
-        XCTAssertTrue(WebHostController.coverOffAtOnce(wentAway: true, away: 0),
-                      "to the background and back inside a second: the page is told 0 and does nothing")
+        XCTAssertFalse(WebHostController.coverOffAtOnce(wentAway: true, away: 0),
+                       "to the background and back inside a second: the page is told 1 and locks, and the cover waits for it")
         XCTAssertFalse(WebHostController.coverOffAtOnce(wentAway: true, away: 1),
                        "a second or more: the page answers, and says when it has the screen")
         XCTAssertFalse(WebHostController.coverOffAtOnce(wentAway: true, away: 300))
