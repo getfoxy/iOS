@@ -619,6 +619,35 @@ async function run() {
        String(await t.rx.W.balanceSats()) + ' vs ' + (rxBefore + 128));
   }
 
+  /* ---- 15: locked, but not to this phone ----------------------------------
+   * Ecash locked to somebody else's key is not unlocked ecash, and it is not
+   * this phone's either: no person here can take it on trust, because nobody
+   * here could ever spend it. It went to the card as if it were plain
+   * (review 2026-11-23). Refused before the card, with nothing written down;
+   * the same for a lock written as a bare 32-byte x, which cashu-ts reads as a
+   * key and no mint takes whole. */
+  {
+    const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+    for (const [name, key] of [['a stranger\'s key', G], ['a bare x-only key', G.slice(2)]]) {
+      const t = await pair(true);
+      const made = await t.payer.W.sendToken(64, { unit: 'sat', lockTo: key }).catch((e) => ({ why: e.message }));
+      const bits = made.token ? t.rx.W.tokenInfo(made.token) : null;
+      const locked = !!bits && bits.proofs.every((pr) => /^\s*\["P2PK"/.test(String(pr.secret || '')));
+      ok(locked, 'a payment locked to ' + name + ' is made', made.why || '');
+      if (!locked) continue;
+      const before = await t.rx.W.balanceSats();
+      t.rx.W._requestPaid(bodyFor(t.ask, bits), 'locked-elsewhere', 'tap');
+      await settle();
+      const said = t.rx.answers;
+      ok(t.cards.length === 0, 'ecash locked to ' + name + ' never reaches the card', JSON.stringify(t.cards));
+      ok(said.length === 1 && said[0].status === 422 && /locked to it/i.test(said[0].text),
+         'it is refused, as ecash this phone cannot take offline', JSON.stringify(said));
+      ok((await t.rx.W.balanceSats()) === before && !unclaimedRows(t.rx)[t.ask.id]
+         && history(t.rx).filter((e) => e.hash === 'req-' + t.ask.id).length === 0,
+         'and nothing is counted, kept or written in history');
+    }
+  }
+
   /* ---- 14: a payment on its way is not a payment that happened -------------
    *
    * `sendToken` writes a settled entry the moment the token exists, which is

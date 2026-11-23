@@ -2071,6 +2071,27 @@
           + ' Try again when either phone is online.');
         return;
       }
+      /* Locked to a key that is not this phone's (a stranger's, a bare x-only one no mint takes whole, more than one, a
+       * date): not unlocked ecash, and not this phone's either. Only the person is asked about ecash nobody has locked; a
+       * piece with any condition on it is taken offline only when it is locked to this phone alone (`onlyLockedTo`), by the
+       * request's key or another this phone holds a row for (`lockRowFor`). Refused before anything is asked or written,
+       * so the payer keeps it (review 2026-11-23). */
+      var lockedElsewhere = bothOffline && p.proofs.some(function (pr) {
+        if (!/^\s*\[/.test(String((pr && pr.secret) || ''))) return false;
+        if (lockPub && onlyLockedTo(pr, lockPub)) return false;
+        var to = '';
+        try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+        return !(to && lockRowFor(to) && onlyLockedTo(pr, to));
+      });
+      if (lockedElsewhere) {
+        console.warn('[foxy] a payment arrived with a piece locked to a key that is not this phone\u2019s, and this phone has no route;'
+          + ' refusing it before anyone is asked');
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        tell('failed');
+        answer(422, 'This phone is offline, so it can only take ecash locked to it.'
+          + ' Try again when either phone is online.');
+        return;
+      }
       /* Not supported for now, so the payer is told plainly rather than being
        * asked a question whose answer cannot be acted on. */
       if (bothOffline && !offlineToOffline()) {
