@@ -801,7 +801,7 @@
            * phone's own earlier claim. Both entries were then written "taken
            * back" and the person told the payer had taken money that was in
            * their pile. History is named after the same pieces and knows. */
-          if (FoxyWallet.txSeen('req-' + fp) || takenBefore(tok.proofs)) {
+          if (FoxyWallet.txSeen('req-' + fp) || takenAnyBefore(tok.proofs)) {
             throw new Error('You have already been paid this ecash.');
           }
           /* And within what this phone takes before it settles (`tillRefusal`),
@@ -877,6 +877,13 @@
           throw new Error('That ecash is in ' + balanceWord(unit) + ' and the request was for ' + balanceWord(rowUnit)
             + ', so it was not taken. It is still theirs.');
         }
+        /* And for no less than the request asked (its row's `amount`, in its unit): a payer who paid [price, 1] online
+         * could show [price] again here (TAP-C2). A row with no amount (any amount, or change) asks none. */
+        var rowWants = Math.round(satsOf((lockKeys()[row] || {}).amount) || 0);
+        if (rowWants > 0 && tok.amount < rowWants) {
+          throw new Error(unit === 'sat' ? 'That payment would be ' + tok.amount + ' sats; the request is for ' + rowWants + '.'
+            : 'That payment would be ' + moneyWords(tok.amount, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
+        }
         var id = 'scan-' + FoxyWallet.piecesFingerprint(tok.proofs);
         var before = lockTaken(row);
         if (before && before !== id) {
@@ -890,7 +897,7 @@
          * store above has nothing to say about ecash that has already landed —
          * the history entry does, and it is named after the same fingerprint. */
         // (and one swapped in online, filed under the clock: its pieces were noted as taken, `noteTaken`)
-        if (FoxyWallet.txSeen('req-' + id) || takenBefore(tok.proofs)) {
+        if (FoxyWallet.txSeen('req-' + id) || takenAnyBefore(tok.proofs)) {
           throw new Error('You have already been paid this ecash.');
         }
         // and one this phone is already holding under another name

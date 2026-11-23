@@ -2110,6 +2110,8 @@
         changeHome();
       }, function (e) {
         changeHome();
+        // the mint said no (spent): nothing came back, whatever its lock says (TAP-C2)
+        if (mintRefusedIt(e)) return no('the mint refused it: ' + String((e && e.message) || e));
         // locked to this phone and signed by the mint: kept as it is, and claimed on the next try
         if (!chk.signed) return no('the mint would not swap it and its signatures do not verify');
         try { keepChange(text, chk.amount); kept(', written down to settle later'); } catch (x) { no(String((x && x.message) || x)); }
@@ -2791,9 +2793,13 @@
   /* Paid, by whatever road: every row for these keys goes. `dropLockKey`
    * needs the request's id, and a token scanned in has none — its row was
    * left behind, and with it the right to take the same ecash again. */
+  /* By the key's x alone, as `lockRowFor` and `onlyLockedTo` match it (`sameLockKey`): the mint signs for either parity
+   * byte, so a payment locked to the other one was taken online and left its request's row, and the same ecash was then
+   * taken again with no route (red team 2026-11-22, TAP-C2). */
   function dropLockKeysByPub(pubs) {
     var want = {};
-    (pubs || []).forEach(function (k) { if (k) want[String(k).toLowerCase()] = true; });
+    var xOf = function (k) { k = String(k || '').toLowerCase(); return k.length === 66 ? k.slice(2) : k; };
+    (pubs || []).forEach(function (k) { if (k) want[xOf(k)] = true; });
     if (!Object.keys(want).length) return 0;
     var all = lockKeys(), ids = Object.keys(all), gone = 0;
     ids.forEach(function (id) {
@@ -2802,7 +2808,8 @@
       /* nor ANY WALLET's (08e-cashu-id.js, `cidAnyRequest`): its code may be paid again by a second payer, and that
        * payment is found by the row rather than by a walk of the seed; the ID's inbox takes each delivery once (`cidSeenAdd`) */
       if (/^cid-any-/.test(id)) return;
-      if (want[lockPubOf(all[id])]) { delete all[id]; gone += 1; }
+      var pub = lockPubOf(all[id]);
+      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; }
     });
     if (gone) save(LOCK_KEYS, all);
     return gone;

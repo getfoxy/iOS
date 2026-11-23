@@ -2701,7 +2701,9 @@
     var f = piecesFingerprint(list);
     if (!f || !(Array.isArray(list) && list.length)) return;
     var l = takenList().filter(function (r) { return r.f !== f; });
-    l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)) });
+    /* and each piece's own (`p`), so a part of what was taken is known as well (`takenAnyBefore`) */
+    var each = list.slice(0, 64).map(function (pr) { return piecesFingerprint([pr]); }).filter(Boolean);
+    l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)), p: each });
     // `save`, and a refusal ignored: the money is in the pile either way, and this is only for the wording of a card
     save(K.taken, l.slice(-200));
   }
@@ -2710,6 +2712,20 @@
     var f = piecesFingerprint(list);
     return takenList().filter(function (r) { return r.f === f; })[0] || null;
   }
+  /* Whether any of these pieces was swapped in here before, the whole list or a part of it: with no route a token made of
+   * some of the pieces of one already taken was taken again, 36 sats of a spent 64 + 32 + 4 (red team 2026-11-22, TAP-C2).
+   * The record it is in, or null. */
+  function takenAnyBefore(list) {
+    if (!(Array.isArray(list) && list.length)) return null;
+    var whole = takenBefore(list);
+    if (whole) return whole;
+    var mine = {};
+    list.forEach(function (pr) { var f = piecesFingerprint([pr]); if (f) mine[f] = true; });
+    return takenList().filter(function (r) {
+      return Array.isArray(r.p) && r.p.some(function (f) { return mine[f] === true; });
+    })[0] || null;
+  }
+
   /* The same refusal, marked as this phone's own doing when it is.
    *
    * Marked, not reworded: the claim on a reconnect and the request's own

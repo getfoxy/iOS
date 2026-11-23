@@ -13,6 +13,10 @@
  *       those rows stay after a payment, so the same token, taken online a minute before, was taken again; and a token
  *       swapped in online is known by its pieces (`takenBefore`) even where its row is still there.
  *
+ *   TAP-C2 (the same red team, the tap): a payment locked to the other parity byte of a request's key lets its row go;
+ *       with no route, a part of pieces swapped in before is refused, as is less than the request asked. Its change and
+ *       refund are in tests/counter-refusal.js D and tests/usd-tap-screens.js 7.
+ *
  * Every case but the controls fails on f0bfc7b2. Pages on harness.js's fake mints. */
 require('./page-store');
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
@@ -169,9 +173,63 @@ async function c1() {
   }
 }
 
+const flip = (p) => (p.slice(0, 2) === '02' ? '03' : '02') + p.slice(2);
+// a receiver with a request open for `sats`, its row and the key in it
+async function asking(sats) {
+  const { payer, rx } = await pair(3000);
+  await rx.W.primeLocks();
+  const req = rx.W.decodeRequest(await rx.W.paymentRequest(sats, { purpose: 'receive' }));
+  const S = rx.window.FoxyStore || rx.storage;
+  const rows = JSON.parse(S.getItem('foxy.req.lockkeys') || '{}');
+  const pub = req.lockTo || (req.nut10 && req.nut10.data) || req.lock;
+  const rowId = Object.keys(rows).find((k) => rows[k] && rows[k].pub === pub);
+  return { payer, rx, req, S, pub, rowId, row: rows[rowId] };
+}
+const putRow = (S, id, row) => { const now = JSON.parse(S.getItem('foxy.req.lockkeys') || '{}'); now[id] = row; S.setItem('foxy.req.lockkeys', JSON.stringify(now)); };
+
+async function tap() {
+  // ---- TAP-C2 (a): the other parity byte --------------------------------------------------------------
+  {
+    const { payer, rx, S, pub, rowId } = await asking(100);
+    const tok = await payer.W.sendToken(100, { unit: 'sat', lockTo: flip(pub) });
+    const r1 = await rx.W.receiveToken(tok.token).then((x) => x, (e) => ({ why: e.message }));
+    await settle(300);
+    const left = !!JSON.parse(S.getItem('foxy.req.lockkeys') || '{}')[rowId];
+    goOffline(rx.W);
+    const r2 = await rx.W.receiveToken(tok.token).then((x) => ({ took: x.sats }), (e) => ({ why: e.message }));
+    ok(r1.sats === 100 && !left && !r2.took, 'TAP-C2 a token locked to the request key’s other parity byte: its row goes when it is paid, and it is not taken again offline',
+      JSON.stringify({ online: r1.sats || r1.why, rowLeft: left, offline: r2.took || r2.why }));
+  }
+  // ---- TAP-C2 (b): a part of pieces already swapped in -------------------------------------------------
+  {
+    const { payer, rx, S, pub, rowId, row } = await asking(0);
+    const tok = await payer.W.sendToken(100, { unit: 'sat', lockTo: pub });
+    const info = rx.W.tokenInfo(tok.token);
+    const r1 = await rx.W.receiveToken(tok.token).then((x) => x, (e) => ({ why: e.message }));
+    await settle(300);
+    putRow(S, rowId, row);   // a row that outlived its payment, as a reusable one does
+    goOffline(rx.W);
+    const part = rx.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: info.proofs.slice(1) });
+    const r2 = await rx.W.receiveToken(part).then((x) => ({ took: x.sats }), (e) => ({ why: e.message }));
+    ok(info.proofs.length > 1 && r1.sats === 100 && !r2.took && /already been paid this ecash/.test(String(r2.why || '')),
+      'TAP-C2 some of the pieces of a token swapped in online, shown offline: refused, known piece by piece',
+      JSON.stringify({ pieces: info.proofs.length, online: r1.sats || r1.why, offline: r2.took || r2.why }));
+  }
+  // ---- TAP-C2: offline, no less than the request asked -----------------------------------------------------
+  {
+    const { payer, rx, pub } = await asking(100);
+    const tok = await payer.W.sendToken(36, { unit: 'sat', lockTo: pub });
+    goOffline(rx.W);
+    const r = await rx.W.receiveToken(tok.token).then((x) => ({ took: x.sats }), (e) => ({ why: e.message }));
+    ok(!r.took && r.why === 'That payment would be 36 sats; the request is for 100.', 'TAP-C2 offline, 36 sats locked to a request for 100: refused',
+      JSON.stringify(r));
+  }
+}
+
 (async () => {
   await c2();
   await c1();
+  await tap();
   console.log('');
   console.log(failed ? failed + ' of ' + (passed + failed) + ' point of sale checks failed' : 'all ' + passed + ' point of sale checks pass');
   process.exit(failed ? 1 : 0);

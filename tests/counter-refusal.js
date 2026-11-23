@@ -569,6 +569,34 @@ async function run() {
        'and the payment’s entry is the piece they spent, beside the refund’s own', JSON.stringify({ sats: row.sats, state: row.state, memo: row.memo }));
   }
 
+  console.log('\nD. what a refund code must be (red team 2026-11-22)');
+  {
+    /* TAP-C2: a refund the mint says is spent came over the link and was kept as if it had come back: the payer's balance
+     * counted it, waiting to be taken. Only no answer from the mint keeps it. */
+    const t = await pair({ refundWaitMs: 300 });
+    t.L.liar = { why: 'No.', half: true, late: true };
+    goOffline(t.payer);
+    await t.pay(100, { req: { asks: false, lockTo: '', theirRoute: true } });
+    await settle(900);
+    const h = t.L.half || {};
+    ok(t.payer.W.atRisk().length === 1 && !!h.token, 'set-up: refused offline, at risk, the refund held back', JSON.stringify(h.err || ''));
+    const riskHash = (t.payer.W.atRisk()[0] || {}).hash;
+    goOnline(t.payer);
+    await t.payer.W.connect(MINT, null, null, { remember: true });
+    // the same refund already taken at the mint by another copy of this wallet: spent
+    const twin = page({ mint: t.payer.mint, storage: dump(t.payer) });
+    await twin.W.connect(MINT, null, null, { remember: true });
+    const took = await twin.W.receiveToken(h.token).then(() => 'taken', (e) => 'refused: ' + e.message);
+    ok(took === 'taken', 'set-up: the refund is spent at the mint', took);
+    t.payer.W._tapChange(h.token);
+    await settle(900);
+    const entry = history(t.payer).filter((e) => e.hash === riskHash)[0] || {};
+    ok(!!riskHash && !entry.refunded && !/returned/.test(String(entry.memo || '')),
+      'TAP-C2: a refund the mint says is spent is not taken as the payment come back', JSON.stringify({ memo: entry.memo, refunded: entry.refunded }));
+    const refused = typeof t.payer.W.mintRefusedIt === 'function'
+      && t.payer.W.mintRefusedIt({ code: 11001, detail: 'Token already spent.' }) === true && t.payer.W.mintRefusedIt(new Error('Load failed')) === false;
+    ok(refused, 'and only no answer from the mint is a reason to keep it for later');
+  }
   console.log(failed ? '\n' + failed + ' counter-refusal check(s) failed' : '\nall counter-refusal checks pass');
   process.exit(failed ? 1 : 0);
 }

@@ -400,6 +400,12 @@
                 /* The swap failed but the ecash is still locked to this phone, so
                  * it is kept rather than dropped and claimed on the next try. */
                 console.warn('[foxy] change could not be swapped in yet:', e && e.message);
+                /* The mint said no (spent): it did not come back, and is not kept as if it had (red team 2026-11-22, TAP-C2).
+                 * Only no answer from the mint keeps it to be taken later. */
+                if (W.mintRefusedIt && W.mintRefusedIt(e)) {
+                  console.warn('[foxy] change refused: the mint would not take it');
+                  return W.tapChangeKept(false);
+                }
                 // kept without the swap only when the mint's signature on it verifies here
                 if (!chk.signed) {
                   console.warn('[foxy] change refused: the mint would not swap it and its signatures do not verify');

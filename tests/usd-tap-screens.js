@@ -635,6 +635,18 @@ function wire(Rw, Pw, R) {
       await settle();
       eq([seen.checks, seen.acks, seen.kept], [[['sat', 21]], [true], [21]], 'sat change: checked as sats and kept, as before');
     }
+    {
+      // TAP-C2: change the mint says is spent is not kept as come back; only no answer from the mint keeps it
+      const { Pw, seen, fire } = mk(true);
+      Pw.receiveToken = () => Promise.reject(Object.assign(new Error('Token already spent.'), { code: 11001 }));
+      Pw.mintRefusedIt = (e) => !!(e && e.code === 11001);
+      await P.fresh(Pw);
+      P.A._tapHooked = false; P.A.listenWallet();
+      P.A.expectChange(21, 'pay-sat-3');
+      fire('cashuBsat-change');
+      await settle();
+      eq([seen.acks, seen.kept], [[false], []], 'TAP-C2: change the mint says is spent is refused, never kept');
+    }
 
     /* The words when a refused payment settles, or is taken back by itself: in its unit. The sat sentences
      * are the ones the app always said. */

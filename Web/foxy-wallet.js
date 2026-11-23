@@ -1101,6 +1101,12 @@
     if (mintCodeOf(e)) return mintKind(e) === 'spent';
     return wide.test(String((e && (e.message || e.detail)) || e || ''));
   }
+  /* The mint answered, and its answer was no (spent above all): not "no answer", the one failure after which ecash locked
+   * to this phone is kept to be taken later. Change or a refund the mint says is spent was kept as if it had come back
+   * (red team 2026-11-22, TAP-C2). */
+  function mintRefusedIt(e) {
+    return takenAlready(e, /already spent|token already|already claimed/i) || mintSaid(e).definite;
+  }
 
   /* "Outputs have already been signed" (NUT error 10002).
    *
@@ -6799,7 +6805,9 @@
     var f = piecesFingerprint(list);
     if (!f || !(Array.isArray(list) && list.length)) return;
     var l = takenList().filter(function (r) { return r.f !== f; });
-    l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)) });
+    /* and each piece's own (`p`), so a part of what was taken is known as well (`takenAnyBefore`) */
+    var each = list.slice(0, 64).map(function (pr) { return piecesFingerprint([pr]); }).filter(Boolean);
+    l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)), p: each });
     // `save`, and a refusal ignored: the money is in the pile either way, and this is only for the wording of a card
     save(K.taken, l.slice(-200));
   }
@@ -6808,6 +6816,20 @@
     var f = piecesFingerprint(list);
     return takenList().filter(function (r) { return r.f === f; })[0] || null;
   }
+  /* Whether any of these pieces was swapped in here before, the whole list or a part of it: with no route a token made of
+   * some of the pieces of one already taken was taken again, 36 sats of a spent 64 + 32 + 4 (red team 2026-11-22, TAP-C2).
+   * The record it is in, or null. */
+  function takenAnyBefore(list) {
+    if (!(Array.isArray(list) && list.length)) return null;
+    var whole = takenBefore(list);
+    if (whole) return whole;
+    var mine = {};
+    list.forEach(function (pr) { var f = piecesFingerprint([pr]); if (f) mine[f] = true; });
+    return takenList().filter(function (r) {
+      return Array.isArray(r.p) && r.p.some(function (f) { return mine[f] === true; });
+    })[0] || null;
+  }
+
   /* The same refusal, marked as this phone's own doing when it is.
    *
    * Marked, not reworded: the claim on a reconnect and the request's own
@@ -12656,6 +12678,8 @@
         changeHome();
       }, function (e) {
         changeHome();
+        // the mint said no (spent): nothing came back, whatever its lock says (TAP-C2)
+        if (mintRefusedIt(e)) return no('the mint refused it: ' + String((e && e.message) || e));
         // locked to this phone and signed by the mint: kept as it is, and claimed on the next try
         if (!chk.signed) return no('the mint would not swap it and its signatures do not verify');
         try { keepChange(text, chk.amount); kept(', written down to settle later'); } catch (x) { no(String((x && x.message) || x)); }
@@ -13337,9 +13361,13 @@
   /* Paid, by whatever road: every row for these keys goes. `dropLockKey`
    * needs the request's id, and a token scanned in has none — its row was
    * left behind, and with it the right to take the same ecash again. */
+  /* By the key's x alone, as `lockRowFor` and `onlyLockedTo` match it (`sameLockKey`): the mint signs for either parity
+   * byte, so a payment locked to the other one was taken online and left its request's row, and the same ecash was then
+   * taken again with no route (red team 2026-11-22, TAP-C2). */
   function dropLockKeysByPub(pubs) {
     var want = {};
-    (pubs || []).forEach(function (k) { if (k) want[String(k).toLowerCase()] = true; });
+    var xOf = function (k) { k = String(k || '').toLowerCase(); return k.length === 66 ? k.slice(2) : k; };
+    (pubs || []).forEach(function (k) { if (k) want[xOf(k)] = true; });
     if (!Object.keys(want).length) return 0;
     var all = lockKeys(), ids = Object.keys(all), gone = 0;
     ids.forEach(function (id) {
@@ -13348,7 +13376,8 @@
       /* nor ANY WALLET's (08e-cashu-id.js, `cidAnyRequest`): its code may be paid again by a second payer, and that
        * payment is found by the row rather than by a walk of the seed; the ID's inbox takes each delivery once (`cidSeenAdd`) */
       if (/^cid-any-/.test(id)) return;
-      if (want[lockPubOf(all[id])]) { delete all[id]; gone += 1; }
+      var pub = lockPubOf(all[id]);
+      if (pub && want[xOf(pub)]) { delete all[id]; gone += 1; }
     });
     if (gone) save(LOCK_KEYS, all);
     return gone;
@@ -49074,7 +49103,7 @@
            * phone's own earlier claim. Both entries were then written "taken
            * back" and the person told the payer had taken money that was in
            * their pile. History is named after the same pieces and knows. */
-          if (FoxyWallet.txSeen('req-' + fp) || takenBefore(tok.proofs)) {
+          if (FoxyWallet.txSeen('req-' + fp) || takenAnyBefore(tok.proofs)) {
             throw new Error('You have already been paid this ecash.');
           }
           /* And within what this phone takes before it settles (`tillRefusal`),
@@ -49150,6 +49179,13 @@
           throw new Error('That ecash is in ' + balanceWord(unit) + ' and the request was for ' + balanceWord(rowUnit)
             + ', so it was not taken. It is still theirs.');
         }
+        /* And for no less than the request asked (its row's `amount`, in its unit): a payer who paid [price, 1] online
+         * could show [price] again here (TAP-C2). A row with no amount (any amount, or change) asks none. */
+        var rowWants = Math.round(satsOf((lockKeys()[row] || {}).amount) || 0);
+        if (rowWants > 0 && tok.amount < rowWants) {
+          throw new Error(unit === 'sat' ? 'That payment would be ' + tok.amount + ' sats; the request is for ' + rowWants + '.'
+            : 'That payment would be ' + moneyWords(tok.amount, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
+        }
         var id = 'scan-' + FoxyWallet.piecesFingerprint(tok.proofs);
         var before = lockTaken(row);
         if (before && before !== id) {
@@ -49163,7 +49199,7 @@
          * store above has nothing to say about ecash that has already landed —
          * the history entry does, and it is named after the same fingerprint. */
         // (and one swapped in online, filed under the clock: its pieces were noted as taken, `noteTaken`)
-        if (FoxyWallet.txSeen('req-' + id) || takenBefore(tok.proofs)) {
+        if (FoxyWallet.txSeen('req-' + id) || takenAnyBefore(tok.proofs)) {
           throw new Error('You have already been paid this ecash.');
         }
         // and one this phone is already holding under another name
@@ -54090,6 +54126,9 @@
 
     /* `unit`: the unit of the payment the change is for ('sat' when not
      * named); change in any other unit is refused ("it is not dollars"). */
+    // whether a failed receive was the mint's answer, not its silence (`mintRefusedIt`)
+    mintRefusedIt: function (e) { return mintRefusedIt(e); },
+
     checkChange: function (token, owed, unit) {
       return checkChange(String(token || ''), Number(owed) || 0, unit || 'sat');
     },
@@ -59188,4 +59227,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '051bef4551fd3cf22bec8d06cfc8cdb076f438adb8276f2933190c40d82454c8';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'cfe6e79a045bdaad4df60e384603c94755f55837011aeaaad1553fc0e7a97fef';

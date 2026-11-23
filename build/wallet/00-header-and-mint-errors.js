@@ -1100,6 +1100,12 @@
     if (mintCodeOf(e)) return mintKind(e) === 'spent';
     return wide.test(String((e && (e.message || e.detail)) || e || ''));
   }
+  /* The mint answered, and its answer was no (spent above all): not "no answer", the one failure after which ecash locked
+   * to this phone is kept to be taken later. Change or a refund the mint says is spent was kept as if it had come back
+   * (red team 2026-11-22, TAP-C2). */
+  function mintRefusedIt(e) {
+    return takenAlready(e, /already spent|token already|already claimed/i) || mintSaid(e).definite;
+  }
 
   /* "Outputs have already been signed" (NUT error 10002).
    *
