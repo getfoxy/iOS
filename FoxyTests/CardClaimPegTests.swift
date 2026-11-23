@@ -205,6 +205,16 @@ final class CardClaimPegTests: XCTestCase {
         XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: open, pegs: [], lifted: false), [.noPin: 7])
         var allOpen = s; allOpen.limits = [.day: 0, .tap: 0xFFFF_FFFF, .noPin: 0]
         XCTAssertNil(CardOwner.figuresAdopted(card: key, seen: allOpen, pegs: [], lifted: false), "a card of no limits adopts nothing")
+        /* nor a figure above the largest the keeper can set here (`mostFigure`, the keypad's nine digits): a relay that rewrote GET_INFO
+         * at the first owner's read to one below "no limit" had it kept as the keeper's, and signed unasked later (review 2026-11-23, 1) */
+        var huge = s; huge.limits = [.day: 0x7FFF_FFFE, .tap: 0x7FFF_FF00, .noPin: 7]
+        XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: huge, pegs: [], lifted: false), [.noPin: 7], "a figure past any the keeper can set is not adopted")
+        var edge = s; edge.limits = [.day: CardOwner.mostFigure, .tap: CardOwner.mostFigure + 1, .noPin: 0]
+        XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: edge, pegs: [], lifted: false), [.day: CardOwner.mostFigure])
+        XCTAssertEqual(CardOwner.mostFigure, 999_999_999, "the keypad's nine digits: 999,999,999 sats, or $9,999,999.99 in cents")
+        // kept as none, the routine update that would write that figure back asks
+        let peg = CardOwner.Peg(card: key).with(rate: 1_000).holding(CardOwner.figuresAdopted(card: key, seen: huge, pegs: [], lifted: false) ?? [:])
+        XCTAssertNil(peg.heldFigures[.tap], "the rewritten figure is not held as the keeper's")
         // the bridge adopts at GET_INFO and at GET_KEY, keeps a yes's figures on either unit, and starts afresh on another key
         let src = (try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)) ?? ""
         XCTAssertTrue(src.contains("if let key = cardSeen.key { adoptFigures(key) }") && src.contains("adoptRate(body)\n            adoptFigures(body)"))

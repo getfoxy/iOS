@@ -1229,6 +1229,11 @@ enum CardOwner {
         }
     }
 
+    /// The largest figure the keeper can set a limit to on this phone: the keypad takes nine digits (999,999,999 sats, or
+    /// $9,999,999.99 in cents). A card that says more at its first owner's read is not taken to hold the keeper's figure
+    /// (`figuresAdopted`).
+    static let mostFigure: UInt32 = 999_999_999
+
     /// The figures a card said to its owner's grant in this tap (GET_INFO), taken as the keeper's (`Peg`) where none is kept for
     /// them yet: a card set up before figures were kept, or on a phone restored from the words. As the rate is at its first owner's
     /// read (`seedsAgreed`): only a card that said it has an owner, under the grant, with no lift kept for it (its figures are lifted
@@ -1238,9 +1243,10 @@ enum CardOwner {
         let peg = pegs.first(where: { $0.card == card })
         guard peg != nil || pegs.count < mostPegs else { return nil }
         let have = (peg?.figures ?? [:]).merging(peg?.heldFigures ?? [:]) { set, _ in set }
-        /* A figure of 0 (off) or of 0x7FFFFFFF and over (no limit) is never taken as the keeper's at a read: a card that says it has no
-         * limit is kept as one with no figures, so a routine update to it asks (review of 2026-11-23, AND-H10). */
-        let missing = limits.filter { have[$0.key] == nil && $0.value != 0 && $0.value < 0x7FFF_FFFF }
+        /* A figure of 0 (off), or above the largest the keeper can set here (`mostFigure`; 0x7FFFFFFF is no limit), is never taken as
+         * the keeper's at a read: a card that says it has no limit, or a relay that rewrote its answer to one just below that, is kept
+         * as one with no figures, so a routine update to it asks (review of 2026-11-23, AND-H10, and its follow-up, 1). */
+        let missing = limits.filter { have[$0.key] == nil && $0.value != 0 && $0.value <= mostFigure }
         return missing.isEmpty ? nil : missing
     }
 
