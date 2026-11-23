@@ -6,7 +6,7 @@
  *
  *   A1  at a mint this phone uses but has no keys of yet: the keys are fetched and the receiver is asked
  *   A2  the same with that mint not answering: kept, and asked about at the next listen once it answers
- *   B1  the twenty-first waiting at once is kept, and asked about once one of the twenty is answered
+ *   B1  ten are kept at most (L3); more are still asked about now, up to twenty at once, but not kept
  *   B2  a page closed before the answer: the next page asks again
  *   B3  a card shut with neither button: asked again at the next listen, not left
  *   B4  LEAVE IT and TAKE IT ANYWAY take it out of the inbox
@@ -14,6 +14,7 @@
  *   C1  at the phone's own mint, in a keyset newer than its copy: the keysets are read again and the receiver is asked (L2)
  *   C2  the same with the mint not answering: kept, and asked about at the next listen once it answers (L2)
  *   C3  a keyset the mint does not list, after a fresh read: refused (L2)
+ *   D1  fifty and more paid to the ID key itself never leave a blinded delivery no room to be kept (L3)
  */
 const fs = require('fs');
 const path = require('path');
@@ -34,6 +35,7 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 600000).unref();
 const mints = {};
 let m3Down = false;
 let m4Down = false;
+let relay = [];
 function page(words, storage) {
   const phone = nativePhone({ words });
   const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
@@ -47,7 +49,7 @@ function page(words, storage) {
         const at = url.indexOf('m2.test') >= 0 ? mints.m2 : url.indexOf('m3.test') >= 0 ? mints.m3 : url.indexOf('m4.test') >= 0 ? mints.m4 : mints.main;
         return reply(w, m.id, at.handle(m));
       }
-      if (m.action === 'nostrSend') return reply(w, m.id, '3');
+      if (m.action === 'nostrSend') { relay.push({ target: m.target, body: m.body }); return reply(w, m.id, '3'); }
       if (m.action === 'cashuIdInboxOpen' || m.action === 'cashuIdCopiesOpen') return reply(w, m.id, '1');
       if (m.action === 'cashuIdInboxClose') return reply(w, m.id, 'ok');
       const got = phone.answer(w, m);
@@ -132,8 +134,8 @@ const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { 
   const lastBody = await bareFrom(B, MINT, 40);
   const lastGot = await A.W._cashuIdArrived(lastBody);
     await settle();
-  ok(cards.length === 18 && lastGot === 'unblinded' && inbox(A).length === 21,
-    'B1: past twenty waiting, one more is kept in the inbox to be asked about later', 'cards ' + cards.length + ', inbox ' + inbox(A).length);
+  ok(cards.length === 18 && lastGot === 'unblinded' && inbox(A).length === 10 && inbox(A).every((r) => r.bare === true),
+    'B1: ten paid to the ID key itself are kept at most; more are asked about now, up to twenty at once, but not kept (L3)', 'cards ' + cards.length + ', inbox ' + inbox(A).length);
   // B4 LEAVE IT takes it out of the inbox; the next listen asks about the one kept
   {
     const left = await A.W.cashuIdUnblinded(keys[0], false);
@@ -141,7 +143,7 @@ const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { 
     const before = cards.length;
     await A.W.cashuIdListen();
     await settle();
-    ok(cards.length === before + 1, 'B1: once one is answered, the next listen asks about the one kept', 'new cards ' + (cards.length - before));
+    ok(cards.length === before, 'B1: the one past the twenty was not kept, so the next listen asks about nothing new', 'new cards ' + (cards.length - before));
   }
   // B3 shut with neither button: asked again, not left
   {
@@ -169,7 +171,7 @@ const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { 
     A2.W._onCashuIdUnblinded = (v) => again.push(v);
     await A2.W.cashuIdListen();
     await settle();
-    ok(waiting === 19 && again.length === waiting, 'B2: a page closed before the answers: the next page asks again', 'waiting ' + waiting + ', asked ' + again.length);
+    ok(waiting === 8 && again.length === waiting, 'B2: a page closed before the answers: the next page asks again', 'waiting ' + waiting + ', asked ' + again.length);
   }
 
   // B5 the card: shut with neither button, the wallet is told to ask again later (not LEAVE IT)
@@ -195,6 +197,22 @@ const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { 
     const leave = calls.length === 1 && calls[0][1] === false;
     ok(shut && leave, 'B5: the card shut with neither button asks again later; LEAVE IT is still LEAVE IT', JSON.stringify(calls));
   }
+  /* D1: L3, the inbox's room for blinded deliveries is never taken by deliveries paid to the ID key itself */
+  {
+    for (let i = 0; i < 45; i++) await A.W._cashuIdArrived(await bareFrom(B, MINT, 1));
+    await settle();
+    const bareRows = inbox(A).filter((r) => r.bare === true).length;
+    relay = [];
+    await B.W.cashuIdPay(mine.text, 9);
+    const body = relay[0].body;
+    A.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
+    const got = await A.W._cashuIdArrived(body);
+    A.W._privacy({ tor: 'on', progress: 100, everUp: true });
+    const kept = inbox(A).some((r) => r.body === body && r.bare !== true);
+    ok(bareRows <= 10 && got === 'kept' && kept,
+      'D1: forty-five more paid to the ID key itself, and a blinded delivery that must wait is still kept', 'bare rows ' + bareRows + ', ' + got + ', kept ' + kept);
+  }
+
   /* C: L2, at the mint the phone is on, a keyset newer than the phone's copy */
   {
     const C = page(PHONE_WORDS);

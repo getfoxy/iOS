@@ -63,6 +63,9 @@
    * the money back. */
   var CID_INBOX_MAX = 50;
   var CID_INBOX_BYTES = 1024 * 1024;
+  // of those, the rows paid to the ID key itself (`cidInboxKeep`'s `bare`)
+  var CID_BARE_INBOX_MAX = 10;
+  var CID_BARE_INBOX_BYTES = 256 * 1024;
   /* Deliveries at a mint this phone does not use are the receiver's to decide
    * (`cidForeign`): brought home, kept there, or sent back. At most five such
    * deliveries an hour make this phone ask a mint it does not use anything, the
@@ -836,13 +839,24 @@
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
    * pieces, within a cap, refused past it (the relays still hold it, and the
    * payer sends it again). `mustSave`: this may be the only copy read. */
-  function cidInboxKeep(key, body, mint, drop) {
+  /* `bare`: a delivery paid to the ID key itself (`cidBareKeep`), which anybody holding the ID key can send. Such rows have a share of
+   * their own, CID_BARE_INBOX_MAX rows and CID_BARE_INBOX_BYTES, below the inbox's, so a month of them never leaves a blinded
+   * delivery no room to wait (review of the lows-a fixes, L3). */
+  function cidInboxKeep(key, body, mint, drop, bare) {
     var rows = cidInboxRows();
     if (rows.some(function (r) { return r.key === key; })) return;
+    if (bare) {
+      var theirs = rows.filter(function (r) { return r.bare === true; });
+      if (theirs.length >= CID_BARE_INBOX_MAX) throw new Error('the Ecash ID’s inbox holds ' + CID_BARE_INBOX_MAX + ' paid to the ID key itself already');
+      var bareBytes = theirs.reduce(function (n, r) { return n + r.body.length; }, 0);
+      if (bareBytes + String(body).length > CID_BARE_INBOX_BYTES) throw new Error('the Ecash ID’s inbox holds as much paid to the ID key itself as it keeps');
+    }
     if (rows.length >= CID_INBOX_MAX) throw new Error('the Ecash ID’s inbox holds ' + CID_INBOX_MAX + ' already; the relays still hold this one');
     var bytes = rows.reduce(function (n, r) { return n + r.body.length; }, 0);
     if (bytes + String(body).length > CID_INBOX_BYTES) throw new Error('the Ecash ID’s inbox is full; the relays still hold this one');
-    rows.push({ key: key, body: String(body), at: Date.now(), mint: mint, drop: drop });
+    var row = /** @type {any} */ ({ key: key, body: String(body), at: Date.now(), mint: mint, drop: drop });
+    if (bare) row.bare = true;
+    rows.push(row);
     mustSave(K.cidInbox, rows);
   }
 
@@ -1980,13 +1994,15 @@
 
   /* Kept in the Ecash ID's inbox (`cidInboxKeep`, `foxy.cid.inbox`) to be read again at the next listen (`cidDrain`): until a
    * day before the soonest locktime of its pieces, when its payer may have it back, or for a month where none has one.
-   * Why it cannot be, or '' once it is. */
+   * At most ten at once (`CID_BARE_INBOX_MAX`): past them, one is asked about now (within the twenty asked about at once) but not
+   * kept, as before such deliveries were kept: if the page goes before its receiver answers, it is not asked about again, and
+   * its payer has it back at its locktime. The inbox's room for blinded deliveries is never theirs (L3). Why it cannot be, or '' once it is. */
   var CID_BARE_KEEP_S = 30 * CID_DAY_S;
   function cidBareKeep(key, text, mint, proofs) {
     var times = proofs.map(cidLocktimeOf).filter(function (t) { return t > 0; });
     var drop = times.length ? Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000 : Date.now() + CID_BARE_KEEP_S * 1000;
     if (drop <= Date.now()) return 'its payer can have it back within a day';
-    try { cidInboxKeep(key, text, mint, drop); } catch (e) { return String((e && e.message) || e); }
+    try { cidInboxKeep(key, text, mint, drop, true); } catch (e) { return String((e && e.message) || e); }
     return '';
   }
 
