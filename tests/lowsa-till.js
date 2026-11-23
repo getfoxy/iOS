@@ -532,6 +532,16 @@ test('POS-M10', () => {
   ok(/"name":"apple bear cat"/.test(JSON.stringify(h)), 'POS-M10 THIS SESSION names a till row by its QUICK CODE');
 });
 
+/* ---- POS-L3: working offline by choice draws the offline slash; the docs say eight in use, forty kept ---------------- */
+test('POS-L3', () => {
+  const h = app('23-render-home-and-amount.js');
+  ok(/keptOffline \? 'kept'/.test(methodSrc(h, 'torBannerVals')) && /\(st === 'noNet' \|\| st === 'kept'\) \? 'offline'/.test(methodSrc(h, 'shieldVals')),
+    'POS-L3 working offline by choice is the shield’s offline slash, not CANNOT CONNECT’s exclamation');
+  const money = read('docs/MONEY.md');
+  ok(money.indexOf('Eight codes at most, live or ended') < 0 && /forty kept at most \(`TILL_PASSES_MAX`\)/.test(money), 'POS-L3 MONEY.md says eight in use and forty kept');
+  ok(read('build/wallet/21b-till.js').indexOf('this answers that one again, for every cashier') < 0, 'POS-L3 the till’s API words say every call makes a new code');
+});
+
 (async () => {
   for (const [name, fn] of cases) {
     try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }

@@ -2589,9 +2589,10 @@ its currency, its tips and when it ends; ADD A CASHIER makes another beside them
 so several cashiers work at once. Every code is made for one cashier: asking for
 a code always makes a new one, with its own id, lock key and Nostr key, and none
 is ever handed out a second time (a row of the list shows its own QR again, for
-the cashier it was made for). Eight codes at most, live or ended within the
-week a late payment by one may still arrive in, and the phone listens on all
-eight). A row shows its QR again with END THIS CODE. END takes it off the list
+the cashier it was made for). Eight codes in use at most (`TILL_LIVE_MAX`), and
+forty kept at most (`TILL_PASSES_MAX`): those in use and those ended or run out
+within the week a late payment by one may still arrive in. The phone listens on
+all of them. A row shows its QR again with END THIS CODE. END takes it off the list
 for good; its cashier is not told (nothing reaches a cashier but its code) and
 may go on taking payments by it until it runs out, which are still the keeper's
 money and still taken, so its key and its listening stay for the usual week.
