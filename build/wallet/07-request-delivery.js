@@ -446,7 +446,7 @@
     if (typeof one.key === 'string' && /^[0-9a-f]{64}$/i.test(one.key)) return Promise.resolve(one.key);
     var pub = lockPubOf(one);
     if (!Number.isInteger(one.i) || one.i < 0 || !pub) return Promise.resolve('');
-    return nativeJson('p2pkKey', { index: one.i }, 60000).then(function (j) {
+    return p2pkKeyAt(one.i, 60000).then(function (j) {
       var got = String((j && j.privkey) || '');
       if (!/^[0-9a-f]{64}$/i.test(got)) throw new Error('the phone’s lock key was not a key');
       if (String((j && j.pubkey) || '').toLowerCase() !== pub) {

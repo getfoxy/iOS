@@ -2051,6 +2051,8 @@ function nativePhone(opts) {
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkKey', 'read')) return no(SAYS.unreadable);
       const pair = lockKeyAt(words(), m.index);
+      // CounterStore.p2pkConfirm: a key a walk found moves the lock index past it (STR-H5)
+      if (m.index >= next && m.index < phone.lockServed) phone.locks.set(words(), m.index + 1);
       return ok({ index: m.index, privkey: pair.priv, pubkey: pair.pub });
     },
     /* handleCashuIdPublic, SeedActions.cashuIdPublic: the ID key's public half

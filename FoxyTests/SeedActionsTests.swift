@@ -760,8 +760,65 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertNil(parsed(key)["chain"], "the parent's chain code gives every other index")
         XCTAssertEqual(Set(parsed(key).keys), ["index", "privkey", "pubkey"])
 
-        // one past what the walk served is still refused
-        XCTAssertEqual(run(SeedActions.p2pkKey(index: 1600, env: env)).error, "outside the lock-key window")
+        // the key asked for moved the index past it (STR-H5), so the window is now next + 1000
+        XCTAssertEqual(try env.counters.p2pkNext(), 1481)
+        // and one past both is still refused
+        XCTAssertEqual(run(SeedActions.p2pkKey(index: 2481, env: env)).error, "outside the lock-key window")
+    }
+
+    /// STR-H5: a key a scan found on a restored phone stays answerable after a relaunch, and no new request
+    /// reuses its index. Before, `next` stayed at 0 and the scan's window was memory only.
+    func testAKeyAScanFoundIsStillAnsweredAfterARelaunch() throws {
+        let walked = run(SeedActions.p2pkPubkeys(.init(start: 900, count: 300), env: env))
+        XCTAssertNotNil(parsed(run(SeedActions.p2pkKey(index: 1000, env: env)))["privkey"])
+        XCTAssertEqual(try env.counters.p2pkNext(), 1001, "written past the key the scan found")
+        // a walk alone moves nothing
+        XCTAssertEqual(parsed(walked)["next"] as? Int, 0)
+
+        env.counters = CounterStore(directory: env.counters.directory)   // a new process: nothing served
+        XCTAssertEqual(env.counters.highestP2PKServed(), 0)
+        let again = run(SeedActions.p2pkKey(index: 1000, env: env))
+        XCTAssertEqual(parsed(again)["pubkey"] as? String, pubkeys(walked)[100])
+        // the next request starts past it
+        XCTAssertEqual(parsed(run(SeedActions.p2pkReserve(count: 1, env: env)))["start"] as? Int, 1001)
+        // and an index below next never moves it back
+        run(SeedActions.p2pkKey(index: 5, env: env))
+        XCTAssertEqual(try env.counters.p2pkNext(), 1002)
+    }
+
+    /// STR-H5: only an index a scan served moves the file, and never past what it served.
+    func testOnlyAServedIndexMovesTheLockIndex() throws {
+        XCTAssertFalse(try env.counters.p2pkConfirm(10), "nothing served")
+        XCTAssertEqual(try env.counters.p2pkNext(), 0)
+        run(SeedActions.p2pkPubkeys(.init(start: 0, count: 50), env: env))
+        XCTAssertFalse(try env.counters.p2pkConfirm(50), "one past what was served")
+        XCTAssertTrue(try env.counters.p2pkConfirm(49))
+        XCTAssertEqual(try env.counters.p2pkNext(), 50)
+    }
+
+    /// STR-L1: counter files that cannot be read (here, whose they are) do not stop a walk, nor the key it opened.
+    func testADamagedCounterFileStillLetsAWalkFindAndOpenAKey() throws {
+        // a record that cannot be read: a folder where the file should be
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent(CounterStore.seedFileName),
+                                                withIntermediateDirectories: true)
+        XCTAssertThrowsError(try SeedActions.seedForCounters(env))
+        let walked = run(SeedActions.p2pkPubkeys(.init(start: 0, count: 300), env: env))
+        XCTAssertEqual(pubkeys(walked).count, 300)
+        let key = run(SeedActions.p2pkKey(index: 250, env: env))
+        XCTAssertEqual(parsed(key)["pubkey"] as? String, pubkeys(walked)[250])
+    }
+
+    /// P2-H13: what a restore was served goes with the seed: after a seed change counterAdvance is held to 100 again.
+    func testWhatARestoreServedGoesWithTheSeed() throws {
+        let other = try env.candidates.add(typedOther)
+        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 100), candidate: other), env: env))
+        run(SeedActions.restoreSecrets(.init(range: range(v00, 100, 900), candidate: other), env: env))
+        XCTAssertEqual(env.counters.highestServed(v00), 1_000)
+        try env.counters.moveAside()
+        XCTAssertEqual(env.counters.highestServed(v00), 0, "set aside with the files")
+        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 100), candidate: other), env: env))
+        XCTAssertTrue(env.counters.discard())
+        XCTAssertEqual(env.counters.highestServed(v00), 0, "deleted with the files")
     }
 
     /// A key near what has been reserved needs no walk: every row this install

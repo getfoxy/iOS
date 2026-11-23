@@ -2471,7 +2471,7 @@
       return known0 || cardGroupKeys(t, card, 0, true);
     }).then(function (keys0) {
       zero = keys0;
-      return nativeJson('p2pkKey', { index: Number(row.refundIndex) }, 60000);
+      return p2pkKeyAt(Number(row.refundIndex), 60000);
     }).then(function (j) {
       var r = String((j && j.privkey) || '').toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(r) || String((j && j.pubkey) || '').toLowerCase() !== R) {
