@@ -1163,7 +1163,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   await until('the card to be renewed', () => holder.state.screen === 'paid' && holder.state.paidSays === 'ON THE CARD');
   ok(rc.balance() === 1024 && !renewLine(vals(holder)) && history(H).filter((e) => entriesBefore.indexOf(e.hash) < 0).length === 2
      && history(H).filter((e) => entriesBefore.indexOf(e.hash) < 0).every((e) => holder.seen[e.hash]),
-     'renewed in one tap: the same 1,024, thirty days on, its two entries not announced', String(holder.state.paidAmount));
+     'renewed in two taps: the same 1,024, thirty days on, its two entries not announced', String(holder.state.paidAmount));
   ok(rc.state.record.limit === 0, 'and the limit is what it was', String(rc.state.record.limit));
   holder.setState({ screen: 'home', stack: [] }); if (holder.paidDismissed) holder.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
 

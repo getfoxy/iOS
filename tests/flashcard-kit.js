@@ -78,6 +78,9 @@ function page(o) {
         const askPath = new URL(m.url).pathname;
         // every request the mint is sent, in order with the card's sheet (`ctx.trace`), and which circuit it left on
         ctx.trace.push('mint ' + askPath);
+        /* every request the mint is sent while a call of the wallet holds a card's link (08a-flashcard.js `cardHolding`): the keeper's rule of
+         * 2026-11-21 is that there are none (`ctx.heldMint`, tests/flashcard-two-tap.js) */
+        try { if (w.FoxyWallet._cardLinksHeld && w.FoxyWallet._cardLinksHeld() > 0) ctx.heldMint.push(askPath); } catch (eH) {}
         ctx.circuits.push({ path: new URL(m.url).pathname, circuit: m.circuit || '', at: Date.now() });
         if (ctx.deaf) return reply(w, m.id, null, 'The Internet connection appears to be offline');
         // by the address asked: the second mint's requests are the second mint's
@@ -210,6 +213,7 @@ function page(o) {
   ctx.hang = null;
   ctx.nfc = null;
   ctx.sheet = [];
+  ctx.heldMint = [];
   ctx.ends = [];
   ctx.batches = [];
   ctx.events = [];
@@ -266,6 +270,59 @@ async function funded(o, sats) {
   if (sats) await c.W.claim((await c.W.invoice(sats, '')).hash);
   await c.W.primeLocks();
   return c;
+}
+
+/* The mint's word on what a card holds, had before a holder's tap that takes all of it off (RENEW, RESET, a limit's re-cut), as the card's
+ * screen has it after its read: the wallet's `cardWordAhead`, with no card held (the keeper's rule of 2026-11-21; M3). From the last read
+ * where it was this card's and listed its pieces, else from a read of the card now (a new time in the field). Resolves whether it is had. */
+async function wordFirst(W, card) {
+  const last = W.cardLastRead();
+  if (last && card && last.key === card.key && await W.cardWordAhead(last)) return true;
+  card.tap();
+  const c = await W.cardLook(card, { mine: true });
+  return W.cardWordAhead(c);
+}
+
+/* RENEW as the app makes it, in its two taps (M3): the mint's word first (`wordFirst`), the first tap (`cardRenew`: all of it off, the card let
+ * go, the new pieces made with no card held) and the second (`cardWrite`, the same PIN). Resolves the write's result with the renewal's
+ * `hashes` and `first` (what the first tap resolved). A refusal of either tap rejects as it did. `o.link`: the first tap's link, where it
+ * is a session's (the second is the card's own). */
+async function renewTaps(W, card, o) {
+  const opts = o || {};
+  await wordFirst(W, card);
+  card.tap();
+  const first = await W.cardRenew(opts.link || card, { pin: opts.pin, only: opts.only });
+  card.tap();
+  const w = await W.cardWrite(card, Object.assign({ pin: opts.pin }, opts.only ? { only: opts.only } : {}));
+  return Object.assign({ hashes: first.hashes, first }, w);
+}
+
+/* A per tap limit that re-cuts the card's money, as the app makes it in two taps (M3): the limit and the money off in the first
+ * (`cardSetLimit`), the pieces cut under it put on in the second (`cardWrite`). Resolves the card as the write left it, `recut` true and
+ * `aboveLimit` weighed against the limit just set, as the one tap used to; or the first tap's card where it re-cut nothing. */
+async function recutTaps(W, card, o) {
+  await wordFirst(W, card);
+  card.tap();
+  const c = await W.cardSetLimit(card, o);
+  if (c.recut !== 'owed') return c;
+  card.tap();
+  const w = await W.cardWrite(card, o.pin ? { pin: o.pin } : { owner: true });
+  const after = w.card;
+  const limitNow = (after.info && Number(after.info.tapLimit) > 0) ? after.info : Object.assign({}, after.info, { tapLimit: c.info.tapLimit });
+  return Object.assign(after, { recut: true, aboveLimit: W.cardAboveLimit(Object.assign({}, after, { info: limitNow })), write: w });
+}
+
+/* TRANSFER as the app makes it, in two taps (M3): the mint's word first where money is still on the card, the first tap (`cardTransfer`: all
+ * of it off and the card let go, the money across and made for the card at the new mint with no card held) and the second (`cardWrite` at
+ * the new mint, in the visit the first left open: the card told its new mint, then written). Resolves the first tap's result with the
+ * write's `card`, `lands` (what went on) and `left`; the caller ends `visit`. */
+async function transferTaps(W, card, o) {
+  if (!o.resume) await wordFirst(W, card);
+  card.tap();
+  const first = await W.cardTransfer(card, o);
+  card.tap();
+  const w = await W.cardWrite(card, o.pin ? { pin: o.pin } : { owner: true });
+  return Object.assign({}, first, { card: w.card, lands: w.amount, left: w.left, write: w });
 }
 
 /* A new card, as it comes out of its packet. `o` is the model's options (`software`, `floorBits`, ...). */
@@ -362,5 +419,5 @@ const CHANGE_KEPT = true;
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
-module.exports = { inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
+module.exports = { wordFirst, renewTaps, recutTaps, transferTaps, inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle, history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS,
                     EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT, BY_DIGEST };

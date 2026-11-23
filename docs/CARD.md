@@ -71,8 +71,11 @@ nothing from this: the receiver always asks the mint first.
   and clock stay as they were. A card that holds money is moved, money and all,
   by TRANSFER in the card's MENU, on the phone that owns it: the mint list, a
   confirmation with the card's mint's fee, the Lightning fee and the new mint's
-  fee, and one tap that takes the money off, crosses by Lightning, tells the
-  card its new mint and puts the new pieces on (`cardTransfer`). A dollar card
+  fee, and two taps: the first takes the money off and lets the card go; with
+  no card held it crosses by Lightning and is made for the card at the new mint
+  (`cardTransfer`); the second, its sheet up by itself, tells the card its new
+  mint and puts the new pieces on (`cardWrite`). The mint is never asked while
+  the card is held (*When the mint is asked while a card is held*). A dollar card
   going to a mint with no dollars becomes a bitcoin card there, which the
   confirmation says first. A tap cut short leaves the money owed to the card or
   noted in this phone, and the card's screen finishes it
@@ -364,10 +367,12 @@ This is the phone's side; the card's is in the card repository's `FOXY-CARD-SPEC
   `blocked` (a locked card whose PIN is blocked cannot be reset), `gone`, `change-owed` and `unsettled` (below). Nothing is
   changed by any of them. The key the tap had kept (`link.one`) is forgotten, so a read after it asks the card for its new key.
 - **`cardEmptyAndReset(link, { pin, on, progress })`.** For the app: a card holding money has all of it taken off to this
-  phone (as WITHDRAW all does, with the owner's proof) and is then reset, in the one call and the one tap. Resolves
-  `{ reset: true, key, withdrew, hash }`. Everything that can be known is checked before the money moves, so a card that
-  cannot be reset is not emptied. If the card goes after the money came off, the rejection carries `withdrew` and `hash`; the
-  card is then empty and the next tap resets it.
+  phone (as WITHDRAW all does, with the owner's proof) and is then reset, in the one call and the one tap. The card signs,
+  the signed pieces are written down here, the card is reset, and only once it is let go is what it signed swapped in (a
+  signed piece needs nothing more from the card). Resolves `{ reset: true, key, withdrew, hash }` (`swapWaiting` where the
+  mint has not answered the swap yet: it is settled later). Everything that can be known is checked before the money moves,
+  so a card that cannot be reset is not emptied. If the card goes after the money came off, the rejection carries `withdrew`
+  and `hash`, the money is swapped in all the same, and the next tap resets the empty card.
 - **What it will not lose.** A reset wipes the card's record of the change it made for itself (what the mint's signatures are
   unblinded with), and that change is locked to the key the reset destroys. So the owner's read first finishes it (asks
   the mint, puts the pieces on the card, in this tap; `cardEmptyAndReset` then takes them off with the rest), and where it
@@ -1077,7 +1082,10 @@ What that changes:
   LATER, once a session), and the card's screen keeps a line for it. A card topped up after that holds two; a price that neither covers alone is refused before the PIN
   with `TAKE IT IN TWO PARTS` and the most it can pay at once. The holder's own
   phone, taking a whole card off, asks for a signature for each date (and for
-  each eight pieces, on a card before 1.8) in the one tap. Where that is more
+  each eight pieces, on a card before 1.8) in the one tap. A renewal is two
+  taps (`cardRenew`): the first takes it all off and lets the card go, the new
+  pieces are made with no card held, and the second writes them; between the
+  two they are owed to the card (NOT ON THE CARD YET). Where that is more
   than one, the pieces are dealt out by size, a piece to each signature in
   turn, so that each has its share of the money: cut as they lay, a run of
   small pieces made a signature's worth that came to no more than the mint's
@@ -1742,8 +1750,9 @@ follows is the one a card has now.
   nothing larger than the largest power of two under the limit (*Adding
   money*). A limit set lower than pieces the card already holds asks the PIN
   at CONFIRMATION (`It holds $X in pieces larger than that: with your PIN
-  they are recut under the new limit in the same tap`): in that one tap the
-  money comes off, is swapped at the mint and goes back cut under the limit,
+  they are recut under the new limit: the card is tapped twice`): the first
+  tap sets the limit and takes the money off, it is swapped at the mint with
+  the card let go, and the second tap puts it back cut under the limit,
   which at a mint that charges for inputs costs what a withdrawal and a top-up
   cost. Without the PIN the card is left as it is, and its screen says what it
   holds above the limit.
@@ -2136,6 +2145,27 @@ piece it signed for on its paid list and refuses it at a load for good. So:
 An answer that does not come, a mint that says it is too busy, and a mint that
 cannot be asked which pieces are good, are not refusals: the row and the swap record
 wait, and the payment is made when the wallet next asks.
+
+## When the mint is asked while a card is held
+
+Never, in the holder's own flows (the keeper's rule of 2026-11-21). A payment and a load were two taps already; RENEW, a per tap
+limit that re-cuts the money and TRANSFER are two taps as well, and RESET of a card with money stays one:
+
+- **RENEW** (`cardRenew`): tap one signs all of it and lets the card go; the swap and the new pieces are made with no card held,
+  owed to the card; tap two writes them (`cardWrite`, the same PIN). The sheet for the second comes up by itself; cancelled, NOT ON
+  THE CARD YET (TRY AGAIN, LATER). Where nothing could be made, the money is in this phone: NOT ON THE CARD (TAP CARD, LEAVE IT).
+- **A re-cut** (`cardSetLimit` with `tap` and the PIN): tap one sets the limit and signs all of it; tap two writes the pieces cut
+  under it. The limit stands whatever follows.
+- **TRANSFER** (`cardTransfer`): tap one signs all of it (taken up again: a read); the crossing and the new pieces with no card
+  held; tap two, in the visit to the new mint the crossing left open, tells the card its new mint and writes. One keeper's yes
+  before tap one covers both: the lift, and the move kept for the card until it takes its record.
+- **RESET** (`cardEmptyAndReset`): one tap; the card signs, is reset, and is let go; then the swap.
+- **The mint's word on the pieces** (NUT-07, which a holder's taking-off of all of a card needs, *Pieces the mint says are spent,
+  still on a card*) is asked before the tap with no card held (`cardWordAhead`). Where it is not fresh at the tap, nothing is
+  signed: the tap is refused `check-first`, the mint is asked once the card is let go (`e.checking`), and TAP AGAIN goes on.
+- The suites count every request a mint is sent while a call holds a card's link (`tests/flashcard-kit.js`, `heldMint`), and
+  `tests/flashcard-two-tap.js` holds these flows to none, on cards of 2.3, 3.0 and 3.1. A plain WITHDRAW ALL still asks the
+  mint's word with the card held where the screen's is stale (*Limits of the asking*).
 
 ## Used places, freed on the mint's word
 

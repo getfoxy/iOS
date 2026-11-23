@@ -21,7 +21,7 @@
  * holds SIG_ALL as CDK and Nutshell do. Every page ends with its books checked (tests/harness.js), and while a payment
  * waits the books are checked counting it as held.
  */
-const { funded, newCard, settle, history, why, tipIs, mineHeader, MINT, OTHER_WORDS, CHEAP } = require('./flashcard-kit');
+const { funded, newCard, settle, history, why, tipIs, mineHeader, wordFirst, renewTaps, MINT, OTHER_WORDS, CHEAP } = require('./flashcard-kit');
 const { books, booksWrong } = require('./harness');
 
 let failed = 0;
@@ -633,13 +633,13 @@ const booksGood = (name, ...pages) => {
     const date0 = slotDates(card)[0];
     const undo = later(H, date0 * 1000 - 9 * DAY - Date.now());
     const hb = await bal(H);
-    card.tap();
     card.sent.length = 0;
-    const renewed = await H.W.cardRenew(card, { pin: '1234' });
+    // (two taps, M3: all of it off with the card let go, the new pieces made, then written)
+    const renewed = await renewTaps(H.W, card, { pin: '1234' });
     const nowS = Math.floor(H.window.Date.now() / 1000);
     ok(n > 16 && count(card, '24') >= 1 && renewed.sats === 3000 && card.balance() === 3000 && slotDates(card).length === 1
        && Math.abs(slotDates(card)[0] - (nowS + 14 * 86400)) < 600 && (await bal(H)) === hb,
-       'with nine days left, renewed in one tap: every piece off, and on again with one date fourteen days on',
+       'with nine days left, renewed in two taps: every piece off, and on again with one date fourteen days on',
        JSON.stringify({ pieces: n, signatures: count(card, '24'), days: ((slotDates(card)[0] - nowS) / 86400).toFixed(2) }));
     undo();
 
@@ -649,9 +649,13 @@ const booksGood = (name, ...pages) => {
     const d0 = slotDates(cb)[0];
     const u2 = later(Hb, d0 * 1000 - 9 * DAY - Date.now());
     const h0 = await bal(Hb);
+    await wordFirst(Hb.W, cb);
+    cb.tap();
+    await Hb.W.cardRenew(cb, { pin: '1234' });
+    // (the second tap, the write, cut as its first piece is sent)
     cb.tap();
     cb.leaveBefore('30', 1);
-    const cut = await why(Hb.W.cardRenew(cb, { pin: '1234' }));
+    const cut = await why(Hb.W.cardWrite(cb, { pin: '1234' }));
     const owed = Hb.W.cardOwed().filter((r) => r.card === cb.key);
     ok(cut !== 'went through' && cb.balance() === 0 && owed.length > 0 && owed.every((r) => r.kind === 'load') && owed.reduce((s, r) => s + r.sats, 0) === 1000,
        'cut between taking the money off and writing it: the card is empty, and 1,000 is owed to it as a load', JSON.stringify({ cut, owed: owed.map((r) => [r.kind, r.sats]) }));

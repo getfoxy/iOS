@@ -230,6 +230,8 @@ check "flashcard model of software 3.1" 1 node tests/flashcard-model-31.js
 # 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
+check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (2.3)" 1 node tests/flashcard-two-tap.js
+check "flashcard: the same, on cards of 3.0 and 3.1" 1 sh -c 'FOXY_CARD_VERSION=3.0 node tests/flashcard-two-tap.js && FOXY_CARD_VERSION=3.1 node tests/flashcard-two-tap.js'
 check "flashcard commands per tap, 2.3 as before 3.0" 1 node tests/flashcard-counts.js
 check "flashcard: a payment the card may have signed is kept" 1 node tests/flashcard-claims.js
 check "flashcard: only the mint and this phone end an obligation" 1 node tests/flashcard-claims-mint.js

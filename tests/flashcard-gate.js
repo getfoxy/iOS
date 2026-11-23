@@ -174,9 +174,10 @@ const flows = [];
     H.phone.gate = gate;
     H.phone.cardApprovals = [];
     H.nfc = g;
-    // the card leaves just before it is told its new mint: armed by the tap the sheet begins with
+    // the card leaves just before it is told its new mint: armed by the tap the second sheet begins with (the first takes the money off, M3)
     const tap0 = g.tap.bind(g);
-    g.tap = () => { tap0(); g.leaveBefore('32', 1); g.tap = tap0; };
+    let taps = 0;
+    g.tap = () => { tap0(); taps += 1; if (taps === 2) { g.leaveBefore('32', 1); g.tap = tap0; } };
     a.fcMoveRun('1234');
     await until('the card to be asked for again', () => !!lastOver('fc-move-tap') && !(a._fcTaps > 0));
     ok(g.balance() === 0 && /m\.test/.test(g.state.record.mint), 'TRANSFER cut short: the money crossed, and the card was not told its new mint', g.state.record.mint);

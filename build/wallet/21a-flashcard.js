@@ -826,6 +826,13 @@
      * that can be before the money is moved, so a card that cannot be reset is not emptied: the rejections are `cardReset`'s.
      * A failure after the money came off carries `e.withdrew` (the sats now on this phone) and `e.hashes`; the card is then
      * empty and the next tap resets it (`cardReset`). `opts.on` and `opts.progress` are `cardWithdraw`'s. */
+    /* The mint is never asked with the card held (the keeper's rule of 2026-11-21; M3 of the red team's report of 2026-11-22): the card signs
+     * all it holds, the signed pieces are written down here (`foxy.flashcard.taken`, before anything else is asked of the card), the card is
+     * reset in the same tap, and only once it is let go does the mint swap what it signed into this phone. A reset destroys the card's key,
+     * and the signed pieces need it no more: the card's signature is in them. The mint's word on the pieces is asked before the tap
+     * (`cardWordAhead`); with none fresh, nothing is signed and the tap is refused `check-first` (`e.checking`: the mint asked once the card is
+     * let go), and the next tap goes on. A swap the mint has not answered once the card is reset leaves the money on its way in, as any
+     * taking-off's (`swapWaiting` on the result, the rows settled later, `cardSettle`). */
     cardEmptyAndReset: function (link, opts) {
       var o = opts || {};
       // the money comes off first (`cardWithdraw`), and that is a signature: room for it, before the card is read (`cardRoom`)
@@ -834,24 +841,41 @@
       var pin = '';
       if (!(o.pin === undefined || o.pin === null || o.pin === '')) { try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); } }
       var t = cardTalk(link);
-      var withdrew = 0, hash = '', unit = 'sat', also = null;
+      var withdrew = 0, hash = '', unit = 'sat', also = null, later = /** @type {any} */ (null), alsoHash = '';
       var late = function (e) { if (e && typeof e === 'object' && withdrew > 0) { e.withdrew = withdrew; e.unit = unit; e.hash = hash; if (also) e.also = also; } throw e; };
+      // the swaps of what the card signed, with the card let go: whatever the reset did
+      var swapNow = function () {
+        if (!later) return Promise.resolve(null);
+        var run = later;
+        later = null;
+        return cardLetGo(link, {}, false).then(function () { return run(); }).then(function () { return null; }, function (e) {
+          console.warn('[foxy] card: what came off the card for its reset is not swapped yet; it is kept and swapped when the mint answers:', (e && e.message) || e);
+          return e || true;
+        });
+      };
       return cardResetLook(link, t, Object.assign({}, o, { money: true }), pin).then(function (card) {
         if (!(card.info.unspent > 0)) return null;
         // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
-        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, dropUnchecked: o.dropUnchecked, only: o.only || undefined }).then(function (got) {
+        return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, swapLater: true, noHeldAsk: true, readAfter: false,
+                                               dropUnchecked: o.dropUnchecked, only: o.only || undefined }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
           if (got.also) also = got.also;
+          if (got.alsoHash) alsoHash = got.alsoHash;
+          if (got.swapLater) later = got.swapLater;
         });
       }).then(function () {
         return FoxyWallet.cardReset(link, o);
       }).then(function (r) {
         var out = /** @type {any} */ ({ reset: true, key: r.key, withdrew: withdrew, unit: unit, hash: hash });
         if (also) out.also = also;
-        return out;
-      }).then(null, late);
+        if (alsoHash) out.alsoHash = alsoHash;
+        return swapNow().then(function (waiting) { if (waiting) out.swapWaiting = true; return out; });
+      }, function (e) {
+        // not reset: what the card signed is swapped all the same, once it is let go, and the failure says what came off
+        return swapNow().then(function () { return late(e); });
+      });
     },
 
     /* The card's daily limit: the most it signs for in one day, in sats, set to
@@ -924,20 +948,34 @@
         // (not a card of 1.23 that holds both: its money would come off in two units and go back in one)
         if (!(o.tap && !npGiven && sats > 0 && (o.pin || !card.info.pinSet) && card.aboveLimit > 0 && cardIsDeep(card)) || cardBoth(card)) return card;
         var on = function (step) { try { if (typeof o.on === 'function') o.on(step); } catch (e) {} };
-        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: key }).then(function (got) {
-          return cardLook(link, { mine: true, short: true }).then(function (c) { return FoxyWallet.cardPrepare(c, got.amount); });
-        }).then(function () {
-          on('writing');
-          return FoxyWallet.cardWrite(link, o.pin ? { pin: o.pin, progress: o.progress, only: key } : { owner: true, progress: o.progress, only: key });
-        }).then(function (r) {
-          var c = r.card;
-          c.recut = true;
-          /* (2.3: the card says its limit on one payment to its owner's phone alone, and the write's own read is not that, so its
-           * info has none: what is above the limit is weighed against the limit this tap set, as its owner's phone read it before) */
-          var limitNow = (c.info && Number(c.info.tapLimit) > 0) ? c.info : Object.assign({}, c.info, { tapLimit: card.info.tapLimit });
-          c.aboveLimit = cardAboveLimit(Object.assign({}, c, { info: limitNow }));
-          console.log('[foxy] card: its money is cut again under its new limit on one tap, in ' + c.pieces.length + ' pieces');
-          return c;
+        /* The re-cut in two taps, and the card never held while the mint is asked (the keeper's rule of 2026-11-21; M3 of the red team's
+         * report of 2026-11-22): in this tap the card signs all it holds and is let go; with no card held the mint swaps it into this phone and
+         * the pieces cut under the limit are made, owed to the card (`cardPrepare`); the caller's second tap writes them (`cardWrite`, with
+         * the PIN, or the owner's proof on a card with none), as a load's second tap. The card resolved is this one's read, with `recut`
+         * 'owed' and `owed` what waits for that tap. With no fresh word of the mint's on its pieces (`check-first`), the limit stands and
+         * nothing is taken off: the card is resolved with `recut` false and `checking`. Cut short after the money came off: `e.withdrew`,
+         * `e.unit` and `e.stage` 'off' (the money is in this phone), the limit set. */
+        var off = /** @type {any} */ (null);
+        return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, only: key, noHeldAsk: true }).then(function (got) {
+          off = got;
+          var c0 = got.card;
+          if (!c0 || !c0.key) throw cardError('gone', 'The card was taken away.');
+          /* (the limit on one tap the pieces are cut under is the one this tap set, as its owner's phone read it after: 2.3 says it to its
+           * owner's read alone, which the taking-off's own read may not be) */
+          if (!(c0.info && Number(c0.info.tapLimit) > 0)) c0 = Object.assign({}, c0, { info: Object.assign({}, c0.info, { tapLimit: card.info.tapLimit }) });
+          on('making');
+          return cardWhenFree(function () { return FoxyWallet.cardPrepare(c0, got.amount, { only: key }); });
+        }).then(function (made) {
+          card.recut = 'owed';
+          card.made = made;
+          card.owed = FoxyWallet.cardOwed().filter(function (r) { return r.card === key; });
+          card.write = o.pin ? { pin: true } : { owner: true };
+          console.log('[foxy] card: its money is off it, to be cut again under its new limit on one tap at the next tap');
+          return card;
+        }, function (e) {
+          if (e && e.card === 'check-first' && !off) { card.recut = false; card.checking = e.checking; return card; }
+          if (e && typeof e === 'object' && off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit || 'sat'; e.stage = 'off'; e.limitSet = true; if (off.hash) e.hash = off.hash; }
+          throw e;
         });
       });
     },
@@ -1901,6 +1939,13 @@
     // what is left of a TRANSFER cut short, by card: { <key>: { from, to, unit, toUnit, amount, land, stage, at } }
     cardTransfers: function () { return cardTransfers(); },
 
+    /* (Two taps, and the card never held while the mint is asked: the keeper's rule of 2026-11-21, M3 of the red team's report of 2026-11-22.
+     * This call is the first tap: the card signs all it holds and is let go (`cardWithdraw`, as WITHDRAW ALL; taken up again, `opts.resume`,
+     * a read alone), and with no card held the money crosses and the pieces for the card are made at the new mint, owed to it. It resolves
+     * with `write: true` and `stage` 'owed', the phone still at the new mint on `visit`; the second tap is the caller's: `cardWrite` there, with
+     * the PIN or the owner's proof, which tells the card its new mint (SET_CARD, under the keeper's yes kept for the move) and puts the
+     * pieces on. `lands` is then what was made for it, and `left` none. The mint's word on the card's pieces is had before the tap
+     * (`cardWordAhead`); with none fresh the tap signs nothing, `check-first`, and `e.checking`.) */
     /* The tap: `opts.to` the new mint, `opts.pin` the card's PIN (none for a card that has none), `opts.most` the most the fees may
      * come to, as agreed on the confirmation (in the card's unit; a sat or two of rounding over it is let through, and more stops the
      * move with the money in this phone, the note kept: `fee-up`, with `fee`), `opts.only` the card on the screen. This phone is at
@@ -1925,6 +1970,8 @@
         var was = cardTransfers()[key] || {};
         cardTransferPut(key, Object.assign({}, was, { from: from, to: to, unit: unit, toUnit: toUnit, amount: amount, at: was.at || Date.now() }, more));
       };
+      // (the card let go once it is done with: what follows asks the mint, `cardWhenFree`)
+      var letGo = function () { return cardLetGo(link, {}, false); };
       var begin = o.resume ? cardLook(link, { short: true, mine: true }).then(function (c) {
         card = c; key = c.key;
         if (o.only && key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
@@ -1939,7 +1986,7 @@
         // what is still in this phone of it: the note's figure, or less where this phone has spent some since
         amount = Math.min(Math.round(satsOf(note.amount)), FoxyWallet.balanceOf(unit, from));
         return null;
-      }) : FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: o.only, unit: o.unit || undefined }).then(function (got) {
+      }) : FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, only: o.only, unit: o.unit || undefined, noHeldAsk: true }).then(function (got) {
         card = got.card || null;
         key = (card && card.key) || (lastCardRead && lastCardRead.key) || '';
         unit = (got.unit === 'usd') ? 'usd' : 'sat';
@@ -1950,8 +1997,10 @@
         console.log('[foxy] card: TRANSFER: ' + cardSaid(amount, unit) + ' off the card at ' + hostOf(from) + ', on its way to ' + hostOf(to));
         return null;
       });
-      return begin.then(function () {
+      return begin.then(letGo).then(function () {
         if (!card) throw cardError('gone', 'The card was taken away.');
+        return cardWhenFree(function () { return null; });
+      }).then(function () {
         if (stage === 'paid') {
           // at the new mint already: claimed there (`finishMove`) and made into pieces for the card from what landed
           return cardVisit(to).then(function (v) {
@@ -1963,8 +2012,7 @@
             });
           }).then(function (made) { stage = 'owed'; cardTransferPut(key, null); return made; });
         }
-        if (typeof o.on === 'function') { try { o.on('mint'); } catch (e) {} }
-        try { link.say && link.say('Moving to ' + hostOf(to) + '. Keep holding.'); } catch (e2) {}
+        if (typeof o.on === 'function') { try { o.on('checking'); } catch (e) {} }
         return cardTransferPlan(to, amount, toUnit, unit, card, false).then(function (plan) {
           var fee = Math.max(0, amount - (toUnit === unit ? plan.lands : plan.worth));
           if (o.most !== undefined && o.most !== null && fee > Math.round(Number(o.most) || 0) + 2) {
@@ -1982,13 +2030,12 @@
             throw e;
           });
         });
-      }).then(function () {
-        if (typeof o.on === 'function') { try { o.on('writing'); } catch (e) {} }
-        // the card is empty: told its new mint with the owner's proof, then written, under its PIN where it has one
-        return FoxyWallet.cardWrite(link, (o.pin === undefined || o.pin === null || o.pin === '') ? { owner: true, progress: o.progress } : { pin: o.pin, progress: o.progress });
-      }).then(function (r) {
-        console.log('[foxy] card: TRANSFER: the card is at ' + hostOf(to) + ' now and holds ' + cardSaid(r.amount, r.unit));
-        return { card: r.card, unit: unit, toUnit: toUnit, amount: amount, lands: r.amount, left: r.left, visit: visit };
+      }).then(function (made) {
+        // the card is empty, and let go: told its new mint with the owner's proof and written at the second tap, the caller's (`cardWrite`)
+        console.log('[foxy] card: TRANSFER: the money is at ' + hostOf(to) + ', made for the card; the next tap tells it its new mint and puts it on');
+        var owed = FoxyWallet.cardOwed().filter(function (r) { return r.card === key; });
+        return { card: card, unit: unit, toUnit: toUnit, amount: amount, lands: owed.reduce(function (n, r) { return n + (satsOf(r.amount) || 0); }, 0),
+                 made: made, owed: owed, left: 0, visit: visit, stage: 'owed', write: true };
       }).then(null, fail);
     },
 
@@ -2165,62 +2212,123 @@
      * after the other in the same tap, the second said in `also` (in its own unit, never added in) and its entry in `alsoHash`.) */
     cardWithdraw: function (link, opts) {
       var o0 = opts || {};
+      /* (`opts.swapLater` with `opts.hold`: the swaps wait until the caller has let the card go, and are its to run, `swapLater` on the result;
+       * RESET's taking-off, whose reset follows in the same tap. A card that holds both units taken off with `opts.noHeldAsk` has the first
+       * unit's swaps held back the same way until the other is signed for, and they are run here once the card is let go: the mint is never
+       * asked with the card held, M3) */
+      var mine = !!(o0.swapLater && o0.hold);
+      var runLater = function (r) {
+        if (!(r && r.swapLater) || mine) return Promise.resolve(r);
+        var later = r.swapLater;
+        delete r.swapLater;
+        return cardLetGo(link, {}, false).then(function () { return later(); }).then(function () { return r; });
+      };
       // the holder's own: where this phone is the card's owner, the day's limit is lifted, with its proof, for the taking, and put back
       return cardTake(link, Object.assign({ all: !(opts && opts.sats), lift: true }, opts || {}, o0.unit ? { from: o0.unit } : {}), 'from card').then(function (r) {
         if (!(r && r.more)) return r;
-        return cardTake(link, Object.assign({}, o0, { all: true, lift: true, sats: undefined, from: r.more }), 'from card').then(function (r2) {
+        return cardTake(link, Object.assign({}, o0, { all: true, lift: true, sats: undefined, from: r.more }, mine ? {} : { swapLater: undefined }), 'from card').then(function (r2) {
           r.also = [cardGot(r2.unit, r2.amount)];
           r.alsoHash = r2.hash;
           if (r2.card) r.card = r2.card;
-          return r;
+          // (both units' swaps for the caller to run: the second's after the first's)
+          if (mine && r2.swapLater) { var first = r.swapLater, second = r2.swapLater; r.swapLater = function () { return (first ? first() : Promise.resolve()).then(function () { return second(); }); }; }
+          return runLater(r);
         }, function (e) {
           // the first unit is in this phone; the other is still on the card, and the next taking-off takes it
           console.warn('[foxy] card: its ' + balanceWord(r.more) + ' did not come off in the same tap:', (e && e.message) || e);
           r.moreLeft = r.more;
-          return r;
+          return runLater(r);
         });
       }).then(function (r) {
         // the card has been let go once it signed (`opts.hold` keeps it), and is not read again: the next tap shows it as it is
-        if (!(opts && opts.hold)) return r;
+        if (!(opts && opts.hold) || o0.readAfter === false) return r;
         return FoxyWallet.cardLook(link, { mine: true }).then(function (card) { r.card = card; return r; }, function () { return r; });
       });
     },
 
-    /* A card's money given a new date, in one tap: all of it off the card and
-     * on again. The pieces that come back carry a date fourteen days from now, which
-     * is the only way a piece's date changes: it is part of the piece. At a
-     * mint that charges for inputs this costs what a withdrawal and a top-up
-     * cost. A tap cut short between the two leaves the money in this phone
-     * and the pieces for the card owed to it, as with any top-up.
-     * Resolves { sats, left, card } as `cardWrite` does. */
+    /* A card's money given a new date: all of it off the card and on again, in two taps, and the card is never held while the mint is
+     * asked (the keeper's rule of 2026-11-21; M3 of the red team's report of 2026-11-22). The pieces that come back carry a date fourteen
+     * days from now, which is the only way a piece's date changes: it is part of the piece. At a mint that charges for inputs this costs
+     * what a withdrawal and a top-up cost.
+     *
+     * This call is the first tap: the card signs all it holds (`cardWithdraw`, the PIN and the owner's lifted limit, as WITHDRAW ALL) and
+     * is let go; with no card held, the mint swaps what it signed into this phone and the pieces for the card are made (`cardPrepare`),
+     * owed to it. The second tap is the caller's: `cardWrite` with the same PIN, as a load's second tap (NOT ON THE CARD YET until then).
+     * Resolves { hashes, card (as the first tap left it), unit, amount, also, made, owed: <what waits for the second tap>, write: true }.
+     *
+     * The mint's word on the pieces is asked before the tap (`cardWordAhead`); where it is not fresh the tap signs nothing and is refused
+     * `check-first`, the mint asked once the card is let go (`e.checking`), and the next tap goes on. A failure after the money came off
+     * carries `e.withdrew`, `e.unit`, `e.also` and `e.stage` 'off' (the money is in this phone: put it on the card, or leave it), and
+     * `e.hashes` always. */
     cardRenew: function (link, opts) {
       var o = opts || {};
-      var hashes = [];
-      var failed = function (e) { if (e && typeof e === 'object') e.hashes = hashes; throw e; };
-      // the card is held for all of it: it is written to as soon as it is empty
-      // (`o.only`: the card on the screen; another card is refused before its PIN is sent, `cardTake`, and the write is held to it: CRD-C3)
-      return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, hold: true, only: o.only || undefined }).then(function (got) {
+      var hashes = [], off = /** @type {any} */ (null);
+      var failed = function (e) {
+        if (e && typeof e === 'object') {
+          e.hashes = hashes;
+          if (off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit; if (off.also) e.also = off.also; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
+        }
+        throw e;
+      };
+      // (`o.only`: the card on the screen; another card is refused before its PIN is sent, `cardTake`, and the pieces are made for it alone)
+      return FoxyWallet.cardWithdraw(link, { pin: o.pin, on: o.on, progress: o.progress, only: o.only || undefined, noHeldAsk: true }).then(function (got) {
         hashes.push(got.hash);
-        if (typeof o.on === 'function') { try { o.on('writing'); } catch (e) {} }
-        // in the card's own unit: cents for a dollar card
-        /* (a card of 1.23 that held both: each comes off in its own unit, `got.also`, and each goes back on in it, made apart and written in
-         * the one tap) */
-        return cardLook(link).then(function (card) {
-          var again = [{ unit: got.unit || 'sat', amount: got.amount }].concat(Array.isArray(got.also) ? got.also : []).filter(function (x) { return x && x.amount > 0; });
-          if (!card.units) return FoxyWallet.cardPrepare(card, got.amount);
-          // (one currency came off: it goes back on in that one, which is not always the record's)
-          if (again.length < 2) return FoxyWallet.cardPrepare(card, got.amount, { unit: got.unit || 'sat' });
+        if (got.alsoHash) hashes.push(got.alsoHash);
+        off = { amount: got.amount, unit: got.unit || 'sat', also: got.also, card: got.card || null };
+        var card = got.card;
+        if (!card || !card.key) throw cardError('gone', 'The card was taken away.');
+        if (typeof o.on === 'function') { try { o.on('making'); } catch (e) {} }
+        // in the card's own unit: cents for a dollar card; a card of 1.23 that held both: each made apart, in its own unit
+        var again = [{ unit: got.unit || 'sat', amount: got.amount }].concat(Array.isArray(got.also) ? got.also : []).filter(function (x) { return x && x.amount > 0; });
+        if (!again.length) throw cardError('nothing', 'There is nothing on the card to renew.');
+        // made with no card held (the card was let go when it signed, `cardLetGo`)
+        return cardWhenFree(function () {
           return again.reduce(function (chain, x) {
-            return chain.then(function (prev) {
-              return FoxyWallet.cardPrepare(card, x.amount, { unit: x.unit }).then(function (m) { if (prev) hashes.push(prev.hash); return m; });
+            return chain.then(function (list) {
+              var how = (card.units || again.length > 1) ? { unit: x.unit } : {};
+              if (o.only) how.only = o.only;
+              return FoxyWallet.cardPrepare(card, x.amount, how).then(function (m) { if (m && m.hash) hashes.push(m.hash); return list.concat([m]); });
             });
-          }, Promise.resolve(/** @type {any} */ (null)));
+          }, Promise.resolve(/** @type {any[]} */ ([])));
         });
       }).then(function (made) {
-        hashes.push(made.hash);
-        // the limit was put back when the money came off, and what it was signed for then is no more than that day's
-        return FoxyWallet.cardWrite(link, { pin: o.pin, progress: o.progress, only: o.only || undefined });
-      }).then(function (r) { return Object.assign({ hashes: hashes }, r); }, failed);
+        return { hashes: hashes, card: off.card, unit: off.unit, amount: off.amount, also: off.also, made: made, owed: FoxyWallet.cardOwed().filter(function (r) { return r.card === off.card.key; }), write: true };
+      }).then(null, failed);
+    },
+
+    /* Before a holder's taking-off of all of a card (RENEW, RESET, a limit's re-cut): the mint asked about the pieces a card's last read
+     * showed, with no card held, where its word on them is not fresh (`cardCheck`), so the tap that follows is never refused for want of
+     * it (`check-first`). Resolves whether the word is in hand; never rejects, never touches a card. */
+    /* (A read the short way lists no nonces: the pieces this phone has on file for the card and has not seen leave it (`cardRemember`,
+     * `gone`, `spent`) are asked about instead. A piece on it this phone has never seen is not covered, and the tap is refused `check-first`.) */
+    cardWordAhead: function (card) {
+      try {
+        var w = need();
+        if (card && card.key && (card.bare || !(card.pieces || []).some(function (x) { return x && x.nonce; }))) {
+          var row = cardsOnFile()[card.key];
+          var filed = (row && row.pieces && typeof row.pieces === 'object') ? row.pieces : {};
+          var list = Object.keys(filed).filter(function (n) { var x = filed[n]; return x && !x.gone && !x.spent && x.C; })
+            .map(function (n) { var x = filed[n]; return { nonce: n, keyset: x.keyset, amount: x.amount, C: x.C, date: x.date || 0, unit: x.unit }; });
+          card = list.length ? Object.assign({}, card, { bare: false, pieces: list, fromFile: true }) : card;
+        }
+        if (!card || !card.key || card.bare || !card.pieces || !card.pieces.length || !routeOpen()) return Promise.resolve(false);
+        if (canonicalMint(card.record && card.record.mint) !== mintOf(w)) return Promise.resolve(false);
+        var got = cardMintProofs(w, card);
+        var word = cardMintWords[card.key];
+        var secrets = got.proofs.map(function (p) { return String(p.secret); });
+        if (word && Date.now() - word.at < CARD_WORD_FRESH && secrets.every(function (x) { return word.asked[x]; })) return Promise.resolve(true);
+        if (!card.fromFile) return FoxyWallet.cardCheck(card).then(function () { return true; }, function () { return false; });
+        /* (pieces from the file, not a read: only the word is kept, for the tap's own read to be held to; nothing is stamped as the card's
+         * check, which is the screen's, of a read, `cardCheck`) */
+        var asking = onCircuit(w, 'card:' + card.key.slice(-16));
+        return withTimeout(cardWhenFree(function () { return null; }).then(function () { return asking.checkProofsStates(got.proofs); }), 30000, 'the mint\u2019s word on a card\u2019s pieces')
+          .then(function (states) {
+            var spentS = got.proofs.filter(function (pr, i) { var st = (states && states[i]) || {}; return String(st.state || st.State || '').toUpperCase() === 'SPENT'; })
+              .map(function (pr) { return String(pr.secret); });
+            cardMintWordNote(card.key, secrets, spentS);
+            return true;
+          }, function () { return false; });
+      } catch (e) { return Promise.resolve(false); }
     },
 
     /* The mint's word on the pieces a card shows as unspent. A card is a

@@ -9,7 +9,7 @@
  * knew to be on the card, and never twice. The date is passed here by moving
  * the page's clock, which the test mint reads too.
  */
-const { page, funded, newCard, why, history, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { page, funded, newCard, why, history, wordFirst, renewTaps, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, restore } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -135,16 +135,18 @@ function later(c, ms) {
        'half a day before its date another phone will not be paid by it, and nothing is signed');
     /* (2.3: within a day of its date no reader pays with a piece, its own phone included: renewed a day and a half before it, which the
      * renewal's own threshold, ten of the fourteen days, comes long before) */
+    // (the mint's word on its pieces first, with no card held, as the card's screen has it: M3)
+    await wordFirst(H.W, c3);
     c3.tap();
     const ownLate = await why(H.W.cardRenew(c3, { pin: '1234' }));
     ok(ownLate !== 'went through' && c3.balance() === 1024, 'half a day before its date its own phone cannot renew it either, and nothing is signed', ownLate);
     undoH(); undoR();
     const undoH2 = later(H, 12.5 * DAY), undoR2 = later(R, 12.5 * DAY);
-    c3.tap();
-    const renewed = await H.W.cardRenew(c3, { pin: '1234' });
+    // (two taps, M3)
+    const renewed = await renewTaps(H.W, c3, { pin: '1234' });
     const date1 = H.W.cardsList().filter((c) => c.key === c3.key)[0].date;
     ok(renewed.sats === 1024 && renewed.left === 0 && c3.balance() === 1024 && date1 > date0 + 12 * 24 * 3600 && date1 < date0 + 13 * 24 * 3600,
-       'its own phone renews it in one tap: the same 1,024 on the card, dated fourteen days on from the renewal', renewed.sats + ' ' + (date1 - date0));
+       'its own phone renews it in two taps: the same 1,024 on the card, dated fourteen days on from the renewal', renewed.sats + ' ' + (date1 - date0));
     c3.tap();
     const p3 = await R.W.cardPay(c3, { sats: 100, pin: '1234' });
     ok(p3.sats === 100, 'and renewed, it pays');

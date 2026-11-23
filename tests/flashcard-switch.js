@@ -233,7 +233,7 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
     let spec = app.fcMoveSpec();
     const row = (label) => (spec.rows.filter((r) => r.label === label)[0] || {}).value;
     ok(row('FROM') === 'M.TEST' && row('TO') === 'N.TEST' && row('M.TEST FEE') === '₿ 0' && row('LIGHTNING FEE') === 'UP TO ₿ 10' && row('N.TEST FEE') === '₿ 0'
-       && row('ARRIVES ON THE CARD') === 'ABOUT ₿ 1,990' && spec.cta === 'TRANSFER ₿ 2,000' && spec.subtitle === 'Tap your card once. Its money moves to n.test.',
+       && row('ARRIVES ON THE CARD') === 'ABOUT ₿ 1,990' && spec.cta === 'TRANSFER ₿ 2,000' && spec.subtitle === 'Tap your card, then tap it again when asked. Its money moves to n.test.',
        'it says where from and to, the card’s mint’s fee, the Lightning fee and the new mint’s, and about what arrives', spec.rows.map((r) => r.label + ' ' + r.value).join(' / '));
     ok(c.balance() === 2000 && at(U, MINT) === 4000, 'and nothing has moved for the asking');
 
@@ -247,8 +247,8 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
     const st = app.state;
     ok(c.balance() === 1990 && c.state.record.mint === MINT2 && st.paidSays === 'CARD MOVED' && st.paidPlace && st.paidPlace.label === 'NOW AT' && st.paidPlace.to === 'n.test'
        && st.paidPlace.dismiss === 'DONE' && st.recvResolved === true && st.paidAmount === 1990 && st.paidUnit === 'sat' && st.stack.indexOf('flashcard') >= 0,
-       'one tap: the card is at the other mint with 1,990 on it, and the orange success screen says CARD MOVED, NOW AT n.test, DONE (render-snapshots draws it)', JSON.stringify([st.paidSays, st.paidPlace, st.paidAmount]));
-    ok(U.sheet.filter((l) => /^begin/.test(l)).length === sheets + 1 && !app.melting && !stage(U), 'the card was asked for once, and nothing is left over the screen');
+       'two taps: the card is at the other mint with 1,990 on it, and the orange success screen says CARD MOVED, NOW AT n.test, DONE (render-snapshots draws it)', JSON.stringify([st.paidSays, st.paidPlace, st.paidAmount]));
+    ok(U.sheet.filter((l) => /^begin/.test(l)).length === sheets + 2 && !app.melting && !stage(U), 'the card was asked for twice (M3: the mint is never asked while it is held), and nothing is left over the screen');
     ok(at(U, MINT) === 4008 && at(U, MINT2) === 0 && U.W.cardOwed().length === 0, 'the phone’s own 4,000 is untouched; 8 of the fee’s reserve came back to it; nothing is owed', at(U, MINT) + ' / ' + at(U, MINT2));
     await until('the phone to be back at its own mint', () => String(U.W.mintUrl).replace(/\/+$/, '') === MINT);
     const fresh = history(U).filter((e) => before.indexOf(e.hash) < 0);
@@ -269,9 +269,10 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
     app.fcSwitchMint();
     app.fcSwitchPick(MINT);
     await until('the cost back to be known', () => app.state.fcMove && app.state.fcMove.quote);
-    // the card leaves just before it would be told its new mint: armed by the tap the sheet begins with, which clears what was armed before
+    // the card leaves just before it would be told its new mint: armed by the tap the second sheet begins with (the first takes the money off)
     const tap0 = c.tap.bind(c);
-    c.tap = () => { tap0(); c.leaveBefore('32', 1); c.tap = tap0; };
+    let taps = 0;
+    c.tap = () => { tap0(); taps += 1; if (taps === 2) { c.leaveBefore('32', 1); c.tap = tap0; } };
     app.fcMoveSpec().go();
     pad(app).type('1234');
     await until('the card to be asked for again', () => face(app) && face(app).title === 'TAP THE CARD AGAIN');
@@ -395,8 +396,10 @@ const own = (c) => { try { return String(JSON.parse(c.storage.getItem('foxy.cash
       app.fcSwitchMint();
       app.fcSwitchPick(MINT2);
       await until('the cost to be known, once more', () => app.state.fcMove && app.state.fcMove.quote);
+      // (armed by the second sheet's tap: the first takes the money off, M3)
       const tapX = c.tap.bind(c);
-      c.tap = () => { tapX(); c.leaveBefore('32', 1); c.tap = tapX; };
+      let tapsX = 0;
+      c.tap = () => { tapX(); tapsX += 1; if (tapsX === 2) { c.leaveBefore('32', 1); c.tap = tapX; } };
       app.fcMoveSpec().go();
       pad(app).type('1234');
       await until('the card asked for again, once more', () => face(app) && face(app).title === 'TAP THE CARD AGAIN');
