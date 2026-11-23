@@ -467,9 +467,23 @@
     return hexOf(sha256(cardAscii(CD_HANDOFF_LABEL).concat(cardBytesOf(String(cardKey).toLowerCase()), cardBytesOf(cdU32(W)))));
   }
   function cdHandOffBox(cardKey, W) { return cdBox(cdHandOffName(cardKey, W), 0); }
+  /* A piece by more than its nonce: its nonce and its C. Two pieces with one nonce and two Cs are twins (the mint signed the same secret
+   * twice, for whoever read it), and neither is taken for the other (DEP-C2's shape, as the drop-offs keep a shared piece off the card). */
+  function cdPieceId(nonce, C) { return String(nonce || '') + '|' + String(C || '').toLowerCase(); }
+  /* Drop-offs found for a card with every piece that has a twin in another of them (the same nonce, another C) left out: neither is put
+   * on, since the card would take whichever came first and refuse the other as held already. */
+  function cdHandOffNoTwins(drops) {
+    var cOf = /** @type {Object<string, Object<string, boolean>>} */ ({});
+    drops.forEach(function (d) { (d.ids || []).forEach(function (id) { var n = id.split('|')[0]; (cOf[n] = cOf[n] || {})[id] = true; }); });
+    return drops.filter(function (d) {
+      var twin = (d.ids || []).some(function (id) { return Object.keys(cOf[id.split('|')[0]] || {}).length > 1; });
+      if (twin) console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin in another drop-off (the same nonce, another C)');
+      return !twin;
+    });
+  }
   /* A token's pieces as a card's: all of one date D, dated with a refund key or undated with none, each locked to a key. { D, nonces } or null. */
   function cdHandOffParts(ps) {
-    var D = -1, nonces = [];
+    var D = -1, nonces = [], ids = [];
     for (var i = 0; i < ps.length; i++) {
       var parts = cardSecretParts(ps[i] && ps[i].secret);
       if (!parts || !parts.all || !CD_HEX33.test(String(parts.key || '')) || !CD_HEX32.test(String(parts.nonce || ''))) return null;
@@ -478,8 +492,9 @@
       if (D < 0) D = d;
       if (d !== D) return null;
       nonces.push(parts.nonce);
+      ids.push(cdPieceId(parts.nonce, ps[i].C));
     }
-    return ps.length ? { D: D, nonces: nonces } : null;
+    return ps.length ? { D: D, nonces: nonces, ids: ids } : null;
   }
 
   /* ---- the maker's side ---- */
@@ -577,8 +592,9 @@
   // at a read of any card: noted, and its boxes looked in once its sheet is gone (`cdHandOffSoon`)
   function cdHandOffNote(card) {
     if (!CARD_HANDOFF || !card || !card.key || !card.record || !card.record.mint || !card.info) return;
+    // (each piece on the card by its nonce, with its C where the read gave it: `cdHandOffCheck` tells a twin from the piece itself)
     var onCard = {}, sets = {};
-    (card.pieces || []).forEach(function (x) { if (x && x.nonce) onCard[x.nonce] = true; if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
+    (card.pieces || []).forEach(function (x) { if (x && x.nonce) onCard[x.nonce] = x.C ? String(x.C).toLowerCase() : true; if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
     (card.keysets || []).forEach(function (x) { if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
     cdHandSeen[card.key] = { at: Date.now(), onCard: onCard, sets: sets,
       card: { key: card.key, record: { mint: canonicalMint(card.record.mint), unit: card.record.unit || 'sat', refundKey: String(card.record.refundKey || '').toLowerCase() },
@@ -617,6 +633,8 @@
       var had = (cdHandFound[cardKey] && Date.now() - cdHandFound[cardKey].at < CD_HANDOFF_FOUND_MS) ? cdHandFound[cardKey].drops : [];
       var ids = {};
       var all = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return true; });
+      // (a twin between what this look found and what an earlier one did: neither is offered)
+      all = cdHandOffNoTwins(all);
       cdHandFound[cardKey] = { at: Date.now(), drops: all };
       var sums = cdByUnit(all);
       if (all.length) console.log('[foxy] card: ' + cardSaid(sums.amount, sums.unit || 'sat') + ' another phone made for this card is waiting for it; it goes on at its next tap here with the PIN');
@@ -625,7 +643,7 @@
   }
   function cdHandOffCheck(seen, bodies, weeks) {
     var card = seen.card, key = card.key, mint = card.record.mint;
-    var nonceSeen = {}, read = [];
+    var idSeen = {}, read = [];
     bodies.forEach(function (b) {
       var j = null;
       try { j = JSON.parse(b); } catch (e) { j = null; }
@@ -643,12 +661,21 @@
       /* (the card's owner holds its secret c: every secret rebuilt from it for the date, and money locked to anything else is never offered
        * there; any other phone has the card rebuild them at the PIN tap, `cardWriteKeys`, which writes nothing that does not fit) */
       if (!cdHandOffHolderFits(card, j.D, ps)) { console.log('[foxy] card: a drop-off for it was left: not locked to this card'); return; }
-      // (on the card already, or a piece of one read already: once)
+      /* (a piece whose nonce the card holds under another C is a twin of the one on it, not that piece: never put on, DEP-C2's shape) */
+      var onC = function (i) { var c = seen.onCard && seen.onCard[shape.nonces[i]]; return typeof c === 'string' ? c : ''; };
+      if (shape.ids.some(function (id, i) { return !!onC(i) && id !== cdPieceId(shape.nonces[i], onC(i)); })) {
+        console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin on the card (the same nonce, another C)'); return;
+      }
+      // (on the card already, or the same pieces read already in another message: once. A piece read with another C is a twin: below)
       if (shape.nonces.every(function (n) { return seen.onCard && seen.onCard[n]; })) return;
-      if (shape.nonces.some(function (n) { return nonceSeen[n]; })) return;
-      shape.nonces.forEach(function (n) { nonceSeen[n] = true; });
-      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, D: j.D, ps: ps, handoff: true });
+      if (shape.ids.every(function (id) { return idSeen[id]; })) return;
+      shape.ids.forEach(function (id) { idSeen[id] = true; });
+      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, ids: shape.ids, D: j.D, ps: ps, handoff: true });
     });
+    // (pieces two messages hold under one nonce and two Cs, or one message holds some of again: neither offered, each kept once)
+    read = cdHandOffNoTwins(read);
+    var once = /** @type {Object<string, boolean>} */ ({});
+    read = read.filter(function (d) { if (d.ids.some(function (id) { return once[id]; })) return false; d.ids.forEach(function (id) { once[id] = true; }); return true; });
     if (!read.length) return Promise.resolve([]);
     var home = !!wallet && mintOf(wallet) === mint;
     var units = {};
@@ -795,8 +822,13 @@
     if (!f) return;
     var done = {}, landed = {};
     ((wrote && wrote.done) || []).forEach(function (id) { done[id] = true; });
-    ((wrote && wrote.pieces) || []).forEach(function (p) { if (p && p.nonce) landed[p.nonce] = true; });
-    f.drops = f.drops.filter(function (d) { return !(done['pickup-' + d.id] || d.nonces.every(function (n) { return landed[n]; })); });
+    // (a piece landed by its nonce and its C: a twin that went on is not this drop-off's piece)
+    var bare = {};
+    ((wrote && wrote.pieces) || []).forEach(function (p) { if (p && p.nonce) { if (p.C) landed[cdPieceId(p.nonce, p.C)] = true; else bare[p.nonce] = true; } });
+    f.drops = f.drops.filter(function (d) {
+      if (done['pickup-' + d.id]) return false;
+      return !d.nonces.every(function (n, i) { return bare[n] || (d.ids ? !!landed[d.ids[i]] : Object.keys(landed).some(function (k) { return k.split('|')[0] === n; })); });
+    });
   }
 
   var cdPosting = null;
