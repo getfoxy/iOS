@@ -10,6 +10,7 @@
  *   7e315e1a   an owner's write with nothing owed after CLEAR_SPENT says the places it freed
  *   CRD-L3     the currency a card's flow chose is not left for another card shown next
  *   M3 + C3    RENEW, RESET, WITHDRAW ALL and TRANSFER (two taps, build 3 merge): second taps and TAP AGAIN go to the card the flow began on
+ *   review 2   PUT ON CARD under the PIN for money owed to the card on the screen names that card, from every way in
  */
 const { funded, newCard, binaryLoad } = require('./flashcard-kit');
 const ui = require('./flashcard-ui-kit');
@@ -222,6 +223,66 @@ async function run() {
        JSON.stringify(asked.map((k) => k === c.key ? 'that card' : k === other.key ? 'the other' : String(k))));
   }
   await clearCards(); unstub();
+
+  /* ---- PUT ON CARD under the PIN, for money owed to the card on the screen (review of the post-fix follow-ups, 2): every way in
+   * (the card's owed note, TAP CARD on NOT PAID, YOUR CARD HAS MONEY WAITING, HISTORY's row, the history detail's TAP CARD, the
+   * refusals' TAP CARD) names that card (`only`), so the PIN typed for it never goes to another card held up ---- */
+  await open();
+  {
+    const realOwed = H.W.cardOwed, realW2 = H.W.cardWrite, realAsk = a.fcAskPin, realPinFirst = a.fcCardPinFirst;
+    const here = String(H.W.mintUrl || '').replace(/\/+$/, '');
+    const rows = [{ card: c.key, key: c.key, kind: 'load', amount: 100, sats: 100, unit: 'sat', mint: here, out: true }];
+    H.W.cardOwed = () => rows.slice();
+    a.fcCardPinFirst = () => true;
+    let pads = 0;
+    a.fcAskPin = (o, then) => { pads += 1; then('1234'); };
+    const got = [];
+    H.W.cardWrite = (l, o) => { got.push({ only: o && o.only, pin: o && o.pin }); return Promise.reject(Object.assign(new Error('stop'), { card: 'cancelled' })); };
+    a.fcFailed = () => {};
+    const ways = [
+      ['the owed note on the card\'s screen', () => a.fcWriteAsk({})],
+      ['TAP CARD on NOT PAID', () => a.fcOutWrite()],
+      ['YOUR CARD HAS MONEY WAITING', () => { if (a.fcMoneyWaiting && a.fcMoneyWaiting()) ui.card(a).press('TAP CARD'); else a.fcWriteAsk({}); }],
+      ['HISTORY\'s row', () => a.fcHistWrite()],
+    ];
+    for (const [name, go] of ways) {
+      await clearCards();
+      a.setState({ screen: 'flashcard' });
+      got.length = 0; pads = 0;
+      go();
+      await settle(); await settle();
+      ok(pads === 1 && got.length >= 1 && got.every((x) => x.only === c.key && x.pin === '1234'),
+         'PUT ON CARD: ' + name + ' sends the PIN to the card on the screen alone',
+         JSON.stringify(got.map((x) => x.only === c.key ? 'that card' : String(x.only))));
+    }
+    // with another card held up, the wallet refuses it before the PIN goes to it
+    await clearCards();
+    H.W.cardWrite = (l, o) => {
+      H.nfc = other; other.tap();
+      const at = other.sent.length;
+      return realW2(other, o).then(() => { got.push({ e: 'went on', v: verifies(other, at) }); throw Object.assign(new Error('stop'), { card: 'cancelled' }); },
+        (x) => { got.push({ e: (x && (x.card || x.message)), v: verifies(other, at) }); throw Object.assign(new Error('stop'), { card: 'cancelled' }); });
+    };
+    got.length = 0;
+    a.setState({ screen: 'flashcard' });
+    a.fcWriteAsk({});
+    await settle(); await settle(); await settle();
+    ok(got.length >= 1 && got[0].e === 'wrong-card' && got[0].v === 0, 'PUT ON CARD: another card held up is refused wrong-card, and no VERIFY goes to it', JSON.stringify(got));
+    H.nfc = c;
+    // the history detail's TAP CARD names the card its row is owed to, whatever card's screen was up last
+    const hist = require('fs').readFileSync(require('path').join(__dirname, '..', 'build/app/26-render-history-and-contacts.js'), 'utf8');
+    ok(/txCardTap: \(\) => \{ if \(this\.fcWriteAsk\) this\.fcWriteAsk\(tx\.card \? \{ only: tx\.card \} : \{\}\); \}/.test(hist),
+       'PUT ON CARD: the history detail\'s TAP CARD names its row\'s card');
+    got.length = 0;
+    H.W.cardWrite = (l, o) => { got.push({ only: o && o.only }); return Promise.reject(Object.assign(new Error('stop'), { card: 'cancelled' })); };
+    await clearCards();
+    a.setState({ screen: 'history' });
+    a.fcWriteAsk({ only: other.key });
+    await settle(); await settle();
+    ok(got.length >= 1 && got.every((x) => x.only === other.key), 'PUT ON CARD: a card already named is kept, not the screen\'s', JSON.stringify(got.map((x) => x.only === other.key ? 'named' : String(x.only))));
+    H.W.cardOwed = realOwed; H.W.cardWrite = realW2; a.fcAskPin = realAsk; a.fcCardPinFirst = realPinFirst; a.fcFailed = realFailed;
+    await clearCards();
+  }
 
   // ---- CRD-L3: the currency a flow chose stays with its card ----
   await open();
