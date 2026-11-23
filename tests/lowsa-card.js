@@ -220,6 +220,58 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(!/fc\.balance\)/.test(src) && (src.match(/fcSatsHeld\(/g) || []).length === 2, 'the on-chain screens read the card’s sats, never its record’s balance');
   });
 
+  /* ---- CRD-M2 (pinned, not changed): RENEW cuts the card's money again under its limit on one tap, and a card of both goes back on in
+   * each currency. Its re-read is not its owner's, and needs not be: the limit comes from this phone's own file of the card, and the table
+   * is read for a card of both all the same; an owner's read would add its limits write, REFRESH and log to the renew's tap. */
+  await section('m2', 'renew cut under the tap limit', async () => {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true, tapLimit: 300 });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+    card.tap();
+    const r = await H.W.cardRenew(card, { pin: '1234' }).then((x) => x, (e) => ({ refused: (e && e.card) || String(e) }));
+    card.tap();
+    const seen = await H.W.cardLook(card, { mine: true });
+    const most = Math.max(0, ...seen.pieces.map((x) => Number(x.amount) || 0));
+    ok(!r.refused && seen.balance === 2000 && most <= 300, 'renewed: every piece within the 300 sat limit on one tap', JSON.stringify({ refused: r.refused, bal: seen.balance, most }));
+    // a card of both currencies: read as its owner, its table is read, and each currency goes back on in its own
+    const B = await both();
+    B.card.tap();
+    const rb = await B.H.W.cardRenew(B.card, { pin: '1234', price: PRICE }).then((x) => x, (e) => ({ refused: (e && e.card) || String(e) }));
+    B.card.tap();
+    const sb = await B.H.W.cardLook(B.card, { mine: true, price: PRICE });
+    ok(!rb.refused && sb.units && sb.units.sat.balance === 3000 && sb.units.usd.balance === 2000, 'a card of both renewed: 3,000 sats and $20.00 back on, each in its own',
+       JSON.stringify({ refused: rb.refused, sat: sb.units && sb.units.sat.balance, usd: sb.units && sb.units.usd.balance }));
+  });
+
+  /* ---- CRD-M3: back off a card's TRANSFER confirmation is its CANCEL ------------------------------------------------------------- */
+  await section('m3', 'back on the transfer confirmation cancels it', async () => {
+    const m = methods('01-ui-basics.js', ['back() {'], { window: {} });
+    let cancelled = 0;
+    const state = { screen: 'fcMoveConfirm', stack: ['home', 'flashcard'], fcMove: { to: 'https://n.test', busy: false } };
+    Object.assign(m, { state, setState: (x) => Object.assign(state, typeof x === 'function' ? x(state) : x), fcMoveCancel: () => { cancelled += 1; } });
+    m.back();
+    ok(cancelled === 1, 'back on the confirmation is CANCEL: the move let go and the phone home to its mint', String(cancelled));
+    state.fcMove.busy = true;
+    m.back();
+    ok(cancelled === 1 && state.screen === 'flashcard', 'not while it runs: back is back as before', JSON.stringify([cancelled, state.screen]));
+  });
+
+  /* ---- CRD-M4: TRY AGAIN after a TRANSFER that moved nothing opens it again ------------------------------------------------------ */
+  await section('m4', 'transfer TRY AGAIN opens the move again', async () => {
+    const m = methods('26f-flashcard.js', ['fcMoveCut(m, e, pin) {', 'fcMoveOpen(url, again) {', 'fcSwitchPick(url) {']);
+    const state = { screen: 'flashcard', stack: ['home'], fc: { key: 'k', mint: 'https://m.test', unit: 'sat', balance: 2000 }, fcMove: null };
+    let again = null, quoted = 0;
+    Object.assign(m, { state, setState: (x) => Object.assign(state, typeof x === 'function' ? x(state) : x), fcW: () => ({ mintUrl: 'https://m.test' }),
+      fcMoveEnd: () => { state.fcMove = null; }, fcFailed: (e, o) => { again = o && o.again; }, mintNameOf: (u) => u, fcAnyMoney: () => true,
+      fcMoveQuote: () => { quoted += 1; } });
+    m.fcMoveCut({ to: 'https://n.test', from: 'https://m.test' }, { card: 'gone', message: 'The card was taken away.' }, '1234');
+    if (again) again();
+    ok(state.screen === 'fcMoveConfirm' && state.fcMove && state.fcMove.to === 'https://n.test' && quoted === 1 && state.stack.slice(-1)[0] === 'flashcard',
+       'TRY AGAIN opens the TRANSFER confirmation for the same mint, over the card’s screen, and asks its fee', JSON.stringify({ screen: state.screen, to: state.fcMove && state.fcMove.to, quoted, stack: state.stack }));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

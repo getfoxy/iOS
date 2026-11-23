@@ -217,6 +217,10 @@ class Component extends DCLogic {
     /* Back off TRANSFER's confirmation or its keypad: the quote visited the mint it lands at, and the arrow goes home to
      * the saved mint as `trCancel` does (09-melt-paste-switch.js `homeAgain`). Not while it runs. */
     if ((st.screen === 'trConfirm' || (st.screen === 'amount' && st.flow === 'transfer')) && !st.trBusy && this.homeAgain) this.homeAgain();
+    /* Back off a card's TRANSFER confirmation is its CANCEL (26f-flashcard.js `fcMoveCancel`): the quote visited the new mint, and the
+     * phone goes back to the one it was at, the move let go. It stayed on the card's mint with the move set (red team CRD-M3). Not
+     * while it runs. */
+    if (st.screen === 'fcMoveConfirm' && !(st.fcMove && st.fcMove.busy) && this.fcMoveCancel) { this.fcMoveCancel(); return; }
     if (st.screen === 'flashcard' && to !== 'flashcard' && stk.slice(0, -1).indexOf('flashcard') < 0) this._fcCard = null;
     /* Back off a request's offer, the edge swipe's way among them, is the X's way out (24-render-receive-and-send.js,
      * `requestSpec` `close`): the request goes with the offer, and a tap's other phone is told. It stayed in state, and

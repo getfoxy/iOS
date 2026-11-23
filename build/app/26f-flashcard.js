@@ -5996,11 +5996,17 @@
 
   /* A mint tapped on that list. */
   fcSwitchPick(url) {
+    if (!this.state.fcPick) return;
+    this.fcMoveOpen(url, false);
+  }
+
+  /* The TRANSFER confirmation for the mint `url`: in the list's place (`fcSwitchPick`), or over the card's screen (`again`: TRY AGAIN
+   * after a TRANSFER that moved nothing, `fcMoveCut`, whose confirmation had gone; red team CRD-M4). */
+  fcMoveOpen(url, again) {
     const fc = this.state.fc;
     const W = this.fcW();
     const to = String(url || '').replace(/\/+$/, '');
-    if (!this.state.fcPick) return;
-    if (!fc || !W || !to) { this.setState({ fcPick: false }); this.back(); return; }
+    if (!fc || !W || !to) { if (!again) { this.setState({ fcPick: false }); this.back(); } return; }
     this._fcMoveWas = String(W.mintUrl || '').replace(/\/+$/, '');
     if (!this.fcAnyMoney(fc)) {
       // nothing to move: off the list, and the card is told its new mint in one tap, with this phone's proof that it owns it
@@ -6010,11 +6016,10 @@
     }
     const unit = (fc.bal && !(fc.bal[fc.unit] > 0) && fc.bal[fc.unit === 'usd' ? 'sat' : 'usd'] > 0) ? (fc.unit === 'usd' ? 'sat' : 'usd') : fc.unit;
     const have = fc.bal ? fc.bal[unit] : fc.balance;
-    // the confirmation takes the list's place: back from it is the card's own screen
-    this.setState({
-      fcPick: false, screen: 'fcMoveConfirm',
-      fcMove: { from: String(fc.mint || '').replace(/\/+$/, ''), to, unit, have, sats: have, quote: null, fee: null, lands: 0, err: '', busy: false },
-    });
+    // the confirmation takes the list's place: back from it is the card's own screen (over that screen, for TRY AGAIN)
+    const move = { from: String(fc.mint || '').replace(/\/+$/, ''), to, unit, have, sats: have, quote: null, fee: null, lands: 0, err: '', busy: false };
+    if (again) this.setState((p) => ({ fcPick: false, screen: 'fcMoveConfirm', stack: p.stack.concat([p.screen]), fcMove: move }));
+    else this.setState({ fcPick: false, screen: 'fcMoveConfirm', fcMove: move });
     this.fcMoveQuote();
   }
 
@@ -6185,7 +6190,8 @@
     if (!e || !e.stage || e.stage === 'card') {
       end();
       this.fcMoveEnd(null);
-      this.fcFailed(e, { again: () => this.fcMoveGo() });
+      // (the confirmation has gone with the move: TRY AGAIN opens it again, for the same mint, CRD-M4)
+      this.fcFailed(e, { again: () => this.fcMoveOpen(m.to, true) });
       return;
     }
     // made for the card and owed to it at the new mint: the next tap writes it, with the phone still there
