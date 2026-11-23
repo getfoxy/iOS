@@ -315,8 +315,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
      * (the wallet answers 'waiting' with the quoted card), and the same card comes back with the fee; a second press takes it */
     {
       const decide0 = W.cashuIdDecide;
-      W.cashuIdDecide = (key, choice, always) => {
-        decided.push({ key, choice, always });
+      W.cashuIdDecide = (key, choice, always, how) => {
+        decided.push({ key, choice, always, unquoted: !!(how && how.unquoted) });
         return Promise.resolve(decided.length === 2
           ? { state: 'waiting', why: '', view: offer({ key: 'cid:k0' }) }
           : { state: 'taken', why: '' });
@@ -334,6 +334,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       press(root(), 'BRING IT HOME');
       await settle();
       ok(decided.length === 3 && toasts.some((t) => /It came home from/.test(t)), 'pressed again: it comes home', JSON.stringify(decided.slice(1)));
+      /* the wallet is told which card was pressed: one that said the fee is asked first, so another payment's quote at that
+       * mint cannot take it with no fee shown; then the one that showed it */
+      ok(decided[1].unquoted === true && decided[2].unquoted === false, 'the wallet is told whether the card pressed showed the fee', JSON.stringify(decided.slice(1)));
       decided.splice(1);
       W.cashuIdDecide = decide0;
       shutCard();

@@ -11,6 +11,9 @@
  *       a count of their own (`foxy.cid.foreign.unchecked`)
  *   E3  a remembered SEND IT BACK for a payer that did not prove who it is: written down unquoted, and nothing is asked of
  *       that mint or of this phone's own until the receiver answers
+ *   E4  BRING IT HOME on one payment quotes the way home for everything waiting there, and another payment's card, which
+ *       said the fee is asked first, still asks it first: nothing is taken until that card has shown the fee; and the
+ *       app's word for the card it showed (`cashuIdDecide`'s `unquoted`) is kept to
  *
  * Pages on harness.js's fake mints, as tests/cashu-id-choice.js runs them. */
 const H = require('./harness');
@@ -199,6 +202,30 @@ async function run() {
     // a payer that proved who it is is still sent back with no card
     const gotC = await R.W._cashuIdArrived(await pay(C, 260));
     ok(gotC === 'back' && R.offers.length === 1, 'E3: one from a payer that proved who it is is still sent back by itself', gotC);
+  }
+
+  /* ---- E4: each card shows its own fee before anything is taken ---- */
+  console.log('\nE4: BRING IT HOME on one quotes them all; the other card still asks the fee first');
+  {
+    const R = to = await receiver();
+    newHour(R);
+    await R.W._cashuIdArrived(await pay(C, 300));
+    await R.W._cashuIdArrived(await pay(C, 200));
+    const [vA, vB] = R.offers;
+    ok(R.offers.length === 2 && vA.unquoted && vB.unquoted, 'E4: two payments wait, neither quoted');
+    const dA = await R.W.cashuIdDecide(vA.key, 'home', false, { unquoted: true });
+    ok(dA.state === 'waiting' && dA.view && !dA.view.unquoted && dA.view.lands > 0, 'E4: BRING IT HOME on the first: the fee asked, its card shows it', JSON.stringify(dA));
+    const nowB = R.W.cashuIdWaiting().filter((v) => v.key === vB.key)[0] || {};
+    ok(nowB.unquoted === true, 'E4: the second, whose card said the fee is asked first, is still one whose fee was not shown', JSON.stringify(nowB));
+    const b0 = Number(await R.W.balanceSats()) || 0;
+    const dB = await R.W.cashuIdDecide(vB.key, 'home', false, { unquoted: true });
+    ok(dB.state === 'waiting' && dB.view && !dB.view.unquoted && dB.view.lands > 0 && R.said.sign === 0 && pile(R, FORGE) === 0
+      && (Number(await R.W.balanceSats()) || 0) === b0, 'E4: its BRING IT HOME asks the fee and shows it on its own card; nothing is taken', JSON.stringify(dB));
+    // the app's word for the card it showed: one that said the fee is asked first is asked first, whatever the row says
+    const dA2 = await R.W.cashuIdDecide(vA.key, 'home', false, { unquoted: true });
+    ok(dA2.state === 'waiting' && R.said.sign === 0 && pile(R, FORGE) === 0, 'E4: a press from a card that showed no fee asks the fee again, and takes nothing', JSON.stringify(dA2));
+    const dB2 = await R.W.cashuIdDecide(vB.key, 'home', false, { unquoted: false });
+    ok(dB2.state === 'taken' && (Number(await R.W.balanceSats()) || 0) > b0, 'E4: pressed from the card that showed the fee: it comes home', JSON.stringify(dB2));
   }
 
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

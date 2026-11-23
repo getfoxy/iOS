@@ -899,11 +899,17 @@
     if (left.length !== rows.length) save(K.cidOffers, left);
   }
 
-  // the way home, quoted for the whole of what waits at one mint in one unit, written on each of those rows
-  function cidOfferQuoteAll(mint, unit, q) {
+  /* The way home, quoted for the whole of what waits at one mint in one unit, written on each of those rows; one not
+   * quoted yet but for `key`'s stays so (`unquoted`): its own card has not shown the fee, and its BRING IT HOME asks it
+   * first. */
+  function cidOfferQuoteAll(mint, unit, q, key) {
     var rows = cidRowsOf(K.cidOffers);
     var hit = false;
-    rows.forEach(function (r) { if (r.mint === mint && (unitOf(r.unit) || 'sat') === unit) { r.q = q; hit = true; } });
+    rows.forEach(function (r) {
+      if (r.mint !== mint || (unitOf(r.unit) || 'sat') !== unit) return;
+      r.q = r.key !== key && r.q && r.q.unquoted ? Object.assign({}, q, { unquoted: true }) : q;
+      hit = true;
+    });
     if (hit) save(K.cidOffers, rows);
   }
 
@@ -1490,8 +1496,10 @@
         return 'waiting';
       });
     }
-    // BRING IT HOME on one never quoted asks the way home first, and the card shows its fee before anything is taken
-    var unquoted = decided === 'home' && cidOfferRows().some(function (r) { return r.key === d.at && r.q && r.q.unquoted; });
+    /* BRING IT HOME on one never quoted asks the way home first, and the card shows its fee before anything is taken: as
+     * its row says, or as the card pressed said (`o.unquoted`, the view the app showed), whatever another's quote wrote. */
+    var unquoted = decided === 'home' && (o.unquoted === true
+      || cidOfferRows().some(function (r) { return r.key === d.at && r.q && r.q.unquoted; }));
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('it is at a mint this phone does not use, and cannot be looked at now (the relays still hold it)'));
     if (!decided && cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
     if (!d.loaded) {
@@ -1546,7 +1554,7 @@
         var kept = false;
         try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
         if (!kept) return refuse('it could not be written down to wait for its receiver');
-        cidOfferQuoteAll(mint, unit, q);
+        cidOfferQuoteAll(mint, unit, q, d.at);
         console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ', a mint this phone does not use, waits'
           + (q.lands > 0 ? ' for its receiver to choose' : ' (' + q.why + ')'));
         cidHistoryChanged();
@@ -1809,7 +1817,7 @@
    * delivery `key`, remembered for its mint with `always`. One at a time, with
    * the deliveries (`cidArrived`). Resolves { state, why }: the states of
    * `cidArriveOne`, and 'gone' for one no longer waiting. Never rejects. */
-  function cidDecide(key, choice, always) {
+  function cidDecide(key, choice, always, how) {
     var run = cidArriving.then(function () {
       var row = cidOfferRows().filter(function (r) { return r.key === key; })[0];
       if (!row) return { state: 'gone', why: 'That payment is no longer waiting.' };
@@ -1820,6 +1828,8 @@
       if (!wallet || !routeOpen()) return { state: 'later', why: 'This needs a connection. It waits until there is one.' };
       if (always) cidChoiceSet(row.mint, choice);
       var o = /** @type {any} */ ({ choice: choice });
+      // the card pressed showed no fee: BRING IT HOME asks it first, whatever the row says now
+      if (choice === 'home' && how && how.unquoted === true) o.unquoted = true;
       return cidArriveOne(row.body, o).then(function (state) {
         cidHistoryChanged();
         var still = cidOfferRows().filter(function (r) { return r.key === key; })[0];

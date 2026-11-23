@@ -611,7 +611,8 @@
     const who = v.name || 'them';
     this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
       : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
-    Promise.resolve(W.cashuIdDecide(v.key, choice, always)).then((r) => {
+    // a card that showed no fee says so, and BRING IT HOME asks the fee first whatever another payment's quote wrote
+    Promise.resolve(W.cashuIdDecide(v.key, choice, always, { unquoted: choice === 'home' && !!v.unquoted })).then((r) => {
       this.hideMelt();
       if (this.refreshBalance) this.refreshBalance();
       this.loadHistory();

@@ -177,8 +177,11 @@
     cashuIdWaiting: function () { return cidOfferRows().map(cidOfferView); },
 
     /* The card's answer for waiting delivery `key`: 'home' (BRING IT HOME), 'keep' (KEEP IT THERE) or 'back' (SEND IT
-     * BACK), remembered for its mint with `always`. Resolves { state, why, view } (`cidDecide`); never rejects. */
-    cashuIdDecide: function (key, choice, always) { return cidDecide(String(key || ''), String(choice || ''), !!always); },
+     * BACK), remembered for its mint with `always`; `how.unquoted`: the card pressed showed no fee, so BRING IT HOME asks it
+     * first. Resolves { state, why, view } (`cidDecide`); never rejects. */
+    cashuIdDecide: function (key, choice, always, how) {
+      return cidDecide(String(key || ''), String(choice || ''), !!always, { unquoted: !!(how && how.unquoted === true) });
+    },
 
     /* The answers remembered by the card's tick, by host: [{ host, choice }]. `cashuIdChoiceClear(host)` forgets one, and
      * with no host every one: the next payment at that mint asks again. */
