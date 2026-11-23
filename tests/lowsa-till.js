@@ -479,6 +479,8 @@ test('POS-M5', () => {
   const cashier = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
   const c = cashier.tillHistory({ s: { till: { since: now - 1000 }, history: [{ label: 'TODAY', items: [row({ till: true, tillStranded: true })] }] }, sc: {} });
   ok(/NOT SENT · KEPT FOR THE KEEPER/.test(JSON.stringify(c)) && !/SENDING…/.test(JSON.stringify(c)), 'POS-M5 a cashier’s stranded row says it was not sent and is kept, not SENDING…');
+  const cRow = (((c.groups || c.history || [])[0] || {}).items || [])[0] || JSON.parse((JSON.stringify(c).match(/\{"name"[^{}]*\}/) || ['{}'])[0]);
+  ok(cRow.tileBg === 'var(--btc-ink)' && cRow.stroke === 'var(--btc-ink)', 'POS-M5 and its tile is amber, as a row still waiting, not green', JSON.stringify({ tile: cRow.tileBg, stroke: cRow.stroke }));
 });
 
 /* ---- POS-M7 part 2: no SET DEFAULT in a till's NETWORK sheet ------------------------------------------------------- */

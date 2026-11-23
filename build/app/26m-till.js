@@ -1092,6 +1092,8 @@
         const tipOut = t.dir === 'out';
         // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
         const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
+        // and, not sent and held here for the keeper, amber as a row still waiting is, not green as one done (POS-M5)
+        const held = cashier && !t.tillSent && !!t.tillStranded;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
         const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
@@ -1112,8 +1114,8 @@
           name: ((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'Received',
           initial: String(((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
-          tileBg: waiting ? amber : ok,
-          stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',
+          tileBg: waiting || held ? amber : ok,
+          stroke: waiting || held ? amber : 'rgba(var(--ok-rgb),.7)',
           amtColor: 'var(--ok-ink)',
           amtText: '+' + (t.unit ? this.unitMoney(t.amount, t.unit)
             : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
@@ -1121,7 +1123,7 @@
           balText: '',
           line2: rail || (t.time + where(t) + (tipWords ? ' · ' + tipWords : '')),
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
-          line2Color: rail ? (waiting ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
+          line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
           line2Weight: rail ? '600' : '500',
           open: () => {},
         };

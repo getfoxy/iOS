@@ -172,7 +172,8 @@
         try { j = JSON.parse(r.body); } catch (e) { j = null; }
         if (j && at(j.mint)) add('A payment from a cashier there is not taken yet.');
       });
-      tillOutboxRows().forEach(function (r) { if (tillUnsent(r) && at(r.mint)) add('A payment taken at the till there has not reached its keeper yet.'); });
+      // (and one past its week, not sent and held here for the keeper: `stranded`, POS-M5)
+      tillOutboxRows().forEach(function (r) { if ((tillUnsent(r) || (r.stranded && !r.sentAt)) && at(r.mint)) add('A payment taken at the till there has not reached its keeper yet.'); });
       tipJobRows().forEach(function (r) { if (r.state === 'due' && at(r.mint)) add('A tip from there is not sent yet.'); });
       var cashier = tillCashierRaw();
       if (cashier && cashier.pass && (at(cashier.pass.mint) || (cashier.pass.mints || []).some(at))) add('A cashier\u2019s till is open at it.');
