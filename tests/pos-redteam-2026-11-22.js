@@ -236,6 +236,23 @@ async function tap() {
       'TAP-C2 some of the pieces of a token swapped in online, shown offline: refused, known piece by piece',
       JSON.stringify({ pieces: info.proofs.length, online: r1.sats || r1.why, offline: r2.took || r2.why }));
   }
+  // ---- TAP-C2 (b): a part past the 64th piece of a token of 70 -------------------------------------------------
+  {
+    const { payer, rx, S, pub, rowId, row } = await asking(0);
+    // seventy pieces of 1 sat, locked to the request's key
+    const one = [];
+    for (let i = 0; i < 70; i++) one.push(rx.W.tokenInfo((await payer.W.sendToken(1, { unit: 'sat', lockTo: pub })).token).proofs[0]);
+    const all70 = rx.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: one });
+    const r1 = await rx.W.receiveToken(all70).then((x) => x, (e) => ({ why: e.message }));
+    await settle(300);
+    putRow(S, rowId, row);
+    goOffline(rx.W);
+    const part = rx.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: [one[64], one[65], one[66]] });
+    const r2 = await rx.W.receiveToken(part).then((x) => ({ took: x.sats }), (e) => ({ why: e.message }));
+    ok(r1.sats === 70 && !r2.took && /already been paid this ecash/.test(String(r2.why || '')),
+      'TAP-C2 a token of 70 pieces taken online, three of its pieces from the 65th on shown offline: refused',
+      JSON.stringify({ online: r1.sats || r1.why, offline: r2.took || r2.why }));
+  }
   // ---- TAP-C2: offline, no less than the request asked -----------------------------------------------------
   {
     const { payer, rx, pub } = await asking(100);

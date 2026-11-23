@@ -2243,7 +2243,7 @@
         seen[pr.secret] = true;
         return true;
       });
-      if (!list.length || list.length > 500 || lockedProofs(list).length) return false;
+      if (!list.length || list.length > PAYMENT_PROOFS_MAX || lockedProofs(list).length) return false;
       if (dleqAudit(wallet, list).invalid) return false;
       /* In the unit it came in, by its pieces as well as its label: a refund
        * of dollars goes back as dollars, by the dollar wallet, and a label
@@ -3075,7 +3075,7 @@
     if (kw && wrongUnitPieces(proofs.filter(function (x) { return x && typeof x === 'object'; }), mint, paidIn, kw).length) {
       throw paymentRefused(422, notPaidIn);
     }
-    if (!proofs.length || proofs.length > 500) throw paymentRefused(422, 'That payment holds no usable proofs.');
+    if (!proofs.length || proofs.length > PAYMENT_PROOFS_MAX) throw paymentRefused(422, 'That payment holds no usable proofs.');
     // each piece once, or the sum below counts ecash that is not there (`repeatedProof`)
     if (repeatedProof(proofs)) throw refundable(paymentRefused(422, 'That payment names the same ecash more than once.'));
     var amount = 0;

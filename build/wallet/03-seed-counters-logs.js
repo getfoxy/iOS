@@ -2690,6 +2690,12 @@
    * it was itself: the fingerprint of what it took, the amount and when.
    * No secret is kept (`piecesFingerprint`). Two hundred, thirty days. */
   var TAKEN_KEEP_MS = 30 * 24 * 3600 * 1000;
+  /* The most pieces a payment to this phone may hold (`readPayment`, a refund's `checkRefund`): every piece of one is
+   * noted. */
+  var PAYMENT_PROOFS_MAX = 500;
+  /* And the most piece fingerprints the whole list keeps, newest first (about 17 bytes each, so some 85 KB at most beside
+   * the 200 whole-token rows): past it the oldest rows keep their whole fingerprint and lose their pieces'. */
+  var TAKEN_PIECES_MAX = 5000;
   function takenList() {
     var l = load(K.taken, []);
     var now = Date.now();
@@ -2702,10 +2708,18 @@
     if (!f || !(Array.isArray(list) && list.length)) return;
     var l = takenList().filter(function (r) { return r.f !== f; });
     /* and each piece's own (`p`), so a part of what was taken is known as well (`takenAnyBefore`) */
-    var each = list.slice(0, 64).map(function (pr) { return piecesFingerprint([pr]); }).filter(Boolean);
+    // (every piece, up to the most a payment may hold: a replay's pieces past the 64th were not known, red team 2026-11-22)
+    var each = list.slice(0, PAYMENT_PROOFS_MAX).map(function (pr) { return piecesFingerprint([pr]); }).filter(Boolean);
     l.push({ f: f, at: Date.now(), sats: Math.max(0, Math.round(Number(sats) || 0)), p: each });
-    // `save`, and a refusal ignored: the money is in the pile either way, and this is only for the wording of a card
-    save(K.taken, l.slice(-200));
+    l = l.slice(-200);
+    var room = TAKEN_PIECES_MAX;
+    for (var i = l.length - 1; i >= 0; i--) {
+      var n = Array.isArray(l[i].p) ? l[i].p.length : 0;
+      if (n > room) { l[i] = Object.assign({}, l[i], { p: [] }); n = 0; }
+      room -= n;
+    }
+    // `save`, and a refusal ignored: the money is in the pile either way (the store full, only a replay with no route is not caught)
+    save(K.taken, l);
   }
   function takenBefore(list) {
     if (!(Array.isArray(list) && list.length)) return null;
