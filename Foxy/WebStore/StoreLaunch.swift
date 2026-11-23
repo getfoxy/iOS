@@ -465,8 +465,11 @@ final class StoreLaunch {
         let onchainGiven = oldOnchainGiven
         let leftovers = leftoverWrite
         let opened = Self.newFileOpened
+        let box = inFlight
         Self.openQueue.async {
             was?.close()
+            // given up before anything was set aside or made (the phone locked, a second launch begun): nothing more (STR-H15)
+            if box.isGiven { return }
             var said = ""
             if setAside {
                 do { said = "the store there is kept as " + (try NativeStore.setAside(folder: folder)).lastPathComponent }
@@ -522,6 +525,11 @@ final class StoreLaunch {
             }
             DispatchQueue.main.async {
                 if !said.isEmpty { log(said) }
+                guard !box.isGiven else {
+                    // given up while the file was made: closed where every open is, never left holding its lock (STR-H15)
+                    if let s = made { Self.openQueue.async { s.close() } }
+                    return
+                }
                 guard let s = made else {
                     log("a new file could not be made (\(why)); the page is not started")
                     done(.stop(Self.stopWords("cannotOpen")))
@@ -834,7 +842,10 @@ final class StoreLaunch {
     private func writeLeftovers(_ rounds: [String], print: String?, carried: String?, asked: String?, onchain: String?, _ then: @escaping (Bool) -> Void) {
         guard let s = store else { then(false); return }
         let log = self.log
+        let box = inFlight
         Self.openQueue.async {
+            // given up meanwhile: the store is closed after this on the same queue, and nothing is written to it (STR-H15)
+            if box.isGiven { return }
             var ok = false
             do {
                 var changes: [NativeStore.Change] = []
@@ -856,7 +867,10 @@ final class StoreLaunch {
             } catch {
                 DispatchQueue.main.async { log("what the previous version left could not be written to the file (\(error))") }
             }
-            DispatchQueue.main.async { then(ok) }
+            DispatchQueue.main.async {
+                guard !box.isGiven else { return }
+                then(ok)
+            }
         }
     }
 

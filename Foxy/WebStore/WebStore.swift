@@ -566,11 +566,32 @@ enum WebStore {
     }
 
     /// Off the main queue: what the old stores hold. Nothing is written beside them; the copies go when it is done.
+    ///
+    /// Each look reads in a folder of its own inside `setup.scratch`, and removes only that: two looks at once (a second
+    /// CHECK while the first still reads) used to share one folder, and each emptied it under the other's copies
+    /// (STR-H15). A folder a look left (the app killed mid-read) goes at a later look, once it is `scratchStale` old.
     static func look(_ setup: Setup, now: Date = Date()) -> Old {
-        try? FileManager.default.removeItem(at: setup.scratch)
-        defer { try? FileManager.default.removeItem(at: setup.scratch) }
-        let found = scan(webKit: setup.webKit, scratch: setup.scratch)
-        return look(found, taken: taken(setup.defaults), scratch: setup.scratch, now: now)
+        let mine = setup.scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        sweepScratch(setup.scratch, now: now)
+        defer { try? FileManager.default.removeItem(at: mine) }
+        let found = scan(webKit: setup.webKit, scratch: mine)
+        return look(found, taken: taken(setup.defaults), scratch: mine, now: now)
+    }
+
+    /// How old a look's folder is before another look takes it for one a killed app left: far longer than a look takes.
+    static let scratchStale: TimeInterval = 600
+
+    /// The folders in `scratch` older than `scratchStale`, removed; any other file there too (an older build's copies,
+    /// made straight in it).
+    static func sweepScratch(_ scratch: URL, now: Date = Date()) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(at: scratch, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]) else { return }
+        for url in names {
+            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+            let isLook = values?.isDirectory == true && UUID(uuidString: url.lastPathComponent) != nil
+            if isLook, let at = values?.contentModificationDate, now.timeIntervalSince(at) < scratchStale { continue }
+            try? fm.removeItem(at: url)
+        }
     }
 
     // MARK: What a new file carries

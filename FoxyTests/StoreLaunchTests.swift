@@ -239,6 +239,45 @@ final class StoreLaunchTests: XCTestCase {
         XCTAssertTrue(NativeStore.setAsideFiles(folder: folder).isEmpty)
     }
 
+    /// STR-H15: a launch given up while its new file was still to be made makes nothing and decides nothing: the file is
+    /// neither made nor left open holding its lock.
+    func testALaunchGivenUpBeforeItsNewFileIsMadeMakesNothing() throws {
+        let l = StoreLaunch(folder: folder, defaults: defaults)
+        l.unlocked = { true }
+        let opened = expectation(description: "opened")
+        l.begin()
+        l.whenOpened { opened.fulfill() }
+        wait(for: [opened], timeout: 20)
+        let old = WebStore.look(WebStore.Setup(webKit: webKit, scratch: temp.appendingPathComponent("scratch"), defaults: defaults))
+        // the open's queue held, so the making is queued behind it
+        let hold = DispatchSemaphore(value: 0)
+        StoreLaunch.openQueue.async { hold.wait() }
+        var decided = false
+        l.decide(old: old, evaluate: { _ in }) { _ in decided = true }
+        l.abandon()
+        hold.signal()
+        drainOpens()
+        drainOpens()
+        XCTAssertFalse(decided, "nothing decided for a launch given up")
+        XCTAssertFalse(NativeStore.exists(in: folder), "and no file made")
+    }
+
+    /// STR-H15: each look reads in a folder of its own; a later look takes only a folder a killed app left long ago.
+    func testALookLeavesAnotherLooksCopiesAlone() throws {
+        let scratch = temp.appendingPathComponent("scratch", isDirectory: true)
+        let busy = scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let left = scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        for d in [busy, left] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        try Data("x".utf8).write(to: busy.appendingPathComponent("copy"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3600)], ofItemAtPath: left.path)
+        try Data("x".utf8).write(to: scratch.appendingPathComponent("older-build-copy.sqlite3"))
+        _ = WebStore.look(WebStore.Setup(webKit: webKit, scratch: scratch, defaults: defaults))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: busy.appendingPathComponent("copy").path), "a look still reading keeps its copies")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: left.path), "one a killed app left an hour ago goes")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: scratch.appendingPathComponent("older-build-copy.sqlite3").path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: scratch.path), [busy.lastPathComponent], "and the look's own folder is gone")
+    }
+
     /// The new file carries the seed's tag from its making, in the same transaction as its stage: never a file the
     /// truth for a moment with no tag.
     func testANewFileIsTaggedAtItsMaking() throws {
