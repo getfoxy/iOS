@@ -35238,8 +35238,29 @@ class Component extends DCLogic {
     if (!plan || !pick) { this.toast('Foxy is still asking the mint for the fee.', true); return; }
     // a quote for another address or amount than the one on screen is asked again, never paid (`ocPlanFits`)
     if (this.ocPlanFits && !this.ocPlanFits(plan)) { this.setState({ ocPlan: null, ocFee: null }); this.toast('The amount or the address changed. Nothing was paid.', true); this.ocQuote(); return; }
-    // this one already handed to the mint: it is followed, and not paid twice
-    if (s.ocBusy || (W.onchainSending && W.onchainSending().some(r => r && r.quote === plan.id))) { this.showPayPending(); return; }
+    // this one already handed to the mint (here or at another mint, `onchainOpen`): it is followed, and not paid twice (ONC-X1)
+    let onFile = false;
+    try { onFile = !!(W.onchainOpen ? W.onchainOpen(plan.id) : (W.onchainSending && W.onchainSending().some(r => r && r.quote === plan.id))); } catch (eF) { onFile = false; }
+    if (s.ocBusy || onFile) {
+      this.setState({ ocPlan: null, ocFee: null, ocTo: '', ocSats: 0 });
+      this.showPayPending();
+      return;
+    }
+    // (nor while a new quote is being asked for: NEXT pays the one that lands)
+    if (s.ocQuoting) { this.toast('Foxy is still asking the mint for the fee.', true); return; }
+    /* A payout to this address still going through: asked first, on the same two-button card as from this phone (`ocPay`),
+     * before the card is read. GO AHEAD reads it, for this quote. */
+    const again = this._ocPayAgain === plan;
+    this._ocPayAgain = null;
+    if (!again && this.ocSameAddressOut && this.ocSameAddressOut(plan).length) {
+      this.blockedCard('ocTwice', {
+        tone: 'warn', title: 'PAYMENT PENDING',
+        reason: 'A payment to this address is still going through. Pay it again?',
+        retry: 'GO AHEAD', go: () => { if (this.state.ocPlan === plan) { this._ocPayAgain = plan; this.fcOcNext(); } },
+        shut: { label: 'CANCEL', pill: true, tap: () => {} },
+      });
+      return;
+    }
     const total = W.cardOutTotal ? W.cardOutTotal(plan.sats, pick.fee) : plan.sats + pick.fee;
     if (total > this.fcHeld(fc, 'sat')) { this.fcFailed({ card: 'not-enough', balance: this.fcHeld(fc, 'sat') }, { taken: true }); return; }
     const send = { to: plan.address, key: fc.key, onchain: { plan, fee: pick.index } };
@@ -35290,6 +35311,8 @@ class Component extends DCLogic {
         this.setState({ ocBusy: false });
         if (this.fcOutStillHeld(o)) { this.fcOutBack(o, e); return; }
         o.done = true;
+        // with the mint, its answer lost: the plan goes with it, so nothing on screen can pay that quote again (ONC-X1)
+        this.setState({ ocPlan: null, ocFee: null, ocTo: '', ocSats: 0 });
         this.refreshBalance();
         this.loadHistory();
         this.onchainWatchLater();
