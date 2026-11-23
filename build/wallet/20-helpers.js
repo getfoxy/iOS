@@ -460,6 +460,19 @@
       var kept = {};
       Object.keys(keep).forEach(function (h) { kept[h] = true; });
       if (last && last.hash) kept[last.hash] = true;
+      /* And a payment taken with no route and not yet swapped in (`unclaimed`): its row is finished when it is, and the
+       * books count it as arriving by that row. Gone, the books were off by it (red team 2026-11-22, POS-M8). So is a sale
+       * whose tip is still to be sent: the tip's job marks that row when it is sent or given up. */
+      try {
+        var waiting = unclaimed() || {};
+        Object.keys(waiting).forEach(function (id) {
+          kept['req-' + id] = true;
+          if (waiting[id] && typeof waiting[id].hash === 'string' && waiting[id].hash) kept[waiting[id].hash] = true;
+        });
+      } catch (eU) {}
+      try {
+        (load(K.tillTipJobs, []) || []).forEach(function (j) { if (j && j.state === 'due' && j.sale) kept[String(j.sale)] = true; });
+      } catch (eJ) {}
       var rows = (load(K.log, []) || []).filter(function (e) { return e && e.hash && kept[e.hash]; });
       /* What is left beside them is one row per mint and unit: the balance carried forward. The history screen audits
        * the balance back to nothing (`histAudit`), and a list that starts after the money arrived would say DOES NOT ADD
@@ -737,7 +750,8 @@
           if (!r) return;
           if (lc(r.bolt11) && lc(r.bolt11) === plain.toLowerCase()) { hit(r); return; }
           if (!ph) return;
-          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph)) hit(r);
+          // (and a till keeper's row of a sale its cashier says this invoice paid, `saleHash`: POS-M10)
+          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph) || lc(r.saleHash) === ph) hit(r);
         });
         return out;
       }
@@ -747,9 +761,9 @@
         var ofHex = hashed(hex);
         rows.forEach(function (r) {
           if (!r) return;
-          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage);
+          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage), sale = lc(r.saleHash);
           var m = tags[r.hash] || {};
-          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex))
+          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex)) || (sale && (sale === hex || sale === ofHex))
               || (pre && (pre === hex || hashed(pre) === hex)) || lc(m.txid).replace(/:\d+$/, '') === hex || lc(r.hash) === hex) hit(r);
         });
         return out;
@@ -1037,6 +1051,10 @@
               return '';
             }
             n = tillPriced.sats;
+            /* Its tip, typed in dollars as the sale was (`o.tillTipCents`): the same part of the sats asked. It was
+             * dropped, and the whole tip stayed with the keeper (red team 2026-11-22, POS-H9). */
+            var tipCents = Math.round(Number(o.tillTipCents) || 0);
+            if (tipCents > 0 && !(Number(o.tillTip) > 0)) o = Object.assign({}, o, { tillTip: Math.floor(n * Math.min(tipCents, Number(o.usd)) / Number(o.usd)) });
           }
           /* Locked to a key of this request's own, the code's key moved by a nonce (08d-till.js `tillSaleKey`), never to
            * the code's key itself: a payment to it is good at this request alone, on this till alone. */

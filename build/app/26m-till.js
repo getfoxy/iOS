@@ -7,7 +7,7 @@
    * the default of the mints the till takes, `unit` what it takes: 'sat', 'usd' or 'both', and `main` the one its QR invoice is
    * made in and a payment from a mint it does not take lands in), which the app does not save:
    *
-   *   keeper   the phone whose money it is. It opens the till from SETTINGS > POINT OF SALE behind the lock it already has
+   *   keeper   the phone whose money it is. It opens the till from MENU > TOOLS > POINT OF SALE behind the lock it already has
    *            (Face ID or the PIN), and closes it behind the same lock, so a phone handed across a counter cannot be
    *            walked out of the till. It receives into its own wallet as ever. A relaunch ends it: the lock, then home.
    *   cashier  another Foxy, which scanned the keeper's CASHIER CODE. Every payment it takes is locked to the keeper's key
@@ -592,7 +592,10 @@
       });
       return false;
     }
-    const host = String(pass.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    /* Every mint the code takes, the default first: the cashier works at each of them, and named only the first the others were
+     * news to them (red team 2026-11-22, POS-H14). */
+    const hostOf = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
+    const host = (Array.isArray(pass.mints) && pass.mints.length ? pass.mints : [pass.mint]).map(hostOf).filter(Boolean).join(', ');
     this.blockedCard('tillJoin', {
       tone: 'ask', title: 'WORK THE TILL?',
       reason: host + '\nMoney you take is locked to the keeper and sent to them. This phone never holds it.'
@@ -612,9 +615,11 @@
     if (!W || !W.tillJoin) { this.toast('This Foxy cannot work a till.', true); return; }
     // a payment or a claim under way finishes at the mint it started on (`refuseSwitchWhileBusy`)
     if (!this.onMint(pass.mint) && this.refuseSwitchWhileBusy && this.refuseSwitchWhileBusy()) return;
-    /* Working the till puts the keeper's mint on this phone's list: where it is new here, past this phone's own lock first
-     * (09-melt-paste-switch.js `mintGate`). Given up, nothing is joined. */
-    if (!passed && this.mintGate) { this.mintGate(pass.mint, () => this.tillJoinGo(pass, true), 'To work a till at a new mint.'); return; }
+    /* Working the till takes the phone to the keeper's mint: where it is new here, past this phone's own lock first
+     * (09-melt-paste-switch.js `mintGate`). Given up, nothing is joined. Not chosen as one of this phone's own mints
+     * (`choose: false`): the till's connect is a visit, and the cashier's own upkeep never runs at the keeper's mint
+     * (red team 2026-11-22, POS-H15). */
+    if (!passed && this.mintGate) { this.mintGate(pass.mint, () => this.tillJoinGo(pass, true), 'To work a till at a new mint.', { choose: false }); return; }
     let cancelled = false;
     this.stageScreen('tillJoin', {
       art: '', title: 'CONNECTING', body: String(pass.mint || '').replace(/^https?:\/\//, '').replace(/\/+$/, ''),
@@ -723,6 +728,9 @@
       };
       if (this.onMint(pass.mint)) return enter();
       return Promise.resolve(W.tillJoin ? W.tillJoin(pass) : null).then(enter, (e) => {
+        /* Asked again on the next return to the foreground (`tillWake`): the wallet still works the code, and until the
+         * phone is back in its till its money coming home went to the keeper's mint (red team 2026-11-22, POS-H15). */
+        this._tillResumed = false;
         console.warn('[foxy] till: could not get back to the keeper\u2019s mint:', (e && e.message) || e);
         return false;
       });
@@ -736,6 +744,12 @@
   tillWake() {
     const W = window.FoxyWallet;
     if (!W) return;
+    /* A cashier's till a relaunch could not get back to (`tillResume`): tried again, from home only, so nothing under way
+     * is taken off the screen. */
+    if (!this.state.till && this._tillResumed === false && this.state.screen === 'home' && this.tillResume) {
+      this._tillResumed = true;
+      Promise.resolve(this.tillResume()).catch(() => {});
+    }
     try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }
@@ -746,6 +760,8 @@
     if (kind === 'token') {
       if (this.tillRole() === 'cashier') this.tillTokenIn(text);
       else if (this.tillAwayToken(text)) this.tillTakeAway(text);
+      // at a mint the till does not take: refused, the payer keeps it (red team 2026-11-22, POS-H3)
+      else if (!this.tillTakesTokenMint(text)) { this.toast('This till does not take ecash from that mint.', true); return false; }
       else this.takeTokenFromPaste(text);
       return true;
     }
@@ -766,6 +782,19 @@
     const canon = (u) => (W.canonicalMint ? W.canonicalMint(u) : String(u || '').replace(/\/+$/, ''));
     const at = canon(info.mint);
     return at !== canon(W.mintUrl) && this.tillMintsNow().some((m) => canon(m) === at);
+  }
+
+  /* Whether a token is at one of the keeper's till's mints (or the one the phone is on): a scan at a mint the till does not
+   * take went the paste's way, which offered a new mint the till closed at once (POS-H3). True outside a keeper's till. */
+  tillTakesTokenMint(text) {
+    const W = window.FoxyWallet;
+    if (this.tillRole() !== 'keeper' || !W || !W.tokenInfo) return true;
+    let info = null;
+    try { info = W.tokenInfo(text); } catch (e) { info = null; }
+    if (!info || !info.mint) return true;
+    const canon = (u) => (W.canonicalMint ? W.canonicalMint(u) : String(u || '').replace(/\/+$/, ''));
+    const at = canon(info.mint);
+    return at === canon(W.mintUrl) || this.tillMintsNow().some((m) => canon(m) === at);
   }
 
   /* A token at another of the till's mints, taken there by the wallet without the phone moving (`receiveToken` with
@@ -926,6 +955,12 @@
     const cashier = !!s.till && s.till.role === 'cashier';
     if (cashier && !this._tillTickT) this._tillTickT = setInterval(() => this.tillTick(), 60000);
     if (!cashier && this._tillTickT) { clearInterval(this._tillTickT); this._tillTickT = null; }
+    // the till ended: what was kept for after it is shown now (11-cards.js `tillLater`)
+    if (!s.till && (this._tillLater || []).length) {
+      const later = this._tillLater;
+      this._tillLater = [];
+      setTimeout(() => later.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] till: kept for after it:', (e && e.message) || e); } }), 0);
+    }
     if (!s.till) return;
     if (s.screen === 'home') {
       console.log('[foxy] till: a way home ended at the till instead');
@@ -1014,6 +1049,15 @@
     return '';
   }
 
+  /* The same words on the keeper's own HISTORY, out of the till (26-render-history-and-contacts.js): a sale's tip beside it,
+   * and a payment that is no sale, to give back. They were said only in the till's own HISTORY, so a keeper looking back after
+   * it closed saw neither (red team 2026-11-22, POS-H11). Its own rows only, never a cashier's held for the keeper. */
+  tillRowWords(t) {
+    if (!t || !t.till || t.forKeeper) return '';
+    const sale = t.tillNotSale ? 'not a sale, give it back' : this.tillSaleRowText(t);
+    return [sale, this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' \u00b7 ');
+  }
+
   /* HISTORY in the till: this session's money in, and nothing else. Rows from `since` on, received only; a cashier's only
    * the till's own (`till`), each saying whether it has reached the keeper yet. No running balance, no books, no tabs and
    * no filters, and a row opens nothing: its detail screen has COPY TOKEN, SHOW QR and REDEEM on it. Returns every key
@@ -1029,16 +1073,28 @@
     const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
     const tillMints = this.tillMintsNow ? this.tillMintsNow() : [];
     const where = (t) => (tillMints.length > 1 && t.mint && strip(t.mint) !== strip(tillMints[0]) ? ' \u00b7 ' + this.mintNameOf(t.mint) : '');
+    /* A share of a bill this phone is splitting, paid while the till is open: the phone owner's, not the shop's (red team
+     * 2026-11-22, SPL-H10). By the split's own rows, and by the words its invoices are made with. */
+    let spHashes = new Set();
+    try {
+      const sp = window.FoxyWallet && window.FoxyWallet.splitPending ? window.FoxyWallet.splitPending() : null;
+      spHashes = new Set(((sp && sp.rows) || []).map((r) => String((r && r.hash) || '')).filter(Boolean));
+    } catch (e) { spHashes = new Set(); }
+    const splitShare = (t) => spHashes.has(String(t.hash || '')) || /^Split \d+ of \d+$/.test(String(t.memo || ''));
     const groups = (s.fresh ? [] : (s.history || [])).map((g) => ({
       label: g.label,
       /* (and on the keeper's, a tip passed on, "Tip to <name>", out: 26p-till-tips.js) */
       items: (g.items || []).filter((t) => t && (t.dir === 'in' || (!cashier && t.dir === 'out' && !!t.tillTipTo)) && !t.split && !t.changeRow
-        && (Number(t.atMs) || 0) >= t0 && (!cashier || t.till)).map((t) => {
+        /* (and on the keeper's, not its own money that came by other ways while the till was open: a payment to its Ecash ID,
+         * on chain, a lost card's take-back, its own money moving between mints. They showed at the counter, red team
+         * 2026-11-22, POS-M5) */
+        && (Number(t.atMs) || 0) >= t0 && (cashier ? t.till : !t.ownWay && !splitShare(t))).map((t) => {
         const tipOut = t.dir === 'out';
-        const waiting = cashier ? !t.tillSent : !!t.pending && !tipOut;
+        // (a cashier's row not sent within the week after its code ended stays here, locked to the keeper: `tillStranded`)
+        const waiting = cashier ? !t.tillSent && !t.tillStranded : !!t.pending && !tipOut;
         // a sale's tip, said beside where it stands (`tillTipRowText`); and a payment that is no sale, or paid in the other unit
         const tipWords = [this.tillSaleRowText(t), this.tillTipRowText ? this.tillTipRowText(t) : ''].filter(Boolean).join(' · ');
-        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
+        const rail = cashier ? (t.tillSent ? 'SENT TO KEEPER' : t.tillStranded ? 'NOT SENT · KEPT FOR THE KEEPER' : 'SENDING…') : (t.pending && !tipOut ? 'Pending' : '');
         if (tipOut) {
           return {
             name: 'Tip to ' + t.tillTipTo, initial: String(t.tillTipTo || 'T').slice(0, 1).toUpperCase(),
@@ -1051,8 +1107,10 @@
         }
         return {
           // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
-          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
-          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
+          /* (a till's own row says "till" by its memo: its QUICK CODE in its place, so the sale can be told by it at the counter,
+           * red team 2026-11-22, POS-M10) */
+          name: ((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'Received',
+          initial: String(((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting ? amber : ok,
           stroke: waiting ? amber : 'rgba(var(--ok-rgb),.7)',

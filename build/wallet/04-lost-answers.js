@@ -2256,6 +2256,13 @@
       });
     };
     if (meta && Array.isArray(meta.inputs)) rec.inputs = keep(meta.inputs);
+    /* A cashier's payment at this phone's till (08d-till.js `tillSaleRec`): what the cashier said of its sale, so that a
+     * recovery after a kill marks the row and passes its tip on (`tillSaleFiled`). Numbers and a code's id, nothing spendable. */
+    if (meta && meta.till && typeof meta.till === 'object') {
+      var t = meta.till, n = function (x) { var v = Number(x); return Math.floor(v) === v && v >= 0 ? v : null; };
+      rec.till = { pass: String(t.pass || '').slice(0, 32), notSale: t.notSale === true, tip: n(t.tip), base: n(t.base), sum: n(t.sum) || 0,
+        across: t.across && typeof t.across === 'object' ? { unit: String(t.across.unit || ''), value: Number(t.across.value) || 0, rate: Number(t.across.rate) || 0 } : null };
+    }
     /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
      * spent when such a swap's record has found nothing for long (15-receiving.js). Nothing that can be spent. */
     if (meta && Array.isArray(meta.spends)) rec.spends = meta.spends.filter(function (x) { return typeof x === 'string'; }).slice(0, 200);

@@ -38,6 +38,9 @@
   var TIP_IDS_MAX = 8;
   // the smallest share sent on its own: a sat or a cent less than this rides with the next tip to that ID
   var TIP_MIN = { sat: 10, usd: 1 };
+  /* The most of a cashier's sale passed on as its tip: the sale itself, or this much where that is more (the till's
+   * largest tip button is $5). What a delivery says beyond it stays with the keeper (red team 2026-11-22, DEP-T2). */
+  var TIP_CAP_FLOOR = { sat: 5000, usd: 500 };
   var TIP_TRIES_MAX = 10;
   var TIP_RETRY_MS = 60000;
   var TIP_GIVE_UP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -132,6 +135,15 @@
 
   function tillTipsSet(t) {
     var clean = tipsCheck(t);
+    /* Tips passed on to an Ecash ID are payments locked to it (NUT-11), made at the mint each sale lands at: a till at a mint
+     * that does not honour a lock had every tip fail ten times and stay (red team 2026-11-22, POS-M9). Refused here, so the
+     * keeper keeps them or opens the till elsewhere. */
+    if (clean.on && clean.to !== 'self') {
+      var open = tillKeeperNow();
+      var at = open && open.mints && open.mints.length ? open.mints : [mintUrl];
+      var no = at.filter(function (m) { return !tillMintLocks(m); })[0];
+      if (no !== undefined) throw new Error(hostOf(no) + ' does not lock payments to a key, so tips cannot be passed on from it. Keep them yourself, or open the till at another mint.');
+    }
     mustSave(K.tillTips, clean);
     console.log('[foxy] till: tips ' + (!clean.on ? 'off' : clean.to === 'self' ? 'on, kept by this phone'
       : clean.to === 'one' ? 'on, to one Ecash ID' : 'on, split among ' + clean.ids.length + ' Ecash IDs'));
@@ -195,7 +207,13 @@
       return out;
     }
     var landed = unitOf(saleRow.unit) && unitOf(saleRow.unit) !== 'sat' ? satsOf(saleRow.amount) : satsOf(saleRow.sats != null ? saleRow.sats : saleRow.amount);
-    if ((unitOf(saleRow.unit) || 'sat') !== unit) {
+    /* A sale paid in the other unit and swapped into the one the keeper holds (`convert`, 08c-units.js): its tip is in
+     * the unit the money becomes, held to what the sale asked in it. Passed on in the unit it came in, the tip waited on
+     * money the swap had already taken (red team 2026-11-22, POS-H10). */
+    var asked = unit === 'usd' ? Number(saleRow.usdAsked) : Number(saleRow.satsAsked);
+    var swapped = (unitOf(saleRow.unit) || 'sat') !== unit && asked > 0 && !!saleRow.convert && saleRow.convert !== 'failed' && saleRow.convert !== 'kept';
+    if (swapped) landed = Math.floor(asked);
+    else if ((unitOf(saleRow.unit) || 'sat') !== unit) {
       console.warn('[foxy] till: a tip in another unit than its sale; nothing passed on');
       out.refused = true;
       return out;
@@ -205,16 +223,23 @@
      * come out of money that is not the sale's (red team 2026-11-22, DEP-T1). */
     if (saleRow.mint) mint = canonicalMint(String(saleRow.mint));
     if (!(amount > 0)) return out;
+    var sales = /** @type {any} */ (null);
     if (hash) {
-      var sales = load(K.tillTipSales, []);
+      sales = load(K.tillTipSales, []);
       if (!Array.isArray(sales)) sales = [];
       if (sales.indexOf(hash) >= 0) { out.seen = true; return out; }
+    }
+    /* The sale is marked passed on (`K.tillTipSales`, its row's `tillTip`) only once its jobs are on disk: marked first,
+     * a refused write of the jobs lost the tip and left the sale saying it was passed on (red team 2026-11-22, DEP-T8). */
+    var marked = function () {
+      if (!hash) return;
       save(K.tillTipSales, sales.concat([hash]).slice(-TIP_SALES_MAX));
       try { amendTx(hash, { tillTip: amount, tillTipUnit: unit }); } catch (x) {}
-    }
+    };
     var tips;
     try { tips = tipsCheck(o && o.tips); } catch (e) { tips = tipsCheck(null); console.warn('[foxy] till: a tip’s answer could not be read; the tip stays here:', e.message); }
     if (!tips.on || tips.to === 'self') {
+      marked();
       out.kept = amount;
       console.log('[foxy] till: a tip of ' + tipSaid(amount, unit) + ', kept by this phone');
       tipChanged();
@@ -240,7 +265,11 @@
       out.jobs += 1;
     });
     mustSave(K.tillTipJobs, rows);
-    save(K.tillTipCarry, carry);
+    /* The carry with it, refused said: with the jobs on disk the sale is marked whatever happens here, or a retry made
+     * them twice. A carry that could not be written leaves the old one, a few sats or cents too many at most. */
+    try { mustSave(K.tillTipCarry, carry); }
+    catch (eC) { console.warn('[foxy] till: what a tip left too small to send could not be written down:', (eC && eC.message) || eC); }
+    marked();
     console.log('[foxy] till: a tip of ' + tipSaid(amount, unit) + ' to pass on: ' + out.jobs + ' payment(s)'
       + (out.waiting ? ', ' + tipSaid(out.waiting, unit) + ' too small to send yet' : ''));
     tipChanged();
@@ -272,7 +301,11 @@
       return 0;
     }
     var landed = came > 0 ? Math.floor(came) : sum;
-    return Math.max(0, Math.min(tip, landed - base));
+    /* Never more than the sale itself, or TIP_CAP_FLOOR where that is more: a cashier who types a sale of $0.01 and a
+     * tip of $99.99 passes on $5.00, and the rest stays with the keeper (DEP-T2). */
+    var most = Math.max(base, TIP_CAP_FLOOR[unit] || 0);
+    if (tip > most) console.warn('[foxy] till: a cashier’s delivery says a tip larger than its sale; ' + tipSaid(most, unit) + ' of it passed on, the rest kept');
+    return Math.max(0, Math.min(tip, most, landed - base));
   }
 
   var tipRunning = null;
@@ -280,7 +313,20 @@
 
   function tipRetryMs() { return CID_TESTS && Number(FoxyWallet._tillTipRetryMs) > 0 ? Number(FoxyWallet._tillTipRetryMs) : TIP_RETRY_MS; }
 
-  function tipRunSoon() { setTimeout(function () { tipRun().then(null, function () {}); }, 0); }
+  /* Not at once: between 5 and 60 seconds later, at random. Sent the moment a sale landed (or the phone came back), the tips
+   * went out in a burst that tied the sale, and the till, to every Ecash ID they went to (red team 2026-11-22, POS-M2, DEP-T5).
+   * The suites set their own wait (`_tillTipSoonMs`). One wait at a time: a second call while one is set adds nothing. */
+  var tipSoonT = /** @type {any} */ (null);
+  function tipSoonMs() {
+    if (CID_TESTS && FoxyWallet._tillTipSoonMs != null && Number(FoxyWallet._tillTipSoonMs) >= 0) return Number(FoxyWallet._tillTipSoonMs);
+    var b = new Uint8Array(4);
+    window.crypto.getRandomValues(b);
+    return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
+  }
+  function tipRunSoon() {
+    if (tipSoonT) return;
+    tipSoonT = setTimeout(function () { tipSoonT = null; tipRun().then(null, function () {}); }, tipSoonMs());
+  }
 
   // a job given up: the money stays in this phone's balance, and the sale's row says so
   function tipFail(r, why) {

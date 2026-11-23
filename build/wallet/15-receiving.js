@@ -700,7 +700,10 @@
                * it is (`announcePayment`, NOW AT `awayAt`). Home's balance and history do not move for it, and its
                * row is filed at that mint, so nothing else would say it came. A leg of a swap between balances says
                * so (`swap`, as its row does), and the page leaves it to the swap's own screen. */
+              /* A till's invoice (`lockPub`): the keeper's money, sent on and never this phone's, which the page does not
+               * raise as a payment to it (red team 2026-11-22, POS-L1). */
               return Object.assign({ quote: entry.quote, unit: u, amount: got, sats: u === 'sat' ? got : 0 },
+                entry.lockPub ? { till: true } : {},
                 entry.swap ? { swap: String(entry.swap), kind: 'swap' } : {},
                 other ? { mint: hereQ, away: true, awayAt: hereQ, dir: 'in', hash: entry.quote } : {}, more || {});
             };
@@ -1001,7 +1004,15 @@
           : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
               state: 'success', memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name },
           // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
-          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), name);
+          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {},
+          // a cashier's payment at this phone's till: the till's row, as `receiveToken` writes it (`opts.till`)
+          r.kind === 'receive' && r.till ? { till: true, who: 'cashier', memo: 'till' } : {}), name);
+        /* and what the cashier said of its sale, marked, and its tip passed on (08d-till.js `tillSaleFiled`): they were
+         * lost with a kill after the swap (red team 2026-11-22, POS-C8) */
+        if (r.kind === 'receive' && r.till) {
+          try { tillSaleFiled(r.till, name, { amount: amount }, unit, here); }
+          catch (eT) { console.warn('[foxy] till: a cashier’s payment found later could not be marked:', (eT && eT.message) || eT); }
+        }
         if (/^req-/.test(into)) {
           try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
         }

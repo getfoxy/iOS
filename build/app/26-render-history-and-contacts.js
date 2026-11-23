@@ -227,6 +227,8 @@
           : t.cidWait ? (t.cidLine || 'Waiting \u00b7 tap to decide')
           // a till's sale whose tip could not be passed on: it stayed in this balance (26p-till-tips.js)
           : (t.tillTipFailed && t.tillTipFailed.length) ? 'Tip not sent to ' + t.tillTipFailed.join(', ') + ' \u00b7 kept'
+          // a till's sale on the keeper's own HISTORY: its tip beside its sale, and one that is no sale to give back (26m-till.js)
+          : (t.till && !t.forKeeper && this.tillRowWords && this.tillRowWords(t)) ? this.tillRowWords(t)
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'

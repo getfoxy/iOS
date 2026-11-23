@@ -1,8 +1,25 @@
 
+  // the cards kept for after a till (`blockedCard`): the phone owner's own money, raised by nothing the till did
+  tillLaterCard(kind) { return /^(cidBare-|cidOffer-|fc-money-waiting$|fc-drop$|spread$|carryHome$)/.test(String(kind)); }
+
+  /* Something to show once the till ends, by `key` (the same key again replaces it). Run as the till's state goes
+   * (26m-till.js `syncTill`); a page that closes first shows them as their own checks raise them again. */
+  tillLater(key, fn) {
+    this._tillLater = (this._tillLater || []).filter((x) => x.key !== key);
+    this._tillLater.push({ key, fn });
+  }
+
   blockedCard(kind, over) {
     /* Never SECURE FOXY over a till (10-pin.js, `offerSecureFoxy`): whoever holds the phone there may be the cashier. Refused here
      * too, so a SECURE FOXY queued behind another card before the till opened is dropped as the queue is drawn. */
     if (kind === 'secureFoxy' && this.state && this.state.till) return;
+    /* Nor a card about this phone's own money that comes by itself (a payment to its Ecash ID, a card's money waiting, the
+     * spread nudge, a payment brought home): over a till its buttons move the phone owner's money in front of whoever holds
+     * it. Kept, and shown once the till ends (`tillLater`, 26m-till.js `syncTill`) (red team 2026-11-22, POS-H4, POS-H6). */
+    if (this.state && this.state.till && this.tillLaterCard(kind)) {
+      this.tillLater('card:' + kind, () => this.blockedCard(kind, over));
+      return;
+    }
     const spec = Object.assign({}, this.BLOCKED_INFO(kind) || {}, over || {});
     if (!spec.title) return;
 

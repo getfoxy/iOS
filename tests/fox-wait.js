@@ -496,7 +496,8 @@ function page(o) {
         moveRun: () => { moves += 1; return moves === 1 ? move.p : change2.p; }, connect: () => Promise.resolve(), reason: (e) => String(e && e.message),
       };
       Object.assign(p.a, lift(['nmQuote', 'newMintRedeem', 'sweepChange']), { movingUp() { p.log.melts.push('moving'); return true; } });
-      p.a.state = { nmInfo: { mint: 'https://them', sats: 1000 }, nmPlan: { to: 'https://me', feeMax: 2 }, nmToken: 'cashuA', nmBusy: false };
+      // (on its own screen: a fee is asked only while it is up, POS-H3)
+      p.a.state = { screen: 'newMint', nmInfo: { mint: 'https://them', sats: 1000 }, nmPlan: { to: 'https://me', feeMax: 2 }, nmToken: 'cashuA', nmBusy: false };
       return { p, q, take, move, change, change2 };
     };
     let m = mk();

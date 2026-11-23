@@ -99,6 +99,8 @@
     // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !on) return;
+    // not over a till: offered once it ends (11-cards.js `tillLater`, red team 2026-11-22, POS-H6)
+    if (this.state && this.state.till && this.tillLater) { this.tillLater('pickup:' + String(ev.card || ''), () => this.fcPickupOffer(ev)); return; }
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
     /* (dropped off by another phone, and this phone cannot check the pieces are the card's: no amount promised until the PIN tap checks
      * them, 08j-card-delivery.js `cdHandOffLook`) */
