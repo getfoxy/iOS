@@ -32,7 +32,7 @@ function method(sig) {
   if (at < 0) return null;
   return block(at + 3);
 }
-const sigs = ['syncTap() {', 'tapStartPay() {', 'tapAwaitInvoice(offer, sats) {', 'tapLateInvoice(inv) {', 'tapGaveNothing(why) {',
+const sigs = ['syncTap() {', 'tapStartPay() {', 'tapAwaitInvoice(offer, sats) {', 'tapLateInvoice(inv) {', 'tapInvoiceFits(offer, inv, sats) {', 'tapGaveNothing(why) {',
   'tapGaveUpLine(text) {', 'shortForReceiver() {', 'tapDropPayer() {', 'tapPaidNotice(info) {', 'tapWatchClosely(ms) {',
   'tapPaidChecking() {', 'crossSpec() {', 'crossAnswer(yes) {'];
 const have = sigs.map(method).filter(Boolean);
@@ -86,7 +86,7 @@ ok(missing.length === 0, 'every method this suite lifts is in the app', missing.
 {
   const a = app({ screen: 'sendConfirm' });
   a._tapOfferNow = { inv: '', req: 'creqA1' };
-  a.tapAwaitInvoice({ req: 'creqA1' }, 21);
+  a.tapAwaitInvoice({ req: 'creqA1', read: { unit: 'sat', sats: 21 } }, 21);
   a.terms(JSON.stringify({ inv: 'lnbc99xyz' }));
   ok(!a.paid && a.state.tapInvoice !== 'lnbc99xyz', 'TAP-H3: a late invoice for another figure is not taken');
   a.terms(JSON.stringify({ inv: 'lnbc21xyz' }));
@@ -94,6 +94,84 @@ ok(missing.length === 0, 'every method this suite lifts is in the app', missing.
     'TAP-H3: one for the amount offered is the tap’s invoice, on screen and on the offer', JSON.stringify({ s: a.state.tapInvoice, o: a._tapOfferNow }));
 }
 
+// TAP-H3, the real path: tapStartPay → tapPayOffer → the late invoice, across mints and on the unit switch
+const realSigs = ['tapStartPay() {', 'tapOfferOf(text) {', 'tapUnitRule(read) {', 'tapPayOffer(offer, sats) {',
+  'tapAwaitInvoice(offer, sats) {', 'tapLateInvoice(inv) {', 'tapUnitHeld(offer, sats) {', 'tapAwaitUnitInvoice(offer, from) {',
+  'tapConvertPay(inv, from, offer) {'];
+const realMissing = realSigs.filter((x) => !method(x));
+ok(realMissing.length === 0, 'TAP-H3: every method the real path lifts is in the app', realMissing.join(', '));
+const realMethods = new Function('return {' + realSigs.concat(['tapInvoiceFits(offer, inv, sats) {'])
+  .map(method).filter(Boolean).join(',\n') + '}')();
+function realApp(read, held) {
+  const a = {
+    state: { screen: 'home', stack: [], tapStage: '' }, accepted: [], refused: [],
+    setState(o) { Object.assign(a.state, typeof o === 'function' ? o(a.state) : o); },
+    hideTapNearby() {}, hideConnecting() {}, haptic() {}, toast() {}, back() {}, dismissCard() {}, foxEnd() {}, hideStage() {},
+    tapGaveNothing(why) { a.gaveUp = why; }, tapWasPaid() { return 0; }, reqRunLive() { return false; },
+    tapOfflineCross() { return false; }, offlineNow() { return false; }, reqHeldAt() { return ''; }, requestHere() { return false; },
+    twoUnitsOn() { return true; }, waitingScreen() {}, moneyIn(n) { return String(n); }, shortForReceiver() { return ''; },
+    group(n) { return String(n); }, acceptTarget(inv) { a.accepted.push(inv); return true; },
+    tapRefuseUnit(why) { a.refused.push(why); }, tapCrossMint() { a.crossed = true; }, tapWrongMint() {},
+    openRequest() { a.opened = true; },
+  };
+  Object.assign(a, realMethods);
+  global.window = { FoxyWallet: {
+    mintUrl: 'https://mine.test',
+    tapPay() { return Promise.resolve({ payload: JSON.stringify({ v: 2, req: 'creqT', up: true }), code: '4321' }); },
+    classify() { return 'invoice'; },
+    decodeRequest() { return read; },
+    asksInDollars() { return false; },
+    onTapTerms(fn) { a.terms = fn; },
+    amountOf(inv) { const m = /^lnbc(\d+)/.exec(inv); return m ? Number(m[1]) : 0; },
+    stuckAtMint() { return null; },
+    sendShortfall() { return { short: true, why: 'short' }; },
+    balanceOf(u) { return held[u] || 0; },
+    quoteFor(r) { return r && r.unit === 'usd' ? { sats: Math.round(r.amount * 10) } : null; },
+    lastPrice() { return { rate: 100000, at: Date.now() }; },
+    tapQuote() { return Promise.resolve(''); },
+  } };
+  return a;
+}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+(async () => {
+  {
+    const a = realApp({ unit: 'sat', sats: 21, amount: 21, mints: ['https://other.test'], id: 'r1' }, { sat: 1000 });
+    a.tapStartPay();
+    await wait(1000);
+    ok(typeof a.terms === 'function', 'TAP-H3: a crossing with no invoice yet waits for theirs (tapAwaitInvoice)');
+    if (a.terms) a.terms(JSON.stringify({ inv: 'lnbc99late' }));
+    ok(a.accepted.indexOf('lnbc99late') < 0 && a.state.tapInvoice !== 'lnbc99late' && (a._tapOfferNow || {}).inv !== 'lnbc99late',
+      'TAP-H3: through tapStartPay, a late invoice for another figure is not taken', JSON.stringify({ acc: a.accepted, s: a.state.tapInvoice }));
+    if (a.terms) a.terms(JSON.stringify({ inv: 'lnbc21late' }));
+    ok(a.accepted.indexOf('lnbc21late') >= 0 && a.state.tapInvoice === 'lnbc21late',
+      'TAP-H3: through tapStartPay, one for the amount offered is paid', JSON.stringify(a.accepted));
+  }
+  {
+    // same mint, a request in sats, this phone holding only dollars: the unit switch waits for their invoice
+    const a = realApp({ unit: 'sat', sats: 21, amount: 21, mints: ['https://mine.test'], id: 'r2' }, { usd: 500 });
+    a.tapStartPay();
+    await wait(1000);
+    ok(typeof a.terms === 'function', 'TAP-H3: the unit switch with no invoice yet waits for theirs (tapAwaitUnitInvoice)');
+    if (a.terms) a.terms(JSON.stringify({ inv: 'lnbc99late' }));
+    ok(a.state.recipient !== 'lnbc99late' && a.state.tapInvoice !== 'lnbc99late',
+      'TAP-H3: on the unit switch, a late invoice for another figure is not taken', JSON.stringify({ r: a.state.recipient }));
+    if (a.terms) a.terms(JSON.stringify({ inv: 'lnbc21late' }));
+    ok(a.state.recipient === 'lnbc21late' && a.state.screen === 'sendConfirm', 'TAP-H3: on the unit switch, one for the amount is paid');
+  }
+  {
+    // a request in dollars (cents), this phone holding only sats: the invoice is held to this phone's price, give or take a fifth
+    const a = realApp({ unit: 'usd', sats: null, amount: 500, mints: ['https://mine.test'], id: 'r3' }, { sat: 100000 });
+    a.tapStartPay();
+    await wait(1000);
+    if (a.terms) a.terms(JSON.stringify({ inv: 'lnbc50000late' }));
+    ok(a.state.recipient !== 'lnbc50000late', 'TAP-H3: on the unit switch in dollars, an invoice ten times the price is not taken');
+    if (a.terms) a.terms(JSON.stringify({ inv: 'lnbc5100late' }));
+    ok(a.state.recipient === 'lnbc5100late', 'TAP-H3: and one near this phone’s price is paid', String(a.state.recipient));
+  }
+  rest();
+})();
+
+function rest() {
 // TAP-M3
 {
   const a = app({ tapCode: '1234', tapInvoice: 'lnbc1' });
@@ -131,3 +209,4 @@ ok(missing.length === 0, 'every method this suite lifts is in the app', missing.
 
 console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
 process.exit(failed ? 1 : 0);
+}

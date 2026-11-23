@@ -1783,7 +1783,9 @@
          * that is not going to be made. */
         if (this.tapOfflineCross && this.tapOfflineCross(offer)) return;
         if (offer.asksUsd) { this.tapQuoteTheirDollars(offer); return; }
-        this.tapPayOffer(offer);
+        /* With the request's own sat figure, so an invoice that comes after the offer is held to it (`tapInvoiceFits`,
+         * red team 2026-11-22, TAP-H3): passed nothing, a late invoice for any amount was this tap's. */
+        this.tapPayOffer(offer, offer.read && offer.read.unit !== 'usd' ? (Number(offer.read.sats) || 0) : 0);
       }, 900);
     }, e => {
       if (this._tapPaying !== run) return;
@@ -2602,7 +2604,11 @@
       W.onTapTerms(text => {
         let said = null;
         try { said = JSON.parse(String(text || '')); } catch (e) { said = null; }
-        if (said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv)) finish(said.inv);
+        if (!(said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv))) return;
+        // for the request's amount, or it is not this payment's invoice (TAP-H3): left, and the wait goes on
+        const why = this.tapInvoiceFits(offer, said.inv, 0);
+        if (why) { console.warn('[foxy] tap: ' + why + '; not taken'); return; }
+        finish(said.inv);
       });
     }
     t = setTimeout(() => finish(''), 5000);
@@ -2688,6 +2694,31 @@
     });
   }
 
+  /* Whether an invoice that came after the offer is for the payment offered: '' when it is, else why not (red team
+   * 2026-11-22, TAP-H3). A request in sats: the invoice asks exactly its sats (`sats` where the price leg agreed them, the
+   * request's own otherwise), and a request with no figure takes no late invoice. A request in dollars: the invoice's sats
+   * are within a fifth of what the cents make at this phone's price (`quoteFor`), the bound the price talk keeps
+   * (`tapPayOffer`); with no current price here it is left to the confirmation, which shows the figure before anything
+   * moves. */
+  tapInvoiceFits(offer, inv, sats) {
+    const W = window.FoxyWallet;
+    const read = (offer && offer.read) || null;
+    const asks = W && W.amountOf ? Math.round(Number(W.amountOf(inv)) || 0) : 0;
+    if (read && read.unit === 'usd') {
+      const q = W && W.quoteFor ? W.quoteFor(read) : null;
+      const near = q && Number(q.sats) > 0 ? Math.round(Number(q.sats)) : 0;
+      if (!near) return '';
+      if (!(asks > 0) || Math.abs(asks - near) / near > 0.2) {
+        return 'their late invoice asks ' + asks + ' sats, far from the ' + near + ' this phone makes of what they asked';
+      }
+      return '';
+    }
+    const want = Math.round(Number(sats) || Number(read && read.sats) || 0);
+    if (!(want > 0)) return 'their late invoice came for a request with no amount';
+    if (asks !== want) return 'their late invoice asks ' + asks + ' sats, not the ' + want + ' offered';
+    return '';
+  }
+
   /* Their invoice, come after the offer (M11): the one this tap pays, as an invoice in the offer is (`tapStartPay`). The
    * confirmation shows the four digits beside it, and a Lightning send of it marks the offer paid (`tapPaidByLightning`).
    * Neither was set for a late one (red team 2026-11-22, TAP-H3). */
@@ -2726,12 +2757,8 @@
         if (!(said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv))) return;
         /* For the amount offered, or it is not this payment's invoice (red team 2026-11-22, TAP-H3): one for another
          * figure is left, and the wait goes on as if it had not come. */
-        const want = Math.round(Number(sats) || 0);
-        const asks = W.amountOf ? Math.round(Number(W.amountOf(said.inv)) || 0) : 0;
-        if (want > 0 && asks !== want) {
-          console.warn('[foxy] tap: their late invoice asks ' + asks + ' sats, not the ' + want + ' offered; not taken');
-          return;
-        }
+        const why = this.tapInvoiceFits(offer, said.inv, sats);
+        if (why) { console.warn('[foxy] tap: ' + why + '; not taken'); return; }
         finish(said.inv);
       });
     }
