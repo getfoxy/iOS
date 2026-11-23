@@ -225,7 +225,7 @@ const flows = [];
   /* The ways round the rule, as refusals: the phone's rule refuses each (the model here, and the Swift through the replay). A page
    * asking for these is a page that has been got at; the honest flows above never do. */
   {
-    const g = cardGate();
+    let g = cardGate();
     const key = '02' + '79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
     const hx = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
     const R = 97000;
@@ -293,7 +293,10 @@ const flows = [];
     info(59, 1000, 200, 50);
     g.end();
     g.begin(); sawKey(); info(59, 0, 0, 50);
-    sign(false, 'and once it is seen put back, nothing more', 1000, 200, 50, R);
+    /* (AND-H10: the figures this card said to its owner's grant at its first read here are held as the keeper's; a card found lifted
+     * with no lift kept is written back to them with nobody asked, and to nothing else) */
+    sign(true, 'and once it is seen put back, only the keeper\u2019s figures, held at its first owner\u2019s read', 1000, 200, 50, R);
+    sign(false, 'and nothing else', 0, 0, 50, R);
     g.end();
     // N2: no key said in the tap; another card's
     g.approve({ label: 'set-limit', lift: true });
@@ -367,6 +370,10 @@ const flows = [];
      * everywhere"): every rate signed without a yes that named it has a price within 10% of the agreed one for the card (taken at the first
      * owner's read where none was kept), the card's own included, and near what the card holds; further off, or a card's first, only
      * under a yes that named it, which becomes the rate agreed. A lift and its put-back are held the same. */
+    /* (L is about the rate: a card this phone has kept nothing for, no lift and no figures, as at its first owner's read here; a gate of
+     * its own, so the flow recorded for the phone's replay starts from nothing kept too) */
+    flows.push({ flow: 'ATTACKS', lifts: false, steps: g.trace });
+    g = cardGate();
     g.begin(); sawKey(); info(59, 1000, 200, 50, { owner: false });
     sign(false, 'L: a rate with nobody asked, the card having said none to its owner', 1000, 200, 50, R);
     info(59, 1000, 200, 50);
@@ -411,7 +418,7 @@ const flows = [];
     g.begin(); sawKey(); info(59, 1000, 800, 50, { rate: R });
     sign(false, 'L: a lift at the card\u2019s own rate, more than 10% from the agreed one (a card walked before the rule, or a tap torn after a yes)', 0, 0, 50, R);
     g.end();
-    flows.push({ flow: 'ATTACKS', lifts: false, steps: g.trace });
+    flows.push({ flow: 'ATTACKS ON THE RATE', lifts: false, steps: g.trace });
   }
 
   /* What a flow's bytes say, without what changes from run to run (card keys, nonces, signatures, refund keys): each yes, each

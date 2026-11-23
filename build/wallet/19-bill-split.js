@@ -544,6 +544,9 @@
       for (var i = 0; i < ids.length; i++) {
         var o = openRequests[ids[i]];
         if (!o || o.twinPaid || recordUnit(o) !== 'sat') continue;
+        /* Not one closed by another road (a share paid otherwise, a bill stopped), past its hour, or whose change was made for a
+         * scanned token already: one request lets one payment ask for change (red team 2026-11-23, POS-C2 residual). */
+        if (o.closed || o.changeAnswered || !(Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS)) continue;
         var n = amountOfRecord(o);
         if (!(n > 0)) continue;
         var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
@@ -551,6 +554,14 @@
         if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
       }
       return '';
+    },
+
+    // The request `id` (`changeAskOpen`) has had the change a scanned token asked for made: it lets no second one ask (POS-C2)
+    changeAskAnswered: function (id) {
+      var o = id && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+      if (!o) return;
+      o.changeAnswered = true;
+      saveOpenRequests();
     },
 
     /* The change a scanned token asked for, made and shown.
@@ -1006,6 +1017,24 @@
         if (keptAlready) return keptAlready;
         return opened.then(function (key) {
           unlockWith = key;
+          /* Swapped as the mint made them: a blinded lock's key or a witness a sender put on a piece locked to a key this
+           * phone holds a row for is dropped (`plainProof`), as a payment over the link already is. Such a refund or change
+           * kept offline could never be signed, and stayed unclaimed for good (red team 2026-11-23, finding 6). An Ecash
+           * ID's payment comes here with its `p2pk_e` already taken off (08e-cashu-id.js). */
+          if (key) {
+            var ownAdded = function (pr) {
+              if (!pr) return false;
+              if (ownLockWitness(pr)) return true;
+              var to = '';
+              try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+              return pr.p2pk_e != null && !!to && !!lockRowFor(to);
+            };
+            if ((tok.proofs || []).some(ownAdded)) {
+              var cleaned = tok.proofs.map(function (pr) { return ownAdded(pr) ? plainProof(pr) : pr; });
+              text = encodeToken(tok.mint, cleaned, unit, tok.memo ? { memo: tok.memo } : undefined);
+              console.log('[foxy] a witness or blinded key put on ecash locked to this phone was taken off before the swap');
+            }
+          }
           /* `opts.visit`: taken at its own mint and the phone left where it
            * banks (`claimUnclaimed` goes home afterwards). A mint the person
            * did not choose (`mintsChosen`: a take-back or change at a mint
@@ -1252,10 +1281,12 @@
          * anything else is a plain payment of all that arrived, and its entry says a change request was
          * not followed (POS-C2). */
         var noteIgnored = false;
+        var askedBy = '';
         if (noted && got > noted.asked) {
           var homeHere = !(opts && (opts.away || opts.visit)) && !!intoMint
             && canonicalMint(String(intoMint)) === canonicalMint(String(mintUrl || ''));
-          if (!homeHere || !FoxyWallet.changeAskOpen(noted.asked, intoMint)) {
+          askedBy = homeHere ? FoxyWallet.changeAskOpen(noted.asked, intoMint) : '';
+          if (!askedBy) {
             console.warn('[foxy] a scanned token asked for ' + (got - noted.asked) + ' sats of change for '
               + noted.asked + ', which is no request open here: none is made, and all ' + got + ' is kept');
             noted = null;
@@ -1265,6 +1296,8 @@
         var noteOwed = (noted && got > noted.asked && routeOpen()) ? got - noted.asked : 0;
         if (noteOwed > 0 && !(changeFor(wallet, noteOwed) > 0)) noteOwed = 0;
         if (noted && noteOwed > 0) recorded = noted.asked;
+        // the request answered: its change is made for this token, and no second token's note is followed on it (POS-C2)
+        if (noted && noteOwed > 0 && askedBy) FoxyWallet.changeAskAnswered(askedBy);
         /* Some of the token may have gone to outputs that are not this phone's: a card's own
          * change (`opts.toCard`, 08a-flashcard.js), which the card made and the mint signed
          * in this swap. That is not in `got` and is not the mint's fee either. */

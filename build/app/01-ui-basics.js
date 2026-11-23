@@ -382,8 +382,13 @@ class Component extends DCLogic {
   /** @returns {boolean} */
   payingAsToken() {
     const s = this.state;
-    return s.screen === 'sendConfirm' && s.recipientKind === 'invoice' && !!s.payAsToken && s.payAsToken === s.recipient
-      && !!(this.offlineNow && this.offlineNow()) && !(this.connecting && this.connecting());
+    if (!(s.screen === 'sendConfirm' && s.recipientKind === 'invoice' && !!s.payAsToken && s.payAsToken === s.recipient
+      && !!(this.offlineNow && this.offlineNow()) && !(this.connecting && this.connecting()))) return false;
+    /* And still from the mint the phone is on, and not run out: the mark was left from a scan at another mint, and the same
+     * invoice scanned again there was offered as a token at this one, which the payee's mint cannot take (red team 2026-11-23,
+     * QR-C1 residual). */
+    const W = window.FoxyWallet;
+    return !!(W && W.invoiceFromThisMint && W.invoiceFromThisMint(s.recipient));
   }
 
   /* Offline, an invoice from this phone's own mint (QR-C1): the amount, that it is paid as a token they scan off this

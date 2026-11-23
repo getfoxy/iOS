@@ -393,6 +393,14 @@
     /* First, PAY FROM: with enough at more than one mint, which pays, before the confirmation (26l-pay-from.js). Where it
      * has taken this update, the rest waits for the next, which draws what it chose. */
     if (this.syncPayFrom && this.syncPayFrom()) return;
+    /* Offline, paid with a token (`payingAsToken`): a bitcoin token, from the bitcoin balance, before the two balances are asked
+     * about. Asked first, dollars could be chosen for it, and the confirmation said to pick BITCOIN with no button to pick it
+     * (red team 2026-11-23, QR-C1 residual). Where bitcoin cannot cover it, SEND says so as any send short of money does. */
+    if (this.payingAsToken && this.payingAsToken()) {
+      if (this.twoUnitsOn && this.twoUnitsOn() && this.state.wallet !== 'sat') this.setState({ wallet: 'sat', walletAuto: true, walletTapped: false });
+      this._sendWaited = null;
+      return;
+    }
     /* Then, at a mint with two balances: the CURRENCY screen before a flow's
      * first amount or confirmation, when none is picked for this payment (01-ui-basics.js). */
     if (this.syncWalletAsk) this.syncWalletAsk();

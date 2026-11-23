@@ -331,6 +331,33 @@ final class CardTapDeliveryTests: XCTestCase {
         XCTAssertNil(rig.delivery.since)
     }
 
+    /// A card's address with a route (#new) on a first run whose page answers "over": told as the tap it then is, with its route,
+    /// not as a plain tap (red team 2026-11-23, CardTapDelivery drops the url while `firstRun`).
+    func testOverOnAFirstRunKeepsTheCardsRoute() {
+        let rig = Rig()
+        var calls: [String] = []
+        rig.delivery.tell = { [unowned rig] done in calls.append(rig.delivery.pageCall); rig.asked += 1; done(true) }
+        rig.arrivalAnswers = ["over"]
+        rig.delivery.firstRun = true
+        rig.open()
+        rig.delivery.received(URL(string: "https://getfoxy.io/card#new"))
+        XCTAssertEqual(rig.asked, 1, "told as a tap")
+        XCTAssertEqual(calls, [CardTag.pageCall(.new)], "with the route its address names")
+        XCTAssertNotEqual(CardTag.pageCall(.new), CardTag.pageCall(.plain))
+    }
+
+    /// Shown by the page on a first run: the address kept for "over" is let go, and nothing is told as a tap after it.
+    func testShownOnAFirstRunLetsTheAddressGo() {
+        let rig = Rig()
+        rig.arrivalAnswers = ["shown"]
+        rig.delivery.firstRun = true
+        rig.open()
+        rig.delivery.received(URL(string: "https://getfoxy.io/card#new"))
+        rig.delivery.cardTapped()
+        XCTAssertEqual(rig.asked, 1)
+        XCTAssertEqual(rig.delivery.route, .plain, "the first run's address was not read for a route after it was shown")
+    }
+
     /// Off a first run nothing changes: the card is a tap, and no other address is read.
     func testOffAFirstRunTheCardIsATapAndNothingElseIsRead() {
         let rig = Rig()

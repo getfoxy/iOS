@@ -58,6 +58,10 @@
 // price source's figure, the chart's candles), are a module too, FoxyParsers: they need Foundation only. ParsersTests imports
 // it as FoxyParsers here and as Foxy in the app.
 //
+// Foxy/Bluetooth/TapCrypto.swift, TapProtocol.swift and TapSession.swift, the tap's messages, keys and rules with no radio in them,
+// are a module too, FoxyTap: they need Foundation and CryptoKit only. TapCryptoTests and TapSessionTests import it
+// as FoxyTap here and as Foxy in the app.
+//
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
 // tools/check-all.sh runs this, and GitHub's checks run it on macOS.
@@ -122,9 +126,14 @@ let package = Package(
             name: "FoxyParsers",
             path: "Sources/FoxyParsers"
         ),
+        .target(
+            name: "FoxyTap",
+            path: "Sources/FoxyTap"
+        ),
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyParsers"],
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyParsers",
+                           "FoxyTap"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -178,6 +187,11 @@ let package = Package(
                 "BackgroundCloseTests.swift",
                 "ParsersTests.swift",
                 "RedTeamLowsSourceTests.swift",
+                "CardClaimPegTests.swift",
+                "TapCryptoTests.swift",
+                "TapSessionTests.swift",
+                "TapOrderTests.swift",
+                "RedTeamPostfixSourceTests.swift",
             ]
         ),
     ]

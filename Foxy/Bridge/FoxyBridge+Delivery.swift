@@ -58,9 +58,15 @@ extension FoxyBridge {
     /// how cashu.me came to swap 100 sats at the mint and then find it had
     /// nowhere to send them (tools/live/production.md). Either may
     /// be missing; the page leaves out what it did not get.
-    private func answerInboxOpen(id: String, onion: String?) {
+    private func answerInboxOpen(id: String, onion: String?, of onionInbox: OnionInbox? = nil) {
         openNostrInbox { [weak self] nprofile in
             guard let self else { return }
+            /* the onion is still the one the request is paid to: one closed or replaced while Nostr was opened (a second
+             * open, Foxy put away) is answered as closed, never handed to the page (red team 2026-11-23) */
+            if let onionInbox, self.inbox !== onionInbox || !onionInbox.isOpen {
+                self.resolve(id: id, text: nil, error: "No onion address: Tor is not ready.")
+                return
+            }
             var parts = [String]()
             if let onion, !onion.isEmpty { parts.append("\"onion\":" + Self.literalStatic(onion)) }
             if let nprofile { parts.append("\"nostr\":" + Self.literalStatic(nprofile)) }
@@ -110,7 +116,7 @@ extension FoxyBridge {
     /// or not yet).
     func handleInboxOpen(id: String, body: [String: Any]) {
         if let open = inbox, open.isOpen, let url = open.url {
-            answerInboxOpen(id: id, onion: url.absoluteString)
+            answerInboxOpen(id: id, onion: url.absoluteString, of: open)
             return
         }
         /* The warm one, if it got as far as an address. Handed over and
@@ -124,7 +130,7 @@ extension FoxyBridge {
             inbox = ready
             spareInbox = nil
             print("[foxy] onion inbox handed the spare, already published")
-            answerInboxOpen(id: id, onion: url.absoluteString)
+            answerInboxOpen(id: id, onion: url.absoluteString, of: ready)
             warmSpare()
             return
         }
@@ -145,7 +151,7 @@ extension FoxyBridge {
             #if DEBUG
             print("[foxy] onion inbox at \(made.localURL?.absoluteString ?? "?")")
             #endif
-            self.answerInboxOpen(id: id, onion: url.absoluteString)
+            self.answerInboxOpen(id: id, onion: url.absoluteString, of: made)
         }
     }
 
@@ -308,6 +314,11 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: problem)
             return
         }
+        // and only what a payment holds goes: made again from it, anything else the page put in it left out (red team 2026-11-23 F9)
+        guard let sent = DeliveryRules.onionPaymentBody(payment) else {
+            resolve(id: id, text: nil, error: "That is not a payment Foxy will send.")
+            return
+        }
         /* How long this one attempt may take, from the page's own budget.
          *
          * Left to itself `OnionPost.send` waits 120 seconds, which is also
@@ -319,7 +330,7 @@ extension FoxyBridge {
          * is going to. */
         let seconds = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         let ceiling = seconds > 0 ? min(max(seconds / 1000, 3), 120) : 120
-        OnionPost.send(url, body: payment, circuit: MintCircuit.label(body["circuit"]),
+        OnionPost.send(url, body: sent, circuit: MintCircuit.label(body["circuit"]),
                        timeout: ceiling) { [weak self] result in
             switch result {
             case .success(let answer):

@@ -22,7 +22,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { cardGate } = require('./harness');
+const { cardGate, cardAuthFor } = require('./harness');
 const { funded, newCard, OTHER_WORDS, CHEAP } = require('./flashcard-kit');
 const { appOn, vals } = require('./flashcard-ui-kit');
 
@@ -220,13 +220,16 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     for (let n = 0; n < 600; n++) { g.begin(); g.saw('b0100000', fake(2000 + n) + '9000'); g.saw('b033000011' + limit(0, 500, 200, 1000), '9000'); g.end(); }
     ok(g.agreedOf(card.key) === 1000 && !g.pegs.some((p) => p.card === fake(2000)),
        'E  600 SET_LIMIT_PIN answered 9000 outside a set-up: nothing pegged', String(g.pegs.length));
-    // 512 others set up (each saying it has no owner, then a SET_LIMIT_PIN the phone saw, with its rate): those do push it out
+    /* 512 others set up (each saying it has no owner, then a SET_LIMIT_PIN the phone saw, with its rate, then the claim, each key proved
+     * by AUTH earlier in this run, as the page's first scan does): those do push it out */
     const ownerless = Buffer.alloc(59); ownerless[16] = 0;
     for (let n = 0; n < 512; n++) {
+      g.provedAt[fake(1000 + n)] = Date.now();
       g.begin();
       g.saw('b0100000', fake(1000 + n) + '9000');
       g.saw('b0010400', ownerless.toString('hex') + '9000');
       g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
+      g.saw('b0430000', '9000');
       g.end();
     }
     ok(g.pegs.length === 512 && g.agreedOf(card.key) === 0, 'E  512 others kept: this card’s agreed rate is pushed out', String(g.pegs.length));
@@ -294,10 +297,27 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
   {
     const pinSet = (v) => 'b0330000' + (v.length / 2).toString(16).padStart(2, '0') + v;
     const g = cardGate();
-    // the keeper's set-up: the card says it has no owner, and its key never took one here; the holder's numbers and rate 1,000
-    g.begin(); g.saw('b0100000', KEY + '9000'); g.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000'); g.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000'); g.end();
+    /* the keeper's set-up: the card says it has no owner, and its key never took one here; it proves its key (AUTH); the holder's numbers
+     * and rate 1,000, held until the card takes this phone as its owner (the claim, SET_OWNER P1 = 0), and pegged then (red team
+     * 2026-11-23 H3) */
+    const real = cardAuthFor(77n);
+    const setUp = (gate, auth, claim) => {
+      gate.begin(); gate.saw('b0100000', auth.key + '9000'); gate.saw(auth.apdu, auth.answer); gate.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      gate.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000');
+      ok(gate.agreedOf(auth.key) === 0, 'H  H3: nothing pegged at the SET_LIMIT_PIN\u2019s 9000 itself');
+      if (claim) gate.saw('b0430000', '9000');
+      gate.end();
+    };
+    const unclaimed = cardGate();
+    setUp(unclaimed, real, false);
+    ok(unclaimed.agreedOf(real.key) === 0 && !unclaimed.pegs.length, 'H  H3: a set-up cut short before the claim pegs nothing');
+    const unproved = cardGate();
+    setUp(unproved, cardAuthFor(77n, 78n), true);
+    ok(unproved.agreedOf(real.key) === 0 && !unproved.pegs.length, 'H  H3: a device that cannot prove the key pegs nothing at its claim', JSON.stringify(unproved.pegs));
+    setUp(g, real, true);
+    ok(g.agreedOf(real.key) === 1000, 'H  the set-up\u2019s SET_LIMIT_PIN pegs its rate at the claim of a card that proved its key: 1,000');
+    g.pegs.forEach((p) => { if (p.card === real.key) p.card = KEY; });
     g.setUp.push(KEY);
-    ok(g.agreedOf(KEY) === 1000, 'H  the set-up\u2019s SET_LIMIT_PIN pegs its rate: 1,000');
     // a device giving the card's key and answering 9000 to a SET_LIMIT_PIN, then to a RESET_CARD nobody signed
     const device = (apdus) => { g.begin(); g.saw('b0100000', KEY + '9000'); apdus.forEach((a) => g.saw(a, '9000')); g.end(); };
     device([pinSet(limit(0, 0, 1e9, 1900) + '01')]);
@@ -323,13 +343,14 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
        && s2.approve({ label: 'set-limit', rate: 20001 }) === false && s2.approve({ label: 'set-limit', rate: 100 }) !== false,
        'H  R3: a yes to a rate outside $5,000 to $1,000,000 is refused');
     /* red team 2026-11-22 H3: a phone restored from the words keeps no list of the cards it set up. A device giving the card's key,
-     * saying it has no owner and answering 9000 to a SET_LIMIT_PIN of 0, 0, 0 pegs every figure at 0; at the real card's next tap, a
-     * limit turning every figure off is not signed unasked, and a second such answer replaces no peg kept */
+     * saying it has no owner and answering 9000 to a SET_LIMIT_PIN of 0, 0, 0, then to the claim, pegs nothing: it never proved the key
+     * (red team 2026-11-23 H3). At the real card's next tap, a limit turning every figure off is not signed unasked, and a second such
+     * answer pegs nothing either */
     const r = cardGate();
-    const fake = (v) => { r.begin(); r.saw('b0100000', KEY + '9000'); r.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000'); r.saw(pinSet(v), '9000'); r.end(); };
+    const fake = (v) => { r.begin(); r.saw('b0100000', KEY + '9000'); r.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000'); r.saw(pinSet(v), '9000'); r.saw('b0430000', '9000'); r.end(); };
     fake(limit(0, 0, 0, 1000) + '01');
     const poisoned = JSON.stringify((r.pegs.find((p) => p.card === KEY) || {}).figures);
-    ok(poisoned === JSON.stringify({ day: 0, tap: 0, noPin: 0 }), 'H  H3: the device\u2019s answer pegs every figure at 0 (the set-up rule takes it)', poisoned);
+    ok(poisoned === undefined, 'H  H3: the device\u2019s answer and claim peg nothing (it never proved the key)', String(poisoned));
     r.begin(); ownerRead(r, KEY, { day: 5000, tap: 500, noPin: 200 }, 1000); r.seen.unit = 0;
     const allOff = sign(r, KEY, limit(0, 0, 0, 1000));
     r.end();
@@ -337,10 +358,29 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     r.begin(); ownerRead(r, KEY, { day: 0, tap: 0, noPin: 0 }, 1000); r.seen.unit = 0;
     const stillOff = sign(r, KEY, limit(0, 0, 0, 1000));
     r.end();
-    ok(stillOff, 'H  H3: a card whose figures are off is written off again unasked: its own figures');
+    /* AND-H10: the first owner's read kept the card's figures (5,000 / 500 / 200) as the keeper's. A tap whose GET_INFO says every figure
+     * is off (a relay rewriting it) has the same limit, off, asked of the keeper: what the card says in a tap is not the keeper's */
+    ok(!stillOff, 'H  AND-H10: a card that now says its figures are off is not written off unasked: the kept figures are the keeper\u2019s');
     fake(limit(9e8, 9e8, 9e8, 1000) + '01');
-    ok(JSON.stringify((r.pegs.find((p) => p.card === KEY) || {}).figures) === poisoned, 'H  H3: a second SET_LIMIT_PIN answered 9000 replaces no peg kept',
-       JSON.stringify(r.pegs));
+    const keptFigs = (r.pegs.find((p) => p.card === KEY) || {}).held || {};
+    ok(keptFigs.day === 5000 && keptFigs.tap === 500 && keptFigs.noPin === 200,
+       'H  H3: a second SET_LIMIT_PIN and claim answered 9000 peg nothing either: the figures kept are the real card\u2019s', JSON.stringify(r.pegs));
+    /* AND-H10, the relay at an owner visit: an honest visit kept the figures, then a GET_INFO rewritten to 0/0/0 or to 0x7FFFFFFF each,
+     * on a bitcoin card and a dollar card: the routine rate update carrying those figures signs nothing unasked, and the honest one does */
+    for (const unit of [0, 1]) {
+      const h = cardGate();
+      h.begin(); ownerRead(h, KEY, { day: 100000, tap: 5000, noPin: 2000 }, 1000); h.seen.unit = unit; h.end();
+      const relayed = (lim) => { h.begin(); ownerRead(h, KEY, lim, 1000); h.seen.unit = unit; const r2 = sign(h, KEY, limit(lim.day, lim.tap, lim.noPin, 1010)); h.end(); return r2; };
+      ok(!relayed({ day: 0, tap: 0, noPin: 0 }), 'H  AND-H10: unit ' + unit + ', a relayed GET_INFO of 0/0/0: every limit off is not signed unasked');
+      ok(!relayed({ day: 0x7FFFFFFF, tap: 0x7FFFFFFF, noPin: 0x7FFFFFFF }), 'H  AND-H10: unit ' + unit + ', 0x7FFFFFFF each is not signed unasked');
+      ok(relayed({ day: 100000, tap: 5000, noPin: 2000 }), 'H  AND-H10: unit ' + unit + ', the honest card\u2019s routine rate update is signed unasked');
+    }
+    // GET_KEY changed mid-tap: nothing the first card said is the second's
+    const k2 = '03' + '22'.repeat(32);
+    const m = cardGate();
+    m.begin(); ownerRead(m, KEY, { day: 100000, tap: 5000, noPin: 2000 }, 1000); m.saw('b0100000', k2 + '9000');
+    ok(m.seen.key === k2 && !m.seen.limits && !m.seen.granted && m.seen.said == null, 'H  AND-H10: a second key in the tap starts the seen card afresh', JSON.stringify(m.seen));
+    m.end();
   }
 
   /* ---- F: the model and the phone, case by case ------------------------------------------------------------------------------- */
@@ -388,7 +428,9 @@ function vectors() {
     // the agreed rate alone; and on a bitcoin card, with the one payment's figure pegged at 300 sats (CardOwner.repegged)
     // and with every figure pegged at 0, turned off, which never lets a 0 through unasked (red team 2026-11-22 H3)
     const pegSets = [agreed ? [{ card: key, rate: agreed }] : [], [{ card: key, rate: agreed || undefined, figures: { tap: 300 } }],
-      [{ card: key, rate: agreed || undefined, figures: { day: 0, tap: 0, noPin: 0 } }]].map((x) => out.pegs.push(x) - 1);
+      [{ card: key, rate: agreed || undefined, figures: { day: 0, tap: 0, noPin: 0 } }],
+      // and the card's figures held as it had them at its first owner's read, on either unit: what a limit with nobody asked is held to (AND-H10)
+      [{ card: key, rate: agreed || undefined, held: { day: 1000, tap: 200, noPin: 50 } }]].map((x) => out.pegs.push(x) - 1);
     const yesSets = [
       [],
       [{ label: 'set-limit', lift: true, card: key }],
@@ -409,7 +451,7 @@ function vectors() {
     states.push([{ key, limits: full, rate: B, said: cap(B * 2), rateSigned: true, unit: 0, budget: 7, window: 0, owned: true }, 0]);
     for (const [seen, liftIdx] of states) {
       const seenIdx = out.seens.push(seen) - 1;
-      for (const pegIdx of (seen.unit === 0 ? pegSets : [pegSets[0]])) {
+      for (const pegIdx of (seen.unit === 0 ? pegSets : [pegSets[0], pegSets[3]])) {
         for (const yi of yesIdx) {
           for (const shape of shapeNames) {
             if (shape === 'repeg' && seen.unit !== 0) continue;
@@ -418,7 +460,8 @@ function vectors() {
               out.yeses[yi].forEach((b) => g.approve(b));
               g.begin();
               Object.assign(g.seen, seen, { limits: Object.assign({}, seen.limits), granted: true });
-              g.pegs = out.pegs[pegIdx].map((p) => Object.assign({ card: p.card, figures: Object.assign({}, p.figures || {}) }, p.rate ? { rate: p.rate } : {}));
+              g.pegs = out.pegs[pegIdx].map((p) => Object.assign({ card: p.card, figures: Object.assign({}, p.figures || {}) }, p.held ? { held: Object.assign({}, p.held) } : {},
+                                                                 p.rate ? { rate: p.rate } : {}));
               g.lifts = out.lifts[liftIdx].map((l) => ({ card: l.card, from: Object.assign({}, l.from) }));
               const way = g.way({ key, label: 'set-limit', nonce: '00', value: shapes[shape](r) }) || 'none';
               out.cases.push([seenIdx, yi, liftIdx, pegIdx, shapeNames.indexOf(shape), r, way]);
@@ -436,7 +479,7 @@ function vectors() {
     if (agreed) g.pegs.push({ card: key, figures: {}, rate: agreed });
     out.seeds.push([filler, agreed, rate, g.seedsAgreed(key, rate)]);
   }
-  /* what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do (CardOwner.pegsAtSetUp, dropsAtReset), as the model's own `saw` does them:
+  /* what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do (CardOwner.pegsAtSetUp then pegsAtClaim, dropsAtReset), as the model's own `saw` does them:
    * [unowned, setUpBefore, reset signed for (null, the key, another), pegs at the set-up, drops at the reset, a peg kept for the key before] */
   for (const unowned of [false, true]) {
     for (const setUpBefore of [false, true]) {
@@ -447,6 +490,9 @@ function vectors() {
         Object.assign(g.seen, { key, unowned, setUpBefore, resetSigned: resetFor });
         if (keptBefore) g.pegs = [{ card: key, figures: {}, rate: 555 }];
         g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
+        // held until the claim of a card that proved its key, and pegged there (CardOwner.pegsAtClaim, red team 2026-11-23 H3)
+        g.seen.proved = true;
+        g.saw('b0430000', '9000');
         const pegged = g.agreedOf(key) === 1000;
         g.pegs = [{ card: key, figures: {}, rate: 777 }];
         g.setUp = [key];

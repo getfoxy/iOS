@@ -4,14 +4,22 @@
   // one real invoice per payer, watched from the moment they are made
   spStart() {
     const W = window.FoxyWallet;
-    if (!W || !W.connected) { this.toast('No wallet connected.', true); return; }
+    /* Nothing of a bill before this one is left on the payer screens: its invoices, its ticks, its watchers, and a run still
+     * making them (`_spRun`). Each way out below says why, so TRY AGAIN shows; an early return kept the old bill's invoice QR
+     * up for the new bill, watched, with no TRY AGAIN (red team 2026-11-23, spStart). */
+    this.spStopWatch();
+    this._spRun = (this._spRun || 0) + 1;
+    this.setState({ spInvoices: [], spPaid: [], spErr: '' });
+    if (!W || !W.connected) { this.setState({ spErr: 'No wallet connected.' }); this.toast('No wallet connected.', true); return; }
 
     // Same guard as sending. Asking the mint for invoices tells it someone is
     // collecting, so it waits for Tor like every other request.
     const G = window.FoxyGate;
     if (G && G.quiet) {
+      const asked = this._spRun;
       return G.quiet().then(ok => {
-        if (!ok) { this.toast('Tor is reconnecting. Try again in a moment.', true); return; }
+        if (asked !== this._spRun) return;
+        if (!ok) { this.setState({ spErr: 'Tor is reconnecting. Try again in a moment.' }); this.toast('Tor is reconnecting. Try again in a moment.', true); return; }
         console.log('[foxy] split invoices |', G.stamp());
         this.spMakeInvoices();
       });
@@ -24,7 +32,7 @@
     const sh = this.spSharesArr();
     const n = this.spOthers();
     const px = this.px();
-    if (!px) { this.showPriceError(); return; }
+    if (!px) { this.setState({ spErr: 'No bitcoin price yet, so the shares can\u2019t be worked out. Try again in a moment.' }); this.showPriceError(); return; }
 
     this.spStopWatch();
     this.setState({ spInvoices: [], spPaid: [], spErr: '' });

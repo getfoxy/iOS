@@ -1,6 +1,10 @@
 import XCTest
 import CryptoKit
+#if canImport(FoxyTap)
+@testable import FoxyTap
+#else
 @testable import Foxy
+#endif
 
 /// The handshake, without a radio (TAP-TO-PAY.md). What is checked here is
 /// the thing the four digits on two screens are supposed to mean.

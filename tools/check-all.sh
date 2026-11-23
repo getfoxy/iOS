@@ -342,6 +342,9 @@ check "transfer dollars" 1 node tests/transfer-dollars.js
 check "on-chain flow"  1 node tests/onchain-flow.js
 check "on-chain faults"  1 node tests/onchain-faults.js
 check "lows-b (red team build 3)" 1 node tests/lows-b.js
+check "postfix: tap money (post-fix audit)" 1 node tests/postfix-tap.js
+check "postfix: card flows (post-fix audit)" 1 node tests/postfix-card.js
+check "postfix: app races (post-fix audit)" 1 node tests/postfix-js.js
 check "on-chain old address" 1 node tests/onchain-old-address.js
 check "on-chain watch"  1 node tests/onchain-watch.js
 check "on-chain receipt" 1 node tests/onchain-receipt.js

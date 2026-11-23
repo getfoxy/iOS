@@ -3381,6 +3381,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
         fcHeld: (fc) => fc.balance, fcBoth: (n) => String(n), fcPrice: (n) => String(n),
         fcPinOr(o, then) { this.pins.push(o); this.pinThen = then; },
         fcLeaveAmount() {}, fcWithdrawRun(sats, pin) { this.ran = { sats, pin }; },
+        // the withdrawal's ActiveCardFlow (26f-flashcard.js `fcFlowStart`), as the app makes it
+        fcFlowStart(pin, key) { return { card: key, pin, gen: 1 }; },
         tillMints: () => mints.map((u) => ({ url: u, name: u.replace('https://', ''), host: u.replace('https://', '') })),
         allMints: () => mints.map((u) => ({ url: u, name: u.replace('https://', ''), host: u.replace('https://', '') })),
         mintNameOf: (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\.test$/, ''),

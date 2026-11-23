@@ -419,4 +419,30 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(BetaSchema.phoneField("iPhone17,1"), "iPhone17,1")
         XCTAssertEqual(BetaSchema.phoneField("iPhone of Bob"), "other")
     }
+
+    /// Red team 2026-11-23: switched off while a batch is out, the queue's file is not written again when the collector
+    /// takes that batch.
+    func testSwitchedOffWhileABatchIsOutLeavesNoQueueFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("beta-off-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        var clock = Date(timeIntervalSince1970: 1_794_672_000)
+        var counter: UInt8 = 0
+        let env = BetaReports.Env(beta: true, build: "27", ios: "26", phone: "iPhone17,1",
+                                  network: { "wifi" }, torUp: { true }, now: { clock },
+                                  random: { n in (0..<n).map { _ in counter &+= 37; return counter } })
+        var held: ((Bool) -> Void)?
+        let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
+        let r = BetaReports(dir: dir, env: env, destination: onion) { _, _, _, done in held = done }
+        r.markSeen()
+        XCTAssertTrue(r.record(["step": "mint.swap", "ms": 5635, "outcome": "ok", "code": "http.200",
+                                "mint": "minibits", "counts": ["pieces": 21, "outputs": 3]]))
+        clock = clock.addingTimeInterval(8 * 3600)
+        r.flushIfDue()
+        XCTAssertNotNil(held, "a batch is in flight")
+        r.setOn(false)
+        let q = dir.appendingPathComponent("queue.json")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "off deletes the queue")
+        held?(true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "and the batch taken after it writes none")
+    }
 }

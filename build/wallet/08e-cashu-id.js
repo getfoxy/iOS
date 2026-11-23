@@ -2137,8 +2137,14 @@
   // when the phone last said a relay was listening; 0 once it may not be (a return, the route gone, a hush)
   var cidOpenedAt = 0;
 
+  /* The listen's run: moved on when it may no longer be listening (`cidListenGone`), so an open or a day's close still on its
+   * way from before marks nothing and arms nothing, and the wake starts a run of its own (red team 2026-11-23). */
+  var cidListenGen = 0;
+
   function cidListenGone() {
     cidOpenedAt = 0;
+    cidListenGen += 1;
+    cidListenRun = null;
     // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
     cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
@@ -2213,13 +2219,16 @@
       cidDayTimer = null;
       if (!cidOpenedAt) return;
       cidOpenedAt = 0;
+      var gen = cidListenGen;
       bridgeAsk('cashuIdInboxClose', {}, 5000).then(null, function () {}).then(function () {
+        // put away or offline while it closed: the return opens it again, not this (`cidListenGone`)
+        if (gen !== cidListenGen) return;
         var g = window.CashuTS.createRandomSecretKey();
         var gap = ((g[0] << 8) | g[1]) % 60001;
         cidDayTimer = setTimeout(function () {
           cidDayTimer = null;
           // opened meanwhile (the wake, MY ECASH ID shown): nothing to do
-          if (!cidOpenedAt) cidListenNow().then(null, function () {});
+          if (!cidOpenedAt && gen === cidListenGen) cidListenNow().then(null, function () {});
         }, gap);
       });
     }, Math.max(1000, wait));
@@ -2242,9 +2251,12 @@
       return cidDrain().then(function () { return 1; }, function () { return 1; });
     }
     var plan = cidListenPlan(null, !!(opts && opts.all));
+    var gen = cidListenGen;
     var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids }, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
+      // gone meanwhile (put away, offline): the phone closed it, and this answer marks nothing open and arms no day (`cidListenGen`)
+      if (gen !== cidListenGen) { console.log('[foxy] ecash id: a listen answered after the phone closed it; nothing marked'); return 0; }
       cidOpenedAt = got ? Date.now() : 0;
       if (got) {
         // the ANY WALLET codes are marked when their own REQs have ended (`_cashuIdAnyHeard`), not here; every ID asked is heard
@@ -2256,7 +2268,7 @@
       console.log('[foxy] ecash id: ' + (got ? 'listening on ' + plan.ids.length + ' Ecash ID(s), ' + plan.pairs + ' day(s) of keys in all' : 'no relay is listening'));
       return got;
     }, function (e) {
-      cidOpenedAt = 0;
+      if (gen === cidListenGen) cidOpenedAt = 0;
       console.warn('[foxy] ecash id: the phone did not listen:', (e && e.message) || e);
       return 0;
     }).then(function (n) {

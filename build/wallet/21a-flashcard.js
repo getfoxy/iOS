@@ -497,6 +497,8 @@
       var card;
       return cardLook(link, {}).then(function (c) {
         card = c;
+        // `o.only`: the card VIEW AS GUEST began on, by its key; another card is refused before its PIN goes to it (red team 2026-11-23 CRD-C3 3b)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.owner) throw cardError('has-owner', 'This card belongs to a Foxy. Its history is on that phone.');
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
@@ -715,6 +717,8 @@
       };
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // `o.only`: the card CONNECT TO PHONE began on; another card is refused before its PIN or a reset goes to it (CRD-C3 3b)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.locked) throw cardRefused('6986');
         if (card.info.owner) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can change that.');
         if (!card.info.pinSet) throw cardRefused('6984');
@@ -2032,6 +2036,7 @@
         });
       }).then(function (made) {
         // the card is empty, and let go: told its new mint with the owner's proof and written at the second tap, the caller's (`cardWrite`)
+        // (with `only` the card this TRANSFER took the money off, `card.key`, and no other: the caller's ActiveCardFlow, red team CRD-C3)
         console.log('[foxy] card: TRANSFER: the money is at ' + hostOf(to) + ', made for the card; the next tap tells it its new mint and puts it on');
         var owed = FoxyWallet.cardOwed().filter(function (r) { return r.card === key; });
         return { card: card, unit: unit, toUnit: toUnit, amount: amount, lands: owed.reduce(function (n, r) { return n + (satsOf(r.amount) || 0); }, 0),

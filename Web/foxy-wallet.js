@@ -12603,6 +12603,10 @@
     var no = function (why) { return { ok: false, why: why, short: false, signed: false, sats: u === 'sat' ? sum : 0, unit: u, amount: sum }; };
     if (!info || !list.length) return no('it could not be read');
     if (repeatedProof(list)) return no('it names the same ecash more than once');
+    /* As the mint made it, as change must be (`checkChange`): a blinded lock's key or a witness the sender put on a piece
+     * locked to this phone passed, the wait said YOUR PAYMENT CAME BACK, and the claim could never sign it (red team
+     * 2026-11-23, finding 6). */
+    if (list.some(addedToProof)) return no('its pieces carry a witness or a key this phone did not ask for');
     if ((unitOf(info.unit) || String(info.unit || 'sat')) !== u) return no('it is not ' + (u === 'sat' ? 'sats' : balanceWord(u)));
     if (wallet && wrongUnitPieces(list, String(info.mint || ''), u, wallet).length) return no('it is not ' + (u === 'sat' ? 'sats' : balanceWord(u)));
     var here = wallet ? mintOf(wallet) : '';
@@ -13314,12 +13318,23 @@
     if (sum > Number(owed) + changeAllowance(owed)) {
       return no('it is more than the ' + (u === 'sat' ? owed + ' sats' : moneyWords(owed, u)) + ' owed');
     }
+    /* Locked to a key this phone asked for change on: a `change-` row, never a till's, an Ecash ID's or a receive
+     * request's. A payment a stranger made to this phone's `cid-any-` code, already taken online, passed as change, and
+     * passed again for the next payment (red team 2026-11-23, finding 7a). */
     var rows = lockKeys(), pubs = [];
-    Object.keys(rows).forEach(function (id) { var p = lockPubOf(rows[id]); if (p) pubs.push(p); });
+    Object.keys(rows).forEach(function (id) {
+      if (id.indexOf('change-') !== 0) return;
+      var p = lockPubOf(rows[id]); if (p) pubs.push(p);
+    });
     var locked = list.every(function (pr) {
       return pubs.some(function (pub) { return onlyLockedTo(pr, pub); });
     });
     if (!locked) return no('it is not locked to a key this phone asked for');
+    // and never pieces this phone already took, or already holds: the same change "came back" twice (finding 7a)
+    if (takenAnyBefore(list)) return no('this phone has already taken that ecash');
+    var heldAs = '';
+    try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
+    if (heldAs) return no('this phone already holds that ecash');
     // its pieces, so a later scan of the same change is known for what it is (`dropScannedTwice`)
     try { changeSeenNote(list); } catch (eSeen) {}
     return inUnit({ ok: true, why: '', signed: mintSigned(wallet, list) });
@@ -17868,6 +17883,8 @@
           /* (2.3: and the day, its count and the no-PIN window's start and the loads left, which the card says to its holder alone: the read
            * before the grant was a stranger's, and said zeros) */
           ['windowStart', 'spentToday', 'noPin', 'noPinStart', 'loadsLeft', 'now'].forEach(function (k) { card.info[k] = again[k]; });
+          // (and its places as it says them now: a CLEAR_SPENT earlier in this tap freed some, red team 2026-11-23 7e315e1a)
+          ['spent', 'empty', 'unspent'].forEach(function (k) { if (again[k] !== undefined) card.info[k] = again[k]; });
           card.day = cardDayOf(card.info);
           card.noPin = cardNoPinOf(card.info);
           card.tap = cardTapOf(card.info);
@@ -21375,7 +21392,8 @@
     mine = mine.concat(tapRows);
     if (!mine.length) {
       var none = { unit: (card.record && card.record.unit) || 'sat', amount: 0, sats: 0, back: 0, change: 0, refund: 0, done: [], left: [], mended: 0, refused: 0,
-                   pieces: [], blind: false, cleared: false, taught: 0 };
+                   // (`cleared`: the used places this tap's CLEAR_SPENT freed before it, `cardFreeSpent`; false kept the old count on the screen)
+                   pieces: [], blind: false, cleared: !!card.spentCleared, taught: 0 };
       // (nothing else to write: refused as the card itself would have refused the first of them, and nothing was sent)
       if (pinWanted) return Promise.reject(pinWanted);
       if (!pinHere) return Promise.resolve(none);
@@ -35342,8 +35360,14 @@
   // when the phone last said a relay was listening; 0 once it may not be (a return, the route gone, a hush)
   var cidOpenedAt = 0;
 
+  /* The listen's run: moved on when it may no longer be listening (`cidListenGone`), so an open or a day's close still on its
+   * way from before marks nothing and arms nothing, and the wake starts a run of its own (red team 2026-11-23). */
+  var cidListenGen = 0;
+
   function cidListenGone() {
     cidOpenedAt = 0;
+    cidListenGen += 1;
+    cidListenRun = null;
     // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
     cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
@@ -35418,13 +35442,16 @@
       cidDayTimer = null;
       if (!cidOpenedAt) return;
       cidOpenedAt = 0;
+      var gen = cidListenGen;
       bridgeAsk('cashuIdInboxClose', {}, 5000).then(null, function () {}).then(function () {
+        // put away or offline while it closed: the return opens it again, not this (`cidListenGone`)
+        if (gen !== cidListenGen) return;
         var g = window.CashuTS.createRandomSecretKey();
         var gap = ((g[0] << 8) | g[1]) % 60001;
         cidDayTimer = setTimeout(function () {
           cidDayTimer = null;
           // opened meanwhile (the wake, MY ECASH ID shown): nothing to do
-          if (!cidOpenedAt) cidListenNow().then(null, function () {});
+          if (!cidOpenedAt && gen === cidListenGen) cidListenNow().then(null, function () {});
         }, gap);
       });
     }, Math.max(1000, wait));
@@ -35447,9 +35474,12 @@
       return cidDrain().then(function () { return 1; }, function () { return 1; });
     }
     var plan = cidListenPlan(null, !!(opts && opts.all));
+    var gen = cidListenGen;
     var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids }, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
+      // gone meanwhile (put away, offline): the phone closed it, and this answer marks nothing open and arms no day (`cidListenGen`)
+      if (gen !== cidListenGen) { console.log('[foxy] ecash id: a listen answered after the phone closed it; nothing marked'); return 0; }
       cidOpenedAt = got ? Date.now() : 0;
       if (got) {
         // the ANY WALLET codes are marked when their own REQs have ended (`_cashuIdAnyHeard`), not here; every ID asked is heard
@@ -35461,7 +35491,7 @@
       console.log('[foxy] ecash id: ' + (got ? 'listening on ' + plan.ids.length + ' Ecash ID(s), ' + plan.pairs + ' day(s) of keys in all' : 'no relay is listening'));
       return got;
     }, function (e) {
-      cidOpenedAt = 0;
+      if (gen === cidListenGen) cidOpenedAt = 0;
       console.warn('[foxy] ecash id: the phone did not listen:', (e && e.message) || e);
       return 0;
     }).then(function (n) {
@@ -50727,6 +50757,9 @@
       for (var i = 0; i < ids.length; i++) {
         var o = openRequests[ids[i]];
         if (!o || o.twinPaid || recordUnit(o) !== 'sat') continue;
+        /* Not one closed by another road (a share paid otherwise, a bill stopped), past its hour, or whose change was made for a
+         * scanned token already: one request lets one payment ask for change (red team 2026-11-23, POS-C2 residual). */
+        if (o.closed || o.changeAnswered || !(Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS)) continue;
         var n = amountOfRecord(o);
         if (!(n > 0)) continue;
         var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
@@ -50734,6 +50767,14 @@
         if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
       }
       return '';
+    },
+
+    // The request `id` (`changeAskOpen`) has had the change a scanned token asked for made: it lets no second one ask (POS-C2)
+    changeAskAnswered: function (id) {
+      var o = id && Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+      if (!o) return;
+      o.changeAnswered = true;
+      saveOpenRequests();
     },
 
     /* The change a scanned token asked for, made and shown.
@@ -51189,6 +51230,24 @@
         if (keptAlready) return keptAlready;
         return opened.then(function (key) {
           unlockWith = key;
+          /* Swapped as the mint made them: a blinded lock's key or a witness a sender put on a piece locked to a key this
+           * phone holds a row for is dropped (`plainProof`), as a payment over the link already is. Such a refund or change
+           * kept offline could never be signed, and stayed unclaimed for good (red team 2026-11-23, finding 6). An Ecash
+           * ID's payment comes here with its `p2pk_e` already taken off (08e-cashu-id.js). */
+          if (key) {
+            var ownAdded = function (pr) {
+              if (!pr) return false;
+              if (ownLockWitness(pr)) return true;
+              var to = '';
+              try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+              return pr.p2pk_e != null && !!to && !!lockRowFor(to);
+            };
+            if ((tok.proofs || []).some(ownAdded)) {
+              var cleaned = tok.proofs.map(function (pr) { return ownAdded(pr) ? plainProof(pr) : pr; });
+              text = encodeToken(tok.mint, cleaned, unit, tok.memo ? { memo: tok.memo } : undefined);
+              console.log('[foxy] a witness or blinded key put on ecash locked to this phone was taken off before the swap');
+            }
+          }
           /* `opts.visit`: taken at its own mint and the phone left where it
            * banks (`claimUnclaimed` goes home afterwards). A mint the person
            * did not choose (`mintsChosen`: a take-back or change at a mint
@@ -51435,10 +51494,12 @@
          * anything else is a plain payment of all that arrived, and its entry says a change request was
          * not followed (POS-C2). */
         var noteIgnored = false;
+        var askedBy = '';
         if (noted && got > noted.asked) {
           var homeHere = !(opts && (opts.away || opts.visit)) && !!intoMint
             && canonicalMint(String(intoMint)) === canonicalMint(String(mintUrl || ''));
-          if (!homeHere || !FoxyWallet.changeAskOpen(noted.asked, intoMint)) {
+          askedBy = homeHere ? FoxyWallet.changeAskOpen(noted.asked, intoMint) : '';
+          if (!askedBy) {
             console.warn('[foxy] a scanned token asked for ' + (got - noted.asked) + ' sats of change for '
               + noted.asked + ', which is no request open here: none is made, and all ' + got + ' is kept');
             noted = null;
@@ -51448,6 +51509,8 @@
         var noteOwed = (noted && got > noted.asked && routeOpen()) ? got - noted.asked : 0;
         if (noteOwed > 0 && !(changeFor(wallet, noteOwed) > 0)) noteOwed = 0;
         if (noted && noteOwed > 0) recorded = noted.asked;
+        // the request answered: its change is made for this token, and no second token's note is followed on it (POS-C2)
+        if (noted && noteOwed > 0 && askedBy) FoxyWallet.changeAskAnswered(askedBy);
         /* Some of the token may have gone to outputs that are not this phone's: a card's own
          * change (`opts.toCard`, 08a-flashcard.js), which the card made and the mint signed
          * in this swap. That is not in `got` and is not the mint's fee either. */
@@ -54634,6 +54697,16 @@
           + ' Try again when either phone is online.');
         return;
       }
+      /* Pieces this phone already took (and swapped) are refused before the trusted path weighs them, as a scan's are
+       * (`takenAnyBefore`): dormant while OFFLINE_TO_OFFLINE is off, and ready before it is ever turned on (red team
+       * 2026-11-23, finding 7b). */
+      if (bothOffline && takenAnyBefore(p.proofs || [])) {
+        console.warn('[foxy] a payment arrived with no route holding ecash this phone has already taken; refusing it');
+        delete FoxyWallet._requestsBeingPaid[p.id];
+        tell('failed');
+        answer(409, 'This phone already has that ecash. Nothing more was taken.');
+        return;
+      }
       if (bothOffline && over !== 'tap') {
         console.warn('[foxy] a payment arrived unlocked over ' + (over || 'a relay or an onion')
           + ' and this phone has no route; refusing it');
@@ -56904,6 +56977,8 @@
       var card;
       return cardLook(link, {}).then(function (c) {
         card = c;
+        // `o.only`: the card VIEW AS GUEST began on, by its key; another card is refused before its PIN goes to it (red team 2026-11-23 CRD-C3 3b)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.owner) throw cardError('has-owner', 'This card belongs to a Foxy. Its history is on that phone.');
         if (!card.info.pinSet) throw cardRefused('6984');
         if (card.info.pin === 'blocked') throw cardRefused('6983');
@@ -57122,6 +57197,8 @@
       };
       return cardLook(link, { short: true }).then(function (c) {
         card = c;
+        // `o.only`: the card CONNECT TO PHONE began on; another card is refused before its PIN or a reset goes to it (CRD-C3 3b)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         if (card.info.locked) throw cardRefused('6986');
         if (card.info.owner) throw cardError('set-up', 'This card already belongs to a Foxy. Only that Foxy, or one restored from its seed phrase, can change that.');
         if (!card.info.pinSet) throw cardRefused('6984');
@@ -58439,6 +58516,7 @@
         });
       }).then(function (made) {
         // the card is empty, and let go: told its new mint with the owner's proof and written at the second tap, the caller's (`cardWrite`)
+        // (with `only` the card this TRANSFER took the money off, `card.key`, and no other: the caller's ActiveCardFlow, red team CRD-C3)
         console.log('[foxy] card: TRANSFER: the money is at ' + hostOf(to) + ', made for the card; the next tap tells it its new mint and puts it on');
         var owed = FoxyWallet.cardOwed().filter(function (r) { return r.card === key; });
         return { card: card, unit: unit, toUnit: toUnit, amount: amount, lands: owed.reduce(function (n, r) { return n + (satsOf(r.amount) || 0); }, 0),
@@ -61424,4 +61502,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1d824bdbee5ce76d6d26c30feceb489f1d8a7a3b060de88696434e13fdfcf4c9';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '414b5b3be3c7768d716582b3395ddaa61e5f098baf14c300f10998939b3efe3d';

@@ -78,6 +78,42 @@ final class DeliveryRulesTests: XCTestCase {
         }
     }
 
+    /// Red team 2026-11-23 F9: what goes on the wire is the payment made again from what a payment holds, and nothing else the
+    /// page put in it; a proof whose keyset id or C is not one is refused.
+    func testOnlyWhatAPaymentHoldsGoesToAnOnion() throws {
+        var first = proof(0)
+        first["dleq"] = ["e": String(repeating: "1", count: 64), "s": String(repeating: "2", count: 64), "r": String(repeating: "3", count: 64)]
+        first["witness"] = "{\"signatures\":[]}"
+        first["extra"] = String(repeating: "z", count: 1000)
+        let payment: [String: Any] = ["id": "abc", "mint": "https://mint.example", "unit": "sat", "memo": "lunch", "from": "Ana",
+                                      "changeTo": "02" + String(repeating: "c", count: 64), "overpaid": true,
+                                      "proofs": [first, proof(1)], "exfil": String(repeating: "x", count: 200_000)]
+        XCTAssertNil(DeliveryRules.onionPaymentProblem(body(payment)))
+        let sent = try XCTUnwrap(DeliveryRules.onionPaymentBody(body(payment)))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: sent) as? [String: Any])
+        XCTAssertEqual(Set(object.keys), ["id", "mint", "unit", "memo", "from", "changeTo", "overpaid", "proofs"], "no exfil")
+        XCTAssertEqual(object["overpaid"] as? Bool, true)
+        let proofs = try XCTUnwrap(object["proofs"] as? [[String: Any]])
+        XCTAssertEqual(Set(proofs[0].keys), ["id", "amount", "secret", "C", "dleq", "witness"], "no extra")
+        XCTAssertEqual(Set(proofs[1].keys), ["id", "amount", "secret", "C"])
+        XCTAssertEqual(proofs[0]["amount"] as? Int, 1)
+        XCTAssertLessThan(sent.count, 2_000)
+        // a keyset id of v2 (66 hex) is a keyset id too
+        XCTAssertNotNil(DeliveryRules.onionPaymentBody(body(["proofs": [proof(0).merging(["id": "01" + String(repeating: "a", count: 64)]) { $1 }]])))
+        for bad: [String: Any] in [
+            proof(0).merging(["id": "not-hex-at-all!!"]) { $1 },
+            proof(0).merging(["C": "zz"]) { $1 },
+            proof(0).merging(["amount": 0]) { $1 },
+            proof(0).merging(["amount": 1.5]) { $1 },
+            proof(0).merging(["amount": "1"]) { $1 },
+            proof(0).merging(["secret": ""]) { $1 },
+            proof(0).merging(["dleq": "e"]) { $1 },
+        ] {
+            XCTAssertEqual(DeliveryRules.onionPaymentProblem(body(["proofs": [bad]])), "That is not a payment Foxy will send.", "\(bad)")
+        }
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": 5])), "a key of a payment with another type")
+    }
+
     func testAnOnionPostIsNoLargerThanTheReceiversInbox() {
         XCTAssertEqual(DeliveryRules.onionLargest, 256 * 1024)
         XCTAssertEqual(DeliveryRules.onionPaymentProblem(Data()), "That payment is too large to send.")

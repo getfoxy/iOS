@@ -164,6 +164,13 @@ async function run() {
      * sats locked to this phone as the same proofs twice. */
     online(W);
     const mine = W.decodeRequest(W.paymentRequest(1, { purpose: 'receive' })) || {};
+    /* Change is locked to a payment's change key (a `change-` row), and only such a key's ecash is change (red team 2026-11-23,
+     * 7a): the request's key stands in for one here, under that name. */
+    {
+      const rows = JSON.parse(ctx.storage.getItem('foxy.req.lockkeys') || '{}');
+      if (rows[mine.id]) { rows['change-' + mine.id] = rows[mine.id]; delete rows[mine.id]; }
+      ctx.storage.setItem('foxy.req.lockkeys', JSON.stringify(rows));
+    }
     const half = await W.sendToken(50, { unit: 'sat', lockTo: mine.lockTo });
     const bits = W.tokenInfo(half.token).proofs;
     const padded = CT.getEncodedToken({ mint: MINT, unit: 'sat', proofs: bits.concat(bits) });

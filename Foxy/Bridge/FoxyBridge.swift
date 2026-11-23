@@ -34,9 +34,15 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// background closes (`closeForBackground`). Main queue only.
     private var scannerOpen: QRScannerViewController?
     private var exportOpen: (id: String, file: URL)?
+    /// Counted up at each trip to the background (`closeForBackground`): a sheet asked for before it and presented after it
+    /// is not presented (red team 2026-11-23 F8). Main queue only.
+    private var backgroundGen = 0
 
     /// The system paste button, laid over the page's own paste button.
     private var pasteHost: PasteHost?
+    /// Counted up when the paste button is taken away for the background (`closeForBackground`): a check that was asked for
+    /// before it places nothing after it. Main queue only.
+    private var pasteGen = 0
 
     /// The onion address the Cashu request on screen is paid to, and the
     /// payments waiting on the page's answer (FoxyBridge+Delivery.swift).
@@ -250,6 +256,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cardSession = 0
     var cardSessionOpen = false
     var cardSeen = CardOwner.Seen()
+    /// The card keys proved by AUTH in this run of the app, with when (memory only): a set-up the page begins on a card proved at its
+    /// first scan does not ask again, and its numbers are pegged at the claim only for such a key (CardOwner.pegsAtClaim).
+    var cardProvedAt: [[UInt8]: Date] = [:]
 
     /// A yes or no to deleting or replacing the seed, from an alert iOS draws,
     /// in the one queue every native question waits in (NativePrompts). No,
@@ -1276,6 +1285,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// no, the scan cancelled, the export's file deleted and its answer "cancelled", the share sheet closed, and the live
     /// camera pane stopped (the page puts it back once the lock is down, `syncPreview`). Main queue only.
     func closeForBackground() {
+        backgroundGen += 1
         live?.stop()
         NativePrompts.shared.cancelAll()
         scannerOpen?.cancelForBackground()
@@ -1289,6 +1299,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
            shown is UIActivityViewController || shown is UIAlertController {
             presenter.dismiss(animated: false)
         }
+        /* and the paste button over the page, which a tap under FOXY IS LOCKED would have handed the clipboard to the page
+         * through; a check in flight places none (red team 2026-11-23, LOCK-H2/H3b). The page asks for it again on its next
+         * render once the lock is down. */
+        pasteGen += 1
+        pasteHost?.removeFromSuperview()
+        pasteHost = nil
     }
 
     /// Show the camera inside a rectangle the page measured for us.
@@ -1437,8 +1453,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
          * what is drawn there, asked in a world the page's scripts cannot
          * touch. The lower two-thirds held the confirm buttons too, and a
          * rectangle there was all that was checked. */
+        let gen = pasteGen
         PasteAffordance.check(rect, in: webView) { [weak self] isPaste in
             guard let self else { return }
+            // Foxy went to the background while this was checked: nothing is placed under the lock
+            guard gen == self.pasteGen else {
+                self.resolve(id: id, text: "", error: "That is not a place a paste button goes.")
+                return
+            }
             guard isPaste else {
                 print("[foxy] paste control refused at \(rect): no paste button of the page's is there")
                 // a control already over that place that is no longer a paste button goes too
@@ -1607,7 +1629,15 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             return
         }
 
+        let gen = backgroundGen
         DispatchQueue.main.async {
+            /* not over FOXY IS LOCKED: a trip to the background between the tap and this turn closed what was up, and the
+             * sheet asked for before it is not presented after it (red team 2026-11-23 F8) */
+            guard UIApplication.shared.applicationState == .active, gen == self.backgroundGen else {
+                print("[foxy] share sheet not presented: Foxy went to the background first")
+                self.resolve(id: id, text: "cancelled", error: nil)
+                return
+            }
             // never the bare string: the sheet would look for a link in it to preview (ShareText)
             let sheet = UIActivityViewController(activityItems: [ShareText(text)], applicationActivities: nil)
             // iPad needs an anchor or this traps
@@ -1621,8 +1651,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
             print("[foxy] presenting share sheet,", text.count, "characters")
             presenter.present(sheet, animated: true)
+            self.resolve(id: id, text: "ok", error: nil)
         }
-        resolve(id: id, text: "ok", error: nil)
     }
 
     /// A text the page hands over, as a file in the share sheet (TextExport.swift): the
@@ -1643,9 +1673,17 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             resolve(id: id, text: "", error: "Something else is already open.")
             return
         }
+        let gen = backgroundGen
         DispatchQueue.main.async {
             let folder = FileManager.default.temporaryDirectory
             TextExport.removeLeftovers(in: folder)
+            /* not over FOXY IS LOCKED: asked before a trip to the background, never presented after it, and no file of the
+             * tokens left behind (red team 2026-11-23 F8) */
+            guard UIApplication.shared.applicationState == .active, gen == self.backgroundGen else {
+                print("[foxy] export sheet not presented: Foxy went to the background first")
+                self.resolve(id: id, text: "cancelled", error: nil)
+                return
+            }
             let file: URL
             do { file = try TextExport.write(text, label: label, in: folder, at: Date()) } catch {
                 self.resolve(id: id, text: "", error: "The file could not be written.")

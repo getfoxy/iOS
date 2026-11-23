@@ -500,13 +500,13 @@ final class NostrInbox {
             return
         }
 
-        var answered = false
         var left = urls.count
+        manyAnswer = done
         let report: (Bool) -> Void = { [weak self] ok in
-            guard let self, !self.closed else { return }
-            if ok, !answered { answered = true; done(true); return }
+            guard let self, !self.closed, let waiting = self.manyAnswer else { return }
+            if ok { self.manyAnswer = nil; waiting(true); return }
             left -= 1
-            if left == 0, !answered { answered = true; done(false) }
+            if left == 0 { self.manyAnswer = nil; waiting(false) }
         }
         opened = urls.count
         for (place, relay) in urls.enumerated() {
@@ -516,6 +516,8 @@ final class NostrInbox {
 
     /// `open`'s answer while a `oneRelay` inbox has not yet had a relay listen.
     private var answer: ((Bool) -> Void)?
+    /// `open`'s answer while no relay of every one asked has listened yet (not `oneRelay`).
+    private var manyAnswer: ((Bool) -> Void)?
 
     /// The next relay of this listen's random order, on a circuit of its own;
     /// when every one has been tried, a listen still waiting is told none would.
@@ -869,7 +871,13 @@ final class NostrInbox {
         sockets.removeAll()
         relaySockets.removeAll()
         sendAsk = nil
+        /* an open still waiting is answered no, once, and on the next turn, when its caller has let go of this inbox: a
+         * second open while the first one's relays were still being asked left the first call unanswered (red team
+         * 2026-11-23) */
+        let waiting = answer ?? manyAnswer
         answer = nil
+        manyAnswer = nil
+        if let waiting { DispatchQueue.main.async { waiting(false) } }
         onEnded = nil
         onAskEnded = nil
         onPaymentFrom = nil

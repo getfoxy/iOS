@@ -657,6 +657,8 @@ enum TorService {
             }
             return
         }
+        // this set-up runs on the link there is: none waits for a link any more (a return after one made while put away)
+        setUpPending = false
         /* Off the network already, on this very link: Foxy was put away and Tor
          * said so (`backgrounded`), and nothing has switched it on since. So
          * there is nothing to switch off, and the return goes straight to the
@@ -675,6 +677,9 @@ enum TorService {
             setConf(ctrl, ["DisableNetwork=1"], timeout: 4) { _, _ in }
             return
         }
+        /* the network is there: off for a blackout no longer, so the next one is acted on (`networkWentAway`), not taken for
+         * one already dealt with (red team 2026-11-23) */
+        offForBlackout = false
         print("[foxy] tor: setting up a private connection (\(reason)) through \(transport.rawValue)")
         #if DEBUG
         logGuards("setting up")
@@ -1322,7 +1327,18 @@ enum TorService {
                     // Orbot answered before the control link was up
                     if orbotPending { orbotPending = false; reapply() }
                     // a set-up that found the old link dead runs now
-                    if setUpPending { setUpPending = false; setUp("control link connected again", continuing: true) }
+                    if setUpPending {
+                        if parked {
+                            /* put away while the link was made again (a control socket opened after a reload, which reset
+                             * DisableNetwork): off the network on this link, and the set-up left for the return (`resumed`)
+                             * (red team 2026-11-23, recoverControlListener vs parked) */
+                            print("[foxy] tor: control link connected again while put away; off the network until Foxy is back")
+                            setConf(ctrl, ["DisableNetwork=1"], timeout: 4) { _, _ in }
+                        } else {
+                            setUpPending = false
+                            setUp("control link connected again", continuing: true)
+                        }
+                    }
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + authenticationPatience) {
@@ -1627,6 +1643,13 @@ enum TorService {
     /// The current transport, applied again: after Orbot's bypass changes.
     private static func reapply() {
         guard let ctrl = controller, let dir = conf?.dataDirectory else { return }
+        /* A set-up in flight is run again instead: its later steps would apply the transport as it was before Orbot changed, and
+         * stopping them alone (its generation) would leave Tor's network as the set-up had switched it. setUp bumps `setUpGen`
+         * and goes the whole way with Orbot as it is now (red team 2026-11-23). */
+        if !ready, deadline != nil, !parked {
+            setUp("Orbot changed")
+            return
+        }
         #if canImport(IPtProxy)
         if transport != .direct { Bridges.stopAll() }   // restarted with the new upstream
         #endif
