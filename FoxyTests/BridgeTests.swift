@@ -210,7 +210,8 @@ final class PasteAffordanceTests: XCTestCase {
     <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
     <style>body{margin:0} div{position:absolute;left:20px;width:300px;height:60px}</style></head><body>
     <div id="paste" data-foxy-paste="1" style="top:500px"><span>PASTE</span></div>
-    <div id="home" data-foxy-paste="1" aria-label="PASTE" style="top:420px;width:80px;height:82px"></div>
+    <div id="home" data-foxy-paste="1" aria-label="PASTE" style="top:420px;width:80px;height:82px"><div style="position:static">PASTE</div></div>
+    <div id="labelled" data-foxy-paste="1" aria-label="PASTE" style="top:760px">CONFIRM</div>
     <div id="send" style="top:600px">SEND 21 SATS</div>
     <div id="lure" data-foxy-paste="1" style="top:680px">CONFIRM</div>
     <div id="faint" data-foxy-paste="1" style="top:340px;opacity:0.1">PASTE</div>
@@ -267,6 +268,8 @@ final class PasteAffordanceTests: XCTestCase {
         XCTAssertFalse(check(CGRect(x: 20, y: 600, width: 300, height: 60), in: web),
                        "a confirm button, even with the page's own functions saying otherwise")
         XCTAssertFalse(check(CGRect(x: 20, y: 680, width: 300, height: 60), in: web), "marked, but its label is not PASTE")
+        XCTAssertFalse(check(CGRect(x: 20, y: 760, width: 300, height: 60), in: web),
+                       "marked, named PASTE for a screen reader, but showing CONFIRM (P2-M9)")
         XCTAssertFalse(check(CGRect(x: 20, y: 340, width: 300, height: 60), in: web), "a paste button that cannot be seen")
         // and that one was found, and turned away for being faint, not for not being there
         var faint: [String: Any]?

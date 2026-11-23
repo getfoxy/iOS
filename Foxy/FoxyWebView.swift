@@ -1374,7 +1374,8 @@ final class WebHostController: UIViewController {
     }
 
     @objc private func resigningActive() {
-        if FoxyBridge.pastePromptExpected {
+        // never skipped over the seed's own screens, whatever a paste's window says (STR-L3)
+        if FoxyBridge.pastePromptExpected, !Self.seedScreenUp(from: self) {
             print("[foxy] no app-switcher cover: the paste prompt has focus")
             return
         }
@@ -1386,6 +1387,17 @@ final class WebHostController: UIViewController {
             return
         }
         coverScreen()
+    }
+
+    /// Whether one of the seed's own screens (SeedScreenController: the words shown, or typed in) is up over `root`.
+    static func seedScreenUp(from root: UIViewController) -> Bool {
+        var at: UIViewController? = root.presentedViewController
+        while let c = at {
+            if c is SeedScreenController { return true }
+            if let nav = c as? UINavigationController, nav.viewControllers.contains(where: { $0 is SeedScreenController }) { return true }
+            at = c.presentedViewController
+        }
+        return false
     }
 
     @objc private func coverScreen() {
