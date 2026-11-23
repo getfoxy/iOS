@@ -1008,20 +1008,38 @@ before). None is drawn over another stage screen. Pinned by
 ## 8. Split a bill — `splitSave()` / `splitMarkPaid()`
 
 Several invoices, one per person, **written** to `foxy.split.pending` as a
-unit, stamped with the mint. Each is claimed as in §1 when paid;
-`splitReconcile()` settles rows the watcher missed, first from local history,
-then by asking the mint and claiming any it reports paid. A row the mint reports
-`ISSUED` is ticked only once its ecash is in the history: `recoverIssued()` runs
-first (§1), and `ISSUED` with no ecash on record here leaves the share owed. A fully paid split is
-marked done, not deleted. A share can also be paid by a card (CARD.md, *Paying
-at a till*): that payment is an entry of its own, which the app notes on the
-share's row (`splitNoteCard`) as soon as the card has signed, and the reconcile
-marks the row when that entry has settled, however late; a payment taken on
-trust is pending until it has been swapped, so it ticks nothing before. A walk
-of the reconcile puts what it found onto the record as it stands when the walk
-ends, and not over it, so a share ticked by hand or a payment noted meanwhile
-is kept. Does not survive a seed restore — the invoices are the mint's, but the
-record of which belong to this bill is local only.
+unit, stamped with the mint. They are made one after another, a moment apart,
+with no description: the label (`Split 2 of 4`) is on the record only, never in
+an invoice. Each is claimed as in §1 when paid; `splitReconcile()` settles rows
+the watcher missed, first from local history, then by asking the mint and
+claiming any it reports paid. A claim there is held to the same rules as the
+sweep's: an invoice Foxy has given up claiming (`gaveUp`, bad signatures, three
+refusals) is not claimed again, and a claim that fails is filed as paid and not
+collected, so its card offers TRY AGAIN. A row the mint reports `ISSUED` is
+ticked only once its ecash is in the history: `recoverIssued()` runs first (§1),
+and `ISSUED` with no ecash on record here leaves the share owed.
+
+A share can also be paid by a card (CARD.md, *Paying at a till*): that payment
+is an entry of its own, which the app notes on the share's row
+(`splitNoteCard`) as soon as the card has signed, and the reconcile marks the
+row when that entry has settled, however late. A card's payment kept with no
+route is written settled at once, and ticks its share; if it later ends
+unsettled (`cardKeptEnd`), its share is opened again. Plain ecash taken on trust
+with no route is pending until it has been swapped, so it ticks nothing before.
+
+A walk of the reconcile puts what it found onto the record as it stands when the
+walk ends, and not over it, so a share ticked by hand or a payment noted
+meanwhile is kept. A row it marked by a card's payment is ticked at the end only
+if that payment is still on the row and still settled: one that ended unsettled
+while the walk was asking the mint about another share stays owed.
+
+A fully paid split is marked done, not deleted: it stays on file for the
+all-paid screen, and one paid in full while no split screen was up is let go on
+the next launch. While a share is unpaid, the sweep keeps its invoice's record
+(and the key that claims it) past the invoice's expiry, and clearing the
+history keeps the entries an unpaid share is ticked by. Does not survive a seed
+restore — the invoices are the mint's, but the record of which belong to this
+bill is local only.
 
 ---
 
