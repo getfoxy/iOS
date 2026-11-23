@@ -1054,7 +1054,9 @@
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
             fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined,
-            spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined });
+            spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined,
+            // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
+            till: (opts && opts.till && opts.tillRec) || undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */

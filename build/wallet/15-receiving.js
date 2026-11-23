@@ -1001,7 +1001,15 @@
           : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
               state: 'success', memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name },
           // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
-          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), name);
+          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {},
+          // a cashier's payment at this phone's till: the till's row, as `receiveToken` writes it (`opts.till`)
+          r.kind === 'receive' && r.till ? { till: true, who: 'cashier', memo: 'till' } : {}), name);
+        /* and what the cashier said of its sale, marked, and its tip passed on (08d-till.js `tillSaleFiled`): they were
+         * lost with a kill after the swap (red team 2026-11-22, POS-C8) */
+        if (r.kind === 'receive' && r.till) {
+          try { tillSaleFiled(r.till, name, { amount: amount }, unit, here); }
+          catch (eT) { console.warn('[foxy] till: a cashier’s payment found later could not be marked:', (eT && eT.message) || eT); }
+        }
         if (/^req-/.test(into)) {
           try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
         }

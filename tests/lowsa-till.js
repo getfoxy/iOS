@@ -42,6 +42,18 @@ function lift(text, names, deps) {
   const body = names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};';
   return new Function(...Object.keys(d), body)(...Object.values(d));
 }
+/* As `lift`, with every name the functions use and `deps` does not give answered by a do-nothing function (globals
+ * stay globals), for a function with more helpers around it than a case cares about. */
+function liftAuto(text, names, deps) {
+  const d = deps || {};
+  const own = new Set(names);
+  const scope = new Proxy(d, {
+    has: (t, k) => typeof k === 'string' && !own.has(k) && (k in t || !(k in globalThis)),
+    get: (t, k) => (k in t ? t[k] : (k in globalThis ? globalThis[k] : () => undefined)),
+  });
+  const body = 'with (scope) {\n' + names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};\n}';
+  return new Function('scope', body)(scope);
+}
 const W = {};
 const wallet = (f) => W[f] || (W[f] = read('build/wallet/' + f));
 const app = (f) => read('build/app/' + f);
@@ -66,6 +78,33 @@ test('POS-H1 part 3', () => {
     JSON.stringify({ threw, sent: sent.length, dropped }));
   mk(true)(null, entry, 'q2', 'sat', [{ amount: 8, secret: 's' }], () => dropped.push('q2'));
   ok(sent.length === 1 && dropped[0] === 'q2', 'POS-H1 ecash locked to the keeper still goes as before');
+});
+
+/* ---- POS-C8: a kill after a cashier payment's swap still marks its row and passes its tip on ------------------- */
+test('POS-C8', () => {
+  const g = liftAuto(wallet('04-lost-answers.js'), ['swapGuard'], {
+    mintOf: () => 'https://m.test', unitOf: (u) => u, satsOf: (x) => Number(x) || 0, w: null,
+  }).swapGuard(null, 'receive', { unit: 'sat', amount: 10, till: { pass: 'abcdef0123456789', tip: 2, base: 8, sum: 10, notSale: false, across: null } });
+  const t = g && g.record && g.record.till;
+  ok(!!t && t.pass === 'abcdef0123456789' && t.tip === 2 && t.base === 8 && t.sum === 10, 'POS-C8 the swap record keeps what the cashier said of its sale', JSON.stringify(t));
+  const amended = [], tipped = [];
+  const T = lift(wallet('08d-till.js'), ['tillSaleRec', 'tillSaleFiled', 'tillSaleMarks'], {
+    sumProofs: (ps) => ps.reduce((n, p) => n + Number(p.amount), 0), amendTx: (h, m) => amended.push([h, m]),
+    tillPassById: (id) => (id === 'abcdef0123456789' ? { id, tips: { on: true, to: 'one' } } : null),
+    tillTipOfBody: (j, r) => Math.max(0, Math.min(j.tip, r.amount - j.base)), tillTipsOn: (p) => !!(p && p.tips && p.tips.on),
+    tipForward: (o) => tipped.push(o), console: { log() {}, warn() {} },
+  });
+  const rec = T.tillSaleRec('abcdef0123456789', { tip: 2, base: 8, forUnit: 'usd', value: 5, rate: 2 }, 'sat', [{ amount: 10 }]);
+  T.tillSaleFiled(rec, 'token-1', { amount: 10 }, 'sat', 'https://m.test');
+  ok(amended.length === 1 && amended[0][1].tillFor === 'usd' && tipped.length === 1 && tipped[0].amount === 2 && tipped[0].hash === 'token-1',
+    'POS-C8 filed: the row is marked and its tip passed on', JSON.stringify({ amended, tipped }));
+  const recv = wallet('15-receiving.js');
+  const at = recv.indexOf('var swapEntry = function');
+  const se = recv.slice(at, recv.indexOf('\n      };', at));
+  ok(/r\.till \? \{ till: true, who: 'cashier', memo: 'till' \}/.test(se) && /tillSaleFiled\(r\.till, name/.test(se),
+    'POS-C8 a recovery writes the till row and files the sale (recoverSwaps swapEntry)');
+  ok(/till: \(opts && opts\.till && opts\.tillRec\)/.test(wallet('19-bill-split.js')) && /tillRec: tillRec/.test(wallet('08d-till.js')),
+    'POS-C8 receiveToken hands the till record to its swap guard');
 });
 
 (async () => {

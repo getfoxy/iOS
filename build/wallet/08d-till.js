@@ -1019,27 +1019,16 @@
      * neither (a cashier before this) none: its pieces may be minted for an invoice, and their fingerprint is nobody's code. */
     var codeHow = (typeof j.payHash === 'string' && /^[0-9a-f]{64}$/.test(j.payHash)) ? { payHash: j.payHash }
       : j.codeOf === 'pieces' ? {} : { noCode: true };
-    return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away }, codeHow)).then(function (r) {
+    /* What the cashier says of its sale goes on the swap's record as well (`tillRec`, swapGuard's `till`): a phone that
+     * dies after the swap and before the row is marked has its recovery mark it and pass its tip on (`tillSaleFiled`,
+     * 15-receiving.js `recoverSwaps`). They were lost (red team 2026-11-22, POS-C8). */
+    var tillRec = tillSaleRec(id, j, unit, proofs);
+    return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec }, codeHow)).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
       tillInboxDrop(at);
       console.log('[foxy] till: a payment from a cashier was taken in');
-      /* What the cashier says of its sale, on this phone's row: no sale (short, or not one it could count toward, or a
-       * sale paid already), the keeper's to give back; or paid in the other unit, counted as so much of the sale's at
-       * a price. Words for the books only: the money is what came, in its own unit. */
-      var marks = tillSaleMarks({ notSale: j.notSale === true,
-        across: (j.forUnit === 'usd' || j.forUnit === 'sat') && j.forUnit !== unit ? { unit: j.forUnit, value: j.value, rate: j.rate } : null });
-      if (r && r.hash && Object.keys(marks).length) {
-        try { amendTx(r.hash, marks); } catch (eM) { console.warn('[foxy] till: a payment’s row could not be marked:', (eM && eM.message) || eM); }
-      }
-      /* Its tip, where the code offers tips: the cashier says how much of it was the tip (`tip`, in
-       * its unit), and this phone's own row of the code says who it goes to (08f-till-tips.js). Never
-       * more than what came in, and none on a payment that is no sale. */
-      var tip = marks.tillNotSale ? 0 : tillTipOfBody(j, r, unit);
-      if (tip > 0 && tillTipsOn(pass)) {
-        try { tipForward({ tips: pass.tips, amount: tip, unit: unit, mint: mint, hash: (r && r.hash) || '', from: 'cashier' }); }
-        catch (eTip) { console.warn('[foxy] till: a cashier’s tip could not be passed on; it stays here:', (eTip && eTip.message) || eTip); }
-      }
+      if (r && r.hash) tillSaleFiled(tillRec, r.hash, r, unit, mint);
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
@@ -1063,6 +1052,40 @@
       }
       return later();
     });
+  }
+
+  /* What a cashier's delivery says of its sale, as a swap's record keeps it (`swapGuard`'s `till`): the code, whether it
+   * is no sale, the other unit it was counted in, and its tip, sale and pieces' sum (`tillTipOfBody`). Nothing spendable. */
+  function tillSaleRec(passId, j, unit, proofs) {
+    var whole = function (x) { var n = Number(x); return Math.floor(n) === n && n >= 0 ? n : null; };
+    return { pass: String(passId || ''), notSale: j.notSale === true,
+      across: (j.forUnit === 'usd' || j.forUnit === 'sat') && j.forUnit !== unit ? { unit: j.forUnit, value: Number(j.value) || 0, rate: Number(j.rate) || 0 } : null,
+      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0 };
+  }
+
+  /* A cashier's payment, filed under `hash` (taken at once, or found by a recovery after a kill): what the cashier says
+   * of its sale goes on the row, and its tip is passed on where the code offers tips. `r` is what landed ({ amount } or
+   * receiveToken's answer). Both are kept from doing anything twice: the marks are the same each time, and a sale's tip
+   * is passed on once (`tipForward`, by its hash). */
+  function tillSaleFiled(t, hash, r, unit, mint) {
+    if (!t || typeof t !== 'object' || !hash) return;
+    /* What the cashier says of its sale, on this phone's row: no sale (short, or not one it could count toward, or a
+     * sale paid already), the keeper's to give back; or paid in the other unit, counted as so much of the sale's at
+     * a price. Words for the books only: the money is what came, in its own unit. */
+    var marks = tillSaleMarks({ notSale: t.notSale === true, across: t.across || null });
+    if (Object.keys(marks).length) {
+      try { amendTx(hash, marks); } catch (eM) { console.warn('[foxy] till: a payment’s row could not be marked:', (eM && eM.message) || eM); }
+    }
+    /* Its tip, where the code offers tips: the cashier says how much of it was the tip (`tip`, in
+     * its unit), and this phone's own row of the code says who it goes to (08f-till-tips.js). Never
+     * more than what came in, and none on a payment that is no sale. */
+    var pass = tillPassById(t.pass);
+    if (marks.tillNotSale || !pass) return;
+    var tip = tillTipOfBody({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
+    if (tip > 0 && tillTipsOn(pass)) {
+      try { tipForward({ tips: pass.tips, amount: tip, unit: unit, mint: mint, hash: hash, from: 'cashier' }); }
+      catch (eTip) { console.warn('[foxy] till: a cashier’s tip could not be passed on; it stays here:', (eTip && eTip.message) || eTip); }
+    }
   }
 
   /* What was kept for later, taken now that there is a route: at whichever
