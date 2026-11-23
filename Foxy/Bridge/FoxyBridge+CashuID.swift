@@ -181,7 +181,10 @@ extension FoxyBridge {
         let ticket = UUID()
         cashuIdTicket = ticket
         Self.seedQueue.async {
-            let read = Result { () -> (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8]) in
+            /* Made straight into the HandOff: a `Result` held in a local beside it shared the secrets' buffers with it, and
+             * the main queue's wipe, run while that local still held them, wiped a copy and left the read itself (review
+             * of lows-a, M9.3). */
+            let hand = HandOff(Result { () -> (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8]) in
                 var indexes: [UInt32] = []
                 for ask in plan { for pair in ask.pairs where !indexes.contains(pair.index) { indexes.append(pair.index) } }
                 if !indexes.contains(0) { indexes.append(0) }
@@ -208,10 +211,8 @@ extension FoxyBridge {
                     NostrInbox.Wanted(secrets: Array(secrets[$0..<min(secrets.count, $0 + NostrInbox.askKeys)]), since: lastingSince)
                 }
                 return (days, lasting, salt)
-            }
+            })
             let anyHex = any.map { NUT13.hex($0) }
-            // (in a HandOff, not captured: the main queue's wipe then reaches the only copy, red team M9.3)
-            let hand = HandOff(read)
             DispatchQueue.main.async { self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, ticket: ticket) }
         }
     }

@@ -48,7 +48,9 @@ final class LowsaSourceTests: XCTestCase {
         XCTAssertTrue(text.contains("inbox.relaysWanted = Self.cashuIdRelaysWanted"))
         XCTAssertTrue(text.contains("static let cashuIdRelaysWanted = 2"))
         XCTAssertTrue(text.contains("cutShort: inbox.cutShort"), "a cut listen answers 1")
-        XCTAssertTrue(text.contains("let hand = HandOff(read)"), "the day's secrets ride in a captured Result")
+        XCTAssertTrue(text.contains("let hand = HandOff(Result { () -> (days: [NostrInbox.Wanted]"), "the day's secrets ride in a captured Result")
+        XCTAssertFalse(text.contains("HandOff(read)"), "a Result held beside the HandOff keeps the read the wipe misses")
+        XCTAssertFalse(text.contains("let read = Result"), "a Result held beside the HandOff keeps the read the wipe misses")
         XCTAssertTrue(text.contains("HandOff(Result { try SeedActions.cashuIdRecoverySecret(.live) })"))
         XCTAssertFalse(text.contains("switch read {"), "a secret is read out of a Result still held")
     }
