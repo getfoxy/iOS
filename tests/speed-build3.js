@@ -185,7 +185,11 @@ async function run() {
     ok(!paid.err && !paid.pending, 'the payment went in the end, from what was left', JSON.stringify(paid));
     ok(melts.length === 2, 'two melts on the one quote: the first refused for the spent piece, the second paid', String(melts.length));
     // (no quote was shown, so the second asks one of its own; one shown and still fresh would be paid again: `reuse`)
-    ok(posts(c, n, '/v1/swap').length === 0 || true, '(the second paid by exact pieces again or by the split)');
+    // the second melt spends none of the spent pieces, and covers the invoice and the reserve
+    const second = (melts[1] && melts[1].body && melts[1].body.inputs) || [];
+    const spentNow = new Set([String(small.secret)].concat(Number(small.amount) >= 11 ? [] : [String(next.secret)]));
+    ok(second.length > 0 && !second.some((p) => spentNow.has(String(p.secret))) && second.reduce((a, p) => a + Number(p.amount), 0) >= want + 10,
+       'the second melt spends none of the spent pieces and covers the invoice and its reserve', second.map((p) => p.amount).join('+'));
     noBooks(c, 'a piece the test spent at the mint behind the page\u2019s back');
     const after = await W.balanceSats();
     const gone = before - after;
@@ -267,6 +271,20 @@ async function run() {
     ok(labels.size === 1, 'a question answered inside the hedge’s wait is asked on no other circuit', String(labels.size));
     // and the hedge's clock stops with the watch: none left behind
     await sleep(400);
+  }
+
+  /* ---- a job's label is one job's: no fixed key two people's payments share ------------------------------------------- */
+  {
+    const fs = require('fs'), path = require('path');
+    const dir = path.join(__dirname, '..', 'build', 'wallet');
+    const fixed = [];
+    fs.readdirSync(dir).filter((f) => /\.js$/.test(f)).forEach((f) => {
+      const src = fs.readFileSync(path.join(dir, f), 'utf8');
+      (src.match(/(onCircuit\([^,()]+, |circuitFor\()'[^']*'\)/g) || []).forEach((m) => fixed.push(f + ': ' + m));
+    });
+    ok(!fixed.length, 'no circuit key is a fixed word: each names its own job (a till\u2019s check is named by the payment\u2019s pieces)', fixed.join('; '));
+    const till = fs.readFileSync(path.join(dir, '08d-till.js'), 'utf8');
+    ok(/onCircuit\(dw, 'till:check:' \+ FoxyWallet\.piecesFingerprint\(list\)\)/.test(till), 'a till\u2019s check is on a circuit of that payment\u2019s own');
   }
 
   /* ---- 1E: a pasted token on the circuit kept ready -------------------------------------------------------------------- */
