@@ -160,7 +160,8 @@ function arriveWorld(o) {
     tillMintLoad: (m, again) => { calls.mintLoad.push([m, again]); fresh = true; return Promise.resolve(); },
     unitWalletNow: () => null, tillInboxKeep: () => { calls.kept += 1; }, tillInboxDrop: () => {}, tillInboxKey: (id) => id, tillInboxRows: () => [],
     dleqAudit: () => ({ invalid: 0 }), mintSigned: () => true, tillSeenList: () => [], encodeToken: () => 'cashuB',
-    tillSeenAdd: () => {}, tillSaleRec: () => ({}), tillSaleFiled: () => {},
+    tillSeenAdd: () => {}, tillSaleRec: () => ({}), tillSaleFiled: () => {}, tillKeysAsked: {},
+    tillKeysAnswered: () => (got) => got,
     FoxyWallet: { receiveToken: () => { calls.taken += 1; return Promise.resolve({ hash: 'h' }); } },
     console: { log() {}, warn() {}, error() {} },
   }, o && o.deps);
@@ -329,6 +330,29 @@ test('POS-H4 POS-H6', () => {
   return new Promise((r) => setTimeout(r, 5)).then(() => {
     ok(drawn.indexOf('cidOffer-k1') >= 0 && drawn.indexOf('fc-money-waiting') >= 0, 'POS-H6 and they come up once the till ends', JSON.stringify(drawn));
   });
+});
+
+/* ---- POS-H8: unchecked deliveries are capped per code, and a mint's keys are not asked again and again ------------- */
+test('POS-H8', async () => {
+  const store = { rows: [] };
+  const I = lift(wallet('08d-till.js'), ['tillInboxKeep', 'tillInboxKey', 'tillInboxRows', 'tillBodySecrets'], Object.assign(consts(wallet('08d-till.js'), 'TILL_'), {
+    K: { tillInbox: 'i' }, load: () => store.rows, mustSave: (k, v) => { store.rows = v; }, piecesFingerprint: (ps) => ps.map((p) => p.secret).join(','),
+  }));
+  let refusedAt = -1;
+  for (let i = 0; i < 20; i++) {
+    try { I.tillInboxKeep('abcdef0123456789', { proofs: [{ secret: 's' + i }] }, JSON.stringify({ proofs: [{ secret: 's' + i }] }), true); }
+    catch (e) { refusedAt = i; break; }
+  }
+  ok(refusedAt === 10, 'POS-H8 one code keeps at most ten unchecked deliveries', String(refusedAt));
+  let other = true;
+  try { I.tillInboxKeep('0123456789abcdef', { proofs: [{ secret: 'o1' }] }, JSON.stringify({ proofs: [{ secret: 'o1' }] }), true); } catch (e) { other = false; }
+  ok(other, 'POS-H8 and another code still keeps its own');
+  // a mint's keys asked once a minute at most by deliveries in keysets it does not name
+  const asked = {};
+  const w = arriveWorld({ here: 'https://home.test', deps: { tillKeysAsked: asked, keysetUnit: () => undefined, tillKeysAnswered: () => (g) => g } });
+  await w.T.tillArriveOne(w.pass.id, JSON.stringify(w.body));
+  await w.T.tillArriveOne(w.pass.id, JSON.stringify(Object.assign({}, w.body, { proofs: [{ id: '00bad', amount: 8, secret: 's2', C: 'c' }] })));
+  ok(w.calls.mintLoad.length === 1 && w.calls.kept === 1, 'POS-H8 two forged deliveries in a minute: the mint is asked once, the second kept unchecked', JSON.stringify(w.calls));
 });
 
 (async () => {

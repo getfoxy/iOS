@@ -69,6 +69,12 @@
    * hundred unsigned bodies, anybody who had seen the QR code could push a
    * real payment out of it, and fill the store (review w3). */
   var TILL_INBOX_MAX = 50;
+  /* Of those, kept before the mint's keys could check them (`unverified`): at most this many by one code. Anybody who has
+   * seen a code can write to it, and a body in keysets nobody has read is kept unchecked; a flood of them by one code filled
+   * the inbox for every code (red team 2026-11-22, POS-H8). */
+  var TILL_INBOX_UNCHECKED_MAX = 10;
+  // and a mint's keys asked for again by a delivery no sooner than this after the last time (POS-H8)
+  var TILL_KEYS_AGAIN_MS = 60000;
   var TILL_INBOX_BYTES = 1024 * 1024;
   // the most one delivery may be, in text and in pieces, before anything is read out of it
   var TILL_BODY_MAX = 64 * 1024;
@@ -746,7 +752,9 @@
    * relay will send it again only while it is inside the inbox's window.
    * Kept once by its pieces, whatever id it came under; and past the cap
    * refused (a throw), never written over a row kept before it. */
-  function tillInboxKeep(passId, j, body) {
+  /* `unchecked`: kept before the mint's keys could check it (no keys on file, or keysets they do not name), held to
+   * TILL_INBOX_UNCHECKED_MAX by its code. */
+  function tillInboxKeep(passId, j, body, unchecked) {
     var key = tillInboxKey(passId, j);
     var rows = tillInboxRows();
     if (rows.some(function (r) { return r.key === key; })) return;
@@ -754,9 +762,14 @@
     (j.proofs || []).forEach(function (p) { if (p && typeof p.secret === 'string') mine[p.secret] = true; });
     if (rows.some(function (r) { return tillBodySecrets(r.body).some(function (s) { return mine[s]; }); })) return;
     if (rows.length >= TILL_INBOX_MAX) throw new Error('the till’s inbox holds ' + TILL_INBOX_MAX + ' already; the relays still hold this one');
+    if (unchecked && rows.filter(function (r) { return r.pass === passId && r.unchecked; }).length >= TILL_INBOX_UNCHECKED_MAX) {
+      throw new Error('the till’s inbox holds ' + TILL_INBOX_UNCHECKED_MAX + ' unchecked payments by this code already; the relays still hold this one');
+    }
     var bytes = rows.reduce(function (n, r) { return n + r.body.length; }, 0);
     if (bytes + String(body).length > TILL_INBOX_BYTES) throw new Error('the till’s inbox is full; the relays still hold this one');
-    rows.push({ key: key, pass: passId, body: body, at: Date.now() });
+    var row = /** @type {any} */ ({ key: key, pass: passId, body: body, at: Date.now() });
+    if (unchecked) row.unchecked = true;
+    rows.push(row);
     mustSave(K.tillInbox, rows);
   }
 
@@ -901,6 +914,16 @@
    * checked, which anybody can write: unsigned bodies were kept, swapped
    * again on every listen, pushed real ones out of the inbox and filled the
    * store (review w3). */
+  // when each mint's keys were last asked for by a delivery (`TILL_KEYS_AGAIN_MS`)
+  var tillKeysAsked = /** @type {Object<string, number>} */ ({});
+  // a delivery the keys asked for were good for (taken, or taken already): the next may ask at once
+  function tillKeysAnswered(mint) {
+    return function (got) {
+      if (got === 'taken' || got === 'seen') delete tillKeysAsked[mint];
+      return got;
+    };
+  }
+
   /* `loaded`: the mint's keys were asked for once already on this reading. */
   function tillArriveOne(passId, body, loaded) {
     /* A refusal drops a kept copy only once the mint itself has said no
@@ -963,11 +986,15 @@
      * is checked yet, so it is kept only within the inbox's own cap. */
     if (!kw || !known) {
       var here = !!wallet && canonicalMint(mintUrl || '') === mint;
-      if (!loaded && !here && wallet && routeOpen() && !claimAway) {
+      /* Asked of the mint no more than once a minute (`TILL_KEYS_AGAIN_MS`): each delivery in keysets nobody has read asked it
+       * again, a flood of them a flood of requests (POS-H8). Asked lately, it is kept unchecked, and read on a later listen. */
+      var askedLately = Number(tillKeysAsked[mint]) > 0 && Date.now() - tillKeysAsked[mint] < TILL_KEYS_AGAIN_MS;
+      if (!loaded && !here && wallet && routeOpen() && !claimAway && !askedLately) {
+        tillKeysAsked[mint] = Date.now();
         return tillMintLoad(mint, !!kw).then(function () {
-          return tillArriveOne(passId, body, true);
+          return Promise.resolve(tillArriveOne(passId, body, true)).then(tillKeysAnswered(mint));
         }, function (e) {
-          try { tillInboxKeep(id, j, text); }
+          try { tillInboxKeep(id, j, text, true); }
           catch (eK) { return refuse('the keys of ' + hostOf(mint) + ' could not be had, and it could not be written down ('
             + ((eK && eK.message) || eK) + ')'); }
           console.warn('[foxy] till: a payment from a cashier is kept until the keys of ' + hostOf(mint) + ' can be had:',
@@ -977,15 +1004,16 @@
       }
       /* At the mint the phone is on: its keys read again, once, and the payment read again. A mint that made a new
        * keyset since the phone last read them had every cashier's payment refused here (red team 2026-11-22, P2-M11). */
-      if (here && !loaded && routeOpen() && !claimAway) {
+      if (here && !loaded && routeOpen() && !claimAway && !askedLately) {
+        tillKeysAsked[mint] = Date.now();
         var uw = (unitOf(unit) || 'sat') !== 'sat' ? unitWalletNow(unit) : null;
         return keysReadAgain(mint).then(function () {
           return uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null;
-        }).then(function () { return tillArriveOne(passId, body, true); });
+        }).then(function () { return Promise.resolve(tillArriveOne(passId, body, true)).then(tillKeysAnswered(mint)); });
       }
       if (!kw || !loaded) {
         if (here && loaded) return refuse('its pieces are not of ' + hostOf(mint) + '’s keysets');
-        try { tillInboxKeep(id, j, text); }
+        try { tillInboxKeep(id, j, text, true); }
         catch (e) { return refuse('this phone has no keys for it on file, and it could not be written down (' + ((e && e.message) || e) + ')'); }
         console.log('[foxy] till: a payment from a cashier is kept until the keys of ' + hostOf(mint) + ' can be had');
         return 'kept';
