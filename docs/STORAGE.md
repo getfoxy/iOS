@@ -186,14 +186,20 @@ card set up again on the new version keeps its row, the old one kept aside in
 same old stores: the file's meta `carried` names the stores' print once they are
 written, so a row the wallet has emptied since is never brought back while
 something else of those stores is still owed an answer. The mark has a version
-(`Leftovers.carriedVersion`, now 2: `2:<print>`). Build 27 wrote the print alone
+(`Leftovers.carriedVersion`, now 3: `3:<print>`). Build 27 wrote the print alone
 (version 1) and carried none of the rows added since (`Leftovers.carriedSince2`:
 the card's three, `foxy.till.sales`, and the pieces set aside,
-`foxy.cashu.quarantine`, dollars and sats, which stay never money). A file with
-that mark whose leftovers are asked already, over old stores that hold any of
-those rows, is given them once more, alone, in a round of their own with
-nothing asked of any mint (`Found.carriedOwed`, the check's `carryOnly`): never
-a row it was given already and never a money key; the mark becomes version 2. Such rows alone make a leftovers store that stops nothing
+`foxy.cashu.quarantine`, dollars and sats, which stay never money). Version 2
+(`2:<print>`) carried none of the rows added in version 3
+(`Leftovers.carriedSince3`: a shop's `foxy.shops` and `foxy.shop.runs`, a
+cashier's sale keys `foxy.till.issued`, and the tips still to pass on,
+`foxy.till.tips.jobs` and `foxy.till.tips.carry`; none holds a piece). A file
+with an older mark whose leftovers are asked already, over old stores that hold
+any of the rows added since, is given them once more, alone, in a round of their
+own with nothing asked of any mint (`Found.carriedOwed`, the check's
+`carryOnly`): never a row it was given already and never a money key; the mark
+becomes version 3. The page joins a sale key by its key (`k`): the file's row of
+it stays and an older one is kept aside. Such rows alone make a leftovers store that stops nothing
 (`leftoversLight`). In a store whose text could not be read exactly they are
 money, as everything in it is.
 

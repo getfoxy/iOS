@@ -1042,16 +1042,19 @@ enum Leftovers {
     /// wallet has emptied since is never brought back while something else of those stores is still asked about.
     static let carriedMetaKey = "carried"
     /* The carry's version, in that meta (`carriedMark`): Build 27 wrote the stores' print alone, which is version 1, and
-     * carried the rows less `carriedSince2`. A file whose mark is version 1 is given those rows once more, alone
-     * (`carriedOwed`): never the rows it was given already, never a money key, and the leftovers are not asked again. */
-    static let carriedVersion = 2
+     * carried the rows less `carriedSince2`; version 2 (`2:<print>`) carried the rows less `carriedSince3`. A file whose
+     * mark is an older version is given the rows added since once more, alone (`carriedOwed`): never the rows it was
+     * given already, never a money key, and the leftovers are not asked again. */
+    static let carriedVersion = 3
     static func carriedMark(_ print: String) -> String { "\(carriedVersion):" + print }
     /// The carried rows a file whose `carried` meta is `mark` still lacks of the old stores `print`: every one (no mark,
-    /// or another stores' mark), those carried since version 2 (Build 27's mark, the print alone), or none.
+    /// or another stores' mark), those carried since the version its mark is (version 1: Build 27's mark, the print
+    /// alone; version 2: `2:<print>`), or none.
     static func carriedOwed(mark: String?, print: String) -> Set<String> {
         guard !print.isEmpty else { return [] }
         if mark == carriedMark(print) { return [] }
-        if mark == print { return carriedSince2 }
+        if mark == "2:" + print { return carriedSince3 }
+        if mark == print { return carriedSince2.union(carriedSince3) }
         return carried
     }
     /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
@@ -1075,7 +1078,7 @@ enum Leftovers {
      * WALLET codes it showed (`foxy.cid.any`). A file started without them stopped listening for IDs a contact still pays
      * (red team 2026-11-22, EID-S7.2). */
     static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
-                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2)
+                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2).union(carriedSince3)
     /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the cards this phone set up
      * (`foxy.flashcard.cards`: each card's refund key and index and its pieces by nonce, the only record a lost card's
      * money is taken back by, and without which the phone no longer owns its cards), what it put on each
@@ -1088,6 +1091,14 @@ enum Leftovers {
      * kept (09-bring-in.js). */
     static let carriedSince2: Set<String> = ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen", "foxy.till.sales",
                                              "foxy.cashu.quarantine"]
+    /* Carried since the carry's third version (red team 2026-11-22, STR-H12, POS-H13): the shops this phone collected
+     * for and a collection left part done (`foxy.shops`, `foxy.shop.runs`: the one record of what each collaborator was
+     * still owed); the sale keys a cashier put in requests (`foxy.till.issued`, no private key: without it a payment
+     * locked to one after its request closed is no longer taken at the till); and the tips still to pass on to Ecash IDs
+     * and the shares too small to send yet (`foxy.till.tips.jobs`, `foxy.till.tips.carry`: the money is in the
+     * keeper's balance, these say who it is owed to). None holds a piece. */
+    static let carriedSince3: Set<String> = ["foxy.shops", "foxy.shop.runs", "foxy.till.issued", "foxy.till.tips.jobs",
+                                             "foxy.till.tips.carry"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 

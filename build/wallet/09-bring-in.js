@@ -169,9 +169,11 @@
 
     /* One entry of a list: left out when this wallet has it alike, or one of the same name (`id`, `quote`, `hash`)
      * already; kept aside when it holds a piece this wallet holds; otherwise added. `brought` marks history. */
-    var nameOf = function (e) {
+    var nameOf = function (e, key) {
       if (!bringIsMap(e)) return '';
       var n = e.id !== undefined ? e.id : e.quote !== undefined ? e.quote : e.hash !== undefined ? e.hash : '';
+      // a sale key a cashier issued is named by its key (`foxy.till.issued`, STR-H12): the file's row of it stays, an older one is kept aside
+      if (n === '' && key === K.tillIssued && typeof e.k === 'string') n = e.k;
       return typeof n === 'string' || typeof n === 'number' ? String(n) : '';
     };
     var plain = function (e) {
@@ -183,12 +185,12 @@
     var joinList = function (key, path, have, more, history) {
       var out = have.slice();
       var alike = {}, named = {};
-      have.forEach(function (e) { alike[JSON.stringify(plain(e))] = true; var n = nameOf(e); if (n) named[n] = true; });
+      have.forEach(function (e) { alike[JSON.stringify(plain(e))] = true; var n = nameOf(e, key); if (n) named[n] = true; });
       var grew = false;
       more.forEach(function (e) {
         var text = JSON.stringify(plain(e));
         if (alike[text]) return;
-        var n = nameOf(e);
+        var n = nameOf(e, key);
         if (n && named[n]) { if (!history) keepAside(path, e); return; }
         if (hits(e)) { keepAside(path, e); return; }
         alike[text] = true;
