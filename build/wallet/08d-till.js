@@ -1588,7 +1588,7 @@
     if (whole.length <= TILL_SEND_MAX && all.length <= TILL_PROOFS_MAX) return [whole];
     // what a body holds besides its pieces, with the row's own figures, which no part's exceed
     var room = TILL_SEND_MAX - tillBodyOf(r, { k: 9999, proofs: [], tip: Math.round(Number(r.tip) || 0),
-      base: Math.round(Number(r.amount) || 0), value: Math.floor(Number(r.value) || 0) }).length;
+      base: Math.round(satsOf(r.amount) || 0), value: Math.floor(Number(r.value) || 0) }).length;
     var groups = [], cur = [], used = 0;
     all.forEach(function (p) {
       var size = JSON.stringify(p).length + 1;
@@ -1600,7 +1600,7 @@
     var total = sumProofs(all);
     var tipLeft = Math.max(0, Math.round(Number(r.tip) || 0));
     // what the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in turn
-    var over = Math.max(0, total - Math.round(Number(r.amount) || 0));
+    var over = Math.max(0, total - Math.round(satsOf(r.amount) || 0));
     var value = Math.floor(Number(r.value) || 0), valueLeft = value;
     return groups.map(function (g, k) {
       var sum = sumProofs(g);
