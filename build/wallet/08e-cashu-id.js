@@ -802,6 +802,12 @@
     return left;
   }
 
+  /* Kept deliveries not yet let go, read without letting any go: locked to this seed's keys (`settling`). */
+  function cidInboxWaiting() {
+    var now = Date.now();
+    return cidRowsOf(K.cidInbox).filter(function (r) { return Number(r.drop) > now; }).length;
+  }
+
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
    * pieces, within a cap, refused past it (the relays still hold it, and the
    * payer sends it again). `mustSave`: this may be the only copy read. */

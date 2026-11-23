@@ -1760,6 +1760,22 @@ async function payTwice() {
   await p.W.onchainFollow('oc-melt-1');
   check('once the first confirms every sat is in the pile or spent: none in neither', p.pile() === 69000 && twice(p).length === 0,
     String(p.pile()));
+
+  /* And a record of the quote that lands while the split is out (any writer, any road): the write after the split never
+   * drops it. The split's pieces go back into the pile, nothing is melted, and the record is as it was. */
+  const q = await page({ splitFee: 0 });
+  const plan2 = planFor(q.m, 50000, 1000);
+  q.reset(120000);
+  const planted = { quote: plan2.id, address: plan2.address, sats: 50000, proofs: [proof(51000)], at: Date.now(), mint: plan2.mint, state: 'UNKNOWN' };
+  q.m.onSendDone = () => { q.storage.setItem(K.out, JSON.stringify([planted])); q.m.onSendDone = null; };
+  const melts2 = q.m.meltAsked.length;
+  let raced = '', racedUnsent = false;
+  try { await q.W.onchainPay(plan2, 0); } catch (e) { raced = said(e); racedUnsent = !!e.unsent; }
+  const kept = q.out(plan2.id) || {};
+  check('a record that lands while the split is out is never written over (ONC-L5)', /already with the mint/.test(raced) && racedUnsent
+    && sum(kept.proofs) === 51000 && kept.state === 'UNKNOWN' && q.m.meltAsked.length === melts2,
+    JSON.stringify({ raced, kept: { s: kept.state, p: sum(kept.proofs) }, melts: q.m.meltAsked.length - melts2 }));
+  check('and the split’s pieces are back in the pile', q.pile() === 120000, String(q.pile()));
 }
 
 async function run() {

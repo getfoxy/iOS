@@ -536,6 +536,17 @@ const scalar = (label, name, j) => { let b = Buffer.concat([Buffer.from(label), 
     const later = 16 * DAY;
     H.window.Date.now = () => real() + later * 1000;
     keepHeader(H, now() + later);
+    /* P2-H10: the mint says the pieces are PENDING (the card itself may be spending them): no word at all. Nothing is taken back,
+     * and no row is called on the card with its token wiped; the next take-back asks again */
+    const stored = () => JSON.parse(H.storage.getItem('foxy.card.deliveries') || '[]');
+    const openIds = stored().filter((r) => (r.state === 'out' || r.state === 'kept') && r.token).map((r) => r.id);
+    H.fate = (m) => (/\/v1\/checkstate$/.test(new URL(m.url).pathname)
+      ? '200\n' + JSON.stringify({ states: (JSON.parse(m.body).Ys || []).map((Y) => ({ Y, state: 'PENDING', witness: null })) }) : null);
+    const pending = await H.W.cardDropTakeBack();
+    H.fate = null;
+    const still = stored().filter((r) => openIds.indexOf(r.id) >= 0);
+    ok(pending.sat === 0 && pending.usd === 0 && openIds.length > 0 && still.length === openIds.length && still.every((r) => (r.state === 'out' || r.state === 'kept') && !!r.token),
+      '10 pieces the mint calls PENDING: nothing taken back, every row still out with its token (P2-H10)', JSON.stringify({ pending, states: still.map((r) => [r.state, !!r.token]) }));
     const before = await H.W.balanceSats();
     const back = await H.W.cardDropTakeBack();
     await settle();

@@ -575,7 +575,18 @@
          * payment never happened). The Lightning path holds them in K.melting
          * for sweepMelts; an on-chain quote must not go there, because that
          * sweep asks the bolt11 endpoint about every hold it finds. */
-        var sending = load(K.onchainOut, []).filter(function (r) { return r.quote !== plan.id; });
+        /* A record of this quote written while the split was out is never written over: it may be the only copy of another
+         * payment's proofs (ONC-L5). The split's pieces go back into the pile, as for a record that cannot be written below,
+         * and nothing is sent; a card's pieces are still in their hold. */
+        var already = load(K.onchainOut, []).some(function (r) { return !!r && r.quote === plan.id; });
+        if (already) {
+          if (!heldId) {
+            try { addProofs(spending, at, w); splitGuard.done(); chargeUnsentFee(at, splitFee); }
+            catch (eBack) { console.error('[foxy] on chain: the split’s pieces could not go back into the pile either; its record is kept for the next connect'); }
+          }
+          return Promise.reject(unsent('This payment is already with the mint. Nothing more was paid.'));
+        }
+        var sending = load(K.onchainOut, []).slice();
         sending.unshift(Object.assign({
           quote: plan.id, address: plan.address, sats: plan.sats,
           feeSats: 0, splitFee: splitFee, proofs: spending,

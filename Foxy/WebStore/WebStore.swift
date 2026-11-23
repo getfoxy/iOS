@@ -126,12 +126,17 @@ enum WebStore {
      * finished rows (red team 2026-11-22): on the list, one finished row stopped every launch for good, the wallet
      * empty or not, and nothing the stop's own steps did in Build 26 cleared it.
      *
-     *   foxy.cashu.onchain.out   an on-chain payout: money while a row still holds proofs or outputs, or the mint has not
-     *                            said PAID (STR-C1). Build 26 keeps 30 settled `{state: PAID, proofs: [], outputs: []}`.
+     *   foxy.cashu.onchain.out   an on-chain payout: money while a row still holds proofs, or the mint has not said PAID
+     *                            (STR-C1). Build 26 keeps 30 settled `{state: PAID, proofs: [], outputs: []}`. A PAID row
+     *                            that still names its change's outputs (a melt answered PAID with no change in hand) is
+     *                            carried into the file instead (`Leftovers.carriedSince3`): any change the mint signed on
+     *                            them is found by this seed's counters, which the wallet never follows on a PAID row.
      *   foxy.flashcard.kept      a card's payment kept offline: money while a row is `kept` or `posting` (STR-C3). A row
      *                            that is over keeps its signed inputs for 60 days, spent at the mint.
-     *   foxy.flashcard.swaps     a card's swap rows: money while a row has `asked` (a signature awaited) or `change` (the
-     *                            card's own change) (STR-H13). An outputs-only row is made again from its counter.
+     *   foxy.flashcard.swaps     a card's swap rows: money while a row has `asked` (a signature awaited) (STR-H13). An
+     *                            outputs-only row is made again from its counter. A row with `change` (the card's own
+     *                            change, blinded by the card) and no `asked` is kept by Build 26 for 35 days and more: it
+     *                            is carried into the file instead (`Leftovers.carriedSince3`), never left behind.
      *   foxy.cashu.convert       a conversion between the two balances: the record of a choice, never money (its sats are
      *                            in a pile, a melt or `foxy.req.unclaimed`); money only where it holds a piece (STR-C2).
      *   foxy.till.sales          the keeper's notes of sale keys: no piece and no private key; carried instead
@@ -183,7 +188,8 @@ enum WebStore {
             guard let list = parsed as? [Any] else { return !blank(parsed) }
             return list.contains { e in
                 guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
-                if holds(r["proofs"]) || holds(r["outputs"]) { return true }
+                if holds(r["proofs"]) { return true }
+                // (PAID with its change's outputs still on it: carried, `Leftovers.kept`)
                 return (r["state"] as? String)?.uppercased() != "PAID"
             }
         case "foxy.flashcard.kept":
@@ -199,7 +205,8 @@ enum WebStore {
             guard let list = parsed as? [Any] else { return !blank(parsed) }
             return list.contains { e in
                 guard let r = e as? [String: Any] else { return e is NSNull ? false : true }
-                return present(r["asked"]) || present(r["change"])
+                // (a row with the card's own change and no signature awaited: carried, `Leftovers.kept`)
+                return present(r["asked"])
             }
         case "foxy.till.outbox":
             guard let parsed else { return !emptyValues.contains(value) }
@@ -1043,15 +1050,17 @@ enum Leftovers {
     static let carriedMetaKey = "carried"
     /* The carry's version, in that meta (`carriedMark`): Build 27 wrote the stores' print alone, which is version 1, and
      * carried the rows less `carriedSince2`. A file whose mark is version 1 is given those rows once more, alone
-     * (`carriedOwed`): never the rows it was given already, never a money key, and the leftovers are not asked again. */
-    static let carriedVersion = 2
+     * (`carriedOwed`): never the rows it was given already, never a money key, and the leftovers are not asked again.
+     * Version 3 (build 3) carries `carriedSince3` as well, and a file of version 2's mark is given those alone. */
+    static let carriedVersion = 3
     static func carriedMark(_ print: String) -> String { "\(carriedVersion):" + print }
     /// The carried rows a file whose `carried` meta is `mark` still lacks of the old stores `print`: every one (no mark,
     /// or another stores' mark), those carried since version 2 (Build 27's mark, the print alone), or none.
     static func carriedOwed(mark: String?, print: String) -> Set<String> {
         guard !print.isEmpty else { return [] }
         if mark == carriedMark(print) { return [] }
-        if mark == print { return carriedSince2 }
+        if mark == "2:" + print { return carriedSince3 }
+        if mark == print { return carriedSince2.union(carriedSince3) }
         return carried
     }
     /// An invoice that ran out is still settled for a while by a mint: the wallet waits five minutes past it too.
@@ -1075,7 +1084,7 @@ enum Leftovers {
      * WALLET codes it showed (`foxy.cid.any`). A file started without them stopped listening for IDs a contact still pays
      * (red team 2026-11-22, EID-S7.2). */
     static let carried: Set<String> = Set<String>([tillPasses, "foxy.req.lockkeys", "foxy.flashcard.lifted", "foxy.flashcard.due", "foxy.cid.recover",
-                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2)
+                                       "foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]).union(carriedSince2).union(carriedSince3)
     /* Carried since the carry's second version (`carriedVersion`, red team 2026-11-22): the cards this phone set up
      * (`foxy.flashcard.cards`: each card's refund key and index and its pieces by nonce, the only record a lost card's
      * money is taken back by, and without which the phone no longer owns its cards), what it put on each
@@ -1088,6 +1097,12 @@ enum Leftovers {
      * kept (09-bring-in.js). */
     static let carriedSince2: Set<String> = ["foxy.flashcard.cards", "foxy.flashcard.loaded", "foxy.flashcard.seen", "foxy.till.sales",
                                              "foxy.cashu.quarantine"]
+    /* Carried since the carry's third version (build 3): the two kinds of row that stopped every launch for weeks while
+     * they could still be money, and which no mint can be asked about: an on-chain payout the mint said PAID that still names
+     * its change's outputs, and a card's swap row with the card's own change (blinded outputs the mint signs for the card)
+     * and no signature awaited. Each is carried whole, while one of its rows is such a row (`kept`), and the page joins them
+     * by their quote or id (09-bring-in.js): a row the file has already keeps the file's, and the old one is kept aside. */
+    static let carriedSince3: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.swaps"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 
@@ -1106,6 +1121,18 @@ enum Leftovers {
             return ((parsed as? [Any]) ?? []).contains { e in
                 guard let r = e as? [String: Any] else { return false }
                 return WebStore.number(r["exp"]) + tillListenAfter > s
+            }
+        case "foxy.cashu.onchain.out":
+            // a payout PAID whose change's outputs are still on it
+            return ((parsed as? [Any]) ?? []).contains { e in
+                guard let r = e as? [String: Any] else { return false }
+                return (r["state"] as? String)?.uppercased() == "PAID" && WebStore.holds(r["outputs"])
+            }
+        case "foxy.flashcard.swaps":
+            // a card's swap row with the card's own change
+            return ((parsed as? [Any]) ?? []).contains { e in
+                guard let r = e as? [String: Any] else { return false }
+                return WebStore.present(r["change"])
             }
         default:
             return carried.contains(name) && !WebStore.blank(parsed)

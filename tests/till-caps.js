@@ -155,7 +155,13 @@ async function run() {
     const none = rx.W.tillCaps();
     ok(none.payerSats === 0 && none.holdSats === 0, 'no price ever seen and nothing set: no figure', JSON.stringify(none));
     goOffline(rx);
-    ok(rx.W.tillRefusal(100000, 'sat', '', false) === '', 'and then nothing is held to a cap');
+    /* POS-M4: with no figure to hold sats to, they were held to no cap at all. Now to the dollar defaults counted at the
+     * highest price Foxy believes ($1,000,000), so never more than $300 held, nor $50 from one payer, whatever the price. */
+    ok(/holding ₿ 30,000 of payments/.test(rx.W.tillRefusal(100000, 'sat', '', false)),
+      'and then sats are held to the $300 default at the highest price Foxy believes: 30,000 sats', rx.W.tillRefusal(100000, 'sat', '', false));
+    ok(rx.W.tillRefusal(5000, 'sat', '0123456789abcdef', false) === '' && /up to ₿ 5,000 from one payer/.test(rx.W.tillRefusal(5001, 'sat', '0123456789abcdef', false))
+        && rx.W.tillRefusal(5001, 'sat', '', true) === '' && rx.W.tillRefusal(100, 'usd', '', false) === '',
+      'one payer to the $50 default the same way, 5,000 sats (a card to the total only), and dollars to their own', rx.W.tillRefusal(5001, 'sat', '0123456789abcdef', false));
     goOnline(rx);
     rx.W._rate = keep[0]; rx.W._rateAt = keep[1];
     goOffline(rx);

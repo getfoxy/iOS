@@ -465,6 +465,41 @@ async function main() {
     ok(seen[K1] && seen[K1].at === 5 && seen[K2] && seen[K2].sat === 2, 'card rows: a card as last seen: the file\'s kept, one it lacked joins', JSON.stringify(seen));
   }
 
+  /* Build 3: a PAID payout that still names its change's outputs, and a card's swap row with the card's own change, are
+   * carried (WebStore.swift `Leftovers.carriedSince3`) rather than stopping the launch: joined by quote and by id, a row
+   * the file has already kept as the file has it, the old one kept aside. */
+  {
+    store.setMode(3);
+    const outs = [{ amount: 0, id: '00ab', B_: '02bb' }];
+    const oldOut = [{ quote: 'oq1', state: 'PAID', proofs: [], outputs: outs, sats: 5000, mint: MINT, at: 1 },
+                    { quote: 'oq2', state: 'PAID', proofs: [], outputs: [], sats: 7000, mint: MINT, at: 2 }];
+    const fileOut = [{ quote: 'oq2', state: 'PAID', proofs: [], outputs: [], sats: 7000, mint: MINT, at: 2, feeSats: 3 }];
+    const change = { card: '02' + 'c'.repeat(64), forHash: 'h1', date: 1787000000, mint: MINT, outs: [{ amount: 2, B_: '02cd' }] };
+    const oldSwaps = [{ id: 'sw1', keyset: '00ab', counter: 4, amounts: [8], digest: 'ff', at: 1, unit: 'sat', change },
+                      { id: 'sw2', keyset: '00ab', counter: 9, amounts: [4], digest: 'ee', at: 1, unit: 'sat', change }];
+    const fileSwaps = [{ id: 'sw2', keyset: '00ab', counter: 9, amounts: [4], digest: 'ee', at: 5, unit: 'sat' }];
+    const items = [['foxy.cashu.onchain.out', JSON.stringify(oldOut)], ['foxy.flashcard.swaps', JSON.stringify(oldSwaps)]];
+    const file = Object.assign({}, w.file, {
+      'foxy.cashu.onchain.out': JSON.stringify(fileOut), 'foxy.flashcard.swaps': JSON.stringify(fileSwaps),
+      [BRING]: JSON.stringify({ rounds: [{ fp: 'ef'.repeat(16), at: 1700000500, items }] }),
+    });
+    const c = page({ storage: file, mint: w.mint, phone: w.phone });
+    await c.W.connect(MINT, { remember: true });
+    const r = await c.W.bringIn();
+    await settle(50);
+    ok(r && r.done === true, 'build 3 carry: brought in', JSON.stringify(r));
+    const out = read(c, 'foxy.cashu.onchain.out', []);
+    const oq1 = out.find((x) => x.quote === 'oq1') || {};
+    ok(JSON.stringify(oq1.outputs) === JSON.stringify(outs) && out.filter((x) => x.quote === 'oq2').length === 1 && (out.find((x) => x.quote === 'oq2') || {}).feeSats === 3,
+      'build 3 carry: the PAID payout with its change\'s outputs joins by quote; one the file has stays the file\'s, once', JSON.stringify(out));
+    const sw = read(c, 'foxy.flashcard.swaps', []);
+    const sw1 = sw.find((x) => x.id === 'sw1') || {};
+    const sw2 = sw.filter((x) => x.id === 'sw2');
+    ok(JSON.stringify(sw1.change) === JSON.stringify(change) && sw2.length === 1 && sw2[0].at === 5,
+      'build 3 carry: the card\'s swap row with its own change joins by id; one the file has stays the file\'s', JSON.stringify(sw));
+    ok(JSON.stringify(read(c, LEFT, {})).indexOf('sw2') >= 0, 'build 3 carry: and the old copy of a row the file has is kept aside, not lost', JSON.stringify(read(c, LEFT, {})).slice(0, 200));
+  }
+
   // no native store (a browser): a record is never read as one, nothing written
   {
     store.setMode(0);

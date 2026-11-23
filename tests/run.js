@@ -5928,7 +5928,19 @@ const eq = (got, want, what) =>
         // a payout the mint holds and has not confirmed, whose change comes back on counters of this seed
         ['foxy.cashu.onchain.out', [{ quote: 'om-1', mint: NS_MINT, address: 'bc1qpayee', sats: 1, state: 'PENDING', at: 1,
           proofs: [], outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]],
+        /* An invoice whose claim answer was lost (SPL-M4): the outputs it asked the mint to sign are found again only by
+         * this seed's counters (`recoverIssued`), in either invoice list or a crossing's note. */
+        ['foxy.cashu.quotes', [{ quote: 'q-lost', mint: NS_MINT, amount: 5, at: 1, outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]],
+        ['foxy.cashu.quotes.old', [{ quote: 'q-lost-old', mint: NS_MINT, amount: 5, at: 1, outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]],
+        ['foxy.cashu.move', [{ quote: 'mv-lost', from: NS_MINT, to: NS_MINT, amount: 5, at: 1, outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]],
+        /* A cashier's payment kept for later (POS-H13 part 3), and an Ecash ID delivery kept the same way (STR-H6): locked to
+         * keys this seed derives, taken only while their window is open. */
+        ['foxy.till.inbox', [{ key: 'k1', pass: 'aaaaaaaaaaaaaaaa', body: '{}', at: 1 }]],
+        ['foxy.cid.inbox', [{ key: 'c1', body: '{}', at: 1, mint: NS_MINT, drop: Date.now() + 86400000 }]],
       ];
+      // the cashier code the kept till row is of, its window open
+      B.storage.setItem('foxy.till.passes', JSON.stringify([{ id: 'aaaaaaaaaaaaaaaa', lock: '02' + 'ab'.repeat(32),
+        to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) + 3600, mint: NS_MINT }]));
       const adopts = () => B.phone.asks.filter(a => a.action === 'seedAdopt').length;
       for (const [key, value] of holds) {
         B.storage.setItem(key, JSON.stringify(value));
@@ -5963,12 +5975,20 @@ const eq = (got, want, what) =>
         outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }], outputsMint: NS_MINT }]));
       B.storage.setItem('foxy.cashu.onchain.out', JSON.stringify([{ quote: 'om-2', mint: NS_MINT, address: 'bc1qpayee',
         sats: 1, state: 'PAID', at: 1, proofs: [], outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]));
+      /* Nor an invoice with no claim asked (no outputs), a cashier's kept row whose code's window has closed, or an Ecash ID
+       * delivery past the day it is let go: none of them can be taken by this seed any more, or none needs its counters. */
+      B.storage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: 'q-open', mint: NS_MINT, amount: 5, at: 1 }]));
+      B.storage.setItem('foxy.till.passes', JSON.stringify([{ id: 'aaaaaaaaaaaaaaaa', lock: '02' + 'ab'.repeat(32),
+        to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) - 8 * 86400, mint: NS_MINT }]));
+      B.storage.setItem('foxy.till.inbox', JSON.stringify([{ key: 'k1', pass: 'aaaaaaaaaaaaaaaa', body: '{}', at: 1 }]));
+      B.storage.setItem('foxy.cid.inbox', JSON.stringify([{ key: 'c1', body: '{}', at: 1, mint: NS_MINT, drop: Date.now() - 1000 }]));
       const held = await threw(() => B.W.adoptScan(rows, { candidate: other, overwrite: true }));
       rebook(B); // a restore brings the other wallet's ecash in with no entry
       if (held) return 'a stranded payment held the seed: ' + held.message;
       B.storage.removeItem('foxy.req.unclaimed');
       B.storage.removeItem('foxy.cashu.onchain');
       B.storage.removeItem('foxy.cashu.onchain.out');
+      ['foxy.cashu.quotes', 'foxy.till.passes', 'foxy.till.inbox', 'foxy.cid.inbox'].forEach(k => B.storage.removeItem(k));
       return eq(B.keychain.words, NS_OTHER, 'the seed once nothing was settling');
     });
 
