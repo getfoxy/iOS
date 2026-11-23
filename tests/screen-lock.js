@@ -44,7 +44,7 @@ function wallet(storage) {
   const asked = [];
   w.webkit = { messageHandlers: { foxy: { postMessage: m => asked.push(m) } } };
   Object.keys(storage || {}).forEach(k => w.localStorage.setItem(k, storage[k]));
-  w.eval(fs.readFileSync(path.join(ROOT, 'Web', 'foxy-wallet.js'), 'utf8'));
+  w.eval(fs.readFileSync(process.env.FOXY_WALLET_JS || path.join(ROOT, 'Web', 'foxy-wallet.js'), 'utf8'));
   return { W: w.FoxyWallet, asked, window: w };
 }
 
@@ -541,6 +541,30 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
     ok(jumped.ok === false && jumped.locked === true,
        'an hour added to the clock does not skip the wait; uptime is believed too',
        JSON.stringify(jumped));
+  }
+
+  // ---- a restart and a clock moved forward together do not skip the wait (P2-M3) ----
+  {
+    const { W, window: win } = wallet({});
+    W.pinSet('4917');
+    // nine misses (a 16 s wait), the last made 5,000 s into the phone's uptime; it restarted 2 s ago, and the clock was put forward an hour
+    win.__foxyUptime = { s: 2, p: win.performance.now() };
+    win.localStorage.setItem('foxy.pin.tries', JSON.stringify({ n: 9, at: Date.now() - 3600000, up: 5000 }));
+    const rebooted = W.pinAttempt('4917');
+    ok(rebooted.ok === false && rebooted.locked === true,
+       'P2-M3: a restart plus an hour on the clock does not skip a 16 s wait', JSON.stringify(rebooted));
+  }
+  // ---- a miss the store refuses is still counted (P2-M3) ----
+  {
+    const { W, window: win } = wallet({});
+    W.pinSet('4917');
+    for (let i = 0; i < 5; i++) W.pinAttempt('0000');
+    const set = win.localStorage.setItem.bind(win.localStorage);
+    win.localStorage.setItem = (k, v) => { if (k === 'foxy.pin.tries') throw new Error('full'); return set(k, v); };
+    win.localStorage.removeItem('foxy.pin.tries');
+    const next = W.pinAttempt('4917');
+    ok(next.ok === false && next.locked === true, 'P2-M3: a full store does not hand back five fresh tries', JSON.stringify(next));
+    win.localStorage.setItem = set;
   }
 
   // ---- the lock is still the first thing that runs --------------------
