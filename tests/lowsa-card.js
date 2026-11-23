@@ -151,6 +151,26 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(back.sats > 0 && (await H.W.balanceSats()) === hb + back.sats, 'taken back at the mint they are at, though the card’s row names the other', JSON.stringify(back));
   });
 
+  /* ---- CRD-L1: pieces gone from the card and taken back by this phone are dropped from its file; nothing else is ----------------- */
+  await section('l1', 'filed pieces pruned only when gone and taken back', async () => {
+    const H = await funded({}, 6000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 64, pin: '1234' });
+    const all = JSON.parse(H.storage.getItem('foxy.flashcard.cards'));
+    const row = all[card.key];
+    const f = (o) => Object.assign({ keyset: '00aa', amount: 1, C: '02' + '11'.repeat(32), date: 1 }, o);
+    row.pieces = Object.assign({}, row.pieces, { aa01: f({ gone: 1, spent: 1 }), aa02: f({ gone: 1, saidSpent: 1 }), aa03: f({ spent: 1 }), aa04: f({ gone: 1, givenUp: 1 }), aa05: f({ gone: 1 }) });
+    H.storage.setItem('foxy.flashcard.cards', JSON.stringify(all));
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    const after = JSON.parse(H.storage.getItem('foxy.flashcard.cards'))[card.key].pieces;
+    // (aa03 is not on the card at this read, so the read marks it gone: gone and taken back, it goes as aa01 does)
+    ok(!after.aa01 && !!after.aa02 && !after.aa03 && !!after.aa04 && !!after.aa05 && Object.keys(after).length > 5,
+       'gone and taken back: dropped; said spent by the mint, given up, or only gone: kept, with the card’s own pieces', JSON.stringify(['aa01', 'aa02', 'aa03', 'aa04', 'aa05'].map((n) => !!after[n])));
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

@@ -7051,7 +7051,7 @@
       added += 1;
     });
     if (!added) return;
-    row.pieces = seen;
+    row.pieces = cardFiledPruned(seen);
     try { mustSave(CARDS, all); } catch (e) { console.warn('[foxy] card: pieces in its used places could not be written down'); }
   }
 
@@ -11329,7 +11329,7 @@
      * screen says the card holds leaves the marked ones out (`cardsList`). */
     if (moved) console.warn('[foxy] card: ' + moved + ' piece(s) this phone put on it read back different from how they were made; filed as they were made');
     if (whole) cardLeft(seen, Object.keys(seen).filter(function (n) { return !here[n]; }));
-    row.pieces = seen;
+    row.pieces = cardFiledPruned(seen);
     row.seen = Date.now();
     /* A card taken back and then found and given money again: it holds pieces dated after now, which were never taken back, so it
      * is not a card whose money came back any more, and RESTORE CARD offers it again on their date (`cardsList`, `cardTakeBack`). */
@@ -11350,6 +11350,21 @@
      * even so, the load's token keeps its text, and the card can still be taken back from that. */
     try { mustSave(CARDS, all); }
     catch (e) { console.warn('[foxy] card: what is on a card could not be written down; the loads\u2019 tokens are kept for its take-back'); }
+  }
+
+  /* The pieces on a card's file, less those that are done with for good: gone from the card AND swapped in by this phone's own
+   * take-back (`spent`, which is for good). Never by age alone, never on the mint's word alone (`saidSpent`: such a piece is still sent
+   * at a RESTORE), and not one given up (`givenUp`), which a later RESTORE asks the mint about again. A full store has cost money
+   * before; this keeps the file from growing with pieces nothing will ever ask about (red team CRD-L1). */
+  function cardFiledPruned(seen) {
+    var out = {}, cut = 0;
+    Object.keys(seen || {}).forEach(function (n) {
+      var x = seen[n];
+      if (x && x.gone && x.spent) { cut += 1; return; }
+      out[n] = x;
+    });
+    if (cut) console.log('[foxy] card: ' + cut + ' piece(s) gone from the card and done with are dropped from its file');
+    return out;
   }
 
   // the mint a filed piece is at: its own, else (filed before pieces said) its card's row's
@@ -11424,6 +11439,7 @@
       if (!(Number(x.saidSpent) > 0) || Number(x.saidSpent) > at) x.saidSpent = at;
       out.once.push(n);
     });
+    if (ours) row.pieces = cardFiledPruned(row.pieces);
     save(CARDS, all);
     return out;
   }
