@@ -680,9 +680,9 @@ cover_fn = re.search(r'@objc private func coverScreen\(\) \{(.*?)\n    \}', wv_s
 adaptor = re.search(r'@UIApplicationDelegateAdaptor\((\w+)\.self\)', app_swift)
 delegate = adaptor and re.search(r'class ' + adaptor.group(1) + r'\b[^{]*UIApplicationDelegate[^{]*\{(.*?)\n\}', swift_src, re.S)
 needs = [
-    # resigning active covers the screen; the exceptions are iOS's paste prompt, which Foxy asked for, and the card sheet iOS draws over Foxy for a tap
+    # resigning active covers the screen; the exceptions are iOS's paste prompt, which Foxy asked for (never over a seed screen, STR-L3), and the card sheet iOS draws over Foxy for a tap
     (re.search(r'#selector\(resigningActive\),\s*name: UIApplication\.willResignActiveNotification', wv_src)
-     and re.search(r'@objc private func resigningActive\(\) \{\s*if FoxyBridge\.pastePromptExpected \{[^}]*return\s*\}\s*(?:/\*(?s:.*?)\*/\s*)?(?:if CardReader\.sessionOpen \{[^}]*return\s*\}\s*)?coverScreen\(\)\s*\}', wv_src),
+     and re.search(r'@objc private func resigningActive\(\) \{\s*(?://[^\n]*\n\s*)?if FoxyBridge\.pastePromptExpected, !Self\.seedScreenUp\(from: self\) \{[^}]*return\s*\}\s*(?:/\*(?s:.*?)\*/\s*)?(?:if CardReader\.sessionOpen \{[^}]*return\s*\}\s*)?coverScreen\(\)\s*\}', wv_src),
      'the app-switcher cover is no longer put up when Foxy resigns active'),
     (re.search(r'func appEnteredBackground\(\) \{[^}]*coverScreen\(\)', wv_src),
      'the app-switcher cover is no longer put up on entering the background'),
@@ -2094,6 +2094,11 @@ if not (0 <= adoptfn32.find('env.setCountersAside(env.counters)') < adoptfn32.fi
 for30 = action_body(acts32, 'seedForCounters')
 if not (0 <= for30.find('readSavedSeed(env)') < for30.find('env.counters.belongTo(seed)')):
     problems32.append('seedForCounters does not make the files the seed\'s before they are used with it')
+# a lock-key walk and the key it opened: the files made the seed's too, where they can be (STR-L1: a file that cannot be
+# read does not stop them)
+walk30 = action_body(acts32, 'seedForWalk')
+if not (0 <= walk30.find('readSavedSeed(env)') < walk30.find('env.counters.belongTo(seed)')):
+    problems32.append('seedForWalk does not make the files the seed\'s before they are used with it')
 for action30 in ('counterReserve', 'counterReserveAt', 'restoreSecrets', 'p2pkReserve', 'p2pkPubkeys', 'p2pkKey'):
     if 'readSavedSeed(env)' in action_body(acts32, action30):
         problems32.append(action30 + ' uses the counter files with a seed it has not made them belong to')

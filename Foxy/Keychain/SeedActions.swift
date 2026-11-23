@@ -199,6 +199,16 @@ enum SeedActions {
         return seed
     }
 
+    /// The saved seed for a lock-key walk (p2pkPubkeys) and the key a walk opened (p2pkKey): the files made the seed's
+    /// where they can be, as `seedForCounters` does, but a counter or index file that cannot be read, or made the seed's,
+    /// does not stop them: they read neither, and a walk is the only way a locked token whose row is gone is opened
+    /// (STR-L1). What a walk served goes with any seed change (CounterStore.moveAside).
+    static func seedForWalk(_ env: SeedEnvironment) throws -> NUT13.Seed {
+        let seed = try readSavedSeed(env)
+        do { try env.counters.belongTo(seed) } catch { print("[foxy] lock keys: the files are not settled for the seed (\(problem(error))); the walk goes on") }
+        return seed
+    }
+
     /// For the counter actions that derive nothing (counterSnapshot, a peek, counterAdvance, countersImport): the
     /// files made the saved seed's before they are read or moved, as for the ones that derive (review 2026-11-20
     /// F1). Left to the next reserve, another seed's files answered for this seed, and a move into them was set aside
@@ -541,8 +551,7 @@ enum SeedActions {
         do {
             /* The saved seed, with the files made its own where they can be; a counter or index file that cannot be
              * read must not stop a walk that reads neither (STR-L1). A seed change resets what was served either way. */
-            let seed = try readSavedSeed(env)
-            try? env.counters.belongTo(seed)
+            let seed = try seedForWalk(env)
             let keys = try P2PK.publicKeys(seed: seed, start: range.start, count: range.count)
             let next = (try? env.counters.p2pkNext()) ?? 0
             env.counters.noteP2PKServed(end: range.start + UInt64(range.count))
@@ -586,8 +595,7 @@ enum SeedActions {
              * clears what was served. Otherwise the files are made the seed's first, as every use of them is. */
             let seed: NUT13.Seed
             if index < env.counters.highestP2PKServed() {
-                seed = try readSavedSeed(env)
-                try? env.counters.belongTo(seed)
+                seed = try seedForWalk(env)
             } else {
                 seed = try seedForCounters(env)
             }
