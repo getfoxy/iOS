@@ -713,13 +713,15 @@
   }
 
   /* LIGHTNING, CASHU, and ON-CHAIN where the mint does it (26b-onchain.js). */
-  chooseRail(current, pick) {
+  /* `opts.noOnChain`: a picker that has no address to give (a bill's shares are invoices or requests, `spPickNetwork`),
+   * so ON-CHAIN is not offered: picked, it did nothing (red team 2026-11-22, SPL-M2). */
+  chooseRail(current, pick, opts) {
     const rails = [
       { rail: 'LIGHTNING' },
       { rail: 'CASHU' },
     ];
     // (not in the till, either role: a till takes Lightning and Cashu only, and at a cashier's an address's deposit would be minted here: `openReceiveNow`)
-    if (this.ocCan('receive') && !(this.state && this.state.till)) {
+    if (this.ocCan('receive') && !(this.state && this.state.till) && !(opts && opts.noOnChain)) {
       rails.push({ rail: 'ON-CHAIN' });
     }
     const W = window.FoxyWallet;

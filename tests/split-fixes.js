@@ -56,6 +56,7 @@ function app(W, state) {
   a.closeReceive = () => {}; a.noteReceived = () => {}; a.tidyChangeNow = null; a.tapTalking = null;
   a.boltField = () => ''; a.qrLoadingSrc = () => '';
   a.px = () => 100000;      // dollars a bitcoin: $1.00 is 1,000 sats
+  a.spInvoiceGapMs = 0;     // a bill's invoices asked at once here (they are a moment apart in the app: SPL-H11)
   return a;
 }
 

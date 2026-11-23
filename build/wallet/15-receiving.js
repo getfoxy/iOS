@@ -227,7 +227,11 @@
        * be the pass that stops asking. */
       function again(ms) {
         if (done || halted) return;
-        timer = setTimeout(poll, ms || nextDelay());
+        var wait = ms || nextDelay();
+        /* `o.jitter`: each wait a quarter longer or shorter at random, so the invoices of one bill, made together, are
+         * not asked about in step (red team 2026-11-22, SPL-H11). */
+        if (o.jitter && !ms) wait = Math.round(wait * (0.75 + Math.random() * 0.5));
+        timer = setTimeout(poll, wait);
       }
 
       /* The screen's own callbacks, kept out of the mint's promise chain.

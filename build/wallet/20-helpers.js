@@ -460,6 +460,15 @@
       var kept = {};
       Object.keys(keep).forEach(function (h) { kept[h] = true; });
       if (last && last.hash) kept[last.hash] = true;
+      /* And the entries an unpaid share of the bill being collected is ticked by: its invoice's, or the card payment's
+       * noted on it (`splitNoteCard`). The reconcile ticks a share by its settled entry, and with the entry folded into
+       * the opening row a share already paid stayed owed for good (red team 2026-11-22, SPL-M3). */
+      var bill = load(K.split, null);
+      ((bill && Array.isArray(bill.rows)) ? bill.rows : []).forEach(function (r) {
+        if (!r || r.paid) return;
+        if (r.hash) kept[r.hash] = true;
+        if (r.card) kept[r.card] = true;
+      });
       var rows = (load(K.log, []) || []).filter(function (e) { return e && e.hash && kept[e.hash]; });
       /* What is left beside them is one row per mint and unit: the balance carried forward. The history screen audits
        * the balance back to nothing (`histAudit`), and a list that starts after the money arrived would say DOES NOT ADD
