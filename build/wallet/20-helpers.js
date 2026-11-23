@@ -2290,7 +2290,15 @@
            * pieces ones this phone cannot sign for (a witness the payer filled in, a blinded lock's key) is taken off or
            * refused in `readPayment` (`plainProof`, red team 2026-11-22, TAP-H7). Waiting for the claim instead left the
            * change made after the payer had let the link go (tests/change-leg.js 9). */
-          if (!away) changeBack(p, over);
+          /* Only for pieces whose lock is a key this phone holds a row for, which is what the claim signs with
+           * (`lockRowFor`). Any other piece's change waits for the claim to land: a payment this phone turns out not to
+           * be able to claim sends nothing back (red team 2026-11-23, tap finding 1). */
+          var signable = p.proofs.every(function (pr) {
+            var to = '';
+            try { to = String(lockedTo(pr) || ''); } catch (eTo) { to = ''; }
+            return !!lockRowFor(to);
+          });
+          if (!away && signable) changeBack(p, over);
           // to be swapped into dollars once it is in the pile: owed until a claim lands
           var owes = pu === 'sat' && convertable && convertOwe(p, kept);
           /* In history at once, at the moment it arrived.
@@ -2325,7 +2333,7 @@
             fp: piecesFingerprint(p.proofs),
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
-          claim().catch(function (e) {
+          claim().then(function () { if (!away && !signable) changeBack(p, over); }, function (e) {
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first

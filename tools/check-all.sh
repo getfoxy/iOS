@@ -370,6 +370,7 @@ check "rider lines"    1 node tests/rider-lines.js
 check "rider tap"      1 node tests/rider-tap.js
 check "price line"     1 node tests/price-line.js
 check "tap offer"      1 node tests/tap-offer.js
+check "tap: a payment locked to half a key sends no change" 1 node tests/tap-xonly-lock.js
 check "tap shake"      1 node tests/tap-shake.js
 check "tap nearby"     1 node tests/tap-nearby.js
 check "tap held"       1 node tests/tap-held.js

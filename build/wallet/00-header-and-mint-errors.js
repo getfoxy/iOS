@@ -1883,6 +1883,15 @@
   function onlyLockedTo(proof, pub, opts) {
     var keys = spendableBy(proof);
     if (!keys || keys.length !== 1 || !sameLockKey(keys[0], pub)) return false;
+    /* The lock written on the piece itself, as a whole compressed key. cashu-ts reads a bare 32-byte x as 02 and that x, so
+     * the checks above say yes, while this phone's rows (`lockRowFor`, `lockKeyMatching`) and the mints read only the whole
+     * key: a piece like that can never be claimed (red team 2026-11-23, tap finding 1). */
+    var on = '';
+    try { on = String(lockedTo(proof) || ''); } catch (e) { on = ''; }
+    if (!/^0[23][0-9a-f]{64}$/i.test(on)) {
+      console.warn('[foxy] a proof is locked to a key that is not written whole, so no mint will let it be spent');
+      return false;
+    }
     if (hasLocktime(proof)) {
       if (opts && opts.swapNow && locktimeFarEnough(proof)) {
         console.log('[foxy] a proof locked to this phone carries a locktime far enough out to swap it in now');
