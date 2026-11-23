@@ -2516,6 +2516,9 @@
     const W = window.FoxyWallet;
     const info = this.state.nmInfo;
     if (!info) return;
+    /* One fee quote at a time, and none while the move runs: a tap on the grey MOVE TO YOUR MINT while the fee was still
+     * being asked asked a second time, and the wait flickered (red team 2026-11-22 FST-M4). */
+    if (this._nmQuoting || this.state.nmBusy) return;
     // nothing to price: another unit is kept where it is, not moved
     if (info.unit && info.unit !== 'sat') {
       this.setState({ nmPlan: null, nmStage: '', nmErr: '' });
@@ -2545,11 +2548,14 @@
       return new Promise(r => setTimeout(r, 2500)).then(() => ask(tries - 1));
     });
 
+    this._nmQuoting = true;
     ask(2).then(plan => {
+      this._nmQuoting = false;
       // the figures are on screen and REDEEM is live: nothing left to wait for
       if (fox) this.foxEnd('nmMove', true); else this.movingDown();
       this.setState({ nmPlan: plan, nmStage: '' });
     }).catch(e => {
+      this._nmQuoting = false;
       if (fox) this.foxEnd('nmMove', false); else this.movingDown();
       // too small to move: keeping it at its mint, or leaving it, is what is left
       const tooSmall = /more than the token is worth/i.test(String((e && e.message) || e));

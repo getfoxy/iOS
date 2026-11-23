@@ -23,6 +23,9 @@
  *  13  FSU-H1   a shop sale left part done is restored inside a visit, under the proof lock, and only at its own mint
  *  14  ONC-M5   an old address the mint still owes money on is asked every quarter hour, not once a week
  *  15  ONC-L1   RECEIVE > ON-CHAIN asks the mint once a visit when the address fails, not at every redraw
+ *  16  AUTH-M4  ERASE cancels the fifteen-day reminder, and a seed kept behind Face ID is the new wallet's FACE ID LOCK
+ *  17  BKP-L2   clearHistory says false when its write was refused
+ *  18  FST-M4   a second MOVE TO YOUR MINT tap while the fee is being asked asks no second quote
  */
 process.env.TZ = 'UTC';
 const fs = require('fs');
@@ -52,7 +55,7 @@ function lift(src, name, deps) {
   const keys = Object.keys(deps || {});
   return new Function(...keys, fnText(src, name) + '\nreturn ' + name + ';')(...keys.map((k) => deps[k]));
 }
-const { loadReal } = require('./harness');
+const { loadReal, nativePhone, PHONE_WORDS } = require('./harness');
 // a method of the app's, out of build/foxy-app.js, as tests/mint-remove.js lifts them
 function appMethod(name) {
   const m = new RegExp('\\n  ' + name + '\\([^)]*\\) \\{').exec(appSrc);
@@ -268,7 +271,7 @@ async function main() {
   }
 
   // ---- 13. FSU-H1: a shop sale left part done, restored in a visit --------------------------------------------------
-  {
+  try {
     const ev = [];
     const runs = { s1: { pend: { o1: { s: 'm', o: [{ keysetId: '00', start: 1, count: 2 }], g: 'https://shop.test|sat' } } } };
     let phoneAt = 'https://shop.test';
@@ -292,7 +295,7 @@ async function main() {
     ev.length = 0; phoneAt = 'https://elsewhere.test'; delete runs.s1.pend.o1.done; delete runs.s1.pend.o1.back;
     await restore();
     ok(ev.includes('walk') && !ev.includes('file') && !runs.s1.pend.o1.done, '13: and nothing is filed when the phone is on another mint', JSON.stringify(ev));
-  }
+  } catch (e) { ok(false, '13: a shop sale left part done (FSU-H1)', String(e && e.message)); }
 
   // ---- 14. ONC-M5: an old address with money owed is asked often ------------------------------------------------------
   {
@@ -319,6 +322,59 @@ async function main() {
       a.state.screen = 'home'; a.syncOcAddr(); a.state.screen = 'confirm';
       a.ocReceiveAddress(); await new Promise((r) => setTimeout(r, 1));
       ok(once === 1 && toasts === 2 && asked === 2, '15: a failed address is asked once a visit, and again on the next visit (ONC-L1)', JSON.stringify({ once, toasts, asked }));
+    } finally { global.window = had; }
+  }
+
+  // ---- 16. AUTH-M4: what the phone keeps outside the store, in step after ERASE ------------------------------------------
+  {
+    const asked = [];
+    const phone = nativePhone({ words: PHONE_WORDS });
+    const R = loadReal({
+      before: (w) => phone.attach(w),
+      bridge: (w, m) => {
+        const reply = (t, e) => setTimeout(() => w.FoxyWallet._scanResult(m.id, t, e), 0);
+        if (m.action === 'reminder') { asked.push('reminder:' + (m.cancel ? 'cancel' : 'on')); return reply('ok'); }
+        if (m.action === 'seedProtection') { asked.push('protection'); return reply(JSON.stringify({ mode: 'device', passcode: true })); }
+        const got = phone.answer(w, m);
+        if (!got) return reply(null, 'not in this test');
+        return Promise.resolve(got).then((r) => reply(r[0], r[1]));
+      },
+    });
+    R.storage.setItem('foxy.remind', JSON.stringify({ on: true, asked: true, owed: false }));
+    R.storage.setItem('foxy.secure.choice', JSON.stringify('device'));
+    const was = console.log; console.log = () => {};
+    let done = null;
+    try { done = await R.W.wipeDevice(); } finally { console.log = was; }
+    ok(done && done.created && asked.includes('reminder:cancel'), '16: ERASE cancels the reminder after fifteen days (AUTH-M4)', JSON.stringify(asked));
+    ok(R.W.secureChoice() === 'device' && R.W.faceLock(), '16: and a seed kept behind Face ID is the new wallet’s FACE ID LOCK, as the phone does',
+      JSON.stringify(R.W.secureChoice()));
+  }
+
+  // ---- 17. BKP-L2: clearHistory says when its write was refused ---------------------------------------------------------
+  {
+    const R = loadReal();
+    const S = R.window.FoxyStore || R.storage;
+    const set = S.setItem.bind(S);
+    S.setItem = (k, v) => { if (k === 'foxy.cashu.log') throw new Error('QuotaExceededError'); return set(k, v); };
+    let said;
+    try { said = R.W.clearHistory(); } finally { S.setItem = set; }
+    ok(said === false, '17: a history clear whose write was refused says so (BKP-L2)', String(said));
+    ok(R.W.clearHistory() === true, '17: and one that was written says true');
+  }
+
+  // ---- 18. FST-M4: one fee quote at a time -------------------------------------------------------------------------
+  {
+    let quotes = 0, release;
+    const a = Object.assign({ state: { nmInfo: { mint: 'https://other.test', sats: 500 } }, setState(o) { Object.assign(this.state, o); },
+      foxUp: () => true, foxEnd: () => {}, MELT_PATIENCE_MS: 1000, meltSays: () => {} }, appMethods(['nmQuote']));
+    const had = global.window;
+    global.window = { FoxyWallet: { reason: String, sweepQuote: () => { quotes++; return new Promise((r) => { release = r; }); } } };
+    try {
+      a.nmQuote(); a.nmQuote(); a.nmQuote();
+      const during = quotes;
+      release({ fee: 1 }); await new Promise((r) => setTimeout(r, 5));
+      a.nmQuote();
+      ok(during === 1 && quotes === 2, '18: taps while the fee is asked ask no second quote; one after it has answered does (FST-M4)', JSON.stringify({ during, quotes }));
     } finally { global.window = had; }
   }
 

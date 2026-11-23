@@ -53,7 +53,20 @@
         seedReplaced = null;
         seedError = null;
         console.log('[foxy] wiped', gone.length, 'keys; the phone made a new seed');
-        return { removed: gone.length, created: j.created === true };
+        var result = { removed: gone.length, created: j.created === true };
+        /* What the phone keeps outside the page's store, put in step with it (red team 2026-11-22 AUTH-M4): the reminder
+         * after fifteen days, which went on reminding about a wallet that was erased, is cancelled; and the seed's
+         * protection, which stays as it was on the phone (the new seed is behind Face ID if the old one was), is written
+         * back as this wallet's choice, so the menu's FACE ID LOCK says what the phone does. With none, the page asks, as
+         * on a new install. */
+        var after = [
+          bridgeAsk('reminder', { cancel: true }, 20000).then(null, function () {}),
+          // the phone's own answer only: no answer writes nothing, and the page asks as on a new install
+          nativeJson('seedProtection', {}).then(function (m) {
+            if (m && m.mode === 'device') FoxyWallet.secureChoice('device');
+          }, function () {}),
+        ];
+        return Promise.all(after).then(function () { return result; }, function () { return result; });
       });
     },
 

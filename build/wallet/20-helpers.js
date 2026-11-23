@@ -518,17 +518,18 @@
 
     clearHistory: function (opts) {
       var after = FoxyWallet._historyAfterClear();
-      save(K.log, after.log);
+      // false where a write was refused: the history is then not cleared, whatever was said before (BKP-L2)
+      var wrote = save(K.log, after.log) !== false;
       // the audit trail is the same record in more detail; it goes too
       save(K.audit, []);
-      save('foxy.txmeta', after.notes);
+      wrote = save('foxy.txmeta', after.notes) !== false && wrote;
       /* `forgetToken`: the last-token slot goes, its token on its note first (`noteLastToken`); where that note cannot be
        * written, the slot stays. */
       if (opts && opts.forgetToken) {
         try { noteLastToken(); FoxyStore.removeItem(K.outtok); }
         catch (e) { console.warn('[foxy] the last token is kept: it could not be put on its note first'); }
       }
-      return true;
+      return wrote;
     },
 
     /* Sent tokens whose text is still on this phone: the notes and the last token. */
