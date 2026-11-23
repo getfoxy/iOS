@@ -356,7 +356,20 @@
             this._ackHold = Date.now() + 700;
             const told = W.tapChangeKept(true);
             setTimeout(() => this.syncTap(), 750);
-            this.changeArrived(net);
+            /* Change well short of what was owed (more than a mint's fee for making it, the refund's measure below) is not the
+             * change coming back: 1 sat for 9,000 owed was marked came back (red team 2026-11-22, TAP-H6). What came is kept,
+             * the rest stays owed on the entry, and it is said. */
+            const changeShort = !refund && owed > 0 && net < owed - Math.max(6, Math.ceil(owed / 100));
+            this.changeArrived(net, changeShort);
+            if (changeShort) {
+              const said = (n) => (owedIn === 'usd' ? this.unitMoney(n, 'usd') : this.group(n) + ' sats');
+              this.blockedCard('refunded', {
+                tone: 'warn',
+                title: 'ONLY PART CAME BACK',
+                reason: 'They sent back ' + said(net) + ' of the ' + said(owed) + ' of change you were owed.',
+                chip: said(owed - net) + ' of change did not come back.',
+              });
+            }
             if (refund) {
               // the payment's own entry says it came back, as it does for change
               this._carriedPay = null;

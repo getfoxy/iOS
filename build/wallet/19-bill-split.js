@@ -1964,6 +1964,19 @@
       catch (e) { rows = []; }
       if (!rows.length) return false;
       var one = rows[0];
+      /* Part of the change came, well short of what was owed (`opts.short`, TAP-H6): the rest is still owed on the entry,
+       * and what came is beside it (`changeBack`). The entry's own figure, the payment, stays; what is still owed is out
+       * as owed change is, so the books count what left less what came. */
+      if (opts && opts.short && got > 0) {
+        var usdShort = recordUnit(one) !== 'sat';
+        var owedNow = usdShort ? (satsOf(one.changeAmount) || 0) : (Number(one.changeSats) || 0);
+        if (got < owedNow) {
+          amendTx(hash, Object.assign(usdShort ? { changeAmount: owedNow - got } : { changeSats: owedNow - got },
+                                      { changeState: 'owed', changeBack: got }));
+          console.warn('[foxy] part of the change for that payment came back: ' + got + ' of ' + owedNow + '; the rest is still owed');
+          return true;
+        }
+      }
       if (recordUnit(one) !== 'sat') {
         var cu = recordUnit(one);
         var cgross = satsOf(one.grossAmount) || satsOf(one.amount) || 0;

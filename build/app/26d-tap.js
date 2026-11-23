@@ -863,7 +863,8 @@
     this._changeWaitT = setTimeout(() => this.syncTap(), this.CHANGE_WAIT_MS + 250);
   }
 
-  changeArrived(sats) {
+  /* `short`: less came than was owed (15-paid-wake-keyboard.js): the entry keeps the rest owed (`changeSettled`). */
+  changeArrived(sats, short) {
     if (!this._changeDueAt) return;
     this._changeDueAt = 0;
     this._changeOwedSats = 0;
@@ -872,7 +873,7 @@
      * finished rather than a second row appearing for money coming back. */
     const W = window.FoxyWallet;
     if (this._changeForHash && W && W.changeSettled) {
-      W.changeSettled(this._changeForHash, Number(sats) || 0);
+      W.changeSettled(this._changeForHash, Number(sats) || 0, short ? { short: true } : undefined);
       this._changeForHash = '';
     }
     clearTimeout(this._changeWaitT);
