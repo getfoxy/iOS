@@ -291,6 +291,15 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(later.due === true, 'two days past it: ready', JSON.stringify({ due: later.due }));
   });
 
+  /* ---- CRD-M9: a card's tap does not take the person off a list of mints opened for something else -------------------------------- */
+  await section('m9', 'card tap facts: every list is a pick', async () => {
+    const m = methods('26f-flashcard.js', ['cardTapFacts() {'], { window: {} });
+    m._pinLocked = false; m.cardTapOver = () => '';
+    const pickOf = (flags) => { m.state = Object.assign({ screen: 'switchMint' }, flags); return m.cardTapFacts().pick; };
+    ok(pickOf({ wdPick: true }) && pickOf({ histPick: true }) && pickOf({ tillPick: 'set' }) && pickOf({ fcPick: true }) && !pickOf({}),
+       'WITHDRAW TO, HISTORY’s mints and the till’s set count as a list being picked from; the plain mint list does not');
+  });
+
   await settle();
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

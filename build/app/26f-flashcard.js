@@ -446,7 +446,8 @@
       // the mint list asked for a transfer's mint, or for the one a card moves to: money, not a list
       transfer: !!s.trStep,
       // (and the till's lists: who its tips go to, and its cashier codes, 26p-till-tips.js)
-      pick: !!s.fcPick || !!s.tillList || !!s.bankPick,
+      // (and every other list the mint list is opened as: WITHDRAW TO, HISTORY's mints, the till's set, a removal's edit, CRD-M9)
+      pick: !!s.fcPick || !!s.tillList || !!s.bankPick || !!s.wdPick || !!s.histPick || !!s.tillPick || !!s.mrEdit,
       // the till, which has no card screen whatever screen of its own is up (26m-till.js)
       till: !!s.till,
       over: starting ? '' : this.cardTapOver(),
