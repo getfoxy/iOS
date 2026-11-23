@@ -1910,11 +1910,13 @@
   /* ---- a cashier's invoice ---- */
 
   // the outputs a till claim is about to ask for, on its quote's record before the request leaves
-  function tillQuoteNote(quoteId, rows) {
+  // (`field`: 'tillRelocked' for the outputs of a swap that locks a claim's unlocked ecash to the keeper, `tillRelock`)
+  function tillQuoteNote(quoteId, rows, field) {
+    var name = field || 'tillLocked';
     [K.quotes, K.quotesOld].forEach(function (key) {
       var list = load(key, []);
       var hit = false;
-      list.forEach(function (e) { if (e && e.quote === quoteId) { e.tillLocked = rows; hit = true; } });
+      list.forEach(function (e) { if (e && e.quote === quoteId) { e[name] = rows; hit = true; } });
       if (hit) mustSave(key, list);
     });
   }
@@ -1949,12 +1951,14 @@
   function tillQuoteLanded(w, entry, quoteId, unit, fresh, drop) {
     var got = sumProofs(fresh);
     var at = mintOf(w);
-    /* Not all locked to the keeper: a mint that does not honour the lock (NUT-11). Sent, the keeper refuses it and the
-     * sale is lost; so it is not sent, and the quote's record stays, with its outputs (`tillLocked`), to be rebuilt and
-     * looked at again (red team 2026-11-22, POS-H1 part 3). */
+    /* Not all locked to the keeper: ecash that came back unlocked. Sent, the keeper refuses it and the sale is lost; kept
+     * as it was, it was asked about on every connection for good (red team 2026-11-22, POS-H1 part 3). This phone holds
+     * its secrets, so it is swapped at the mint into ecash locked to the sale's key (`tillRelock`) and goes as any other. */
     if (!fresh.every(function (pr) { return onlyLockedTo(pr, entry.lockPub); })) {
-      console.error('[foxy] till: the mint signed an invoice’s ecash that is not all locked to the keeper; not sent, its record kept');
-      throw new Error('The mint did not lock this payment to the keeper, so it was not sent. Its record is kept on this phone.');
+      console.error('[foxy] till: the mint signed an invoice’s ecash that is not all locked to the keeper; locking it now');
+      return tillRelock(w, entry, quoteId, fresh).then(function (locked) {
+        return tillQuoteLanded(w, entry, quoteId, unit, locked, drop);
+      });
     }
     /* Held while it is written, as a request's and a scan's are (`tillHold`).
      * Held elsewhere, the record is kept and the claim asked about again,
@@ -1979,6 +1983,61 @@
     }
     tillDeliverSoon();
     return got;
+  }
+
+  /* An invoice's ecash that came back unlocked (`tillQuoteLanded`), swapped at the mint into ecash locked to the sale's
+   * key, less the mint's fee for the swap. Its outputs are random, so they are written on the quote's record before the
+   * request leaves (`tillRelocked`), as a claim's are (`tillMintLocked`), and a lost answer is rebuilt from them. A swap
+   * that went before and cannot be rebuilt is made again only while the unlocked pieces are still unspent. Ecash locked
+   * to some other key or way cannot be swapped by this phone: refused, its record kept. Resolves the locked proofs. */
+  function tillRelock(w, entry, quoteId, fresh) {
+    var pub = String(entry.lockPub || '').toLowerCase();
+    var lockedAll = function (ps) {
+      return Array.isArray(ps) && ps.length > 0 && ps.every(function (pr) { return onlyLockedTo(pr, pub); });
+    };
+    var plain = fresh.length > 0 && fresh.every(function (pr) {
+      return pr && typeof pr.secret === 'string' && pr.secret.replace(/^\s+/, '').charAt(0) !== '[';
+    });
+    if (!plain) {
+      return Promise.reject(new Error('The mint did not lock this payment to the keeper, and this phone cannot lock it again. Its record is kept on this phone.'));
+    }
+    var found = quoteRecord(quoteId);
+    var earlier = found && Array.isArray(found.entry.tillRelocked) && found.entry.tillRelocked.length ? found.entry.tillRelocked : null;
+    var swap = function () {
+      var want = sumProofs(fresh) - (Number(swapFeeFor(w, fresh)) || 0);
+      if (!(want > 0)) return Promise.reject(new Error('This payment is too small to lock to the keeper. Its record is kept on this phone.'));
+      var stop = watchLockedOutputs(function (made) {
+        var rows = made.map(lockedRow);
+        if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
+        tillQuoteNote(quoteId, rows, 'tillRelocked');
+      });
+      var asked;
+      try {
+        asked = Promise.resolve(w.send(want, fresh, { includeFees: false }, { send: { type: 'p2pk', options: { pubkey: pub } } }));
+      } catch (e) { asked = Promise.reject(e); }
+      asked.then(stop, stop);
+      return asked.then(function (split) {
+        var keep = (split && split.keep) || [];
+        if (keep.length) console.warn('[foxy] till: locking an invoice’s ecash left ' + sumProofs(keep) + ' over, not locked');
+        if (!lockedAll(split && split.send)) throw new Error('The mint did not lock this payment to the keeper. Its record is kept on this phone.');
+        console.log('[foxy] till: an invoice’s unlocked ecash was locked to the keeper');
+        return split.send;
+      });
+    };
+    var first = earlier ? restoreLocked(w, { locked: earlier }) : Promise.resolve(null);
+    return first.then(function (back) {
+      if (lockedAll(back)) {
+        console.log('[foxy] till: an invoice’s earlier lock was signed and its answer lost; rebuilt');
+        return back;
+      }
+      if (!earlier) return swap();
+      return statesOf(w, fresh).then(function (states) {
+        if (!states || states.length !== fresh.length || !states.every(function (st) { return st === 'UNSPENT'; })) {
+          throw new Error('This payment was being locked to the keeper and the answer was lost; it is asked about again on the next connection.');
+        }
+        return swap();
+      });
+    });
   }
 
   // `_claimOnce` for a till invoice (`entry.lockPub`), inside the proof lock as every claim is

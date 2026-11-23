@@ -391,6 +391,47 @@ async function run() {
     'and the next claim rebuilds them for the keeper, locked to that invoice’s own key', String(got8));
   await wait(60);
 
+  /* POS-H1 part 3 (red team 2026-11-22): a claim whose ecash comes back unlocked. It threw and was asked about on every
+   * connection for good, the keeper never getting it; the cashier holds its secrets, so it is swapped at the mint into
+   * ecash locked to the sale's key and sent as any other. Here the claim's outputs are made plain once (one-shot), as
+   * a library that dropped the lock would make them. */
+  const plainOnce = () => {
+    const OD = C.window.CashuTS.OutputData;
+    const real = { many: OD.createP2PKData, one: OD.createSingleP2PKData };
+    const back = () => { OD.createP2PKData = real.many; OD.createSingleP2PKData = real.one; };
+    OD.createP2PKData = function (p2pk, amount, keyset, split) { back(); return OD.createRandomData(amount, keyset, split); };
+    OD.createSingleP2PKData = function (p2pk, amount, keysetId) { back(); return OD.createSingleRandomData(amount, keysetId); };
+  };
+  const inv3 = await C.W.invoice(11, '', { unit: 'sat', lockPub: pass.lock });
+  const rec3 = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv3.hash) || {};
+  plainOnce();
+  const gotU11 = await C.W.claim(inv3.hash).then((n) => n, (e) => 'refused: ' + (e.message || e));
+  const row11 = C.store('foxy.till.outbox', []).find((r) => r.hash === inv3.hash) || {};
+  ok(gotU11 === 11 && row11.amount === 11 && (row11.proofs || []).length > 0 && row11.proofs.every((pr) => lockOf(pr) === rec3.lockPub)
+     && !C.store('foxy.cashu.quotes', []).some((q) => q.quote === inv3.hash),
+    'POS-H1 an invoice’s ecash that came back unlocked is locked to the sale’s key and goes to the outbox', JSON.stringify([gotU11, row11.amount]));
+  // and the swap that locks it, its answer lost: rebuilt from the outputs written on the record first
+  const inv4 = await C.W.invoice(6, '', { unit: 'sat', lockPub: pass.lock });
+  const rec4 = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv4.hash) || {};
+  plainOnce();
+  let swapLost = false;
+  C.fate = (m) => {
+    if (swapLost || String(m.url || '').indexOf('/v1/swap') < 0) return null;
+    swapLost = true;
+    mints.main.handle(m);
+    return '504\n{"detail":"the answer was lost on the way back"}';
+  };
+  const lost4 = await C.W.claim(inv4.hash).then(() => '', (e) => e.message || String(e));
+  C.fate = null;
+  const keptR = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv4.hash) || {};
+  ok(swapLost && !!lost4 && Array.isArray(keptR.tillRelocked) && keptR.tillRelocked.length > 0,
+    'POS-H1 a lost answer to the locking swap leaves its outputs on the record', lost4.slice(0, 80));
+  const got6 = await C.W.claim(inv4.hash).then((n) => n, (e) => 'refused: ' + (e.message || e));
+  const row6 = C.store('foxy.till.outbox', []).find((r) => r.hash === inv4.hash) || {};
+  ok(got6 === 6 && row6.amount === 6 && row6.proofs.every((pr) => lockOf(pr) === rec4.lockPub),
+    'POS-H1 and the next claim rebuilds the locked ecash for the keeper', String(got6));
+  await wait(60);
+
   /* ---- a token scanned at the till ---------------------------------------- */
   const scanRoot = await P.W.sendToken(9, { unit: 'sat', lockTo: pass.lock });
   const rootNo = await C.W.tillTakeToken(scanRoot.token).then(() => 'taken', (e) => e.message);

@@ -70,23 +70,29 @@ const app = (f) => read('build/app/' + f);
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
 
-/* ---- POS-H1 part 3: ecash a mint did not lock to the keeper is not sent ----------------------------------------- */
-test('POS-H1 part 3', () => {
-  const sent = [], dropped = [];
+/* ---- POS-H1 part 3: ecash a mint did not lock to the keeper is locked to it by a swap, never sent unlocked -------- */
+/* (end to end, with the swap and its lost answer, in tests/till-wallet.js "POS-H1 ...") */
+test('POS-H1 part 3', async () => {
+  const sent = [], dropped = [], relocked = [];
   const lockPub = '02' + 'a'.repeat(64);
-  const mk = (locked) => lift(wallet('08d-till.js'), ['tillQuoteLanded'], {
+  const mk = (relock) => lift(wallet('08d-till.js'), ['tillQuoteLanded'], {
     sumProofs: (ps) => ps.reduce((n, p) => n + p.amount, 0), mintOf: () => 'https://m.test',
-    onlyLockedTo: (pr) => locked, tillHold: () => () => {}, tillOutboxHolds: () => false,
+    onlyLockedTo: (pr) => pr.secret === 'locked', tillHold: () => () => {}, tillOutboxHolds: () => false,
     tillOutboxAdd: (o) => sent.push(o), noteClaimed: () => {}, tillLogIn: () => {}, formatAmount: String,
     tillDeliverSoon: () => {}, TILL_IN_FLIGHT: 'busy.', console: { log() {}, warn() {}, error() {} },
+    tillRelock: relock,
   }).tillQuoteLanded;
   const entry = { lockPub, tillTo: 'npub', tillPass: 'p' };
-  let threw = false;
-  try { mk(false)(null, entry, 'q1', 'sat', [{ amount: 8, secret: 's' }], () => dropped.push('q1')); } catch (e) { threw = true; }
-  ok(threw && sent.length === 0 && dropped.length === 0, 'POS-H1 a mint that ignored the lock: nothing to the outbox, the quote kept',
-    JSON.stringify({ threw, sent: sent.length, dropped }));
-  mk(true)(null, entry, 'q2', 'sat', [{ amount: 8, secret: 's' }], () => dropped.push('q2'));
-  ok(sent.length === 1 && dropped[0] === 'q2', 'POS-H1 ecash locked to the keeper still goes as before');
+  const no = mk((w, e, q, fresh) => { relocked.push(fresh); return Promise.reject(new Error('cannot')); });
+  const r1 = await Promise.resolve().then(() => no(null, entry, 'q1', 'sat', [{ amount: 8, secret: 's' }], () => dropped.push('q1'))).then(() => 'landed', (e) => e.message);
+  ok(r1 === 'cannot' && relocked.length === 1 && sent.length === 0 && dropped.length === 0,
+    'POS-H1 unlocked ecash is not sent: it is locked again first, and the quote kept while that fails', JSON.stringify({ r1, sent: sent.length, dropped }));
+  const yes = mk(() => Promise.resolve([{ amount: 7, secret: 'locked' }]));
+  const r2 = await Promise.resolve(yes(null, entry, 'q3', 'sat', [{ amount: 8, secret: 's' }], () => dropped.push('q3')));
+  ok(r2 === 7 && sent.length === 1 && sent[0].proofs[0].secret === 'locked' && dropped[0] === 'q3',
+    'POS-H1 once locked to the keeper (less the swap fee) it goes to the outbox and the quote goes', JSON.stringify({ r2, sent }));
+  mk(() => { throw new Error('not asked'); })(null, entry, 'q2', 'sat', [{ amount: 8, secret: 'locked' }], () => dropped.push('q2'));
+  ok(sent.length === 2 && dropped[1] === 'q2', 'POS-H1 ecash locked to the keeper still goes as before');
 });
 
 /* ---- POS-C8: a kill after a cashier payment's swap still marks its row and passes its tip on ------------------- */
