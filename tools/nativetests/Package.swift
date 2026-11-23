@@ -50,6 +50,10 @@
 // module too, FoxyBetaReports: it needs Foundation and CryptoKit only. BetaReportsTests imports
 // it as FoxyBetaReports here and as Foxy in the app.
 //
+// Foxy/Bridge/DeliveryRules.swift, what the three payment deliveries let the page send (a website asked about first, an onion
+// payment held to a payment's shape, a Nostr send to its size), is a module too, FoxyDeliveryRules: it needs Foundation only.
+// DeliveryRulesTests imports it as FoxyDeliveryRules here and as Foxy in the app.
+//
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
 // tools/check-all.sh runs this, and GitHub's checks run it on macOS.
@@ -106,9 +110,13 @@ let package = Package(
             name: "FoxyBetaReports",
             path: "Sources/FoxyBetaReports"
         ),
+        .target(
+            name: "FoxyDeliveryRules",
+            path: "Sources/FoxyDeliveryRules"
+        ),
         .testTarget(
             name: "FoxyTests",
-            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports"],
+            dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -155,6 +163,7 @@ let package = Package(
                 "BetaReportsTests.swift",
                 "RetiredKeysTests.swift",
                 "CardSecretsTests.swift",
+                "DeliveryRulesTests.swift",
             ]
         ),
     ]

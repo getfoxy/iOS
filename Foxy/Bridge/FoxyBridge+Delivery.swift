@@ -271,8 +271,9 @@ extension FoxyBridge {
             return
         }
         let payload = body["body"] as? String ?? ""
-        guard !payload.isEmpty, payload.utf8.count <= NostrCrypto.longestMessage / 2 else {
-            resolve(id: id, text: nil, error: "That payment is too large to send over Nostr.")
+        // no alert (every first payment between two Foxys would have one): a size no larger than the page ever sends (DeliveryRules, NET-H2)
+        if let problem = DeliveryRules.nostrProblem(payload) {
+            resolve(id: id, text: nil, error: problem)
             return
         }
         NostrDelivery.send(payload: payload, to: target) { [weak self] result in
@@ -301,8 +302,10 @@ extension FoxyBridge {
             return
         }
         let payment = Data((body["body"] as? String ?? "").utf8)
-        guard !payment.isEmpty, payment.count <= OnionInbox.largestPayment else {
-            resolve(id: id, text: nil, error: "That payment is too large to send.")
+        /* No alert (every first payment between two Foxys would have one): one payment, as the receiver reads one, and nothing
+         * else, no larger than its inbox takes (DeliveryRules, red team 2026-11-22 NET-H2). */
+        if let problem = DeliveryRules.onionPaymentProblem(payment) {
+            resolve(id: id, text: nil, error: problem)
             return
         }
         /* How long this one attempt may take, from the page's own budget.
@@ -371,6 +374,16 @@ extension FoxyBridge {
          * failed. Bounded by the sessions' own 60 s. */
         let seconds = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         request.timeoutInterval = seconds > 0 ? min(max(seconds / 1000, 3), 60) : 60
+        /* A website Foxy has not contacted is asked about first, in an alert iOS draws (HostApprovals), as a mint is in
+         * `handleMintRequest`: a script that ran in the page cannot answer it (red team 2026-11-22 NET-H2). */
+        DeliveryRules.askBeforePosting(host: host, shown: HostApprovals.normal(host), isApproved: HostApprovals.isApproved,
+                                       ask: { h, done in HostApprovals.ask(h, on: self.presenter, done) },
+                                       send: { [weak self] in self?.postPayment(id: id, request: request, url: url, host: host) },
+                                       refuse: { [weak self] words in self?.resolve(id: id, text: nil, error: words) })
+    }
+
+    /// The post itself, once the website is one Foxy may contact (`handleHttpsPost`).
+    private func postPayment(id: String, request: URLRequest, url: URL, host: String) {
         let began = Date()
         /* Never redirected (`redirects: false`). A 301, 302 or 303 turns this
          * POST into a GET with no body, and the 200 that GET got used to read

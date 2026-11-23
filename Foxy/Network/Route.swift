@@ -951,7 +951,7 @@ enum HostApprovals {
         asking = h
         let prompt = NativePrompt(
             title: "Allow Foxy to contact \(h)?",
-            message: "Foxy has not contacted this address before. It happens when you add a mint, receive a token from one, or pay a lightning address. If you did not just do one of those, tap Don't Allow. Allowing it also allows addresses under it, such as pay.\(h).",
+            message: "Foxy has not contacted this address before. It happens when you add a mint, receive a token from one, pay a lightning address, or pay a request that names a website. If you did not just do one of those, tap Don't Allow. Allowing it also allows addresses under it, such as pay.\(h).",
             no: "Don't Allow", yes: "Allow", yesStyle: .default)
         NativePrompts.ask(prompt, on: presenter) { allowed in
             guard allowed else {
