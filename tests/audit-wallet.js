@@ -5,6 +5,7 @@
  *     node tests/audit-wallet.js
  *
  *   B3-H9  payments to the Ecash ID key itself (bare rows) do not hold the seed (`cidInboxWaiting`), and are kept a month at most
+ *   CARD   a card's change counts as proved only where the piece's C is the mint's C_ unblinded by the card's r (`cardChangeProve`)
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -87,6 +88,27 @@ test('TILL parts', () => {
   const parts2 = T2.tillParts(r2);
   const biggest = Math.max(...parts2.map((b) => Buffer.byteLength(b, 'utf8')));
   ok(biggest <= 1500, 'TILL each part is within the most a relay takes, in UTF-8 bytes', biggest + ' bytes in ' + parts2.length + ' parts');
+});
+
+/* ---- cardChangeProve: the card's r rebuilds the output, and its C is the mint's signature unblinded by it ---------------------------- */
+test('CARD change C', async () => {
+  const CT = new Function(read('Web/cashu-ts.js') + ';\nreturn CashuTS;')();
+  const G = CT.pointFromHex('0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798');
+  const k = 0x1234567890abcdefn, r = 0x0fedcba987654321n;
+  const secret = '["P2PK",{"nonce":"ab","data":"02"}]';
+  const blind = CT.blindMessage(new TextEncoder().encode(secret), r);
+  const K = G.multiply(k), C_ = blind.B_.multiply(k), C = C_.subtract(K.multiply(r));
+  const b = { B_: blind.B_.toHex(true), C_: C_.toHex(true), K: K.toHex(true) };
+  const prove = (pieceC) => liftAuto(wallet('08a-flashcard.js'), ['cardChangeProve'], {
+    window: { CashuTS: CT }, lastDleq: {}, CARD_INS: { dleq: 0x1a },
+    cardKeysFor: () => Promise.resolve(), cardSecretOf: () => secret, cardCommand: () => '',
+    cardDleqParse: () => [{}], cardDleqOf: () => ({ r: r.toString(16).padStart(64, '0') }),
+  }).cardChangeProve({ ask: () => Promise.resolve({ sw: '9000', data: '' }) }, { key: '02' + 'a'.repeat(64) },
+    [{ b, nonce: 'ab', date: 0, place: 3, piece: { C: pieceC } }]);
+  const good = await prove(C.toHex(true));
+  ok(good.length === 1 && good[0].ok === true, 'CARD a piece whose C is the mint’s signature unblinded by its r is proved', JSON.stringify(good.map((x) => x.ok)));
+  const made = await prove(G.multiply(99n).toHex(true));
+  ok(made.length === 1 && made[0].ok === null, 'CARD one whose C the card (or a relay) made up is not, though its r rebuilds the output', JSON.stringify(made.map((x) => x.ok)));
 });
 
 (async () => {

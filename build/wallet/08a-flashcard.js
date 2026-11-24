@@ -6079,8 +6079,18 @@
     var rebuilds = function (x, d) {
       try {
         var secret = cardSecretOf(card, x.nonce, x.date);
-        var b = CT.blindMessage(new TextEncoder().encode(secret), BigInt('0x' + d.r));
-        return String(b.B_.toHex(true)).toLowerCase() === String(x.b.B_).toLowerCase();
+        var r = BigInt('0x' + d.r);
+        var b = CT.blindMessage(new TextEncoder().encode(secret), r);
+        if (String(b.B_.toHex(true)).toLowerCase() !== String(x.b.B_).toLowerCase()) return false;
+        /* And the piece's C, the card's word (LOAD_CHANGE's answer), is the mint's signature unblinded by that r: C = C_ − r·K. Taken on
+         * the card's word, a relay that changed C at the change tap, and again at a payment, had an offline till take a piece the mint
+         * refuses (external audit 2026-11-23). */
+        var C = String((x.piece && x.piece.C) || x.b.writtenC || '').toLowerCase();
+        if (C && x.b.C_ && x.b.K) {
+          var want = CT.pointFromHex(String(x.b.C_).toLowerCase()).subtract(CT.pointFromHex(String(x.b.K).toLowerCase()).multiply(r));
+          if (String(want.toHex(true)).toLowerCase() !== C) return false;
+        }
+        return true;
       } catch (e) { return false; }
     };
     /* the card's keys for the pieces' date, which build their secret: asked of the card where this phone does not know them (a phone that
