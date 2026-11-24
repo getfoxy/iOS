@@ -120,6 +120,12 @@ extension FoxyBridge {
         return out.isEmpty ? [today] : out
     }
 
+    /// The ANY WALLET request ids that count as asked: those whose REQ (`NostrInbox.askKeys` of them to a REQ, in order)
+    /// no relay cut short or dropped lines from.
+    static func cashuIdAnyAsked(_ any: [String], cutAsks: Set<Int>) -> [String] {
+        any.enumerated().filter { !cutAsks.contains($0.offset / NostrInbox.askKeys) }.map { $0.element }
+    }
+
     /// The page's `any`: 4-byte request ids in hex, each once, at most `cashuIdMostAny`.
     static func cashuIdAnyIds(_ value: Any?) -> [[UInt8]] {
         var out: [[UInt8]] = []
@@ -267,10 +273,14 @@ extension FoxyBridge {
         let lasting = wanted.lasting.isEmpty ? nil
             : NostrInbox(asks: wanted.lasting, label: "ecash id any wallet", pages: Self.cashuIdPages, everyRelay: true,
                          onPayment: { [weak self] body in self?.cashuIdArrived(body, index: 0) })
-        lasting?.onEnded = { [weak self] in
-            // only now does the page count these requests as asked (a listen put away before this asks them again)
+        lasting?.onEnded = { [weak self, weak lasting] in
+            // only now does the page count these requests as asked (a listen put away before this asks them again);
+            // never one whose REQ a relay cut short or dropped lines from: the page asks that one again
+            let cut = Set(lasting?.cutAsks ?? [])
+            let asked = Self.cashuIdAnyAsked(any, cutAsks: cut)
+            guard !asked.isEmpty else { return }
             self?.evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdAnyHeard && window.FoxyWallet._cashuIdAnyHeard("
-                           + Self.literalStatic(any.joined(separator: ",")) + ")")
+                           + Self.literalStatic(asked.joined(separator: ",")) + ")")
         }
         cashuIdInbox = inbox
         cashuIdAnswer = { [weak self] count in self?.resolve(id: id, text: String(count), error: nil) }

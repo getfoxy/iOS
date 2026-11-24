@@ -166,6 +166,9 @@ final class NostrInbox {
     /// The REQs a relay cut short (a full page with no page left to ask for and
     /// more before it, `pageEnded`), by the relay's place and the REQ's.
     private var cutBy: [Int: [Int: Int]] = [:]
+    /// The REQs a relay's lines were dropped from (the per-second cap), by the relay's place: their own set, never merged with
+    /// `cutBy`'s seconds, so they stay cut whatever a later cut says. Asked again from their `since`.
+    private var droppedBy: [Int: Set<Int>] = [:]
     /// For each REQ, by its place in `asks`: how many relays have ended it with nothing cut (`onAskEnded` once `relaysWanted`).
     private var endedWhole: [Int: Int] = [:]
     /// The relays that answered every REQ to its end, by place: only their cuts count.
@@ -178,6 +181,8 @@ final class NostrInbox {
     var cutOldest: [Int: Int] {
         var all: [Int: Int] = [:]
         for place in endedPlaces { for (ask, oldest) in cutBy[place] ?? [:] { all[ask] = max(all[ask] ?? Int.min, oldest) } }
+        // a drop wins over any later cut: the REQ is asked again from its start
+        for place in endedPlaces { for ask in droppedBy[place] ?? [] { all[ask] = asks[ask].since } }
         return all
     }
     /// Whether what came back was cut short at any counted relay.
@@ -778,8 +783,8 @@ final class NostrInbox {
 
     /// At most this many EVENT lines are handled in one second from one relay (B3 audit): a hostile relay streaming wraps
     /// cannot keep the main queue busy opening them, nor use up an honest relay's allowance. A page of 500 fits. A line
-    /// over the allowance is dropped, with one log line a second, and its REQ at that relay is marked cut from its
-    /// `since` (`cutBy`), so it is never counted as ended whole, its IDs are never heard, and it is asked again.
+    /// over the allowance is dropped, with one log line a second, and its REQ at that relay is marked dropped
+    /// (`droppedBy`, asked again from its `since`), so it is never counted as ended whole, its IDs are never heard, and it is asked again.
     var mostEventsPerSecond = 3_000
     /// The clock the cap reads, in seconds: a test's own where it needs one.
     var secondsNow: () -> TimeInterval = { Date().timeIntervalSince1970 }
@@ -817,9 +822,7 @@ final class NostrInbox {
         if relay >= 0 {
             // the REQ the line answered, or every REQ of this relay where that cannot be told: not read whole
             let named = Self.eventSubscription(text).flatMap { sub in asks.firstIndex(where: { $0.subscription == sub }) }
-            for index in (named.map { [$0] } ?? Array(asks.indices)) {
-                cutBy[relay, default: [:]][index] = min(cutBy[relay]?[index] ?? Int.max, asks[index].since)
-            }
+            droppedBy[relay, default: []].formUnion(named.map { [$0] } ?? Array(asks.indices))
         }
         return false
     }
@@ -867,7 +870,7 @@ final class NostrInbox {
             guard finished[relay, default: []].insert(index).inserted else { return }
             /* A REQ is heard once `relaysWanted` relays have each ended it whole: never where this relay cut it short (its
              * day is asked again), and not at the first relay where more are wanted (red team M9.1, EID-S3, EID-S4). */
-            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil {
+            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil, droppedBy[relay]?.contains(index) != true {
                 endedWhole[index, default: 0] += 1
                 if endedWhole[index] == relaysWanted { onAskEnded?(index) }
             }

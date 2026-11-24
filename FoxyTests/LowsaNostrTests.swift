@@ -181,6 +181,29 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertEqual(inbox.cutOldest[0], since, "it is asked again from its start")
     }
 
+    /// R2: an every-relay inbox's dropped REQ is told (`cutAsks`) for the ANY WALLET asks, and a drop's mark is its own set.
+    func testAnEveryRelayInboxTellsADroppedREQAndKeepsItsOwnMark() throws {
+        let since = 1_700_000_000
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test any inbox", pages: 2, everyRelay: true, onPayment: { _ in }))
+        inbox.connect = { _, _ in StandIn() }
+        var ended: [[Int]] = []
+        inbox.onEnded = { ended.append(inbox.cutAsks) }
+        inbox.open { _ in }
+        drain()
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 20
+        inbox.secondsNow = { 1_800_000_000.5 }
+        let sub0 = inbox.asks[0].subscription, sub1 = inbox.asks[1].subscription
+        for k in 0..<30 { inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(k + 1, at: since + 100 - k))]", relay: 0) }
+        for relay in 0..<NostrInbox.relays.count { for sub in [sub0, sub1] { inbox.took("[\"EOSE\",\"\(sub)\"]", relay: relay) } }
+        drain()
+        XCTAssertEqual(inbox.cutAsks, [0], "the REQ a relay's lines were dropped from is told as cut")
+        XCTAssertEqual(inbox.cutOldest[0], since, "a drop asks the REQ again from its start")
+        XCTAssertFalse(ended.isEmpty)
+        XCTAssertEqual(ended.first ?? [], [0])
+    }
+
     // MARK: EID-S3: two relays, each to the end
 
     /// With two relays wanted, a REQ is heard once both have ended it whole: the first relay's ends are not enough.
