@@ -609,8 +609,11 @@ test('POS-M10', () => {
   const old = L.tillLateFor({ pass: 'p', exp: 1, cm: ['https://m.test'] }, 'https://m.test', null, 0);
   ok(late && late.unit === 'usd' && old && old.unit === 'both', 'POS-M10 a late token is held to the unit its code took', JSON.stringify([late && late.unit, old && old.unit]));
   ok(/row\.pu = pass\.unit/.test(fnSrc(wallet('08d-till.js'), 'tillIssuedKeep')), 'POS-M10 a sale’s note keeps what its code took');
-  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
-  const h = keeper.tillHistory({ s: { till: { since: 0 }, history: [{ label: 'TODAY', items: [{ dir: 'in', till: true, atMs: 1, name: 'Till', quick: 'apple bear cat', time: 'now' }] }] }, sc: {} });
+  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText'], ['16-history-lists.js', 'txWhoPlain']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
+  // (the row as `loadHistory` makes it: its `whoPlain` from `txWhoPlain`, which HISTORY's card reads too)
+  const plain = keeper.txWhoPlain({ dir: 'in', till: true, memo: 'till' }, {});
+  ok(plain === true, 'POS-M10 HISTORY too names a till’s own sale (memo "till") by its QUICK CODE', String(plain));
+  const h = keeper.tillHistory({ s: { till: { since: 0 }, history: [{ label: 'TODAY', items: [{ dir: 'in', till: true, atMs: 1, name: 'till', whoPlain: plain, quick: 'apple bear cat', time: 'now' }] }] }, sc: {} });
   ok(/"name":"apple bear cat"/.test(JSON.stringify(h)), 'POS-M10 THIS SESSION names a till row by its QUICK CODE');
 });
 

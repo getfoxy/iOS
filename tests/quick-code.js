@@ -550,7 +550,9 @@ async function partE(real) {
     ['ecash from an Ecash ID contact', r('c-cid-in', 'in', 90, { memo: 'From Alice', cid: 'in', fp: F3 }), {}, 'From Alice', 'From Alice'],
     // (its note's `to` says "ecash" over the entry's "To Bob"; the contact's name is on the entry, so the title is left as it was)
     ['ecash to an Ecash ID contact', r('c-cid-out', 'out', 80, { memo: 'To Bob', cid: 'out', fp: F4 }), { to: 'ecash', fp: F4 }, 'ecash', 'ecash'],
-    ['a till’s sale', r('till-0a1b2c3d', 'in', 21, { memo: 'till', till: true, fp: F5 }), {}, 'till', 'till'],
+    /* (its memo is the wallet's word "till": THIS SESSION names it by its QUICK CODE so the sale can be told by it at the
+     * counter, red team POS-M10, and HISTORY names it the same, so the two lists agree) */
+    ['a till’s sale', r('till-0a1b2c3d', 'in', 21, { memo: 'till', till: true, fp: F5 }), {}, 'till', code('ecash:' + F5)],
     ['ecash taken offline', r('req-scan-' + F6, 'in', 30, { memo: 'ecash, offline', trusted: true, settled: false, state: 'pending' }), {}, 'ecash, offline', 'ecash, offline'],
     ['a shop’s memo', r('c-shop', 'in', 70, { memo: 'Shop order 1042', fp: F1 }), {}, 'Shop order 1042', 'Shop order 1042'],
     ['an on-chain payment', r('onchain-p1', 'out', 20000, { network: 'ON-CHAIN' }), { to: 'bc1qxy2kgdyg…x0wlh', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', txid: TX }, 'bc1qxy2kgdyg…x0wlh', 'bc1qxy2kgdyg…x0wlh'],
@@ -607,7 +609,12 @@ async function partE(real) {
   A.tillRole = () => 'keeper';
   const tv = A.tillHistory({ s: Object.assign({}, A.state, { till: { since: 0 } }), sc: 'history' });
   const tillRows = [].concat(...((tv && tv.historyGroups) || []).map((g) => g.items || []));
-  const ins = txs.filter((t) => t.dir === 'in').map((t) => titleOf(t.hash));
+  /* the payments in a keeper's till lists: every one in, but its own money that came by ways no till takes (its Ecash ID, on
+   * chain: `ownWay`, red team POS-M5), in HISTORY's order, each named by its HISTORY card */
+  const tillOwn = (t) => !!t.cid || t.network === 'ON-CHAIN' || /^onchain-/.test(String(t.hash || ''));
+  const ins = txs.filter((t) => t.dir === 'in' && !tillOwn(t)).map((t) => titleOf(t.hash));
+  ok(txs.filter((t) => t.dir === 'in' && tillOwn(t)).map((t) => t.hash).join() === 'c-cid-in,onchain-q-0',
+     '(set-up) the till leaves out exactly the Ecash ID payment and the on-chain deposit');
   ok(tillRows.length === ins.length && tillRows.every((x, i) => x.name === ins[i] && x.initial === String(ins[i]).slice(0, 1).toUpperCase()),
      'a till’s session list names each payment in as HISTORY does, initial and all', JSON.stringify(tillRows.map((x, i) => [x.name, x.initial, ins[i]])));
 

@@ -850,7 +850,10 @@ async function run() {
   pr = K.store('foxy.till.passes', []);   // the first code (ended an hour ago), one ended six days ago, and one in use
   const base = pr.find((r) => r.id === pass.id);
   const fid = (n) => 'e' + String(n).padStart(15, '0');
-  const fake = (n, live) => Object.assign({}, base, { id: fid(n), made: base.made + n, exp: live ? sNow() + 3600 * n : sNow() - 600 * n, lockId: 'till-' + fid(n) });
+  /* (the stand-ins by their ids, never by their "e0" start: a code this phone made has a random id, and one in 256 of them
+   * starts so too, and went with them) */
+  const fakes = new Set();
+  const fake = (n, live) => (fakes.add(fid(n)), Object.assign({}, base, { id: fid(n), made: base.made + n, exp: live ? sNow() + 3600 * n : sNow() - 600 * n, lockId: 'till-' + fid(n) }));
   pr.push(fake(1), fake(2), fake(3), fake(4), fake(5));
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   const drops9 = K.said.keyDrop.length;
@@ -882,7 +885,7 @@ async function run() {
   ok(K.said.open[K.said.open.length - 1].length === 40, 'M3: and the phone is asked to listen on all forty', String(K.said.open[K.said.open.length - 1].length));
   // the stand-ins go, a week past their end, with their keys; the codes made here run out
   pr = K.store('foxy.till.passes', []);
-  pr.forEach((r) => { if (/^e0/.test(r.id) || r.id === ninth.id || r.id === afterEnd.id) r.exp = sNow() - 8 * 86400; });
+  pr.forEach((r) => { if (fakes.has(r.id) || r.id === ninth.id || r.id === afterEnd.id) r.exp = sNow() - 8 * 86400; });
   K.storage.setItem('foxy.till.passes', JSON.stringify(pr));
   K.W.tillPasses();
   await storeSettled(K);
