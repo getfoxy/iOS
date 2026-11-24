@@ -1,0 +1,139 @@
+'use strict';
+/* check-all-runner.js — tools/check-all.sh's runner, on stages of its own: the runner part of the real file (above its
+ * "the stages" line) and its end (from "the end of the run"), with made-up stages between, in a temporary folder.
+ *
+ *   - by default the run stops at the first failure;
+ *   - keeping going (--keep-going or FOXY_KEEP_GOING=1) runs every stage, `node tests/...` stages up to FOXY_JOBS at a
+ *     time and never more, any other stage alone, and ends with one list of every failure and its first FAIL lines;
+ *   - a hung stage, a stage that skipped part of itself, and a skipped stage are read as before.
+ *
+ *     node tests/check-all-runner.js
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+let failed = 0;
+const ok = (good, what, said) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) { failed += 1; if (said) console.log('     ' + String(said).split('\n').slice(-25).join('\n     ')); } };
+
+const real = fs.readFileSync(path.join(ROOT, 'tools', 'check-all.sh'), 'utf8');
+const STAGES = '# ---- the stages:';
+const END = '# ---- the end of the run ----';
+const at1 = real.indexOf(STAGES), at2 = real.indexOf(END);
+ok(at1 > 0 && at2 > at1, 'check-all.sh has the two lines this suite cuts it at');
+const head = real.slice(0, at1), tail = real.slice(at2);
+
+/* a stage: node tests/<name>.js — it marks itself running in RUNDIR while it works, so the most at once is known */
+const stageJs = `
+const fs = require('fs'), path = require('path');
+const [ms, code, say] = [Number(process.argv[2] || 0), Number(process.argv[3] || 0), process.argv[4] || ''];
+const dir = process.env.RUNDIR, me = path.join(dir, 'running-' + process.pid);
+fs.writeFileSync(me, '');
+const now = fs.readdirSync(dir).filter((f) => f.startsWith('running-')).length;
+fs.appendFileSync(path.join(dir, 'most'), now + '\\n');
+fs.appendFileSync(path.join(dir, 'order'), path.basename(process.argv[1]) + ':' + (process.argv[5] || '') + '\\n');
+setTimeout(() => { fs.unlinkSync(me); if (say) console.log(say.replace(/\\|/g, '\\n')); console.log(code ? 'FAIL the end' : 'all passed'); process.exit(code); }, ms);
+`;
+/* a stage that is not node tests/: it notes how many node stages ran beside it */
+const aloneJs = `
+const fs = require('fs'), path = require('path');
+const dir = process.env.RUNDIR;
+const beside = fs.readdirSync(dir).filter((f) => f.startsWith('running-')).length;
+fs.appendFileSync(path.join(dir, 'alone'), beside + '\\n');
+setTimeout(() => { console.log('alone done'); process.exit(0); }, 300);
+`;
+
+function run(stages, { args = [], env = {}, headEdit = (h) => h } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-'));
+  const rundir = path.join(dir, 'run');
+  fs.mkdirSync(path.join(dir, 'tools'));
+  fs.mkdirSync(path.join(dir, 'tests'));
+  fs.mkdirSync(rundir);
+  fs.writeFileSync(path.join(dir, 'tools', 'check-all.sh'), headEdit(head) + stages + '\n' + tail);
+  fs.writeFileSync(path.join(dir, 'tests', 'stage.js'), stageJs);
+  fs.writeFileSync(path.join(dir, 'tools', 'alone.js'), aloneJs);
+  const t0 = Date.now();
+  const r = spawnSync('sh', [path.join(dir, 'tools', 'check-all.sh'), ...args], {
+    encoding: 'utf8', env: Object.assign({}, process.env, { RUNDIR: rundir, FOXY_KEEP_GOING: '', FOXY_CHECK_DRY: '', FOXY_JOBS: '' }, env),
+  });
+  const ms = Date.now() - t0;
+  const read = (f) => { try { return fs.readFileSync(path.join(rundir, f), 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
+  const res = { code: r.status, out: r.stdout + r.stderr, ms, most: Math.max(0, ...read('most').map(Number)), order: read('order'), alone: read('alone').map(Number) };
+  fs.rmSync(dir, { recursive: true, force: true });
+  return res;
+}
+const st = (name, ms, code, say, tag) => `check "${name}" 1 node tests/stage.js ${ms} ${code} '${say || ''}' ${tag || name}`;
+
+// 1. by default: the first failure ends the run, as before
+{
+  const s = [st('A', 50, 0), st('B', 50, 1, 'FAIL b went wrong'), st('C', 50, 1, 'FAIL c went wrong'), st('D', 50, 0)].join('\n');
+  const r = run(s);
+  ok(r.code === 1, 'by default a failure ends the run with exit 1', r.out);
+  ok(/B FAILED \(exit 1\)/.test(r.out) && /FAIL b went wrong/.test(r.out), 'and shows the stage that failed with its FAIL line', r.out);
+  ok(!/== C/.test(r.out) && !/== D/.test(r.out), 'and runs nothing after it', r.out);
+  ok(r.most <= 1, 'one stage at a time', r.most);
+}
+
+// 2. keeping going: every stage runs, every failure is listed at the end, with its first FAIL lines
+for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }]) {
+  const which = how.args ? '--keep-going' : 'FOXY_KEEP_GOING=1';
+  const s = [st('A', 50, 0), st('B', 50, 1, 'FAIL b went wrong|FAIL b again'), st('C', 50, 3, 'FAIL c went wrong'), st('D', 50, 0)].join('\n');
+  const r = run(s, how);
+  ok(r.code === 1, which + ': the run ends with exit 1', r.out);
+  ok(/== D/.test(r.out) && /stages run: 4 of 4 started/.test(r.out), which + ': every stage ran', r.out);
+  const list = r.out.slice(r.out.indexOf('FAILED: 2 stage(s)'));
+  ok(r.out.includes('FAILED: 2 stage(s)'), which + ': one list names the two failures', r.out);
+  ok(/- B \(exit 1\)\n\s+FAIL b went wrong\n\s+FAIL b again/.test(list) && /- C \(exit 3\)\n\s+FAIL c went wrong/.test(list), which + ': each with its exit and first FAIL lines', list);
+  ok(!/- (A|D)/.test(list), which + ': and no stage that passed', list);
+  ok(!/all checks pass/.test(r.out), which + ': never "all checks pass"', r.out);
+}
+
+// 3. keeping going: node tests/ stages up to FOXY_JOBS at a time, shown in the order they started; a passing run passes
+{
+  const s = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n, i) => st(n, i === 0 ? 1600 : 800, 0)).join('\n');
+  const r = run(s, { args: ['--keep-going'] });
+  ok(r.code === 0 && /all checks pass/.test(r.out), 'a run with no failure passes', r.out);
+  ok(r.most === 4, 'four stages at a time by default, never more (' + r.most + ')', r.order.join(' '));
+  ok(r.ms < 6000, 'eight stages of about a second each take well under eight seconds (' + r.ms + ' ms)');
+  const shown = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n) => r.out.indexOf('== ' + n + '\n'));
+  ok(shown.every((v, i) => v > 0 && (i === 0 || v > shown[i - 1])), 'and each stage is shown in the order it started, the slow first one first', r.out);
+  ok(/8 beside others, up to 4 at a time/.test(r.out), 'the end says how many ran beside others', r.out);
+  const two = run(s, { args: ['--keep-going'], env: { FOXY_JOBS: '2' } });
+  ok(two.code === 0 && two.most === 2, 'FOXY_JOBS=2: two at a time (' + two.most + ')', two.out);
+}
+
+// 4. a stage that is not node tests/ waits for the pool and runs alone, as does one named in SERIAL_STAGES
+{
+  const s = [st('A', 600, 0), st('B', 600, 0), 'check "alone" 1 node tools/alone.js', st('C', 600, 0), st('D', 600, 0),
+    'check "env alone" 1 env X=1 node tools/alone.js', st('E', 50, 0), 'check "fox" 1 env FOXY_MINT_CODES=cdk node tests/stage.js 600 0 x fox'].join('\n');
+  const r = run(s, { args: ['--keep-going'] });
+  ok(r.code === 0 && r.alone.length === 2 && r.alone.every((n) => n === 0), 'python, sh and node tools/ stages run with no stage beside them', r.alone.join(',') + '\n' + r.out);
+  ok(r.most >= 2, 'while node tests/ stages, env NAME=value ones too, run beside each other', r.most);
+  const lone = run([st('A', 600, 0), st('B', 600, 0), st('C', 600, 0)].join('\n'), {
+    args: ['--keep-going'], headEdit: (h) => h.replace('SERIAL_STAGES="\n', 'SERIAL_STAGES="\nB\n'),
+  });
+  ok(lone.code === 0 && lone.most === 1, 'a stage named in SERIAL_STAGES runs alone (' + lone.most + ')', lone.out);
+}
+
+// 6. a hung stage is a failure in the list; a stage that skipped part of itself is named; a skipped stage is PARTIAL
+{
+  const s = [st('A', 50, 0), st('slow', 6000, 0), st('B', 50, 1, 'FAIL b'), st('half', 50, 0, 'SKIP: no FOXY_LIBS'), st('C', 50, 0)].join('\n');
+  const r = run(s, { args: ['--keep-going'], env: { FOXY_STAGE_SILENT: '2' } });
+  ok(r.code === 1 && /- slow \(hung\)\n\s+HUNG \(silent 2 s\)/.test(r.out) && /- B \(exit 1\)/.test(r.out), 'keeping going: a hung stage is listed as hung with the failures', r.out);
+  ok(/== C/.test(r.out) && /stages that passed with a part skipped: half/.test(r.out), 'the others still run, and a part skipped is named', r.out);
+  const p = run([st('A', 50, 0), "skip \"sim\" 'no simulator'"].join('\n'), { args: ['--keep-going'] });
+  ok(p.code === 1 && /PARTIAL: sim skipped/.test(p.out), 'keeping going: a skipped stage is still PARTIAL, exit 1', p.out);
+  const pa = run([st('A', 50, 0), "skip \"sim\" 'no simulator'"].join('\n'), { args: ['--keep-going'], env: { FOXY_ALLOW_PARTIAL: '1' } });
+  ok(pa.code === 0 && /partial checks pass/.test(pa.out), 'and FOXY_ALLOW_PARTIAL=1 accepts it, as before', pa.out);
+  const pf = run([st('A', 50, 1, 'FAIL a'), "skip \"sim\" 'no simulator'"].join('\n'), { args: ['--keep-going'], env: { FOXY_ALLOW_PARTIAL: '1' } });
+  ok(pf.code === 1 && /PARTIAL as well: sim skipped/.test(pf.out), 'a failure with a skip fails, and names the skip too', pf.out);
+  const bad = run(st('A', 50, 0), { args: ['--keep-gong'] });
+  ok(bad.code === 2 && /unknown argument --keep-gong/.test(bad.out), 'a misspelt argument is refused, not read as the default', bad.out);
+  const dry = run(st('A', 50, 0), { args: ['--keep-going'], env: { FOXY_CHECK_DRY: '1' } });
+  ok(dry.code === 3 && /DRY: not run/.test(dry.out) && dry.order.length === 0, 'a dry run runs nothing and never passes', dry.out);
+}
+
+console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+process.exit(failed ? 1 : 0);

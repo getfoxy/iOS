@@ -9,7 +9,7 @@
 # BIP-39, the counters and every seed action, no simulator). Without swift they
 # say SKIP; FOXY_NATIVE_TESTS=skip skips them where another job runs them.
 # FoxyTests (the Xcode unit tests) run after them when FOXY_SIM_UDID names a simulator, and say SKIP when it does not.
-# Stops at the first failure. Simulator tests are in tools/sim; the live
+# Stops at the first failure (FOXY_KEEP_GOING=1 or --keep-going: runs every stage and lists every failure, below). Simulator tests are in tools/sim; the live
 # test-mint run is tools/live.
 #
 # The integration vectors stage compares this app's protocol vectors with the copies kept
@@ -43,24 +43,58 @@ export FOXY_CARD_VERSION
 # is killed with everything it started and fails as hung. A stage that keeps printing
 # is never cut short, however long it runs. A stage that prints only at its end names the
 # file it writes meanwhile in STAGE_WATCH, and growth there counts as well.
+#
+# Keep going (FOXY_KEEP_GOING=1 or --keep-going): no stop at a failure. Every stage runs, the
+# `node tests/...` stages up to FOXY_JOBS (default 4) at a time, and the run ends with one list
+# of every stage that failed and its first FAIL lines; it exits 1 if any did. A stage that is
+# not `node tests/...` (python, sh, tsc, the integration vectors' tool), or is named in
+# SERIAL_STAGES, waits for the stages running beside it and runs alone; the Swift and
+# simulator stages are last and alone. The skip and PARTIAL rules are the same in both modes.
+KEEP_GOING=""
+for arg in "$@"; do
+  case "$arg" in
+    --keep-going) KEEP_GOING=1 ;;
+    *) printf 'check-all: unknown argument %s (only --keep-going)\n' "$arg"; exit 2 ;;
+  esac
+done
+if [ "${FOXY_KEEP_GOING:-}" = "1" ]; then KEEP_GOING=1; fi
+JOBS="${FOXY_JOBS:-4}"
+# node stages kept alone even when keeping going: they measure time on the wall clock and
+# were seen to miss their marks with three other suites beside them (one name a line)
+SERIAL_STAGES="
+the runner itself
+"
 # the stages this run skipped, which keep it from ending "all checks pass"
 skipped=""
 # the stages that passed but said they skipped part of themselves (a stage with no FOXY_LIBS, say): named at the end, so a
 # pass is never read as more than it was (red team 2026-11-22 FSG-H7)
 noted=""
-skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; }
-check() {
+# each stage's results (out, code, why, noted, pid) under RUN_DIR/<seq>.*, removed as they are read
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/check-all.XXXXXX")"
+seq=0          # stages started
+executed=0     # stage results read back (a result is written only after the stage's command ended)
+pooled=0       # of them, run beside others
+pending=""     # "seq:pid" of the stages started beside others, in start order
+failures=0
+nskip=0
+skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; nskip=$((nskip + 1)); }
+# the results folder goes when the run ends, however it ends
+trap 'rm -f "$RUN_DIR/failed"; rmdir "$RUN_DIR" 2>/dev/null' EXIT
+
+# run_stage NAME LINES COMMAND... — runs the stage with RES set to its result prefix, writes
+# what it would show to $RES.out, the first FAIL lines to $RES.why, $RES.noted if it skipped
+# part of itself, and its exit status (or "hung") to $RES.code last.
+run_stage() {
   name="$1"; lines="$2"; shift 2
   silent="${FOXY_STAGE_SILENT:-900}"
   watch="${STAGE_WATCH:-}"
-  printf '\n== %s\n' "$name"
-  if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf 'DRY: not run\n'; return 0; fi
-  log="$(mktemp)"
+  log="$RES.log"
   rm -f "$log.hung"
   # job control gives the stage its own process group, so one kill reaches its children too
   set -m
   "$@" > "$log" 2>/dev/null < /dev/null &
   pid=$!
+  printf '%s\n' "$pid" > "$RES.pid"
   (
     last=-1; quiet=0
     while sleep 1; do
@@ -85,23 +119,111 @@ check() {
   set +m
   if [ -e "$log.hung" ]; then
     rm -f "$log.hung"
-    tail -5 "$log"
-    rm -f "$log"
     if [ $((silent % 60)) -eq 0 ]; then span="$((silent / 60)) min"; else span="$silent s"; fi
-    printf '\n%s HUNG (silent %s)\n' "$name" "$span"
-    exit 1
+    { tail -5 "$log"; printf '\n%s HUNG (silent %s)\n' "$name" "$span"; } >> "$RES.out"
+    { printf 'HUNG (silent %s); its last lines:\n' "$span"; tail -3 "$log"; } > "$RES.why"
+    rm -f "$log"
+    printf 'hung\n' > "$RES.code"
+    return
   fi
   if [ "$code" -ne 0 ]; then
-    grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -20
-    tail -3 "$log"
-    rm -f "$log"
-    printf '\n%s FAILED (exit %s)\n' "$name" "$code"
-    exit 1
+    { grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -20; tail -3 "$log"; printf '\n%s FAILED (exit %s)\n' "$name" "$code"; } >> "$RES.out"
+    grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -5 > "$RES.why"
+    if [ ! -s "$RES.why" ]; then tail -3 "$log" > "$RES.why"; fi
+  else
+    tail -"$lines" "$log" >> "$RES.out"
+    if grep -qiE "(^|: )skipped \(|^SKIP" "$log"; then : > "$RES.noted"; fi
   fi
-  tail -"$lines" "$log"
-  if grep -qiE "(^|: )skipped \(|^SKIP" "$log"; then noted="${noted:+$noted, }$name"; fi
   rm -f "$log"
+  printf '%s\n' "$code" > "$RES.code"
 }
+
+# collect SEQ — show a finished stage's lines and count its result; outside keep-going a failure ends the run
+collect() {
+  r="$RUN_DIR/$1"
+  cname="$(cat "$r.name")"
+  if [ -e "$r.code" ]; then ccode="$(cat "$r.code")"; else ccode="lost"; fi
+  if [ -e "$r.out" ]; then cat "$r.out"; fi
+  if [ "$ccode" != "lost" ]; then executed=$((executed + 1)); fi
+  if [ "$ccode" != "0" ]; then
+    if [ -z "$KEEP_GOING" ]; then
+      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid"
+      exit 1
+    fi
+    failures=$((failures + 1))
+    {
+      if [ "$ccode" = "hung" ] || [ "$ccode" = "lost" ]; then printf -- '- %s (%s)\n' "$cname" "$ccode"; else printf -- '- %s (exit %s)\n' "$cname" "$ccode"; fi
+      if [ -e "$r.why" ]; then sed 's/^/      /' "$r.why"; fi
+    } >> "$RUN_DIR/failed"
+  elif [ -e "$r.noted" ]; then
+    noted="${noted:+$noted, }$cname"
+  fi
+  rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid"
+}
+
+# a stage that may run beside others: `node tests/...`, alone or after `env NAME=value ...`, and not in SERIAL_STAGES
+poolable() {
+  pname="$1"; shift 2
+  if printf '%s\n' "$SERIAL_STAGES" | grep -qxF "$pname"; then return 1; fi
+  if [ "$1" = "env" ]; then
+    shift
+    while [ $# -gt 0 ]; do case "$1" in *=*) shift ;; *) break ;; esac; done
+  fi
+  [ "$1" = "node" ] || return 1
+  case "$2" in tests/*.js) return 0 ;; esac
+  return 1
+}
+
+# pool_reap — show the finished stages at the head of the pool, in the order they were started; sets running
+pool_reap() {
+  keep=""; running=0; head=1
+  for ent in $pending; do
+    s="${ent%%:*}"; p="${ent#*:}"
+    if [ -e "$RUN_DIR/$s.code" ]; then done_=1
+    elif kill -0 "$p" 2>/dev/null; then done_=0
+    else sleep 1; if [ -e "$RUN_DIR/$s.code" ]; then done_=1; else done_=lost; fi
+    fi
+    if [ "$done_" = "0" ]; then running=$((running + 1)); fi
+    if [ "$head" = "1" ] && [ "$done_" != "0" ]; then collect "$s"; continue; fi
+    head=0
+    keep="$keep $ent"
+  done
+  pending="$keep"
+}
+pool_drain() {
+  while [ -n "$pending" ]; do pool_reap; if [ -n "$pending" ]; then sleep 0.2; fi; done
+}
+# on an interrupt, the pool's stages (each in its own process group) are stopped too
+pool_stop() {
+  for ent in $pending; do
+    s="${ent%%:*}"
+    if [ -e "$RUN_DIR/$s.pid" ]; then kill -TERM -- "-$(cat "$RUN_DIR/$s.pid")" 2>/dev/null; fi
+  done
+  exit 130
+}
+trap pool_stop INT TERM
+
+check() {
+  seq=$((seq + 1))
+  RES="$RUN_DIR/$seq"
+  if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf '\n== %s\nDRY: not run\n' "$1"; return 0; fi
+  printf '%s\n' "$1" > "$RES.name"
+  if [ -n "$KEEP_GOING" ] && poolable "$@"; then
+    pool_reap
+    while [ "$running" -ge "$JOBS" ]; do sleep 0.2; pool_reap; done
+    ( printf '\n== %s\n' "$1" > "$RES.out"; run_stage "$@" ) > /dev/null 2>&1 &
+    pending="$pending $seq:$!"
+    pooled=$((pooled + 1))
+    return 0
+  fi
+  pool_drain
+  printf '\n== %s\n' "$1"
+  : > "$RES.out"
+  run_stage "$@"
+  collect "$seq"
+}
+
+# ---- the stages: tests/check-all-runner.js runs the runner above and the end below around stages of its own ----
 
 # the tests print the warnings they provoke on purpose to stderr; stdout and the
 # exit status carry the verdict
@@ -117,6 +239,8 @@ check "smoke"          3 python3 tools/smoke.py
 check "types"          1 node node_modules/typescript/bin/tsc -p tests/types --pretty false --listEmittedFiles
 check "app types"      1 node node_modules/typescript/bin/tsc -p tests/types/tsconfig.app.json --pretty false --listEmittedFiles
 check "type-check finds" 1 node tests/type-check-finds.js
+# this runner on stages of its own: stop at the first failure, keep going, four at a time (tests/check-all-runner.js)
+check "the runner itself" 1 node tests/check-all-runner.js
 check "wallet tests"   1 node tests/run.js
 check "other units"    1 node tests/units.js
 check "two balances"   1 node tests/two-balances.js
@@ -370,6 +494,8 @@ check "seeded send"    1 node tests/seeded-send.js
 check "fuzz"           1 node tests/fuzz-parsers.js
 check "bank account"   1 node tests/bank-account.js
 check "chosen offline"  1 node tests/chosen-offline.js
+# the Swift and simulator stages run last and alone
+pool_drain
 # XCTest reports on stderr, which check leaves out: keep its count and any error
 native_tests() {
   swift test --package-path tools/nativetests > "$NATIVE_LOG" 2>&1
@@ -409,7 +535,21 @@ else
   check "FoxyTests (simulator)" 4 xcode_tests
   STAGE_WATCH=""
 fi
+# ---- the end of the run ----
+pool_drain
+if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then
+  printf '\nstages run: %s of %s started' "$executed" "$seq"
+  if [ -n "$KEEP_GOING" ]; then printf ' (%s beside others, up to %s at a time)' "$pooled" "$JOBS"; fi
+  printf ', %s skipped\n' "$nskip"
+fi
 if [ -n "$noted" ]; then printf '\nstages that passed with a part skipped: %s\n' "$noted"; fi
+# keep-going: every failure, in one list
+if [ "$failures" -gt 0 ]; then
+  printf '\nFAILED: %s stage(s)\n' "$failures"
+  cat "$RUN_DIR/failed"
+  if [ -n "$skipped" ]; then printf '\nPARTIAL as well: %s skipped\n' "$skipped"; fi
+  exit 1
+fi
 # a skipped stage is never "all checks pass" (red team 2026-11-22, FSG-C1)
 if [ -n "$skipped" ]; then
   printf '\nPARTIAL: %s skipped\n' "$skipped"
