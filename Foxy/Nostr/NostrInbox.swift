@@ -202,6 +202,13 @@ final class NostrInbox {
     /// that relay go and asks the next (a relay that hangs). A test shortens it.
     var relayDeadline: TimeInterval = 30
     private var deadline: DispatchWorkItem?
+    /// How long a `oneRelay` inbox gives the relay it asked, from its socket opening (the first REQ gone: the Tor connect
+    /// and the handshake are not counted) and again from each page it ends (EOSE), to end its next one, whatever streams in
+    /// meanwhile (Android review of round 2, LOW 1, RT-AND5's parity): anyone can make a real wrap, so a relay streaming
+    /// them with no end would otherwise hold the read open for ever. An honest relay paging back through a large catch-up
+    /// ends a page well inside it, and each page gives it the clock again. A test shortens it.
+    var relayOverall: TimeInterval = 120
+    private var overall: DispatchWorkItem?
     /// What the log calls this inbox. The request's keeps the words it always
     /// had; a till's says which, so four of them closing are not one line four times.
     let label: String
@@ -566,6 +573,7 @@ final class NostrInbox {
         tried += 1
         finished[place] = nil
         deadline?.cancel()
+        overall?.cancel()
         // the answer waits for every REQ's end (`took`); a relay whose first REQ did not go is passed over. The
         // deadline starts once that first REQ has gone (`start`): the circuit and the handshake are not counted
         start(order[place], place: place) { [weak self] ok in
@@ -575,8 +583,8 @@ final class NostrInbox {
     }
 
     /// From now, `relayDeadline` for the relay at `place` to end its next REQ or
-    /// send the next wrap; past it, while the listen still waits for its answer,
-    /// the relay is let go.
+    /// send the next real wrap (kind 1059, its id its own: `movesTheDeadline`); past it, while the listen still waits for
+    /// its answer, the relay is let go.
     private func armDeadline(_ place: Int) {
         deadline?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -586,6 +594,26 @@ final class NostrInbox {
         }
         deadline = work
         DispatchQueue.main.asyncAfter(deadline: .now() + relayDeadline, execute: work)
+    }
+
+    /// From now, `relayOverall` for the relay at `place` to end its next page; past it, while the listen still waits for its
+    /// answer, the relay is let go, however many wraps it is sending.
+    private func armOverall(_ place: Int) {
+        overall?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed, self.answer != nil, self.relaySockets[place] != nil else { return }
+            print("[foxy] \(self.label): the relay did not end a page in time")
+            self.relayLost(place)
+        }
+        overall = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + relayOverall, execute: work)
+    }
+
+    /// Whether a wrap starts the relay's deadline again: kind 1059 and its id its own, as only a real wrap is (one that opens
+    /// for nobody here counts: the relay cannot know whose a wrap is). A junk EVENT line, or one naming another kind or an
+    /// id not its own, is not the relay answering.
+    static func movesTheDeadline(_ wrap: NostrEvent.Event) -> Bool {
+        wrap.kind == 1059 && NostrEvent.withID(wrap).id == wrap.id
     }
 
     /// One relay: its socket, and every REQ on it. `report` once, with whether the first REQ went.
@@ -617,7 +645,7 @@ final class NostrInbox {
                     return
                 }
                 for text in texts.dropFirst() { socket.sendText(text) { _ in } }
-                if self.oneRelay, self.answer != nil, self.relaySockets[place] === socket { self.armDeadline(place) }
+                if self.oneRelay, self.answer != nil, self.relaySockets[place] === socket { self.armDeadline(place); self.armOverall(place) }
                 self.listen(on: socket, relay: place)
                 report(true)
             }
@@ -890,7 +918,7 @@ final class NostrInbox {
             if relay >= 0, index >= (sentAsks[relay] ?? asks.count) { return }
             let more = pages > 1 ? pageEnded(relay: relay, ask: index) : nil
             guard relay >= 0, relaySockets[relay] != nil else { return }
-            if oneRelay, answer != nil { armDeadline(relay) }
+            if oneRelay, answer != nil { armDeadline(relay); armOverall(relay) }
             guard more == nil else { return }
             guard finished[relay, default: []].insert(index).inserted else { return }
             /* A REQ is heard once `relaysWanted` relays have each ended it whole: never where this relay cut it short (its
@@ -908,6 +936,8 @@ final class NostrInbox {
                 if answer != nil, relaysEnded < relaysWanted, tried < order.count, let socket = relaySockets[relay] {
                     deadline?.cancel()
                     deadline = nil
+                    overall?.cancel()
+                    overall = nil
                     drop(socket, relay: relay)
                     tryNextRelay()
                     return
@@ -922,6 +952,8 @@ final class NostrInbox {
             if oneRelay, let waiting = answer {
                 deadline?.cancel()
                 deadline = nil
+                overall?.cancel()
+                overall = nil
                 answer = nil
                 waiting(true)
             }
@@ -933,12 +965,13 @@ final class NostrInbox {
             if relay >= 0 { relayLost(relay) }
             return
         }
-        // a wrap streaming in is the relay answering: the deadline starts again
-        if (parts[0] as? String) == "EVENT", oneRelay, relay >= 0, answer != nil, relaySockets[relay] != nil { armDeadline(relay) }
         guard parts.count >= 3, (parts[0] as? String) == "EVENT",
               let object = parts[2] as? [String: Any],
               let json = try? JSONSerialization.data(withJSONObject: object),
               let wrap = NostrEvent.parse(String(decoding: json, as: UTF8.self)) else { return }
+        // a real wrap streaming in is the relay answering: the deadline starts again (any EVENT line did, so junk held the
+        // read open: Android review of round 2, LOW 1); the overall clock does not (`relayOverall`)
+        if oneRelay, relay >= 0, answer != nil, relaySockets[relay] != nil, Self.movesTheDeadline(wrap) { armDeadline(relay) }
         // counted for the page whether or not it opens: the relay's limit counts every wrap it sends
         if relay >= 0, pages > 1 {
             let key = PageKey(relay: relay, ask: index)
@@ -1040,6 +1073,8 @@ final class NostrInbox {
         whose.removeAll()
         deadline?.cancel()
         deadline = nil
+        overall?.cancel()
+        overall = nil
         seen.removeAll()
         seenOrder.removeAll()
         for key in Array(secrets.keys) { NUT13.wipe(&secrets[key]!) }

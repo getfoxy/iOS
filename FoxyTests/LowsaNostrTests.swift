@@ -385,4 +385,137 @@ final class LowsaNostrTests: XCTestCase {
         }
         XCTAssertEqual(got, [kb], "a wrap to a key let go of still opened")
     }
+
+    // MARK: RT-AND5 on iOS: what keeps a relay's read open
+
+    private func pause(_ t: TimeInterval) {
+        let e = expectation(description: "pause")
+        DispatchQueue.main.asyncAfter(deadline: .now() + t) { e.fulfill() }
+        wait(for: [e], timeout: t + 2)
+    }
+
+    /// A wrap a stranger could send: kind 1059, its id its own, opening for nobody here.
+    private func strangersWrap() throws -> String {
+        NostrEvent.json(try NostrEvent.giftWrapped(payload: "{}", receiver: try NostrCrypto.publicKey(of: try NostrCrypto.newKey())))
+    }
+
+    /// Review of the Android round 2 (LOW 1, parity): the relay's deadline started again on any `["EVENT",sub,…]` line, so a
+    /// relay sending junk EVENTs for ever held the Ecash ID's read open. Only a kind-1059 wrap whose id is its own moves it
+    /// on now: a wrong id, another kind, or a line that is no event lets the relay go at the deadline.
+    func testJunkEventsDoNotHoldARelaysReadOpen() throws {
+        let since = 1_700_000_000
+        var answer: Bool?
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.relayDeadline = 0.3
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { answer = $0 }
+        drain()
+        let sub = inbox.asks[0].subscription
+        let otherKind = try strangersWrap().replacingOccurrences(of: "\"kind\":1059", with: "\"kind\":1")
+        let junk = ["[\"EVENT\",\"\(sub)\",\(fake(1, at: since + 10))]",             // an id that is not its own
+                    "[\"EVENT\",\"\(sub)\",\(otherKind)]",                              // another kind
+                    "[\"EVENT\",\"\(sub)\",{}]", "[\"EVENT\",\"\(sub)\"]"]
+        for k in 0..<12 {
+            inbox.took(junk[k % junk.count], relay: 0)
+            pause(0.1)
+        }
+        drain()
+        // (the relays asked after it hear nothing and are let go in turn)
+        XCTAssertGreaterThan(made.count, 1, "1.2 s of junk EVENTs held the read open past a 0.3 s deadline")
+        XCTAssertNotEqual(answer, true)
+    }
+
+    /// And a stream of real wraps (anyone can make one) cannot hold it open for ever either: the relay has `relayOverall`
+    /// from its socket opening, and again from each page it ends, to end its next one.
+    func testRealWrapsForEverStillMeetTheOverallClock() throws {
+        let since = 1_700_000_000
+        var answer: Bool?
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.relayDeadline = 0.3
+        inbox.relayOverall = 0.8
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { answer = $0 }
+        drain()
+        let sub = inbox.asks[0].subscription
+        var sent = 0
+        while made.count < 2, sent < 25 {
+            inbox.took("[\"EVENT\",\"\(sub)\",\(try strangersWrap())]", relay: 0)
+            sent += 1
+            pause(0.1)
+        }
+        drain()
+        XCTAssertEqual(made.count, 2, "a relay streaming real wraps with no end held the read open")
+        XCTAssertGreaterThanOrEqual(sent, 6, "let go before the overall clock ran out")
+        XCTAssertNil(answer)
+    }
+
+    /// The overall clock starts when the socket is open and its first REQ has gone, not before: a slow Tor connect is not
+    /// the relay's time.
+    func testTheOverallClockStartsWhenTheSocketIsOpen() throws {
+        final class SlowStandIn: NostrRelaySocket {
+            var sent: [String] = []
+            func sendText(_ text: String, _ done: @escaping (Error?) -> Void) {
+                sent.append(text)
+                if sent.count == 1 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { done(nil) } } else { done(nil) }
+            }
+            func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) {}
+            func end() {}
+        }
+        let since = 1_700_000_000
+        var answer: Bool?
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.relayDeadline = 5
+        inbox.relayOverall = 0.5
+        var made: [SlowStandIn] = []
+        inbox.connect = { _, _ in let s = SlowStandIn(); made.append(s); return s }
+        inbox.open { answer = $0 }
+        pause(0.9)
+        XCTAssertEqual(made.count, 1, "0.6 s to open counted against a 0.5 s overall clock")
+        for ask in inbox.asks { inbox.took("[\"EOSE\",\"\(ask.subscription)\"]", relay: 0) }
+        drain()
+        XCTAssertEqual(answer, true)
+    }
+
+    /// An honest relay paging back through a large catch-up takes longer than the overall clock in all, and is not cut: each
+    /// page it ends gives it the clock again, and each real wrap the deadline.
+    func testAnHonestRelayPagingPastTheOverallClockCompletes() throws {
+        let since = 1_700_000_000
+        var answer: Bool?
+        var heard: [Int] = []
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 3, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.onAskEnded = { heard.append($0) }
+        inbox.relayDeadline = 0.3
+        inbox.relayOverall = 0.8
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { answer = $0 }
+        drain()
+        let sub = inbox.asks[0].subscription
+        for n in 0..<3 {
+            // half a second of real wraps, 0.1 s apart, then (for the first two pages) the rest of a full page, and its end
+            for _ in 0..<5 {
+                inbox.took("[\"EVENT\",\"\(sub)\",\(try strangersWrap())]", relay: 0)
+                pause(0.1)
+            }
+            if n < 2 { for k in 0..<500 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(n * 1_000 + k + 1, at: since + 9_000 - n * 1_000 - k))]", relay: 0) } }
+            inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)
+            drain()
+        }
+        inbox.took("[\"EOSE\",\"\(inbox.asks[1].subscription)\"]", relay: 0)
+        drain()
+        XCTAssertEqual(made.count, 1, "an honest relay still paging was cut")
+        XCTAssertEqual(made[0].sent.filter { $0.contains(sub) && $0.hasPrefix("[\"REQ\"") }.count, 3, "three pages asked")
+        XCTAssertEqual(answer, true)
+        XCTAssertEqual(heard.sorted(), [0, 1])
+    }
 }
