@@ -870,6 +870,11 @@
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
+    /* A listen for a tap stops now (26d-tap.js `syncTap`, whose `wouldListen` asks `_pinLocked`): it was asked only on a
+     * render, and coming back from the background the lock went up before anything rendered, so a nearby phone could link
+     * and put an offer under the lock. A payment or change already crossing is left alone there (external audit
+     * 2026-11-23, TAP-H2). */
+    if (this.syncTap) this.syncTap();
     // a PIN set-up's "start again" waiting to raise its pad: stopped, and the set-up given up (`pinSetupPads`)
     if (this._pinAgainT) {
       clearTimeout(this._pinAgainT); this._pinAgainT = null;

@@ -30,6 +30,37 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(gaveUp.contains("manager?.cancelPeripheralConnection(t)"))
     }
 
+    /// External audit 2026-11-23 (post-link `.stop`): a message the session refuses once linked ends a waiting send as lost
+    /// and lets the link go. `retry` does nothing on a link, so the send waited its forty seconds on a link that could no
+    /// longer read anything.
+    func testAStopOnALinkEndsTheSendAndLetsTheLinkGo() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        guard let at = src.range(of: "            case .stop(let why):\n                made.stopped(why)\n") else {
+            return XCTFail("the payer's .stop")
+        }
+        let stop = String(src[at.upperBound...].prefix(1200))
+        guard let linkedAt = stop.range(of: "if linked {"), let retryAt = stop.range(of: "retry(why)") else {
+            return XCTFail(stop)
+        }
+        let onLink = String(stop[linkedAt.upperBound..<retryAt.lowerBound])
+        XCTAssertTrue(onLink.contains("if sendDone != nil { finishSend(.lost("), onLink)
+        XCTAssertTrue(onLink.contains("manager?.cancelPeripheralConnection(t)"), onLink)
+        XCTAssertTrue(onLink.contains("} else {"), "retry only off a link: \(onLink)")
+    }
+
+    /// External audit 2026-11-23 (TAP-H1): the price card is a person deciding before any payment. Only one heard after the
+    /// payment went starts the person clock and the once-only guard; one before it only says so to the page.
+    func testAPersonDecidingBeforeThePaymentDoesNotStartThePersonClock() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        guard let at = src.range(of: "            case .asking:\n") else { return XCTFail("the payer's .asking") }
+        let asking = String(src[at.upperBound...].prefix(2000))
+        guard let early = asking.range(of: "guard paymentSent else {"),
+              let once = asking.range(of: "guard !waitingOnPerson else {") else { return XCTFail(asking) }
+        XCTAssertLessThan(early.lowerBound, once.lowerBound)
+        let before = String(asking[early.upperBound..<once.lowerBound])
+        XCTAssertTrue(before.contains("onStage(.asking)") && before.contains("break"), before)
+    }
+
     /// `sealResult`'s stale path touches the clock and the answer only when the clock is that stale session's own.
     func testAStaleAnswerLeavesTheCurrentSessionsClockAlone() throws {
         let src = try source("Foxy/Bluetooth/TapLink.swift")
@@ -174,10 +205,7 @@ final class RedTeamPostfixSourceTests: XCTestCase {
     /// and an Orbot change during a set-up runs the set-up again instead of applying the old transport under it.
     func testTorStaysOffWhilePutAwayAndASetUpRunsWithOrbotAsItIs() throws {
         let src = try source("Foxy/Tor/TorService.swift")
-        XCTAssertTrue(src.contains("""
-                            if setUpPending {
-                                if parked {
-        """) && src.contains("setConf(ctrl, [\"DisableNetwork=1\"], timeout: 4) { _, _ in }\n                        } else {\n                            setUpPending = false"))
+        XCTAssertTrue(src.contains("setConf(ctrl, [\"DisableNetwork=1\"], timeout: 4) { _, _ in }\n                    } else {"), "parked: off on the link")
         let setUp = body(src, "    static func setUp(_ reason: String, returning: Bool = false, continuing: Bool = false) {")
         guard let link = setUp.range(of: "guard let ctrl = controller else {"), let clear = setUp.range(of: "        setUpPending = false\n"),
               let blackout = setUp.range(of: "if !Route.hasNetwork {"), let off = setUp.range(of: "        offForBlackout = false\n") else {
@@ -187,6 +215,42 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertLessThan(blackout.lowerBound, off.lowerBound)
         let reapply = body(src, "    private static func reapply() {")
         XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            let wasTried = tried\n            keepClock = true\n            setUp(\"Orbot changed\", continuing: true)\n            tried.formUnion(wasTried)\n            return\n        }"), reapply)
+    }
+
+    /// External audit 2026-11-23, B3-H10 part 1: Foxy put away while the control link is being made again is parked all the
+    /// same (the early return on no controller left `parked` false, the deadline armed and the set-up owed), and a link that
+    /// connects while parked is switched off before anything else: no Orbot change and no set-up runs on it until the return.
+    func testPutAwayWithNoControlLinkStillParks() throws {
+        let src = try source("Foxy/Tor/TorService.swift")
+        let away = body(src, "    static func backgrounded(_ done: @escaping () -> Void) {")
+        guard let first = away.range(of: "guard thread != nil, !parked else { done(); return }"),
+              let park = away.range(of: "parked = true"), let link = away.range(of: "guard let ctrl = controller else {") else {
+            return XCTFail("backgrounded: \(away.prefix(500))")
+        }
+        XCTAssertLessThan(first.lowerBound, park.lowerBound)
+        XCTAssertLessThan(park.lowerBound, link.lowerBound, "parked before the link is looked for")
+        let parking = String(away[park.lowerBound..<link.lowerBound])
+        for step in ["setUpGen += 1", "keepClock = false", "stallOff()", "deadline?.cancel()", "deadline = nil", "ready = false"] {
+            XCTAssertTrue(parking.contains(step), "\(step) before the link: \(parking)")
+        }
+        XCTAssertFalse(parking.contains("setUpPending = false"), "a set-up owed for a link not made yet stays owed for the return")
+        guard let up = src.range(of: "                    watchForStall()\n") else { return XCTFail("connectControl") }
+        let after = String(src[up.upperBound...].prefix(1800))
+        guard let parkedAt = after.range(of: "if parked {"), let orbot = after.range(of: "if orbotPending {"),
+              let pending = after.range(of: "if setUpPending {") else { return XCTFail(after) }
+        XCTAssertLessThan(parkedAt.lowerBound, orbot.lowerBound, "parked is asked before an Orbot change is applied")
+        XCTAssertLessThan(parkedAt.lowerBound, pending.lowerBound, "and before a set-up runs")
+    }
+
+    /// External audit 2026-11-23 (recoverControlListener): the torrc a recovery writes keeps Tor off the network through the
+    /// reload. SIGHUP reloads the launch's command line and turns the network on, so with only ControlSocket in it Tor dialled
+    /// relays directly with the launch-time transport (a bridge or Orbot bypass chosen since dropped) until the set-up ran.
+    func testARecoveryReloadComesUpOffTheNetwork() throws {
+        let src = try source("Foxy/Tor/TorService.swift")
+        let recover = body(src, "    private static func recoverControlListener(")
+        XCTAssertTrue(recover.contains("try Data(\"ControlSocket \\(socket.path)\\nDisableNetwork 1\\n\".utf8).write(to: recoveryTorrc(dataDir), options: .atomic)"),
+                      recover.prefix(1500).description)
+        XCTAssertTrue(recover.contains("setUpPending = true"), "the set-up that follows switches it on")
     }
 
     /// Review of the post-fix follow-ups (2026-11-23), 5: an Orbot change during a set-up keeps the fallback clock (`keepClock`), so an
@@ -203,6 +267,26 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(setUp.contains("let keep = keepClock\n        keepClock = false\n        clockKeptFor = keep ? gen : -1"), setUp)
         XCTAssertTrue(setUp.contains("if !keep {\n            deadline?.cancel()\n            deadline = nil\n        }"), setUp)
         XCTAssertTrue(src.contains("if clockKeptFor != gen { armDeadline() }"))
+    }
+
+    /// External audit 2026-11-23, B3-H2: a pooled session is taken and its task made on the main queue, and the pool's end and
+    /// expiry, with the invalidate they hand back, run there too. `end` ran on the session's delegate queue and could invalidate a
+    /// session another request had just taken, before its `dataTask`: an Objective-C exception, the app gone mid-payment.
+    func testThePoolIsOnlyChangedOnTheMainQueue() throws {
+        let src = try source("Foxy/Network/Route.swift")
+        let pooled = body(src, "    private static func startPooled(")
+        guard let pre = pooled.range(of: "dispatchPrecondition(condition: .onQueue(.main))"), let take = pooled.range(of: "jobs.take(") else {
+            return XCTFail("startPooled: \(pooled.prefix(400))")
+        }
+        XCTAssertLessThan(pre.lowerBound, take.lowerBound, "the queue is checked before the pool is touched")
+        guard let hop = pooled.range(of: "DispatchQueue.main.async {"), let end = pooled.range(of: "jobs.end("),
+              let done = pooled.range(of: "done(data, response, error)") else {
+            return XCTFail("startPooled's completion: \(pooled)")
+        }
+        XCTAssertLessThan(hop.lowerBound, end.lowerBound, "end runs on main")
+        XCTAssertLessThan(hop.lowerBound, done.lowerBound, "queued on main before the answer goes on, so a next request finds the pool ended")
+        XCTAssertTrue(pooled.contains("DispatchQueue.main.asyncAfter(deadline: .now() + jobs.idle + 0.1) {"), "expiry on main")
+        XCTAssertFalse(pooled.contains("DispatchQueue.global"), pooled)
     }
 
     // MARK: Tools

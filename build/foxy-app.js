@@ -3894,6 +3894,8 @@ class Component extends DCLogic {
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
+    // nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go
+    if (this.fcPinsForget) this.fcPinsForget();
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
@@ -8900,6 +8902,11 @@ class Component extends DCLogic {
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
+    /* A listen for a tap stops now (26d-tap.js `syncTap`, whose `wouldListen` asks `_pinLocked`): it was asked only on a
+     * render, and coming back from the background the lock went up before anything rendered, so a nearby phone could link
+     * and put an offer under the lock. A payment or change already crossing is left alone there (external audit
+     * 2026-11-23, TAP-H2). */
+    if (this.syncTap) this.syncTap();
     // a PIN set-up's "start again" waiting to raise its pad: stopped, and the set-up given up (`pinSetupPads`)
     if (this._pinAgainT) {
       clearTimeout(this._pinAgainT); this._pinAgainT = null;
@@ -25038,6 +25045,16 @@ class Component extends DCLogic {
       if (this._tapPaying !== run) return;
       this._tapPaying = null;
       this.hideTapNearby();
+      /* Not under the PIN lock: nothing of a tap is started for a phone nobody unlocked, no confirmation under the cover
+       * and no price talk with the mints (external audit 2026-11-23, TAP-H2). The link goes, so the other phone is not
+       * left on its four digits. */
+      if (this._pinLocked) {
+        console.log('[foxy] tap: an offer arrived under the lock; refused');
+        this.hideConnecting();
+        this.tapGaveNothing('the app is locked');
+        if (W.tapPayStop) W.tapPayStop();
+        return;
+      }
       const offer = this.tapOfferOf(got.payload);
       if (!offer) {
         this.toast('That phone sent something Foxy could not read.', true);
@@ -25114,6 +25131,12 @@ class Component extends DCLogic {
          * Same mistake as the listening gate above, in the same afternoon. A
          * phase that has ended is not a payment in flight. */
         const now = this.state;
+        // the lock come up in the beat: refused as above (`tapGaveNothing` lets the listen and the link go)
+        if (this._pinLocked) {
+          this.hideConnecting();
+          this.tapGaveNothing('the app is locked');
+          return;
+        }
         /* A request payment still out (STOP WAITING) is said, to this person
          * and to the other phone (`refuseForRun`): this was silent, and the
          * receiver sat on its four digits until its own clock ended. */
@@ -31382,8 +31405,22 @@ class Component extends DCLogic {
     const asked = these.reduce((p, k) => p.then(() => W.cardHandOffFresh(k)).then(null, () => null), Promise.resolve());
     // (never waited on long: what was not asked in time stays unwritten, and the write goes on)
     let went = false, cap = null;
+    /* The lock and the card flow as the wait began: the lock coming up in it (or a newer card flow) ends the tap, the PIN let go, and no
+     * card sheet comes up over FOXY IS LOCKED with it after (external audit 2026-11-23). */
+    const lockGen = this._lockGen, flowGen = this._fcFlowGen;
     // (the cap's timer ends with the asking: no timer outlives what it waits for)
-    const go = () => { clearTimeout(cap); if (went) return; went = true; this.fcWriteRunNow(pin, o); };
+    const go = () => {
+      clearTimeout(cap);
+      if (went) return;
+      went = true;
+      if (this._pinLocked || this._lockGen !== lockGen || this._fcFlowGen !== flowGen) {
+        pin = '';
+        console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; this tap is not made');
+        this.fcReleaseConfirm('the app locked before the card was tapped');
+        return;
+      }
+      this.fcWriteRunNow(pin, o);
+    };
     cap = setTimeout(go, this.FC_FRESH_WAIT_MS);
     asked.then(go, go);
   }
@@ -45764,9 +45801,22 @@ class Component extends DCLogic {
     if (!W || !W.cardPickup) return;
     const said = unchecked ? '' : this.fcPriceAll(amount, unit, also);
     this.fcAskPin({ subtitle: unchecked ? 'To check it and put it on the card.' : 'To put ' + said + ' on the card.', cta: 'NEXT' }, (pin) => {
+      /* The card bound as the PIN is typed (`fcFlowStart`): the wallet writes to that card alone (`only`, 08j-card-delivery.js `cdPickup`).
+       * And the lock as the wait below began: the lock coming up in it, or a newer card flow, ends the tap and lets the PIN go, so no
+       * card sheet comes up over FOXY IS LOCKED with it (external audit 2026-11-23, B3-H5). */
+      const flow = this.fcFlowStart(pin, key);
+      const lockGen = this._lockGen;
       // (the mint asked again with no card held, right before the sheet: nothing it has not just said is unspent is written, `cdHandOffFresh`)
       const fresh = (W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) ? W.cardHandOffFresh(key).then(null, () => null) : Promise.resolve(null);
-      fresh.then(() => this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin, card: key }))).then((r) => {
+      fresh.then(() => {
+        if (this._pinLocked || this._lockGen !== lockGen || !this.fcFlowLive(flow)) {
+          flow.pin = '';
+          console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; the pickup tap is not made');
+          return null;
+        }
+        return this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin: flow.pin, card: flow.card }));
+      }).then((r) => {
+        if (r === null) return;
         if (r && r.amount > 0) {
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
@@ -45777,7 +45827,8 @@ class Component extends DCLogic {
           // (the card would not take it: money that is not this card's. Nothing went on)
           this.toast('That money can’t go on this card. Nothing was put on it.', true);
         }
-      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit, also) }));
+      // (TRY AGAIN asks as this did: money not checked yet is promised as no amount on the retry's pad either)
+      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit, also, unchecked) }));
     });
   }
   /* ---- one line for each card tap, for the log ---------------------------------------------------------------------------

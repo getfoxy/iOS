@@ -439,6 +439,45 @@ async function brokenLoad(S, card, sats) {
        JSON.stringify({ offered: w10.amount, tap: t10.error || t10.amount, card: k10.balance() }));
   }
 
+  /* ---- 11: a copy anybody can post, with a piece's C or its proof changed, is no twin: the real drop-off is offered all the same -------
+   * (the box is named and signed from the card's key alone, so whoever read the card can post to it; a copy that fails the mint's proof
+   * (DLEQ) was counted as a twin, or as the same message read already, before that proof was checked: external audit 2026-11-23, B3-H4) */
+  for (const how of ['another C', 'a broken proof']) {
+    const k11 = newCard(H);
+    await H.W.cardSetUp(k11, { pin: '1234', recoverable: true });
+    S.holder.relaysDown = true;
+    await brokenLoad(S, k11, 200);
+    await settle(); await settle();
+    S.holder.relaysDown = false;
+    const row11 = JSON.parse(S.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === k11.key)[0];
+    const real = S.W.tokenInfo(row11.token).proofs;
+    const D11 = Number(JSON.parse(real[0].secret)[1].tags.filter((t) => t[0] === 'locktime')[0][1]);
+    const W0 = Math.floor(now() / 604800);
+    const b11 = S.W._cardHandOffBox(k11.key, W0);
+    const post = (token) => {
+      const m = { v: 1, type: 'foxy-card-handoff', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D: D11, token };
+      m.sig = S.window.CashuTS.schnorrSignDigest(new Uint8Array(crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest()), b11.s);
+      relay.push({ to: b11.Q, body: JSON.stringify(m) });
+    };
+    const parts = [];
+    for (let q = 0; q < real.length; q += 16) parts.push(real.slice(q, q + 16));
+    parts.forEach((part) => post(S.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: part })));
+    // the copy after the real ones, so it is read first (the look reads the newest first)
+    const copy = parts[0].map((p, i) => {
+      if (i !== 0) return Object.assign({}, p);
+      if (how === 'another C') return Object.assign({}, p, { C: G });
+      const d = Object.assign({}, p.dleq);
+      d.s = (d.s.slice(0, -1) + (d.s.slice(-1) === '0' ? '1' : '0'));
+      return Object.assign({}, p, { dleq: d });
+    });
+    post(S.window.CashuTS.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: copy }));
+    const R12 = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
+    k11.tap(); await R12.W.cardLook(k11);
+    await settle(); await settle();
+    const w11 = R12.W.cardHandOffWaiting(k11.key);
+    ok(w11.amount === 200, '11 a copy of a drop-off with ' + how + ' does not keep the real one from being offered', JSON.stringify(w11));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

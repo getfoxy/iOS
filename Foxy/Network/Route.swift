@@ -409,6 +409,9 @@ enum Route {
     /// idle goes `idle` later, unless the job asks again first.
     private static func startPooled(_ request: URLRequest, circuit: String, redirects: Bool,
                                     _ done: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
+        /* The pool is changed on the main queue only: a session taken here gets its task below, and an invalidate from
+         * another queue between the two is an Objective-C exception Swift cannot catch (external audit 2026-11-23, B3-H2). */
+        dispatchPrecondition(condition: .onQueue(.main))
         let key = jobKey(circuit: circuit, url: request.url)
         let port = TorService.socksPort
         let now = ProcessInfo.processInfo.systemUptime
@@ -425,10 +428,14 @@ enum Route {
         let task = session.dataTask(with: request)
         redirectGuard.collect(task, limit: largestAnswer, redirects: redirects) { data, response, error in
             let answered = error == nil && response is HTTPURLResponse
-            jobs.end(key, session, ok: answered, now: ProcessInfo.processInfo.systemUptime).forEach { $0.finishTasksAndInvalidate() }
-            if answered {
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + jobs.idle + 0.1) {
-                    jobs.expire(now: ProcessInfo.processInfo.systemUptime).forEach { $0.finishTasksAndInvalidate() }
+            /* On main, where every take and its dataTask run, so a session is never invalidated between the two. Queued
+             * before the answer goes on: whatever the answer starts next on main finds this request's end already done. */
+            DispatchQueue.main.async {
+                jobs.end(key, session, ok: answered, now: ProcessInfo.processInfo.systemUptime).forEach { $0.finishTasksAndInvalidate() }
+                if answered {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + jobs.idle + 0.1) {
+                        jobs.expire(now: ProcessInfo.processInfo.systemUptime).forEach { $0.finishTasksAndInvalidate() }
+                    }
                 }
             }
             done(data, response, error)

@@ -1913,6 +1913,15 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                  * hold this link — and this phone's ecash, which is already
                  * swapped and locked to them — open for as long as it kept
                  * sending them. */
+                /* Before the payment it is the price card: nothing of this
+                 * phone's is held yet, and the page's own price clock ends the
+                 * wait. The person clock and the once-only guard are for a
+                 * payment handed over (external audit 2026-11-23, TAP-H1). */
+                guard paymentSent else {
+                    print("[tap] pay: they are asking a person about the price")
+                    onStage(.asking)
+                    break
+                }
                 guard !waitingOnPerson else {
                     print("[tap] pay: a second asking; ignored")
                     break
@@ -1927,7 +1936,18 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 onStage(.asking)
             case .stop(let why):
                 made.stopped(why)
-                retry(why)
+                /* On a link `retry` does nothing, and the session cannot read
+                 * anything after a message it refused: a send waiting on it
+                 * waited its forty seconds for an answer that could no longer
+                 * be opened. It ends now, as lost, and the link goes (external
+                 * audit 2026-11-23, post-link stop). */
+                if linked {
+                    print("[tap] pay: the link stopped (\(why)); letting it go")
+                    if sendDone != nil { finishSend(.lost("That phone said something this one could not follow.")) }
+                    if let t = target { manager?.cancelPeripheralConnection(t) }
+                } else {
+                    retry(why)
+                }
             case .otherVersion(let theirs, _):
                 /* Said, and that phone left alone for a while as one that is
                  * not a Foxy is: this phone cannot talk to it however often

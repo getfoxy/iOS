@@ -1643,6 +1643,16 @@
       if (this._tapPaying !== run) return;
       this._tapPaying = null;
       this.hideTapNearby();
+      /* Not under the PIN lock: nothing of a tap is started for a phone nobody unlocked, no confirmation under the cover
+       * and no price talk with the mints (external audit 2026-11-23, TAP-H2). The link goes, so the other phone is not
+       * left on its four digits. */
+      if (this._pinLocked) {
+        console.log('[foxy] tap: an offer arrived under the lock; refused');
+        this.hideConnecting();
+        this.tapGaveNothing('the app is locked');
+        if (W.tapPayStop) W.tapPayStop();
+        return;
+      }
       const offer = this.tapOfferOf(got.payload);
       if (!offer) {
         this.toast('That phone sent something Foxy could not read.', true);
@@ -1719,6 +1729,12 @@
          * Same mistake as the listening gate above, in the same afternoon. A
          * phase that has ended is not a payment in flight. */
         const now = this.state;
+        // the lock come up in the beat: refused as above (`tapGaveNothing` lets the listen and the link go)
+        if (this._pinLocked) {
+          this.hideConnecting();
+          this.tapGaveNothing('the app is locked');
+          return;
+        }
         /* A request payment still out (STOP WAITING) is said, to this person
          * and to the other phone (`refuseForRun`): this was silent, and the
          * receiver sat on its four digits until its own clock ended. */

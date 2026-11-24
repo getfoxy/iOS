@@ -3451,8 +3451,22 @@
     const asked = these.reduce((p, k) => p.then(() => W.cardHandOffFresh(k)).then(null, () => null), Promise.resolve());
     // (never waited on long: what was not asked in time stays unwritten, and the write goes on)
     let went = false, cap = null;
+    /* The lock and the card flow as the wait began: the lock coming up in it (or a newer card flow) ends the tap, the PIN let go, and no
+     * card sheet comes up over FOXY IS LOCKED with it after (external audit 2026-11-23). */
+    const lockGen = this._lockGen, flowGen = this._fcFlowGen;
     // (the cap's timer ends with the asking: no timer outlives what it waits for)
-    const go = () => { clearTimeout(cap); if (went) return; went = true; this.fcWriteRunNow(pin, o); };
+    const go = () => {
+      clearTimeout(cap);
+      if (went) return;
+      went = true;
+      if (this._pinLocked || this._lockGen !== lockGen || this._fcFlowGen !== flowGen) {
+        pin = '';
+        console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; this tap is not made');
+        this.fcReleaseConfirm('the app locked before the card was tapped');
+        return;
+      }
+      this.fcWriteRunNow(pin, o);
+    };
     cap = setTimeout(go, this.FC_FRESH_WAIT_MS);
     asked.then(go, go);
   }

@@ -19,7 +19,11 @@ final class CardSecretsTests: XCTestCase {
         var items: [String: Data] = [:]
         /// When each item was made, as the keychain's own kSecAttrCreationDate; none for an item whose age is not known.
         var created: [String: Date] = [:]
+        /// When each was last changed, as kSecAttrModificationDate; none for an item whose change is not known.
+        var modified: [String: Date] = [:]
         var stuck = false
+        /// Adds refused (a keychain full, say), reads and updates still answered.
+        var refuseAdds = false
         func calls() -> SeedStore.Calls {
             func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
             return SeedStore.Calls(
@@ -31,7 +35,7 @@ final class CardSecretsTests: XCTestCase {
                     return errSecSuccess
                 },
                 add: { q in
-                    if self.stuck { return errSecIO }
+                    if self.stuck || self.refuseAdds { return errSecIO }
                     let k = account(q)
                     guard self.items[k] == nil, let d = (q as NSDictionary)[kSecValueData as String] as? Data else { return errSecDuplicateItem }
                     self.items[k] = d
@@ -56,6 +60,7 @@ final class CardSecretsTests: XCTestCase {
                         out?.pointee = self.items.keys.map { k -> [String: Any] in
                             var a: [String: Any] = [kSecAttrAccount as String: k]
                             if let d = self.created[k] { a[kSecAttrCreationDate as String] = d }
+                            if let d = self.modified[k] { a[kSecAttrModificationDate as String] = d }
                             return a
                         } as CFArray
                         return errSecSuccess
@@ -278,8 +283,27 @@ final class CardSecretsTests: XCTestCase {
             keychain.stuck = true
             XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a keychain that will not answer: not known")
             keychain.stuck = false
+            /* an item this build cannot read as such a list (a downgrade after a change of shape, a damaged item) is kept aside, whole,
+             * under `<key>.broken`, and the list starts afresh: read as [] in place, a guarded write saved one entry over every other
+             * card's (external audit 2026-11-23); read as nil for good, no card could be set up on the phone again (review of the audit
+             * fixes, 4) */
             XCTAssertTrue(SeedStore.save("not a list", key: key))
-            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list reads as none, as before")
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list: set aside, the list starts afresh")
+            XCTAssertNil(keychain.items[key], "the unreadable item is no longer under its own name")
+            XCTAssertEqual(keychain.items[key + ".broken"].flatMap { String(data: $0, encoding: .utf8) }, "not a list", "it is kept, whole, beside it")
+            XCTAssertTrue(SeedStore.save(#"["c"]"#, key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), ["c"], "and a write to the list works again")
+            // a second unreadable item does not write over the first one kept aside
+            XCTAssertTrue(SeedStore.save(#"[1,2]"#, key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "a list of another shape: set aside too")
+            XCTAssertEqual(keychain.items[key + ".broken"].flatMap { String(data: $0, encoding: .utf8) }, "not a list", "the first copy kept aside stays")
+            // one that cannot be set aside (the keychain will not write) stays where it is, and is not known
+            XCTAssertTrue(SeedStore.save("still not a list", key: key))
+            keychain.items.removeValue(forKey: key + ".broken")
+            keychain.refuseAdds = true
+            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "not set aside: not known, never none")
+            XCTAssertNotNil(keychain.items[key], "and the item is left as it was")
+            keychain.refuseAdds = false
         }
     }
 
@@ -316,7 +340,7 @@ final class CardSecretsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         try withKeychain { keychain in
             let firstRan = Date(timeIntervalSince1970: 1_800_000_000)
-            keychain.items["till.nostr.old"] = Data("x".utf8); keychain.created["till.nostr.old"] = firstRan.addingTimeInterval(-86_400)
+            keychain.items["till.nostr.old"] = Data("x".utf8); keychain.created["till.nostr.old"] = firstRan.addingTimeInterval(-86_400); keychain.modified["till.nostr.old"] = firstRan.addingTimeInterval(-86_400)
             keychain.items[CardSecrets.account(card)] = Data("x".utf8); keychain.created[CardSecrets.account(card)] = firstRan.addingTimeInterval(-86_400)
             XCTAssertNil(SeedStore.retrySweepIfPending(in: folder), "no note: nothing owed")
             keychain.stuck = true
@@ -339,5 +363,28 @@ final class CardSecretsTests: XCTestCase {
         let host = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
         XCTAssertTrue(host.contains("if !gone.swept { SeedStore.noteSweepPending(in: support, since: firstRan) }"), "the first launch notes a sweep owed")
         XCTAssertTrue(host.contains("if check == .marked { SeedStore.retrySweepIfPending(in: support) }"), "a later launch tries it again")
+    }
+
+    /// External audit 2026-11-23, B3-H1: a sweep tried again at a later launch never deletes a seed item or the held mark,
+    /// whatever their age (an old seed that survived the first launch may be the wallet's seed now), and an old item changed
+    /// since the installation first ran (a seed or a list updated in place keeps its creation date) is this installation's.
+    func testASweepTriedAgainNeverTakesASeedOrAnItemChangedSince() {
+        withKeychain { keychain in
+            let firstRan = Date(timeIntervalSince1970: 1_800_000_000)
+            let old = firstRan.addingTimeInterval(-86_400), since = firstRan.addingTimeInterval(60)
+            for k in [SeedStore.mnemonicKey, SeedStore.protectedKey, SeedStore.heldKey, "till.nostr.old", "foxy.card.pegs", "till.nostr.same"] {
+                keychain.items[k] = Data("x".utf8); keychain.created[k] = old; keychain.modified[k] = old
+            }
+            keychain.modified[SeedStore.mnemonicKey] = since   // words restored over it, in place
+            keychain.modified["foxy.card.pegs"] = since        // a list this installation saved over
+            keychain.modified["till.nostr.same"] = nil         // a change of no known date
+            XCTAssertTrue(SeedStore.forgetInstallation(named: [], createdBefore: firstRan).swept)
+            XCTAssertEqual(keychain.items.keys.sorted(),
+                           [SeedStore.mnemonicKey, SeedStore.protectedKey, SeedStore.heldKey, "foxy.card.pegs", "till.nostr.same"].sorted(),
+                           "only the old leftover that nobody changed since goes")
+            // the first launch's sweep (no date) still takes every item but a card's secret, seeds included
+            XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept)
+            XCTAssertTrue(keychain.items.isEmpty)
+        }
     }
 }

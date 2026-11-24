@@ -123,21 +123,22 @@ final class TapSession {
      * or a result before the payment went, would reach the page as if they
      * belonged (red team 2026-11-23, TapSession.received). */
     private var offerSent = false, offerHeard = false
-    private var quoteSent = false, termsHeard = false
     private var paymentSent = false, paymentHeard = false
     private var resultHeard = false
     private var changeSent = false
 
     /// Whether a sealed kind is one this side can hear now, by where the conversation has got. The payer hears the offer once
-    /// and before it pays; terms only after its quote; a person deciding and the result only after its payment went, and the
-    /// result once; change only after its payment went. The receiver hears a quote and a payment (its size and parts too) only
+    /// and before it pays; terms and a person deciding any time after the offer (a late invoice comes as terms with no quote,
+    /// ask-first and a dollar price make several rounds, the price card is a person deciding before the payment; terms are
+    /// never money, the page checks each one), a person deciding no more once the result is in; the result only after its
+    /// payment went, and once; change only after its payment went. The receiver hears a quote and a payment (its size and parts too) only
     /// after its offer went and before a payment arrived; a change receipt only after its change went. A repeat asked for needs
     /// only the keys: it repeats what this side sealed, if anything.
     private func expected(_ kind: Kind) -> Bool {
         switch (role, kind) {
         case (.payer, .offer): return !offerHeard && !paymentSent
-        case (.payer, .terms): return quoteSent && !termsHeard && !paymentSent
-        case (.payer, .asking): return paymentSent && !resultHeard
+        case (.payer, .terms): return offerHeard
+        case (.payer, .asking): return offerHeard && !resultHeard
         case (.payer, .result): return paymentSent && !resultHeard
         case (.payer, .change): return paymentSent
         case (.receiver, .quote), (.receiver, .paymentSize), (.receiver, .paymentPart), (.receiver, .payment):
@@ -408,7 +409,6 @@ final class TapSession {
                 return .stop("terms that would not open")
             }
             heardCounter += 1
-            termsHeard = true
             note("they agreed the price; the request arrived, sealed (\(rest.count) bytes on the wire)")
             return .terms(text)
 
@@ -457,9 +457,7 @@ final class TapSession {
     func sealQuote(_ text: String) -> Data? {
         guard role == .payer, let k = keys,
               let padded = TapCrypto.pad(Data(text.utf8), to: TapCrypto.resultSize) else { return nil }
-        let out = sealed(.quote, padded, with: k.payerToReceiver)
-        if out != nil { quoteSent = true }
-        return out
+        return sealed(.quote, padded, with: k.payerToReceiver)
     }
 
     /// M11: the receiver agreed to that price; here is the request, in sats.

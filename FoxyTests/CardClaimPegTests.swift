@@ -221,4 +221,23 @@ final class CardClaimPegTests: XCTestCase {
         XCTAssertTrue(src.contains("if let held = cardSeen.key, held != body { cardSeen = CardOwner.Seen() }"))
         XCTAssertTrue(src.contains("if request.label == .setLimit, let numbers = cardApprovals[i].approval.numbers, !CardPegs.keep(card: request.key, numbers) {"))
     }
+
+    /// External audit 2026-11-23, B3-H6: a card's pegs read from a keychain that would not answer are not taken as none. Every
+    /// write of CardPegs refuses on nil (CRD-H4), the figures a card holds included, and the adopting reads take nothing on nil,
+    /// so one card's figures are never saved over every other card's pegs and agreed rates.
+    func testCardPegsAreNeverWrittenFromAListThatWasNotRead() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)
+        guard let start = src.range(of: "enum CardPegs {"), let end = src[start.upperBound...].range(of: "\n}\n") else {
+            return XCTFail("CardPegs")
+        }
+        let pegs = String(src[start.lowerBound..<end.lowerBound])
+        XCTAssertFalse(pegs.contains("let list = kept()"), "a write reads its list with stored(), never kept()")
+        let holding = pegs.range(of: "static func keep(card: [UInt8], holding figures:").map { String(pegs[$0.lowerBound...].prefix(400)) } ?? ""
+        XCTAssertTrue(holding.contains("guard let list = stored() else { return false }"), holding)
+        for f in ["func adoptFigures(_ key: [UInt8]) {", "func adoptRate(_ key: [UInt8]) {"] {
+            let body = src.range(of: f).map { String(src[$0.lowerBound...].prefix(500)) } ?? ""
+            XCTAssertTrue(body.contains("guard let pegs = CardPegs.stored() else { return }"), body)
+            XCTAssertFalse(body.contains("CardPegs.kept()"), body)
+        }
+    }
 }

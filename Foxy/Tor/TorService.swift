@@ -388,7 +388,10 @@ enum TorService {
             try fm.createDirectory(at: recoverySocketDir, withIntermediateDirectories: true,
                                    attributes: [.posixPermissions: 0o700])
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: recoverySocketDir.path)
-            try Data("ControlSocket \(socket.path)\n".utf8).write(to: recoveryTorrc(dataDir), options: .atomic)
+            /* Off the network through the reload: SIGHUP reads the launch's command line again (its transport, its Orbot
+             * bypass) and switched the network on, so Tor dialled relays the way it launched, a bridge chosen since dropped,
+             * until the set-up below ran. The set-up switches it on (external audit 2026-11-23, recoverControlListener). */
+            try Data("ControlSocket \(socket.path)\nDisableNetwork 1\n".utf8).write(to: recoveryTorrc(dataDir), options: .atomic)
         } catch {
             print("[foxy] tor: could not write the control socket's torrc: \(error); only reopening Foxy can reach Tor")
             controlUnreachable = true
@@ -826,13 +829,17 @@ enum TorService {
     /// `done` runs once Tor has answered, or has had four seconds to.
     static func backgrounded(_ done: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard thread != nil, let ctrl = controller, !parked else { done(); return }
+        guard thread != nil, !parked else { done(); return }
+        /* Parked first, with or without a control link: put away while the link was being made again (RESTART TOR, a
+         * recovery, a return whose link iOS took), the early return on no controller left `parked` false and the deadline
+         * armed, and the link that connected in the background window switched Tor's network on with Foxy away (external
+         * audit 2026-11-23, B3-H10). That link is switched off as it connects now (`connectControl`, parked). */
         parked = true
         setUpGen += 1                             // a set-up in flight stops here
         let gen = setUpGen
-        setUpPending = false
         setUpBegan = nil                          // and its diary with it
         offOnLink = nil
+        keepClock = false
         stallOff()
         deadline?.cancel()
         deadline = nil
@@ -841,6 +848,13 @@ enum TorService {
         socksPort = 0
         socksGen += 1                             // the listener closes with the network
         changed()
+        // no link yet: what was owed (`setUpPending`) stays owed, for the return (`resumed`)
+        guard let ctrl = controller else {
+            print("[foxy] tor: put away while the control link is being made; it goes off the network as it connects")
+            done()
+            return
+        }
+        setUpPending = false
         #if DEBUG
         logGuards("going to the background")
         #endif
@@ -1380,17 +1394,18 @@ enum TorService {
                     // Tor's network is on from launch; a set-up run below switches it off first
                     stallReset()
                     watchForStall()
-                    // Orbot answered before the control link was up
-                    if orbotPending { orbotPending = false; reapply() }
-                    // a set-up that found the old link dead runs now
-                    if setUpPending {
-                        if parked {
-                            /* put away while the link was made again (a control socket opened after a reload, which reset
-                             * DisableNetwork): off the network on this link, and the set-up left for the return (`resumed`)
-                             * (red team 2026-11-23, recoverControlListener vs parked) */
-                            print("[foxy] tor: control link connected again while put away; off the network until Foxy is back")
-                            setConf(ctrl, ["DisableNetwork=1"], timeout: 4) { _, _ in }
-                        } else {
+                    if parked {
+                        /* put away while the link was made again (a control socket opened after a reload, which reset
+                         * DisableNetwork): off the network on this link, and the set-up and an Orbot change left for the return
+                         * (`resumed`) (red team 2026-11-23, recoverControlListener vs parked). Asked first: an Orbot change
+                         * applied here switched the network on with Foxy away (external audit 2026-11-23, B3-H10). */
+                        print("[foxy] tor: control link connected while put away; off the network until Foxy is back")
+                        setConf(ctrl, ["DisableNetwork=1"], timeout: 4) { _, _ in }
+                    } else {
+                        // Orbot answered before the control link was up
+                        if orbotPending { orbotPending = false; reapply() }
+                        // a set-up that found the old link dead runs now
+                        if setUpPending {
                             setUpPending = false
                             setUp("control link connected again", continuing: true)
                         }

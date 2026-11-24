@@ -878,8 +878,10 @@ extension FoxyBridge {
     /// A card's figures said to its owner's grant in this tap, kept as the keeper's where none are kept for it (CardOwner.figuresAdopted):
     /// what a limit written with nobody asked is held to (CardOwner.repegged), never the figures said in the tap itself (AND-H10).
     func adoptFigures(_ key: [UInt8]) {
+        // a keychain that would not answer adopts nothing: read as none, this card's figures were saved over every other card's pegs (B3-H6)
+        guard let pegs = CardPegs.stored() else { return }
         let lifted = CardLifts.kept().contains { $0.card == key }
-        guard let figures = CardOwner.figuresAdopted(card: key, seen: cardSeen, pegs: CardPegs.kept(), lifted: lifted) else { return }
+        guard let figures = CardOwner.figuresAdopted(card: key, seen: cardSeen, pegs: pegs, lifted: lifted) else { return }
         if !CardPegs.keep(card: key, holding: figures) { print("[foxy] card: the figures it holds could not be kept on the phone as the keeper's") }
     }
 
@@ -888,7 +890,8 @@ extension FoxyBridge {
      * 10% of it (CardOwner.rateAgreed). Not once a rate was signed in the tap, and never once the pegs kept are full, when a card missing
      * from them may have been pushed out (CardOwner.seedsAgreed). */
     func adoptRate(_ key: [UInt8]) {
-        guard let said = cardSeen.said, CardOwner.seedsAgreed(card: key, seen: cardSeen, pegs: CardPegs.kept()) else { return }
+        guard let pegs = CardPegs.stored() else { return }
+        guard let said = cardSeen.said, CardOwner.seedsAgreed(card: key, seen: cardSeen, pegs: pegs) else { return }
         if !CardPegs.keep(card: key, rate: said) { print("[foxy] card: the rate it holds could not be kept on the phone as the one agreed") }
     }
 
@@ -1245,7 +1248,7 @@ enum CardPegs {
 
     /// Whether the card's peg now holds `figures` as the card held them at its first owner's read here (CardOwner.figuresAdopted).
     static func keep(card: [UInt8], holding figures: [CardOwner.Figure: UInt32]) -> Bool {
-        let list = kept()
+        guard let list = stored() else { return false }
         let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).holding(figures)
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
     }

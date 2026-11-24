@@ -172,6 +172,21 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     await R.W.cardLook(card);
     const found = await R.W.cardPickupLook(card.key);
     ok(found.amount === 500, '4  a reader then finds it and checks it', String(found.amount));
+    /* another card held up for the pickup is refused before the PIN goes to it: the PIN was sealed to whatever card was tapped, so a
+     * rogue card learnt it and a real one counted a wrong try (external audit 2026-11-23, B3-H5) */
+    {
+      const stranger = newCard(H, undefined, { floorBits: CHEAP });
+      await H.W.cardSetUp(stranger, { pin: '9999', recoverable: true });
+      const tries = stranger.state.tries;
+      stranger.tap();
+      let why = '';
+      try { await R.W.cardPickup(stranger, { pin: '1234', card: card.key }); } catch (e) { why = e.card; }
+      ok(why === 'wrong-card' && stranger.state.tries === tries, '4  another card held up is refused before the PIN is sent to it',
+        why + ', tries ' + tries + ' → ' + stranger.state.tries);
+      let none = '';
+      try { await R.W.cardPickup(stranger, { pin: '1234', card: '' }); } catch (e) { none = e.card; }
+      ok(none === 'no-card' && stranger.state.tries === tries, '4  and a pickup that names no card writes to none', none);
+    }
     const was = card.balance();
     card.tap();
     const r = await R.W.cardPickup(card, { pin: '1234', card: card.key });

@@ -3989,7 +3989,8 @@
         /* none given: a piece exactly as this phone itself put it on this card is checked by that (`cardLoadedHas`); any other is not named
          * in this tap */
         if (!x.raw) {
-          if (cardLoadedHas(card.key, p)) { proven += 1; own += 1; proved[String(p.slot)] = true; return; }
+          // (and only with its keyset's keys here, as the read before the tap holds it: external audit 2026-11-23)
+          if (cardLoadedHas(card.key, p) && keysOf(p)) { proven += 1; own += 1; proved[String(p.slot)] = true; return; }
           none += 1; (x.said ? unproved : unread).push(p); return;
         }
         // an answer in the shape of a proof that is no proof (all zeros) is a proof that fails, as a read says it
@@ -4716,6 +4717,9 @@
       if (!/^[0-9a-f]{64}$/.test(nonce) || !ks || !(satsOf(x.amount) > 0) || !x.C) return;
       if (!map[nonce]) order.push(nonce);
       map[nonce] = { keyset: ks, amount: satsOf(x.amount), C: String(x.C).toLowerCase(), date: Number(x.date) || 0 };
+      // (and the whole secret, hashed, and the whole keyset id, where the write had them: `cardLoadedIn` holds a piece to both)
+      if (typeof x.sh === 'string' && /^[0-9a-f]{64}$/.test(x.sh)) map[nonce].sh = x.sh;
+      if (typeof x.fid === 'string' && x.fid.length > 16) map[nonce].fid = x.fid.toLowerCase();
       added += 1;
     });
     if (!added) return;
@@ -4747,9 +4751,17 @@
     if (!row || !row.pieces || !parts || !parts.nonce) return false;
     var rec = row.pieces[String(parts.nonce).toLowerCase()];
     // (a record with no date is one written before the date was kept, and matches nothing)
-    return !!rec && rec.keyset === cardShortId(p.id) && satsOf(rec.amount) === satsOf(p.amount) && rec.C === String(p.C || '').toLowerCase()
-      && typeof rec.date === 'number' && rec.date === (Number(parts.date) || 0);
+    if (!(!!rec && rec.keyset === cardShortId(p.id) && satsOf(rec.amount) === satsOf(p.amount) && rec.C === String(p.C || '').toLowerCase()
+      && typeof rec.date === 'number' && rec.date === (Number(parts.date) || 0))) return false;
+    /* And the whole secret and the whole keyset id, where the write wrote them down: the nonce, the short id, the amount, C and the date
+     * leave the key, the refund key, the sigflag and the rest of the id unheld, and a piece that matched on them was taken as this
+     * phone's own with no proof read for it (external audit 2026-11-23). A record from before they were kept is held as before. */
+    if (rec.sh && rec.sh !== cardLoadedHash(p.secret)) return false;
+    if (rec.fid && rec.fid !== String(p.id || '').toLowerCase()) return false;
+    return true;
   }
+  // a piece's whole secret, hashed, as `cardLoadedNote` keeps it
+  function cardLoadedHash(secret) { return hexOf(sha256(cardAscii(String(secret || '')))); }
 
   /* A card that answered a load with "no room for proofs" (LOAD_PROOF's second byte 00): no more money is put on it (the keeper's choice of
    * 2026-11-19); what went on in that write is on this phone's record (`cardLoadedNote`), and pays. By card, the time it was seen. */
@@ -5705,7 +5717,8 @@
       if (built !== String(pr.secret)) throw cardError('misfit', 'That ecash is not written the way this card writes it.');
       /* The mint's proof that goes with it (`proof`: e, s, r), where the token has the whole of one: this phone made the blinding factor and
        * the mint's signature came with the rest, and a token this phone made keeps all three. Rows filed by builds that kept less have none. */
-      return { keyset: id, amount: satsOf(pr.amount), nonce: parts.nonce, C: String(pr.C).toLowerCase(), date: parts.date, proof: cardDleqOf(pr.dleq) };
+      return { keyset: id, amount: satsOf(pr.amount), nonce: parts.nonce, C: String(pr.C).toLowerCase(), date: parts.date, proof: cardDleqOf(pr.dleq),
+        sh: cardLoadedHash(pr.secret), fid: String(pr.id).toLowerCase() };
     });
   }
 
@@ -6079,8 +6092,18 @@
     var rebuilds = function (x, d) {
       try {
         var secret = cardSecretOf(card, x.nonce, x.date);
-        var b = CT.blindMessage(new TextEncoder().encode(secret), BigInt('0x' + d.r));
-        return String(b.B_.toHex(true)).toLowerCase() === String(x.b.B_).toLowerCase();
+        var r = BigInt('0x' + d.r);
+        var b = CT.blindMessage(new TextEncoder().encode(secret), r);
+        if (String(b.B_.toHex(true)).toLowerCase() !== String(x.b.B_).toLowerCase()) return false;
+        /* And the piece's C, the card's word (LOAD_CHANGE's answer), is the mint's signature unblinded by that r: C = C_ − r·K. Taken on
+         * the card's word, a relay that changed C at the change tap, and again at a payment, had an offline till take a piece the mint
+         * refuses (external audit 2026-11-23). */
+        var C = String((x.piece && x.piece.C) || x.b.writtenC || '').toLowerCase();
+        if (C && x.b.C_ && x.b.K) {
+          var want = CT.pointFromHex(String(x.b.C_).toLowerCase()).subtract(CT.pointFromHex(String(x.b.K).toLowerCase()).multiply(r));
+          if (String(want.toHex(true)).toLowerCase() !== C) return false;
+        }
+        return true;
       } catch (e) { return false; }
     };
     /* the card's keys for the pieces' date, which build their secret: asked of the card where this phone does not know them (a phone that

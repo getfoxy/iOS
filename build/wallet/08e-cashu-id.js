@@ -843,10 +843,13 @@
     return left;
   }
 
-  /* Kept deliveries not yet let go, read without letting any go: locked to this seed's keys (`settling`). */
+  /* Kept deliveries not yet let go, read without letting any go: locked to this seed's keys (`settling`). Not one paid to the ID key
+   * itself (`bare`): it is not the person's money until TAKE IT ANYWAY, and LEAVE IT is the default. Counted, anybody holding the ID key
+   * could hold the seed with ten such payments, refusing Replace until their locktime, years on where its card was never raised again
+   * (a mint the phone no longer uses, keys that never load) (external audit 2026-11-23, B3-H9). */
   function cidInboxWaiting() {
     var now = Date.now();
-    return cidRowsOf(K.cidInbox).filter(function (r) { return Number(r.drop) > now; }).length;
+    return cidRowsOf(K.cidInbox).filter(function (r) { return r.bare !== true && Number(r.drop) > now; }).length;
   }
 
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
@@ -1874,11 +1877,16 @@
         return { state: 'refused', why: 'Its payer did not say who it is, so it cannot be sent back.' };
       }
       if (!wallet || !routeOpen()) return { state: 'later', why: 'This needs a connection. It waits until there is one.' };
-      if (always) cidChoiceSet(row.mint, choice);
       var o = /** @type {any} */ ({ choice: choice });
       // the card pressed showed no fee: BRING IT HOME asks it first, whatever the row says now
       if (choice === 'home' && how && how.unquoted === true) o.unquoted = true;
       return cidArriveOne(row.body, o).then(function (state) {
+        /* "always" for the mint saved only once this payment went that way (its quote and checks held): saved first, a choice that then
+         * failed was made for every later payment from that mint (external audit 2026-11-23). Each choice by its own success: BRING IT
+         * HOME 'taken', KEEP IT THERE 'there', SEND IT BACK 'back' ('there' for it is a pay-back that failed); never 'kept', which is a
+         * payment put off (review of the audit fixes, 3) */
+        var went = { home: 'taken', keep: 'there', back: 'back' };
+        if (always && state === went[choice]) cidChoiceSet(row.mint, choice);
         cidHistoryChanged();
         var still = cidOfferRows().filter(function (r) { return r.key === key; })[0];
         return { state: state, why: String(o.said || (still && still.q && still.q.why) || ''), view: still ? cidOfferView(still) : null };
@@ -2087,7 +2095,9 @@
   var CID_BARE_KEEP_S = 30 * CID_DAY_S;
   function cidBareKeep(key, text, mint, proofs) {
     var times = proofs.map(cidLocktimeOf).filter(function (t) { return t > 0; });
-    var drop = times.length ? Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000 : Date.now() + CID_BARE_KEEP_S * 1000;
+    // (a month at most whatever its locktime says: a locktime years away kept the row, and its card, that long; B3-H9)
+    var most = Date.now() + CID_BARE_KEEP_S * 1000;
+    var drop = times.length ? Math.min(most, Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000) : most;
     if (drop <= Date.now()) return 'its payer can have it back within a day';
     try { cidInboxKeep(key, text, mint, drop, true); } catch (e) { return String((e && e.message) || e); }
     return '';
@@ -2260,8 +2270,16 @@
       return Promise.resolve({ state: 'left', why: '' });
     }
     var o = /** @type {any} */ ({ bareOk: true });
-    return cidArrived(w.text, o).then(function (state) { return { state: state, why: String(o.said || '') }; },
-      function (e) { return { state: 'refused', why: String((e && e.message) || e) }; });
+    /* A TAKE that did not take (refused, kept for want of a route, or failed) is no longer waiting in memory: left there, its card was not
+     * raised again in this page load, and it held one of the places asked about at once. Kept in the inbox, it is asked about again at
+     * the next listen (external audit 2026-11-23). */
+    return cidArrived(w.text, o).then(function (state) {
+      if (state !== 'taken') delete cidBareWaiting[key];
+      return { state: state, why: String(o.said || '') };
+    }, function (e) {
+      delete cidBareWaiting[key];
+      return { state: 'refused', why: String((e && e.message) || e) };
+    });
   }
 
   /* PAID TO YOUR ID KEY shut with neither button: no longer waiting in memory, and asked about again the next time it is

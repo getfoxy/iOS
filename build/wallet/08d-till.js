@@ -744,9 +744,18 @@
    * after it). Locked to this seed's keys, so a seed replacement waits for them (`settling`). */
   function tillInboxWaiting() {
     var now = Date.now();
+    /* A row kept unchecked counts too: it is kept only after its sale key's lock check (`tillArriveOne`), so it is money locked to a key
+     * this seed derives, kept because the mint's keys could not be read then; left out, words replaced meanwhile lost it (review of the
+     * audit fixes, 2). Anybody who has seen a cashier code can post such rows, so no more of them a code count than the inbox keeps
+     * (TILL_INBOX_UNCHECKED_MAX), and none once the code's listen has ended: a flood holds Replace no longer than that. */
+    var unchecked = /** @type {Object<string, number>} */ ({});
     return tillInboxRows().filter(function (r) {
       var pass = tillPassById(String(r.pass || ''));
-      return !!pass && Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS > now;
+      if (!pass || Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= now) return false;
+      if (!r.unchecked) return true;
+      var id = String(r.pass);
+      unchecked[id] = (unchecked[id] || 0) + 1;
+      return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
     }).length;
   }
 
@@ -1022,9 +1031,22 @@
       if (here && !loaded && routeOpen() && !claimAway && !askedLately) {
         tillKeysAsked[mint] = Date.now();
         var uw = (unitOf(unit) || 'sat') !== 'sat' ? unitWalletNow(unit) : null;
-        return keysReadAgain(mint).then(function () {
-          return uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null;
-        }).then(function () { return Promise.resolve(tillArriveOne(passId, body, true)).then(tillKeysAnswered(mint)); });
+        /* Read again only when the read came: one that did not (no answer, the mint down), the wallet's or the unit wallet's, keeps the
+         * payment unchecked, as `cidBare` does. Read as if it came, its keyset still unknown, the payment was refused and a row kept in
+         * the inbox dropped, for good once the code's listen window had closed (external audit 2026-11-23, B3-H3). */
+        var keepIt = function (why) {
+          try { tillInboxKeep(id, j, text, true); }
+          catch (eK) { return refuse(why + ', and it could not be written down (' + ((eK && eK.message) || eK) + ')'); }
+          console.warn('[foxy] till: a payment from a cashier is kept until ' + why + ' can be read again');
+          return 'kept';
+        };
+        return keysReadAgain(mint).then(function (fresh) {
+          if (!fresh) return false;
+          return uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(function () { return true; }, function () { return false; }) : true;
+        }).then(function (read) {
+          if (!read) return keepIt('the keys of ' + hostOf(mint));
+          return Promise.resolve(tillArriveOne(passId, body, true)).then(tillKeysAnswered(mint));
+        });
       }
       if (!kw || !loaded) {
         if (here && loaded) return refuse('its pieces are not of ' + hostOf(mint) + '’s keysets');
@@ -1661,29 +1683,40 @@
    * (the keeper passes on no tip from a part that says it is all tip), and what the sale was counted as across units in
    * proportion. The same row always gives the same parts, so a try that stopped part way sends the rest (`partsSent`). */
   function tillParts(r) {
+    /* (sizes in UTF-8 bytes, as the relays and the phone's own send count them (TILL_SEND_MAX): `.length` counts UTF-16 units, under a
+     * body with any character past ASCII; external audit 2026-11-23) */
     var whole = tillBodyOf(r, null);
     var all = r.proofs || [];
-    if (whole.length <= TILL_SEND_MAX && all.length <= TILL_PROOFS_MAX) return [whole];
+    if (utf8Length(whole) <= TILL_SEND_MAX && all.length <= TILL_PROOFS_MAX) return [whole];
     // what a body holds besides its pieces, with the row's own figures, which no part's exceed
-    var room = TILL_SEND_MAX - tillBodyOf(r, { k: 9999, proofs: [], tip: Math.round(Number(r.tip) || 0),
-      base: Math.round(satsOf(r.amount) || 0), value: Math.floor(Number(r.value) || 0) }).length;
+    var room = TILL_SEND_MAX - utf8Length(tillBodyOf(r, { k: 9999, proofs: [], tip: Math.round(Number(r.tip) || 0),
+      base: Math.round(satsOf(r.amount) || 0), value: Math.floor(Number(r.value) || 0) }));
     var groups = [], cur = [], used = 0;
     all.forEach(function (p) {
-      var size = JSON.stringify(p).length + 1;
+      var size = utf8Length(JSON.stringify(p)) + 1;
       if (cur.length && (cur.length >= TILL_PROOFS_MAX || used + size > room)) { groups.push(cur); cur = []; used = 0; }
       cur.push(p);
       used += size;
     });
     if (cur.length) groups.push(cur);
     var total = sumProofs(all);
-    var tipLeft = Math.max(0, Math.round(Number(r.tip) || 0));
+    /* The tip across the parts in proportion to each part's amount, as `value` is: all of it on the first part left that part's sale
+     * about 1, and the keeper's tip cap for it (`tillTipOfBody`, the sale or TIP_CAP_FLOOR) short-tipped the worker on a large sale
+     * (external audit 2026-11-23). What rounding or a part's room leaves goes to the first parts with room, so the whole tip is sent. */
+    var tipAll = Math.max(0, Math.round(Number(r.tip) || 0));
+    var sums = groups.map(sumProofs);
+    var tips = sums.map(function (sum) { return total > 0 ? Math.min(Math.max(0, sum - 1), Math.floor(tipAll * sum / total)) : 0; });
+    var tipLeft = tipAll - tips.reduce(function (n, t) { return n + t; }, 0);
+    for (var ti = 0; ti < tips.length && tipLeft > 0; ti++) {
+      var more = Math.min(tipLeft, Math.max(0, sums[ti] - 1) - tips[ti]);
+      if (more > 0) { tips[ti] += more; tipLeft -= more; }
+    }
     // what the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in turn
     var over = Math.max(0, total - Math.round(satsOf(r.amount) || 0));
     var value = Math.floor(Number(r.value) || 0), valueLeft = value;
     return groups.map(function (g, k) {
-      var sum = sumProofs(g);
-      var tip = Math.min(tipLeft, Math.max(0, sum - 1));
-      tipLeft -= tip;
+      var sum = sums[k];
+      var tip = tips[k];
       var base = sum - tip;
       var off = Math.min(over, Math.max(0, base - (tip > 0 ? 1 : 0)));
       over -= off;
