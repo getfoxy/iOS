@@ -23,7 +23,7 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
   if (!good) failed += 1;
 };
-const V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3';
+const V = (/^3\.[01]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3');
 // a page that is gone throws at every write it still tries: that is the cut, not a failure of the test
 const gone = (e) => /the page is gone|^gone$/.test(String((e && e.message) || e));
 /* (and a page cut mid-way goes on running what it had begun, against a store it can no longer write: what it throws then is noted, and

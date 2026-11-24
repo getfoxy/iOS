@@ -20,8 +20,9 @@
 const crypto = require('crypto');
 const { loadReal } = require('./harness');
 const { makeCard } = require('./flashcard-card');
+const { waitAskings } = require('./flashcard-kit');
 // the software of the run's cards (FOXY_CARD_VERSION, tests/flashcard-30-runs.js), and what they answer when chosen
-const CARD_V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3', CARD_V_HEX = CARD_V === '3.0' ? '0300' : '0203';
+const CARD_V = (/^3\.[01]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3'), CARD_V_HEX = ({ '2.3': '0203', '3.0': '0300', '3.1': '0301' })[CARD_V];
 const { caseKit } = require('./flashcard-card-cases');
 
 let failed = 0;
@@ -153,9 +154,9 @@ const drafts = (card) => card.state.openings.filter((x) => x.state === 'draft');
 const states = (card) => card.state.openings.map((x) => x.state[0]).join('');
 // the askings past the floor a payment of `net` waits under a limit on one payment of `one` (0: none): none within it (or a
 // thirty-second over), else ten for the first limit's worth over and four for each after
-const over = (net, one) => (!one || net <= one + Math.floor(one / 32) ? 0 : 10 + 4 * (Math.ceil(net / one) - 2));
+const over = (net, one) => waitAskings(net, one, 0);
 // the askings a payment waits in all: the floor and what is past it, less two for every three pieces of change, never below none
-const waitsOf = (net, one, made) => Math.max(0, over(net, one) - Math.floor(2 * made / 3));
+const waitsOf = (net, one, made) => waitAskings(net, one, made);
 
 (async () => {
   /* ---- 1: the arithmetic this file holds the card's point to is NUT-00's --------------------------------------- */
@@ -332,9 +333,9 @@ const waitsOf = (net, one, made) => Math.max(0, over(net, one) - Math.floor(2 * 
       const want = waitsOf(x.net, 64, x.made);
       rows.push([x.net, x.made, paid.waits, want, !!paid.signature]);
     }
-    ok(rows.every((r) => r[2] === r[3] && r[4]), 'every payment waits max(0, W - floor(2 x change / 3)), W none within the limit, else 10 + 4 x (N - 2): the table',
+    ok(rows.every((r) => r[2] === r[3] && r[4]), 'every payment waits max(0, W - floor(2 x change / 3)), W none within the limit, else 10 + 4 x (N - 2) (3.1: 2 x (N - 1), one off for every two outputs): the table',
        rows.map((r) => r[0] + '/' + r[1] + ': ' + r[2] + (r[2] === r[3] ? '' : ' (want ' + r[3] + ')')).join(', '));
-    ok(rows.filter((r) => r[1] === 0).map((r) => r[2]).join() === '0,10,14,18', 'with no change: none within the limit, 10 for two limits’ worth, 14 for three, 18 for four',
+    ok(rows.filter((r) => r[1] === 0).map((r) => r[2]).join() === (CARD_V === '3.1' ? '0,2,4,6' : '0,10,14,18'), 'with no change: none within the limit, ' + (CARD_V === '3.1' ? '2 for two limits’ worth, 4 for three, 6 for four (3.1)' : '10 for two limits’ worth, 14 for three, 18 for four'),
        rows.filter((r) => r[1] === 0).map((r) => r[2]).join());
     // a thirty-second over the limit is within it
     const c = await newCard([64, 2]);

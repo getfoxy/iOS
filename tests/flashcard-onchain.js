@@ -17,7 +17,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { funded, newCard, history, MINT } = require('./flashcard-kit');
+const { funded, newCard, history, MINT, CARD_V } = require('./flashcard-kit');
 const { appOn, until, card, pad, vals, settle } = require('./flashcard-ui-kit');
 const { booksWrong } = require('./harness');
 
@@ -636,8 +636,9 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
   /* ---- 9: the per tap limit applies to amount and reserve, as at a till ------------------------------------------------ */
   {
     // 700 a tap against 10,064: fifteen limits' worth, as $300 against a $20 limit; ten askings and four for each after the first: 62, too long to hold
+    // (3.1: two askings for each limit's worth after the first, so it takes a limit of 300, 34 limits' worth, 66 askings, for it to be too long)
     c.tap();
-    await H.W.cardSetLimit(c, { sats: 700, tap: true });
+    await H.W.cardSetLimit(c, { sats: CARD_V === '3.1' ? 300 : 700, tap: true });
     await toCard();
     const before = c.balance();
     await toConfirm(uri(10000));
@@ -649,7 +650,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     card(holder).press('GO AHEAD');
     await until('the card to refuse', () => !!card(holder) && card(holder).title !== 'PAYMENT PENDING');
     ok(/PER TAP LIMIT/.test(card(holder).title) && c.balance() === before && outsHeld().length === 0 && !H.W.cardOwed().length,
-       'a payment of fifteen limits’ worth: OVER THE CARD’S PER TAP LIMIT, and nothing taken', card(holder).title);
+       'a payment of fifteen limits’ worth (3.1: thirty-four): OVER THE CARD’S PER TAP LIMIT, and nothing taken', card(holder).title);
     closeCards(holder);
     await tapsDone();
     c.tap();

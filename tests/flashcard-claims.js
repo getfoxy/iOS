@@ -20,7 +20,7 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
   if (!good) failed += 1;
 };
-const V = process.env.FOXY_CARD_VERSION === '3.0' ? '3.0' : '2.3';
+const V = (/^3\.[01]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3');
 const bal = (c) => c.W.balanceSats();
 const sw = (h) => String(h).slice(-4);
 const section = async (name, fn) => { try { await fn(); } catch (e) { ok(false, name + ': threw', (e && e.stack) || String(e)); } };
@@ -167,12 +167,12 @@ async function world(mintOpts, load) {
     const paid = await R.W.cardPay(card, { sats: 1000, pin: '1234' }).then((x) => x, (e) => ({ refused: e && e.card }));
     const asked = card.sent.filter((a) => /^b026/.test(a)).length;
     ok(paid.sats === 1000 && (await bal(R)) === 1000, 'the payment is made', JSON.stringify(paid));
-    if (V === '3.0') ok(asked === 0 && card.balance() === before - 1024, '3.0: the card is asked for no change of its own there; the 24 over is made here, owed back to it', String(asked));
+    if (V !== '2.3') ok(asked === 0 && card.balance() === before - 1024, '3.0: the card is asked for no change of its own there; the 24 over is made here, owed back to it', String(asked));
     else ok(asked > 0, '2.3: the card makes its change as it always did', String(asked));
   });
 
   /* ---- 3.0 only: the card's own refusals of its D207 and D224 ----------------------------------------------------------------- */
-  if (V === '3.0') {
+  if (V !== '2.3') {
     await section('6F00, a signature that failed the card’s own check (D207)', async () => {
       const { R, card } = await world();
       const before = card.balance();
@@ -339,7 +339,7 @@ async function world(mintOpts, load) {
        'the 128 is paid, and both held payments go back to the card in that tap', JSON.stringify({ third: third.sats || third.refused, held: R.W.cardHeldPayment(card.key), owed, r: await bal(R), letGo: third.x && third.x.letGo }));
   });
 
-  if (V === '3.0') await section('a payment the phone will not ask of the card in its shape (D224) is begun again with the change made here', async () => {
+  if (V !== '2.3') await section('a payment the phone will not ask of the card in its shape (D224) is begun again with the change made here', async () => {
     // the page with the bound on a payment's outputs lowered to one, so that any payment with the card's own change is of that shape
     const fs = require('fs'), os = require('os'), path = require('path');
     const src = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
@@ -361,7 +361,7 @@ async function world(mintOpts, load) {
     }
   });
 
-  if (V === '3.0') await section('a 3.0 card refused the room for its paid list (D210): read and its owner’s withdrawal only', async () => {
+  if (V !== '2.3') await section('a 3.0 card refused the room for its paid list (D210): read and its owner’s withdrawal only', async () => {
     const { H, R, card } = await world();
     const before = card.balance();
     // the card as one refused its paid list at set-up answers: byte 55 7F, and every load refused

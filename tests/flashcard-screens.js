@@ -719,7 +719,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        && holder.fcProgressText({ step: 'change', i: 0, n: 4 }) === '' && holder.fcProgressText({ step: 'change' }) === '',
        'the card making its change is said a piece at a time: "Making change 2 of 4."');
     ok(holder.fcProgressText({ step: 'waiting', polls: 3, seconds: 2, second: true }) === 'Keep holding.'
-       && holder.fcProgressText({ step: 'waiting', polls: 3, seconds: 4 }) === 'Over per tap limit'
+       // (a card of 3.1 asks two askings for its first level, so the third asking is its x2: the plain line is at its second)
+       && holder.fcProgressText({ step: 'waiting', polls: CARD_V === '3.1' ? 2 : 3, seconds: 4 }) === 'Over per tap limit'
        && holder.fcProgressText({ step: 'waiting', polls: 3, seconds: 4, making: true }) === 'Keep holding.'
        && holder.fcProgressText({ step: 'waiting', polls: 3, seconds: 4, want: 10, sum: 64 }) === 'Paying from a larger piece.'
        && holder.fcProgressText({ step: 'fetching' }) === 'Asking for change owed.',
@@ -727,7 +728,11 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     // over the limit, by the level the askings have come to: ten for the first limit's worth, four for each further one
     {
       const at = (over, polls) => holder.fcProgressText({ step: 'waiting', polls, seconds: 4, over });
-      ok(at(10, 1) === 'Over per tap limit' && at(10, 10) === 'Over per tap limit' && at(10, 11) === 'Over per tap limit x2' && at(10, 14) === 'Over per tap limit x2'
+      // (3.1, D230: no larger first step, two askings for every limit's worth after the first: x2 when the third asking begins, x3 two askings on)
+      if (CARD_V === '3.1') ok(at(2, 1) === 'Over per tap limit' && at(2, 2) === 'Over per tap limit' && at(2, 3) === 'Over per tap limit x2' && at(2, 4) === 'Over per tap limit x2'
+         && at(2, 5) === 'Over per tap limit x3' && at(2, 6) === 'Over per tap limit x3' && at(2, 7) === 'Over per tap limit x4',
+         'the card says x2 when the third asking begins and x3 two askings on (3.1)');
+      else ok(at(10, 1) === 'Over per tap limit' && at(10, 10) === 'Over per tap limit' && at(10, 11) === 'Over per tap limit x2' && at(10, 14) === 'Over per tap limit x2'
          && at(10, 15) === 'Over per tap limit x3' && at(10, 18) === 'Over per tap limit x3' && at(10, 19) === 'Over per tap limit x4',
          'the card says x2 when the eleventh asking begins and x3 four askings on');
     }
@@ -2464,7 +2469,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
 
     /* the wait: ten askings for the first limit's worth over, four for each further one */
     await look(owner, H2, n);
-    ok(owner.fcWaitOver() === 10 && owner.fcWaitMore() === 4, 'the card on show says ten askings for the first limit’s worth over and four for each further one', [owner.fcWaitOver(), owner.fcWaitMore()].join());
+    ok(owner.fcWaitOver() === (CARD_V === '3.1' ? 2 : 10) && owner.fcWaitMore() === (CARD_V === '3.1' ? 2 : 4), 'the card on show says ten askings for the first limit’s worth over and four for each further one', [owner.fcWaitOver(), owner.fcWaitMore()].join());
 
     /* the money came off and the reset did not: said, with the money in this phone */
     {

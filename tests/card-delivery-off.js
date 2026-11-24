@@ -14,12 +14,14 @@
  *   3. the app: DEPOSIT is as it always was, the card's menu has no SHARE DROP OFF ID, a pasted code is not taken for one, and MONEY
  *      WAITING is never shown.
  * And with it on, the same read sends one command more (INBOX), so the count above is a count of something.
+ * On a 3.x card (FOXY_CARD_VERSION=3.1, check-all's run) the comparison with Build 27's read is left out: Build 27 reads no 3.x card.
+ * Everything else, Build 27's comparison aside, is held on every version.
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { nativePhone, PHONE_WORDS } = require('./harness');
 const { appOn } = require('./flashcard-ui-kit');
 
@@ -113,8 +115,10 @@ function app(ctx) {
   ok(off.looks === 0 && off.posts === 0 && off.asked === 0, '1  looks in no box, posts nothing, asks the mint nothing', JSON.stringify({ looks: off.looks, posts: off.posts, asked: off.asked }));
   ok(!off.wrote.some((k) => DELIVERY_KEYS.indexOf(k) >= 0), '1  and writes nothing of its own', off.wrote.join(', '));
 
-  const b27 = build27Wallet();
-  if (b27) {
+  const b27 = CARD_V === '2.3' ? build27Wallet() : null;
+  if (CARD_V !== '2.3') {
+    console.log('      (a ' + CARD_V + ' card: Build 27 reads no 3.x card, so its read was not compared)');
+  } else if (b27) {
     const was = process.env.FOXY_WALLET_JS;
     process.env.FOXY_WALLET_JS = b27;
     let R27 = null;

@@ -14,7 +14,7 @@
  * day of its date is not paid with, and is taken back only a day after it, by the network's newest block. The card is the model
  * (tests/flashcard-card.js), every owner's signature held to the keeper's yes as the phone holds it (harness.js `cardGate`).
  */
-const { funded, newCard, page, why, mineHeader, CHEAP, PHONE_WORDS, CARD_V, settle } = require('./flashcard-kit');
+const { funded, newCard, page, why, mineHeader, CHEAP, PHONE_WORDS, CARD_V, settle, resetHold } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -58,7 +58,7 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     ok(stage.length === 1 && stage[0].slice(8, 10) === '71', '1  SET_OWNER P1 = 1 gives the card its owner’s c, sealed (113 bytes)', stage.map((a) => a.slice(0, 10)).join(' '));
     const claims = sentLike(card, 'b0430000');
     // (a 3.0 card claims at the first asking right after its set-up's record, D221)
-    ok(claims.length === (CARD_V === '3.0' ? 1 : 4) && claims.every((a) => a.slice(8, 10) === 'a1'), '1  the claim is the key, the anchor and the check (161 bytes), asked ' + (CARD_V === '3.0' ? 'once (D221)' : 'four times'),
+    ok(claims.length === (CARD_V !== '2.3' ? 1 : 4) && claims.every((a) => a.slice(8, 10) === 'a1'), '1  the claim is the key, the anchor and the check (161 bytes), asked ' + (CARD_V !== '2.3' ? 'once (D221)' : 'four times'),
        claims.length + ' ' + (claims[0] || '').slice(8, 10));
     ok(card.state.cTaken === 1 && !!card.state.owner, '1  the card took the owner’s c, its first (n = 1)', String(card.state.cTaken));
     ok(card.state.now === tip, '1  and its clock is the anchor', String(card.state.now - tip));
@@ -222,7 +222,7 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     ok(c8.state.now === tip && !!c8.state.owner && c8.state.cTaken === 1, '8  the card is set up with its clock at the newest block', String(c8.state.now - tip));
     ok(c8.key === keyBefore && !!H8.W.cardsKnown()[c8.key], '8  with the key it had, on file here', c8.key.slice(0, 10));
     const claims = sentLike(c8, 'b0430000');
-    ok(claims.length === (CARD_V === '3.0' ? 1 : 4) && claims.every((a) => a.slice(8, 10) === 'a1'), '8  and the claim carries the same block as its anchor', claims.length + ' ' + (claims[0] || '').slice(8, 10));
+    ok(claims.length === (CARD_V !== '2.3' ? 1 : 4) && claims.every((a) => a.slice(8, 10) === 'a1'), '8  and the claim carries the same block as its anchor', claims.length + ' ' + (claims[0] || '').slice(8, 10));
 
     // a day's window and a day of loads begun at the far clock begin again at the anchor
     const c8b = newCard(H8, undefined, { floorBits: CHEAP });
@@ -251,11 +251,11 @@ const u32 = (h, at) => parseInt(h.substr(at * 2, 8), 16);
     const held = [];
     await H8.W.cardSetUp(c8c, { pin: '4444', recoverable: true, onHold: (n) => held.push(n) });
     const resets = sentLike(c8c, 'b05100ad');
-    ok(resets.length === 17 && resets.every((a) => a.slice(10, 170) === mineHeaderTimeHex(tip, a)),
-       '8  with its own PIN: the reset by the PIN, held for its seventeen askings (twenty-four with the seven of the history), anchored at the newest block', String(resets.length));
+    ok(resets.length === resetHold() && resets.every((a) => a.slice(10, 170) === mineHeaderTimeHex(tip, a)),
+       '8  with its own PIN: the reset by the PIN, held for its seventeen askings (twenty-four with the seven of the history; 3.1: four, seven with three), anchored at the newest block', String(resets.length));
     ok(c8c.state.now === tip && !!c8c.state.owner && c8c.state.cTaken === 1 && c8c.key !== keyCut && !!H8.W.cardsKnown()[c8c.key],
        '8  then set up as new, its clock the anchor, with its new key on file here', String(c8c.state.now - tip));
-    ok(held.length > 17, '8  and every asking is told to the screen', String(held.length));
+    ok(held.length > resetHold(), '8  and every asking is told to the screen', String(held.length));
   }
 
   /* ---- 9: a dated piece within a day of its date: not paid with, and taken back only a day after it --------------------------- */

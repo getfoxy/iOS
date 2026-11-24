@@ -33,9 +33,10 @@
  *      nowhere else), held to this card (another card held up: nothing sent to it, the PIN never);
  *      LATER leaves it owed here, and its row in the history keeps TAP CARD (review M2);
  *   12 the wallet's cardAdd and a card's SWAP: the first tap reads and learns the keys, the mint is asked with the card away, the write is
- *      a tap of its own; the PIN once a tap; an owner's write with a stale PIN on a card of 2.3 sends no PIN.
+ *      a tap of its own; the PIN once a tap; an owner's write with a stale PIN on a card of 2.3 sends no PIN (3.x: it is refused, nothing
+ *      written, and costs one try, said).
  */
-const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { appOn, until, pad, card: cardUp, settle, keyIn, welcome, speed, named } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -110,9 +111,9 @@ const diff = (a, b, at) => {
     c.sent.length = 0;
     const set = await R.W.cardSetUpFor(c, { pin: '2468', tapLimit: 3000, noPin: 500, price: 60000, only: c.key });
     const list = insOf(c.sent);
-    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === 1 && list.filter((x) => x === '38').length === 5
+    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === (CARD_V === '3.1' ? 0 : 1) && list.filter((x) => x === '38').length === 5
        && list[list.length - 1] === '01' && list.filter((x) => x === '01').length === 2 && !list.includes('30'),
-       '2  the set-up’s tap: one SELECT, its own AUTH (a fresh proof, review M1), one VERIFY, its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
+       '2  the set-up’s tap: one SELECT, its own AUTH (a fresh proof, review M1), one VERIFY (3.1: none, its first SET_PIN stands as the PIN given, D235), its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
     c.tap();
     const short = await R.W.cardLook(c, { short: true });
     /* (what the card says only to the PIN given in its tap, the loads left today, and its table, which a short read does not ask, are the
@@ -521,10 +522,24 @@ const diff = (a, b, at) => {
     ok(c.balance() === 1000 && l2.filter((x) => x === 'a4').length === 2 && l2.filter((x) => x === '40').length <= 2,
        '12 the owner’s cardAdd: two taps, the PIN at most once in each', l2.join(' '));
     // (owner: true with a stale PIN on a 2.3 card: no PIN sent, the grant decides, as it was)
+    /* (a card of 3.0 or 3.1 takes no load by its owner's grant alone: the PIN passed is shown, and a stale one is the card's own refusal.
+     * It costs the card one try, and the phone says so: nothing is written, the money stays as it was. No screen of the app passes
+     * `owner` with a PIN (26f-flashcard.js gives one or the other), so this is the wallet's own edge, pinned here so a change to it shows.) */
     c.tap();
     c.sent.length = 0;
-    await H.W.cardWrite(c, { owner: true, pin: '0000' }).then(() => null, () => null);
-    ok(!insOf(c.sent).includes('40'), '12 an owner’s write with a stale PIN on a card of 2.3 sends no PIN', insOf(c.sent).join(' '));
+    const was = { bal: c.balance(), tries: c.state.tries, owed: H.W.cardOwed().filter((x) => x.card === c.key).length };
+    const stale = await H.W.cardWrite(c, { owner: true, pin: '0000' }).then((r) => ({ went: r }), (e) => ({ card: e && e.card, message: e && e.message }));
+    const now = { bal: c.balance(), tries: c.state.tries, owed: H.W.cardOwed().filter((x) => x.card === c.key).length };
+    const verifies = insOf(c.sent).filter((x) => x === '40').length;
+    if (CARD_V === '2.3') {
+      ok(verifies === 0, '12 an owner’s write with a stale PIN on a card of 2.3 sends no PIN', insOf(c.sent).join(' '));
+    } else {
+      ok(!stale.went && stale.card === 'wrong-pin' && verifies === 1,
+         '12 an owner’s write with a stale PIN on a card of ' + CARD_V + ': the PIN is shown once and the card refuses it', JSON.stringify(stale) + ' ' + insOf(c.sent).join(' '));
+      ok(now.bal === was.bal && now.owed === was.owed, '12 and nothing is written: the balance and what this phone holds for the card as they were', JSON.stringify({ was, now }));
+      ok(was.tries === 3 && now.tries === 2 && /2 tries left/.test(String(stale.message)),
+         '12 and it costs the card exactly one PIN try, which the phone says (a PIN it holds is shown, stale or not: the card counts it)', JSON.stringify([was.tries, now.tries, stale.message]));
+    }
   }
 
   console.log(failed ? '\n' + failed + ' failed' : '\nall flashcard-setup-holds checks pass');

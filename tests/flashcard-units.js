@@ -54,7 +54,7 @@
  * Every page ends with its books per unit off by 0. */
 const fs = require('fs');
 const path = require('path');
-const { funded, page, newCard, settle, why, renewTaps, OTHER_WORDS, MINT, MINT2, CARD_V_HEX } = require('./flashcard-kit');
+const { funded, page, newCard, settle, why, renewTaps, OTHER_WORDS, MINT, MINT2, CARD_V_HEX, CARD_V } = require('./flashcard-kit');
 // (a first load cut eight deep and written in one tap, as before 2026-11-06: this suite's drawers are such a load's; flashcard-tap-time.js holds the defaults)
 require('./flashcard-kit').deepFirstLoads(8);
 require('./flashcard-kit').uncappedTaps();
@@ -963,7 +963,7 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(!cardUp(a) && speed(a) && speed(a).chosen === '$10' && speed(a).alt === 'SKIP', name + ': NEXT opens MAX PER SECOND, in dollars, at $10 a second, SKIP under NEXT', JSON.stringify(speed(a)));
       speed(a).other();
       a.setState({ amount: '10.00' });
-      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take 13 seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure (the tap’s own work, then the wait past the limit)', a.fcSuAmountLine());
+      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take ' + (CARD_V === '3.1' ? 4 : 13) + ' seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure (the tap’s own work, then the wait past the limit)', a.fcSuAmountLine());
       c.tap();
       a.fcAmountNext();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));

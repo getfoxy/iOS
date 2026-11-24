@@ -130,6 +130,34 @@ const infoHex = (v) => v + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03'
     ok(c3.slice(c3.indexOf('b041')).indexOf('b040') > 0, 'a 3.0 card is sent VERIFY_PIN after its first PIN, as before');
   });
 
+  /* D236: a card that had a PIN, reset by it in an earlier tap and cut off before a new PIN, is PIN-less when the next tap begins; it is
+   * still held for every asking of the claim (the persistent hadPin), where a card new from its maker claims at the first. */
+  await section('a 3.1 card reset by its PIN in an earlier tap keeps the full claim (D236)', async () => {
+    const H = await funded({}, 0);
+    const G = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const card = makeCard({ window: H.window, version: '3.1' });
+    await H.W.cardSetUpFor(card, { pin: '4321', tapLimit: 500, noPin: 60 });
+    ok(card.state.hadPin === true && !card.state.owner, '(set up for a holder under a PIN, with no owner)');
+    card.tap();
+    card.leaveBefore('41', 1);
+    await G.W.cardClaim(card, { pin: '4321' }).then(() => null, () => null);
+    ok(card.sent.some((a) => /^b05100ad/.test(a)) && card.state.pinState === 0 && !card.state.owner && card.state.hadPin === true,
+       'CONNECT TO PHONE cut off after the reset and before its new PIN: no PIN, no owner, and the card remembers it had one',
+       JSON.stringify([card.state.pinState, !!card.state.owner, card.state.hadPin]));
+    card.tap();
+    const from = card.sent.length;
+    const done = await G.W.cardSetUp(card, { pin: '1111', recoverable: true }).then(() => true, (e) => e);
+    const claims = card.sent.slice(from).filter((a) => /^b0430000/.test(a)).length;
+    ok(done === true && !!card.state.owner && claims === 4,
+       'set up again in a later tap, PIN-less when it began: its claim is held for all four askings, not one', (done === true ? '' : String(done && done.message) + ' ') + claims + ' SET_OWNER');
+    // and a card new from its maker still claims at its first asking
+    const fresh = makeCard({ window: H.window, version: '3.1' });
+    const f0 = fresh.sent.length;
+    await H.W.cardSetUp(fresh, { pin: '1234', recoverable: true });
+    const freshClaims = fresh.sent.slice(f0).filter((a) => /^b0430000/.test(a)).length;
+    ok(!!fresh.state.owner && freshClaims === 1, 'a card new from its maker, its own SET_PIN in the same tap, still claims at the first asking', freshClaims + ' SET_OWNER');
+  });
+
   console.log('\n' + (failed ? failed + ' flashcard-wait-31 check(s) failed' : 'all flashcard-wait-31 checks pass'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
