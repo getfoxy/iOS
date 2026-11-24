@@ -48,6 +48,19 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(onLink.contains("} else {"), "retry only off a link: \(onLink)")
     }
 
+    /// External audit 2026-11-23 (TAP-H1): the price card is a person deciding before any payment. Only one heard after the
+    /// payment went starts the person clock and the once-only guard; one before it only says so to the page.
+    func testAPersonDecidingBeforeThePaymentDoesNotStartThePersonClock() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        guard let at = src.range(of: "            case .asking:\n") else { return XCTFail("the payer's .asking") }
+        let asking = String(src[at.upperBound...].prefix(2000))
+        guard let early = asking.range(of: "guard paymentSent else {"),
+              let once = asking.range(of: "guard !waitingOnPerson else {") else { return XCTFail(asking) }
+        XCTAssertLessThan(early.lowerBound, once.lowerBound)
+        let before = String(asking[early.upperBound..<once.lowerBound])
+        XCTAssertTrue(before.contains("onStage(.asking)") && before.contains("break"), before)
+    }
+
     /// `sealResult`'s stale path touches the clock and the answer only when the clock is that stale session's own.
     func testAStaleAnswerLeavesTheCurrentSessionsClockAlone() throws {
         let src = try source("Foxy/Bluetooth/TapLink.swift")
