@@ -1370,11 +1370,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         pasteHost?.removeFromSuperview()
         pasteHost = nil
         closeNameField(tellPage: false)
-        // and no seed kept for its secrets, and no typed words (SeedVault drops them), and no owner key noted for a card
+        // and no seed kept for its secrets, and no typed words (SeedVault drops them)
         SeedVault.forgetNativeSeed()
-        forgetCardOwnerKeys()
         // and no seed screen of Foxy's left for a page that is not there
         SeedScreens.closeAll()
+        // and no owner key noted for a card (red team 2026-11-24)
+        forgetCardOwnerKeys()
         // and a paste check of the gone page's that answers after this places no control over the next page (external audit 2026-11-23)
         pasteGen += 1
         pasteAgain.drop()

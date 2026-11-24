@@ -210,7 +210,7 @@ final class CardClaimPegTests: XCTestCase {
         let branch = String(src[auth.lowerBound..<next.lowerBound])
         XCTAssertTrue(branch.contains("let nonce = cardSeen.authNonce") && branch.contains("cardSeen.authNonce = nil"), "the tap's nonce, used once")
         guard let claim = src.range(of: "        case 0x43 where c[2] == 0x00:"), let end = src[claim.upperBound...].range(of: "\n        case ") else { return XCTFail("no claim branch") }
-        XCTAssertTrue(String(src[claim.lowerBound..<end.lowerBound]).contains("CardOwner.pegsAtClaim(seen: cardSeen, pegs: CardPegs.kept(), proved: cardSeen.proved)"))
+        XCTAssertTrue(String(src[claim.lowerBound..<end.lowerBound]).contains("CardOwner.pegsAtClaim(seen: cardSeen, pegs: pegs, proved: cardSeen.proved)"))
         XCTAssertTrue(bridge.contains("\"cardAuthNonce\": FoxyBridge.handleCardAuthNonce,"))
         guard let ask = card.range(of: "    func handleCardAuthNonce("), let stop = card[ask.upperBound...].range(of: "\n    }\n") else { return XCTFail("no handleCardAuthNonce") }
         let handler = String(card[ask.lowerBound..<stop.upperBound])
@@ -372,7 +372,9 @@ final class CardClaimPegTests: XCTestCase {
         XCTAssertTrue(holding.contains("guard let list = stored() else { return false }"), holding)
         for f in ["func adoptFigures(_ key: [UInt8]) {", "func adoptRate(_ key: [UInt8]) {"] {
             let body = src.range(of: f).map { String(src[$0.lowerBound...].prefix(500)) } ?? ""
-            XCTAssertTrue(body.contains("guard let pegs = CardPegs.stored() else { return }"), body)
+            XCTAssertTrue(body.contains("guard let pegs = CardPegs.stored() else { return }")
+                          || body.contains("guard let pegs = CardPegs.stored(), let lifts = CardLifts.stored() else { return }"), body)
+            XCTAssertFalse(body.contains("CardLifts.kept()"), body)
             XCTAssertFalse(body.contains("CardPegs.kept()"), body)
         }
     }
