@@ -102,6 +102,31 @@ enum DeliveryRules {
 
     static func hasDuplicateKey(_ text: String) -> Bool { hasDuplicateKey(Data(text.utf8)) }
 
+    /// Whether a JSON text has a space, tab, return or line feed outside its strings (red team 2026-11-24, iOS round 2 INFO and
+    /// Android review INFO 3). Such whitespace carries no value, so in a Nostr body, which goes out as the page wrote it, it was
+    /// a channel of its own within the size cap. `JSON.stringify` never writes any, so a body that has some is refused. A
+    /// string never closed counts as whitespace found, so the text is refused either way.
+    static func hasWhitespaceBetweenTokens(_ data: Data) -> Bool {
+        let b = [UInt8](data)
+        var i = 0
+        while i < b.count {
+            switch b[i] {
+            case 0x20, 0x09, 0x0A, 0x0D: return true
+            case UInt8(ascii: "\""):
+                var j = i + 1
+                while j < b.count, b[j] != UInt8(ascii: "\"") {
+                    if b[j] == UInt8(ascii: "\\") { j += 1 }
+                    j += 1
+                }
+                guard j < b.count else { return true }
+                i = j
+            default: break
+            }
+            i += 1
+        }
+        return false
+    }
+
     /// A payment's own fields, each held to its shape and size (outside audit 2026-11-23, B3-H11): `mint` an https address
     /// or an http one at an onion, `unit` a short word, `id` a request's id, `from` a payer's tag, `memo` a short text,
     /// `changeTo` a point, `overpaid` a yes. `strict` refuses a key that is none of a payment's (a Nostr body is sent as the
@@ -332,16 +357,18 @@ enum DeliveryRules {
     /// The Nostr body that goes on the wire, or nil when `nostrProblem` names one (red team 2026-11-24 RT-X1a): the page's own text,
     /// byte for byte, once it names no key twice and holds the shape. Not written again: a Drop Off ID batch is signed over its own
     /// text in the page's key order (08k-card-dropoff.js `doBatchDigest`), which JSONSerialization cannot keep (review of
-    /// b31/rt2-ios-native, HIGH 1). With no key named twice every reader reads the values that were checked; spaces and spellings
-    /// carry no value.
+    /// b31/rt2-ios-native, HIGH 1). With no key named twice every reader reads the values that were checked; escapes carry no
+    /// value, and whitespace between tokens, which carries none either, is refused (`hasWhitespaceBetweenTokens`).
     static func nostrBody(_ body: String) -> String? {
         nostrProblem(body) == nil ? body : nil
     }
 
-    /// Whether a body names no key twice and is one of the page's messages, each key held to its shape.
+    /// Whether a body names no key twice, has no whitespace between its tokens, and is one of the page's messages, each key held
+    /// to its shape.
     static func nostrBodyShaped(_ body: String) -> Bool {
         let data = Data(body.utf8)
-        guard !hasDuplicateKey(data), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        guard !hasDuplicateKey(data), !hasWhitespaceBetweenTokens(data),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
         if let type = object["type"] {
             guard let name = type as? String, let kind = nostrKinds[name] else { return false }
             return kind.holds(object)

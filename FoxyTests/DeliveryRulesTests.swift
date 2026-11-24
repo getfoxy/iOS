@@ -494,12 +494,37 @@ final class DeliveryRulesTests: XCTestCase {
             }
         }
         XCTAssertGreaterThan(batches, 0, "the suites' corpus holds Drop Off ID batches")
-        // spaces and escapes stay as the page wrote them; a body that is not a message goes nowhere
+        // escapes and spaces inside strings stay as the page wrote them; a body that is not a message goes nowhere
         let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
-        let spaced = "{ \"v\" : \"2\",\n \"type\":\"foxy-cashu-id\", \"token\":\"\(token)\", \"note\":\"\\u0041 b\\/c\", \"pad\":\"00\" }"
-        XCTAssertEqual(DeliveryRules.nostrBody(spaced), spaced)
+        let escaped = "{\"v\":\"2\",\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"note\":\"\\u0041 b\\/c \\\" { x\",\"pad\":\"00\"}"
+        XCTAssertEqual(DeliveryRules.nostrBody(escaped), escaped)
         XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"nope"}"#))
         XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","type":"foxy-cashu-id"}"#))
+    }
+
+    /// Red team 2026-11-24 (iOS round 2 INFO, Android review INFO 3): whitespace outside a string carries no value, so it was a
+    /// channel of its own within the 32 KiB, a mark readable by anyone who sees the body. `JSON.stringify` never writes any, so
+    /// a body with a space, tab, return or line feed between its tokens is refused; inside a string (escaped or not) it stays.
+    func testANostrBodyWithWhitespaceBetweenItsTokensIsRefused() throws {
+        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
+        let tight = #"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","note":"a b\tc \" }","pad":"00"}"#
+        XCTAssertNotNil(DeliveryRules.nostrBody(tight), "no whitespace between tokens: sent")
+        for (spaced, why) in [
+            (#"{ "v":"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space after {"),
+            (#"{"v" :"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space before :"),
+            (#"{"v":"2", "type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space after ,"),
+            ("{\"v\":\"2\",\n\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"pad\":\"00\"}", "a line feed"),
+            ("{\"v\":\"2\",\t\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"pad\":\"00\"}", "a tab"),
+            ("{\"v\":\"2\",\r\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"pad\":\"00\"}", "a return"),
+            (#"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"} "#, "a space at the end"),
+            (#" {"v":"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space at the start"),
+        ] {
+            XCTAssertNil(DeliveryRules.nostrBody(spaced), why)
+            XCTAssertNotNil(DeliveryRules.nostrProblem(spaced), why)
+        }
+        XCTAssertFalse(DeliveryRules.hasWhitespaceBetweenTokens(Data(tight.utf8)))
+        XCTAssertTrue(DeliveryRules.hasWhitespaceBetweenTokens(Data(#"{"a":[1, 2]}"#.utf8)))
+        XCTAssertFalse(DeliveryRules.hasWhitespaceBetweenTokens(Data(#"{"a":"x\\","b":" "}"#.utf8)), "an escaped backslash ends no string early")
     }
 
     /// The keys of a batch, in its text's order, less `sig`: what `doBatchDigest`'s JSON.stringify(copy) walks.
