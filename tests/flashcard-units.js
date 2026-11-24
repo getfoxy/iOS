@@ -100,7 +100,13 @@ async function world(o) {
   const card = newCard(H, undefined, Object.assign({}, opts.card || {}));
   const setUp = Object.assign({ pin: '1234', unit: opts.unit || 'sat', price: PRICE }, opts.limits === false ? {} : { tapLimit: 10000, tapUsd: 10, noPin: 2000, noPinUsd: 2 });
   if (setUp.unit === 'usd' && opts.limits !== false) Object.assign(setUp, { tapLimit: 1000, tapUsd: 0, noPin: 200, noPinUsd: 0 });
-  await H.W.cardSetUp(card, setUp);
+  /* `opts.session`: through the phone's own card session, as the app sets a card up (flashcard-kit.js), so the phone's model of the
+   * keeper's rule (`phone.gate`) pegs the set-up's figures at the claim, over its nonce for the card's AUTH (B3-H7). Without it the phone
+   * never saw the set-up: the figures that are off (0) are nobody's, and a routine re-peg asks (CardOwner.figuresAdopted, AND-H10). */
+  if (opts.session) {
+    H.nfc = card;
+    await H.W.cardSession('Hold the card.', (link) => H.W.cardSetUp(link, setUp));
+  } else await H.W.cardSetUp(card, setUp);
   return { H, R, card };
 }
 const add = (H, card, amount, unit, o) => { card.tap(); return H.W.cardAdd(card, Object.assign({ amount, unit, pin: '1234', price: PRICE }, o || {})); };
@@ -479,7 +485,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
 
   /* ---- 14: the screens ---------------------------------------------------------------------------------------------- */
   if (want(14)) {
-    const { H, R, card } = await world({});
+    // (set up through the phone's session, as the app sets a card up: the owner's reads below re-peg the figures the set-up pegged)
+    const { H, R, card } = await world({ session: true });
     await add(H, card, 3000, 'sat');
     await add(H, card, 500, 'usd');
     H.nfc = card;

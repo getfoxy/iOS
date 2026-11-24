@@ -70,11 +70,18 @@ const ownChange = (card) => count(card, '26');
  * is given up (P1 = 3), which is not one */
 const paying = (card) => card.sent.filter((a) => a.slice(0, 4) === 'b022' && a.slice(4, 6) !== '03').length;
 
-async function world(feePpk, sats, make) {
+/* `o.session`: the set-up through the phone's own card session, as the app makes it (flashcard-kit.js): the phone's model of the keeper's
+ * rule (`phone.gate`) sees the claim, over the phone's nonce for the card's AUTH, and pegs the set-up's figures there (B3-H7). A card set
+ * up with no session is one the phone never saw set up: none of its figures that are off (0) is the keeper's, so a routine re-peg of it
+ * asks (CardOwner.figuresAdopted, AND-H10). */
+async function world(feePpk, sats, make, o) {
   const H = await funded({ feePpk }, sats || 9000);
   const R = await funded({ feePpk, sharedMint: H.mint, words: OTHER_WORDS }, 0);
   const card = (make || card4)(H);
-  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  if (o && o.session) {
+    H.nfc = card;
+    await H.W.cardSession('Hold the card.', (link) => H.W.cardSetUp(link, { pin: '1234', recoverable: true }));
+  } else await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   return { H, R, card };
 }
@@ -656,7 +663,8 @@ async function world(feePpk, sats, make) {
 
   /* ---- 16: the limit on the screens: set in dollars, waited for at a till, read in dollars ---- */
   await section(async () => {
-    const V = await world(0, 9000);
+    // (set up through the phone's session, as the app sets a card up: the set-up's figures are the keeper's, pegged at the claim)
+    const V = await world(0, 9000, null, { session: true });
     V.card.tap();
     await V.H.W.cardAdd(V.card, { sats: 3000, pin: '1234' });
     const holder = appOn(V.H);
