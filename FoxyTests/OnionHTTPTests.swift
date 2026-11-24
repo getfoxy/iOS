@@ -417,9 +417,18 @@ final class OnionAnswerParsingTests: XCTestCase {
         }
     }
 
+    /* RFC 9112 4: status-line = HTTP-version SP status-code SP [ reason-phrase ]. The reason may be empty, and a
+     * server that leaves out the space before an empty one is still read (some do). One space between the parts and
+     * no more: no server Foxy asks sends two (OnionInbox, mempool.space and blockstream.info all send
+     * "HTTP/1.1 NNN Reason"), and a line read past its extra spaces is a line read more loosely than it was written
+     * (red team TAP-M9). */
     func testAReasonPhraseIsNotNeeded() {
-        XCTAssertEqual(answer("HTTP/1.1 204\r\n\r\n")?.status, 204)
-        XCTAssertEqual(answer("HTTP/1.1  200  OK  \r\n\r\n")?.status, 200, "extra spaces are skipped")
+        XCTAssertEqual(answer("HTTP/1.1 204\r\n\r\n")?.status, 204, "no space and no reason")
+        XCTAssertEqual(answer("HTTP/1.1 204 \r\n\r\n")?.status, 204, "the space and an empty reason, as RFC 9112 writes it")
+        XCTAssertEqual(answer("HTTP/1.1 200 Anything at all, spaces too\r\n\r\n")?.status, 200, "the reason is not read")
+        for loose in ["HTTP/1.1  200 OK", "HTTP/1.1  200  OK  ", " HTTP/1.1 200 OK", "HTTP/1.1\t200 OK"] {
+            XCTAssertNil(answer(loose + "\r\n\r\n"), "extra or other spaces: \(loose.debugDescription)")
+        }
     }
 
     func testAnAnswerNeedsItsBlankLine() {
@@ -430,18 +439,25 @@ final class OnionAnswerParsingTests: XCTestCase {
         XCTAssertNil(answer("HTTP/1.1 200 OK\n\n"), "bare newlines do not end a head")
     }
 
-    /* The body is everything after the blank line, and the headers are not read
-     * at all: the caller (OnionPost.collect) only parses once the connection has
-     * closed, which is the framing an answer carrying `Connection: close` has.
-     * So a Content-Length that disagrees with what arrived changes nothing - the
-     * bytes on the wire are the answer. */
-    func testTheBodyIsEverythingAfterTheBlankLineWhateverTheHeadersSay() {
-        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nshort")?.body, "short")
-        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nlonger than that")?.body,
-                       "longer than that")
+    /* The body is what follows the first blank line, as long as its Content-Length says: a body shorter than that is
+     * a connection that closed half way, not what the other side said, and bytes past it are not part of this answer
+     * (RFC 9112 6.3, 8; red team TAP-M9, TAP-L5). Every answer Foxy reads declares its length: OnionInbox.respond
+     * always does, and so do mempool.space and blockstream.info, for a 200 and a 400 alike (asked 2026-11-23 over
+     * HTTP/1.1 with Connection: close). With none declared, what came before the close is the body. */
+    func testTheBodyIsWhatFollowsTheBlankLineToItsContentLength() {
+        XCTAssertNil(answer("HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\nshort"), "cut short is no answer")
+        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\nlonger than that")?.body, "l",
+                       "read to the length declared")
+        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nshort")?.body, "short")
+        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")?.body, "")
+        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nCONTENT-LENGTH:  3 \r\n\r\nabc")?.body, "abc",
+                       "the name in any case, the value between spaces")
+        XCTAssertNil(answer("HTTP/1.1 200 OK\r\nContent-Length: 2x\r\n\r\nok"), "a length that is not figures")
+        XCTAssertNil(answer("HTTP/1.1 200 OK\r\nContent-Length:\r\n\r\nok"), "an empty length")
         XCTAssertEqual(answer("HTTP/1.1 200 OK\r\n\r\n")?.body, "", "no headers and no body")
         XCTAssertEqual(answer("HTTP/1.1 200 OK\r\n\r\na\r\n\r\nb")?.body, "a\r\n\r\nb",
                        "only the first blank line ends the head")
+        XCTAssertEqual(answer("HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\na\r\n\r\nb")?.body, "a\r\n\r\nb")
     }
 
     func testAnswersOfAnySizeUpToTheCallersCap() {
@@ -632,7 +648,7 @@ final class OnionHTTPFuzzTests: XCTestCase {
         XCTAssertGreaterThan(waits, 0)
     }
 
-    func testTheAnswerParserSurvivesTheSameTreatment() {
+    func testTheAnswerParserSurvivesTheSameTreatment() throws {
         var rng = Pocket(seed: 0x414E5357_45520001)
         let base = Array(Data("HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\n{\"paid\":true}".utf8))
         var answers = 0
@@ -641,11 +657,27 @@ final class OnionHTTPFuzzTests: XCTestCase {
             guard let (status, body) = HTTPAnswer.parse(data) else { continue }
             answers += 1
             XCTAssertTrue((100...599).contains(status), "round \(round) gave status \(status)")
-            /* The body is whatever followed the first blank line, read with
-             * U+FFFD in place of any byte that was not UTF-8 - so it can come
-             * out longer in bytes than what arrived, and is compared as text. */
+            // and the line said so, one space apart: "HTTP/1.x NNN", then the end of the line or a space
+            let line = Array(data.prefix(13))
+            XCTAssertEqual(Array(line.prefix(7)), Array("HTTP/1.".utf8), "round \(round)")
+            XCTAssertEqual(String(decoding: line[8..<12], as: UTF8.self), " \(status)", "round \(round)")
+            XCTAssertTrue(line[12] == 0x20 || line[12] == 0x0D, "round \(round)")
+            /* The body is what followed the first blank line, cut to the
+             * Content-Length when the head declares one (the first such line),
+             * read with U+FFFD in place of any byte that was not UTF-8 - so it
+             * can come out longer in bytes than what arrived, and is compared
+             * as text. */
             let blank = data.range(of: Data("\r\n\r\n".utf8))!
-            XCTAssertEqual(body, String(decoding: data[blank.upperBound...], as: UTF8.self), "round \(round)")
+            var rest = data[blank.upperBound...]
+            let head = String(decoding: data[data.startIndex..<blank.lowerBound], as: UTF8.self)
+            if let line = head.components(separatedBy: "\r\n").dropFirst()
+                .first(where: { String($0.prefix(15)).lowercased() == "content-length:" }) {
+                let value = line.dropFirst(15).trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+                let length = try XCTUnwrap(Int(value), "round \(round) read a length that is not one")
+                XCTAssertGreaterThanOrEqual(rest.count, length, "round \(round) read a body cut short")
+                rest = rest.prefix(length)
+            }
+            XCTAssertEqual(body, String(decoding: rest, as: UTF8.self), "round \(round)")
             XCTAssertEqual(HTTPAnswer.parse(Fixture.slice(data, offset: 1 + round % 89))?.status, status,
                            "round \(round) read differently out of a slice")
         }
