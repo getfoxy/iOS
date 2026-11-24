@@ -176,7 +176,8 @@
           var file = cardsOnFile()[k];
           var list = doGrants().filter(function (g) { return g.card === k; });
           var done = function () { var n = load(DO_COPY_DUE, {}); if (n && Number(n[k]) === Number(m[k])) { delete n[k]; save(DO_COPY_DUE, n); } };
-          if (!file || !CD_HEX33.test(String(file.refundKey || ''))) { done(); return null; }
+          // (nor without the refund key's index, which the reader needs and the phone's rule asks: not sent, and not due again)
+          if (!file || !CD_HEX33.test(String(file.refundKey || '')) || !(Number.isInteger(file.refundIndex) && file.refundIndex >= 0)) { done(); return null; }
           var body = JSON.stringify({ v: 1, type: DO_COPY_TYPE, card: k, refundKey: file.refundKey, index: Number(file.refundIndex), ownerC: Number(file.ownerC) || 0,
                                       at: Date.now(), grants: list.map(function (g) { return { id: g.id, j: g.j, gen: g.gen, name: g.name || '', state: g.state, seq: Number(g.seq) || 0,
                                         lastWeek: Number(g.lastWeek) || 0, deletedAt: Number(g.deletedAt) || 0, at: Number(g.at) || 0 }; }) });

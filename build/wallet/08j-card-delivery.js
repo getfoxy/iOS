@@ -910,6 +910,13 @@
       return due.reduce(function (chain, r) {
         return chain.then(function () {
           var file = cardsOnFile()[r.card] || {};
+          /* (no copy without the refund key's index: the reader refuses one, `cdCopyOne`, and so does the phone, DeliveryRules.swift; nor
+           * tried again. Never marked copied either: a copy never made is not money held safe, 08k-card-dropoff.js `doAckAll`) */
+          if (!(Number.isInteger(file.refundIndex) && file.refundIndex >= 0)) {
+            cdAmend(r.id, { copyAt: 0 });
+            console.warn('[foxy] card: no copy to the recovery key for a send: the card has no refund index on file');
+            return null;
+          }
           var body = JSON.stringify({ v: 1, type: CD_COPY_TYPE, id: r.id, card: r.card, refundKey: file.refundKey, index: Number(file.refundIndex),
                                       ownerC: Number(file.ownerC) || 0, mint: r.mint, unit: r.unit, amount: r.amount, D: Number(r.D), at: r.at,
                                       token: r.token, from: r.from || '', incoming: !!r.incoming, kept: r.state === 'kept',
