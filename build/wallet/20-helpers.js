@@ -481,6 +481,28 @@
       var kept = {};
       Object.keys(keep).forEach(function (h) { kept[h] = true; });
       if (last && last.hash) kept[last.hash] = true;
+      /* And a payment taken with no route and not yet swapped in (`unclaimed`): its row is finished when it is, and the
+       * books count it as arriving by that row. Gone, the books were off by it (red team 2026-11-22, POS-M8). So is a sale
+       * whose tip is still to be sent: the tip's job marks that row when it is sent or given up. */
+      try {
+        var waiting = unclaimed() || {};
+        Object.keys(waiting).forEach(function (id) {
+          kept['req-' + id] = true;
+          if (waiting[id] && typeof waiting[id].hash === 'string' && waiting[id].hash) kept[waiting[id].hash] = true;
+        });
+      } catch (eU) {}
+      try {
+        (load(K.tillTipJobs, []) || []).forEach(function (j) { if (j && j.state === 'due' && j.sale) kept[String(j.sale)] = true; });
+      } catch (eJ) {}
+      /* And the entries an unpaid share of the bill being collected is ticked by: its invoice's, or the card payment's
+       * noted on it (`splitNoteCard`). The reconcile ticks a share by its settled entry, and with the entry folded into
+       * the opening row a share already paid stayed owed for good (red team 2026-11-22, SPL-M3). */
+      var bill = load(K.split, null);
+      ((bill && Array.isArray(bill.rows)) ? bill.rows : []).forEach(function (r) {
+        if (!r || r.paid) return;
+        if (r.hash) kept[r.hash] = true;
+        if (r.card) kept[r.card] = true;
+      });
       var rows = (load(K.log, []) || []).filter(function (e) { return e && e.hash && kept[e.hash]; });
       /* What is left beside them is one row per mint and unit: the balance carried forward. The history screen audits
        * the balance back to nothing (`histAudit`), and a list that starts after the money arrived would say DOES NOT ADD
@@ -759,7 +781,8 @@
           if (!r) return;
           if (lc(r.bolt11) && lc(r.bolt11) === plain.toLowerCase()) { hit(r); return; }
           if (!ph) return;
-          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph)) hit(r);
+          // (and a till keeper's row of a sale its cashier says this invoice paid, `saleHash`: POS-M10)
+          if (lc(r.payHash) === ph || billHash(r) === ph || (lc(r.preimage) && hashed(lc(r.preimage)) === ph) || lc(r.saleHash) === ph) hit(r);
         });
         return out;
       }
@@ -769,9 +792,9 @@
         var ofHex = hashed(hex);
         rows.forEach(function (r) {
           if (!r) return;
-          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage);
+          var pay = lc(r.payHash), bill = billHash(r), pre = lc(r.preimage), sale = lc(r.saleHash);
           var m = tags[r.hash] || {};
-          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex))
+          if ((pay && (pay === hex || pay === ofHex)) || (bill && (bill === hex || bill === ofHex)) || (sale && (sale === hex || sale === ofHex))
               || (pre && (pre === hex || hashed(pre) === hex)) || lc(m.txid).replace(/:\d+$/, '') === hex || lc(r.hash) === hex) hit(r);
         });
         return out;
@@ -1059,6 +1082,10 @@
               return '';
             }
             n = tillPriced.sats;
+            /* Its tip, typed in dollars as the sale was (`o.tillTipCents`): the same part of the sats asked. It was
+             * dropped, and the whole tip stayed with the keeper (red team 2026-11-22, POS-H9). */
+            var tipCents = Math.round(Number(o.tillTipCents) || 0);
+            if (tipCents > 0 && !(Number(o.tillTip) > 0)) o = Object.assign({}, o, { tillTip: Math.floor(n * Math.min(tipCents, Number(o.usd)) / Number(o.usd)) });
           }
           /* Locked to a key of this request's own, the code's key moved by a nonce (08d-till.js `tillSaleKey`), never to
            * the code's key itself: a payment to it is good at this request alone, on this till alone. */
@@ -2554,6 +2581,12 @@
       /* A lock Foxy cannot make exactly is refused, before anything (`decodeRequest` `lockRefused`, red team FSV-H1). */
       if (req && req.lockRefused) return Promise.reject(new Error(String(req.lockRefused)));
       var want = Math.round(Number(reqUnit === 'sat' ? (req.sats != null ? req.sats : req.amount) : req.amount) || 0);
+      /* The name this payment's change key is kept under: the request's id and a fresh nonce of this phone's own. It was
+       * the request's id alone, so every payment to a request id (a shop that shows the same one to everybody, or pays
+       * of one request again) asked for change to the one key, which tied those payments together; and the rows were
+       * never dropped (red team 2026-11-22, TAP-M6). The key is still from the seed's lock keys, so a restore finds what
+       * is locked to it (`walkForLock`). */
+      var changeRef = (req && req.id) ? String(req.id) + '.' + changeNonce() : '';
       /* Whether the lock the request asked for can be made is decided by the
        * route, once, a few lines down. A route two seconds off is waited for
        * rather than paid around: without it the payment goes unlocked from
@@ -2723,7 +2756,7 @@
        * to, so an amount this phone cannot make exactly is refused rather than
        * over-paid into thin air. */
       // the key this payment's change is locked to, made before the token so the token can name it
-      var changeKeyEarly = (req.viaTap && req.id) ? (changeKeyFor(req.id, reqUnit) || '') : '';
+      var changeKeyEarly = (req.viaTap && changeRef) ? (changeKeyFor(changeRef, reqUnit) || '') : '';
       /* Asked first, where the other phone says it can be (`req.asks`, from
        * its tap offer): what is about to be sent, before any of it is made.
        * A no costs nothing — no swap, no fee, no ecash another phone has
@@ -2796,7 +2829,9 @@
          * step. A phone paid with `no key to lock change to` twenty
          * minutes after the same phone had taken change back fine, because by
          * then the pool had been used up. */
-        var changeKey = (req.id && toFoxy) ? changeKeyFor(req.id, reqUnit) : '';
+        // (the refusal and its refund find the key by the same name: `afterRefusal` reads `made.changeRef`)
+        made.changeRef = changeRef;
+        var changeKey = (changeRef && toFoxy) ? changeKeyFor(changeRef, reqUnit) : '';
         if (changeKey) {
           payment.changeTo = changeKey;
         } else if (req.id && toFoxy) {
@@ -2899,6 +2934,10 @@
               : ' (not locked, exact change: the mint was not asked)') + ', delivered over '
             + over + (confirmed ? '' : ' (nobody has confirmed it)')
             + ' in ' + (Date.now() - madeAt) + ' ms, ' + (Date.now() - began) + ' ms in all');
+          /* Done, with no change owed: taken and settled, and nothing over. Its change key's row is marked done and goes a
+           * week later (TAP-M6, `dropChangeKey`), for a refund from a receiver at another mint; one with change on its way
+           * keeps it, for the change to be found by. */
+          if (confirmed && !(Number(made.over) > 0)) { try { dropChangeKey(changeRef); } catch (x) {} }
           // a copy, so the type check is not asked about a field sendToken never had
           /* `website`: delivered to a web address, whose 2xx is no promise the
            * pieces were redeemed (the app keeps and watches the token). */
@@ -3153,7 +3192,7 @@
                  * the card said DOES NOT ADD UP by the 20 (tests/crossings.js
                  * 6, by the books). */
                 var owedOn = (load(K.log, []) || []).some(function (e) {
-                  return e && e.hash === g.hash && e.changeState === 'owed' && Number(e.changeSats) > 0;
+                  return e && e.hash === g.hash && e.changeState === 'owed' && changeOfRecord(e) > 0;
                 });
                 amendTx(g.hash, amountFields(gu, took - back, Object.assign({ state: 'success', settled: true, highRisk: false, taken: true,
                                                 memo: back ? 'ecash, refused and partly returned' : 'ecash, taken after a refusal' },

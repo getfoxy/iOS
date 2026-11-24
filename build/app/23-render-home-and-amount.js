@@ -469,7 +469,8 @@
       /* Which of these it is, by name, for the shield on the money card to draw (`shieldVals`): read off the
        * same flags as the words and colours above, never worked out again. Empty where the banner made no claim. */
       torBannerState: !(secure || off || offline) ? ''
-        : offline ? (noNet ? 'noNet' : making ? 'making' : 'cannot')
+        // (offline by the person's own choice is offline, the slash, not CANNOT CONNECT's exclamation: red team 2026-11-22, POS-L3)
+        : offline ? (noNet ? 'noNet' : keptOffline ? 'kept' : making ? 'making' : 'cannot')
         : exposed ? 'exposed' : viaOrbot ? 'orbot' : viaVpn ? 'vpn' : 'secure',
     };
   }
@@ -505,7 +506,7 @@
      * down for a moment then, and the route may say it is being made; the same look, with those words. */
     const restarting = (st === 'secure' || st === 'making') && !!W && typeof W.torRestarting === 'function' && !!W.torRestarting();
     const route = blank || (rebuilding || restarting || st === 'making' ? 'securing'
-      : st === 'noNet' ? 'offline'
+      : (st === 'noNet' || st === 'kept') ? 'offline'
       : (st === 'orbot' || st === 'vpn') ? 'tunnel'
       : st);
     /* A mint switched to at once that has not answered yet (`switchTo`, the wallet's `connectPending`): over a route

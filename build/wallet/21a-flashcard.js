@@ -50,6 +50,8 @@
     /* the least work a block header must show, as `bits`, where a suite mines its headers cheaply (08b-block-headers.js `headerFloor`):
      * read only on a page made for the suites; 0 is the card's own floor */
     _headerFloorBits: 0,
+    // a test's wait before the block header's exits are asked (08b-block-headers.js `headerFetch`); null: HEADER_EXIT_AFTER_MS
+    _headerExitAfterMs: null,
     cardPick: function (w, have, want, cap, card, tapCap) { return cardPick(w, have, want, cap, card, tapCap); },
     // a token's pieces as the card would hold them, or the refusal (`misfit`): for the suites, which hold it to the card's unit
     _cardPiecesOf: function (token, card) { return cardPiecesOf(token, card); },
@@ -1055,7 +1057,8 @@
         });
         return { key: key, mint: row.mint || '', at: row.at || 0, seen: row.seen || 0, unit: unit, amount: sats, sats: unit === 'sat' ? sats : 0,
                  // `first` the soonest of its pieces' dates, when the first of it can be taken back (`due` from then)
-                 date: last, first: first, due: !!first && first <= now, takenBack: row.takenBack || 0,
+                 // (from a day after it, as the take-back itself waits, `cardTakeBackAfter`: RESTORE said Ready a day early, then refused, CRD-M5)
+                 date: last, first: first, due: !!first && first + cardTakeBackAfter() <= now, takenBack: row.takenBack || 0,
                  sent: sent, sentAt: sentAt, sentDue: sent > 0 && sentAt <= now,
                  /* a take-back the mint refused as already spent, kept and asked again at every RESTORE, given up or not (`unrestored`
                   * rows): the row keeps its press for it, whatever its figure says */
@@ -1080,6 +1083,8 @@
       try { w = need(); } catch (e) { return Promise.resolve(null); }
       if (canonicalMint(row.mint) !== mintOf(w) || !routeOpen()) return Promise.resolve(null);
       var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
+      // (and only about the pieces filed at it: one left at a mint the card's record moved from is not this mint's to answer, P2-H9)
+      var hereMint = mintOf(w);
       var asked = [], nonces = [];
       var unit = unitOf(row.unit) || 'sat';
       // (pieces whose proof this phone cannot rebuild are not asked about, and are said: `unknown`)
@@ -1088,6 +1093,7 @@
         Object.keys(pieces).forEach(function (nonce) {
           var x = pieces[nonce];
           if (!x || x.gone || x.spent) return;
+          if (cardPieceMint(row, x) !== hereMint) return;
           try { asked.push(cardFiledProof(w, cardKey, row, nonce, x)); nonces.push(nonce); } catch (e) { unknown += satsOf(x.amount); }
         });
         if (!asked.length) return null;
@@ -1145,8 +1151,15 @@
       if (!row || !row.refundKey || !(row.refundIndex >= 0)) return Promise.reject(cardError('unknown', 'This phone cannot take that card back: it did not set it up.'));
       var w;
       try { w = need(); } catch (e) { return Promise.reject(e); }
-      if (canonicalMint(row.mint) !== mintOf(w)) {
-        return Promise.reject(cardError('other-mint', 'That card\u2019s money is at ' + hostOf(row.mint) + '. Switch to it first.', { mint: canonicalMint(row.mint) }));
+      /* Taken back at the mint each piece is at (`cardPieceMint`): a card whose record moved to another mint can have pieces left at the
+       * old one, which are taken back there, and those at this mint here (P2-H9). Refused only where none of what is left is here. */
+      var hereMint = mintOf(w);
+      var filed = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
+      var leftAt = function (n) { var x = filed[n]; return !!(x && x.date && !x.spent && !x.givenUp) ? cardPieceMint(row, x) : ''; };
+      var anyHere = Object.keys(filed).some(function (n) { return leftAt(n) === hereMint; });
+      if (canonicalMint(row.mint) !== hereMint && !anyHere) {
+        var away = Object.keys(filed).map(leftAt).filter(function (m) { return !!m; })[0] || canonicalMint(row.mint);
+        return Promise.reject(cardError('other-mint', 'That card\u2019s money is at ' + hostOf(away) + '. Switch to it first.', { mint: away }));
       }
       if (!routeOpen()) return Promise.reject(cardError('no-route', 'There is no connection to the mint.'));
       // room for the signed pieces' row and the swap after it, before this phone's key signs anything (`cardRoom`)
@@ -1168,6 +1181,7 @@
        * back). What the mint SAYS is spent (NUT-07) is never acted on: such a piece is sent to be swapped all the same, apart from
        * the rest so that it spoils no other, and only a refusal of that swap counts (08a-flashcard.js `cardFiledRefused`). */
       var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0, dust: 0 };
+      var elsewhere = 0;
       var totals = /** @type {Object<string, number>} */ ({}), firstId = '', taken = /** @type {string[]} */ ([]);
       var CT = window.CashuTS;
       /* The take-backs of this card the mint refused as already spent before it gave their outputs back (`unrestored` rows,
@@ -1268,6 +1282,9 @@
           var x = pieces[nonce];
           if (!x || !x.date || x.spent) return;
           if (inFlight[nonce] || x.givenUp) return;
+          /* (a piece at another mint is taken back there: counted as left, so the card is not marked taken back, P2-H9; one gone from
+           * the card is not, as `later` counts none) */
+          if (cardPieceMint(row, x) !== hereMint) { if (!x.gone) elsewhere += satsOf(x.amount); return; }
           if (taken.indexOf(nonce) >= 0) return;
           if (x.date + after > now) {
             if (!x.gone) { later += satsOf(x.amount); soonest = soonest ? Math.min(soonest, x.date) : x.date; }
@@ -1300,7 +1317,8 @@
          * reads Empty) */
         var cameBack = Object.keys(totals).some(function (u) { return totals[u] > 0; });
         var kept = cardStore(CARD_TAKEN).some(function (t) { return t && t.unrestored && t.card === cardKey; });
-        if (all[cardKey] && !(later > 0) && !(open > 0) && !kept && (cameBack || !(why.spentElsewhere > 0))) { all[cardKey].takenBack = Date.now(); save(CARDS, all); }
+        if (all[cardKey] && !(later > 0) && !(elsewhere > 0) && !(open > 0) && !kept && (cameBack || !(why.spentElsewhere > 0))) { all[cardKey].takenBack = Date.now(); save(CARDS, all); }
+        if (elsewhere > 0) console.log('[foxy] card: ' + cardSaid(elsewhere, rowUnit) + ' of it is at another mint, and is taken back there');
         Object.keys(totals).forEach(function (u) {
           if (totals[u] > 0) console.log('[foxy] card: ' + cardSaid(totals[u], u) + ' taken back from a card with this phone\u2019s own key');
         });
@@ -1329,7 +1347,7 @@
             else if (states[i] !== 'SPENT' && states[i] !== 'UNSPENT') why.noAnswer += satsOf(pr.amount);
           });
           if (!live.length && !tried.length) return finish(later);
-          return nativeJson('p2pkKey', { index: row.refundIndex }, 60000).then(function (j) {
+          return p2pkKeyAt(row.refundIndex, 60000).then(function (j) {
             var key = String((j && j.privkey) || '').toLowerCase();
             if (!/^[0-9a-f]{64}$/.test(key) || String((j && j.pubkey) || '').toLowerCase() !== row.refundKey) {
               throw cardError('no-key', 'This phone\u2019s words do not give the key that card was set up with.');

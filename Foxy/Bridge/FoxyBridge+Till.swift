@@ -89,13 +89,21 @@ extension FoxyBridge {
             }
         }
 
-        /// One code's inbox ended (its key is being thrown away).
+        /// The one inbox every code shares, by its name in `open` (`handleTillInboxOpen`).
+        static let combined = "codes"
+
+        /// One code ended (its key is being thrown away). Off the one inbox's codes, so what still comes to its key is
+        /// not handed on, and its secret let go by the inbox now rather than at the next open: `open` is keyed by
+        /// `combined`, never by a code, and this looked the code up there and found nothing (red team DEP-T8.2). With no
+        /// code left, the inbox closes. Its REQs still name the key until the next open, which names it no more.
         func drop(_ id: String) {
             dispatchPrecondition(condition: .onQueue(.main))
-            // off the one inbox's codes: what still comes to its key is not handed on (the inbox closes at the next open)
+            let keys = codes.filter { $0.value == id }.map(\.key)
             codes = codes.filter { $0.value != id }
-            open.removeValue(forKey: id)?.close()
-            if pending.remove(id) != nil { finishIfDone() }
+            if let inbox = open[Self.combined] { for key in keys { inbox.forget(key) } }
+            guard codes.isEmpty, let inbox = open.removeValue(forKey: Self.combined) else { return }
+            inbox.close()
+            if pending.remove(Self.combined) != nil { finishIfDone() }
         }
 
         /// All of them ended. A call still waiting is told how many are open,
@@ -284,7 +292,7 @@ extension FoxyBridge {
                 }
                 self.tillPaymentArrived(pass, payment)
             }
-            made["codes"] = inbox
+            made[TillInboxes.combined] = inbox
         }
         // the copies read here, wiped: the inbox keeps its own
         for i in secrets.indices { NUT13.wipe(&secrets[i]) }

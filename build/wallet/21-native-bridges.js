@@ -168,9 +168,10 @@
         // their till's mark: its keeper has the money, taken as no sale (08d-till.js `TILL_KEPT_MARK`)
         var kept = why.indexOf(TILL_KEPT_MARK) === 0;
         if (kept) why = why.slice(TILL_KEPT_MARK.length);
-        var e = /** @type {any} */ (new Error(why || 'Their wallet did not take the payment.'));
+        // the till's mark said in Foxy's own words, theirs only after "They said:" (red team 2026-11-22, TAP-M12)
+        var e = /** @type {any} */ (new Error(kept ? TILL_KEPT_SAY : (why || 'Their wallet did not take the payment.')));
         e.foxyRefused = true;
-        if (kept) e.foxyKept = true;
+        if (kept) { e.foxyKept = true; if (why) e.theySaid = why; }
         throw e;
       });
     },

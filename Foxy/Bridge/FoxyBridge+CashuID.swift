@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// The Ecash ID's inbox (docs/ECASH-ID.md).
 ///
@@ -11,8 +12,9 @@ import Foundation
 ///
 /// The ID outlives every screen: that is the point of an ID somebody keeps in
 /// their contacts. What the relays are asked changes every day: one day's keys,
-/// padded to `NostrInbox.askKeys`, at one relay picked at random, so a relay sees
-/// no key one day that it saw another (THREAT-MODEL.md says what is left).
+/// padded to `NostrInbox.askKeys` with filler worked out from the seed and the day,
+/// at two relays picked at random, one after the other, so a relay sees no key one
+/// day that it saw another (THREAT-MODEL.md says what is left).
 ///
 /// Several IDs (docs/ECASH-ID.md, "Several IDs"): `cashuIdInboxOpen {ids, any}` names, for every ID of this phone's
 /// that the listen asks, its index and the oldest day it asks (`ids`, [[index, day], …], the IDs that can wait first),
@@ -78,6 +80,29 @@ extension FoxyBridge {
     static let cashuIdMostAny = 20 * NostrInbox.askKeys
     /// How long after the day's keys the ANY WALLET keys are asked for, at the least and at the most, in seconds.
     static let cashuIdLastingDelay: ClosedRange<Double> = 3...30
+    /// How many relays must each end every REQ of the day's keys, whole, before an ID is heard for the day
+    /// (`NostrInbox.relaysWanted`): a payer's wrap may sit at one relay of three, and one relay that did not hold it
+    /// answered the day as heard, never to be asked again (red team EID-S3). Two, one after the other, on one socket at a
+    /// time, as a card box's look after a restore asks.
+    static let cashuIdRelaysWanted = 2
+
+    /// The secret the filler keys are worked out from with each REQ's own secrets and its own day (`NostrInbox` `padSalt`):
+    /// ID 0's delivery secret, hashed. A REQ asked again is the same REQ, fillers and all, on any day it
+    /// is asked, so two of them laid side by side tell a relay nothing (red team EID-P3: fresh fillers each listen left
+    /// only the real keys in both; and the day it was asked on, not its own, did the same to a REQ for an earlier day asked
+    /// the next day). Nobody without the seed can work any of them out.
+    static func cashuIdPadSalt(base: [UInt8]) -> [UInt8] {
+        var data = Data("foxy-cid-pad-v2".utf8)
+        data.append(contentsOf: base)
+        defer { data.resetBytes(in: 0..<data.count) }
+        return [UInt8](SHA256.hash(data: data))
+    }
+
+    /// Whether a listen that opened is the answer "1", which marks every ID it asked heard for the day: every REQ went
+    /// with its own keys, none was cut short at a relay counted, and as many relays as were wanted ended them all.
+    static func cashuIdHeardAll(ok: Bool, everyAskAsked: Bool, cutShort: Bool, relaysEnded: Int, relaysWanted: Int) -> Bool {
+        ok && everyAskAsked && !cutShort && relaysEnded >= relaysWanted
+    }
 
     /// The page's `days`: whole numbers from 32 days before `today` to `today`,
     /// each once, newest first; today alone when it names none that are.
@@ -156,7 +181,10 @@ extension FoxyBridge {
         let ticket = UUID()
         cashuIdTicket = ticket
         Self.seedQueue.async {
-            let read = Result { () -> (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted]) in
+            /* Made straight into the HandOff: a `Result` held in a local beside it shared the secrets' buffers with it, and
+             * the main queue's wipe, run while that local still held them, wiped a copy and left the read itself (review
+             * of lows-a, M9.3). */
+            let hand = HandOff(Result { () -> (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8]) in
                 var indexes: [UInt32] = []
                 for ask in plan { for pair in ask.pairs where !indexes.contains(pair.index) { indexes.append(pair.index) } }
                 if !indexes.contains(0) { indexes.append(0) }
@@ -174,42 +202,49 @@ extension FoxyBridge {
                     }
                     return wanted
                 }
-                // the ANY WALLET codes are keys moved from ID 0's delivery key
+                // the ANY WALLET codes are keys moved from ID 0's delivery key, and the day's fillers are worked out from it
                 guard let zero = at[0] else { throw CashuID.Failure.badPoint }
+                let salt = Self.cashuIdPadSalt(base: keys[zero])
                 // (read in place: a copy of ID 0's delivery secret would be one more to wipe; `keys` is wiped above)
                 let secrets = try CashuID.anySecrets(base: keys[zero], ids: any)
                 let lasting = stride(from: 0, to: secrets.count, by: NostrInbox.askKeys).map {
                     NostrInbox.Wanted(secrets: Array(secrets[$0..<min(secrets.count, $0 + NostrInbox.askKeys)]), since: lastingSince)
                 }
-                return (days, lasting)
-            }
+                return (days, lasting, salt)
+            })
             let anyHex = any.map { NUT13.hex($0) }
-            DispatchQueue.main.async { self.listenCashuIdDays(id: id, read: read, any: anyHex, plan: plan, today: today, ticket: ticket) }
+            DispatchQueue.main.async { self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, ticket: ticket) }
         }
     }
 
     /// The day's inbox, made and opened on the main queue unless a close (or
     /// another open) came while the seed was read; then the ANY WALLET one, later, at every relay. `any`: the
     /// requests' ids, handed back to the page (`_cashuIdAnyHeard`) once every relay has ended their REQs or failed.
-    private func listenCashuIdDays(id: String, read: Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted]), Error>,
+    private func listenCashuIdDays(id: String, read hand: HandOff<Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted],
+                                                                     salt: [UInt8]), Error>>,
                                    any: [String], plan: [CashuID.ListenAsk], today: Int, ticket: UUID) {
         dispatchPrecondition(condition: .onQueue(.main))
-        var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted])
-        switch read {
-        case .failure(let error): resolve(id: id, text: nil, error: SeedActions.problem(error)); return
-        case .success(let made): wanted = made
+        var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8])
+        // taken, not copied: once the switch is over nothing but `wanted` holds the secrets, and its wipe reaches them
+        switch hand.take() {
+        case .failure(let error)?: resolve(id: id, text: nil, error: SeedActions.problem(error)); return
+        case .success(let made)?: wanted = made
+        case nil: resolve(id: id, text: "0", error: nil); return
         }
         defer {
             for i in wanted.days.indices { for j in wanted.days[i].secrets.indices { NUT13.wipe(&wanted.days[i].secrets[j]) } }
             for i in wanted.lasting.indices { for j in wanted.lasting[i].secrets.indices { NUT13.wipe(&wanted.lasting[i].secrets[j]) } }
+            NUT13.wipe(&wanted.salt)
         }
         guard cashuIdTicket == ticket else { resolve(id: id, text: "0", error: nil); return }
+        // the same fillers all day (`cashuIdPadSalt`), and two relays to end every REQ (`cashuIdRelaysWanted`)
         guard let inbox = NostrInbox(asks: wanted.days, label: "ecash id inbox", pages: Self.cashuIdPages,
-                                     mostOpen: NostrInbox.mostOpenAsks,
+                                     stablePads: true, padSalt: wanted.salt, mostOpen: NostrInbox.mostOpenAsks,
                                      onPayment: { [weak self] body in self?.cashuIdArrived(body, index: 0) }) else {
             resolve(id: id, text: nil, error: "The Ecash ID's inbox could not be made.")
             return
         }
+        inbox.relaysWanted = Self.cashuIdRelaysWanted
         inbox.onPaymentFrom = { [weak self] body, index in self?.cashuIdArrived(body, index: index) }
         /* Each ID whose REQs have all ended at the relay listening is heard for the day, and handed back as such
          * (`_cashuIdHeard`): a listen cut short keeps what it finished. A move to another relay keeps the count: a REQ the
@@ -254,7 +289,14 @@ extension FoxyBridge {
              * every ID of the listen heard and asks their days again; the IDs whose REQs all went are marked as they ended
              * (`_cashuIdHeard`), and the inbox listens on. */
             if ok, !inbox.everyAskAsked { print("[foxy] ecash id inbox: a REQ went without its keys; the page asks again") }
-            waiting?(ok && inbox.everyAskAsked ? 1 : 0)
+            /* Nor one a relay cut short (a full last page, a page in one second, wraps too large to read), nor fewer relays
+             * than wanted: "1" marks every ID of the listen heard, and a cut REQ's IDs were not (red team M9.1, EID-S3, S4). */
+            if ok, inbox.cutShort { print("[foxy] ecash id inbox: a relay cut \(inbox.cutAsks.count) REQ(s) short; the page asks those days again") }
+            if ok, inbox.relaysEnded < inbox.relaysWanted {
+                print("[foxy] ecash id inbox: \(inbox.relaysEnded) of \(inbox.relaysWanted) relays ended every REQ; the page asks again")
+            }
+            waiting?(Self.cashuIdHeardAll(ok: ok, everyAskAsked: inbox.everyAskAsked, cutShort: inbox.cutShort,
+                                          relaysEnded: inbox.relaysEnded, relaysWanted: inbox.relaysWanted) ? 1 : 0)
         }
         guard let lasting else { return }
         /* Not in the same REQ, nor on the same circuit, nor at the same moment:
@@ -285,7 +327,8 @@ extension FoxyBridge {
         let ticket = UUID()
         cashuIdCopiesTicket = ticket
         Self.seedQueue.async {
-            let secret = Result { try SeedActions.cashuIdRecoverySecret(.live) }
+            // (in a HandOff, not captured: the main queue's wipe then reaches the only copy, red team M9.3)
+            let secret = HandOff(Result { try SeedActions.cashuIdRecoverySecret(.live) })
             DispatchQueue.main.async { self.listenCashuId(.copies, id: id, secret: secret, since: since, ticket: ticket) }
         }
     }
@@ -300,12 +343,14 @@ extension FoxyBridge {
 
     /// The inbox on a key read on the seed queue, made and opened on the main
     /// queue, unless a close (or another open) came while the seed was read.
-    private func listenCashuId(_ which: CashuIdInbox, id: String, secret read: Result<[UInt8], Error>, since: Int, ticket: UUID) {
+    private func listenCashuId(_ which: CashuIdInbox, id: String, secret hand: HandOff<Result<[UInt8], Error>>, since: Int, ticket: UUID) {
         dispatchPrecondition(condition: .onQueue(.main))
         var secret: [UInt8]
-        switch read {
-        case .failure(let error): resolve(id: id, text: nil, error: SeedActions.problem(error)); return
-        case .success(let bytes): secret = bytes
+        // taken, not copied: once the switch is over nothing but `secret` holds the bytes, and its wipe reaches them
+        switch hand.take() {
+        case .failure(let error)?: resolve(id: id, text: nil, error: SeedActions.problem(error)); return
+        case .success(let bytes)?: secret = bytes
+        case nil: resolve(id: id, text: "0", error: nil); return
         }
         defer { NUT13.wipe(&secret) }
         let current = which == .delivery ? cashuIdTicket : cashuIdCopiesTicket

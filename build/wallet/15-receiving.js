@@ -231,7 +231,11 @@
        * be the pass that stops asking. */
       function again(ms) {
         if (done || halted) return;
-        timer = setTimeout(poll, ms || nextDelay());
+        var wait = ms || nextDelay();
+        /* `o.jitter`: each wait a quarter longer or shorter at random, so the invoices of one bill, made together, are
+         * not asked about in step (red team 2026-11-22, SPL-H11). */
+        if (o.jitter && !ms) wait = Math.round(wait * (0.75 + Math.random() * 0.5));
+        timer = setTimeout(poll, wait);
       }
 
       /* The screen's own callbacks, kept out of the mint's promise chain.
@@ -742,7 +746,10 @@
                * it is (`announcePayment`, NOW AT `awayAt`). Home's balance and history do not move for it, and its
                * row is filed at that mint, so nothing else would say it came. A leg of a swap between balances says
                * so (`swap`, as its row does), and the page leaves it to the swap's own screen. */
+              /* A till's invoice (`lockPub`): the keeper's money, sent on and never this phone's, which the page does not
+               * raise as a payment to it (red team 2026-11-22, POS-L1). */
               return Object.assign({ quote: entry.quote, unit: u, amount: got, sats: u === 'sat' ? got : 0 },
+                entry.lockPub ? { till: true } : {},
                 entry.swap ? { swap: String(entry.swap), kind: 'swap' } : {},
                 other ? { mint: hereQ, away: true, awayAt: hereQ, dir: 'in', hash: entry.quote } : {}, more || {});
             };
@@ -768,7 +775,12 @@
                * never while the swap it is the second leg of still has its
                * payment with the mint (`swapRun`). */
               var legHeld = !!entry.swap && load(K.melting, []).some(function (m) { return m && m.swap === entry.swap; });
-              if (expires && expires + 300 < nowS && q.state === 'UNPAID' && !legHeld) {
+              /* Nor while an unpaid share of the bill being collected is this invoice: the collecting screen still
+               * shows it and watches it, and its record holds the only key that claims it (NUT-20). Dropped, a share
+               * paid late at a lenient mint could never be collected (red team 2026-11-22, SPL-H2). The bill's end
+               * (`splitClear`, or a paid share) lets it go on the next pass. */
+              var shareHeld = splitHoldsQuote(entry.quote);
+              if (expires && expires + 300 < nowS && q.state === 'UNPAID' && !legHeld && !shareHeld) {
                 var gone = function (p) { return p.quote !== entry.quote; };
                 save(K.quotes, load(K.quotes, []).filter(gone));
                 save(K.quotesOld, load(K.quotesOld, []).filter(gone));
@@ -887,16 +899,36 @@
           dropQuoteRecord(rec0);
           return 0;
         }
-        var amount = satsOf(entry.amount) || 0;
+        /* What the mint was asked to sign: the amount it quoted where that differs from the one asked (`mintAmountOf`),
+         * as the claim itself asks (red team 2026-11-22, STR-H11). */
+        var amount = mintAmountOf(entry, satsOf(entry.amount) || 0);
         return restoreRanges(w, entry.outputs, 'the claim restore', 64).then(function (rows) {
           var theirs = rows.filter(function (r) { return r.proofs.length && sumProofs(r.proofs) === amount; });
           if (!theirs.length) {
+            /* A mint slow to answer a restore, or one answering it short, is asked again on later passes: the record is
+             * let go only after the third answer in a row that holds nothing of it. */
+            var was = issuedMisses[quoteId];
+            var nowMs = Date.now();
+            var misses = was ? was.n : 0;
+            // a clock set back restarts the wait rather than counting
+            if (was && nowMs < was.at) was.at = nowMs;
+            else if (!was || nowMs - was.at >= ISSUED_MISS_GAP_MS) {
+              misses += 1;
+              issuedMisses[quoteId] = { n: misses, at: nowMs };
+            }
+            if (misses < ISSUED_MISSES_MAX) {
+              console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
+                JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount, '— kept, asked again later');
+              return 0;
+            }
+            delete issuedMisses[quoteId];
             console.warn('[foxy] invoice', short, 'is ISSUED but its recorded outputs hold',
               JSON.stringify(rows.map(function (r) { return sumProofs(r.proofs); })), 'not', amount,
               '— dropped; a seed restore finds it');
             dropQuoteRecord(rec0);
             return 0;
           }
+          delete issuedMisses[quoteId];
           var signed = [];
           theirs.forEach(function (r) { signed = signed.concat(r.proofs); });
           return liveUnheld(w, signed).then(function (live) {
@@ -1043,7 +1075,15 @@
           : { dir: 'in', unit: unit, amount: amount, feeAmount: fee, sats: 0, feeSats: 0, settled: true, mint: here,
               state: 'success', memo: r.kind === 'reclaim' ? 'reclaimed' : 'ecash', hash: name },
           // the fingerprint the receive's record kept (`swapGuard`): its QUICK CODE, the payer's (09a-payment-words.js)
-          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {}), name);
+          r.kind === 'receive' && typeof r.fp === 'string' && r.fp ? { fp: r.fp } : {},
+          // a cashier's payment at this phone's till: the till's row, as `receiveToken` writes it (`opts.till`)
+          r.kind === 'receive' && r.till ? { till: true, who: 'cashier', memo: 'till' } : {}), name);
+        /* and what the cashier said of its sale, marked, and its tip passed on (08d-till.js `tillSaleFiled`): they were
+         * lost with a kill after the swap (red team 2026-11-22, POS-C8) */
+        if (r.kind === 'receive' && r.till) {
+          try { tillSaleFiled(r.till, name, { amount: amount }, unit, here); }
+          catch (eT) { console.warn('[foxy] till: a cashier’s payment found later could not be marked:', (eT && eT.message) || eT); }
+        }
         if (/^req-/.test(into)) {
           try { dropUnclaimed(into.slice(4)); dropLockKey(into.slice(4)); } catch (x) {}
         }
@@ -1183,8 +1223,9 @@
                       return (st && (st.state || st.State)) === 'UNSPENT';
                     });
                     if (!unspent) return;
-                    dropSwap(r.id);
+                    // the pieces back before the record goes: a refused write leaves the record, never held pieces with none (STR-H9)
                     releaseHeld(r.id, true);
+                    dropSwap(r.id);
                     console.log('[foxy] a ' + r.kind + ' swap that never answered was never made, and its pieces are unspent: back in the balance after ' + age + 's');
                   });
                 }
@@ -1196,8 +1237,8 @@
                    * unspent, it was never made; any spent or pending, or no answer, the record and the hold stay and
                    * the next asking tries the restore again. A record with no inputs to ask about goes as before. */
                   var gone = function () {
-                    dropSwap(r.id);
                     releaseHeld(r.id, true);
+                    dropSwap(r.id);
                     console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');
                   };
                   if (!(r.inputs && r.inputs.length)) {

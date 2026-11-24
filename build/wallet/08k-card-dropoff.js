@@ -31,6 +31,10 @@
   var DO_RENEW_MS = 7 * 24 * 3600 * 1000;
   var DO_BATCH = 'foxy-dropoff-batch';
   var DO_NAME_MAX = 40;
+  /* The most a copy read back may say of a grant's renewals (`seq`) and of the last week its box is in use (`lastWeek`, at most this many
+   * weeks past now, which is past where any batch reaches, `DO_DAYS`): a copy saying more is not believed (red team P2-H12). */
+  var DO_SEQ_MOST = 1000000;
+  var DO_WEEKS_AHEAD = 6;
 
   function doHash(label, hexParts) {
     var bytes = cardAscii(label);
@@ -211,9 +215,13 @@
           if (doTag(doCodeSecret(doGrantKey(c, g.j, g.gen))) !== String(g.id)) return;
           var mine = have[g.id];
           var seq = Number(g.seq) || 0;
+          // (a renewal count no grant reaches: not believed, P2-H12)
+          if (!Number.isSafeInteger(seq) || seq < 0 || seq > DO_SEQ_MOST) return;
           if (mine && (Number(mine.seq) > seq || (Number(mine.seq) === seq && (mine.state === 'deleted' || g.state !== 'deleted')))) return;
           var row = /** @type {any} */ ({ id: String(g.id), card: j.card, j: g.j, gen: g.gen, name: String(g.name || '').slice(0, DO_NAME_MAX), at: Number(g.at) || Date.now(),
-                      state: g.state, seq: seq, batchAt: mine ? Number(mine.batchAt) || 0 : 0, lastWeek: Number(g.lastWeek) || 0, restored: true });
+                      state: g.state, seq: seq, batchAt: mine ? Number(mine.batchAt) || 0 : 0,
+                      // (no later than any batch reaches from now: a copy saying later would keep the box busy for good, P2-H12)
+                      lastWeek: Math.max(0, Math.min(Number(g.lastWeek) || 0, cdWeekOf(cdNow()) + DO_WEEKS_AHEAD)), restored: true });
           if (g.state === 'active') row.held = true;
           if (g.state === 'deleted') row.deletedAt = Number(g.deletedAt) || Date.now();
           var rows = doGrants().filter(function (r) { return r.id !== row.id; });

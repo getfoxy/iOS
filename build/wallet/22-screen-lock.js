@@ -821,6 +821,9 @@
      * the PIN was not checked; { ok: false, waitMs, tries } after a miss. */
     pinAttempt: function (pin) {
       var rec = load('foxy.pin.tries', null) || { n: 0, at: 0 };
+      // a miss the store would not keep is still counted for as long as the page lives (red team 2026-11-22, P2-M3)
+      var mem = FoxyWallet._pinMissed;
+      if (mem && (Number(mem.n) || 0) > (Number(rec.n) || 0)) rec = mem;
       var n = Number(rec.n) || 0, at = Number(rec.at) || 0, now = Date.now();
       var u = window.__foxyUptime;
       var up = (u && typeof u.s === 'number' && typeof u.p === 'number')
@@ -833,6 +836,10 @@
       var waited = now < at ? 0 : now - at;
       if (up !== null && typeof rec.up === 'number' && up >= rec.up) {
         waited = Math.min(waited, (up - rec.up) * 1000);
+      } else if (up !== null && typeof rec.up === 'number') {
+        /* The phone restarted since the miss: no more than its uptime is known to have passed. A restart and a clock moved
+         * forward together no longer end the wait (red team 2026-11-22, P2-M3). */
+        waited = Math.min(waited, up * 1000);
       }
       var left = wait - waited;
       if (wait > 0 && left > 0) return { ok: false, waitMs: left, locked: true };
@@ -841,12 +848,14 @@
         return { ok: true, waitMs: 0 };
       }
       n += 1;
-      save('foxy.pin.tries', { n: n, at: now, up: up });
+      FoxyWallet._pinMissed = { n: n, at: now, up: up };
+      try { save('foxy.pin.tries', { n: n, at: now, up: up }); } catch (eSave) {}
       return { ok: false, waitMs: FoxyWallet._pinWait(n), tries: n };
     },
 
     /* Face ID, or a new PIN, is the owner: the count starts again. */
     pinTriesClear: function () {
+      FoxyWallet._pinMissed = null;
       try { FoxyStore.removeItem('foxy.pin.tries'); } catch (e) {}
     },
 

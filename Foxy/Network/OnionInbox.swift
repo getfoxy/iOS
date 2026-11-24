@@ -30,6 +30,11 @@ final class OnionInbox {
     /// nothing, is not a payer, and every place it held for the thirty seconds
     /// above was a place a payer could not have.
     private static let headPatience: TimeInterval = 5
+    /// How long a connection may take, once its head is whole, to send the body that head declared: ten seconds, and
+    /// one more for every 16 KB it says it carries (`HTTPRequestHead.bodyPatience`). A connection with a head keeps its
+    /// place against every newcomer (InboxPlaces), so thirty-two that sent a head and then dripped their bodies held
+    /// every place for the whole `readPatience` (red team TAP-M8).
+    static let bodyPatience: TimeInterval = 10
     /// How long the page may take to redeem and answer: a swap at the mint over
     /// Tor, which a bridge can make slow.
     private static let answerPatience: TimeInterval = 100
@@ -219,7 +224,16 @@ final class OnionInbox {
             var buffer = buffer
             if let data { buffer.append(data) }
             // a whole head has come, so this is a request to the right path and not a place held for nothing
-            if !self.places.hasHead(key), HTTPRequestHead.headIsWhole(buffer, path: self.path) { self.places.headIn(key) }
+            if !self.places.hasHead(key), HTTPRequestHead.headIsWhole(buffer, path: self.path) {
+                self.places.headIn(key)
+                // and from now its body has `bodyPatience` to come whole, or the place goes
+                let patience = HTTPRequestHead.bodyPatience(buffer, base: Self.bodyPatience, largestBody: Self.largestPayment)
+                self.queue.asyncAfter(deadline: .now() + patience) { [weak self] in
+                    guard let self, self.connections[key] != nil, conn.state != .cancelled, !self.answering.contains(key) else { return }
+                    print("[foxy] onion inbox: a request's body did not come in time; its place is given back")
+                    conn.cancel()
+                }
+            }
             switch HTTPRequestHead.parse(buffer, path: self.path, largestHead: Self.largestHead,
                                          largestBody: Self.largestPayment) {
             case .needMore:
@@ -330,6 +344,20 @@ enum HTTPRequestHead {
               let first = head.components(separatedBy: "\r\n").first else { return false }
         let parts = first.split(separator: " ", omittingEmptySubsequences: false)
         return parts.count == 3 && parts[1] == path
+    }
+
+    /// How long a request whose head is in may take over its body: `base`, and a second for every 16 KB of the
+    /// Content-Length it declares (at most `largestBody`, as a larger one is refused anyway).
+    static func bodyPatience(_ data: Data, base: TimeInterval, largestBody: Int) -> TimeInterval {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)),
+              let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8) else { return base }
+        for line in head.components(separatedBy: "\r\n").dropFirst() {
+            guard let colon = line.firstIndex(of: ":"), line[..<colon].lowercased() == "content-length" else { continue }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+            guard value.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(value) else { return base }
+            return base + Double(min(max(0, n), largestBody)) / 16_384
+        }
+        return base
     }
 
     static func parse(_ data: Data, path: String, largestHead: Int, largestBody: Int) -> Outcome {

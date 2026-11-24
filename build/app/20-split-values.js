@@ -54,6 +54,28 @@
   }
 
   // a new bill's first screen, everything about the last one gone
+  /* The Cashu request of the share on screen, '' when the screen is not collecting one in Cashu (`syncReqQr`). The same
+   * request the payer screen shows (`railRequest` keeps one per share). */
+  spShareRequest() {
+    const s = this.state;
+    if (s.screen !== 'spPayer' || s.spRail !== 'CASHU') return '';
+    const W = window.FoxyWallet;
+    const idx = Number(s.spIdx || 0);
+    const inv = (s.spInvoices || [])[idx] || '';
+    if (!inv || !W || !this.railRequest) return '';
+    return this.railRequest(W.amountOf(inv), this.spPurpose(idx)) || '';
+  }
+
+  // the quote of the share on the payer screen, from the bill on file, '' when its invoice is not this bill's
+  spShareHash() {
+    const s = this.state;
+    const W = window.FoxyWallet;
+    const inv = (s.spInvoices || [])[Number(s.spIdx || 0)] || '';
+    const rec = W && W.splitRecord ? W.splitRecord() : null;
+    const row = inv && rec && rec.rows ? rec.rows.filter(r => r && r.bolt11 === inv)[0] : null;
+    return (row && row.hash) || '';
+  }
+
   spBeginBill() {
     this.setState(p => ({
       screen: 'spAmount', stack: p.stack.concat([p.screen]),
@@ -88,9 +110,22 @@
         const W = window.FoxyWallet;
         const open = W && W.splitPending ? W.splitPending() : null;
         if (open && this.spAskOpenBill) return this.spAskOpenBill(open);
+        /* A bill is collected in sats, and a mint that issues none could make none of its invoices: refused here, and
+         * not three screens on, on the payer screen (red team 2026-11-22, SPL-M5). A mint nothing is known of yet is let
+         * through, as before. */
+        const units = W && W.mintUnits ? W.mintUnits() : [];
+        if (units.length && units.indexOf('sat') < 0) {
+          return this.toast(((this.mintHost && this.mintHost()) || 'This mint') + ' does not issue bitcoin ecash, so a bill cannot be split here.', true);
+        }
         this.spBeginBill();
       },
       spBack: () => {
+        /* Off this share, its code goes with it: four digits agreed with a phone paying this share stayed over the next
+         * share's code, and COPIED or SHARED with them (red team 2026-11-22, SPL-M7). */
+        if (sc === 'spPayer' && (s.spFromWaiting || idx > 0)) {
+          if (s.tapShownCode && this.tapDropPayer) this.tapDropPayer();
+          if (s.spCopied !== -1 || s.spShared !== -1) this.setState({ spCopied: -1, spShared: -1 });
+        }
         if (sc === 'spPayer' && s.spFromWaiting) return this.setState({ screen: 'spWaiting', spFromWaiting: false });
         if (sc === 'spPayer' && idx > 0) return this.setState({ spIdx: idx - 1 });
         if (sc === 'spAssign') return this.setState({ screen: 'spPayer' });
@@ -280,11 +315,14 @@
     const onSplit = /^sp/.test(String(s.screen || ''));
     v.spQrBolt = onSplit && !spCashu;
     v.spQrEcash = !onSplit || spCashu;
-    v.spPickNetwork = () => this.chooseRail(v.spNetwork, rail => this.setState({ spRail: rail }));
+    v.spPickNetwork = () => this.chooseRail(v.spNetwork, rail => this.setState({ spRail: rail }), { noOnChain: true });
     // error correction H, because the template lays a badge over the middle
-    v.spQrSrc = (spInv && window.FoxyWallet)
+    /* A request too dense for one code is animated, as the receive screen's is (`syncReqQr`, `data-req-qr`): its frame
+     * is what is shown while it runs (red team 2026-11-22, SPL-M7). */
+    const spFrame = (spCashu && this._reqQr && this._reqQr.text === spInv && this._reqQr.src) ? this._reqQr.src : '';
+    v.spQrSrc = spFrame || ((spInv && window.FoxyWallet)
       ? window.FoxyWallet.qr(spInv, { ecc: 'H' })
-      : this.qrLoadingSrc();
+      : this.qrLoadingSrc());
     v.spInvoiceReady = !!spInv;
     /* The invoices could not be made: why, and TRY AGAIN, which makes them again (`spStart`). The error was kept and
      * never shown, and the screen kept waiting for an invoice that was not coming (red team 2026-11-22, SPL-H6). */
@@ -301,7 +339,10 @@
      * a screen that had none. */
     v.spTapCodeShown = s.screen === 'spPayer' && !!s.tapShownCode && !s.tapCardOff;
     v.spTapCode = s.tapShownCode || '';
-    v.spHideTapCode = () => this.setState({ tapCardOff: true });
+    /* The X on the code lets that phone go and goes back on the air, as the receive screen's X does (`tapDropPayer`): it
+     * only hid the code, and a phone near by that linked and said nothing held the tap's place (red team 2026-11-22,
+     * SPL-M7). Midway through a payment it only hides the code, as before. */
+    v.spHideTapCode = () => (this.tapDropPayer ? this.tapDropPayer() : this.setState({ tapCardOff: true }));
     v.spDiscard = () => this.spDiscard();
     v.spCopyLabel = s.spCopied === idx ? 'COPIED' : 'COPY';
     v.spShareLabel = s.spShared === idx ? 'SHARED' : 'SHARE';
@@ -384,15 +425,6 @@
     v.spWaitPct = Math.round((paidCount / this.spOthers()) * 100) + '%';
     v.spWaitFrac = paidCount + '/' + this.spOthers();
     v.spWaitFoot = left === 0 ? 'Ready to pay the bill' : 'Live \u00b7 updates as they pay';
-    v.spAdvanceLabel = left === 1 ? 'DEMO \u00b7 RECEIVE THE LAST PAYMENT' : 'DEMO \u00b7 RECEIVE NEXT PAYMENT';
-    v.spAdvancePayment = () => {
-      const p = this.spPaidArr(), i = this.spNextUnpaid();
-      if (i < 0) return;
-      p[i] = true;
-      const done = p.filter(Boolean).length >= this.spOthers();
-      if (done) this.haptic('success');
-      this.setState({ spPaid: p, screen: done ? 'spAllPaid' : 'spWaiting' });
-    };
     v.spWaitRows = slots.map((sl, i) => {
       const isC = sl.type === 'contact';
       const done = paid[i];

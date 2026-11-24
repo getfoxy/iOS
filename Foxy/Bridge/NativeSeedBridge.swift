@@ -680,7 +680,8 @@ extension FoxyBridge {
         // what the card holds once it takes this, for what is asked after it in the tap
         cardSeen = CardOwner.seen(after: request, cardSeen)
         // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
-        if request.label == .reset { cardSeen.resetSigned = request.key }
+        // (a whole reset only: a give-up with a value leaves the card set up, CRD-H1)
+        if CardOwner.signsWholeReset(request) { cardSeen.resetSigned = request.key }
         return true
     }
 
@@ -1131,11 +1132,10 @@ extension FoxyBridge {
 enum CardMoves {
     static let key = "foxy.card.moves"
 
-    static func kept() -> [CardOwner.Approval] {
-        guard let text = SeedStore.load(key: key),
-              let list = try? JSONDecoder().decode([CardOwner.Approval].self, from: Data(text.utf8)) else { return [] }
-        return list
-    }
+    static func kept() -> [CardOwner.Approval] { stored() ?? [] }
+
+    /// nil when the keychain would not answer: nothing is then saved over the other cards' moves (CRD-H4).
+    static func stored() -> [CardOwner.Approval]? { SeedStore.readList(key: key, of: CardOwner.Approval.self) }
 
     private static func save(_ list: [CardOwner.Approval]) {
         guard !list.isEmpty else { SeedStore.deleteIfPresent(key: key); return }
@@ -1143,7 +1143,10 @@ enum CardMoves {
         if !SeedStore.save(text, key: key) { print("[foxy] card: the move could not be kept on the phone") }
     }
 
-    static func keep(_ move: CardOwner.Approval) { save(CardOwner.keepMove(kept(), move)) }
+    static func keep(_ move: CardOwner.Approval) {
+        guard let list = stored() else { print("[foxy] card: the moves kept could not be read; the move was not kept"); return }
+        save(CardOwner.keepMove(list, move))
+    }
 
     /// Whether a move kept for this card is what `request` writes. It is not used up by the signature: only by the card taking
     /// the record (`done`), so that a tap that left before SET_CARD reached the card is signed again at the next one.
@@ -1153,7 +1156,7 @@ enum CardMoves {
 
     /// The card took the record its kept move wrote: the move is done with.
     static func done(card: [UInt8]) {
-        let list = kept()
+        guard let list = stored() else { return }
         guard list.contains(where: { $0.card == card }) else { return }
         save(list.filter { $0.card != card })
         print("[foxy] card: the move kept for it is written")
@@ -1167,11 +1170,10 @@ enum CardMoves {
 enum CardLifts {
     static let key = "foxy.card.lifts"
 
-    static func kept() -> [CardOwner.Lift] {
-        guard let text = SeedStore.load(key: key),
-              let list = try? JSONDecoder().decode([CardOwner.Lift].self, from: Data(text.utf8)) else { return [] }
-        return list
-    }
+    static func kept() -> [CardOwner.Lift] { stored() ?? [] }
+
+    /// nil when the keychain would not answer: nothing is then saved over the other cards' lifts (CRD-H4).
+    static func stored() -> [CardOwner.Lift]? { SeedStore.readList(key: key, of: CardOwner.Lift.self) }
 
     /// Whether the list was written as given (none: the item gone).
     @discardableResult
@@ -1190,19 +1192,20 @@ enum CardLifts {
 
     /// Whether the lift is kept: written, and read back.
     static func keep(_ lift: CardOwner.Lift) -> Bool {
-        save(CardOwner.keepLift(kept(), lift)) && kept().contains(lift)
+        guard let list = stored() else { return false }
+        return save(CardOwner.keepLift(list, lift)) && kept().contains(lift)
     }
 
     /// Whether no lift is kept for the card any more.
     static func drop(card: [UInt8]) -> Bool {
-        let list = kept()
+        guard let list = stored() else { return false }
         guard list.contains(where: { $0.card == card }) else { return true }
         return save(list.filter { $0.card != card }) && !kept().contains(where: { $0.card == card })
     }
 
     /// The card is seen holding these limits: a lift kept for it whose figures they are is done with.
     static func settle(card: [UInt8], limits: [CardOwner.Figure: UInt32]) {
-        let list = kept()
+        guard let list = stored() else { return }
         guard list.contains(where: { $0.card == card && CardOwner.holds($0, limits) }) else { return }
         save(list.filter { !($0.card == card && CardOwner.holds($0, limits)) })
         print("[foxy] card: its limit is seen put back")
@@ -1218,11 +1221,10 @@ enum CardLifts {
 enum CardPegs {
     static let key = "foxy.card.pegs"
 
-    static func kept() -> [CardOwner.Peg] {
-        guard let text = SeedStore.load(key: key),
-              let list = try? JSONDecoder().decode([CardOwner.Peg].self, from: Data(text.utf8)) else { return [] }
-        return list
-    }
+    static func kept() -> [CardOwner.Peg] { stored() ?? [] }
+
+    /// nil when the keychain would not answer: nothing is then saved over the other cards' pegs (CRD-H4).
+    static func stored() -> [CardOwner.Peg]? { SeedStore.readList(key: key, of: CardOwner.Peg.self) }
 
     @discardableResult
     private static func save(_ list: [CardOwner.Peg]) -> Bool {
@@ -1236,7 +1238,7 @@ enum CardPegs {
 
     /// Whether the card's peg now holds `figures` over what it held: written, and read back.
     static func keep(card: [UInt8], _ figures: [CardOwner.Figure: UInt32]) -> Bool {
-        let list = kept()
+        guard let list = stored() else { return false }
         let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(figures)
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
     }
@@ -1253,7 +1255,7 @@ enum CardPegs {
     @discardableResult
     static func keep(card: [UInt8], rate: UInt32) -> Bool {
         guard rate > 0 else { return false }
-        let list = kept()
+        guard let list = stored() else { return false }
         let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(rate: rate)
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
     }
@@ -1265,7 +1267,7 @@ enum CardPegs {
 
     /// Whether no peg is kept for the card any more.
     static func drop(card: [UInt8]) -> Bool {
-        let list = kept()
+        guard let list = stored() else { return false }
         guard list.contains(where: { $0.card == card }) else { return true }
         return save(list.filter { $0.card != card }) && !kept().contains(where: { $0.card == card })
     }
@@ -1277,7 +1279,7 @@ enum CardsSetUp {
     /// Whether the card's key is no longer kept (a reset this phone signed: the card is nobody's, and may be set up again under its key).
     @discardableResult
     static func drop(_ card: [UInt8]) -> Bool {
-        let list = kept()
+        guard let list = stored() else { return false }
         guard list.contains(card) else { return true }
         let all = list.filter { $0 != card }.map { NUT13.hex($0) }
         guard let data = try? JSONEncoder().encode(all), let text = String(data: data, encoding: .utf8),
@@ -1285,10 +1287,11 @@ enum CardsSetUp {
         return !has(card)
     }
 
-    static func kept() -> [[UInt8]] {
-        guard let text = SeedStore.load(key: key),
-              let list = try? JSONDecoder().decode([String].self, from: Data(text.utf8)) else { return [] }
-        return list.compactMap { CardOwner.key(from: $0) }
+    static func kept() -> [[UInt8]] { stored() ?? [] }
+
+    /// nil when the keychain would not answer: nothing is then saved over the other cards' keys (CRD-H4).
+    static func stored() -> [[UInt8]]? {
+        SeedStore.readList(key: key, of: String.self)?.compactMap { CardOwner.key(from: $0) }
     }
 
     static func has(_ card: [UInt8]) -> Bool { kept().contains(card) }
@@ -1296,7 +1299,7 @@ enum CardsSetUp {
     /// Whether the card's key is kept: written, and read back.
     @discardableResult
     static func keep(_ card: [UInt8]) -> Bool {
-        let list = kept()
+        guard let list = stored() else { return false }
         if list.contains(card) { return true }
         let all = CardOwner.keepSetUp(list, card).map { NUT13.hex($0) }
         guard let data = try? JSONEncoder().encode(all), let text = String(data: data, encoding: .utf8),

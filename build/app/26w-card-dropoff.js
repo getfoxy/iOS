@@ -114,13 +114,19 @@
     const sats = this.fcTyped();
     if (!to || !W || !W.dropIdSend) { this.back(); return; }
     if (!(sats > 0)) { this.toast('Type an amount first.', true); return; }
+    // (one send at a time: NEXT pressed again while this one is on its way sends nothing more, red team P2-M14)
+    if (this._dropBusy) return;
+    this._dropBusy = true;
+    const free = () => { this._dropBusy = false; };
     Promise.resolve(W.dropIdRefresh ? W.dropIdRefresh(to.tag).catch(() => null) : null).then(() => W.dropIdSend(to.tag, sats)).then((r) => {
+      free();
       this._dropTo = null;
       this.fcLeaveAmount();
       this.toast(this.fcBoth(r.amount, r.unit) + ' sent to ' + to.name + '.');
       if (this.haptic) this.haptic('success');
       if (this.refreshBalance) this.refreshBalance();
     }, (e) => {
+      free();
       this.blockedCard('dropSend', { tone: 'warn', title: 'NOT SENT', reason: String((e && e.message) || 'That did not work. Nothing was sent.'), shut: { label: 'OK' } });
     });
   }

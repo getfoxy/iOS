@@ -653,11 +653,26 @@
     // dollars arriving, set aside with their entries as in the bitcoin books (`histAudit`)
     const arriving = this.arrivingBucket ? this.arrivingBucket('usd', at) : { byHash: new Map(), amount: 0, count: 0 };
     let run = balNow, arrivingSeen = 0;
+    // change owed and change to hand over, as the bitcoin books say them (`histAudit`); they were always none (POS-M8)
+    let dueChange = 0, dueCount = 0, toShow = null, toShowSats = 0, toShowCount = 0;
+    const flagged = new Map();
     rows.forEach(g => g.items.forEach(t => {
       balOf.set(t, run);
       // (nor a cashier's till row, which is the keeper's: `histAudit`)
       if (t.forKeeper) return;
       if (t.unit !== 'usd') return;
+      const due = Math.max(0, Math.round(Number(t.changeAmount) || 0));
+      if (t.dir !== 'in' && (t.changeState === 'owed' || t.changeState === 'never came') && due > 0) {
+        dueChange += due;
+        dueCount += 1;
+        flagged.set(t, 'Change not collected');
+      }
+      if (t.dir === 'in' && t.changeState === 'not handed' && due > 0 && t.token) {
+        flagged.set(t, 'Change to hand over');
+        if (!toShow) toShow = t;
+        toShowSats += due;
+        toShowCount += 1;
+      }
       const coming = t.dir === 'in' ? arriving.byHash.get(String(t.hash || '')) : undefined;
       if (coming !== undefined) { run -= coming; arrivingSeen += coming; return; }
       /* Change that came back over the link has a row of its own, and the
@@ -685,8 +700,8 @@
       console.log('[foxy] audit (dollars): balance ' + balNow + ' cents, off by ' + off + '; arriving ' + arriving.amount + ' cents'
         + '; with the mint in a melt ' + melting + ' cents');
     }
-    return { balOf, balNow, run, whole, off, held, back, melting, arriving: arriving.amount, dueChange: 0, dueCount: 0, toShow: null, toShowSats: 0,
-      toShowCount: 0, flagged: new Map() };
+    return { balOf, balNow, run, whole, off, held, back, melting, arriving: arriving.amount, dueChange, dueCount, toShow, toShowSats,
+      toShowCount, flagged };
   }
 
   txTotalOut(t) {
@@ -920,6 +935,11 @@
           atMs: d.getTime(),
           till: !!t.till,
           tillSent: !!t.tillSent,
+          // a cashier's not sent within the week after its code ended: kept here, locked to the keeper (08d-till.js)
+          tillStranded: !!t.tillStranded,
+          /* this phone's own money by a way no till takes (its Ecash ID, on chain, a lost card's take-back, its own money moving
+           * between mints): left out of a keeper's till's list (26m-till.js `tillHistory`) */
+          ownWay: !!t.cid || t.network === 'ON-CHAIN' || /^onchain-/.test(String(t.hash || '')) || !!t.lost || !!t.leg,
           // and a cashier's: the keeper's money, which this phone's books leave out (`histAudit`)
           forKeeper: !!t.forKeeper,
           // a row another version of Foxy wrote, brought in with its money: shown, never counted (`histAudit`)
@@ -1063,7 +1083,14 @@
       // belong in history claiming 0 of 3 still owed
       if (sp && !sp.done) {
         const owed = sp.rows.filter(r => !r.paid).length;
-        buckets.TODAY.unshift({
+        /* Its mint, its day and its network, as every other row has (red team 2026-11-22, SPL-M6): it was listed under
+         * whichever mint was connected, always as today, and filtered as ecash. On the connected mint's own list only
+         * when it is that mint's bill. */
+        const spAtMs = Number(sp.at) || Date.now();
+        const spDay = new Date(spAtMs);
+        const spKey = spDay.toDateString() === now.toDateString() ? 'TODAY' : spDay.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
+        const spMint = String(sp.mint || '');
+        const row = {
           name: 'Split \u2014 ' + owed + ' of ' + sp.rows.length + ' still owed',
           party: 'Split the bill',
           note: '',
@@ -1072,12 +1099,16 @@
           sats: sp.rows.filter(r => !r.paid).reduce((a, r) => a + (r.sats || 0), 0),
           fee: 0,
           rail: 'Lightning',
+          net: 'ln',
+          mint: spMint,
+          atMs: spAtMs,
           time: 'Collecting',
           pending: true,
           split: true,
           token: '',
-        });
-        allBuckets.TODAY.unshift(buckets.TODAY[0]);
+        };
+        if (!spMint || this.histCanon(spMint) === this.histCanon(W.mintUrl || '')) buckets[spKey].unshift(row);
+        allBuckets[spKey].unshift(row);
       }
 
       /* Payments to this phone’s Ecash ID at a mint it does not use, waiting for an answer (26o-cashu-id.js): listed

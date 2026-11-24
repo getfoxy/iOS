@@ -756,7 +756,8 @@
       var pendingSwap = loadSwaps().some(function (r) { return r && r.pay && r.pay.forHash === job.hash; });
       if (pendingSwap) return Promise.resolve({ state: 'waiting', job: job });
       // never made: the entry goes back to what it said, and it is tried from the top
-      try { amendTx(job.hash, { sats: Number(job.was) || 0, changeSats: 0, changeState: '', refund: false, memo: 'ecash' }); } catch (x) {}
+      // in the job's own unit: a dollar entry's figure is cents in `amount`, never written into `sats` (STR-M4)
+      try { amendTx(job.hash, amountFields(job.unit, Number(job.was) || 0, { changeSats: 0, changeState: '', refund: false, memo: 'ecash' })); } catch (x) {}
       job.state = 'paid'; putCarryJob(job);
     }
     if (job.state === 'moving' || job.state === 'waiting') {
@@ -1794,8 +1795,9 @@
             console.warn('[foxy] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept');
             return { state: 'kept' };
           }
-          dropSwap(rec.id);
+          // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
           releaseHeld(rec.id, true);
+          dropSwap(rec.id);
           console.log('[foxy] a locked payment that never answered was never made by the mint: its pieces are unspent and back in the balance');
           return { state: 'never' };
         });
@@ -1839,8 +1841,10 @@
     var fee = swapFeeFor(w, rec.inputs || []);
     var pay = rec.pay || {};
     if (pay.purpose === 'change' && pay.forHash) {
+      /* The token is the change's only lasting copy once the record below goes: written with mustSave, and a refused
+       * write throws here, before `dropSwap`, so the record stays to write it again (red team 2026-11-22, STR-H8). */
+      FoxyWallet.tag(pay.forHash, { changeToken: token }, true);
       owedChangeOnEntry(pay.forHash, token);
-      try { FoxyWallet.tag(pay.forHash, { changeToken: token }); } catch (e) {}
       settleChangeMade(pay.forHash, Math.round(Number(pay.owed) || 0) || (sats + fee), { sats: sats, fee: fee });
       console.log('[foxy] change of ' + (unit === 'sat' ? sats + ' sats' : moneyWords(sats, unit)) + ' that was being made when Foxy closed is on its payment\u2019s entry, to be shown');
     } else {
@@ -2053,7 +2057,7 @@
       try { info = FoxyWallet.tokenInfo(m.token); } catch (e) { info = null; }
       if (!info || !info.proofs || !info.proofs.length || canonicalMint(info.mint || '') !== here) return;
       // plain pieces only: a locked one's secret is a JSON array (NUT-10)
-      if (info.proofs.some(function (p) { return !p || typeof p.secret !== 'string' || p.secret.charAt(0) === '['; })) return;
+      if (info.proofs.some(function (p) { return !p || typeof p.secret !== 'string' || p.secret.replace(/^\s+/, '').charAt(0) === '['; })) return;
       asks.push({ hash: h, token: m.token, proofs: info.proofs });
     });
     if (!asks.length) return Promise.resolve(0);
@@ -2306,6 +2310,13 @@
       });
     };
     if (meta && Array.isArray(meta.inputs)) rec.inputs = keep(meta.inputs);
+    /* A cashier's payment at this phone's till (08d-till.js `tillSaleRec`): what the cashier said of its sale, so that a
+     * recovery after a kill marks the row and passes its tip on (`tillSaleFiled`). Numbers and a code's id, nothing spendable. */
+    if (meta && meta.till && typeof meta.till === 'object') {
+      var t = meta.till, n = function (x) { var v = Number(x); return Math.floor(v) === v && v >= 0 ? v : null; };
+      rec.till = { pass: String(t.pass || '').slice(0, 32), notSale: t.notSale === true, tip: n(t.tip), base: n(t.base), sum: n(t.sum) || 0, at: n(t.at),
+        across: t.across && typeof t.across === 'object' ? { unit: String(t.across.unit || ''), value: Number(t.across.value) || 0, rate: Number(t.across.rate) || 0 } : null };
+    }
     /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
      * spent when such a swap's record has found nothing for long (15-receiving.js). Nothing that can be spent. */
     if (meta && Array.isArray(meta.spends)) rec.spends = meta.spends.filter(function (x) { return typeof x === 'string'; }).slice(0, 200);

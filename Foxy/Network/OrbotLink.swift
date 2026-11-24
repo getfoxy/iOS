@@ -141,18 +141,6 @@ enum OrbotLink {
         let trying = unconfirmedKey
         let token = trying ?? SeedStore.load(key: tokenKey)
         LoopbackHTTP.get(port: apiPort, path: "/info", token: token) { code, body in
-            if let trying, trying == unconfirmedKey {
-                switch KeyAnswer.after(code: code) {
-                case .confirmed:
-                    unconfirmedKey = nil
-                    if SeedStore.save(trying, key: tokenKey) { print("[foxy] orbot: access key confirmed by Orbot and stored") }
-                case .refused:
-                    unconfirmedKey = nil
-                    print("[foxy] orbot: the key from the clipboard was refused by Orbot (403); dropped")
-                case .unanswered:
-                    break
-                }
-            }
             var next: State = .absent
             /* No answer at all is not the same as "Orbot is gone".
              *
@@ -235,6 +223,21 @@ enum OrbotLink {
             } else {
                 lastDoubt = nil
             }
+            /* A key waiting for Orbot's word is kept or dropped only on an answer that passed the checks above: a VPN up,
+             * and a 200 whose body is Orbot's JSON. It was stored on any 200 before them, so whatever held Orbot's port
+             * with no VPN up could have Foxy keep a key it never issued (red team P2-M6, TAP-L3). */
+            if let trying, trying == unconfirmedKey {
+                switch KeyAnswer.after(code: code, isOrbot: doubt == nil && next != .absent) {
+                case .confirmed:
+                    unconfirmedKey = nil
+                    if SeedStore.save(trying, key: tokenKey) { print("[foxy] orbot: access key confirmed by Orbot and stored") }
+                case .refused:
+                    unconfirmedKey = nil
+                    print("[foxy] orbot: the key from the clipboard was refused by Orbot (403); dropped")
+                case .unanswered:
+                    break
+                }
+            }
             if next != state {
                 let was = name
                 state = next
@@ -280,7 +283,10 @@ enum OrbotLink {
         /// Anything else, or nothing: it is held and asked about again.
         case unanswered
 
-        static func after(code: Int?) -> KeyAnswer {
+        /// `isOrbot`: the answer passed `refresh`'s checks (a VPN up, and Orbot's own JSON). An answer that did not is
+        /// nobody's word on the key, which stays held and is asked about again.
+        static func after(code: Int?, isOrbot: Bool) -> KeyAnswer {
+            guard isOrbot else { return .unanswered }
             switch code {
             case 200: return .confirmed
             case 403: return .refused

@@ -374,9 +374,12 @@ async function run() {
     clear('foxy.till.keeper');
     put('foxy.till.passes', [{ id: 'c1', mint: MINT, exp: Math.floor(Date.now() / 1000) + 3600 }]);
     refused(a, /cashier code names it/, 'a cashier code that names it, while the code lives');
+    // POS-H13: a code is listened on for a week after it ends, and holds its mints that long
     put('foxy.till.passes', [{ id: 'c1', mint: MINT, exp: Math.floor(Date.now() / 1000) - 60 }]);
+    refused(a, /cashier code that ended names it/, 'a cashier code that ended a minute ago (POS-H13)');
+    put('foxy.till.passes', [{ id: 'c1', mint: MINT, exp: Math.floor(Date.now() / 1000) - 8 * 86400 }]);
     a.mrTrash(MINT);
-    ok(a.state.mrMint === MINT, 'a code that has ended holds nothing');
+    ok(a.state.mrMint === MINT, 'a code that ended over a week ago holds nothing');
     a.trCancel(); clear('foxy.till.passes');
     /* FSU-H3: a piece from there set aside as spent, not yet confirmed spent: PUT IT BACK asks that mint, so it stays; one
      * the mint has confirmed spent, or another mint's, holds nothing */
@@ -401,6 +404,19 @@ async function run() {
     a.mrTrash(MINT);
     ok(a.state.mrMint === MINT, 'a bare piece on a keyset no mint here issues holds nothing', JSON.stringify((a.cards[a.cards.length - 1] || {}).reason));
     a.trCancel(); clear('foxy.cashu.quarantine');
+    // and what the till still has to take, send or pass on there (POS-H13)
+    put('foxy.till.inbox', [{ key: 'c1:x', pass: 'c1', body: JSON.stringify({ mint: MINT, proofs: [] }), at: Date.now() }]);
+    refused(a, /payment from a cashier there is not taken yet/, 'a cashier’s payment kept in the inbox (POS-H13)');
+    clear('foxy.till.inbox');
+    put('foxy.till.outbox', [{ n: 1, passId: 'c1', mint: MINT, unit: 'sat', amount: 5, proofs: [{ secret: 's' }], at: Date.now() }]);
+    refused(a, /has not reached its keeper yet/, 'a payment taken at the till and not sent (POS-H13)');
+    // and one past its week, not sent and held here for the keeper (POS-M5)
+    put('foxy.till.outbox', [{ n: 1, passId: 'c1', mint: MINT, unit: 'sat', amount: 5, proofs: [{ secret: 's' }], at: Date.now(), stranded: true }]);
+    refused(a, /has not reached its keeper yet/, 'a payment taken at the till, not sent within its week and held for the keeper (POS-M5)');
+    clear('foxy.till.outbox');
+    put('foxy.till.tips.jobs', [{ id: 'tip1', cid: '02' + 'a'.repeat(64), mint: MINT, unit: 'sat', amount: 20, state: 'due', at: Date.now() }]);
+    refused(a, /tip from there is not sent yet/, 'a tip not yet sent (POS-H13)');
+    clear('foxy.till.tips.jobs');
     a._sendRun = true;
     refused(a, /moving money right now/, 'something else moving money');
     a._sendRun = false;

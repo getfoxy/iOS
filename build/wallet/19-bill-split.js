@@ -77,14 +77,16 @@
         if (t && t.dir === 'in' && t.settled && t.hash) paid[t.hash] = true;
       });
       var n = 0;
-      // the rows this walk marked, by the names of their invoices (see `finish`)
+      /* The rows this walk marked, by the names of their invoices (see `finish`): `true` for one marked by its own
+       * invoice, or the name of the card's payment that marked it. */
       var marked = {};
-      function mark(r) { r.paid = true; if (r.hash) marked[r.hash] = true; n++; }
+      function mark(r, card) { r.paid = true; if (r.hash) marked[r.hash] = card || true; n++; }
       s.rows.forEach(function (r) {
         /* Paid by its invoice's own entry, or by a card's payment, which is an entry of its own and is noted on the
          * row as soon as it has a name (`splitNoteCard`). Only an entry that has settled counts, so a payment taken
          * on trust ticks nothing until it has been swapped. */
-        if (!r.paid && ((r.hash && paid[r.hash]) || (r.card && paid[r.card]))) mark(r);
+        if (!r.paid && r.hash && paid[r.hash]) mark(r);
+        else if (!r.paid && r.card && paid[r.card]) mark(r, r.card);
       });
 
       function finish() {
@@ -97,7 +99,25 @@
          * ends, and nowhere if the bill has gone. */
         var now = load(K.split, null);
         if (!now || !now.rows) return n;
-        now.rows.forEach(function (r, k) { if (r.hash && marked[r.hash]) { r.paid = true; splitCloseShare(now, k); } });
+        /* A row marked by a card's payment is ticked only while that payment still stands: on the row as it is now,
+         * and settled in the history as it is now. The walk can take a while, and a card's payment kept offline can
+         * end unsettled under it (`cardKeptEnd` opens its share again and marks its entry failed): ticking the row
+         * from what the walk read at its start said that share was paid with the money gone (red team 2026-11-22,
+         * SPL-H1). */
+        var settledNow = {};
+        load(K.log, []).forEach(function (t) {
+          if (t && t.dir === 'in' && t.settled && t.hash) settledNow[t.hash] = true;
+        });
+        now.rows.forEach(function (r, k) {
+          var how = r.hash && marked[r.hash];
+          if (!how) return;
+          if (how !== true && !(r.card === how && settledNow[how])) {
+            console.warn('[foxy] split: a card\u2019s payment that marked a share no longer stands \u2014 the share stays owed');
+            n -= 1;
+            return;
+          }
+          r.paid = true; splitCloseShare(now, k);
+        });
         if (now.rows.every(function (r) { return r.paid; })) {
           /* Marked, not deleted.
            *
@@ -160,10 +180,26 @@
               });
             }
             if (state === 'PAID') {
+              /* Not a quote Foxy has given up on, as the sweep and the watcher hold it (15-receiving.js): each claim
+               * reserves counters the mint may never sign, and this walk runs on every history load. A refused claim
+               * is filed as paid and not collected (`noteClaimTrouble`), so its card offers TRY AGAIN by hand (red
+               * team 2026-11-22, SPL-H3). */
+              var onFile = load(K.quotes, []).concat(load(K.quotesOld, []))
+                .filter(function (e) { return e && e.quote === r.hash; })[0];
+              var u = onFile && onFile.unclaimed;
+              /* The person paid: the mint says so. The share is ticked as paid, and the money is the invoice's card's to
+               * collect (paid, not collected, with TRY AGAIN): left unticked, the collecting screen said they still owed
+               * it (red team 2026-11-22, SPL-H3). The invoice's record stays, as a PAID one always does. */
+              if (u && (u.gaveUp || u.badSignatures || u.refused >= 3)) {
+                console.log('[foxy] split: a share\u2019s invoice is paid and Foxy gave up claiming it: ticked, and left for its card');
+                mark(r);
+                return;
+              }
               // paid and never claimed: the money is at the mint waiting
               return FoxyWallet.claim(r.hash).then(function () {
                 mark(r);
               }).catch(function (e) {
+                noteClaimTrouble(r.hash, e);
                 console.warn('[foxy] split: claim of', r.hash, 'failed —', FoxyWallet.reason(e));
               });
             }
@@ -831,17 +867,36 @@
          * never counted as sats. Only a unit the mint issues, and of that
          * unit in fact: a token that says one unit and holds another's pieces
          * is refused, whatever it says. The giver still holds it. */
+        var mine = key ? FoxyWallet._lockPubOf(key) : '';
+        /* Whose it is, refused: a payer's own plain ecash is still theirs, and ecash locked to this phone is no longer
+         * anybody else's to spend (red team 2026-11-22, TAP-H10). */
+        var lockedHere = !!mine && locked.filter(function (pr) { return sameLockKey(lockedTo(pr), mine); }).length;
+        var whose = !lockedHere ? ' It is still theirs.'
+          : lockedHere === (tok.proofs || []).length ? ' It is locked to this phone, so only this phone can spend it.'
+          : ' Part of it is locked to this phone, so only this phone can spend that part.';
         var unitNo = unitRefusal(unit, tok.mint || mintUrl);
         if (unitNo) throw unitNo;
         if (wrongUnitPieces(tok.proofs, tok.mint || mintUrl, unit, wallet).length) {
           throw new Error('That token says ' + (unit === 'sat' ? 'sats' : balanceWord(unit))
-            + ' but holds another unit’s ecash, so it was not taken. It is still theirs.');
+            + ' but holds another unit’s ecash, so it was not taken.' + whose);
         }
         // the key chain the signatures are checked against: the unit's own wallet when it has been built
         var dw = unit === 'sat' ? wallet : (unitWalletNow(unit) || wallet);
         var inUnit = function (n) { return { sats: unit === 'sat' ? n : 0, unit: unit, amount: n }; };
         var said = function (n) { return unit === 'sat' ? n + ' sats' : moneyWords(n, unit); };
-        var mine = key ? FoxyWallet._lockPubOf(key) : '';
+        /* What it is worth here: net of the fee the mint keeps when its pieces are swapped in, by the keysets on file,
+         * as a payment over the air is counted (`readPayment`). It was the gross, with no limit on pieces: at a mint that
+         * charges per piece, a token of many small pieces was counted at its face and netted far less, or nothing, on
+         * the next connect (red team 2026-11-22, TAP-H10). More pieces than the mint takes in one swap could never be
+         * swapped in at all. */
+        if ((tok.proofs || []).length > mintArrayCap(dw)) {
+          throw new Error('That token has more pieces than ' + hostOf(tok.mint || mintUrl || '') + ' takes at once, so it was not taken.' + whose);
+        }
+        var inFee = swapFeeFor(dw, tok.proofs || []);
+        var net = Math.round(satsOf(tok.amount) || 0) - inFee;
+        if (!(net > 0)) {
+          throw new Error('That token is worth nothing after ' + hostOf(tok.mint || mintUrl || '') + '\u2019s fee, so it was not taken.' + whose);
+        }
         var oursAlone = !!mine && !!locked.length && locked.length === tok.proofs.length
           && tok.proofs.every(function (pr) { return onlyLockedTo(pr, mine); });
         /* Signed by the mint, before anything else is weighed. A piece whose
@@ -891,24 +946,24 @@
            * before the person is asked: a token names no payer, so it is
            * counted with every other payment that names none. Refused, it is
            * still theirs. */
-          var capNo = tillRefusal(tok.amount, unit, '', false);
+          var capNo = tillRefusal(net, unit, '', false);
           if (capNo) throw new Error(capNo);
-          // the HIGH RISK card is asked in the token's unit: `amount` and `unit`, `sats` only for sats
-          return Promise.resolve(ask(Object.assign(inUnit(tok.amount), { id: fp, purpose: 'scan', scanned: true })))
+          // the HIGH RISK card is asked in the token's unit: `amount` and `unit`, `sats` only for sats; net of the fee
+          return Promise.resolve(ask(Object.assign(inUnit(net), { id: fp, purpose: 'scan', scanned: true })))
             .then(function (yes) {
               if (yes !== true) {
                 throw new Error('This phone is offline and that ecash was not taken. It is still theirs.');
               }
-              keepUnclaimed(fp, FoxyWallet.unwrap(text), tok.amount, true, false, unit, { payer: '' });
+              keepUnclaimed(fp, FoxyWallet.unwrap(text), net, true, false, unit, { payer: '' });
               logTx(unitRow(unit, {
-                dir: 'in', sats: tok.amount, feeSats: 0, settled: false, state: 'pending',
+                dir: 'in', sats: net, feeSats: inFee, settled: false, state: 'pending',
                 trusted: true, memo: 'ecash, offline', hash: 'req-' + fp,
                 // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
                 fp: FoxyWallet.piecesFingerprint(tok.proofs),
               }));
-              console.log('[foxy] offline: ' + said(tok.amount) + ' of plain ecash taken on trust,'
+              console.log('[foxy] offline: ' + said(net) + ' of plain ecash taken on trust,'
                 + ' to be swapped in when there is a route');
-              return Object.assign(inUnit(tok.amount), { host: hostOf(mintUrl || ''),
+              return Object.assign(inUnit(net), { host: hostOf(mintUrl || ''),
                        hash: 'req-' + fp, switched: false, kept: true, trusted: true });
             });
         }
@@ -964,14 +1019,15 @@
         var rowUnit = lockRowUnit(row);
         if (rowUnit !== unit && !(rowUnit === 'both' && (unit === 'sat' || unit === 'usd'))) {
           throw new Error('That ecash is in ' + balanceWord(unit) + ' and the request was for ' + balanceWord(rowUnit)
-            + ', so it was not taken. It is still theirs.');
+            + ', so it was not taken.' + whose);
         }
         /* And for no less than the request asked (its row's `amount`, in its unit): a payer who paid [price, 1] online
          * could show [price] again here (TAP-C2). A row with no amount (any amount, or change) asks none. */
+        // (net of the mint's fee, as `readPayment` counts one over the air: TAP-H10)
         var rowWants = Math.round(satsOf((lockKeys()[row] || {}).amount) || 0);
-        if (rowWants > 0 && tok.amount < rowWants) {
-          throw new Error(unit === 'sat' ? 'That payment would be ' + tok.amount + ' sats; the request is for ' + rowWants + '.'
-            : 'That payment would be ' + moneyWords(tok.amount, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
+        if (rowWants > 0 && net < rowWants) {
+          throw new Error(unit === 'sat' ? 'That payment would be ' + net + ' sats; the request is for ' + rowWants + '.'
+            : 'That payment would be ' + moneyWords(net, unit) + '; the request is for ' + moneyWords(rowWants, unit) + '.');
         }
         var id = 'scan-' + FoxyWallet.piecesFingerprint(tok.proofs);
         var before = lockTaken(row);
@@ -996,7 +1052,7 @@
         /* Locked to this phone, so already this phone's: taken whatever the till
          * caps say (refusing it would only strand it), and counted toward them,
          * as a payment that names no payer. */
-        keepUnclaimed(id, FoxyWallet.unwrap(text), tok.amount, false, false, unit, { payer: '' });
+        keepUnclaimed(id, FoxyWallet.unwrap(text), net, false, false, unit, { payer: '' });
         markLockTaken(row, id);
         /* Received, not pending. It is locked to this phone alone: nobody else
          * can spend it and the giver cannot take it back, which is the whole of
@@ -1006,14 +1062,14 @@
          * money that was as final as money gets. The swap
          * on the next connect is bookkeeping and finishes this same entry. */
         logTx(unitRow(unit, {
-          dir: 'in', sats: tok.amount, feeSats: 0, settled: true, state: 'success',
+          dir: 'in', sats: net, feeSats: inFee, settled: true, state: 'success',
           memo: 'ecash', hash: 'req-' + id,
           // its pieces' fingerprint, for its QUICK CODE (09a-payment-words.js)
           fp: FoxyWallet.piecesFingerprint(tok.proofs),
         }));
-        console.log('[foxy] offline: ' + said(tok.amount) + ' locked to this phone kept,'
+        console.log('[foxy] offline: ' + said(net) + ' locked to this phone kept,'
           + ' to be swapped in when there is a route');
-        return Object.assign(inUnit(tok.amount), { host: hostOf(at || mintUrl || ''),
+        return Object.assign(inUnit(net), { host: hostOf(at || mintUrl || ''),
                  hash: 'req-' + id, switched: false, kept: true });
       });
 
@@ -1142,7 +1198,9 @@
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)
               : (incomingProofs.length ? sumProofs(incomingProofs) - swapFeeFor(w, incomingProofs) : undefined),
             fixed: fixed ? [{ keysetId: fixed.keyset, start: Number(fixed.counter), count: fixed.amounts.length }] : undefined,
-            spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined });
+            spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined,
+            // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
+            till: (opts && opts.till && opts.tillRec) || undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */

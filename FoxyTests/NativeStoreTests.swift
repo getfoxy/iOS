@@ -659,14 +659,14 @@ extension NativeStoreTests {
         waitOnQueue(w)
         Thread.sleep(forTimeInterval: 0.3)
         waitOnQueue(w)
-        XCTAssertTrue(w.checkpointTimes.isEmpty, "the log was folded while an action was held")
+        XCTAssertTrue(w.queue.sync { w.checkpointTimes.isEmpty }, "the log was folded while an action was held")
         // past what SQLite's own checkpoint (1,000 pages) would have folded inside a commit
         XCTAssertGreaterThan(s.logBytes(), 1000 * 4096, "SQLite folded the log itself")
         w.setHolding(false)
         w.put(.init(gen: 1, seq: 13, ops: [["foxy.x", "1"]]))
         let deadline = Date().addingTimeInterval(5)
-        while w.checkpointTimes.isEmpty && Date() < deadline { Thread.sleep(forTimeInterval: 0.05); waitOnQueue(w) }
-        XCTAssertFalse(w.checkpointTimes.isEmpty, "the log was never folded once nothing was held")
+        while w.queue.sync(execute: { w.checkpointTimes.isEmpty }) && Date() < deadline { Thread.sleep(forTimeInterval: 0.05); waitOnQueue(w) }
+        XCTAssertFalse(w.queue.sync { w.checkpointTimes.isEmpty }, "the log was never folded once nothing was held")
         // put away: folded whole and emptied
         let away = DispatchSemaphore(value: 0)
         var ok = false
@@ -707,6 +707,37 @@ extension NativeStoreTests {
 // MARK: - What a page load is given, and what it waits for
 
 extension NativeStoreTests {
+
+    /// STR-M1: batches that arrive during a stalled commit do not each start a chain of retries: one chain, whatever
+    /// arrives, and the commit lands once the stall ends.
+    func testOneChainOfRetriesDuringAStall() throws {
+        let s = try open()
+        let w = StoreWriter(store: s)
+        w.callbackQueue = DispatchQueue(label: "test")
+        w.retryAfter = 0.2
+        let count = NSLock()
+        var tries = 0
+        var failing = true
+        w.fault = { count.lock(); tries += 1; let f = failing; count.unlock(); return f ? .sqlite(SQLITE_FULL, "disk full") : nil }
+        for i in 1...10 {
+            w.put(.init(gen: 1, seq: i, ops: [["foxy.n", NSString(string: String(i))]]))
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+        // each put's own try, then one retry each 0.2 s: about 10 + 1.2 / 0.2, never ten chains of six
+        Thread.sleep(forTimeInterval: 1.2)
+        count.lock(); let seen = tries; failing = false; count.unlock()
+        XCTAssertLessThanOrEqual(seen, 10 + 8, "\(seen) tries in 1.4 s")
+        let done = expectation(description: "committed")
+        done.assertForOverFulfill = false
+        w.committed = { _ in done.fulfill() }
+        wait(for: [done], timeout: 5)
+        w.stop()
+        let read = DispatchSemaphore(value: 0)
+        var rows: [String] = []
+        w.onQueue { store in rows = ((try? store.readAll()) ?? []).map { "\($0.key)=\($0.value)" }; read.signal() }
+        read.wait()
+        XCTAssertEqual(rows, ["foxy.n=10"])
+    }
 
     /// While a commit is stalled: the durable rows plus the
     /// batches received, in order, without waiting for the commit.

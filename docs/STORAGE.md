@@ -186,14 +186,24 @@ card set up again on the new version keeps its row, the old one kept aside in
 same old stores: the file's meta `carried` names the stores' print once they are
 written, so a row the wallet has emptied since is never brought back while
 something else of those stores is still owed an answer. The mark has a version
-(`Leftovers.carriedVersion`, now 2: `2:<print>`). Build 27 wrote the print alone
+(`Leftovers.carriedVersion`, now 3: `3:<print>`). Build 27 wrote the print alone
 (version 1) and carried none of the rows added since (`Leftovers.carriedSince2`:
 the card's three, `foxy.till.sales`, and the pieces set aside,
-`foxy.cashu.quarantine`, dollars and sats, which stay never money). A file with
-that mark whose leftovers are asked already, over old stores that hold any of
-those rows, is given them once more, alone, in a round of their own with
-nothing asked of any mint (`Found.carriedOwed`, the check's `carryOnly`): never
-a row it was given already and never a money key; the mark becomes version 2. Such rows alone make a leftovers store that stops nothing
+`foxy.cashu.quarantine`, dollars and sats, which stay never money). Version 2
+(`2:<print>`) carried none of the rows added in version 3
+(`Leftovers.carriedSince3`: an on-chain payout the mint said PAID that still
+names its change's outputs, `foxy.cashu.onchain.out`, and a card's swap row with
+the card's own change and no signature awaited, `foxy.flashcard.swaps`, each
+carried whole while one of its rows is such a row and joined by its quote or id;
+a shop's `foxy.shops` and `foxy.shop.runs`, a cashier's sale keys
+`foxy.till.issued`, and the tips still to pass on, `foxy.till.tips.jobs` and
+`foxy.till.tips.carry`, none of which holds a piece). A file
+with an older mark whose leftovers are asked already, over old stores that hold
+any of the rows added since, is given them once more, alone, in a round of their
+own with nothing asked of any mint (`Found.carriedOwed`, the check's
+`carryOnly`): never a row it was given already and never a money key; the mark
+becomes version 3. The page joins a sale key by its key (`k`): the file's row of
+it stays and an older one is kept aside. Such rows alone make a leftovers store that stops nothing
 (`leftoversLight`). In a store whose text could not be read exactly they are
 money, as everything in it is.
 
@@ -362,7 +372,7 @@ answers, and so do its counters (below, "Migration").
 | `foxy.txmeta` | notes on payments, and each ecash send's token (300 entries at most). Once the mint reports it claimed the text moves from `token` to `kept` (and a receiver's change for a payer to `changeToken`), so SHOW QR and SHARE TOKEN still work; kept copies are trimmed oldest first past 1.5 MB, an unclaimed `token` never. A card top-up's note (`to: 'card'`) keeps its `token` until every piece is in that card's file (`cardLoadOnFile`) or, after a connect, the mint says every piece is spent (`cardLoadsSpent`: at most once an hour a mint, 400 Ys a request, on a circuit of its own); either way the text moves to `kept`, and a load whose change is still owed keeps it. A token in another unit says so (`unit`; none means sats). The notes go with the history | no | whatever they wrote; **bearer money** until redeemed |
 | `foxy.contacts` | saved names and Lightning addresses (50 at most); a contact that is an Ecash ID also has its two public keys and, from a version 2 string, the ID key's signature binding them (`cid: {id, nostr, sig}`) | no | who you pay |
 | `foxy.cid.outbox` | what this phone sent to a contact's Ecash ID (`ECASH-ID.md`): the token, locked by NUT-28 to the contact's blinded ID with a locktime and this phone's blinded refund key, one of its E, the refund key, its index and its lock-key row, this phone's ID and from-tag where its ID is in use, when a relay first and last took it, whether it was collected or came back, and when a relay first took it (its copy to this seed's recovery key goes at the clock's next moment, `foxy.cid.ids`) and when that copy went. Written as money is; a row done with goes a week later | from its copy: a restore reads back the copy each payment sent to the recovery key once a relay took it, at the next moment of the daily clock, and rebuilds the row (`ECASH-ID.md`, Restoring); a payment whose copy had not gone yet is not | **yes**: tokens only the contact can open before the locktime, and this phone after; who you paid |
-| `foxy.cid.inbox` | payments to this phone's Ecash ID at a mint it uses that arrived when they could not be taken yet (no route, the mint's keys to fetch), as they came, each with its mint and the time it goes, a day before its locktime (50 and a megabyte at most) | no | **yes**: locked to this phone's blinded ID, opened only by the phone's signature |
+| `foxy.cid.inbox` | payments to this phone's Ecash ID at a mint it uses that arrived when they could not be taken yet (no route, the mint's keys to fetch), and payments to the ID key itself waiting for their receiver's answer, as they came, each with its mint and the time it goes: a day before its soonest locktime, or a month after it came where it has none (50 and a megabyte at most) | no | **yes**: locked to this phone's blinded ID or to the ID key itself, opened only by the phone's signature |
 | `foxy.cid.offers` | payments to this phone's Ecash ID at a mint it does not use waiting for their receiver's answer (BRING IT HOME, KEEP IT THERE, SEND IT BACK), or too small to be worth bringing home, as they came, with the mint, the amount, the payer's name where it was proved and its ID where SEND IT BACK can reach it, and the way home as it was quoted (10 and a quarter of a megabyte at most, each until a day before its locktime; of the 10, at most 3 that no mint has checked, which never push a checked one off the list). Written as money is | no | **yes**: as the inbox; and which mints have sent you money |
 | `foxy.cid.choice.<host>` | the answer the card's tick remembered for payments to the Ecash ID at that mint: `home`, `keep` or `back`; listed and forgotten under SETTINGS > OTHER MINTS | no | which mints have sent you money, and what you do with it |
 | `foxy.cid.foreign` | when, in the last hour, a delivery made this phone ask a mint it does not use anything: five an hour at most | no | that money came from other mints |

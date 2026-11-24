@@ -1015,6 +1015,10 @@ final class StoreLeftBehindTests: XCTestCase {
         XCTAssertTrue(Leftovers.carriedOwed(mark: "ab", print: "ab").isSuperset(of: ["foxy.cid.shown", "foxy.cid.ids", "foxy.cid.any"]),
                       "a version 1 mark from before the Ecash ID's rows were carried is owed them (F2)")
         XCTAssertEqual(Leftovers.carriedOwed(mark: "2:ab", print: "ab"), Leftovers.carriedSince3, "build 2.1's mark owes build 3's rows alone")
+        // build 3's rows, both halves (b30/money's two and lows-a's five): a version-2 mark is owed all seven
+        XCTAssertEqual(Leftovers.carriedOwed(mark: "2:ab", print: "ab"), ["foxy.cashu.onchain.out", "foxy.flashcard.swaps", "foxy.shops",
+                                                                         "foxy.shop.runs", "foxy.till.issued", "foxy.till.tips.jobs",
+                                                                         "foxy.till.tips.carry"])
         XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("ab"), print: "ab"), [])
         XCTAssertEqual(Leftovers.carriedOwed(mark: Leftovers.carriedMark("cd"), print: "ab"), Leftovers.carried, "other stores")
         XCTAssertEqual(Leftovers.carriedOwed(mark: nil, print: ""), [])
@@ -1178,6 +1182,44 @@ final class StoreLeftBehindTests: XCTestCase {
         end(again)
         XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
         XCTAssertEqual(round(fileRows()["foxy.store.bringin"]), [k], "given once more")
+        XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
+    }
+
+    // MARK: STR-H12, POS-H13 (red team 2026-11-22). A shop's and a till's rows that hold no piece come into the file, and
+    // once more into a file a version-2 carry made
+
+    func testSTRH12_shopAndTillRowsAreCarriedNeverMoney() throws {
+        let now = Date()
+        let rows: [(String, String)] = [
+            ("foxy.shops", #"[{"id":"shop1","name":"A shop","ids":["x"]}]"#),
+            ("foxy.shop.runs", #"{"shop1":{"pend":{"o1":{"s":"m","o":[1],"g":"a|b"}},"owed":{"x":5}}}"#),
+            ("foxy.till.issued", #"[{"k":"02aa","n":"bb","pass":"p1","exp":1,"at":1,"amount":5,"unit":"sat","tip":0}]"#),
+            ("foxy.till.tips.jobs", #"[{"id":"tip1","cid":"02cc","unit":"sat","amount":50,"state":"due"}]"#),
+            ("foxy.till.tips.carry", #"{"02cc|sat|https://m.test":7}"#),
+        ]
+        for (k, v) in rows {
+            XCTAssertFalse(WebStore.moneyLike(name: k, value: v, now: now), k)
+            XCTAssertTrue(Leftovers.carriedSince3.contains(k), k)
+            XCTAssertTrue(Leftovers.kept(name: k, value: v, now: now), k)
+        }
+        XCTAssertTrue(Leftovers.carriedSince3.isDisjoint(with: WebStore.alwaysMoney), "no money key")
+        XCTAssertTrue(Leftovers.carriedSince3.isDisjoint(with: Leftovers.carriedSince2))
+        wire(Mint(), now: now)
+        try oldStore(history + rows)
+        let r = launch(now: now)
+        end(r)
+        XCTAssertEqual(kind(r.outcome), "load", "\(r.lines)")
+        XCTAssertEqual(Set(round(fileRows()["foxy.store.bringin"])), Set(rows.map { $0.0 }))
+        // a file a version-2 carry made over the same store: given these rows once more, alone
+        let print = try XCTUnwrap(meta(Leftovers.metaKey))
+        if case .good(let s) = NativeStore.open(folder: folder) {
+            try s.put([NativeStore.Change(key: "foxy.store.bringin", value: nil)], meta: [Leftovers.carriedMetaKey: "2:" + print])
+            s.close()
+        }
+        let again = launch(now: now)
+        end(again)
+        XCTAssertEqual(kind(again.outcome), "load", "\(again.lines)")
+        XCTAssertEqual(Set(round(fileRows()["foxy.store.bringin"])), Set(rows.map { $0.0 }), "given once more")
         XCTAssertEqual(meta(Leftovers.carriedMetaKey), Leftovers.carriedMark(print))
     }
 

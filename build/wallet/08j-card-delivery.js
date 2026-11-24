@@ -181,7 +181,7 @@
   function cdOwnerKey(cardKey) {
     var file = cardsOnFile()[cardKey];
     if (!file || !CD_HEX33.test(String(file.refundKey || '')) || !(Number(file.refundIndex) >= 0)) return Promise.resolve('');
-    return nativeJson('p2pkKey', { index: Number(file.refundIndex) }, 60000).then(function (k) {
+    return p2pkKeyAt(Number(file.refundIndex), 60000).then(function (k) {
       var r = String((k && k.privkey) || '').toLowerCase();
       if (!CD_HEX32.test(r) || String((k && k.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return '';
       return cdOwnerPriv(r, file.refundKey);
@@ -284,7 +284,10 @@
 
   /* The owner's send: `amount` in the card's unit (cents for dollars), made at the card's mint and filed for pickup. Resolves
    * { id, amount, unit, D, closes, pieces }. Refuses before anything is made: a card not this phone's, handed over, not at this
-   * phone's mint, with no route, or whose secret this phone does not trust now. */
+   * phone's mint, with no route, or whose secret this phone does not trust now, or while another send to the same card is still on
+   * its way (`cdSending`). */
+  // the cards a send for pickup is on its way to: a second send to one is refused until the first settles (review of the lows-a fixes, L4)
+  var cdSending = /** @type {Object<string, boolean>} */ ({});
   function cdSend(cardKey, amount, opts) {
     var o = opts || {};
     if (!CARD_DELIVERY) return Promise.reject(cdOffError('Sending money to a card for pickup is not in this version of Foxy. Nothing was sent.'));
@@ -308,6 +311,11 @@
     var want = denominations.reduce(function (a, b) { return a + b; }, 0);
     var R = String(row.refundKey).toLowerCase();
     var D = 0, keys = null;
+    /* (a screen that let its button go after two minutes with no answer, 26v-card-delivery.js `fcDropSend`, cannot make a second
+     * drop-off for the same card while the first may still make one) */
+    if (cdSending[cardKey]) return Promise.reject(cardError('sending', 'Money for this card is still being sent. Nothing more was sent.'));
+    cdSending[cardKey] = true;
+    var done = function () { delete cdSending[cardKey]; };
     return cardSecretsLoad(cardKey).then(function () {
       if (!cardSecretTrusted(cardKey)) throw cardError('keys-needed', CARD_KEYS_CHECK_WORDS);
       // D: the hold from now, to the second, never a date this phone's own top-ups of the card use
@@ -341,7 +349,7 @@
       console.log('[foxy] card: ' + cardSaid(out.amount, unit) + ' sent for pickup, in ' + nonces.length + ' pieces, open until ' + (D - cardDateMargin()));
       setTimeout(function () { cdPostAll().then(null, function () {}); }, 0);
       return { id: out.id, amount: out.amount, unit: unit, D: D, closes: D - cardDateMargin(), pieces: nonces.length };
-    });
+    }).then(function (r) { done(); return r; }, function (e) { done(); throw e; });
   }
 
   // the largest piece a send may hold: the card's day's limit as this phone last read it (a larger piece the card refuses, 6A8F)
@@ -954,7 +962,8 @@
         }
         var nonces = ps.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
         // (a drop-off's copy comes back as one: checked when it was filed, never posted from here, and kept off the card where it was then)
-        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: satsOf(j.amount) || 0,
+        // (what its pieces come to, never the figure the copy says: P2-H12)
+        var row = /** @type {any} */ ({ id: j.id, card: j.card, mint: canonicalMint(String(j.mint || info.mint || '')), unit: unitOf(j.unit) || 'sat', amount: sumProofs(ps),
                 D: j.D, at: Number(j.at) || 0, weeks: j.incoming === true ? [] : cdWeeksFor(Number(j.at) || 0, j.D), token: j.token, nonces: nonces, key: keys.key, refund: keys.refund,
                 state: j.kept === true ? 'kept' : 'out', posted: {}, tries: 0, copiedAt: Date.now(), restored: true, from: String(j.from || ''),
                 checks: 0, nextCheck: 0 });
@@ -2178,7 +2187,7 @@
         var file = cardsOnFile()[r.card];
         if (!file || canonicalMint(r.mint) !== mintOf(w0)) return null;
         return cardSecretsLoad(r.card).then(function () {
-          return nativeJson('p2pkKey', { index: Number(file.refundIndex) }, 60000);
+          return p2pkKeyAt(Number(file.refundIndex), 60000);
         }).then(function (j) {
           var key = String((j && j.privkey) || '').toLowerCase();
           if (!CD_HEX32.test(key) || String((j && j.pubkey) || '').toLowerCase() !== String(file.refundKey).toLowerCase()) return null;
@@ -2192,11 +2201,9 @@
             var ps = ((FoxyWallet.tokenInfo(r.token) || {}).proofs) || [];
             if (!ps.length) return null;
             return cdStates(uw, 'card:' + String(r.card).slice(-16), ps).then(function (states) {
-              // (no answer for a piece: nothing of that row is taken back now)
-              if (states.some(function (x) { return !x; })) return null;
-              /* (a piece PENDING is no word at all, as a check reads it: the row is left as it is, its token kept, and asked again at the
-               * next take-back. Read as spent, the row went 'oncard' and its token was wiped while the mint still held the piece, P2-H10) */
-              if (states.some(function (x) { return x === 'PENDING'; })) return null;
+              // (no answer for a piece, or a piece PENDING, which is in a payment being made and is no word either way: nothing of that row
+              // is taken back now, nor is it marked as on the card, which would let its token go, P2-H10, DEP-C3)
+              if (states.some(function (x) { return !x || x === 'PENDING'; })) return null;
               /* (pieces this phone's own read saw on the card, under this row or any other of the card's, as a twin of a piece another
                * drop-off put on it, are the card's: taken back, if ever, as the card's, `cardTakeBack`, never here as well) */
               var onIt = cdOnCardNonces(r.card);

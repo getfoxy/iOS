@@ -195,6 +195,18 @@
     });
   }
 
+  /* p2pkKey for one index, walking that one index first when the phone says it is outside the lock-key window: a key
+   * found by a scan before a relaunch is outside it again after one, until a walk reaches it (STR-H5). The walk is
+   * the same one-index p2pkPubkeys a scan makes; the key that comes back is checked against its row by the caller. */
+  function p2pkKeyAt(index, ms) {
+    return nativeJson('p2pkKey', { index: index }, ms).catch(function (e) {
+      if (!/outside the lock-key window/.test(String((e && e.message) || e))) throw e;
+      return nativeJson('p2pkPubkeys', { start: index, count: 1 }, ms).then(function () {
+        return nativeJson('p2pkKey', { index: index }, ms);
+      });
+    });
+  }
+
   /* A keyset id as the phone takes it, lowercase, or a throw: it derives only
    * for 00 and 01 keysets. */
   function nativeKeyset(keysetId) {

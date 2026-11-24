@@ -987,8 +987,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     /// The page picks one of these, never its own words: a prompt whose
-    /// text a script wrote could ask for Face ID for anything.
-    static let biometricReasons = ["Unlock Foxy", "Leave POS mode"]
+    /// text a script wrote could ask for Face ID for anything. Every step the
+    /// page puts its lock in front of says which (the till's, adding a mint,
+    /// a PIN, the Ecash IDs; POS-M7, AUTH-L3), the trailing full stop left off;
+    /// anything else is asked as "Unlock Foxy".
+    static let biometricReasons = ["Unlock Foxy", "Leave POS mode",
+                                   "To open the till", "To close the till", "To show the cashier codes",
+                                   "To work a till at a new mint", "To add a mint", "To add this mint", "To use this mint",
+                                   "To keep it at a new mint", "To set a PIN", "To change your PIN", "To see your Ecash IDs"]
 
     static func biometricReason(_ asked: Any?) -> String {
         let text = asked as? String ?? ""

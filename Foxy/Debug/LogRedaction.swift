@@ -55,9 +55,13 @@ enum LogRedaction {
             try? NSRegularExpression(pattern: p, options: [.caseInsensitive])
         }
         return [
-            (re("cashu[AB][A-Za-z0-9_=-]{20,}"), "cashu token"),
+            // a token or request in standard base64 carries + and / too: the whole of it goes, never the part after the first (P2-M10)
+            (re("cashu[AB][A-Za-z0-9_+/=-]{20,}"), "cashu token"),
             (re("ln(bc|tb|bcrt)[0-9][a-z0-9]{30,}"), "lightning invoice"),
-            (re("creq[A-Za-z0-9_=-]{20,}"), "payment request"),
+            (re("creq[A-Za-z0-9_+/=-]{20,}"), "payment request"),
+            // an LNURL names a payee's service, a Nostr public key a person
+            (re("\\blnurl1[02-9ac-hj-np-z]{20,}"), "lnurl"),
+            (re("\\bnpub1[02-9ac-hj-np-z]{20,}"), "nostr public key"),
             // an Ecash ID (docs/ECASH-ID.md) names a person for as long as they keep it, and so does the nprofile it is delivered to
             (re("(?:ecash|foxy)id1[A-Za-z0-9_-]{20,}"), "ecash id"),
             (re("\\bnprofile1[02-9ac-hj-np-z]{20,}"), "nostr profile"),
@@ -65,12 +69,10 @@ enum LogRedaction {
             (re("[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+"), "lightning address"),
             (re("\\b[a-z2-7]{55,56}\\.onion\\b"), "onion address"),
             (re("\\bnsec1[02-9ac-hj-np-z]{20,}"), "nostr key"),
-            // and the other shapes that name a payee or a person (red team 2026-11-22 NET-M2): an LNURL, a bitcoin address, a
-            // Nostr public key, a BOLT12 offer
-            (re("\\blnurl1[02-9ac-hj-np-z]{20,}"), "lnurl"),
+            // and the other shapes that name a payee or a person (red team 2026-11-22 NET-M2): a bitcoin address and a BOLT12
+            // offer (an LNURL and a Nostr public key are taken above)
             (re("\\b(?:bc|tb|bcrt)1[02-9ac-hj-np-z]{20,}"), "bitcoin address"),
             (re("\\b[13][1-9A-HJ-NP-Za-km-z]{25,34}\\b"), "bitcoin address"),
-            (re("\\bnpub1[02-9ac-hj-np-z]{20,}"), "nostr key"),
             (re("\\blno1[02-9ac-hj-np-z]{20,}"), "bolt12 offer"),
             (re("\\b[0-9a-f]{64,}\\b"), "hex"),
         ].compactMap { pair in pair.0.map { ($0, pair.1) } }

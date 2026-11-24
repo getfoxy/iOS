@@ -259,6 +259,21 @@ async function pair(t, o) {
     ok(r1 === 0 && g1 && g1.state === 'deleted' && st === 'ended' && sent && sent.error === 'ended',
        '2A its own batches looked for, the "ended" heard: the code stays ended, and the person cannot send', JSON.stringify({ r1, state: g1 && g1.state, st, sent }));
 
+    // (red team P2-H12: a copy saying a renewal count no grant reaches is not believed, and its box's last week is held to what a batch reaches)
+    {
+      unsnap(H, after);
+      H.storage.removeItem('foxy.card.dropoff');
+      const big = Object.assign({}, copies[0], { grants: copies[0].grants.map((g) => Object.assign({}, g, { seq: 1e9, lastWeek: 1e9 })) });
+      await H.W._dropOffCopyRead(big);
+      const gBig = grantsOf(H).filter((g) => g.id === nTag)[0];
+      const far = Object.assign({}, copies[0], { grants: copies[0].grants.map((g) => Object.assign({}, g, { lastWeek: 1e9 })) });
+      await H.W._dropOffCopyRead(far);
+      const gFar = grantsOf(H).filter((g) => g.id === nTag)[0];
+      const weekNow = Math.floor(t / WEEK);
+      ok(!gBig && !!gFar && gFar.lastWeek <= weekNow + 6, '2  P2-H12: a copy’s seq of 1e9 is not believed, and a last week of 1e9 is held to six weeks on',
+         JSON.stringify({ big: gBig && gBig.seq, far: gFar && gFar.lastWeek, weekNow }));
+    }
+
     // A2: held, and the look fails: nothing renewed, still held
     unsnap(H, after);
     H.storage.removeItem('foxy.card.dropoff');

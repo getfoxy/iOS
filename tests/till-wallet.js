@@ -391,6 +391,79 @@ async function run() {
     'and the next claim rebuilds them for the keeper, locked to that invoice’s own key', String(got8));
   await wait(60);
 
+  /* POS-H1 part 3 (red team 2026-11-22): a claim whose ecash comes back unlocked. It threw and was asked about on every
+   * connection for good, the keeper never getting it; the cashier holds its secrets, so it is swapped at the mint into
+   * ecash locked to the sale's key and sent as any other. Here the claim's outputs are made plain once (one-shot), as
+   * a library that dropped the lock would make them. */
+  const plainOnce = () => {
+    const OD = C.window.CashuTS.OutputData;
+    const real = { many: OD.createP2PKData, one: OD.createSingleP2PKData };
+    const back = () => { OD.createP2PKData = real.many; OD.createSingleP2PKData = real.one; };
+    OD.createP2PKData = function (p2pk, amount, keyset, split) { back(); return OD.createRandomData(amount, keyset, split); };
+    OD.createSingleP2PKData = function (p2pk, amount, keysetId) { back(); return OD.createSingleRandomData(amount, keysetId); };
+  };
+  const inv3 = await C.W.invoice(11, '', { unit: 'sat', lockPub: pass.lock });
+  const rec3 = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv3.hash) || {};
+  plainOnce();
+  const gotU11 = await C.W.claim(inv3.hash).then((n) => n, (e) => 'refused: ' + (e.message || e));
+  const row11 = C.store('foxy.till.outbox', []).find((r) => r.hash === inv3.hash) || {};
+  ok(gotU11 === 11 && row11.amount === 11 && (row11.proofs || []).length > 0 && row11.proofs.every((pr) => lockOf(pr) === rec3.lockPub)
+     && !C.store('foxy.cashu.quotes', []).some((q) => q.quote === inv3.hash),
+    'POS-H1 an invoice’s ecash that came back unlocked is locked to the sale’s key and goes to the outbox', JSON.stringify([gotU11, row11.amount]));
+  // and the swap that locks it, its answer lost: rebuilt from the outputs written on the record first
+  const inv4 = await C.W.invoice(6, '', { unit: 'sat', lockPub: pass.lock });
+  const rec4 = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv4.hash) || {};
+  plainOnce();
+  let swapLost = false;
+  C.fate = (m) => {
+    if (swapLost || String(m.url || '').indexOf('/v1/swap') < 0) return null;
+    swapLost = true;
+    mints.main.handle(m);
+    return '504\n{"detail":"the answer was lost on the way back"}';
+  };
+  const lost4 = await C.W.claim(inv4.hash).then(() => '', (e) => e.message || String(e));
+  C.fate = null;
+  const keptR = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv4.hash) || {};
+  ok(swapLost && !!lost4 && Array.isArray(keptR.tillRelocked) && keptR.tillRelocked.length > 0,
+    'POS-H1 a lost answer to the locking swap leaves its outputs on the record', lost4.slice(0, 80));
+  const got6 = await C.W.claim(inv4.hash).then((n) => n, (e) => 'refused: ' + (e.message || e));
+  const row6 = C.store('foxy.till.outbox', []).find((r) => r.hash === inv4.hash) || {};
+  ok(got6 === 6 && row6.amount === 6 && row6.proofs.every((pr) => lockOf(pr) === rec4.lockPub),
+    'POS-H1 and the next claim rebuilds the locked ecash for the keeper', String(got6));
+  await wait(60);
+
+  /* M2 (review 2026-11-23): a request that reaches the mint late. The first try's request is held on the way (the phone
+   * hears nothing, the mint has not seen it); the next try finds nothing signed and asks again with new outputs; then
+   * the first request lands and is the one signed, and the second is refused. The first try's outputs were written over
+   * by the second's, and the sale reached no one. Every try's outputs are kept, and recovery asks for each. */
+  const lateRace = async (path, amount, plain) => {
+    const inv = await C.W.invoice(amount, '', { unit: 'sat', lockPub: pass.lock });
+    const rec = C.store('foxy.cashu.quotes', []).find((q) => q.quote === inv.hash) || {};
+    let held = null, tries = 0;
+    C.fate = (m) => {
+      if (String(m.url || '').indexOf(path) < 0) return null;
+      tries += 1;
+      if (tries === 1) { held = m; return '504\n{"detail":"no answer"}'; }
+      if (tries === 2 && held) mints.main.handle(held);
+      return null;
+    };
+    if (plain) plainOnce();
+    const a1 = await C.W.claim(inv.hash).then(() => '', (e) => e.message || String(e));
+    const a2 = await C.W.claim(inv.hash).then(() => '', (e) => e.message || String(e));
+    C.fate = null;
+    const a3 = await C.W.claim(inv.hash).then((n) => n, (e) => 'refused: ' + (e.message || e));
+    const row = C.store('foxy.till.outbox', []).find((r) => r.hash === inv.hash) || {};
+    return { a1, a2, a3, tries, row, rec };
+  };
+  const raceC = await lateRace('/v1/mint/bolt11', 7, false);
+  ok(raceC.tries >= 2 && !!raceC.a1 && !!raceC.a2 && raceC.a3 === 7 && raceC.row.amount === 7 && (raceC.row.proofs || []).every((pr) => lockOf(pr) === raceC.rec.lockPub),
+    'M2 a claim asked again whose first request the mint signed late: the first try’s outputs are rebuilt for the keeper', JSON.stringify([raceC.a1.slice(0, 40), raceC.a2.slice(0, 40), raceC.a3, raceC.tries]));
+  await wait(60);
+  const raceS = await lateRace('/v1/swap', 9, true);
+  ok(raceS.tries >= 2 && !!raceS.a1 && !!raceS.a2 && raceS.a3 === 9 && raceS.row.amount === 9 && (raceS.row.proofs || []).every((pr) => lockOf(pr) === raceS.rec.lockPub),
+    'M2 a locking swap asked again whose first request the mint signed late: the first swap’s locked ecash is rebuilt for the keeper', JSON.stringify([raceS.a1.slice(0, 40), raceS.a2.slice(0, 40), raceS.a3, raceS.tries]));
+  await wait(60);
+
   /* ---- a token scanned at the till ---------------------------------------- */
   const scanRoot = await P.W.sendToken(9, { unit: 'sat', lockTo: pass.lock });
   const rootNo = await C.W.tillTakeToken(scanRoot.token).then(() => 'taken', (e) => e.message);
@@ -2087,9 +2160,11 @@ async function run() {
       return { threw, meta, row };
     };
     const on = await payOnce(422, '[keeper] ' + NOT, false);
-    ok(on.threw && on.threw.foxyRefused && on.threw.foxyKeeperHas && on.threw.message === NOT && !on.meta.token && on.meta.keeperHas === true
+    // Foxy's own words, the till's kept apart for "They said:" (red team 2026-11-22, TAP-M12)
+    ok(on.threw && on.threw.foxyRefused && on.threw.foxyKeeperHas && /^Their till did not take this as a sale/.test(on.threw.message)
+       && on.threw.theySaid === NOT && !on.meta.token && on.meta.keeperHas === true
        && !on.row.highRisk && on.row.settled === true,
-      'R1: over the onion a till’s NOT PAID is a refusal the keeper has: its words without the mark, no token left to show or watch, not at risk, the row settled',
+      'R1: over the onion a till’s NOT PAID is a refusal the keeper has: Foxy’s words, theirs apart, no token left to show or watch, not at risk, the row settled',
       JSON.stringify({ refused: on.threw && on.threw.foxyRefused, keeper: on.threw && on.threw.foxyKeeperHas, msg: on.threw && on.threw.message, token: !!on.meta.token, risk: on.row.highRisk, settled: on.row.settled }));
     const tap = await payOnce(422, '[keeper] ' + NOT, true);
     ok(tap.threw && tap.threw.foxyKeeperHas && !tap.meta.token && !tap.row.highRisk,

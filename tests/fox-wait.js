@@ -344,8 +344,10 @@ function page(o) {
         mintUrl: 'https://me', onTapTerms(fn) { hear = fn; }, tapQuote: () => Promise.resolve(),
         decodeRequest: (r) => (r === 'good' ? { sats: 1000, mints: ['https://me'] } : r === 'other' ? { sats: 5000, mints: ['https://me'] } : null),
         reason: (e) => String(e && e.message),
+        // a late invoice is taken only for the amount offered (TAP-H3): lnbc10n is 1,000 sats
+        amountOf: (inv) => (/^lnbc10n/.test(inv) ? 1000 : 0),
       };
-      Object.assign(p.a, lift(['tapStuckAtMint', 'waitingScreen', 'tapAwaitInvoice']), {
+      Object.assign(p.a, lift(['tapStuckAtMint', 'waitingScreen', 'tapAwaitInvoice', 'tapLateInvoice']), {
         crossFeeCard: () => new Promise(() => {}),
       });
       return { p, say: (o) => hear(JSON.stringify(o)) };
@@ -496,7 +498,8 @@ function page(o) {
         moveRun: () => { moves += 1; return moves === 1 ? move.p : change2.p; }, connect: () => Promise.resolve(), reason: (e) => String(e && e.message),
       };
       Object.assign(p.a, lift(['nmQuote', 'newMintRedeem', 'sweepChange']), { movingUp() { p.log.melts.push('moving'); return true; } });
-      p.a.state = { nmInfo: { mint: 'https://them', sats: 1000 }, nmPlan: { to: 'https://me', feeMax: 2 }, nmToken: 'cashuA', nmBusy: false };
+      // (on its own screen: a fee is asked only while it is up, POS-H3)
+      p.a.state = { screen: 'newMint', nmInfo: { mint: 'https://them', sats: 1000 }, nmPlan: { to: 'https://me', feeMax: 2 }, nmToken: 'cashuA', nmBusy: false };
       return { p, q, take, move, change, change2 };
     };
     let m = mk();

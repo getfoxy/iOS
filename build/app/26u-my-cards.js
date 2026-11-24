@@ -199,8 +199,15 @@
     // (what the log says of this: times and words only, never which card, its figures or its mint)
     const began = Date.now();
     console.log('[foxy] my cards: a card opened as last seen' + (fc.handed ? ', another phone’s now, so no sheet' : ''));
-    this.setState((p) => ({ screen: 'flashcard', stack: p.stack.concat([p.screen]), fc, fcRoll: null, fcFrom: 'myCards', open0: false }), () => {
-      if (!fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) {
+    /* (a tile pressed twice: the second finds the card's screen up for it already, and opens nothing more, no second screen on the stack
+     * and no second sheet, red team CRD-L5) */
+    let opened = false;
+    this.setState((p) => {
+      if (p.screen === 'flashcard' && p.fc && p.fc.key === key) return null;
+      opened = true;
+      return { screen: 'flashcard', stack: p.stack.concat([p.screen]), fc, fcRoll: null, fcFrom: 'myCards', open0: false };
+    }, () => {
+      if (opened && !fc.handed && this.state.screen === 'flashcard' && this.state.fc && this.state.fc.key === key) {
         console.log('[foxy] my cards: sheet up after ' + (Date.now() - began) + ' ms');
         this.fcRead(false, null,
           () => console.log('[foxy] my cards: card read after ' + (Date.now() - began) + ' ms, screen brought up to date'),

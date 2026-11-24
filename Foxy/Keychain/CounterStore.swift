@@ -950,6 +950,20 @@ final class CounterStore {
         locked { p2pkServedEnd }
     }
 
+    /// A scan's index whose key is asked for (p2pkKey): `next` moved past it, so the window still reaches it after a
+    /// relaunch and a new request never reuses it (STR-H5). Only inside what a scan served this session, so a page
+    /// cannot move it further than it walked. Never lowered; true when the file now reaches past `index`.
+    @discardableResult
+    func p2pkConfirm(_ index: UInt64) throws -> Bool {
+        try locked {
+            guard index < p2pkServedEnd, index < P2PK.lastScanned else { return false }
+            let next = try loadP2PK()
+            guard index >= next else { return true }
+            try saveP2PK(index + 1)
+            return true
+        }
+    }
+
     // MARK: Set aside
 
     /// The seed changed: the files go aside, kept for manual recovery and read
@@ -974,8 +988,11 @@ final class CounterStore {
     private func moveAsideLocked(only: Set<String>? = nil) throws -> URL? {
         let fm = FileManager.default
         /* The served window is this app session's, and the session is now
-         * looking at a different seed. Cleared whatever the moves do. */
+         * looking at a different seed. Cleared whatever the moves do; the
+         * restores' served ends with it, so counterAdvance cannot reach what
+         * another seed's scan (a candidate's words) was served (P2-H13). */
         p2pkServedEnd = 0
+        served.removeAll()
         settledTag = nil
         // named before anything moves, while the files can still be compared with the record
         let tag = asideTagLocked()
@@ -1095,6 +1112,7 @@ final class CounterStore {
             }
         }
         p2pkServedEnd = 0
+        served.removeAll()
         let reachGone = dropReach(parkedOf: tag)
         let gone = !fm.fileExists(atPath: fileURL.path) && !fm.fileExists(atPath: p2pkURL.path)
         counters = gone ? [:] : nil

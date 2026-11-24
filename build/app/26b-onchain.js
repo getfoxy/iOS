@@ -227,7 +227,8 @@
      * checked there. */
     // from a card, what the card holds (26f-flashcard.js, `fcOutMode`), and not this phone's balance
     const fromCard = !!(this.fcOutMode && this.fcOutMode()) && !!this.state.fc;
-    if (fromCard && sats > (Number(this.state.fc.balance) || 0)) { this.toast('That is more than the card holds.', true); return; }
+    // (in sats, the card's bitcoin: never a dollar card's cents, `fcSatsHeld`, CRD-M8)
+    if (fromCard && sats > this.fcSatsHeld(this.state.fc)) { this.toast('That is more than the card holds.', true); return; }
     /* (unless another of this phone's mints holds enough, which PAY FROM offers next: 26l-pay-from.js) */
     const elsewhere = !fromCard && this.pfPiles && this.pfPiles().some((p) => p.unit === 'sat' && p.have >= sats);
     if (!fromCard && sats > (this.state.balSats || 0) && !elsewhere) { this.toast('That is more than your balance.', true); return; }
@@ -436,7 +437,7 @@
      * FROM would name this phone's mint, the fee's sats under its dollars, and
      * NEXT, which reads the card (`fcOcNext`). */
     const out = !!(this.fcOutMode && this.fcOutMode()) && !!s.fc;
-    const cardHas = out ? Math.max(0, Math.round(Number(s.fc.balance) || 0)) : 0;
+    const cardHas = out ? this.fcSatsHeld(s.fc) : 0;
     const rows = [
       this.cfRow('DELIVERED TO', short.slice(0, 12) + '…' + short.slice(-8)),
       // (with a choice on PAY FROM, the mint and the balance: 26l-pay-from.js)

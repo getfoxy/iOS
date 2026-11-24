@@ -33,6 +33,8 @@
   var BRING_MEMO = 'Brought in from another version of Foxy';
   // a card's own rows (08a-flashcard.js CARDS and CARD_LOADED), joined card by card and piece by piece (`mergeCards`)
   var BRING_BY_CARD = { 'foxy.flashcard.cards': 1, 'foxy.flashcard.loaded': 1 };
+  // stores that are one record, joined whole or not at all (STR-M3)
+  var BRING_WHOLE = { 'foxy.cashu.outtoken': 1 };
 
   function bringSkipped(k) {
     return typeof k !== 'string' || k.indexOf('foxy.') !== 0 || k.indexOf('foxy.store.') === 0 || BRING_SKIP[k] === 1;
@@ -169,9 +171,11 @@
 
     /* One entry of a list: left out when this wallet has it alike, or one of the same name (`id`, `quote`, `hash`)
      * already; kept aside when it holds a piece this wallet holds; otherwise added. `brought` marks history. */
-    var nameOf = function (e) {
+    var nameOf = function (e, key) {
       if (!bringIsMap(e)) return '';
       var n = e.id !== undefined ? e.id : e.quote !== undefined ? e.quote : e.hash !== undefined ? e.hash : '';
+      // a sale key a cashier issued is named by its key (`foxy.till.issued`, STR-H12): the file's row of it stays, an older one is kept aside
+      if (n === '' && key === K.tillIssued && typeof e.k === 'string') n = e.k;
       return typeof n === 'string' || typeof n === 'number' ? String(n) : '';
     };
     var plain = function (e) {
@@ -183,12 +187,12 @@
     var joinList = function (key, path, have, more, history) {
       var out = have.slice();
       var alike = {}, named = {};
-      have.forEach(function (e) { alike[JSON.stringify(plain(e))] = true; var n = nameOf(e); if (n) named[n] = true; });
+      have.forEach(function (e) { alike[JSON.stringify(plain(e))] = true; var n = nameOf(e, key); if (n) named[n] = true; });
       var grew = false;
       more.forEach(function (e) {
         var text = JSON.stringify(plain(e));
         if (alike[text]) return;
-        var n = nameOf(e);
+        var n = nameOf(e, key);
         if (n && named[n]) { if (!history) keepAside(path, e); return; }
         if (hits(e)) { keepAside(path, e); return; }
         alike[text] = true;
@@ -202,6 +206,12 @@
     var mergeRow = function (key, more, text) {
       var have = now(key);
       if (bringBlank(have) || (typeof have === 'string' && BRING_EMPTY[have] === 1)) {
+        /* One record (BRING_WHOLE): put whole, or kept aside whole when it holds a piece this wallet holds; split field
+         * by field, its token went aside and its sats, mint and hash stood in the file as a record of nothing (STR-M3). */
+        if (BRING_WHOLE[key] === 1 && bringIsMap(more)) {
+          if (hits(more)) keepAside(key, more); else put(key, more, text);
+          return;
+        }
         if (Array.isArray(more)) {
           var l = joinList(key, key, [], more, key === K.log);
           if (l) put(key, l, key !== K.log && l.length === more.length ? text : undefined);
@@ -226,6 +236,10 @@
         if (joined) put(key, joined);
         return;
       }
+      /* One record, not a map of rows (`foxy.cashu.outtoken`: a token, its sats, mint and hash; BRING_WHOLE). Joined
+       * field by field it became a third record, one piece's token beside another's mint; the file's stays whole, and the
+       * other is kept aside whole (red team 2026-11-22, STR-M3). */
+      if (BRING_WHOLE[key] === 1 && bringIsMap(have) && bringIsMap(more)) { keepAside(key, more); return; }
       if (bringIsMap(have) && bringIsMap(more)) {
         var next = null;
         Object.keys(more).forEach(function (n) {

@@ -132,24 +132,29 @@
     }
     this.setState({ trQuoting: true, trErr: '', trFits: 0 });
     /* A visit: a quote is not a choice, and one dropped leaves the mint as it was; the transfer landing saves the phone
-     * there. Its connect is counted while it is out (`_trQuoteGoing`, `moneyBusy`), and a way home started meanwhile
+     * there. Its connect and its quote are counted while they are out (`_trQuoteGoing`, `moneyBusy`), and a way home started meanwhile
      * (the back arrow, `homeAgain`) waits for it, so its late landing never takes the phone back to this mint. */
     let going = null;
     try { going = W.mintUrl === trTo ? null : W.connect(trTo, null, null, { remember: false }); } catch (e0) { going = Promise.reject(e0); }
-    const out = () => { if (this._trQuoteGoing === going) this._trQuoteGoing = null; };
-    if (going) { this._trQuoteGoing = going; going.then(out, out); }
     /* Only the latest ask lands, and only while the screen still shows what it asked for: an earlier ask answering late
      * would put its own amount under the button. */
     const run = this._trQuoteRun = (this._trQuoteRun || 0) + 1;
     const still = () => run === this._trQuoteRun && this.state.trTo === trTo && this.state.trFrom === trFrom
       && this.state.trSats === trSats && this.state.screen === 'trConfirm';
     const late = () => { if (run === this._trQuoteRun && this.state.trQuoting) this.setState({ trQuoting: false }); };
-    Promise.resolve(going)
+    /* Counted until the quote itself is back, not only its connect: a way home started while `transferQuote` ran (the
+     * repriced path's `homeAgain`, right after this) connected home under it, and the quote was asked of the wrong mint
+     * (red team 2026-11-22, SWP-M2). With no connect to make, the quote is counted the same. */
+    const asking = Promise.resolve(going)
       .then(() => {
         // left meanwhile (the back arrow): no quote, and the way home is already on its way
         if (going && !still()) { const e = new Error('left'); /** @type {any} */ (e).left = true; throw e; }
         return W.transferQuote(trFrom, trSats, this.state.trUnit === 'usd' ? { unit: 'usd' } : undefined);
-      })
+      });
+    const out = () => { if (this._trQuoteGoing === asking) this._trQuoteGoing = null; };
+    this._trQuoteGoing = asking;
+    asking.then(out, out);
+    asking
       .then(plan => {
         if (!still()) { late(); return; }
         // a removal's dollars, quoted again at the mint's own rate where the first figure left some behind (26s-mint-remove.js)

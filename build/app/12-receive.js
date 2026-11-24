@@ -44,7 +44,12 @@
       return;
     }
     this.stopReceive();
-    this.setState({ invoice: '', invoiceHash: '', invoiceErr: '' });
+    /* The code for the amount before goes now, not once Tor has said it is quiet: its run is over (`_invoiceRun`), so a
+     * late answer or renewal of it never comes back on screen, and its amount (`recvAmount`) goes, so the Cashu request
+     * and a tap meanwhile ask what is on screen now. A tip added was charged as the amount before it (red team 2026-11-22,
+     * POS-H9). */
+    this._invoiceRun = (this._invoiceRun || 0) + 1;
+    this.setState({ invoice: '', invoiceHash: '', invoiceErr: '', recvAmount: null, recvExpiresAt: null });
     if (!W || !W.connected) { this.setState({ invoiceErr: 'No wallet connected.' }); return; }
     /* An invoice being made at the mint the phone is on, from here to the mint's answer (`_invMaking`): the trip home
      * waits for it (`homeWaitsFor`). The hold began only once the mint had answered (`_watching`), so the trip's
@@ -120,7 +125,7 @@
     const kept = why === 'receive' && this.recvPicked(inUsd ? 'usd' : 'sat');
     // `ways` is { onion, nostr }, either of which may be missing
     // the part that is a tip, on a cashier's code that offers tips (26p-till-tips.js `tillTipOpt`)
-    const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats)) : {};
+    const tipOpt = this.tillTipOpt ? this.tillTipOpt(inUsd ? Math.round(Number(sats) || 0) : (cents > 0 ? 0 : sats), inUsd ? 0 : cents) : {};
     const make = ways => {
       const text = inUsd
         ? W.paymentRequest(Math.round(Number(sats) || 0), Object.assign({ deliverTo: ways, purpose: why, unit: 'usd', kept: kept }, tillOpts, tipOpt))
@@ -294,7 +299,7 @@
     const tillMints = this.tillMintsNow ? this.tillMintsNow() : [];
     const opts = Object.assign({ purpose: tillLock ? 'till' : 'receive', kept: true, twin: String(first) },
       other === 'usd' ? { unit: 'usd' } : (usd > 0 ? { usd: usd } : {}),
-      tillLock ? { lockPub: tillLock } : {}, tillMints.length ? { mints: tillMints } : {}, this.tillTipOpt ? this.tillTipOpt(n) : {});
+      tillLock ? { lockPub: tillLock } : {}, tillMints.length ? { mints: tillMints } : {}, this.tillTipOpt ? this.tillTipOpt(n, usd) : {});
     const text = W.paymentRequest(n, opts);
     if (!text) return '';
     this._creqs[key] = { text: text };
@@ -382,7 +387,25 @@
     // and the till's inbox and outbox, which the phone closed with the rest (26m-till.js, `tillWake`)
     if (this.tillWake) this.tillWake();
     // and the Ecash ID's, closed the same way (26o-cashu-id.js, `cidWake`)
-    if (this.cidWake) this.cidWake();
+    if (this.cidWake) {
+      /* Not in the same moment as the till's where this phone listens on cashier codes: the two inboxes opened together tie the
+       * codes to this phone's own Ecash ID at the relays. 5 to 60 seconds later, at random (red team 2026-11-22, DEP-T5). */
+      const wait = this.cidWakeWait();
+      clearTimeout(this._cidWakeT);
+      if (wait > 0) this._cidWakeT = setTimeout(() => { this._cidWakeT = null; this.cidWake(); }, wait);
+      else this.cidWake();
+    }
+  }
+
+  // how long the Ecash ID's inbox waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
+  cidWakeWait() {
+    const W = window.FoxyWallet;
+    let till = !!(this.state && this.state.till);
+    if (!till) { try { till = !!(W && W.tillPasses && W.tillPasses().length > 0); } catch (e) { till = false; } }
+    if (!till) return 0;
+    const b = new Uint8Array(4);
+    window.crypto.getRandomValues(b);
+    return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
   }
 
   /* A request is for one payment, so one that has been answered is let go.
@@ -586,7 +609,8 @@
       const idx = share.idx;
       if (share.row) {
         this.spMarkPaid(idx, share.row.hash);
-        if (this.state.spFromWaiting) this.setState({ screen: 'spWaiting', spFromWaiting: false });
+        // (not over a till: the split's screen is the owner's, and it took the till's sale off the screen, SPL-H10)
+        if (this.state.spFromWaiting && !this.state.till) this.setState({ screen: 'spWaiting', spFromWaiting: false });
       } else {
         /* Paid by tap before the share's invoice was made, so there is no row
          * yet: the tally is marked, and the rows are written as paid when
@@ -719,13 +743,15 @@
   }
 
   /* LIGHTNING, CASHU, and ON-CHAIN where the mint does it (26b-onchain.js). */
-  chooseRail(current, pick) {
+  /* `opts.noOnChain`: a picker that has no address to give (a bill's shares are invoices or requests, `spPickNetwork`),
+   * so ON-CHAIN is not offered: picked, it did nothing (red team 2026-11-22, SPL-M2). */
+  chooseRail(current, pick, opts) {
     const rails = [
       { rail: 'LIGHTNING' },
       { rail: 'CASHU' },
     ];
     // (not in the till, either role: a till takes Lightning and Cashu only, and at a cashier's an address's deposit would be minted here: `openReceiveNow`)
-    if (this.ocCan('receive') && !(this.state && this.state.till)) {
+    if (this.ocCan('receive') && !(this.state && this.state.till) && !(opts && opts.noOnChain)) {
       rails.push({ rail: 'ON-CHAIN' });
     }
     const W = window.FoxyWallet;
@@ -753,6 +779,9 @@
       };
       // nor one dollars cannot use, said the same way
       if (notDollars) Object.assign(row, { off: true, offWhy: notDollars, makeDefault: null });
+      /* Nor in a till: the default is the phone owner's for every receive, and whoever holds the till may not be them (red team
+       * 2026-11-22, POS-M7). The network is still picked for this sale. */
+      if (this.state && this.state.till) Object.assign(row, { isDefault: false, makeDefault: null });
       return row;
     }));
   }
@@ -1100,7 +1129,9 @@
     const W = window.FoxyWallet;
     const s = this.state;
     if (this._requoting || mine !== this._invoiceRun) return;
-    if (this.offlineNow()) { this.setState({ recvExpiresAt: null }); return; }
+    /* Offline, no new invoice can be had: the screen goes to the Cashu request, which needs no mint (as `openUsdReceive` does
+     * offline). It stayed on the Lightning code that had run out, and NETWORK is shut offline (red team 2026-11-22, POS-M9). */
+    if (this.offlineNow()) { this.setState({ recvExpiresAt: null, recvRail: 'CASHU' }); return; }
     this._requoting = true;
     console.log('[foxy] receive: the dollar code ran out; asking for a new one');
     // (a cashier's till: the new code is locked to the keeper's key as the first was, `openUsdReceive`)

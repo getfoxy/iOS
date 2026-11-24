@@ -119,7 +119,8 @@
      * in, a card's load whose pieces are at it, a payment still routing, a
      * transfer in flight from or to it, a payment being brought home from or to it, a swap between its two balances, an
      * on-chain address there in its first week or with a payment the mint has not issued yet, a payment to an Ecash ID still waiting to be collected, a till open at it, a
-     * cashier code that names it while the code lives, and a cashier's till at it. Local, and at once. */
+     * cashier code that names it while the code lives and a week after, a cashier's till at it, and what the till still has to take,
+     * send or pass on there. Local, and at once. */
     mintRemoveHolds: function (url) {
       var c = canonicalMint(String(url || ''));
       if (!c) return [];
@@ -206,10 +207,23 @@
       });
       var till = tillKeeperNow();
       if (till && till.mints.some(at)) add('Your till is open at it.');
+      /* A code is listened on for a week after it ends (`TILL_LISTEN_AFTER_MS`): what its cashiers send in that week is taken at its
+       * mints, so they stay as long. And what the till holds for a mint and has not finished with: a cashier's payment kept to be
+       * taken (the keeper's inbox), one taken and not yet sent (a cashier's outbox), and a tip not yet sent (red team 2026-11-22,
+       * POS-H13). */
       (load(K.tillPasses, []) || []).forEach(function (r) {
-        if (!r || !(Number(r.exp) * 1000 > now)) return;
-        if (at(r.mint) || (Array.isArray(r.mints) && r.mints.some(at))) add('A cashier code names it until the code ends.');
+        if (!r || !(Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now)) return;
+        if (!(at(r.mint) || (Array.isArray(r.mints) && r.mints.some(at)))) return;
+        add(Number(r.exp) * 1000 > now && !r.endedAt ? 'A cashier code names it until the code ends.' : 'A cashier code that ended names it for a week after.');
       });
+      tillInboxRows().forEach(function (r) {
+        var j = null;
+        try { j = JSON.parse(r.body); } catch (e) { j = null; }
+        if (j && at(j.mint)) add('A payment from a cashier there is not taken yet.');
+      });
+      // (and one past its week, not sent and held here for the keeper: `stranded`, POS-M5)
+      tillOutboxRows().forEach(function (r) { if ((tillUnsent(r) || (r.stranded && !r.sentAt)) && at(r.mint)) add('A payment taken at the till there has not reached its keeper yet.'); });
+      tipJobRows().forEach(function (r) { if (r.state === 'due' && at(r.mint)) add('A tip from there is not sent yet.'); });
       var cashier = tillCashierRaw();
       if (cashier && cashier.pass && (at(cashier.pass.mint) || (cashier.pass.mints || []).some(at))) add('A cashier\u2019s till is open at it.');
       return out;

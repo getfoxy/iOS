@@ -204,6 +204,14 @@
 
   /* The fields that amend an entry's amount, in its own unit: `sats` on a
    * sat entry, `amount` on any other. */
+  /* An entry's change, in its own unit: `changeSats` on a sat entry, `changeAmount` on any other (a dollar entry has no
+   * `changeSats`, and the helpers that read only that skipped every dollar payment's change: red team 2026-11-22, TAP-M10). */
+  function changeOfRecord(rec) {
+    if (!rec) return 0;
+    var n = satsOf(recordUnit(rec) === 'sat' ? rec.changeSats : rec.changeAmount);
+    return isFinite(n) && n > 0 ? Math.round(n) : 0;
+  }
+
   function amountFields(unit, n, extra) {
     var u = unitOf(unit) || 'sat';
     var f = /** @type {any} */ (Object.assign({}, extra || {}));
@@ -563,6 +571,8 @@
     if (!e) return false;
     if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED') return true;
     if (e.outputs && e.outputs.length) return true;
+    // a cashier's invoice whose outputs are locked to the keeper at random (`tillQuoteNote`): this record is their only copy (STR-H10, POS-H1)
+    if (e.tillLocked && e.tillLocked.length) return true;
     return !!e.mint && (awayDown[canonicalMint(String(e.mint))] || 0) > Date.now();
   }
   function archiveCapped(list) {

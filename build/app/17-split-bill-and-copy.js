@@ -42,10 +42,22 @@
     const run = this._spRun = (this._spRun || 0) + 1;
     const stale = () => run !== this._spRun;
 
+    /* Asked a random half second to a second and a half apart, and with no description. Asked in one burst, each
+     * saying "Split k of N" to the mint and to whoever decodes it, the invoices told the mint they were one bill's (red
+     * team 2026-11-22, SPL-H11). The label stays on the bill's own record (`label`, below). And no third argument:
+     * `invoice` takes options, never an expiry, and the mint sets the window (SPL-H2). `spInvoiceGapMs` is for tests. */
+    const gap = () => (this.spInvoiceGapMs != null ? Number(this.spInvoiceGapMs) || 0 : 500 + Math.floor(Math.random() * 1000));
     const jobs = [];
+    let at = 0;
     for (let i = 0; i < n; i++) {
       const sats = Math.round((sh[i + 1] / 100) / px * 1e8);
-      jobs.push(W.invoice(sats, 'Split ' + (i + 2) + ' of ' + this.spWaysN(), W.expiry.split));
+      if (i > 0) at += gap();
+      jobs.push(at > 0
+        ? new Promise(r => setTimeout(r, at)).then(() => {
+          if (stale()) throw new Error('This bill\u2019s invoices are no longer wanted.');
+          return W.invoice(sats, '');
+        })
+        : W.invoice(sats, ''));
     }
 
     Promise.all(jobs).then(list => {
@@ -73,6 +85,8 @@
         rows: list.map((inv, k) => ({
           hash: inv.hash, bolt11: inv.bolt11, sats: inv.sats,
           label: 'Split ' + (k + 2) + ' of ' + this.spWaysN(), paid: !!paidBy[k],
+          // when the mint said its invoice ends (ms), so a share reopened long after is not watched for nothing (SPL-M8)
+          exp: inv.expiresAt || undefined,
         })),
       });
       // the collecting screen is the confirmation for these — mark them known
@@ -85,7 +99,7 @@
       this._spWatching = list.map(inv => inv.hash).join(',');
       this._spWatchedAt = Date.now();
       this._spStops = list.map((inv, i) => paidBy[i] ? (() => {})
-        : W.watch(inv.hash, () => { this.spMarkPaid(i, inv.hash); this.spPaidOnScreen(i); }, { timeoutMs: 3600000 }));
+        : W.watch(inv.hash, () => { this.spMarkPaid(i, inv.hash); this.spPaidOnScreen(i); }, { timeoutMs: 3600000, jitter: true }));
       // and watched again before that hour is up: a bill on a table outlasts it
       this.splitWatchLater();
     }).catch(e => {
@@ -439,7 +453,10 @@
     }
     // shares still owed: stay watched past the hour the watchers last
     this.splitWatchLater();
-    const open = s.rows.filter(r => !r.paid);
+    /* Not an invoice that ran out more than an hour ago: nobody can pay it now, and asking the mint about it every few
+     * seconds for an hour was all a reopened share got (red team 2026-11-22, SPL-M8). The reconcile on every history
+     * load still asks the mint about it, and the share can still be paid another way. */
+    const open = s.rows.filter(r => !r.paid && !(Number(r.exp) > 0 && Number(r.exp) + 3600000 < Date.now()));
     console.log('[foxy] resuming split:', open.length, 'of', s.rows.length, 'still owed');
     /* Same as when the split was created: the collecting screen is the
      * confirmation for these, so nothing else should announce them. Without
@@ -474,11 +491,14 @@
     this.spStopWatch();
     this._spWatching = want;
     this._spWatchedAt = Date.now();
+    // polled at uneven moments, so the shares of one bill are not asked about in step (SPL-H11)
     this._spStops = open.map(r => W.watch(r.hash, () => {
       W.splitMarkPaid(r.hash);
+      // and the collecting screen ticks it at once, as a share paid while its screen was up is (SPL-M8)
+      if (this.spSyncPaid) this.spSyncPaid();
       this.refreshBalance();
       this.loadHistory();
-    }, { timeoutMs: 3600000 }));
+    }, { timeoutMs: 3600000, jitter: true }));
   }
 
   /* Back into the collecting screen from the history row. */

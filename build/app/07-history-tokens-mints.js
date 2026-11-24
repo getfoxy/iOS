@@ -370,7 +370,8 @@
     const W = window.FoxyWallet;
     const s = this.state;
     const on = s.screen === 'confirm' && s.flow === 'receive' && s.recvRail === 'CASHU';
-    const text = on ? (this.cashuRequest() || '') : '';
+    // and a bill's share asked in Cashu, on its payer screen (`spShareRequest`, red team 2026-11-22 SPL-M7)
+    const text = on ? (this.cashuRequest() || '') : (this.spShareRequest ? this.spShareRequest() : '');
     const animate = !!(text && this.qrDense(text));
     if (this._reqQr && (!animate || this._reqQr.text !== text)) {
       clearInterval(this._reqQr.timer);
@@ -642,6 +643,14 @@
       }
       // a till's tip on this screen goes with the token taken for its sale, once its entry is known (26p-till-tips.js `tillTipBind`)
       const tipDue = this._tillTipDue;
+      /* A keeper's till takes a token as a scan anywhere in it does (26m-till.js `tillAccept`): at another of its mints there
+       * (`tillTakeAway`), and at a mint it does not take, refused. It went the way of a paste, which offered a new mint the
+       * till then closed, and the payment was dropped (red team 2026-11-22, POS-H3). */
+      if (this.state.till && this.tillAccept && (this.tillAwayToken(t) || !this.tillTakesTokenMint(t))) {
+        this.closeReceive();
+        this.tillAccept(t, 'token');
+        return;
+      }
       this.closeReceive();
       this.showMelt('Receiving ecash\u2026');
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
@@ -1856,7 +1865,8 @@
           this.blockedCard('theyRefused', {
             tone: 'warn',
             title: 'NOT PAID',
-            reason: W.reason(e),
+            // Foxy's own words, and the till's only after "They said:" (red team 2026-11-22, TAP-M12)
+            reason: W.reason(e) + (e.theySaid ? ' They said: ' + String(e.theySaid).slice(0, 200) : ''),
             chip: 'To get your ' + (madeUsd ? this.unitFigure(Math.round(Number(made.amount != null ? made.amount : amt) || 0), 'usd')
               : '\u20bf ' + this.group(made.sats)) + ' back, ask the cashier.',
             shut: { label: 'CLOSE', tap: () => this.setState({ screen: 'home', stack: [] }) },
@@ -2528,6 +2538,9 @@
     const W = window.FoxyWallet;
     const info = this.state.nmInfo;
     if (!info) return;
+    /* Only while its screen is up: one closed before its fee was asked (the till closes it at once, 26m-till.js `syncTill`)
+     * asks a mint nobody is looking at (red team 2026-11-22, POS-H3). */
+    if (this.state.screen !== 'newMint') return;
     /* One fee quote at a time, and none while the move runs: a tap on the grey MOVE TO YOUR MINT while the fee was still
      * being asked asked a second time, and the wait flickered (red team 2026-11-22 FST-M4). */
     if (this._nmQuoting || this.state.nmBusy) return;

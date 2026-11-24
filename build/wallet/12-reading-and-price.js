@@ -412,6 +412,8 @@
       try {
         if (away && away.w) assertRoute();
         w = onCircuit(away && away.w ? away.w : need(), 'quote:' + quoteId);
+        // room for what the claim writes, asked before it leaves, as every other claim asks (`claim`; STR-M4)
+        roomFor('mint');
       } catch (e) { return Promise.reject(e); }
       var want = Math.round(Number(amount));
       if (!(want > 0)) return Promise.reject(new Error('No amount to claim.'));

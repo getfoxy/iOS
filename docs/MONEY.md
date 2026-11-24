@@ -1010,20 +1010,38 @@ before). None is drawn over another stage screen. Pinned by
 ## 8. Split a bill — `splitSave()` / `splitMarkPaid()`
 
 Several invoices, one per person, **written** to `foxy.split.pending` as a
-unit, stamped with the mint. Each is claimed as in §1 when paid;
-`splitReconcile()` settles rows the watcher missed, first from local history,
-then by asking the mint and claiming any it reports paid. A row the mint reports
-`ISSUED` is ticked only once its ecash is in the history: `recoverIssued()` runs
-first (§1), and `ISSUED` with no ecash on record here leaves the share owed. A fully paid split is
-marked done, not deleted. A share can also be paid by a card (CARD.md, *Paying
-at a till*): that payment is an entry of its own, which the app notes on the
-share's row (`splitNoteCard`) as soon as the card has signed, and the reconcile
-marks the row when that entry has settled, however late; a payment taken on
-trust is pending until it has been swapped, so it ticks nothing before. A walk
-of the reconcile puts what it found onto the record as it stands when the walk
-ends, and not over it, so a share ticked by hand or a payment noted meanwhile
-is kept. Does not survive a seed restore — the invoices are the mint's, but the
-record of which belong to this bill is local only.
+unit, stamped with the mint. They are made one after another, a moment apart,
+with no description: the label (`Split 2 of 4`) is on the record only, never in
+an invoice. Each is claimed as in §1 when paid; `splitReconcile()` settles rows
+the watcher missed, first from local history, then by asking the mint and
+claiming any it reports paid. A claim there is held to the same rules as the
+sweep's: an invoice Foxy has given up claiming (`gaveUp`, bad signatures, three
+refusals) is not claimed again, and a claim that fails is filed as paid and not
+collected, so its card offers TRY AGAIN. A row the mint reports `ISSUED` is
+ticked only once its ecash is in the history: `recoverIssued()` runs first (§1),
+and `ISSUED` with no ecash on record here leaves the share owed.
+
+A share can also be paid by a card (CARD.md, *Paying at a till*): that payment
+is an entry of its own, which the app notes on the share's row
+(`splitNoteCard`) as soon as the card has signed, and the reconcile marks the
+row when that entry has settled, however late. A card's payment kept with no
+route is written settled at once, and ticks its share; if it later ends
+unsettled (`cardKeptEnd`), its share is opened again. Plain ecash taken on trust
+with no route is pending until it has been swapped, so it ticks nothing before.
+
+A walk of the reconcile puts what it found onto the record as it stands when the
+walk ends, and not over it, so a share ticked by hand or a payment noted
+meanwhile is kept. A row it marked by a card's payment is ticked at the end only
+if that payment is still on the row and still settled: one that ended unsettled
+while the walk was asking the mint about another share stays owed.
+
+A fully paid split is marked done, not deleted: it stays on file for the
+all-paid screen, and one paid in full while no split screen was up is let go on
+the next launch. While a share is unpaid, the sweep keeps its invoice's record
+(and the key that claims it) past the invoice's expiry, and clearing the
+history keeps the entries an unpaid share is ticked by. Does not survive a seed
+restore — the invoices are the mint's, but the record of which belong to this
+bill is local only.
 
 ---
 
@@ -2458,7 +2476,8 @@ unit (`tillTip`: `num / den`), so the tip part of whatever lands is
   The rest are one payment each, each a "Tip to <name>" row.
 
 Each payment to an Ecash ID is a job (`foxy.till.tips.jobs`), made from the
-keeper's balance at the mint the sale landed at, one at a time. No route, or the
+keeper's balance at the mint the sale landed at, one at a time, 5 to 60 seconds
+after the sale at random, so the tips do not go out in one burst with it. No route, or the
 phone at another mint, and it waits, counting no try. A failure is tried again a
 minute later, and at once when the route comes back; ten failures, or a week
 waiting, and it gives up: the money stays in the keeper's balance and the sale's
@@ -2480,9 +2499,12 @@ a code without tips passes on nothing whatever its delivery says.
 
 **The sale and the tip, itemized.** The delivery carries `tip` and `base` (the
 sale itself, the payment less the tip), and the keeper passes the tip on as it
-says: there is no limit on how much of a sale may be tip. What keeps it honest is
+says, up to a limit: never more than the sale itself, or $5.00 (5,000 sats) where
+that is more (`TIP_CAP_FLOOR`); the rest of a larger tip stays with the keeper.
+A code the keeper has ended (END THIS CODE) passes no tip on at all: what still
+comes by it is taken, and its tip stays with the keeper. What keeps it honest is
 the keeper's receipt: the sale's one history row (its amount the whole payment)
-says the two as two figures, `sale ₿ 15 · tip ₿ 9,999` (`tillTipRowText`), and
+says the two as two figures, `sale ₿ 5,014 · tip ₿ 5,000` (`tillTipRowText`), and
 each payment that passed a tip on is a row of its own, "Tip to <name>", so a sale
 that was nearly all tip is plain at a glance. A word beyond what arrived is
 refused, not cut down: a tip over what came in, or a `base` over what came in
@@ -2492,8 +2514,8 @@ word is held to the pieces' sum, which is what the cashier sent; what is passed
 on is the tip less any part of it the keeper's own swap fee took (never more than
 landed less the sale), so at a mint that charges input fees an honest tip still
 goes. The itemized row detects a whole-sale tip, after the fact: the tip has
-already been passed on by then, and nothing takes it back. It does not prevent
-one; a cashier who says tip = payment − 1 and base = 1 sends nearly the whole
+already been passed on by then, and nothing takes it back. The limit bounds it:
+a cashier who says tip = payment − 1 and base = 1 sends at most $5.00 of the
 sale on as a tip. And a tip is passed on only from a sale this phone took in: `tipForward` refuses
 a hash that is not a received row of its own in the history (not a cashier's
 `forKeeper` row, not money paid out; for any caller but the keeper's own
@@ -2587,9 +2609,10 @@ its currency, its tips and when it ends; ADD A CASHIER makes another beside them
 so several cashiers work at once. Every code is made for one cashier: asking for
 a code always makes a new one, with its own id, lock key and Nostr key, and none
 is ever handed out a second time (a row of the list shows its own QR again, for
-the cashier it was made for). Eight codes at most, live or ended within the
-week a late payment by one may still arrive in, and the phone listens on all
-eight). A row shows its QR again with END THIS CODE. END takes it off the list
+the cashier it was made for). Eight codes in use at most (`TILL_LIVE_MAX`), and
+forty kept at most (`TILL_PASSES_MAX`): those in use and those ended or run out
+within the week a late payment by one may still arrive in. The phone listens on
+all of them. A row shows its QR again with END THIS CODE. END takes it off the list
 for good; its cashier is not told (nothing reaches a cashier but its code) and
 may go on taking payments by it until it runs out, which are still the keeper's
 money and still taken, so its key and its listening stay for the usual week.

@@ -93,8 +93,12 @@ brought-back 5,000.
 derived, read or moved:
 
 - `counterReserve` and `p2pkReserve` with a count, `counterReserveAt`, `restoreSecrets` from the saved seed,
-  `p2pkPubkeys`, `p2pkKey`, and `seedAdopt`'s "same seed" branch read the seed and call `belongTo(tag(seed))`
+  `p2pkKey` outside a walk's window, and `seedAdopt`'s "same seed" branch read the seed and call `belongTo(tag(seed))`
   (`SeedActions.seedForCounters`).
+- `p2pkPubkeys`, and `p2pkKey` inside the window a walk served this session, call `belongTo(tag(seed))` too, but go on
+  when it fails (`SeedActions.seedForWalk`): they read neither file, and a walk is the only way a locked token whose row
+  is gone is opened. A key asked for at an index a walk served moves `foxy-p2pk.json` past it (`CounterStore.p2pkConfirm`),
+  so it is answered after a relaunch and no new request reuses it.
 - `counterSnapshot`, a peek (`counterReserve` or `p2pkReserve` with count 0), `counterAdvance` and `countersImport`
   derive nothing and read no seed: they call `belongTo` with the tag known without a prompt
   (`SeedEnvironment.currentTag`, which is `StoreSeedTag.current()`: this process's own knowledge of the seed, or the
@@ -316,7 +320,8 @@ triples of this build's and Build 27's events, each cut at every file operation)
 - **Hooks for the tests.** `CounterStore.moveFile`, `removeFile` and `emptyReach` stand in for a rename, a delete and
   the reach's empty write that fail.
 - **The served lock-key window** is cleared at the very start of a set-aside (review X2); Android clears it after the
-  reach.
+  reach. What restores were served for each keyset (`counterAdvance`'s reach) is cleared with it, at a set-aside and at
+  a discard (P2-H13).
 - **The keychain note.** iOS also tells the native store of every seed made, replaced or deleted
   (`SeedEnvironment.seedChanged`); `StoreSeedTag.current()` reads that note for `currentTag`.
 

@@ -52,6 +52,8 @@
    * (its onion first, then the clearnet). The header is public and the card checks its work itself, so where it
    * came from changes nothing about trust; an exit learns that this phone asked for the newest block, as it does
    * for the price. */
+  // how long the onions have before the exits are asked too (`headerFetch`, ONC-M1)
+  var HEADER_EXIT_AFTER_MS = 4000;
   var HEADER_SOURCES_EXIT = [
     { name: 'mempool.space (exit)', url: 'https://mempool.space' },
     { name: 'blockstream.info (exit)', url: 'https://blockstream.info' },
@@ -238,27 +240,49 @@
       if (until > Date.now()) { notes.push(src.name + ': left alone, it said too many requests a moment ago'); return false; }
       return true;
     });
-    // all of them at once, each on a circuit of its own: the first that gives a header this phone can use is the answer
+    /* The onions at once, each on a circuit of its own: the first that gives a header this phone can use is the answer. The
+     * ordinary addresses through a Tor exit only when no onion has answered in HEADER_EXIT_AFTER_MS, as their own note says:
+     * asked with the onions, every fetch told two clearnet sites this phone wanted the newest block (red team 2026-11-22,
+     * ONC-M1). All onions out of the running ask the exits at once. */
+    var exitAfter = (typeof window !== 'undefined' && window.__foxyTestHooks === true && FoxyWallet._headerExitAfterMs != null)
+      ? Number(FoxyWallet._headerExitAfterMs) || 0 : HEADER_EXIT_AFTER_MS;
     var first = new Promise(function (done) {
       var open = sources.length, over = false;
       var live = function () { return !over; };
       if (!open) { done(null); return; }
-      var out = function () { open -= 1; if (!open && !over) { over = true; done(null); } };
-      sources.forEach(function (src) {
+      var exits = sources.filter(function (src) { return HEADER_SOURCES_EXIT.indexOf(src) >= 0; });
+      var onions = sources.filter(function (src) { return exits.indexOf(src) < 0; });
+      var exitsAsked = false, onionsOpen = onions.length, exitT = null;
+      var askExits = function () {
+        if (exitsAsked || over) return;
+        exitsAsked = true;
+        if (exitT) { clearTimeout(exitT); exitT = null; }
+        exits.forEach(ask);
+      };
+      var out = function (src) {
+        open -= 1;
+        if (HEADER_SOURCES_EXIT.indexOf(src) < 0) { onionsOpen -= 1; if (!onionsOpen) askExits(); }
+        if (!open && !over) { over = true; if (exitT) clearTimeout(exitT); done(null); }
+      };
+      var ask = function (src) {
         headerAsk(src, newCircuitLabel(), live).then(function (got) {
           var problem = headerProblem(got.header, nowSec());
-          if (problem) { notes.push(src.name + ': ' + problem); out(); return; }
+          if (problem) { notes.push(src.name + ': ' + problem); out(src); return; }
           if (over) return;
           over = true;
+          if (exitT) { clearTimeout(exitT); exitT = null; }
           done(got);
         }, function (e) {
           var why = String((e && e.message) || e);
-          if (/another source answered first/.test(why)) { out(); return; }
+          if (/another source answered first/.test(why)) { out(src); return; }
           if (Number(e && e.status) === 429 || /\b429\b|turning requests away/.test(why)) headerSkipped[src.name] = Date.now() + HEADER_SKIP_MS;
           notes.push(src.name + ': ' + why);
-          out();
+          out(src);
         });
-      });
+      };
+      onions.forEach(ask);
+      if (!onions.length || exitAfter <= 0) askExits();
+      else if (exits.length) exitT = setTimeout(askExits, exitAfter);
     });
     return first.then(function (got) {
       var before = headerKept();

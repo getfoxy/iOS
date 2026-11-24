@@ -395,7 +395,12 @@
             }
             // no proofs left is not no counters: spent proofs used them too
             if (!asked.length) return shaped(null);
-            return withTimeout(w.checkProofsStates(asked), 45000, host + ' state check').then(shaped);
+            /* Asked in pieces no larger than the mint takes in one array (NUT-06), each with its own time: one 45 s wait over
+             * every proof a large history holds ran out at a mint with a small limit, and the row failed whole (red team
+             * 2026-11-22, STR-H4). One after another, on the scan's own circuit. */
+            return inChunks(asked, mintArrayCap(w), function (part) {
+              return withTimeout(w.checkProofsStates(part), 45000, host + ' state check');
+            }).then(shaped);
           })
           .then(function (r) {
             var row = {

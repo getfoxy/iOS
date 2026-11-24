@@ -705,9 +705,9 @@ cover_fn = re.search(r'@objc private func coverScreen\(\) \{(.*?)\n    \}', wv_s
 adaptor = re.search(r'@UIApplicationDelegateAdaptor\((\w+)\.self\)', app_swift)
 delegate = adaptor and re.search(r'class ' + adaptor.group(1) + r'\b[^{]*UIApplicationDelegate[^{]*\{(.*?)\n\}', swift_src, re.S)
 needs = [
-    # resigning active covers the screen; the exceptions are iOS's paste prompt, which Foxy asked for, and the card sheet iOS draws over Foxy for a tap
+    # resigning active covers the screen; the exceptions are iOS's paste prompt, which Foxy asked for (never over a seed screen, STR-L3), and the card sheet iOS draws over Foxy for a tap
     (re.search(r'#selector\(resigningActive\),\s*name: UIApplication\.willResignActiveNotification', wv_src)
-     and re.search(r'@objc private func resigningActive\(\) \{\s*if FoxyBridge\.pastePromptExpected \{[^}]*return\s*\}\s*(?:/\*(?s:.*?)\*/\s*)?(?:if CardReader\.sessionOpen \{[^}]*return\s*\}\s*)?coverScreen\(\)\s*\}', wv_src),
+     and re.search(r'@objc private func resigningActive\(\) \{\s*(?://[^\n]*\n\s*)?if FoxyBridge\.pastePromptExpected, !Self\.seedScreenUp\(from: self\) \{[^}]*return\s*\}\s*(?:/\*(?s:.*?)\*/\s*)?(?:if CardReader\.sessionOpen \{[^}]*return\s*\}\s*)?coverScreen\(\)\s*\}', wv_src),
      'the app-switcher cover is no longer put up when Foxy resigns active'),
     (re.search(r'func appEnteredBackground\(\) \{[^}]*coverScreen\(\)', wv_src),
      'the app-switcher cover is no longer put up on entering the background'),
@@ -1294,7 +1294,7 @@ else:
 # Keychain items outlive the app. Once the seed moved to foxy.seed.v2, a reinstall
 # that deleted only foxy.seed.v1 offered the previous installation's words.
 host28 = open(os.path.join('Foxy', 'FoxyWebView.swift'), encoding='utf8').read()
-forget28 = re.search(r'static func forgetPreviousInstallation\(\)(.*?)\n    }\n', host28, re.S)
+forget28 = re.search(r'static func forgetPreviousInstallation\((?:support: URL)?\)(.*?)\n    }\n', host28, re.S)
 # the marker is written and read back before anything is removed: a write that
 # failed (a full phone) used to leave no marker, and the next launch deleted the
 # seed of a wallet in use
@@ -1315,10 +1315,14 @@ if not forget28:
     problems28.append('forgetSeedIfReinstalled is gone')
 else:
     body28 = forget28.group(1)
+    # and every other item of the app's service with them but a card's secret: a till's Nostr keys (P2-M5, STR-M7, POS-M6, FSG-H5)
     for key in ('SeedStore.protectedKey', 'SeedStore.mnemonicKey', 'HostApprovals.storeKey', 'HostApprovals.carriedKey', 'OrbotLink.tokenKey',
-                'CardMoves.key', 'CardLifts.key', 'CardsSetUp.key', 'CardPegs.key', 'CardSecrets.prefix', 'FoxyBridge.tillKeyPrefix'):
+                'CardMoves.key', 'CardLifts.key', 'CardsSetUp.key', 'CardPegs.key', 'StoreSeedTag.noteKey', 'SeedStore.forgetInstallation('):
         if key not in body28:
             problems28.append('a reinstall no longer deletes ' + key)
+    # a sweep the keychain would not list is noted and tried again at a later launch (review of lows-a, L7)
+    if 'SeedStore.noteSweepPending(' not in body28 or 'SeedStore.retrySweepIfPending(' not in host28:
+        problems28.append('a sweep the keychain would not list is no longer tried again')
     if 'SeedStore.has(key: SeedStore.protectedKey)' in body28 or 'SeedStore.load(key: SeedStore.protectedKey)' in body28:
         problems28.append('the reinstall check reads the Face ID item, which asks for Face ID')
 if problems28:
@@ -2118,6 +2122,11 @@ if not (0 <= adoptfn32.find('env.setCountersAside(env.counters)') < adoptfn32.fi
 for30 = action_body(acts32, 'seedForCounters')
 if not (0 <= for30.find('readSavedSeed(env)') < for30.find('env.counters.belongTo(seed)')):
     problems32.append('seedForCounters does not make the files the seed\'s before they are used with it')
+# a lock-key walk and the key it opened: the files made the seed's too, where they can be (STR-L1: a file that cannot be
+# read does not stop them)
+walk30 = action_body(acts32, 'seedForWalk')
+if not (0 <= walk30.find('readSavedSeed(env)') < walk30.find('env.counters.belongTo(seed)')):
+    problems32.append('seedForWalk does not make the files the seed\'s before they are used with it')
 for action30 in ('counterReserve', 'counterReserveAt', 'restoreSecrets', 'p2pkReserve', 'p2pkPubkeys', 'p2pkKey'):
     if 'readSavedSeed(env)' in action_body(acts32, action30):
         problems32.append(action30 + ' uses the counter files with a seed it has not made them belong to')

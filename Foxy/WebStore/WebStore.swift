@@ -573,11 +573,32 @@ enum WebStore {
     }
 
     /// Off the main queue: what the old stores hold. Nothing is written beside them; the copies go when it is done.
+    ///
+    /// Each look reads in a folder of its own inside `setup.scratch`, and removes only that: two looks at once (a second
+    /// CHECK while the first still reads) used to share one folder, and each emptied it under the other's copies
+    /// (STR-H15). A folder a look left (the app killed mid-read) goes at a later look, once it is `scratchStale` old.
     static func look(_ setup: Setup, now: Date = Date()) -> Old {
-        try? FileManager.default.removeItem(at: setup.scratch)
-        defer { try? FileManager.default.removeItem(at: setup.scratch) }
-        let found = scan(webKit: setup.webKit, scratch: setup.scratch)
-        return look(found, taken: taken(setup.defaults), scratch: setup.scratch, now: now)
+        let mine = setup.scratch.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        sweepScratch(setup.scratch, now: now)
+        defer { try? FileManager.default.removeItem(at: mine) }
+        let found = scan(webKit: setup.webKit, scratch: mine)
+        return look(found, taken: taken(setup.defaults), scratch: mine, now: now)
+    }
+
+    /// How old a look's folder is before another look takes it for one a killed app left: far longer than a look takes.
+    static let scratchStale: TimeInterval = 600
+
+    /// The folders in `scratch` older than `scratchStale`, removed; any other file there too (an older build's copies,
+    /// made straight in it).
+    static func sweepScratch(_ scratch: URL, now: Date = Date()) {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(at: scratch, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]) else { return }
+        for url in names {
+            let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .isDirectoryKey])
+            let isLook = values?.isDirectory == true && UUID(uuidString: url.lastPathComponent) != nil
+            if isLook, let at = values?.contentModificationDate, now.timeIntervalSince(at) < scratchStale { continue }
+            try? fm.removeItem(at: url)
+        }
     }
 
     // MARK: What a new file carries
@@ -1104,8 +1125,16 @@ enum Leftovers {
      * they could still be money, and which no mint can be asked about: an on-chain payout the mint said PAID that still names
      * its change's outputs, and a card's swap row with the card's own change (blinded outputs the mint signs for the card)
      * and no signature awaited. Each is carried whole, while one of its rows is such a row (`kept`), and the page joins them
-     * by their quote or id (09-bring-in.js): a row the file has already keeps the file's, and the old one is kept aside. */
-    static let carriedSince3: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.swaps"]
+     * by their quote or id (09-bring-in.js): a row the file has already keeps the file's, and the old one is kept aside.
+     * And (red team 2026-11-22, STR-H12, POS-H13) the shops this phone collected for and a collection left part done
+     * (`foxy.shops`, `foxy.shop.runs`: the one record of what each collaborator was still owed); the sale keys a cashier
+     * put in requests (`foxy.till.issued`, no private key: without it a payment locked to one after its request closed is
+     * no longer taken at the till); and the tips still to pass on to Ecash IDs and the shares too small to send yet
+     * (`foxy.till.tips.jobs`, `foxy.till.tips.carry`: the money is in the keeper's balance, these say who it is owed to).
+     * None of these five holds a piece. */
+    static let carriedSince3: Set<String> = ["foxy.cashu.onchain.out", "foxy.flashcard.swaps",
+                                             "foxy.shops", "foxy.shop.runs", "foxy.till.issued", "foxy.till.tips.jobs",
+                                             "foxy.till.tips.carry"]
     /// A cashier code's sales are listened for this long past its end (08d-till.js, TILL_LISTEN_AFTER_MS).
     static let tillListenAfter: TimeInterval = 7 * 86400
 

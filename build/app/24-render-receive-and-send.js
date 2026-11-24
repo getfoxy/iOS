@@ -466,7 +466,7 @@
           balance: fc.unit === off.unit ? Math.max(0, (Number(fc.balance) || 0) - off.off) : fc.balance,
           bal: fc.bal ? Object.assign({}, fc.bal, { [off.unit]: Math.max(0, (Number(fc.bal[off.unit]) || 0) - off.off) }) : fc.bal,
         }) : fc;
-        this.setState(Object.assign({ screen: toCard ? 'flashcard' : 'home', fc: fcNext, stack: [], amount: '', asset: '', network: '', unit: 'USD', payOut: false, paidPlace: null, paidUnit: '', paidAmount: null, paidAsked: 0, paidAskedSats: 0, paidAskOwn: false, paidAskAgeMs: 0, paidConvert: false, paidRow: null, paidBulk: null, recv: Object.assign({}, this.state.recv, { live: 'gone' }) },
+        this.setState(Object.assign({ screen: toCard ? 'flashcard' : 'home', fc: fcNext, stack: [], amount: '', asset: '', network: '', unit: 'USD', payOut: false, paidSays: '', paidPlace: null, paidUnit: '', paidAmount: null, paidAsked: 0, paidAskedSats: 0, paidAskOwn: false, paidAskAgeMs: 0, paidConvert: false, paidRow: null, paidBulk: null, recv: Object.assign({}, this.state.recv, { live: 'gone' }) },
           // in the till, its SET AMOUNT for the next customer (26m-till.js, `homeState`)
           toCard || !this.state.till ? {} : this.homeState()));
         // (after the screen it interrupted is put back, above)
@@ -977,7 +977,8 @@
       /* The four digits of the phone this is going to, first and large, as on
        * every other confirmation a tap opens. It is the one check that the
        * money is going where the person thinks, and this screen sends it. */
-      code: this.state.tapCode || '',
+      // only for a crossing a tap began, while that tap is live: a QR's crossing has no other phone (TAP-M3)
+      code: (this._tapGot || this._tapKeep) ? (this.state.tapCode || '') : '',
       rows: [
         this.cfRow('RECEIVER GETS', m(net), { sub: d(net).trim() }),
         // the same FEE row, in the same words, as every payment that crosses mints or units (C16)
@@ -1004,7 +1005,7 @@
       /* Said to the phone in hand, or it reads the leaving as a payment lost
        * in flight and offers to scan. */
       const W = window.FoxyWallet;
-      if (this.state.tapCode && W && W.tapQuote) {
+      if (this.state.tapCode && (this._tapGot || this._tapKeep) && W && W.tapQuote) {
         W.tapQuote(JSON.stringify({ gaveUp: 'The payer cancelled.' })).catch(() => {});
       }
       this.setState({ screen: 'home', stack: [], crossQ: null });

@@ -47,13 +47,25 @@
   fcDropSend(key, sats, unit) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !key) return;
-    W.cardDropSend(key, sats, { unit }).then((r) => {
+    // (one send at a time: SEND FOR PICKUP pressed again while this one is on its way sends nothing more, and says so, red team P2-M14)
+    if (this._fcDropBusy) { this.toast('Money for this card is still being sent. Nothing more was sent.'); return; }
+    /* (this send's own mark, let go when it settles or after FC_DROP_BUSY_MS with no answer, so a send that never answers cannot
+     * leave SEND FOR PICKUP doing nothing for good; a send that throws at once settles as one refused) */
+    const mine = {};
+    this._fcDropBusy = mine;
+    const free = () => { clearTimeout(t); if (this._fcDropBusy === mine) this._fcDropBusy = null; };
+    const t = setTimeout(free, this.FC_DROP_BUSY_MS || 120000);
+    Promise.resolve().then(() => W.cardDropSend(key, sats, { unit })).then((r) => {
+      free();
       this.fcLeaveAmount();
       this.toast(this.fcBoth(r.amount, r.unit) + ' sent for pickup. It goes on at the card’s next tap with its PIN.');
       if (this.haptic) this.haptic('success');
       this.setState({});
     }, (e) => {
+      free();
       const kind = String((e && e.card) || '');
+      /* (the wallet's own mark: a send to this card past the button's two minutes is still on its way, `cdSend`, L4) */
+      if (kind === 'sending') { this.toast(String(e.message || 'Money for this card is still being sent. Nothing more was sent.')); return; }
       const words = kind === 'too-many' && e.most > 0
         ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
         : String((e && e.message) || 'That did not work. Nothing was sent.');
@@ -94,6 +106,8 @@
     // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
     if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !on) return;
+    // not over a till: offered once it ends (11-cards.js `tillLater`, red team 2026-11-22, POS-H6)
+    if (this.state && this.state.till && this.tillLater) { this.tillLater('pickup:' + String(ev.card || ''), () => this.fcPickupOffer(ev)); return; }
     const unit = ev.unit === 'usd' ? 'usd' : 'sat';
     /* (dropped off by another phone, and this phone cannot check the pieces are the card's: no amount promised until the PIN tap checks
      * them, 08j-card-delivery.js `cdHandOffLook`) */

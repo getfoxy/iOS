@@ -78,11 +78,14 @@ final class OrbotLinkTests: XCTestCase {
     /// And a key taken is not kept until Orbot itself has answered 200 to it:
     /// 403 drops it, and no answer holds it to be asked about again.
     func testAKeyIsKeptOnlyOnceOrbotAnswers200() throws {
-        XCTAssertEqual(OrbotLink.KeyAnswer.after(code: 200), .confirmed)
-        XCTAssertEqual(OrbotLink.KeyAnswer.after(code: 403), .refused)
+        XCTAssertEqual(OrbotLink.KeyAnswer.after(code: 200, isOrbot: true), .confirmed)
+        XCTAssertEqual(OrbotLink.KeyAnswer.after(code: 403, isOrbot: true), .refused)
         for code in [nil, 500, 404, 0] as [Int?] {
-            XCTAssertEqual(OrbotLink.KeyAnswer.after(code: code), .unanswered, "\(String(describing: code))")
+            XCTAssertEqual(OrbotLink.KeyAnswer.after(code: code, isOrbot: true), .unanswered, "\(String(describing: code))")
         }
+        // an answer that failed the checks (no VPN, or not Orbot's JSON) neither keeps nor drops it (red team P2-M6)
+        XCTAssertEqual(OrbotLink.KeyAnswer.after(code: 200, isOrbot: false), .unanswered)
+        XCTAssertEqual(OrbotLink.KeyAnswer.after(code: 403, isOrbot: false), .unanswered)
         let source = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Network/OrbotLink.swift"), encoding: .utf8)
         let pick = try XCTUnwrap(source.components(separatedBy: "private static func pickUpKey()").last)
         XCTAssertFalse(pick.prefix(900).contains("SeedStore.save"), "a key from the clipboard is stored before Orbot confirms it")

@@ -323,7 +323,9 @@ ok(/exact\.length > 24 && exact\.length <= mintArrayCap\(w\) && routeOpen\(\)/.t
    'a swap never asks a mint for more inputs or outputs than it takes in one request');
 ok(/if \(px && n > 0 && \(n \/ 1e8\) \* px < 0\.005\) return /.test(read('build/app/26e-loaders.js')),
    'an amount under half a cent is shown in sats, never as $ 0.00');
-ok(/if \(writing \|\| !outgoing\.isEmpty\), let t = target, t\.state == \.connected, !closingAfterWrites \{/.test(read('Foxy/Bluetooth/TapLink.swift'))
+// (a stop while the drain runs waits for it too, and the drain holds the payer: red team TAP-H4)
+// (and the two seconds' end closes it whatever is still going out, `force`: review of lows-a)
+ok(/if closingAfterWrites, !force \{ return \}\n        if !force, \(writing \|\| !outgoing\.isEmpty\), let t = target, t\.state == \.connected \{/.test(read('Foxy/Bluetooth/TapLink.swift'))
    && /the receiver was told the change was kept/.test(read('Foxy/Bluetooth/TapLink.swift')),
    'the payer finishes writing "I kept the change" before it lets the link go, and says when it got through');
 {

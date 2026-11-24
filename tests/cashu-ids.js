@@ -515,7 +515,8 @@ async function run() {
     ok(!!lm && list.type === 'foxy-cashu-ids' && list.next === S.next && /^[0-9a-f]{64}$/.test(list.tag), '9: the list copy goes to this seed\'s recovery key', relay.map((x) => x.target.slice(0, 16)).join(','));
     ok(JSON.stringify(list.ids.find((x) => x[0] === 1)) === '[1,"Tip jar"]' && JSON.stringify(list.ids.find((x) => x[0] === 4)) === '[4,"Bob at the market"]'
       && !list.ids.some((x) => x[0] === 2), '9: with the named and paid IDs, and nothing else', JSON.stringify(list.ids));
-    ok(!/[0-9a-f]{66}/.test(lm.body.replace(list.tag, '')), '9: and no key');
+    // (its filler, a run of zeros since EID-P4, is no key)
+    ok(!/[0-9a-f]{66}/.test(lm.body.replace(list.tag, '').replace(list.pad || '', '')), '9: and no key');
     const nextAt = Number(A.store('foxy.cid.ids', {}).copyAt) || 0;
     ok(!!A.store('foxy.cid.ids', {}).copiedAt && nextAt >= (utcDay() + 1) * DAY_MS && nextAt < (utcDay() + 2) * DAY_MS, '9: marked sent, the next one set for a moment of the next UTC day', String(nextAt));
     relay = [];

@@ -17,6 +17,8 @@ final class CardSecretsTests: XCTestCase {
 
     private final class Keychain {
         var items: [String: Data] = [:]
+        /// When each item was made, as the keychain's own kSecAttrCreationDate; none for an item whose age is not known.
+        var created: [String: Date] = [:]
         var stuck = false
         func calls() -> SeedStore.Calls {
             func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
@@ -35,9 +37,29 @@ final class CardSecretsTests: XCTestCase {
                     self.items[k] = d
                     return errSecSuccess
                 },
-                delete: { q in self.items.removeValue(forKey: account(q)) == nil ? errSecItemNotFound : errSecSuccess },
+                delete: { q in
+                    // no account named: every item of the service (SeedStore.forgetInstallation)
+                    if (q as NSDictionary)[kSecAttrAccount as String] == nil {
+                        guard (q as NSDictionary)[kSecAttrService as String] as? String == SeedStore.service else { return errSecParam }
+                        if self.items.isEmpty { return errSecItemNotFound }
+                        self.items.removeAll()
+                        return errSecSuccess
+                    }
+                    return self.items.removeValue(forKey: account(q)) == nil ? errSecItemNotFound : errSecSuccess
+                },
                 copy: { q, out in
                     if self.stuck { return errSecIO }
+                    // no account named: the name of every item of the service (SeedStore.accountNames)
+                    if (q as NSDictionary)[kSecAttrAccount as String] == nil {
+                        guard (q as NSDictionary)[kSecAttrService as String] as? String == SeedStore.service else { return errSecParam }
+                        if self.items.isEmpty { return errSecItemNotFound }
+                        out?.pointee = self.items.keys.map { k -> [String: Any] in
+                            var a: [String: Any] = [kSecAttrAccount as String: k]
+                            if let d = self.created[k] { a[kSecAttrCreationDate as String] = d }
+                            return a
+                        } as CFArray
+                        return errSecSuccess
+                    }
                     guard let d = self.items[account(q)] else { return errSecItemNotFound }
                     out?.pointee = d as CFData
                     return errSecSuccess
@@ -243,5 +265,79 @@ final class CardSecretsTests: XCTestCase {
         XCTAssertEqual(route(restored, listed: [card]), .plain, "a keychain that does not answer")
         k.broken = []
         XCTAssertEqual(route(restored, listed: [card]), .other)
+    }
+
+    /// CRD-H4: a list kept in one item reads as nil, never [], when the keychain does not answer, so the card stores that
+    /// change it (CardMoves, CardLifts, CardPegs, CardsSetUp) refuse rather than save over every other card's record.
+    func testAListTheKeychainWillNotGiveIsNotTakenAsEmpty() {
+        withKeychain { keychain in
+            let key = "foxy.tests.list"
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "no item: an empty list")
+            XCTAssertTrue(SeedStore.save(#"["a","b"]"#, key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), ["a", "b"])
+            keychain.stuck = true
+            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a keychain that will not answer: not known")
+            keychain.stuck = false
+            XCTAssertTrue(SeedStore.save("not a list", key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list reads as none, as before")
+        }
+    }
+
+    /// P2-M5, STR-M7, POS-M6: a new installation removes everything a deleted one left in the keychain: the items it names,
+    /// and with them a till's Nostr keys and the store's seed note, which no list named. A card's secret stays (the keeper,
+    /// 2026-11-23): pieces locked under a secret from before a reset are still taken back with it.
+    func testANewInstallationRemovesEveryItemALastOneLeftButACardsSecret() {
+        withKeychain { keychain in
+            for k in ["foxy.seed.v1", "foxy.card.pegs", "foxy.store.seedtag", "till.nostr.abc", CardSecrets.account(card)] {
+                keychain.items[k] = Data("x".utf8)
+            }
+            let gone = SeedStore.forgetInstallation(named: ["foxy.seed.v1", "foxy.seed.v2", "foxy.card.pegs", CardSecrets.account(card)])
+            XCTAssertEqual(gone.named, ["foxy.seed.v1", "foxy.card.pegs"], "the named items there, deleted one by one; never a card's secret")
+            XCTAssertTrue(gone.swept)
+            XCTAssertEqual(keychain.items.keys.sorted(), [CardSecrets.account(card)], "every other item goes, the card's secret stays")
+            XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept, "a card's secret alone left is no failure")
+            XCTAssertEqual(keychain.items.keys.sorted(), [CardSecrets.account(card)])
+            keychain.items.removeAll()
+            XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept, "nothing left is no failure")
+            // a keychain that will not list its names: nothing more is deleted, and the sweep says so
+            keychain.items["till.nostr.abc"] = Data("x".utf8)
+            keychain.stuck = true
+            XCTAssertFalse(SeedStore.forgetInstallation(named: []).swept)
+            keychain.stuck = false
+            XCTAssertNotNil(keychain.items["till.nostr.abc"])
+        }
+    }
+
+    /// L7 (review of lows-a): a new installation's sweep the keychain would not list is owed, and noted beside the marker;
+    /// a later launch tries it again for what was made before the installation first ran, never what it made since.
+    func testASweepTheKeychainWouldNotListIsTriedAgainForOldItemsOnly() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-" + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try withKeychain { keychain in
+            let firstRan = Date(timeIntervalSince1970: 1_800_000_000)
+            keychain.items["till.nostr.old"] = Data("x".utf8); keychain.created["till.nostr.old"] = firstRan.addingTimeInterval(-86_400)
+            keychain.items[CardSecrets.account(card)] = Data("x".utf8); keychain.created[CardSecrets.account(card)] = firstRan.addingTimeInterval(-86_400)
+            XCTAssertNil(SeedStore.retrySweepIfPending(in: folder), "no note: nothing owed")
+            keychain.stuck = true
+            XCTAssertFalse(SeedStore.forgetInstallation(named: []).swept)
+            keychain.stuck = false
+            SeedStore.noteSweepPending(in: folder, since: firstRan)
+            // this installation's own items, made since it first ran, and one whose age is not known
+            keychain.items["foxy.seed.v2"] = Data("new".utf8); keychain.created["foxy.seed.v2"] = firstRan.addingTimeInterval(60)
+            keychain.items["till.nostr.unknown"] = Data("x".utf8)
+            keychain.stuck = true
+            XCTAssertEqual(SeedStore.retrySweepIfPending(in: folder), false, "still not listed: still owed")
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(SeedStore.sweepPendingName).path))
+            keychain.stuck = false
+            XCTAssertEqual(SeedStore.retrySweepIfPending(in: folder), true)
+            XCTAssertEqual(keychain.items.keys.sorted(), [CardSecrets.account(card), "foxy.seed.v2", "till.nostr.unknown"].sorted(),
+                           "only the old installation's leftover goes; a card's secret, the new seed and an item of no known age stay")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: folder.appendingPathComponent(SeedStore.sweepPendingName).path), "the note goes")
+            XCTAssertNil(SeedStore.retrySweepIfPending(in: folder))
+        }
+        let host = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        XCTAssertTrue(host.contains("if !gone.swept { SeedStore.noteSweepPending(in: support, since: firstRan) }"), "the first launch notes a sweep owed")
+        XCTAssertTrue(host.contains("if check == .marked { SeedStore.retrySweepIfPending(in: support) }"), "a later launch tries it again")
     }
 }

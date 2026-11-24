@@ -37,7 +37,7 @@ const methods = new Function('return {' + [
   'moneyBusy() {', 'busyWhy() {', 'refuseSwitchWhileBusy() {', 'tokenSwitchRefused(text) {',
   'justSwitch(url, waited) {', 'sweepHoldsLock() {', 'switchAfterSweep(url, go) {', 'reqMints(req) {', 'reqCanon(u) {', 'reqPayMint(req) {', 'reqHeldAt(req, amount) {', 'makeTokenForRequest(go) {', 'sweepChange(from, left, already) {',
   'takeTokenFromPaste(text) {', 'takingToken(run) {', 'newMintKeep(passed) {', 'newMintRedeem() {',
-  'rowUnits(row) {', 'adoptRestoreMint(passed) {', 'sweepNewMint(url, host) {', 'mintNameOf(url) {',
+  'rowUnits(row) {', 'rowAside(row) {', 'rsRowKeeps(row) {', 'adoptRestoreMint(passed) {', 'sweepNewMint(url, host) {', 'mintNameOf(url) {',
   'shortMintName(raw, url) {', 'mintKnownName(url) {',
   'back() {', 'goSwitchMint(extra) {', 'goTransfer() {', 'trPick(url) {',
   // the verifying-ecash screen a pasted token puts up (07-history-tokens-mints.js)
@@ -274,6 +274,24 @@ const touched = (W, what) => W.calls.some(c => c.indexOf(what) === 0);
     await wait(40);
     check('restore: connects once adoptScan has finished', W.calls.indexOf('connect ' + THERE) > W.calls.indexOf('adopted')
       && W.calls.indexOf('adopted') >= 0 && a.state.rsAdopted === true && !a.state.rsPickErr, JSON.stringify(W.calls));
+  }
+  {
+    // STR-H3: a mint that answers while the words are being adopted is written once they are, before the connect
+    const late = { url: HERE, host: 'mint.here', state: 'done', sats: 0, counters: { '00abc': 40 } };
+    const merged = [];
+    const slow = function (rows, o) {
+      this.calls.push(o && o.merge ? 'merge' : 'adopt');
+      if (o && o.merge) merged.push(...rows.map((r) => r.url));
+      return wait(20).then(() => this.calls.push('adopted'));
+    };
+    const W = wallet({ adoptScan: slow }), a = app(W);
+    restoring(a);
+    a.adoptRestoreMint();
+    await wait(5);
+    a.state.rsRows = a.state.rsRows.concat([late]);
+    await wait(80);
+    check('STR-H3: a row that landed while the words were adopted (counters only) is merged before the connect',
+      merged.join() === HERE && W.calls.indexOf('merge') >= 0 && W.calls.indexOf('merge') < W.calls.indexOf('connect ' + THERE), JSON.stringify(W.calls));
   }
   {
     const found = [{ state: 'done', sats: 5, url: HERE }];

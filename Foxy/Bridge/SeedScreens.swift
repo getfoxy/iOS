@@ -1308,11 +1308,12 @@ final class SeedEnterController: SeedScreenController, UITextFieldDelegate, UITe
         let typed = SeedEntry.parts(proposed).count
         if typed > 1, let paste = pendingPaste, Date().timeIntervalSince(paste.at) < 2 {
             pendingPaste = nil
-            let filled = min(typed, SeedEntry.cells - index)
             // The phrase is in the cells; off the pasteboard, and so off Universal
-            // Clipboard, unless something else was copied since (L7).
+            // Clipboard, unless something else was copied since (L7). By the words
+            // pasted, not the cells they filled: a phrase pasted into the last cell
+            // fills one, and was left on the pasteboard (STR-M5).
             DispatchQueue.main.async {
-                if SeedPasteboard.clearAfterPaste(filled: filled, countAtPaste: paste.count,
+                if SeedPasteboard.clearAfterPaste(filled: typed, countAtPaste: paste.count,
                                                   countNow: UIPasteboard.general.changeCount) {
                     SeedPasteboard.clear()
                 }

@@ -252,9 +252,21 @@ const rowOf = (s, k) => { const r = s.rows.find((x) => x[0] === k); return r ? r
  * something in them (a cashier code while its sales are listened for), and invoices whose own record says they ran out,
  * which no mint has settled while the record is there. */
 const CARRIED_SINCE_2 = ['foxy.flashcard.cards', 'foxy.flashcard.loaded', 'foxy.flashcard.seen', 'foxy.till.sales', 'foxy.cashu.quarantine'];
-const CARRIED_SINCE_3 = ['foxy.cashu.onchain.out', 'foxy.flashcard.swaps'];
+const CARRIED_SINCE_3 = ['foxy.cashu.onchain.out', 'foxy.flashcard.swaps', 'foxy.shops', 'foxy.shop.runs', 'foxy.till.issued', 'foxy.till.tips.jobs',
+  'foxy.till.tips.carry'];
 const CARRIED = new Set(['foxy.till.passes', 'foxy.req.lockkeys', 'foxy.flashcard.lifted', 'foxy.flashcard.due', 'foxy.cid.recover',
   'foxy.cid.shown', 'foxy.cid.ids', 'foxy.cid.any'].concat(CARRIED_SINCE_2, CARRIED_SINCE_3));
+/* The Ecash ID's rows (`Leftovers.carriedCid`): a version 1 mark from local builds before they were carried is owed them too (F2). */
+const CARRIED_CID = ['foxy.cid.shown', 'foxy.cid.ids', 'foxy.cid.any'];
+/* The carried rows a file whose `carried` meta is `mark` still lacks (WebStore.swift, `Leftovers.carriedOwed`). */
+const CARRIED_VERSION = 3;
+function carriedOwed(mark, print) {
+  if (!print) return new Set();
+  if (mark === CARRIED_VERSION + ':' + print) return new Set();
+  if (mark === '2:' + print) return new Set(CARRIED_SINCE_3);
+  if (mark === print) return new Set(CARRIED_SINCE_2.concat(CARRIED_SINCE_3, CARRIED_CID));
+  return new Set(CARRIED);
+}
 function kept(name, value, ms) {
   const p = parse(value);
   if (p === undefined) return false;
@@ -511,6 +523,23 @@ async function main() {
     record: c.record === undefined ? null : c.record,
   });
 
+  // 00. build 3's carried rows, both halves (the on-chain payout and the card's swaps; the shops, sale keys and tips): a
+  //     version-2 mark is owed all seven, and the Swift's own sets say the same
+  {
+    const seven = ['foxy.cashu.onchain.out', 'foxy.flashcard.swaps', 'foxy.shops', 'foxy.shop.runs', 'foxy.till.issued',
+      'foxy.till.tips.jobs', 'foxy.till.tips.carry'];
+    const owed = carriedOwed('2:ab', 'ab');
+    ok(owed.size === 7 && seven.every((k) => owed.has(k)), 'a version-2 mark is owed all seven of build 3\'s rows', [...owed].join(','));
+    ok(seven.every((k) => carriedOwed('ab', 'ab').has(k)) && CARRIED_SINCE_2.every((k) => carriedOwed('ab', 'ab').has(k)), 'a version-1 mark is owed since 2 and since 3');
+    ok(carriedOwed('3:ab', 'ab').size === 0, 'version 3 is owed nothing');
+    const swift = fs.readFileSync(path.join(__dirname, '..', 'Foxy', 'WebStore', 'WebStore.swift'), 'utf8');
+    const setOf = (name) => { const m = swift.match(new RegExp('static let ' + name + ': Set<String> = \\[([^\\]]*)\\]')); return m ? new Set(m[1].match(/"[^"]+"/g).map((q) => q.slice(1, -1))) : null; };
+    const s3 = setOf('carriedSince3'), s2 = setOf('carriedSince2');
+    ok(s3 && s3.size === 7 && seven.every((k) => s3.has(k)), 'WebStore.swift carriedSince3 is the seven', s3 && [...s3].join(','));
+    ok(s2 && s2.size === CARRIED_SINCE_2.length && CARRIED_SINCE_2.every((k) => s2.has(k)), 'WebStore.swift carriedSince2 is the model\'s');
+    ok(/static let carriedVersion = 3\b/.test(swift), 'WebStore.swift carries at version 3');
+  }
+
   // 0. rows Build 26 keeps once they are finished, and rows still holding money (tests/fixtures/upgrade-rows.json, which
   //    FoxyTests UpgradeRowsTests reads too): each read as the Swift reads it (red team 2026-11-22)
   {
@@ -760,6 +789,8 @@ async function onRoute(ctx) {
     refreshBalance: () => {}, loadHistory: () => {},
     broughtInSay(r) { return sayOf(r, this); },
   };
+  // eslint-disable-next-line no-new-func
+  app.bringInNow = function () { return new Function('window', body('bringInNow')).call(this, ctx.window); };
   // eslint-disable-next-line no-new-func
   new Function('window', body('claimWhenRouteReturns')).call(app, ctx.window);
   if (app._routeWork) await app._routeWork;

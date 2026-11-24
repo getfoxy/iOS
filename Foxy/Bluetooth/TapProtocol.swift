@@ -127,11 +127,11 @@ enum TapProtocol {
             guard buffer.count >= 2 else { return .more }
             let b = [UInt8](buffer.prefix(2))
             let want = Int(b[0]) << 8 | Int(b[1])
-            guard want > 0, want <= limit else { return .bad }
+            guard want > 0, want <= limit else { buffer = Data(); return .bad }
             if buffer.count < 2 + want { return .more }
             guard buffer.count == 2 + want,
                   let text = String(data: buffer.dropFirst(2), encoding: .utf8),
-                  check(text) else { return .bad }
+                  check(text) else { buffer = Data(); return .bad }
             return .done(text)
         }
 
@@ -162,14 +162,16 @@ enum TapProtocol {
             return (buffer.count, 2 + (Int(b[0]) << 8 | Int(b[1])), b.count > 2 ? b[2] : nil)
         }
 
+        /// `.bad` lets go of everything held: the next piece starts a new message, rather than going into one that will
+        /// never read (red team TAP-M1).
         mutating func add(_ piece: Data) -> Result {
             buffer.append(piece)
             guard buffer.count >= 2 else { return .more }
             let b = [UInt8](buffer.prefix(2))
             let want = Int(b[0]) << 8 | Int(b[1])
-            guard want > 0, want <= limit else { return .bad }
+            guard want > 0, want <= limit else { buffer = Data(); return .bad }
             if buffer.count < 2 + want { return .more }
-            guard buffer.count == 2 + want else { return .bad }
+            guard buffer.count == 2 + want else { buffer = Data(); return .bad }
             let body = Data(buffer[(buffer.startIndex + 2)..<buffer.endIndex])
             buffer = Data()
             return .done(body)
@@ -669,6 +671,35 @@ enum TapPlace {
     /// The answer to a payment goes to the session that heard it, and to that phone: never to one that came after it.
     static func answerGoesTo(heard: ObjectIdentifier?, from: UUID?, now: ObjectIdentifier?, talkingTo: UUID?) -> Bool {
         heard != nil && heard == now && from != nil && from == talkingTo
+    }
+
+    /// What a stop asks of a link: let go now, wait for what is in flight (the first stop while busy, which sets the
+    /// one deadline), or go on waiting (a stop while one waits already). A second stop while busy let go at once, and
+    /// with it the payment the first had waited for (red team TAP-H4).
+    enum StopStep: Equatable { case now, wait, stillWaiting }
+    static func stopStep(busy: Bool, stopping: Bool) -> StopStep {
+        guard busy else { return .now }
+        return stopping ? .stillWaiting : .wait
+    }
+    /// Whether a payer's two seconds' drain, set for drain `run`, closes the link when its time is up: only while that same
+    /// drain is still waiting on its write; and then it closes it, whatever is still going out.
+    static func drainEndCloses(closing: Bool, run: Int, current: Int) -> Bool { closing && run == current }
+}
+
+/// How often, and how much, a payer's M12 ("say it again") makes the receiver say again: once in `gap` seconds, and
+/// only while what waits to go out stays under `mostQueued` bytes. Each M12 put every message since the counter back
+/// in the queue, with no limit (red team TAP-M2).
+struct TapAgain {
+    static let gap: TimeInterval = 2
+    static let mostQueued = 256 * 1024
+    private var last: TimeInterval?
+
+    /// Whether to say again `adding` bytes now, with `queued` bytes waiting; counted as said when it answers true.
+    mutating func allow(now: TimeInterval, queued: Int, adding: Int) -> Bool {
+        if let last, now - last < Self.gap, now >= last { return false }
+        guard queued + adding <= Self.mostQueued else { return false }
+        last = now
+        return true
     }
 }
 

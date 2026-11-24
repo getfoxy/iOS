@@ -2205,6 +2205,7 @@ enum TorService {
                                 timeout: TimeInterval = 10,
                                 claims: @escaping (_ codes: [Int], _ lines: [String]) -> Bool,
                                 events: ((_ line: String) -> Void)? = nil,
+                                late: ((_ codes: [Int], _ lines: [String]) -> Void)? = nil,
                                 done: @escaping (_ codes: [Int], _ lines: [String]) -> Void) {
         let once = ControlOnce()
         let watching = events != nil
@@ -2215,6 +2216,16 @@ enum TorService {
                 return false
             }
             if once.isDone {                                    // out of time, or answered: pass it on
+                /* The reply `done` was told of as no answer, come after all: handed to `late` once, where the command
+                 * left something behind that has to be undone (an onion address, `addOnion`). */
+                if let late, once.timedOut {
+                    let l = lines.map { String(data: $0, encoding: .utf8) ?? "" }
+                    if claims(c, l), once.claimLate() {
+                        if !watching { stop.pointee = true }
+                        DispatchQueue.main.async { late(c, l) }
+                        return true
+                    }
+                }
                 if !watching { stop.pointee = true }
                 return false
             }
@@ -2225,7 +2236,7 @@ enum TorService {
             return true
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
-            if once.claim() { done([], []) }
+            if once.claimByTimeout() { done([], []) }
         }
     }
 
@@ -2275,6 +2286,14 @@ enum TorService {
         control(ctrl, "ADD_ONION", ["NEW:ED25519-V3", "Flags=DiscardPK,Detach",
                                     "Port=80,127.0.0.1:\(localPort)"], claims: { c, l in
             (c.first == 250 && l.first?.hasPrefix("ServiceID=") == true) || (c.count == 1 && c[0] >= 500)
+        }, late: { c, l in
+            /* Past the ten seconds `done` was answered nil in, Tor made the address after all: Detach keeps it up with
+             * nobody to end it, forwarding to a port the inbox has let go (red team TAP-M11). Ended at once. */
+            guard c.first == 250, let line = l.first, line.hasPrefix("ServiceID=") else { return }
+            let id = String(line.dropFirst("ServiceID=".count))
+            guard OnionAddress.isServiceID(id) else { return }
+            print("[foxy] tor: an onion address came after its wait was over; ending it")
+            removeOnion(id)
         }, done: { c, l in
             guard c.first == 250, let line = l.first, line.hasPrefix("ServiceID=") else {
                 print("[foxy] tor: no onion address: \(c.isEmpty ? "no answer" : (l.first ?? ""))")
@@ -2346,12 +2365,31 @@ enum TorService {
 private final class ControlOnce {
     private let lock = NSLock()
     private var over = false
+    private var lateOver = false
+    private var outOfTime = false
     var isDone: Bool { lock.lock(); defer { lock.unlock() }; return over }
+    /// Whether it was the clock that claimed it (`claimByTimeout`): a reply after that is late.
+    var timedOut: Bool { lock.lock(); defer { lock.unlock() }; return outOfTime }
     /// True the first time only.
     func claim() -> Bool {
         lock.lock(); defer { lock.unlock() }
         if over { return false }
         over = true
+        return true
+    }
+    /// `claim`, by the clock.
+    func claimByTimeout() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if over { return false }
+        over = true
+        outOfTime = true
+        return true
+    }
+    /// True the first time only, for a late reply.
+    func claimLate() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if lateOver { return false }
+        lateOver = true
         return true
     }
 }

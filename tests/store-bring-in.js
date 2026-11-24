@@ -149,6 +149,8 @@ async function twoWallets() {
   put('foxy.cashu.held', JSON.stringify({ 'h-old': { mint: MINT, unit: 'sat', proofs: [both], kind: 'swap' } }));
   // the same for an entry of a list (a melt the old wallet had under way, with that piece)
   put('foxy.cashu.melting', JSON.stringify([{ quote: 'q-old', mint: MINT, unit: 'sat', proofs: [both], at: 1 }]));
+  // and the old store's own token not handed over: one record, kept aside whole, never joined field by field into the file's (STR-M3)
+  put('foxy.cashu.outtoken', JSON.stringify({ token: 'cashuBold', sats: 7, unit: 'sat', mint: MINT, hash: 'old-sent', at: 1, note: 'old only' }));
   const record = { rounds: [{ fp: FP, at: 1700000100, items }] };
   // what the one wallet must hold: every piece of either the mint honours, once
   const want = new Map();
@@ -218,6 +220,9 @@ function judge(name, ctx, w) {
   ok(JSON.stringify(keptRows['foxy.rail.default']) === JSON.stringify(['onchain']), name + ': the other value is kept aside');
   const heldNow = read(ctx, 'foxy.cashu.held', {});
   ok(!heldNow['h-old'] && !!keptRows['foxy.cashu.held/h-old'], name + ': a record holding a piece the file holds is kept aside, not carried');
+  const out = read(ctx, 'foxy.cashu.outtoken', {});
+  ok(out.hash === 'sent-not-handed' && out.note === undefined && keptRows['foxy.cashu.outtoken'] && keptRows['foxy.cashu.outtoken'][0].hash === 'old-sent',
+    name + ': STR-M3 a token record stays whole, the other kept aside whole', JSON.stringify(out).slice(0, 120));
   const melts = read(ctx, 'foxy.cashu.melting', []);
   ok(!melts.some((m) => m && m.quote === 'q-old') && (keptRows['foxy.cashu.melting'] || []).some((m) => m.quote === 'q-old'),
     name + ': and an entry of a list holding one', JSON.stringify(melts).slice(0, 80));
@@ -251,6 +256,30 @@ async function main() {
       const snap = JSON.stringify(every(c));
       const again = await c.W.bringIn();
       ok(again.done === false && JSON.stringify(every(c)) === snap, M + ': run again, nothing changes');
+    }
+
+    /* a file with no token record of its own, and the old store's holding a piece the file holds: the record is kept
+     * aside whole, never put in the file field by field with its token taken out (STR-M3) */
+    {
+      const storage = await withRecord(w);
+      delete storage['foxy.cashu.outtoken'];
+      const rec = JSON.parse(storage[BRING]);
+      const enc = (ps) => w.payer.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat',
+        proofs: ps.map((p) => ({ id: p.id, amount: Number(p.amount), secret: p.secret, C: p.C })) });
+      const oldOut = { token: enc([w.both]), sats: Number(w.both.amount), unit: 'sat', mint: MINT, hash: 'old-sent-both', at: 1 };
+      rec.rounds.forEach((r) => { r.items = r.items.map((it) => (it[0] === 'foxy.cashu.outtoken' ? [it[0], JSON.stringify(oldOut)] : it)); });
+      storage[BRING] = JSON.stringify(rec);
+      const c = page({ storage, mint: w.mint, phone: w.phone });
+      await c.W.connect(MINT, { remember: true });
+      const r = await c.W.bringIn();
+      await settle(50);
+      ok(r && r.done === true, M + ', STR-M3 blank file: brought in', JSON.stringify(r));
+      const out = c.storage.getItem('foxy.cashu.outtoken');
+      const keptRows = (read(c, LEFT, {})[FP] || {}).rows || {};
+      const kept = keptRows['foxy.cashu.outtoken'] || [];
+      ok(out === null && kept.length === 1 && kept[0].hash === 'old-sent-both' && kept[0].token === oldOut.token,
+        M + ', STR-M3 blank file: a token record holding a piece the file holds is kept aside whole, nothing of it put',
+        'file: ' + String(out).slice(0, 80) + '; aside: ' + JSON.stringify(Object.keys(keptRows).filter((k) => /outtoken/.test(k))));
     }
 
     // a mint that does not answer: nothing written, and the next try (the mint back) finishes
@@ -498,6 +527,41 @@ async function main() {
     ok(JSON.stringify(sw1.change) === JSON.stringify(change) && sw2.length === 1 && sw2[0].at === 5,
       'build 3 carry: the card\'s swap row with its own change joins by id; one the file has stays the file\'s', JSON.stringify(sw));
     ok(JSON.stringify(read(c, LEFT, {})).indexOf('sw2') >= 0, 'build 3 carry: and the old copy of a row the file has is kept aside, not lost', JSON.stringify(read(c, LEFT, {})).slice(0, 200));
+  }
+
+  // STR-H12 / POS-H13: a shop's and a till's rows join sensibly: a sale key the file has keeps the file's row, the older
+  // kept aside; one it lacks joins; a tip job joins by id; a carried share the file lacks joins; a shop run joins by shop
+  {
+    store.setMode(3);
+    const sk = (k, paid) => Object.assign({ k: k, n: 'ab'.repeat(16), pass: 'p1', exp: 1, at: 1, amount: 5, unit: 'sat', tip: 0 }, paid ? { paidAt: 9 } : {});
+    const items = [
+      ['foxy.till.issued', JSON.stringify([sk('02' + 'a'.repeat(64), false), sk('02' + 'b'.repeat(64), false)])],
+      ['foxy.till.tips.jobs', JSON.stringify([{ id: 'tip1', cid: '02' + 'c'.repeat(64), unit: 'sat', amount: 50, state: 'due' }])],
+      ['foxy.till.tips.carry', JSON.stringify({ x: 7, y: 3 })],
+      ['foxy.shop.runs', JSON.stringify({ s1: { pend: {} }, s2: { pend: {} } })],
+      ['foxy.shops', JSON.stringify([{ id: 's1' }])],
+    ];
+    const file = Object.assign({}, w.file, {
+      'foxy.till.issued': JSON.stringify([sk('02' + 'a'.repeat(64), true)]),
+      'foxy.till.tips.carry': JSON.stringify({ y: 4 }),
+      'foxy.shop.runs': JSON.stringify({ s1: { pend: { o: 1 } } }),
+      [BRING]: JSON.stringify({ rounds: [{ fp: 'ef'.repeat(16), at: 1700000400, items }] }),
+    });
+    const c = page({ storage: file, mint: w.mint, phone: w.phone });
+    await c.W.connect(MINT, { remember: true });
+    const r = await c.W.bringIn();
+    await settle(50);
+    ok(r && r.done === true, 'till rows: brought in', JSON.stringify(r));
+    const issued = read(c, 'foxy.till.issued', []);
+    const ofA = issued.filter((x) => x.k === '02' + 'a'.repeat(64));
+    ok(ofA.length === 1 && ofA[0].paidAt === 9, 'till rows: a sale key the file has keeps the file\'s row, once', JSON.stringify(issued));
+    ok(issued.some((x) => x.k === '02' + 'b'.repeat(64)), 'till rows: a sale key the file lacked joins');
+    ok(read(c, 'foxy.till.tips.jobs', []).some((x) => x.id === 'tip1'), 'till rows: a tip still to pass on joins');
+    const carry = read(c, 'foxy.till.tips.carry', {});
+    ok(carry.x === 7 && carry.y === 4, 'till rows: a share the file lacked joins, the file\'s own stays', JSON.stringify(carry));
+    const runs = read(c, 'foxy.shop.runs', {});
+    ok(runs.s1 && runs.s1.pend && runs.s1.pend.o === 1 && !!runs.s2, 'shop rows: a collection the file lacked joins, the file\'s own stays', JSON.stringify(runs));
+    ok((read(c, 'foxy.shops', []) || []).some((x) => x.id === 's1'), 'shop rows: the shops join');
   }
 
   // no native store (a browser): a record is never read as one, nothing written

@@ -543,8 +543,10 @@
      * first RECEIVE or SEND asks. */
     /* And not with BLUETOOTH TAP off: off is tap to pay off everywhere, listening as well as screens arming themselves
      * (the keeper, 2026-11-20). A payment already crossing is not this: it is off home by then, and held below. */
+    /* Nor under the PIN lock (10-pin.js): a locked phone is not ready to pay anybody, and its listening let a nearby
+     * phone link to it and put an offer under the lock (red team 2026-11-22, TAP-H1). */
     const wouldListen = (s.screen === 'home' || s.screen === 'sendHow')
-      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !(this.fcOutMode && this.fcOutMode()) && !s.till
+      && s.sendPhase !== 'in' && !s.reqBusy && !gateUp && !this._pinLocked && !(this.fcOutMode && this.fcOutMode()) && !s.till
       && !!(this.tapAutoArms && this.tapAutoArms());
     /* Somebody else's card held to this phone opened SET AMOUNT (26f-flashcard.js `cardTapAct`): the card pays, and
      * needs no Bluetooth, so the question is held for as long as that receive lasts and not put over it. Home, or any
@@ -601,6 +603,8 @@
       this._tapAway = false;
       this._tapGot = false;
       this._tapKeep = false;
+      // and its four digits and invoice go with it: a later confirmation is not this tap's (red team 2026-11-22, TAP-M3)
+      if (s.tapCode || s.tapInvoice) this.setState({ tapCode: '', tapInvoice: '' });
       /* And five seconds of not listening, when what ended was a payment.
        *
        * The receiver is very likely still on the air: an invoice paid over
@@ -710,6 +714,35 @@
    * tap made, if it is still there; said and forgotten if it is not, because
    * the receiver's mint will tell it anyway. Only which invoice: the end of
    * the invoice the receiver itself made. */
+  /* What a payer's `gaveUp` is shown as on this phone: one of the lines a Foxy sends, as it is, and anything else as a
+   * fixed line of this phone's own. The other phone's words went on the card as they came, up to 240 characters of
+   * anybody's choosing (red team 2026-11-22, TAP-H5). The wire is unchanged: older Foxys send these same words. */
+  tapGaveUpLine(text) {
+    const said = String(text || '').trim();
+    const words = ['bitcoin', 'dollars'];
+    const known = [
+      'The payer cancelled.',
+      'The payer is finishing another payment. Tap again in a moment.',
+      'The payer is still finishing another payment.',
+      'The payer opened another payment.',
+      'The payer stopped this payment.',
+      'The payment was not made.',
+      'The payer did not agree the price.',
+      'The payer is changing mint; tap again in a moment.',
+      'Your payer uses a different mint. Both of you must be online to transact between mints.',
+      'You are both offline. One of you needs a connection.',
+      'The payer could not pay without an invoice.',
+      'The payer\u2019s Bitcoin price is too old to use.',
+      this.shortForReceiver ? this.shortForReceiver() : 'The payer does not have enough to cover this payment.',
+    ];
+    words.forEach((w) => words.forEach((o) => {
+      if (w === o) return;
+      known.push('The payer holds no ' + w + ' here, and paying from ' + o + ' needs the mint.');
+      known.push('They hold no ' + w + ' here, and paying from ' + o + ' needs both of you online.');
+    }));
+    return known.indexOf(said) >= 0 ? said : 'The payment was not made. Nothing was sent.';
+  }
+
   tapSayPaid(inv) {
     const W = window.FoxyWallet;
     if (!W || !W.tapQuote || !inv) return;
@@ -729,7 +762,13 @@
   /* The receiver's mint is asked every second for a while (`watchKick`). */
   tapWatchClosely(ms) {
     const W = window.FoxyWallet, s = this.state;
-    if (!W || !W.watchKick || !s.invoiceHash || !this._watching) return false;
+    if (!W || !W.watchKick) return false;
+    // a bill's share on its payer screen: its own invoice's watch (red team 2026-11-22, SPL-M7)
+    if (s.screen === 'spPayer') {
+      const hash = this.spShareHash ? this.spShareHash() : '';
+      return !!hash && W.watchKick(hash, ms);
+    }
+    if (!s.invoiceHash || !this._watching) return false;
     return W.watchKick(s.invoiceHash, ms);
   }
   /* The payer has said this screen's invoice is paid, within the last twenty
@@ -747,8 +786,10 @@
   tapPaidNotice(info) {
     const s = this.state;
     const tail = String((info && info.tail) || '').toLowerCase();
-    const mine = String(s.invoice || '').toLowerCase();
-    const onScreen = s.screen === 'confirm' && s.flow === 'receive';
+    // (a bill's share on its payer screen as well: its invoice is the share's, SPL-M7)
+    const onShare = s.screen === 'spPayer';
+    const mine = String(onShare ? ((s.spInvoices || [])[Number(s.spIdx || 0)] || '') : (s.invoice || '')).toLowerCase();
+    const onScreen = (s.screen === 'confirm' && s.flow === 'receive') || onShare;
     if (!onScreen || tail.length < 12 || !mine || mine.slice(-tail.length) !== tail) {
       console.log('[foxy] tap: the payer says it paid an invoice that is not the one on this screen; nothing done');
       return;
@@ -790,6 +831,8 @@
     if (this.state && this.state.tapQuoteFor) this.setState({ tapQuoteFor: '', tapQuoteRate: 0, tapQuoteAgeMs: 0 });
     // nor the other phone's price, agreed for a tap that came to nothing (`peerRate`)
     if (this.state && this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
+    // its four digits and invoice too: they belong to this tap alone (TAP-M3)
+    if (this.state && (this.state.tapCode || this.state.tapInvoice)) this.setState({ tapCode: '', tapInvoice: '' });
     if (!this._tapGot && !this._tapKeep) return;
     console.log('[foxy] tap: letting that one go \u2014 ' + (why || 'nothing came of it'));
     this._tapGot = false;
@@ -1740,7 +1783,9 @@
          * that is not going to be made. */
         if (this.tapOfflineCross && this.tapOfflineCross(offer)) return;
         if (offer.asksUsd) { this.tapQuoteTheirDollars(offer); return; }
-        this.tapPayOffer(offer);
+        /* With the request's own sat figure, so an invoice that comes after the offer is held to it (`tapInvoiceFits`,
+         * red team 2026-11-22, TAP-H3): passed nothing, a late invoice for any amount was this tap's. */
+        this.tapPayOffer(offer, offer.read && offer.read.unit !== 'usd' ? (Number(offer.read.sats) || 0) : 0);
       }, 900);
     }, e => {
       if (this._tapPaying !== run) return;
@@ -2027,7 +2072,7 @@
      * receiver saw the payer leave and offered to scan a code the payer had
      * never made. */
     if (body && typeof body === 'object' && typeof body.gaveUp === 'string') {
-      console.log('[foxy] tap: the payer could not pay \u2014 ' + body.gaveUp);
+      console.log('[foxy] tap: the payer could not pay \u2014 ' + body.gaveUp.slice(0, 240));
       this._payerGaveUp = true;
       this.waitingForPayer(false);
       this.tapTalking(false);
@@ -2036,7 +2081,7 @@
       this.blockedCard('payerGaveUp', {
         tone: 'warn',
         title: 'THE PAYER COULD NOT PAY',
-        reason: body.gaveUp.slice(0, 240),
+        reason: this.tapGaveUpLine(body.gaveUp),
       });
       return;
     }
@@ -2551,7 +2596,7 @@
       if (done) return;
       done = true;
       close(!!inv);
-      if (inv) { this.tapConvertPay(inv, from, offer); return; }
+      if (inv) { this.tapLateInvoice(inv); this.tapConvertPay(inv, from, offer); return; }
       console.log('[foxy] tap: no invoice came in five seconds; nothing was sent');
       this.tapRefuseUnit('They have no invoice for this yet. Nothing was sent.', 'The payer could not pay without an invoice.');
     };
@@ -2559,7 +2604,11 @@
       W.onTapTerms(text => {
         let said = null;
         try { said = JSON.parse(String(text || '')); } catch (e) { said = null; }
-        if (said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv)) finish(said.inv);
+        if (!(said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv))) return;
+        // for the request's amount, or it is not this payment's invoice (TAP-H3): left, and the wait goes on
+        const why = this.tapInvoiceFits(offer, said.inv, 0);
+        if (why) { console.warn('[foxy] tap: ' + why + '; not taken'); return; }
+        finish(said.inv);
       });
     }
     t = setTimeout(() => finish(''), 5000);
@@ -2645,6 +2694,40 @@
     });
   }
 
+  /* Whether an invoice that came after the offer is for the payment offered: '' when it is, else why not (red team
+   * 2026-11-22, TAP-H3). A request in sats: the invoice asks exactly its sats (`sats` where the price leg agreed them, the
+   * request's own otherwise), and a request with no figure takes no late invoice. A request in dollars: the invoice's sats
+   * are within a fifth of what the cents make at this phone's price (`quoteFor`), the bound the price talk keeps
+   * (`tapPayOffer`); with no current price here it is left to the confirmation, which shows the figure before anything
+   * moves. */
+  tapInvoiceFits(offer, inv, sats) {
+    const W = window.FoxyWallet;
+    const read = (offer && offer.read) || null;
+    const asks = W && W.amountOf ? Math.round(Number(W.amountOf(inv)) || 0) : 0;
+    if (read && read.unit === 'usd') {
+      const q = W && W.quoteFor ? W.quoteFor(read) : null;
+      const near = q && Number(q.sats) > 0 ? Math.round(Number(q.sats)) : 0;
+      if (!near) return '';
+      if (!(asks > 0) || Math.abs(asks - near) / near > 0.2) {
+        return 'their late invoice asks ' + asks + ' sats, far from the ' + near + ' this phone makes of what they asked';
+      }
+      return '';
+    }
+    const want = Math.round(Number(sats) || Number(read && read.sats) || 0);
+    if (!(want > 0)) return 'their late invoice came for a request with no amount';
+    if (asks !== want) return 'their late invoice asks ' + asks + ' sats, not the ' + want + ' offered';
+    return '';
+  }
+
+  /* Their invoice, come after the offer (M11): the one this tap pays, as an invoice in the offer is (`tapStartPay`). The
+   * confirmation shows the four digits beside it, and a Lightning send of it marks the offer paid (`tapPaidByLightning`).
+   * Neither was set for a late one (red team 2026-11-22, TAP-H3). */
+  tapLateInvoice(inv) {
+    if (!inv) return;
+    if (this._tapOfferNow && typeof this._tapOfferNow === 'object') this._tapOfferNow.inv = inv;
+    this.setState({ tapInvoice: inv });
+  }
+
   /* Wait for an online receiver's invoice, then go on with or without it. */
   tapAwaitInvoice(offer, sats) {
     const W = window.FoxyWallet;
@@ -2664,13 +2747,19 @@
       close(!!inv);
       console.log(inv ? '[foxy] tap: their invoice came after the offer; paying it over Lightning'
         : '[foxy] tap: no invoice in five seconds; moving the sats to their mint instead');
+      if (inv) this.tapLateInvoice(inv);
       this.tapPayOffer(Object.assign({}, offer, { invWaited: true }, inv ? { inv: inv } : {}), sats);
     };
     if (W.onTapTerms) {
       W.onTapTerms(text => {
         let said = null;
         try { said = JSON.parse(String(text || '')); } catch (e) { said = null; }
-        if (said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv)) finish(said.inv);
+        if (!(said && typeof said.inv === 'string' && /^ln(bc|tb|bcrt)[0-9a-z]+$/i.test(said.inv))) return;
+        /* For the amount offered, or it is not this payment's invoice (red team 2026-11-22, TAP-H3): one for another
+         * figure is left, and the wait goes on as if it had not come. */
+        const why = this.tapInvoiceFits(offer, said.inv, sats);
+        if (why) { console.warn('[foxy] tap: ' + why + '; not taken'); return; }
+        finish(said.inv);
       });
     }
     console.log('[foxy] tap: they are online at another mint and their invoice is not in yet; waiting up to 5s for it');

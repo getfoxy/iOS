@@ -1781,6 +1781,10 @@ final class NUT13Tests: XCTestCase {
             XCTAssertNil(CardOwner.pegsAtClaim(seen: held, pegs: kept, proved: false), "never for a key not proved: \(s)")
             XCTAssertEqual(CardOwner.dropsAtReset(seen: seen, key: key), s[4] as? Bool, "drops at the reset: \(s)")
         }
+        // CRD-H1: only a whole reset (an empty value) lets the card be forgotten at its 9000
+        XCTAssertTrue(CardOwner.signsWholeReset(.init(key: key, label: .reset, nonce: [], value: [])))
+        XCTAssertFalse(CardOwner.signsWholeReset(.init(key: key, label: .reset, nonce: [], value: [0x01])), "a 1-byte give-up")
+        XCTAssertFalse(CardOwner.signsWholeReset(.init(key: key, label: .setLimit, nonce: [], value: [])))
         // yeses the phone refuses to ask, as the model refuses to keep them
         for r in try XCTUnwrap(all["refused"] as? [[Any]]) {
             let body = try XCTUnwrap(r[0] as? [String: Any])

@@ -477,6 +477,10 @@ async function run() {
   ok((await A.W._cashuIdArrived(JSON.stringify({ v: 2, type: 'foxy-cashu-id', token: reToken(B, MINT, 'sat', dp.map((p) => Object.assign({}, p, { p2pk_e: V.E }))) }))) === 'unblinded',
     'nor with a made-up E: the ID key is never a lock key by itself');
   ok(A.said.sign === bareSigns && !A.phone.cashuIdSignedBare && (await balance(A)) === bareBal, 'and nothing is signed for either');
+  // kept in the inbox until it is answered (tests/lowsa-cid-bare-kept.js); LEAVE IT, so the inbox below holds only what these cases keep
+  const bareRows = A.store('foxy.cid.inbox', []);
+  for (const r of bareRows) await A.W.cashuIdUnblinded(r.key, false);
+  ok(bareRows.length === 1 && A.store('foxy.cid.inbox', []).length === 0, 'it waits in the inbox for its answer, and leaves it on LEAVE IT', String(bareRows.length));
   // L2: the DLEQ gate — none, and a wrong one
   const noDleq = envelope(relay[0].body);
   relay = [];

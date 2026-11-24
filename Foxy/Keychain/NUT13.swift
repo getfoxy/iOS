@@ -315,6 +315,10 @@ enum NUT13 {
         bytes.reduce(0) { $0 | $1 } == 0
     }
 
+    /// Zeroes `bytes` where they are, when nothing else holds them. An array shares its bytes with every copy of it, and
+    /// a write to a shared one makes a copy first: the wipe then zeroes the copy and the original lives on in the other
+    /// holder (a `Result` a value was read out of, a `let` beside the `var`). So a secret is wiped by its last holder,
+    /// and handed between queues in a `HandOff`, which keeps no copy of it (red team M9.3).
     static func wipe(_ bytes: inout [UInt8]) {
         bytes.withUnsafeMutableBytes { buffer in
             guard let base = buffer.baseAddress else { return }
@@ -345,6 +349,19 @@ enum NUT13 {
             }
         }
         return try stride(from: 0, to: chars.count, by: 2).map { try nibble(chars[$0]) << 4 | nibble(chars[$0 + 1]) }
+    }
+}
+
+/// A value handed from one queue to another with one holder at a time: `take` hands it over and keeps nothing, so
+/// secrets read on the seed queue and wiped on the main queue are wiped where they are (`NUT13.wipe`). A `Result`
+/// captured by the closure that carried it kept the bytes the wipe of the copy read out of it missed (red team M9.3).
+final class HandOff<Value> {
+    private var value: Value?
+    init(_ value: Value) { self.value = value }
+    /// The value, once; nil after.
+    func take() -> Value? {
+        defer { value = nil }
+        return value
     }
 }
 
@@ -1122,6 +1139,11 @@ enum CardOwner {
     /// Whether a RESET_CARD (P1 = 0) answered 9000 lets this phone forget `key`'s set-up and its pegs: only after this phone signed a
     /// reset for that key in this tap, against the keeper's yes. A device that answers 9000 to a reset nobody signed moves nothing.
     static func dropsAtReset(seen: Seen, key: [UInt8]) -> Bool { seen.resetSigned == key }
+
+    /// Whether a reset signed lets a RESET_CARD answered 9000 in this tap forget the card (`Seen.resetSigned`): only a whole reset,
+    /// whose value is empty. A reset with a value (a 1-byte give-up) leaves the card set up, so what this phone kept for it stays
+    /// (CRD-H1).
+    static func signsWholeReset(_ request: SignRequest) -> Bool { request.label == .reset && request.value.isEmpty }
 
     /// A bitcoin card's figures as the keeper set them in dollars, in the sats they were at the moment the keeper chose them (a limit
     /// signed against the keeper's yes, or the holder's numbers written at its set-up): a later write of the same dollars at another

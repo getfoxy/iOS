@@ -159,6 +159,14 @@ const changed = (a, b) => Object.keys(Object.assign({}, a, b)).filter((k) => a[k
     ok(onCard2 === 0 && t2.added === 0, '2  and it never reaches the card', JSON.stringify({ onCard: onCard2, added: t2.added }));
   }
   {
+    // (red team P2-H12: a copy's figure is what its pieces come to, never what the copy says)
+    const g = await send(64, true);
+    const said = await H.W._cardDropCopy(Object.assign({}, g.copy, { amount: 999999 }));
+    const row = H.W.cardDropRows().filter((r) => r.id === g.copy.id)[0] || {};
+    ok(said === 'rebuilt' && row.amount === 64, '2  a copy saying 999,999 of 64 sats of pieces is filed as 64', JSON.stringify([said, row.amount]));
+    H.storage.setItem(OUT, JSON.stringify(rows().filter((r) => r.id !== g.copy.id)));
+  }
+  {
     // a genuine copy: the same path, its check holds, and the next tap puts it on
     const g = await send(128, true);
     const said = await H.W._cardDropCopy(g.copy);
