@@ -72,6 +72,8 @@
       mint: 'M3.5 9 12 4l8.5 5M5.5 9.5v7.5M9.8 9.5v7.5M14.2 9.5v7.5M18.5 9.5v7.5M3.5 20h17',
       // a wrench (the menu's TOOLS)
       tools: 'M14.6 3.8a4.6 4.6 0 0 0-4.3 6.2l-6.1 6.1a2 2 0 0 0 2.8 2.8l6.1-6.1a4.6 4.6 0 0 0 6.2-4.3l-2.6 2.6-2.6-.6-.6-2.6Z',
+      // a speech bubble with a question mark in it: ASK FOXY, the help chat (26x-help-chat.js)
+      chat: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8.5L6 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM9.8 9.3a2.2 2.2 0 1 1 3 2c-.5.2-.8.6-.8 1.1v.4M12 15.2h.01',
       // a head over a pair of shoulders: a person's own profile (MY ECASH ID, and home's round button at the top left)
       profile: 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
     };
@@ -421,6 +423,9 @@
       section('security', 'SECURITY', MENU_ICON.lock, securityRows),
       section('settings', 'SETTINGS', MENU_ICON.settings, settingRows),
       capRows.length ? section('limits', 'OFFLINE LIMITS', MENU_ICON.receive, capRows) : [],
+      /* ASK FOXY (the keeper, 2026-11-24): the last row, on its own, in no section, the gap of a heading over it. It opens
+       * the help chat over home (26x-help-chat.js), so the drawer shuts and there is nothing to come back to. */
+      [{ label: 'ASK FOXY', path: MENU_ICON.chat, headTop: '14px', tap: shutOnly(() => this.hcOpen()) }],
     ).map(m => Object.assign({ headTop: '0px', glow: 'none', ringInk: 'transparent',
       ringInk2: 'transparent', ring: 'none', indent: '0px', hasSwitch: false, swBg: 'transparent',
       swX: '0px', value: '', valueSub: '', hasChev: false, chevRot: 'rotate(0deg)', chevInk: 'rgba(var(--ink-rgb),.5)',
@@ -440,6 +445,8 @@
     const pageHash = String(window.__foxyPageHash || '').replace(/[^0-9a-f]/g, '');
     v.pageHash = pageHash ? 'page ' + pageHash.slice(0, 12) : '';
     v.storeLine = this.storeLine ? this.storeLine() : '';
+    // ASK FOXY's sheet, and the ? on the money card that opens it (26x-help-chat.js)
+    Object.assign(v, this.helpChatVals(v));
     v.mintHostLabel = this.mintName() || 'the mint';
     // CASHU: the payment request for the same amount (railRequest), else the invoice
     /* Only while the receive screen is up. CASHU is remembered, so without the
