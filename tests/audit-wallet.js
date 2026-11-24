@@ -8,6 +8,7 @@
  *   CARD   a card's change counts as proved only where the piece's C is the mint's C_ unblinded by the card's r (`cardChangeProve`)
  *   CARD   a piece given no proof at a payment is taken as this phone's own load only where its keyset's keys are here (as a read does)
  *   LOCK   a proof's locktime is its one exact `locktime` tag, as the mint reads it; two such tags, or one written otherwise, is unreadable
+ *   BARE   TAKE IT ANYWAY refused or failed lets the card go from memory, so it is raised again and takes none of the places asked about
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -131,6 +132,22 @@ test('LOCK locktimeOf', () => {
   ok(of([['locktime', String(soon)], ['LOCKTIME', String(far)]]) === -1, 'LOCK the mint’s locktime soon and a far one in capitals: unreadable, never the far one', String(of([['locktime', String(soon)], ['LOCKTIME', String(far)]])));
   ok(of([['locktime', String(soon)], ['locktime', String(far)]]) === -1, 'LOCK two locktime tags: unreadable, never the last', String(of([['locktime', String(soon)], ['locktime', String(far)]])));
   ok(of([['LockTime', String(far)]]) === -1, 'LOCK one written otherwise: unreadable', String(of([['LockTime', String(far)]])));
+});
+
+/* ---- cidBareDecide: a TAKE that did not take leaves nothing waiting in memory ---------------------------------------------------- */
+test('BARE take refused', async () => {
+  for (const how of ['refused', 'kept', 'threw']) {
+    const waiting = { k1: { key: 'k1', text: '{}' } };
+    const T = liftAuto(wallet('08e-cashu-id.js'), ['cidBareDecide'], {
+      cidBareWaiting: waiting, cidLeftAdd() {}, cidInboxDrop() {},
+      cidArrived: () => (how === 'threw' ? Promise.reject(new Error('no route')) : Promise.resolve(how)),
+    });
+    const r = await T.cidBareDecide('k1', true);
+    ok(!waiting.k1 && r.state === (how === 'threw' ? 'refused' : how), 'BARE a TAKE IT ANYWAY that ended ' + how + ' is no longer waiting in memory', JSON.stringify([r, Object.keys(waiting)]));
+  }
+  const waiting = { k2: { key: 'k2', text: '{}' } };
+  const T = liftAuto(wallet('08e-cashu-id.js'), ['cidBareDecide'], { cidBareWaiting: waiting, cidArrived: () => Promise.resolve('taken') });
+  ok((await T.cidBareDecide('k2', true)).state === 'taken', 'BARE a TAKE that took answers taken');
 });
 
 (async () => {

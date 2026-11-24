@@ -2265,8 +2265,16 @@
       return Promise.resolve({ state: 'left', why: '' });
     }
     var o = /** @type {any} */ ({ bareOk: true });
-    return cidArrived(w.text, o).then(function (state) { return { state: state, why: String(o.said || '') }; },
-      function (e) { return { state: 'refused', why: String((e && e.message) || e) }; });
+    /* A TAKE that did not take (refused, kept for want of a route, or failed) is no longer waiting in memory: left there, its card was not
+     * raised again in this page load, and it held one of the places asked about at once. Kept in the inbox, it is asked about again at
+     * the next listen (external audit 2026-11-23). */
+    return cidArrived(w.text, o).then(function (state) {
+      if (state !== 'taken') delete cidBareWaiting[key];
+      return { state: state, why: String(o.said || '') };
+    }, function (e) {
+      delete cidBareWaiting[key];
+      return { state: 'refused', why: String((e && e.message) || e) };
+    });
   }
 
   /* PAID TO YOUR ID KEY shut with neither button: no longer waiting in memory, and asked about again the next time it is
