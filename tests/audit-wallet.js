@@ -7,6 +7,7 @@
  *   B3-H9  payments to the Ecash ID key itself (bare rows) do not hold the seed (`cidInboxWaiting`), and are kept a month at most
  *   CARD   a card's change counts as proved only where the piece's C is the mint's C_ unblinded by the card's r (`cardChangeProve`)
  *   CARD   a piece given no proof at a payment is taken as this phone's own load only where its keyset's keys are here (as a read does)
+ *   LOCK   a proof's locktime is its one exact `locktime` tag, as the mint reads it; two such tags, or one written otherwise, is unreadable
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -119,6 +120,17 @@ test('CARD own load keys', () => {
   const branch = at < 0 ? '' : src.slice(at, at + 400);
   ok(/if \(cardLoadedHas\(card\.key, p\) && keysOf\(p\)\) \{ proven \+= 1; own \+= 1;/.test(branch),
     'CARD a piece the card gave no proof for counts as this phone’s own load only where its keyset’s keys are here', branch.slice(0, 300));
+});
+
+/* ---- locktimeOf: the mint's reading (the first exact tag); two, or another spelling, is no time this phone trusts ----------------- */
+test('LOCK locktimeOf', () => {
+  const T = liftAuto(wallet('00-header-and-mint-errors.js'), ['locktimeOf'], {});
+  const of = (tags) => T.locktimeOf({ secret: JSON.stringify(['P2PK', { nonce: 'ab', data: '02', tags }]) });
+  const soon = Math.floor(Date.now() / 1000) + 60, far = soon + 10 * 86400;
+  ok(of([]) === 0 && of([['locktime', String(far)]]) === far, 'LOCK none is 0, one exact tag is its time');
+  ok(of([['locktime', String(soon)], ['LOCKTIME', String(far)]]) === -1, 'LOCK the mint’s locktime soon and a far one in capitals: unreadable, never the far one', String(of([['locktime', String(soon)], ['LOCKTIME', String(far)]])));
+  ok(of([['locktime', String(soon)], ['locktime', String(far)]]) === -1, 'LOCK two locktime tags: unreadable, never the last', String(of([['locktime', String(soon)], ['locktime', String(far)]])));
+  ok(of([['LockTime', String(far)]]) === -1, 'LOCK one written otherwise: unreadable', String(of([['LockTime', String(far)]])));
 });
 
 (async () => {

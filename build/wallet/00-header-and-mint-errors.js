@@ -1841,13 +1841,14 @@
       var j = JSON.parse(String((proof && proof.secret) || ''));
       var tags = j && j[1] && j[1].tags;
       if (!Array.isArray(tags)) return 0;
-      var at = 0;
-      tags.forEach(function (t) {
-        if (!Array.isArray(t) || String(t[0]).toLowerCase() !== 'locktime') return;
-        var n = Number(t[1]);
-        at = (Number.isFinite(n) && n > 0) ? n : -1;
-      });
-      return at;
+      /* The mint reads the first tag named exactly `locktime` (cashu-ts, Nutshell; CDK the exact one). Read case-blind with the last one
+       * winning, `[["locktime", now+60], ["LOCKTIME", far]]` passed the swap's margin here while the mint saw a minute: two, or one
+       * written any other way, is a time this phone cannot trust, read as unreadable (external audit 2026-11-23). */
+      var found = tags.filter(function (t) { return Array.isArray(t) && String(t[0]).toLowerCase() === 'locktime'; });
+      if (!found.length) return 0;
+      if (found.length > 1 || found[0][0] !== 'locktime') return -1;
+      var n = Number(found[0][1]);
+      return (Number.isFinite(n) && n > 0) ? n : -1;
     } catch (e) { return -1; }
   }
 
