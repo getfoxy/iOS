@@ -1686,9 +1686,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         }
     }
 
-    /// Read the pasteboard, but only when there is text to read: every PASTE in the page comes here (`FoxyWallet.clipboard`),
-    /// and iOS's own "Allow Paste" prompt is the person's yes, each time (the keeper, 2026-11-24). Foxy's near-invisible
-    /// system paste control over the page's button was removed: no check the page's scripts could fool keeps it honest.
+    /// Read the pasteboard, but only when there is text to read.
+    ///
+    /// Every PASTE in the page comes here (`FoxyWallet.clipboard`), and iOS's own "Allow Paste" prompt is the person's yes,
+    /// each time (the keeper, 2026-11-24). Foxy's near-invisible system paste control over the page's button was removed: no
+    /// check the page's scripts could fool keeps it honest.
     ///
     /// `hasStrings` is free — it does not prompt. The read itself does, on
     /// iOS 16 and later, and that alert is the system's: an app cannot opt out
