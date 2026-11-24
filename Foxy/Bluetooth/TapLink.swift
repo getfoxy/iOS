@@ -1650,8 +1650,13 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         giveUp?.invalidate(); giveUp = nil
         guard linked else { retry("they never came back from asking a person"); return }
         print("[tap] pay: they never came back from asking a person; letting the link go")
+        /* No longer linked, and the phone forgotten as it is cancelled: `linked` stayed true, so its disconnect neither
+         * looked again nor finished and this payer was dead until the page's next listen. Forgotten, its disconnect starts
+         * no new look in this listen either, whose offer has gone to the page already (external audit 2026-11-23). */
+        linked = false
         if sendDone != nil { finishSend(.lost("That phone went away before it said what became of the payment.")) }
         if let t = target { manager?.cancelPeripheralConnection(t) }
+        target = nil
     }
 
     private func retry(_ why: String) {
@@ -1943,8 +1948,11 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                  * audit 2026-11-23, post-link stop). */
                 if linked {
                     print("[tap] pay: the link stopped (\(why)); letting it go")
+                    // no longer linked, and that phone forgotten, as `personNeverCame` lets a link go
+                    linked = false
                     if sendDone != nil { finishSend(.lost("That phone said something this one could not follow.")) }
                     if let t = target { manager?.cancelPeripheralConnection(t) }
+                    target = nil
                 } else {
                     retry(why)
                 }

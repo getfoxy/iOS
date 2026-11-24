@@ -90,4 +90,42 @@ final class LowsaTapTests: XCTestCase {
         XCTAssertFalse(source.contains("_ = SecRandomCopyBytes"), "a generator's failure is ignored")
         XCTAssertTrue(source.contains("precondition(status == errSecSuccess"))
     }
+
+    // MARK: External audit 2026-11-23 (TAP.md): the tap link's timing and its dead links
+
+    private func tapLink() throws -> String {
+        try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bluetooth/TapLink.swift"), encoding: .utf8)
+    }
+
+    /// The block that begins with `signature`, to its closing brace at the same indent.
+    private func block(_ src: String, _ signature: String, indent: String = "    ") -> String {
+        guard let start = src.range(of: signature) else { return "" }
+        let rest = src[start.lowerBound...]
+        guard let end = rest.range(of: "\n" + indent + "}\n") else { return String(rest) }
+        return String(rest[..<end.upperBound])
+    }
+
+    /// A payer that lets a link go (nobody came back from asking a person, or the session refused a message once linked) is
+    /// no longer `linked`, and forgets the phone it cancelled, so its disconnect starts no new look in this listen. It stayed
+    /// `linked`: `didDisconnect` then neither looked again nor finished, and the payer was dead until the page's next listen.
+    func testALinkLetGoIsNoLongerLinked() throws {
+        let src = try tapLink()
+        let gaveUp = block(src, "    private func personNeverCame() {")
+        guard let off = gaveUp.range(of: "linked = false"),
+              let cancel = gaveUp.range(of: "manager?.cancelPeripheralConnection(t)"),
+              let forget = gaveUp.range(of: "target = nil") else { return XCTFail(gaveUp) }
+        XCTAssertLessThan(off.lowerBound, cancel.lowerBound, "linked goes false before the cancel")
+        XCTAssertLessThan(cancel.lowerBound, forget.lowerBound)
+        guard let at = src.range(of: "            case .stop(let why):\n                made.stopped(why)\n") else {
+            return XCTFail("the payer's .stop")
+        }
+        let stop = String(src[at.upperBound...].prefix(1400))
+        guard let linkedAt = stop.range(of: "if linked {"), let retryAt = stop.range(of: "retry(why)") else { return XCTFail(stop) }
+        let onLink = String(stop[linkedAt.upperBound..<retryAt.lowerBound])
+        guard let off2 = onLink.range(of: "linked = false"),
+              let cancel2 = onLink.range(of: "manager?.cancelPeripheralConnection(t)"),
+              let forget2 = onLink.range(of: "target = nil") else { return XCTFail(onLink) }
+        XCTAssertLessThan(off2.lowerBound, cancel2.lowerBound)
+        XCTAssertLessThan(cancel2.lowerBound, forget2.lowerBound)
+    }
 }
