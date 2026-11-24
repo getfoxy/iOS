@@ -712,7 +712,10 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
     c.state.now -= 4 * 3600;
     c.tap(); c.state.now += 2 * 3600; c.sent.length = 0; lines.length = 0;
     seen = await HW.cardLook(c);
-    ok(seen.clockAhead === 0 && !lines.some((l) => /WARN/.test(l)), 'and two hours ahead is not worth a line');
+    /* (the clock's own warning, the one above: other warnings a tap may say, such as this stand-in giving the card's AUTH no nonce of
+     * the phone's since B3-H7, are not about the clock) */
+    const clockWarns = lines.filter((l) => /WARN .*\bclock\b/.test(l));
+    ok(seen.clockAhead === 0 && !clockWarns.length, 'and two hours ahead is not worth a line', String(seen.clockAhead) + ' ' + clockWarns.join(' | '));
     c.state.now -= 2 * 3600;
 
     // within one tap the time is told once, however many reads
