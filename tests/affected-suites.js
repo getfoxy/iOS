@@ -128,6 +128,9 @@ const stages = A.stagesOf(text);
   const names = A.namesFromChange(f, L, L, [i], []);
   ok(i > 0 && names.includes('CARD_RECORD_OUT_MOST') && users.size > 0 && [...users].every((u) => names.includes(u)),
     'a changed top-level constant maps to its name and the functions that use it (' + [...users].join(', ') + ')', names.join(', '));
+  const note = ['  /* A note: only: true, card = the one = held up', '   * anyCard: true says the PIN is for whatever card */', '  var FOXY_ZZ_LIMIT = 3;'];
+  const got = A.namesFromChange('build/wallet/zz-none.js', note, note, [0, 1], []);
+  ok(got.length === 0, 'a changed comment line at the top sets nothing (no words of it are read as names)', got.join(', '));
 }
 // 4e. the default base is where the branch began, and the output says which base it used and why
 {

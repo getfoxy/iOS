@@ -204,8 +204,9 @@ function namesFromChange(file, now, was, added, removed) {
   for (const [lines, at] of [[now, added], [was, removed]]) {
     for (const i of at) {
       const l = lines[i];
-      if (l === undefined || !l.trim() || enclosing(lines, [i]).size) continue;
-      const re = /(?:^|[\s,;({])(?:var|let|const)?\s*([A-Za-z_$][\w$]*)\s*[:=](?!=)/g;
+      // (a comment line sets nothing)
+      if (l === undefined || !l.trim() || /^\s*(\/\/|\/\*|\*)/.test(l) || enclosing(lines, [i]).size) continue;
+      const re = /(?:^|[\s,;({])(?:var|let|const)?\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/g;
       let m;
       while ((m = re.exec(l))) if (m[1].length >= 4 && !KEYWORDS.has(m[1])) set.add(m[1]);
     }
