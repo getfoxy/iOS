@@ -94,6 +94,13 @@ final class LowsaSourceTests: XCTestCase {
         XCTAssertLessThan(wait.lowerBound, stop.lowerBound, "the observer is kept before the one that unregisters")
     }
 
+    /// B3 audit: a spare whose own request failed after its job took it is told to the pool.
+    func testAFailedSpareIsToldToThePool() throws {
+        let text = try source("Foxy/Network/Route.swift")
+        let warm = try XCTUnwrap(text.components(separatedBy: "private static func startWarm(").dropFirst().first)
+        XCTAssertTrue(warm.prefix(2200).contains("jobs.failed(warmSession)"), "the job keeps the failed spare's session")
+    }
+
     /// The onion post fails on an error or a short body rather than reading what came (red team TAP-M9).
     func testAnOnionPostReadsNoBrokenAnswer() throws {
         let text = try source("Foxy/Network/OnionPost.swift")

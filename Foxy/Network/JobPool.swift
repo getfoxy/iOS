@@ -113,6 +113,16 @@ final class JobPool<Session: AnyObject> {
         return []
     }
 
+    /// A request that was out on `session` before it was handed to a job (the spare's own question, Route.startWarm) has
+    /// failed: the session is not kept, so the job's next request is not sent on a circuit that just failed. Returned,
+    /// to be let go once whatever else it has out is over; empty where the pool does not hold it.
+    func failed(_ session: Session) -> [Session] {
+        lock.lock(); defer { lock.unlock() }
+        let held = entries.filter { $0.value.session === session }
+        for k in held.keys { entries[k] = nil }
+        return held.map { $0.value.session }
+    }
+
     /// Those with nothing out whose last request ended more than `idle` ago:
     /// out of the pool, to be let go.
     func expire(now: TimeInterval) -> [Session] {
