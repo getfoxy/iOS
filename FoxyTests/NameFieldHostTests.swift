@@ -118,6 +118,57 @@ final class NameFieldHostTests: XCTestCase {
         UIPasteboard.general.string = kept ?? ""
     }
 
+    /// External audit 2026-11-23: nothing reaches the field but what is typed or pasted through the seed check, and nothing in
+    /// it is handed to another part of iOS from its edit menu.
+    func testNothingReachesTheFieldButTypingAndNothingLeavesByItsMenu() throws {
+        let field = NameTextField()
+        if #available(iOS 17.0, *) { XCTAssertEqual(field.inlinePredictionType, .no, "no inline prediction") }
+        if #available(iOS 18.0, *) { XCTAssertEqual(field.writingToolsBehavior, UIWritingToolsBehavior.none, "no Writing Tools") }
+        XCTAssertNotEqual(field.textDragInteraction?.isEnabled, true, "no drag out")
+        let drops = try XCTUnwrap(field.textDropDelegate, "a drop is asked about")
+        XCTAssertTrue(drops === field)
+        for name in ["_define:", "_lookup:", "_translate:", "_share:"] {
+            XCTAssertFalse(field.canPerformAction(NSSelectorFromString(name), withSender: nil), name)
+        }
+        // the edit menu iOS 16 and later build: Look Up, Translate and Share gone at any depth, the rest kept
+        let copy = UICommand(title: "Copy", action: #selector(UIResponderStandardEditActions.copy(_:)))
+        let share = UICommand(title: "Share", action: NSSelectorFromString("_share:"))
+        let menus: [UIMenuElement] = [
+            UIMenu(options: .displayInline, children: [copy]),
+            UIMenu(title: "", identifier: .lookup, options: .displayInline, children: [UICommand(title: "Look Up", action: NSSelectorFromString("_define:"))]),
+            UIMenu(title: "", identifier: .share, options: .displayInline, children: [share]),
+            UIMenu(title: "", identifier: .learn, options: .displayInline, children: [UICommand(title: "Translate", action: NSSelectorFromString("_translate:"))]),
+            UIMenu(options: .displayInline, children: [UIMenu(options: .displayInline, children: [share, copy])]),
+        ]
+        let kept = NameTextField.withoutSending(menus)
+        func actions(_ e: [UIMenuElement]) -> [String] {
+            e.flatMap { ($0 as? UIMenu).map { actions($0.children) } ?? [($0 as? UICommand).map { NSStringFromSelector($0.action) } ?? "?"] }
+        }
+        XCTAssertEqual(actions(kept), ["copy:", "copy:"])
+    }
+
+    /// External audit 2026-11-23: RETURN with a word still being made (marked text) sends it before NEXT; it was left off.
+    func testReturnSendsAWordStillBeingMade() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let root = UIViewController()
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        var sent: [String] = []
+        var sentAtDone: String?
+        let host = NameFieldHost(max: 24, mayFocus: { true }, onText: { sent.append($0) }, onDone: { sentAtDone = sent.last })
+        root.view.addSubview(host)
+        host.lay(box: box, fieldRect: fieldRect, look: look(), fresh: true)
+        XCTAssertTrue(host.focus())
+        host.field.insertText("Gym")
+        host.field.setMarkedText("かど", selectedRange: NSRange(location: 2, length: 0))
+        XCTAssertNotNil(host.field.markedTextRange, "a word being made")
+        XCTAssertFalse(host.textFieldShouldReturn(host.field))
+        XCTAssertNil(host.field.markedTextRange)
+        XCTAssertEqual(sentAtDone, "Gymかど", "what was being made is sent before NEXT")
+        host.close()
+    }
+
     /// B3-H12 (external audit 2026-11-23): the field is laid only over a name field a person can see. Its own opacity was all
     /// that was read, so one inside a wrapper at opacity 0 passed. Run in a real web view.
     func testTheFieldIsLaidOnlyOverANameFieldThatCanBeSeen() throws {
