@@ -447,6 +447,8 @@
     v.storeLine = this.storeLine ? this.storeLine() : '';
     // ASK FOXY's sheet, and the ? on the money card that opens it (26x-help-chat.js)
     Object.assign(v, this.helpChatVals(v));
+    // and the connection's state in the price pill, where the shield showed it (26x-help-chat.js)
+    Object.assign(v, this.routePillVals(v));
     v.mintHostLabel = this.mintName() || 'the mint';
     // CASHU: the payment request for the same amount (railRequest), else the invoice
     /* Only while the receive screen is up. CASHU is remembered, so without the

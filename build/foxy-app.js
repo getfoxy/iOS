@@ -18306,6 +18306,8 @@ class Component extends DCLogic {
     v.storeLine = this.storeLine ? this.storeLine() : '';
     // ASK FOXY's sheet, and the ? on the money card that opens it (26x-help-chat.js)
     Object.assign(v, this.helpChatVals(v));
+    // and the connection's state in the price pill, where the shield showed it (26x-help-chat.js)
+    Object.assign(v, this.routePillVals(v));
     v.mintHostLabel = this.mintName() || 'the mint';
     // CASHU: the payment request for the same amount (railRequest), else the invoice
     /* Only while the receive screen is up. CASHU is remembered, so without the
@@ -46299,26 +46301,18 @@ class Component extends DCLogic {
   /* The sheet's bindings, and the ? on the money card's tap. `v` is renderVals' own (the home's `torBanner`, `shieldVals`). */
   helpChatVals(v) {
     const hc = this.hcNow();
-    const sv = this.shieldVals();
-    /* The state the ? no longer says in words or a mark: said at the top of the sheet while it is a warning, with the
-     * shield's own tap behind it (the connection card, or offline the way back). */
-    const warn = ['offline', 'cannot', 'mintDown', 'mint', 'securing', 'exposed'].indexOf(sv.shieldState) >= 0;
-    const offlineTap = !!(this.torBannerVals && this.torBannerVals().torBannerOffline);
     const typed = String(hc.draft || '').trim().length > 0 && !hc.busy;
     const bubbleYou = 'background:var(--acc);color:#fff;align-self:flex-end;border-radius:22px 22px 6px 22px';
     const bubbleFoxy = 'background:rgba(var(--ink-rgb),.08);color:var(--ink);align-self:flex-start;border-radius:22px 22px 22px 6px';
     const last = hc.lines.length - 1;
     return {
       hcShown: !!hc.open,
+      /* The ? is always the menu's section-heading orange (21-render-values.js SECTION_INK, OFFLINE LIMITS' words): it
+       * says nothing about the connection, which the price pill says now (`routePillVals`). */
+      helpInk: '#FFA24D',
       hcFox: this.HC_FOX,
       helpOpen: () => this.hcOpen(),
       hcClose: () => this.hcClose(),
-      hcWarnShown: warn,
-      hcWarnText: sv.shieldLabel,
-      hcWarnBg: sv.shieldBg,
-      hcWarnInk: sv.shieldInk,
-      hcWarnAct: offlineTap ? 'RETRY' : 'DETAILS',
-      hcWarnTap: () => { this.hcClose(); if (v && typeof v.torBanner === 'function') v.torBanner(); },
       hcGreeting: hc.lines.length === 0,
       hcStarters: hc.lines.length === 0 ? this.HC_STARTERS.map(q => ({ q, tap: () => this.hcAsk(q, 'starter') })) : [],
       hcLines: hc.lines.map((l, i) => ({
@@ -46335,6 +46329,30 @@ class Component extends DCLogic {
       hcSendBg: typed ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',
       hcSendInk: typed ? '#fff' : 'rgba(var(--ink-rgb),.4)',
       hcListRef: this._hcRef || (this._hcRef = (el) => { this._hcList = el; }),
+    };
+  }
+
+  /* The connection, said in the pill under BITCOIN PRICE (the keeper, 2026-11-24, v3), where the shield said it by colour:
+   *
+   *   secure, tunnel (Orbot, a VPN)             the day's change, as before; its tap opens the range, as before
+   *   securing, mint (a mint switched to)       CONNECTING
+   *   mintDown (a mint not answering)           CONNECTING: Foxy keeps asking it
+   *   offline, cannot                           OFFLINE, in the banner's amber ink
+   *   exposed                                   IP ADDRESS EXPOSED, the banner's own words, in the app's red
+   *
+   * A state's tap is the shield's old tap (`torBanner`): the connection card, or offline the way back (RETRY). */
+  routePillVals(v) {
+    const st = this.shieldVals().shieldState;
+    const word = (st === 'securing' || st === 'mint' || st === 'mintDown') ? 'CONNECTING'
+      : (st === 'offline' || st === 'cannot') ? 'OFFLINE'
+      : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
+    if (!word) return { routeState: st, deltaTap: v.toggleRange };
+    return {
+      routeState: st,
+      deltaShown: true,
+      deltaText: word,
+      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'CONNECTING' ? 'rgba(var(--ink-rgb),.62)' : 'var(--bad)',
+      deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
   }
 
