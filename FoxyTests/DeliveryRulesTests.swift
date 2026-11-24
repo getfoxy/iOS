@@ -433,4 +433,22 @@ final class DeliveryRulesTests: XCTestCase {
         XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": "https://ana@mint.example/x"])))
         XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": "https://@mint.example"])))
     }
+
+    /// Review round 2: offline, a payment may hand on rows that came locked to this phone (16b-two-balances.js `exactWithLocked`,
+    /// `forwardLocked`), signed for with a witness, and another wallet made them. Over an onion such a piece is held to the
+    /// passed-on rules; a piece with no witness is Foxy's own and keeps Foxy's shape.
+    func testAnOnionPaymentHandsOnAnotherWalletsLockedPieceWithItsWitness() {
+        let foreign = "[\"P2PK\",{\"nonce\":\"" + String(repeating: "c", count: 32) + "\",\"data\":\"\(key66)\",\"tags\":[[\"e\",\"note\"]]}]"
+        let signed = proof(0).merging(["secret": foreign, "witness": "{\"signatures\":[\"\(sig128)\"]}",
+                                       "dleq": ["e": String(repeating: "1", count: 63), "s": String(repeating: "2", count: 64)]]) { $1 }
+        XCTAssertNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(1), signed], "mint": "https://mint.example", "unit": "sat"])))
+        let sent = DeliveryRules.onionPaymentBody(body(["proofs": [signed]])).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        XCTAssertEqual(((sent?["proofs"] as? [[String: Any]])?.first?["secret"] as? String), foreign, "sent as it came")
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0).merging(["secret": foreign]) { $1 }]])),
+                        "with no witness: Foxy's own shape")
+        let huge = "[\"P2PK\",{\"nonce\":\"" + String(repeating: "n", count: 129) + "\",\"data\":\"\(key66)\"}]"
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [signed.merging(["secret": huge]) { $1 }]])), "the sizes still hold")
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [signed.merging(["witness": "{\"words\":\"abandon\"}"]) { $1 }]])),
+                        "and the witness is still a witness")
+    }
 }

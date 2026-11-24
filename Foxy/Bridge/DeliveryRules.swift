@@ -58,6 +58,9 @@ enum DeliveryRules {
         guard let proofs = object["proofs"] as? [Any], !proofs.isEmpty, proofs.count <= onionMostProofs else { return nil }
         var kept: [[String: Any]] = []
         for proof in proofs {
+            /* A piece with a witness is handed on as it came, signed for (offline, 16b-two-balances.js `exactWithLocked`,
+             * `forwardLocked`), perhaps made by another wallet: held to the passed-on rules over an onion too (review round 2). */
+            let passedOn = passedOn || (proof as? [String: Any])?["witness"] != nil
             guard let p = proof as? [String: Any], let id = p["id"] as? String, matches(id, passedOn ? anyKeysetId : keysetId),
                   let amount = p["amount"], isAmount(amount, digits: digitAmounts),
                   let secret = p["secret"] as? String, passedOn ? isPassedOnSecret(secret) : isSecret(secret),
