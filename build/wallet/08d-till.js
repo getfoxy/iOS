@@ -1058,12 +1058,20 @@
         return 'kept';
       }
     }
+    /* From here every check is against the mint's own keys, as it gave them:
+     * one that fails is the mint's no, and a copy kept before goes with it. */
+    key = tillInboxKey(id, j);
+    if (!sets || !proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) {
+      return refuse('its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets');
+    }
     /* A keyset the mint lists with no keys here (one it has retired: `/v1/keys` gives the active ones alone, so a page made after the
      * retirement has none of it): its keys asked for by id, paced as above, and the payment read again; not had, kept unchecked. It was
      * refused as a signature that does not check out and a kept copy dropped, for good: the pieces are locked to this phone's sale key
      * and nobody else can spend them (outside red team 2, RT-JS2). `loaded` 'keyset': asked for on this reading already. */
     var noKeys = keysMissingIds(kw, proofs);
     if (noKeys.length) {
+      // (nothing is the mint's no yet: a kept copy stays)
+      key = '';
       var keepNoKeys = function (why) {
         try { tillInboxKeep(id, j, text, true); }
         catch (eK) { return refuse(why + ', and it could not be written down (' + ((eK && eK.message) || eK) + ')'); }
@@ -1079,12 +1087,6 @@
         });
       }
       return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
-    }
-    /* From here every check is against the mint's own keys, as it gave them:
-     * one that fails is the mint's no, and a copy kept before goes with it. */
-    key = tillInboxKey(id, j);
-    if (!sets || !proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) {
-      return refuse('its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets');
     }
     if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return refuse('the mint’s signature on it does not check out');
     key = '';

@@ -422,6 +422,13 @@ test('PICK', async () => {
   await T.cardPickupAsk({ card: { key: 'c', record: { mint: 'https://m.test', unit: 'sat' } }, items: [] });
   const units = (saved || []).map((r) => r.unit + ':' + r.blind.map((b) => b.B_).join(',')).sort();
   ok(JSON.stringify(units) === JSON.stringify(['sat:02b1', 'usd:02b2']), 'PICK: a card of both units has each opening\'s change filed in its keyset\'s unit', JSON.stringify(units) + ' taught ' + JSON.stringify(taught));
+  // what waits is said, and put on, one unit at a time
+  const W = liftAuto(wallet('08a-flashcard.js'), ['cardPickupWaiting'], {
+    cardPickupOf: () => saved, unitOf: (u) => u, satsOf: (a) => Number(a) || 0, cardGot: (u, n) => ({ unit: u, amount: n }) });
+  const w = W.cardPickupWaiting('c');
+  ok(w.unit === 'sat' && w.amount === 4 && w.count === 1, 'PICK: what waits is said in one unit, never sats and cents added together', JSON.stringify(w));
+  const wsrc = fnSrc(wallet('08a-flashcard.js'), 'cardPickupWrite');
+  ok(/rows = rows\.filter\(function \(r\) \{ return \(unitOf\(r\.unit\) \|\| 'sat'\) === unit0; \}\)/.test(wsrc), 'PICK: and a tap puts on one unit\'s change, the other\'s at its next tap');
 });
 
 /* ---- LOAD: a card's own change noted with its whole secret and keyset id ------------------------------------------------------ */
@@ -456,12 +463,14 @@ test('PARTS', () => {
 
 /* ---- HIST: a dollar row at a mint of one currency ---------------------------------------------------------------------------- */
 test('HIST', () => {
-  const fill = methodOf('26-render-history-and-contacts.js', 'histBalFill');
+  // the books' loop of renderHistory, run as it is written there
+  const text = read('build/app/26-render-history-and-contacts.js');
+  const loop = /    books\.forEach\(\(b\) => \{\n      twoAt\.set[\s\S]*?\n    \}\);\n/.exec(text);
   const usdRow = { unit: 'usd' }, satRow = { unit: 'sat' };
-  const balRow = new Map();
-  const twoAt = new Map();
-  fill.call({}, [{ mint: 'm', two: false, unit: 'sat', A: { balOf: new Map([[usdRow, 500], [satRow, 700]]) } }], balRow, twoAt);
-  ok(!balRow.has(usdRow) && balRow.get(satRow) === 700, 'HIST: a dollar row at a mint of one currency gets no bitcoin balance', JSON.stringify([...balRow.values()]));
+  const balRow = new Map(), twoAt = new Map(), flagged = new Map();
+  const books = [{ mint: 'm', two: false, unit: 'sat', A: { balOf: new Map([[usdRow, 500], [satRow, 700]]), flagged: new Map() } }];
+  if (loop) new Function('books', 'balRow', 'twoAt', 'flagged', loop[0])(books, balRow, twoAt, flagged);
+  ok(!!loop && !balRow.has(usdRow) && balRow.get(satRow) === 700, 'HIST: a dollar row at a mint of one currency gets no bitcoin balance', JSON.stringify([...balRow.values()]));
   const src = read('build/app/26-render-history-and-contacts.js');
   ok(/balText: \(ofCard \|\| \(allMode && unitOf\(t\) === 'usd' && !balRow\.has\(t\)\)\) \? ''/.test(src), 'HIST: and its row shows no BAL line');
 });

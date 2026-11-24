@@ -166,6 +166,8 @@ function arriveWorld(o) {
     keysReadAgain: () => { calls.reread += 1; fresh = true; return Promise.resolve(true); },
     tillMintLoad: (m, again) => { calls.mintLoad.push([m, again]); fresh = true; return Promise.resolve(); },
     unitWalletNow: () => null, tillInboxKeep: () => { calls.kept += 1; }, tillInboxDrop: () => {}, tillInboxKey: (id) => id, tillInboxRows: () => [],
+    // (every keyset's keys here: a retired keyset's fetch, RT-JS2, is held in audit-wallet-2.js)
+    keysMissingIds: () => [], keysFetchMissing: () => Promise.resolve(true),
     dleqAudit: () => ({ invalid: 0 }), mintSigned: () => true, tillSeenList: () => [], encodeToken: () => 'cashuB',
     tillSeenAdd: () => {}, tillSaleRec: () => ({}), tillSaleFiled: () => {}, tillKeysAsked: {},
     tillKeysAnswered: () => (got) => got,

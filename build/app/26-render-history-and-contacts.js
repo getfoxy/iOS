@@ -80,8 +80,16 @@
     const flagged = allMode ? new Map() : new Map(A.flagged);
     if (Ausd) Ausd.flagged.forEach((v, t) => { if (!flagged.has(t)) flagged.set(t, v); });
     const twoAt = new Map();
-    this.histBalFill(books, balRow, twoAt);
-    books.forEach((b) => b.A.flagged.forEach((v, t) => flagged.set(t, v)));
+    books.forEach((b) => {
+      twoAt.set(b.mint, b.two);
+      /* a row's balance in its own currency at a mint of two; at a mint of one, the bitcoin balance on its bitcoin rows. A dollar row
+       * there has none: it was given the bitcoin book's, written "BAL ₿" under a dollar figure (outside red team 2) */
+      b.A.balOf.forEach((v, t) => {
+        const ru = t.unit === 'usd' ? 'usd' : 'sat';
+        if (ru === b.unit && (b.two || ru === 'sat')) balRow.set(t, v);
+      });
+      b.A.flagged.forEach((v, t) => flagged.set(t, v));
+    });
     /* Every mint HISTORY knows of, rows or money (`histMintsKnown`), and each one's name, told apart where two share one
      * (`histMintLabels`): the card's line, the filter's MINTS and the books say the same name. */
     const mintsKnown = allMode && this.histMintsKnown ? this.histMintsKnown(rowsAll) : [];
@@ -358,19 +366,6 @@
    * line that says a filter is on, and the search's box and what it found. `allMode`: a list that has them (HISTORY, or a
    * card's own list, whose card is `F.card`: no MINTS, CURRENCY where the card holds both or its rows are of both, NETWORK
    * where its rows moved on more than one; `rowsAll` is then the card's rows). */
-  /* Each row's running balance on HISTORY (`balRow`), from the books (`histBooks`): its own mint's in its own currency at a mint of two;
-   * at a mint of one, the bitcoin balance on its bitcoin rows. A dollar row there has none: it was given the bitcoin book's, written
-   * "BAL ₿" under a dollar figure (outside red team 2). `twoAt`: each mint, whether it has two. */
-  histBalFill(books, balRow, twoAt) {
-    books.forEach((b) => {
-      twoAt.set(b.mint, b.two);
-      b.A.balOf.forEach((v, t) => {
-        const ru = t.unit === 'usd' ? 'usd' : 'sat';
-        if (ru === b.unit && (b.two || ru === 'sat')) balRow.set(t, v);
-      });
-    });
-  }
-
   histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {
     const s = st || this.state || {};
     const W = window.FoxyWallet;

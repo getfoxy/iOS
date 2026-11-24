@@ -8392,6 +8392,8 @@
   function cardPickupWaiting(cardKey) {
     var rows = cardPickupOf(cardKey);
     var unit = rows.length ? (unitOf(rows[0].unit) || 'sat') : 'sat';
+    // (one unit at a time, as `cardPickupWrite` puts them on: a card of both may have rows of each, `cardPickupAsk`)
+    rows = rows.filter(function (r) { return (unitOf(r.unit) || 'sat') === unit; });
     var n = rows.reduce(function (m, r) { return m + r.blind.reduce(function (k, b) { return k + satsOf(b.amount); }, 0); }, 0);
     return Object.assign(cardGot(unit, n), { count: rows.reduce(function (m, r) { return m + r.blind.length; }, 0) });
   }
@@ -8486,6 +8488,10 @@
   function cardPickupWrite(t, card, list) {
     var rows = cardPickupOf(card.key);
     if (!rows.length) return Promise.resolve(null);
+    /* One unit a tap, the first row's: a card of both units may have change kept in each (`cardPickupAsk`), and what a tap put on is said
+     * in one; the other's goes on at its next tap. */
+    var unit0 = unitOf(rows[0].unit) || 'sat';
+    rows = rows.filter(function (r) { return (unitOf(r.unit) || 'sat') === unit0; });
     var CT = window.CashuTS;
     var wide = function (hex) { return CT.pointFromHex(String(hex)).toHex(false); };
     var listed = {};

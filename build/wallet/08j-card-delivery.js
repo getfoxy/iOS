@@ -786,7 +786,7 @@
       return good;
     });
     fits.sort(function (a, b) {
-      return (b.ids || []).length - (a.ids || []).length || (Number(b.amount) || 0) - (Number(a.amount) || 0)
+      return (b.ids || []).length - (a.ids || []).length || satsOf(b.amount) - satsOf(a.amount)
         || ((a.D || Infinity) - (b.D || Infinity)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
     });
     var taken = /** @type {Object<string, boolean>} */ ({});
@@ -804,7 +804,7 @@
     if (cdHandSpent[secret]) return;
     cdHandSpent[secret] = true;
     cdHandSpentOrder.push(secret);
-    while (cdHandSpentOrder.length > CD_HANDOFF_SPENT_MOST) delete cdHandSpent[cdHandSpentOrder.shift()];
+    while (cdHandSpentOrder.length > CD_HANDOFF_SPENT_MOST) delete cdHandSpent[String(cdHandSpentOrder.shift())];
   }
   // true where this phone is not the card's holder (nothing to hold the pieces to here), or where it is and every secret is the card's for D
   function cdHandOffHolderFits(card, D, ps) {
