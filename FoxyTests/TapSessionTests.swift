@@ -210,6 +210,21 @@ final class TapSessionTests: XCTestCase {
         guard case .result = payer.received(m6) else { return XCTFail("the result did not open after an early ask") }
     }
 
+    /// Red team 2026-11-24: terms are what a payment answers, so a payer that has paid hears none: one sealed after the payment
+    /// stops the link. Before it, terms still come (a late invoice, ask-first, a dollar price).
+    func testTermsAfterThePaymentStopTheLink() throws {
+        let service = TapCrypto.newService()
+        let payer = TapSession(role: .payer, service: service)
+        let receiver = TapSession(role: .receiver, service: service)
+        guard case .linked = hand(hand(hand(payer.begin(), to: receiver), to: payer), to: receiver) else { return XCTFail("no link") }
+        guard case .offer = payer.received(try XCTUnwrap(receiver.sealOffer("{\"v\":2,\"req\":\"creqA\"}"))) else { return XCTFail("no offer") }
+        guard case .terms = payer.received(try XCTUnwrap(receiver.sealTerms("{\"req\":\"creqB\"}"))) else { return XCTFail("terms before the payment") }
+        guard case .payment = receiver.received(try XCTUnwrap(payer.sealPayment("{\"proofs\":[]}"))) else { return XCTFail("no payment") }
+        guard case .stop = payer.received(try XCTUnwrap(receiver.sealTerms("{\"req\":\"creqC\"}"))) else {
+            return XCTFail("terms after the payment opened")
+        }
+    }
+
     /// A payment bigger than one message goes as parts and arrives whole; one
     /// that fits still goes as one; and there is a size no payment may pass.
     func testALargePaymentGoesInPartsAndArrivesWhole() throws {

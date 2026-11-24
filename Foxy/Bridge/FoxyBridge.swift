@@ -99,6 +99,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// `TapRx`/`TapTx`: the Bluetooth link on a phone, its stand-in in the
     /// simulator, which has no Bluetooth (TapLink.swift).
     var tapReceiver: TapRx?
+    /// Which change leg (`tapChange`) is the newest: an older leg's late door is not put back over a newer one's (RT-TAP-H3).
+    var tapChangeLeg = 0
     var tapPayer: TapTx?
     /// Whether a shake presses TAP right now: on only while the receive invoice
     /// screen is up with something to offer (TAP-TO-PAY.md).

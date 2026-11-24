@@ -130,14 +130,15 @@ final class TapSession {
     /// Whether a sealed kind is one this side can hear now, by where the conversation has got. The payer hears the offer once
     /// and before it pays; terms and a person deciding any time after the offer (a late invoice comes as terms with no quote,
     /// ask-first and a dollar price make several rounds, the price card is a person deciding before the payment; terms are
-    /// never money, the page checks each one), a person deciding no more once the result is in; the result only after its
+    /// never money, the page checks each one, and none once this side paid), a person deciding no more once the result is in; the result only after its
     /// payment went, and once; change only after its payment went. The receiver hears a quote and a payment (its size and parts too) only
     /// after its offer went and before a payment arrived; a change receipt only after its change went. A repeat asked for needs
     /// only the keys: it repeats what this side sealed, if anything.
     private func expected(_ kind: Kind) -> Bool {
         switch (role, kind) {
         case (.payer, .offer): return !offerHeard && !paymentSent
-        case (.payer, .terms): return offerHeard
+        // (and never once the payment went: terms are what a payment answers, red team 2026-11-24)
+        case (.payer, .terms): return offerHeard && !paymentSent
         case (.payer, .asking): return offerHeard && !resultHeard
         case (.payer, .result): return paymentSent && !resultHeard
         case (.payer, .change): return paymentSent
