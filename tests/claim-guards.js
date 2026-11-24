@@ -117,9 +117,10 @@ const later = ms => new Promise(ok => setTimeout(ok, ms));
         && !/showMelt\(direct \?/.test(src));
     const w = fs.readFileSync(path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
     const reach = Number(/ONION_REACH_MS = (\d+)/.exec(w)[1]);
-    check('and no overlay shorter than the delivery covers one',
-      !/showMelt\([^)]*\b(\d{4,5})\b/.test(src) || Number(/showMelt\([^)]*\b(\d{4,5})\b/.exec(src)[1]) > reach,
-      reach + 'ms of retries');
+    /* Only an overlay that covers a delivery: a card's word from the mint before a tap (`fcWordFirst`, 30s) is no delivery. */
+    const short = [...src.matchAll(/showMelt\(([^)]*?)\b(\d{4,5})\)/g)]
+      .filter((m) => /deliver|onion|direct|send|pay/i.test(m[1]) && Number(m[2]) <= reach).map((m) => m[0]);
+    check('and no overlay shorter than the delivery covers one', short.length === 0, reach + 'ms of retries; ' + short.join(' | '));
   }
 
   // ---- a claim that already landed is not lost money -------------------

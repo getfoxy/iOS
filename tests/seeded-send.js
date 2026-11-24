@@ -38,6 +38,10 @@ const ok = (good, name, detail) => {
 /* Every wallet send() in the wallet today, by part. A new one is looked at
  * (is its wallet the connected one, or one built on the seed?) and added. */
 const SENDS = {
+  /* tillRelock (POS-H1 part 3): an invoice's unlocked ecash locked to the sale's key, on the claim's own wallet (the connected
+   * one, its dollar twin, or `awayWallet`'s, all built on the seed); the locked outputs are written on the quote's record before
+   * the request leaves (`tillRelocked`), and what is over is change from the seed's counters. */
+  '08d-till.js': 1,
   '16-sending.js': 1,
   '16a-onchain.js': 1,
   '16b-two-balances.js': 2,

@@ -317,9 +317,17 @@ async function run() {
     A.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && left-- > 0 ? '400\n' + JSON.stringify({ code: 11001, detail: 'Token already spent' }) : null);
     const t1 = await A.W.cashuIdUnblinded(unblinded[0].key, true);
     A.fate = null;
-    const t2 = await A.W.cashuIdUnblinded(unblinded[0].key, true);
-    ok(t1.state !== 'taken' && t2.state === 'taken' && (await balance(A)) === was + 11, 'M1 bare: "spent" while NUT-07 says unspent is not marked taken, and TAKE IT ANYWAY again takes it',
-      JSON.stringify([t1, t2, (await balance(A)) - was]));
+    /* Since the external audit of 2026-11-23 (#18) a TAKE that did not take lets the card go from memory; the delivery stays in the
+     * ID's inbox, so the next listen reads it again and raises the card again.
+     * Read again from the inbox's own row here, as that listen does (`cidDrain`): a refusal that dropped the row lost the payment. */
+    const row = A.store('foxy.cid.inbox', []).find((r) => r.key === unblinded[0].key);
+    unblinded = [];
+    const reread = row ? await A.W._cashuIdArrived(row.body) : 'no inbox row';
+    const t2 = unblinded.length === 1 ? await A.W.cashuIdUnblinded(unblinded[0].key, true) : null;
+    ok(t1.state !== 'taken' && reread === 'unblinded' && t2 && t2.state === 'taken' && (await balance(A)) === was + 11,
+      'M1 bare: "spent" while NUT-07 says unspent is not marked taken: its inbox row is kept, the next listen asks again, and TAKE IT ANYWAY takes it',
+      JSON.stringify([t1, reread, t2, (await balance(A)) - was]));
+    ok(!A.store('foxy.cid.inbox', []).some((r) => r.key === unblinded[0].key), 'M1 bare: and once taken its inbox row is gone');
   }
   void keysA;
 }
