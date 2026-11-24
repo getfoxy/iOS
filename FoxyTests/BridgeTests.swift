@@ -484,6 +484,54 @@ final class CardApprovalTests: XCTestCase {
         for one in CardOwner.split(try approval(body)) { bridge.cardApprovals.append((one, nil)) }
     }
 
+    /// Red team 2026-11-24: the owner keys this phone noted for cards (cardOwnerKey) go when the seed is replaced or wiped, and
+    /// when the page is gone: a claim carrying the old seed's key is not taken as this phone's. A change that failed keeps them.
+    func testTheOwnerKeysNotedForCardsGoWithTheSeedAndThePage() {
+        let bridge = FoxyBridge()
+        let pub = [0x04] + [UInt8](repeating: 0x66, count: 64)
+        func settle() {
+            let e = expectation(description: "main")
+            DispatchQueue.main.async { e.fulfill() }
+            wait(for: [e], timeout: 2)
+        }
+        bridge.noteOwnerKey(card: key, pub)
+        bridge.endSeedChange(id: "t1", text: nil, error: "Nothing was erased.")
+        settle()
+        XCTAssertEqual(bridge.cardOwnerKeys[key], pub, "a change that failed keeps them")
+        bridge.endSeedChange(id: "t2", text: "ok", error: nil)
+        settle()
+        XCTAssertTrue(bridge.cardOwnerKeys.isEmpty, "the seed changed")
+        XCTAssertTrue(bridge.cardOwnerKeysOrder.isEmpty)
+        bridge.noteOwnerKey(card: key, pub)
+        bridge.pageGone()
+        XCTAssertTrue(bridge.cardOwnerKeys.isEmpty, "the page is gone")
+        XCTAssertTrue(bridge.cardOwnerKeysOrder.isEmpty)
+    }
+
+    /// Red team 2026-11-24: a keychain that would not answer is not read as "nothing kept" where a card is signed for or set up:
+    /// a lift is not signed (it was, with no lift seen kept), and a card's key is read as one that has taken an owner here.
+    func testAKeychainThatWouldNotAnswerSignsNoLimitAndSetsNoCardUp() throws {
+        SeedStore.deleteIfPresent(key: CardLifts.key)
+        defer { SeedStore.deleteIfPresent(key: CardLifts.key) }
+        let saved = SeedStore.calls
+        defer { SeedStore.calls = saved }
+        let refused: Set<String> = [CardLifts.key, CardPegs.key, CardsSetUp.key]
+        let failing = SeedStore.Calls(update: saved.update, add: saved.add, delete: saved.delete, copy: { q, out in
+            let account = ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? ""
+            return refused.contains(account) ? errSecInteractionNotAllowed : saved.copy(q, out)
+        })
+        let bridge = FoxyBridge()
+        try given(bridge, ["label": "set-limit", "lift": true])
+        bridge.cardSessionBegan()
+        SeedStore.calls = failing
+        sawKey(bridge)
+        XCTAssertTrue(bridge.cardSeen.setUpBefore, "a key the keychain would not say about is read as set up before")
+        sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "no lift signed from a list that was not read")
+        SeedStore.calls = saved
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "the same lift once the keychain answers")
+    }
+
     /// The tap 2026-11-06 lost three times: WITHDRAW from the keeper's own card, which lifts its limit with the owner key and puts it
     /// back. With no yes that covered the lift, the phone refused it and the tap failed. Now WITHDRAW asks one yes naming the lift, and
     /// with it the phone signs the lift and the limits put back as the card said them, and nothing else.
