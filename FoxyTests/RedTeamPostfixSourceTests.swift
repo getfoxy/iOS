@@ -236,6 +236,26 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(src.contains("if clockKeptFor != gen { armDeadline() }"))
     }
 
+    /// External audit 2026-11-23, B3-H2: a pooled session is taken and its task made on the main queue, and the pool's end and
+    /// expiry, with the invalidate they hand back, run there too. `end` ran on the session's delegate queue and could invalidate a
+    /// session another request had just taken, before its `dataTask`: an Objective-C exception, the app gone mid-payment.
+    func testThePoolIsOnlyChangedOnTheMainQueue() throws {
+        let src = try source("Foxy/Network/Route.swift")
+        let pooled = body(src, "    private static func startPooled(")
+        guard let pre = pooled.range(of: "dispatchPrecondition(condition: .onQueue(.main))"), let take = pooled.range(of: "jobs.take(") else {
+            return XCTFail("startPooled: \(pooled.prefix(400))")
+        }
+        XCTAssertLessThan(pre.lowerBound, take.lowerBound, "the queue is checked before the pool is touched")
+        guard let hop = pooled.range(of: "DispatchQueue.main.async {"), let end = pooled.range(of: "jobs.end("),
+              let done = pooled.range(of: "done(data, response, error)") else {
+            return XCTFail("startPooled's completion: \(pooled)")
+        }
+        XCTAssertLessThan(hop.lowerBound, end.lowerBound, "end runs on main")
+        XCTAssertLessThan(hop.lowerBound, done.lowerBound, "queued on main before the answer goes on, so a next request finds the pool ended")
+        XCTAssertTrue(pooled.contains("DispatchQueue.main.asyncAfter(deadline: .now() + jobs.idle + 0.1) {"), "expiry on main")
+        XCTAssertFalse(pooled.contains("DispatchQueue.global"), pooled)
+    }
+
     // MARK: Tools
 
     /// The pre-push hook runs FoxyTests once: inside check-all when a simulator is named, never again after it.
