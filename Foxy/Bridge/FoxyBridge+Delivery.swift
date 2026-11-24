@@ -283,7 +283,7 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: problem)
             return
         }
-        // and what goes is the body written again from what was checked, not the page's text (red team 2026-11-24 RT-X1a)
+        // and what goes is the text that was checked, byte for byte (red team 2026-11-24 RT-X1a; a batch is signed over its text)
         guard let sent = DeliveryRules.nostrBody(payload) else {
             resolve(id: id, text: nil, error: "That is not a message Foxy will send over Nostr.")
             return

@@ -326,29 +326,27 @@ enum DeliveryRules {
     /// keeper), or one of the typed messages in `nostrKinds` (an Ecash ID payment and its copies, a card's mail and drop-offs).
     static func nostrProblem(_ body: String) -> String? {
         if body.isEmpty || body.utf8.count > nostrLargest { return "That payment is too large to send over Nostr." }
-        guard let shaped = nostrBodyShaped(body) else { return "That is not a message Foxy will send over Nostr." }
-        return shaped.utf8.count <= nostrLargest ? nil : "That payment is too large to send over Nostr."
+        return nostrBodyShaped(body) ? nil : "That is not a message Foxy will send over Nostr."
     }
 
-    /// The Nostr body that goes on the wire, or nil when `nostrProblem` names one (red team 2026-11-24 RT-X1a): written again from
-    /// what was checked, as an onion payment is, so the spaces, a key's second copy and how a string or number was spelled stay
-    /// behind. Safe for every message the page sends: a card's mail is signed over its fields (08j-card-delivery.js `cdDigest`),
-    /// not its text, and every receiver reads a body by its keys (`JSON.parse`); a string stays a string, a number a number.
+    /// The Nostr body that goes on the wire, or nil when `nostrProblem` names one (red team 2026-11-24 RT-X1a): the page's own text,
+    /// byte for byte, once it names no key twice and holds the shape. Not written again: a Drop Off ID batch is signed over its own
+    /// text in the page's key order (08k-card-dropoff.js `doBatchDigest`), which JSONSerialization cannot keep (review of
+    /// b31/rt2-ios-native, HIGH 1). With no key named twice every reader reads the values that were checked; spaces and spellings
+    /// carry no value.
     static func nostrBody(_ body: String) -> String? {
-        nostrProblem(body) == nil ? nostrBodyShaped(body) : nil
+        nostrProblem(body) == nil ? body : nil
     }
 
-    /// The body as it is sent (keys sorted, `/` as itself), when it is one of the page's messages; else nil.
-    static func nostrBodyShaped(_ body: String) -> String? {
+    /// Whether a body names no key twice and is one of the page's messages, each key held to its shape.
+    static func nostrBodyShaped(_ body: String) -> Bool {
         let data = Data(body.utf8)
-        guard !hasDuplicateKey(data), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        guard !hasDuplicateKey(data), let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
         if let type = object["type"] {
-            guard let name = type as? String, let kind = nostrKinds[name], kind.holds(object) else { return nil }
-        } else {
-            guard payment(object, strict: true, extra: tillFields, digitAmounts: true, passedOn: true) != nil else { return nil }
+            guard let name = type as? String, let kind = nostrKinds[name] else { return false }
+            return kind.holds(object)
         }
-        guard let out = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes, .sortedKeys]) else { return nil }
-        return String(data: out, encoding: .utf8)
+        return payment(object, strict: true, extra: tillFields, digitAmounts: true, passedOn: true) != nil
     }
 
     /// What a till adds to a payment for its keeper (08d-till.js `tillBodyOf`).

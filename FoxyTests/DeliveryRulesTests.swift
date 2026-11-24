@@ -474,26 +474,52 @@ final class DeliveryRulesTests: XCTestCase {
         XCTAssertTrue(DeliveryRules.hasDuplicateKey(#"{"a":"never closed}"#), "not JSON: refused either way")
     }
 
-    /// RT-X1a: what goes over Nostr is the body written again from what was checked, not the page's text: no spaces, no second
-    /// spelling of a string or a number, `/` as itself. It reads back as the same message, field by field (a card's mail is
-    /// signed over its fields, 08j-card-delivery.js `cdDigest`, so its signature still holds).
-    func testANostrSendGoesAsTheCheckedBodyWrittenAgain() throws {
-        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
-        let spaced = "{ \"v\" : \"2\",\n \"type\":\"foxy-cashu-id\", \"token\":\"\(token)\", \"note\":\"\\u0041 b/c\", \"pad\":\"00\" }"
-        let sent = try XCTUnwrap(DeliveryRules.nostrBody(spaced))
-        XCTAssertEqual(sent, #"{"note":"A b/c","pad":"00","token":"\#(token)","type":"foxy-cashu-id","v":"2"}"#)
-        XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"nope"}"#))
-        // every body the page sent in the suites reads back the same, field by field
+    /// RT-X1a, review HIGH 1: what goes over Nostr is the page's own text, byte for byte, once it names no key twice and holds its
+    /// shape. Written again (keys sorted), a Drop Off ID batch failed its signature at the person's phone: `doBatchDigest`
+    /// (08k-card-dropoff.js) hashes the batch's own text in the page's key order. Every body the page sent in the suites, the
+    /// batches built by `doBatchFor` among them, goes out unchanged.
+    func testANostrSendGoesAsThePageWroteIt() throws {
         let url = repoRoot().appendingPathComponent("tests/fixtures/delivery-bodies.json")
         let list = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: String]])
+        var batches = 0
         for one in list where one["action"] != "onionPost" {
             let text = try XCTUnwrap(one["body"])
-            let out = try XCTUnwrap(DeliveryRules.nostrBody(text), String(text.prefix(200)))
-            let a = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? NSDictionary
-            let b = try JSONSerialization.jsonObject(with: Data(out.utf8)) as? NSDictionary
-            XCTAssertEqual(a, b, String(text.prefix(200)))
-            XCTAssertLessThanOrEqual(out.utf8.count, text.utf8.count, "no larger than the page wrote it")
+            XCTAssertEqual(DeliveryRules.nostrBody(text), text, "\(one["kind"] ?? ""): \(text.prefix(200))")
+            if one["kind"] == "foxy-dropoff-batch" {
+                batches += 1
+                // the text the receiver's doBatchDigest hashes (the batch less its sig, in its own key order) is the page's own
+                let sent = try XCTUnwrap(DeliveryRules.nostrBody(text))
+                XCTAssertEqual(batchDigestText(sent), batchDigestText(text))
+                XCTAssertTrue(sent.hasPrefix("{\"v\":1,\"type\":\"foxy-dropoff-batch\",\"tag\":"), String(sent.prefix(80)))
+            }
         }
+        XCTAssertGreaterThan(batches, 0, "the suites' corpus holds Drop Off ID batches")
+        // spaces and escapes stay as the page wrote them; a body that is not a message goes nowhere
+        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
+        let spaced = "{ \"v\" : \"2\",\n \"type\":\"foxy-cashu-id\", \"token\":\"\(token)\", \"note\":\"\\u0041 b\\/c\", \"pad\":\"00\" }"
+        XCTAssertEqual(DeliveryRules.nostrBody(spaced), spaced)
+        XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"nope"}"#))
+        XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","type":"foxy-cashu-id"}"#))
+    }
+
+    /// The keys of a batch, in its text's order, less `sig`: what `doBatchDigest`'s JSON.stringify(copy) walks.
+    private func batchDigestText(_ text: String) -> [String] {
+        var keys: [String] = []
+        var depth = 0, i = text.startIndex, expectKey = false
+        while i < text.endIndex {
+            let c = text[i]
+            if c == "{" || c == "[" { depth += 1; expectKey = c == "{" && depth == 1 }
+            else if c == "}" || c == "]" { depth -= 1 }
+            else if c == "," && depth == 1 { expectKey = true }
+            else if c == "\"" {
+                var j = text.index(after: i)
+                while text[j] != "\"" { if text[j] == "\\" { j = text.index(after: j) }; j = text.index(after: j) }
+                if expectKey && depth == 1 { let k = String(text[text.index(after: i)..<j]); if k != "sig" { keys.append(k) }; expectKey = false }
+                i = j
+            }
+            i = text.index(after: i)
+        }
+        return keys
     }
 
     /// RT-X1b: a secret goes out as it came (the mint hashes its text), so a key named twice inside it, or inside a witness
