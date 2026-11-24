@@ -138,6 +138,25 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertEqual(inbox.cutOldest[0], since)
     }
 
+    // MARK: B3 audit: a flood of wraps
+
+    /// A relay streaming wraps faster than the cap gets the excess dropped, and the next second a fresh allowance.
+    func testAFloodOfWrapsIsHandledOnlyToTheCapEachSecond() throws {
+        let since = 1_700_000_000
+        let (inbox, _) = try idInbox(pages: 1, since: since, heard: { _ in }, answer: { _ in })
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 50
+        var clock: TimeInterval = 1_800_000_000.2
+        inbox.secondsNow = { clock }
+        let sub = inbox.asks[0].subscription
+        for k in 0..<200 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(k + 1, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0], 50, "only the cap was handled in the second")
+        clock += 1
+        for k in 0..<30 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(1_000 + k, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0], 80, "the next second starts afresh")
+        inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)   // other lines are never dropped
+    }
+
     // MARK: EID-S3: two relays, each to the end
 
     /// With two relays wanted, a REQ is heard once both have ended it whole: the first relay's ends are not enough.
