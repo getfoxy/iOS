@@ -7014,19 +7014,43 @@ class Component extends DCLogic {
   pasteRead(then, hint) {
     const W = window.FoxyWallet;
     const phone = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     if (phone && W && W.clipboard) {
-      Promise.resolve(W.clipboard()).then((text) => {
+      const done = (text) => {
+        if (!this.pasteDone(ticket)) return;
         if (!String(text || '').trim()) { this.toast('Nothing on the clipboard.', true); return; }
         then(String(text));
-      });
+      };
+      Promise.resolve(W.clipboard()).then(done, () => done(''));
       return;
     }
     if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then((t) => then(t))
-        .catch(() => this.toast('Could not read the clipboard.' + (hint ? ' ' + hint : ''), true));
+      navigator.clipboard.readText().then((t) => { if (this.pasteDone(ticket)) then(t); })
+        .catch(() => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.' + (hint ? ' ' + hint : ''), true); });
       return;
     }
+    this.pasteDone(ticket);
     this.toast('Paste is not available here.' + (hint ? ' ' + hint : ''), true);
+  }
+
+  /* One PASTE at a time, and its answer only where it was asked (review of b31/paste-prompt, F3 and F4). iOS's Allow Paste
+   * can be up for a while (the page waits a minute for it), and the page can change screens under it by itself: a payment
+   * that arrived, a till delivery, a card flow, the lock on a return. A second tap while a read is out does nothing (it was a
+   * second prompt, and an invoice taken twice stacked two SEND screens); an answer that comes back to another screen, or to
+   * the same screen on another visit, or across the lock, is dropped. `pasteTicket` is taken at the press (null: one is
+   * out), `pasteDone` at the answer: whether it may still be used. */
+  pasteTicket() {
+    if (this._pasteBusy) { console.log('[foxy] paste: a read is still out; this tap waits for it'); return null; }
+    this._pasteBusy = true;
+    return { screen: this.state.screen, visit: this._screenVisit || 0, lock: this._lockGen || 0 };
+  }
+  pasteDone(ticket) {
+    this._pasteBusy = false;
+    const same = !!ticket && ticket.screen === this.state.screen && ticket.visit === (this._screenVisit || 0)
+      && ticket.lock === (this._lockGen || 0) && !this._pinLocked;
+    if (!same) console.log('[foxy] paste: the screen changed while the clipboard was read; its answer is dropped');
+    return same;
   }
 
   pasteEcashToken() {
@@ -7045,9 +7069,13 @@ class Component extends DCLogic {
       return;
     }
     if (!W || !W.clipboard) return;
-    this.takingToken(() => {
+    // one read at a time (`takingToken` too), its answer only on this screen and visit (`pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
+    const taking = this.takingToken(() => {
     this.showMelt('Reading the clipboard\u2026');
     return W.clipboard().then(text => {
+      if (!this.pasteDone(ticket)) { this.hideMelt(); return; }
       const t = String(text || '').trim();
       console.log('[foxy] clipboard:', t.length, 'chars, starts',
                   JSON.stringify(t.slice(0, 24)), '| classify', W.classify(t));
@@ -7076,8 +7104,10 @@ class Component extends DCLogic {
         this.noteReceived();
         // no banner: the pill counting up is the confirmation, and a switched mint is not announced.
       });
-    }).catch(e => { this.hideMelt(); this.claimFailed(e, null); });
+    }).catch(e => { this._pasteBusy = false; this.hideMelt(); this.claimFailed(e, null); });
     });
+    // a token already being taken: this press read nothing, and the next may
+    if (taking === false) this._pasteBusy = false;
   }
 
   /* What is filed under a mint, read straight from storage. No network: the
@@ -11690,9 +11720,6 @@ class Component extends DCLogic {
     this.openReceive();
   }
 
-  // A page loaded from a file is not a secure context, so navigator.clipboard
-  // is usually missing in the web view. The old execCommand path still works,
-  // and it has to run inside the tap that triggered it.
   /* ---- sending ---- */
 
   /* What an invoice is told when there is no connection and none coming and
@@ -12903,20 +12930,11 @@ class Component extends DCLogic {
   }
 
   // called when a confirmation is dismissed
-  /* How long home waits before Apple's paste control is laid over its PASTE
-   * button again, once a payment confirmation has been dismissed.
-   *
-   * The control is a native view placed on top of the page, and it hands the
-   * clipboard straight to acceptTarget — which for a Lightning invoice opens
-   * the send flow. A confirmation is dismissed with a tap low on the screen,
-   * which is where that control lands; a person dismissed a receive and found
-   * an invoice from their clipboard already being sent. Nothing
-   * was pasted by the app: the tap that closed one screen arrived on a button
-   * that had not been there when their finger went down.
-   *
-   * So home settles first. The paste control is gone now (every PASTE asks
-   * iOS's "Allow Paste", the keeper 2026-11-24); the wait still holds back
-   * the camera and NAME CARD's field, the native views left. */
+  /* How long home waits, once a payment confirmation has been dismissed, before a native view is laid over the page again:
+   * the scan screen's camera and NAME CARD's field (`syncPreview`). A confirmation is dismissed with a tap low on the screen,
+   * and a native view laid at once could take a tap that was not meant for it. (The name is the paste control's, which this
+   * wait was first for: a dismissal's tap landed on it and sent an invoice from the clipboard. The control is gone, the
+   * keeper 2026-11-24: every PASTE asks iOS's "Allow Paste".) */
   PASTE_SETTLE_MS = 700;
 
   paidDismissed() {
@@ -14052,11 +14070,15 @@ class Component extends DCLogic {
   histFindPaste() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) return;
+    // one read at a time, its answer only on this screen and visit (09-melt-paste-switch.js `pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
+      if (!this.pasteDone(ticket)) return;
       const t = String(text || '').trim();
       if (!t) { this.toast('Nothing on the clipboard.', true); return; }
       this.histFindSet(t);
-    }).catch(() => this.toast('Could not read the clipboard.', true));
+    }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
   /* The books of every mint in HISTORY's list: one for each mint and currency it has rows in, each worked out as that mint's
@@ -16703,6 +16725,8 @@ class Component extends DCLogic {
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // every screen the person is actually shown, in order
     if (prevState && prevState.screen !== this.state.screen) {
+      // each visit to a screen its own: a paste asked on one visit is not answered on the next (09-melt-paste-switch.js `pasteDone`)
+      this._screenVisit = (this._screenVisit || 0) + 1;
       this.noteScreen(prevState);
       // landing on a token's own screen: ask the mint about it at once
       if (this.state.screen === 'tokenOut') this.tokenWatchNow();
@@ -43093,7 +43117,11 @@ class Component extends DCLogic {
   cidClipboardAdd() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) { this.cidPasteAsk(); return; }
+    // one read at a time, its answer only on this screen and visit (09-melt-paste-switch.js `pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
+      if (!this.pasteDone(ticket)) return;
       const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(String(text || ''));
       if (!m) {
         this.blockedCard('cidBad', {
@@ -43104,7 +43132,7 @@ class Component extends DCLogic {
         return;
       }
       this.cidAddAsk(m[0]);
-    }).catch(() => this.toast('Could not read the clipboard.', true));
+    }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
   cidScanAsk() {

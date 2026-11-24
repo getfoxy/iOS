@@ -825,6 +825,26 @@ of Foxy's own over the button any more.
    works.
 5. Receive a Lightning payment, dismiss the confirmation. **Pass:** nothing is
    pasted by the dismissal.
+6. Copy an invoice. Tap PASTE twice quickly. **Pass:** iOS asks once; one SEND
+   screen, not two (Console: `paste: a read is still out`).
+7. Copy a token. Tap PASTE and leave the prompt up; have the other phone pay
+   this one so PAID comes up under it, then ALLOW. **Pass:** nothing is pasted
+   onto PAID (Console: `its answer is dropped`).
+8. A payment under the prompt (the read waits on the main queue for the
+   person's answer, so every other answer the phone owes the page waits too):
+   start a payment that takes a while (a melt to a slow invoice), tap PASTE at
+   once, wait 25 seconds, then ALLOW. **Pass:** the payment ends as it would
+   have (PAID, or its real failure), never "did not answer" because of the
+   wait; history and the balance agree.
+9. Tap PASTE and, with the prompt up, go to the home screen; come back.
+   **Pass:** the app-switcher picture is covered, Foxy is as it was, and a
+   second PASTE asks again.
+10. Tap PASTE, ALLOW, then lock the phone at once and unlock with Face ID.
+    **Pass:** FOXY IS LOCKED covers the page; nothing pasted shows behind it.
+11. Copy a written-down phrase in Notes as two columns (`1. word   7. word` on
+    each line), and again as `Word 1: …` lines. Tap PASTE, then long-press
+    Paste into HISTORY's search. **Pass:** `Nothing on the clipboard.`, and the
+    search field takes nothing.
 
 #### 21g. Ecash in and out
 

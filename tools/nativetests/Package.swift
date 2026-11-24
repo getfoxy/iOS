@@ -183,6 +183,8 @@ let package = Package(
                 "CashuIDTests.swift",
                 "TillSaleKeyTests.swift",
                 "BIP39Tests.swift",
+                "SeedPhraseShapeTests.swift",
+                "PagePasteGuardTests.swift",
                 "CounterStoreTests.swift",
                 "CounterRulesTests.swift",
                 "NativeRulesTests.swift",

@@ -206,20 +206,11 @@
   }
 
   // called when a confirmation is dismissed
-  /* How long home waits before Apple's paste control is laid over its PASTE
-   * button again, once a payment confirmation has been dismissed.
-   *
-   * The control is a native view placed on top of the page, and it hands the
-   * clipboard straight to acceptTarget — which for a Lightning invoice opens
-   * the send flow. A confirmation is dismissed with a tap low on the screen,
-   * which is where that control lands; a person dismissed a receive and found
-   * an invoice from their clipboard already being sent. Nothing
-   * was pasted by the app: the tap that closed one screen arrived on a button
-   * that had not been there when their finger went down.
-   *
-   * So home settles first. The paste control is gone now (every PASTE asks
-   * iOS's "Allow Paste", the keeper 2026-11-24); the wait still holds back
-   * the camera and NAME CARD's field, the native views left. */
+  /* How long home waits, once a payment confirmation has been dismissed, before a native view is laid over the page again:
+   * the scan screen's camera and NAME CARD's field (`syncPreview`). A confirmation is dismissed with a tap low on the screen,
+   * and a native view laid at once could take a tap that was not meant for it. (The name is the paste control's, which this
+   * wait was first for: a dismissal's tap landed on it and sent an invoice from the clipboard. The control is gone, the
+   * keeper 2026-11-24: every PASTE asks iOS's "Allow Paste".) */
   PASTE_SETTLE_MS = 700;
 
   paidDismissed() {

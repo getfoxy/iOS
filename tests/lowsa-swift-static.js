@@ -4,8 +4,8 @@
  *     node tests/lowsa-swift-static.js
  *
  * These files need the app (UIKit screens, the web view), so the Swift package cannot run them. What can be held from
- * here is held from here: the paste button check's own script, run against a page made of plain objects, and the shape
- * of the few lines each fix is.
+ * here is held from here: the shape of the few lines each fix is. (The paste button check's own script went with the paste
+ * control, the keeper 2026-11-24: tests/paste-prompt.js.)
  */
 const fs = require('fs');
 const path = require('path');

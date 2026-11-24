@@ -346,7 +346,11 @@
   cidClipboardAdd() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) { this.cidPasteAsk(); return; }
+    // one read at a time, its answer only on this screen and visit (09-melt-paste-switch.js `pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
+      if (!this.pasteDone(ticket)) return;
       const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(String(text || ''));
       if (!m) {
         this.blockedCard('cidBad', {
@@ -357,7 +361,7 @@
         return;
       }
       this.cidAddAsk(m[0]);
-    }).catch(() => this.toast('Could not read the clipboard.', true));
+    }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
   cidScanAsk() {

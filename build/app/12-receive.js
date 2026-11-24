@@ -1190,9 +1190,6 @@
     this.openReceive();
   }
 
-  // A page loaded from a file is not a secure context, so navigator.clipboard
-  // is usually missing in the web view. The old execCommand path still works,
-  // and it has to run inside the tap that triggered it.
   /* ---- sending ---- */
 
   /* What an invoice is told when there is no connection and none coming and

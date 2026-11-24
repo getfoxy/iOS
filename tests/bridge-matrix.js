@@ -62,6 +62,8 @@ const TOKENS = {
   // the reminder after fifteen days away: only the fixed number of days is taken, and the words are the phone's own (Reminder.swift)
   'fixed days': /Reminder\.parse\(/,
   'rect limits': /let sane =/,
+  // the bridge's clipboard read: in front, one at a time, quiet after an empty one (PagePasteGuard.swift `ClipboardAsk`)
+  'clipboard ask': /ClipboardAsk\.refusal\(/,
   // NAME CARD's field: over the page's own name field, asked in a content world the page's scripts cannot change (NameFieldRules.swift)
   'name field': /NameFieldRules\.look\(/,
   // payment requests paid over Tor (FoxyBridge+Delivery.swift)

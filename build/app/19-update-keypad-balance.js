@@ -107,6 +107,8 @@
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // every screen the person is actually shown, in order
     if (prevState && prevState.screen !== this.state.screen) {
+      // each visit to a screen its own: a paste asked on one visit is not answered on the next (09-melt-paste-switch.js `pasteDone`)
+      this._screenVisit = (this._screenVisit || 0) + 1;
       this.noteScreen(prevState);
       // landing on a token's own screen: ask the mint about it at once
       if (this.state.screen === 'tokenOut') this.tokenWatchNow();

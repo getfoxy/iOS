@@ -909,6 +909,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func handleClipboard(id: String, body: [String: Any]) {
+        // in front, nothing of Foxy's over the page, one at a time, quiet after an empty read (ClipboardAsk, review F6)
+        if let why = ClipboardAsk.refusal(active: UIApplication.shared.applicationState == .active,
+                                          nativeScreenUp: presenter?.presentedViewController != nil,
+                                          reading: clipboardReading, quietUntil: clipboardQuietUntil, now: Date()) {
+            print("[foxy] clipboard: not read, \(why)")
+            resolve(id: id, text: "", error: nil)
+            return
+        }
         readClipboard(id: id)
     }
 
@@ -1695,18 +1703,31 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// `hasStrings` is free — it does not prompt. The read itself does, on
     /// iOS 16 and later, and that alert is the system's: an app cannot opt out
     /// of it. Checking first at least means no prompt on an empty clipboard.
+    ///
+    /// Guarded (ClipboardAsk, review F6): only with Foxy in front and no native screen over the page, one read at a time, and
+    /// quiet for two seconds after an empty one, so a script cannot put Allow Paste up again and again.
+    ///
+    /// The read runs on the main queue, and on iOS 16 and later it returns only once the person has answered Allow Paste:
+    /// every other answer the bridge owes the page waits behind it meanwhile (DEVICE-TESTS §21f, a payment under the prompt).
     private func readClipboard(id: String) {
         guard UIPasteboard.general.hasStrings else {
             resolve(id: id, text: "", error: nil)
             return
         }
+        clipboardReading = true
         // iOS's "Allow Paste" takes focus from Foxy: that is not leaving it (WebHostController.resigningActive)
         Self.pastePromptUntil = Date().addingTimeInterval(30)
         // never a seed phrase: answered as a clipboard with nothing usable on it
         let text = SeedPasteboard.forPage(UIPasteboard.general.string ?? "", from: "clipboard")
         Self.pastePromptUntil = Date().addingTimeInterval(2)
+        clipboardReading = false
+        if text.isEmpty { clipboardQuietUntil = Date().addingTimeInterval(ClipboardAsk.quiet) }
         resolve(id: id, text: text, error: nil)
     }
+
+    /// A clipboard read under way, and until when an ask is answered "" without asking (ClipboardAsk). Main queue only.
+    private var clipboardReading = false
+    private var clipboardQuietUntil = Date.distantPast
 
     /// Until when a loss of focus is iOS's paste prompt, which Foxy asked for.
     /// Main thread only.

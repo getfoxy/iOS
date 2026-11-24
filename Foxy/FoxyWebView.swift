@@ -163,6 +163,14 @@ final class WebHostController: UIViewController {
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false))
 
+        // And no clipboard read of WebKit's own (navigator.clipboard, execCommand('paste')), and no phrase pasted into the
+        // page's fields, in any frame, before any of the page's own script runs: every PASTE reads through `clipboard`,
+        // past iOS's Allow Paste and the seed filter (PagePasteGuard.swift).
+        config.userContentController.addUserScript(WKUserScript(
+            source: PagePasteGuard.script(wordlist: BIP39.english),
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false))
+
         // No long-press callout or text-selection menu outside text fields.
         // Look Up, Translate and Search Web hand the selected text to system
         // services on the open network.

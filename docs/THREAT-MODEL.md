@@ -103,7 +103,7 @@ answer for a third of them.
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one |
-| `clipboard` | — | what it answers passes the seed-phrase filter first: a phrase reads as a clipboard with nothing on it |
+| `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (eleven or more list words or their four-letter prefixes, `SeedPhraseShape`), reads as a clipboard with nothing on it |
 | `copy` | expiry | a sensitive copy is device-only and expires after 120 s; an empty string copies nothing |
 | `biometric` | reasons | one of three fixed reasons; the page cannot write its own |
 | `seedStatus` | seed queue | reads whether a seed exists |
@@ -399,7 +399,15 @@ What bounds the bridge:
   AMOUNT) reads through `clipboard`, the phone's own read of the pasteboard,
   so iOS shows its "Allow Paste" prompt and the person's ALLOW is the consent.
   The read answers a clipboard holding a seed phrase as an empty one
-  (`SeedPasteboard.forPage`), and the page waits up to a minute for the answer.
+  (`SeedPasteboard.forPage`; loosely too, `SeedPhraseShape`: eleven or more
+  list words or their four-letter prefixes, in columns, under labels, mistyped
+  or interrupted), and the page waits up to a minute for the answer. One PASTE
+  is read at a time, and its answer is dropped if the screen changed under it.
+  WebKit's own ways into the clipboard are closed to the page by a script run
+  before any of the page's, in every frame (`PagePasteGuard`):
+  `navigator.clipboard.read`/`readText` refuse and cannot be put back,
+  `execCommand('paste')` does nothing, and a paste into one of the page's text
+  fields that looks like a phrase is stopped before the page hears of it.
   Foxy's near-invisible system paste control laid over the page's button, with
   its placement checks run in a content world of the bridge's own, was removed
   (the keeper, 2026-11-24): two red teams and a validation in WebKit found ways
@@ -1598,7 +1606,16 @@ Better to list these than to have them written up as discoveries.
     is gone (2026-11-24), so a paste is one tap and iOS's "Allow Paste"
     prompt, unless the person sets Paste from Other Apps to Allow in
     Settings > Foxy. A script in the page can still read the clipboard
-    through `clipboard`, but only past that prompt, and never a seed phrase.
+    through `clipboard`, only past that prompt, with Foxy in front, and never
+    anything that looks like a phrase. It can also read what the person pastes
+    by long-press Paste into one of the page's text fields: WebKit hands that
+    to the page with no prompt; a phrase is stopped there (`PagePasteGuard`),
+    anything else goes through, as a paste into any web page does. And a frame
+    the page makes and reaches into before WebKit injects its scripts
+    (about:blank) is not covered by that guard: a script there could call
+    `navigator.clipboard.readText()` inside a tap, and the person's tap on
+    WebKit's own Paste bubble would hand it the clipboard with no filter. The
+    page makes no such frame; a script that can is already in the page.
 16. **A PIN that is also the phone's passcode** unlocks more than Foxy: the
     PIN hash is in the web store and quick to try offline, and the passcode
     reads the seed item.
