@@ -33970,7 +33970,7 @@ class Component extends DCLogic {
           e.card = 'wrong-card';
           throw e;
         }
-        return (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => card);
+        return (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: key }) : Promise.resolve()).then(() => card);
       });
     });
   }
@@ -34855,7 +34855,8 @@ class Component extends DCLogic {
     this.fcAmount('cardSend');
   }
 
-  fcSendAsk(sats, unit, alt) {
+  // `pinFor`: the key of the card that asked for its PIN (TAP AGAIN): the PIN typed goes to that card alone (re-review N1, 2026-11-24)
+  fcSendAsk(sats, unit, alt, pinFor) {
     // the pad before any tap (`fcSendPinFirst`) says TAP CARD; asked by the card after a tap, it says TAP AGAIN
     const tapped = !!(this._fcTaps > 0) || this._fcSendTapped === true;
     this._fcSendTapped = false;
@@ -34863,7 +34864,7 @@ class Component extends DCLogic {
       title: 'CARD PIN',
       subtitle: 'To put ' + this.fcBoth(sats, unit) + ' on the card.',
       cta: tapped ? 'TAP AGAIN' : 'TAP CARD',
-    }, (pin) => this.fcSendRun(sats, pin, unit, alt));
+    }, (pin) => this.fcSendRun(sats, pin, unit, alt, undefined, pinFor));
   }
 
   /* Whether SEND > FOXY CARD from home asks the card's PIN before the card is asked for (the keeper's rule, 2026-11-21: every card needs its
@@ -34887,8 +34888,10 @@ class Component extends DCLogic {
    * dollars, what a bitcoin card is loaded with instead ({ sats, have }: the sats at this phone's price, and its bitcoin);
    * a dollar card typed in sats is refused as ever. */
   /* `fig`: { usd, sat }, where the send was not started in either balance (unit ''): the figure in each, and the currency is chosen
-   * once the card is read (`fcSendUnit`). */
-  fcSendRun(sats, pin, unit, alt, fig) {
+   * once the card is read (`fcSendUnit`). `pinFor`: the card the PIN was typed for, where a card asked for it (TAP AGAIN); another card
+   * held up is refused before anything is asked of it (`wrong-card`). With none (the PIN typed before any card was read, PIN-first), it
+   * goes to the card that answers: TODO(keeper), whether that stands is the keeper's decision, asked 2026-11-24. */
+  fcSendRun(sats, pin, unit, alt, fig, pinFor) {
     const W = this.fcW();
     if (!W) return;
     const made = null;
@@ -34902,6 +34905,12 @@ class Component extends DCLogic {
         return W.cardLook(link, { short: true }).then((card) => {
           // the card has been tapped for this send: a PIN asked after this says TAP AGAIN (`fcSendAsk`)
           this._fcSendTapped = true;
+          // a PIN typed for one card, and another held up: nothing is asked of it (re-review N1)
+          if (pin && pinFor && card.key !== pinFor) {
+            const wc = /** @type {any} */ (new Error('That is not the card that asked for its PIN. Nothing was asked of it.'));
+            wc.card = 'wrong-card';
+            throw wc;
+          }
           /* A new card, with no PIN and no owner, of software 1.22: the first phone that sends it money sets it up for its holder
            * (`fcSendSetUp`). The sheet ends calmly, nothing made, and the set-up's steps come up. */
           // (a new card of 1.21 takes no money with no owner: its holder sets it up on a Foxy of their own first)
@@ -34935,7 +34944,7 @@ class Component extends DCLogic {
             /* (its PIN typed before the read: the card's keys for the load are asked in this same tap, under it, `cardKeysAsk`, so that no
              * tap of its own is wanted for them after the confirmation, `fcXlKeys`; nothing moves before the confirmation all the same) */
             if (pin && card.info.pinSet && W.cardKeysAsk && W.cardLoadKeysKnown) {
-              return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin)), () => null).then(() => { throw xa; });
+              return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin, pinFor ? { only: pinFor } : { pinFirst: true })), () => null).then(() => { throw xa; });
             }
             throw xa;
           }
@@ -34948,6 +34957,7 @@ class Component extends DCLogic {
               q.card = 'choose-unit';
               q.sheetText = 'Choose a currency';
               q.pinSet = !!card.info.pinSet;
+              q.key = card.key;
               throw q;
             }
             unit = pick.unit;
@@ -34963,11 +34973,14 @@ class Component extends DCLogic {
             const x = /** @type {any} */ (new Error('The card wants its PIN first.'));
             x.card = 'pin-needed';
             x.sheetText = 'Enter the card\u2019s PIN';
+            // (the card that asks: its PIN, typed next, goes to it alone, `pinFor`)
+            x.key = card.key;
             throw x;
           }
           /* the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them (`cardKeysAsk`); and the
            * card let go: the mint makes its pieces with no card held, and they go on in a tap of their own (`fcSendLoad`) */
-          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
+          // (to the card the PIN was typed for, `pinFor`; PIN-first, the card that answers: TODO(keeper), see above)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, pinFor ? { only: pinFor } : { pinFirst: true }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
         });
       })
       .then((r) => {
@@ -34978,11 +34991,11 @@ class Component extends DCLogic {
           this.fcPickUnit({ question: 'SEND WHICH TO THE CARD?', foot: 'This card holds dollars and bitcoin. You are asked when both could pay.',
                             short: { usd: fig.usd > this.fcHave('usd') ? 'NOT ENOUGH' : '', sat: fig.sat > this.fcHave('sat') ? 'NOT ENOUGH' : '' },
                             why: 'This phone does not hold that much of it.' },
-                          (u) => { if (e.pinSet) this.fcSendAsk(fig[u], u, null); else this.fcSendRun(fig[u], '', u, null); });
+                          (u) => { if (e.pinSet) this.fcSendAsk(fig[u], u, null, e.key); else this.fcSendRun(fig[u], '', u, null); });
           return;
         }
         // (not started in a currency, and decided by the card: what is asked again is in the one decided)
-        if (e && e.card === 'pin-needed' && !pin && !made) { this.fcSendAsk(sats, unit || 'sat', alt); return; }
+        if (e && e.card === 'pin-needed' && !pin && !made) { this.fcSendAsk(sats, unit || 'sat', alt, e.key); return; }
         /* (WELCOME TO YOUR FOXY CARD first, the one way into any card's set-up, 26j-card-wheel.js `fcWelcomeSend`: its SET UP CARD is
          * the set-up for the holder, with what is being sent) */
         if (e && e.card === 'needs-set-up' && !made) {
@@ -35003,7 +35016,7 @@ class Component extends DCLogic {
           this.fcFailed(e, { again: () => ((e && e.card === 'wrong-pin') ? this.fcWriteAsk({}) : this.fcWriteRun(pin || '', {})) });
           return;
         }
-        this.fcFailed(e, { again: () => (pin ? this.fcSendAsk(sats, unit || 'sat', alt) : this.fcSendRun(sats, '', unit, alt, fig)) });
+        this.fcFailed(e, { again: () => (pin ? this.fcSendAsk(sats, unit || 'sat', alt, pinFor) : this.fcSendRun(sats, '', unit, alt, fig)) });
       });
   }
 
@@ -35374,7 +35387,7 @@ class Component extends DCLogic {
         e.card = 'wrong-card';
         throw e;
       }
-      return W.cardKeysAsk(link, c, pin);
+      return W.cardKeysAsk(link, c, pin, { only: card.key });
     }));
   }
 

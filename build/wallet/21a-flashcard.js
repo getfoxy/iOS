@@ -1822,12 +1822,14 @@
       var seen = null;
       return cardLook(link, how).then(function (got) { return cardOwnerFinish(link, how, got); }).then(function (card) {
         seen = card;
+        // the card the PIN was typed for, and no other: compared before anything is asked of it under the PIN (re-review N2, 2026-11-24)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         // a card that has a PIN is written with it, or by its owner's grant: said before any money is made for it
         // (every load wants the PIN given in its tap: the owner's grant opens none, so none is made for a write without it)
         if ((o.pin === undefined || o.pin === null || o.pin === '') && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         /* (the keys the load is locked to: from c on the holder's phone, and on any other asked of the card under the PIN in this tap,
          * `cardKeysAsk`) */
-        return FoxyWallet.cardKeysAsk(link, card, o.pin);
+        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined) });
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
         /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
@@ -1853,7 +1855,16 @@
     /* On the holder's phone the keys come from c alone: nothing is asked, and a c it does not trust now is `keys-needed` (CARD_KEYS_CHECK_WORDS).
      * Any other phone asks the card every time, in this tap: keys heard in an earlier tap (or said by a payment) are never what a load is
      * locked to. */
-    cardKeysAsk: function (link, card, pin) {
+    /* `opts.only`: the key of the card the PIN was typed for. A PIN is sent to `card` only where that is the card named (`wrong-card`
+     * otherwise, and `no-card` with none named: re-review N1, 2026-11-24, a PIN typed for one card sent to the next one read).
+     * `opts.pinFirst`: SEND > FOXY CARD's PIN typed before any card was read (the keeper's PIN-first rule, 2026-11-21), which goes to the
+     * card that answers. TODO(keeper): whether that stands is the keeper's decision (asked 2026-11-24); until then it is kept as it was. */
+    cardKeysAsk: function (link, card, pin, opts) {
+      var ko = opts || {};
+      if (pin !== undefined && pin !== null && pin !== '' && ko.pinFirst !== true) {
+        if (!(typeof ko.only === 'string' && ko.only)) return Promise.reject(cardPinUnbound({ pin: pin }));
+        if (card && card.key && card.key !== ko.only) return Promise.reject(cardError('wrong-card', 'That is not the card the PIN was typed for. Nothing was asked of it.'));
+      }
       if (!card || !card.key || !card.record || !card.info) return Promise.resolve(null);
       return cardSecretsLoad(card.key).then(function () {
         var date = card.record.refundKey ? cardDateFor(card) : 0;

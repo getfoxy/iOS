@@ -1679,8 +1679,8 @@
     return e;
   }
 
-  /* A card PIN goes to one card, named: `only` (the key of the card the PIN was typed for, held up again or not), or `card` (the
-   * card a drop-off is for). A PIN with neither is refused before the card is asked anything (`no-card`): the next card held up
+  /* A card PIN goes to one card, named: `only`, the key of the card the PIN was typed for, held up again or not (`cardPickup` names it
+   * as `card`, the card a drop-off is for, and turns that into `only` before it asks here). A PIN with no card named is refused before the card is asked anything (`no-card`): the next card held up
    * would otherwise be asked for it (red team 2026-11-22/23 CRD-C3, held in the wallet since 2026-11-24, not only by the page's
    * care). `anyCard: true` says the PIN is for whatever card is held up, and only a set-up of a blank card says it: the PIN is the
    * one being given to the card. Null when the call may go on. */
@@ -1690,7 +1690,6 @@
     if (!given(o.pin) && !given(o.newPin)) return null;
     if (o.anyCard === true) return null;
     if (typeof o.only === 'string' && o.only) return null;
-    if (o.card && (typeof o.card === 'string' || typeof o.card.key === 'string')) return null;
     return cardError('no-card', 'That PIN is for one card, and no card was named, so nothing was sent to the card. Start again from the card\u2019s screen.');
   }
 

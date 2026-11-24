@@ -474,6 +474,8 @@ check "audit: wallet (external audit)" 1 node tests/audit-wallet.js
 check "audit: card PIN over the lock (external audit)" 1 node tests/audit-card-pin.js
 # a rule written twice: every page call that sends a card PIN names its card (only, a flow's card, card:), and the wallet reads it
 check "every card PIN names its card" 1 node tests/pin-names-card.js
+# a PIN typed for one card never reaches another: SEND > FOXY CARD after TAP AGAIN, cardAdd, cardKeysAsk (re-review N1, N2)
+check "a card PIN reaches its card alone" 1 node tests/send-pin-card.js
 check "postfix: card flows (post-fix audit)" 1 node tests/postfix-card.js
 check "postfix: app races (post-fix audit)" 1 node tests/postfix-js.js
 check "on-chain old address" 1 node tests/onchain-old-address.js

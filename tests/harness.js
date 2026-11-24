@@ -35,6 +35,15 @@ function calledFromTest() {
 }
 function pinFromTests(W) {
   if (process.env.FOXY_PIN_STRICT === '1') return;
+  // cardKeysAsk(link, card, pin, opts) takes the card the PIN is for as `only`: a test's own call names the card it passes
+  if (typeof W.cardKeysAsk === 'function') {
+    const ka = W.cardKeysAsk;
+    W.cardKeysAsk = function (link, card, pin, opts) {
+      const args = Array.prototype.slice.call(arguments);
+      if (pin && !(opts && (opts.only || opts.pinFirst)) && card && card.key && calledFromTest()) args[3] = Object.assign({}, opts || {}, { only: card.key });
+      return ka.apply(this, args);
+    };
+  }
   for (const n of CARD_PIN_FNS) {
     const f = W[n];
     if (typeof f !== 'function') continue;

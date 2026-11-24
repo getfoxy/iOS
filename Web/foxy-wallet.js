@@ -16165,8 +16165,8 @@
     return e;
   }
 
-  /* A card PIN goes to one card, named: `only` (the key of the card the PIN was typed for, held up again or not), or `card` (the
-   * card a drop-off is for). A PIN with neither is refused before the card is asked anything (`no-card`): the next card held up
+  /* A card PIN goes to one card, named: `only`, the key of the card the PIN was typed for, held up again or not (`cardPickup` names it
+   * as `card`, the card a drop-off is for, and turns that into `only` before it asks here). A PIN with no card named is refused before the card is asked anything (`no-card`): the next card held up
    * would otherwise be asked for it (red team 2026-11-22/23 CRD-C3, held in the wallet since 2026-11-24, not only by the page's
    * care). `anyCard: true` says the PIN is for whatever card is held up, and only a set-up of a blank card says it: the PIN is the
    * one being given to the card. Null when the call may go on. */
@@ -16176,7 +16176,6 @@
     if (!given(o.pin) && !given(o.newPin)) return null;
     if (o.anyCard === true) return null;
     if (typeof o.only === 'string' && o.only) return null;
-    if (o.card && (typeof o.card === 'string' || typeof o.card.key === 'string')) return null;
     return cardError('no-card', 'That PIN is for one card, and no card was named, so nothing was sent to the card. Start again from the card\u2019s screen.');
   }
 
@@ -59599,12 +59598,14 @@
       var seen = null;
       return cardLook(link, how).then(function (got) { return cardOwnerFinish(link, how, got); }).then(function (card) {
         seen = card;
+        // the card the PIN was typed for, and no other: compared before anything is asked of it under the PIN (re-review N2, 2026-11-24)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         // a card that has a PIN is written with it, or by its owner's grant: said before any money is made for it
         // (every load wants the PIN given in its tap: the owner's grant opens none, so none is made for a write without it)
         if ((o.pin === undefined || o.pin === null || o.pin === '') && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         /* (the keys the load is locked to: from c on the holder's phone, and on any other asked of the card under the PIN in this tap,
          * `cardKeysAsk`) */
-        return FoxyWallet.cardKeysAsk(link, card, o.pin);
+        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined) });
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
         /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
@@ -59630,7 +59631,16 @@
     /* On the holder's phone the keys come from c alone: nothing is asked, and a c it does not trust now is `keys-needed` (CARD_KEYS_CHECK_WORDS).
      * Any other phone asks the card every time, in this tap: keys heard in an earlier tap (or said by a payment) are never what a load is
      * locked to. */
-    cardKeysAsk: function (link, card, pin) {
+    /* `opts.only`: the key of the card the PIN was typed for. A PIN is sent to `card` only where that is the card named (`wrong-card`
+     * otherwise, and `no-card` with none named: re-review N1, 2026-11-24, a PIN typed for one card sent to the next one read).
+     * `opts.pinFirst`: SEND > FOXY CARD's PIN typed before any card was read (the keeper's PIN-first rule, 2026-11-21), which goes to the
+     * card that answers. TODO(keeper): whether that stands is the keeper's decision (asked 2026-11-24); until then it is kept as it was. */
+    cardKeysAsk: function (link, card, pin, opts) {
+      var ko = opts || {};
+      if (pin !== undefined && pin !== null && pin !== '' && ko.pinFirst !== true) {
+        if (!(typeof ko.only === 'string' && ko.only)) return Promise.reject(cardPinUnbound({ pin: pin }));
+        if (card && card.key && card.key !== ko.only) return Promise.reject(cardError('wrong-card', 'That is not the card the PIN was typed for. Nothing was asked of it.'));
+      }
       if (!card || !card.key || !card.record || !card.info) return Promise.resolve(null);
       return cardSecretsLoad(card.key).then(function () {
         var date = card.record.refundKey ? cardDateFor(card) : 0;
@@ -61115,7 +61125,13 @@
       // (each unit on its own: `also` the other's)
       return Object.assign(cdByUnit(drops), { drops: drops.length });
     },
-    cardPickup: function (link, opts) { var unbound = cardPinUnbound(opts); return unbound ? Promise.reject(unbound) : cdPickup(link, opts); },
+    // (the drop-off's card, `card`, is the card its PIN is for: the one name this function takes for it, `cdPickup` holding the tap to it)
+    cardPickup: function (link, opts) {
+      var o = opts || {};
+      var key = typeof o.card === 'string' ? o.card : (o.card && typeof o.card.key === 'string') ? o.card.key : '';
+      var unbound = cardPinUnbound({ pin: o.pin, only: key || undefined, anyCard: o.anyCard });
+      return unbound ? Promise.reject(unbound) : cdPickup(link, opts);
+    },
     // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
     cardInboxRead: function (cardKey) { var s = cdInboxSeen[cardKey]; return !!(s && Object.keys(s.names).length); },
     _cardMail: function (body) { cdMail(body); },
@@ -62987,4 +63003,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '931c69543d4ab1d797a1ca5d8bbb7a2f35df35993a43f7863c41f964a78669bf';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5572fdbbfa25ef7b7bf5ca994b4ada71ae93dd89ab8278e13a2b8a6ec251acac';

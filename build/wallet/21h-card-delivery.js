@@ -27,7 +27,13 @@
       // (each unit on its own: `also` the other's)
       return Object.assign(cdByUnit(drops), { drops: drops.length });
     },
-    cardPickup: function (link, opts) { var unbound = cardPinUnbound(opts); return unbound ? Promise.reject(unbound) : cdPickup(link, opts); },
+    // (the drop-off's card, `card`, is the card its PIN is for: the one name this function takes for it, `cdPickup` holding the tap to it)
+    cardPickup: function (link, opts) {
+      var o = opts || {};
+      var key = typeof o.card === 'string' ? o.card : (o.card && typeof o.card.key === 'string') ? o.card.key : '';
+      var unbound = cardPinUnbound({ pin: o.pin, only: key || undefined, anyCard: o.anyCard });
+      return unbound ? Promise.reject(unbound) : cdPickup(link, opts);
+    },
     // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
     cardInboxRead: function (cardKey) { var s = cdInboxSeen[cardKey]; return !!(s && Object.keys(s.names).length); },
     _cardMail: function (body) { cdMail(body); },
