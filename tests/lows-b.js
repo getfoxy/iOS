@@ -419,7 +419,7 @@ async function main() {
   // ---- 18. FST-M4: one fee quote at a time -------------------------------------------------------------------------
   {
     let quotes = 0, release;
-    const a = Object.assign({ state: { nmInfo: { mint: 'https://other.test', sats: 500 } }, setState(o) { Object.assign(this.state, o); },
+    const a = Object.assign({ state: { screen: 'newMint', nmInfo: { mint: 'https://other.test', sats: 500 } }, setState(o) { Object.assign(this.state, o); },
       foxUp: () => true, foxEnd: () => {}, MELT_PATIENCE_MS: 1000, meltSays: () => {} }, appMethods(['nmQuote']));
     const had = global.window;
     global.window = { FoxyWallet: { reason: String, sweepQuote: () => { quotes++; return new Promise((r) => { release = r; }); } } };
