@@ -137,8 +137,62 @@ enum LogRedaction {
         return out
     }
 
+    /* The run above has been widened three times for one more separator (red team 2026-11-24, LOW 3): a phrase can be written
+     * in shapes no list of gaps foresees (`{"pos":1,"value":"abandon"}`, idx or num keys, `abandon=ability&able=…`). So a line is
+     * also judged by what it holds, not how it is joined: twelve or more listed words, among them at least twice as many
+     * different listed words as different other words, and the stretch from its first listed word to its last goes whole. A
+     * word is a run of letters and digits: digits alone count as nothing, a name with a number before or after it (`w0`, `pos12`)
+     * counts as its name, and any other mix (an id, hex) as a word of its own. An ordinary line, even of plain English, has far
+     * more different ordinary words, keys, ids and hex than that (none of the 50,000 lines of the two-phone tap logs is taken). */
+    private static let tokens = try? NSRegularExpression(pattern: "[A-Za-z0-9]+")
+    private static let placeholder = try? NSRegularExpression(pattern: "<recovery phrase, [0-9]+ words, not logged>")
+
+    /// `w0`, `pos12`, `3rd`: the name; anything else as it is.
+    private static func keyName(_ word: String) -> String {
+        let letters = word.filter { $0.isLetter }
+        let digits = word.filter { $0.isNumber }
+        if letters.isEmpty || digits.isEmpty { return word }
+        return word.hasPrefix(letters) || word.hasSuffix(letters) ? letters : word
+    }
+
+    static func redactDenseLine(_ original: String) -> String {
+        guard !wordSet.isEmpty, let tokens, let placeholder else { return original }
+        // the same rewrites as the run (each keeps the original's length), and a phrase already taken out is blanked, so its own
+        // words are not counted
+        var line = original.replacingOccurrences(of: "\\n", with: " \n").replacingOccurrences(of: "\\r", with: " \r")
+            .replacingOccurrences(of: "\\t", with: " \t").replacingOccurrences(of: "%20", with: "   ")
+        let blank = line as NSString
+        for m in placeholder.matches(in: line, range: NSRange(location: 0, length: blank.length)).reversed() {
+            line = (line as NSString).replacingCharacters(in: m.range, with: String(repeating: " ", count: m.range.length))
+        }
+        let ns = line as NSString
+        var listedCount = 0
+        var listed = Set<String>()
+        var other = Set<String>()
+        var first: NSRange?
+        var last: NSRange?
+        for m in tokens.matches(in: line, range: NSRange(location: 0, length: ns.length)) {
+            let word = ns.substring(with: m.range).lowercased()
+            if word.unicodeScalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) }) { continue }
+            if wordSet.contains(word) {
+                listedCount += 1
+                listed.insert(word)
+                if first == nil { first = m.range }
+                last = m.range
+            } else {
+                other.insert(keyName(word))
+            }
+        }
+        guard listedCount >= phraseLeast, listed.count >= 2 * other.count, let first, let last else { return original }
+        let span = NSRange(location: first.location, length: last.location + last.length - first.location)
+        guard let r = Range(span, in: original) else { return "<recovery phrase, \(listedCount) words, not logged>" }
+        var out = original
+        out.replaceSubrange(r, with: "<recovery phrase, \(listedCount) words, not logged>")
+        return out
+    }
+
     static func redact(_ line: String) -> String {
-        var out = redactPhrases(line)
+        var out = redactDenseLine(redactPhrases(line))
         for (pattern, what) in secrets {
             let full = NSRange(out.startIndex..., in: out)
             // back to front, so an earlier replacement cannot move a later range
