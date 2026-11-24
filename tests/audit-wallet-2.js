@@ -274,15 +274,27 @@ test('ANSWER', async () => {
   const got = [];
   for (const m of noAnswer) got.push(await T.keysFetchMissing(fails(err(m)), ['00aa']));
   for (const st of [408, 425, 429, 500, 502, 503]) got.push(await T.keysFetchMissing(fails(err('The mint answered ' + st + '.', { status: st })), ['00aa']));
+  // (a 4xx that is no mint's error: a proxy's or CDN's page in front of the mint, review round 3, R3-1)
+  for (const st of [400, 403, 404, 421]) got.push(await T.keysFetchMissing(fails(err('The mint answered ' + st + '.', { status: st, body: null })), ['00aa']));
+  got.push(await T.keysFetchMissing(fails(err('Forbidden', { status: 403, body: { error: 'Attention Required! | Cloudflare' } })), ['00aa']));
   ok(got.every((x) => x === 'unanswered'), 'ANSWER: a failed connection in any words, an answer too large, a cancel, 408/425/429/5xx: no answer, kept unchecked',
     JSON.stringify(got));
   const no = [];
-  for (const e of [err('Not found', { status: 404 }), err('Bad request', { status: 400, code: 12001 }),
+  for (const e of [err('Keyset unknown', { status: 400, code: 12001, body: { code: 12001, detail: 'Keyset is unknown' } }),
+    err('Not found', { status: 404, body: { detail: 'keyset not found' } }),
+    err('Keyset \'00aa\' is not a keyset of this mint'), err('Keyset \'02aa\' is a v3 keyset; this build of cashu-ts supports up to v2. Upgrade to use this keyset.'),
     err('Mint returned no keys for keyset \'00aa\''), err('Keyset verification failed for ID 00aa'), err('Mismatched keyset ids: meta=a, keys=b'),
     err('Keyset \'00aa\' not found'), err('keys this phone will not use', { foxyMintAnswered: true })]) no.push(await T.keysFetchMissing(fails(e), ['00aa']));
-  // and an answer that came with no keys for it
-  no.push(await T.keysFetchMissing({ keyChain: { getKeyset: () => null }, ensureOperableKeysets: () => Promise.resolve() }, ['00aa']));
-  ok(no.every((x) => x === 'no'), 'ANSWER: the mint\'s no only on an HTTP 4xx answer, keys refused as they came, or cashu-ts\'s own verdict on the keys sent', JSON.stringify(no));
+  ok(no.every((x) => x === 'no'), 'ANSWER: the mint\'s no only on a mint\'s own 4xx error, keys refused as they came, or cashu-ts\'s own verdict on the keys sent', JSON.stringify(no));
+  // a fetch that resolved with the keys still missing (cashu-ts threw them away on a key chain rebuilt meanwhile): asked once more,
+  // then no answer, never the mint's no (review round 3, R3-2)
+  let asks = 0;
+  const race = await T.keysFetchMissing({ keyChain: { getKeyset: () => null }, ensureOperableKeysets: () => { asks += 1; return Promise.resolve(); } }, ['00aa']);
+  let asks2 = 0, keys2 = false;
+  const raceThenHad = await T.keysFetchMissing({ keyChain: { getKeyset: () => (keys2 ? { hasKeys: true } : null) },
+    ensureOperableKeysets: () => { asks2 += 1; if (asks2 === 2) keys2 = true; return Promise.resolve(); } }, ['00aa']);
+  ok(race === 'unanswered' && asks === 2 && raceThenHad === 'had', 'ANSWER: keys missing after a fetch that resolved are asked once more, then kept as no answer',
+    JSON.stringify({ race, asks, raceThenHad }));
   const had = await T.keysFetchMissing({ keyChain: { getKeyset: () => ({ hasKeys: true }) }, ensureOperableKeysets: () => Promise.resolve() }, ['00aa']);
   ok(had === 'had', 'ANSWER: and keys that came are had', had);
 });

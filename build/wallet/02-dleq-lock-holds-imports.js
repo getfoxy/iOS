@@ -54,29 +54,42 @@
    * 'unanswered' (anything else); never rejects. Only 'no' may refuse a delivery; 'unanswered' keeps it unchecked. Only the keysets
    * of the wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
   var KEYS_MISSING_WAIT_MS = 20000;
-  /* The mint's no, and only on what shows it: an HTTP answer of 4xx other than 408, 425 and 429 (`e.status`, set by
-   * `nativeRequest` on every answer the mint gave), keys this phone refused as they came (`foxyMintAnswered`), or cashu-ts's own
-   * verdict on keys the mint sent (no keys for the id, keys that do not make the id, another unit or expiry, the id not listed
-   * after a reload that worked: cashu-ts's fixed words, never the phone's). Anything else, a failed connection in whatever
-   * language the phone speaks, an answer too large, a cancel, is no answer. Read the other way round (an English list of
-   * no-answers), "Could not connect to the server." was the mint's no, and a real payment was dropped (review of b31/rt2-wallet,
-   * round 2, R2-1). */
+  /* The mint's no, and only on what shows it: an HTTP 4xx other than 408, 425 and 429 whose body is a mint's own error (a numeric
+   * `code` or a string `detail`, as `nativeRequest` reads it into `e.body`): a 403, 404 or 421 page from a proxy or CDN in front
+   * of the mint (a challenge to a Tor exit) is no answer (review round 3, R3-1). Or keys this phone refused as they came
+   * (`foxyMintAnswered`), or cashu-ts's own verdict on what the mint sent (no keys for the id, keys that do not make the id,
+   * another unit or expiry, the id not the mint's after a reload that worked, a keyset of a version it cannot use: cashu-ts's
+   * fixed words, never the phone's). Anything else, a failed connection in whatever language the phone speaks, an answer too
+   * large, a cancel, is no answer. Read the other way round (an English list of no-answers), "Could not connect to the
+   * server." was the mint's no, and a real payment was dropped (review round 2, R2-1). */
   function keysMintSaidNo(e) {
     if (!e || typeof e !== 'object') return false;
     var status = Number(e.status) || 0;
-    if (status >= 400 && status < 500) return status !== 408 && status !== 425 && status !== 429;
+    if (status >= 400 && status < 500) {
+      if (status === 408 || status === 425 || status === 429) return false;
+      var body = e.body;
+      return !!body && typeof body === 'object' && (typeof body.code === 'number' || typeof body.detail === 'string');
+    }
     if (status) return false;
     if (e.foxyMintAnswered === true) return true;
     var why = typeof e.message === 'string' ? e.message : '';
     return /^Mint returned no keys for keyset '/.test(why) || /^Keyset verification failed for ID /.test(why)
-      || /^Mismatched keyset (ids|units|expiry)/.test(why) || /^Keyset '[^']*' not found$/.test(why);
+      || /^Mismatched keyset (ids|units|expiry)/.test(why) || /^Keyset '[^']*' not found$/.test(why)
+      || /^Keyset '[^']*' is not a keyset of this mint$/.test(why) || /^Keyset '[^']*' is a .*Upgrade to use this keyset\.$/.test(why);
   }
+  /* (resolved with the keys still missing is no verdict: cashu-ts throws the keys it fetched away when the key chain was rebuilt
+   * during the fetch, a reload of the same mint at the same moment. Asked once more, then no answer, never the mint's no; review
+   * round 3, R3-2) */
   function keysFetchMissing(w, ids) {
     if (!ids || !ids.length) return Promise.resolve('had');
     if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve('unanswered');
-    return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset')
-      .then(function () { return ids.every(function (id) { return !!keysetFor(w, id); }) ? 'had' : 'no'; },
-            function (e) { return keysMintSaidNo(e) ? 'no' : 'unanswered'; });
+    var hadAll = function () { return ids.every(function (id) { return !!keysetFor(w, id); }); };
+    var ask = function () { return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset'); };
+    var verdict = function (e) { return keysMintSaidNo(e) ? 'no' : 'unanswered'; };
+    return ask().then(function () {
+      if (hadAll()) return 'had';
+      return ask().then(function () { return hadAll() ? 'had' : 'unanswered'; }, verdict);
+    }, verdict);
   }
 
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
