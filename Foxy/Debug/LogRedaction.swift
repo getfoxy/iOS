@@ -90,11 +90,13 @@ enum LogRedaction {
 
     private static let letters = try? NSRegularExpression(pattern: "[A-Za-z]+")
 
-    static func redactPhrases(_ line: String) -> String {
-        guard !wordSet.isEmpty, let letters else { return line }
+    static func redactPhrases(_ original: String) -> String {
+        guard !wordSet.isEmpty, let letters else { return original }
+        // an escaped newline or tab (a JSON string, a printed one) is a gap, not the first letter of the next word
+        let line = original.replacingOccurrences(of: "\\n", with: " \n").replacingOccurrences(of: "\\t", with: " \t")
         let ns = line as NSString
         let found = letters.matches(in: line, range: NSRange(location: 0, length: ns.length))
-        let between = CharacterSet(charactersIn: " \t\n\r,.;:-()[]0123456789")
+        let between = CharacterSet(charactersIn: " \t\n\r,.;:-()[]{}0123456789\"'\\/_")
         // runs of listed words: [first match index, last match index]
         var runs: [(Int, Int)] = []
         var start: Int?
@@ -117,6 +119,7 @@ enum LogRedaction {
             }
         }
         if let st = start, found.count - st >= phraseLeast { runs.append((st, found.count - 1)) }
+        if runs.isEmpty { return original }
         var out = line
         for (a, b) in runs.reversed() {
             let lo = found[a].range.location

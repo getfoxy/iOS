@@ -123,6 +123,14 @@ final class NetDiaryTests: XCTestCase {
             XCTAssertTrue(kept.contains("<recovery phrase, \(count) words, not logged>"), kept)
             XCTAssertFalse(kept.contains(words[1]), kept)
         }
+        // a Swift-printed array and a JSON array of the words, and one with escaped newlines
+        let twelve = Array(words.prefix(12))
+        let printed = "[" + twelve.map { "\"\($0)\"" }.joined(separator: ", ") + "]"
+        for shaped in [printed, #"{"words":"# + printed + "}", twelve.joined(separator: "\\n"), twelve.map { "'\($0)'" }.joined(separator: " / ")] {
+            let kept = LogRedaction.redact("[foxy] \(shaped) ok")
+            XCTAssertTrue(kept.contains("<recovery phrase, 12 words, not logged>"), kept)
+            XCTAssertFalse(kept.contains(words[3]), kept)
+        }
         // eleven words, and a long sentence of ordinary words, are left alone
         let eleven = "[foxy] \(words.prefix(11).joined(separator: " ")) xyzzy"
         XCTAssertEqual(LogRedaction.redact(eleven), eleven)
