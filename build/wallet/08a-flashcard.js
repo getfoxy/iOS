@@ -3989,7 +3989,8 @@
         /* none given: a piece exactly as this phone itself put it on this card is checked by that (`cardLoadedHas`); any other is not named
          * in this tap */
         if (!x.raw) {
-          if (cardLoadedHas(card.key, p)) { proven += 1; own += 1; proved[String(p.slot)] = true; return; }
+          // (and only with its keyset's keys here, as the read before the tap holds it: external audit 2026-11-23)
+          if (cardLoadedHas(card.key, p) && keysOf(p)) { proven += 1; own += 1; proved[String(p.slot)] = true; return; }
           none += 1; (x.said ? unproved : unread).push(p); return;
         }
         // an answer in the shape of a proof that is no proof (all zeros) is a proof that fails, as a read says it

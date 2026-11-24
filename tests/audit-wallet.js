@@ -6,6 +6,7 @@
  *
  *   B3-H9  payments to the Ecash ID key itself (bare rows) do not hold the seed (`cidInboxWaiting`), and are kept a month at most
  *   CARD   a card's change counts as proved only where the piece's C is the mint's C_ unblinded by the card's r (`cardChangeProve`)
+ *   CARD   a piece given no proof at a payment is taken as this phone's own load only where its keyset's keys are here (as a read does)
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -109,6 +110,15 @@ test('CARD change C', async () => {
   ok(good.length === 1 && good[0].ok === true, 'CARD a piece whose C is the mint’s signature unblinded by its r is proved', JSON.stringify(good.map((x) => x.ok)));
   const made = await prove(G.multiply(99n).toHex(true));
   ok(made.length === 1 && made[0].ok === null, 'CARD one whose C the card (or a relay) made up is not, though its r rebuilds the output', JSON.stringify(made.map((x) => x.ok)));
+});
+
+/* ---- a piece with no proof, taken as this phone's own load, only with its keyset's keys here (08a, as the read before it) ---------- */
+test('CARD own load keys', () => {
+  const src = wallet('08a-flashcard.js');
+  const at = src.indexOf('        if (!x.raw) {\n');
+  const branch = at < 0 ? '' : src.slice(at, at + 400);
+  ok(/if \(cardLoadedHas\(card\.key, p\) && keysOf\(p\)\) \{ proven \+= 1; own \+= 1;/.test(branch),
+    'CARD a piece the card gave no proof for counts as this phone’s own load only where its keyset’s keys are here', branch.slice(0, 300));
 });
 
 (async () => {
