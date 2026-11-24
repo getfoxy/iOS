@@ -776,31 +776,52 @@ final class NostrInbox {
         }
     }
 
-    /// At most this many EVENT lines are handled in one second by one inbox (B3 audit): a hostile relay streaming wraps
-    /// cannot keep the main queue busy opening them. A page of 500 from each of four relays fits; the excess is dropped,
-    /// with one log line a second, and read again at the next open (its `since` is not moved by what was dropped).
+    /// At most this many EVENT lines are handled in one second from one relay (B3 audit): a hostile relay streaming wraps
+    /// cannot keep the main queue busy opening them, nor use up an honest relay's allowance. A page of 500 fits. A line
+    /// over the allowance is dropped, with one log line a second, and its REQ at that relay is marked cut from its
+    /// `since` (`cutBy`), so it is never counted as ended whole, its IDs are never heard, and it is asked again.
     var mostEventsPerSecond = 3_000
     /// The clock the cap reads, in seconds: a test's own where it needs one.
     var secondsNow: () -> TimeInterval = { Date().timeIntervalSince1970 }
-    private var eventSecond = 0
-    private var eventsThisSecond = 0
-    private var droppedThisSecond = 0
+    private var eventSecond: [Int: Int] = [:]
+    private var eventsThisSecond: [Int: Int] = [:]
+    private var droppedThisSecond: [Int: Int] = [:]
 
-    /// Whether this EVENT line is within the second's allowance; counts it.
-    private func withinEventAllowance() -> Bool {
+    /// Whether a line is an EVENT line: its first element, whatever whitespace comes before it.
+    static func isEventLine(_ text: String) -> Bool {
+        var it = text.utf8.makeIterator()
+        var seenOpen = false
+        var quoted: [UInt8] = []
+        while let c = it.next() {
+            if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { continue }
+            if !seenOpen { guard c == 0x5B else { return false }; seenOpen = true; continue }
+            quoted.append(c)
+            if quoted.count == 7 { return quoted == Array("\"EVENT\"".utf8) }
+        }
+        return false
+    }
+
+    /// Whether this EVENT line from `relay` is within the second's allowance; counts it. A line over it is dropped and
+    /// its REQ marked cut.
+    private func withinEventAllowance(_ text: String, relay: Int) -> Bool {
         let second = Int(secondsNow())
-        if second != eventSecond {
-            if droppedThisSecond > 0 { print("[foxy] \(label): \(droppedThisSecond) events over the per-second cap were dropped") }
-            eventSecond = second
-            eventsThisSecond = 0
-            droppedThisSecond = 0
+        if eventSecond[relay] != second {
+            if let n = droppedThisSecond[relay], n > 0 { print("[foxy] \(label): \(n) events over the per-second cap were dropped") }
+            eventSecond[relay] = second
+            eventsThisSecond[relay] = 0
+            droppedThisSecond[relay] = 0
         }
-        eventsThisSecond += 1
-        if eventsThisSecond > mostEventsPerSecond {
-            droppedThisSecond += 1
-            return false
+        eventsThisSecond[relay, default: 0] += 1
+        guard eventsThisSecond[relay, default: 0] > mostEventsPerSecond else { return true }
+        droppedThisSecond[relay, default: 0] += 1
+        if relay >= 0 {
+            // the REQ the line answered, or every REQ of this relay where that cannot be told: not read whole
+            let named = Self.eventSubscription(text).flatMap { sub in asks.firstIndex(where: { $0.subscription == sub }) }
+            for index in (named.map { [$0] } ?? Array(asks.indices)) {
+                cutBy[relay, default: [:]][index] = min(cutBy[relay]?[index] ?? Int.max, asks[index].since)
+            }
         }
-        return true
+        return false
     }
 
     /// One line from a relay. `["EVENT", <sub>, <event>]` is the only kind that
@@ -811,7 +832,7 @@ final class NostrInbox {
     func took(_ text: String, relay: Int = -1) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !closed else { return }
-        if text.hasPrefix("[\"EVENT\""), !withinEventAllowance() { return }
+        if Self.isEventLine(text), !withinEventAllowance(text, relay: relay) { return }
         if text.utf8.count > Self.largestPayment {
             /* Too large to read, but the relay's limit counted it: so does its page. One such wrap and the limit less one of
              * small ones read as a page not full, and the answer as whole (red team EID-S4). */

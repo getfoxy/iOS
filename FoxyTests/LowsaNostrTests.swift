@@ -151,10 +151,34 @@ final class LowsaNostrTests: XCTestCase {
         let sub = inbox.asks[0].subscription
         for k in 0..<200 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(k + 1, at: since + 10))]", relay: 0) }
         XCTAssertEqual(inbox.eventsBy[0], 50, "only the cap was handled in the second")
+        // whitespace before the first element does not get past the cap
+        for k in 0..<20 { inbox.took("[ \n\"EVENT\", \"\(sub)\",\(fake(500 + k, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0], 50)
         clock += 1
         for k in 0..<30 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(1_000 + k, at: since + 10))]", relay: 0) }
         XCTAssertEqual(inbox.eventsBy[0], 80, "the next second starts afresh")
         inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)   // other lines are never dropped
+    }
+
+    /// The allowance is each relay's own, and a REQ a relay's lines were dropped from is never heard: with two relays
+    /// wanted and one flooding, the honest relay's wraps are all read and the cut REQ is asked again (cut from `since`).
+    func testADroppedLineCutsItsREQAndTheHonestRelayIsStillRead() throws {
+        let since = 1_700_000_000
+        var heard: [Int] = []
+        let (inbox, _) = try idInbox(pages: 2, since: since, wanted: 2, heard: { heard.append($0) }, answer: { _ in })
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 20
+        inbox.secondsNow = { 1_800_000_000.5 }
+        let sub0 = inbox.asks[0].subscription
+        let sub1 = inbox.asks[1].subscription
+        for k in 0..<60 { inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(k + 1, at: since + 100 - k))]", relay: 0) }
+        for k in 0..<15 { inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(10_000 + k, at: since + 100 - k))]", relay: 1) }
+        XCTAssertEqual(inbox.eventsBy[0], 20)
+        XCTAssertEqual(inbox.eventsBy[1], 15, "the honest relay is not starved by the flooding one")
+        for relay in 0...1 { for sub in [sub0, sub1] { inbox.took("[\"EOSE\",\"\(sub)\"]", relay: relay) } }
+        drain()
+        XCTAssertFalse(heard.contains(0), "a REQ a relay's lines were dropped from is not heard")
+        XCTAssertEqual(inbox.cutOldest[0], since, "it is asked again from its start")
     }
 
     // MARK: EID-S3: two relays, each to the end
