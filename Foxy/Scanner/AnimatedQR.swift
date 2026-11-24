@@ -137,7 +137,8 @@ final class AnimatedQRReader {
     /// A frame that does not read: a misread one should not cost the frames
     /// already in hand. Rejected only when there are none.
     private func skip() -> Step {
-        seqLength == 0 ? .rejected : .progress(progress)
+        if let finished { return .done(finished) }
+        return seqLength == 0 ? .rejected : .progress(progress)
     }
 
     /// Peel one part: take out the fragments already known, keep what is left.

@@ -92,6 +92,13 @@ final class AnimatedQRTests: XCTestCase {
         }
     }
 
+    func testAMisreadFrameAfterTheCodeIsDoneStillReadsAsDone() {
+        guard let c = cases.first(where: { $0.seqLength > 1 }) else { return XCTFail("no long case") }
+        let reader = AnimatedQRReader()
+        XCTAssertEqual(read(c.frames, Array(c.frames.indices), reader: reader)?.0, c.token)
+        if case .done(let again) = reader.receive("ur:bytes/1-9/lpadaxcfaxiacyvwolrtlaxkvtsrckrlcm") { XCTAssertEqual(again, c.token) } else { XCTFail("not done") }
+    }
+
     func testAMisreadFrameIsSkippedWithoutLosingTheOthers() {
         guard let c = cases.first(where: { $0.seqLength > 10 }) else { return XCTFail("no long case") }
         let reader = AnimatedQRReader()
