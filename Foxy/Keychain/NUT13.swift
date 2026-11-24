@@ -1131,6 +1131,33 @@ enum CardOwner {
         return rate == 0 || (rateLowest...rateHighest).contains(rate)
     }
 
+    /// The owner key a claim (SET_OWNER P1 = 0) gives the card: the first 65 bytes of its data (04, X, Y), before the clock's anchor
+    /// (80 bytes) and the check of the owner's c (16) where it carries them. Nil for a command of any other shape.
+    static func claimOwner(_ c: [UInt8]) -> [UInt8]? {
+        guard c.count >= 5, c[1] == 0x43, c[2] == 0x00 else { return nil }
+        let length = Int(c[4])
+        guard [65, 81, 145, 161].contains(length), c.count >= 5 + length, c[5] == 0x04 else { return nil }
+        return Array(c[5..<70])
+    }
+
+    /// Whether a claim answered 9000 gave the card this phone's owner key for it (`ours`: the key this phone derived for that card,
+    /// cardOwnerKey's answer, noted by the bridge). A claim for any other key made the card somebody else's: it is not noted as set
+    /// up on this phone, and nothing is pegged for it (external audit 2026-11-23, B3-H7).
+    static func claimIsOurs(_ c: [UInt8], ours: [UInt8]?) -> Bool {
+        guard let ours, ours.count == 65, let given = claimOwner(c) else { return false }
+        return given == ours
+    }
+
+    /// The owner key in cardOwnerKey's answer ({"pub": 130 hex, from 04}), or nil.
+    static func ownerKeyAnswered(_ text: String?) -> [UInt8]? {
+        guard let data = text?.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hex = json["pub"] as? String, hex.utf8.count == 130, let pub = try? NUT13.bytes(hex: hex), pub.count == 65, pub[0] == 0x04 else { return nil }
+        return pub
+    }
+
+    /// The most owner keys the bridge keeps noted (`FoxyBridge.cardOwnerKeys`), the newest kept.
+    static let mostOwnerKeysNoted = 16
+
     /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only
     /// in a tap where the card said it had no owner and its key was never seen take one here (the tap that sets it up), and only where
     /// nothing is pegged for that key yet. Any other device that answers 9000 to it moves nothing: an answer nothing proves never

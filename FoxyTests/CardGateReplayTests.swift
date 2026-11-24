@@ -31,6 +31,11 @@ final class CardGateReplayTests: XCTestCase {
                     for one in CardOwner.split(approval) {
                         if one.keep { CardMoves.keep(one) } else { bridge.cardApprovals.append((one, nil)) }
                     }
+                // this phone's owner key for a card, as cardOwnerKey answered it (B3-H7: a claim is noted and pegged only for it)
+                case "ownerKey":
+                    let card = try XCTUnwrap(CardGate.bytes(hex: step["card"] as? String ?? ""))
+                    let pub = try XCTUnwrap(CardGate.bytes(hex: step["pub"] as? String ?? ""))
+                    bridge.noteOwnerKey(card: [UInt8](card), [UInt8](pub))
                 case "begin": bridge.cardSessionBegan()
                 case "again": bridge.cardSeen = CardOwner.Seen()
                 case "end": bridge.cardSessionEnded()

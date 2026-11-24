@@ -945,8 +945,54 @@ final class CardApprovalTests: XCTestCase {
         info[6] = 15
         bridge.cardSaw(Data([0xB0, 0x01, 0x03, 0x00, 0x00]), Data(info + [0x90, 0x00]))
     }
-    private func sawOwnerTaken(_ bridge: FoxyBridge) {
-        bridge.cardSaw(Data([0xB0, 0x43, 0x00, 0x00, 0x41] + [0x04] + [UInt8](repeating: 0x55, count: 64)), Data([0x90, 0x00]))
+    /// The claim, answered 9000: the owner key this phone derived for the card held (noted as cardOwnerKey notes it), unless `ours`
+    /// is false, when it is a key this phone never derived for that card (B3-H7).
+    private func sawOwnerTaken(_ bridge: FoxyBridge, ours: Bool = true) {
+        let pub = [UInt8]([0x04]) + [UInt8](repeating: 0x55, count: 64)
+        if ours, let card = bridge.cardSeen.key { bridge.noteOwnerKey(card: card, pub) }
+        bridge.cardSaw(Data([0xB0, 0x43, 0x00, 0x00, 0x41] + pub), Data([0x90, 0x00]))
+    }
+
+    /// B3-H7 (external audit 2026-11-23): a claim that gave the card an owner key this phone did not derive for it made the card
+    /// somebody else's. It is not noted as set up here, nothing is pegged for it, and it is no longer taken as one being set up.
+    func testB3H7_aClaimForAnotherOwnerKeyIsNotNotedOrPegged() throws {
+        try withKeychain { _ in
+            let bridge = FoxyBridge()
+            let card = [UInt8]((try? NUT13.bytes(hex: "03" + String(repeating: "5d", count: 32))) ?? [])
+            // this phone derived its own owner key for the card, and the claim gave another
+            bridge.noteOwnerKey(card: card, [0x04] + [UInt8](repeating: 0x66, count: 64))
+            bridge.cardSessionBegan()
+            sawKey(bridge, card)
+            sawUnowned(bridge)
+            bridge.cardSeen.proved = true
+            bridge.cardSeen.heldPegs = [0, 0, 0, 0, 0, 0, 0x4E, 0x20, 0, 0, 0x13, 0x88, 7, 0, 0, 0x03, 0xE8, 1]
+            sawOwnerTaken(bridge, ours: false)
+            XCTAssertFalse(bridge.cardSeen.unowned, "the card has an owner now, whoever it is")
+            XCTAssertNil(bridge.cardSeen.heldPegs)
+            bridge.cardSessionEnded()
+            XCTAssertFalse(CardsSetUp.has(card), "a card claimed for another key is not noted as set up here")
+            XCTAssertFalse(CardPegs.kept().contains { $0.card == card }, "and nothing is pegged for it")
+            // a claim with no owner key derived for the card at all: the same
+            let none = [UInt8]((try? NUT13.bytes(hex: "02" + String(repeating: "5e", count: 32))) ?? [])
+            bridge.cardSessionBegan()
+            sawKey(bridge, none)
+            sawUnowned(bridge)
+            sawOwnerTaken(bridge, ours: false)
+            bridge.cardSessionEnded()
+            XCTAssertFalse(CardsSetUp.has(none))
+            // this phone's own key: noted, and its numbers pegged
+            bridge.cardSessionBegan()
+            sawKey(bridge, card)
+            sawUnowned(bridge)
+            bridge.cardSeen.proved = true
+            bridge.cardSeen.heldPegs = [0, 0, 0, 0, 0, 0, 0x4E, 0x20, 0, 0, 0x13, 0x88, 7, 0, 0, 0x03, 0xE8, 1]
+            sawOwnerTaken(bridge)
+            bridge.cardSessionEnded()
+            XCTAssertTrue(CardsSetUp.has(card))
+            XCTAssertEqual(CardPegs.kept().first { $0.card == card }?.rate, 1_000)
+            _ = CardPegs.drop(card: card)
+            _ = CardsSetUp.drop(card)
+        }
     }
 
     /// "No owner" signs nothing unasked, from any card (1a7de815, b19/cardapp, red team 2026-11-19): a phone restored from the words

@@ -127,6 +127,61 @@ final class CardClaimPegTests: XCTestCase {
         }
     }
 
+    /// A claim (SET_OWNER P1 = 0) as the page sends it: the owner key (65 bytes), an anchor (80 bytes) where given, the check (16).
+    private func claim(_ owner: [UInt8], anchor: Bool = false, p1: UInt8 = 0) -> [UInt8] {
+        let data = owner + (anchor ? [UInt8](repeating: 0x0A, count: 80) : []) + [UInt8](repeating: 0xC0, count: 16)
+        return [0xB0, 0x43, p1, 0x00, UInt8(data.count)] + data
+    }
+
+    /// B3-H7: a claim is this phone's only when the owner key it gave the card is the one this phone derives for that card key
+    /// (cardOwnerKey's answer, noted by the bridge). A claim for any other key is somebody else's: the card is not noted as set up
+    /// here, and nothing is pegged for it.
+    func testB3H7_aClaimIsThisPhonesOnlyForItsOwnOwnerKey() throws {
+        let card = try cardKey()
+        let seed = try NUT13.seed(mnemonic: "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about")
+        let ours = try CardOwner.publicKey(seed: seed, cardKey: card)
+        let another = try NUT13.seed(mnemonic: "legal winner thank year wave sausage worth useful legal winner thank yellow")
+        let other = try CardOwner.publicKey(seed: another, cardKey: card)
+        XCTAssertEqual(CardOwner.claimOwner(claim(ours)), ours)
+        XCTAssertTrue(CardOwner.claimIsOurs(claim(ours), ours: ours))
+        XCTAssertTrue(CardOwner.claimIsOurs(claim(ours, anchor: true), ours: ours), "with the clock's anchor")
+        XCTAssertTrue(CardOwner.claimIsOurs([0xB0, 0x43, 0, 0, 65] + ours, ours: ours), "the key alone, 65 bytes")
+        XCTAssertFalse(CardOwner.claimIsOurs(claim(other), ours: ours), "another phone's owner key")
+        XCTAssertFalse(CardOwner.claimIsOurs(claim([0x04] + [UInt8](repeating: 0x55, count: 64)), ours: ours), "a key the page made up")
+        XCTAssertFalse(CardOwner.claimIsOurs(claim(ours), ours: nil), "no owner key derived for that card on this phone")
+        XCTAssertFalse(CardOwner.claimIsOurs(claim(ours, p1: 1), ours: ours), "SET_OWNER P1 = 1 is the c's seal, not the claim")
+        XCTAssertFalse(CardOwner.claimIsOurs(Array(claim(ours).prefix(60)), ours: ours), "cut short")
+        XCTAssertFalse(CardOwner.claimIsOurs([0xB0, 0x43, 0, 0], ours: ours), "the claim with no data")
+        // the bridge's note of cardOwnerKey's answer: its 65-byte key, and nothing for any other answer
+        XCTAssertEqual(CardOwner.ownerKeyAnswered("{\"pub\":\"\(NUT13.hex(ours))\"}"), ours)
+        XCTAssertNil(CardOwner.ownerKeyAnswered(nil))
+        XCTAssertNil(CardOwner.ownerKeyAnswered("{\"pub\":\"04\"}"))
+        XCTAssertNil(CardOwner.ownerKeyAnswered("{\"pub\":\"\(NUT13.hex(card))\"}"), "a compressed key is no owner key")
+    }
+
+    /// B3-H7: the bridge notes the owner key it derived for each card (cardOwnerKey), and at the claim notes the card as set up and
+    /// pegs its numbers only where the claim gave the card that key.
+    func testB3H7_theBridgeKeepsAndPegsOnlyAClaimForItsOwnKey() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)
+        guard let claimAt = src.range(of: "        case 0x43 where c[2] == 0x00:"), let next = src[claimAt.upperBound...].range(of: "\n        case ") else {
+            return XCTFail("no claim branch")
+        }
+        let branch = String(src[claimAt.lowerBound..<next.lowerBound])
+        guard let ours = branch.range(of: "CardOwner.claimIsOurs(c, ours: cardOwnerKeys[key])"), let kept = branch.range(of: "CardsSetUp.keep(key)"),
+              let pegged = branch.range(of: "CardOwner.pegsAtClaim(") else {
+            return XCTFail("the claim branch checks the owner key, then keeps and pegs")
+        }
+        XCTAssertLessThan(ours.lowerBound, kept.lowerBound, "the owner key is checked before the card is noted as set up")
+        XCTAssertLessThan(ours.lowerBound, pegged.lowerBound, "and before anything is pegged")
+        XCTAssertTrue(branch.contains("cardSeen = CardOwner.seenAfterClaim(cardSeen)"), "a claim for any key leaves the card owned")
+        guard let ask = src.range(of: "    func handleCardOwnerKey("), let end = src[ask.upperBound...].range(of: "\n    }\n") else {
+            return XCTFail("no handleCardOwnerKey")
+        }
+        let handler = String(src[ask.lowerBound..<end.upperBound])
+        XCTAssertTrue(handler.contains("CardOwner.ownerKeyAnswered(reply.text)") && handler.contains("self.noteOwnerKey(card: key, pub)"),
+                      "the owner key derived is noted before the page hears it")
+    }
+
     /// The bridge holds the 0x33 figures and pegs them only at the claim, and checks AUTH itself.
     func testTheBridgePegsAtTheClaimNotAtTheSetLimitPin() throws {
         let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)

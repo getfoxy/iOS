@@ -1475,6 +1475,18 @@ function cardGate() {
   g.seen = fresh();
   // the card keys proved by AUTH in this run, with when (FoxyBridge.cardProvedAt; CardOwner.provedKeep, 30 minutes)
   g.provedAt = {};
+  /* this phone's owner key for each card it was asked for (cardOwnerKey's answer, FoxyBridge.cardOwnerKeys, the newest 16): a claim is
+   * noted and pegged only where it gave the card that key (CardOwner.claimIsOurs, external audit 2026-11-23 B3-H7) */
+  g.ownerKeys = {};
+  g.ownerKey = (card, pub) => {
+    card = String(card).toLowerCase(); pub = String(pub).toLowerCase();
+    g.trace.push({ step: 'ownerKey', card, pub });
+    delete g.ownerKeys[card]; g.ownerKeys[card] = pub;
+    const all = Object.keys(g.ownerKeys);
+    if (all.length > 16) delete g.ownerKeys[all[0]];
+  };
+  // the owner key a claim (SET_OWNER P1 = 0) gives the card: its data's first 65 bytes, from 04 (CardOwner.claimOwner)
+  const claimOwner = (c) => (c.length >= 5 && c[2] === 0 && [65, 81, 145, 161].includes(c[4]) && c.length >= 5 + c[4] && c[5] === 4 ? hex(c.slice(5, 70)) : null);
   /* a limit's rate (17 or 18 bytes, at 13; a shorter limit carries none): within half and twice the rate the card holds as this tap knows
    * it (`seen.rate`: the one it said to its owner's grant, or one signed after it; CardOwner.rateKept), and a price (100,000,000 / rate)
    * within 10% of the price the keeper last agreed to for the card, the card's own included, up or down: rate x 11 >= agreed x 10 and
@@ -1671,11 +1683,14 @@ function cardGate() {
         if (schnorrVerify(g.seen.key, digest, hex(body.slice(16, 80)))) { g.seen.proved = true; g.provedAt[g.seen.key] = Date.now(); }
       }
     } else if (c[1] === 0x43) {
-      if (g.seen.key) keepSetUp(g.seen.key);
-      /* the claim (P1 = 0): the holder's numbers held from this tap's SET_LIMIT_PIN pegged now, only for a card that proved its key, in
-       * this tap or by AUTH within 30 minutes (CardOwner.pegsAtClaim, red team 2026-11-23 H3); then it is no longer one being set up */
+      /* the claim (P1 = 0; never the c's seal, P1 = 1, NFC-M5), and only one that gave the card this phone's own owner key for it (B3-H7):
+       * the card's key kept as set up here, and the holder's numbers held from this tap's SET_LIMIT_PIN pegged now, only for a card that
+       * proved its key, in this tap or by AUTH within 30 minutes (CardOwner.pegsAtClaim, red team 2026-11-23 H3); then, whoever's key it
+       * took, it is no longer one being set up */
       if (c[2] === 0) {
-        const key = g.seen.key, v = g.seen.heldPegs;
+        const ours = !!(g.seen.key && g.ownerKeys[g.seen.key] && claimOwner(c) === g.ownerKeys[g.seen.key]);
+        if (ours) keepSetUp(g.seen.key);
+        const key = ours ? g.seen.key : null, v = g.seen.heldPegs;
         const proved = g.seen.proved || (key && g.provedAt[key] > 0 && Date.now() - g.provedAt[key] < 30 * 60 * 1000);
         // (only numbers the keeper can set here: each figure 0 to MOST_FIGURE, a rate 0 or RATE_LOWEST to RATE_HIGHEST, CardOwner.numbersSettable, B3-H7)
         const settable = Object.values(figuresOf(v || [])).every((n) => n <= MOST_FIGURE)
@@ -2223,7 +2238,10 @@ function nativePhone(opts) {
       if (!/^0[23][0-9a-f]{64}$/.test(key)) return no(SAYS.bad);
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('cardOwnerKey', 'read')) return no(SAYS.unreadable);
-      return ok({ pub: p256Public(cardOwnerScalar(seedNow(), key)) });
+      const pub = p256Public(cardOwnerScalar(seedNow(), key));
+      // noted for the card before the page hears it: a claim is this phone's only where it gives the card this key (B3-H7)
+      if (phone.gate && typeof phone.gate.ownerKey === 'function') phone.gate.ownerKey(key, pub);
+      return ok({ pub });
     },
     /* handleCardOwnerSign, SeedActions.cardOwnerSign: a signature (ECDSA, SHA-256,
      * DER) over "CashuCard/" + label || nonce (16) || value, for one of six fixed
