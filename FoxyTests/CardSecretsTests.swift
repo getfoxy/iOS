@@ -19,6 +19,8 @@ final class CardSecretsTests: XCTestCase {
         var items: [String: Data] = [:]
         /// When each item was made, as the keychain's own kSecAttrCreationDate; none for an item whose age is not known.
         var created: [String: Date] = [:]
+        /// When each was last changed, as kSecAttrModificationDate; none for an item whose change is not known.
+        var modified: [String: Date] = [:]
         var stuck = false
         func calls() -> SeedStore.Calls {
             func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
@@ -56,6 +58,7 @@ final class CardSecretsTests: XCTestCase {
                         out?.pointee = self.items.keys.map { k -> [String: Any] in
                             var a: [String: Any] = [kSecAttrAccount as String: k]
                             if let d = self.created[k] { a[kSecAttrCreationDate as String] = d }
+                            if let d = self.modified[k] { a[kSecAttrModificationDate as String] = d }
                             return a
                         } as CFArray
                         return errSecSuccess
@@ -316,7 +319,7 @@ final class CardSecretsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         try withKeychain { keychain in
             let firstRan = Date(timeIntervalSince1970: 1_800_000_000)
-            keychain.items["till.nostr.old"] = Data("x".utf8); keychain.created["till.nostr.old"] = firstRan.addingTimeInterval(-86_400)
+            keychain.items["till.nostr.old"] = Data("x".utf8); keychain.created["till.nostr.old"] = firstRan.addingTimeInterval(-86_400); keychain.modified["till.nostr.old"] = firstRan.addingTimeInterval(-86_400)
             keychain.items[CardSecrets.account(card)] = Data("x".utf8); keychain.created[CardSecrets.account(card)] = firstRan.addingTimeInterval(-86_400)
             XCTAssertNil(SeedStore.retrySweepIfPending(in: folder), "no note: nothing owed")
             keychain.stuck = true
@@ -339,5 +342,28 @@ final class CardSecretsTests: XCTestCase {
         let host = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
         XCTAssertTrue(host.contains("if !gone.swept { SeedStore.noteSweepPending(in: support, since: firstRan) }"), "the first launch notes a sweep owed")
         XCTAssertTrue(host.contains("if check == .marked { SeedStore.retrySweepIfPending(in: support) }"), "a later launch tries it again")
+    }
+
+    /// External audit 2026-11-23, B3-H1: a sweep tried again at a later launch never deletes a seed item or the held mark,
+    /// whatever their age (an old seed that survived the first launch may be the wallet's seed now), and an old item changed
+    /// since the installation first ran (a seed or a list updated in place keeps its creation date) is this installation's.
+    func testASweepTriedAgainNeverTakesASeedOrAnItemChangedSince() {
+        withKeychain { keychain in
+            let firstRan = Date(timeIntervalSince1970: 1_800_000_000)
+            let old = firstRan.addingTimeInterval(-86_400), since = firstRan.addingTimeInterval(60)
+            for k in [SeedStore.mnemonicKey, SeedStore.protectedKey, SeedStore.heldKey, "till.nostr.old", "foxy.card.pegs", "till.nostr.same"] {
+                keychain.items[k] = Data("x".utf8); keychain.created[k] = old; keychain.modified[k] = old
+            }
+            keychain.modified[SeedStore.mnemonicKey] = since   // words restored over it, in place
+            keychain.modified["foxy.card.pegs"] = since        // a list this installation saved over
+            keychain.modified["till.nostr.same"] = nil         // a change of no known date
+            XCTAssertTrue(SeedStore.forgetInstallation(named: [], createdBefore: firstRan).swept)
+            XCTAssertEqual(keychain.items.keys.sorted(),
+                           [SeedStore.mnemonicKey, SeedStore.protectedKey, SeedStore.heldKey, "foxy.card.pegs", "till.nostr.same"].sorted(),
+                           "only the old leftover that nobody changed since goes")
+            // the first launch's sweep (no date) still takes every item but a card's secret, seeds included
+            XCTAssertTrue(SeedStore.forgetInstallation(named: []).swept)
+            XCTAssertTrue(keychain.items.isEmpty)
+        }
     }
 }

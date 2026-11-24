@@ -219,8 +219,14 @@ enum SeedStore {
         for item in items where !keptOnReinstall(item.account) {
             /* A sweep tried again at a later launch (`retrySweepIfPending`) takes only what was there before this
              * installation first ran: what this one made since (its own seed) is never touched, and an item whose age
-             * is not known stays. */
-            if let before = createdBefore { guard let made = item.created, made < before else { continue } }
+             * is not known stays. Never a seed item or the held mark, whatever their age: an old seed that survived the
+             * first launch's named deletes may be the wallet's seed by now, and words restored over it are updated in
+             * place, keeping its creation date. And an old item changed since (a list saved over in place) is this
+             * installation's too: both dates must be before it first ran (external audit 2026-11-23, B3-H1). */
+            if let before = createdBefore {
+                if isSeedItem(item.account) || item.account == heldKey { continue }
+                guard let made = item.created, made < before, let changed = item.modified, changed < before else { continue }
+            }
             let status = calls.delete(query(item.account) as CFDictionary)
             if status != errSecSuccess && status != errSecItemNotFound { swept = false }
         }
@@ -234,9 +240,9 @@ enum SeedStore {
     /// The name of every item of the app's service; nil when the keychain would not answer.
     static func accountNames() -> [String]? { accountItems()?.map { $0.account } }
 
-    /// Every item of the app's service, by name and when it was made, its attributes alone (no value, so nothing asks
-    /// for Face ID); nil when the keychain would not answer.
-    static func accountItems() -> [(account: String, created: Date?)]? {
+    /// Every item of the app's service, by name and when it was made and last changed, its attributes alone (no value, so
+    /// nothing asks for Face ID); nil when the keychain would not answer.
+    static func accountItems() -> [(account: String, created: Date?, modified: Date?)]? {
         let quiet = LAContext()
         quiet.interactionNotAllowed = true
         let find: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service,
@@ -246,7 +252,9 @@ enum SeedStore {
         switch calls.copy(find as CFDictionary, &out) {
         case errSecSuccess:
             return ((out as? [[String: Any]]) ?? []).compactMap { a in
-                (a[kSecAttrAccount as String] as? String).map { ($0, a[kSecAttrCreationDate as String] as? Date) }
+                (a[kSecAttrAccount as String] as? String).map {
+                    ($0, a[kSecAttrCreationDate as String] as? Date, a[kSecAttrModificationDate as String] as? Date)
+                }
             }
         case errSecItemNotFound: return []
         default: return nil
