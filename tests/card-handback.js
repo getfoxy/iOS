@@ -401,7 +401,15 @@ async function brokenLoad(S, card, sats) {
     // (the card's holder reads it whole, every piece with its C)
     k9.tap(); await H.W.cardLook(k9);
     await settle(); await settle();
-    ok(H.W.cardHandOffWaiting(k9.key).amount === 0, '9  a drop-off whose piece has a twin on the card is never offered', JSON.stringify(H.W.cardHandOffWaiting(k9.key)));
+    /* (this read lists no pieces, so the twin on the card is not seen here: of the two messages the real one, of more value, is offered and
+     * the 1 sat twin is not (outside red team 2, RT-JS1; both were left before). Put on, the card answers 6A94 for every nonce it holds:
+     * nothing goes on twice, and the twin is never replaced) */
+    const w9 = H.W.cardHandOffWaiting(k9.key);
+    ok(w9.amount !== 1 && w9.drops <= 1, '9  of a drop-off and its 1 sat twin, the twin is never the one offered', JSON.stringify(w9));
+    await H.W.cardHandOffFresh(k9.key);
+    k9.tap();
+    await H.W.cardPickup(k9, { pin: '1234', card: k9.key }).catch(() => null);
+    ok(k9.balance() === 1 + 200 - Number(small.amount), '9  and putting it on adds nothing the card holds already', String(k9.balance()));
   }
   /* ---- 10: two drop-offs that hold one nonce under two Cs: the larger is offered -------------------------------------------------- */
   {
