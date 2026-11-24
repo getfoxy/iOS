@@ -23,27 +23,52 @@ const ROOT = path.join(__dirname, '..');
 let failed = 0;
 const ok = (good, what, said) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) { failed += 1; if (said) console.log('     ' + String(said).split('\n').join('\n     ')); } };
 
-const MONEY = /^(send|receive|swap|meltProofs\w*|mintProofs\w*)$/;
+/* cashu-ts's wallet calls that make money at a mint, v2 and v3 (the two-step complete* and the batch mints), and the Mint
+ * class's own requests (mint, melt, swap): none is used today outside a wallet call, and a new one is held to the rule too */
+const MONEY = /^(send|receive|swap|meltProofs\w*|mintProofs\w*|completeSwap|completeMelt|completeMint|completeBatchMint|mintBatch\w*|mint|melt)$/;
 /* helpers whose only job is the money call: their callers are held to the rule */
 const WRAPPERS = {
   mintQuoteProofs: "00-header-and-mint-errors.js: a claim's mintProofsBolt11, locked or not; both callers run it in rec.attempt",
+  cardSwapFixedOn: "08a-flashcard.js: a card's fixed swap, its completeSwap; called by cardSwapFixed only",
+  cardSwapFixed: "08a-flashcard.js: cardSwapFixedOn on the card's keyset, and again on the mint's active one; its caller (19-bill-split.js) runs it in guard.run",
 };
-/* "<file>:<line text>" → why that money call needs no record first */
+/* "<file>:<line text>" → why that money call needs no record first (keyed per call site, so a new call is never excused) */
 const EXCEPTIONS = {};
 
 const fnLike = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);
 
-/* every money call (and wrapper call) of one file: { file, line, what, recorded, why } */
+/* every money call (and wrapper call) of one file: { file, line, what, recorded, why }. All read from the parsed source: a
+ * name in a comment or a string is never a call, and never a record. */
 function sites(file, text) {
   const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2020, true);
   const out = [];
-  const declaredFrom = (anc, name, maker) => anc.some((a) => fnLike(a) && a.body && new RegExp('\\b' + name + '\\s*=[^;]*\\b' + maker + '\\(').test(a.body.getText()));
+  const isCallTo = (n, names) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && names.includes(n.expression.text);
+  const contains = (root, pred) => { let hit = false; const w = (n) => { if (hit) return; if (pred(n)) { hit = true; return; } ts.forEachChild(n, w); }; w(root); return hit; };
+  // the calls in `fn`'s own body (not in a function nested in it) that `pred` picks, in order
+  const ownCalls = (fn, pred) => { const got = []; const w = (n) => { if (n !== fn && fnLike(n)) return; if (pred(n)) got.push(n); ts.forEachChild(n, w); }; ts.forEachChild(fn.body, w); return got; };
+  // `name` declared or assigned in one of `anc`'s functions from a value that calls `maker` (`var g = swapGuard(..)`, `g = c ? x : swapGuard(..)`)
+  const declaredFrom = (anc, name, maker) => anc.some((a) => fnLike(a) && a.body && contains(a.body, (n) => {
+    const from = (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name) ? n.initializer
+      : (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && n.left.text === name) ? n.right : null;
+    return !!from && contains(from, (c) => isCallTo(c, [maker]));
+  }));
+  /* the money name a call reaches, however it is written: w.send(..), w['send'](..), w.send.call(w, ..), .apply, .bind(..)(..) */
+  const moneyOf = (n) => {
+    let e = n.expression;
+    if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === 'bind') e = e.expression.expression;
+    else if (ts.isPropertyAccessExpression(e) && ['call', 'apply'].includes(e.name.text)) e = e.expression;
+    const name = ts.isPropertyAccessExpression(e) ? e.name.text
+      : (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression)) ? e.argumentExpression.text : null;
+    if (!name || !MONEY.test(name)) return null;
+    const recv = e.expression;
+    if (ts.isIdentifier(recv) && recv.text === 'link') return null; // a card's APDU, not a mint
+    return e.getText();
+  };
   const visit = (n, anc) => {
     let what = null;
     if (ts.isCallExpression(n)) {
-      const e = n.expression;
-      if (ts.isPropertyAccessExpression(e) && MONEY.test(e.name.text) && !(ts.isIdentifier(e.expression) && e.expression.text === 'link')) what = e.getText();
-      else if (ts.isIdentifier(e) && WRAPPERS[e.text]) what = e.text + '()';
+      what = moneyOf(n);
+      if (!what && ts.isIdentifier(n.expression) && WRAPPERS[n.expression.text]) what = n.expression.text + '()';
     }
     if (what) {
       const line = sf.getLineAndCharacterOfPosition(n.getStart()).line + 1;
@@ -55,16 +80,18 @@ function sites(file, text) {
         if (!ts.isCallExpression(a) || !ts.isPropertyAccessExpression(a.expression)) continue;
         const m = a.expression.name.text, recv = a.expression.expression;
         const handed = (k) => a.arguments.length > k && a.arguments[k].pos <= n.pos && n.end <= a.arguments[k].end && fnLike(a.arguments[k]);
-        const made = (maker) => (ts.isCallExpression(recv) && ts.isIdentifier(recv.expression) && recv.expression.text === maker)
-          || (ts.isIdentifier(recv) && declaredFrom(anc.slice(0, i), recv.text, maker));
+        const made = (maker) => isCallTo(recv, [maker]) || (ts.isIdentifier(recv) && declaredFrom(anc.slice(0, i), recv.text, maker));
         if (m === 'run' && handed(1) && made('swapGuard')) why = 'swapGuard ' + recv.getText() + '.run';
         else if (m === 'attempt' && handed(0) && made('outputsRecorder')) why = 'outputsRecorder ' + recv.getText() + '.attempt';
       }
-      if (!why && own) {
-        // set up earlier in the call's own function, at its own level (not in a nested function)
-        const before = text.slice(own.body.getStart(), n.getStart());
-        const w = /\b(watchReserved|watchLockedOutputs)\(/.exec(before);
-        if (w) why = w[1];
+      if (!why && own && ts.isBlock(own.body)) {
+        // a watch set up earlier in the call's own function, at its own level, and not stopped before the call
+        const watches = ownCalls(own, (c) => isCallTo(c, ['watchReserved', 'watchLockedOutputs']) && c.end <= n.getStart());
+        for (const wc of watches) {
+          const decl = wc.parent && ts.isVariableDeclaration(wc.parent) && ts.isIdentifier(wc.parent.name) ? wc.parent.name.text : null;
+          const stopped = decl && ownCalls(own, (c) => isCallTo(c, [decl]) && c.getStart() >= wc.end && c.end <= n.getStart()).length > 0;
+          if (!stopped) { why = wc.expression.getText(); break; }
+        }
       }
       // a wrapper's own money call is checked where the wrapper is called
       const inWrapper = inner.find((f) => ts.isFunctionDeclaration(f) && f.name && WRAPPERS[f.name.text]);
@@ -124,6 +151,35 @@ for (const [what, file, from, to] of cases) {
   const b = check(swap(file, /var stop = watchLockedOutputs\(function \(made\) \{\n(\s*)var rows = made\.map\(lockedRow\);\n(\s*)if \(rows\.some\(function \(r\) \{ return !r; \}\)\) throw new Error\('a till output could not be written down'\);\n(\s*)tillQuoteNote\(quoteId, rows, 'tillRelocked'\);/,
     "var stop = function () {};"));
   ok(b.bad.some((s) => s.file === file && /w\.send/.test(s.what)), "caught: the till's relock send with its watch taken out", where(b.bad));
+}
+// new money calls with no record: the v3 names, the Mint class's own, and the ways a call can be written
+{
+  const file = 'build/wallet/16-sending.js';
+  for (const [what, call] of [['completeSwap', 'w.completeSwap(pre)'], ['completeMelt', 'w.completeMelt(q)'], ['completeMint', 'w.completeMint(q)'],
+    ['completeBatchMint', 'w.completeBatchMint(q)'], ['mintBatch', 'w.mintBatch(q)'], ['Mint.melt', 'w.mint.melt(q)'], ['Mint.mint', 'w.mint.mint(q)'],
+    ["w['send'](..)", "w['send'](1, pre)"], ['w.send.call(w, ..)', 'w.send.call(w, 1, pre)'], ['w.send.apply(w, ..)', 'w.send.apply(w, [1, pre])'],
+    ['w.send.bind(w)(..)', 'w.send.bind(w)(1, pre)']]) {
+    const b = check(real.map(([f, t]) => [f, f === file ? t + '\nfunction zzNoRecord(w, pre, q) { return ' + call + '; }\n' : t]));
+    ok(b.bad.some((x) => x.file === file && x.line > 1), 'caught with no record: ' + what, where(b.bad) || '(nothing caught)');
+  }
+}
+// a record that is only text, or a watch stopped before the call, is no record
+{
+  const file = 'build/wallet/16-sending.js';
+  const t = real.find(([f]) => f === file)[1];
+  const from = 'var stopWatching = watchReserved(w, function (r) {';
+  ok(t.includes(from), 'the melt\'s watch is in ' + file);
+  const asText = check(swap(file, from, '/* watchReserved( */ var note = "watchReserved(w)"; var stopWatching = (function (w, f) { return function () {}; })(w, function (r) {'));
+  ok(asText.bad.some((x) => x.file === file && /meltProofsBolt11/.test(x.what)), 'caught: watchReserved( only in a comment and a string', where(asText.bad));
+  const stopped = check(swap(file, "storeStep('melt');\n", "stopWatching();\n          storeStep('melt');\n"));
+  ok(t.includes("storeStep('melt');\n") && stopped.bad.some((x) => x.file === file && /meltProofsBolt11/.test(x.what)), 'caught: a watch stopped before the melt', where(stopped.bad));
+}
+// the card's fixed swap: its wrapper called outside a guard
+{
+  const file = 'build/wallet/19-bill-split.js';
+  const b = check(real.map(([f, t]) => [f, f === file ? t + '\nfunction zzFixed(w, text, fixed) { return cardSwapFixed(w, text, fixed, null); }\n' : t]));
+  ok(b.bad.some((x) => x.file === file && x.what === 'cardSwapFixed()'), "caught: the card's fixed swap called outside a guard", where(b.bad));
+  ok(r.all.some((x) => x.what === 'w.completeSwap' && /wrapper cardSwapFixedOn/.test(x.why)), "and its completeSwap is read, inside its listed wrapper");
 }
 // a wrapper called with no record around it
 {
