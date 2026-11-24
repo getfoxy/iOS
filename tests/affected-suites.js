@@ -1,0 +1,126 @@
+'use strict';
+/* affected-suites.js — tools/affected-suites.js, the file → stage map a builder runs before reporting done:
+ *   - it reads every stage check-all.sh runs (the same names, in the same order, as a dry run of it lists);
+ *   - a changed function is found in its file and the stages whose test names it are listed;
+ *   - a tests/ helper reaches every stage that requires it, at any depth; a Swift file, the Swift stages;
+ *   - --run runs the stages through check-all's own runner with its canary, and fails when one fails.
+ *
+ *     node tests/affected-suites.js
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const A = require('../tools/affected-suites.js');
+let failed = 0;
+const ok = (good, what, said) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) { failed += 1; if (said !== undefined) console.log('     ' + String(said).split('\n').slice(-20).join('\n     ')); } };
+const text = fs.readFileSync(path.join(ROOT, 'tools', 'check-all.sh'), 'utf8');
+const stages = A.stagesOf(text);
+
+// 1. the stages are check-all's: a dry run names the same ones in the same order (its canary is the runner's, not a stage)
+{
+  const dry = spawnSync('sh', ['tools/check-all.sh'], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_CHECK_DRY: '1', FOXY_SIM_UDID: '', FOXY_NATIVE_TESTS: '' }) });
+  const named = [];
+  const re = /\n== (.+)\nDRY: not run/g;
+  let m;
+  while ((m = re.exec(dry.stdout))) named.push(m[1]);
+  const ours = stages.map((s) => s.name).filter((n) => n !== 'FoxyTests (simulator)');
+  ok(named[0] === 'runner canary (fails by design)', 'a dry run starts with the canary', named[0]);
+  ok(JSON.stringify(named.slice(1)) === JSON.stringify(ours), 'the stages read are the ones check-all runs, in its order (' + ours.length + ')',
+    named.slice(1).filter((n) => !ours.includes(n)).concat(ours.filter((n) => !named.includes(n))).join(' | '));
+  ok(stages.filter((s) => /^mint codes cdk-old: /.test(s.name)).length === 6, 'the mint-codes loop is read once for each of its values');
+  ok(stages.find((s) => s.name === 'mint codes cdk: held swap').cmd === 'env FOXY_MINT_CODES=cdk node tests/held-swap.js', 'with its value put in the command');
+  ok(stages.every((s) => s.files.length || /native_tests|xcode_tests/.test(s.cmd)), 'every stage but the two Swift ones has a file it runs');
+}
+
+// 2. finding the function a changed line is in
+{
+  const src = [
+    'function outer(a) {',        // 0
+    '  const x = 1;',             // 1
+    '  function inner(b) {',      // 2
+    '    return b + x;',          // 3
+    '  }',                        // 4
+    '  return inner(a);',         // 5
+    '}',                          // 6
+    'class P {',                  // 7
+    '  async payThis(w, amt) {',  // 8
+    '    if (amt) {',             // 9
+    '      w.go();',              // 10
+    '    }',                      // 11
+    '  }',                        // 12
+    '}',                          // 13
+    'const DOORS = {',            // 14
+    "  _onNameAgain: 'x',",       // 15
+    "  amount: 3,",               // 16
+    '};',                         // 17
+    'W.cardWriteMost = (n) => n;' // 18
+  ];
+  const at = (i) => [...A.enclosing(src, [i])].join(',');
+  ok(at(3) === 'inner', 'a line in a nested function is that function', at(3));
+  ok(at(5) === 'outer' && at(1) === 'outer', 'a line beside it is the outer one', at(5));
+  ok(at(10) === 'payThis', 'a line in a method, under an if, is the method', at(10));
+  ok(at(8) === 'payThis', 'a changed definition line is its own function', at(8));
+  ok(at(15) === '_onNameAgain' && at(16) === '', 'a distinctive key a line sets counts, a plain one does not', at(15) + '/' + at(16));
+  ok(at(18) === 'cardWriteMost', 'W.name = (...) => is a definition', at(18));
+  ok(A.defName('    if (x) {') === null && A.defName('  } catch (e) {') === null, 'if and catch are not functions');
+}
+
+// 3. a change at a known commit: the store doors' new hooks reach the suites that name them and the fixed stages
+{
+  const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'c2ff56d6~1', 'build/wallet/98z-store-doors.js'], { cwd: ROOT, encoding: 'utf8' });
+  const out = r.stdout;
+  ok(r.status === 0, 'the map runs', r.stderr);
+  ok(/functions: .*_onNameAgain/.test(out) && /_onPasteAgain/.test(out), 'the change since the base is read: the two keys added', out.split('\n').slice(0, 3).join('\n'));
+  for (const n of ['store doors', 'joined sources', 'shipped files', 'smoke', 'types']) ok(new RegExp('^  ' + n + '  \\[', 'm').test(out), 'it lists ' + n, out);
+  ok(!/^ {2}two balances {2}\[/m.test(out), 'and not a suite that names neither the file nor its changes', out);
+}
+
+// 4. a tests/ helper reaches every stage that requires it; a Swift file, the Swift stages; a generated file, its checks
+{
+  const { why } = A.affected(['tests/harness.js'], 'HEAD', stages);
+  const viaHarness = stages.filter((s) => s.files.some((f) => /require\(['"]\.\/harness['"]\)/.test(fs.readFileSync(path.join(ROOT, f), 'utf8'))));
+  ok(viaHarness.length > 50 && viaHarness.every((s) => why.has(s.name)), 'tests/harness.js reaches every stage whose file requires it (' + viaHarness.length + ')');
+  ok(why.has('wallet tests') && [...why.get('wallet tests')].some((r) => /requires tests\/harness\.js/.test(r)), 'also through a module that requires it', why.get('wallet tests') && [...why.get('wallet tests')].join('; '));
+  const sw = A.affected(['Foxy/Keychain/NUT13.swift'], 'HEAD', stages).why;
+  ok(sw.has('native Swift tests') && sw.has('FoxyTests (simulator)'), 'a Swift file of the native package: both Swift stages');
+  const sw2 = A.affected(['Foxy/Views/Nothing.swift'], 'HEAD', stages).why;
+  ok(!sw2.has('native Swift tests') && sw2.has('FoxyTests (simulator)'), 'another Swift file of the app: FoxyTests only');
+  const gen = A.affected(['Web/foxy-wallet.js'], 'HEAD', stages).why;
+  ok(gen.has('shipped files') && gen.has('joined sources') && gen.size === 3, 'a generated file is read through its checks, not by its name (' + gen.size + ')', [...gen.keys()].join(', '));
+}
+
+// 5. --run: the stages run through check-all's runner, its canary first; a failing stage fails the run
+{
+  // the file named in pieces, so that this suite does not name it and is not itself among the stages run
+  const pins = 'tests/vendor' + '-pins.js';
+  const r = spawnSync(process.execPath, ['tools/affected-suites.js', pins, '--run'], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_AFFECTED_RUN: '' }) });
+  ok(r.status === 0 && /== runner canary/.test(r.stdout) && /== vendor pins/.test(r.stdout) && !/== affected suites map/.test(r.stdout) && /the canary failed/.test(r.stdout) && /all checks pass/.test(r.stdout),
+    '--run runs the canary and the stage, and passes', r.stdout);
+  // a stage that fails, in a throwaway copy of the repository's tools and the one test
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-affected-test-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'tools'));
+    fs.mkdirSync(path.join(dir, 'tests'));
+    fs.copyFileSync(path.join(ROOT, 'tools', 'affected-suites.js'), path.join(dir, 'tools', 'affected-suites.js'));
+    fs.copyFileSync(path.join(ROOT, 'tests', 'canary-must-fail.js'), path.join(dir, 'tests', 'canary-must-fail.js'));
+    fs.writeFileSync(path.join(dir, 'tools', 'check-all.sh'), text.replace(/(# ---- the stages:[^\n]*\n)/,
+      '$1check "breaks" 1 node tests/breaks.js\ncheck "also breaks" 1 node tests/also-breaks.js\n'));
+    fs.writeFileSync(path.join(dir, 'tests', 'breaks.js'), "console.log('FAIL broken on purpose'); process.exit(1);\n");
+    fs.writeFileSync(path.join(dir, 'tests', 'also-breaks.js'), "console.log('FAIL this too'); process.exit(1);\n");
+    fs.mkdirSync(path.join(dir, 'tools', 'nativetests'));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    const f = spawnSync(process.execPath, ['tools/affected-suites.js', 'tests/breaks.js', 'tests/also-breaks.js', '--base', 'HEAD', '--run'], { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_AFFECTED_RUN: '' }) });
+    const nested = spawnSync(process.execPath, ['tools/affected-suites.js', 'tests/breaks.js', '--base', 'HEAD', '--run'], { cwd: dir, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_AFFECTED_RUN: '1' }) });
+    ok(nested.status === 2 && /--run inside --run refused/.test(nested.stderr), 'a --run inside a --run is refused, so the map can never run itself for ever', nested.stderr);
+    ok(f.status === 1 && /FAILED: 2 stage\(s\)/.test(f.stdout) && /- breaks \(exit 1\)\n\s+FAIL broken on purpose/.test(f.stdout) && /- also breaks/.test(f.stdout),
+      'a failing stage fails --run, and every failure is listed', f.stdout + f.stderr);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+process.exit(failed ? 1 : 0);

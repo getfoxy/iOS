@@ -31,9 +31,9 @@
 # Each step's exit status decides, not its last line. Piping a step through
 # `tail` used to hide it: a test that crashed printed a stack trace's last line
 # and this still ended "all checks pass".
-# this file, read again at the end to count its stages
+# this file, read again at the end to count its stages; FOXY_CHECK_ROOT runs a copy of it from the repository (tools/affected-suites.js --run)
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
-cd "$(dirname "$0")/.." || exit 1
+cd "${FOXY_CHECK_ROOT:-$(dirname "$0")/..}" || exit 1
 
 # Card software 3.1 is the only one in the wild (the keeper, 2026-11-23): every card suite runs on a 3.1 card, the model's default for the run.
 # The 2.3 and 3.0 suites that only pin those versions' own bytes are not run here (the files are kept: tests/flashcard-30-runs.js, flashcard-model.js, flashcard-vectors.js, flashcard-read23.js ...).
@@ -264,6 +264,8 @@ check "app types"      1 node node_modules/typescript/bin/tsc -p tests/types/tsc
 check "type-check finds" 1 node tests/type-check-finds.js
 # this runner on stages of its own: stop at the first failure, keep going, four at a time, the canary (tests/check-all-runner.js)
 check "the runner itself" 1 node tests/check-all-runner.js
+# the file → stage map a builder runs before reporting done (tools/affected-suites.js): the stages read are these, --run uses this runner
+check "affected suites map" 1 node tests/affected-suites.js
 check "wallet tests"   1 node tests/run.js
 check "other units"    1 node tests/units.js
 check "two balances"   1 node tests/two-balances.js
