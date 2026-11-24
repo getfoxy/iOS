@@ -131,6 +131,9 @@ final class NetDiaryTests: XCTestCase {
             XCTAssertTrue(kept.contains("<recovery phrase, 12 words, not logged>"), kept)
             XCTAssertFalse(kept.contains(words[3]), kept)
         }
+        // an escaped newline elsewhere in a line with a phrase stays escaped
+        let kept = LogRedaction.redact("a\\nb [foxy] " + words.prefix(12).joined(separator: " ") + " c\\td")
+        XCTAssertEqual(kept, "a\\nb [foxy] <recovery phrase, 12 words, not logged> c\\td")
         // eleven words, and a long sentence of ordinary words, are left alone
         let eleven = "[foxy] \(words.prefix(11).joined(separator: " ")) xyzzy"
         XCTAssertEqual(LogRedaction.redact(eleven), eleven)

@@ -120,7 +120,8 @@ enum LogRedaction {
         }
         if let st = start, found.count - st >= phraseLeast { runs.append((st, found.count - 1)) }
         if runs.isEmpty { return original }
-        var out = line
+        // the runs were found on the rewritten line, whose ranges are the original's ("\\n" and " \n" are as long): replaced in the original, so its other escapes stay escaped
+        var out = original
         for (a, b) in runs.reversed() {
             let lo = found[a].range.location
             let hi = found[b].range.location + found[b].range.length
