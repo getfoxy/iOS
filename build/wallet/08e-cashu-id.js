@@ -1877,11 +1877,13 @@
         return { state: 'refused', why: 'Its payer did not say who it is, so it cannot be sent back.' };
       }
       if (!wallet || !routeOpen()) return { state: 'later', why: 'This needs a connection. It waits until there is one.' };
-      if (always) cidChoiceSet(row.mint, choice);
       var o = /** @type {any} */ ({ choice: choice });
       // the card pressed showed no fee: BRING IT HOME asks it first, whatever the row says now
       if (choice === 'home' && how && how.unquoted === true) o.unquoted = true;
       return cidArriveOne(row.body, o).then(function (state) {
+        /* "always" for the mint saved only once this payment went that way (its quote and checks held): saved first, a choice that then
+         * failed was made for every later payment from that mint (external audit 2026-11-23) */
+        if (always && (state === 'taken' || state === 'back' || state === 'kept')) cidChoiceSet(row.mint, choice);
         cidHistoryChanged();
         var still = cidOfferRows().filter(function (r) { return r.key === key; })[0];
         return { state: state, why: String(o.said || (still && still.q && still.q.why) || ''), view: still ? cidOfferView(still) : null };

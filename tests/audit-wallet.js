@@ -10,6 +10,7 @@
  *   LOCK   a proof's locktime is its one exact `locktime` tag, as the mint reads it; two such tags, or one written otherwise, is unreadable
  *   BARE   TAKE IT ANYWAY refused or failed lets the card go from memory, so it is raised again and takes none of the places asked about
  *   TILLW  a cashier's payment kept unchecked does not hold the seed (`tillInboxWaiting` counts checked rows only)
+ *   CHOICE "always" for a mint is saved only once the payment it came with went that way (`cidDecide`)
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -161,6 +162,20 @@ test('TILLW unchecked', () => {
   ok(T.tillInboxWaiting() === 0, 'TILLW rows kept unchecked (anybody who saw a cashier code can add them) do not hold the seed', String(T.tillInboxWaiting()));
   rows.push({ pass: 'p1', body: '{"x":1}' });
   ok(T.tillInboxWaiting() === 1, 'TILLW a checked row kept for a route still does');
+});
+
+/* ---- cidDecide: "always" saved only once the choice went through ---------------------------------------------------------------- */
+test('CHOICE saved after', async () => {
+  for (const [state, saved] of [['refused', false], ['later', false], ['taken', true], ['back', true], ['kept', true]]) {
+    const set = [];
+    const T = liftAuto(wallet('08e-cashu-id.js'), ['cidDecide'], {
+      cidArriving: Promise.resolve(), CID_CHOICES: { home: 1, keep: 1, back: 1 }, wallet: {}, routeOpen: () => true,
+      cidOfferRows: () => [{ key: 'k', mint: 'https://m.test', body: '{}', from: 'x' }], cidBackTo: () => true,
+      cidChoiceSet: (m, c) => set.push([m, c]), cidArriveOne: () => Promise.resolve(state), cidHistoryChanged() {}, cidOfferView: () => null,
+    });
+    await T.cidDecide('k', 'home', true);
+    ok((set.length === 1) === saved, 'CHOICE "always" ' + (saved ? 'saved' : 'not saved') + ' when the payment ended ' + state, JSON.stringify(set));
+  }
 });
 
 (async () => {
