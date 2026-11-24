@@ -277,27 +277,49 @@ extension FoxyBridge {
             return
         }
         let payload = body["body"] as? String ?? ""
-        // no alert (every first payment between two Foxys would have one): a size no larger than the page ever sends (DeliveryRules, NET-H2)
+        /* No alert for the body (every first payment between two Foxys would have one): one of the messages the page sends, each
+         * held to its shape, no larger than the page ever sends (DeliveryRules, NET-H2; outside audit 2026-11-23, B3-H11). */
         if let problem = DeliveryRules.nostrProblem(payload) {
             resolve(id: id, text: nil, error: problem)
             return
         }
-        NostrDelivery.send(payload: payload, to: target) { [weak self] result in
-            switch result {
-            case .success(let answer):
-                print("[foxy] nostr: \(answer.accepted.count) relay(s) took the payment, "
-                      + "\(answer.refused.count) did not")
-                guard !answer.accepted.isEmpty else {
-                    let why = answer.refused.values.first ?? "no relay took it"
-                    self?.resolve(id: id, text: nil, error: "No relay took the payment: " + why)
-                    return
+        guard let (receiver, listed) = Bech32.nprofile(target) else {
+            resolve(id: id, text: nil, error: "That request names no Nostr address.")
+            return
+        }
+        /* The relays (DeliveryRules.relaysToTry): every one the request names, as in 2.1, while `gateRelays` is off (build 3, the
+         * keeper's default). Switched on: the ones Foxy ships and the ones the person allowed, the others left out; a request naming
+         * none of those asks about its first relay, in the alert a new website gets (HostApprovals), before anything is sent. */
+        let pick = { DeliveryRules.relaysToTry(listed, shipped: NostrDelivery.fallbackRelays, isApproved: HostApprovals.isApproved) }
+        let go: ([String]) -> Void = { [weak self] relays in
+            // (none named, gate off: NostrDelivery's own relays, as before)
+            guard !relays.isEmpty || !DeliveryRules.gateRelays else {
+                self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
+                return
+            }
+            NostrDelivery.send(payload: payload, receiver: receiver, relays: relays) { result in
+                switch result {
+                case .success(let answer):
+                    print("[foxy] nostr: \(answer.accepted.count) relay(s) took the payment, "
+                          + "\(answer.refused.count) did not")
+                    guard !answer.accepted.isEmpty else {
+                        let why = answer.refused.values.first ?? "no relay took it"
+                        self?.resolve(id: id, text: nil, error: "No relay took the payment: " + why)
+                        return
+                    }
+                    self?.resolve(id: id, text: String(answer.accepted.count), error: nil)
+                case .failure(let error):
+                    print("[foxy] nostr: the payment could not be wrapped: \(error)")
+                    self?.resolve(id: id, text: nil, error: "The payment could not be sent over Nostr.")
                 }
-                self?.resolve(id: id, text: String(answer.accepted.count), error: nil)
-            case .failure(let error):
-                print("[foxy] nostr: the payment could not be wrapped: \(error)")
-                self?.resolve(id: id, text: nil, error: "The payment could not be sent over Nostr.")
             }
         }
+        let first = pick()
+        guard let ask = first.ask else { go(first.send); return }
+        DeliveryRules.askBeforePosting(host: ask, shown: HostApprovals.normal(ask), isApproved: HostApprovals.isApproved,
+                                       ask: { h, done in HostApprovals.ask(h, on: self.presenter, done) },
+                                       send: { go(pick().send) },
+                                       refuse: { [weak self] words in self?.resolve(id: id, text: nil, error: words) })
     }
 
     /// {url, body, circuit}: "status\nbody" from the other phone, or an error

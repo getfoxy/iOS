@@ -245,6 +245,7 @@ check "my cards after this phone's own taps, with no new read" 1 node tests/flas
 check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js
 # a recovery copy of a send is not read switched off, and is checked at the mint before anything of it goes on a card (red team 2026-11-20, L1)
 check "card delivery copies"  1 node tests/card-delivery-copy.js
+check "card copy index"  1 node tests/card-copy-index.js
 # with the delivery switch off as shipped, nobody's phone looks, posts or offers any of it (Build 27's read is compared on a 2.3 card only)
 check "card delivery switched off" 1 node tests/card-delivery-off.js
 # the card held only for its own work: the set-up's read after it, a holder's card set up in three taps with the mint asked between them (2026-11-21)
