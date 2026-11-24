@@ -3894,6 +3894,8 @@ class Component extends DCLogic {
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
+    // nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go
+    if (this.fcPinsForget) this.fcPinsForget();
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
@@ -31403,8 +31405,22 @@ class Component extends DCLogic {
     const asked = these.reduce((p, k) => p.then(() => W.cardHandOffFresh(k)).then(null, () => null), Promise.resolve());
     // (never waited on long: what was not asked in time stays unwritten, and the write goes on)
     let went = false, cap = null;
+    /* The lock and the card flow as the wait began: the lock coming up in it (or a newer card flow) ends the tap, the PIN let go, and no
+     * card sheet comes up over FOXY IS LOCKED with it after (external audit 2026-11-23). */
+    const lockGen = this._lockGen, flowGen = this._fcFlowGen;
     // (the cap's timer ends with the asking: no timer outlives what it waits for)
-    const go = () => { clearTimeout(cap); if (went) return; went = true; this.fcWriteRunNow(pin, o); };
+    const go = () => {
+      clearTimeout(cap);
+      if (went) return;
+      went = true;
+      if (this._pinLocked || this._lockGen !== lockGen || this._fcFlowGen !== flowGen) {
+        pin = '';
+        console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; this tap is not made');
+        this.fcReleaseConfirm('the app locked before the card was tapped');
+        return;
+      }
+      this.fcWriteRunNow(pin, o);
+    };
     cap = setTimeout(go, this.FC_FRESH_WAIT_MS);
     asked.then(go, go);
   }
@@ -45785,9 +45801,22 @@ class Component extends DCLogic {
     if (!W || !W.cardPickup) return;
     const said = unchecked ? '' : this.fcPriceAll(amount, unit, also);
     this.fcAskPin({ subtitle: unchecked ? 'To check it and put it on the card.' : 'To put ' + said + ' on the card.', cta: 'NEXT' }, (pin) => {
+      /* The card bound as the PIN is typed (`fcFlowStart`): the wallet writes to that card alone (`only`, 08j-card-delivery.js `cdPickup`).
+       * And the lock as the wait below began: the lock coming up in it, or a newer card flow, ends the tap and lets the PIN go, so no
+       * card sheet comes up over FOXY IS LOCKED with it (external audit 2026-11-23, B3-H5). */
+      const flow = this.fcFlowStart(pin, key);
+      const lockGen = this._lockGen;
       // (the mint asked again with no card held, right before the sheet: nothing it has not just said is unspent is written, `cdHandOffFresh`)
       const fresh = (W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) ? W.cardHandOffFresh(key).then(null, () => null) : Promise.resolve(null);
-      fresh.then(() => this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin, card: key }))).then((r) => {
+      fresh.then(() => {
+        if (this._pinLocked || this._lockGen !== lockGen || !this.fcFlowLive(flow)) {
+          flow.pin = '';
+          console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; the pickup tap is not made');
+          return null;
+        }
+        return this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin: flow.pin, card: flow.card }));
+      }).then((r) => {
+        if (r === null) return;
         if (r && r.amount > 0) {
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));

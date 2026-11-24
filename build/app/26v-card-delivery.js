@@ -144,9 +144,22 @@
     if (!W || !W.cardPickup) return;
     const said = unchecked ? '' : this.fcPriceAll(amount, unit, also);
     this.fcAskPin({ subtitle: unchecked ? 'To check it and put it on the card.' : 'To put ' + said + ' on the card.', cta: 'NEXT' }, (pin) => {
+      /* The card bound as the PIN is typed (`fcFlowStart`): the wallet writes to that card alone (`only`, 08j-card-delivery.js `cdPickup`).
+       * And the lock as the wait below began: the lock coming up in it, or a newer card flow, ends the tap and lets the PIN go, so no
+       * card sheet comes up over FOXY IS LOCKED with it (external audit 2026-11-23, B3-H5). */
+      const flow = this.fcFlowStart(pin, key);
+      const lockGen = this._lockGen;
       // (the mint asked again with no card held, right before the sheet: nothing it has not just said is unspent is written, `cdHandOffFresh`)
       const fresh = (W.cardHandOffFresh && W.cardHandOff && W.cardHandOff()) ? W.cardHandOffFresh(key).then(null, () => null) : Promise.resolve(null);
-      fresh.then(() => this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin, card: key }))).then((r) => {
+      fresh.then(() => {
+        if (this._pinLocked || this._lockGen !== lockGen || !this.fcFlowLive(flow)) {
+          flow.pin = '';
+          console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; the pickup tap is not made');
+          return null;
+        }
+        return this.fcTap({ flow: 'load', amount: said, warm: true }, (link) => W.cardPickup(link, { pin: flow.pin, card: flow.card }));
+      }).then((r) => {
+        if (r === null) return;
         if (r && r.amount > 0) {
           const two = (r.also || []).some((x) => x && x.amount > 0);
           this.toast(this.fcPriceAll(r.amount, r.unit || unit, r.also) + (two ? ' are' : ' is') + ' on the card.' + (r.left > 0 ? ' More is waiting for its next tap.' : ''));
