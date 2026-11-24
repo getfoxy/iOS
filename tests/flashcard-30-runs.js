@@ -52,39 +52,46 @@ function parts(n) {
   });
   return out.map((p) => p.sort((x, y) => x.i - y.i).map((x) => x.name));
 }
-const PART = /^(\d+)\/(\d+)$/.exec(process.env.FOXY_RUNS_PART || '');
-if (process.env.FOXY_RUNS_PART && !(PART && +PART[1] >= 1 && +PART[1] <= +PART[2])) { console.log('FAIL FOXY_RUNS_PART must be k/n, 1 <= k <= n: ' + process.env.FOXY_RUNS_PART); process.exit(2); }
-let list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
-if (PART) {
-  const all = parts(+PART[2]);
-  const dealt = [].concat(...all);
-  if (dealt.length !== RUN.length || new Set(dealt).size !== RUN.length) { console.log('FAIL the parts do not hold every suite once'); process.exit(2); }
-  list = list.filter((n) => all[+PART[1] - 1].includes(n));
+/* the list and its parts, for tools/affected-suites.js (each suite's file maps to the check-all stage, the part, that runs it) */
+module.exports = { RUN, NOT_RUN, parts };
+// run when started, or by flashcard-31-runs.js (which requires this file to run it); never when only read for the list
+if (require.main === module || (require.main && /flashcard-3\d-runs\.js$/.test(require.main.filename))) main();
+
+function main() {
+  const PART = /^(\d+)\/(\d+)$/.exec(process.env.FOXY_RUNS_PART || '');
+  if (process.env.FOXY_RUNS_PART && !(PART && +PART[1] >= 1 && +PART[1] <= +PART[2])) { console.log('FAIL FOXY_RUNS_PART must be k/n, 1 <= k <= n: ' + process.env.FOXY_RUNS_PART); process.exit(2); }
+  let list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
+  if (PART) {
+    const all = parts(+PART[2]);
+    const dealt = [].concat(...all);
+    if (dealt.length !== RUN.length || new Set(dealt).size !== RUN.length) { console.log('FAIL the parts do not hold every suite once'); process.exit(2); }
+    list = list.filter((n) => all[+PART[1] - 1].includes(n));
+  }
+  let bad = 0;
+  const began = Date.now();
+  for (const name of list) {
+    /* said as each suite starts: a suite prints nothing until it ends (spawnSync), and hostile-mint alone takes 811 s of
+     * check-all's 900 s of silence (FOXY_STAGE_SILENT); the stage's log grows with this line, so a long suite is not taken for hung */
+    console.log('start ' + name);
+    const t0 = Date.now();
+    const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: VERSION }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    const secs = Math.round((Date.now() - t0) / 1000);
+    if (r.status === 0) { console.log('ok    ' + name + ' on a ' + VERSION + ' card (' + secs + ' s)'); continue; }
+    bad += 1;
+    const out = String(r.stdout || '').split('\n');
+    const lines = out.filter((l) => /^FAIL|Error|failed/.test(l)).slice(0, 12);
+    /* and every THREW line, with the lines after it, and the suite's last 8 lines: a failure always says why, a suite that threw or was
+     * cut off with no FAIL line among them */
+    const threw = [];
+    out.forEach((l, i) => { if (/^THREW/.test(l)) threw.push(...out.slice(i, i + 6)); });
+    const tail = out.filter((l) => l.trim() !== '').slice(-8);
+    console.log('FAIL  ' + name + ' on a ' + VERSION + ' card (exit ' + r.status + (r.signal ? ', ' + r.signal : '') + ', ' + secs + ' s)\n      ' + lines.join('\n      ')
+      + (threw.length ? '\n      THREW:\n      ' + threw.join('\n      ') : '')
+      + '\n      last lines:\n      ' + tail.join('\n      ')
+      + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
+  }
+  Object.keys(NOT_RUN).forEach((n) => { if (!only.length && (!PART || PART[1] === '1')) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
+  const part = PART ? ', part ' + PART[1] + ' of ' + PART[2] : '';
+  console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a ' + VERSION + ' card') + part + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
+  process.exit(bad ? 1 : 0);
 }
-let bad = 0;
-const began = Date.now();
-for (const name of list) {
-  /* said as each suite starts: a suite prints nothing until it ends (spawnSync), and hostile-mint alone takes 811 s of
-   * check-all's 900 s of silence (FOXY_STAGE_SILENT); the stage's log grows with this line, so a long suite is not taken for hung */
-  console.log('start ' + name);
-  const t0 = Date.now();
-  const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: VERSION }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  const secs = Math.round((Date.now() - t0) / 1000);
-  if (r.status === 0) { console.log('ok    ' + name + ' on a ' + VERSION + ' card (' + secs + ' s)'); continue; }
-  bad += 1;
-  const out = String(r.stdout || '').split('\n');
-  const lines = out.filter((l) => /^FAIL|Error|failed/.test(l)).slice(0, 12);
-  /* and every THREW line, with the lines after it, and the suite's last 8 lines: a failure always says why, a suite that threw or was
-   * cut off with no FAIL line among them */
-  const threw = [];
-  out.forEach((l, i) => { if (/^THREW/.test(l)) threw.push(...out.slice(i, i + 6)); });
-  const tail = out.filter((l) => l.trim() !== '').slice(-8);
-  console.log('FAIL  ' + name + ' on a ' + VERSION + ' card (exit ' + r.status + (r.signal ? ', ' + r.signal : '') + ', ' + secs + ' s)\n      ' + lines.join('\n      ')
-    + (threw.length ? '\n      THREW:\n      ' + threw.join('\n      ') : '')
-    + '\n      last lines:\n      ' + tail.join('\n      ')
-    + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
-}
-Object.keys(NOT_RUN).forEach((n) => { if (!only.length && (!PART || PART[1] === '1')) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
-const part = PART ? ', part ' + PART[1] + ' of ' + PART[2] : '';
-console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a ' + VERSION + ' card') + part + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
-process.exit(bad ? 1 : 0);

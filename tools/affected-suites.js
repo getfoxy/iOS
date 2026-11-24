@@ -10,6 +10,7 @@
  *                                                      a time, with its canary: check-all.sh --keep-going on a copy
  *                                                      of it holding only these stages
  *   ... --names                                        stage names only, one a line
+ *   ... --allow-empty                                  accept that no stage covers the change (otherwise NOT CHECKED, exit 3)
  *
  * A stage covers a changed file when:
  *   - the stage runs that file, or a tests/ module the stage's file requires (at any depth: tests/harness.js and so on);
@@ -66,9 +67,25 @@ function stagesOf(text) {
     // the type checks: their configuration and declarations
     if (/-p tests\/types\/tsconfig\.app\.json/.test(cmd)) files.push('tests/types/tsconfig.app.json', 'tests/types/app.d.ts');
     else if (/-p tests\/types( |$)/.test(cmd)) files.push('tests/types/tsconfig.json', 'tests/types/globals.d.ts');
+    // the card runner starts its suites by name (tests/<suite>.js), so each part's suites are its files too
+    if (/tests\/flashcard-3\d-runs\.js\b/.test(cmd)) {
+      const card = cardList();
+      const part = /FOXY_RUNS_PART=(\d+)\/(\d+)/.exec(cmd);
+      const names = part ? (card.parts(Number(part[2]))[Number(part[1]) - 1] || []) : card.RUN;
+      names.forEach((n) => files.push('tests/' + n + '.js'));
+    }
     out.push({ name: m[1], lines: Number(m[2]), cmd, files, line: line.trim() });
   }
   return out;
+}
+
+/* the card runner's list and its parts (tests/flashcard-30-runs.js), read, not run */
+let cardCache = null;
+function cardList() {
+  if (!cardCache) {
+    try { cardCache = require(path.join(ROOT, 'tests', 'flashcard-30-runs.js')); } catch (e) { cardCache = { RUN: [], parts: () => [] }; }
+  }
+  return cardCache;
 }
 
 /* the tests/ modules a file requires, at any depth (./harness, ./page-store, ...) */
@@ -93,15 +110,27 @@ function depsOf(rel) {
 }
 
 /* ---- the change -------------------------------------------------------------------------------------------------- */
+/* Where the branch began: the oldest entry of its reflog (the commit `git worktree add -b` or `git checkout -b` made it at), when
+ * that is still an ancestor of HEAD and not HEAD itself. A reflog expired, or a reset or rebase past that entry, fails those checks,
+ * and the base is then HEAD's merge base with b30/final (the integrated tip) or main, and the output says so. */
 function defaultBase() {
+  const isAncestor = (a, b) => { try { execFileSync('git', ['merge-base', '--is-ancestor', a, b], { cwd: ROOT, stdio: 'ignore' }); return true; } catch (e) { return false; } };
+  const head = (tryGit(['rev-parse', 'HEAD']) || '').trim();
+  const cands = [];
   const branch = tryGit(['symbolic-ref', '--quiet', '--short', 'HEAD']);
   if (branch) {
-    // the oldest entry of the branch's reflog is the commit it was made at (git worktree add -b, git checkout -b)
     const log = tryGit(['reflog', 'show', '--format=%H', 'refs/heads/' + branch.trim()]);
     const all = log ? log.trim().split('\n').filter(Boolean) : [];
-    if (all.length) return all[all.length - 1];
+    const first = all[all.length - 1];
+    if (first && first !== head && isAncestor(first, 'HEAD')) cands.push([first, 'where this branch began (its reflog)']);
   }
-  return 'HEAD';
+  for (const ref of ['b30/final', 'main']) {
+    const mb = (tryGit(['merge-base', 'HEAD', ref]) || '').trim();
+    if (mb && mb !== head) cands.push([mb, 'its merge base with ' + ref]);
+  }
+  if (!cands.length) return { base: 'HEAD', why: 'nothing older found: only what is not committed' };
+  // the branch's own start where it can be read; otherwise the merge base, said loudly, since it may hold others' changes too
+  return { base: cands[0][0], why: cands[0][1] + (cands[0][1].startsWith('its merge base') ? '; this branch\'s reflog could not say where it began, give --base' : '') };
 }
 
 const GENERATED = [/^Web\/foxy-wallet\.js$/, /^build\/foxy-app\.js$/, /^build\/foxy-render\.js$/, /^Web\/index\.html$/,
@@ -164,7 +193,38 @@ function changedFunctions(file, base) {
   }
   // a file git does not know yet: every line of it
   if (!diff && tryGit(['cat-file', '-e', base + ':' + file]) === null && now.length > 1) now.forEach((_, i) => added.push(i));
+  return namesFromChange(file, now, was, added, removed);
+}
+/* the names a change touched: `added` lines of `now`, `removed` lines of `was` (0-based) */
+function namesFromChange(file, now, was, added, removed) {
   const names = new Set([...enclosing(now, added), ...enclosing(was, removed)]);
+  /* a changed line in no function (a constant, a table, a setting at the top of the file): the names it sets, and every
+   * function in this part of the build (build/wallet or build/app, which are joined into one scope) that uses them */
+  const set = new Set();
+  for (const [lines, at] of [[now, added], [was, removed]]) {
+    for (const i of at) {
+      const l = lines[i];
+      if (l === undefined || !l.trim() || enclosing(lines, [i]).size) continue;
+      const re = /(?:^|[\s,;({])(?:var|let|const)?\s*([A-Za-z_$][\w$]*)\s*[:=](?!=)/g;
+      let m;
+      while ((m = re.exec(l))) if (m[1].length >= 4 && !KEYWORDS.has(m[1])) set.add(m[1]);
+    }
+  }
+  if (set.size) {
+    const dir = path.posix.dirname(file);
+    let parts = [];
+    try { parts = fs.readdirSync(path.join(ROOT, dir)).filter((f) => f.endsWith('.js')).map((f) => dir + '/' + f); } catch (e) {}
+    for (const c of set) {
+      names.add(c);
+      const use = new RegExp('(^|[^\\w$])' + c.replace(/\$/g, '\\$') + '([^\\w$]|$)');
+      for (const f of parts) {
+        const lines = (read(f) || '').split('\n');
+        const at = [];
+        lines.forEach((l, i) => { if (use.test(l)) at.push(i); });
+        for (const n of enclosing(lines, at)) names.add(n);
+      }
+    }
+  }
   return [...names].filter((n) => n.length >= 4).sort();
 }
 
@@ -246,7 +306,7 @@ function runStages(chosen, text) {
 
 /* ---- main -------------------------------------------------------------------------------------------------------- */
 function main(argv) {
-  let base = null, run = false, names = false;
+  let base = null, run = false, names = false, allowEmpty = false;
   const given = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -254,11 +314,13 @@ function main(argv) {
     else if (a.startsWith('--base=')) base = a.slice(7);
     else if (a === '--run') run = true;
     else if (a === '--names') names = true;
+    else if (a === '--allow-empty') allowEmpty = true;
     else if (a === '-h' || a === '--help') { console.log(fs.readFileSync(__filename, 'utf8').split('\n').slice(2, 28).join('\n')); return 0; }
     else if (a.startsWith('-')) { console.error('affected-suites: unknown option ' + a); return 2; }
     else given.push(a.replace(/^\.\//, ''));
   }
-  if (!base) base = defaultBase();
+  let baseWhy = '--base';
+  if (!base) { const d = defaultBase(); base = d.base; baseWhy = d.why; }
   const text = fs.readFileSync(CHECK_ALL, 'utf8');
   const stages = stagesOf(text);
   if (stages.length < 50) { console.error('affected-suites: read only ' + stages.length + ' stages from tools/check-all.sh; its markers moved?'); return 2; }
@@ -267,7 +329,7 @@ function main(argv) {
   const chosen = stages.filter((s) => why.has(s.name));
   if (names) { chosen.forEach((s) => console.log(s.name)); }
   else {
-    console.log('changed since ' + base.slice(0, 12) + ': ' + files.length + ' file(s)');
+    console.log('changed since ' + base.slice(0, 12) + ' (' + baseWhy + '): ' + files.length + ' file(s)');
     for (const f of files) console.log('  ' + f + (generated(f) ? '  (generated: read through its sources)' : '') + (fnsOf[f] ? '  functions: ' + fnsOf[f].join(', ') : ''));
     console.log('\n' + chosen.length + ' of ' + stages.length + ' check-all stage(s) cover them:');
     for (const s of chosen) {
@@ -275,13 +337,18 @@ function main(argv) {
       console.log('  ' + s.name + '  [' + s.cmd + ']\n      ' + r.slice(0, 4).join('; ') + (r.length > 4 ? '; and ' + (r.length - 4) + ' more' : ''));
     }
   }
+  // nothing covers the change: never read as a pass (the canary's lesson: "0 failures" having run nothing)
+  if (!chosen.length && !allowEmpty) {
+    console.log('\nNOT CHECKED: no check-all stage covers ' + (files.length ? 'these files' : 'anything: no file changed since ' + base.slice(0, 12)) + '. Run the suites you know cover them, or give --allow-empty to accept this.');
+    return 3;
+  }
   if (!run) return 0;
   // a stage --run starts that runs --run again would never end (tests/affected-suites.js names files it runs)
   if (process.env.FOXY_AFFECTED_RUN === '1') { console.error('affected-suites: --run inside --run refused'); return 2; }
-  if (!chosen.length) { console.log('\nnothing to run: no stage covers these files'); return 0; }
+  if (!chosen.length) { console.log('\nnothing to run: no stage covers these files (--allow-empty)'); return 0; }
   console.log('\nrunning the ' + chosen.length + ' stage(s), and the canary, through check-all --keep-going');
   return runStages(chosen, text);
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { stagesOf, enclosing, defName, changedFunctions, affected, depsOf };
+module.exports = { stagesOf, enclosing, defName, changedFunctions, namesFromChange, affected, depsOf };

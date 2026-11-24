@@ -94,6 +94,47 @@ const stages = A.stagesOf(text);
   ok(gen.has('shipped files') && gen.has('joined sources') && gen.size === 3, 'a generated file is read through its checks, not by its name (' + gen.size + ')', [...gen.keys()].join(', '));
 }
 
+// 4b. the card suites: each is a file of the one card part that runs it (the card runner starts them by name)
+{
+  const card = require('./flashcard-30-runs.js');
+  const parts = stages.filter((st) => /^flashcard suites on a 3\.1 card, part \d of 4$/.test(st.name));
+  const where = card.RUN.map((n) => parts.filter((st) => st.files.includes('tests/' + n + '.js')).map((st) => st.name));
+  ok(parts.length === 4 && where.every((w) => w.length === 1), 'every one of the ' + card.RUN.length + ' card suites is a file of exactly one card part',
+    card.RUN.filter((n, i) => where[i].length !== 1).join(', '));
+  for (const suite of ['hostile-mint', 'flashcard-claims']) {
+    const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', 'tests/' + suite + '.js'], { cwd: ROOT, encoding: 'utf8' });
+    ok(r.status === 0 && /^ {2}flashcard suites on a 3\.1 card, part \d of 4 {2}\[/m.test(r.stdout), 'a change to tests/' + suite + '.js lists its card part', r.stdout);
+  }
+}
+// 4c. nothing covers the change: NOT CHECKED, exit 3, unless --allow-empty
+{
+  const note = 'docs/no-such' + '-note.md'; // in pieces, so that this suite does not name it and cover it
+  const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', note, '--run'], { cwd: ROOT, encoding: 'utf8' });
+  ok(r.status === 3 && /NOT CHECKED: no check-all stage covers these files/.test(r.stdout), 'a change no stage covers is NOT CHECKED, exit 3, --run or not', r.stdout);
+  const a = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', note, '--allow-empty'], { cwd: ROOT, encoding: 'utf8' });
+  ok(a.status === 0, '--allow-empty accepts it', a.stdout);
+}
+// 4d. a changed constant at the top of a part (in no function): its name and every function of that part of the build using it
+{
+  const f = 'build/wallet/08a-flashcard.js';
+  const L = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
+  const i = L.findIndex((l) => /CARD_RECORD_OUT_MOST = /.test(l));
+  const users = new Set();
+  fs.readdirSync(path.join(ROOT, 'build', 'wallet')).filter((x) => x.endsWith('.js')).forEach((x) => {
+    const ls = fs.readFileSync(path.join(ROOT, 'build', 'wallet', x), 'utf8').split('\n');
+    const at = []; ls.forEach((l, k) => { if (/\bCARD_RECORD_OUT_MOST\b/.test(l) && k !== (x === '08a-flashcard.js' ? i : -1)) at.push(k); });
+    A.enclosing(ls, at).forEach((n) => users.add(n));
+  });
+  const names = A.namesFromChange(f, L, L, [i], []);
+  ok(i > 0 && names.includes('CARD_RECORD_OUT_MOST') && users.size > 0 && [...users].every((u) => names.includes(u)),
+    'a changed top-level constant maps to its name and the functions that use it (' + [...users].join(', ') + ')', names.join(', '));
+}
+// 4e. the default base is where the branch began, and the output says which base it used and why
+{
+  const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--allow-empty'], { cwd: ROOT, encoding: 'utf8' });
+  ok(r.status === 0 && /^changed since [0-9a-f]{12}|^changed since HEAD/.test(r.stdout) && /\((where this branch began|its merge base with|nothing older found)/.test(r.stdout), 'the default base is named with its reason', r.stdout.split('\n')[0]);
+}
+
 // 5. --run: the stages run through check-all's runner, its canary first; a failing stage fails the run
 {
   // the file named in pieces, so that this suite does not name it and is not itself among the stages run
