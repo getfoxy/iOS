@@ -25,6 +25,30 @@
     } catch (e) { return null; }
   }
 
+  /* The keyset ids of `list` that the wallet `w` lists with no keys: a keyset the mint has retired is listed by `/v1/keysets` and
+   * given no keys by `/v1/keys` (the active keysets' alone), so a wallet made after the mint retired it cannot check a signature
+   * in it. A delivery in it was refused as "the mint's signature does not check out" and dropped for good (outside red team 2,
+   * RT-JS2). Each id once. */
+  function keysMissingIds(w, list) {
+    var out = [];
+    (list || []).forEach(function (p) {
+      var id = p && typeof p.id === 'string' ? p.id : '';
+      if (id && out.indexOf(id) < 0 && !keysetFor(w, id)) out.push(id);
+    });
+    return out;
+  }
+
+  /* Those keysets' keys asked of the mint one by one (`ensureOperableKeysets`, cashu-ts's `/v1/keys/{id}`, the only call that
+   * gives a retired keyset's keys). Resolves whether every one of them is now here; never rejects. Only the keysets of the
+   * wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
+  var KEYS_MISSING_WAIT_MS = 20000;
+  function keysFetchMissing(w, ids) {
+    if (!ids || !ids.length) return Promise.resolve(true);
+    if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve(false);
+    return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset')
+      .then(function () { return ids.every(function (id) { return !!keysetFor(w, id); }); }, function () { return false; });
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {

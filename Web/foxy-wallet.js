@@ -1848,8 +1848,11 @@
       var found = tags.filter(function (t) { return Array.isArray(t) && String(t[0]).toLowerCase() === 'locktime'; });
       if (!found.length) return 0;
       if (found.length > 1 || found[0][0] !== 'locktime') return -1;
-      var n = Number(found[0][1]);
-      return (Number.isFinite(n) && n > 0) ? n : -1;
+      /* A whole number of seconds, given as a number or as digits: `Number` read "1800000000.5" as a time and `true` as 1 (outside red
+       * team 2); a mint that reads the tag otherwise sees another time than this phone. */
+      var v = found[0][1];
+      var n = typeof v === 'number' ? v : (typeof v === 'string' && /^[0-9]{1,16}$/.test(v)) ? Number(v) : NaN;
+      return (Number.isSafeInteger(n) && n > 0) ? n : -1;
     } catch (e) { return -1; }
   }
 
@@ -3155,6 +3158,30 @@
       var ks = w && w.keyChain && w.keyChain.getKeyset(id);
       return ks && ks.hasKeys ? ks : null;
     } catch (e) { return null; }
+  }
+
+  /* The keyset ids of `list` that the wallet `w` lists with no keys: a keyset the mint has retired is listed by `/v1/keysets` and
+   * given no keys by `/v1/keys` (the active keysets' alone), so a wallet made after the mint retired it cannot check a signature
+   * in it. A delivery in it was refused as "the mint's signature does not check out" and dropped for good (outside red team 2,
+   * RT-JS2). Each id once. */
+  function keysMissingIds(w, list) {
+    var out = [];
+    (list || []).forEach(function (p) {
+      var id = p && typeof p.id === 'string' ? p.id : '';
+      if (id && out.indexOf(id) < 0 && !keysetFor(w, id)) out.push(id);
+    });
+    return out;
+  }
+
+  /* Those keysets' keys asked of the mint one by one (`ensureOperableKeysets`, cashu-ts's `/v1/keys/{id}`, the only call that
+   * gives a retired keyset's keys). Resolves whether every one of them is now here; never rejects. Only the keysets of the
+   * wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
+  var KEYS_MISSING_WAIT_MS = 20000;
+  function keysFetchMissing(w, ids) {
+    if (!ids || !ids.length) return Promise.resolve(true);
+    if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve(false);
+    return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset')
+      .then(function () { return ids.every(function (id) { return !!keysetFor(w, id); }); }, function () { return false; });
   }
 
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
@@ -20674,6 +20701,17 @@
 
   // the most places a tap looks through for change whose opening the card no longer lists, and how many taps of a row look at all
   var CARD_CHANGE_LOOK = 12, CARD_CHANGE_LOOK_TAPS = 3;
+  /* A change piece the card made, as this phone notes it (`cardLoadedNote`): with its whole secret, hashed, rebuilt from the card's keys
+   * for its date, and the whole id of the keyset the mint signed it in where the card holds it in that one. Noted on the short fields
+   * alone, a piece of another secret with the same C matched it (outside red team 2; the 2026-11-23 hardening did this for other loads). */
+  function cardChangePinned(card, piece, b) {
+    var out = Object.assign({}, piece);
+    try { out.sh = cardLoadedHash(cardSecretOf(card, out.nonce, out.date)); } catch (e) { delete out.sh; }
+    var fid = String((b && b.id) || '').toLowerCase();
+    if (fid.length > 16 && cardShortId(fid) === out.keyset) out.fid = fid;
+    return out;
+  }
+
   function cardLoadChange(t, card, row, openings, landed, mend, writing) {
     var CT = window.CashuTS;
     var date = Number(row.date) || 0, pieces = [], stuck = [], refused = 0, mended = 0;
@@ -20765,6 +20803,7 @@
             /* (a card this phone knows to have no room for proofs, `cardNoRoomOf`, keeps no r with the piece (its second byte 00), and has nothing
              * to prove it by: taken on its word, as before, for that card alone) */
             if (h.substr(2, 2) === '00' && cardNoRoomOf(card.key)) {
+              piece = cardChangePinned(card, piece, b);
               pieces.push(piece);
               if (other) mended += amount;
               try { landed(piece); } catch (eN) {}
@@ -20795,7 +20834,7 @@
       return cardChangeProve(t, card, writ).then(function (proved) {
         proved.forEach(function (x) {
           if (x.ok === true) {
-            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') };
+            var piece = cardChangePinned(card, x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') }, x.b);
             pieces.push(piece);
             // proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again
             try {
@@ -23064,10 +23103,13 @@
         var unit = unitOf(card.record.unit) || 'sat';
         var fresh = [];
         var covered = cardPickupCovered(card.key);
+        /* (each opening in the unit of the keyset the mint signed it in: a card that holds both units has dollar change too, and taught
+         * in the card record's unit its keyset was not found, the change skipped and remembered as never to go on here; outside red team 2) */
+        var unitOfB = function (b) { var ku = keysetUnit(mint, String(b.id || ''), w); return (ku === 'sat' || ku === 'usd') ? ku : unit; };
         r.rows.forEach(function (row) {
           var blind = row.blind.filter(function (b) { return !covered[String(b.B_).toLowerCase()]; }).map(function (b) {
             // the key's path in its keyset's tree, for KEYSET_KEYS P1 = 3 at the next tap (no wallet needed then)
-            var set = cardKeysetTeach(w, cardShortId(b.id), unit);
+            var set = cardKeysetTeach(w, cardShortId(b.id), unitOfB(b));
             var Kc = '';
             try { Kc = window.CashuTS.pointFromHex(String(b.K)).toHex(true).toLowerCase(); } catch (e) { Kc = ''; }
             var path = (set && Kc) ? cardKeyPath(set, satsOf(b.amount), Kc) : '';
@@ -23081,14 +23123,21 @@
             if (!fit || (op && (String(op.K || '').toLowerCase() !== Kc0 || op.keyset !== cardShortId(b.id)))) { cardPickupSkip([b.B_]); return false; }
             return true;
           });
-          if (blind.length) fresh.push({ id: 'pickup-' + piecesFingerprint(blind.map(function (b) { return { secret: b.B_ }; })), card: card.key, mint: canonicalMint(mint), unit: unit, at: Date.now(), blind: blind });
+          // (a row a unit: each is written in its own unit)
+          ['sat', 'usd'].forEach(function (bu) {
+            var mineU = blind.filter(function (b) { return unitOfB(b) === bu; });
+            if (mineU.length) fresh.push({ id: 'pickup-' + piecesFingerprint(mineU.map(function (b) { return { secret: b.B_ }; })), card: card.key, mint: canonicalMint(mint), unit: bu, at: Date.now(), blind: mineU });
+          });
         });
         if (fresh.length) {
           try { save(CARD_PICKUP, cardPickupAll().concat(fresh)); } catch (eS) { console.warn('[foxy] card: change a card is owed could not be written down here; its next tap asks again'); return null; }
-          var amount = fresh.reduce(function (n, x) { return n + x.blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0); }, 0);
-          console.log('[foxy] card: the mint has signed ' + cardSaid(amount, unit) + ' of change another card is owed; it goes on at that card’s next tap here');
-          var told = Object.assign(cardGot(unit, amount), { key: card.key });
-          cardPickupHeard.slice().forEach(function (fn) { try { fn(told); } catch (eT) {} });
+          ['sat', 'usd'].forEach(function (fu) {
+            var amount = fresh.filter(function (x) { return x.unit === fu; }).reduce(function (n, x) { return n + x.blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0); }, 0);
+            if (!(amount > 0)) return;
+            console.log('[foxy] card: the mint has signed ' + cardSaid(amount, fu) + ' of change another card is owed; it goes on at that card’s next tap here');
+            var told = Object.assign(cardGot(fu, amount), { key: card.key });
+            cardPickupHeard.slice().forEach(function (fn) { try { fn(told); } catch (eT) {} });
+          });
         }
         // (openings that can never go on from here: remembered, and not asked about again)
         cardPickupSkip(r.blocked.filter(function (x) { return x.why === 'signature' || x.why === 'unit'; }).map(function (x) { return x.item.B_; }));
@@ -31812,8 +31861,10 @@
     var unchecked = /** @type {Object<string, number>} */ ({});
     return tillInboxRows().filter(function (r) {
       var pass = tillPassById(String(r.pass || ''));
+      /* A row kept checked holds Replace whatever its code's date: `tillArriveOne` takes a kept row after the code's week as well, and
+       * `tillPrune` keeps its code; let go at the week, a mint down for ten days then lost it to new words (outside red team 2, RT-JS4). */
+      if (!r.unchecked) return !!pass;
       if (!pass || Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= now) return false;
-      if (!r.unchecked) return true;
       var id = String(r.pass);
       unchecked[id] = (unchecked[id] || 0) + 1;
       return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
@@ -32116,6 +32167,28 @@
         console.log('[foxy] till: a payment from a cashier is kept until the keys of ' + hostOf(mint) + ' can be had');
         return 'kept';
       }
+    }
+    /* A keyset the mint lists with no keys here (one it has retired: `/v1/keys` gives the active ones alone, so a page made after the
+     * retirement has none of it): its keys asked for by id, paced as above, and the payment read again; not had, kept unchecked. It was
+     * refused as a signature that does not check out and a kept copy dropped, for good: the pieces are locked to this phone's sale key
+     * and nobody else can spend them (outside red team 2, RT-JS2). `loaded` 'keyset': asked for on this reading already. */
+    var noKeys = keysMissingIds(kw, proofs);
+    if (noKeys.length) {
+      var keepNoKeys = function (why) {
+        try { tillInboxKeep(id, j, text, true); }
+        catch (eK) { return refuse(why + ', and it could not be written down (' + ((eK && eK.message) || eK) + ')'); }
+        console.warn('[foxy] till: a payment from a cashier is kept until ' + why + ' can be had');
+        return 'kept';
+      };
+      var keysLately = Number(tillKeysAsked[mint]) > 0 && Date.now() - tillKeysAsked[mint] < TILL_KEYS_AGAIN_MS;
+      if (loaded !== 'keyset' && (loaded || !keysLately) && routeOpen() && !claimAway) {
+        tillKeysAsked[mint] = Date.now();
+        return keysFetchMissing(kw, noKeys).then(function (had) {
+          if (!had) return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
+          return Promise.resolve(tillArriveOne(passId, body, 'keyset')).then(tillKeysAnswered(mint));
+        });
+      }
+      return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
     }
     /* From here every check is against the mint's own keys, as it gave them:
      * one that fails is the mint's no, and a copy kept before goes with it. */
@@ -32772,16 +32845,32 @@
       var more = Math.min(tipLeft, Math.max(0, sums[ti] - 1) - tips[ti]);
       if (more > 0) { tips[ti] += more; tipLeft -= more; }
     }
-    // what the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in turn
+    /* What the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in proportion to it, and
+     * never below the part's tip where it can be helped: taken off the first part's sale first, a large sale's first part said a
+     * sale below its tip, the keeper's cap for it (`tillTipOfBody`, the sale or TIP_CAP_FLOOR) kept back the rest of its tip, and the
+     * worker was short-tipped (outside red team 2). Only what no part has room for above its tip comes off below it, down to 1. */
     var over = Math.max(0, total - Math.round(satsOf(r.amount) || 0));
+    var bases = sums.map(function (sum, k) { return sum - tips[k]; });
+    var floorOf = function (k, deep) { return tips[k] > 0 ? (deep ? 1 : Math.max(1, Math.min(tips[k], bases[k]))) : 0; };
+    var offs = bases.map(function () { return 0; });
+    var baseAll = bases.reduce(function (n, b) { return n + b; }, 0);
+    if (over > 0 && baseAll > 0) {
+      bases.forEach(function (b, k) { offs[k] = Math.min(Math.max(0, b - floorOf(k, false)), Math.floor(over * b / baseAll)); });
+    }
+    var overLeft = over - offs.reduce(function (n, x) { return n + x; }, 0);
+    [false, true].forEach(function (deep) {
+      for (var oi = 0; oi < bases.length && overLeft > 0; oi++) {
+        var room = Math.max(0, bases[oi] - offs[oi] - floorOf(oi, deep));
+        var take = Math.min(room, overLeft);
+        offs[oi] += take;
+        overLeft -= take;
+      }
+    });
     var value = Math.floor(Number(r.value) || 0), valueLeft = value;
     return groups.map(function (g, k) {
       var sum = sums[k];
       var tip = tips[k];
-      var base = sum - tip;
-      var off = Math.min(over, Math.max(0, base - (tip > 0 ? 1 : 0)));
-      over -= off;
-      base -= off;
+      var base = bases[k] - offs[k];
       var v = k === groups.length - 1 ? valueLeft : (total > 0 ? Math.floor(value * sum / total) : 0);
       valueLeft -= v;
       return tillBodyOf(r, { k: k, proofs: g, tip: tip, base: base, value: Math.max(0, v) });
@@ -33847,6 +33936,11 @@
   // of those, the rows paid to the ID key itself (`cidInboxKeep`'s `bare`)
   var CID_BARE_INBOX_MAX = 10;
   var CID_BARE_INBOX_BYTES = 256 * 1024;
+  /* A delivery kept before any check by the mint's keys (`unchecked`: they could not be had): anybody who knows the ID can post one
+   * shaped like money, with a locktime of their choosing, at a listed mint that does not answer. Kept a month at most, as a payment
+   * to the ID key itself is, and no more than CID_INBOX_UNCHECKED_MAX of them hold Seed Replace (outside red team 2, RT-JS3). */
+  var CID_UNCHECKED_KEEP_S = 30 * CID_DAY_S;
+  var CID_INBOX_UNCHECKED_MAX = 5;
   /* Deliveries at a mint this phone does not use are the receiver's to decide
    * (`cidForeign`): brought home, kept there, or sent back. At most five such
    * deliveries an hour make this phone ask a mint it does not use anything, the
@@ -34628,9 +34722,16 @@
    * itself (`bare`): it is not the person's money until TAKE IT ANYWAY, and LEAVE IT is the default. Counted, anybody holding the ID key
    * could hold the seed with ten such payments, refusing Replace until their locktime, years on where its card was never raised again
    * (a mint the phone no longer uses, keys that never load) (external audit 2026-11-23, B3-H9). */
+  /* One kept unchecked (`cidInboxKeep`'s `unchecked`) counts too, as the till's do: it may be money locked to this seed's keys. But
+   * only CID_INBOX_UNCHECKED_MAX of them: forged ones held Replace until the date their sender picked (RT-JS3). */
   function cidInboxWaiting() {
-    var now = Date.now();
-    return cidRowsOf(K.cidInbox).filter(function (r) { return r.bare !== true && Number(r.drop) > now; }).length;
+    var now = Date.now(), unchecked = 0;
+    return cidRowsOf(K.cidInbox).filter(function (r) {
+      if (r.bare === true || !(Number(r.drop) > now)) return false;
+      if (r.unchecked !== true) return true;
+      unchecked += 1;
+      return unchecked <= CID_INBOX_UNCHECKED_MAX;
+    }).length;
   }
 
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
@@ -34639,9 +34740,22 @@
   /* `bare`: a delivery paid to the ID key itself (`cidBareKeep`), which anybody holding the ID key can send. Such rows have a share of
    * their own, CID_BARE_INBOX_MAX rows and CID_BARE_INBOX_BYTES, below the inbox's, so a month of them never leaves a blinded
    * delivery no room to wait (review of the lows-a fixes, L3). */
-  function cidInboxKeep(key, body, mint, drop, bare) {
+  /* `unchecked`: kept before the mint's keys have checked it (RT-JS3): its drop date a month out at the most, whatever its locktime
+   * says. The same delivery kept again once checked is a checked row, with its own date. */
+  function cidInboxKeep(key, body, mint, drop, bare, unchecked) {
     var rows = cidInboxRows();
-    if (rows.some(function (r) { return r.key === key; })) return;
+    var had = rows.filter(function (r) { return r.key === key; })[0];
+    if (had) {
+      if (had.unchecked === true && !unchecked && !bare) {
+        mustSave(K.cidInbox, rows.map(function (r) {
+          if (r.key !== key) return r;
+          var y = Object.assign({}, r, { drop: drop });
+          delete y.unchecked;
+          return y;
+        }));
+      }
+      return;
+    }
     if (bare) {
       var theirs = rows.filter(function (r) { return r.bare === true; });
       if (theirs.length >= CID_BARE_INBOX_MAX) throw new Error('the Ecash ID’s inbox holds ' + CID_BARE_INBOX_MAX + ' paid to the ID key itself already');
@@ -34653,6 +34767,10 @@
     if (bytes + String(body).length > CID_INBOX_BYTES) throw new Error('the Ecash ID’s inbox is full; the relays still hold this one');
     var row = /** @type {any} */ ({ key: key, body: String(body), at: Date.now(), mint: mint, drop: drop });
     if (bare) row.bare = true;
+    if (unchecked && !bare) {
+      row.unchecked = true;
+      row.drop = Math.min(Number(drop) || 0, Date.now() + CID_UNCHECKED_KEEP_S * 1000);
+    }
     rows.push(row);
     mustSave(K.cidInbox, rows);
   }
@@ -34918,14 +35036,9 @@
   }
 
   // the locktime a proof's secret names, in seconds, 0 for none, -1 for one that is not a number
+  /* (read as the rest of the wallet reads it, `locktimeOf`: one tag named exactly `locktime`, a whole number; the two disagreed) */
   function cidLocktimeOf(pr) {
-    try {
-      var tags = JSON.parse(pr.secret)[1].tags || [];
-      var t = tags.filter(function (x) { return Array.isArray(x) && x[0] === 'locktime'; })[0];
-      if (!t) return 0;
-      var n = Number(t[1]);
-      return Number.isSafeInteger(n) && n > 0 ? n : -1;
-    } catch (e) { return -1; }
+    return locktimeOf(pr);
   }
 
   /* Why a proof is not one a delivery may carry, or ''. Only shape: what the
@@ -35090,7 +35203,7 @@
     var me = String(o.me || '').toLowerCase();
     var bare = CID_HEX33.test(me) ? proofs.filter(function (pr) { return cidIsBare(pr, me); }).length : 0;
     if (bare && bare < proofs.length) return Promise.resolve(refuse('it mixes pieces locked to the ID key itself with others'));
-    if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0, loaded: !!loaded });
+    if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0, loaded: loaded || false });
     /* ANY WALLET's request answered (`cidAnyRequest`): no E anywhere, every piece locked to one of this seed's lock
      * keys, taken as any locked ecash is (`cidPoolTake`). */
     if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse });
@@ -35113,15 +35226,16 @@
      * of that, waiting for more there. */
     if (!cidListedMint(mint)) {
       return cidForeign({ text: text, got: got, mint: mint, unit: unit, proofs: proofs, at: at, amount: amount, soonest: soonest,
-                          kw: kw0, loaded: !!loaded, refuse: refuse, opts: o });
+                          kw: kw0, loaded: loaded || false, refuse: refuse, opts: o });
     }
     /* Kept (H2) only while its payer cannot have it back: every piece with a
      * locktime more than a day out. The row goes a day before the soonest. */
-    var keep = function (why) {
+    /* `unchecked`: kept before the mint's keys have checked it, so a month at the most (RT-JS3) */
+    var keep = function (why, unchecked) {
       if (!(soonest > 0) || soonest * 1000 - CID_DAY_S * 1000 <= Date.now()) {
         return refuse('it cannot be taken now and has no locktime far enough out to keep it for (' + why + ')');
       }
-      try { cidInboxKeep(at, text, mint, soonest * 1000 - CID_DAY_S * 1000); }
+      try { cidInboxKeep(at, text, mint, soonest * 1000 - CID_DAY_S * 1000, false, !!unchecked); }
       catch (e) { return refuse('it could not be written down (' + ((e && e.message) || e) + ')'); }
       console.log('[foxy] ecash id: a delivery is kept until ' + why);
       return 'kept';
@@ -35138,11 +35252,23 @@
           return cidArriveOne(text, o, true);
         }, function () {
           cidBackOff(mint);
-          return keep('the keys of ' + hostOf(mint) + ' can be had');
+          return keep('the keys of ' + hostOf(mint) + ' can be had', true);
         });
       }
       if (here || loaded) return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets'));
-      return Promise.resolve(keep('this phone can fetch the keys of ' + hostOf(mint)));
+      return Promise.resolve(keep('this phone can fetch the keys of ' + hostOf(mint), true));
+    }
+    /* A keyset the mint lists with no keys here (retired: a page made since has none of it): its keys asked for by id, outside the
+     * mint's backoff, and the delivery read again; not had, kept unchecked. It was refused as a signature that does not check out and
+     * a kept copy dropped (RT-JS2). `loaded` 'keyset': asked for on this reading already. */
+    var noKeys = keysMissingIds(kw, proofs);
+    if (noKeys.length) {
+      if (loaded === 'keyset' || !routeOpen() || cidBackedOff(mint)) return Promise.resolve(keep('the keys of a keyset of ' + hostOf(mint) + ' can be had', true));
+      return keysFetchMissing(kw, noKeys).then(function (had) {
+        if (!had) { cidBackOff(mint); return keep('the keys of a keyset of ' + hostOf(mint) + ' can be had', true); }
+        delete cidBackoff[mint];
+        return cidArriveOne(text, o, 'keyset');
+      });
     }
     // from here every check is the mint's own keys': one that fails drops a kept copy
     key = at;
@@ -35352,60 +35478,67 @@
       cidOfferDrop(d.at);
       return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets'));
     }
-    var bad = cidMintProblem(mint, unit, kw, sets, d.proofs);
-    if (bad) { cidBackOff(mint); cidOfferDrop(d.at); return Promise.resolve(refuse(bad)); }
-    var item = { text: d.text, got: d.got, proofs: d.proofs, at: d.at, amount: d.amount, opts: o };
-    return cidWho(d.got).then(function (who) {
-      var choice = decided || cidChoiceOf(mint);
-      // a remembered SEND IT BACK for a payer this phone cannot send to: the card asks instead
-      if (choice === 'back' && !who.back) {
-        if (decided) return refuse('its payer did not prove who it is, so it cannot be sent back');
-        choice = '';
-      }
-      if (choice === 'keep') return cidKeepThere(item, mint, unit);
-      if (choice === 'back') return cidSendBack(item, mint, unit, home, who);
-      // what waits at the same mint in the same unit, read again by its keys: the whole is what the way home is quoted for
-      var items = /** @type {any[]} */ ([item]);
-      cidOfferRows().forEach(function (r) {
-        if (r.mint !== mint || r.key === d.at || (unitOf(r.unit) || 'sat') !== unit) return;
-        var g = cidReadDelivery(r.body, kw);
-        var ps = g.why ? [] : g.proofs;
-        if (!ps.length || ps.some(function (pr) { return !!cidProofProblem(pr); }) || cidMintProblem(mint, unit, kw, sets, ps)) {
-          cidOfferDrop(r.key);
-          console.warn('[foxy] ecash id: a payment waiting at ' + hostOf(mint) + ' no longer checks out; let go');
-          return;
+    /* A keyset of it the mint lists with no keys here (retired): its keys asked for by id first; not had, nothing is let go and the
+     * relays and the offer row still hold it (RT-JS2). */
+    return keysFetchMissing(kw, keysMissingIds(kw, d.proofs)).then(function (had) {
+      if (!had) { cidBackOff(mint); return refuse('the keys of a keyset of ' + hostOf(mint) + ' it is in did not come'); }
+      var bad = cidMintProblem(mint, unit, kw, sets, d.proofs);
+      if (bad) { cidBackOff(mint); cidOfferDrop(d.at); return refuse(bad); }
+      var item = { text: d.text, got: d.got, proofs: d.proofs, at: d.at, amount: d.amount, opts: o };
+      return cidWho(d.got).then(function (who) {
+        var choice = decided || cidChoiceOf(mint);
+        // a remembered SEND IT BACK for a payer this phone cannot send to: the card asks instead
+        if (choice === 'back' && !who.back) {
+          if (decided) return refuse('its payer did not prove who it is, so it cannot be sent back');
+          choice = '';
         }
-        items.push({ text: r.body, got: g, proofs: ps, at: r.key, amount: ps.reduce(function (n, pr) { return n + satsOf(pr.amount); }, 0) });
-      });
-      var total = items.reduce(function (n, it) { return n + it.amount; }, 0);
-      var pieces = items.reduce(function (n, it) { return n + it.proofs.length; }, 0);
-      // it waits, with what the way home was quoted at, and the card is raised where nobody has chosen yet
-      var wait = function (q) {
-        var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
-                    from: who.back ? who.back.id : '', drop: drop, q: q };
-        var kept = false;
-        try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
-        if (!kept) return refuse('it could not be written down to wait for its receiver');
-        cidOfferQuoteAll(mint, unit, q, d.at);
-        console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ', a mint this phone does not use, waits'
-          + (q.lands > 0 ? ' for its receiver to choose' : ' (' + q.why + ')'));
-        cidHistoryChanged();
-        if (!choice && typeof FoxyWallet._onCashuIdOffer === 'function') {
-          var mine = cidOfferRows().filter(function (r) { return r.key === d.at; })[0];
-          if (mine) { try { FoxyWallet._onCashuIdOffer(cidOfferView(mine)); } catch (x) {} }
-        }
-        o.said = q.why || '';
-        return 'waiting';
-      };
-      return cidHomeQuote(mint, home, unit, total, pieces, kw).then(function (q) {
-        if (choice === 'home' && q.lands > 0 && !unquoted) return cidBringHome(mint, home, items, unit, q);
-        return wait(q);
-      }, function (e) {
-        cidBackOff(mint);
-        var why = 'The way home from ' + hostOf(mint) + ' could not be quoted: ' + String((e && e.message) || e).slice(0, 100);
-        // remembered, or asked for: nothing is taken (the relays still hold it); otherwise the card says why
-        if (choice === 'home' && !decided) return refuse(why + ', so nothing was taken');
-        return wait({ lands: 0, toUnit: '', fee: 0, why: why, at: Date.now() });
+        if (choice === 'keep') return cidKeepThere(item, mint, unit);
+        if (choice === 'back') return cidSendBack(item, mint, unit, home, who);
+        // what waits at the same mint in the same unit, read again by its keys: the whole is what the way home is quoted for
+        var items = /** @type {any[]} */ ([item]);
+        cidOfferRows().forEach(function (r) {
+          if (r.mint !== mint || r.key === d.at || (unitOf(r.unit) || 'sat') !== unit) return;
+          var g = cidReadDelivery(r.body, kw);
+          var ps = g.why ? [] : g.proofs;
+          // (one in a keyset whose keys are not here, retired: left waiting as it is, neither let go nor counted, RT-JS2)
+          if (ps.length && keysMissingIds(kw, ps).length) return;
+          if (!ps.length || ps.some(function (pr) { return !!cidProofProblem(pr); }) || cidMintProblem(mint, unit, kw, sets, ps)) {
+            cidOfferDrop(r.key);
+            console.warn('[foxy] ecash id: a payment waiting at ' + hostOf(mint) + ' no longer checks out; let go');
+            return;
+          }
+          items.push({ text: r.body, got: g, proofs: ps, at: r.key, amount: ps.reduce(function (n, pr) { return n + satsOf(pr.amount); }, 0) });
+        });
+        var total = items.reduce(function (n, it) { return n + it.amount; }, 0);
+        var pieces = items.reduce(function (n, it) { return n + it.proofs.length; }, 0);
+        // it waits, with what the way home was quoted at, and the card is raised where nobody has chosen yet
+        var wait = function (q) {
+          var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
+                      from: who.back ? who.back.id : '', drop: drop, q: q };
+          var kept = false;
+          try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
+          if (!kept) return refuse('it could not be written down to wait for its receiver');
+          cidOfferQuoteAll(mint, unit, q, d.at);
+          console.log('[foxy] ecash id: a payment at ' + hostOf(mint) + ', a mint this phone does not use, waits'
+            + (q.lands > 0 ? ' for its receiver to choose' : ' (' + q.why + ')'));
+          cidHistoryChanged();
+          if (!choice && typeof FoxyWallet._onCashuIdOffer === 'function') {
+            var mine = cidOfferRows().filter(function (r) { return r.key === d.at; })[0];
+            if (mine) { try { FoxyWallet._onCashuIdOffer(cidOfferView(mine)); } catch (x) {} }
+          }
+          o.said = q.why || '';
+          return 'waiting';
+        };
+        return cidHomeQuote(mint, home, unit, total, pieces, kw).then(function (q) {
+          if (choice === 'home' && q.lands > 0 && !unquoted) return cidBringHome(mint, home, items, unit, q);
+          return wait(q);
+        }, function (e) {
+          cidBackOff(mint);
+          var why = 'The way home from ' + hostOf(mint) + ' could not be quoted: ' + String((e && e.message) || e).slice(0, 100);
+          // remembered, or asked for: nothing is taken (the relays still hold it); otherwise the card says why
+          if (choice === 'home' && !decided) return refuse(why + ', so nothing was taken');
+          return wait({ lands: 0, toUnit: '', fee: 0, why: why, at: Date.now() });
+        });
       });
     });
   }
@@ -35949,7 +36082,12 @@
         var uw = unit !== 'sat' ? unitWalletNow(unit) : null;
         return keysReadAgain(mint).then(function (fresh) {
           if (!fresh) return later('this phone can read the keysets of ' + hostOf(mint) + ' again');
-          return Promise.resolve(uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null).then(function () {
+          /* (the unit wallet's read too: one that failed is a read that did not come, kept, as the till keeps it; taken as one that came,
+           * the delivery was read against the stale unit wallet and dropped, outside red team 2) */
+          var unitRead = uw && typeof uw.loadMint === 'function'
+            ? Promise.resolve().then(function () { return uw.loadMint(true); }).then(function () { return true; }, function () { return false; }) : Promise.resolve(true);
+          return unitRead.then(function (came) {
+            if (!came) return later('this phone can read the keysets of ' + hostOf(mint) + ' again');
             cidKeysAsked[mint] = { at: Date.now(), ok: true };
             return cidArriveOne(d.text, o, true);
           });
@@ -35958,8 +36096,32 @@
       if (here || d.loaded) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets')); }
       return Promise.resolve(later('this phone can fetch the keys of ' + hostOf(mint)));
     }
+    /* A keyset the mint lists with no keys here (retired: a page made since has none of it): its keys asked for by id, outside the
+     * mint's backoff, and the delivery read again; not had, kept to be read again (RT-JS2). It was refused and dropped as a signature
+     * that does not check out. */
+    var noKeys = keysMissingIds(kw, proofs);
+    if (noKeys.length) {
+      var keepBare = function () {
+        var no = cidBareKeep(key, d.text, mint, proofs);
+        if (no) return refuse('this phone does not have the keys of a keyset of ' + hostOf(mint) + ' to check it by, and it cannot be kept for later (' + no + ')');
+        console.log('[foxy] ecash id: a delivery paid to the ID key itself is kept until the keys of a keyset of ' + hostOf(mint) + ' can be had');
+        return 'kept';
+      };
+      if (d.loaded === 'keyset' || !routeOpen() || cidBackedOff(mint)) return Promise.resolve(keepBare());
+      return keysFetchMissing(kw, noKeys).then(function (had) {
+        if (!had) { cidBackOff(mint); return keepBare(); }
+        delete cidBackoff[mint];
+        return cidArriveOne(d.text, o, 'keyset');
+      });
+    }
     var badMint = cidMintProblem(mint, unit, kw, sets, proofs);
     if (badMint) { cidInboxDrop(key); return Promise.resolve(refuse(badMint)); }
+    /* Locked to the ID key alone, as TAKE IT ANYWAY will want it (another signer, SIG_ALL, a time lock too near): refused now and let go.
+     * It was kept a month and its card raised at every listen, only for TAKE IT ANYWAY to refuse it (outside red team 2). */
+    if (!proofs.every(function (x) { return onlyLockedTo(x, lockedTo(x), { swapNow: true }); })) {
+      cidInboxDrop(key);
+      return Promise.resolve(refuse('it is not locked to the ID key alone, or its time lock is too near'));
+    }
     var amount = proofs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0);
     if (!o.bareOk) {
       /* Kept until its receiver answers, to be read again at the next listen (`cidBareKeep`, `cidDrain`): the relays' copy is
@@ -35989,6 +36151,7 @@
     // TAKE IT ANYWAY, for this delivery alone
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('this phone cannot reach the mint now'));
     if (!proofs.every(function (x) { return onlyLockedTo(x, lockedTo(x), { swapNow: true }); })) {
+      cidInboxDrop(key);
       return Promise.resolve(refuse('it is not locked to the ID key alone, or its time lock is too near'));
     }
     var hold = cidHold(proofs);
@@ -38752,17 +38915,6 @@
   /* A piece by more than its nonce: its nonce and its C. Two pieces with one nonce and two Cs are twins (the mint signed the same secret
    * twice, for whoever read it), and neither is taken for the other (DEP-C2's shape, as the drop-offs keep a shared piece off the card). */
   function cdPieceId(nonce, C) { return String(nonce || '') + '|' + String(C || '').toLowerCase(); }
-  /* Drop-offs found for a card with every piece that has a twin in another of them (the same nonce, another C) left out: neither is put
-   * on, since the card would take whichever came first and refuse the other as held already. */
-  function cdHandOffNoTwins(drops) {
-    var cOf = /** @type {Object<string, Object<string, boolean>>} */ ({});
-    drops.forEach(function (d) { (d.ids || []).forEach(function (id) { var n = id.split('|')[0]; (cOf[n] = cOf[n] || {})[id] = true; }); });
-    return drops.filter(function (d) {
-      var twin = (d.ids || []).some(function (id) { return Object.keys(cOf[id.split('|')[0]] || {}).length > 1; });
-      if (twin) console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin in another drop-off (the same nonce, another C)');
-      return !twin;
-    });
-  }
   /* A token's pieces as a card's: all of one date D, dated with a refund key or undated with none, each locked to a key. { D, nonces } or null. */
   function cdHandOffParts(ps) {
     var D = -1, nonces = [], ids = [];
@@ -38930,8 +39082,8 @@
       var had = (cdHandFound[cardKey] && Date.now() - cdHandFound[cardKey].at < CD_HANDOFF_FOUND_MS) ? cdHandFound[cardKey].drops : [];
       var ids = {};
       var all = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return true; });
-      // (a twin between what this look found and what an earlier one did: neither is offered)
-      all = cdHandOffNoTwins(all);
+      // (a twin between what this look found and what an earlier one did, or a piece in both: the larger kept, `cdHandOffPick`)
+      all = cdHandOffPick(all);
       cdHandFound[cardKey] = { at: Date.now(), drops: all };
       var sums = cdByUnit(all);
       if (all.length) console.log('[foxy] card: ' + cardSaid(sums.amount, sums.unit || 'sat') + ' another phone made for this card is waiting for it; it goes on at its next tap here with the PIN');
@@ -38966,7 +39118,8 @@
       }
       // (on the card already: never. The same pieces read already in another message, and a piece read with another C, below)
       if (shape.nonces.every(function (n) { return seen.onCard && seen.onCard[n]; })) return;
-      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, ids: shape.ids, D: j.D, ps: ps, handoff: true });
+      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, ids: shape.ids, D: j.D, ps: ps, handoff: true,
+                 amts: ps.map(function (p) { return satsOf(p.amount); }) });
     });
     if (!read.length) return Promise.resolve([]);
     var home = !!wallet && mintOf(wallet) === mint;
@@ -38994,46 +39147,99 @@
       }).then(null, function () { return null; });
     }, Promise.resolve()).then(function () {
       if (stopped) return [];
-      /* The same pieces in two messages once, pieces two messages hold under one nonce and two Cs neither, and one message that holds some
-       * of another's again not at all: only among messages whose keysets and mint's proof held. The box is named and signed from the
-       * card's key alone, so whoever read the card can post a copy with a piece's C or its proof changed; counted before the proof was
-       * checked, such a copy kept the real drop-off from ever being offered, or was read first and the real one skipped as seen
-       * (external audit 2026-11-23, B3-H4). */
-      var idSeen = /** @type {Object<string, boolean>} */ ({});
-      good = good.filter(function (d) { if (d.ids.every(function (id) { return idSeen[id]; })) return false; d.ids.forEach(function (id) { idSeen[id] = true; }); return true; });
-      good = cdHandOffNoTwins(good);
-      var once = /** @type {Object<string, boolean>} */ ({});
-      good = good.filter(function (d) { if (d.ids.some(function (id) { return once[id]; })) return false; d.ids.forEach(function (id) { once[id] = true; }); return true; });
-      /* (a box anybody who knows the card's key can post to: pieces of keysets the card is known to hold first, then the rest; at most
-       * CD_HANDOFF_PER_LOOK messages and one tap's worth of pieces twice over asked of the mint in one look, and the soonest to close first) */
+      /* The mint asked first, by piece, and only then the same pieces in two messages sorted out (`cdHandOffPick`): the box is named and
+       * signed from the card's key alone, so whoever read the card can post anything into it. Sorted out before the mint was asked, a
+       * twin the attacker had blind-signed at 1 sat left the real piece unoffered with it, a copy holding one spent piece read first hid
+       * the real message as seen, and six messages of spent pieces took every place of every look (outside red team 2, RT-JS1).
+       * Pieces of keysets the card is known to hold first, then the soonest to close; at most CD_HANDOFF_PER_LOOK messages' new pieces
+       * and one tap's worth of pieces twice over asked of the mint in one look. A piece the mint says SPENT is remembered for the
+       * session and never asked about again, so spent pieces cannot take the places of the next look. */
       var known = seen.sets || {};
       var ofKnown = function (d) { return d.ps.every(function (p) { return !!known[cardShortId(String(p.id))]; }) ? 0 : 1; };
       good.sort(function (a, b) { return ofKnown(a) - ofKnown(b) || ((a.D || Infinity) - (b.D || Infinity)); });
-      var pieces = 0;
-      var asked = good.slice(0, CD_HANDOFF_PER_LOOK).filter(function (d) { if (pieces + d.nonces.length > 2 * CD_PIECES_MOST) return false; pieces += d.nonces.length; return true; });
-      var byUnit = {};
-      asked.forEach(function (d) { (byUnit[d.unit] = byUnit[d.unit] || []).push(d); });
-      var out = [];
+      var stateOf = /** @type {Object<string, string>} */ ({});
+      good.forEach(function (d) { d.ps.forEach(function (p) { if (cdHandSpent[String(p.secret)]) stateOf[String(p.secret)] = 'SPENT'; }); });
+      var live = good.filter(function (d) { return !d.ps.some(function (p) { return stateOf[String(p.secret)] === 'SPENT'; }); });
+      var byUnit = /** @type {Object<string, Array<any>>} */ ({});
+      var asking = /** @type {Object<string, boolean>} */ ({});
+      var messages = 0, pieces = 0;
+      live.forEach(function (d) {
+        var fresh = [];
+        d.ps.forEach(function (p) { var sx = String(p.secret); if (!stateOf[sx] && !asking[sx] && !fresh.some(function (q) { return String(q.secret) === sx; })) fresh.push(p); });
+        if (!fresh.length) return;
+        if (messages >= CD_HANDOFF_PER_LOOK || pieces + fresh.length > 2 * CD_PIECES_MOST) return;
+        messages += 1;
+        pieces += fresh.length;
+        fresh.forEach(function (p) { asking[String(p.secret)] = true; });
+        byUnit[d.unit] = (byUnit[d.unit] || []).concat(fresh);
+      });
       return Object.keys(byUnit).reduce(function (chain, u) {
         return chain.then(function () {
           if (cardSheetUp()) { stop(); return null; }
-          var list = byUnit[u], w = wallets[u];
-          var ps = [];
-          list.forEach(function (d) { ps = ps.concat(d.ps); });
-          return cdStates(w, 'cardhandoff:' + cdId(), ps).then(function (states) {
-            var at = 0;
-            list.forEach(function (d) {
-              var mine = states.slice(at, at + d.ps.length);
-              at += d.ps.length;
-              if (mine.length !== d.ps.length || mine.some(function (y) { return y !== 'UNSPENT'; })) { console.log('[foxy] card: a drop-off for it was left: the mint does not say it is unspent'); return; }
-              var x = Object.assign({}, d, { freshAt: Date.now() });
-              delete x.ps;
-              out.push(x);
+          var ps = byUnit[u];
+          return cdStates(wallets[u], 'cardhandoff:' + cdId(), ps).then(function (states) {
+            if (!Array.isArray(states) || states.length !== ps.length) return;
+            ps.forEach(function (p, i) {
+              var st = String(states[i] || '');
+              stateOf[String(p.secret)] = st;
+              if (st === 'SPENT') cdHandSpentAdd(String(p.secret));
             });
           });
         }).then(null, function () { return null; });
-      }, Promise.resolve()).then(function () { return out; });
+      }, Promise.resolve()).then(function () {
+        if (stopped) return [];
+        var now = Date.now();
+        var unspent = live.filter(function (d) {
+          var all = d.ps.every(function (p) { return stateOf[String(p.secret)] === 'UNSPENT'; });
+          if (!all && d.ps.every(function (p) { return !!stateOf[String(p.secret)]; })) console.log('[foxy] card: a drop-off for it was left: the mint does not say it is unspent');
+          return all;
+        });
+        return cdHandOffPick(unspent).map(function (d) {
+          var x = Object.assign({}, d, { freshAt: now });
+          delete x.ps;
+          return x;
+        });
+      });
     });
+  }
+  /* Of the drop-offs found for a card (each with `ids`, nonce|C by piece, and `amts`), those to offer, no piece in two: for a nonce held
+   * under two Cs (a twin: the same secret signed again at another amount; the mint's word on it is the same for both) the piece of the
+   * larger amount, the other's message left; then the messages with the most pieces first, so a part of a drop-off posted alone gives way
+   * to the whole, and the larger and the soonest after them. A message sharing a piece with one already kept waits for a later look.
+   * Twins used to leave both unoffered (outside red team 2, RT-JS1). */
+  function cdHandOffPick(drops) {
+    var best = /** @type {Object<string, {id: string, amt: number}>} */ ({});
+    drops.forEach(function (d) {
+      (d.ids || []).forEach(function (id, i) {
+        var n = id.split('|')[0], amt = Number((d.amts || [])[i]) || 0, b = best[n];
+        if (!b || amt > b.amt || (amt === b.amt && id < b.id)) best[n] = { id: id, amt: amt };
+      });
+    });
+    var fits = drops.filter(function (d) {
+      var good = (d.ids || []).every(function (id) { return best[id.split('|')[0]].id === id; });
+      if (!good) console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin of more value (the same nonce, another C)');
+      return good;
+    });
+    fits.sort(function (a, b) {
+      return (b.ids || []).length - (a.ids || []).length || (Number(b.amount) || 0) - (Number(a.amount) || 0)
+        || ((a.D || Infinity) - (b.D || Infinity)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+    });
+    var taken = /** @type {Object<string, boolean>} */ ({});
+    return fits.filter(function (d) {
+      if ((d.ids || []).some(function (id) { return taken[id.split('|')[0]]; })) return false;
+      (d.ids || []).forEach(function (id) { taken[id.split('|')[0]] = true; });
+      return true;
+    });
+  }
+  // pieces the mint said SPENT, by secret, for this session: never asked about again (`cdHandOffCheck`)
+  var cdHandSpent = /** @type {Object<string, boolean>} */ (Object.create(null));
+  var cdHandSpentOrder = /** @type {Array<string>} */ ([]);
+  var CD_HANDOFF_SPENT_MOST = 4096;
+  function cdHandSpentAdd(secret) {
+    if (cdHandSpent[secret]) return;
+    cdHandSpent[secret] = true;
+    cdHandSpentOrder.push(secret);
+    while (cdHandSpentOrder.length > CD_HANDOFF_SPENT_MOST) delete cdHandSpent[cdHandSpentOrder.shift()];
   }
   // true where this phone is not the card's holder (nothing to hold the pieces to here), or where it is and every secret is the card's for D
   function cdHandOffHolderFits(card, D, ps) {
@@ -39115,8 +39321,9 @@
                 console.log('[foxy] card: money this phone dropped off for a card is spent at the mint: put on it elsewhere (or spent from it); no longer owed here');
               } else if (mine.length === j.ps.length) {
                 /* Part of it spent, or pending: neither written nor ended. Marked, and not asked again at every tap for CD_HANDOFF_PART_MS; the
-                 * refund after its date still brings back what is left (external audit 2026-11-23). */
-                mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === j.r.id) ? Object.assign({}, x, { partAt: now }) : x; }));
+                 * refund after its date still brings back what is left (external audit 2026-11-23). And no longer fresh: an earlier UNSPENT
+                 * let a write within its two minutes send it all the same (outside red team 2, RT-JS5). */
+                mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === j.r.id) ? Object.assign({}, x, { partAt: now, freshAt: 0 }) : x; }));
                 console.log('[foxy] card: money this phone dropped off for a card is partly spent or pending at the mint; not written, asked again later');
               }
             });
@@ -62934,4 +63141,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '09e24ae2292cf563529bb8def4b520d3843ab6adfa156196ee11eca9ee773023';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9b5aba71a21b7cd7901e9cedcdcdb0a43225346345464833ffd27be17649f506';

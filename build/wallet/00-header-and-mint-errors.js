@@ -1847,8 +1847,11 @@
       var found = tags.filter(function (t) { return Array.isArray(t) && String(t[0]).toLowerCase() === 'locktime'; });
       if (!found.length) return 0;
       if (found.length > 1 || found[0][0] !== 'locktime') return -1;
-      var n = Number(found[0][1]);
-      return (Number.isFinite(n) && n > 0) ? n : -1;
+      /* A whole number of seconds, given as a number or as digits: `Number` read "1800000000.5" as a time and `true` as 1 (outside red
+       * team 2); a mint that reads the tag otherwise sees another time than this phone. */
+      var v = found[0][1];
+      var n = typeof v === 'number' ? v : (typeof v === 'string' && /^[0-9]{1,16}$/.test(v)) ? Number(v) : NaN;
+      return (Number.isSafeInteger(n) && n > 0) ? n : -1;
     } catch (e) { return -1; }
   }
 

@@ -751,8 +751,10 @@
     var unchecked = /** @type {Object<string, number>} */ ({});
     return tillInboxRows().filter(function (r) {
       var pass = tillPassById(String(r.pass || ''));
+      /* A row kept checked holds Replace whatever its code's date: `tillArriveOne` takes a kept row after the code's week as well, and
+       * `tillPrune` keeps its code; let go at the week, a mint down for ten days then lost it to new words (outside red team 2, RT-JS4). */
+      if (!r.unchecked) return !!pass;
       if (!pass || Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= now) return false;
-      if (!r.unchecked) return true;
       var id = String(r.pass);
       unchecked[id] = (unchecked[id] || 0) + 1;
       return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
@@ -1055,6 +1057,28 @@
         console.log('[foxy] till: a payment from a cashier is kept until the keys of ' + hostOf(mint) + ' can be had');
         return 'kept';
       }
+    }
+    /* A keyset the mint lists with no keys here (one it has retired: `/v1/keys` gives the active ones alone, so a page made after the
+     * retirement has none of it): its keys asked for by id, paced as above, and the payment read again; not had, kept unchecked. It was
+     * refused as a signature that does not check out and a kept copy dropped, for good: the pieces are locked to this phone's sale key
+     * and nobody else can spend them (outside red team 2, RT-JS2). `loaded` 'keyset': asked for on this reading already. */
+    var noKeys = keysMissingIds(kw, proofs);
+    if (noKeys.length) {
+      var keepNoKeys = function (why) {
+        try { tillInboxKeep(id, j, text, true); }
+        catch (eK) { return refuse(why + ', and it could not be written down (' + ((eK && eK.message) || eK) + ')'); }
+        console.warn('[foxy] till: a payment from a cashier is kept until ' + why + ' can be had');
+        return 'kept';
+      };
+      var keysLately = Number(tillKeysAsked[mint]) > 0 && Date.now() - tillKeysAsked[mint] < TILL_KEYS_AGAIN_MS;
+      if (loaded !== 'keyset' && (loaded || !keysLately) && routeOpen() && !claimAway) {
+        tillKeysAsked[mint] = Date.now();
+        return keysFetchMissing(kw, noKeys).then(function (had) {
+          if (!had) return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
+          return Promise.resolve(tillArriveOne(passId, body, 'keyset')).then(tillKeysAnswered(mint));
+        });
+      }
+      return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
     }
     /* From here every check is against the mint's own keys, as it gave them:
      * one that fails is the mint's no, and a copy kept before goes with it. */
@@ -1711,16 +1735,32 @@
       var more = Math.min(tipLeft, Math.max(0, sums[ti] - 1) - tips[ti]);
       if (more > 0) { tips[ti] += more; tipLeft -= more; }
     }
-    // what the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in turn
+    /* What the pieces hold beyond the row's amount (`amount` is what was kept), taken off the parts' sale in proportion to it, and
+     * never below the part's tip where it can be helped: taken off the first part's sale first, a large sale's first part said a
+     * sale below its tip, the keeper's cap for it (`tillTipOfBody`, the sale or TIP_CAP_FLOOR) kept back the rest of its tip, and the
+     * worker was short-tipped (outside red team 2). Only what no part has room for above its tip comes off below it, down to 1. */
     var over = Math.max(0, total - Math.round(satsOf(r.amount) || 0));
+    var bases = sums.map(function (sum, k) { return sum - tips[k]; });
+    var floorOf = function (k, deep) { return tips[k] > 0 ? (deep ? 1 : Math.max(1, Math.min(tips[k], bases[k]))) : 0; };
+    var offs = bases.map(function () { return 0; });
+    var baseAll = bases.reduce(function (n, b) { return n + b; }, 0);
+    if (over > 0 && baseAll > 0) {
+      bases.forEach(function (b, k) { offs[k] = Math.min(Math.max(0, b - floorOf(k, false)), Math.floor(over * b / baseAll)); });
+    }
+    var overLeft = over - offs.reduce(function (n, x) { return n + x; }, 0);
+    [false, true].forEach(function (deep) {
+      for (var oi = 0; oi < bases.length && overLeft > 0; oi++) {
+        var room = Math.max(0, bases[oi] - offs[oi] - floorOf(oi, deep));
+        var take = Math.min(room, overLeft);
+        offs[oi] += take;
+        overLeft -= take;
+      }
+    });
     var value = Math.floor(Number(r.value) || 0), valueLeft = value;
     return groups.map(function (g, k) {
       var sum = sums[k];
       var tip = tips[k];
-      var base = sum - tip;
-      var off = Math.min(over, Math.max(0, base - (tip > 0 ? 1 : 0)));
-      over -= off;
-      base -= off;
+      var base = bases[k] - offs[k];
       var v = k === groups.length - 1 ? valueLeft : (total > 0 ? Math.floor(value * sum / total) : 0);
       valueLeft -= v;
       return tillBodyOf(r, { k: k, proofs: g, tip: tip, base: base, value: Math.max(0, v) });
