@@ -660,8 +660,9 @@
       try { info = FoxyWallet.tokenInfo(j.token); } catch (e2) { info = null; }
       var ps = (info && info.proofs) || [];
       if (!ps.length || ps.length > CD_PIECES_MOST) return;
-      var shape = cdHandOffParts(ps);
-      if (!shape || shape.D !== j.D) { console.log('[foxy] card: a drop-off for it was left: not card pieces of its date'); return; }
+      var parts = cdHandOffParts(ps);
+      if (!parts || parts.D !== j.D) { console.log('[foxy] card: a drop-off for it was left: not card pieces of its date'); return; }
+      var shape = parts;
       if (j.D > 0 && j.D - cardDateMargin() <= cdNow()) { console.log('[foxy] card: a drop-off for it was left: its pickup has closed'); return; }
       if (!info || canonicalMint(String(info.mint || '')) !== mint) { console.log('[foxy] card: a drop-off for it was left: another mint'); return; }
       var u = unitOf(info.unit) || 'sat';

@@ -28480,6 +28480,9 @@ class Component extends DCLogic {
    * named (`set`), for the WITHDRAW ALL or RESET run again just after it, and for no other card or later run; the wallet holds it to that
    * very set. Taken once. */
   FC_DROP_OK_MS = 120000;
+  FC_DROP_BUSY_MS = 120000;
+  /** @type {number|undefined} */
+  spInvoiceGapMs = undefined;
   fcDropOkFor() {
     const ok = this._fcDropOk;
     const fc = this.state && this.state.fc;
