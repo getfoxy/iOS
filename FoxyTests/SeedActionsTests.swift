@@ -839,6 +839,13 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertEqual(env.counters.highestP2PKServed(), 0)
     }
 
+    /// The first settle of the files (no tag before it) keeps what was noted while they were unsettled.
+    func testTheFirstSettleKeepsWhatWasNoted() throws {
+        env.counters.noteP2PKServed(end: 700)
+        try env.counters.belongTo(tag: "0123456789abcdef")
+        XCTAssertEqual(env.counters.highestP2PKServed(), 700)
+    }
+
     /// A key near what has been reserved needs no walk: every row this install
     /// wrote is below its own index.
     func testAKeyNearWhatIsReservedNeedsNoWalk() {

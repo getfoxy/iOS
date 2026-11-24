@@ -509,9 +509,9 @@ final class CounterStore {
     }
 
     /// Lock held. The files are now `tag`'s. What a restore or a scan served is this session's and was served for the
-    /// seed before, so a change of tag clears it (B3-H8).
+    /// seed before, so a change from one tag to another clears it (B3-H8); the first settle (nothing before it) keeps what was noted.
     private func settleLocked(_ tag: String) {
-        if settledTag != tag {
+        if let was = settledTag, was != tag {
             served.removeAll()
             p2pkServedEnd = 0
         }
