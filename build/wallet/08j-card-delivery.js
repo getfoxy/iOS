@@ -201,7 +201,7 @@
   /* ---- the owner's outbox ---------------------------------------------------------------------------------------------------
    * A row for each send, written the moment its pieces exist and before anything else is done with them:
    *   { id, card, mint, unit, amount, D, at, weeks, token, nonces, key, refund, state, posted: { W: ms }, tries,
-   *     copyAt, copiedAt, picked: { nonce: true }, pickedAt, backAt, from }
+   *     copyAt, copiedAt, copyNever, picked: { nonce: true }, pickedAt, backAt, from }
    * `state`: 'out' (waiting; `picked`/`heardAt` where a pickup proof named its pieces, `seenOn` those this phone's read saw on it),
    * 'oncard' (every piece known on the card: written at this phone, or listed by this phone's own read of the card),
    * 'back' (taken back after its date), 'kept' (made but not as the card writes it: never posted, taken back after its date), 'dust' (its
@@ -874,7 +874,8 @@
               var posted = Object.assign({}, fresh.posted || {});
               posted[W] = Date.now();
               var fields = /** @type {any} */ ({ posted: posted });
-              if (!fresh.copyAt && !fresh.copiedAt) fields.copyAt = Date.now() + cidCopyDelay();
+              // (not for a row whose copy can never go, `copyNever`: it would come due, be skipped and be said again every cycle)
+              if (!fresh.copyAt && !fresh.copiedAt && !fresh.copyNever) fields.copyAt = Date.now() + cidCopyDelay();
               cdAmend(r.id, fields);
               sent += 1;
             }, function (e) {
@@ -900,7 +901,7 @@
     /* (a drop-off filed here from a Drop Off ID is copied too, checked or not yet: after a restore it is how the money comes back if the
      * card never picks it up, 08k-card-dropoff.js `doIncoming`; one not checked yet comes back as one, `checked`) */
     var due = cdRows().filter(function (r) {
-      return (r.state === 'out' || (r.incoming && r.state === 'kept')) && !r.copiedAt && Number(r.copyAt) > 0 && Number(r.copyAt) <= now;
+      return (r.state === 'out' || (r.incoming && r.state === 'kept')) && !r.copiedAt && !r.copyNever && Number(r.copyAt) > 0 && Number(r.copyAt) <= now;
     });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     var sent = 0;
@@ -913,7 +914,7 @@
           /* (no copy without the refund key's index: the reader refuses one, `cdCopyOne`, and so does the phone, DeliveryRules.swift; nor
            * tried again. Never marked copied either: a copy never made is not money held safe, 08k-card-dropoff.js `doAckAll`) */
           if (!(Number.isInteger(file.refundIndex) && file.refundIndex >= 0)) {
-            cdAmend(r.id, { copyAt: 0 });
+            cdAmend(r.id, { copyAt: 0, copyNever: true });
             console.warn('[foxy] card: no copy to the recovery key for a send: the card has no refund index on file');
             return null;
           }

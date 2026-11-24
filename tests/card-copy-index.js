@@ -46,6 +46,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   H.W._cardDelivery(true);
   const setIndex = (v) => { const f = J(H.storage.getItem(CARDS)); f[card.key].refundIndex = v; H.storage.setItem(CARDS, JSON.stringify(f)); };
   const copies = (type) => posted.filter((m) => m.type === type);
+  const warns = [];
+  const warn = H.window.console.warn.bind(H.window.console);
+  H.window.console.warn = (...a) => { if (/no copy to the recovery key/.test(String(a[0]))) warns.push(a[0]); return warn(...a); };
 
   // a valid index: the copy goes, as before
   const first = await H.W.cardDropSend(card.key, 256);
@@ -74,6 +77,16 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ok(sent.length === 0, 'index ' + bad + ': no copy is sent', JSON.stringify(sent.map((m) => m.index)));
     ok(!(Number(row.copyAt) > 0) && !(Number(row.copiedAt) > 0), 'index ' + bad + ': the row is not tried again, and is not marked copied',
        JSON.stringify({ copyAt: row.copyAt, copiedAt: row.copiedAt }));
+    // (review round 2: and its next posts, a week on, do not set its copy due again, to be skipped and said again every cycle)
+    const said = warns.length;
+    for (let i = 0; i < 3; i++) {
+      H.storage.setItem(OUT, JSON.stringify((J(H.storage.getItem(OUT)) || []).map((x) => (x.id === s.id ? Object.assign({}, x, { posted: {} }) : x))));
+      await H.W.cardDropPost();
+      await wait(20);
+    }
+    const reposted = (J(H.storage.getItem(OUT)) || []).filter((r) => r.id === s.id)[0] || {};
+    ok(warns.length === said && copies('foxy-card-drop-copy').length === was && !(Number(reposted.copyAt) > 0),
+       'index ' + bad + ': its next posts do not set its copy due again', JSON.stringify({ skippedAgain: warns.length - said, copyAt: reposted.copyAt }));
   }
 
   // the Drop Off ID list's copy
