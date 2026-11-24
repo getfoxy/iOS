@@ -58,6 +58,10 @@ const tick = (ms) => new Promise((r) => setTimeout(r, ms || 0));
   ok(!a._pasteOn, 'and does not believe the control laid');
   await tick(300);
   ok(starts() === tried, 'then waits');
+  // R2-1: and a render after that (a balance counting up, the snow) asks nothing either: only a move or Foxy in front does
+  a.syncPreview(); a.syncPreview(); a.syncPreview(); a.syncPreview();
+  await tick(300);
+  ok(starts() === tried, 'R2-1: once the tries are spent, renders ask nothing more at the same place', String(starts() - tried));
 
   // Foxy in front: the phone says so (it held the refusal), and the page asks afresh, now laid
   answer = 'ok';

@@ -13480,7 +13480,9 @@ class Component extends DCLogic {
     console.warn('[foxy] paste: the phone kept its paste control off (' + why + ')');
     this._pasteOn = false;
     this._pasteKey = '';
-    if ((this._pasteTries || 0) >= this.PASTE_TRIES) return;
+    /* tries spent: this place is not asked for again by renders (each ask is a full check of the page by the phone), only
+     * once the button moves or Foxy is back in front (REVIEW-b4-paste R2-1) */
+    if ((this._pasteTries || 0) >= this.PASTE_TRIES) { this._pasteGaveUp = this._pasteTriedKey || ''; return; }
     this._pasteTries = (this._pasteTries || 0) + 1;
     this.pasteAskAgain(this.PASTE_AGAIN_MS);
   }
@@ -13588,13 +13590,13 @@ class Component extends DCLogic {
     }
     const pasteKey = pasteEl ? sc + ':' + Math.round(box.top) + ':' + Math.round(box.left) : '';
     // a new place, a new screen: the asks again after a refusal start over
-    if (pasteKey && pasteKey !== this._pasteTriedKey) { this._pasteTriedKey = pasteKey; this._pasteTries = 0; }
-    if (pasteEl && (!this._pasteOn || this._pasteKey !== pasteKey)) {
+    if (pasteKey && pasteKey !== this._pasteTriedKey) { this._pasteTriedKey = pasteKey; this._pasteTries = 0; this._pasteGaveUp = ''; }
+    if (pasteEl && (!this._pasteOn || this._pasteKey !== pasteKey) && !(pasteKey && pasteKey === this._pasteGaveUp)) {
       if (this._pasteOn) W.stopPasteButton();
       this._pasteKey = pasteKey;
       this._pasteOn = W.startPasteButton(pasteEl, text => (this.state.screen === 'bankAsk' ? this.bankPasted(text) : this.acceptTarget(text)), {
         onRefused: (why) => this.pasteRefused(why),
-        onAgain: () => { this._pasteTries = 0; this.pasteAskAgain(0); },
+        onAgain: () => { this._pasteTries = 0; this._pasteGaveUp = ''; this.pasteAskAgain(0); },
       });
     }
     if (!wants) return;
