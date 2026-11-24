@@ -285,7 +285,7 @@ async function run() {
       }
       return appSrc.slice(start + 3, i + 1);
     };
-    const lifted = new Function('window', 'return {' + ['connectForRealOnceOnline() {', 'claimWhenRouteReturns() {'].map(method).join(',\n') + '}');
+    const lifted = new Function('window', 'return {' + ['connectForRealOnceOnline() {', 'claimWhenRouteReturns() {', 'bringInNow() {'].map(method).join(',\n') + '}');
     const order = [];
     let land = null, cached = true;
     const W = {
