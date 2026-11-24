@@ -2,8 +2,9 @@
    *
    * The keeper, 2026-11-24: the ? on the money card (where the shield was, `shieldVals` still colours it and turns its
    * ring) and ASK FOXY at the foot of the menu open one sheet over home, the chat as getfoxy.io has it: FOXY's head, the
-   * greeting, the five first questions, a box and SEND, MINIMIZE to put it away (the conversation stays until START OVER
-   * or the app closes; nothing of it is written to the phone's store).
+   * greeting, the five first questions, a box and SEND, the round X at the top left to put it away (the keeper's v2,
+   * 2026-11-24). The conversation is kept in memory while the app runs and begins again at the next launch; nothing of
+   * it is written to the phone's store.
    *
    * What goes out: the question's own words, and `from: 'starter'` for a first question, POSTed to getfoxy.io's
    * /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
@@ -48,12 +49,6 @@
   }
 
   hcClose() { this.hcSet({ open: false }); }
-
-  hcStartOver() {
-    if (this.hcNow().busy) return;
-    this.hcSet({ lines: [], draft: '', status: '', circuit: '' });
-    setTimeout(() => this.hcOpen(), 0);
-  }
 
   hcScroll() {
     const el = this._hcList;
@@ -200,8 +195,6 @@
       hcFox: this.HC_FOX,
       helpOpen: () => this.hcOpen(),
       hcClose: () => this.hcClose(),
-      hcStartOver: () => this.hcStartOver(),
-      hcStartOverShown: hc.lines.length > 0 && !hc.busy,
       hcWarnShown: warn,
       hcWarnText: sv.shieldLabel,
       hcWarnBg: sv.shieldBg,
