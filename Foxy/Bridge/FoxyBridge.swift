@@ -1561,19 +1561,24 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         let box = CGRect(x: num("bx"), y: num("by"), width: num("bw"), height: num("bh"))
         // never above a card's name, whatever the page asks (NameFieldRules.longest)
         let max = NameFieldRules.limit(body["max"])
+        /* Each ask its own turn (external audit 2026-11-23): two asks in flight shared one, so the older ask's refusal, coming
+         * back after the newer one was laid, closed the live field, and the page, told "ok" for it, kept its own field hidden:
+         * NAME CARD with no field. Now an ask's refusal closes the field only while that ask is still the latest. */
+        nameTurn.next()
+        let turn = nameTurn
         func refuse(_ why: String) {
             print("[foxy] name field refused: \(why)")
-            closeNameField(tellPage: false)
+            if nameTurn == turn { closeNameField(tellPage: false) }
             resolve(id: id, text: nil, error: why)
         }
         let sane = NameFieldRules.sane(field: field, box: box, bounds: webView.bounds)
         guard sane else { refuse("That is not where a name field goes."); return }
-        guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+        // only with Foxy in front: not in the background (FOXY IS LOCKED on the way back), nor under Control Center or a sheet of iOS's
+        guard UIApplication.shared.applicationState == .active else { refuse("Foxy is not in front."); return }
         /* Never under a native screen: a seed screen is a page sheet, and a field laid under it still takes the keyboard from the
          * words' own field, and hands what is typed to the page (review 2026-11-23). */
         guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
-        // a stop or a close while the page is asked: its answer lays nothing
-        let turn = nameTurn
+        // a stop, a close or a newer ask while the page is asked: its answer lays nothing
         webView.evaluateJavaScript(NameFieldRules.script(field: field, box: box), in: nil, in: .defaultClient) { [weak self] result in
             guard let self else { return }
             guard self.nameTurn == turn else {
@@ -1585,7 +1590,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 refuse("No name field of the page's is there.")
                 return
             }
-            guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+            guard UIApplication.shared.applicationState == .active else { refuse("Foxy is not in front."); return }
             guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
             self.layNameField(field: field, box: box, max: max, look: look, on: presenter, over: webView)
             self.resolve(id: id, text: "ok", error: nil)

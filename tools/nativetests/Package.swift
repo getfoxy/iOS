@@ -226,6 +226,7 @@ let package = Package(
                 "TapSessionTests.swift",
                 "TapOrderTests.swift",
                 "RedTeamPostfixSourceTests.swift",
+                "PasteNameBridgeSourceTests.swift",
                 "JobPoolTests.swift",
                 "LowsaNostrTests.swift",
                 "LowsaOnionTests.swift",
