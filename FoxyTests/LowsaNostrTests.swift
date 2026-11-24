@@ -752,4 +752,133 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertTrue(matched, "the relay cut was never asked first again")
         XCTAssertEqual(progress.count, 0, "a REQ with a dropped line kept a resume point past it")
     }
+
+    // MARK: Android reviewer on 76c4c26f: ends that are not progress, and a resumed REQ
+
+    private func oneRelayInbox(asks n: Int = 2, pages: Int = 3, since: Int = 1_700_000_000, secrets: [[UInt8]]? = nil,
+                               onPayment: @escaping (String) -> Void = { _ in }) throws -> NostrInbox {
+        let wanted = try (0..<n).map { i -> NostrInbox.Wanted in
+            let key = try secrets.map { $0[i] } ?? NostrCrypto.newKey()
+            return NostrInbox.Wanted(secrets: [key], since: since)
+        }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: pages, onPayment: onPayment))
+        inbox.progress = NostrInbox.Progress()
+        return inbox
+    }
+
+    /// An end for a REQ the relay has already ended moves no clock: a relay sending one every few seconds cannot hold the
+    /// listen while it never ends the other REQs.
+    func testARepeatedEndForAnEndedREQMovesNoClock() throws {
+        let inbox = try oneRelayInbox()
+        defer { inbox.close() }
+        inbox.relayDeadline = 0.3
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        var answer: Bool?
+        inbox.open { answer = $0 }
+        drain()
+        let sub0 = inbox.asks[0].subscription
+        inbox.took("[\"EOSE\",\"\(sub0)\"]", relay: 0)
+        for _ in 0..<8 where made.count < 2 {
+            pause(0.15)
+            inbox.took("[\"EOSE\",\"\(sub0)\"]", relay: 0)
+        }
+        drain()
+        XCTAssertGreaterThan(made.count, 1, "repeated ends for an ended REQ held the listen")
+        XCTAssertNotEqual(answer, true)
+    }
+
+    /// A page that held only wraps this relay already sent in this listen is no progress: its end moves no clock.
+    func testAPageOfWrapsSeenBeforeMovesNoClock() throws {
+        let since = 1_700_000_000
+        let inbox = try oneRelayInbox(since: since)
+        defer { inbox.close() }
+        inbox.relayDeadline = 0.3
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        let sub = inbox.asks[0].subscription
+        pause(0.2)
+        page(inbox, sub, relay: 0, top: since + 9_000, count: 500)          // new wraps: the clocks start again
+        drain()
+        pause(0.2)
+        XCTAssertEqual(made.count, 1, "a page of new wraps did not move the deadline")
+        page(inbox, sub, relay: 0, top: since + 9_000, count: 500)          // the same 500 again
+        drain()
+        pause(0.2)
+        drain()
+        XCTAssertEqual(made.count, 2, "a page of wraps seen before moved the deadline")
+    }
+
+    /// However it keeps its clocks moving, one relay has at most `relayMost` in one listen.
+    func testOneRelayHasAtMostItsCeilingInAListen() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let inbox = try oneRelayInbox(asks: 1, secrets: [q])
+        defer { inbox.close() }
+        inbox.relayDeadline = 0.3
+        inbox.relayOverall = 5
+        inbox.relayMost = 0.6
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        let sub = inbox.asks[0].subscription
+        var k = 0
+        while made.count < 2, k < 20 {
+            inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(try bigWrap(to: pub, at: 1_750_000_000 - k, size: 10, by: flooder)))]", relay: 0)
+            k += 1
+            pause(0.1)
+        }
+        XCTAssertEqual(made.count, 2, "a relay sending real wraps held the listen past its ceiling")
+        XCTAssertGreaterThanOrEqual(k, 5)
+    }
+
+    /// A REQ asked from a resume point (`until` below the newest) is never heard whole when it ends: a payment wrapped since
+    /// the first listen may sit above that point. It counts as cut, from its `since`, so the page asks the day again.
+    func testAREQAskedFromAResumePointIsNotHeard() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let since = 1_700_000_000
+        let progress = NostrInbox.Progress()
+        var cutAt: URL?
+        var heard: [Int] = []
+        var cut: [Int: Int] = [:]
+        var resumed = false
+        for listen in 0..<14 {
+            let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [q], since: since)], label: "test id inbox",
+                                                 pages: 2, onPayment: { _ in }))
+            inbox.progress = progress
+            inbox.relayDeadline = 0.3
+            inbox.onAskEnded = { heard.append($0) }
+            var made: [StandIn] = []
+            var urls: [URL] = []
+            inbox.connect = { url, _ in urls.append(url); let s = StandIn(); made.append(s); return s }
+            var answer: Bool?
+            inbox.open { answer = $0 }
+            drain()
+            let sub = inbox.asks[0].subscription
+            if listen == 0 {
+                inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(try bigWrap(to: pub, at: since + 500, size: 10, by: flooder)))]", relay: 0)
+                for _ in 0..<10 where made.count < 2 { pause(0.1) }
+                cutAt = urls[0]
+                XCTAssertEqual(progress.count, 1)
+            } else if urls.first == cutAt {
+                XCTAssertEqual(lastUntil(made[0], sub), since + 500, "asked from its resume point")
+                inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)
+                drain()
+                XCTAssertEqual(answer, true)
+                cut = inbox.cutOldest
+                resumed = true
+            }
+            inbox.close()
+            if resumed { break }
+        }
+        XCTAssertTrue(resumed, "the relay cut was never asked first again")
+        XCTAssertEqual(heard, [], "a REQ asked from a resume point was heard whole")
+        XCTAssertEqual(cut, [0: since], "and it is cut from its since, so the page asks again")
+    }
 }
