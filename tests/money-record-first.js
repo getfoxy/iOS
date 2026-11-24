@@ -18,6 +18,7 @@
 const fs = require('fs');
 const path = require('path');
 const ts = require('typescript');
+const { join } = require('./joined-parts');
 
 const ROOT = path.join(__dirname, '..');
 let failed = 0;
@@ -39,19 +40,35 @@ const fnLike = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) 
 
 /* every money call (and wrapper call) of one file: { file, line, what, recorded, why }. All read from the parsed source: a
  * name in a comment or a string is never a call, and never a record. */
-function sites(file, text) {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2020, true);
+function sites(parts) {
+  // the parts joined as they ship (a part alone may start inside an object), each call placed back in its own part
+  const j = join(parts);
+  const sf = ts.createSourceFile('wallet.js', j.text, ts.ScriptTarget.ES2020, true);
   const out = [];
   const isCallTo = (n, names) => ts.isCallExpression(n) && ts.isIdentifier(n.expression) && names.includes(n.expression.text);
   const contains = (root, pred) => { let hit = false; const w = (n) => { if (hit) return; if (pred(n)) { hit = true; return; } ts.forEachChild(n, w); }; w(root); return hit; };
   // the calls in `fn`'s own body (not in a function nested in it) that `pred` picks, in order
   const ownCalls = (fn, pred) => { const got = []; const w = (n) => { if (n !== fn && fnLike(n)) return; if (pred(n)) got.push(n); ts.forEachChild(n, w); }; ts.forEachChild(fn.body, w); return got; };
-  // `name` declared or assigned in one of `anc`'s functions from a value that calls `maker` (`var g = swapGuard(..)`, `g = c ? x : swapGuard(..)`)
-  const declaredFrom = (anc, name, maker) => anc.some((a) => fnLike(a) && a.body && contains(a.body, (n) => {
-    const from = (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name) ? n.initializer
-      : (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && n.left.text === name) ? n.right : null;
-    return !!from && contains(from, (c) => isCallTo(c, [maker]));
-  }));
+  // `name` given a value that calls `maker` (`var g = swapGuard(..)`, `g = c ? x : swapGuard(..)`), in the function that declares it
+  // (the innermost ancestor with that var, let, const or parameter), not in a function inside it that declares its own
+  const declares = (f, name) => (f.parameters || []).some((p) => ts.isIdentifier(p.name) && p.name.text === name)
+    || contains(f.body, (n) => ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name && nearestFn(n) === f);
+  const nearestFn = (n) => { let p = n.parent; while (p && !(fnLike(p) && p.body)) p = p.parent; return p; };
+  const declaredFrom = (anc, name, maker) => {
+    const home = anc.slice().reverse().find((a) => fnLike(a) && a.body && declares(a, name));
+    if (!home) return false;
+    let hit = false;
+    const walk = (n) => {
+      if (hit) return;
+      if (n !== home && fnLike(n) && declares(n, name)) return; // shadowed
+      const from = (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === name) ? n.initializer
+        : (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(n.left) && n.left.text === name) ? n.right : null;
+      if (from && contains(from, (c) => isCallTo(c, [maker]))) { hit = true; return; }
+      ts.forEachChild(n, walk);
+    };
+    walk(home.body);
+    return hit;
+  };
   /* the money name a call reaches, however it is written: w.send(..), w['send'](..), w.send.call(w, ..), .apply, .bind(..)(..) */
   const moneyOf = (n) => {
     let e = n.expression;
@@ -71,7 +88,8 @@ function sites(file, text) {
       if (!what && ts.isIdentifier(n.expression) && WRAPPERS[n.expression.text]) what = n.expression.text + '()';
     }
     if (what) {
-      const line = sf.getLineAndCharacterOfPosition(n.getStart()).line + 1;
+      const at = j.where(n.getStart());
+      const file = at.file, line = at.line;
       const inner = anc.filter((a) => fnLike(a) && a.body);
       const own = inner[inner.length - 1];
       let why = null;
@@ -96,7 +114,7 @@ function sites(file, text) {
       // a wrapper's own money call is checked where the wrapper is called
       const inWrapper = inner.find((f) => ts.isFunctionDeclaration(f) && f.name && WRAPPERS[f.name.text]);
       out.push({ file, line, what, recorded: !!why || !!inWrapper, why: why || (inWrapper ? 'wrapper ' + inWrapper.name.text + ', checked at its callers' : ''),
-        key: file + ':' + text.split('\n')[line - 1].trim() });
+        key: file + ':' + at.lineText });
     }
     ts.forEachChild(n, (c) => visit(c, anc.concat([n])));
   };
@@ -105,7 +123,7 @@ function sites(file, text) {
 }
 
 function check(files) {
-  const all = files.flatMap(([f, t]) => sites(f, t));
+  const all = sites(files);
   const bad = all.filter((s) => !s.recorded && !EXCEPTIONS[s.key]);
   const staleExc = Object.keys(EXCEPTIONS).filter((k) => !all.some((s) => s.key === k));
   const staleWrap = Object.keys(WRAPPERS).filter((w) => !files.some(([, t]) => new RegExp('function ' + w + '\\(').test(t)));
@@ -137,7 +155,7 @@ const cases = [
   ['a melt with no watchReserved before it', 'build/wallet/16-sending.js', 'var stopWatching = watchReserved(w, function (r) {', 'var stopWatching = (function (w, f) { return function () {}; })(w, function (r) {'],
   ['a claim out of rec.attempt', 'build/wallet/15-receiving.js', 'return rec.attempt(function () { return mintQuoteProofs(w, entry.amount, quoteId, entry); });',
     'return Promise.resolve().then(function () { return mintQuoteProofs(w, entry.amount, quoteId, entry); });'],
-  ['a run on a guard that is not a swapGuard', 'build/wallet/18-seed-phrase.js', /swapGuard\(/, 'notSwapGuard('],
+  ['a run on a guard that is not a swapGuard', 'build/wallet/18-seed-phrase.js', "guard = swapGuard(w, 'reclaim',", "guard = notSwapGuard(w, 'reclaim',"],
 ];
 for (const [what, file, from, to] of cases) {
   const t = real.find(([f]) => f === file)[1];
@@ -154,12 +172,14 @@ for (const [what, file, from, to] of cases) {
 }
 // new money calls with no record: the v3 names, the Mint class's own, and the ways a call can be written
 {
-  const file = 'build/wallet/16-sending.js';
+  // (put where a function may stand in the joined wallet: before storeStep, in the wallet's own scope)
+  const file = 'build/wallet/01-storage-and-piles.js';
+  const at = '  function storeStep(what) {';
   for (const [what, call] of [['completeSwap', 'w.completeSwap(pre)'], ['completeMelt', 'w.completeMelt(q)'], ['completeMint', 'w.completeMint(q)'],
     ['completeBatchMint', 'w.completeBatchMint(q)'], ['mintBatch', 'w.mintBatch(q)'], ['Mint.melt', 'w.mint.melt(q)'], ['Mint.mint', 'w.mint.mint(q)'],
     ["w['send'](..)", "w['send'](1, pre)"], ['w.send.call(w, ..)', 'w.send.call(w, 1, pre)'], ['w.send.apply(w, ..)', 'w.send.apply(w, [1, pre])'],
     ['w.send.bind(w)(..)', 'w.send.bind(w)(1, pre)']]) {
-    const b = check(real.map(([f, t]) => [f, f === file ? t + '\nfunction zzNoRecord(w, pre, q) { return ' + call + '; }\n' : t]));
+    const b = check(swap(file, at, '  function zzNoRecord(w, pre, q) { return ' + call + '; }\n' + at));
     ok(b.bad.some((x) => x.file === file && x.line > 1), 'caught with no record: ' + what, where(b.bad) || '(nothing caught)');
   }
 }
@@ -176,8 +196,8 @@ for (const [what, file, from, to] of cases) {
 }
 // the card's fixed swap: its wrapper called outside a guard
 {
-  const file = 'build/wallet/19-bill-split.js';
-  const b = check(real.map(([f, t]) => [f, f === file ? t + '\nfunction zzFixed(w, text, fixed) { return cardSwapFixed(w, text, fixed, null); }\n' : t]));
+  const file = 'build/wallet/01-storage-and-piles.js';
+  const b = check(swap(file, '  function storeStep(what) {', '  function zzFixed(w, text, fixed) { return cardSwapFixed(w, text, fixed, null); }\n  function storeStep(what) {'));
   ok(b.bad.some((x) => x.file === file && x.what === 'cardSwapFixed()'), "caught: the card's fixed swap called outside a guard", where(b.bad));
   ok(r.all.some((x) => x.what === 'w.completeSwap' && /wrapper cardSwapFixedOn/.test(x.why)), "and its completeSwap is read, inside its listed wrapper");
 }
