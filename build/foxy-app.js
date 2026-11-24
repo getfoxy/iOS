@@ -14411,7 +14411,7 @@ class Component extends DCLogic {
    * and-contacts.js). Those are: "Received" and "Sent" (no memo), the bare word "ecash" (a token sent, or one taken with
    * no memo of its own), "on chain" (a deposit), and a Lightning invoice's own text (paid by pasting it). A note, a
    * contact's or a card's name, an address, a memo that came with the payment, an Ecash ID's payment, and every word the
-   * wallet says of what happened (reclaimed, refused, offline, till, swap, merge…) are kept. */
+   * wallet says of what happened (reclaimed, refused, offline, swap, merge…) are kept; but a till's own sale, "till". */
   txWhoPlain(t, meta) {
     if (!t || t.lost) return false;
     /* One leg of this phone's own money moving between mints (a TRANSFER, a payment brought home, a crossing, PAY FROM: the
@@ -14423,6 +14423,10 @@ class Component extends DCLogic {
     /* An Ecash ID's payment names its contact on the entry ("To Bob", "From Alice"): the contact's name wins, so the title
      * stays as it is, even where a payer's card says "ecash" from its note (`to`). */
     if (t.cid) return false;
+    /* A till's own sale says only the wallet's word "till" (its memo): its QUICK CODE in its place, here and in the till's
+     * THIS SESSION alike, so the sale can be told by it at the counter and both lists name it the same (red team 2026-11-22,
+     * POS-M10; 26m-till.js `tillHistory`) */
+    if (t.till && !m.to && String(t.memo || '').trim() === 'till') return true;
     if (m.to) {
       const to = String(m.to).trim();
       if (to === 'ecash' || to === 'on chain') return true;
@@ -42383,10 +42387,9 @@ class Component extends DCLogic {
         }
         return {
           // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
-          /* (a till's own row says "till" by its memo: its QUICK CODE in its place, so the sale can be told by it at the counter,
-           * red team 2026-11-22, POS-M10) */
-          name: ((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'Received',
-          initial: String(((t.note && String(t.note).trim()) || ((t.whoPlain || t.till) && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
+          /* (a till's own row, which says only "till" by its memo, is one of those: `txWhoPlain`, red team 2026-11-22, POS-M10) */
+          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
+          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting || held ? amber : ok,
           stroke: waiting || held ? amber : 'rgba(var(--ok-rgb),.7)',
