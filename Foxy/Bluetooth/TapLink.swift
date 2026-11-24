@@ -2119,6 +2119,16 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let size = wire > 16_000 && body.utf8.count <= TapCrypto.mostPaymentTotal
             ? made.sealPaymentSize(wire) : nil
         guard let frames = made.sealPaymentFrames(body) else {
+            /* The size took its place in the count as it was sealed, and nothing went: every later word would be sealed
+             * one ahead of what the receiver expects and would not open there. A place is never given back, so the link
+             * goes, as for a word that did not get through, and is not looked for again in this listen (external audit
+             * 2026-11-23). */
+            if size != nil {
+                print("[tap] pay: the payment's size was sealed and the payment was not; letting the link go")
+                linked = false
+                manager?.cancelPeripheralConnection(p)
+                target = nil
+            }
             then(.lost("That payment could not be sealed."))
             return
         }

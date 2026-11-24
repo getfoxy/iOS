@@ -143,4 +143,21 @@ final class LowsaTapTests: XCTestCase {
         let stop = block(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
         XCTAssertTrue(stop.contains("letGoAndTellWaiters()"), stop)
     }
+
+    /// A payment's size sealed (its place in the count taken) and then its pieces not: nothing went, so every later word
+    /// would be sealed one ahead of what the receiver expects. The link is let go, as for a word that did not get through.
+    func testASizeSealedWithNoPaymentLetsTheLinkGo() throws {
+        let src = try tapLink()
+        let send = block(src, "    func send(_ body: String, then: @escaping (Handover) -> Void) {")
+        guard let frames = send.range(of: "guard let frames = made.sealPaymentFrames(body) else {"),
+              let lost = send.range(of: "then(.lost(\"That payment could not be sealed.\"))") else { return XCTFail(send) }
+        let failed = String(send[frames.upperBound..<lost.lowerBound])
+        guard let sized = failed.range(of: "if size != nil {") else { return XCTFail("the size's place is not let go: \(failed)") }
+        let drop = String(failed[sized.upperBound...])
+        guard let off = drop.range(of: "linked = false"),
+              let cancel = drop.range(of: "manager?.cancelPeripheralConnection(p)"),
+              let forget = drop.range(of: "target = nil") else { return XCTFail(drop) }
+        XCTAssertLessThan(off.lowerBound, cancel.lowerBound)
+        XCTAssertLessThan(cancel.lowerBound, forget.lowerBound)
+    }
 }
