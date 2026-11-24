@@ -1,5 +1,9 @@
 import XCTest
+#if canImport(FoxyParsers)
+@testable import FoxyParsers
+#else
 @testable import Foxy
+#endif
 
 /// Animated QR codes (AnimatedQRReader) against frames cashu.me's own library
 /// made: tests/fixtures/animated-qr.json, from @gandlaf21/bc-ur 1.1.12 with the
@@ -70,6 +74,21 @@ final class AnimatedQRTests: XCTestCase {
                 order.swapAt(k, Int(x >> 33) % (k + 1))
             }
             XCTAssertEqual(read(c.frames, order)?.0, c.token, c.name)
+        }
+    }
+
+    /// B3 audit: a second animated code in the same open scanner is read fresh; the loop of the first still reads as the first.
+    func testASecondCodeAfterADoneOneIsReadFresh() {
+        let all = cases
+        for first in all {
+            for second in all where second.token != first.token {
+                let reader = AnimatedQRReader()
+                XCTAssertEqual(read(first.frames, Array(first.frames.indices), reader: reader)?.0, first.token)
+                // the first code's loop on screen is still that code
+                if case .done(let again) = reader.receive(first.frames.last!) { XCTAssertEqual(again, first.token) } else { XCTFail("not done") }
+                XCTAssertEqual(read(second.frames, Array(second.frames.indices), reader: reader)?.0, second.token,
+                               "\(second.name) after \(first.name)")
+            }
         }
     }
 

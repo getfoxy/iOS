@@ -56,7 +56,8 @@
 //
 // Foxy/Nostr/Bech32.swift and Foxy/Bridge/PriceRules.swift, small readers of what comes from outside (an nprofile's bech32, a
 // price source's figure, the chart's candles), are a module too, FoxyParsers: they need Foundation only. ParsersTests imports
-// it as FoxyParsers here and as Foxy in the app.
+// it as FoxyParsers here and as Foxy in the app. Foxy/Scanner/AnimatedQR.swift (the animated QR reader, Foundation and CryptoKit
+// only) is in it too, read by AnimatedQRTests.
 //
 // Foxy/Bluetooth/TapCrypto.swift, TapProtocol.swift and TapSession.swift, the tap's messages, keys and rules with no radio in them,
 // are a module too, FoxyTap: they need Foundation and CryptoKit only. TapCryptoTests and TapSessionTests import it
@@ -219,6 +220,7 @@ let package = Package(
                 "CardReselectTests.swift",
                 "BackgroundCloseTests.swift",
                 "ParsersTests.swift",
+                "AnimatedQRTests.swift",
                 "NameFieldRulesTests.swift",
                 "RedTeamLowsSourceTests.swift",
                 "CardClaimPegTests.swift",
