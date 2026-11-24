@@ -13,6 +13,7 @@
  *   CHOICE "always" for a mint is saved only once the payment it came with went that way (`cidDecide`)
  *   DROP   a drop-off row partly spent or pending is not asked of the mint at every tap; a pickup's "on the card already" reads what any
  *          read of the card listed; a drop-off posted in parts and cut short by a card sheet posts the rest once the sheet has gone
+ *   OWN    a piece taken as one this phone put on a card (no proof read for it) matches the whole secret and keyset id it was put on with
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -228,6 +229,25 @@ test('DROP parts after the sheet', async () => {
   await T.cdHandOffAll();
   ok(JSON.stringify(posted) === JSON.stringify(['s1+s2', 's3+s4']) && Number(rows[0].handedAt) > 0,
     'DROP then the part not sent goes, and not the one sent already', JSON.stringify({ posted, row: rows[0] }));
+});
+
+/* ---- cardLoadedIn: the whole secret and the whole keyset id, where this phone wrote them down ---------------------------------------- */
+test('OWN whole secret', () => {
+  const crypto = require('crypto');
+  const sha = (arr) => Array.from(crypto.createHash('sha256').update(Buffer.from(arr)).digest());
+  const T = liftAuto(wallet('08a-flashcard.js'), ['cardLoadedIn', 'cardLoadedHash'], {
+    cardSecretParts: (sec) => { try { const j = JSON.parse(sec)[1]; return { nonce: j.nonce, date: 7 }; } catch (e) { return null; } },
+    cardShortId: (id) => String(id || '').toLowerCase().slice(0, 16), satsOf: (x) => Number(x) || 0,
+    sha256: sha, hexOf: (a) => Buffer.from(a).toString('hex'), cardAscii: (t) => Array.from(Buffer.from(String(t), 'latin1')),
+  });
+  const nonce = 'ab'.repeat(32), C = '02' + 'c'.repeat(64);
+  const secretA = JSON.stringify(['P2PK', { nonce, data: '02' + '1'.repeat(64), tags: [['sigflag', 'SIG_ALL']] }]);
+  const secretB = JSON.stringify(['P2PK', { nonce, data: '02' + '2'.repeat(64), tags: [] }]);
+  const idA = '01' + 'd'.repeat(64), idB = '01' + 'd'.repeat(14) + 'e'.repeat(50);
+  const row = { pieces: { [nonce]: { keyset: idA.slice(0, 16), amount: 8, C, date: 7, sh: T.cardLoadedHash(secretA), fid: idA } } };
+  ok(T.cardLoadedIn(row, { secret: secretA, id: idA, amount: 8, C }) === true, 'OWN the piece as it was put on matches');
+  ok(T.cardLoadedIn(row, { secret: secretB, id: idA, amount: 8, C }) === false, 'OWN one with the same nonce, amount, C and date and another key in its secret does not');
+  ok(T.cardLoadedIn(row, { secret: secretA, id: idB, amount: 8, C }) === false, 'OWN nor one in another keyset of the same short id');
 });
 
 (async () => {
