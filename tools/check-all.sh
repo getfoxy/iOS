@@ -47,11 +47,13 @@ export FOXY_CARD_VERSION
 # file it writes meanwhile in STAGE_WATCH, and growth there counts as well.
 #
 # Keep going (FOXY_KEEP_GOING=1 or --keep-going): no stop at a failure. Every stage runs, the
-# `node tests/...` stages up to FOXY_JOBS (default 4) at a time, and the run ends with one list
-# of every stage that failed and its first FAIL lines; it exits 1 if any did. A stage that is
-# not `node tests/...` (python, sh, tsc, the integration vectors' tool), or is named in
-# SERIAL_STAGES, waits for the stages running beside it and runs alone; the Swift and
-# simulator stages are last and alone. The skip and PARTIAL rules are the same in both modes.
+# `node tests/...` stages (and the integration vectors' tool, which only reads) up to FOXY_JOBS
+# (default 4) at a time, and the run ends with one list of every stage that failed and its first
+# FAIL lines, and the slowest stages; it exits 1 if any failed. Every node test makes its own
+# temporary files (2026-11-24: none writes a fixed path, a tracked file or a port). A stage that
+# is not one of those (python, sh, tsc) or is named in SERIAL_STAGES waits for the stages running
+# beside it and runs alone; the Swift and simulator stages are last and alone. The four parts of
+# the card suites start first (card_runs). The skip and PARTIAL rules are the same in both modes.
 #
 # The runner canary: one stage (tests/canary-must-fail.js) fails by design. If it passes, or
 # the run collected fewer stage results than it started, or fewer stages than this file names,
@@ -65,8 +67,8 @@ for arg in "$@"; do
 done
 if [ "${FOXY_KEEP_GOING:-}" = "1" ]; then KEEP_GOING=1; fi
 JOBS="${FOXY_JOBS:-4}"
-# node stages kept alone even when keeping going: they measure time on the wall clock and
-# were seen to miss their marks with three other suites beside them (one name a line)
+# node stages kept alone even when keeping going (one name a line): this runner's own suite times
+# stages on the wall clock, which three other suites beside it could push past its marks
 SERIAL_STAGES="
 the runner itself
 "
@@ -87,7 +89,7 @@ CANARY=""
 nskip=0
 skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; nskip=$((nskip + 1)); }
 # the results folder goes when the run ends, however it ends
-trap 'rm -f "$RUN_DIR/failed"; rmdir "$RUN_DIR" 2>/dev/null' EXIT
+trap 'rm -f "$RUN_DIR/failed" "$RUN_DIR/times"; rmdir "$RUN_DIR" 2>/dev/null' EXIT
 
 # run_stage NAME LINES COMMAND... — runs the stage with RES set to its result prefix, writes
 # what it would show to $RES.out, the first FAIL lines to $RES.why, $RES.noted if it skipped
@@ -97,6 +99,7 @@ run_stage() {
   silent="${FOXY_STAGE_SILENT:-900}"
   watch="${STAGE_WATCH:-}"
   log="$RES.log"
+  began=$(date +%s)
   rm -f "$log.hung"
   # job control gives the stage its own process group, so one kill reaches its children too
   set -m
@@ -131,6 +134,7 @@ run_stage() {
     { tail -5 "$log"; printf '\n%s HUNG (silent %s)\n' "$name" "$span"; } >> "$RES.out"
     { printf 'HUNG (silent %s); its last lines:\n' "$span"; tail -3 "$log"; } > "$RES.why"
     rm -f "$log"
+    printf '%s\n' "$(( $(date +%s) - began ))" > "$RES.secs"
     printf 'hung\n' > "$RES.code"
     return
   fi
@@ -143,6 +147,7 @@ run_stage() {
     if grep -qiE "(^|: )skipped \(|^SKIP" "$log"; then : > "$RES.noted"; fi
   fi
   rm -f "$log"
+  printf '%s\n' "$(( $(date +%s) - began ))" > "$RES.secs"
   printf '%s\n' "$code" > "$RES.code"
 }
 
@@ -153,6 +158,7 @@ collect() {
   if [ -e "$r.code" ]; then ccode="$(cat "$r.code")"; else ccode="lost"; fi
   if [ -e "$r.out" ]; then cat "$r.out"; fi
   if [ "$ccode" != "lost" ]; then executed=$((executed + 1)); fi
+  if [ -e "$r.secs" ]; then printf '%s %s\n' "$(cat "$r.secs")" "$cname" >> "$RUN_DIR/times"; fi
   if [ -e "$r.canary" ]; then
     if [ "$ccode" = "0" ]; then
       canary_seen="passed"
@@ -165,7 +171,7 @@ collect() {
     fi
   elif [ "$ccode" != "0" ]; then
     if [ -z "$KEEP_GOING" ]; then
-      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary"
+      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary" "$r.secs"
       exit 1
     fi
     failures=$((failures + 1))
@@ -176,10 +182,11 @@ collect() {
   elif [ -e "$r.noted" ]; then
     noted="${noted:+$noted, }$cname"
   fi
-  rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary"
+  rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary" "$r.secs"
 }
 
-# a stage that may run beside others: `node tests/...`, alone or after `env NAME=value ...`, and not in SERIAL_STAGES
+# a stage that may run beside others: `node tests/...` (or the integration vectors' tool, which only reads), alone or after
+# `env NAME=value ...`, and not in SERIAL_STAGES
 poolable() {
   pname="$1"; shift 2
   if printf '%s\n' "$SERIAL_STAGES" | grep -qxF "$pname"; then return 1; fi
@@ -188,7 +195,7 @@ poolable() {
     while [ $# -gt 0 ]; do case "$1" in *=*) shift ;; *) break ;; esac; done
   fi
   [ "$1" = "node" ] || return 1
-  case "$2" in tests/*.js) return 0 ;; esac
+  case "$2" in tests/*.js|tools/check-integration-vectors.js) return 0 ;; esac
   return 1
 }
 
@@ -261,6 +268,15 @@ check "key scan"       1 sh tools/check-keys.sh
 check "smoke"          3 python3 tools/smoke.py
 check "types"          1 node node_modules/typescript/bin/tsc -p tests/types --pretty false --listEmittedFiles
 check "app types"      1 node node_modules/typescript/bin/tsc -p tests/types/tsconfig.app.json --pretty false --listEmittedFiles
+# the card suites on a 3.1 card (tests/flashcard-31-runs.js): a card payment cut at every write the till makes, and Foxy launched
+# again on what was saved, and the rest of the card suites. By far the longest stage (67 minutes alone, 2026-11-24), so it is four
+# parts (FOXY_RUNS_PART), and keeping going they start here, before every other node stage, and run beside them
+card_runs() {
+  for part in 1 2 3 4; do
+    check "flashcard suites on a 3.1 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-31-runs.js
+  done
+}
+if [ -n "$KEEP_GOING" ]; then card_runs; fi
 check "type-check finds" 1 node tests/type-check-finds.js
 # this runner on stages of its own: stop at the first failure, keep going, four at a time, the canary (tests/check-all-runner.js)
 check "the runner itself" 1 node tests/check-all-runner.js
@@ -387,8 +403,8 @@ check "flashcard name and labels" 1 node tests/flashcard-select.js
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
 check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.1)" 1 node tests/flashcard-two-tap.js
-# a card payment cut at every write the till makes, and Foxy launched again on what was saved (about two minutes; 3.0 in the next line's runs)
-check "flashcard suites on a 3.1 card" 1 node tests/flashcard-31-runs.js
+# (its four parts run here when not keeping going: card_runs, above)
+if [ -z "$KEEP_GOING" ]; then card_runs; fi
 check "my cards" 1 node tests/my-cards.js
 check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
 check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js
@@ -580,6 +596,9 @@ if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then
   printf '\nstages run: %s of %s started' "$executed" "$seq"
   if [ -n "$KEEP_GOING" ]; then printf ' (%s beside others, up to %s at a time)' "$pooled" "$JOBS"; fi
   printf ', %s skipped; the canary %s\n' "$nskip" "${canary_seen:-left no result}"
+  if [ -n "$KEEP_GOING" ] && [ -s "$RUN_DIR/times" ]; then
+    printf 'slowest stages (seconds): '; sort -rn "$RUN_DIR/times" | head -5 | awk '{ s = $1; $1 = ""; printf "%s%s %s", (NR > 1 ? "; " : ""), substr($0, 2), s } END { print "" }'
+  fi
   if [ -n "$broken" ]; then
     printf '\nRUNNER BROKEN: %s\nnot a pass, whatever the stages said\n' "$broken"
     exit 2

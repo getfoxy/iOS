@@ -38,7 +38,29 @@ const NOT_RUN = {
 /* flashcard-31-runs.js runs this same list with VERSION='3.1' */
 const VERSION = process.env.FOXY_RUNS_VERSION || '3.0';
 const only = process.argv.slice(2);
-const list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
+/* FOXY_RUNS_PART=k/n (check-all keeping going runs the list as four stages side by side): the k-th of n parts, the suites dealt
+ * longest first to the part with least so far, by the seconds each took on a 3.1 card (2026-11-24; any other suite counts 40).
+ * The weights only balance the parts: every suite is in exactly one part, which is checked here before anything runs. */
+const SECS = { 'hostile-mint': 811, 'flashcard-sigall': 269, 'flashcard-units': 229, 'flashcard-offline': 198, 'flashcard-screens': 177,
+  'card-spent-on-card': 134, 'flashcard-kill': 130, 'till-ui': 112, 'flashcard-claims': 112, 'flashcard-proofs': 102 };
+function parts(n) {
+  const load = Array(n).fill(0), out = Array.from({ length: n }, () => []);
+  RUN.map((name, i) => ({ name, i, s: SECS[name] || 40 })).sort((x, y) => y.s - x.s || x.i - y.i).forEach((x) => {
+    const k = load.indexOf(Math.min(...load));
+    load[k] += x.s;
+    out[k].push(x);
+  });
+  return out.map((p) => p.sort((x, y) => x.i - y.i).map((x) => x.name));
+}
+const PART = /^(\d+)\/(\d+)$/.exec(process.env.FOXY_RUNS_PART || '');
+if (process.env.FOXY_RUNS_PART && !(PART && +PART[1] >= 1 && +PART[1] <= +PART[2])) { console.log('FAIL FOXY_RUNS_PART must be k/n, 1 <= k <= n: ' + process.env.FOXY_RUNS_PART); process.exit(2); }
+let list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
+if (PART) {
+  const all = parts(+PART[2]);
+  const dealt = [].concat(...all);
+  if (dealt.length !== RUN.length || new Set(dealt).size !== RUN.length) { console.log('FAIL the parts do not hold every suite once'); process.exit(2); }
+  list = list.filter((n) => all[+PART[1] - 1].includes(n));
+}
 let bad = 0;
 const began = Date.now();
 for (const name of list) {
@@ -59,6 +81,7 @@ for (const name of list) {
     + '\n      last lines:\n      ' + tail.join('\n      ')
     + (r.stderr ? '\n      ' + String(r.stderr).split('\n').slice(-6).join('\n      ') : ''));
 }
-Object.keys(NOT_RUN).forEach((n) => { if (!only.length) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
-console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a ' + VERSION + ' card') + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
+Object.keys(NOT_RUN).forEach((n) => { if (!only.length && (!PART || PART[1] === '1')) console.log('--    ' + n + ': ' + NOT_RUN[n]); });
+const part = PART ? ', part ' + PART[1] + ' of ' + PART[2] : '';
+console.log((bad ? bad + ' of ' + list.length + ' failed' : 'all ' + list.length + ' suites pass on a ' + VERSION + ' card') + part + ' (' + Math.round((Date.now() - began) / 60000) + ' min)');
 process.exit(bad ? 1 : 0);

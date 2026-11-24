@@ -48,6 +48,8 @@ fs.appendFileSync(path.join(dir, 'alone'), beside + '\\n');
 setTimeout(() => { console.log('alone done'); process.exit(0); }, 300);
 `;
 
+/* the outer run's settings are not this suite's (a keeping-going check-all with FOXY_ALLOW_PARTIAL=1 runs it) */
+const CLEAN = { FOXY_KEEP_GOING: '', FOXY_CHECK_DRY: '', FOXY_JOBS: '', FOXY_ALLOW_PARTIAL: '', FOXY_STAGE_SILENT: '', FOXY_CHECK_ROOT: '' };
 function run(stages, { args = [], env = {}, canary = 'fail', headEdit = (h) => h } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-'));
   const rundir = path.join(dir, 'run');
@@ -60,7 +62,7 @@ function run(stages, { args = [], env = {}, canary = 'fail', headEdit = (h) => h
   fs.writeFileSync(path.join(dir, 'tools', 'alone.js'), aloneJs);
   const t0 = Date.now();
   const r = spawnSync('sh', [path.join(dir, 'tools', 'check-all.sh'), ...args], {
-    encoding: 'utf8', env: Object.assign({}, process.env, { RUNDIR: rundir, FOXY_KEEP_GOING: '', FOXY_CHECK_DRY: '', FOXY_JOBS: '' }, env),
+    encoding: 'utf8', env: Object.assign({}, process.env, CLEAN, { RUNDIR: rundir }, env),
   });
   const ms = Date.now() - t0;
   const read = (f) => { try { return fs.readFileSync(path.join(rundir, f), 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
@@ -104,6 +106,7 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   ok(r.ms < 6000, 'eight stages of about a second each take well under eight seconds (' + r.ms + ' ms)');
   const shown = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n) => r.out.indexOf('== ' + n + '\n'));
   ok(shown.every((v, i) => v > 0 && (i === 0 || v > shown[i - 1])), 'and each stage is shown in the order it started, the slow first one first', r.out);
+  ok(/slowest stages \(seconds\): A [12];/.test(r.out), 'and names the slowest stages first, with their seconds', r.out);
   ok(/9 beside others, up to 4 at a time/.test(r.out), 'the end says how many ran beside others (the eight and the canary)', r.out);
   const two = run(s, { args: ['--keep-going'], env: { FOXY_JOBS: '2' } });
   ok(two.code === 0 && two.most === 2, 'FOXY_JOBS=2: two at a time (' + two.most + ')', two.out);
@@ -114,7 +117,7 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   const s = [st('A', 600, 0), st('B', 600, 0), 'check "alone" 1 node tools/alone.js', st('C', 600, 0), st('D', 600, 0),
     'check "env alone" 1 env X=1 node tools/alone.js', st('E', 50, 0), 'check "fox" 1 env FOXY_MINT_CODES=cdk node tests/stage.js 600 0 x fox'].join('\n');
   const r = run(s, { args: ['--keep-going'] });
-  ok(r.code === 0 && r.alone.length === 2 && r.alone.every((n) => n === 0), 'python, sh and node tools/ stages run with no stage beside them', r.alone.join(',') + '\n' + r.out);
+  ok(r.code === 0 && r.alone.length === 2 && r.alone.every((n) => n === 0), 'node tools/ stages (but the vectors tool) and any other run with no stage beside them', r.alone.join(',') + '\n' + r.out);
   ok(r.most >= 2, 'while node tests/ stages, env NAME=value ones too, run beside each other', r.most);
   const lone = run([st('A', 600, 0), st('B', 600, 0), st('C', 600, 0)].join('\n'), {
     args: ['--keep-going'], headEdit: (h) => h.replace('SERIAL_STAGES="\n', 'SERIAL_STAGES="\nB\n'),

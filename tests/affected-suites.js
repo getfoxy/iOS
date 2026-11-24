@@ -21,7 +21,8 @@ const stages = A.stagesOf(text);
 
 // 1. the stages are check-all's: a dry run names the same ones in the same order (its canary is the runner's, not a stage)
 {
-  const dry = spawnSync('sh', ['tools/check-all.sh'], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_CHECK_DRY: '1', FOXY_SIM_UDID: '', FOXY_NATIVE_TESTS: '' }) });
+  // (keeping going: the card suites' four parts are listed where they are defined, card_runs, and run there)
+  const dry = spawnSync('sh', ['tools/check-all.sh', '--keep-going'], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_CHECK_DRY: '1', FOXY_SIM_UDID: '', FOXY_NATIVE_TESTS: '', FOXY_KEEP_GOING: '' }) });
   const named = [];
   const re = /\n== (.+)\nDRY: not run/g;
   let m;
@@ -31,6 +32,7 @@ const stages = A.stagesOf(text);
   ok(JSON.stringify(named.slice(1)) === JSON.stringify(ours), 'the stages read are the ones check-all runs, in its order (' + ours.length + ')',
     named.slice(1).filter((n) => !ours.includes(n)).concat(ours.filter((n) => !named.includes(n))).join(' | '));
   ok(stages.filter((s) => /^mint codes cdk-old: /.test(s.name)).length === 6, 'the mint-codes loop is read once for each of its values');
+  ok(stages.filter((s) => /^flashcard suites on a 3\.1 card, part [1-4] of 4$/.test(s.name)).length === 4, 'and the card suites as their four parts');
   ok(stages.find((s) => s.name === 'mint codes cdk: held swap').cmd === 'env FOXY_MINT_CODES=cdk node tests/held-swap.js', 'with its value put in the command');
   ok(stages.every((s) => s.files.length || /native_tests|xcode_tests/.test(s.cmd)), 'every stage but the two Swift ones has a file it runs');
 }
