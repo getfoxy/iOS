@@ -1022,9 +1022,22 @@
       if (here && !loaded && routeOpen() && !claimAway && !askedLately) {
         tillKeysAsked[mint] = Date.now();
         var uw = (unitOf(unit) || 'sat') !== 'sat' ? unitWalletNow(unit) : null;
-        return keysReadAgain(mint).then(function () {
-          return uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(null, function () {}) : null;
-        }).then(function () { return Promise.resolve(tillArriveOne(passId, body, true)).then(tillKeysAnswered(mint)); });
+        /* Read again only when the read came: one that did not (no answer, the mint down), the wallet's or the unit wallet's, keeps the
+         * payment unchecked, as `cidBare` does. Read as if it came, its keyset still unknown, the payment was refused and a row kept in
+         * the inbox dropped, for good once the code's listen window had closed (external audit 2026-11-23, B3-H3). */
+        var keepIt = function (why) {
+          try { tillInboxKeep(id, j, text, true); }
+          catch (eK) { return refuse(why + ', and it could not be written down (' + ((eK && eK.message) || eK) + ')'); }
+          console.warn('[foxy] till: a payment from a cashier is kept until ' + why + ' can be read again');
+          return 'kept';
+        };
+        return keysReadAgain(mint).then(function (fresh) {
+          if (!fresh) return false;
+          return uw && typeof uw.loadMint === 'function' ? Promise.resolve(uw.loadMint(true)).then(function () { return true; }, function () { return false; }) : true;
+        }).then(function (read) {
+          if (!read) return keepIt('the keys of ' + hostOf(mint));
+          return Promise.resolve(tillArriveOne(passId, body, true)).then(tillKeysAnswered(mint));
+        });
       }
       if (!kw || !loaded) {
         if (here && loaded) return refuse('its pieces are not of ' + hostOf(mint) + '’s keysets');

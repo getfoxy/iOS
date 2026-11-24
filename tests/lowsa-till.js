@@ -182,6 +182,20 @@ test('P2-M11', async () => {
   ok(got === 'taken' && w.calls.reread === 1, 'P2-M11 a new keyset at the phone’s own mint: its keys read again once, and the payment taken', JSON.stringify([got, w.calls]));
 });
 
+/* ---- B3-H3 (external audit 2026-11-23): a key read again that does not come keeps the payment, never drops it ------ */
+test('B3-H3', async () => {
+  let drops = 0;
+  const w = arriveWorld({ deps: { keysReadAgain: () => Promise.resolve(false), tillInboxDrop: () => { drops += 1; } } });
+  const got = await w.T.tillArriveOne(w.pass.id, JSON.stringify(w.body));
+  ok(got === 'kept' && w.calls.kept === 1 && drops === 0, 'B3-H3 the mint’s keys not read again: the payment is kept unchecked, its inbox row not dropped', JSON.stringify([got, w.calls, drops]));
+  let drops2 = 0;
+  const w2 = arriveWorld({ deps: { keysReadAgain: () => Promise.resolve(true), unitOf: (u) => u, keysetUnit: () => undefined,
+    unitWalletNow: () => ({ loadMint: () => Promise.reject(new Error('down')) }), tillInboxDrop: () => { drops2 += 1; } } });
+  const body = Object.assign({}, w2.body, { unit: 'usd' });
+  const got2 = await w2.T.tillArriveOne(w2.pass.id, JSON.stringify(body));
+  ok(got2 === 'kept' && w2.calls.kept === 1 && drops2 === 0, 'B3-H3 the dollar wallet’s keys not read again: kept too', JSON.stringify([got2, w2.calls, drops2]));
+});
+
 /* ---- POS-H10: a dollar sale paid in sats that are swapped into dollars passes its tip on in dollars ------------- */
 test('POS-H10', () => {
   const jobs = [];
