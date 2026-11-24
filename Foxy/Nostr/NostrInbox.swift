@@ -103,7 +103,7 @@ final class NostrInbox {
     /// The most EVENTs one relay may send this inbox in one open, every REQ's pages together; past it, no page more is
     /// asked. Nil: no limit (every inbox but the till's).
     var eventBudget: Int?
-    private var eventsBy: [Int: Int] = [:]
+    private(set) var eventsBy: [Int: Int] = [:]
     private var closed = false
     /// Internal, not private, so that a test can hand `took` a relay's message: the first REQ's.
     var subscription: String { asks[0].subscription }
@@ -166,6 +166,9 @@ final class NostrInbox {
     /// The REQs a relay cut short (a full page with no page left to ask for and
     /// more before it, `pageEnded`), by the relay's place and the REQ's.
     private var cutBy: [Int: [Int: Int]] = [:]
+    /// The REQs a relay's lines were dropped from (the per-second cap), by the relay's place: their own set, never merged with
+    /// `cutBy`'s seconds, so they stay cut whatever a later cut says. Asked again from their `since`.
+    private var droppedBy: [Int: Set<Int>] = [:]
     /// For each REQ, by its place in `asks`: how many relays have ended it with nothing cut (`onAskEnded` once `relaysWanted`).
     private var endedWhole: [Int: Int] = [:]
     /// The relays that answered every REQ to its end, by place: only their cuts count.
@@ -178,6 +181,8 @@ final class NostrInbox {
     var cutOldest: [Int: Int] {
         var all: [Int: Int] = [:]
         for place in endedPlaces { for (ask, oldest) in cutBy[place] ?? [:] { all[ask] = max(all[ask] ?? Int.min, oldest) } }
+        // a drop wins over any later cut: the REQ is asked again from its start
+        for place in endedPlaces { for ask in droppedBy[place] ?? [] { all[ask] = asks[ask].since } }
         return all
     }
     /// Whether what came back was cut short at any counted relay.
@@ -776,6 +781,52 @@ final class NostrInbox {
         }
     }
 
+    /// At most this many EVENT lines are handled in one second from one relay (B3 audit): a hostile relay streaming wraps
+    /// cannot keep the main queue busy opening them, nor use up an honest relay's allowance. A page of 500 fits. A line
+    /// over the allowance is dropped, with one log line a second, and its REQ at that relay is marked dropped
+    /// (`droppedBy`, asked again from its `since`), so it is never counted as ended whole, its IDs are never heard, and it is asked again.
+    var mostEventsPerSecond = 3_000
+    /// The clock the cap reads, in seconds: a test's own where it needs one.
+    var secondsNow: () -> TimeInterval = { Date().timeIntervalSince1970 }
+    private var eventSecond: [Int: Int] = [:]
+    private var eventsThisSecond: [Int: Int] = [:]
+    private var droppedThisSecond: [Int: Int] = [:]
+
+    /// Whether a line is an EVENT line: its first element, whatever whitespace comes before it.
+    static func isEventLine(_ text: String) -> Bool {
+        var it = text.utf8.makeIterator()
+        var seenOpen = false
+        var quoted: [UInt8] = []
+        while let c = it.next() {
+            if c == 0x20 || c == 0x09 || c == 0x0A || c == 0x0D { continue }
+            if !seenOpen { guard c == 0x5B else { return false }; seenOpen = true; continue }
+            quoted.append(c)
+            if quoted.count == 7 { return quoted == Array("\"EVENT\"".utf8) }
+        }
+        return false
+    }
+
+    /// Whether this EVENT line from `relay` is within the second's allowance; counts it. A line over it is dropped and
+    /// its REQ marked cut.
+    private func withinEventAllowance(_ text: String, relay: Int) -> Bool {
+        let second = Int(secondsNow())
+        if eventSecond[relay] != second {
+            if let n = droppedThisSecond[relay], n > 0 { print("[foxy] \(label): \(n) events over the per-second cap were dropped") }
+            eventSecond[relay] = second
+            eventsThisSecond[relay] = 0
+            droppedThisSecond[relay] = 0
+        }
+        eventsThisSecond[relay, default: 0] += 1
+        guard eventsThisSecond[relay, default: 0] > mostEventsPerSecond else { return true }
+        droppedThisSecond[relay, default: 0] += 1
+        if relay >= 0 {
+            // the REQ the line answered, or every REQ of this relay where that cannot be told: not read whole
+            let named = Self.eventSubscription(text).flatMap { sub in asks.firstIndex(where: { $0.subscription == sub }) }
+            droppedBy[relay, default: []].formUnion(named.map { [$0] } ?? Array(asks.indices))
+        }
+        return false
+    }
+
     /// One line from a relay. `["EVENT", <sub>, <event>]` is the only kind that
     /// carries anything; an EOSE for one of this inbox's subscriptions may ask
     /// for the next page (`pageEnded`); a CLOSED for one moves the Ecash ID's
@@ -784,6 +835,7 @@ final class NostrInbox {
     func took(_ text: String, relay: Int = -1) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !closed else { return }
+        if Self.isEventLine(text), !withinEventAllowance(text, relay: relay) { return }
         if text.utf8.count > Self.largestPayment {
             /* Too large to read, but the relay's limit counted it: so does its page. One such wrap and the limit less one of
              * small ones read as a page not full, and the answer as whole (red team EID-S4). */
@@ -818,7 +870,7 @@ final class NostrInbox {
             guard finished[relay, default: []].insert(index).inserted else { return }
             /* A REQ is heard once `relaysWanted` relays have each ended it whole: never where this relay cut it short (its
              * day is asked again), and not at the first relay where more are wanted (red team M9.1, EID-S3, EID-S4). */
-            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil {
+            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil, droppedBy[relay]?.contains(index) != true {
                 endedWhole[index, default: 0] += 1
                 if endedWhole[index] == relaysWanted { onAskEnded?(index) }
             }

@@ -268,13 +268,13 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(v00, 340, 100), candidate: nil), env: env)).error)
         XCTAssertEqual(parsed(run(SeedActions.counterAdvance(.init(keysetId: v00, next: 440), env: env)))["next"] as? Int, 440)
         XCTAssertEqual(run(SeedActions.counterAdvance(.init(keysetId: v00, next: 10_000), env: env)).error, "too far ahead")
-        // typed words' scans count too
+        // typed words' scans do not (B3-H8): only the saved seed's restore moves what counterAdvance may reach
         let id = try env.candidates.add(saved)
         for start in stride(from: UInt64(0), to: 2_000, by: 400) {
             XCTAssertNil(run(SeedActions.restoreSecrets(.init(range: range(v01, start, 400), candidate: id), env: env)).error)
         }
-        XCTAssertNil(run(SeedActions.counterAdvance(.init(keysetId: v01, next: 2_000), env: env)).error)
-        XCTAssertEqual(run(SeedActions.counterAdvance(.init(keysetId: v01, next: 2_101), env: env)).error, "too far ahead")
+        XCTAssertEqual(run(SeedActions.counterAdvance(.init(keysetId: v01, next: 2_000), env: env)).error, "too far ahead")
+        XCTAssertNil(run(SeedActions.counterAdvance(.init(keysetId: v01, next: 100), env: env)).error)
     }
 
     func testCounterReserveAtStartsAtMostAHundredAheadBeforeAnyPrompt() throws {
@@ -333,9 +333,9 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertTrue(vault.writes.isEmpty)
         XCTAssertTrue(env.candidates.contains(id))
         // never lowered
-        run(SeedActions.counterAdvance(.init(keysetId: v01, next: 240), env: env))
+        run(SeedActions.counterAdvance(.init(keysetId: v01, next: 90), env: env))
         XCTAssertEqual(run(SeedActions.adopt(id, env: env) { true }).text, #"{"adopted":false,"same":true}"#)
-        XCTAssertEqual(try env.counters.next(v01), 240)
+        XCTAssertEqual(try env.counters.next(v01), 90)
     }
 
     // Review R6 (2026-11-19): a walk served to 20,000 by a mint answering made-up signatures raised the counter to 19,000.
@@ -810,15 +810,40 @@ final class SeedActionsTests: XCTestCase {
 
     /// P2-H13: what a restore was served goes with the seed: after a seed change counterAdvance is held to 100 again.
     func testWhatARestoreServedGoesWithTheSeed() throws {
-        let other = try env.candidates.add(typedOther)
-        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 100), candidate: other), env: env))
-        run(SeedActions.restoreSecrets(.init(range: range(v00, 100, 900), candidate: other), env: env))
-        XCTAssertEqual(env.counters.highestServed(v00), 1_000)
+        // the saved seed's restore (B3-H8: a candidate's words note nothing served)
+        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 100), candidate: nil), env: env))
+        XCTAssertEqual(env.counters.highestServed(v00), 100)
         try env.counters.moveAside()
         XCTAssertEqual(env.counters.highestServed(v00), 0, "set aside with the files")
-        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 100), candidate: other), env: env))
+        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 100), candidate: nil), env: env))
         XCTAssertTrue(env.counters.discard())
         XCTAssertEqual(env.counters.highestServed(v00), 0, "deleted with the files")
+    }
+
+    /// B3-H8: a candidate's words are served for the scan, but never widen what counterAdvance may reach for the saved seed.
+    func testACandidatesRestoreWidensNothingForTheCounter() throws {
+        let other = try env.candidates.add(typedOther)
+        run(SeedActions.restoreSecrets(.init(range: range(v00, 0, 1_000), candidate: other), env: env))
+        XCTAssertEqual(env.counters.highestServed(v00), 0, "a candidate's words note nothing served")
+    }
+
+    /// B3-H8: a seed's served ends do not carry over when the files are claimed for another seed.
+    func testServedEndsDoNotSurviveAClaimForAnotherSeed() throws {
+        try env.counters.belongTo(tag: "0123456789abcdef")
+        env.counters.noteServed(v00, end: 5_000)
+        env.counters.noteP2PKServed(end: 700)
+        // no record of whose the files are (an older build's files, or none): nothing is set aside, only claimed
+        try FileManager.default.removeItem(at: folder.appendingPathComponent(CounterStore.seedFileName))
+        try env.counters.belongTo(tag: "fedcba9876543210")
+        XCTAssertEqual(env.counters.highestServed(v00), 0)
+        XCTAssertEqual(env.counters.highestP2PKServed(), 0)
+    }
+
+    /// The first settle of the files (no tag before it) keeps what was noted while they were unsettled.
+    func testTheFirstSettleKeepsWhatWasNoted() throws {
+        env.counters.noteP2PKServed(end: 700)
+        try env.counters.belongTo(tag: "0123456789abcdef")
+        XCTAssertEqual(env.counters.highestP2PKServed(), 700)
     }
 
     /// A key near what has been reserved needs no walk: every row this install

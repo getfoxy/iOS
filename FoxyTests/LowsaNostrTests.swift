@@ -138,6 +138,72 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertEqual(inbox.cutOldest[0], since)
     }
 
+    // MARK: B3 audit: a flood of wraps
+
+    /// A relay streaming wraps faster than the cap gets the excess dropped, and the next second a fresh allowance.
+    func testAFloodOfWrapsIsHandledOnlyToTheCapEachSecond() throws {
+        let since = 1_700_000_000
+        let (inbox, _) = try idInbox(pages: 1, since: since, heard: { _ in }, answer: { _ in })
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 50
+        var clock: TimeInterval = 1_800_000_000.2
+        inbox.secondsNow = { clock }
+        let sub = inbox.asks[0].subscription
+        for k in 0..<200 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(k + 1, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0], 50, "only the cap was handled in the second")
+        // whitespace before the first element does not get past the cap
+        for k in 0..<20 { inbox.took("[ \n\"EVENT\", \"\(sub)\",\(fake(500 + k, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0], 50)
+        clock += 1
+        for k in 0..<30 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(1_000 + k, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0], 80, "the next second starts afresh")
+        inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)   // other lines are never dropped
+    }
+
+    /// The allowance is each relay's own, and a REQ a relay's lines were dropped from is never heard: with two relays
+    /// wanted and one flooding, the honest relay's wraps are all read and the cut REQ is asked again (cut from `since`).
+    func testADroppedLineCutsItsREQAndTheHonestRelayIsStillRead() throws {
+        let since = 1_700_000_000
+        var heard: [Int] = []
+        let (inbox, _) = try idInbox(pages: 2, since: since, wanted: 2, heard: { heard.append($0) }, answer: { _ in })
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 20
+        inbox.secondsNow = { 1_800_000_000.5 }
+        let sub0 = inbox.asks[0].subscription
+        let sub1 = inbox.asks[1].subscription
+        for k in 0..<60 { inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(k + 1, at: since + 100 - k))]", relay: 0) }
+        for k in 0..<15 { inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(10_000 + k, at: since + 100 - k))]", relay: 1) }
+        XCTAssertEqual(inbox.eventsBy[0], 20)
+        XCTAssertEqual(inbox.eventsBy[1], 15, "the honest relay is not starved by the flooding one")
+        for relay in 0...1 { for sub in [sub0, sub1] { inbox.took("[\"EOSE\",\"\(sub)\"]", relay: relay) } }
+        drain()
+        XCTAssertFalse(heard.contains(0), "a REQ a relay's lines were dropped from is not heard")
+        XCTAssertEqual(inbox.cutOldest[0], since, "it is asked again from its start")
+    }
+
+    /// R2: an every-relay inbox's dropped REQ is told (`cutAsks`) for the ANY WALLET asks, and a drop's mark is its own set.
+    func testAnEveryRelayInboxTellsADroppedREQAndKeepsItsOwnMark() throws {
+        let since = 1_700_000_000
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test any inbox", pages: 2, everyRelay: true, onPayment: { _ in }))
+        inbox.connect = { _, _ in StandIn() }
+        var ended: [[Int]] = []
+        inbox.onEnded = { ended.append(inbox.cutAsks) }
+        inbox.open { _ in }
+        drain()
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 20
+        inbox.secondsNow = { 1_800_000_000.5 }
+        let sub0 = inbox.asks[0].subscription, sub1 = inbox.asks[1].subscription
+        for k in 0..<30 { inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(k + 1, at: since + 100 - k))]", relay: 0) }
+        for relay in 0..<NostrInbox.relays.count { for sub in [sub0, sub1] { inbox.took("[\"EOSE\",\"\(sub)\"]", relay: relay) } }
+        drain()
+        XCTAssertEqual(inbox.cutAsks, [0], "the REQ a relay's lines were dropped from is told as cut")
+        XCTAssertEqual(inbox.cutOldest[0], since, "a drop asks the REQ again from its start")
+        XCTAssertFalse(ended.isEmpty)
+        XCTAssertEqual(ended.first ?? [], [0])
+    }
+
     // MARK: EID-S3: two relays, each to the end
 
     /// With two relays wanted, a REQ is heard once both have ended it whole: the first relay's ends are not enough.

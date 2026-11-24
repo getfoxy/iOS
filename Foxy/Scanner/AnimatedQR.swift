@@ -66,7 +66,9 @@ final class AnimatedQRReader {
     func receive(_ scanned: String) -> Step {
         let text = scanned.lowercased()
         guard text.hasPrefix("ur:") else { return .notAnimated }
-        if let finished { return .done(finished) }
+        /* A frame already seen of the code just read is still that code (the loop on screen reads as one code); any
+         * other frame is looked at below, and a different code after this one starts fresh (B3 audit). */
+        if let finished, seen.contains(text) { return .done(finished) }
         // the camera reports the frame on screen many times a second
         if seen.contains(text) { return .progress(progress) }
         if seen.count > 4 * Self.maxFragments { seen.removeAll() }
@@ -77,6 +79,7 @@ final class AnimatedQRReader {
 
         if parts.count == 2 {
             guard let cbor = Bytewords.decodeMinimal(parts[1]), let token = Self.text(fromCBOR: cbor) else { return skip() }
+            if finished != nil, finished != token { let keep = text; reset(); seen.insert(keep) }
             finished = token
             return .done(token)
         }
@@ -94,6 +97,11 @@ final class AnimatedQRReader {
               frame.fragment.count * (frame.seqLength - 1) < frame.messageLength
         else { return skip() }
 
+        if let finished, frame.seqLength == seqLength, frame.messageLength == messageLength,
+           frame.checksum == checksum, frame.fragment.count == fragmentLength {
+            return .done(finished)   // another frame of the code just read
+        }
+        if finished != nil { let keep = text; reset(); seen.insert(keep) }   // another code: fresh
         if seqLength == 0 {
             seqLength = frame.seqLength
             messageLength = frame.messageLength
@@ -129,7 +137,8 @@ final class AnimatedQRReader {
     /// A frame that does not read: a misread one should not cost the frames
     /// already in hand. Rejected only when there are none.
     private func skip() -> Step {
-        seqLength == 0 ? .rejected : .progress(progress)
+        if let finished { return .done(finished) }
+        return seqLength == 0 ? .rejected : .progress(progress)
     }
 
     /// Peel one part: take out the fragments already known, keep what is left.

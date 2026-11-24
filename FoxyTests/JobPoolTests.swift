@@ -92,6 +92,20 @@ final class JobPoolTests: XCTestCase {
         XCTAssertTrue(moved.drop.first === a)
     }
 
+    /// B3 audit: the spare's own request failed after its job took the session: the job's next request gets a new one.
+    func testAFailureOfTheSparesQuestionLetsItsSessionGo() {
+        let pool = Pool(idle: 3, most: 6)
+        let a = S(), b = S()
+        _ = pool.put(key("job1"), a, port: 9050, now: 0)
+        XCTAssertTrue(pool.failed(b).isEmpty, "a session the pool does not hold is not its to let go")
+        XCTAssertEqual(pool.count, 1)
+        let gone = pool.failed(a)
+        XCTAssertEqual(gone.count, 1)
+        XCTAssertTrue(gone[0] === a)
+        XCTAssertNil(pool.take(key("job1"), port: 9050, now: 0.5).session, "the next request is not sent on it")
+        XCTAssertEqual(pool.count, 0)
+    }
+
     func testPutAwayLetsEveryOneGo() {
         let pool = Pool()
         let a = S(), b = S()

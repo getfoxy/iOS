@@ -78,8 +78,61 @@ enum LogRedaction {
         ].compactMap { pair in pair.0.map { ($0, pair.1) } }
     }()
 
+    /* A recovery phrase never reaches a log (B3 audit): a run of twelve or more BIP-39 English words, in a row with
+     * only spaces, punctuation or list numbers between them, goes whole, whatever the line calls it. The list is the
+     * one the app bundles (Keychain/bip39-english.txt). A test build with no app bundle sets `wordSet` itself. */
+    static let phraseLeast = 12
+    static var wordSet: Set<String> = {
+        guard let url = Bundle.main.url(forResource: "bip39-english", withExtension: "txt"),
+              let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }
+        return Set(text.split(whereSeparator: \.isNewline).map { String($0) })
+    }()
+
+    private static let letters = try? NSRegularExpression(pattern: "[A-Za-z]+")
+
+    static func redactPhrases(_ original: String) -> String {
+        guard !wordSet.isEmpty, let letters else { return original }
+        // an escaped newline or tab (a JSON string, a printed one) is a gap, not the first letter of the next word
+        let line = original.replacingOccurrences(of: "\\n", with: " \n").replacingOccurrences(of: "\\t", with: " \t")
+        let ns = line as NSString
+        let found = letters.matches(in: line, range: NSRange(location: 0, length: ns.length))
+        let between = CharacterSet(charactersIn: " \t\n\r,.;:-()[]{}0123456789\"'\\/_")
+        // runs of listed words: [first match index, last match index]
+        var runs: [(Int, Int)] = []
+        var start: Int?
+        for (i, m) in found.enumerated() {
+            let listed = wordSet.contains(ns.substring(with: m.range).lowercased())
+            var joined = false
+            if listed, let st = start, i > 0 {
+                let prev = found[i - 1].range
+                let gap = ns.substring(with: NSRange(location: prev.location + prev.length, length: m.range.location - prev.location - prev.length))
+                joined = gap.count <= 6 && gap.unicodeScalars.allSatisfy { between.contains($0) } && st >= 0
+            }
+            if listed {
+                if !joined {
+                    if let st = start, i - 1 - st + 1 >= phraseLeast { runs.append((st, i - 1)) }
+                    start = i
+                }
+            } else {
+                if let st = start, i - st >= phraseLeast { runs.append((st, i - 1)) }
+                start = nil
+            }
+        }
+        if let st = start, found.count - st >= phraseLeast { runs.append((st, found.count - 1)) }
+        if runs.isEmpty { return original }
+        // the runs were found on the rewritten line, whose ranges are the original's ("\\n" and " \n" are as long): replaced in the original, so its other escapes stay escaped
+        var out = original
+        for (a, b) in runs.reversed() {
+            let lo = found[a].range.location
+            let hi = found[b].range.location + found[b].range.length
+            guard let r = Range(NSRange(location: lo, length: hi - lo), in: out) else { continue }
+            out.replaceSubrange(r, with: "<recovery phrase, \(b - a + 1) words, not logged>")
+        }
+        return out
+    }
+
     static func redact(_ line: String) -> String {
-        var out = line
+        var out = redactPhrases(line)
         for (pattern, what) in secrets {
             let full = NSRange(out.startIndex..., in: out)
             // back to front, so an earlier replacement cannot move a later range

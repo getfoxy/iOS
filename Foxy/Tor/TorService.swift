@@ -2227,6 +2227,10 @@ enum TorService {
                                 done: @escaping (_ codes: [Int], _ lines: [String]) -> Void) {
         let once = ControlOnce()
         let watching = events != nil
+        /* A command that left something behind (`late`) is still listened for after its deadline, for as long again: a
+         * reply that is not its own (another command's, answered in between) no longer ends the wait, so a late ADD_ONION
+         * answer is still seen and its onion removed. */
+        let lateUntil = Date().addingTimeInterval(2 * timeout)
         ctrl.sendCommand(command, arguments: args, data: nil) { codes, lines, stop in
             let c = codes.map { $0.intValue }
             if c.first == 650 {                                 // an event, not a reply
@@ -2243,6 +2247,7 @@ enum TorService {
                         DispatchQueue.main.async { late(c, l) }
                         return true
                     }
+                    if !once.lateClaimed, Date() < lateUntil { return false }   // not its own: keep waiting, bounded
                 }
                 if !watching { stop.pointee = true }
                 return false
@@ -2403,6 +2408,8 @@ private final class ControlOnce {
         outOfTime = true
         return true
     }
+    /// Whether a late reply has been claimed.
+    var lateClaimed: Bool { lock.lock(); defer { lock.unlock() }; return lateOver }
     /// True the first time only, for a late reply.
     func claimLate() -> Bool {
         lock.lock(); defer { lock.unlock() }

@@ -337,7 +337,12 @@ enum Route {
                     mine = true
                     return nil
                 }
-                if mine { warmSession.invalidateAndCancel() }
+                if mine {
+                    warmSession.invalidateAndCancel()
+                } else {
+                    // the spare was taken by its job already: the job must not reuse the session whose circuit just failed
+                    jobs.failed(warmSession).forEach { $0.finishTasksAndInvalidate() }
+                }
             }
             done(data, response, error)
         }

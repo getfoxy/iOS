@@ -499,7 +499,10 @@ enum SeedActions {
                 seed = saved
             }
             let pairs = try NUT13.derive(seed: seed, keysetId: range.keysetId, start: range.start, count: range.count)
-            env.counters.noteServed(range.keysetId, end: range.start + UInt64(range.count))
+            // a candidate's words widen nothing for the saved seed's counters (B3-H8)
+            if request.candidate == nil {
+                env.counters.noteServed(range.keysetId, end: range.start + UInt64(range.count))
+            }
             return .answer(NUT13.reply(keysetId: range.keysetId, start: range.start, pairs: pairs))
         } catch {
             return .refuse(problem(error))

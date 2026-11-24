@@ -82,6 +82,25 @@ final class LowsaSourceTests: XCTestCase {
         XCTAssertTrue(text.contains("if let late, once.timedOut {"))
     }
 
+    /// B3 audit: after its deadline a command with a `late` handler keeps listening past a reply that is not its own,
+    /// bounded by a second timeout, so a late ADD_ONION answer is still seen.
+    func testALateAnswerIsWaitedForPastAnotherCommandsReply() throws {
+        let text = try source("Foxy/Tor/TorService.swift")
+        let control = try XCTUnwrap(text.components(separatedBy: "private static func control(").dropFirst().first)
+        let body = String(control.prefix(2600))
+        XCTAssertTrue(body.contains("let lateUntil = Date().addingTimeInterval(2 * timeout)"), "the wait after the deadline is bounded")
+        let wait = try XCTUnwrap(body.range(of: "if !once.lateClaimed, Date() < lateUntil { return false }"))
+        let stop = try XCTUnwrap(body.range(of: "if !watching { stop.pointee = true }\n                return false"))
+        XCTAssertLessThan(wait.lowerBound, stop.lowerBound, "the observer is kept before the one that unregisters")
+    }
+
+    /// B3 audit: a spare whose own request failed after its job took it is told to the pool.
+    func testAFailedSpareIsToldToThePool() throws {
+        let text = try source("Foxy/Network/Route.swift")
+        let warm = try XCTUnwrap(text.components(separatedBy: "private static func startWarm(").dropFirst().first)
+        XCTAssertTrue(warm.prefix(2200).contains("jobs.failed(warmSession)"), "the job keeps the failed spare's session")
+    }
+
     /// The onion post fails on an error or a short body rather than reading what came (red team TAP-M9).
     func testAnOnionPostReadsNoBrokenAnswer() throws {
         let text = try source("Foxy/Network/OnionPost.swift")
