@@ -156,14 +156,15 @@ enum SeedStore {
         }
     }
 
-    /// A list kept as JSON in one item: [] for no item (or one this build cannot read as such a list), nil when the
-    /// keychain would not answer. A list read as [] for a keychain that did not answer, then saved with one change,
-    /// wrote over every other card's record (CRD-H4): a caller that changes the list refuses on nil.
+    /// A list kept as JSON in one item: [] for no item, nil when the keychain would not answer or the item is not such a list
+    /// this build can read. A list read as [] for a keychain that did not answer, then saved with one change, wrote over
+    /// every other card's record (CRD-H4): a caller that changes the list refuses on nil. So does one this build cannot
+    /// decode (a downgrade after a change of shape, a damaged item), which read as [] did the same (external audit 2026-11-23).
     static func readList<T: Decodable>(key: String, of: T.Type) -> [T]? {
         switch read(key: key) {
         case .failed: return nil
         case .absent: return []
-        case .found(let text): return (try? JSONDecoder().decode([T].self, from: Data(text.utf8))) ?? []
+        case .found(let text): return try? JSONDecoder().decode([T].self, from: Data(text.utf8))
         }
     }
 

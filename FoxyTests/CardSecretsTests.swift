@@ -281,8 +281,12 @@ final class CardSecretsTests: XCTestCase {
             keychain.stuck = true
             XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a keychain that will not answer: not known")
             keychain.stuck = false
+            /* an item this build cannot read as such a list (a downgrade after a change of shape, a damaged item) is not known either:
+             * read as [], a guarded write saved one entry over every other card's (external audit 2026-11-23) */
             XCTAssertTrue(SeedStore.save("not a list", key: key))
-            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list reads as none, as before")
+            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "an item that is no such list: not known, never none")
+            XCTAssertTrue(SeedStore.save(#"[1,2]"#, key: key))
+            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a list of another shape: not known")
         }
     }
 
