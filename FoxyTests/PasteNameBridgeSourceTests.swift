@@ -21,14 +21,14 @@ final class PasteNameBridgeSourceTests: XCTestCase {
     func testEachNameFieldAskIsItsOwnTurnAndAStaleRefusalClosesNothing() throws {
         let start = body(try source("Foxy/Bridge/FoxyBridge.swift"), "    private func startNameField(id: String, body: [String: Any]) {")
         guard let next = start.range(of: "nameTurn.next()\n        let turn = nameTurn\n"),
-              let refuse = start.range(of: "func refuse(_ why: String) {"),
+              let refuse = start.range(of: "func refuse(_ why: String, untilInFront: Bool = false) {"),
               let ask = start.range(of: "webView.evaluateJavaScript(NameFieldRules.script(") else {
             return XCTFail(String(start.prefix(1600)))
         }
         XCTAssertLessThan(next.lowerBound, refuse.lowerBound, "the turn is taken before any refusal")
         XCTAssertLessThan(refuse.lowerBound, ask.lowerBound)
-        let refusal = body(start, "        func refuse(_ why: String) {", indent: "        ")
-        XCTAssertTrue(refusal.contains("if nameTurn == turn { closeNameField(tellPage: false) }"), refusal)
+        let refusal = body(start, "        func refuse(_ why: String, untilInFront: Bool = false) {", indent: "        ")
+        XCTAssertTrue(refusal.contains("if nameTurn == turn {\n                closeNameField(tellPage: false)"), refusal)
         XCTAssertFalse(refusal.contains("\n            closeNameField(tellPage: false)\n"), "never closed unconditionally")
         XCTAssertEqual(start.components(separatedBy: "let turn = nameTurn").count, 2, "one turn per ask")
     }
@@ -60,5 +60,29 @@ final class PasteNameBridgeSourceTests: XCTestCase {
         // and the check's answer is held to the turn it was asked in
         let start = body(src, "    private func startPasteControl(id: String, body: [String: Any]) {")
         XCTAssertTrue(start.contains("let gen = pasteGen\n        PasteAffordance.check(") && start.contains("guard gen == self.pasteGen else {"))
+    }
+
+    /// REVIEW-b4-paste F1, F3: a paste control or NAME CARD field refused because Foxy was not in front is asked for again
+    /// once it is (FrontAgain), and the page is asked, so it measures afresh; a stop or the page gone lets the hold go.
+    func testARefusalForNotBeingInFrontIsAskedAgainOnceFoxyIs() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        XCTAssertTrue(src.contains("private lazy var pasteAgain = FrontAgain(name: UIApplication.didBecomeActiveNotification)"))
+        XCTAssertTrue(src.contains("window.FoxyWallet._pasteAgain && window.FoxyWallet._pasteAgain()"))
+        XCTAssertTrue(src.contains("private lazy var nameAgain = FrontAgain(name: UIApplication.didBecomeActiveNotification)"))
+        XCTAssertTrue(src.contains("window.FoxyWallet._nameAgain && window.FoxyWallet._nameAgain()"))
+        let paste = body(src, "    private func startPasteControl(id: String, body: [String: Any]) {")
+        guard let inactive = paste.range(of: "guard UIApplication.shared.applicationState == .active else {"),
+              let hold = paste.range(of: "pasteAgain.hold()"),
+              let check = paste.range(of: "PasteAffordance.check(") else { return XCTFail(String(paste.prefix(1600))) }
+        XCTAssertLessThan(inactive.lowerBound, hold.lowerBound)
+        XCTAssertLessThan(hold.lowerBound, check.lowerBound, "held only for the refusal for not being in front")
+        XCTAssertTrue(paste.contains("print(\"[foxy] paste control refused at \\(rect): \\(why)\")"), "the refusal's reason is logged")
+        let name = body(src, "    private func startNameField(id: String, body: [String: Any]) {")
+        XCTAssertTrue(name.contains("if untilInFront { nameAgain.hold() }"))
+        XCTAssertEqual(name.components(separatedBy: "refuse(\"Foxy is not in front.\", untilInFront: true)").count, 3)
+        XCTAssertTrue(body(src, "    private func handlePasteStop(id: String, body: [String: Any]) {").contains("pasteAgain.drop()"))
+        XCTAssertTrue(body(src, "    private func handleNameFieldStop(id: String, body: [String: Any]) {").contains("nameAgain.drop()"))
+        let gone = body(src, "    func pageGone() {")
+        XCTAssertTrue(gone.contains("pasteAgain.drop()") && gone.contains("nameAgain.drop()"))
     }
 }

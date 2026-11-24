@@ -250,3 +250,46 @@ enum NameFieldRules {
         box.offsetBy(dx: -moved.x, dy: -moved.y)
     }
 }
+
+/// A request refused because Foxy was not in front (Control Center, Face ID, an iOS sheet), asked for again once it is: NAME
+/// CARD's field and the paste control are laid only with Foxy active, and without this a refusal in that moment left the screen
+/// without them for the rest of the visit (REVIEW-b4-paste F1, F3). `hold` after such a refusal; the first `name` posted after
+/// it runs `ask` once; `drop` when the page no longer wants it (a stop, the page gone). Main queue only. Foundation only, so it
+/// is tested on a Mac (tools/nativetests), with a name of the test's own for UIApplication.didBecomeActiveNotification.
+final class FrontAgain {
+    private let center: NotificationCenter
+    private let name: Notification.Name
+    private let ask: () -> Void
+    private var watch: NSObjectProtocol?
+    /// Whether a refusal is waiting for Foxy to be in front again.
+    private(set) var held = false
+
+    init(center: NotificationCenter = .default, name: Notification.Name, ask: @escaping () -> Void) {
+        self.center = center
+        self.name = name
+        self.ask = ask
+    }
+
+    deinit {
+        if let watch { center.removeObserver(watch) }
+    }
+
+    func hold() {
+        held = true
+        guard watch == nil else { return }
+        // queue nil: run as posted, on the main queue, where iOS posts it
+        watch = center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in self?.fire() }
+    }
+
+    func drop() {
+        held = false
+        if let watch { center.removeObserver(watch) }
+        watch = nil
+    }
+
+    private func fire() {
+        let was = held
+        drop()
+        if was { ask() }
+    }
+}
