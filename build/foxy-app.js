@@ -39695,7 +39695,7 @@ class Component extends DCLogic {
    * is no phone (a browser, the suites with no bridge), or the phone would not lay it, the page's own field is focused as before. */
   fcNameRef(el) {
     const W = /** @type {any} */ (window).FoxyWallet;
-    const phone = !this.props.startStatic && !!(W && W.nameFieldAvailable && W.nameFieldAvailable());
+    const phone = !(this.props && this.props.startStatic) && !!(W && W.nameFieldAvailable && W.nameFieldAvailable());
     if (!phone) { this.autoFocus('fn', el); return; }
     // a turn of the phone, or anything else that sizes the page again, lays it again where the field now is
     if (!this._fnResize && typeof window !== 'undefined' && window.addEventListener) {
@@ -39717,7 +39717,7 @@ class Component extends DCLogic {
 
   syncNameField() {
     const W = /** @type {any} */ (window).FoxyWallet;
-    if (!W || !W.startNameField || !W.nameFieldAvailable || !W.nameFieldAvailable() || this.props.startStatic) return;
+    if (!W || !W.startNameField || !W.nameFieldAvailable || !W.nameFieldAvailable() || (this.props && this.props.startStatic)) return;
     const doc = typeof document !== 'undefined' ? document : null;
     const el = this.state.screen === 'fcName' && !this.fcNameCovered() && doc
       ? /** @type {HTMLElement | null} */ (doc.querySelector('[data-foxy-name="1"]')) : null;
