@@ -1665,6 +1665,10 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         letSessionGo()
         if guesses.spent { pause(); return }
         session = TapSession(role: .payer, service: s)
+        /* A new link has handed nothing over and has nobody asked: these were the last link's, and a second link in the
+         * same listen read them as its own (review of 2026-11-23). */
+        paymentSent = false
+        waitingOnPerson = false
         stamp("doors")
         p.setNotifyValue(true, for: out)
     }

@@ -205,4 +205,15 @@ final class LowsaTapTests: XCTestCase {
         let atUntil = block(src, "    private func letGoAtStopUntil() {")
         XCTAssertTrue(atUntil.contains("stopUntil") && atUntil.contains("letGoAndTellWaiters()"), atUntil)
     }
+
+    /// A new session for a new link starts with no payment handed over and nobody asked: `paymentSent` and
+    /// `waitingOnPerson` belonged to the last link, and a second link in the same listen read them as its own (a price
+    /// card taken for a person asked about a payment, a second M9 ignored).
+    func testANewLinksSessionStartsWithNoPaymentAndNobodyAsked() throws {
+        let src = try tapLink()
+        guard let at = src.range(of: "        session = TapSession(role: .payer, service: s)\n") else { return XCTFail("the payer's new session") }
+        let after = String(src[at.upperBound...].prefix(400))
+        XCTAssertTrue(after.contains("paymentSent = false"), after)
+        XCTAssertTrue(after.contains("waitingOnPerson = false"), after)
+    }
 }
