@@ -352,7 +352,7 @@ final class CounterStore {
                 try bringBackLocked(tag)
                 try refreshRecordLocked(tag)
                 restoreParkedReachLocked(tag)
-                settledTag = tag
+                settleLocked(tag)
                 return
             }
             switch stored {
@@ -505,6 +505,16 @@ final class CounterStore {
         try bringBackLocked(tag)
         step(Self.stepBroughtBack)
         restoreParkedReachLocked(tag)
+        settleLocked(tag)
+    }
+
+    /// Lock held. The files are now `tag`'s. What a restore or a scan served is this session's and was served for the
+    /// seed before, so a change of tag clears it (B3-H8).
+    private func settleLocked(_ tag: String) {
+        if settledTag != tag {
+            served.removeAll()
+            p2pkServedEnd = 0
+        }
         settledTag = tag
     }
 
