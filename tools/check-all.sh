@@ -55,9 +55,13 @@ export FOXY_CARD_VERSION
 # beside it and runs alone; the Swift and simulator stages are last and alone. The four parts of
 # the card suites start first (card_runs). The skip and PARTIAL rules are the same in both modes.
 #
-# The runner canary: one stage (tests/canary-must-fail.js) fails by design. If it passes, or
-# the run collected fewer stage results than it started, or fewer stages than this file names,
-# the runner is broken and the run ends RUNNER BROKEN (exit 2), whatever the stages said.
+# The runner canary: two stages run tests/canary-must-fail.js, which fails by design, one beside
+# others when keeping going and one alone (SERIAL_STAGES), so both ways a result is read are proved.
+# If a canary passes, the run ends at once. The run is RUNNER BROKEN (exit 2), whatever the stages
+# said, if a canary passed or left no result, if fewer results were read than stages started, if a
+# stage name was started twice, if the stages started and skipped are not, in order, the ones a dry
+# pass of this file in the same mode lists, or not, as a set, the ones this file names (its
+# `check` and `skip` lines, loops expanded): a stage that silently did not run is never a pass.
 KEEP_GOING=""
 for arg in "$@"; do
   case "$arg" in
@@ -67,10 +71,12 @@ for arg in "$@"; do
 done
 if [ "${FOXY_KEEP_GOING:-}" = "1" ]; then KEEP_GOING=1; fi
 JOBS="${FOXY_JOBS:-4}"
+case "$JOBS" in ''|*[!0-9]*|0*) printf 'check-all: FOXY_JOBS must be a whole number of 1 or more, not "%s"\n' "$JOBS"; exit 2 ;; esac
 # node stages kept alone even when keeping going (one name a line): this runner's own suite times
 # stages on the wall clock, which three other suites beside it could push past its marks
 SERIAL_STAGES="
 the runner itself
+runner canary, alone (fails by design)
 "
 # the stages this run skipped, which keep it from ending "all checks pass"
 skipped=""
@@ -83,13 +89,17 @@ seq=0          # stages started
 executed=0     # stage results read back (a result is written only after the stage's command ended)
 pooled=0       # of them, run beside others
 pending=""     # "seq:pid" of the stages started beside others, in start order
-canary_seen="" # "failed" once the canary's result is read and it failed, "passed" if it passed
+canaries=0     # canary stages started
+canaries_failed=0  # of them, read back as failed, as they must be
 failures=0
 CANARY=""
 nskip=0
-skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; nskip=$((nskip + 1)); }
+skip() {
+  printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; nskip=$((nskip + 1))
+  if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then printf '%s\n' "$1" >> "$RUN_DIR/started"; fi
+}
 # the results folder goes when the run ends, however it ends
-trap 'rm -f "$RUN_DIR/failed" "$RUN_DIR/times"; rmdir "$RUN_DIR" 2>/dev/null' EXIT
+trap 'rm -f "$RUN_DIR/failed" "$RUN_DIR/times" "$RUN_DIR/started"; rmdir "$RUN_DIR" 2>/dev/null' EXIT
 
 # run_stage NAME LINES COMMAND... — runs the stage with RES set to its result prefix, writes
 # what it would show to $RES.out, the first FAIL lines to $RES.why, $RES.noted if it skipped
@@ -125,6 +135,8 @@ run_stage() {
   watcher=$!
   wait "$pid" 2>/dev/null
   code=$?
+  # whatever the stage left running in its group (a child that ignored TERM, a stray server) goes with it
+  kill -KILL -- "-$pid" 2>/dev/null
   kill "$watcher" 2>/dev/null
   wait "$watcher" 2>/dev/null
   set +m
@@ -136,6 +148,7 @@ run_stage() {
     rm -f "$log"
     printf '%s\n' "$(( $(date +%s) - began ))" > "$RES.secs"
     printf 'hung\n' > "$RES.code"
+    pid=""
     return
   fi
   if [ "$code" -ne 0 ]; then
@@ -149,6 +162,7 @@ run_stage() {
   rm -f "$log"
   printf '%s\n' "$(( $(date +%s) - began ))" > "$RES.secs"
   printf '%s\n' "$code" > "$RES.code"
+  pid=""
 }
 
 # collect SEQ — show a finished stage's lines and count its result; outside keep-going a failure ends the run
@@ -161,12 +175,15 @@ collect() {
   if [ -e "$r.secs" ]; then printf '%s %s\n' "$(cat "$r.secs")" "$cname" >> "$RUN_DIR/times"; fi
   if [ -e "$r.canary" ]; then
     if [ "$ccode" = "0" ]; then
-      canary_seen="passed"
-      printf '\nRUNNER BROKEN: the canary stage passed; it fails by design, so this runner is not seeing failures\n'
+      # a runner that cannot see a failure: nothing after this is worth waiting for
+      printf '\nRUNNER BROKEN: the canary stage passed; it fails by design, so this runner is not seeing failures\nnot a pass, whatever the stages said\n'
+      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary" "$r.secs"
+      pool_kill
+      exit 2
     elif [ "$ccode" = "lost" ]; then
       printf '\nRUNNER BROKEN: the canary stage left no result\n'
     else
-      canary_seen="failed"
+      canaries_failed=$((canaries_failed + 1))
       printf '(the canary fails by design: this runner sees a failing stage)\n'
     fi
   elif [ "$ccode" != "0" ]; then
@@ -219,11 +236,22 @@ pool_drain() {
   while [ -n "$pending" ]; do pool_reap; if [ -n "$pending" ]; then sleep 0.2; fi; done
 }
 # on an interrupt, the pool's stages (each in its own process group) are stopped too
-pool_stop() {
+# (pool_kill: every stage running now, beside others or alone, and its group; their subshells waited for and their files removed)
+pool_kill() {
   for ent in $pending; do
     s="${ent%%:*}"
     if [ -e "$RUN_DIR/$s.pid" ]; then kill -TERM -- "-$(cat "$RUN_DIR/$s.pid")" 2>/dev/null; fi
   done
+  if [ -n "${pid:-}" ]; then kill -TERM -- "-$pid" 2>/dev/null; fi
+  wait 2>/dev/null
+  for ent in $pending; do
+    s="$RUN_DIR/${ent%%:*}"
+    rm -f "$s.name" "$s.code" "$s.out" "$s.why" "$s.noted" "$s.pid" "$s.canary" "$s.secs" "$s.log" "$s.log.hung"
+  done
+  pending=""
+}
+pool_stop() {
+  pool_kill
   exit 130
 }
 trap pool_stop INT TERM
@@ -233,7 +261,8 @@ check() {
   RES="$RUN_DIR/$seq"
   if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf '\n== %s\nDRY: not run\n' "$1"; return 0; fi
   printf '%s\n' "$1" > "$RES.name"
-  if [ -n "$CANARY" ]; then : > "$RES.canary"; fi
+  printf '%s\n' "$1" >> "$RUN_DIR/started"
+  if [ -n "$CANARY" ]; then : > "$RES.canary"; canaries=$((canaries + 1)); fi
   if [ -n "$KEEP_GOING" ] && poolable "$@"; then
     pool_reap
     while [ "$running" -ge "$JOBS" ]; do sleep 0.2; pool_reap; done
@@ -252,6 +281,7 @@ check() {
 # the runner canary first, so a runner that cannot see a failure is known before an hour of passes
 CANARY=1
 check "runner canary (fails by design)" 1 node tests/canary-must-fail.js
+check "runner canary, alone (fails by design)" 1 node tests/canary-must-fail.js
 CANARY=""
 # ---- the stages: tests/check-all-runner.js runs the runner above and the end below around stages of its own ----
 
@@ -275,8 +305,9 @@ check "the runner itself" 1 node tests/check-all-runner.js
 check "affected suites map" 1 node tests/affected-suites.js
 # the card suites on a 3.1 card (tests/flashcard-31-runs.js): a card payment cut at every write the till makes, and Foxy launched
 # again on what was saved, and the rest of the card suites. By far the longest stage (67 minutes alone, 2026-11-24), so it is four
-# parts (FOXY_RUNS_PART), and keeping going they start here, before the other node stages, and run beside them: after the
-# last stage that runs alone (the runner itself), since a stage that runs alone waits for every one beside it
+# parts (FOXY_RUNS_PART), and keeping going they start here, after the last stage that runs alone (the runner itself; a
+# stage that runs alone waits for every one beside it). With FOXY_JOBS=4 the four parts take every slot until the first
+# ends (about 15 minutes), and the other node stages start as each part ends; a larger FOXY_JOBS runs them beside the parts
 card_runs() {
   for part in 1 2 3 4; do
     check "flashcard suites on a 3.1 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-31-runs.js
@@ -584,19 +615,35 @@ fi
 # ---- the end of the run ----
 pool_drain
 if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then
-  # the runner's own checks: the canary failed, every stage started left a result, and no fewer stages started than this file names
-  named=$(grep -cE '^[[:space:]]*check "' "$SELF")
+  # the runner's own checks (above, at the top of this file)
   broken=""
-  case "$canary_seen" in
-    failed) ;;
-    passed) broken="the canary stage passed (it fails by design)" ;;
-    *) broken="the canary stage left no result" ;;
-  esac
+  if [ "$canaries" -lt 1 ] || [ "$canaries_failed" -ne "$canaries" ]; then broken="$canaries canary stage(s) started, $canaries_failed read back as failed"; fi
   if [ "$executed" -ne "$seq" ]; then broken="${broken:+$broken; }$seq stages started but $executed results were read"; fi
-  if [ $((seq + nskip)) -lt "$named" ]; then broken="${broken:+$broken; }$((seq + nskip)) stages started or skipped, fewer than the $named this file names"; fi
+  twice=$(sort "$RUN_DIR/started" 2>/dev/null | uniq -d | head -3 | tr '\n' '|')
+  if [ -n "$twice" ]; then broken="${broken:+$broken; }started more than once: $twice"; fi
+  # a dry pass of this same file, in this same mode, lists the stages it would start and skip, in order
+  if [ -n "$KEEP_GOING" ]; then mode="--keep-going"; else mode=""; fi
+  FOXY_CHECK_DRY=1 sh "$SELF" $mode 2>/dev/null | sed -n 's/^== //p' > "$RUN_DIR/dry"
+  if ! cmp -s "$RUN_DIR/dry" "$RUN_DIR/started"; then
+    broken="${broken:+$broken; }the stages started and skipped are not the ones a dry pass lists ($(wc -l < "$RUN_DIR/started" | tr -d ' ') against $(wc -l < "$RUN_DIR/dry" | tr -d ' '))"
+  fi
+  # and the stages this file names, its check and skip lines with every loop expanded: none of them may have gone unstarted
+  awk '
+    function nm(line,  n) { if (line ~ /^[ \t]*#/ || !match(line, /(^|[ \t;])(check|skip) "/)) return ""; n = substr(line, RSTART + RLENGTH); sub(/".*$/, "", n); return n }
+    inloop { if ($0 ~ /^[ \t]*done[ \t]*$/) { k = split(vals, v, " "); for (i = 1; i <= k; i++) for (j = 1; j <= nb; j++) { n = nm(body[j]); if (n != "") { gsub("\\$" var, v[i], n); print n } } inloop = 0; next } body[++nb] = $0; next }
+    /^[ \t]*for [A-Za-z_]+ in [^;]*; do[ \t]*$/ { l = $0; sub(/^[ \t]*for /, "", l); var = l; sub(/ .*/, "", var); vals = l; sub(/^[A-Za-z_]+ in /, "", vals); sub(/; do[ \t]*$/, "", vals); inloop = 1; nb = 0; next }
+    { n = nm($0); if (n != "") print n }
+  ' "$SELF" | sort -u > "$RUN_DIR/named"
+  sort -u "$RUN_DIR/started" > "$RUN_DIR/ran"
+  if ! cmp -s "$RUN_DIR/named" "$RUN_DIR/ran"; then
+    gone=$(comm -23 "$RUN_DIR/named" "$RUN_DIR/ran" | head -3 | tr '\n' '|')
+    extra=$(comm -13 "$RUN_DIR/named" "$RUN_DIR/ran" | head -3 | tr '\n' '|')
+    broken="${broken:+$broken; }the stages started are not the ones this file names${gone:+ (never started: $gone)}${extra:+ (not named: $extra)}"
+  fi
+  rm -f "$RUN_DIR/dry" "$RUN_DIR/named" "$RUN_DIR/ran"
   printf '\nstages run: %s of %s started' "$executed" "$seq"
   if [ -n "$KEEP_GOING" ]; then printf ' (%s beside others, up to %s at a time)' "$pooled" "$JOBS"; fi
-  printf ', %s skipped; the canary %s\n' "$nskip" "${canary_seen:-left no result}"
+  printf ', %s skipped; %s of %s canaries failed, as they must\n' "$nskip" "$canaries_failed" "$canaries"
   if [ -n "$KEEP_GOING" ] && [ -s "$RUN_DIR/times" ]; then
     printf 'slowest stages (seconds): '; sort -rn "$RUN_DIR/times" | head -5 | awk '{ s = $1; $1 = ""; printf "%s%s %s", (NR > 1 ? "; " : ""), substr($0, 2), s } END { print "" }'
   fi

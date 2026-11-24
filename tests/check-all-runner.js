@@ -72,8 +72,9 @@ function run(stages, { args = [], env = {}, canary = 'fail', headEdit = (h) => h
   fs.writeFileSync(path.join(dir, 'tests', 'stage.js'), stageJs);
   fs.writeFileSync(path.join(dir, 'tools', 'alone.js'), aloneJs);
   const t0 = Date.now();
+  // (a runner that loops for ever fails here, not hangs this suite: FOXY_JOBS=0 did, before it was refused)
   const r = spawnSync('sh', [path.join(dir, 'tools', 'check-all.sh'), ...args], {
-    encoding: 'utf8', env: Object.assign({}, process.env, CLEAN, { RUNDIR: rundir }, env),
+    encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL', env: Object.assign({}, process.env, CLEAN, { RUNDIR: rundir }, env),
   });
   const ms = Date.now() - t0;
   const read = (f) => { try { return fs.readFileSync(path.join(rundir, f), 'utf8').split('\n').filter(Boolean); } catch (e) { return []; } };
@@ -100,7 +101,7 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   const s = [st('A', 50, 0), st('B', 50, 1, 'FAIL b went wrong|FAIL b again'), st('C', 50, 3, 'FAIL c went wrong'), st('D', 50, 0)].join('\n');
   const r = run(s, how);
   ok(r.code === 1, which + ': the run ends with exit 1', r.out);
-  ok(/== D/.test(r.out) && /stages run: 5 of 5 started/.test(r.out), which + ': every stage ran, the canary too', r.out);
+  ok(/== D/.test(r.out) && /stages run: 6 of 6 started/.test(r.out), which + ': every stage ran, both canaries too', r.out);
   const list = r.out.slice(r.out.indexOf('FAILED: 2 stage(s)'));
   ok(r.out.includes('FAILED: 2 stage(s)'), which + ': one list names the two failures', r.out);
   ok(/- B \(exit 1\)\n\s+FAIL b went wrong\n\s+FAIL b again/.test(list) && /- C \(exit 3\)\n\s+FAIL c went wrong/.test(list), which + ': each with its exit and first FAIL lines', list);
@@ -110,7 +111,7 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
 
 // 3. keeping going: node tests/ stages up to FOXY_JOBS at a time, shown in the order they started; a passing run passes
 {
-  const s = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n, i) => st(n, i === 0 ? 1600 : 800, 0)).join('\n');
+  const s = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n, i) => st(n, i === 0 ? 2600 : 800, 0)).join('\n');
   const r = run(s, { args: ['--keep-going'] });
   ok(r.code === 0 && /all checks pass/.test(r.out), 'a run with no failure passes', r.out);
   ok(r.most === 4, 'four stages at a time by default, never more (' + r.most + ')', r.order.join(' '));
@@ -146,12 +147,27 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
     const r = run(s, { args, canary: 'pass' });
     ok(r.code === 2 && /RUNNER BROKEN: the canary stage passed/.test(r.out) && !/all checks pass/.test(r.out), w + ': a canary that passes is RUNNER BROKEN, exit 2', r.out);
   }
-  const none = run(s, { headEdit: (h) => h.replace(/^check "runner canary.*$/m, ':') });
-  ok(none.code === 2 && /RUNNER BROKEN: the canary stage left no result/.test(none.out), 'a run with no canary is RUNNER BROKEN', none.out);
+  const none = run(s, { headEdit: (h) => h.replace(/^check "runner canary.*$/mg, ':') });
+  ok(none.code === 2 && /RUNNER BROKEN: 0 canary stage\(s\) started/.test(none.out), 'a run with no canary is RUNNER BROKEN', none.out);
+  // (L9) a canary that passes ends the run at once: nothing after it is started
+  const early = run(s, { canary: 'pass' });
+  ok(early.code === 2 && !/== A/.test(early.out) && early.order.length === 0, 'by default a canary that passes ends the run before any other stage', early.out);
   const fewer = run(s + '\nif false; then\n  check "never" 1 node tests/stage.js 1 0\nfi', { args: ['--keep-going'] });
-  ok(fewer.code === 2 && /fewer than the 4 this file names/.test(fewer.out), 'a run that starts fewer stages than its file names is RUNNER BROKEN', fewer.out);
+  ok(fewer.code === 2 && /never started: never\|/.test(fewer.out), 'a run that never starts a stage its file names is RUNNER BROKEN, and names it', fewer.out);
+  // (L1) a stage of a loop that does not run, with the loop's other stages: the slack the old count had
+  const loop = 'for v in x y z; do\n  check "loop $v" 1 node tests/stage.js 1 0\ndone\n';
+  const lone = run(s + '\n' + loop, { args: ['--keep-going'] });
+  ok(lone.code === 0, 'a loop whose stages all run passes', lone.out);
+  const lost = run(s + '\n' + loop.replace('check', 'if [ "$v" != y ]; then check').replace('stage.js 1 0', 'stage.js 1 0; fi'), { args: ['--keep-going'] });
+  ok(lost.code === 2 && /never started: loop y\|/.test(lost.out), 'one stage of a loop that does not run is RUNNER BROKEN, by name', lost.out);
+  const twice = run(s + '\n' + st('A', 10, 0), { args: ['--keep-going'] });
+  ok(twice.code === 2 && /started more than once: A\|/.test(twice.out), 'a stage name started twice is RUNNER BROKEN', twice.out);
+  // a run that takes another way than a dry pass of the same file (here: a stage only when not dry)
+  const odd = run(s + '\nif [ "${FOXY_CHECK_DRY:-}" != 1 ]; then\n  check "X" 1 node tests/stage.js 1 0\n  check "Y" 1 node tests/stage.js 1 0\nelse\n  check "Y" 1 node tests/stage.js 1 0\n  check "X" 1 node tests/stage.js 1 0\nfi', {});
+  ok(odd.code === 2 && /not the ones a dry pass lists/.test(odd.out), 'stages started in another order than a dry pass lists is RUNNER BROKEN', odd.out);
   const ok0 = run(s, { args: ['--keep-going'] });
-  ok(ok0.code === 0 && /the canary failed/.test(ok0.out), 'and a whole run with a failing canary passes', ok0.out);
+  ok(ok0.code === 0 && /2 of 2 canaries failed, as they must/.test(ok0.out), 'and a whole run with both canaries failing passes', ok0.out);
+  ok(/== runner canary, alone \(fails by design\)\nFAIL canary/.test(ok0.out), 'one canary runs alone, so the serial way a result is read is proved too', ok0.out);
 }
 
 // 6. a hung stage is a failure in the list; a stage that skipped part of itself is named; a skipped stage is PARTIAL
@@ -170,6 +186,50 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   ok(bad.code === 2 && /unknown argument --keep-gong/.test(bad.out), 'a misspelt argument is refused, not read as the default', bad.out);
   const dry = run(st('A', 50, 0), { args: ['--keep-going'], env: { FOXY_CHECK_DRY: '1' } });
   ok(dry.code === 3 && /DRY: not run/.test(dry.out) && dry.order.length === 0, 'a dry run runs nothing and never passes', dry.out);
+}
+
+// L2: the card runner says each suite as it starts, so check-all's silence watch sees the stage at work through a long suite
+{
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'tests', 'flashcard-30-runs.js'), 'card-cancel'], { encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_RUNS_VERSION: '3.1' }) });
+  const out = r.stdout || '';
+  ok(r.status === 0 && out.indexOf('start card-cancel') >= 0 && out.indexOf('start card-cancel') < out.indexOf('ok    card-cancel'), 'the card runner says a suite as it starts, before its result', out);
+}
+// L4: FOXY_JOBS must be a whole number of 1 or more
+for (const bad of ['0', '-1', 'abc', '2x']) {
+  const r = run(st('A', 10, 0), { args: ['--keep-going'], env: { FOXY_JOBS: bad } });
+  ok(r.code === 2 && /FOXY_JOBS must be a whole number/.test(r.out), 'FOXY_JOBS=' + bad + ' is refused, not looped on', r.out);
+}
+// L6: a stage that leaves a child behind which ignores TERM: the child is killed with the stage's group
+{
+  const mark = 'foxy-runner-orphan-' + process.pid;
+  const r = run('check "leaves one" 1 sh -c "sh -c \'trap \\"\\" TERM; exec -a ' + mark + ' sleep 30\' & echo started"', { args: ['--keep-going'] });
+  const left = spawnSync('pgrep', ['-f', mark], { encoding: 'utf8' }).stdout.trim();
+  ok(r.code === 0 && left === '', 'a child left running by a stage is killed with the stage', left + '\n' + r.out);
+  if (left) spawnSync('kill', ['-KILL'].concat(left.split('\n')));
+}
+// L7: an interrupt keeping going stops every stage and leaves nothing in TMPDIR
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-int-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-'));
+  fs.mkdirSync(path.join(dir, 'tools')); fs.mkdirSync(path.join(dir, 'tests')); fs.mkdirSync(path.join(dir, 'run'));
+  fs.writeFileSync(path.join(dir, 'tools', 'check-all.sh'), head + [st('A', 20000, 0), st('B', 20000, 0), st('C', 20000, 0)].join('\n') + '\n' + tail);
+  fs.writeFileSync(path.join(dir, 'tests', 'canary-must-fail.js'), fs.readFileSync(path.join(ROOT, 'tests', 'canary-must-fail.js')));
+  fs.writeFileSync(path.join(dir, 'tests', 'stage.js'), stageJs);
+  const { spawn } = require('child_process');
+  const child = spawn('sh', [path.join(dir, 'tools', 'check-all.sh'), '--keep-going'], { env: Object.assign({}, process.env, CLEAN, { RUNDIR: path.join(dir, 'run'), TMPDIR: tmp }), stdio: 'ignore' });
+  const t0 = Date.now();
+  const until = (f, ms) => { while (!f() && Date.now() - t0 < ms) spawnSync('sleep', ['0.2']); };
+  until(() => fs.readdirSync(path.join(dir, 'run')).filter((f) => f.startsWith('running-')).length >= 3, 10000);
+  const was = fs.readdirSync(path.join(dir, 'run')).filter((f) => f.startsWith('running-')).length;
+  process.kill(child.pid, 'SIGTERM');
+  until(() => child.exitCode !== null || child.signalCode !== null, 15000);
+  spawnSync('sleep', ['1']);
+  const pids = fs.readdirSync(path.join(dir, 'run')).filter((f) => f.startsWith('running-')).map((f) => Number(f.slice(8)));
+  const alive = pids.filter((p) => { try { process.kill(p, 0); return true; } catch (e) { return false; } });
+  ok(was === 3 && alive.length === 0, 'an interrupt keeping going stops the stages running beside each other', was + ' running, ' + alive.length + ' left');
+  ok(fs.readdirSync(tmp).length === 0, 'and leaves nothing in TMPDIR', fs.readdirSync(tmp).join(' '));
+  alive.forEach((p) => { try { process.kill(p, 'SIGKILL'); } catch (e) {} });
+  fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

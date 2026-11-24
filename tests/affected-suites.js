@@ -28,9 +28,9 @@ const stages = A.stagesOf(text);
   let m;
   while ((m = re.exec(dry.stdout))) named.push(m[1]);
   const ours = stages.map((s) => s.name).filter((n) => n !== 'FoxyTests (simulator)');
-  ok(named[0] === 'runner canary (fails by design)', 'a dry run starts with the canary', named[0]);
-  ok(JSON.stringify(named.slice(1)) === JSON.stringify(ours), 'the stages read are the ones check-all runs, in its order (' + ours.length + ')',
-    named.slice(1).filter((n) => !ours.includes(n)).concat(ours.filter((n) => !named.includes(n))).join(' | '));
+  ok(named[0] === 'runner canary (fails by design)' && named[1] === 'runner canary, alone (fails by design)', 'a dry run starts with the two canaries', named.slice(0, 2).join(' | '));
+  ok(JSON.stringify(named.slice(2)) === JSON.stringify(ours), 'the stages read are the ones check-all runs, in its order (' + ours.length + ')',
+    named.slice(2).filter((n) => !ours.includes(n)).concat(ours.filter((n) => !named.includes(n))).join(' | '));
   ok(stages.filter((s) => /^mint codes cdk-old: /.test(s.name)).length === 6, 'the mint-codes loop is read once for each of its values');
   ok(stages.filter((s) => /^flashcard suites on a 3\.1 card, part [1-4] of 4$/.test(s.name)).length === 4, 'and the card suites as their four parts');
   ok(stages.find((s) => s.name === 'mint codes cdk: held swap').cmd === 'env FOXY_MINT_CODES=cdk node tests/held-swap.js', 'with its value put in the command');
@@ -99,7 +99,7 @@ const stages = A.stagesOf(text);
   // the file named in pieces, so that this suite does not name it and is not itself among the stages run
   const pins = 'tests/vendor' + '-pins.js';
   const r = spawnSync(process.execPath, ['tools/affected-suites.js', pins, '--run'], { cwd: ROOT, encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_AFFECTED_RUN: '' }) });
-  ok(r.status === 0 && /== runner canary/.test(r.stdout) && /== vendor pins/.test(r.stdout) && !/== affected suites map/.test(r.stdout) && /the canary failed/.test(r.stdout) && /all checks pass/.test(r.stdout),
+  ok(r.status === 0 && /== runner canary/.test(r.stdout) && /== vendor pins/.test(r.stdout) && !/== affected suites map/.test(r.stdout) && /2 of 2 canaries failed, as they must/.test(r.stdout) && /all checks pass/.test(r.stdout),
     '--run runs the canary and the stage, and passes', r.stdout);
   // a stage that fails, in a throwaway copy of the repository's tools and the one test
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-affected-test-'));

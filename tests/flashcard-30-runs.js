@@ -64,6 +64,9 @@ if (PART) {
 let bad = 0;
 const began = Date.now();
 for (const name of list) {
+  /* said as each suite starts: a suite prints nothing until it ends (spawnSync), and hostile-mint alone takes 811 s of
+   * check-all's 900 s of silence (FOXY_STAGE_SILENT); the stage's log grows with this line, so a long suite is not taken for hung */
+  console.log('start ' + name);
   const t0 = Date.now();
   const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: VERSION }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
   const secs = Math.round((Date.now() - t0) / 1000);
