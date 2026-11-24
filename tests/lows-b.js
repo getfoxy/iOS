@@ -267,7 +267,7 @@ async function main() {
       const a = Object.assign({
         state: { screen: 'amount', amount: '' }, toast: (t) => ev.push('toast:' + t), takingToken: (fn) => fn(),
         showMelt: () => ev.push('show'), hideMelt: () => ev.push('hide'), offerNewMint: () => offer, tokenSwitchRefused: () => false,
-      }, appMethods(['pasteEcashToken']));
+      }, appMethods(['pasteEcashToken', 'pasteTicket', 'pasteDone']));
       const had = global.window;
       global.window = { FoxyWallet: { clipboard: () => Promise.resolve(clip), classify: () => 'token', tokenInfo: () => ({}),
         receiveToken: () => new Promise(() => {}) } };
