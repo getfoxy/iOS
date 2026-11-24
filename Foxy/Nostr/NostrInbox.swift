@@ -116,6 +116,8 @@ final class NostrInbox {
         let cap: Int
         init(cap: Int = 1_024) { self.cap = cap }
         func get(_ key: String) -> Int? { until[key] }
+        /// How many resume points are kept (a test reads it).
+        var count: Int { until.count }
         func note(_ key: String, _ second: Int) {
             if let had = until[key] { until[key] = min(had, second); return }
             until[key] = second
@@ -259,6 +261,9 @@ final class NostrInbox {
     /// And the clock grows by a second for every this many bytes of real wraps read since it started (60 s per 2 MB): a
     /// relay steadily sending real wraps, however large, is not cut for being slow; junk grows nothing (round 3 review).
     var overallBytesPerSecond: Double = 2_000_000.0 / 60
+    /// The most the clock grows: wraps whose id is their own cost a relay nothing to make, so bytes alone could hold the read
+    /// for ever (round 4 review). Ten minutes past `relayOverall` for one page, whatever is read.
+    var overallMostExtra: TimeInterval = 600
     private var overallStarted = Date()
     private var overallBytes = 0
     /// What the log calls this inbox. The request's keeps the words it always
@@ -666,7 +671,7 @@ final class NostrInbox {
         overall?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !self.closed, self.answer != nil, self.relaySockets[place] != nil else { return }
-            let allowed = self.relayOverall + Double(self.overallBytes) / self.overallBytesPerSecond
+            let allowed = self.relayOverall + min(self.overallMostExtra, Double(self.overallBytes) / self.overallBytesPerSecond)
             let spent = Date().timeIntervalSince(self.overallStarted)
             if spent + 0.001 < allowed { self.scheduleOverall(place, after: allowed - spent); return }
             print("[foxy] \(self.label): the relay did not end a page in time")
@@ -771,11 +776,18 @@ final class NostrInbox {
     }
 
     /// The second each REQ not yet ended at `relay` was read back to, kept for the next time that relay is asked it
-    /// (`progress`): the oldest real wrap of the page being read, or where that page began.
+    /// (`progress`): the oldest real wrap of the page being read, or where that page began. Never for a REQ this relay
+    /// dropped a line of or cut short (`droppedBy`, `cutBy`): what it read is not whole, so one it had is let go too and the
+    /// REQ is asked again from its own start (round 4 review).
     private func noteProgress(_ relay: Int) {
         guard let address = relayAddresses[relay] else { return }
         for index in asks.indices where index < (sentAsks[relay] ?? 0) && finished[relay]?.contains(index) != true {
-            guard let key = progressKeys[index], let p = paging[PageKey(relay: relay, ask: index)] else { continue }
+            guard let key = progressKeys[index] else { continue }
+            if droppedBy[relay]?.contains(index) == true || cutBy[relay]?[index] != nil {
+                progress.clear(address + "|" + key)
+                continue
+            }
+            guard let p = paging[PageKey(relay: relay, ask: index)] else { continue }
             let reached = min(p.realOldest, p.until ?? Int.max)
             guard reached != Int.max else { continue }
             progress.note(address + "|" + key, reached)
@@ -1076,6 +1088,13 @@ final class NostrInbox {
             p.newest = max(p.newest, wrap.createdAt)
             if real { p.realOldest = min(p.realOldest, wrap.createdAt) }
             paging[key] = p
+            /* An honest page ends at its limit; one past it is a relay holding the read with wraps it makes for nothing
+             * (round 4 review): let go, as a relay that hangs is. */
+            if oneRelay, p.count > limit, answer != nil, relaySockets[relay] != nil {
+                print("[foxy] \(label): the relay sent more than a page without ending it; trying another")
+                relayLost(relay)
+                return
+            }
         }
         if relay >= 0 { eventsBy[relay, default: 0] += 1 }
         /* Not seen on any page of an earlier open, whether it opens or not: this page was worth reading, and the next

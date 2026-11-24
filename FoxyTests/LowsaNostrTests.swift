@@ -502,12 +502,12 @@ final class LowsaNostrTests: XCTestCase {
         drain()
         let sub = inbox.asks[0].subscription
         for n in 0..<3 {
-            // half a second of real wraps, 0.1 s apart, then (for the first two pages) the rest of a full page, and its end
+            // half a second of real wraps, 0.1 s apart, then (for the first two pages) the rest of a full page of 500, and its end
             for _ in 0..<5 {
                 inbox.took("[\"EVENT\",\"\(sub)\",\(try strangersWrap())]", relay: 0)
                 pause(0.1)
             }
-            if n < 2 { for k in 0..<500 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(n * 1_000 + k + 1, at: since + 9_000 - n * 1_000 - k))]", relay: 0) } }
+            if n < 2 { for k in 0..<495 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(n * 1_000 + k + 1, at: since + 9_000 - n * 1_000 - k))]", relay: 0) } }
             inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)
             drain()
         }
@@ -657,5 +657,99 @@ final class LowsaNostrTests: XCTestCase {
         }
         XCTAssertEqual(addresses.first, cutAt, "the relay cut was never asked first again")
         XCTAssertEqual(lastUntil(later[0], laterSub), 1_700_000_500)
+    }
+
+    // MARK: round 4 review: what still bounds a hostile relay
+
+    /// A relay whose page passes the REQ's limit without ending it is let go: an honest page ends at `limit` (500), and a
+    /// relay can make wraps that pass the id check for nothing.
+    func testAPageOverItsLimitLetsTheRelayGo() throws {
+        let since = 1_700_000_000
+        var answer: Bool?
+        let wanted = try (0..<2).map { _ in NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: since) }
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.progress = NostrInbox.Progress()
+        inbox.relayDeadline = 30
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { answer = $0 }
+        drain()
+        let sub = inbox.asks[0].subscription
+        for k in 0..<500 { inbox.took("[\"EVENT\",\"\(sub)\",\(fake(k + 1, at: since + 9_000 - k))]", relay: 0) }
+        drain()
+        XCTAssertEqual(made.count, 1, "a page of exactly its limit is an honest page")
+        inbox.took("[\"EVENT\",\"\(sub)\",\(fake(501, at: since + 8_000))]", relay: 0)
+        drain()
+        XCTAssertEqual(made.count, 2, "a page past its limit held the read")
+        XCTAssertNil(answer)
+    }
+
+    /// And the overall clock, however many bytes of real wraps it has been given, never passes `overallMostExtra` past
+    /// `relayOverall`: wraps whose id is their own cost a relay nothing to make.
+    func testTheOverallClockHasACeiling() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [q], since: 1_700_000_000)], label: "test id inbox",
+                                             pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.progress = NostrInbox.Progress()
+        inbox.relayDeadline = 5
+        inbox.relayOverall = 0.3
+        inbox.overallMostExtra = 0.4
+        inbox.overallBytesPerSecond = 1                 // every byte a second: without a ceiling, never cut
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        let sub = inbox.asks[0].subscription
+        var k = 0
+        while made.count < 2, k < 25 {
+            inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(try bigWrap(to: pub, at: 1_750_000_000 - k, size: 100, by: flooder)))]", relay: 0)
+            k += 1
+            pause(0.1)
+        }
+        XCTAssertEqual(made.count, 2, "a relay sending free wraps held the read past the ceiling")
+        XCTAssertGreaterThanOrEqual(k, 6, "let go before the ceiling")
+    }
+
+    /// A REQ a relay dropped a line of (the per-second allowance) keeps no resume point when the relay is then let go, and
+    /// one it had is cleared: it is asked again from its own start, so the dropped wrap is read again.
+    func testADroppedREQKeepsNoResumePoint() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let progress = NostrInbox.Progress()
+        var first: URL?
+        func listen(drop: Bool) throws -> URL? {
+            let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [q], since: 1_700_000_000)], label: "test id inbox",
+                                                 pages: 2, onPayment: { _ in }))
+            defer { inbox.close() }
+            inbox.progress = progress
+            inbox.relayDeadline = 0.3
+            inbox.mostEventsPerSecond = drop ? 1 : 3_000
+            inbox.secondsNow = { 1_800_000_000.5 }
+            var made: [StandIn] = []
+            var urls: [URL] = []
+            inbox.connect = { url, _ in urls.append(url); let s = StandIn(); made.append(s); return s }
+            inbox.open { _ in }
+            drain()
+            let sub = inbox.asks[0].subscription
+            for k in 0..<3 {
+                inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(try bigWrap(to: pub, at: 1_750_000_000 - k * 10, size: 10, by: flooder)))]", relay: 0)
+            }
+            for _ in 0..<10 where made.count < 2 { pause(0.1) }
+            drain()
+            return urls.first
+        }
+        first = try listen(drop: false)
+        XCTAssertEqual(progress.count, 1, "a relay cut mid-page keeps where it was")
+        var matched = false
+        for _ in 0..<12 {
+            if try listen(drop: true) == first { matched = true; break }
+        }
+        XCTAssertTrue(matched, "the relay cut was never asked first again")
+        XCTAssertEqual(progress.count, 0, "a REQ with a dropped line kept a resume point past it")
     }
 }
