@@ -388,7 +388,10 @@ enum TorService {
             try fm.createDirectory(at: recoverySocketDir, withIntermediateDirectories: true,
                                    attributes: [.posixPermissions: 0o700])
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: recoverySocketDir.path)
-            try Data("ControlSocket \(socket.path)\n".utf8).write(to: recoveryTorrc(dataDir), options: .atomic)
+            /* Off the network through the reload: SIGHUP reads the launch's command line again (its transport, its Orbot
+             * bypass) and switched the network on, so Tor dialled relays the way it launched, a bridge chosen since dropped,
+             * until the set-up below ran. The set-up switches it on (external audit 2026-11-23, recoverControlListener). */
+            try Data("ControlSocket \(socket.path)\nDisableNetwork 1\n".utf8).write(to: recoveryTorrc(dataDir), options: .atomic)
         } catch {
             print("[foxy] tor: could not write the control socket's torrc: \(error); only reopening Foxy can reach Tor")
             controlUnreachable = true

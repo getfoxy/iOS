@@ -242,6 +242,17 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertLessThan(parkedAt.lowerBound, pending.lowerBound, "and before a set-up runs")
     }
 
+    /// External audit 2026-11-23 (recoverControlListener): the torrc a recovery writes keeps Tor off the network through the
+    /// reload. SIGHUP reloads the launch's command line and turns the network on, so with only ControlSocket in it Tor dialled
+    /// relays directly with the launch-time transport (a bridge or Orbot bypass chosen since dropped) until the set-up ran.
+    func testARecoveryReloadComesUpOffTheNetwork() throws {
+        let src = try source("Foxy/Tor/TorService.swift")
+        let recover = body(src, "    private static func recoverControlListener(")
+        XCTAssertTrue(recover.contains("try Data(\"ControlSocket \\(socket.path)\\nDisableNetwork 1\\n\".utf8).write(to: recoveryTorrc(dataDir), options: .atomic)"),
+                      recover.prefix(1500).description)
+        XCTAssertTrue(recover.contains("setUpPending = true"), "the set-up that follows switches it on")
+    }
+
     /// Review of the post-fix follow-ups (2026-11-23), 5: an Orbot change during a set-up keeps the fallback clock (`keepClock`), so an
     /// Orbot that changes more often than a transport's patience cannot put the fallback off for ever. setUp, with the clock kept,
     /// neither cancels the deadline nor arms it again for that set-up (`clockKeptFor`).
