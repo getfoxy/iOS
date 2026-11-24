@@ -287,11 +287,13 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
         }
-        /* The relays: the ones Foxy ships and the ones the person allowed, the others left out; a request naming none of those
-         * asks about its first relay, in the alert a new website gets (HostApprovals), before anything is sent (B3-H11). */
-        let pick = { DeliveryRules.relaysAllowed(listed, shipped: NostrDelivery.fallbackRelays, isApproved: HostApprovals.isApproved) }
+        /* The relays (DeliveryRules.relaysToTry): every one the request names, as in 2.1, while `gateRelays` is off (build 3, the
+         * keeper's default). Switched on: the ones Foxy ships and the ones the person allowed, the others left out; a request naming
+         * none of those asks about its first relay, in the alert a new website gets (HostApprovals), before anything is sent. */
+        let pick = { DeliveryRules.relaysToTry(listed, shipped: NostrDelivery.fallbackRelays, isApproved: HostApprovals.isApproved) }
         let go: ([String]) -> Void = { [weak self] relays in
-            guard !relays.isEmpty else {
+            // (none named, gate off: NostrDelivery's own relays, as before)
+            guard !relays.isEmpty || !DeliveryRules.gateRelays else {
                 self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
                 return
             }

@@ -189,8 +189,9 @@ final class DeliveryRulesTests: XCTestCase {
         onionRefuses(base.merging(["unit": String(repeating: "s", count: 17)]) { $1 }, "a unit over 16")
         onionRefuses(base.merging(["unit": "s a t"]) { $1 }, "a unit that is not a word")
         onionRefuses(base.merging(["unit": "sat\n"]) { $1 }, "a unit with a last newline")
-        onionRefuses(base.merging(["id": String(repeating: "a", count: 65)]) { $1 }, "an id over 64")
-        onionRefuses(base.merging(["id": "abandon abandon"]) { $1 }, "an id with spaces")
+        onionRefuses(base.merging(["id": String(repeating: "a", count: 257)]) { $1 }, "an id over 256")
+        onionRefuses(base.merging(["id": "café"]) { $1 }, "an id that is not ASCII")
+        onionRefuses(base.merging(["id": "a\tb"]) { $1 }, "an id with a control character")
         onionRefuses(base.merging(["id": "abc\n"]) { $1 }, "an id with a last newline")
         onionRefuses(base.merging(["from": "Ana"]) { $1 }, "a name: the page sends a payer's tag, 16 hex")
         onionRefuses(base.merging(["from": "0123456789abcdef0"]) { $1 }, "a tag over 16")
@@ -345,5 +346,91 @@ final class DeliveryRulesTests: XCTestCase {
             }
         }
         XCTAssertGreaterThanOrEqual(kinds.count, 6, "\(kinds.sorted())")
+    }
+
+    // MARK: review of b40/delivery-rules
+
+    /// F1: a till forwards a payer's pieces to its keeper as they came (08d-till.js `tillOutboxAdd(... ecash: true)`), and its
+    /// `readPayment` takes any NUT-10 piece. Nutshell's (a 32-hex nonce, a tag of another name, a DLEQ scalar without its leading
+    /// zero) and an older wallet's (a base64 keyset id, a plain secret that is not hex, `tags: null`, an HTLC) must still go to
+    /// the keeper: what is held is their size, not Foxy's own shape. An onion payment, which only Foxy makes, stays strict.
+    func testATillForwardsAnotherWalletsPiecesAsTheyCame() throws {
+        let json = { (o: [String: Any]) in String(decoding: try! JSONSerialization.data(withJSONObject: o), as: UTF8.self) }
+        let nutshell: [String: Any] = [
+            "id": "009a1f293253e41e", "amount": 8, "C": key66,
+            "secret": "[\"P2PK\",{\"nonce\":\"" + String(repeating: "c", count: 32) + "\",\"data\":\"\(key66)\",\"tags\":[[\"sigflag\",\"SIG_INPUTS\"],[\"e\",\"note\"]]}]",
+            "dleq": ["e": String(repeating: "1", count: 63), "s": String(repeating: "2", count: 62)],
+        ]
+        let older: [String: Any] = ["id": "I2yN+iRYfkzT", "amount": "4", "C": key66, "secret": "aGVsbG8gd29ybGQgdGhpcyBpcyBhIHNlY3JldA=="]
+        let nullTags: [String: Any] = ["id": "009a1f293253e41e", "amount": 2, "C": key66,
+                                       "secret": "[\"P2PK\",{\"nonce\":\"abc123\",\"data\":\"\(key66)\",\"tags\":null}]",
+                                       "witness": "{\"signatures\":[\"" + String(repeating: "f", count: 126) + "\"]}"]
+        let htlc: [String: Any] = ["id": "009a1f293253e41e", "amount": 1, "C": key66,
+                                   "secret": "[\"HTLC\",{\"nonce\":\"\(hex64)\",\"data\":\"\(hex64)\",\"tags\":[[\"pubkeys\",\"\(key66)\"]]}]",
+                                   "witness": ["preimage": hex64, "signatures": [sig128]]]
+        let till: [String: Any] = ["id": "till:00ff00ff00ff00ff:4", "mint": "https://mint.example", "unit": "sat", "memo": "till",
+                                   "codeOf": "pieces", "proofs": [nutshell, older, nullTags, htlc]]
+        XCTAssertNil(DeliveryRules.nostrProblem(json(till)), "a till passes on what its payer handed it")
+        // an onion payment, which only Foxy makes, is still held to Foxy's own shape
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [nutshell]])))
+        // and the sizes still hold
+        let refused = "That is not a message Foxy will send over Nostr."
+        func with(_ piece: [String: Any]) -> String { json(till.merging(["proofs": [piece]]) { $1 }) }
+        func lock(nonce: String = "abc", data: String = "02ab", tags: String = "[]") -> String {
+            "[\"P2PK\",{\"nonce\":\"\(nonce)\",\"data\":\"\(data)\",\"tags\":\(tags)}]"
+        }
+        for (piece, why) in [
+            (nutshell.merging(["secret": lock(nonce: String(repeating: "n", count: 129))]) { $1 }, "a nonce over 128"),
+            (nutshell.merging(["secret": lock(nonce: "a b\\n")]) { $1 }, "a nonce with a control character"),
+            (nutshell.merging(["secret": lock(data: String(repeating: "a", count: 67))]) { $1 }, "data over 66"),
+            (nutshell.merging(["secret": lock(data: "abandon")]) { $1 }, "data that is not hex"),
+            (nutshell.merging(["secret": lock(tags: "[" + (0..<17).map { "[\"t\($0)\",\"1\"]" }.joined(separator: ",") + "]")]) { $1 }, "17 tags"),
+            (nutshell.merging(["secret": lock(tags: "[[\"e\",\"" + String(repeating: "x", count: 129) + "\"]]")]) { $1 }, "a tag value over 128"),
+            (nutshell.merging(["secret": "[\"SEED\",{\"nonce\":\"a\",\"data\":\"ab\"}]"]) { $1 }, "a kind that is neither P2PK nor HTLC"),
+            (nutshell.merging(["secret": String(repeating: "s", count: 257)]) { $1 }, "a plain secret over 256"),
+            (nutshell.merging(["dleq": ["e": String(repeating: "1", count: 65), "s": "2"]]) { $1 }, "a DLEQ scalar over 64"),
+            (nutshell.merging(["id": "not a keyset!"]) { $1 }, "a keyset id of no NUT-02 version"),
+            (nutshell.merging(["witness": ["signatures": [sig128], "words": "abandon"]]) { $1 }, "a witness with a key it does not have"),
+        ] {
+            XCTAssertEqual(DeliveryRules.nostrProblem(with(piece)), refused, why)
+        }
+    }
+
+    /// F2: an owner's "got" says up to 128 drop-offs at once (08k-card-dropoff.js `DO_ACK_IDS`).
+    func testAnOwnersGotNamesUpTo128DropOffs() throws {
+        let json = { (o: [String: Any]) in String(decoding: try! JSONSerialization.data(withJSONObject: o), as: UTF8.self) }
+        func got(_ n: Int) -> String {
+            json(["v": 1, "type": "foxy-dropoff-got", "C": 2920, "tag": String(hex64.prefix(32)),
+                  "ids": Array(repeating: String(hex64.prefix(32)), count: n), "hs": Array(repeating: String(hex64.prefix(32)), count: n), "sig": sig128])
+        }
+        XCTAssertNil(DeliveryRules.nostrProblem(got(128)))
+        XCTAssertNotNil(DeliveryRules.nostrProblem(got(129)))
+    }
+
+    /// F3: NUT-18's `i` is any string: printable ASCII up to 256 bytes is sent.
+    func testARequestIdIsAnyPrintableASCIIUpTo256() {
+        for id in ["abc+/=", "order #1042 for Ana", String(repeating: "i", count: 256), "~!@$%^&*()[]{}<>?,;'\"`|\\"] {
+            XCTAssertNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "id": id])), id)
+        }
+    }
+
+    /// F4: for build 3 relays are not gated (as 2.1): every relay the request names is tried, nothing asked. The rule stays,
+    /// switched off (`gateRelays`), for the keeper to turn on.
+    func testRelaysAreNotGatedUntilTheKeeperTurnsItOn() {
+        XCTAssertFalse(DeliveryRules.gateRelays)
+        let shipped = ["wss://relay.damus.io"]
+        let listed = ["wss://relay.cashu.me", "wss://nos.lol"]
+        let pick = DeliveryRules.relaysToTry(listed, shipped: shipped, isApproved: { _ in false })
+        XCTAssertEqual(pick.send, listed, "every listed relay is tried")
+        XCTAssertNil(pick.ask, "and nothing is asked")
+        XCTAssertEqual(DeliveryRules.relaysToTry([], shipped: shipped, isApproved: { _ in false }).send, [],
+                       "none named: NostrDelivery goes to Foxy's own, as before")
+    }
+
+    /// F5: a mint's path may hold an `@`, as the wallet's own rule takes it (`mintUrlProblem`); a sign-in may not.
+    func testAMintsPathMayHoldAnAt() {
+        XCTAssertNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": "https://mint.example/@shop"])))
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": "https://ana@mint.example/x"])))
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "mint": "https://@mint.example"])))
     }
 }

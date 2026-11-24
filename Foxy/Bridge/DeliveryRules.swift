@@ -10,8 +10,9 @@ import Foundation
 /// a new screen on most first payments: they get no alert, and what they carry is held to a payment's shape and size instead.
 ///
 /// Outside audit 2026-11-23 (B3-H11): every field of what they carry is held to its shape and size, counted in UTF-8 bytes and
-/// matched whole (\A...\z), a Nostr body is one of the messages the page sends, and a Nostr send goes only to the relays Foxy
-/// ships or the person allowed (HostApprovals); a request naming none of those asks about its first relay, as a website is.
+/// matched whole (\A...\z), and a Nostr body is one of the messages the page sends (a payer's pieces a till passes on held to
+/// their sizes, not to Foxy's shape). The relay rule (only relays Foxy ships or the person allowed) is built and switched off
+/// (`gateRelays`) until the keeper decides.
 enum DeliveryRules {
     /// The largest payment one Foxy's onion inbox takes (OnionInbox.largestPayment, 256 KiB). A sender never refuses what a
     /// receiver would take; the receiver's own rule (build/wallet/07-request-delivery.js, at most 500 proofs) puts a real payment
@@ -52,22 +53,23 @@ enum DeliveryRules {
     /// or an http one at an onion, `unit` a short word, `id` a request's id, `from` a payer's tag, `memo` a short text,
     /// `changeTo` a point, `overpaid` a yes. `strict` refuses a key that is none of a payment's (a Nostr body is sent as the
     /// page wrote it, so nothing can be left out of it); otherwise such a key is left out of what is sent.
-    static func payment(_ object: [String: Any], strict: Bool, extra: [String: Field] = [:], digitAmounts: Bool = false) -> [String: Any]? {
+    static func payment(_ object: [String: Any], strict: Bool, extra: [String: Field] = [:], digitAmounts: Bool = false,
+                        passedOn: Bool = false) -> [String: Any]? {
         guard let proofs = object["proofs"] as? [Any], !proofs.isEmpty, proofs.count <= onionMostProofs else { return nil }
         var kept: [[String: Any]] = []
         for proof in proofs {
-            guard let p = proof as? [String: Any], let id = p["id"] as? String, matches(id, keysetId),
+            guard let p = proof as? [String: Any], let id = p["id"] as? String, matches(id, passedOn ? anyKeysetId : keysetId),
                   let amount = p["amount"], isAmount(amount, digits: digitAmounts),
-                  let secret = p["secret"] as? String, isSecret(secret),
+                  let secret = p["secret"] as? String, passedOn ? isPassedOnSecret(secret) : isSecret(secret),
                   let c = p["C"] as? String, matches(c, point) else { return nil }
             if strict && !Set(p.keys).isSubset(of: ["id", "amount", "secret", "C", "witness", "dleq"]) { return nil }
             var one: [String: Any] = ["id": id, "amount": amount, "secret": secret, "C": c]
             if let witness = p["witness"] {
-                guard isWitness(witness) else { return nil }
+                guard passedOn ? isPassedOnWitness(witness) : isWitness(witness) else { return nil }
                 one["witness"] = witness
             }
             if let dleq = p["dleq"] {
-                guard let d = dleq as? [String: Any], isDleq(d) else { return nil }
+                guard let d = dleq as? [String: Any], isDleq(d, exact: !passedOn) else { return nil }
                 one["dleq"] = d
             }
             kept.append(one)
@@ -123,16 +125,17 @@ enum DeliveryRules {
     /// The longest mint address, unit and request id a payment names, in UTF-8 bytes (B3-H11).
     static let longestMint = 512
     static let longestUnit = 16
-    static let longestRequestId = 64
+    static let longestRequestId = 256
     /// The longest NUT-10 secret or witness, in UTF-8 bytes, and the most tags a secret carries and values a tag names.
     static let longestSecret = 4096
     static let mostTags = 8
     static let mostTagValues = 10
 
     /// A mint's address as the wallet takes one (02-dleq-lock-holds-imports.js `mintUrlProblem`): https, or http at an onion;
-    /// only what an address is made of, with no sign-in, query or fragment; at most `longestMint` bytes.
+    /// only what an address is made of, with no sign-in, query or fragment (an `@` only in the path, review F5); at most
+    /// `longestMint` bytes.
     static func isMint(_ text: String) -> Bool {
-        guard text.utf8.count <= longestMint, matches(text, #"\A[hH][tT][tT][pP][sS]?://[A-Za-z0-9\-._~:/!$&()*+,;=%\[\]]+\z"#),
+        guard text.utf8.count <= longestMint, matches(text, #"\A[hH][tT][tT][pP][sS]?://[A-Za-z0-9\-._~:!$&()*+,;=%\[\]]+(/[A-Za-z0-9\-._~:/@!$&()*+,;=%\[\]]*)?\z"#),
               let url = URL(string: text), let host = url.host?.lowercased(), !host.isEmpty,
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else { return false }
         switch url.scheme?.lowercased() {
@@ -145,8 +148,8 @@ enum DeliveryRules {
     /// A unit (sat, usd, msat...): a short word.
     static func isUnit(_ text: String) -> Bool { matches(text, #"\A[A-Za-z0-9_]{1,16}\z"#) }
 
-    /// A payment request's id (NUT-18 `i`): Foxy's own are hex, a till's "till:<pass>:<n>.<k>", other wallets' hex or a UUID.
-    static func isRequestId(_ text: String) -> Bool { matches(text, #"\A[A-Za-z0-9_.:-]{1,64}\z"#) }
+    /// A payment request's id (NUT-18 `i`, a free string): printable ASCII, 1 to `longestRequestId` bytes (review F3).
+    static func isRequestId(_ text: String) -> Bool { matches(text, #"\A[\x20-\x7E]{1,256}\z"#) }
 
     /// A proof's `secret` (review of 2026-11-23; B3-H11): 64 hex, or NUT-10's shape as Foxy makes it, a P2PK lock: a JSON list
     /// of the kind and an object whose `nonce` is 64 hex, whose `data` is a compressed key and whose `tags`, where there are
@@ -186,10 +189,66 @@ enum DeliveryRules {
         return sigs.allSatisfy { ($0 as? String).map { matches($0, #"\A[0-9a-fA-F]{128}\z"#) } ?? false }
     }
 
+    // MARK: pieces passed on as they came (review of b40/delivery-rules F1)
+    //
+    // A till forwards its payer's own pieces to its keeper (08d-till.js `tillOutboxAdd(... ecash: true)`) as its `readPayment` took
+    // them, from any wallet. Refusing one there strands money the cashier already said was taken, locked to the keeper. So a
+    // Nostr payment's pieces are held to their sizes and to what NUT-00/02/10/11/12/14 allow, not to the shape Foxy makes.
+
+    /// A keyset id of any NUT-02 version: 00 + 14 hex, 01 + 64 hex, or the older 12 characters of base64.
+    private static let anyKeysetId = #"\A(00[0-9a-fA-F]{14}|01[0-9a-fA-F]{64}|[A-Za-z0-9+/]{12})\z"#
+    /// The most tags, values per tag and bytes per value a passed-on secret carries.
+    static let passedOnMostTags = 16
+    static let passedOnMostValues = 16
+    static let passedOnLongestValue = 128
+
+    /// A passed-on piece's secret: printable ASCII of 1 to 256 (a plain secret, any wallet's), or NUT-10's shape: P2PK or HTLC, a
+    /// nonce of 1 to 128 printable ASCII, data of 1 to 66 hex, and tags null or up to `passedOnMostTags` lists of strings of any
+    /// name, each with up to `passedOnMostValues` printable values of at most `passedOnLongestValue` bytes.
+    static func isPassedOnSecret(_ secret: String) -> Bool {
+        guard secret.utf8.count <= longestSecret else { return false }
+        guard secret.hasPrefix("[") else { return matches(secret, #"\A[\x21-\x7E]{1,256}\z"#) }
+        guard let list = (try? JSONSerialization.jsonObject(with: Data(secret.utf8))) as? [Any], list.count == 2,
+              let kind = list[0] as? String, kind == "P2PK" || kind == "HTLC", let body = list[1] as? [String: Any],
+              let nonce = body["nonce"] as? String, matches(nonce, #"\A[\x20-\x7E]{1,128}\z"#),
+              let data = body["data"] as? String, matches(data, #"\A[0-9a-fA-F]{1,66}\z"#),
+              Set(body.keys).isSubset(of: ["nonce", "data", "tags"]) else { return false }
+        guard let tags = body["tags"], !(tags is NSNull) else { return true }
+        guard let rows = tags as? [Any], rows.count <= passedOnMostTags else { return false }
+        return rows.allSatisfy { row in
+            guard let r = row as? [Any], !r.isEmpty, r.count <= passedOnMostValues + 1 else { return false }
+            return r.allSatisfy { v in
+                guard let t = v as? String else { return false }
+                return t.utf8.count <= passedOnLongestValue && matches(t, #"\A[\x20-\x7E]*\z"#)
+            }
+        }
+    }
+
+    /// A passed-on piece's witness (NUT-11, NUT-14): an object, or its JSON in a string, of `signatures` (up to
+    /// `onionMostSignatures`, each hex of 1 to 128) and, for an HTLC, `preimage` (hex of 1 to 64), and nothing else.
+    static func isPassedOnWitness(_ witness: Any) -> Bool {
+        var object = witness as? [String: Any]
+        if let text = witness as? String {
+            guard text.utf8.count <= longestSecret else { return false }
+            object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
+        }
+        guard let w = object, !w.isEmpty, Set(w.keys).isSubset(of: ["signatures", "preimage"]) else { return false }
+        if let sigs = w["signatures"] {
+            guard let list = sigs as? [Any], list.count <= onionMostSignatures,
+                  list.allSatisfy({ ($0 as? String).map { matches($0, #"\A[0-9a-fA-F]{1,128}\z"#) } ?? false }) else { return false }
+        }
+        if let preimage = w["preimage"] {
+            guard let p = preimage as? String, matches(p, #"\A[0-9a-fA-F]{1,64}\z"#) else { return false }
+        }
+        return true
+    }
+
     /// A proof's `dleq` (NUT-12): `e` and `s`, and `r` where it has one, each 64 hex, and nothing else.
-    static func isDleq(_ d: [String: Any]) -> Bool {
+    /// Not `exact`: each hex of 1 to 64, a scalar some wallets write without its leading zeros (review F1).
+    static func isDleq(_ d: [String: Any], exact: Bool = true) -> Bool {
         guard d["e"] != nil, d["s"] != nil, Set(d.keys).isSubset(of: ["e", "s", "r"]) else { return false }
-        return d.values.allSatisfy { ($0 as? String).map { matches($0, #"\A[0-9a-fA-F]{64}\z"#) } ?? false }
+        let shape = exact ? #"\A[0-9a-fA-F]{64}\z"# : #"\A[0-9a-fA-F]{1,64}\z"#
+        return d.values.allSatisfy { ($0 as? String).map { matches($0, shape) } ?? false }
     }
 
     /// A keyset id as the wallet reads one (03-seed-counters-logs.js `NATIVE_KEYSET`), a compressed point, and a payer's tag
@@ -212,7 +271,7 @@ enum DeliveryRules {
 
     static func nostrBodyShaped(_ body: String) -> Bool {
         guard let object = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else { return false }
-        guard let type = object["type"] else { return payment(object, strict: true, extra: tillFields, digitAmounts: true) != nil }
+        guard let type = object["type"] else { return payment(object, strict: true, extra: tillFields, digitAmounts: true, passedOn: true) != nil }
         guard let name = type as? String, let kind = nostrKinds[name] else { return false }
         return kind.holds(object)
     }
@@ -351,7 +410,7 @@ enum DeliveryRules {
             "foxy-dropoff-batch": kind("foxy-dropoff-batch", ["1"], [
                 "tag": id, "seq": .count, "issued": .count, "state": .word(16), "j": .count, "mint": .mint, "unit": .unit,
                 "maxPiece": .count, "dates": .rows(64, [.count, key, key]), "weeks": .rows(16, [.count, key, .hex(64)]), "sig": sig]),
-            "foxy-dropoff-got": kind("foxy-dropoff-got", ["1"], ["C": .count, "tag": id, "ids": .list(64, id), "hs": .list(64, id),
+            "foxy-dropoff-got": kind("foxy-dropoff-got", ["1"], ["C": .count, "tag": id, "ids": .list(128, id), "hs": .list(128, id),
                                                                   "sig": sig]),
             "foxy-dropoff-again": kind("foxy-dropoff-again", ["1"], ["C": .count, "id": id, "tag": id, "drop": cardDrop, "sig": sig, "pad": .pad],
                                        required: ["drop"]),
@@ -362,6 +421,17 @@ enum DeliveryRules {
     /// (HostApprovals), with the others left out; when the request names none of those, `ask` is the first relay it names,
     /// to be asked about as a website is. A request that names no relay goes to Foxy's own (`shipped`, nothing asked); one that
     /// names only addresses that are not wss relays goes nowhere (both empty).
+    /// Whether a Nostr send is held to the relays Foxy ships or the person allowed (`relaysAllowed`). Off for build 3, the
+    /// keeper's safe default (review of b40/delivery-rules F4): every relay a request names is tried and nothing is asked, as in
+    /// 2.1. The rule and its tests stay, to be switched on once the keeper decides.
+    static let gateRelays = false
+
+    /// The relays a Nostr send goes to: every one the request names while `gateRelays` is off (none named: NostrDelivery's own),
+    /// else `relaysAllowed`'s.
+    static func relaysToTry(_ listed: [String], shipped: [String], isApproved: (String) -> Bool) -> (send: [String], ask: String?) {
+        gateRelays ? relaysAllowed(listed, shipped: shipped, isApproved: isApproved) : (listed, nil)
+    }
+
     static func relaysAllowed(_ listed: [String], shipped: [String], isApproved: (String) -> Bool) -> (send: [String], ask: String?) {
         guard !listed.isEmpty else { return (shipped, nil) }
         let shippedHosts = Set(shipped.compactMap { relayHost($0) })
