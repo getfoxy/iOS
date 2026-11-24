@@ -106,6 +106,30 @@ final class NetDiaryTests: XCTestCase {
         XCTAssertTrue(lines[0].contains("/bolt11/:id"), "the quote's hash never reached the line, so redaction had nothing to do")
     }
 
+    /// B3 audit: a recovery phrase never reaches a log, whatever the line calls it.
+    func testARecoveryPhraseIsTakenOutOfALine() throws {
+        let list = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/bip39-english.txt"), encoding: .utf8)
+        LogRedaction.wordSet = Set(list.split(whereSeparator: \.isNewline).map(String.init))
+        let words = list.split(whereSeparator: \.isNewline).map(String.init)
+        for count in [12, 15, 18, 21, 24] {
+            let phrase = words.prefix(count).joined(separator: " ")
+            for shaped in [phrase, phrase.uppercased(), words.prefix(count).joined(separator: ", ")] {
+                let kept = LogRedaction.redact("[foxy] seed typed: \(shaped) ok")
+                XCTAssertEqual(kept, "[foxy] seed typed: <recovery phrase, \(count) words, not logged> ok", "\(count) words")
+            }
+            // a numbered list: the first number may stay, no word does
+            let numbered = words.prefix(count).enumerated().map { "\($0.offset + 1). \($0.element)" }.joined(separator: " ")
+            let kept = LogRedaction.redact("[foxy] seed typed: \(numbered) ok")
+            XCTAssertTrue(kept.contains("<recovery phrase, \(count) words, not logged>"), kept)
+            XCTAssertFalse(kept.contains(words[1]), kept)
+        }
+        // eleven words, and a long sentence of ordinary words, are left alone
+        let eleven = "[foxy] \(words.prefix(11).joined(separator: " ")) xyzzy"
+        XCTAssertEqual(LogRedaction.redact(eleven), eleven)
+        let plain = "[foxy] the mint answered after a short wait and the token was kept for the next try with no change"
+        XCTAssertEqual(LogRedaction.redact(plain), plain)
+    }
+
     /// An onion host is a name for a person, and still goes.
     func testRedactionTakesAnOnionHostOutOfADiaryLine() {
         let onion = String(repeating: "a", count: 56) + ".onion"
