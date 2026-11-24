@@ -180,10 +180,17 @@ enum PasteAffordance {
     /// - the opacity of the button and of every element above it to the root, multiplied (a filter's opacity() too), is 0.5 or
     ///   more, it is `visible`, and nothing on the way clips or masks it;
     /// - the button is what is on top at the middle and at four corners set in by a quarter of its shorter side (a rounded
-    ///   corner is not a gap), so no other element covers part of it;
-    /// - every piece of its text that is drawn is drawn in a colour (and fill) at least half opaque, not the colour behind it,
-    ///   8 px or larger, itself seen as above, in the button's box, and not inside an SVG; and some text is drawn.
-    /// Any doubt, or anything the check cannot read, is a no.
+    ///   corner is not a gap), so no other element covers part of it; asked with every element taking touches for the moment
+    ///   (an overlay that lets touches through still covers what is drawn under it);
+    /// - nothing inside it draws by itself what the check cannot read: no ::before or ::after content, no url() background;
+    /// - every piece of its text that is drawn is on top at its own middle; drawn in a colour (and fill) at least half opaque,
+    ///   1.5:1 or more against every colour behind it, 8 px or larger and drawn at least 0.6 of that tall (a label scaled down
+    ///   reads its size still); seen as above, with no filter but opacity, no blend mode and no zoom on the way up; in the button's box, and
+    ///   not inside an SVG; and some text is drawn.
+    /// Not 3:1 contrast: the send screen's own PASTE is white on the accent's gradient, as little as 1.78:1 (GOLD's light end),
+    /// and 3:1 would refuse it for every accent; 1.5:1 refuses text one step from its background and takes the app's own.
+    /// A colour the check cannot read, or anything else it cannot read, is a no. Still open: a page's own font can draw other
+    /// letters for the word PASTE; no check of the page can see that.
     static func script(for rect: CGRect) -> String {
         let x = Double(rect.midX), y = Double(rect.midY)
         return """
@@ -194,7 +201,7 @@ enum PasteAffordance {
           if (!b) return { found: false };
           var r = b.getBoundingClientRect();
           var shownWords = String(b.innerText || '').replace(/\\s+/g, ' ').trim().toUpperCase();
-          function style(n) { return window.getComputedStyle(n); }
+          function style(n, pseudo) { return window.getComputedStyle(n, pseudo || null); }
           function rgba(c) {
             var m = /^rgba?\\(([^)]*)\\)$/.exec(String(c || '').trim());
             if (!m) return null;
@@ -209,8 +216,16 @@ enum PasteAffordance {
             for (var j = 0; j < 4; j++) if (!isFinite(v[j])) return null;
             return v;
           }
-          function same(a, c) {
-            return Math.round(a[0]) === Math.round(c[0]) && Math.round(a[1]) === Math.round(c[1]) && Math.round(a[2]) === Math.round(c[2]);
+          function lum(c) {
+            var l = [0, 1, 2].map(function (i) {
+              var v = Math.min(1, Math.max(0, c[i] / 255));
+              return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+            });
+            return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+          }
+          function contrast(a, c) {
+            var x = lum(a), y = lum(c);
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
           }
           function seen(el) {
             var o = 1;
@@ -228,6 +243,34 @@ enum PasteAffordance {
             }
             return o >= 0.5 && style(el).visibility === 'visible';
           }
+          function plain(el) {
+            for (var n = el; n; n = n.parentElement) {
+              var s = style(n);
+              var fl = String(s.filter || 'none').replace(/opacity\\([^)]*\\)/g, '').trim();
+              if (fl !== '' && fl !== 'none') return false;
+              if (s.mixBlendMode && s.mixBlendMode !== 'normal') return false;
+              if (s.zoom && s.zoom !== '1' && s.zoom !== 'normal') return false;
+            }
+            return true;
+          }
+          function touchable() {
+            var st = document.createElement('style');
+            st.textContent = '*{pointer-events:auto!important}';
+            (document.head || document.documentElement).appendChild(st);
+            var kept = [], inl = document.querySelectorAll('[style*="pointer-events"]');
+            for (var i = 0; i < inl.length; i++) {
+              var n = inl[i];
+              kept.push([n, n.style.getPropertyValue('pointer-events'), n.style.getPropertyPriority('pointer-events')]);
+              n.style.setProperty('pointer-events', 'auto', 'important');
+            }
+            return function () {
+              st.parentNode && st.parentNode.removeChild(st);
+              for (var j = 0; j < kept.length; j++) {
+                if (kept[j][1]) kept[j][0].style.setProperty('pointer-events', kept[j][1], kept[j][2]);
+                else kept[j][0].style.removeProperty('pointer-events');
+              }
+            };
+          }
           function whole(el) {
             var q = el.getBoundingClientRect(), d = Math.max(2, Math.min(q.width, q.height) * 0.25);
             var pts = [[q.left + d, q.top + d], [q.left + q.width - d, q.top + d], [q.left + d, q.top + q.height - d],
@@ -238,24 +281,35 @@ enum PasteAffordance {
             }
             return true;
           }
-          function behindIs(el, ink) {
+          function nothingDrawnUnread(el) {
+            var all = [el].concat(Array.prototype.slice.call(el.querySelectorAll('*')));
+            for (var i = 0; i < all.length; i++) {
+              var n = all[i];
+              var bc = String(style(n, '::before').content || 'none'), ac = String(style(n, '::after').content || 'none');
+              if ((bc !== 'none' && bc !== 'normal') || (ac !== 'none' && ac !== 'normal')) return false;
+              if (/url\\(/.test(String(style(n).backgroundImage || ''))) return false;
+            }
+            return true;
+          }
+          function behind(el) {
             for (var n = el; n; n = n.parentElement) {
-              var s = style(n), img = String(s.backgroundImage || 'none');
+              var s = style(n), img = String(s.backgroundImage || 'none'), out = [];
               if (img !== 'none') {
-                if (/url\\(/.test(img)) return false;
-                var cs = img.match(/rgba?\\([^)]*\\)/g) || [], opaque = 0;
-                if (!cs.length) return false;
+                if (/url\\(/.test(img)) return null;
+                var cs = img.match(/rgba?\\([^)]*\\)/g) || [];
+                if (!cs.length) return null;
                 for (var i = 0; i < cs.length; i++) {
                   var c = rgba(cs[i]);
-                  if (!c) return false;
-                  if (c[3] > 0) { if (!same(c, ink)) return false; opaque++; }
+                  if (!c) return null;
+                  if (c[3] >= 0.5) out.push(c);
                 }
-                if (opaque) return true;
               }
               var bg = rgba(s.backgroundColor);
-              if (bg && bg[3] > 0) return same(bg, ink);
+              if (!bg) return null;
+              if (bg[3] >= 0.5) out.push(bg);
+              if (out.length) return out;
             }
-            return false;
+            return [];
           }
           function inked(el, box) {
             var w = document.createTreeWalker(el, 4), t, any = false;
@@ -270,25 +324,42 @@ enum PasteAffordance {
               if (on.closest('svg')) return false;
               var s = style(on), ink = rgba(s.color), fill = rgba(s.webkitTextFillColor || s.color);
               if (!ink || !fill || ink[3] < 0.5 || fill[3] < 0.5) return false;
-              if (!(parseFloat(s.fontSize) >= 8)) return false;
-              if (!seen(on) || behindIs(on, fill)) return false;
+              var size = parseFloat(s.fontSize);
+              if (!(size >= 8) || q.height < size * 0.6) return false;
+              if (!seen(on) || !plain(on)) return false;
+              var back = behind(on);
+              if (!back) return false;
+              for (var i = 0; i < back.length; i++) if (contrast(fill, back[i]) < 1.5) return false;
               var cx = q.left + q.width / 2, cy = q.top + q.height / 2;
               if (cx < box.left || cx > box.left + box.width || cy < box.top || cy > box.top + box.height) return false;
+              if (document.elementFromPoint(cx, cy) !== on) return false;
               any = true;
             }
             return any;
           }
-          var shown = false, why = '';
+          var shown = false, why = '', undo = null;
           try {
+            undo = touchable();
             if (!seen(b)) why = 'faded';
             else if (!whole(b)) why = 'covered';
+            else if (!nothingDrawnUnread(b)) why = 'draws what is not read';
             else if (!inked(b, r)) why = 'no ink';
             else shown = true;
           } catch (e) { why = 'unread'; }
+          try { if (undo) undo(); } catch (e) {}
           return { found: true, x: r.left, y: r.top, w: r.width, h: r.height,
                    word: shownWords === '\(word)', shown: shown, why: why };
         })()
         """
+    }
+
+    /// Why the page's answer was refused, for the log line: "faded", "covered", "no ink" and the like, or what was missing.
+    static func why(_ answer: Any?) -> String {
+        guard let a = answer as? [String: Any] else { return "no answer" }
+        if a["found"] as? Bool != true { return "no paste button there" }
+        if a["word"] as? Bool != true { return "its words are not PASTE" }
+        if let w = a["why"] as? String, !w.isEmpty { return w }
+        return "not where it was asked for"
     }
 
     /// Whether the page's answer is a registered paste button at `rect`.
@@ -303,12 +374,14 @@ enum PasteAffordance {
     }
 
     /// Ask the page, in a world of its own, whether `rect` is one of its paste
-    /// buttons. `done` on the main queue; no answer is a no.
-    static func check(_ rect: CGRect, in webView: WKWebView, _ done: @escaping (Bool) -> Void) {
+    /// buttons. `done` on the main queue, with why it was refused; no answer is a no.
+    static func check(_ rect: CGRect, in webView: WKWebView, _ done: @escaping (Bool, String) -> Void) {
         webView.evaluateJavaScript(script(for: rect), in: nil, in: .defaultClient) { result in
             switch result {
-            case .success(let answer): done(accepts(answer, rect: rect))
-            case .failure: done(false)
+            case .success(let answer):
+                let ok = accepts(answer, rect: rect)
+                done(ok, ok ? "" : why(answer))
+            case .failure(let error): done(false, "the check did not run (\(error.localizedDescription))")
             }
         }
     }

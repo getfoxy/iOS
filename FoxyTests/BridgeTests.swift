@@ -261,7 +261,7 @@ final class PasteAffordanceTests: XCTestCase {
     private func check(_ rect: CGRect, in web: WKWebView) -> Bool {
         var answer: Bool?
         let done = expectation(description: "checked")
-        PasteAffordance.check(rect, in: web) { answer = $0; done.fulfill() }
+        PasteAffordance.check(rect, in: web) { ok, _ in answer = ok; done.fulfill() }
         wait(for: [done], timeout: 10)
         return answer ?? false
     }
@@ -298,13 +298,17 @@ final class PasteAffordanceTests: XCTestCase {
     <style>body{margin:0;background:#111214;font-family:sans-serif}
     .b{position:absolute;left:20px;width:300px;height:60px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}
     .confirm{background:#FFF204;color:#0B0B0B}</style></head><body>
+    <div class="b" data-foxy-paste="1" style="top:100px;background:#161616;color:#fff" id="pseudo">PASTE</div>
+    <style>#pseudo::after{content:"CONFIRM";position:absolute;inset:0;background:#FFF204;color:#0B0B0B;display:flex;align-items:center;justify-content:center}</style>
+    <div class="b" data-foxy-paste="1" style="top:200px;background:#161616;color:#fff">PASTE</div>
+    <div class="b confirm" style="top:200px;pointer-events:none">CONFIRM</div>
     <div class="b confirm" style="top:300px">CONFIRM</div>
     <div style="opacity:0"><div class="b" data-foxy-paste="1" style="top:300px;color:#fff">PASTE</div></div>
     <div class="b confirm" style="top:400px">CONFIRM</div>
     <div class="b" data-foxy-paste="1" style="top:400px;color:transparent">PASTE</div>
     <div class="b" data-foxy-paste="1" style="top:500px;color:#fff;-webkit-text-fill-color:transparent">PASTE</div>
     <div class="b" data-foxy-paste="1" style="top:600px;height:56px;border-radius:28px;background:#161616;border:1.5px solid rgba(255,255,255,.18);box-sizing:border-box;color:#fff;font-size:18px">PASTE</div>
-    <div id="sendpaste" class="b" data-foxy-paste="1" style="top:700px;height:54px;border-radius:24px;overflow:hidden;justify-content:flex-start;gap:16px;padding:0 22px;box-sizing:border-box;background:linear-gradient(165deg,#FFF76E 0%,#FFF204 100%)">
+    <div id="sendpaste" class="b" data-foxy-paste="1" style="top:700px;height:54px;border-radius:24px;overflow:hidden;justify-content:flex-start;gap:16px;padding:0 22px;box-sizing:border-box;background:conic-gradient(from 196deg at 50% 44%,rgba(255,255,255,.15) 0 7deg,rgba(255,255,255,0) 7deg 25deg),linear-gradient(165deg,#5CD46C 0%,#3AB54A 100%)">
       <div style="position:absolute;right:-14px;bottom:-22px;pointer-events:none;opacity:.16;width:118px;height:118px"></div>
       <div style="flex:none;width:44px;height:44px;border-radius:50%;background:linear-gradient(160deg,#1C1C1E,#050505)"></div>
       <div style="position:relative;font-size:22px;font-weight:800;color:#fff">PASTE</div>
@@ -317,8 +321,10 @@ final class PasteAffordanceTests: XCTestCase {
         XCTAssertFalse(check(CGRect(x: 20, y: 300, width: 300, height: 60), in: web), "inside a wrapper at opacity 0, over CONFIRM")
         XCTAssertFalse(check(CGRect(x: 20, y: 400, width: 300, height: 60), in: web), "clear text over a visible CONFIRM")
         XCTAssertFalse(check(CGRect(x: 20, y: 500, width: 300, height: 60), in: web), "clear by its fill colour")
+        XCTAssertFalse(check(CGRect(x: 20, y: 100, width: 300, height: 60), in: web), "CONFIRM drawn over it by its own ::after (REVIEW F2)")
+        XCTAssertFalse(check(CGRect(x: 20, y: 200, width: 300, height: 60), in: web), "CONFIRM over it in a layer that lets touches through (REVIEW F2)")
         XCTAssertTrue(check(CGRect(x: 20, y: 600, width: 300, height: 56), in: web), "the bank account screen's PASTE")
-        XCTAssertTrue(check(CGRect(x: 20, y: 700, width: 300, height: 54), in: web), "the send screen's PASTE")
+        XCTAssertTrue(check(CGRect(x: 20, y: 700, width: 300, height: 54), in: web), "the send screen's PASTE, white on the GREEN accent")
     }
 
     func testAnAnswerIsReadStrictly() {

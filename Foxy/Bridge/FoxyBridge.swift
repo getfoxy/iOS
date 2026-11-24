@@ -1484,7 +1484,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
          * touch. The lower two-thirds held the confirm buttons too, and a
          * rectangle there was all that was checked. */
         let gen = pasteGen
-        PasteAffordance.check(rect, in: webView) { [weak self] isPaste in
+        PasteAffordance.check(rect, in: webView) { [weak self] isPaste, why in
             guard let self else { return }
             // Foxy went to the background while this was checked: nothing is placed under the lock
             guard gen == self.pasteGen else {
@@ -1492,7 +1492,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 return
             }
             guard isPaste else {
-                print("[foxy] paste control refused at \(rect): no paste button of the page's is there")
+                print("[foxy] paste control refused at \(rect): \(why)")
                 // a control already over that place that is no longer a paste button goes too
                 if let host = self.pasteHost, host.frame == rect, !Self.pastePromptExpected {
                     host.removeFromSuperview()

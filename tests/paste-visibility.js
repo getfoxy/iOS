@@ -41,7 +41,8 @@ const nameScript = (f) => lift('Foxy/Bridge/NameFieldRules.swift', 'static func 
 /* ---- a page model ------------------------------------------------------------------------------------------------------ */
 const INHERITED = ['visibility', 'color', 'webkitTextFillColor', 'fontSize'];
 const DEFAULTS = { display: 'block', opacity: '1', filter: 'none', clipPath: 'none', webkitMaskImage: 'none',
-  maskImage: 'none', backgroundImage: 'none', backgroundColor: 'rgba(0, 0, 0, 0)', pointerEvents: 'auto' };
+  maskImage: 'none', backgroundImage: 'none', backgroundColor: 'rgba(0, 0, 0, 0)', pointerEvents: 'auto', mixBlendMode: 'normal',
+  zoom: '1' };
 const ROOT_STYLE = { visibility: 'visible', color: 'rgb(0, 0, 0)', fontSize: '16px' };
 
 function page() {
@@ -59,11 +60,25 @@ function page() {
       this.parentElement = null;
       this.type = this.attrs.type || '';
       this.value = this.attrs.value || '';
+      const own = this.own;
+      // the inline style, as the check forces touches on and gives them back
+      this.style = {
+        getPropertyValue: (k) => (k === 'pointer-events' ? own.pointerEvents || '' : ''),
+        getPropertyPriority: () => '',
+        setProperty: (k, v) => { if (k === 'pointer-events') own.pointerEvents = v; },
+        removeProperty: (k) => { if (k === 'pointer-events') delete own.pointerEvents; },
+      };
+    }
+    querySelectorAll(sel) {
+      const out = [];
+      (function walk(n) { for (const k of n.kids) if (k.nodeType === 1) { if (sel === '*' || k.matches(sel)) out.push(k); walk(k); } })(this);
+      return out;
     }
     add(...kids) { for (const k of kids) { k.parentElement = this; this.kids.push(k); } return this; }
     text(value, box) { return this.add(new Text(value, box || this.box)); }
     getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
     matches(sel) {
+      if (sel === '[style*="pointer-events"]') return 'pointerEvents' in this.own;
       const m = /^\[([\w-]+)="([^"]*)"\]$/.exec(sel);
       if (m) return this.attrs[m[1]] === m[2];
       return this.tagName === sel.toUpperCase();
@@ -75,7 +90,8 @@ function page() {
       return this.kids.map((k) => (k.nodeType === 3 ? k.nodeValue : k.innerText)).join(' ');
     }
   }
-  function style(el) {
+  function style(el, pseudo) {
+    if (pseudo) return { content: (el.own[pseudo] || 'none') };
     const s = Object.assign({}, DEFAULTS, el.own);
     for (const k of INHERITED) {
       if (k in el.own) continue;
@@ -88,11 +104,17 @@ function page() {
   const drawn = (el) => { for (let n = el; n; n = n.parentElement) if (style(n).display === 'none') return false; return true; };
   const inside = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h;
   const html = new El('html', {}, {}, { x: 0, y: 0, w: 390, h: 844 });
+  // a style sheet the check adds while it hit-tests: every element takes touches while it is in
+  const head = { sheets: [], appendChild(n) { n.parentNode = head; this.sheets.push(n); }, removeChild(n) { this.sheets = this.sheets.filter((x) => x !== n); n.parentNode = null; } };
+  const forced = () => head.sheets.some((n) => /\*\{pointer-events:auto!important\}/.test(n.textContent || ''));
   const body = new El('body', {}, { backgroundColor: 'rgb(17, 18, 20)' }, { x: 0, y: 0, w: 390, h: 844 });
   html.add(body);
   const document = {
     documentElement: html,
     body,
+    head,
+    createElement: (tag) => ({ tagName: tag.toUpperCase(), textContent: '', parentNode: null }),
+    querySelectorAll: (sel) => html.querySelectorAll(sel),
     // the last element in tree order (painted last, so on top: a child over its parent, a later sibling over an earlier
     // one) that is drawn under the point; one at opacity 0 is still hit, as in a browser; one with pointer-events none, or
     // hidden, is not
@@ -102,7 +124,7 @@ function page() {
       for (let i = order.length - 1; i >= 0; i--) {
         const el = order[i];
         const s = style(el);
-        if (!drawn(el) || s.pointerEvents === 'none' || s.visibility !== 'visible') continue;
+        if (!drawn(el) || (s.pointerEvents === 'none' && !forced()) || s.visibility !== 'visible') continue;
         if (inside(el.box, x, y)) return el;
       }
       return null;
@@ -125,7 +147,7 @@ function page() {
       };
     },
   };
-  const window = { getComputedStyle: (el) => style(el) };
+  const window = { getComputedStyle: (el, pseudo) => style(el, pseudo) };
   return { El, body, document, window, el: (...a) => new El(...a) };
 }
 
@@ -142,13 +164,15 @@ const at = { x: 20, y: 600, w: 300, h: 60 };
 const paste = (p, rect, ans) => run(p, pasteScript(rect || at));
 
 /* ---- the app's own paste buttons, as build/markup.html draws them: taken ---------------------------------------------------- */
-{
-  // the send screen's: a gradient button, a decorative copy icon that takes no touches, a dark disc, PASTE in white at 22 px
+// the send screen's: a gradient button in the accent, a decorative copy icon that takes no touches, a dark disc, PASTE in
+// white at 22 px; GREEN and GOLD are the accents whose light end is closest to white (1.89:1 and 1.78:1)
+for (const [accent, lt, acc] of [['GREEN', 'rgb(92, 212, 108)', 'rgb(58, 181, 74)'], ['GOLD', 'rgb(237, 187, 60)', 'rgb(209, 154, 14)'],
+  ['FOXY', 'rgb(247, 154, 60)', 'rgb(232, 98, 42)']]) {
   const p = page();
   const screen = p.el('div', {}, { backgroundColor: 'rgb(240, 240, 237)' }, { x: 0, y: 0, w: 390, h: 844 });
   const slide = p.el('div', {}, { opacity: '1' }, { x: 0, y: 0, w: 390, h: 844 });
   const b = p.el('div', { 'data-foxy-paste': '1' }, {
-    backgroundImage: 'conic-gradient(from 196deg at 50% 44%, rgba(11, 11, 11, 0.15) 0deg 7deg, rgba(11, 11, 11, 0) 7deg 25deg), linear-gradient(165deg, rgb(255, 247, 110) 0%, rgb(255, 242, 4) 100%)',
+    backgroundImage: 'conic-gradient(from 196deg at 50% 44%, rgba(255, 255, 255, 0.15) 0deg 7deg, rgba(255, 255, 255, 0) 7deg 25deg), linear-gradient(165deg, ' + lt + ' 0%, ' + acc + ' 100%)',
   }, { x: 20, y: 600, w: 350, h: 54 });
   const deco = p.el('div', {}, { pointerEvents: 'none', opacity: '0.16' }, { x: 266, y: 576, w: 118, h: 118 });
   const disc = p.el('div', {}, { backgroundImage: 'linear-gradient(160deg, rgb(28, 28, 30), rgb(5, 5, 5))', color: 'rgb(255, 255, 255)' }, { x: 42, y: 605, w: 44, h: 44 });
@@ -157,7 +181,7 @@ const paste = (p, rect, ans) => run(p, pasteScript(rect || at));
   b.add(deco, disc, label);
   p.body.add(screen.add(slide.add(b)));
   const a = paste(p, { x: 20, y: 600, w: 350, h: 54 });
-  ok(a.found && a.word && a.shown, "the send screen's PASTE (white on the accent, over a light screen) is taken", a.why);
+  ok(a.found && a.word && a.shown, "the send screen's PASTE (white on the " + accent + ' accent, over a light screen) is taken', a.why);
 }
 {
   // the home screen's: four slate buttons, PASTE in the ink colour at 20 px under a copy icon
@@ -273,8 +297,63 @@ function lure(build) {
   const a = paste(p);
   ok(a.found && !a.shown, 'B3-H12: a paste button partly covered by another element is refused (corner hit test)', a.why);
 }
+/* ---- the review's ways past the first check (REVIEW-b4-paste F2): refused --------------------------------------------- */
+const plainly = (b) => { b.own.color = 'rgb(255, 255, 255)'; b.own.backgroundColor = 'rgb(22, 22, 22)'; };
 {
-  const a = lure((p, b) => { b.own.color = 'rgb(255, 255, 255)'; b.own.backgroundColor = 'rgb(22, 22, 22)'; });
+  // a plain paste button, and over it an overlay that lets touches through and draws CONFIRM
+  const a = lure((p, b) => {
+    plainly(b);
+    const wrap = p.el('div', {}, {}, { x: 0, y: 0, w: 390, h: 844 });
+    const over = p.el('div', {}, { pointerEvents: 'none', backgroundColor: 'rgb(255, 242, 4)', color: 'rgb(11, 11, 11)' }, Object.assign({}, at));
+    over.text('CONFIRM');
+    return wrap.add(b, over);
+  });
+  ok(a.found && !a.shown, 'F2: an overlay that lets touches through, drawn over the paste button, is seen', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own['::before'] = '"CONFIRM"'; });
+  ok(!a.shown, 'F2: a ::before drawing over the button is refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.add(p.el('div', {}, { backgroundImage: 'url("confirm.png")', pointerEvents: 'none' }, { x: 20, y: 600, w: 10, h: 10 })); });
+  ok(!a.shown, 'F2: an image inside the button is refused (what it draws is not read)', a.why);
+}
+{
+  const a = lure((p, b) => { b.own.color = 'rgb(254, 254, 254)'; b.own.backgroundColor = 'rgb(255, 255, 255)'; });
+  ok(!a.shown, 'F2: text one step from its background is refused', a.why);
+}
+{
+  const a = lure((p, b) => { b.own.color = 'oklch(0.9 0.1 100)'; b.own.backgroundColor = 'rgb(22, 22, 22)'; });
+  ok(!a.shown, 'F2: a text colour the check cannot read is refused', a.why);
+}
+{
+  const a = lure((p, b) => { b.own.color = 'rgb(255, 255, 255)'; b.own.backgroundColor = 'color(display-p3 1 1 1)'; });
+  ok(!a.shown, 'F2: a background colour the check cannot read is refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own.filter = 'brightness(0)'; });
+  ok(!a.shown, 'F2: a filter other than opacity on the way up is refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own.mixBlendMode = 'multiply'; });
+  ok(!a.shown, 'F2: a blend mode is refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own.zoom = '0.1'; });
+  ok(!a.shown, 'F2: zoom is refused', a.why);
+}
+{
+  // the word scaled down by a transform: 22 px as read, 2 px as drawn
+  const a = lure((p, b) => { plainly(b); b.kids = []; b.own.fontSize = '22px'; b.text('PASTE', { x: 160, y: 629, w: 6, h: 2 }); });
+  ok(!a.shown, 'F2: words drawn far smaller than their size reads are refused', a.why);
+}
+{
+  // a child inside the button, painted over the word's middle
+  const a = lure((p, b) => { plainly(b); b.add(p.el('div', {}, { backgroundColor: 'rgb(22, 22, 22)' }, { x: 130, y: 610, w: 120, h: 40 })); });
+  ok(!a.shown, 'F2: something inside the button painted over its words is refused (hit test at the words)', a.why);
+}
+{
+  const a = lure((p, b) => plainly(b));
   ok(a.found && a.word && a.shown, 'and the same button drawn plainly is taken (the fixture is not refused for anything else)', a.why);
 }
 
