@@ -28,6 +28,17 @@ const head = real.slice(0, at1), tail = real.slice(at2);
 ok(/check "runner canary \(fails by design\)" 1 node tests\/canary-must-fail\.js/.test(head), 'the canary is a stage of the runner part');
 ok(spawnSync(process.execPath, [path.join(ROOT, 'tests', 'canary-must-fail.js')]).status === 1, 'and the canary fails when run');
 
+// the real file: no stage that runs alone comes after the card suites' parts start, before the Swift stages (it would wait for them)
+{
+  const early = real.indexOf('if [ -n "$KEEP_GOING" ]; then card_runs; fi');
+  const swift = real.indexOf('# the Swift and simulator stages run last and alone');
+  const serial = (/SERIAL_STAGES="\n([^"]*)"/.exec(real) || ['', ''])[1].split('\n').filter(Boolean);
+  const lone = real.slice(early, swift).split('\n').map((l) => /^\s*check "([^"]+)"\s+\d+\s+(.*)$/.exec(l)).filter(Boolean)
+    .filter(([, name, cmd]) => serial.includes(name) || !/^(env (\S+=\S+ )+)?node (tests\/\S+\.js|tools\/check-integration-vectors\.js)\b/.test(cmd));
+  ok(early > 0 && swift > early, 'check-all.sh starts the card parts early when keeping going, before the Swift stages');
+  ok(lone.length === 0, 'and no stage after them runs alone (it would wait for all four parts)', lone.map((m) => m[1]).join(', '));
+}
+
 /* a stage: node tests/<name>.js — it marks itself running in RUNDIR while it works, so the most at once is known */
 const stageJs = `
 const fs = require('fs'), path = require('path');
@@ -106,7 +117,9 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   ok(r.ms < 6000, 'eight stages of about a second each take well under eight seconds (' + r.ms + ' ms)');
   const shown = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n) => r.out.indexOf('== ' + n + '\n'));
   ok(shown.every((v, i) => v > 0 && (i === 0 || v > shown[i - 1])), 'and each stage is shown in the order it started, the slow first one first', r.out);
-  ok(/slowest stages \(seconds\): A [12];/.test(r.out), 'and names the slowest stages first, with their seconds', r.out);
+  const slow = (/slowest stages \(seconds\): (.*)/.exec(r.out) || ['', ''])[1].split('; ').map((x) => /^(.*) (\d+)$/.exec(x)).filter(Boolean);
+  ok(slow.length === 5 && slow.every((x, i) => i === 0 || +x[2] <= +slow[i - 1][2]) && slow.some((x) => x[1] === 'A' && +x[2] === +slow[0][2]),
+    'and names the five slowest stages, slowest first, with their seconds (A, the slow one, among the first)', r.out);
   ok(/9 beside others, up to 4 at a time/.test(r.out), 'the end says how many ran beside others (the eight and the canary)', r.out);
   const two = run(s, { args: ['--keep-going'], env: { FOXY_JOBS: '2' } });
   ok(two.code === 0 && two.most === 2, 'FOXY_JOBS=2: two at a time (' + two.most + ')', two.out);

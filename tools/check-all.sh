@@ -268,20 +268,21 @@ check "key scan"       1 sh tools/check-keys.sh
 check "smoke"          3 python3 tools/smoke.py
 check "types"          1 node node_modules/typescript/bin/tsc -p tests/types --pretty false --listEmittedFiles
 check "app types"      1 node node_modules/typescript/bin/tsc -p tests/types/tsconfig.app.json --pretty false --listEmittedFiles
+check "type-check finds" 1 node tests/type-check-finds.js
+# this runner on stages of its own: stop at the first failure, keep going, four at a time, the canary (tests/check-all-runner.js)
+check "the runner itself" 1 node tests/check-all-runner.js
+# the file → stage map a builder runs before reporting done (tools/affected-suites.js): the stages read are these, --run uses this runner
+check "affected suites map" 1 node tests/affected-suites.js
 # the card suites on a 3.1 card (tests/flashcard-31-runs.js): a card payment cut at every write the till makes, and Foxy launched
 # again on what was saved, and the rest of the card suites. By far the longest stage (67 minutes alone, 2026-11-24), so it is four
-# parts (FOXY_RUNS_PART), and keeping going they start here, before every other node stage, and run beside them
+# parts (FOXY_RUNS_PART), and keeping going they start here, before the other node stages, and run beside them: after the
+# last stage that runs alone (the runner itself), since a stage that runs alone waits for every one beside it
 card_runs() {
   for part in 1 2 3 4; do
     check "flashcard suites on a 3.1 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-31-runs.js
   done
 }
 if [ -n "$KEEP_GOING" ]; then card_runs; fi
-check "type-check finds" 1 node tests/type-check-finds.js
-# this runner on stages of its own: stop at the first failure, keep going, four at a time, the canary (tests/check-all-runner.js)
-check "the runner itself" 1 node tests/check-all-runner.js
-# the file → stage map a builder runs before reporting done (tools/affected-suites.js): the stages read are these, --run uses this runner
-check "affected suites map" 1 node tests/affected-suites.js
 check "wallet tests"   1 node tests/run.js
 check "other units"    1 node tests/units.js
 check "two balances"   1 node tests/two-balances.js
