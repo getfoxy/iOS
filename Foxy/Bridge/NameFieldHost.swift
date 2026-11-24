@@ -205,8 +205,12 @@ final class NameTextField: UITextField, UITextDropDelegate {
         }
     }
 
+    /// Where a paste is read from: the system pasteboard. A test hands its own text here, so no "Allow Paste" prompt of iOS's
+    /// comes up on the simulator with nobody to answer it (it held the whole suite).
+    var pasted: () -> String? = { UIPasteboard.general.string }
+
     override func paste(_ sender: Any?) {
-        guard let text = UIPasteboard.general.string else { return }
+        guard let text = pasted() else { return }
         let given = SeedPasteboard.forPage(text, from: "name field")
         guard !given.isEmpty else { return }
         insertText(given)

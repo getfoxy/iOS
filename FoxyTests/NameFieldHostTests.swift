@@ -110,12 +110,16 @@ final class NameFieldHostTests: XCTestCase {
         var sent: [String] = []
         let host = NameFieldHost(max: 24, mayFocus: { true }, onText: { sent.append($0) }, onDone: {})
         host.lay(box: box, fieldRect: fieldRect, look: look(), fresh: true)
-        let kept = UIPasteboard.general.string
-        UIPasteboard.general.string = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+        // the test's own text through the field's paste, not the system pasteboard: reading that brings up iOS's "Allow Paste",
+        // which nobody answers on the simulator, and the whole suite waited on it
+        host.field.pasted = { "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about" }
         host.field.paste(nil)
         XCTAssertEqual(host.field.text ?? "", "")
         XCTAssertTrue(sent.allSatisfy { $0.isEmpty })
-        UIPasteboard.general.string = kept ?? ""
+        // and a name pasted the same way is taken, so the refusal above is the seed check's, not a paste that never reads
+        host.field.pasted = { "Gym" }
+        host.field.paste(nil)
+        XCTAssertEqual(host.field.text, "Gym")
     }
 
     /// External audit 2026-11-23: nothing reaches the field but what is typed or pasted through the seed check, and nothing in
