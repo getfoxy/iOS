@@ -784,7 +784,8 @@
       txCardShow: !!(tx.loadWaits || tx.cardWaits || (tx.failed && /^(spent|unwound|retired)$/.test(String(tx.cardKept || '')))),
       // (money made for a card and not on it yet: TAP CARD puts it on, with the card's PIN, `fcWriteAsk`)
       txCardTapShow: !!tx.loadWaits,
-      txCardTap: () => { if (this.fcWriteAsk) this.fcWriteAsk({}); },
+      // (held to the card its row is owed to: the PIN typed goes to that card alone, `only`)
+      txCardTap: () => { if (this.fcWriteAsk) this.fcWriteAsk(tx.card ? { only: tx.card } : {}); },
       txCardBg: tx.failed ? 'rgba(var(--bad-rgb),.1)' : 'rgba(247,147,26,.1)',
       txCardEdge: tx.failed ? 'rgba(var(--bad-rgb),.45)' : 'rgba(247,147,26,.45)',
       txCardInk: tx.failed ? 'var(--bad)' : 'var(--btc-ink)',

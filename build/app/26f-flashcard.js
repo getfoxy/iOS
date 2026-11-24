@@ -3411,13 +3411,18 @@
     if (!opt.pin && this.fcOwedOwnOnly()) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
     const sum = this.fcOwedSum(opt.unit);
     const owed = sum.amount;
+    /* The PIN typed here is the card on the screen's, where the money waiting is that card's (`forThis`): the write is held to that
+     * card (`only`), fixed now, as the pad opens, so the PIN never goes to another card held up, nor to a fake one that would learn it
+     * (review of the post-fix follow-ups, 2026-11-23, 2). A card already named (`opt.only`) is kept. */
+    const mine = !!(fc0 && fc0.key && forThis.length && forThis.every((r) => r.card === fc0.key));
+    const held = (!opt.only && mine) ? Object.assign({}, opt, { only: fc0.key }) : opt;
     this.fcAskPin({
       title: 'CARD PIN',
       subtitle: owed > 0 ? 'To put ' + this.fcBoth(owed, sum.unit) + ' on the card.' : 'To write to the card.',
       cta: owed > 0 ? 'PUT ' + this.fcPrice(owed, sum.unit) + ' ON CARD' : 'WRITE TO CARD',
       // backed out of: a payment's confirmation held for this goes up
       onBack: () => this.fcReleaseConfirm('the change was not taken'),
-    }, (pin) => this.fcWriteRun(pin, opt));
+    }, (pin) => this.fcWriteRun(pin, held));
   }
 
   /* Whether what this phone owes cards came of a payment: change, a refund of
@@ -6206,11 +6211,13 @@
     if (!m || !m.quote || m.busy) return;
     if (this.refuseSwitchWhileBusy && this.refuseSwitchWhileBusy()) return;
     const what = this.fcMoveFig(m.have, m.unit).main;
+    // the card on the screen as the pad opens: the PIN goes to it, whatever card's screen is up when it is typed (`fcFlowStart`, CRD-C3)
+    const key = (this.state.fc && this.state.fc.key) || undefined;
     this.fcPinOr({
       title: 'CARD PIN',
       subtitle: 'To transfer this card to ' + this.mintNameOf(m.to) + '.',
       cta: 'TRANSFER ' + what,
-    }, (pin) => this.fcMoveRun(pin));
+    }, (pin) => this.fcMoveRun(pin, this.fcFlowStart(pin, key)));
   }
 
   /* Two taps, and the card never held while the mint is asked (the keeper's rule of 2026-11-21; M3): the first takes it all off and lets
@@ -6398,7 +6405,8 @@
       // across already: nothing more to agree to, the new mint's own fee aside, and the tap is the write
       const q = { fee: Number.MAX_SAFE_INTEGER, toUnit: note.toUnit === 'usd' ? 'usd' : 'sat', lands: Math.round(Number(note.land) || 0) };
       this.setState({ fcMove: Object.assign(base, { quote: q, lands: q.lands }) });
-      this.fcPinOr({ title: 'CARD PIN', subtitle: 'To finish moving this card to ' + this.mintNameOf(base.to) + '.', cta: 'FINISH' }, (pin) => this.fcMoveRun(pin));
+      // (the card whose TRANSFER this is, taken as the pad opens, `fcFlowStart`)
+      this.fcPinOr({ title: 'CARD PIN', subtitle: 'To finish moving this card to ' + this.mintNameOf(base.to) + '.', cta: 'FINISH' }, (pin) => this.fcMoveRun(pin, this.fcFlowStart(pin, fc.key)));
       return;
     }
     this.setState(p => ({ screen: 'fcMoveConfirm', stack: p.stack.concat([p.screen]),
@@ -6760,7 +6768,8 @@
         : this.fcAnyMoney(fc) ? 'To take ' + this.fcWholeWords(fc) + ' off the card and reset it.'
         : fc.spentOn ? 'To clear what the mint says is spent and reset the card.' : 'To reset the card. It is locked.',
       cta: 'RESET CARD',
-    }, (pin) => this.fcResetRun(pin));
+      // (the card on the screen as the pad opens: the PIN goes to it, whatever card's screen is up when it is typed, `fcFlowStart`)
+    }, (pin) => this.fcResetRun(pin, this.fcFlowStart(pin, fc.key || undefined)));
   }
 
   /* (`flow`: RESET's ActiveCardFlow where this is its TAP AGAIN, `fcCheckFirst`: the PIN goes to the card it began on alone, CRD-C3) */

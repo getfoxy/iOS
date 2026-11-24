@@ -1702,9 +1702,12 @@ enum TorService {
         /* A set-up in flight is run again instead: its later steps would apply the transport as it was before Orbot changed, and
          * stopping them alone (its generation) would leave Tor's network as the set-up had switched it. setUp bumps `setUpGen`
          * and goes the whole way with Orbot as it is now (red team 2026-11-23). The same set-up (`continuing`), with the transports it
-         * has tried kept: an Orbot flap does not start the fallback over from the first transport (review of 2026-11-23). */
+         * has tried kept: an Orbot flap does not start the fallback over from the first transport (review of 2026-11-23). Its clock is
+         * kept too (`keepClock`): an Orbot that changed more often than a transport's patience put the fallback off for ever (review of
+         * the post-fix follow-ups, 2026-11-23, 5). */
         if !ready, deadline != nil, !parked {
             let wasTried = tried
+            keepClock = true
             setUp("Orbot changed", continuing: true)
             tried.formUnion(wasTried)
             return

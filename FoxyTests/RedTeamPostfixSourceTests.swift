@@ -186,7 +186,23 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertLessThan(link.lowerBound, clear.lowerBound)
         XCTAssertLessThan(blackout.lowerBound, off.lowerBound)
         let reapply = body(src, "    private static func reapply() {")
-        XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            let wasTried = tried\n            setUp(\"Orbot changed\", continuing: true)\n            tried.formUnion(wasTried)\n            return\n        }"), reapply)
+        XCTAssertTrue(reapply.contains("if !ready, deadline != nil, !parked {\n            let wasTried = tried\n            keepClock = true\n            setUp(\"Orbot changed\", continuing: true)\n            tried.formUnion(wasTried)\n            return\n        }"), reapply)
+    }
+
+    /// Review of the post-fix follow-ups (2026-11-23), 5: an Orbot change during a set-up keeps the fallback clock (`keepClock`), so an
+    /// Orbot that changes more often than a transport's patience cannot put the fallback off for ever. setUp, with the clock kept,
+    /// neither cancels the deadline nor arms it again for that set-up (`clockKeptFor`).
+    func testAnOrbotFlapKeepsTheFallbackClock() throws {
+        let src = try source("Foxy/Tor/TorService.swift")
+        let reapply = body(src, "    private static func reapply() {")
+        guard let keep = reapply.range(of: "keepClock = true\n"), let run = reapply.range(of: "setUp(\"Orbot changed\", continuing: true)") else {
+            return XCTFail("reapply: \(reapply.prefix(600))")
+        }
+        XCTAssertLessThan(keep.lowerBound, run.lowerBound, "the clock is kept before the set-up runs again")
+        let setUp = body(src, "    static func setUp(_ reason: String, returning: Bool = false, continuing: Bool = false) {")
+        XCTAssertTrue(setUp.contains("let keep = keepClock\n        keepClock = false\n        clockKeptFor = keep ? gen : -1"), setUp)
+        XCTAssertTrue(setUp.contains("if !keep {\n            deadline?.cancel()\n            deadline = nil\n        }"), setUp)
+        XCTAssertTrue(src.contains("if clockKeptFor != gen { armDeadline() }"))
     }
 
     // MARK: Tools
