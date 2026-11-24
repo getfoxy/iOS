@@ -5,6 +5,7 @@
  *   - by default the run stops at the first failure;
  *   - keeping going (--keep-going or FOXY_KEEP_GOING=1) runs every stage, `node tests/...` stages up to FOXY_JOBS at a
  *     time and never more, any other stage alone, and ends with one list of every failure and its first FAIL lines;
+ *   - the canary: a run whose canary passes, has no canary, or started fewer stages than the file names is RUNNER BROKEN;
  *   - a hung stage, a stage that skipped part of itself, and a skipped stage are read as before.
  *
  *     node tests/check-all-runner.js
@@ -24,6 +25,8 @@ const END = '# ---- the end of the run ----';
 const at1 = real.indexOf(STAGES), at2 = real.indexOf(END);
 ok(at1 > 0 && at2 > at1, 'check-all.sh has the two lines this suite cuts it at');
 const head = real.slice(0, at1), tail = real.slice(at2);
+ok(/check "runner canary \(fails by design\)" 1 node tests\/canary-must-fail\.js/.test(head), 'the canary is a stage of the runner part');
+ok(spawnSync(process.execPath, [path.join(ROOT, 'tests', 'canary-must-fail.js')]).status === 1, 'and the canary fails when run');
 
 /* a stage: node tests/<name>.js — it marks itself running in RUNDIR while it works, so the most at once is known */
 const stageJs = `
@@ -45,13 +48,14 @@ fs.appendFileSync(path.join(dir, 'alone'), beside + '\\n');
 setTimeout(() => { console.log('alone done'); process.exit(0); }, 300);
 `;
 
-function run(stages, { args = [], env = {}, headEdit = (h) => h } = {}) {
+function run(stages, { args = [], env = {}, canary = 'fail', headEdit = (h) => h } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-'));
   const rundir = path.join(dir, 'run');
   fs.mkdirSync(path.join(dir, 'tools'));
   fs.mkdirSync(path.join(dir, 'tests'));
   fs.mkdirSync(rundir);
   fs.writeFileSync(path.join(dir, 'tools', 'check-all.sh'), headEdit(head) + stages + '\n' + tail);
+  fs.writeFileSync(path.join(dir, 'tests', 'canary-must-fail.js'), canary === 'fail' ? fs.readFileSync(path.join(ROOT, 'tests', 'canary-must-fail.js')) : "console.log('all passed');\n");
   fs.writeFileSync(path.join(dir, 'tests', 'stage.js'), stageJs);
   fs.writeFileSync(path.join(dir, 'tools', 'alone.js'), aloneJs);
   const t0 = Date.now();
@@ -74,6 +78,7 @@ const st = (name, ms, code, say, tag) => `check "${name}" 1 node tests/stage.js 
   ok(/B FAILED \(exit 1\)/.test(r.out) && /FAIL b went wrong/.test(r.out), 'and shows the stage that failed with its FAIL line', r.out);
   ok(!/== C/.test(r.out) && !/== D/.test(r.out), 'and runs nothing after it', r.out);
   ok(r.most <= 1, 'one stage at a time', r.most);
+  ok(/the canary fails by design/.test(r.out), 'the canary ran first and failed, as it must', r.out);
 }
 
 // 2. keeping going: every stage runs, every failure is listed at the end, with its first FAIL lines
@@ -82,11 +87,11 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   const s = [st('A', 50, 0), st('B', 50, 1, 'FAIL b went wrong|FAIL b again'), st('C', 50, 3, 'FAIL c went wrong'), st('D', 50, 0)].join('\n');
   const r = run(s, how);
   ok(r.code === 1, which + ': the run ends with exit 1', r.out);
-  ok(/== D/.test(r.out) && /stages run: 4 of 4 started/.test(r.out), which + ': every stage ran', r.out);
+  ok(/== D/.test(r.out) && /stages run: 5 of 5 started/.test(r.out), which + ': every stage ran, the canary too', r.out);
   const list = r.out.slice(r.out.indexOf('FAILED: 2 stage(s)'));
   ok(r.out.includes('FAILED: 2 stage(s)'), which + ': one list names the two failures', r.out);
   ok(/- B \(exit 1\)\n\s+FAIL b went wrong\n\s+FAIL b again/.test(list) && /- C \(exit 3\)\n\s+FAIL c went wrong/.test(list), which + ': each with its exit and first FAIL lines', list);
-  ok(!/- (A|D)/.test(list), which + ': and no stage that passed', list);
+  ok(!/- (A|D|runner canary)/.test(list), which + ': and no stage that passed (nor the canary)', list);
   ok(!/all checks pass/.test(r.out), which + ': never "all checks pass"', r.out);
 }
 
@@ -99,7 +104,7 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   ok(r.ms < 6000, 'eight stages of about a second each take well under eight seconds (' + r.ms + ' ms)');
   const shown = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].map((n) => r.out.indexOf('== ' + n + '\n'));
   ok(shown.every((v, i) => v > 0 && (i === 0 || v > shown[i - 1])), 'and each stage is shown in the order it started, the slow first one first', r.out);
-  ok(/8 beside others, up to 4 at a time/.test(r.out), 'the end says how many ran beside others', r.out);
+  ok(/9 beside others, up to 4 at a time/.test(r.out), 'the end says how many ran beside others (the eight and the canary)', r.out);
   const two = run(s, { args: ['--keep-going'], env: { FOXY_JOBS: '2' } });
   ok(two.code === 0 && two.most === 2, 'FOXY_JOBS=2: two at a time (' + two.most + ')', two.out);
 }
@@ -115,6 +120,22 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
     args: ['--keep-going'], headEdit: (h) => h.replace('SERIAL_STAGES="\n', 'SERIAL_STAGES="\nB\n'),
   });
   ok(lone.code === 0 && lone.most === 1, 'a stage named in SERIAL_STAGES runs alone (' + lone.most + ')', lone.out);
+}
+
+// 5. the canary: a canary that passes, no canary at all, or fewer stages started than the file names
+{
+  const s = [st('A', 50, 0), st('B', 50, 0)].join('\n');
+  for (const args of [[], ['--keep-going']]) {
+    const w = args.length ? 'keeping going' : 'by default';
+    const r = run(s, { args, canary: 'pass' });
+    ok(r.code === 2 && /RUNNER BROKEN: the canary stage passed/.test(r.out) && !/all checks pass/.test(r.out), w + ': a canary that passes is RUNNER BROKEN, exit 2', r.out);
+  }
+  const none = run(s, { headEdit: (h) => h.replace(/^check "runner canary.*$/m, ':') });
+  ok(none.code === 2 && /RUNNER BROKEN: the canary stage left no result/.test(none.out), 'a run with no canary is RUNNER BROKEN', none.out);
+  const fewer = run(s + '\nif false; then\n  check "never" 1 node tests/stage.js 1 0\nfi', { args: ['--keep-going'] });
+  ok(fewer.code === 2 && /fewer than the 4 this file names/.test(fewer.out), 'a run that starts fewer stages than its file names is RUNNER BROKEN', fewer.out);
+  const ok0 = run(s, { args: ['--keep-going'] });
+  ok(ok0.code === 0 && /the canary failed/.test(ok0.out), 'and a whole run with a failing canary passes', ok0.out);
 }
 
 // 6. a hung stage is a failure in the list; a stage that skipped part of itself is named; a skipped stage is PARTIAL

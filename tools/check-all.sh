@@ -31,6 +31,8 @@
 # Each step's exit status decides, not its last line. Piping a step through
 # `tail` used to hide it: a test that crashed printed a stack trace's last line
 # and this still ended "all checks pass".
+# this file, read again at the end to count its stages
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.." || exit 1
 
 # Card software 3.1 is the only one in the wild (the keeper, 2026-11-23): every card suite runs on a 3.1 card, the model's default for the run.
@@ -50,6 +52,10 @@ export FOXY_CARD_VERSION
 # not `node tests/...` (python, sh, tsc, the integration vectors' tool), or is named in
 # SERIAL_STAGES, waits for the stages running beside it and runs alone; the Swift and
 # simulator stages are last and alone. The skip and PARTIAL rules are the same in both modes.
+#
+# The runner canary: one stage (tests/canary-must-fail.js) fails by design. If it passes, or
+# the run collected fewer stage results than it started, or fewer stages than this file names,
+# the runner is broken and the run ends RUNNER BROKEN (exit 2), whatever the stages said.
 KEEP_GOING=""
 for arg in "$@"; do
   case "$arg" in
@@ -75,7 +81,9 @@ seq=0          # stages started
 executed=0     # stage results read back (a result is written only after the stage's command ended)
 pooled=0       # of them, run beside others
 pending=""     # "seq:pid" of the stages started beside others, in start order
+canary_seen="" # "failed" once the canary's result is read and it failed, "passed" if it passed
 failures=0
+CANARY=""
 nskip=0
 skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; nskip=$((nskip + 1)); }
 # the results folder goes when the run ends, however it ends
@@ -145,9 +153,19 @@ collect() {
   if [ -e "$r.code" ]; then ccode="$(cat "$r.code")"; else ccode="lost"; fi
   if [ -e "$r.out" ]; then cat "$r.out"; fi
   if [ "$ccode" != "lost" ]; then executed=$((executed + 1)); fi
-  if [ "$ccode" != "0" ]; then
+  if [ -e "$r.canary" ]; then
+    if [ "$ccode" = "0" ]; then
+      canary_seen="passed"
+      printf '\nRUNNER BROKEN: the canary stage passed; it fails by design, so this runner is not seeing failures\n'
+    elif [ "$ccode" = "lost" ]; then
+      printf '\nRUNNER BROKEN: the canary stage left no result\n'
+    else
+      canary_seen="failed"
+      printf '(the canary fails by design: this runner sees a failing stage)\n'
+    fi
+  elif [ "$ccode" != "0" ]; then
     if [ -z "$KEEP_GOING" ]; then
-      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid"
+      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary"
       exit 1
     fi
     failures=$((failures + 1))
@@ -158,7 +176,7 @@ collect() {
   elif [ -e "$r.noted" ]; then
     noted="${noted:+$noted, }$cname"
   fi
-  rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid"
+  rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary"
 }
 
 # a stage that may run beside others: `node tests/...`, alone or after `env NAME=value ...`, and not in SERIAL_STAGES
@@ -208,6 +226,7 @@ check() {
   RES="$RUN_DIR/$seq"
   if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf '\n== %s\nDRY: not run\n' "$1"; return 0; fi
   printf '%s\n' "$1" > "$RES.name"
+  if [ -n "$CANARY" ]; then : > "$RES.canary"; fi
   if [ -n "$KEEP_GOING" ] && poolable "$@"; then
     pool_reap
     while [ "$running" -ge "$JOBS" ]; do sleep 0.2; pool_reap; done
@@ -223,6 +242,10 @@ check() {
   collect "$seq"
 }
 
+# the runner canary first, so a runner that cannot see a failure is known before an hour of passes
+CANARY=1
+check "runner canary (fails by design)" 1 node tests/canary-must-fail.js
+CANARY=""
 # ---- the stages: tests/check-all-runner.js runs the runner above and the end below around stages of its own ----
 
 # the tests print the warnings they provoke on purpose to stderr; stdout and the
@@ -239,7 +262,7 @@ check "smoke"          3 python3 tools/smoke.py
 check "types"          1 node node_modules/typescript/bin/tsc -p tests/types --pretty false --listEmittedFiles
 check "app types"      1 node node_modules/typescript/bin/tsc -p tests/types/tsconfig.app.json --pretty false --listEmittedFiles
 check "type-check finds" 1 node tests/type-check-finds.js
-# this runner on stages of its own: stop at the first failure, keep going, four at a time (tests/check-all-runner.js)
+# this runner on stages of its own: stop at the first failure, keep going, four at a time, the canary (tests/check-all-runner.js)
 check "the runner itself" 1 node tests/check-all-runner.js
 check "wallet tests"   1 node tests/run.js
 check "other units"    1 node tests/units.js
@@ -538,9 +561,23 @@ fi
 # ---- the end of the run ----
 pool_drain
 if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then
+  # the runner's own checks: the canary failed, every stage started left a result, and no fewer stages started than this file names
+  named=$(grep -cE '^[[:space:]]*check "' "$SELF")
+  broken=""
+  case "$canary_seen" in
+    failed) ;;
+    passed) broken="the canary stage passed (it fails by design)" ;;
+    *) broken="the canary stage left no result" ;;
+  esac
+  if [ "$executed" -ne "$seq" ]; then broken="${broken:+$broken; }$seq stages started but $executed results were read"; fi
+  if [ $((seq + nskip)) -lt "$named" ]; then broken="${broken:+$broken; }$((seq + nskip)) stages started or skipped, fewer than the $named this file names"; fi
   printf '\nstages run: %s of %s started' "$executed" "$seq"
   if [ -n "$KEEP_GOING" ]; then printf ' (%s beside others, up to %s at a time)' "$pooled" "$JOBS"; fi
-  printf ', %s skipped\n' "$nskip"
+  printf ', %s skipped; the canary %s\n' "$nskip" "${canary_seen:-left no result}"
+  if [ -n "$broken" ]; then
+    printf '\nRUNNER BROKEN: %s\nnot a pass, whatever the stages said\n' "$broken"
+    exit 2
+  fi
 fi
 if [ -n "$noted" ]; then printf '\nstages that passed with a part skipped: %s\n' "$noted"; fi
 # keep-going: every failure, in one list
