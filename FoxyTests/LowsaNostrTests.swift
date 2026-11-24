@@ -518,4 +518,144 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertEqual(answer, true)
         XCTAssertEqual(heard.sorted(), [0, 1])
     }
+
+    // MARK: round 3 review (MEDIUM): a flood of large real wraps over slow relays
+
+    /// A real wrap (kind 1059, its id its own) to `to`, made at `at`, `size` bytes of content: one a stranger can post.
+    private func bigWrap(to: [UInt8], at: Int, size: Int, by key: [UInt8]) throws -> NostrEvent.Event {
+        try NostrEvent.signed(NostrEvent.Event(id: "", pubkey: NostrEvent.hex(try NostrCrypto.publicKey(of: key)), createdAt: at,
+                                               kind: 1059, tags: [["p", NostrEvent.hex(to)]],
+                                               content: String(repeating: "A", count: size), sig: ""), with: key)
+    }
+
+    /// The `until` of the last REQ `sub` sent on `socket`, or nil.
+    private func lastUntil(_ socket: StandIn, _ sub: String) -> Int? {
+        guard let text = socket.sent.last(where: { $0.hasPrefix("[\"REQ\"") && $0.contains(sub) }),
+              let parts = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [Any], parts.count >= 3,
+              let filter = parts[2] as? [String: Any] else { return nil }
+        return (filter["until"] as? NSNumber)?.intValue
+    }
+
+    /// A stranger posts large real wraps, newer than a payment, to the Ecash ID's key, and every relay sends them slower than
+    /// the overall clock lets a page take. Each relay is still let go mid-page, but the next time it is asked it is asked
+    /// `until` the oldest second it had read (`progress`), so listen by listen it moves back past the flood: the payment
+    /// under it is fetched within a few listens. Before, every listen began again at the newest wrap, and it never was.
+    func testAFloodOfLargeRealWrapsOnSlowRelaysStillReachesAnOlderPayment() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let t0 = 1_750_000_000
+        let payment = try NostrEvent.giftWrapped(payload: "{\"old\":1}", receiver: pub, now: t0)
+        let flood = try (0..<12).map { try bigWrap(to: pub, at: t0 + 1_000 + $0, size: 20_000, by: flooder) }
+        let held = (flood + [payment]).sorted { $0.createdAt > $1.createdAt }     // as a relay sends them: newest first
+        let progress = NostrInbox.Progress()
+        var got: [String] = []
+        var listens = 0
+        while got.isEmpty, listens < 12 {
+            listens += 1
+            let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [q], since: t0 - 200_000)], label: "test id inbox",
+                                                 pages: 2, onPayment: { got.append($0) }))
+            inbox.progress = progress
+            inbox.relayDeadline = 5
+            inbox.relayOverall = 0.4
+            inbox.overallBytesPerSecond = 1e12          // slow relays: under the floor rate, the clock does not grow
+            var made: [StandIn] = []
+            var cursor: [Int: Int] = [:]
+            inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+            var answer: Bool?
+            inbox.open { answer = $0 }
+            drain()
+            let sub = inbox.asks[0].subscription
+            for _ in 0..<60 where answer == nil {
+                let place = made.count - 1
+                if place >= 0 {
+                    let until = lastUntil(made[place], sub) ?? Int.max
+                    let left = held.filter { $0.createdAt <= until }
+                    let at = cursor[place, default: 0]
+                    if at < left.count {
+                        inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(left[at]))]", relay: place)
+                    } else {
+                        inbox.took("[\"EOSE\",\"\(sub)\"]", relay: place)
+                    }
+                    cursor[place] = at + 1
+                }
+                pause(0.1)
+            }
+            inbox.close()
+        }
+        XCTAssertEqual(got, ["{\"old\":1}"], "the payment under the flood was never fetched in \(listens) listens")
+        XCTAssertLessThanOrEqual(listens, 6)
+    }
+
+    /// The overall clock grows with the bytes of real wraps read (`overallBytesPerSecond`): a relay steadily sending large
+    /// real wraps past the plain clock is not let go, and ends its page.
+    func testARelaySteadilySendingRealWrapsIsNotCut() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [q], since: 1_700_000_000)], label: "test id inbox",
+                                             pages: 2, onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.progress = NostrInbox.Progress()
+        inbox.relayDeadline = 5
+        inbox.relayOverall = 0.4
+        inbox.overallBytesPerSecond = 20_000            // each 20 KB wrap buys a second
+        var made: [StandIn] = []
+        inbox.connect = { _, _ in let s = StandIn(); made.append(s); return s }
+        var answer: Bool?
+        inbox.open { answer = $0 }
+        drain()
+        let sub = inbox.asks[0].subscription
+        for k in 0..<15 {
+            inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(try bigWrap(to: pub, at: 1_750_000_000 - k, size: 20_000, by: flooder)))]", relay: 0)
+            pause(0.1)
+        }
+        inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0)
+        drain()
+        XCTAssertEqual(made.count, 1, "a relay steadily sending real wraps was cut by the plain clock")
+        XCTAssertEqual(answer, true)
+    }
+
+    /// How far a relay read is its own: a relay let go mid-page does not make the next relay skip anything (a hostile relay
+    /// cannot send old wraps to make an honest one skip newer ones), and the same relay asked again starts where it was.
+    func testProgressIsTheRelaysOwn() throws {
+        let q = try NostrCrypto.newKey()
+        let pub = try NostrCrypto.publicKey(of: q)
+        let flooder = try NostrCrypto.newKey()
+        let progress = NostrInbox.Progress()
+        var addresses: [URL] = []
+        func listen(_ feed: (NostrInbox, [StandIn]) throws -> Void) throws -> [StandIn] {
+            let inbox = try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [q], since: 1_700_000_000)], label: "test id inbox",
+                                                 pages: 2, onPayment: { _ in }))
+            defer { inbox.close() }
+            inbox.progress = progress
+            inbox.relayDeadline = 0.3
+            var made: [StandIn] = []
+            inbox.connect = { url, _ in addresses.append(url); let s = StandIn(); made.append(s); return s }
+            inbox.open { _ in }
+            drain()
+            try feed(inbox, made)
+            for _ in 0..<10 where made.count < 2 { pause(0.1) }
+            drain()
+            return made
+        }
+        var sub = ""
+        let first = try listen { inbox, _ in
+            sub = inbox.asks[0].subscription
+            inbox.took("[\"EVENT\",\"\(sub)\",\(NostrEvent.json(try bigWrap(to: pub, at: 1_700_000_500, size: 10, by: flooder)))]", relay: 0)
+        }
+        XCTAssertEqual(first.count, 2)
+        XCTAssertNil(lastUntil(first[1], sub), "another relay was asked past what the first one sent")
+        let cutAt = addresses[0]
+        // the same relay, asked again in a later listen, starts at the second it had read back to
+        var later: [StandIn] = []
+        var laterSub = ""
+        for _ in 0..<12 {
+            addresses = []
+            later = try listen { inbox, _ in laterSub = inbox.asks[0].subscription }
+            if addresses.first == cutAt { break }
+        }
+        XCTAssertEqual(addresses.first, cutAt, "the relay cut was never asked first again")
+        XCTAssertEqual(lastUntil(later[0], laterSub), 1_700_000_500)
+    }
 }
