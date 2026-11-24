@@ -1681,7 +1681,11 @@
    * pickup proof's m in the same tap, and the proof posted to box 0 a while later. Resolves { amount, unit, wrote, left, card }. */
   function cdPickup(link, opts) {
     var o = opts || {};
-    var key = o.card || (lastCardRead && lastCardRead.key) || '';
+    /* The card the money waits for, named by the caller, never the card last read: the write is held to it (`only`), so the PIN goes to
+     * no other card held up. Without it the PIN was sealed to whatever card was tapped: a rogue one learnt it and another real one
+     * counted a wrong try, before `wrong-card` was said (external audit 2026-11-23, B3-H5). */
+    var key = String(o.card || '');
+    if (!key) return Promise.reject(cardError('no-card', 'No card was named for this. Nothing was put on a card.'));
     var found = CARD_DELIVERY ? cdFound[key] : null;
     // (and what another phone dropped off for the card, `cdHandOffLook`)
     var handed = cdHandOffDrops(key);
@@ -1690,7 +1694,7 @@
     cardTapRows = drops.map(function (d) { var row = cdTapRow(Object.assign({ card: key }, d)); row._drop = Object.assign({ card: key }, d); return row; });
     var res = null;
     var t = cardTalk(link);
-    return FoxyWallet.cardWrite(link, { pin: o.pin }).then(function (r) {
+    return FoxyWallet.cardWrite(link, { pin: o.pin, only: key }).then(function (r) {
       res = r;
       if (r.card && r.card.key !== key) throw cardError('wrong-card', 'That is not the card the money is waiting for. Nothing was put on it.');
       /* What this tap finished, whole: its pieces are on the card now (some may have gone on in a tap pulled away before). The
