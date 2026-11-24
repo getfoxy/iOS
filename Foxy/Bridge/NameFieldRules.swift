@@ -100,6 +100,11 @@ enum NameFieldRules {
     }
 
     /// What the check runs in the page, for the rectangles asked for.
+    ///
+    /// Shown is read as the paste control's is (PasteAffordance.script, B3-H12): the opacity of the field and of every element
+    /// above it to the root, multiplied (a filter's opacity() too), is 0.5 or more, it is `visible`, nothing on the way clips or
+    /// masks it, and the field is what is on top at its middle and at four corners set in by a quarter of its shorter side. Its
+    /// own opacity was all that was read, so a field inside a wrapper at opacity 0 passed. Anything the check cannot read is a no.
     static func script(field: CGRect, box: CGRect) -> String {
         let x = Double(field.midX), y = Double(field.midY)
         return """
@@ -112,6 +117,34 @@ enum NameFieldRules {
           var r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
           var s = window.getComputedStyle(el);
           var p = ''; try { p = window.getComputedStyle(el, '::placeholder').color; } catch (e) {}
+          function seen(e) {
+            var o = 1;
+            for (var n = e; n; n = n.parentElement) {
+              var t = window.getComputedStyle(n);
+              if (!t || t.display === 'none') return false;
+              var a = Number(t.opacity);
+              if (!isFinite(a)) return false;
+              o *= a;
+              var re = /opacity\\(\\s*([\\d.]+)(%?)\\s*\\)/g, fl = String(t.filter || ''), m;
+              while ((m = re.exec(fl))) o *= m[2] ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+              if (t.clipPath && t.clipPath !== 'none') return false;
+              var k = t.webkitMaskImage || t.maskImage;
+              if (k && k !== 'none') return false;
+            }
+            return o >= 0.5 && window.getComputedStyle(e).visibility === 'visible';
+          }
+          function whole(e) {
+            var q = e.getBoundingClientRect(), d = Math.max(2, Math.min(q.width, q.height) * 0.25);
+            var pts = [[q.left + d, q.top + d], [q.left + q.width - d, q.top + d], [q.left + d, q.top + q.height - d],
+                       [q.left + q.width - d, q.top + q.height - d], [q.left + q.width / 2, q.top + q.height / 2]];
+            for (var i = 0; i < pts.length; i++) {
+              var h = document.elementFromPoint(pts[i][0], pts[i][1]);
+              if (!h || (h !== e && (!h.closest || h.closest('[\(mark)="\(registered)"]') !== e))) return false;
+            }
+            return true;
+          }
+          var visible = false;
+          try { visible = seen(el) && whole(el); } catch (e) { visible = false; }
           var bg = '', n = el;
           while (n && n.nodeType === 1) {
             var c = window.getComputedStyle(n).backgroundColor;
@@ -120,7 +153,8 @@ enum NameFieldRules {
           }
           return { found: true,
                    x: r.left, y: r.top, w: r.width, h: r.height, bx: b.left, by: b.top, bw: b.width, bh: b.height,
-                   type: String(el.type || ''), shown: s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.5,
+                   type: String(el.type || ''),
+                   shown: visible && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.5,
                    text: String(el.value || ''), placeholder: String(el.getAttribute('placeholder') || ''),
                    label: String(el.getAttribute('aria-label') || ''),
                    fontSize: s.fontSize, fontWeight: s.fontWeight, letterSpacing: s.letterSpacing,

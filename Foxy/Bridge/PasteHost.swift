@@ -173,19 +173,120 @@ enum PasteAffordance {
     static let slack: CGFloat = 2
 
     /// What the check runs in the page, for the rectangle asked for.
+    ///
+    /// Shown means a person can see it, not only that the element says so (B3-H12): its own opacity was all that was read, so a
+    /// paste button inside a wrapper at opacity 0, or one with clear text over a CONFIRM drawn under it, passed, and the control
+    /// laid over it turned a tap meant for CONFIRM into a clipboard read with no prompt. Now:
+    /// - the opacity of the button and of every element above it to the root, multiplied (a filter's opacity() too), is 0.5 or
+    ///   more, it is `visible`, and nothing on the way clips or masks it;
+    /// - the button is what is on top at the middle and at four corners set in by a quarter of its shorter side (a rounded
+    ///   corner is not a gap), so no other element covers part of it;
+    /// - every piece of its text that is drawn is drawn in a colour (and fill) at least half opaque, not the colour behind it,
+    ///   8 px or larger, itself seen as above, in the button's box, and not inside an SVG; and some text is drawn.
+    /// Any doubt, or anything the check cannot read, is a no.
     static func script(for rect: CGRect) -> String {
         let x = Double(rect.midX), y = Double(rect.midY)
         return """
         (function () {
+          var sel = '[\(mark)="\(registered)"]';
           var at = document.elementFromPoint(\(x), \(y));
-          var b = at && at.closest('[\(mark)="\(registered)"]');
+          var b = at && at.closest(sel);
           if (!b) return { found: false };
           var r = b.getBoundingClientRect();
-          var s = window.getComputedStyle(b);
           var shownWords = String(b.innerText || '').replace(/\\s+/g, ' ').trim().toUpperCase();
+          function style(n) { return window.getComputedStyle(n); }
+          function rgba(c) {
+            var m = /^rgba?\\(([^)]*)\\)$/.exec(String(c || '').trim());
+            if (!m) return null;
+            var p = m[1].replace(/[\\/,]/g, ' ').split(/\\s+/).filter(Boolean);
+            if (p.length !== 3 && p.length !== 4) return null;
+            var v = [];
+            for (var i = 0; i < p.length; i++) {
+              var f = parseFloat(p[i]);
+              v.push(/%$/.test(p[i]) ? (i === 3 ? f / 100 : f / 100 * 255) : f);
+            }
+            if (v.length === 3) v.push(1);
+            for (var j = 0; j < 4; j++) if (!isFinite(v[j])) return null;
+            return v;
+          }
+          function same(a, c) {
+            return Math.round(a[0]) === Math.round(c[0]) && Math.round(a[1]) === Math.round(c[1]) && Math.round(a[2]) === Math.round(c[2]);
+          }
+          function seen(el) {
+            var o = 1;
+            for (var n = el; n; n = n.parentElement) {
+              var s = style(n);
+              if (!s || s.display === 'none') return false;
+              var a = Number(s.opacity);
+              if (!isFinite(a)) return false;
+              o *= a;
+              var re = /opacity\\(\\s*([\\d.]+)(%?)\\s*\\)/g, fl = String(s.filter || ''), m;
+              while ((m = re.exec(fl))) o *= m[2] ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+              if (s.clipPath && s.clipPath !== 'none') return false;
+              var k = s.webkitMaskImage || s.maskImage;
+              if (k && k !== 'none') return false;
+            }
+            return o >= 0.5 && style(el).visibility === 'visible';
+          }
+          function whole(el) {
+            var q = el.getBoundingClientRect(), d = Math.max(2, Math.min(q.width, q.height) * 0.25);
+            var pts = [[q.left + d, q.top + d], [q.left + q.width - d, q.top + d], [q.left + d, q.top + q.height - d],
+                       [q.left + q.width - d, q.top + q.height - d], [q.left + q.width / 2, q.top + q.height / 2]];
+            for (var i = 0; i < pts.length; i++) {
+              var h = document.elementFromPoint(pts[i][0], pts[i][1]);
+              if (!h || (h !== el && (!h.closest || h.closest(sel) !== el))) return false;
+            }
+            return true;
+          }
+          function behindIs(el, ink) {
+            for (var n = el; n; n = n.parentElement) {
+              var s = style(n), img = String(s.backgroundImage || 'none');
+              if (img !== 'none') {
+                if (/url\\(/.test(img)) return false;
+                var cs = img.match(/rgba?\\([^)]*\\)/g) || [], opaque = 0;
+                if (!cs.length) return false;
+                for (var i = 0; i < cs.length; i++) {
+                  var c = rgba(cs[i]);
+                  if (!c) return false;
+                  if (c[3] > 0) { if (!same(c, ink)) return false; opaque++; }
+                }
+                if (opaque) return true;
+              }
+              var bg = rgba(s.backgroundColor);
+              if (bg && bg[3] > 0) return same(bg, ink);
+            }
+            return false;
+          }
+          function inked(el, box) {
+            var w = document.createTreeWalker(el, 4), t, any = false;
+            while ((t = w.nextNode())) {
+              if (!/\\S/.test(t.nodeValue || '')) continue;
+              var on = t.parentElement;
+              if (!on) return false;
+              var rg = document.createRange();
+              rg.selectNodeContents(t);
+              var q = rg.getBoundingClientRect();
+              if (!q || (q.width === 0 && q.height === 0)) continue;
+              if (on.closest('svg')) return false;
+              var s = style(on), ink = rgba(s.color), fill = rgba(s.webkitTextFillColor || s.color);
+              if (!ink || !fill || ink[3] < 0.5 || fill[3] < 0.5) return false;
+              if (!(parseFloat(s.fontSize) >= 8)) return false;
+              if (!seen(on) || behindIs(on, fill)) return false;
+              var cx = q.left + q.width / 2, cy = q.top + q.height / 2;
+              if (cx < box.left || cx > box.left + box.width || cy < box.top || cy > box.top + box.height) return false;
+              any = true;
+            }
+            return any;
+          }
+          var shown = false, why = '';
+          try {
+            if (!seen(b)) why = 'faded';
+            else if (!whole(b)) why = 'covered';
+            else if (!inked(b, r)) why = 'no ink';
+            else shown = true;
+          } catch (e) { why = 'unread'; }
           return { found: true, x: r.left, y: r.top, w: r.width, h: r.height,
-                   word: shownWords === '\(word)',
-                   shown: s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.5 };
+                   word: shownWords === '\(word)', shown: shown, why: why };
         })()
         """
     }

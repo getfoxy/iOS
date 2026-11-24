@@ -236,7 +236,7 @@ final class PasteAffordanceTests: XCTestCase {
         super.tearDown()
     }
 
-    private func loaded() throws -> WKWebView {
+    private func loaded(_ html: String? = nil, readyWhen: String = "send") throws -> WKWebView {
         let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let web = WKWebView(frame: frame)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -245,11 +245,11 @@ final class PasteAffordanceTests: XCTestCase {
         window.addSubview(web)
         window.isHidden = false
         self.window = window
-        web.loadHTMLString(page, baseURL: nil)
+        web.loadHTMLString(html ?? page, baseURL: nil)
         let ready = expectation(description: "the page is up")
         func poll() {
             // this page's, not the blank one that is up before it
-            web.evaluateJavaScript("document.readyState === 'complete' && !!document.getElementById('send')") { state, _ in
+            web.evaluateJavaScript("document.readyState === 'complete' && !!document.getElementById('\(readyWhen)')") { state, _ in
                 if (state as? Bool) == true { ready.fulfill() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll) }
             }
         }
@@ -288,6 +288,37 @@ final class PasteAffordanceTests: XCTestCase {
         XCTAssertEqual(faint?["shown"] as? Bool, false)
         XCTAssertFalse(check(CGRect(x: 20, y: 500, width: 300, height: 140), in: web), "a rectangle bigger than the button")
         XCTAssertFalse(check(CGRect(x: 20, y: 300, width: 300, height: 60), in: web), "nothing there at all")
+    }
+
+    /// B3-H12 (external audit 2026-11-23): only the button's own opacity was read, so a paste button a person cannot see, laid
+    /// over a CONFIRM drawn under it, took the control, and a tap on CONFIRM read the clipboard with no prompt. The page here
+    /// hides two that way; the app's own buttons, drawn as build/markup.html draws them, are still taken.
+    private let hiding = """
+    <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>body{margin:0;background:#111214;font-family:sans-serif}
+    .b{position:absolute;left:20px;width:300px;height:60px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}
+    .confirm{background:#FFF204;color:#0B0B0B}</style></head><body>
+    <div class="b confirm" style="top:300px">CONFIRM</div>
+    <div style="opacity:0"><div class="b" data-foxy-paste="1" style="top:300px;color:#fff">PASTE</div></div>
+    <div class="b confirm" style="top:400px">CONFIRM</div>
+    <div class="b" data-foxy-paste="1" style="top:400px;color:transparent">PASTE</div>
+    <div class="b" data-foxy-paste="1" style="top:500px;color:#fff;-webkit-text-fill-color:transparent">PASTE</div>
+    <div class="b" data-foxy-paste="1" style="top:600px;height:56px;border-radius:28px;background:#161616;border:1.5px solid rgba(255,255,255,.18);box-sizing:border-box;color:#fff;font-size:18px">PASTE</div>
+    <div id="sendpaste" class="b" data-foxy-paste="1" style="top:700px;height:54px;border-radius:24px;overflow:hidden;justify-content:flex-start;gap:16px;padding:0 22px;box-sizing:border-box;background:linear-gradient(165deg,#FFF76E 0%,#FFF204 100%)">
+      <div style="position:absolute;right:-14px;bottom:-22px;pointer-events:none;opacity:.16;width:118px;height:118px"></div>
+      <div style="flex:none;width:44px;height:44px;border-radius:50%;background:linear-gradient(160deg,#1C1C1E,#050505)"></div>
+      <div style="position:relative;font-size:22px;font-weight:800;color:#fff">PASTE</div>
+    </div>
+    </body></html>
+    """
+
+    func testAPasteButtonNobodyCanSeeIsRefused() throws {
+        let web = try loaded(hiding, readyWhen: "sendpaste")
+        XCTAssertFalse(check(CGRect(x: 20, y: 300, width: 300, height: 60), in: web), "inside a wrapper at opacity 0, over CONFIRM")
+        XCTAssertFalse(check(CGRect(x: 20, y: 400, width: 300, height: 60), in: web), "clear text over a visible CONFIRM")
+        XCTAssertFalse(check(CGRect(x: 20, y: 500, width: 300, height: 60), in: web), "clear by its fill colour")
+        XCTAssertTrue(check(CGRect(x: 20, y: 600, width: 300, height: 56), in: web), "the bank account screen's PASTE")
+        XCTAssertTrue(check(CGRect(x: 20, y: 700, width: 300, height: 54), in: web), "the send screen's PASTE")
     }
 
     func testAnAnswerIsReadStrictly() {
