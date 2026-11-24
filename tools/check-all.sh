@@ -153,7 +153,8 @@ run_stage() {
   fi
   if [ "$code" -ne 0 ]; then
     { grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -20; tail -3 "$log"; printf '\n%s FAILED (exit %s)\n' "$name" "$code"; } >> "$RES.out"
-    grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -5 > "$RES.why"
+    # (indented too: a stage that runs suites, the card parts, says each failed suite's own FAIL lines under its name)
+    grep -E "^[[:space:]]*(FAIL|THREW|WATCHDOG)|Error" "$log" | head -8 > "$RES.why"
     if [ ! -s "$RES.why" ]; then tail -3 "$log" > "$RES.why"; fi
   else
     tail -"$lines" "$log" >> "$RES.out"

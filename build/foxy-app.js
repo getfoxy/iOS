@@ -30185,6 +30185,8 @@ class Component extends DCLogic {
                  };
                  /* (a card of software 1.23 that holds both: the currency its holder chose for this payment, `fcPayChoose`; the card it
                   * was chosen for alone, and for a few minutes) */
+                 // a PIN goes to the card that asked for it (`_fcPinCard`), or the one these terms are for; the wallet refuses a PIN for no card
+                 const pinCard = pin ? (this._fcPinCard || (terms && terms.key) || '') : '';
                  const from = (this._fcFrom && Date.now() - this._fcFrom.at < 180000) ? this._fcFrom : null;
                  /* (this receive's unit, picked by the person for it, 12-receive.js `recvPicked`: what is paid in it stays in it, and a
                   * payment kept offline is not swapped into the unit the phone holds) */
@@ -30198,8 +30200,6 @@ class Component extends DCLogic {
                   * owner's next read) */
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
-                 // a PIN goes to the card that asked for it (`_fcPinCard`), or the one these terms are for; the wallet refuses a PIN for no card
-                 const pinCard = pin ? (this._fcPinCard || (terms && terms.key) || '') : '';
                  return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       pinCard ? { only: pinCard } : {},
                                                       picked ? { kept: true } : {},
@@ -30362,9 +30362,9 @@ class Component extends DCLogic {
          * always asks): the sheet ended saying so, nothing was signed or taken, and the pad comes up. */
         /* (1.25: the no-PIN total for these 24 hours is used up, 6A9E, `limitReached`: said first, LIMIT REACHED. ENTER PIN., and the same
          * payment is then signed with the PIN, `fcLimitReached`) */
+        // the PIN typed next is for this card and no other (the wallet's `pinCard` on the refusal; `only` on the tap that sends it)
+        if (e && e.card === 'pin-needed' && !pin) this._fcPinCard = e.pinCard || null;
         if (e && e.card === 'pin-needed' && !pin) {
-          // the PIN typed next is for this card and no other (the wallet's `pinCard` on the refusal; `only` on the tap that sends it)
-          this._fcPinCard = (e && e.pinCard) || null;
           // (with no route, change the card will make itself: said on the pad before the PIN, `offlineChange`)
           this._fcPayNote = (e && e.offlineChange) || null;
           const ask = () => this.fcPayAsk(sats, offline, resuming, share, send, usd, terms, e.cardUnit);
@@ -31413,7 +31413,10 @@ class Component extends DCLogic {
      * card (`only`), fixed now, as the pad opens, so the PIN never goes to another card held up, nor to a fake one that would learn it
      * (review of the post-fix follow-ups, 2026-11-23, 2). A card already named (`opt.only`) is kept. */
     const mine = !!(fc0 && fc0.key && forThis.length && forThis.every((r) => r.card === fc0.key));
-    const held = (!opt.only && mine) ? Object.assign({}, opt, { only: fc0.key }) : opt;
+    /* (and where the money waiting is all one card's, from any screen, YOUR CARD HAS MONEY WAITING's TAP CARD: that card; the wallet refuses
+     * a PIN that names no card, so money waiting for two cards is put on from each card's own screen) */
+    const one = forThis.length && forThis.every((r) => r.card && r.card === forThis[0].card) ? forThis[0].card : '';
+    const held = opt.only ? opt : mine ? Object.assign({}, opt, { only: fc0.key }) : one ? Object.assign({}, opt, { only: one }) : opt;
     this.fcAskPin({
       title: 'CARD PIN',
       subtitle: owed > 0 ? 'To put ' + this.fcBoth(owed, sum.unit) + ' on the card.' : 'To write to the card.',

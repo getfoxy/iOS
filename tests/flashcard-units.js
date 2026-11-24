@@ -610,7 +610,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const holder = appOn(H, { screen: 'flashcard', stack: ['home'] });
       holder.price = PRICE;
       card.tap();
-      holder.fcSwapOn(sw2.to.amount, 'sat', '1234', sw2, { amount: back, unit: 'usd' });
+      // (the card SWAP was begun on, as the app passes it, `sc.key`: the wallet refuses a PIN that names no card)
+      holder.fcSwapOn(sw2.to.amount, 'sat', '1234', sw2, { amount: back, unit: 'usd' }, card.key);
       await until('the second tap', () => !(holder._fcTaps > 0) && holder.state.screen === 'swapDone');
       card.tap();
       const seen = await H.W.cardLook(card, { mine: true, price: PRICE });
