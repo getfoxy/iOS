@@ -1452,6 +1452,8 @@ function p256Verify(pubHex, message, sig) {
  * tests/fixtures/card-gate-flows.json): the model is checked against the real rule, and the rule against the page's real bytes. */
 // the most pegs the phone keeps (CardOwner.mostPegs), the most card keys kept as set up (mostSetUp), and the rates a yes may name
 const MOST_PEGS = 512, MOST_SETUP = 512, RATE_LOWEST = 100, RATE_HIGHEST = 20000;
+// the largest figure the keeper can set (CardOwner.mostFigure, the keypad's nine digits)
+const MOST_FIGURE = 999999999;
 function cardGate() {
   const hex = (b) => Buffer.from(b).toString('hex');
   const bytes = (h) => [...Buffer.from(String(h || ''), 'hex')];
@@ -1522,7 +1524,8 @@ function cardGate() {
     g.setUp.push(key);
     return true;
   };
-  const seedsAgreed = (key, said, signed) => said > 0 && !signed && !(agreedOf(key) > 0) && g.pegs.length < MOST_PEGS;
+  // (only a rate the keeper could agree to here, RATE_LOWEST to RATE_HIGHEST: external audit 2026-11-23, B3-H7)
+  const seedsAgreed = (key, said, signed) => said >= RATE_LOWEST && said <= RATE_HIGHEST && !signed && !(agreedOf(key) > 0) && g.pegs.length < MOST_PEGS;
   const adopt = (key) => { if (key && seedsAgreed(key, g.seen.said, g.seen.rateSigned)) keepPeg(key, {}, g.seen.said); };
   /* the figures a card said to its owner's grant, kept as the keeper's where none are kept for them: a card that said it has an owner,
    * no lift kept for it, nothing signed in the tap, and room in the pegs (CardOwner.figuresAdopted, AND-H10) */
@@ -1533,7 +1536,8 @@ function cardGate() {
     if (!peg && g.pegs.length >= MOST_PEGS) return;
     const have = Object.assign({}, (peg && peg.held) || {}, (peg && peg.figures) || {});
     const missing = {};
-    Object.keys(l).forEach((f) => { if (have[f] === undefined) missing[f] = l[f]; });
+    // (a figure off, 0, or past the largest the keeper can set is not taken as the keeper's: CardOwner.figuresAdopted)
+    Object.keys(l).forEach((f) => { if (have[f] === undefined && l[f] !== 0 && l[f] <= MOST_FIGURE) missing[f] = l[f]; });
     if (!Object.keys(missing).length) return;
     keepPeg(key, {});
     const kept = g.pegs.find((x) => x.card === key);
@@ -1673,7 +1677,10 @@ function cardGate() {
       if (c[2] === 0) {
         const key = g.seen.key, v = g.seen.heldPegs;
         const proved = g.seen.proved || (key && g.provedAt[key] > 0 && Date.now() - g.provedAt[key] < 30 * 60 * 1000);
-        if (key && v && proved && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === key)
+        // (only numbers the keeper can set here: each figure 0 to MOST_FIGURE, a rate 0 or RATE_LOWEST to RATE_HIGHEST, CardOwner.numbersSettable, B3-H7)
+        const settable = Object.values(figuresOf(v || [])).every((n) => n <= MOST_FIGURE)
+          && (rateOf(v || []) === null || rateOf(v || []) === 0 || (rateOf(v || []) >= RATE_LOWEST && rateOf(v || []) <= RATE_HIGHEST));
+        if (key && v && proved && settable && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === key)
           && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(key, figuresOf(v), rateOf(v) || 0);
         g.seen.unowned = false; g.seen.heldPegs = null;
       }

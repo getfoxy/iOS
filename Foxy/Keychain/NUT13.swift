@@ -1115,9 +1115,20 @@ enum CardOwner {
     /// numbers held at this tap's set-up (`heldPegs`, `pegsAtSetUp` when SET_LIMIT_PIN answered), only for a card that proved its key
     /// (`proved`: in this tap, or by AUTH earlier in this run of the app within `provedKeep`, which is what lets the page skip asking
     /// again at the set-up), and never over a peg kept for its key since (red team 2026-11-23 H3).
+    /// Numbers outside what the keeper can set here (`numbersSettable`) peg nothing (external audit 2026-11-23, B3-H7).
     static func pegsAtClaim(seen: Seen, pegs: [Peg], proved: Bool) -> [UInt8]? {
-        guard let held = seen.heldPegs, let key = seen.key, proved, seen.unowned, !seen.setUpBefore else { return nil }
+        guard let held = seen.heldPegs, let key = seen.key, proved, seen.unowned, !seen.setUpBefore, numbersSettable(held) else { return nil }
         return pegs.contains(where: { $0.card == key }) ? nil : held
+    }
+
+    /// Whether a limit's numbers are ones the keeper can set on this phone: each figure 0 (off) or 1...`mostFigure` (the keypad's nine
+    /// digits), and the rate, where the value carries one, 0 (none) or `rateLowest...rateHighest` (the prices the page's price check
+    /// takes). A set-up's numbers come from the phone's own command, so only a script in the page writes others; they are never kept
+    /// as the keeper's (external audit 2026-11-23, B3-H7).
+    static func numbersSettable(_ value: [UInt8]) -> Bool {
+        guard figures(value).values.allSatisfy({ $0 <= mostFigure }) else { return false }
+        guard let rate = rateOf(value) else { return true }
+        return rate == 0 || (rateLowest...rateHighest).contains(rate)
     }
 
     /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only
@@ -1225,7 +1236,8 @@ enum CardOwner {
     /// Either order of the tap's reads takes it: the bridge asks at GET_INFO with the key known, and at GET_KEY with the rate said. Not
     /// once a rate was signed in the tap (`rateSigned`): a rate signed never counts as agreed.
     static func seedsAgreed(card: [UInt8], seen: Seen, pegs: [Peg]) -> Bool {
-        guard let said = seen.said, said > 0, !seen.rateSigned else { return false }
+        // a rate no keeper could agree to here (`rateLowest...rateHighest`) is not taken as agreed (external audit 2026-11-23, B3-H7)
+        guard let said = seen.said, (rateLowest...rateHighest).contains(said), !seen.rateSigned else { return false }
         return agreedRate(card, pegs: pegs) == 0 && pegs.count < mostPegs
     }
 

@@ -316,6 +316,18 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(unproved.agreedOf(real.key) === 0 && !unproved.pegs.length, 'H  H3: a device that cannot prove the key pegs nothing at its claim', JSON.stringify(unproved.pegs));
     setUp(g, real, true);
     ok(g.agreedOf(real.key) === 1000, 'H  the set-up\u2019s SET_LIMIT_PIN pegs its rate at the claim of a card that proved its key: 1,000');
+    /* B3-H7 (external audit 2026-11-23): only numbers the keeper can set here are pegged at the claim, each figure 0 to 999,999,999 and
+     * the rate 100 to 20,000 sats a dollar; and a rate said at an owner's read outside them is not taken as agreed */
+    [[limit(0, 1e9, 200, 1000), 'a figure past the keypad\u2019s nine digits'], [limit(0, 500, 0xffffffff, 1000), '0xFFFFFFFF without a PIN'],
+     [limit(0, 500, 200, 99), 'a rate under 100'], [limit(0, 500, 200, 20001), 'a rate over 20,000']].forEach(([v, why]) => {
+      const b = cardGate();
+      b.begin(); b.saw('b0100000', real.key + '9000'); b.saw(real.apdu, real.answer); b.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      b.saw(pinSet(v + '01'), '9000'); b.saw('b0430000', '9000'); b.end();
+      ok(!b.pegs.length, 'H  B3-H7: ' + why + ' pegs nothing at the claim', JSON.stringify(b.pegs));
+    });
+    ok(cardGate().seedsAgreed('02' + '44'.repeat(32), 99) === false && cardGate().seedsAgreed('02' + '44'.repeat(32), 20001) === false
+       && cardGate().seedsAgreed('02' + '44'.repeat(32), 100) === true && cardGate().seedsAgreed('02' + '44'.repeat(32), 20000) === true,
+       'H  B3-H7: a rate said outside 100 to 20,000 is not taken as agreed');
     g.pegs.forEach((p) => { if (p.card === real.key) p.card = KEY; });
     g.setUp.push(KEY);
     // a device giving the card's key and answering 9000 to a SET_LIMIT_PIN, then to a RESET_CARD nobody signed

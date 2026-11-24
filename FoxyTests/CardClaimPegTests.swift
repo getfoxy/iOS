@@ -82,6 +82,51 @@ final class CardClaimPegTests: XCTestCase {
         XCTAssertNil(CardOwner.pegsAtClaim(seen: after, pegs: [], proved: true))
     }
 
+    /// B3-H7 (external audit 2026-11-23): the numbers pegged at a claim are ones the keeper could have set here. Each figure 0 (off)
+    /// or 1...mostFigure, and the rate, where the value carries one, 0 (none) or rateLowest...rateHighest; anything else pegs nothing.
+    func testB3H7_aClaimPegsOnlyNumbersTheKeeperCouldHaveSet() throws {
+        let key = try cardKey()
+        var seen = setUpSeen(key)
+        seen.proved = true
+        func held(_ d: UInt32, _ t: UInt32, _ n: UInt32, _ r: UInt32) -> [UInt8] {
+            var v: [UInt8] = u32(d)
+            v += u32(t); v += u32(n); v.append(7); v += u32(r); v.append(1)
+            return v
+        }
+        for (value, ok, why) in [
+            (held(0, 20_000, 5_000, 1_000), true, "the keeper's own numbers"),
+            (held(CardOwner.mostFigure, 1, 0, CardOwner.rateLowest), true, "the largest figure and the lowest rate"),
+            (held(0, 0, 0, CardOwner.rateHighest), true, "every figure off, the highest rate"),
+            (held(0, 20_000, 5_000, 0), true, "no rate"),
+            (held(0, CardOwner.mostFigure + 1, 5_000, 1_000), false, "a figure past the largest the keypad sets"),
+            (held(0x7FFF_FFFF, 20_000, 5_000, 1_000), false, "no limit in all but name"),
+            (held(0, 20_000, 0xFFFF_FFFF, 1_000), false, "0xFFFFFFFF without a PIN"),
+            (held(0, 20_000, 5_000, CardOwner.rateLowest - 1), false, "a rate under the lowest"),
+            (held(0, 20_000, 5_000, CardOwner.rateHighest + 1), false, "a rate over the highest"),
+            (held(0, 20_000, 5_000, 1), false, "a rate of 1"),
+        ] {
+            seen.heldPegs = value
+            XCTAssertEqual(CardOwner.pegsAtClaim(seen: seen, pegs: [], proved: true) != nil, ok, why)
+        }
+        // figures alone (12 bytes, no rate): bounded the same
+        seen.heldPegs = u32(0) + u32(CardOwner.mostFigure + 1) + u32(0)
+        XCTAssertNil(CardOwner.pegsAtClaim(seen: seen, pegs: [], proved: true), "twelve bytes, a figure past the largest")
+        seen.heldPegs = u32(0) + u32(CardOwner.mostFigure) + u32(0)
+        XCTAssertNotNil(CardOwner.pegsAtClaim(seen: seen, pegs: [], proved: true))
+    }
+
+    /// B3-H7: a rate a card says at its first owner's read is taken as the one agreed only where it is one the keeper could agree to.
+    func testB3H7_aRateSaidOutOfBoundsIsNotAdopted() {
+        let key: [UInt8] = [0x02] + [UInt8](repeating: 0x5C, count: 32)
+        var s = CardOwner.Seen()
+        s.key = key; s.owned = true; s.granted = true
+        for (rate, ok) in [(1_000, true), (CardOwner.rateLowest, true), (CardOwner.rateHighest, true),
+                           (CardOwner.rateLowest - 1, false), (CardOwner.rateHighest + 1, false), (1, false), (0xFFFF_FFFF, false)] as [(UInt32, Bool)] {
+            s.said = rate
+            XCTAssertEqual(CardOwner.seedsAgreed(card: key, seen: s, pegs: []), ok, "rate \(rate)")
+        }
+    }
+
     /// The bridge holds the 0x33 figures and pegs them only at the claim, and checks AUTH itself.
     func testTheBridgePegsAtTheClaimNotAtTheSetLimitPin() throws {
         let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)
