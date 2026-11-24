@@ -894,6 +894,9 @@
       onGone: () => { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, false); this.fcNameAgainSoon(); },
       /* Refused (a screen of the phone's up, Foxy away, the page's answer after a stop): the page's own field in reach and focused the
        * first time, and the phone asked again in a moment, so the keyboard comes back on this screen once it may (review 2026-11-23). */
+      /* Foxy in front again after a refusal for not being so (the card's sheet, Face ID, Control Center held longer than the
+       * tries last): fresh tries, and asked now (REVIEW-b4-paste F3) */
+      onAgain: () => { this._fnTries = 0; this._fnKey = ''; clearTimeout(this._fnWait); this.syncNameField(); },
       onRefused: (why) => {
         console.warn('[foxy] name card: the phone kept its own field off (' + why + '); asked again in a moment');
         this._fnOn = false;

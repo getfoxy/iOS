@@ -209,6 +209,31 @@ function app(ctx) {
     ok(asked.length === n0 + 1 && asked.slice(-1)[0].action === 'nameFieldStart', 'and it is laid once it has landed');
     a.fcNameLeave();
     a.syncNameField();
+    await tick(40);
+
+    /* REVIEW-b4-paste F3: refused while Foxy is not in front (the card's sheet, Face ID) for longer than the page's tries
+     * last, the screen kept the page's own field and no keyboard. The phone says when Foxy is in front again, and the page
+     * asks afresh, its tries counted from none. */
+    answer = 'Foxy is not in front.';
+    a.FC_NAME_AGAIN_MS = 5;
+    a.fcNameOpen('su', 'k6', () => {});
+    a.syncNameField();
+    await tick(a.FC_NAME_TRIES * 25 + 200);
+    const spent = asked.filter((x) => x.action === 'nameFieldStart').length;
+    await tick(100);
+    ok(a._fnTries >= a.FC_NAME_TRIES && asked.filter((x) => x.action === 'nameFieldStart').length === spent && !a._fnOn,
+       '(refused while not in front until the page’s tries are spent)', String(a._fnTries));
+    answer = 'ok';
+    W._nameAgain();
+    await tick(40);
+    ok(asked.slice(-1)[0].action === 'nameFieldStart' && a._fnOn && a._fnTries === 0,
+       'F3: Foxy in front again, the phone says so and the page asks afresh, its tries counted from none', String(a._fnTries));
+    a.fcNameLeave();
+    a.syncNameField();
+    await tick(40);
+    W._nameAgain();
+    await tick(40);
+    ok(asked.slice(-1)[0].action === 'nameFieldStop', 'F3: after a stop, Foxy coming back to the front asks for nothing');
     box.remove();
   }
 

@@ -56,13 +56,15 @@ const SEND_SIGS = {
                  'feeQuoteIn(unit, q) {', 'feeWaits(unit) {', 'feeQuotesLeft() {', 'feeQuotesAgain() {', 'syncSend() {',
                  'notOnlineCard() {', 'toConfirm() {', 'toAmount() {', 'startSend() {', 'showPayPending() {', 'checkSendPrice() {', 'startSendNow(to, o) {'],
   '12-receive.js': ['acceptTarget(text) {', 'offlineInvoiceCard() {'],
-  '15-paid-wake-keyboard.js': ['syncPreview() {', 'pasteUncovered(el, box) {'],
+  '15-paid-wake-keyboard.js': ['syncPreview() {', 'pasteUncovered(el, box) {', 'pasteRefused(why) {', 'pasteAskAgain(ms) {'],
   '21-render-values.js': ['renderContext() {'],
   '24-render-receive-and-send.js': ['renderSend(c) {'],
   // the new confirmations' figures and PAYING FROM (the keeper's 1l, 2026-11-06)
   '25-render-confirm-and-blocked.js': ['cfPayLook(spec, o) {'],
 };
 const SEND_PARTS = Object.keys(SEND_SIGS).map((f) => SEND_SIGS[f].map((sig) => liftFrom(read([f]), sig)).join('\n')).join('\n')
+  // and the paste control's asks again after a refusal (PASTE_TRIES, PASTE_AGAIN_MS), fields of the class
+  + '\n' + (read(['15-paid-wake-keyboard.js']).match(/\n  PASTE_[A-Z_]+ = [^;]+;/g) || []).join('')
   // the phone's own on-chain screens, which a card in card mode pays a bitcoin address through
   + '\n' + read(['26b-onchain.js']);
 const MONEY_PARTS = liftFrom(read(['03-send.js']), 'money(sats, fiatCents) {');

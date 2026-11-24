@@ -13478,6 +13478,30 @@ class Component extends DCLogic {
     });
   }
 
+  /* The phone would not lay Apple's paste control here (REVIEW-b4-paste F1): Foxy not in front (Face ID's answer can come
+   * back before Foxy is active again), or the button not yet seen whole as a fade lands. Without this the page kept its note
+   * that the control was on, and asked again only when the button moved: no one-tap paste for the rest of the visit. Now it
+   * forgets the control and asks again a few times a place; the phone also says when Foxy is in front again (`onAgain`),
+   * and the count starts over. */
+  pasteRefused(why) {
+    console.warn('[foxy] paste: the phone kept its paste control off (' + why + ')');
+    this._pasteOn = false;
+    this._pasteKey = '';
+    /* tries spent: this place is not asked for again by renders (each ask is a full check of the page by the phone), only
+     * once the button moves or Foxy is back in front (REVIEW-b4-paste R2-1) */
+    if ((this._pasteTries || 0) >= this.PASTE_TRIES) { this._pasteGaveUp = this._pasteTriedKey || ''; return; }
+    this._pasteTries = (this._pasteTries || 0) + 1;
+    this.pasteAskAgain(this.PASTE_AGAIN_MS);
+  }
+  pasteAskAgain(ms) {
+    clearTimeout(this._pasteWait);
+    // asked afresh, measured where the button is then
+    this._pasteKey = '';
+    this._pasteWait = setTimeout(() => this.syncPreview(), ms);
+  }
+  PASTE_TRIES = 5;
+  PASTE_AGAIN_MS = 300;
+
   syncPreview() {
     /* NAME CARD's field, the phone's own laid over the page's (26j-card-wheel.js `syncNameField`): asked with the camera and the paste
      * control, by everything that draws over the page or takes something off it (the lock, a card, a stage, the gate). */
@@ -13572,10 +13596,15 @@ class Component extends DCLogic {
       pasteEl = null;
     }
     const pasteKey = pasteEl ? sc + ':' + Math.round(box.top) + ':' + Math.round(box.left) : '';
-    if (pasteEl && (!this._pasteOn || this._pasteKey !== pasteKey)) {
+    // a new place, a new screen: the asks again after a refusal start over
+    if (pasteKey && pasteKey !== this._pasteTriedKey) { this._pasteTriedKey = pasteKey; this._pasteTries = 0; this._pasteGaveUp = ''; }
+    if (pasteEl && (!this._pasteOn || this._pasteKey !== pasteKey) && !(pasteKey && pasteKey === this._pasteGaveUp)) {
       if (this._pasteOn) W.stopPasteButton();
       this._pasteKey = pasteKey;
-      this._pasteOn = W.startPasteButton(pasteEl, text => (this.state.screen === 'bankAsk' ? this.bankPasted(text) : this.acceptTarget(text)));
+      this._pasteOn = W.startPasteButton(pasteEl, text => (this.state.screen === 'bankAsk' ? this.bankPasted(text) : this.acceptTarget(text)), {
+        onRefused: (why) => this.pasteRefused(why),
+        onAgain: () => { this._pasteTries = 0; this._pasteGaveUp = ''; this.pasteAskAgain(0); },
+      });
     }
     if (!wants) return;
 
@@ -39804,6 +39833,9 @@ class Component extends DCLogic {
       onGone: () => { this._fnOn = false; this._fnKey = ''; this._fnNative = false; this.fcNamePageField(el, false); this.fcNameAgainSoon(); },
       /* Refused (a screen of the phone's up, Foxy away, the page's answer after a stop): the page's own field in reach and focused the
        * first time, and the phone asked again in a moment, so the keyboard comes back on this screen once it may (review 2026-11-23). */
+      /* Foxy in front again after a refusal for not being so (the card's sheet, Face ID, Control Center held longer than the
+       * tries last): fresh tries, and asked now (REVIEW-b4-paste F3) */
+      onAgain: () => { this._fnTries = 0; this._fnKey = ''; clearTimeout(this._fnWait); this.syncNameField(); },
       onRefused: (why) => {
         console.warn('[foxy] name card: the phone kept its own field off (' + why + '); asked again in a moment');
         this._fnOn = false;

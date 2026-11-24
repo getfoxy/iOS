@@ -124,8 +124,21 @@ final class NameFieldHost: UIView, UITextFieldDelegate {
     }
 
     func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        /* A word still being made with the keyboard's marked text (Japanese, Chinese, Korean) is made now and sent: `changed`
+         * waits for it, so RETURN before it was made sent a name missing its last characters (external audit 2026-11-23). */
+        if field.markedTextRange != nil {
+            field.unmarkText()
+            changed()
+        }
         onDone()
         return false
+    }
+
+    /// The edit menu without Look Up, Translate and Share, as `NameTextField.canPerformAction` (iOS 16 and later build the menu
+    /// from these suggestions).
+    @available(iOS 16.0, *)
+    func textField(_ textField: UITextField, editMenuForCharactersIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        UIMenu(children: NameTextField.withoutSending(suggestedActions))
     }
 
     static func uiColor(_ c: NameFieldRules.RGBA?) -> UIColor? {
@@ -150,9 +163,54 @@ final class NameFieldHost: UIView, UITextFieldDelegate {
 
 /// The field itself: a paste goes through the same check as the paste control's (SeedPasteboard.forPage), so recovery words on
 /// the pasteboard never reach the page through it.
-final class NameTextField: UITextField {
+///
+/// And nothing reaches the field or leaves it by another way (external audit 2026-11-23): no drop (it would pass by that check),
+/// no drag, no inline prediction or Writing Tools (text offered by the system, not typed), and no Look Up, Translate or Share
+/// in its edit menu (what is in the field handed to another part of iOS).
+final class NameTextField: UITextField, UITextDropDelegate {
+    /// The edit menu's commands that hand the text elsewhere: Look Up, Translate, Share, by their selectors' names (asked
+    /// about by name only; nothing private is called).
+    static let refusedActions: Set<String> = ["_define:", "_lookup:", "_translate:", "_share:"]
+    /// The same, as the menus iOS 16 and later group them in.
+    static let refusedMenus: Set<UIMenu.Identifier> = [.lookup, .share, .learn]
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        if #available(iOS 17.0, *) { inlinePredictionType = .no }
+        if #available(iOS 18.0, *) { writingToolsBehavior = .none }
+        textDropDelegate = self
+        textDragInteraction?.isEnabled = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    func textDroppableView(_ textDroppableView: UIView & UITextDroppable, proposalForDrop drop: UITextDropRequest) -> UITextDropProposal {
+        UITextDropProposal(operation: .forbidden)
+    }
+
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if Self.refusedActions.contains(NSStringFromSelector(action)) { return false }
+        return super.canPerformAction(action, withSender: sender)
+    }
+
+    /// `elements` less the refused menus, at any depth.
+    static func withoutSending(_ elements: [UIMenuElement]) -> [UIMenuElement] {
+        elements.compactMap { element in
+            guard let menu = element as? UIMenu else {
+                if let command = element as? UICommand, refusedActions.contains(NSStringFromSelector(command.action)) { return nil }
+                return element
+            }
+            if refusedMenus.contains(menu.identifier) { return nil }
+            return menu.replacingChildren(withoutSending(menu.children))
+        }
+    }
+
+    /// Where a paste is read from: the system pasteboard. A test hands its own text here, so no "Allow Paste" prompt of iOS's
+    /// comes up on the simulator with nobody to answer it (it held the whole suite).
+    var pasted: () -> String? = { UIPasteboard.general.string }
+
     override func paste(_ sender: Any?) {
-        guard let text = UIPasteboard.general.string else { return }
+        guard let text = pasted() else { return }
         let given = SeedPasteboard.forPage(text, from: "name field")
         guard !given.isEmpty else { return }
         insertText(given)

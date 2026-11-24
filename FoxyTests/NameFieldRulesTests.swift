@@ -242,7 +242,8 @@ final class NameFieldRulesTests: XCTestCase {
         XCTAssertTrue(body("func closeForBackground()").contains("closeNameField(tellPage: true)"),
                       "going to the background takes the field and its keyboard down, and tells the page (nothing over FOXY IS LOCKED)")
         XCTAssertTrue(body("func pageGone()").contains("closeNameField(tellPage: false)"), "and so does the page going")
-        XCTAssertTrue(body("private func startNameField(").contains("applicationState != .background"), "and none is laid while Foxy is away")
+        XCTAssertTrue(body("private func startNameField(").contains("applicationState == .active"),
+                      "and none is laid while Foxy is away, nor while it is not in front (external audit 2026-11-23)")
         XCTAssertTrue(body("private func handleNameFieldStop(").contains("closeNameField(tellPage: false)"))
         XCTAssertFalse(src.contains("NSSelectorFromString") || src.contains("method_exchange"), "public API only")
         // review 2026-11-23 (1, 2): the check's answer is dropped after a stop, and nothing is laid or focused under a native screen

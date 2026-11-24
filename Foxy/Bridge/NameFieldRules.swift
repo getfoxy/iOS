@@ -100,6 +100,12 @@ enum NameFieldRules {
     }
 
     /// What the check runs in the page, for the rectangles asked for.
+    ///
+    /// Shown is read as the paste control's is (PasteAffordance.script, B3-H12): the opacity of the field and of every element
+    /// above it to the root, multiplied (a filter's opacity() too), is 0.5 or more, it is `visible`, nothing on the way clips or
+    /// masks it, and the field is what is on top at its middle and at four corners set in by a quarter of its shorter side, asked
+    /// with every element taking touches for the moment (inline and important, each style attribute put back exactly). Its
+    /// own opacity was all that was read, so a field inside a wrapper at opacity 0 passed. Anything the check cannot read is a no.
     static func script(field: CGRect, box: CGRect) -> String {
         let x = Double(field.midX), y = Double(field.midY)
         return """
@@ -112,6 +118,54 @@ enum NameFieldRules {
           var r = el.getBoundingClientRect(), b = box.getBoundingClientRect();
           var s = window.getComputedStyle(el);
           var p = ''; try { p = window.getComputedStyle(el, '::placeholder').color; } catch (e) {}
+          function seen(e) {
+            var o = 1;
+            for (var n = e; n; n = n.parentElement) {
+              var t = window.getComputedStyle(n);
+              if (!t || t.display === 'none') return false;
+              var a = Number(t.opacity);
+              if (!isFinite(a)) return false;
+              o *= a;
+              var re = /opacity\\(\\s*([\\d.]+)(%?)\\s*\\)/g, fl = String(t.filter || ''), m;
+              while ((m = re.exec(fl))) o *= m[2] ? parseFloat(m[1]) / 100 : parseFloat(m[1]);
+              if (t.clipPath && t.clipPath !== 'none') return false;
+              var k = t.webkitMaskImage || t.maskImage;
+              if (k && k !== 'none') return false;
+            }
+            return o >= 0.5 && window.getComputedStyle(e).visibility === 'visible';
+          }
+          function whole(e) {
+            var q = e.getBoundingClientRect(), d = Math.max(2, Math.min(q.width, q.height) * 0.25);
+            var pts = [[q.left + d, q.top + d], [q.left + q.width - d, q.top + d], [q.left + d, q.top + q.height - d],
+                       [q.left + q.width - d, q.top + q.height - d], [q.left + q.width / 2, q.top + q.height / 2]];
+            for (var i = 0; i < pts.length; i++) {
+              var h = document.elementFromPoint(pts[i][0], pts[i][1]);
+              if (!h || (h !== e && (!h.closest || h.closest('[\(mark)="\(registered)"]') !== e))) return false;
+            }
+            return true;
+          }
+          function touchable() {
+            var kept = [];
+            function undo() {
+              for (var j = kept.length - 1; j >= 0; j--) {
+                if (kept[j][1] === null) kept[j][0].removeAttribute('style');
+                else kept[j][0].setAttribute('style', kept[j][1]);
+              }
+            }
+            try {
+              var all = document.querySelectorAll('*');
+              for (var i = 0; i < all.length; i++) {
+                var n = all[i];
+                if (!n.style || !n.style.setProperty) continue;
+                kept.push([n, n.getAttribute('style')]);
+                n.style.setProperty('pointer-events', 'auto', 'important');
+              }
+            } catch (e) { undo(); throw e; }
+            return undo;
+          }
+          var visible = false, undo = null;
+          try { undo = touchable(); visible = seen(el) && whole(el); } catch (e) { visible = false; }
+          finally { try { if (undo) undo(); } catch (e) {} }
           var bg = '', n = el;
           while (n && n.nodeType === 1) {
             var c = window.getComputedStyle(n).backgroundColor;
@@ -120,7 +174,8 @@ enum NameFieldRules {
           }
           return { found: true,
                    x: r.left, y: r.top, w: r.width, h: r.height, bx: b.left, by: b.top, bw: b.width, bh: b.height,
-                   type: String(el.type || ''), shown: s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.5,
+                   type: String(el.type || ''),
+                   shown: visible && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) >= 0.5,
                    text: String(el.value || ''), placeholder: String(el.getAttribute('placeholder') || ''),
                    label: String(el.getAttribute('aria-label') || ''),
                    fontSize: s.fontSize, fontWeight: s.fontWeight, letterSpacing: s.letterSpacing,
@@ -214,5 +269,48 @@ enum NameFieldRules {
     /// The host's place once the page has scrolled by `moved` since it was laid (the page keeps itself still, but iOS may move it).
     static func followed(_ box: CGRect, scrolledBy moved: CGPoint) -> CGRect {
         box.offsetBy(dx: -moved.x, dy: -moved.y)
+    }
+}
+
+/// A request refused because Foxy was not in front (Control Center, Face ID, an iOS sheet), asked for again once it is: NAME
+/// CARD's field and the paste control are laid only with Foxy active, and without this a refusal in that moment left the screen
+/// without them for the rest of the visit (REVIEW-b4-paste F1, F3). `hold` after such a refusal; the first `name` posted after
+/// it runs `ask` once; `drop` when the page no longer wants it (a stop, the page gone). Main queue only. Foundation only, so it
+/// is tested on a Mac (tools/nativetests), with a name of the test's own for UIApplication.didBecomeActiveNotification.
+final class FrontAgain {
+    private let center: NotificationCenter
+    private let name: Notification.Name
+    private let ask: () -> Void
+    private var watch: NSObjectProtocol?
+    /// Whether a refusal is waiting for Foxy to be in front again.
+    private(set) var held = false
+
+    init(center: NotificationCenter = .default, name: Notification.Name, ask: @escaping () -> Void) {
+        self.center = center
+        self.name = name
+        self.ask = ask
+    }
+
+    deinit {
+        if let watch { center.removeObserver(watch) }
+    }
+
+    func hold() {
+        held = true
+        guard watch == nil else { return }
+        // queue nil: run as posted, on the main queue, where iOS posts it
+        watch = center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in self?.fire() }
+    }
+
+    func drop() {
+        held = false
+        if let watch { center.removeObserver(watch) }
+        watch = nil
+    }
+
+    private func fire() {
+        let was = held
+        drop()
+        if was { ask() }
     }
 }

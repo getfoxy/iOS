@@ -51,6 +51,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private var nameScroll: NSKeyValueObservation?
     /// Raised by every stop and close: a check of the page that answers after one lays nothing (review 2026-11-23).
     private var nameTurn = NameFieldRules.Turn()
+    /// A paste control or NAME CARD field refused because Foxy was not in front: the page is asked to lay it again once Foxy is
+    /// (`_pasteAgain`, `_nameAgain`), measuring afresh, so nothing is laid at a place the page has left (REVIEW-b4-paste F1, F3).
+    private lazy var pasteAgain = FrontAgain(name: UIApplication.didBecomeActiveNotification) { [weak self] in
+        self?.evaluate("window.FoxyWallet && window.FoxyWallet._pasteAgain && window.FoxyWallet._pasteAgain()")
+    }
+    private lazy var nameAgain = FrontAgain(name: UIApplication.didBecomeActiveNotification) { [weak self] in
+        self?.evaluate("window.FoxyWallet && window.FoxyWallet._nameAgain && window.FoxyWallet._nameAgain()")
+    }
 
     /// The onion address the Cashu request on screen is paid to, and the
     /// payments waiting on the page's answer (FoxyBridge+Delivery.swift).
@@ -1198,6 +1206,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// under a paste: iOS's own prompt takes focus, which the page sees. A
     /// control removed then is a paste dropped, so this waits (startPasteControl).
     private func handlePasteStop(id: String, body: [String: Any]) {
+        // the page no longer wants it: a refusal waiting for Foxy to be in front is not asked again
+        pasteAgain.drop()
         if let host = pasteHost, Self.pastePromptExpected {
             /* Kept, but not in the way.
              *
@@ -1353,6 +1363,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         SeedVault.forgetNativeSeed()
         // and no seed screen of Foxy's left for a page that is not there
         SeedScreens.closeAll()
+        // and a paste check of the gone page's that answers after this places no control over the next page (external audit 2026-11-23)
+        pasteGen += 1
+        pasteAgain.drop()
+        nameAgain.drop()
         // and nothing advertised or searched for on behalf of a page that is gone
         stopTap()
         // and no Ecash ID inbox, and no card's box being looked in, for a page that is gone, as Foxy leaving the
@@ -1449,6 +1463,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             resolve(id: id, text: "", error: "Nothing to attach the button to.")
             return
         }
+        /* Only with Foxy in front (external audit 2026-11-23): not in the background, nor under Control Center, an iOS sheet or
+         * iOS's own paste prompt. A control already laid is left as it is: a paste on its way arrives through it. */
+        guard UIApplication.shared.applicationState == .active else {
+            print("[foxy] paste control refused: Foxy is not in front; asked for again once it is")
+            pasteAgain.hold()
+            resolve(id: id, text: "", error: "Foxy is not in front.")
+            return
+        }
         let rect = CGRect(
             x: body["x"] as? Double ?? 0,
             y: body["y"] as? Double ?? 0,
@@ -1479,7 +1501,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
          * touch. The lower two-thirds held the confirm buttons too, and a
          * rectangle there was all that was checked. */
         let gen = pasteGen
-        PasteAffordance.check(rect, in: webView) { [weak self] isPaste in
+        PasteAffordance.check(rect, in: webView) { [weak self] isPaste, why in
             guard let self else { return }
             // Foxy went to the background while this was checked: nothing is placed under the lock
             guard gen == self.pasteGen else {
@@ -1487,7 +1509,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 return
             }
             guard isPaste else {
-                print("[foxy] paste control refused at \(rect): no paste button of the page's is there")
+                print("[foxy] paste control refused at \(rect): \(why)")
                 // a control already over that place that is no longer a paste button goes too
                 if let host = self.pasteHost, host.frame == rect, !Self.pastePromptExpected {
                     host.removeFromSuperview()
@@ -1564,19 +1586,27 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         let box = CGRect(x: num("bx"), y: num("by"), width: num("bw"), height: num("bh"))
         // never above a card's name, whatever the page asks (NameFieldRules.longest)
         let max = NameFieldRules.limit(body["max"])
-        func refuse(_ why: String) {
-            print("[foxy] name field refused: \(why)")
-            closeNameField(tellPage: false)
+        /* Each ask its own turn (external audit 2026-11-23): two asks in flight shared one, so the older ask's refusal, coming
+         * back after the newer one was laid, closed the live field, and the page, told "ok" for it, kept its own field hidden:
+         * NAME CARD with no field. Now an ask's refusal closes the field only while that ask is still the latest. */
+        nameTurn.next()
+        let turn = nameTurn
+        func refuse(_ why: String, untilInFront: Bool = false) {
+            print("[foxy] name field refused: \(why)" + (untilInFront ? "; asked for again once Foxy is in front" : ""))
+            if nameTurn == turn {
+                closeNameField(tellPage: false)
+                if untilInFront { nameAgain.hold() }
+            }
             resolve(id: id, text: nil, error: why)
         }
         let sane = NameFieldRules.sane(field: field, box: box, bounds: webView.bounds)
         guard sane else { refuse("That is not where a name field goes."); return }
-        guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+        // only with Foxy in front: not in the background (FOXY IS LOCKED on the way back), nor under Control Center or a sheet of iOS's
+        guard UIApplication.shared.applicationState == .active else { refuse("Foxy is not in front.", untilInFront: true); return }
         /* Never under a native screen: a seed screen is a page sheet, and a field laid under it still takes the keyboard from the
          * words' own field, and hands what is typed to the page (review 2026-11-23). */
         guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
-        // a stop or a close while the page is asked: its answer lays nothing
-        let turn = nameTurn
+        // a stop, a close or a newer ask while the page is asked: its answer lays nothing
         webView.evaluateJavaScript(NameFieldRules.script(field: field, box: box), in: nil, in: .defaultClient) { [weak self] result in
             guard let self else { return }
             guard self.nameTurn == turn else {
@@ -1588,7 +1618,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 refuse("No name field of the page's is there.")
                 return
             }
-            guard UIApplication.shared.applicationState != .background else { refuse("Foxy is in the background."); return }
+            guard UIApplication.shared.applicationState == .active else { refuse("Foxy is not in front.", untilInFront: true); return }
             guard !NameFieldGuard.nativeScreenUp(presenter) else { refuse("A screen of the phone's is up."); return }
             self.layNameField(field: field, box: box, max: max, look: look, on: presenter, over: webView)
             self.resolve(id: id, text: "ok", error: nil)
@@ -1635,6 +1665,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func handleNameFieldStop(id: String, body: [String: Any]) {
+        nameAgain.drop()
         closeNameField(tellPage: false)
         resolve(id: id, text: "", error: nil)
     }
