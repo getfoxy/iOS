@@ -177,15 +177,24 @@ test('TILLW unchecked', () => {
 
 /* ---- cidDecide: "always" saved only once the choice went through ---------------------------------------------------------------- */
 test('CHOICE saved after', async () => {
-  for (const [state, saved] of [['refused', false], ['later', false], ['taken', true], ['back', true], ['kept', true]]) {
+  /* The states each choice really ends in: BRING IT HOME 'taken'; KEEP IT THERE 'there' (cidKeepThere, run for real below, turns its
+   * take into 'there'); SEND IT BACK 'back', or 'there' where the pay-back failed and the money stayed (cidSendBack). 'kept' is a
+   * deferral: kept in the inbox, nothing went (review of the audit fixes, 3). */
+  const cases = [['home', 'taken', true], ['home', 'kept', false], ['home', 'refused', false],
+    ['keep', 'taken', true], ['keep', 'kept', false],
+    ['back', 'back', true], ['back', 'there', false], ['back', 'waiting', false]];
+  for (const [choice, inner, saved] of cases) {
     const set = [];
-    const T = liftAuto(wallet('08e-cashu-id.js'), ['cidDecide'], {
+    const T = liftAuto(wallet('08e-cashu-id.js'), ['cidDecide', 'cidKeepThere'], {
       cidArriving: Promise.resolve(), CID_CHOICES: { home: 1, keep: 1, back: 1 }, wallet: {}, routeOpen: () => true,
       cidOfferRows: () => [{ key: 'k', mint: 'https://m.test', body: '{}', from: 'x' }], cidBackTo: () => true,
-      cidChoiceSet: (m, c) => set.push([m, c]), cidArriveOne: () => Promise.resolve(state), cidHistoryChanged() {}, cidOfferView: () => null,
+      cidChoiceSet: (m, c) => set.push([m, c]), cidHistoryChanged() {}, cidOfferView: () => null, cidUseMint() {}, cidOfferDrop() {},
+      hostOf: (m) => m,
+      // the choice's own way, as cidArriveOne takes it (08e 1584): KEEP IT THERE for real, the others by the states they resolve
+      cidArriveOne: (body, o) => (o && o.choice === 'keep' ? T.cidKeepThere({ text: body, at: 'k' }, 'https://m.test', 'sat') : Promise.resolve(inner)),
     });
-    await T.cidDecide('k', 'home', true);
-    ok((set.length === 1) === saved, 'CHOICE "always" ' + (saved ? 'saved' : 'not saved') + ' when the payment ended ' + state, JSON.stringify(set));
+    const r = await T.cidDecide('k', choice, true);
+    ok((set.length === 1) === saved, 'CHOICE ' + choice + ' with "always" ' + (saved ? 'saved' : 'not saved') + ' when it ended ' + r.state, JSON.stringify(set));
   }
 });
 

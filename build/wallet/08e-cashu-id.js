@@ -1882,8 +1882,11 @@
       if (choice === 'home' && how && how.unquoted === true) o.unquoted = true;
       return cidArriveOne(row.body, o).then(function (state) {
         /* "always" for the mint saved only once this payment went that way (its quote and checks held): saved first, a choice that then
-         * failed was made for every later payment from that mint (external audit 2026-11-23) */
-        if (always && (state === 'taken' || state === 'back' || state === 'kept')) cidChoiceSet(row.mint, choice);
+         * failed was made for every later payment from that mint (external audit 2026-11-23). Each choice by its own success: BRING IT
+         * HOME 'taken', KEEP IT THERE 'there', SEND IT BACK 'back' ('there' for it is a pay-back that failed); never 'kept', which is a
+         * payment put off (review of the audit fixes, 3) */
+        var went = { home: 'taken', keep: 'there', back: 'back' };
+        if (always && state === went[choice]) cidChoiceSet(row.mint, choice);
         cidHistoryChanged();
         var still = cidOfferRows().filter(function (r) { return r.key === key; })[0];
         return { state: state, why: String(o.said || (still && still.q && still.q.why) || ''), view: still ? cidOfferView(still) : null };
