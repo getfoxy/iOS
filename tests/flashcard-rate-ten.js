@@ -451,6 +451,44 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(Object.keys(ways).length === 5, 'F  every way is in the cases: ' + JSON.stringify(ways));
   }
 
+  /* ---- I: B3-H7 through the phone's own card session (flashcard-kit.js): a set-up's AUTH over the phone's nonce pegs at the claim; a
+   * phone with no such step (`noAuthNonce`) still sets the card up and notes it, the page saying its proof is its own, nothing is pegged at
+   * the claim, and the card's figures and rate are taken at the owner's read after it ------------------------------------------------------ */
+  {
+    const warned = [];
+    const warn = console.warn;
+    console.warn = (...a) => { warned.push(a.join(' ')); };
+    try {
+      const setUpVia = async (noNonce) => {
+        const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
+        priceAt(H, 100000);
+        const card = newCard(H, undefined, { floorBits: CHEAP });
+        H.nfc = card;
+        H.noAuthNonce = noNonce;
+        warned.length = 0;
+        const set = await H.W.cardSession('Hold the card.', (link) => H.W.cardSetUp(link, { pin: '1234', recoverable: true, unit: 'usd', tapLimit: 500, noPin: 200, price: 100000 }))
+          .then(() => true, (e) => String((e && e.message) || e));
+        return { H, card, set, g: H.phone.gate };
+      };
+      const a = await setUpVia(false);
+      const pa = a.g.pegs.find((p) => p.card === a.card.key);
+      ok(a.set === true && a.g.setUp.includes(a.card.key) && pa && pa.rate === 1000 && pa.figures.tap === 500 && pa.figures.noPin === 200
+         && !warned.some((w) => /no nonce from the phone/.test(w)),
+         'I  B3-H7: a set-up through the phone\u2019s session, its AUTH over the phone\u2019s nonce: noted and pegged at the claim', JSON.stringify({ set: a.set, peg: pa }));
+      const b = await setUpVia(true);
+      // nothing of the keeper's pegged at the claim (no set figures); the read after the set-up, in the same sheet, takes the card's own
+      const pb = b.g.pegs.find((p) => p.card === b.card.key);
+      ok(b.set === true && b.card.state.owner && b.g.setUp.includes(b.card.key) && pb && Object.keys(pb.figures).length === 0,
+         'I  B3-H7: a phone with no nonce step: the set-up still completes and the card is noted as set up, no figures pegged at the claim',
+         JSON.stringify({ set: b.set, peg: pb }));
+      ok(warned.some((w) => /no nonce from the phone; this proof is the page/.test(w)), 'I  B3-H7: and the page says its proof is its own', JSON.stringify(warned));
+      ok(pb && pb.rate === 1000 && pb.held && pb.held.tap === 500 && pb.held.noPin === 200,
+         'I  B3-H7: its figures and rate are taken later, at the owner\u2019s read after the set-up, as the card said them', JSON.stringify(pb));
+    } finally {
+      console.warn = warn;
+    }
+  }
+
   console.log('\n' + (failed ? failed + ' flashcard-rate-ten check(s) failed' : 'all flashcard-rate-ten checks pass'));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { quiet('THREW ' + ((e && e.stack) || e)); process.exit(1); });

@@ -1694,7 +1694,7 @@ function cardGate() {
     } else if (c[1] === 0x43) {
       /* the claim (P1 = 0; never the c's seal, P1 = 1, NFC-M5), and only one that gave the card this phone's own owner key for it (B3-H7):
        * the card's key kept as set up here, and the holder's numbers held from this tap's SET_LIMIT_PIN pegged now, only for a card that
-       * proved its key, in this tap or by AUTH within 30 minutes (CardOwner.pegsAtClaim, red team 2026-11-23 H3); then, whoever's key it
+       * proved its key in this tap, over this tap's nonce from the phone (CardOwner.pegsAtClaim, red team 2026-11-23 H3, B3-H7); then, whoever's key it
        * took, it is no longer one being set up */
       if (c[2] === 0) {
         const ours = !!(g.seen.key && g.ownerKeys[g.seen.key] && claimOwner(c) === g.ownerKeys[g.seen.key]);
