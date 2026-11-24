@@ -518,6 +518,8 @@ check "spec vectors"   1 node tests/nut-vectors.js
 check "amount coercion" 1 node tests/amount-coercion.js
 # cashu-ts's send() only on a wallet built on the seed (4.13.1 changed its path for one built with none)
 check "seeded send"    1 node tests/seeded-send.js
+# a rule written twice: no send, receive, melt or claim at a mint leaves before its record is written (swapGuard, outputsRecorder, watchReserved, watchLockedOutputs)
+check "money record first" 1 node tests/money-record-first.js
 check "fuzz"           1 node tests/fuzz-parsers.js
 check "bank account"   1 node tests/bank-account.js
 check "chosen offline"  1 node tests/chosen-offline.js
