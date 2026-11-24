@@ -89,14 +89,20 @@ enum LogRedaction {
     }()
 
     private static let letters = try? NSRegularExpression(pattern: "[A-Za-z]+")
+    /// The most characters between two words of a phrase, every one of them a gap character: room for a numbered object's
+    /// `", "10": "` and its pretty-printed line break and indent (red team 2026-11-24; it was 6).
+    static let gapLongest = 12
 
     static func redactPhrases(_ original: String) -> String {
         guard !wordSet.isEmpty, let letters else { return original }
-        // an escaped newline or tab (a JSON string, a printed one) is a gap, not the first letter of the next word
-        let line = original.replacingOccurrences(of: "\\n", with: " \n").replacingOccurrences(of: "\\t", with: " \t")
+        // an escaped newline, return or tab (a JSON string, a printed one) is a gap, not the first letter of the next word; so is a
+        // URL's %20 (three spaces for three characters, so the ranges stay the original's) (red team 2026-11-24, as Android's FieldLog)
+        let line = original.replacingOccurrences(of: "\\n", with: " \n").replacingOccurrences(of: "\\r", with: " \r")
+            .replacingOccurrences(of: "\\t", with: " \t").replacingOccurrences(of: "%20", with: "   ")
         let ns = line as NSString
         let found = letters.matches(in: line, range: NSRange(location: 0, length: ns.length))
-        let between = CharacterSet(charactersIn: " \t\n\r,.;:-()[]{}0123456789\"'\\/_")
+        // (and + of a URL, |, a bullet and a no-break space, as Android's FieldLog: red team 2026-11-24)
+        let between = CharacterSet(charactersIn: " \t\n\r,.;:-()[]{}0123456789\"'\\/_+|\u{2022}\u{00A0}")
         // runs of listed words: [first match index, last match index]
         var runs: [(Int, Int)] = []
         var start: Int?
@@ -106,7 +112,7 @@ enum LogRedaction {
             if listed, let st = start, i > 0 {
                 let prev = found[i - 1].range
                 let gap = ns.substring(with: NSRange(location: prev.location + prev.length, length: m.range.location - prev.location - prev.length))
-                joined = gap.count <= 6 && gap.unicodeScalars.allSatisfy { between.contains($0) } && st >= 0
+                joined = gap.count <= gapLongest && gap.unicodeScalars.allSatisfy { between.contains($0) } && st >= 0
             }
             if listed {
                 if !joined {

@@ -141,6 +141,37 @@ final class NetDiaryTests: XCTestCase {
         XCTAssertEqual(LogRedaction.redact(plain), plain)
     }
 
+    /// Red team 2026-11-24: an escaped return, a numbered object, and the gaps Android's FieldLog already takes (a URL's %20 and
+    /// +, |, a bullet, a no-break space) no longer let a phrase through; the escapes elsewhere in the line stay as they were.
+    func testARecoveryPhraseInTheOtherShapesIsTakenOut() throws {
+        let list = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/bip39-english.txt"), encoding: .utf8)
+        LogRedaction.wordSet = Set(list.split(whereSeparator: \.isNewline).map(String.init))
+        let twelve = Array(list.split(whereSeparator: \.isNewline).map(String.init).prefix(12))
+        let numbered = "{" + twelve.enumerated().map { "\"\($0.offset + 1)\":\"\($0.element)\"" }.joined(separator: ",") + "}"
+        let numberedSpaced = "{" + twelve.enumerated().map { "\"\($0.offset + 1)\": \"\($0.element)\"" }.joined(separator: ", ") + "}"
+        let pretty = "{\n" + twelve.enumerated().map { "  \"\($0.offset + 1)\": \"\($0.element)\"" }.joined(separator: ",\n") + "\n}"
+        for (shaped, why) in [
+            (twelve.joined(separator: "\\r\\n"), "escaped CR LF"),
+            (twelve.joined(separator: "\\r"), "escaped CR"),
+            (numbered, "a numbered object"),
+            (numberedSpaced, "a numbered object with spaces"),
+            (pretty, "a numbered object, pretty-printed"),
+            (twelve.joined(separator: "%20"), "%20"),
+            (twelve.joined(separator: "+"), "+"),
+            (twelve.joined(separator: " | "), "|"),
+            (twelve.joined(separator: " \u{2022} "), "a bullet"),
+            (twelve.joined(separator: "\u{00A0}"), "a no-break space"),
+        ] {
+            let kept = LogRedaction.redact("[foxy] \(shaped) ok")
+            XCTAssertTrue(kept.contains("<recovery phrase, 12 words, not logged>"), "\(why): \(kept)")
+            XCTAssertFalse(kept.contains(twelve[3]), why)
+        }
+        let kept = LogRedaction.redact("a\\rb %20x [foxy] " + twelve.joined(separator: " ") + " c\\td")
+        XCTAssertEqual(kept, "a\\rb %20x [foxy] <recovery phrase, 12 words, not logged> c\\td")
+        let plain = "[foxy] the mint answered after a short wait and the token was kept for the next try with no change"
+        XCTAssertEqual(LogRedaction.redact(plain), plain)
+    }
+
     /// An onion host is a name for a person, and still goes.
     func testRedactionTakesAnOnionHostOutOfADiaryLine() {
         let onion = String(repeating: "a", count: 56) + ".onion"
