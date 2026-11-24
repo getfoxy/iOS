@@ -21,6 +21,22 @@ const ROOT = path.join(__dirname, '..');
 // the seed a phone holds unless a test says otherwise: an install that already has one
 const PHONE_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
+/* What the page hands the phone to send to another Foxy or a relay (`onionPost`, `nostrSend`), written one JSON line each to
+ * the file FOXY_DELIVERY_CAPTURE names, when it names one: the corpus FoxyTests/DeliveryRulesTests checks against the phone's
+ * own rules (Foxy/Bridge/DeliveryRules.swift), so a rule that would refuse what the page really sends is seen on a Mac. */
+function captureDeliveries(w) {
+  const file = process.env.FOXY_DELIVERY_CAPTURE;
+  const h = file && w.webkit && w.webkit.messageHandlers && w.webkit.messageHandlers.foxy;
+  if (!h) return;
+  const post = h.postMessage;
+  h.postMessage = (m) => {
+    if (m && (m.action === 'onionPost' || m.action === 'nostrSend') && typeof m.body === 'string') {
+      try { fs.appendFileSync(file, JSON.stringify({ action: m.action, body: m.body, target: m.target || m.url || '', suite: path.basename(process.argv[1] || '') }) + '\n'); } catch (e) {}
+    }
+    return post(m);
+  };
+}
+
 /* The wallet in jsdom. Its native side is a phone: o.phone, or a new one
  * holding o.words (PHONE_WORDS by default; '' is a phone with no seed yet),
  * with Tor up. Actions the phone does not know go to o.bridge(window, message).
@@ -54,6 +70,7 @@ function load(opts) {
   } else if (o.bridge) {
     w.webkit = { messageHandlers: { foxy: { postMessage: m => o.bridge(w, m) } } };
   }
+  captureDeliveries(w);
 
   const s = w.document.createElement('script');
   s.textContent = fs.readFileSync(process.env.FOXY_WALLET_JS || path.join(ROOT, 'Web', 'foxy-wallet.js'), 'utf8');
@@ -147,6 +164,7 @@ function loadReal(opts) {
   if (o.bridge) {
     w.webkit = { messageHandlers: { foxy: { postMessage: m => o.bridge(w, m) } } };
   }
+  captureDeliveries(w);
   for (const f of ['bip39.js', 'cashu-ts.js']) {
     const s = w.document.createElement('script');
     s.textContent = fs.readFileSync(path.join(ROOT, 'Web', f), 'utf8');
