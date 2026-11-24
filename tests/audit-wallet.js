@@ -9,7 +9,7 @@
  *   CARD   a piece given no proof at a payment is taken as this phone's own load only where its keyset's keys are here (as a read does)
  *   LOCK   a proof's locktime is its one exact `locktime` tag, as the mint reads it; two such tags, or one written otherwise, is unreadable
  *   BARE   TAKE IT ANYWAY refused or failed lets the card go from memory, so it is raised again and takes none of the places asked about
- *   TILLW  a cashier's payment kept unchecked does not hold the seed (`tillInboxWaiting` counts checked rows only)
+ *   TILLW  a cashier's payment kept unchecked holds the seed, at most TILL_INBOX_UNCHECKED_MAX of them a code (`tillInboxWaiting`)
  *   CHOICE "always" for a mint is saved only once the payment it came with went that way (`cidDecide`)
  *   DROP   a drop-off row partly spent or pending is not asked of the mint at every tap; a pickup's "on the card already" reads what any
  *          read of the card listed; a drop-off posted in parts and cut short by a card sheet posts the rest once the sheet has gone
@@ -158,13 +158,21 @@ test('BARE take refused', async () => {
 /* ---- tillInboxWaiting: only checked rows hold the seed ------------------------------------------------------------------------- */
 test('TILLW unchecked', () => {
   const pass = { id: 'p1', exp: Math.floor(Date.now() / 1000) + 3600 };
-  const rows = [{ pass: 'p1', body: '{}', unchecked: true }, { pass: 'p1', body: '{}', unchecked: true }];
+  const ended = { id: 'p2', exp: Math.floor(Date.now() / 1000) - 3600 };
+  const rows = [{ pass: 'p1', body: '{}', unchecked: true }, { pass: 'p1', body: '{"y":1}', unchecked: true }];
   const T = liftAuto(wallet('08d-till.js'), ['tillInboxWaiting'], {
-    TILL_LISTEN_AFTER_MS: 0, tillInboxRows: () => rows, tillPassById: (id) => (id === 'p1' ? pass : null),
+    TILL_LISTEN_AFTER_MS: 0, TILL_INBOX_UNCHECKED_MAX: 10, tillInboxRows: () => rows,
+    tillPassById: (id) => (id === 'p1' ? pass : id === 'p2' ? ended : null),
   });
-  ok(T.tillInboxWaiting() === 0, 'TILLW rows kept unchecked (anybody who saw a cashier code can add them) do not hold the seed', String(T.tillInboxWaiting()));
+  /* (an unchecked row has passed the sale key's lock check: it is money locked to a key this seed derives, kept because the mint's keys
+   * could not be read; review of the audit fixes, 2) */
+  ok(T.tillInboxWaiting() === 2, 'TILLW rows kept unchecked (locked to this seed’s sale keys) still hold the seed against Replace', String(T.tillInboxWaiting()));
+  for (let i = 0; i < 12; i++) rows.push({ pass: 'p1', body: '{"f":' + i + '}', unchecked: true });
+  ok(T.tillInboxWaiting() === 10, 'TILLW but no more of them a code than the inbox keeps unchecked (TILL_INBOX_UNCHECKED_MAX)', String(T.tillInboxWaiting()));
   rows.push({ pass: 'p1', body: '{"x":1}' });
-  ok(T.tillInboxWaiting() === 1, 'TILLW a checked row kept for a route still does');
+  ok(T.tillInboxWaiting() === 11, 'TILLW a checked row kept for a route counts as well', String(T.tillInboxWaiting()));
+  rows.push({ pass: 'p2', body: '{"z":1}', unchecked: true });
+  ok(T.tillInboxWaiting() === 11, 'TILLW and none of a code whose listen has ended', String(T.tillInboxWaiting()));
 });
 
 /* ---- cidDecide: "always" saved only once the choice went through ---------------------------------------------------------------- */
