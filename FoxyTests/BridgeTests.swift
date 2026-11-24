@@ -397,7 +397,7 @@ final class CardApprovalTests: XCTestCase {
     /// payment only after its owner's grant (0 before it). `rate`, the rate it says to its owner's grant; `owner`, read after that grant
     /// in this tap, which is given first (by default for a card that is not quick: a quick card's tests give it themselves).
     private func sawInfo(_ bridge: FoxyBridge, day: UInt32, tap: UInt32, noPin: UInt32, quick: Bool = false, length: Int = 51,
-                         rate: UInt32 = 97_000, owner: Bool? = nil) {
+                         rate: UInt32 = 9_700, owner: Bool? = nil) {
         if owner ?? !quick { sawGrant(bridge) }
         var info = [UInt8](repeating: 0, count: length)
         info[0] = 1
@@ -444,43 +444,43 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "a lift nobody said yes to")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "a lift nobody said yes to")
         bridge.cardSessionEnded()
         // the yes to the lift, before the tap
         try given(bridge, ["label": "set-limit", "lift": true])
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(5000, 200, 50, 97_000)), "a limit raised is no lift")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 999, 97_000)), "nor one with another allowance")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "the lift")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(5000, 200, 50, 9_700)), "a limit raised is no lift")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 999, 9_700)), "nor one with another allowance")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "the lift")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0)), "a second lift before the first is put back")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 0, 97_000)), "nor one that takes the allowance with it")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(2000, 200, 50, 97_000)), "limits put back that are not the card's")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "the card's own put back")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(9000, 200, 50, 97_000)), "and nothing after that")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 0, 9_700)), "nor one that takes the allowance with it")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(2000, 200, 50, 9_700)), "limits put back that are not the card's")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "the card's own put back")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(9000, 200, 50, 9_700)), "and nothing after that")
         // a card of two currencies: lifted for the second, and put back again, in the same tap
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)))
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)))
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)))
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)))
         // the yes lasts the session it was for, past its ninety seconds: the money can take that long to come off
         bridge.cardApprovals = bridge.cardApprovals.map { (CardOwner.Approval(label: $0.approval.label, value: nil, mint: nil, units: nil, figures: nil, card: nil,
                                                                               keep: false, at: $0.approval.at - 120, lift: true), $0.session) }
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "lifted again, the card having come back to the sheet")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "lifted again, the card having come back to the sheet")
         // the card leaves lifted; the next tap finds it so and puts it back, with no yes
         bridge.cardSessionEnded()
         XCTAssertTrue(bridge.cardApprovals.isEmpty, "the lift's yes went with its session")
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 0, tap: 0, noPin: 50)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 200, 50, 97_000)), "not to other figures")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 0, 50, 97_000)), "nor with the limit on one payment left lifted")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "put back as it was before it was lifted")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 200, 50, 9_700)), "not to other figures")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 0, 50, 9_700)), "nor with the limit on one payment left lifted")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "put back as it was before it was lifted")
         bridge.cardSessionEnded()
         // that put-back never reached the card (it left, or refused it): the next tap that finds it lifted is let put it back again
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 0, tap: 0, noPin: 50)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "a put-back that did not land is asked again")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "a put-back that did not land is asked again")
         // and once the card is seen holding its figures, the lift is done with
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
@@ -491,8 +491,8 @@ final class CardApprovalTests: XCTestCase {
         sawInfo(bridge, day: 0, tap: 0, noPin: 50)
         /* The card is found lifted with no lift kept for it: put back to the figures kept as the keeper's (adopted at its first owner's
          * read, 1000 and 200), unasked, as a limit back to kept figures is (AND-H10, b30/postfix decision 4). Nothing else is. */
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "after that, only back to the figures kept")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 200, 50, 97_000)), "and to no other figures")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "after that, only back to the figures kept")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 200, 50, 9_700)), "and to no other figures")
         bridge.cardSessionEnded()
     }
 
@@ -505,20 +505,20 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 0, noPin: 50, quick: true, length: 55)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 0, 50, 97_000)), "the limit on one payment written to 0 with nobody asked")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 0, 50, 9_700)), "the limit on one payment written to 0 with nobody asked")
         bridge.cardSessionEnded()
         try given(bridge, ["label": "set-limit", "lift": true])
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 0, noPin: 50, quick: true, length: 55)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "a lift from a figure the card has not said")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "a lift from a figure the card has not said")
         XCTAssertTrue(CardLifts.kept().isEmpty)
         // after the grant the card says it, and the lift is from it
         sawGrant(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50, quick: true, length: 55)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)))
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 0, 50, 97_000)), "put back without the limit on one payment")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)))
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)))
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 0, 50, 9_700)), "put back without the limit on one payment")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)))
         // the grant is the tap's: the sheet that looks for the card again starts without it
         bridge.cardSeen = CardOwner.Seen()
         sawInfo(bridge, day: 1000, tap: 0, noPin: 50, quick: true, length: 55)
@@ -556,7 +556,7 @@ final class CardApprovalTests: XCTestCase {
         // L3: a card that gave its key is the only one signed for
         sawKey(bridge, [0x03] + [UInt8](repeating: 0x22, count: 32))
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "a request for another card than the one held")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "a request for another card than the one held")
         bridge.cardSessionEnded()
     }
 
@@ -572,15 +572,15 @@ final class CardApprovalTests: XCTestCase {
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
         // the card says 97,000 to its owner; with none agreed on file, that is taken as the rate agreed at this first owner's read,
         // so 98,000 is within 10% of it
-        XCTAssertEqual(bridge.cardSeen.rate, 97_000)
-        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "the rate agreed, taken at the first owner's read")
+        XCTAssertEqual(bridge.cardSeen.rate, 9_700)
+        XCTAssertEqual(CardPegs.rate(card: key), 9_700, "the rate agreed, taken at the first owner's read")
         // a dollar card: the yes's numbers are in the card's own unit, which its record says in this tap
         sawRecord(bridge, unit: 1)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 98_000)), "the rate, unasked")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_800)), "the rate, unasked")
         XCTAssertEqual(bridge.cardApprovals.count, 1, "and the keeper's yes is still there")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 800, 98_000)), "for the allowance the keeper set")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 800, 9_800)), "for the allowance the keeper set")
         XCTAssertTrue(bridge.cardApprovals.isEmpty)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 900, 98_000)), "once")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 900, 9_800)), "once")
         bridge.cardSessionEnded()
     }
 
@@ -595,15 +595,15 @@ final class CardApprovalTests: XCTestCase {
             bridge.cardSessionBegan()
             sawKey(bridge)
             sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)))
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "the put-back, signed and never sent")
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)))
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "the put-back, signed and never sent")
             if answer == "key" { sawKey(bridge) } else { sawInfo(bridge, day: 1000, tap: 200, noPin: 50, length: 30) }
             XCTAssertEqual(CardLifts.kept().count, 1, "F/G (\(answer)): the lift is still kept")
             bridge.cardSessionEnded()
             bridge.cardSessionBegan()
             sawKey(bridge)
             sawInfo(bridge, day: 0, tap: 0, noPin: 50)
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "F/G (\(answer)): the next tap that finds it lifted puts it back")
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "F/G (\(answer)): the next tap that finds it lifted puts it back")
             bridge.cardSessionEnded()
             SeedStore.deleteIfPresent(key: CardLifts.key)
         }
@@ -617,10 +617,10 @@ final class CardApprovalTests: XCTestCase {
         try given(bridge, ["label": "set-limit", "lift": true])
         bridge.cardSessionBegan()
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "no key said in this tap")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 98_000)), "not even a rate")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "no key said in this tap")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_800)), "not even a rate")
         sawKey(bridge)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)))
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)))
         bridge.cardSessionEnded()
     }
 
@@ -702,11 +702,11 @@ final class CardApprovalTests: XCTestCase {
         sawKey(bridge)
         sawInfo(bridge, day: 2000, tap: 1000, noPin: 500)
         sawRecord(bridge, unit: 1)
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 500, 97_000)), "the lift")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 0, 500, 97_000)), "the daily limit's yes does not take the one payment's off")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0xFFFF_FFFF, 1000, 500, 97_000)), "nor sign a daily limit the keeper was not shown")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 500, 9_700)), "the lift")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(3000, 0, 500, 9_700)), "the daily limit's yes does not take the one payment's off")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0xFFFF_FFFF, 1000, 500, 9_700)), "nor sign a daily limit the keeper was not shown")
         XCTAssertEqual(CardLifts.kept().count, 1, "and the lift is still kept, to be put back")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(3000, 1000, 500, 97_000)), "the daily limit chosen, the one payment's as it was")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(3000, 1000, 500, 9_700)), "the daily limit chosen, the one payment's as it was")
         XCTAssertTrue(CardLifts.kept().isEmpty)
         bridge.cardSessionEnded()
     }
@@ -746,25 +746,25 @@ final class CardApprovalTests: XCTestCase {
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50, owner: false)
         XCTAssertNil(bridge.cardSeen.rate, "read before the grant")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "no rate said to its owner: nothing unasked")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "no rate said to its owner: nothing unasked")
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-        XCTAssertEqual(bridge.cardSeen.rate, 97_000)
-        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "taken as agreed at this first owner's read")
+        XCTAssertEqual(bridge.cardSeen.rate, 9_700)
+        XCTAssertEqual(CardPegs.rate(card: key), 9_700, "taken as agreed at this first owner's read")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 0xFFFF_FFFF)), "a rate that would make every limit nothing")
         XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 1)), "or every payment too large")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 107_778)), "a price a little more than 10% under the agreed")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 88_181)), "a price a little more than 10% over it")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 104_000)), "the price moved 7%")
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 110_000)), "and 10% on top of that, in the same tap")
-        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 107_777)), "a price 10% under the agreed one, to the sat")
-        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "a rate signed is not agreed")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 10_778)), "a price a little more than 10% under the agreed")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 8_818)), "a price a little more than 10% over it")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 10_400)), "the price moved 7%")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 11_000)), "and 10% on top of that, in the same tap")
+        XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 200, 50, 10_777)), "a price 10% under the agreed one, to the sat")
+        XCTAssertEqual(CardPegs.rate(card: key), 9_700, "a rate signed is not agreed")
         bridge.cardSessionEnded()
         // a card with no rate yet: its first is asked
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 0)
         XCTAssertEqual(bridge.cardSeen.rate, 0)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 97_000)), "a first rate, unasked")
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 200, 50, 9_700)), "a first rate, unasked")
         bridge.cardSessionEnded()
         try given(bridge, ["label": "set-limit", "rate": 2_000])
         bridge.cardSessionBegan()
@@ -780,8 +780,8 @@ final class CardApprovalTests: XCTestCase {
         try given(bridge, ["label": "set-limit", "lift": true])
         bridge.cardSessionBegan()
         sawKey(bridge)
-        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 97_000)
-        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "a lift at the card's own rate, more than 10% from the agreed one")
+        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 9_700)
+        XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "a lift at the card's own rate, more than 10% from the agreed one")
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 2_000)
         XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 0xFFFF_FFFF)), "a lift with a rate far off")
         XCTAssertTrue(CardLifts.kept().isEmpty)
@@ -793,10 +793,10 @@ final class CardApprovalTests: XCTestCase {
         // the rate read before the key: taken as agreed all the same
         SeedStore.deleteIfPresent(key: CardPegs.key)
         bridge.cardSessionBegan()
-        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 98_000)
+        sawInfo(bridge, day: 1000, tap: 200, noPin: 50, rate: 9_800)
         XCTAssertEqual(CardPegs.rate(card: key), 0, "no key yet")
         sawKey(bridge)
-        XCTAssertEqual(CardPegs.rate(card: key), 98_000, "the key after the rate")
+        XCTAssertEqual(CardPegs.rate(card: key), 9_800, "the key after the rate")
         bridge.cardSessionEnded()
     }
 
@@ -810,11 +810,11 @@ final class CardApprovalTests: XCTestCase {
         bridge.cardSessionBegan()
         sawKey(bridge)
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-        XCTAssertEqual(CardPegs.rate(card: key), 97_000)
+        XCTAssertEqual(CardPegs.rate(card: key), 9_700)
         bridge.cardSaw(pin(190_000), Data([0x90, 0x00]))
-        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "an owned card's SET_LIMIT_PIN answered 9000 pegs nothing")
+        XCTAssertEqual(CardPegs.rate(card: key), 9_700, "an owned card's SET_LIMIT_PIN answered 9000 pegs nothing")
         bridge.cardSaw(Data([0xB0, 0x51, 0x00, 0x00, 0x00]), Data([0x90, 0x00]))
-        XCTAssertEqual(CardPegs.rate(card: key), 97_000, "a reset nobody signed forgets nothing")
+        XCTAssertEqual(CardPegs.rate(card: key), 9_700, "a reset nobody signed forgets nothing")
         bridge.cardSessionEnded()
         // the tap that sets a card up: it said no owner, and its key never took one here
         SeedStore.deleteIfPresent(key: CardPegs.key)
@@ -914,10 +914,10 @@ final class CardApprovalTests: XCTestCase {
             bridge.cardSessionBegan()
             sawKey(bridge)
             sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
-            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "nothing kept to put it back from: no lift")
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "nothing kept to put it back from: no lift")
             XCTAssertTrue(CardLifts.kept().isEmpty)
             keychain.stuck = []
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 97_000)), "kept, and lifted")
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "kept, and lifted")
             XCTAssertEqual(CardLifts.kept().first?.figures, [.day: 1000, .tap: 200, .noPin: 50])
             bridge.cardSessionEnded()
             // the keeper sets a limit while that lift is kept, and the phone cannot let the lift go
@@ -927,11 +927,11 @@ final class CardApprovalTests: XCTestCase {
             sawInfo(bridge, day: 0, tap: 0, noPin: 50)
             sawRecord(bridge, unit: 1)
             keychain.stuck = [CardLifts.key]
-            XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 500, 50, 97_000)), "a lift that stays kept would be put back over it")
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(1000, 500, 50, 9_700)), "a lift that stays kept would be put back over it")
             XCTAssertEqual(bridge.cardApprovals.count, 1, "and the yes is kept for a try that works")
             keychain.stuck = []
-            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500, 50, 97_000)), "the daily limit is held to what it was before the lift")
-            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 500, 50, 97_000)))
+            XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 500, 50, 9_700)), "the daily limit is held to what it was before the lift")
+            XCTAssertTrue(bridge.cardOwnerAllows(limit(1000, 500, 50, 9_700)))
             XCTAssertTrue(CardLifts.kept().isEmpty)
             bridge.cardSessionEnded()
         }
