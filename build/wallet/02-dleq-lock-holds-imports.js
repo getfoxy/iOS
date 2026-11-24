@@ -38,15 +38,35 @@
     return out;
   }
 
+  /* Whether every piece of `list` names a keyset the mint lists under that very id, in `unit` (`sets`: `keysetsOf`). Only such an id
+   * is fetched by id (`keysFetchMissing`): a 16-hex prefix of a long (01…) id is read by `keysetUnit` as the keyset, has no keys of its
+   * own, and its fetch never brings any; another unit's keyset is never fetched by this unit's wallet. Kept as "unchecked" for want of
+   * keys that could never come, a made-up delivery held Seed Replace at a healthy mint (review of the RT-JS2 fix, finding 1). */
+  function keysetsExact(sets, list, unit) {
+    return !!sets && (list || []).every(function (p) {
+      var id = p && typeof p.id === 'string' ? p.id : '';
+      return !!id && Object.prototype.hasOwnProperty.call(sets, id) && !!sets[id] && sets[id].unit === unit;
+    });
+  }
+
   /* Those keysets' keys asked of the mint one by one (`ensureOperableKeysets`, cashu-ts's `/v1/keys/{id}`, the only call that
-   * gives a retired keyset's keys). Resolves whether every one of them is now here; never rejects. Only the keysets of the
-   * wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
+   * gives a retired keyset's keys). Resolves 'had' (every one is here now), 'no' (the mint answered, and gave no keys for one, or
+   * keys that do not make its id: its no) or 'unanswered' (no answer: no route, a timeout, the mint down or busy); never rejects.
+   * Only 'unanswered' may keep a delivery unchecked. Only the keysets of the wallet's own unit are fetched, so `w` is the wallet
+   * of the delivery's unit. */
   var KEYS_MISSING_WAIT_MS = 20000;
+  function keysAnswerLost(e) {
+    var why = String((e && e.message) || e || '');
+    var status = (e && typeof e === 'object') ? Number(e.status || (e.response && e.response.status)) || 0 : 0;
+    if (status === 408 || status === 425 || status === 429 || status >= 500) return true;
+    return /did not answer|not answering|timed? ?out|no route|connection|offline|network|socket|abort|\bTor\b|failed to fetch|unreachable/i.test(why);
+  }
   function keysFetchMissing(w, ids) {
-    if (!ids || !ids.length) return Promise.resolve(true);
-    if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve(false);
+    if (!ids || !ids.length) return Promise.resolve('had');
+    if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve('unanswered');
     return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset')
-      .then(function () { return ids.every(function (id) { return !!keysetFor(w, id); }); }, function () { return false; });
+      .then(function () { return ids.every(function (id) { return !!keysetFor(w, id); }) ? 'had' : 'no'; },
+            function (e) { return keysAnswerLost(e) ? 'unanswered' : 'no'; });
   }
 
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails

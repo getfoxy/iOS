@@ -7277,7 +7277,13 @@
             var stamped = row;
             save(CARD_OWED, cardStore(CARD_OWED).map(function (r) { return (r && r.id === stamped.id) ? Object.assign({}, r, { tried: stamped.tried }) : r; }));
           }
-        } catch (e) { misfit = misfit || e; left.push(row.id); return null; }
+        } catch (e) {
+          misfit = misfit || e;
+          left.push(row.id);
+          // (another phone's drop-off the card's own keys refuse: its pieces are not offered again in this session, 08j `cdHandOffMisfit`)
+          if (e && e.card === 'misfit' && (row.handoff || (row._drop && row._drop.handoff))) { try { cdHandOffMisfit(card, row); } catch (eM) {} }
+          return null;
+        }
         return got.then(function (prep) {
           var pieces = prep.pieces;
           /* Where the pieces came from: the mint's own answer to a swap of this phone's (a top-up, change, a refund, the card's own change,
@@ -8389,13 +8395,18 @@
     try { save(CARD_PICKUP_SKIP, all); } catch (e) {}
   }
   // what is kept for a card, as the screens say it: { unit, amount, sats, count }
+  /* (each unit on its own: a card of both may have change kept in each, `cardPickupAsk`; the first row's unit says `unit` and `amount`,
+   * and the other's is in `also`, never sats and cents added together; review of the RT-JS2 fixes, finding 3) */
   function cardPickupWaiting(cardKey) {
-    var rows = cardPickupOf(cardKey);
-    var unit = rows.length ? (unitOf(rows[0].unit) || 'sat') : 'sat';
-    // (one unit at a time, as `cardPickupWrite` puts them on: a card of both may have rows of each, `cardPickupAsk`)
-    rows = rows.filter(function (r) { return (unitOf(r.unit) || 'sat') === unit; });
-    var n = rows.reduce(function (m, r) { return m + r.blind.reduce(function (k, b) { return k + satsOf(b.amount); }, 0); }, 0);
-    return Object.assign(cardGot(unit, n), { count: rows.reduce(function (m, r) { return m + r.blind.length; }, 0) });
+    var all = cardPickupOf(cardKey);
+    var unit = all.length ? (unitOf(all[0].unit) || 'sat') : 'sat';
+    var ofUnit = function (u) {
+      var rows = all.filter(function (r) { return (unitOf(r.unit) || 'sat') === u; });
+      var n = rows.reduce(function (m, r) { return m + r.blind.reduce(function (k, b) { return k + satsOf(b.amount); }, 0); }, 0);
+      return Object.assign(cardGot(u, n), { count: rows.reduce(function (m, r) { return m + r.blind.length; }, 0) });
+    };
+    var also = ['sat', 'usd'].filter(function (u) { return u !== unit; }).map(ofUnit).filter(function (x) { return x.count > 0; });
+    return Object.assign(ofUnit(unit), { also: also });
   }
   // the outputs a card's rows of this phone already cover, by blinded message: its owed rows, and what was picked up for it
   function cardPickupCovered(cardKey) {
@@ -8485,12 +8496,18 @@
   }
   /* What was picked up for the card, put on in this tap: { unit, amount, sats, pieces, done } (`done` the blinded messages ended here), or
    * null where nothing was kept for it. */
+  // the unit of change put on at each card's last tap here (`cardPickupWrite`), for this session
+  var cardPickupTurn = /** @type {Object<string, string>} */ ({});
   function cardPickupWrite(t, card, list) {
     var rows = cardPickupOf(card.key);
     if (!rows.length) return Promise.resolve(null);
-    /* One unit a tap, the first row's: a card of both units may have change kept in each (`cardPickupAsk`), and what a tap put on is said
-     * in one; the other's goes on at its next tap. */
-    var unit0 = unitOf(rows[0].unit) || 'sat';
+    /* One unit a tap: a card of both units may have change kept in each (`cardPickupAsk`), and what a tap put on is said in one. Turn
+     * about: the unit not tried at this card's last tap here, so one unit's change that keeps failing never keeps the other's off the
+     * card (review of the RT-JS2 fixes, finding 3). */
+    var units0 = [];
+    rows.forEach(function (r) { var u = unitOf(r.unit) || 'sat'; if (units0.indexOf(u) < 0) units0.push(u); });
+    var unit0 = units0.length > 1 && cardPickupTurn[card.key] === units0[0] ? units0[1] : units0[0];
+    cardPickupTurn[card.key] = unit0;
     rows = rows.filter(function (r) { return (unitOf(r.unit) || 'sat') === unit0; });
     var CT = window.CashuTS;
     var wide = function (hex) { return CT.pointFromHex(String(hex)).toHex(false); };

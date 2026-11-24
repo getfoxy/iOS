@@ -1067,9 +1067,16 @@
     /* A keyset the mint lists with no keys here (one it has retired: `/v1/keys` gives the active ones alone, so a page made after the
      * retirement has none of it): its keys asked for by id, paced as above, and the payment read again; not had, kept unchecked. It was
      * refused as a signature that does not check out and a kept copy dropped, for good: the pieces are locked to this phone's sale key
-     * and nobody else can spend them (outside red team 2, RT-JS2). `loaded` 'keyset': asked for on this reading already. */
+     * and nobody else can spend them (outside red team 2, RT-JS2). `loaded` 'keyset': asked for on this reading already.
+     * Only an id the mint lists exactly, in this unit (`keysetsExact`): a prefix of a long id, or another unit's, never brings keys, and
+     * kept for them a made-up payment held Seed Replace; it is the mint's no, as it was. And only no answer keeps it: a mint that
+     * answered with no keys, or keys that do not make the id, said no (review of the RT-JS2 fix, finding 1). */
     var noKeys = keysMissingIds(kw, proofs);
     if (noKeys.length) {
+      if (!keysetsExact(sets, proofs.filter(function (pr) { return noKeys.indexOf(pr.id) >= 0; }), unit)) {
+        return refuse('its pieces do not name a keyset of ' + hostOf(mint) + '’s by its whole id');
+      }
+      var keyNo = key;
       // (nothing is the mint's no yet: a kept copy stays)
       key = '';
       var keepNoKeys = function (why) {
@@ -1082,7 +1089,8 @@
       if (loaded !== 'keyset' && (loaded || !keysLately) && routeOpen() && !claimAway) {
         tillKeysAsked[mint] = Date.now();
         return keysFetchMissing(kw, noKeys).then(function (had) {
-          if (!had) return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
+          if (had === 'no') { key = keyNo; return refuse(hostOf(mint) + ' gave no keys for the keyset it names'); }
+          if (had !== 'had') return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
           return Promise.resolve(tillArriveOne(passId, body, 'keyset')).then(tillKeysAnswered(mint));
         });
       }

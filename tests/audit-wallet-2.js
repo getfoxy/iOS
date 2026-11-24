@@ -194,6 +194,71 @@ test('JS2', async () => {
   ok(got5 === 'kept' && kept5 === 1, 'JS2 Ecash ID: and with the keys not to be had it is kept for a later listen', got5 + ', inbox ' + kept5);
 });
 
+/* ---- SHORT: a 16-hex prefix of a long keyset id is not a keyset to fetch (review of the RT-JS2 fix, finding 1; rv-rt2w/shortid.js) -- */
+test('SHORT', async () => {
+  const H = require('./harness');
+  const { storeSettled } = require('./page-store');
+  const { loadReal, fakeMint, nativePhone, PHONE_WORDS, tillSaleKey } = H;
+  const MINT = 'https://m.test';
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let mint = null;
+  const calls = [];
+  const phone = nativePhone({ words: PHONE_WORDS });
+  const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+  const K = loadReal({
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') { calls.push(String(m.url).replace(MINT, '')); return reply(w, m.id, mint.handle(m)); }
+      if (m.action === 'tillKeyMake') return reply(w, m.id, 'nprofile1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(2));
+      if (/^till/.test(m.action)) return reply(w, m.id, 'ok');
+      if (m.action === 'nostrSend') return reply(w, m.id, '2');
+      if (m.action === 'cashuIdInboxOpen' || m.action === 'cashuIdCopiesOpen') return reply(w, m.id, '1');
+      if (m.action === 'cashuIdInboxClose') return reply(w, m.id, 'ok');
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    // a mint whose keyset ids are long (NUT-02 v2, 01…)
+    before: (w) => { phone.attach(w); if (!mint) mint = fakeMint(w, { p2pk: true, versionByte: 1 }); },
+  });
+  K.W._nodeProbeDelay = [86400000, 86400000];
+  K.W._cashuIdAheadMs = 3600000;
+  await K.W.connect(MINT, { remember: true });
+  await K.W.primeLocks();
+  const mine = await K.W.cashuIdMine();
+  K.storage.setItem('foxy.cid.shown', String(Date.now()));
+  const longId = String(mint.keysetId());
+  const shortId = longId.slice(0, 16);
+  const hex64 = () => crypto.randomBytes(32).toString('hex');
+  const lt = Math.floor(Date.now() / 1000) + 60 * DAY;
+  const point = String(mine.id).toLowerCase();
+  const inbox = () => JSON.parse(K.storage.getItem('foxy.cid.inbox') || '[]');
+  // blinded: a made-up piece, locked to G, with a one-time key and a DLEQ of the right shape
+  const secret = JSON.stringify(['P2PK', { nonce: hex64(), data: '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798', tags: [['locktime', String(lt)]] }]);
+  const forged = JSON.stringify({ mint: MINT, unit: 'sat', memo: 'x', proofs: [{ id: shortId, amount: 8, secret, C: point, p2pk_e: point, dleq: { e: hex64(), s: hex64(), r: hex64() } }] });
+  const got = await K.W._cashuIdArrived(forged);
+  await wait(150);
+  ok(longId.length > 16 && got === 'refused' && inbox().length === 0,
+    'SHORT: a made-up Ecash ID delivery naming the 16-hex prefix of a long keyset id is refused, not kept, and holds no Seed Replace',
+    got + ', inbox ' + JSON.stringify(inbox()));
+  // paid to the ID key itself
+  const bareSecret = JSON.stringify(['P2PK', { nonce: hex64(), data: point, tags: [['locktime', String(lt)]] }]);
+  const bare = JSON.stringify({ mint: MINT, unit: 'sat', memo: 'x', proofs: [{ id: shortId, amount: 8, secret: bareSecret, C: point }] });
+  const got2 = await K.W._cashuIdArrived(bare);
+  await wait(150);
+  ok(got2 === 'refused' && inbox().length === 0, 'SHORT: the same paid to the ID key itself is refused, and takes no place in the inbox', got2 + ', inbox ' + inbox().length);
+  // a till delivery
+  const made = await K.W.tillPassMake();
+  const pass = K.W.tillDecode(made.text);
+  const n = crypto.randomBytes(16).toString('hex');
+  const sale = tillSaleKey(pass.lock, n);
+  const tillSecret = JSON.stringify(['P2PK', { nonce: hex64(), data: sale, tags: [] }]);
+  const body = JSON.stringify({ id: 'till:' + pass.id + ':1', mint: MINT, unit: 'sat', n, proofs: [{ id: shortId, amount: 8, secret: tillSecret, C: point, dleq: { e: hex64(), s: hex64(), r: hex64() } }] });
+  const got3 = await K.W._tillArrived(pass.id, body);
+  await storeSettled(K); await wait(50);
+  const tillRows = JSON.parse(K.storage.getItem('foxy.till.inbox') || '[]');
+  ok(got3 === 'refused' && tillRows.length === 0, 'SHORT: and a till delivery naming it is refused, not kept unchecked', got3 + ', inbox ' + tillRows.length);
+});
+
 /* ---- BARE: cidBare's reload, and its lock check before it is kept ------------------------------------------------------------- */
 const cidBareDeps = (over) => {
   const dropped = [], kept = [];
@@ -301,6 +366,7 @@ function handOffRig(tokens, mintSays) {
   const deps = {
     CARD_HANDOFF: true, CD_HANDOFF_TYPE: 'foxy-card-handoff', CD_ID: /^[0-9a-f]{32}$/, CD_PIECES_MOST: 12, CD_HANDOFF_PER_LOOK: 6,
     cdHandSpent: Object.create(null), cdHandSpentOrder: [], CD_HANDOFF_SPENT_MOST: 4096,
+    cdHandRefused: Object.create(null), cdHandRefusedOrder: [], cdHandFound: {},
     FoxyWallet: { tokenInfo: (t) => tokens[t] },
     cdHandOffParts: (ps) => ({ D: 0, nonces: ps.map((p) => p.n), ids: ps.map((p) => p.n + '|' + p.C) }),
     cdPieceId: (n, C) => String(n) + '|' + String(C).toLowerCase(),
@@ -311,7 +377,7 @@ function handOffRig(tokens, mintSays) {
     cdStates: (w, k, ps) => { asked.push(ps.map((p) => p.secret)); return Promise.resolve(ps.map((p) => mintSays(p))); },
     console: { log() {}, warn() {} },
   };
-  const T = liftAuto(wallet('08j-card-delivery.js'), ['cdHandOffCheck', 'cdHandOffPick', 'cdHandSpentAdd'], deps);
+  const T = liftAuto(wallet('08j-card-delivery.js'), ['cdHandOffCheck', 'cdHandOffPick', 'cdHandSpentAdd', 'cdHandRefusedAdd', 'cdHandOffMisfit'], deps);
   return { T, asked, deps };
 }
 const piece = (n, C, amount, secret) => ({ n, C, amount, secret: secret || ('sec-' + n), id: 'ks1' });
@@ -364,6 +430,47 @@ test('JS1', async () => {
       'first ' + first.length + ', second ' + JSON.stringify(second.map((d) => d.id)) + ', asked ' + JSON.stringify(askedSecond));
   }
 });
+/* ---- JS1b: a piece of another secret under the real piece's nonce (review of the RT-JS1 fix, finding 2; rv-rt2w/twin.js) ---------- */
+test('JS1b', async () => {
+  // the real drop-off: n1 (8 sat) + n2 (4 sat). Anybody's own: the same nonce n1, its OWN secret (its own lock), 16 sat, never spent.
+  const tokens = {
+    ['tok:' + hex32(1)]: { mint: 'https://m.test', unit: 'sat', proofs: [piece('n1', '02aa', 8, 'real-n1'), piece('n2', '02bb', 4, 'real-n2')] },
+    ['tok:' + hex32(2)]: { mint: 'https://m.test', unit: 'sat', proofs: [piece('n1', '02dd', 16, 'attacker-own-lock-n1')] },
+  };
+  const offered = [];
+  for (let look = 1; look <= 3; look++) {
+    const { T } = handOffRig(tokens, () => 'UNSPENT');
+    const out = await T.cdHandOffCheck(seenOf(), [dropMsg(hex32(1)), dropMsg(hex32(2))], [100]);
+    offered.push(out.filter((d) => d.id === hex32(1)).map((d) => d.amount)[0] || 0);
+  }
+  ok(offered.every((x) => x === 12), 'JS1b: a piece of another secret under the real piece\'s nonce, signed for more, never keeps the real 12 sat from being offered', JSON.stringify(offered));
+  // a copy of the real pieces with one of the sender's own added: the card refuses it at the tap, and after that the real one is offered
+  const t2 = {
+    ['tok:' + hex32(1)]: { mint: 'https://m.test', unit: 'sat', proofs: [piece('n1', '02aa', 8, 'real-n1'), piece('n2', '02bb', 4, 'real-n2')] },
+    ['tok:' + hex32(3)]: { mint: 'https://m.test', unit: 'sat', proofs: [piece('n1', '02aa', 8, 'real-n1'), piece('n2', '02bb', 4, 'real-n2'), piece('n9', '02ee', 1, 'attacker-n9')] },
+  };
+  const rig = handOffRig(t2, () => 'UNSPENT');
+  // (the card's keys: the sender's own piece is not locked to them; the rebuilt secret is not known on this phone)
+  Object.assign(rig.deps, {
+    cardSecretParts: (sx) => ({ nonce: 'x', date: 0, key: /^attacker/.test(sx) ? 'k-bad' : 'k-card' }),
+    cardLockedHere: (c, parts) => parts.key === 'k-card',
+  });
+  const T = liftAuto(wallet('08j-card-delivery.js'), ['cdHandOffCheck', 'cdHandOffPick', 'cdHandSpentAdd', 'cdHandRefusedAdd', 'cdHandOffMisfit'],
+    Object.assign(rig.deps, { cardSecretOf: (c, n, d) => { throw Object.assign(new Error('x'), { card: 'keys-unknown' }); } }));
+  const first = await T.cdHandOffCheck(seenOf(), [dropMsg(hex32(1)), dropMsg(hex32(3))], [100]);
+  T.cdHandOffMisfit(card, { token: 'tok:' + hex32(3), drop: hex32(3) });
+  const second = await T.cdHandOffCheck(seenOf(), [dropMsg(hex32(1)), dropMsg(hex32(3))], [100]);
+  ok(first.length === 1 && first[0].id === hex32(3) && second.length === 1 && second[0].id === hex32(1) && !!rig.deps.cdHandRefused['attacker-n9'] && !rig.deps.cdHandRefused['real-n1'],
+    'JS1b: a copy the card refused at a tap loses its place for the session, only its own piece remembered, and the real one is offered',
+    JSON.stringify({ first: first.map((d) => d.id.slice(0, 4)), second: second.map((d) => d.id.slice(0, 4)), refused: Object.keys(rig.deps.cdHandRefused) }));
+  // a phone that is not the holder, once the card said its keys for the date: a piece locked to anything else is left before the mint is asked
+  const H = liftAuto(wallet('08j-card-delivery.js'), ['cdHandOffHolderFits'], {
+    cardHolderOf: () => false, cardKeysLearnt: { [card.key]: { 0: { key: 'k-card', refund: '' } } },
+    cardSecretParts: (sx) => ({ key: /^attacker/.test(sx) ? 'k-bad' : 'k-card', refundKey: '' }) });
+  ok(H.cdHandOffHolderFits(card, 0, [{ secret: 'real-n1' }]) === true && H.cdHandOffHolderFits(card, 0, [{ secret: 'attacker-own-lock-n1' }]) === false,
+    'JS1b: on a phone that is not the holder, a piece not locked to the keys the card said for its date is left');
+});
+
 test('JS5', async () => {
   let rows = [{ id: 'r1', card: card.key, elsewhere: true, token: 'tok', freshAt: Date.now() - 1000 }];
   const deps = {
@@ -401,6 +508,19 @@ test('LT', () => {
   ok(C.cidLocktimeOf(sec(true)) === -1 && C.cidLocktimeOf(sec('1800000000')) === 1800000000, 'LT: the Ecash ID reads a locktime the same way');
 });
 
+/* ---- TWICE: a till payment whose lock names one key twice is refused by the cashier (from the Android review) ------------------ */
+test('TWICE', () => {
+  const T = liftAuto(wallet('00-header-and-mint-errors.js'), ['namesKeyTwice'], {});
+  const K1 = '02' + 'a'.repeat(64), K1odd = '03' + 'a'.repeat(64), K2 = '02' + 'b'.repeat(64);
+  const sec = (data, tags) => ({ secret: JSON.stringify(['P2PK', { nonce: 'n', data, tags: tags || [] }]) });
+  ok(T.namesKeyTwice(sec(K1, [['pubkeys', K1]])) && T.namesKeyTwice(sec(K1, [['pubkeys', K1odd]])) && T.namesKeyTwice(sec(K1, [['refund', K2, K2]])),
+    'TWICE: a lock naming one key twice (as data and in pubkeys, under either prefix, or twice among refund keys) is seen');
+  ok(!T.namesKeyTwice(sec(K1)) && !T.namesKeyTwice(sec(K1, [['pubkeys', K2], ['refund', K1]])) && !T.namesKeyTwice({ secret: 'plain' }),
+    'TWICE: and a lock naming each key once is not');
+  const src = fnSrc(wallet('07-request-delivery.js'), 'readPayment');
+  ok(/open\.purpose === 'till' && proofs\.some\(namesKeyTwice\)/.test(src), 'TWICE: the cashier refuses such a payment to a till, so its forward never sticks at the keeper');
+});
+
 /* ---- PICK: change a card is owed, in the unit of each opening's keyset ------------------------------------------------------- */
 test('PICK', async () => {
   let saved = null;
@@ -426,9 +546,16 @@ test('PICK', async () => {
   const W = liftAuto(wallet('08a-flashcard.js'), ['cardPickupWaiting'], {
     cardPickupOf: () => saved, unitOf: (u) => u, satsOf: (a) => Number(a) || 0, cardGot: (u, n) => ({ unit: u, amount: n }) });
   const w = W.cardPickupWaiting('c');
-  ok(w.unit === 'sat' && w.amount === 4 && w.count === 1, 'PICK: what waits is said in one unit, never sats and cents added together', JSON.stringify(w));
-  const wsrc = fnSrc(wallet('08a-flashcard.js'), 'cardPickupWrite');
-  ok(/rows = rows\.filter\(function \(r\) \{ return \(unitOf\(r\.unit\) \|\| 'sat'\) === unit0; \}\)/.test(wsrc), 'PICK: and a tap puts on one unit\'s change, the other\'s at its next tap');
+  ok(w.unit === 'sat' && w.amount === 4 && w.count === 1 && (w.also || []).length === 1 && w.also[0].unit === 'usd' && w.also[0].amount === 50,
+    'PICK: what waits is said unit by unit, never sats and cents added together, the other unit in `also`', JSON.stringify(w));
+  // a tap puts on one unit's change, and the next tap the other's, whichever kept failing
+  const tried = [];
+  const P = liftAuto(wallet('08a-flashcard.js'), ['cardPickupWrite'], {
+    cardPickupTurn: {}, cardPickupOf: () => saved, unitOf: (u) => u, satsOf: (a) => Number(a) || 0, cardOpeningB: () => '',
+    cardGot: (u, n) => ({ unit: u, amount: n }), cardChangeProve: () => Promise.resolve([]), cardPickupAll: () => saved, save: () => {},
+    cardSaid: () => '', window: { CashuTS: { pointFromHex: (h) => ({ toHex: () => h }) } }, console: { log() {}, warn() {} } });
+  for (let i = 0; i < 3; i++) { const r = await P.cardPickupWrite({}, { key: 'c' }, []); tried.push(r && r.unit); }
+  ok(JSON.stringify(tried) === JSON.stringify(['sat', 'usd', 'sat']), 'PICK: and each tap tries the unit the last one did not', JSON.stringify(tried));
 });
 
 /* ---- LOAD: a card's own change noted with its whole secret and keyset id ------------------------------------------------------ */

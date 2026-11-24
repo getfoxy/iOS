@@ -1393,9 +1393,12 @@
      * a kept copy dropped (RT-JS2). `loaded` 'keyset': asked for on this reading already. */
     var noKeys = keysMissingIds(kw, proofs);
     if (noKeys.length) {
+      // (only an id the mint lists whole, in this unit; and only no answer keeps it: the mint's no is a no, review finding 1)
+      if (!cidKeysetsFetchable(mint, unit, kw, sets, proofs, noKeys)) { key = at; return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets')); }
       if (loaded === 'keyset' || !routeOpen() || cidBackedOff(mint)) return Promise.resolve(keep('the keys of a keyset of ' + hostOf(mint) + ' can be had', true));
       return keysFetchMissing(kw, noKeys).then(function (had) {
-        if (!had) { cidBackOff(mint); return keep('the keys of a keyset of ' + hostOf(mint) + ' can be had', true); }
+        if (had === 'no') { key = at; return refuse(hostOf(mint) + ' gave no keys for the keyset it names'); }
+        if (had !== 'had') { cidBackOff(mint); return keep('the keys of a keyset of ' + hostOf(mint) + ' can be had', true); }
         delete cidBackoff[mint];
         return cidArriveOne(text, o, 'keyset');
       });
@@ -1412,6 +1415,14 @@
       key = t.drop ? at : '';
       return t.seen ? 'seen' : refuse(t.why);
     });
+  }
+
+  /* The pieces whose keys are not here name keysets the mint lists by that whole id, in the delivery's unit (`keysetsExact`), and every
+   * piece is of the unit: asked before any keys are fetched. A prefix of a long id or another unit's keyset never brings keys, and kept
+   * for them a made-up delivery held Seed Replace at a healthy mint (review of the RT-JS2 fix, finding 1). */
+  function cidKeysetsFetchable(mint, unit, kw, sets, proofs, noKeys) {
+    if (!proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) return false;
+    return keysetsExact(sets, proofs.filter(function (pr) { return noKeys.indexOf(pr.id) >= 0; }), unit);
   }
 
   /* The checks by the mint's own keys, in hand: every piece of a keyset of the
@@ -1610,8 +1621,15 @@
     }
     /* A keyset of it the mint lists with no keys here (retired): its keys asked for by id first; not had, nothing is let go and the
      * relays and the offer row still hold it (RT-JS2). */
-    return keysFetchMissing(kw, keysMissingIds(kw, d.proofs)).then(function (had) {
-      if (!had) { cidBackOff(mint); return refuse('the keys of a keyset of ' + hostOf(mint) + ' it is in did not come'); }
+    var noKeysF = keysMissingIds(kw, d.proofs);
+    if (noKeysF.length && !cidKeysetsFetchable(mint, unit, kw, sets, d.proofs, noKeysF)) {
+      cidBackOff(mint);
+      cidOfferDrop(d.at);
+      return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets'));
+    }
+    return keysFetchMissing(kw, noKeysF).then(function (had) {
+      if (had === 'no') { cidBackOff(mint); cidOfferDrop(d.at); return refuse(hostOf(mint) + ' gave no keys for the keyset it names'); }
+      if (had !== 'had') { cidBackOff(mint); return refuse('the keys of a keyset of ' + hostOf(mint) + ' it is in did not come'); }
       var bad = cidMintProblem(mint, unit, kw, sets, d.proofs);
       if (bad) { cidBackOff(mint); cidOfferDrop(d.at); return refuse(bad); }
       var item = { text: d.text, got: d.got, proofs: d.proofs, at: d.at, amount: d.amount, opts: o };
@@ -2237,9 +2255,12 @@
         console.log('[foxy] ecash id: a delivery paid to the ID key itself is kept until the keys of a keyset of ' + hostOf(mint) + ' can be had');
         return 'kept';
       };
+      // (only an id the mint lists whole, in this unit; and only no answer keeps it: the mint's no is a no, review finding 1)
+      if (!cidKeysetsFetchable(mint, unit, kw, sets, proofs, noKeys)) { cidInboxDrop(key); return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets')); }
       if (d.loaded === 'keyset' || !routeOpen() || cidBackedOff(mint)) return Promise.resolve(keepBare());
       return keysFetchMissing(kw, noKeys).then(function (had) {
-        if (!had) { cidBackOff(mint); return keepBare(); }
+        if (had === 'no') { cidInboxDrop(key); return refuse(hostOf(mint) + ' gave no keys for the keyset it names'); }
+        if (had !== 'had') { cidBackOff(mint); return keepBare(); }
         delete cidBackoff[mint];
         return cidArriveOne(d.text, o, 'keyset');
       });
