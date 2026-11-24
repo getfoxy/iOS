@@ -630,7 +630,7 @@
           if (unread) throw new Error('The mint\u2019s answer could not be read, so it was not used.');
           // keys this phone will not use are refused before they are cached
           var badKey = mintKeysProblem(parsed);
-          if (badKey) { console.warn('[foxy]', badKey); throw new Error(badKey); }
+          if (badKey) { console.warn('[foxy]', badKey); throw mintAnsweredNo(badKey); }
           // a mint's own description of itself, for the next wallet to ask
           if (keyUrl) rememberKeyBody(keyUrl, raw);
           /* An answer about another quote than the one asked, or in another unit or amount: refused whole, before

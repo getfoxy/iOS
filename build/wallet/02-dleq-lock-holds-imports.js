@@ -50,23 +50,33 @@
   }
 
   /* Those keysets' keys asked of the mint one by one (`ensureOperableKeysets`, cashu-ts's `/v1/keys/{id}`, the only call that
-   * gives a retired keyset's keys). Resolves 'had' (every one is here now), 'no' (the mint answered, and gave no keys for one, or
-   * keys that do not make its id: its no) or 'unanswered' (no answer: no route, a timeout, the mint down or busy); never rejects.
-   * Only 'unanswered' may keep a delivery unchecked. Only the keysets of the wallet's own unit are fetched, so `w` is the wallet
-   * of the delivery's unit. */
+   * gives a retired keyset's keys). Resolves 'had' (every one is here now), 'no' (the mint answered, and its answer was a no) or
+   * 'unanswered' (anything else); never rejects. Only 'no' may refuse a delivery; 'unanswered' keeps it unchecked. Only the keysets
+   * of the wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
   var KEYS_MISSING_WAIT_MS = 20000;
-  function keysAnswerLost(e) {
-    var why = String((e && e.message) || e || '');
-    var status = (e && typeof e === 'object') ? Number(e.status || (e.response && e.response.status)) || 0 : 0;
-    if (status === 408 || status === 425 || status === 429 || status >= 500) return true;
-    return /did not answer|not answering|timed? ?out|no route|connection|offline|network|socket|abort|\bTor\b|failed to fetch|unreachable/i.test(why);
+  /* The mint's no, and only on what shows it: an HTTP answer of 4xx other than 408, 425 and 429 (`e.status`, set by
+   * `nativeRequest` on every answer the mint gave), keys this phone refused as they came (`foxyMintAnswered`), or cashu-ts's own
+   * verdict on keys the mint sent (no keys for the id, keys that do not make the id, another unit or expiry, the id not listed
+   * after a reload that worked: cashu-ts's fixed words, never the phone's). Anything else, a failed connection in whatever
+   * language the phone speaks, an answer too large, a cancel, is no answer. Read the other way round (an English list of
+   * no-answers), "Could not connect to the server." was the mint's no, and a real payment was dropped (review of b31/rt2-wallet,
+   * round 2, R2-1). */
+  function keysMintSaidNo(e) {
+    if (!e || typeof e !== 'object') return false;
+    var status = Number(e.status) || 0;
+    if (status >= 400 && status < 500) return status !== 408 && status !== 425 && status !== 429;
+    if (status) return false;
+    if (e.foxyMintAnswered === true) return true;
+    var why = typeof e.message === 'string' ? e.message : '';
+    return /^Mint returned no keys for keyset '/.test(why) || /^Keyset verification failed for ID /.test(why)
+      || /^Mismatched keyset (ids|units|expiry)/.test(why) || /^Keyset '[^']*' not found$/.test(why);
   }
   function keysFetchMissing(w, ids) {
     if (!ids || !ids.length) return Promise.resolve('had');
     if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve('unanswered');
     return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset')
       .then(function () { return ids.every(function (id) { return !!keysetFor(w, id); }) ? 'had' : 'no'; },
-            function (e) { return keysAnswerLost(e) ? 'unanswered' : 'no'; });
+            function (e) { return keysMintSaidNo(e) ? 'no' : 'unanswered'; });
   }
 
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails

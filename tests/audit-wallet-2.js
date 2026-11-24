@@ -84,7 +84,8 @@ test('JS2', async () => {
       bridge: (w, m) => {
         if (m.action === 'mintRequest') {
           calls.push(String(m.url).replace(MINT, ''));
-          if (keysDown && /\/v1\/keys\/[0-9a-f]+$/.test(String(m.url))) return reply(w, m.id, null, 'did not answer');
+          // (no answer, as the phone says it in its own words: NSError's localizedDescription; review round 2, R2-1, rv-rt2w/js2conn.js)
+          if (keysDown && /\/v1\/keys\/[0-9a-f]+$/.test(String(m.url))) return reply(w, m.id, null, 'Could not connect to the server.');
           return reply(w, m.id, mints.main.handle(m));
         }
         if (m.action === 'tillKeyMake') return reply(w, m.id, 'nprofile1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(2));
@@ -259,6 +260,33 @@ test('SHORT', async () => {
   ok(got3 === 'refused' && tillRows.length === 0, 'SHORT: and a till delivery naming it is refused, not kept unchecked', got3 + ', inbox ' + tillRows.length);
 });
 
+/* ---- ANSWER: the mint's no only on what shows it (review round 2, R2-1; rv-rt2w/answer.js) ---------------------------------------- */
+test('ANSWER', async () => {
+  const T = liftAuto(wallet('02-dleq-lock-holds-imports.js'), ['keysFetchMissing', 'keysMintSaidNo', 'keysetFor'], {
+    KEYS_MISSING_WAIT_MS: 20000, withTimeout: (p) => p, console: { log() {}, warn() {} } });
+  const fails = (e) => ({ keyChain: { getKeyset: () => null }, ensureOperableKeysets: () => Promise.reject(e) });
+  const err = (m, more) => Object.assign(new Error(m), more || {});
+  const noAnswer = ['Could not connect to the server.', 'A server with the specified hostname could not be found.',
+    'No se pudo conectar con el servidor.', 'Impossible de se connecter au serveur.', 'The answer from m.test was too large.',
+    'An SSL error has occurred and a secure connection to the server cannot be made.', 'cancelled',
+    'failed to connect to m.test/10.0.0.1 (port 443)', 'Unable to resolve host "m.test"', 'The request timed out.',
+    'mintRequest did not answer.', 'The network connection was lost.', 'サーバに接続できませんでした。', ''];
+  const got = [];
+  for (const m of noAnswer) got.push(await T.keysFetchMissing(fails(err(m)), ['00aa']));
+  for (const st of [408, 425, 429, 500, 502, 503]) got.push(await T.keysFetchMissing(fails(err('The mint answered ' + st + '.', { status: st })), ['00aa']));
+  ok(got.every((x) => x === 'unanswered'), 'ANSWER: a failed connection in any words, an answer too large, a cancel, 408/425/429/5xx: no answer, kept unchecked',
+    JSON.stringify(got));
+  const no = [];
+  for (const e of [err('Not found', { status: 404 }), err('Bad request', { status: 400, code: 12001 }),
+    err('Mint returned no keys for keyset \'00aa\''), err('Keyset verification failed for ID 00aa'), err('Mismatched keyset ids: meta=a, keys=b'),
+    err('Keyset \'00aa\' not found'), err('keys this phone will not use', { foxyMintAnswered: true })]) no.push(await T.keysFetchMissing(fails(e), ['00aa']));
+  // and an answer that came with no keys for it
+  no.push(await T.keysFetchMissing({ keyChain: { getKeyset: () => null }, ensureOperableKeysets: () => Promise.resolve() }, ['00aa']));
+  ok(no.every((x) => x === 'no'), 'ANSWER: the mint\'s no only on an HTTP 4xx answer, keys refused as they came, or cashu-ts\'s own verdict on the keys sent', JSON.stringify(no));
+  const had = await T.keysFetchMissing({ keyChain: { getKeyset: () => ({ hasKeys: true }) }, ensureOperableKeysets: () => Promise.resolve() }, ['00aa']);
+  ok(had === 'had', 'ANSWER: and keys that came are had', had);
+});
+
 /* ---- BARE: cidBare's reload, and its lock check before it is kept ------------------------------------------------------------- */
 const cidBareDeps = (over) => {
   const dropped = [], kept = [];
@@ -289,7 +317,7 @@ test('BARE', async () => {
     let again = 0;
     const deps = cidBareDeps({
       keysReadAgain: () => Promise.resolve(true),
-      unitWalletNow: () => ({ loadMint: () => Promise.reject(new Error('did not answer')) }),
+      unitWalletNow: () => ({ loadMint: () => Promise.reject(new Error('Could not connect to the server.')) }),
       cidArriveOne: () => { again += 1; return Promise.resolve('refused'); },
     });
     const T = liftAuto(wallet('08e-cashu-id.js'), ['cidBare'], deps);
