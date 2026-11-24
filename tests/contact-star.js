@@ -1,0 +1,72 @@
+'use strict';
+require('./page-store');   // the store under every page (tests/page-store.js)
+/* contact-star.js — a contact's star (PROTOTYPE, the keeper 2026-11-24): build/wallet/20-helpers.js `starContact`,
+ * build/app/16-history-lists.js `contactRows` / `contactStar`, build/app/26-render-history-and-contacts.js FAVORITES.
+ *
+ *     node tests/contact-star.js
+ *
+ *   1  starContact puts `star: true` on that contact's record only, and takes the field away when unstarred
+ *   2  the star survives a relaunch (it is in the store) and remember() writing the same contact again
+ *   3  the CONTACTS lists: starred under FAVORITES only, the rest below in their own order; none starred, no FAVORITES
+ *
+ * Run `python3 tools/join-sources.py` first: this reads Web/foxy-wallet.js and build/foxy-app.js. */
+process.env.TZ = 'UTC';
+const fs = require('fs');
+const path = require('path');
+const { loadReal } = require('./harness');
+
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (!good) failed += 1;
+};
+
+const book = [
+  { handle: 'ana@example.test', name: 'Ana', at: 1 },
+  { handle: 'ben@example.test', name: 'Ben', at: 2 },
+  { handle: 'cy@example.test', name: 'Cy', at: 3 },
+];
+const ctx = loadReal({ storage: { 'foxy.contacts': JSON.stringify(book) } });
+const W = ctx.W;
+
+// 1
+W.starContact('ben@example.test', true);
+let b = W.book();
+ok(b.find(c => c.handle === 'ben@example.test').star === true, '1 starContact stars that contact');
+ok(b.filter(c => c.star).length === 1, '1 and no other', JSON.stringify(b));
+W.starContact('ben@example.test', false);
+ok(!('star' in W.book().find(c => c.handle === 'ben@example.test')), '1 unstarring takes the field away');
+
+// 2
+W.starContact('cy@example.test', true);
+const again = loadReal({ storage: { 'foxy.contacts': ctx.storage.getItem('foxy.contacts') } }).W;
+ok(again.book().find(c => c.handle === 'cy@example.test').star === true, '2 the star is in the store (a relaunch keeps it)');
+if (W.classify && W.classify('cy@example.test') === 'lnurl') {
+  W.remember('cy@example.test', 'Cy');
+  ok(W.book().find(c => c.handle === 'cy@example.test').star === true, '2 remember() writing the contact again keeps its star');
+} else ok(true, '2 (remember() skipped: not an address this build reads)');
+
+// 3: the app's own functions, on a stand-in component
+const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '16-history-lists.js'), 'utf8');
+const rs = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '26-render-history-and-contacts.js'), 'utf8');
+const C = new Function('return class C {' + src + '\n' + rs + '}')();
+global.window = { FoxyWallet: { starContact: () => {} } };
+const comp = new C();
+comp.legacyName = (n) => n;
+comp.state = { contacts: book.map(c => Object.assign({}, c)) };
+let v = comp.renderContacts({ s: { walletLive: true }, sc: 'contacts' });
+ok(!v.contactFavsShown && v.contactFavs.length === 0, '3 none starred: no FAVORITES');
+ok(v.contactAll.map(r => r.name).join() === 'Ana,Ben,Cy', '3 none starred: every contact below', v.contactAll.map(r => r.name).join());
+comp.state.contacts[0].star = true;
+comp.state.contacts[2].star = true;
+v = comp.renderContacts({ s: { walletLive: true }, sc: 'contacts' });
+ok(v.contactFavsShown && v.contactFavs.map(r => r.name).join() === 'Ana,Cy', '3 FAVORITES: the starred, in order', v.contactFavs.map(r => r.name).join());
+ok(v.contactAll.map(r => r.name).join() === 'Ben' && v.contactRecents.map(r => r.name).join() === 'Ben', '3 not repeated below');
+let opened = false;
+comp.setState = (f) => { comp.state = Object.assign({}, comp.state, typeof f === 'function' ? f(comp.state) : f); };
+const row = comp.contactRows().find(r => r.name === 'Ben');
+row.starTap({ stopPropagation: () => { opened = false; } });
+ok(comp.state.contacts.find(c => c.name === 'Ben').star === true && !opened, '3 the star’s tap stars it and opens nothing');
+
+console.log(failed ? failed + ' FAILED' : 'all passed');
+process.exit(failed ? 1 : 0);

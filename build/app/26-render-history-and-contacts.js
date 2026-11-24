@@ -960,9 +960,13 @@
     const { s, sc } = c;
     return {
       isContacts: sc === 'contacts',
-      contactAll: this.contactRows(),
-      contactLetter: (this.contactRows()[0] || {}).ini || '',
-      contactRecents: this.contactRows().slice(0, 3),
+      // FAVORITES first, the starred ones; RECENTS and ALL CONTACTS are the rest, each in the order it had
+      contactFavs: this.contactRows().filter(r => r.star),
+      contactFavsShown: this.contactRows().some(r => r.star),
+      contactAll: this.contactRows().filter(r => !r.star),
+      contactLetter: (this.contactRows().filter(r => !r.star)[0] || {}).ini || '',
+      contactRecents: this.contactRows().filter(r => !r.star).slice(0, 3),
+      contactRestShown: this.contactRows().some(r => !r.star),
       // PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS (26o-cashu-id.js); not offered where the wallet
       // cannot read an ID, nor SCAN where it cannot scan. PASTE reads the clipboard.
       ctAddShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck),

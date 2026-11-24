@@ -403,7 +403,8 @@
     };
 
     const taken = slots.filter(x => x.type === 'contact').map(x => x.handle);
-    v.spContactList = (this.state.contacts || []).map(c => {
+    // starred contacts first (16-history-lists.js `contactStar`), the rest in the order they had
+    v.spContactList = (this.state.contacts || []).filter(c => c.star).concat((this.state.contacts || []).filter(c => !c.star)).map(c => {
       const isTaken = taken.indexOf(c.handle) >= 0 && cur.handle !== c.handle;
       return {
         name: c.name, sub: c.handle, ini: this.spInitials(c.name), taken: isTaken,

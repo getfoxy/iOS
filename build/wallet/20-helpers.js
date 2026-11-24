@@ -3378,15 +3378,34 @@
     remember: function (handle, name) {
       var h = String(handle || '').trim().replace(/^lightning:/i, '');
       if (!h || FoxyWallet.classify(h) !== 'lnurl') return FoxyWallet.book();
+      // a star given on this phone stays with the contact when it is written again (`starContact`)
+      var starred = FoxyWallet.book().some(function (c) { return c && c.star === true && String(c.handle).toLowerCase() === h.toLowerCase(); });
       var list = FoxyWallet.book().filter(function (c) {
         return String(c.handle).toLowerCase() !== h.toLowerCase();
       });
-      list.unshift({
+      var row = /** @type {any} */ ({
         handle: h,
         name: name || (h.indexOf('@') > 0 ? h.split('@')[0] : 'LNURL'),
         at: Date.now(),
       });
+      if (starred) row.star = true;
+      list.unshift(row);
       save('foxy.contacts', list.slice(0, 50));
+      return list;
+    },
+
+    /* A contact starred or not (the keeper, 2026-11-24, PROTOTYPE): `star: true` on its record in this phone's
+     * contact book, and nothing at all when it is not. Kept on this phone only; nothing that leaves the phone reads it.
+     * Returns the book. */
+    starContact: function (handle, on) {
+      var h = String(handle || '');
+      var list = FoxyWallet.book().map(function (c) {
+        if (!c || String(c.handle) !== h) return c;
+        var n = Object.assign({}, c);
+        if (on) n.star = true; else delete n.star;
+        return n;
+      });
+      save('foxy.contacts', list);
       return list;
     },
 

@@ -304,7 +304,6 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:none;padding:56px 22px 10px;display:flex;flex-direction:row;align-items:center;gap:12px">
 <img src="{{ hcFox }}" alt="" style="flex:none;width:44px;height:44px;border-radius:50%;border:1px solid rgba(var(--ink-rgb),.16);background:#000">
 <div style="flex:1;min-width:0;font-family:Sora,sans-serif;font-size:22px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);white-space:nowrap">ASK FOXY</div>
-<sc-if value="{{ hcStartOverShown }}"><div sc-camel-on-click="{{ hcStartOver }}" role="button" style="flex:none;display:flex;align-items:center;height:40px;padding:0 16px;border-radius:999px;background:var(--frost-chip);border:1px solid var(--frost-chip-edge);font-family:Sora,sans-serif;font-size:13px;font-weight:800;letter-spacing:.04em;color:var(--ink);cursor:pointer;white-space:nowrap" style-active="opacity:0.6">START OVER</div></sc-if>
 <div sc-camel-on-click="{{ hcClose }}" role="button" data-help-minimize style="flex:none;display:flex;align-items:center;height:40px;padding:0 16px;border-radius:999px;background:var(--frost-chip);border:1px solid var(--frost-chip-edge);font-family:Sora,sans-serif;font-size:13px;font-weight:800;letter-spacing:.04em;color:var(--ink);cursor:pointer;white-space:nowrap" style-active="opacity:0.6">MINIMIZE</div>
 </div>
 <sc-if value="{{ hcWarnShown }}"><div sc-camel-on-click="{{ hcWarnTap }}" role="button" style="flex:none;margin:0 22px 8px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:14px;background:{{ hcWarnBg }};border:1px solid var(--frost-chip-edge);cursor:pointer" style-active="opacity:0.7"><div style="flex:1;min-width:0;font-family:Sora,system-ui,sans-serif;font-size:13px;font-weight:800;letter-spacing:.04em;color:{{ hcWarnInk }}">{{ hcWarnText }}</div><div style="flex:none;font-family:Sora,system-ui,sans-serif;font-size:13px;font-weight:800;letter-spacing:.04em;color:{{ hcWarnInk }};text-decoration:underline">{{ hcWarnAct }}</div></div></sc-if>
@@ -319,6 +318,7 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:1;min-width:0;height:56px;border-radius:18px;background:rgba(var(--ink-rgb),.06);border:1px solid rgba(var(--ink-rgb),.12);box-sizing:border-box;display:flex;align-items:center;padding:0 16px"><input type="text" aria-label="Your question" autocomplete="off" spellcheck="true" maxlength="600" value="{{ hcDraft }}" sc-camel-on-change="{{ hcType }}" sc-camel-on-key-down="{{ hcKey }}" sc-camel-enter-key-hint="send" placeholder="Ask Foxy..." style="flex:1;min-width:0;width:100%;border:none;outline:none;background:transparent;font-family:SatSymbol,Figtree,system-ui,sans-serif;font-size:18px;font-weight:600;color:var(--ink);caret-color:var(--acc)"></div>
 <div sc-camel-on-click="{{ hcSend }}" role="button" data-help-send style="flex:none;height:56px;padding:0 20px;border-radius:28px;background:{{ hcSendBg }};display:flex;align-items:center;justify-content:center;font-family:Sora,sans-serif;font-size:18px;font-weight:800;letter-spacing:0.02em;color:{{ hcSendInk }};cursor:pointer" style-active="transform:translateY(2px)">SEND</div>
 </div>
+<sc-if value="{{ hcStartOverShown }}"><div sc-camel-on-click="{{ hcStartOver }}" role="button" style="align-self:center;height:34px;flex:none;display:flex;align-items:center;height:40px;padding:0 16px;border-radius:999px;background:var(--frost-chip);border:1px solid var(--frost-chip-edge);font-family:Sora,sans-serif;font-size:13px;font-weight:800;letter-spacing:.04em;color:var(--ink);cursor:pointer;white-space:nowrap" style-active="opacity:0.6">START OVER</div></sc-if>
 <div style="font-family:Figtree,system-ui,sans-serif;font-size:12px;font-weight:500;line-height:1.35;color:rgba(var(--ink-rgb),.45);text-align:center">FOXY is an AI and can be wrong. Only your question goes to getfoxy.io, over Tor. Never type your words, PIN or ecash here.</div>
 </div>
 </div>
@@ -693,9 +693,22 @@ img[data-logo-lt]{display:none !important;}
 </div>
 </sc-if>
 <sc-if value="{{ contactsAny }}" hint-placeholder-val="{{ true }}">
-<div style="flex:none;font-family:SatSymbol,Sora,sans-serif;font-size:14px;font-weight:700;letter-spacing:0.09em;color:rgba(var(--ink-rgb),.45);padding:15px 0 7px">RECENTS</div>
+<sc-if value="{{ contactFavsShown }}"><div style="flex:none;font-family:SatSymbol,Sora,sans-serif;font-size:14px;font-weight:700;letter-spacing:0.09em;color:rgba(var(--ink-rgb),.45);padding:15px 0 7px">FAVORITES</div>
+<sc-for list="{{ contactFavs }}" as="c">
+<div sc-camel-on-click="{{ c.tap }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid rgba(var(--ink-rgb),.07);" style-active="opacity:0.6">
+<div sc-camel-on-click="{{ c.starTap }}" role="button" aria-label="{{ c.starLabel }}" data-contact-star style="flex:none;width:44px;height:44px;margin:0 -10px 0 -12px;display:flex;align-items:center;justify-content:center;cursor:pointer" style-active="opacity:0.55"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="{{ c.starFill }}" stroke="{{ c.starInk }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.8l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"></path></svg></div>
+<div style="flex:none;width:44px;height:44px;border-radius:15px;background:var(--acc);display:flex;align-items:center;justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;color:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.16)">{{ c.ini }}</div>
+<div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
+<div style="font-size:18px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.name }}</div>
+<div style="font-size:18px;font-weight:500;color:rgba(var(--ink-rgb),.5);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.handle }}</div>
+</div>
+<svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.4)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="m9 6 6 6-6 6"></path></svg>
+</div>
+</sc-for></sc-if>
+<sc-if value="{{ contactRestShown }}"><div style="flex:none;font-family:SatSymbol,Sora,sans-serif;font-size:14px;font-weight:700;letter-spacing:0.09em;color:rgba(var(--ink-rgb),.45);padding:15px 0 7px">RECENTS</div>
 <sc-for list="{{ contactRecents }}" as="c">
 <div sc-camel-on-click="{{ c.tap }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid rgba(var(--ink-rgb),.07);" style-active="opacity:0.6">
+<div sc-camel-on-click="{{ c.starTap }}" role="button" aria-label="{{ c.starLabel }}" data-contact-star style="flex:none;width:44px;height:44px;margin:0 -10px 0 -12px;display:flex;align-items:center;justify-content:center;cursor:pointer" style-active="opacity:0.55"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="{{ c.starFill }}" stroke="{{ c.starInk }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.8l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"></path></svg></div>
 <div style="flex:none;width:44px;height:44px;border-radius:15px;background:var(--acc);display:flex;align-items:center;justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;color:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.16)">{{ c.ini }}</div>
 <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
 <div style="font-size:18px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.name }}</div>
@@ -708,6 +721,7 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:none;font-family:SatSymbol,Sora,sans-serif;font-size:14px;font-weight:700;letter-spacing:0.09em;color:rgba(var(--ink-rgb),.45);padding:15px 0 7px">{{ contactLetter }}</div>
 <sc-for list="{{ contactAll }}" as="c">
 <div sc-camel-on-click="{{ c.tap }}" style="min-height:72px;display:flex;align-items:center;gap:13px;cursor:pointer;border-bottom:1px solid rgba(var(--ink-rgb),.07);" style-active="opacity:0.6">
+<div sc-camel-on-click="{{ c.starTap }}" role="button" aria-label="{{ c.starLabel }}" data-contact-star style="flex:none;width:44px;height:44px;margin:0 -10px 0 -12px;display:flex;align-items:center;justify-content:center;cursor:pointer" style-active="opacity:0.55"><svg width="22" height="22" sc-camel-view-box="0 0 24 24" fill="{{ c.starFill }}" stroke="{{ c.starInk }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.4l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.8l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z"></path></svg></div>
 <div style="flex:none;width:44px;height:44px;border-radius:15px;background:var(--acc);display:flex;align-items:center;justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:18px;font-weight:800;color:#fff;box-shadow:inset 0 2px 0 rgba(255,255,255,.22),inset 0 -3px 0 rgba(0,0,0,.16)">{{ c.ini }}</div>
 <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
 <div style="font-size:18px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.name }}</div>
@@ -715,7 +729,7 @@ img[data-logo-lt]{display:none !important;}
 </div>
 <svg width="18" height="18" sc-camel-view-box="0 0 24 24" fill="none" stroke="rgba(var(--ink-rgb),.4)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="m9 6 6 6-6 6"></path></svg>
 </div>
-</sc-for>
+</sc-for></sc-if>
 </sc-if>
 <div style="flex:none;height:96px"></div>
 </div>

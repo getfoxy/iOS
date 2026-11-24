@@ -13653,6 +13653,13 @@ class Component extends DCLogic {
       .sort((a, b) => String(a.name || a.handle)
         .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
     return list.map(c => ({
+      /* The star on the row's left (the keeper, 2026-11-24, PROTOTYPE): its own tap, which toggles it and opens nothing.
+       * A starred contact is listed under FAVORITES and not again below (`renderContacts`). */
+      star: !!c.star,
+      starFill: c.star ? 'var(--acc)' : 'none',
+      starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
+      starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
+      starTap: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.contactStar(c); },
       name: this.legacyName(c.name || c.handle),
       // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
       handle: c.cid ? 'ECASH ID' : c.handle,
@@ -13674,6 +13681,16 @@ class Component extends DCLogic {
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
       })),
     }));
+  }
+
+  /* Star a contact, or take its star off: written to the book on this phone (`starContact`), and the list on screen
+   * at once. */
+  contactStar(c) {
+    const on = !c.star;
+    const W = window.FoxyWallet;
+    if (W && W.starContact) { try { W.starContact(c.handle, on); } catch (e) { this.toast('That contact could not be changed.', true); return; } }
+    this.setState(p => ({ contacts: (p.contacts || []).map(x => x.handle === c.handle
+      ? Object.assign({}, x, { star: on }) : x) }));
   }
 
   // on launch, offer whatever payable thing is already on the clipboard
@@ -14785,7 +14802,7 @@ class Component extends DCLogic {
         name: c.name, handle: c.handle,
         tint: ['var(--acc)', '#5B45D0', '#0E9E93', '#D4409A', '#2E7CF6', '#E0602E'][i % 6],
       // an Ecash ID's two keys go with its name: they are how it is paid (26o-cashu-id.js)
-      }, c.cid ? { cid: c.cid } : {}));
+      }, c.cid ? { cid: c.cid } : {}, c.star === true ? { star: true } : {}));
 
       // Everything settled that has not been announced yet. Incoming ones queue
       // up and are shown one at a time, each waiting for its own dismissal, so
@@ -17772,7 +17789,8 @@ class Component extends DCLogic {
     };
 
     const taken = slots.filter(x => x.type === 'contact').map(x => x.handle);
-    v.spContactList = (this.state.contacts || []).map(c => {
+    // starred contacts first (16-history-lists.js `contactStar`), the rest in the order they had
+    v.spContactList = (this.state.contacts || []).filter(c => c.star).concat((this.state.contacts || []).filter(c => !c.star)).map(c => {
       const isTaken = taken.indexOf(c.handle) >= 0 && cur.handle !== c.handle;
       return {
         name: c.name, sub: c.handle, ini: this.spInitials(c.name), taken: isTaken,
@@ -22129,9 +22147,13 @@ class Component extends DCLogic {
     const { s, sc } = c;
     return {
       isContacts: sc === 'contacts',
-      contactAll: this.contactRows(),
-      contactLetter: (this.contactRows()[0] || {}).ini || '',
-      contactRecents: this.contactRows().slice(0, 3),
+      // FAVORITES first, the starred ones; RECENTS and ALL CONTACTS are the rest, each in the order it had
+      contactFavs: this.contactRows().filter(r => r.star),
+      contactFavsShown: this.contactRows().some(r => r.star),
+      contactAll: this.contactRows().filter(r => !r.star),
+      contactLetter: (this.contactRows().filter(r => !r.star)[0] || {}).ini || '',
+      contactRecents: this.contactRows().filter(r => !r.star).slice(0, 3),
+      contactRestShown: this.contactRows().some(r => !r.star),
       // PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS (26o-cashu-id.js); not offered where the wallet
       // cannot read an ID, nor SCAN where it cannot scan. PASTE reads the clipboard.
       ctAddShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck),
