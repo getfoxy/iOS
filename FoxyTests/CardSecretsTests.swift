@@ -22,6 +22,8 @@ final class CardSecretsTests: XCTestCase {
         /// When each was last changed, as kSecAttrModificationDate; none for an item whose change is not known.
         var modified: [String: Date] = [:]
         var stuck = false
+        /// Adds refused (a keychain full, say), reads and updates still answered.
+        var refuseAdds = false
         func calls() -> SeedStore.Calls {
             func account(_ q: CFDictionary) -> String { ((q as NSDictionary)[kSecAttrAccount as String] as? String) ?? "" }
             return SeedStore.Calls(
@@ -33,7 +35,7 @@ final class CardSecretsTests: XCTestCase {
                     return errSecSuccess
                 },
                 add: { q in
-                    if self.stuck { return errSecIO }
+                    if self.stuck || self.refuseAdds { return errSecIO }
                     let k = account(q)
                     guard self.items[k] == nil, let d = (q as NSDictionary)[kSecValueData as String] as? Data else { return errSecDuplicateItem }
                     self.items[k] = d
@@ -281,12 +283,27 @@ final class CardSecretsTests: XCTestCase {
             keychain.stuck = true
             XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a keychain that will not answer: not known")
             keychain.stuck = false
-            /* an item this build cannot read as such a list (a downgrade after a change of shape, a damaged item) is not known either:
-             * read as [], a guarded write saved one entry over every other card's (external audit 2026-11-23) */
+            /* an item this build cannot read as such a list (a downgrade after a change of shape, a damaged item) is kept aside, whole,
+             * under `<key>.broken`, and the list starts afresh: read as [] in place, a guarded write saved one entry over every other
+             * card's (external audit 2026-11-23); read as nil for good, no card could be set up on the phone again (review of the audit
+             * fixes, 4) */
             XCTAssertTrue(SeedStore.save("not a list", key: key))
-            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "an item that is no such list: not known, never none")
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "an item that is no such list: set aside, the list starts afresh")
+            XCTAssertNil(keychain.items[key], "the unreadable item is no longer under its own name")
+            XCTAssertEqual(keychain.items[key + ".broken"].flatMap { String(data: $0, encoding: .utf8) }, "not a list", "it is kept, whole, beside it")
+            XCTAssertTrue(SeedStore.save(#"["c"]"#, key: key))
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), ["c"], "and a write to the list works again")
+            // a second unreadable item does not write over the first one kept aside
             XCTAssertTrue(SeedStore.save(#"[1,2]"#, key: key))
-            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "a list of another shape: not known")
+            XCTAssertEqual(SeedStore.readList(key: key, of: String.self), [], "a list of another shape: set aside too")
+            XCTAssertEqual(keychain.items[key + ".broken"].flatMap { String(data: $0, encoding: .utf8) }, "not a list", "the first copy kept aside stays")
+            // one that cannot be set aside (the keychain will not write) stays where it is, and is not known
+            XCTAssertTrue(SeedStore.save("still not a list", key: key))
+            keychain.items.removeValue(forKey: key + ".broken")
+            keychain.refuseAdds = true
+            XCTAssertNil(SeedStore.readList(key: key, of: String.self), "not set aside: not known, never none")
+            XCTAssertNotNil(keychain.items[key], "and the item is left as it was")
+            keychain.refuseAdds = false
         }
     }
 
