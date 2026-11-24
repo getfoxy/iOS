@@ -128,4 +128,19 @@ final class LowsaTapTests: XCTestCase {
         XCTAssertLessThan(off2.lowerBound, cancel2.lowerBound)
         XCTAssertLessThan(cancel2.lowerBound, forget2.lowerBound)
     }
+
+    /// The two seconds' teardown after M6 tells every stop that waited on it (`idleWaiters`), as the stop's own deadline does.
+    /// It let go of the link and told nobody, so the bridge held a finished receiver until that deadline, 27 or 92 s later.
+    func testTheTeardownAfterTheAnswerTellsTheWaitingStops() throws {
+        let src = try tapLink()
+        let tell = block(src, "    private func letGoAndTellWaiters() {")
+        XCTAssertTrue(tell.contains("reallyStop()") && tell.contains("idleWaiters = []") && tell.contains("forEach { $0() }"), tell)
+        let seal = block(src, "    private func sealResult(_ code: Int, _ why: String, heard: ObjectIdentifier? = nil, from: UUID? = nil) {")
+        guard let beat = seal.range(of: "DispatchQueue.main.asyncAfter(deadline: .now() + 2)") else { return XCTFail(seal) }
+        let after = String(seal[beat.upperBound...])
+        XCTAssertTrue(after.contains("self.letGoAndTellWaiters()"), after)
+        XCTAssertFalse(after.contains("self.reallyStop()"), "a bare teardown tells nobody: \(after)")
+        let stop = block(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
+        XCTAssertTrue(stop.contains("letGoAndTellWaiters()"), stop)
+    }
 }

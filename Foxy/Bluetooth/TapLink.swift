@@ -471,11 +471,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             if let whenIdle { idleWaiters.append(whenIdle) }
             print("[tap] receive: a payment is crossing; the link stays until it is answered")
             DispatchQueue.main.asyncAfter(deadline: .now() + (askingSent ? Self.askingWait : Self.resultWait) + 2) { [weak self] in
-                guard let self else { return }
-                self.reallyStop()
-                let waiting = self.idleWaiters
-                self.idleWaiters = []
-                waiting.forEach { $0() }
+                self?.letGoAndTellWaiters()
             }
             return false
         case .now:
@@ -485,6 +481,16 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
     /// The `whenIdle` of every stop that waits on the one deadline.
     private var idleWaiters: [() -> Void] = []
+
+    /// Off the air, and every stop that waited told: at the stop's own deadline, or two seconds after M6 when that comes
+    /// first. The two seconds' teardown told nobody, so the bridge held a finished receiver until the deadline, 27 or 92 s
+    /// later (external audit 2026-11-23). Safe twice: the second finds nothing left to stop and nobody left to tell.
+    private func letGoAndTellWaiters() {
+        reallyStop()
+        let waiting = idleWaiters
+        idleWaiters = []
+        waiting.forEach { $0() }
+    }
 
     /// The session is over: counted when it gave this phone's key and put
     /// no code on the screen (`TapGuesses`).
@@ -959,7 +965,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         if stopping && !(changeOwed && !changeTaken) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self = self, !(self.changeOwed && !self.changeTaken) else { return }
-                self.reallyStop()
+                self.letGoAndTellWaiters()
             }
         }
     }
