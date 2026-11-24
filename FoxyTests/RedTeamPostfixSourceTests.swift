@@ -30,6 +30,24 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         XCTAssertTrue(gaveUp.contains("manager?.cancelPeripheralConnection(t)"))
     }
 
+    /// External audit 2026-11-23 (post-link `.stop`): a message the session refuses once linked ends a waiting send as lost
+    /// and lets the link go. `retry` does nothing on a link, so the send waited its forty seconds on a link that could no
+    /// longer read anything.
+    func testAStopOnALinkEndsTheSendAndLetsTheLinkGo() throws {
+        let src = try source("Foxy/Bluetooth/TapLink.swift")
+        guard let at = src.range(of: "            case .stop(let why):\n                made.stopped(why)\n") else {
+            return XCTFail("the payer's .stop")
+        }
+        let stop = String(src[at.upperBound...].prefix(1200))
+        guard let linkedAt = stop.range(of: "if linked {"), let retryAt = stop.range(of: "retry(why)") else {
+            return XCTFail(stop)
+        }
+        let onLink = String(stop[linkedAt.upperBound..<retryAt.lowerBound])
+        XCTAssertTrue(onLink.contains("if sendDone != nil { finishSend(.lost("), onLink)
+        XCTAssertTrue(onLink.contains("manager?.cancelPeripheralConnection(t)"), onLink)
+        XCTAssertTrue(onLink.contains("} else {"), "retry only off a link: \(onLink)")
+    }
+
     /// `sealResult`'s stale path touches the clock and the answer only when the clock is that stale session's own.
     func testAStaleAnswerLeavesTheCurrentSessionsClockAlone() throws {
         let src = try source("Foxy/Bluetooth/TapLink.swift")

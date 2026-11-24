@@ -1927,7 +1927,18 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 onStage(.asking)
             case .stop(let why):
                 made.stopped(why)
-                retry(why)
+                /* On a link `retry` does nothing, and the session cannot read
+                 * anything after a message it refused: a send waiting on it
+                 * waited its forty seconds for an answer that could no longer
+                 * be opened. It ends now, as lost, and the link goes (external
+                 * audit 2026-11-23, post-link stop). */
+                if linked {
+                    print("[tap] pay: the link stopped (\(why)); letting it go")
+                    if sendDone != nil { finishSend(.lost("That phone said something this one could not follow.")) }
+                    if let t = target { manager?.cancelPeripheralConnection(t) }
+                } else {
+                    retry(why)
+                }
             case .otherVersion(let theirs, _):
                 /* Said, and that phone left alone for a while as one that is
                  * not a Foxy is: this phone cannot talk to it however often
