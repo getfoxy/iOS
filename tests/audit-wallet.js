@@ -5,6 +5,7 @@
  *     node tests/audit-wallet.js
  *
  *   B3-H9  payments to the Ecash ID key itself (bare rows) do not hold the seed (`cidInboxWaiting`), and are kept a month at most
+ *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
 const path = require('path');
@@ -58,6 +59,34 @@ test('B3-H9', () => {
   ok(T.cidInboxWaiting() === 0, 'B3-H9 a bare row does not count as waiting, so it never holds the seed (Replace)', String(T.cidInboxWaiting()));
   store.inbox.push({ key: 'blind1', body: '{}', at: Date.now(), mint: 'https://m.test', drop: Date.now() + 3600000 });
   ok(T.cidInboxWaiting() === 1, 'B3-H9 a blinded delivery kept still does');
+});
+
+/* ---- tillParts: the tip in proportion, the size in UTF-8 bytes --------------------------------------------------------------- */
+test('TILL parts', () => {
+  const T = liftAuto(wallet('08d-till.js'), ['tillParts', 'tillBodyOf'], {
+    TILL_SEND_MAX: 2000, TILL_PROOFS_MAX: 2, TILL_NONCE: /^[0-9a-f]{64}$/,
+    sumProofs: (ps) => ps.reduce((n, p) => n + Number(p.amount), 0), satsOf: (x) => Number(x) || 0,
+    utf8Length: (t) => Buffer.byteLength(String(t), 'utf8'),
+  });
+  const pr = (amount, i, secret) => ({ id: '00ab', amount, secret: secret || ('s' + i), C: '02' + 'c'.repeat(64) });
+  // a sale of 900 and a tip of 100, in four pieces sent two to a part
+  const r = { passId: 'p', n: 1, mint: 'https://m.test', unit: 'sat', amount: 1000, tip: 100, proofs: [pr(250, 1), pr(250, 2), pr(250, 3), pr(250, 4)] };
+  const parts = T.tillParts(r).map((b) => JSON.parse(b));
+  const tips = parts.map((b) => b.tip || 0);
+  ok(parts.length === 2 && tips[0] === 50 && tips[1] === 50 && parts.every((b) => b.base === 450),
+    'TILL a tip split across parts by each part’s amount, not all on the first', JSON.stringify(parts.map((b) => [b.tip, b.base])));
+  ok(tips.reduce((n, t) => n + t, 0) === 100, 'TILL and the whole tip is sent');
+  // pieces whose secrets are two bytes a character: each part within TILL_SEND_MAX bytes, as the relays count them
+  const wide = 'é'.repeat(300);
+  const r2 = Object.assign({}, r, { tip: 0, proofs: [pr(250, 1, wide + 1), pr(250, 2, wide + 2), pr(250, 3, wide + 3), pr(250, 4, wide + 4)] });
+  const T2 = liftAuto(wallet('08d-till.js'), ['tillParts', 'tillBodyOf'], {
+    TILL_SEND_MAX: 1500, TILL_PROOFS_MAX: 100, TILL_NONCE: /^[0-9a-f]{64}$/,
+    sumProofs: (ps) => ps.reduce((n, p) => n + Number(p.amount), 0), satsOf: (x) => Number(x) || 0,
+    utf8Length: (t) => Buffer.byteLength(String(t), 'utf8'),
+  });
+  const parts2 = T2.tillParts(r2);
+  const biggest = Math.max(...parts2.map((b) => Buffer.byteLength(b, 'utf8')));
+  ok(biggest <= 1500, 'TILL each part is within the most a relay takes, in UTF-8 bytes', biggest + ' bytes in ' + parts2.length + ' parts');
 });
 
 (async () => {
