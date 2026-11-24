@@ -283,6 +283,11 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: problem)
             return
         }
+        // and what goes is the body written again from what was checked, not the page's text (red team 2026-11-24 RT-X1a)
+        guard let sent = DeliveryRules.nostrBody(payload) else {
+            resolve(id: id, text: nil, error: "That is not a message Foxy will send over Nostr.")
+            return
+        }
         guard let (receiver, listed) = Bech32.nprofile(target) else {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
@@ -297,7 +302,7 @@ extension FoxyBridge {
                 self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
                 return
             }
-            NostrDelivery.send(payload: payload, receiver: receiver, relays: relays) { result in
+            NostrDelivery.send(payload: sent, receiver: receiver, relays: relays) { result in
                 switch result {
                 case .success(let answer):
                     print("[foxy] nostr: \(answer.accepted.count) relay(s) took the payment, "
