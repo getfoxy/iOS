@@ -277,11 +277,14 @@ test('ANSWER', async () => {
   // (a 4xx that is no mint's error: a proxy's or CDN's page in front of the mint, review round 3, R3-1)
   for (const st of [400, 403, 404, 421]) got.push(await T.keysFetchMissing(fails(err('The mint answered ' + st + '.', { status: st, body: null })), ['00aa']));
   got.push(await T.keysFetchMissing(fails(err('Forbidden', { status: 403, body: { error: 'Attention Required! | Cloudflare' } })), ['00aa']));
+  // (a front end's error with `detail` and no numeric `code`: not the mint's, review round 4, R4-1)
+  got.push(await T.keysFetchMissing(fails(err('Forbidden', { status: 403, body: { detail: 'Forbidden' } })), ['00aa']));
+  got.push(await T.keysFetchMissing(fails(err('Not found', { status: 404, body: { detail: 'keyset not found' } })), ['00aa']));
   ok(got.every((x) => x === 'unanswered'), 'ANSWER: a failed connection in any words, an answer too large, a cancel, 408/425/429/5xx: no answer, kept unchecked',
     JSON.stringify(got));
   const no = [];
   for (const e of [err('Keyset unknown', { status: 400, code: 12001, body: { code: 12001, detail: 'Keyset is unknown' } }),
-    err('Not found', { status: 404, body: { detail: 'keyset not found' } }),
+    err('Not found', { status: 404, code: 12001, body: { code: 12001, detail: 'keyset not found' } }),
     err('Keyset \'00aa\' is not a keyset of this mint'), err('Keyset \'02aa\' is a v3 keyset; this build of cashu-ts supports up to v2. Upgrade to use this keyset.'),
     err('Mint returned no keys for keyset \'00aa\''), err('Keyset verification failed for ID 00aa'), err('Mismatched keyset ids: meta=a, keys=b'),
     err('Keyset \'00aa\' not found'), err('keys this phone will not use', { foxyMintAnswered: true })]) no.push(await T.keysFetchMissing(fails(e), ['00aa']));

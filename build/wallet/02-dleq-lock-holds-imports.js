@@ -55,8 +55,9 @@
    * of the wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
   var KEYS_MISSING_WAIT_MS = 20000;
   /* The mint's no, and only on what shows it: an HTTP 4xx other than 408, 425 and 429 whose body is a mint's own error (a numeric
-   * `code` or a string `detail`, as `nativeRequest` reads it into `e.body`): a 403, 404 or 421 page from a proxy or CDN in front
-   * of the mint (a challenge to a Tor exit) is no answer (review round 3, R3-1). Or keys this phone refused as they came
+   * `code`, as Nutshell and cdk always send, read by `nativeRequest` into `e.body`): a 403, 404 or 421 page from a proxy or CDN in
+   * front of the mint (a challenge to a Tor exit), or a front end's `{"detail":"Forbidden"}`, is no answer (review rounds 3 and 4,
+   * R3-1, R4-1). Or keys this phone refused as they came
    * (`foxyMintAnswered`), or cashu-ts's own verdict on what the mint sent (no keys for the id, keys that do not make the id,
    * another unit or expiry, the id not the mint's after a reload that worked, a keyset of a version it cannot use: cashu-ts's
    * fixed words, never the phone's). Anything else, a failed connection in whatever language the phone speaks, an answer too
@@ -68,7 +69,7 @@
     if (status >= 400 && status < 500) {
       if (status === 408 || status === 425 || status === 429) return false;
       var body = e.body;
-      return !!body && typeof body === 'object' && (typeof body.code === 'number' || typeof body.detail === 'string');
+      return !!body && typeof body === 'object' && typeof body.code === 'number';
     }
     if (status) return false;
     if (e.foxyMintAnswered === true) return true;
