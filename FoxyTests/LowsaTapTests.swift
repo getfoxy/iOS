@@ -141,7 +141,10 @@ final class LowsaTapTests: XCTestCase {
         XCTAssertTrue(after.contains("self.letGoAndTellWaiters()"), after)
         XCTAssertFalse(after.contains("self.reallyStop()"), "a bare teardown tells nobody: \(after)")
         let stop = block(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
-        XCTAssertTrue(stop.contains("letGoAndTellWaiters()"), stop)
+        // the stop's deadline tells them too, directly or once an M9 has pushed it out (`letGoAtStopUntil`)
+        XCTAssertTrue(stop.contains("letGoAndTellWaiters()")
+                      || (stop.contains("letGoAtStopUntil()")
+                          && block(src, "    private func letGoAtStopUntil() {").contains("letGoAndTellWaiters()")), stop)
     }
 
     /// A payment's size sealed (its place in the count taken) and then its pieces not: nothing went, so every later word
@@ -159,5 +162,47 @@ final class LowsaTapTests: XCTestCase {
               let forget = drop.range(of: "target = nil") else { return XCTFail(drop) }
         XCTAssertLessThan(off.lowerBound, cancel.lowerBound)
         XCTAssertLessThan(cancel.lowerBound, forget.lowerBound)
+    }
+
+    /// The page's answer key lives `resultWait + 5` after a payment, and once a person is asked about it (M9 after the
+    /// payment) `askingWait + 5` after that M9. It was dropped 30 s after the payment whatever M9 said, so a person who
+    /// said yes at 35 s found no key: no M6 went, and at 90 s the payer was told 504 while this phone may have kept the money.
+    func testTheAnswerKeyLivesAsLongAsTheAskingClock() throws {
+        let paid: TimeInterval = 1000
+        // no person asked: gone at the payment's own time
+        XCTAssertEqual(TapPlace.answerKeyLeft(now: paid + TapReceiver.resultWait + 5, paidAt: paid, askingAt: nil), 0, accuracy: 0.001)
+        XCTAssertEqual(TapPlace.answerKeyLeft(now: paid + 10, paidAt: paid, askingAt: nil), TapReceiver.resultWait + 5 - 10, accuracy: 0.001)
+        // a person asked 10 s after the payment: kept to that M9's own clock and five seconds more
+        let asked = paid + 10
+        XCTAssertEqual(TapPlace.answerKeyLeft(now: paid + 30, paidAt: paid, askingAt: asked),
+                       asked + TapReceiver.askingWait + 5 - (paid + 30), accuracy: 0.001)
+        XCTAssertGreaterThan(TapPlace.answerKeyLeft(now: paid + 35, paidAt: paid, askingAt: asked), 0, "a yes at 35 s finds its key")
+        XCTAssertLessThanOrEqual(TapPlace.answerKeyLeft(now: asked + TapReceiver.askingWait + 5, paidAt: paid, askingAt: asked), 0)
+        // an M9 before the payment (the price card) is not this payment's: the payment's arrival set its clock back to 25 s
+        XCTAssertLessThanOrEqual(TapPlace.answerKeyLeft(now: paid + TapReceiver.resultWait + 5, paidAt: paid, askingAt: paid - 5), 0)
+
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Tap.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("TapPlace.answerKeyLeft(now:"), "the bridge drops the key at a fixed 30 s")
+        XCTAssertFalse(bridge.contains("deadline: .now() + TapRx.resultWait + 5"), "the bridge drops the key at a fixed 30 s")
+    }
+
+    /// A stop already waiting when M9 goes is pushed out to `askingWait + 2` from that M9; it is never brought in.
+    /// `stop(whenIdle:)` picked 27 or 92 s by whether M9 had gone when the stop began, and an M9 after it moved nothing.
+    func testAnAskingSentWhileAStopWaitsPushesTheStopOut() throws {
+        XCTAssertEqual(TapPlace.stopUntil(now: 100, askingSent: false, waiting: nil), 100 + TapReceiver.resultWait + 2, accuracy: 0.001)
+        XCTAssertEqual(TapPlace.stopUntil(now: 100, askingSent: true, waiting: nil), 100 + TapReceiver.askingWait + 2, accuracy: 0.001)
+        let waiting = 100 + TapReceiver.resultWait + 2
+        XCTAssertEqual(TapPlace.stopUntil(now: 110, askingSent: true, waiting: waiting), 110 + TapReceiver.askingWait + 2, accuracy: 0.001)
+        XCTAssertEqual(TapPlace.stopUntil(now: 110, askingSent: false, waiting: 500), 500, accuracy: 0.001, "never brought in")
+
+        let src = try tapLink()
+        let asking = block(src, "    func sendAsking() -> Bool {")
+        XCTAssertTrue(asking.contains("if stopping { stopUntil = TapPlace.stopUntil(now: now, askingSent: true, waiting: stopUntil) }"), asking)
+        XCTAssertTrue(asking.contains("askingAt = now"), asking)
+        let stop = block(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
+        XCTAssertTrue(stop.contains("stopUntil = TapPlace.stopUntil(now:"), stop)
+        XCTAssertTrue(stop.contains("letGoAtStopUntil()"), stop)
+        let atUntil = block(src, "    private func letGoAtStopUntil() {")
+        XCTAssertTrue(atUntil.contains("stopUntil") && atUntil.contains("letGoAndTellWaiters()"), atUntil)
     }
 }

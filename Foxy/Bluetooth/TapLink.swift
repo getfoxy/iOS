@@ -255,6 +255,10 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private var clockFor: ObjectIdentifier?
     /// M9 went: the answer may take `askingWait`, and a stop waits that long for it (`stop(whenIdle:)`).
     private var askingSent = false
+    /// When the last M9 went (uptime): the bridge keeps the page's answer key to its clock (`TapPlace.answerKeyLeft`).
+    private(set) var askingAt: TimeInterval?
+    /// When a waiting stop lets go (uptime): an M9 sent while it waits pushes it out (`TapPlace.stopUntil`).
+    private var stopUntil: TimeInterval = 0
     private var resultSent = false
     /// A payment has been handed to the page. One per receiver, whatever the
     /// clock is doing.
@@ -406,6 +410,11 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         let heard = ObjectIdentifier(made), heardFrom = talkingTo
         clockFor = heard
         askingSent = true
+        /* And a stop already waiting waits for this clock too: it was set at 27 s when M9 had not gone, and let the link
+         * go under a person still reading (external audit 2026-11-23). The page's answer key is kept to it (the bridge). */
+        let now = ProcessInfo.processInfo.systemUptime
+        askingAt = now
+        if stopping { stopUntil = TapPlace.stopUntil(now: now, askingSent: true, waiting: stopUntil) }
         resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait,
                                            repeats: false) { [weak self] _ in
             self?.sealResult(504, "They did not answer in time.", heard: heard, from: heardFrom)
@@ -470,8 +479,9 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             stopping = true
             if let whenIdle { idleWaiters.append(whenIdle) }
             print("[tap] receive: a payment is crossing; the link stays until it is answered")
+            stopUntil = TapPlace.stopUntil(now: ProcessInfo.processInfo.systemUptime, askingSent: askingSent, waiting: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + (askingSent ? Self.askingWait : Self.resultWait) + 2) { [weak self] in
-                self?.letGoAndTellWaiters()
+                self?.letGoAtStopUntil()
             }
             return false
         case .now:
@@ -481,6 +491,16 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
     /// The `whenIdle` of every stop that waits on the one deadline.
     private var idleWaiters: [() -> Void] = []
+
+    /// The stop's deadline: let go, unless an M9 sent while it waited pushed it out (`stopUntil`), and then wait the rest.
+    private func letGoAtStopUntil() {
+        let left = stopUntil - ProcessInfo.processInfo.systemUptime
+        if stopping, !finished, left > 0.05 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self] in self?.letGoAtStopUntil() }
+            return
+        }
+        letGoAndTellWaiters()
+    }
 
     /// Off the air, and every stop that waited told: at the stop's own deadline, or two seconds after M6 when that comes
     /// first. The two seconds' teardown told nobody, so the bridge held a finished receiver until the deadline, 27 or 92 s
@@ -2514,8 +2534,12 @@ final class SimTapReceiver {
         return true
     }
 
+    /// When the last M9 went (uptime), as `TapReceiver.askingAt`: the bridge keeps the page's answer key to its clock.
+    private(set) var askingAt: TimeInterval?
+
     func sendAsking() -> Bool {
         guard !resultSent, push("asking", "") else { return false }
+        askingAt = ProcessInfo.processInfo.systemUptime
         resultTimer?.invalidate()
         resultTimer = Timer.scheduledTimer(withTimeInterval: TapReceiver.askingWait, repeats: false) { [weak self] _ in
             self?.sealResult(504, "They did not answer in time.")

@@ -684,6 +684,32 @@ enum TapPlace {
     /// Whether a payer's two seconds' drain, set for drain `run`, closes the link when its time is up: only while that same
     /// drain is still waiting on its write; and then it closes it, whatever is still going out.
     static func drainEndCloses(closing: Bool, run: Int, current: Int) -> Bool { closing && run == current }
+
+    /* How long the page's answer to a payment is waited for, and a stop with it (external audit 2026-11-23).
+     *
+     * M9 after the payment (a person asked about it) gives the answer `askingWait` from that M9. The bridge dropped the
+     * answer's key 30 s after the payment whatever M9 said, and a stop waited 27 or 92 s by whether M9 had gone when it
+     * began: a person who said yes at 35 s found no key, no M6 went, and the payer was told 504 at 90 s while this phone
+     * may have kept the money. An M9 before the payment (the price card) is not the payment's: its arrival set the clock
+     * back to `resultWait`. */
+
+    /// Seconds the bridge keeps the page's answer key from `now`: `resultWait + 5` after the payment, or `askingWait + 5`
+    /// after an M9 sent once it was in. Nothing left (zero or less) is dropped.
+    static func answerKeyLeft(now: TimeInterval, paidAt: TimeInterval, askingAt: TimeInterval?) -> TimeInterval {
+        let end: TimeInterval
+        if let asked = askingAt, asked >= paidAt {
+            end = max(paidAt + TapReceiver.resultWait, asked + TapReceiver.askingWait) + 5
+        } else {
+            end = paidAt + TapReceiver.resultWait + 5
+        }
+        return end - now
+    }
+
+    /// When a waiting stop lets go: its wait from `now` (`askingWait` once a person is asked, else `resultWait`, and two
+    /// seconds for the answer to cross), never before the one it is `waiting` on already.
+    static func stopUntil(now: TimeInterval, askingSent: Bool, waiting: TimeInterval?) -> TimeInterval {
+        max(waiting ?? 0, now + (askingSent ? TapReceiver.askingWait : TapReceiver.resultWait) + 2)
+    }
 }
 
 /// How often, and how much, a payer's M12 ("say it again") makes the receiver say again: once in `gap` seconds, and

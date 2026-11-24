@@ -78,6 +78,8 @@ extension FoxyBridge {
                 // pressing TAP on a screen that is already on the air is a no-op
                 r.arm()
             } else {
+                // the receiver this payment's answer key waits for (its M9 clock), set once it is made
+                weak var answering: TapRx?
                 let r = TapRx(payload: payload, onEvent: { [weak self] stage, code in
                     self?.pushTap(side: "receive", stage: stage, code: code)
                 }, onPaid: { [weak self] body, tell in
@@ -112,12 +114,21 @@ extension FoxyBridge {
                     }
                     /* Dropped a little after the receiver has given up on it, so
                      * a page that answers very late finds nothing rather than
-                     * writing a second M6. */
-                    DispatchQueue.main.asyncAfter(deadline: .now() + TapRx.resultWait + 5) {
-                        [weak self] in
-                        self?.inboxAnswers[key] = nil
-                        self?.tapAnswerKeys.remove(key)
-                    }
+                     * writing a second M6.
+                     *
+                     * And the receiver gives up later once a person is asked
+                     * about the payment (M9): ninety seconds from that M9, not
+                     * twenty-five from the payment. The key was dropped at thirty
+                     * seconds whatever M9 said, so a person who said yes at
+                     * thirty-five found nothing, no M6 went, and the payer was
+                     * told 504 at ninety while this phone may have kept the money
+                     * (external audit 2026-11-23). So the key is kept to the
+                     * clock the receiver is running (`TapPlace.answerKeyLeft`),
+                     * asked again whenever it would have gone. */
+                    let paidAt = ProcessInfo.processInfo.systemUptime
+                    self.dropTapAnswerKey(key, paidAt: paidAt,
+                                          after: TapPlace.answerKeyLeft(now: paidAt, paidAt: paidAt, askingAt: nil),
+                                          askingAt: { answering?.askingAt })
                     self.evaluate("window.FoxyWallet && window.FoxyWallet._requestPaid"
                                   + " && window.FoxyWallet._requestPaid("
                                   + Self.literalStatic(body) + ", " + Self.literalStatic(key)
@@ -133,6 +144,7 @@ extension FoxyBridge {
                 })
                 r.turned = self.tapTurned
                 r.early = early
+                answering = r
                 self.tapReceiver = r
                 r.start()
                 /* Pressing TAP is the arming: this phone goes on the air
@@ -143,6 +155,22 @@ extension FoxyBridge {
                 r.arm()
             }
             self.resolve(id: id, text: "ok", error: nil)
+        }
+    }
+
+    /// The page's answer key for a tap payment, dropped once the receiver's clock for it has run (`TapPlace.answerKeyLeft`):
+    /// asked again at each time it would have gone, since an M9 after the payment moves that clock out.
+    private func dropTapAnswerKey(_ key: String, paidAt: TimeInterval, after: TimeInterval,
+                                  askingAt: @escaping () -> TimeInterval?) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, after)) { [weak self] in
+            guard let self, self.inboxAnswers[key] != nil else { return }
+            let left = TapPlace.answerKeyLeft(now: ProcessInfo.processInfo.systemUptime, paidAt: paidAt, askingAt: askingAt())
+            if left > 0.05 {
+                self.dropTapAnswerKey(key, paidAt: paidAt, after: left, askingAt: askingAt)
+                return
+            }
+            self.inboxAnswers[key] = nil
+            self.tapAnswerKeys.remove(key)
         }
     }
 
