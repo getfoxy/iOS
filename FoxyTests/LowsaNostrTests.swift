@@ -204,6 +204,73 @@ final class LowsaNostrTests: XCTestCase {
         XCTAssertEqual(ended.first ?? [], [0])
     }
 
+    // MARK: red team 2026-11-24 RT-X2
+
+    /// RT-X2a: an EVENT whose name is spelled with an escape (`"\u0045VENT"`) was not counted by the cap, then read as an EVENT
+    /// and opened: a relay could stream wraps past the cap. Now such a line is dropped, and every REQ at that relay cut.
+    func testAnEventSpelledWithAnEscapeIsDroppedAndCutsTheRelay() throws {
+        let since = 1_700_000_000
+        var heard: [Int] = []
+        let (inbox, _) = try idInbox(pages: 2, since: since, heard: { heard.append($0) }, answer: { _ in })
+        defer { inbox.close() }
+        inbox.mostEventsPerSecond = 50
+        inbox.secondsNow = { 1_800_000_000.5 }
+        let sub0 = inbox.asks[0].subscription, sub1 = inbox.asks[1].subscription
+        for k in 0..<200 { inbox.took("[\"\\u0045VENT\",\"\(sub0)\",\(fake(k + 1, at: since + 10))]", relay: 0) }
+        XCTAssertEqual(inbox.eventsBy[0] ?? 0, 0, "none was handled")
+        for sub in [sub0, sub1] { inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0) }
+        drain()
+        XCTAssertTrue(heard.isEmpty, "no REQ at that relay is heard: \(heard)")
+        XCTAssertEqual(inbox.cutOldest[0], since)
+        XCTAssertEqual(inbox.cutOldest[1], since, "every REQ at the relay, as the line's REQ cannot be trusted")
+        // a plain EVENT is still read
+        inbox.took("[\"EVENT\",\"\(sub0)\",\(fake(9_999, at: since + 10))]", relay: 0)
+        XCTAssertEqual(inbox.eventsBy[0], 1)
+    }
+
+    /// RT-X2b: a line too large to read that is not a plain `["EVENT"` (its name, or its REQ's, may be escaped) cuts every REQ
+    /// at its relay: it may have filled a page nobody counted.
+    func testALineTooLargeToReadThatIsNotAPlainEventCutsTheRelay() throws {
+        let since = 1_700_000_000
+        var heard: [Int] = []
+        let (inbox, _) = try idInbox(pages: 2, since: since, heard: { heard.append($0) }, answer: { _ in })
+        defer { inbox.close() }
+        let sub0 = inbox.asks[0].subscription, sub1 = inbox.asks[1].subscription
+        let huge = "[\"\\u0045VENT\",\"\(sub0)\",{\"content\":\"" + String(repeating: "x", count: NostrInbox.largestPayment) + "\"}]"
+        inbox.took(huge, relay: 0)
+        for sub in [sub0, sub1] { inbox.took("[\"EOSE\",\"\(sub)\"]", relay: 0) }
+        drain()
+        XCTAssertTrue(heard.isEmpty, "\(heard)")
+        XCTAssertEqual(inbox.cutAsks, [0, 1])
+    }
+
+    /// A socket whose reads are answered by the test, counting how often it was asked for the next line.
+    final class ReadStandIn: NostrRelaySocket {
+        var reads = 0
+        var reader: ((Swift.Result<String, Error>) -> Void)?
+        func sendText(_ text: String, _ done: @escaping (Error?) -> Void) { done(nil) }
+        func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) { reads += 1; reader = done }
+        func end() {}
+    }
+
+    /// RT-X2c: the next line is asked for only once the last is handled on the main queue, so a busy main queue holds at most
+    /// one line per socket. It was asked for at once, and lines of up to 1 MiB could pile up behind a busy main queue.
+    func testTheNextLineIsAskedForOnlyOnceTheLastIsHandled() throws {
+        let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test listen", pages: 1, onPayment: { _ in }))
+        var made: [ReadStandIn] = []
+        inbox.connect = { _, _ in let s = ReadStandIn(); made.append(s); return s }
+        inbox.open { _ in }
+        drain()
+        defer { inbox.close() }
+        let socket = try XCTUnwrap(made.first)
+        XCTAssertEqual(socket.reads, 1)
+        socket.reader?(.success("[\"NOTICE\",\"hello\"]"))
+        XCTAssertEqual(socket.reads, 1, "not asked again before the line is handled")
+        drain()
+        XCTAssertEqual(socket.reads, 2, "asked again once it was")
+    }
+
     // MARK: EID-S3: two relays, each to the end
 
     /// With two relays wanted, a REQ is heard once both have ended it whole: the first relay's ends are not enough.

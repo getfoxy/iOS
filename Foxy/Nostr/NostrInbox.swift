@@ -776,8 +776,12 @@ final class NostrInbox {
                 }
                 return
             }
-            DispatchQueue.main.async { self.took(text, relay: relay) }
-            self.listen(on: socket, relay: relay)
+            /* The next line is asked for only once this one is handled (red team 2026-11-24 RT-X2c): with the main queue busy,
+             * at most one line per socket waits for it, not every line the relay can stream in meanwhile. */
+            DispatchQueue.main.async {
+                self.took(text, relay: relay)
+                self.listen(on: socket, relay: relay)
+            }
         }
     }
 
@@ -827,6 +831,14 @@ final class NostrInbox {
         return false
     }
 
+    /// A line from `relay` dropped that cannot be told to one REQ: every REQ at that relay is marked dropped (`droppedBy`),
+    /// never heard there and asked again from its `since`, as a line over the cap whose REQ cannot be told is.
+    private func droppedAll(_ relay: Int, why: String) {
+        guard relay >= 0 else { return }
+        if droppedBy[relay]?.count != asks.count { print("[foxy] \(label): \(why) was dropped; every REQ at that relay is asked again") }
+        droppedBy[relay, default: []].formUnion(asks.indices)
+    }
+
     /// One line from a relay. `["EVENT", <sub>, <event>]` is the only kind that
     /// carries anything; an EOSE for one of this inbox's subscriptions may ask
     /// for the next page (`pageEnded`); a CLOSED for one moves the Ecash ID's
@@ -835,7 +847,14 @@ final class NostrInbox {
     func took(_ text: String, relay: Int = -1) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !closed else { return }
-        if Self.isEventLine(text), !withinEventAllowance(text, relay: relay) { return }
+        let counted = Self.isEventLine(text)
+        if counted, !withinEventAllowance(text, relay: relay) { return }
+        if text.utf8.count > Self.largestPayment, !counted {
+            /* Too large to read and not a literal ["EVENT": it may be an EVENT spelled with an escape, which the cap did not count
+             * and whose page cannot be told (red team 2026-11-24 RT-X2b). Every REQ at this relay is cut: asked again. */
+            droppedAll(relay, why: "a line too large to read that is not a plain EVENT")
+            return
+        }
         if text.utf8.count > Self.largestPayment {
             /* Too large to read, but the relay's limit counted it: so does its page. One such wrap and the limit less one of
              * small ones read as a page not full, and the answer as whole (red team EID-S4). */
@@ -851,6 +870,12 @@ final class NostrInbox {
         }
         guard let data = text.data(using: .utf8),
               let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return }
+        /* An EVENT the cap did not count: its name spelled with an escape ("\u0045VENT"), which no honest relay writes. It would
+         * be opened past the per-second cap (red team 2026-11-24 RT-X2a): dropped, and every REQ at this relay cut. */
+        if (parts.first as? String) == "EVENT", !counted {
+            droppedAll(relay, why: "an EVENT spelled with an escape")
+            return
+        }
         // a NOTICE while the Ecash ID's listen waits for its REQs' ends is a refusal (a relay over its limits says so)
         if (parts.first as? String) == "NOTICE", relay >= 0, noticeAnswersClose(parts, relay: relay) { return }
         if (parts.first as? String) == "NOTICE", oneRelay, relay >= 0, answer != nil, relaySockets[relay] != nil {
