@@ -255,6 +255,10 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private var clockFor: ObjectIdentifier?
     /// M9 went: the answer may take `askingWait`, and a stop waits that long for it (`stop(whenIdle:)`).
     private var askingSent = false
+    /// When the last M9 went (uptime): the bridge keeps the page's answer key to its clock (`TapPlace.answerKeyLeft`).
+    private(set) var askingAt: TimeInterval?
+    /// When a waiting stop lets go (uptime): an M9 sent while it waits pushes it out (`TapPlace.stopUntil`).
+    private var stopUntil: TimeInterval = 0
     private var resultSent = false
     /// A payment has been handed to the page. One per receiver, whatever the
     /// clock is doing.
@@ -406,6 +410,11 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         let heard = ObjectIdentifier(made), heardFrom = talkingTo
         clockFor = heard
         askingSent = true
+        /* And a stop already waiting waits for this clock too: it was set at 27 s when M9 had not gone, and let the link
+         * go under a person still reading (external audit 2026-11-23). The page's answer key is kept to it (the bridge). */
+        let now = ProcessInfo.processInfo.systemUptime
+        askingAt = now
+        if stopping { stopUntil = TapPlace.stopUntil(now: now, askingSent: true, waiting: stopUntil) }
         resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait,
                                            repeats: false) { [weak self] _ in
             self?.sealResult(504, "They did not answer in time.", heard: heard, from: heardFrom)
@@ -470,12 +479,9 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             stopping = true
             if let whenIdle { idleWaiters.append(whenIdle) }
             print("[tap] receive: a payment is crossing; the link stays until it is answered")
+            stopUntil = TapPlace.stopUntil(now: ProcessInfo.processInfo.systemUptime, askingSent: askingSent, waiting: nil)
             DispatchQueue.main.asyncAfter(deadline: .now() + (askingSent ? Self.askingWait : Self.resultWait) + 2) { [weak self] in
-                guard let self else { return }
-                self.reallyStop()
-                let waiting = self.idleWaiters
-                self.idleWaiters = []
-                waiting.forEach { $0() }
+                self?.letGoAtStopUntil()
             }
             return false
         case .now:
@@ -485,6 +491,26 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
     /// The `whenIdle` of every stop that waits on the one deadline.
     private var idleWaiters: [() -> Void] = []
+
+    /// The stop's deadline: let go, unless an M9 sent while it waited pushed it out (`stopUntil`), and then wait the rest.
+    private func letGoAtStopUntil() {
+        let left = stopUntil - ProcessInfo.processInfo.systemUptime
+        if stopping, !finished, left > 0.05 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + left) { [weak self] in self?.letGoAtStopUntil() }
+            return
+        }
+        letGoAndTellWaiters()
+    }
+
+    /// Off the air, and every stop that waited told: at the stop's own deadline, or two seconds after M6 when that comes
+    /// first. The two seconds' teardown told nobody, so the bridge held a finished receiver until the deadline, 27 or 92 s
+    /// later (external audit 2026-11-23). Safe twice: the second finds nothing left to stop and nobody left to tell.
+    private func letGoAndTellWaiters() {
+        reallyStop()
+        let waiting = idleWaiters
+        idleWaiters = []
+        waiting.forEach { $0() }
+    }
 
     /// The session is over: counted when it gave this phone's key and put
     /// no code on the screen (`TapGuesses`).
@@ -959,7 +985,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         if stopping && !(changeOwed && !changeTaken) {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                 guard let self = self, !(self.changeOwed && !self.changeTaken) else { return }
-                self.reallyStop()
+                self.letGoAndTellWaiters()
             }
         }
     }
@@ -1639,6 +1665,10 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         letSessionGo()
         if guesses.spent { pause(); return }
         session = TapSession(role: .payer, service: s)
+        /* A new link has handed nothing over and has nobody asked: these were the last link's, and a second link in the
+         * same listen read them as its own (review of 2026-11-23). */
+        paymentSent = false
+        waitingOnPerson = false
         stamp("doors")
         p.setNotifyValue(true, for: out)
     }
@@ -1650,8 +1680,13 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         giveUp?.invalidate(); giveUp = nil
         guard linked else { retry("they never came back from asking a person"); return }
         print("[tap] pay: they never came back from asking a person; letting the link go")
+        /* No longer linked, and the phone forgotten as it is cancelled: `linked` stayed true, so its disconnect neither
+         * looked again nor finished and this payer was dead until the page's next listen. Forgotten, its disconnect starts
+         * no new look in this listen either, whose offer has gone to the page already (external audit 2026-11-23). */
+        linked = false
         if sendDone != nil { finishSend(.lost("That phone went away before it said what became of the payment.")) }
         if let t = target { manager?.cancelPeripheralConnection(t) }
+        target = nil
     }
 
     private func retry(_ why: String) {
@@ -1943,8 +1978,11 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                  * audit 2026-11-23, post-link stop). */
                 if linked {
                     print("[tap] pay: the link stopped (\(why)); letting it go")
+                    // no longer linked, and that phone forgotten, as `personNeverCame` lets a link go
+                    linked = false
                     if sendDone != nil { finishSend(.lost("That phone said something this one could not follow.")) }
                     if let t = target { manager?.cancelPeripheralConnection(t) }
+                    target = nil
                 } else {
                     retry(why)
                 }
@@ -2105,6 +2143,16 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let size = wire > 16_000 && body.utf8.count <= TapCrypto.mostPaymentTotal
             ? made.sealPaymentSize(wire) : nil
         guard let frames = made.sealPaymentFrames(body) else {
+            /* The size took its place in the count as it was sealed, and nothing went: every later word would be sealed
+             * one ahead of what the receiver expects and would not open there. A place is never given back, so the link
+             * goes, as for a word that did not get through, and is not looked for again in this listen (external audit
+             * 2026-11-23). */
+            if size != nil {
+                print("[tap] pay: the payment's size was sealed and the payment was not; letting the link go")
+                linked = false
+                manager?.cancelPeripheralConnection(p)
+                target = nil
+            }
             then(.lost("That payment could not be sealed."))
             return
         }
@@ -2490,8 +2538,12 @@ final class SimTapReceiver {
         return true
     }
 
+    /// When the last M9 went (uptime), as `TapReceiver.askingAt`: the bridge keeps the page's answer key to its clock.
+    private(set) var askingAt: TimeInterval?
+
     func sendAsking() -> Bool {
         guard !resultSent, push("asking", "") else { return false }
+        askingAt = ProcessInfo.processInfo.systemUptime
         resultTimer?.invalidate()
         resultTimer = Timer.scheduledTimer(withTimeInterval: TapReceiver.askingWait, repeats: false) { [weak self] _ in
             self?.sealResult(504, "They did not answer in time.")

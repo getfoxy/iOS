@@ -158,13 +158,46 @@ final class TapSessionTests: XCTestCase {
         guard case .stop = p2.received(late) else { return XCTFail("a result opened with a message missing before it") }
     }
 
-    /// The same message twice is refused, which is why the payer asks from
-    /// the count it has opened and does not ask twice before the answer.
+    /// The same message twice is not opened twice: it is the receiver saying again what it said already (an M12 that
+    /// crossed the answer it asked for), so it is let pass with nothing done, and the link stays up. It stopped the link,
+    /// and since a stop on a link lets the link go, change still to come was cut off (review of 2026-11-23).
     func testAMessageAlreadyOpenedIsNotOpenedAgain() throws {
         let (payer, receiver) = try paidPair()
         let m6 = try XCTUnwrap(receiver.sealResult("{\"ok\":true}"))
         guard case .result = payer.received(m6) else { return XCTFail("no result") }
-        guard case .stop = payer.received(m6) else { return XCTFail("the same result opened twice") }
+        let again = payer.received(m6)
+        guard case .waiting = again else { return XCTFail("the same result twice: \(again)") }
+    }
+
+    /// After M12 the receiver repeats what it sealed, and a result the payer had opened already comes again ahead of
+    /// the change: the repeat passes, and the change still opens and its receipt goes back.
+    func testARepeatedResultAfterAskingAgainLeavesTheChangeToArrive() throws {
+        let (payer, receiver) = try paidPair()
+        let m6 = try XCTUnwrap(receiver.sealResult("{\"ok\":true}"))
+        guard case .result = payer.received(m6) else { return XCTFail("no result") }
+        let m7 = try XCTUnwrap(receiver.sealChange("cashuBchange"))
+        // M12 asked before the result was opened, so it asks from the result on
+        guard case .again = receiver.received(try XCTUnwrap(payer.sealAgain())) else { return XCTFail("no repeat request") }
+        let repeated = receiver.framesSince(0)
+        XCTAssertEqual(repeated, [m6, m7])
+        guard case .waiting = payer.received(repeated[0]) else { return XCTFail("the repeated result stopped the link") }
+        guard case .change(let back) = payer.received(repeated[1]) else { return XCTFail("no change after the repeat") }
+        XCTAssertEqual(back, "cashuBchange")
+        guard case .waiting = payer.received(m7) else { return XCTFail("the repeated change stopped the link") }
+        guard case .changeTaken = receiver.received(try XCTUnwrap(payer.sealChangeTaken())) else { return XCTFail("no receipt") }
+    }
+
+    /// Only an exact repeat passes: a frame changed by one byte, or one the session never opened, still stops it.
+    func testOnlyAnExactRepeatPasses() throws {
+        let (payer, receiver) = try paidPair()
+        let m6 = try XCTUnwrap(receiver.sealResult("{\"ok\":true}"))
+        guard case .result = payer.received(m6) else { return XCTFail("no result") }
+        var bent = m6; bent[bent.count - 1] ^= 0x01
+        guard case .stop = payer.received(bent) else { return XCTFail("a changed copy passed") }
+        let (p2, r2) = try paidPair()
+        let other = try XCTUnwrap(r2.sealResult("{\"ok\":true}"))
+        guard case .result = p2.received(other) else { return XCTFail("no result") }
+        guard case .stop = payer.received(other) else { return XCTFail("another link's frame passed") }
     }
 
     /// A payer that asks, with nothing said yet, is told nothing — and the

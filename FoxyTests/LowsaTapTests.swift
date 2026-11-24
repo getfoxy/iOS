@@ -90,4 +90,130 @@ final class LowsaTapTests: XCTestCase {
         XCTAssertFalse(source.contains("_ = SecRandomCopyBytes"), "a generator's failure is ignored")
         XCTAssertTrue(source.contains("precondition(status == errSecSuccess"))
     }
+
+    // MARK: External audit 2026-11-23 (TAP.md): the tap link's timing and its dead links
+
+    private func tapLink() throws -> String {
+        try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bluetooth/TapLink.swift"), encoding: .utf8)
+    }
+
+    /// The block that begins with `signature`, to its closing brace at the same indent.
+    private func block(_ src: String, _ signature: String, indent: String = "    ") -> String {
+        guard let start = src.range(of: signature) else { return "" }
+        let rest = src[start.lowerBound...]
+        guard let end = rest.range(of: "\n" + indent + "}\n") else { return String(rest) }
+        return String(rest[..<end.upperBound])
+    }
+
+    /// A payer that lets a link go (nobody came back from asking a person, or the session refused a message once linked) is
+    /// no longer `linked`, and forgets the phone it cancelled, so its disconnect starts no new look in this listen. It stayed
+    /// `linked`: `didDisconnect` then neither looked again nor finished, and the payer was dead until the page's next listen.
+    func testALinkLetGoIsNoLongerLinked() throws {
+        let src = try tapLink()
+        let gaveUp = block(src, "    private func personNeverCame() {")
+        guard let off = gaveUp.range(of: "linked = false"),
+              let cancel = gaveUp.range(of: "manager?.cancelPeripheralConnection(t)"),
+              let forget = gaveUp.range(of: "target = nil") else { return XCTFail(gaveUp) }
+        XCTAssertLessThan(off.lowerBound, cancel.lowerBound, "linked goes false before the cancel")
+        XCTAssertLessThan(cancel.lowerBound, forget.lowerBound)
+        guard let at = src.range(of: "            case .stop(let why):\n                made.stopped(why)\n") else {
+            return XCTFail("the payer's .stop")
+        }
+        let stop = String(src[at.upperBound...].prefix(1400))
+        guard let linkedAt = stop.range(of: "if linked {"), let retryAt = stop.range(of: "retry(why)") else { return XCTFail(stop) }
+        let onLink = String(stop[linkedAt.upperBound..<retryAt.lowerBound])
+        guard let off2 = onLink.range(of: "linked = false"),
+              let cancel2 = onLink.range(of: "manager?.cancelPeripheralConnection(t)"),
+              let forget2 = onLink.range(of: "target = nil") else { return XCTFail(onLink) }
+        XCTAssertLessThan(off2.lowerBound, cancel2.lowerBound)
+        XCTAssertLessThan(cancel2.lowerBound, forget2.lowerBound)
+    }
+
+    /// The two seconds' teardown after M6 tells every stop that waited on it (`idleWaiters`), as the stop's own deadline does.
+    /// It let go of the link and told nobody, so the bridge held a finished receiver until that deadline, 27 or 92 s later.
+    func testTheTeardownAfterTheAnswerTellsTheWaitingStops() throws {
+        let src = try tapLink()
+        let tell = block(src, "    private func letGoAndTellWaiters() {")
+        XCTAssertTrue(tell.contains("reallyStop()") && tell.contains("idleWaiters = []") && tell.contains("forEach { $0() }"), tell)
+        let seal = block(src, "    private func sealResult(_ code: Int, _ why: String, heard: ObjectIdentifier? = nil, from: UUID? = nil) {")
+        guard let beat = seal.range(of: "DispatchQueue.main.asyncAfter(deadline: .now() + 2)") else { return XCTFail(seal) }
+        let after = String(seal[beat.upperBound...])
+        XCTAssertTrue(after.contains("self.letGoAndTellWaiters()"), after)
+        XCTAssertFalse(after.contains("self.reallyStop()"), "a bare teardown tells nobody: \(after)")
+        let stop = block(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
+        // the stop's deadline tells them too, directly or once an M9 has pushed it out (`letGoAtStopUntil`)
+        XCTAssertTrue(stop.contains("letGoAndTellWaiters()")
+                      || (stop.contains("letGoAtStopUntil()")
+                          && block(src, "    private func letGoAtStopUntil() {").contains("letGoAndTellWaiters()")), stop)
+    }
+
+    /// A payment's size sealed (its place in the count taken) and then its pieces not: nothing went, so every later word
+    /// would be sealed one ahead of what the receiver expects. The link is let go, as for a word that did not get through.
+    func testASizeSealedWithNoPaymentLetsTheLinkGo() throws {
+        let src = try tapLink()
+        let send = block(src, "    func send(_ body: String, then: @escaping (Handover) -> Void) {")
+        guard let frames = send.range(of: "guard let frames = made.sealPaymentFrames(body) else {"),
+              let lost = send.range(of: "then(.lost(\"That payment could not be sealed.\"))") else { return XCTFail(send) }
+        let failed = String(send[frames.upperBound..<lost.lowerBound])
+        guard let sized = failed.range(of: "if size != nil {") else { return XCTFail("the size's place is not let go: \(failed)") }
+        let drop = String(failed[sized.upperBound...])
+        guard let off = drop.range(of: "linked = false"),
+              let cancel = drop.range(of: "manager?.cancelPeripheralConnection(p)"),
+              let forget = drop.range(of: "target = nil") else { return XCTFail(drop) }
+        XCTAssertLessThan(off.lowerBound, cancel.lowerBound)
+        XCTAssertLessThan(cancel.lowerBound, forget.lowerBound)
+    }
+
+    /// The page's answer key lives `resultWait + 5` after a payment, and once a person is asked about it (M9 after the
+    /// payment) `askingWait + 5` after that M9. It was dropped 30 s after the payment whatever M9 said, so a person who
+    /// said yes at 35 s found no key: no M6 went, and at 90 s the payer was told 504 while this phone may have kept the money.
+    func testTheAnswerKeyLivesAsLongAsTheAskingClock() throws {
+        let paid: TimeInterval = 1000
+        // no person asked: gone at the payment's own time
+        XCTAssertEqual(TapPlace.answerKeyLeft(now: paid + TapReceiver.resultWait + 5, paidAt: paid, askingAt: nil), 0, accuracy: 0.001)
+        XCTAssertEqual(TapPlace.answerKeyLeft(now: paid + 10, paidAt: paid, askingAt: nil), TapReceiver.resultWait + 5 - 10, accuracy: 0.001)
+        // a person asked 10 s after the payment: kept to that M9's own clock and five seconds more
+        let asked = paid + 10
+        XCTAssertEqual(TapPlace.answerKeyLeft(now: paid + 30, paidAt: paid, askingAt: asked),
+                       asked + TapReceiver.askingWait + 5 - (paid + 30), accuracy: 0.001)
+        XCTAssertGreaterThan(TapPlace.answerKeyLeft(now: paid + 35, paidAt: paid, askingAt: asked), 0, "a yes at 35 s finds its key")
+        XCTAssertLessThanOrEqual(TapPlace.answerKeyLeft(now: asked + TapReceiver.askingWait + 5, paidAt: paid, askingAt: asked), 0)
+        // an M9 before the payment (the price card) is not this payment's: the payment's arrival set its clock back to 25 s
+        XCTAssertLessThanOrEqual(TapPlace.answerKeyLeft(now: paid + TapReceiver.resultWait + 5, paidAt: paid, askingAt: paid - 5), 0)
+
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Tap.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("TapPlace.answerKeyLeft(now:"), "the bridge drops the key at a fixed 30 s")
+        XCTAssertFalse(bridge.contains("deadline: .now() + TapRx.resultWait + 5"), "the bridge drops the key at a fixed 30 s")
+    }
+
+    /// A stop already waiting when M9 goes is pushed out to `askingWait + 2` from that M9; it is never brought in.
+    /// `stop(whenIdle:)` picked 27 or 92 s by whether M9 had gone when the stop began, and an M9 after it moved nothing.
+    func testAnAskingSentWhileAStopWaitsPushesTheStopOut() throws {
+        XCTAssertEqual(TapPlace.stopUntil(now: 100, askingSent: false, waiting: nil), 100 + TapReceiver.resultWait + 2, accuracy: 0.001)
+        XCTAssertEqual(TapPlace.stopUntil(now: 100, askingSent: true, waiting: nil), 100 + TapReceiver.askingWait + 2, accuracy: 0.001)
+        let waiting = 100 + TapReceiver.resultWait + 2
+        XCTAssertEqual(TapPlace.stopUntil(now: 110, askingSent: true, waiting: waiting), 110 + TapReceiver.askingWait + 2, accuracy: 0.001)
+        XCTAssertEqual(TapPlace.stopUntil(now: 110, askingSent: false, waiting: 500), 500, accuracy: 0.001, "never brought in")
+
+        let src = try tapLink()
+        let asking = block(src, "    func sendAsking() -> Bool {")
+        XCTAssertTrue(asking.contains("if stopping { stopUntil = TapPlace.stopUntil(now: now, askingSent: true, waiting: stopUntil) }"), asking)
+        XCTAssertTrue(asking.contains("askingAt = now"), asking)
+        let stop = block(src, "    func stop(whenIdle: (() -> Void)? = nil) -> Bool {")
+        XCTAssertTrue(stop.contains("stopUntil = TapPlace.stopUntil(now:"), stop)
+        XCTAssertTrue(stop.contains("letGoAtStopUntil()"), stop)
+        let atUntil = block(src, "    private func letGoAtStopUntil() {")
+        XCTAssertTrue(atUntil.contains("stopUntil") && atUntil.contains("letGoAndTellWaiters()"), atUntil)
+    }
+
+    /// A new session for a new link starts with no payment handed over and nobody asked: `paymentSent` and
+    /// `waitingOnPerson` belonged to the last link, and a second link in the same listen read them as its own (a price
+    /// card taken for a person asked about a payment, a second M9 ignored).
+    func testANewLinksSessionStartsWithNoPaymentAndNobodyAsked() throws {
+        let src = try tapLink()
+        guard let at = src.range(of: "        session = TapSession(role: .payer, service: s)\n") else { return XCTFail("the payer's new session") }
+        let after = String(src[at.upperBound...].prefix(400))
+        XCTAssertTrue(after.contains("paymentSent = false"), after)
+        XCTAssertTrue(after.contains("waitingOnPerson = false"), after)
+    }
 }

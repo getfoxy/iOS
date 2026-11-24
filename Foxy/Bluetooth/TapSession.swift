@@ -203,8 +203,33 @@ final class TapSession {
         return .send(frame(.commit, Data([TapCrypto.version]) + commit))
     }
 
+    /* The sealed frames this side has opened lately, by their hash, so the same bytes again are known for a repeat.
+     *
+     * M12 ("say that again") makes the receiver send, byte for byte, what it sealed from the count the payer had
+     * opened when it asked; an answer that crossed the question comes twice. The second copy would not open under the
+     * next count, the session stopped, and a stop on a link lets the link go, so change still to come was cut off
+     * (review of 2026-11-23). Only an exact copy of a frame opened here passes, with nothing done: anything else out
+     * of place still stops. */
+    private var openedLately: [SHA256.Digest] = []
+    private static let openedKept = 32
+
     /// One message off the wire.
     func received(_ body: Data) -> Step {
+        let digest = SHA256.hash(data: body)
+        if keys != nil, openedLately.contains(digest) {
+            note("a message already opened came again; nothing to do")
+            return .waiting
+        }
+        let before = heardCounter
+        let step = opened(body)
+        if heardCounter > before {
+            openedLately.append(digest)
+            if openedLately.count > Self.openedKept { openedLately.removeFirst() }
+        }
+        return step
+    }
+
+    private func opened(_ body: Data) -> Step {
         guard let first = body.first, let kind = Kind(rawValue: first) else {
             return .stop("a message of no kind Foxy knows")
         }

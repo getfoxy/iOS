@@ -7,6 +7,8 @@
  *       change already is; and such a refund or change kept before this fix is swapped in online, the extras taken off
  *   7a  `checkChange` takes only ecash locked to a `change-` key, never pieces this phone took or holds already
  *   7b  with both phones offline (the switch on), pieces this phone took before are refused before the trusted path
+ *   8   (external audit 2026-11-23) a short refund for a refused payment, sent again over the link after the wait, is
+ *       refused by `checkRefund` as change already is (pieces taken or held before): what came back is counted once
  */
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS, rebook } = require('./harness');
 
@@ -162,6 +164,29 @@ async function run() {
     ok(cards.length === 0, '7b: no card is asked for pieces taken before', JSON.stringify(cards));
     ok(r.answers.length === 1 && r.answers[0].status === 409, '7b: and the payer is told this phone has them', JSON.stringify(r.answers));
     ok((await r.W.balanceSats()) === before, '7b: with nothing taken');
+  }
+
+  // ---- 8: a short refund sent again after the wait is not counted again ----
+  {
+    const payer = page({ sharedMint: rx.mint });
+    await payer.W.connect(MINT, null, null, { remember: true });
+    const priv = '2e'.repeat(32);
+    addRow(payer, 'change-R9', priv);
+    payer.storage.setItem('foxy.cashu.atrisk', JSON.stringify({
+      'h-R9': { req: 'R9', mint: MINT, unit: 'sat', amount: 128, sats: 128, secrets: ['not-a-piece-here'], at: Date.now() } }));
+    const short = (await rx.W.sendToken(64, { unit: 'sat', lockTo: pubOf(payer, priv) })).token;
+    // no route at all, as a phone in a shop with no signal: the refund is kept as it is, signed by the mint
+    payer.deaf = true;
+    payer.W._privacy({ tor: 'connecting', progress: 0, everUp: false, unprotected: false, transport: 'direct', network: 'none' });
+    payer.W.setOffline(true);
+    const refundOf = () => (JSON.parse(payer.storage.getItem('foxy.cashu.atrisk') || '{}')['h-R9'] || {}).refund;
+    payer.W._tapChange(short);
+    await settle(400);
+    ok(refundOf() === 64 && payer.m8[0] === true, '8: a short refund after the wait is kept and counted on its entry',
+       JSON.stringify({ refund: refundOf(), m8: payer.m8 }));
+    for (let i = 0; i < 3; i++) { payer.W._tapChange(short); await settle(400); }
+    ok(refundOf() === 64, '8: the same refund sent again is not counted again', JSON.stringify({ refund: refundOf(), m8: payer.m8 }));
+    ok(payer.m8.filter(Boolean).length === 1, '8: and is not said kept again', JSON.stringify(payer.m8));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
