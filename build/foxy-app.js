@@ -30028,6 +30028,8 @@ class Component extends DCLogic {
   /* `usd`: a dollar receive this payment is for (`payUsdByCard`), carried as `share` and `send` are, or none. `terms`: an
    * offline dollar receive's price, kept with the payment so its sats become dollars once it settles (`payUsdByCard`). */
   fcPayStart(sats, offline, share, send, usd, terms) {
+    // a new payment: no card yet that a PIN would be for (`_fcPinCard`, set by the card's answer)
+    this._fcPinCard = null;
     this.fcPayRun(sats, '', offline, false, share, send, usd, terms);
   }
 
@@ -30196,7 +30198,10 @@ class Component extends DCLogic {
                   * owner's next read) */
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
+                 // a PIN goes to the card that asked for it (`_fcPinCard`), or the one these terms are for; the wallet refuses a PIN for no card
+                 const pinCard = pin ? (this._fcPinCard || (terms && terms.key) || '') : '';
                  return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                                                      pinCard ? { only: pinCard } : {},
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -30358,6 +30363,8 @@ class Component extends DCLogic {
         /* (1.25: the no-PIN total for these 24 hours is used up, 6A9E, `limitReached`: said first, LIMIT REACHED. ENTER PIN., and the same
          * payment is then signed with the PIN, `fcLimitReached`) */
         if (e && e.card === 'pin-needed' && !pin) {
+          // the PIN typed next is for this card and no other (the wallet's `pinCard` on the refusal; `only` on the tap that sends it)
+          this._fcPinCard = (e && e.pinCard) || null;
           // (with no route, change the card will make itself: said on the pad before the PIN, `offlineChange`)
           this._fcPayNote = (e && e.offlineChange) || null;
           const ask = () => this.fcPayAsk(sats, offline, resuming, share, send, usd, terms, e.cardUnit);
@@ -30578,6 +30585,7 @@ class Component extends DCLogic {
    * figure (`fcOuSpec`), with TAP CARD. */
   fcOtherAgree(e, terms, sats, offline, share) {
     if (e.pinSet && !(Number(e.noPinLeft) >= terms.pay + 1)) {
+      this._fcPinCard = (e && e.pinCard) || null;
       this.fcPayAsk(sats, offline, false, share, null, null, terms, 'usd');
       return;
     }
@@ -32560,7 +32568,8 @@ class Component extends DCLogic {
   fcSetUpRun(pin, recoverable, unit) {
     const W = this.fcW();
     // (the unit only where one was chosen: a card set up at a mint with one balance is set up as every card was)
-    const how = /** @type {any} */ (Object.assign({ pin, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
+    // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
+    const how = /** @type {any} */ (Object.assign({ pin, anyCard: true, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
     /* A card of 1.21 takes this phone as its owner only after about ten seconds of asking: each asking says Keep holding again. */
     this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
       .then((card) => {
@@ -33229,6 +33238,8 @@ class Component extends DCLogic {
   fcChangePin() {
     const fc = this.state.fc;
     if (!fc) return;
+    // the card on the screen as CHANGE PIN is pressed: the new PIN goes to it alone (`only`; the keeper, 2026-11-24)
+    const key = this.fcOnly();
     const W = this.fcW();
     // said before anything is asked
     if (!fc.owner) { this.fcFailed({ card: 'no-owner', message: 'This card has no owner, so its PIN cannot be changed.' }); return; }
@@ -33239,7 +33250,7 @@ class Component extends DCLogic {
     }, (a) => this.fcAskPin({ title: 'NEW PIN AGAIN', subtitle: 'So a mistyped digit does not become the card’s PIN.' }, (b) => {
       if (a !== b) { fresh('Those did not match. Start again.'); return; }
       this.fcApprove({ label: 'change-pin', pin: a })
-        .then(() => this.fcTap({ flow: 'pin' }, (link, on) => { on('writing'); return W.cardChangePin(link, { newPin: a }); }))
+        .then(() => this.fcTap({ flow: 'pin' }, (link, on) => { on('writing'); return W.cardChangePin(link, { newPin: a, only: key }); }))
         .then(() => {
           this.haptic && this.haptic('success');
           this.blockedCard('fc-pin', { tone: 'ask', title: was ? 'CARD UNBLOCKED' : 'PIN CHANGED', reason: 'The card asks for the new one from now on.', shut: { label: 'DONE' } });
@@ -35456,7 +35467,7 @@ class Component extends DCLogic {
     this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
       on('writing');
       // (the dollars each number was chosen in, and the price: a card of software 1.23 keeps them in cents with its rate)
-      return W.cardSetUpFor(link, { pin: c.pin, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
+      return W.cardSetUpFor(link, { pin: c.pin, anyCard: true, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
                                     tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
                                     only: only || undefined });
     }).then((card) => {
@@ -39404,7 +39415,8 @@ class Component extends DCLogic {
       return;
     }
     // (and the price: a card of software 1.23 keeps its numbers in cents and is given its rate at it, 08a-flashcard.js `cardSetUpCents`)
-    const how = /** @type {any} */ ({ pin: c.pin, recoverable: true, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
+    // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
+    const how = /** @type {any} */ ({ pin: c.pin, anyCard: true, recoverable: true, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
                                       tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
     /* (a card of 1.23: BOTH is a dollar record, and what was chosen is kept on this phone as `hold`, which the card is never told) */
     if (c.unit) how.unit = c.unit === 'both' ? 'usd' : c.unit;

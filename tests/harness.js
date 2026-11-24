@@ -21,6 +21,33 @@ const ROOT = path.join(__dirname, '..');
 // the seed a phone holds unless a test says otherwise: an install that already has one
 const PHONE_WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
+/* The wallet refuses a card PIN that names no card (08a-flashcard.js `cardPinUnbound`: `only`, `card`, or `anyCard: true` for a
+ * blank card's set-up). The suites call its card functions straight, as no page does, mostly with the one card they hold: a call
+ * whose caller is a test file itself (a frame under tests/, not code lifted from the app with new Function) is read as for any
+ * card. A call from the page, from the app class however it is loaded, or from the wallet itself is held to the rule as it ships.
+ * FOXY_PIN_STRICT=1 holds the tests' own calls to it too (tests/pin-names-card.js runs the refusal that way). */
+const CARD_PIN_FNS = ['cardSetUp', 'cardSetUpFor', 'cardGuestLook', 'cardMend', 'cardGiveUp', 'cardClaim', 'cardChangePin', 'cardReset',
+  'cardEmptyAndReset', 'cardSetLimit', 'cardWrite', 'cardAdd', 'cardTransfer', 'cardPay', 'cardPickupPay', 'cardWithdraw', 'cardRenew', 'cardPickup'];
+function calledFromTest() {
+  // [0] Error, [1] calledFromTest, [2] the wrapper, [3] its caller
+  const caller = String(new Error().stack || '').split('\n')[3] || '';
+  return !/eval at|<anonymous>/.test(caller) && /[\/\\]tests[\/\\][^\/\\]+\.js:\d+:\d+\)?\s*$/.test(caller);
+}
+function pinFromTests(W) {
+  if (process.env.FOXY_PIN_STRICT === '1') return;
+  for (const n of CARD_PIN_FNS) {
+    const f = W[n];
+    if (typeof f !== 'function') continue;
+    W[n] = function (link, opts) {
+      const args = Array.prototype.slice.call(arguments);
+      if (opts && typeof opts === 'object' && (opts.pin || opts.newPin) && !opts.only && !opts.card && opts.anyCard === undefined && calledFromTest()) {
+        args[1] = Object.assign({}, opts, { anyCard: true });
+      }
+      return f.apply(this, args);
+    };
+  }
+}
+
 /* What the page hands the phone to send to another Foxy or a relay (`onionPost`, `nostrSend`), written one JSON line each to
  * the file FOXY_DELIVERY_CAPTURE names, when it names one: the corpus FoxyTests/DeliveryRulesTests checks against the phone's
  * own rules (Foxy/Bridge/DeliveryRules.swift), so a rule that would refuse what the page really sends is seen on a Mac. */
@@ -78,6 +105,7 @@ function load(opts) {
 
   const W = w.FoxyWallet;
   if (!W) throw new Error('foxy-wallet.js did not define FoxyWallet');
+  pinFromTests(W);
   if (W.requireVpn) W.requireVpn(false);   // no gate in a test
   // no circuit is opened ahead of time unless a test asks: it is a request to the mint nobody made
   W._spareOff = !o.spare;
@@ -179,6 +207,7 @@ function loadReal(opts) {
   w.document.body.appendChild(s);
   const W = w.FoxyWallet;
   if (!W) throw new Error('foxy-wallet.js did not define FoxyWallet');
+  pinFromTests(W);
   if (W.requireVpn) W.requireVpn(false);
   // no circuit is opened ahead of time unless a test asks: it is a request to the mint nobody made
   W._spareOff = !o.spare;

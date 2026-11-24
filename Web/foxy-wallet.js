@@ -16165,6 +16165,21 @@
     return e;
   }
 
+  /* A card PIN goes to one card, named: `only` (the key of the card the PIN was typed for, held up again or not), or `card` (the
+   * card a drop-off is for). A PIN with neither is refused before the card is asked anything (`no-card`): the next card held up
+   * would otherwise be asked for it (red team 2026-11-22/23 CRD-C3, held in the wallet since 2026-11-24, not only by the page's
+   * care). `anyCard: true` says the PIN is for whatever card is held up, and only a set-up of a blank card says it: the PIN is the
+   * one being given to the card. Null when the call may go on. */
+  function cardPinUnbound(o) {
+    o = o || {};
+    var given = function (v) { return v !== undefined && v !== null && v !== '' && v !== false; };
+    if (!given(o.pin) && !given(o.newPin)) return null;
+    if (o.anyCard === true) return null;
+    if (typeof o.only === 'string' && o.only) return null;
+    if (o.card && (typeof o.card === 'string' || typeof o.card.key === 'string')) return null;
+    return cardError('no-card', 'That PIN is for one card, and no card was named, so nothing was sent to the card. Start again from the card\u2019s screen.');
+  }
+
   /* Room for everything a tap that can make a card sign writes, and for the
    * swap after it, asked before the card is asked for anything: null, or the
    * refusal (`storage-full`, `unsent`: the card was asked nothing). A card that
@@ -28475,6 +28490,8 @@
       if (e && e.card === 'waiting' && afterCard) e.after = afterCard;
       // every refusal once the card is read says its unit, so a figure on it is said in that unit (`pin-needed` from the card's own word too)
       if (e && typeof e === 'object' && e.card && card && card.record && e.cardUnit === undefined) { try { e.cardUnit = card.record.unit; } catch (x) {} }
+      // and which card it is, so that a PIN typed after this refusal goes to this card alone (`pinCard`, the page's `only`)
+      if (e && typeof e === 'object' && e.card && card && typeof card.key === 'string' && !e.pinCard) { try { e.pinCard = card.key; } catch (x3) {} }
       // and the pieces put aside before it, as a payment made says them
       if (e && typeof e === 'object' && asideN > 0 && card) { try { e.fake = asideN; e.fakeAmount = asideSum; if (!e.key) e.key = card.key; } catch (x2) {} }
       throw e;
@@ -58041,6 +58058,8 @@
      * phone's row for it (`cardHoldNote`) once the card is set up, and never told the card. `opts.pin` is needed: every card takes
      * its PIN before any money. */
     cardSetUp: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var recoverable = o.recoverable !== false;
       var unit = (o.unit === undefined || o.unit === null || o.unit === '') ? 'sat' : unitOf(o.unit);
@@ -58156,6 +58175,8 @@
      * then), and by this phone where it began the set-up and the card has its record and is still empty: the PIN is
      * shown first, then the record and the numbers are written again (`cardHolderNote`). Nothing is lost by writing them twice. */
     cardSetUpFor: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var unit = (o.unit === undefined || o.unit === null || o.unit === '') ? 'sat' : unitOf(o.unit);
       if (unit !== 'sat' && unit !== 'usd') return Promise.reject(cardError('bad-unit', 'A card holds bitcoin or dollars.'));
@@ -58249,6 +58270,8 @@
      * on, a piece a till bound to a key of its own included, since the PIN and the hold are its holder's say; `card.owes` says where it
      * stands, and nothing of it is kept here either. `opts.on` is told 'mint' and 'writing' as `cardLook`'s owner's read tells them. */
     cardGuestLook: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var pin;
       try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); }
@@ -58295,6 +58318,8 @@
      * many of the card's openings it would not take under the mint's key (the mint's answer does not fit it: it can only be given up,
      * `cardGiveUp`), and `owes` where the card's change stands now. Rejects, with `card`: `bad-pin`, `locked`, `no-pin`, `blocked`, `wrong-pin`, `not-owner`, `paid-here`, `gone`. */
     cardMend: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var pin;
       try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); }
@@ -58360,6 +58385,8 @@
      * `card`: `old-card` ("This card’s software cannot do that.": said of a card that answers 6B00), `nothing-owed` (the opening waits for nothing now, or is another's), `on-card` (its piece is on the card already: nothing was lost), `bad-pin`, `wrong-pin`, `blocked`, `no-pin`,
      * `not-owner`, `locked`, `paid-here`, `gone`. */
     cardGiveUp: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var n = Number(o.number);
       var named = String(o.B_ || '').toLowerCase();
@@ -58462,6 +58489,8 @@
      * finishes it. Resolves the card as its owner reads it. Rejects, with `card`: `bad-pin`, `wrong-pin`, `blocked`, `no-pin`, `set-up`
      * (it has an owner), `has-money`, `bad-mint`, `no-owner-key`, `no-key`, `gone`, and `refused` with `sw` 6985 for a tap that paid. */
     cardClaim: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var pin;
       try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); }
@@ -58514,6 +58543,8 @@
      * card. A phone that does not hold the words the card was set up with is
      * refused with `not-owner`, which costs no try and changes nothing. */
     cardChangePin: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var newPin;
       try { newPin = cardPinHex(o.newPin); } catch (e) { return Promise.reject(e); }
@@ -58523,6 +58554,8 @@
         // said before anything is signed: nothing here can change a card that has no owner
         if (!card.info.owner) throw cardRefused('6a90');
         if (card.info.locked) throw cardRefused('6986');
+        // the card on the screen when the new PIN was typed, and no other (`only`, the page's `fcOnly`; the keeper, 2026-11-24)
+        if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
         // the owner's proof over the new PIN, and the PIN sealed where the card takes it so
         return cardNewPin(t, card, newPin);
       }).then(function () { return true; });
@@ -58555,6 +58588,8 @@
      * old key are dropped, which loses what they hold (the pieces stay locked to the old key; a card set up as recoverable gives
      * them back to this phone's key after their date, `cardTakeBack`). */
     cardReset: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var pin = '';
       if (!(o.pin === undefined || o.pin === null || o.pin === '')) { try { pin = cardPinHex(o.pin); } catch (e) { return Promise.reject(e); } }
@@ -58597,6 +58632,8 @@
      * let go), and the next tap goes on. A swap the mint has not answered once the card is reset leaves the money on its way in, as any
      * taking-off's (`swapWaiting` on the result, the rows settled later, `cardSettle`). */
     cardEmptyAndReset: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       // the money comes off first (`cardWithdraw`), and that is a signature: room for it, before the card is read (`cardRoom`)
       var noRoom = cardRoom();
@@ -58656,6 +58693,8 @@
      * again) and then the allowance. A card with no PIN has no allowance to set (`no-pin`). `opts.usd` is the dollars it was set in, where it was,
      * and the card's sats follow the price from then on, as the limit on one tap's do (`cardLook`, `cardPaceNoPinNote`). */
     cardSetLimit: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var npGiven = o.noPin !== undefined && o.noPin !== null && o.noPin !== false;
       var sats = Math.round(Number(npGiven ? (o.noPin === true ? o.sats : o.noPin) : o.sats));
@@ -59381,6 +59420,8 @@
      *   `pin`          the card's PIN is typed, as a till's is.
      * The card's day is not touched any way: loading gives it nothing back. */
     cardWrite: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var pin = '';
       var pinGiven = !(o.pin === undefined || o.pin === null || o.pin === '');
@@ -59547,6 +59588,8 @@
      * read (`link.release`) and the write gets a sheet of its own; a card held to a reader in a suite is selected again by the write; or
      * `opts.tap(fn)` runs `fn(link)` in a tap of the caller's own. Each tap shows the PIN once. */
     cardAdd: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       if (!o.owner && !(o.pin === undefined || o.pin === null || o.pin === '')) { try { cardPinHex(o.pin); } catch (e) { return Promise.reject(e); } }
       /* the short way, as its owner: the cut needs the sizes of what is on the card, its room and its limit, not the pieces themselves;
@@ -59735,6 +59778,8 @@
      * error saying where the money is ('card': nothing moved; 'off': in this phone at the old mint; 'paid': at the new; 'owed':
      * made for the card and owed to it) and `visit` where one is open. */
     cardTransfer: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var w;
       try { w = need(); assertRoute(); } catch (e) { return Promise.reject(e); }
@@ -59928,6 +59973,8 @@
      * the result is in the card's unit: `unit`, `amount`, and `sats` the same for a bitcoin card and 0 for a dollar card
      * (`change`, `heldAmount` likewise); every refusal once the card is read has `cardUnit`. */
     cardPay: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       /* (a payment refused for want of money where an earlier payment's change is owed to the card: its openings on the error, `waiting`,
        * `cardTakeShort`) */
       return cardTake(link, opts || {}, 'card').then(null, function (e) { return cardTakeShort(link, e); });
@@ -59940,6 +59987,8 @@
     cardPickupFetch: function (waiting) { return cardPickupFetch(waiting); },
     cardInHand: function (key) { return cardInHand(String(key || '')); },
     cardPickupPay: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var self = this;
       var picked = null;
@@ -59991,6 +60040,8 @@
     /* (A card of 1.23 that holds both units: `opts.unit` the one taken from, `opts.sats` in it; all of it with no unit named is both, one
      * after the other in the same tap, the second said in `also` (in its own unit, never added in) and its entry in `alsoHash`.) */
     cardWithdraw: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o0 = opts || {};
       /* (`opts.swapLater` with `opts.hold`: the swaps wait until the caller has let the card go, and are its to run, `swapLater` on the result;
        * RESET's taking-off, whose reset follows in the same tap. A card that holds both units taken off with `opts.noHeldAsk` has the first
@@ -60041,6 +60092,8 @@
      * carries `e.withdrew`, `e.unit`, `e.also` and `e.stage` 'off' (the money is in this phone: put it on the card, or leave it), and
      * `e.hashes` always. */
     cardRenew: function (link, opts) {
+      var unbound = cardPinUnbound(opts);
+      if (unbound) return Promise.reject(unbound);
       var o = opts || {};
       var hashes = [], off = /** @type {any} */ (null);
       var failed = function (e) {
@@ -61062,7 +61115,7 @@
       // (each unit on its own: `also` the other's)
       return Object.assign(cdByUnit(drops), { drops: drops.length });
     },
-    cardPickup: function (link, opts) { return cdPickup(link, opts); },
+    cardPickup: function (link, opts) { var unbound = cardPinUnbound(opts); return unbound ? Promise.reject(unbound) : cdPickup(link, opts); },
     // whether a tap read a card's inbox in this session (a card with an owner, read at a phone that is not its owner, with a route)
     cardInboxRead: function (cardKey) { var s = cdInboxSeen[cardKey]; return !!(s && Object.keys(s.names).length); },
     _cardMail: function (body) { cdMail(body); },
@@ -62934,4 +62987,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '09e24ae2292cf563529bb8def4b520d3843ab6adfa156196ee11eca9ee773023';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '67ce8b957ee7ff91529117dd25157c652bfe925fd4ce8eac8a634da1620096a3';
