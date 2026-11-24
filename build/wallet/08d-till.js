@@ -745,6 +745,9 @@
   function tillInboxWaiting() {
     var now = Date.now();
     return tillInboxRows().filter(function (r) {
+      /* (not a row kept unchecked: anybody who has seen a cashier code can post ten of them a code, and nothing in one is known to be
+       * money of this seed's until it is read; counted, they refused Replace until a later listen cleared them. External audit 2026-11-23) */
+      if (r.unchecked) return false;
       var pass = tillPassById(String(r.pass || ''));
       return !!pass && Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS > now;
     }).length;

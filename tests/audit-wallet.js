@@ -9,6 +9,7 @@
  *   CARD   a piece given no proof at a payment is taken as this phone's own load only where its keyset's keys are here (as a read does)
  *   LOCK   a proof's locktime is its one exact `locktime` tag, as the mint reads it; two such tags, or one written otherwise, is unreadable
  *   BARE   TAKE IT ANYWAY refused or failed lets the card go from memory, so it is raised again and takes none of the places asked about
+ *   TILLW  a cashier's payment kept unchecked does not hold the seed (`tillInboxWaiting` counts checked rows only)
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -148,6 +149,18 @@ test('BARE take refused', async () => {
   const waiting = { k2: { key: 'k2', text: '{}' } };
   const T = liftAuto(wallet('08e-cashu-id.js'), ['cidBareDecide'], { cidBareWaiting: waiting, cidArrived: () => Promise.resolve('taken') });
   ok((await T.cidBareDecide('k2', true)).state === 'taken', 'BARE a TAKE that took answers taken');
+});
+
+/* ---- tillInboxWaiting: only checked rows hold the seed ------------------------------------------------------------------------- */
+test('TILLW unchecked', () => {
+  const pass = { id: 'p1', exp: Math.floor(Date.now() / 1000) + 3600 };
+  const rows = [{ pass: 'p1', body: '{}', unchecked: true }, { pass: 'p1', body: '{}', unchecked: true }];
+  const T = liftAuto(wallet('08d-till.js'), ['tillInboxWaiting'], {
+    TILL_LISTEN_AFTER_MS: 0, tillInboxRows: () => rows, tillPassById: (id) => (id === 'p1' ? pass : null),
+  });
+  ok(T.tillInboxWaiting() === 0, 'TILLW rows kept unchecked (anybody who saw a cashier code can add them) do not hold the seed', String(T.tillInboxWaiting()));
+  rows.push({ pass: 'p1', body: '{"x":1}' });
+  ok(T.tillInboxWaiting() === 1, 'TILLW a checked row kept for a route still does');
 });
 
 (async () => {
