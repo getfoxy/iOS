@@ -35404,7 +35404,7 @@ class Component extends DCLogic {
 
   /* Between a send's first tap and its second, with no card held (the keeper's rule of 2026-11-21): the pieces made at the mint for the
    * card read in the first tap (`card`, as that tap left it), locked to the keys it gave there under its PIN; then the write's tap, under
-   * the PIN, held to the same card (`only`: the first tap's proof of its key taken, `cardProvedLately`, and any other card refused). The
+   * the PIN, held to the same card (`only`: any other card refused). The
    * PIN is held in this flow's memory only, from the pad to the second tap. A holder's card just set up (`setUp`, `fcSendSetUpRun`) is the
    * same, its first deposit. The mint not reached: nothing made, TRY AGAIN makes the pieces again, with no card held. */
   fcSendLoad(card, sats, unit, alt, pin, o) {

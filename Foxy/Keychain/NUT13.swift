@@ -723,6 +723,9 @@ enum CardOwner {
         var heldPegs: [UInt8]?
         /// The card proved in this tap that it holds `key` (AUTH answered, its signature checked here: `authProved`).
         var proved = false
+        /// The sixteen random bytes this phone handed the page for this tap's AUTH (cardAuthNonce), used once: an AUTH proves the
+        /// card's key only over these, never over bytes the page chose (external audit 2026-11-23, B3-H7).
+        var authNonce: [UInt8]?
     }
 
     /// What this phone keeps of a card after a SELECT of its applet (NFC-H1). A card chosen again drops its owner's grant
@@ -1094,17 +1097,16 @@ enum CardOwner {
         return after
     }
 
-    /// How long a card's key proved by AUTH stands for a later tap of the same card in this run of the app: the page's own
-    /// `CARD_PROVED_KEEP`, after which it asks the card to prove its key again before a set-up.
-    static let provedKeep: TimeInterval = 30 * 60
-
     /// The AUTH label: the card signs SHA-256(SHA-256(label) || SHA-256(label) || the phone's 16 bytes || its own 16 || its key).
     static let authLabel = Array("CashuCard/auth".utf8)
 
     /// Whether an AUTH answered 9000 proves the card holds `key`: the command carries the phone's sixteen random bytes, the answer
-    /// (status bytes taken off) the card's own sixteen and its BIP-340 signature, checked here as the page checks it.
-    static func authProved(command c: [UInt8], answer: [UInt8], key: [UInt8]) -> Bool {
+    /// (status bytes taken off) the card's own sixteen and its BIP-340 signature, checked here as the page checks it. The phone's
+    /// bytes must be `nonce`, the ones native handed out for this tap's AUTH (cardAuthNonce): a page that chose its own could replay
+    /// a proof it had recorded once (external audit 2026-11-23, B3-H7).
+    static func authProved(command c: [UInt8], answer: [UInt8], key: [UInt8], nonce: [UInt8]?) -> Bool {
         guard c.count >= 21, c[1] == 0x15, c[4] == 16, answer.count == 80, key.count == 33 else { return false }
+        guard let nonce, nonce.count == 16, Array(c[5..<21]) == nonce else { return false }
         let tag = Array(SHA256.hash(data: authLabel))
         let said = tag + tag + Array(c[5..<21]) + Array(answer[0..<16]) + key
         let digest = Array(SHA256.hash(data: said))
@@ -1113,8 +1115,8 @@ enum CardOwner {
 
     /// The holder's numbers to peg for the card when it takes this phone as its owner (SET_OWNER P1 = 0 answered 9000), or nil: only
     /// numbers held at this tap's set-up (`heldPegs`, `pegsAtSetUp` when SET_LIMIT_PIN answered), only for a card that proved its key
-    /// (`proved`: in this tap, or by AUTH earlier in this run of the app within `provedKeep`, which is what lets the page skip asking
-    /// again at the set-up), and never over a peg kept for its key since (red team 2026-11-23 H3).
+    /// in this tap (`proved`: AUTH over this tap's native nonce, `authProved`; a proof from an earlier tap stands for nothing, B3-H7),
+    /// and never over a peg kept for its key since (red team 2026-11-23 H3).
     /// Numbers outside what the keeper can set here (`numbersSettable`) peg nothing (external audit 2026-11-23, B3-H7).
     static func pegsAtClaim(seen: Seen, pegs: [Peg], proved: Bool) -> [UInt8]? {
         guard let held = seen.heldPegs, let key = seen.key, proved, seen.unowned, !seen.setUpBefore, numbersSettable(held) else { return nil }

@@ -1400,13 +1400,14 @@ function cardOwnerEnvelope(s, pinKeyHex, eHex) {
 }
 /* A card of secret `k` (a BigInt) proving its key (AUTH, 0x15), as the page asks it and the card answers: { key, apdu, answer }, for
  * cardGate's `saw` (CardOwner.authProved). `signer` (default `k`) signs: another makes the answer of a device that cannot. */
-function cardAuthFor(k, signer) {
+function cardAuthFor(k, signer, nonceHex) {
   const P = ptMul(k, SECP_G);
   const key = Buffer.concat([Buffer.from([P[1] & 1n ? 3 : 2]), n32(P[0])]);
-  const mine = Buffer.alloc(16, 0xa5), theirs = Buffer.alloc(16, 0x5a);
+  // over `nonceHex`, the phone's sixteen bytes for the tap (cardGate's `nonce`, B3-H7); else bytes of the caller's own
+  const mine = nonceHex ? Buffer.from(nonceHex, 'hex') : Buffer.alloc(16, 0xa5), theirs = Buffer.alloc(16, 0x5a);
   const tag = sha(Buffer.from('CashuCard/auth'));
   const sig = schnorrSign(signer || k, sha(tag, tag, mine, theirs, key));
-  return { key: key.toString('hex'), apdu: 'b0150000' + '10' + mine.toString('hex') + '50', answer: theirs.toString('hex') + sig + '9000' };
+  return { key: key.toString('hex'), apdu: 'b0150000' + '10' + mine.toString('hex') + '50', answer: theirs.toString('hex') + sig + '9000', k, signer };
 }
 // BIP-340 verification of `sigHex` over a 32-byte digest by the x of a compressed key
 function schnorrVerify(keyHex, digest, sigHex) {
@@ -1471,10 +1472,15 @@ function cardGate() {
   // `setUp`: the card keys seen take an owner (SET_OWNER answered 9000, or limits signed in a set-up), as the phone keeps them (`CardsSetUp`)
   const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [], pegs: [] };
   const fresh = () => ({ limits: null, unowned: false, owned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false, rate: null,
-    said: null, rateSigned: false, resetSigned: null, budget: null, window: null, heldPegs: null, proved: false });
+    said: null, rateSigned: false, resetSigned: null, budget: null, window: null, heldPegs: null, proved: false, authNonce: null });
   g.seen = fresh();
-  // the card keys proved by AUTH in this run, with when (FoxyBridge.cardProvedAt; CardOwner.provedKeep, 30 minutes)
-  g.provedAt = {};
+  /* sixteen random bytes for this tap's AUTH, made by the phone (cardAuthNonce, FoxyBridge+Flashcard.swift): only for the card that gave
+   * its key in an open session; kept in the tap's `seen` and used once. An AUTH proves the key only over them (B3-H7). Null: refused. */
+  g.nonce = () => {
+    if (!g.open || !g.seen.key) return null;
+    g.seen.authNonce = crypto.randomBytes(16).toString('hex');
+    return g.seen.authNonce;
+  };
   /* this phone's owner key for each card it was asked for (cardOwnerKey's answer, FoxyBridge.cardOwnerKeys, the newest 16): a claim is
    * noted and pegged only where it gave the card that key (CardOwner.claimIsOurs, external audit 2026-11-23 B3-H7) */
   g.ownerKeys = {};
@@ -1676,11 +1682,14 @@ function cardGate() {
         adoptFigures(g.seen.key);
       }
     } else if (c[1] === 0x15) {
-      // AUTH: the card proved it holds the key it gave, checked here (CardOwner.authProved)
-      if (g.seen.key && c.length >= 21 && c[4] === 16 && body.length === 80) {
+      /* AUTH: the card proved it holds the key it gave, checked here (CardOwner.authProved), only over the sixteen bytes the phone handed
+       * out for this tap's AUTH (`g.nonce`), used once (B3-H7) */
+      const nonce = g.seen.authNonce;
+      g.seen.authNonce = null;
+      if (g.seen.key && nonce && c.length >= 21 && c[4] === 16 && hex(c.slice(5, 21)) === nonce && body.length === 80) {
         const tag = sha(Buffer.from('CashuCard/auth'));
         const digest = sha(tag, tag, c.slice(5, 21), body.slice(0, 16), Buffer.from(g.seen.key, 'hex'));
-        if (schnorrVerify(g.seen.key, digest, hex(body.slice(16, 80)))) { g.seen.proved = true; g.provedAt[g.seen.key] = Date.now(); }
+        if (schnorrVerify(g.seen.key, digest, hex(body.slice(16, 80)))) g.seen.proved = true;
       }
     } else if (c[1] === 0x43) {
       /* the claim (P1 = 0; never the c's seal, P1 = 1, NFC-M5), and only one that gave the card this phone's own owner key for it (B3-H7):
@@ -1691,7 +1700,8 @@ function cardGate() {
         const ours = !!(g.seen.key && g.ownerKeys[g.seen.key] && claimOwner(c) === g.ownerKeys[g.seen.key]);
         if (ours) keepSetUp(g.seen.key);
         const key = ours ? g.seen.key : null, v = g.seen.heldPegs;
-        const proved = g.seen.proved || (key && g.provedAt[key] > 0 && Date.now() - g.provedAt[key] < 30 * 60 * 1000);
+        // proved in this tap, over this tap's nonce from the phone (B3-H7): a proof from an earlier tap stands for nothing
+        const proved = g.seen.proved;
         // (only numbers the keeper can set here: each figure 0 to MOST_FIGURE, a rate 0 or RATE_LOWEST to RATE_HIGHEST, CardOwner.numbersSettable, B3-H7)
         const settable = Object.values(figuresOf(v || [])).every((n) => n <= MOST_FIGURE)
           && (rateOf(v || []) === null || rateOf(v || []) === 0 || (rateOf(v || []) >= RATE_LOWEST && rateOf(v || []) <= RATE_HIGHEST));

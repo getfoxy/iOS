@@ -3419,10 +3419,10 @@
        * after: the same card, in the same session, with the same key. A card
        * that has signed a payment here has proved it too (`cardProvedHere`).
        * (Looked at above, before this read's own leave to skip the proof.) */
-      var mine = new Uint8Array(16);
-      window.crypto.getRandomValues(mine);
-      card._nonce = hexOf(mine);
-      return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card').then(function (a) {
+      return cardAuthNonce(link).then(function (nonce) {
+        card._nonce = nonce;
+        return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card');
+      }).then(function (a) {
         if (!cardHexOk(a, 80)) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
         var tag = sha256(cardAscii(CARD_AUTH_LABEL));
         var said = tag.concat(tag, Array.prototype.slice.call(bytesOfHex(card._nonce)),
@@ -3433,7 +3433,6 @@
         if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
         card.proved = true;
         cardProvedHere(link, card.key);
-        cardProvedAt[card.key] = Date.now();
       });
     }).then(function () {
       if (!o.noAuth) mark('proof');
@@ -3683,21 +3682,23 @@
       || cardStore(CARD_OWED).some(function (r) { return r && r.card === key && Array.isArray(r.blind) && r.blind.some(function (x) { return x && x.written; }); });
   }
 
+  /* The sixteen bytes the card signs to prove its key (AUTH): the phone's own for this tap (`link.authNonce`, cardAuthNonce), which the
+   * phone takes as proof (external audit 2026-11-23, B3-H7); where the phone gives none (a link with no such step, or a refusal), sixteen
+   * of this page's own, which prove the card to this page alone, as before. */
+  function cardAuthNonce(link) {
+    var own = function () { var mine = new Uint8Array(16); window.crypto.getRandomValues(mine); return hexOf(mine); };
+    if (!link || typeof link.authNonce !== 'function') return Promise.resolve(own());
+    return Promise.resolve().then(function () { return link.authNonce(); }).then(function (h) {
+      return /^[0-9a-f]{32}$/.test(String(h || '')) ? String(h) : own();
+    }, own);
+  }
+
   /* This card has shown, in this session, that it holds its key: by AUTH, or by a
    * signature for a payment that was good for that key. */
   function cardProvedHere(link, key) {
     if (link && link.one && key) link.one.proved = key;
   }
 
-  /* The cards whose key was proved by AUTH in this run of the app, by key, with when (kept in memory only). A set-up is begun from a
-   * scan that proved the card (the first scan, before SET UP YOUR CARD), and its tap takes that proof for the same key, within
-   * CARD_PROVED_KEEP, instead of asking the card again (`cardProvedLately`). */
-  var cardProvedAt = /** @type {Object<string, number>} */ ({});
-  var CARD_PROVED_KEEP = 30 * 60 * 1000;
-  function cardProvedLately(key) {
-    var at = key ? Number(cardProvedAt[key]) || 0 : 0;
-    return at > 0 && Date.now() - at < CARD_PROVED_KEEP;
-  }
 
   /* The mint's proof for each unspent piece of a card that this phone does not know to be real (`cardRealSet`), read from the card
    * with GET_DLEQ, two places to a command, and kept on the piece: `dleq: { e, s, r }` as hex, or null where the card gave none (`00`:

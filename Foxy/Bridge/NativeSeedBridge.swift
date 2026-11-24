@@ -833,10 +833,11 @@ extension FoxyBridge {
             adoptRate(body)
             adoptFigures(body)
         // the card proved it holds the key it gave (AUTH), checked here: what a claim in this tap may peg (CardOwner.pegsAtClaim)
+        // only over the sixteen bytes native handed out for this tap's AUTH (cardAuthNonce), used once (B3-H7)
         case 0x15:
-            if let key = cardSeen.key, CardOwner.authProved(command: c, answer: body, key: key) {
-                cardSeen.proved = true
-                cardProvedAt[key] = Date()
+            if let key = cardSeen.key, let nonce = cardSeen.authNonce {
+                cardSeen.authNonce = nil
+                if CardOwner.authProved(command: c, answer: body, key: key, nonce: nonce) { cardSeen.proved = true }
             }
         /* the card took an owner (SET_OWNER P1 = 0, the claim): its key is kept as one that has, for good. Not the c seal sent
          * just before it as SET_OWNER P1 = 1: a card pulled away after that 9000 had no owner, and was listed as one that had
@@ -849,9 +850,8 @@ extension FoxyBridge {
             } else if let key = cardSeen.key {
                 if !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
                 /* the holder's numbers held from this tap's SET_LIMIT_PIN, pegged now that the card took this phone as its owner, and only
-                 * for a card that proved its key (red team 2026-11-23 H3) */
-                let proved = cardSeen.proved || cardProvedAt[key].map { Date().timeIntervalSince($0) < CardOwner.provedKeep } == true
-                if let value = CardOwner.pegsAtClaim(seen: cardSeen, pegs: CardPegs.kept(), proved: proved) {
+                 * for a card that proved its key in this tap, over this tap's native nonce (red team 2026-11-23 H3, B3-H7) */
+                if let value = CardOwner.pegsAtClaim(seen: cardSeen, pegs: CardPegs.kept(), proved: cardSeen.proved) {
                     if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                         print("[foxy] card: the holder's numbers could not be pegged on the phone")
                     }

@@ -20,9 +20,12 @@ final class CardClaimPegTests: XCTestCase {
         return v
     }
 
-    /// An AUTH as the page sends it (b0 15 00 00 10 <16 bytes> 50) and the card's answer, signed by `signer`.
-    private func auth(signer: [UInt8], key: [UInt8]) throws -> (command: [UInt8], answer: [UInt8]) {
-        let mine = [UInt8](repeating: 0xA5, count: 16), theirs = [UInt8](repeating: 0x5A, count: 16)
+    /// The sixteen bytes this phone handed the page for the tap's AUTH (cardAuthNonce) in these tests.
+    private let nonce = [UInt8](repeating: 0xA5, count: 16)
+
+    /// An AUTH as the page sends it (b0 15 00 00 10 <16 bytes> 50) and the card's answer, signed by `signer`, over `mine`.
+    private func auth(signer: [UInt8], key: [UInt8], mine: [UInt8]? = nil) throws -> (command: [UInt8], answer: [UInt8]) {
+        let mine = mine ?? nonce, theirs = [UInt8](repeating: 0x5A, count: 16)
         let tag = sha(CardOwner.authLabel)
         var said: [UInt8] = tag
         said += tag; said += mine; said += theirs; said += key
@@ -47,15 +50,15 @@ final class CardClaimPegTests: XCTestCase {
     func testTheCardsOwnAuthProvesItsKey() throws {
         let key = try cardKey()
         let good = try auth(signer: secret, key: key)
-        XCTAssertTrue(CardOwner.authProved(command: good.command, answer: good.answer, key: key))
+        XCTAssertTrue(CardOwner.authProved(command: good.command, answer: good.answer, key: key, nonce: nonce))
         // a device that gives K's key cannot sign for it
         let fake = try auth(signer: [UInt8](repeating: 0x22, count: 32), key: key)
-        XCTAssertFalse(CardOwner.authProved(command: fake.command, answer: fake.answer, key: key))
+        XCTAssertFalse(CardOwner.authProved(command: fake.command, answer: fake.answer, key: key, nonce: nonce))
         // the signature for other nonces than the phone's
         var other = good.command; other[6] ^= 1
-        XCTAssertFalse(CardOwner.authProved(command: other, answer: good.answer, key: key))
-        XCTAssertFalse(CardOwner.authProved(command: good.command, answer: Array(good.answer.prefix(79)), key: key))
-        XCTAssertFalse(CardOwner.authProved(command: [0xB0, 0x10, 0, 0], answer: good.answer, key: key), "not an AUTH")
+        XCTAssertFalse(CardOwner.authProved(command: other, answer: good.answer, key: key, nonce: nonce))
+        XCTAssertFalse(CardOwner.authProved(command: good.command, answer: Array(good.answer.prefix(79)), key: key, nonce: nonce))
+        XCTAssertFalse(CardOwner.authProved(command: [0xB0, 0x10, 0, 0], answer: good.answer, key: key, nonce: nonce), "not an AUTH")
     }
 
     /// The report's chain: a fake that gives K's key and says "no owner", SET UP run on it. Nothing is pegged for K.
@@ -69,7 +72,7 @@ final class CardClaimPegTests: XCTestCase {
         let key = try cardKey()
         var seen = setUpSeen(key)
         let a = try auth(signer: secret, key: key)
-        seen.proved = CardOwner.authProved(command: a.command, answer: a.answer, key: key)
+        seen.proved = CardOwner.authProved(command: a.command, answer: a.answer, key: key, nonce: nonce)
         XCTAssertEqual(CardOwner.pegsAtClaim(seen: seen, pegs: [], proved: seen.proved), setUpValue)
         // never over a peg kept for its key since, and nothing held is nothing pegged
         XCTAssertNil(CardOwner.pegsAtClaim(seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 900)], proved: true))
@@ -182,6 +185,39 @@ final class CardClaimPegTests: XCTestCase {
                       "the owner key derived is noted before the page hears it")
     }
 
+    /// B3-H7: an AUTH proves the card's key only over the sixteen bytes this phone handed out for this tap's AUTH (cardAuthNonce),
+    /// never over bytes the page chose: a proof recorded once, from the card or from any page, is no proof again.
+    func testB3H7_anAuthProvesOnlyOverThisTapsNativeNonce() throws {
+        let key = try cardKey()
+        let fresh = try auth(signer: secret, key: key)
+        XCTAssertTrue(CardOwner.authProved(command: fresh.command, answer: fresh.answer, key: key, nonce: nonce))
+        // the card's own genuine proof, over bytes the page chose and the phone never handed out: replayed, it proves nothing
+        let chosen = try auth(signer: secret, key: key, mine: [UInt8](repeating: 0x3C, count: 16))
+        XCTAssertFalse(CardOwner.authProved(command: chosen.command, answer: chosen.answer, key: key, nonce: nonce), "a page's own nonce")
+        XCTAssertFalse(CardOwner.authProved(command: fresh.command, answer: fresh.answer, key: key, nonce: nil), "no nonce handed out in the tap")
+        XCTAssertFalse(CardOwner.authProved(command: fresh.command, answer: fresh.answer, key: key, nonce: Array(nonce.prefix(15))))
+    }
+
+    /// B3-H7: the bridge hands the page a fresh native nonce for each AUTH, only for the card held in an open session, keeps it in the
+    /// tap's `cardSeen` (gone with the tap) and uses it once; a key proved in another tap pegs nothing (no `provedKeep`).
+    func testB3H7_theBridgeChecksAuthAgainstItsOwnNonceForThisTapOnly() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)
+        let card = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Flashcard.swift"), encoding: .utf8)
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
+        let nut13 = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/NUT13.swift"), encoding: .utf8)
+        XCTAssertFalse(src.contains("cardProvedAt") || bridge.contains("cardProvedAt") || nut13.contains("provedKeep"), "no proof stands for a later tap")
+        guard let auth = src.range(of: "        case 0x15:"), let next = src[auth.upperBound...].range(of: "\n        case ") else { return XCTFail("no AUTH branch") }
+        let branch = String(src[auth.lowerBound..<next.lowerBound])
+        XCTAssertTrue(branch.contains("let nonce = cardSeen.authNonce") && branch.contains("cardSeen.authNonce = nil"), "the tap's nonce, used once")
+        guard let claim = src.range(of: "        case 0x43 where c[2] == 0x00:"), let end = src[claim.upperBound...].range(of: "\n        case ") else { return XCTFail("no claim branch") }
+        XCTAssertTrue(String(src[claim.lowerBound..<end.lowerBound]).contains("CardOwner.pegsAtClaim(seen: cardSeen, pegs: CardPegs.kept(), proved: cardSeen.proved)"))
+        XCTAssertTrue(bridge.contains("\"cardAuthNonce\": FoxyBridge.handleCardAuthNonce,"))
+        guard let ask = card.range(of: "    func handleCardAuthNonce("), let stop = card[ask.upperBound...].range(of: "\n    }\n") else { return XCTFail("no handleCardAuthNonce") }
+        let handler = String(card[ask.lowerBound..<stop.upperBound])
+        XCTAssertTrue(handler.contains("self.cardLink") && handler.contains("self.cardSessionOpen") && handler.contains("self.cardSeen.key"))
+        XCTAssertTrue(handler.contains("SecRandomCopyBytes") && handler.contains("self.cardSeen.authNonce = nonce"))
+    }
+
     /// The bridge holds the 0x33 figures and pegs them only at the claim, and checks AUTH itself.
     func testTheBridgePegsAtTheClaimNotAtTheSetLimitPin() throws {
         let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/NativeSeedBridge.swift"), encoding: .utf8)
@@ -197,7 +233,7 @@ final class CardClaimPegTests: XCTestCase {
         let claimBranch = String(src[claim.lowerBound..<next.lowerBound])
         XCTAssertTrue(claimBranch.contains("CardOwner.pegsAtClaim(seen: cardSeen"))
         XCTAssertTrue(claimBranch.contains("cardSeen = CardOwner.seenAfterClaim(cardSeen)"))
-        XCTAssertTrue(src.contains("case 0x15:") && src.contains("CardOwner.authProved(command: c, answer: body, key: key)"))
+        XCTAssertTrue(src.contains("case 0x15:") && src.contains("CardOwner.authProved(command: c, answer: body, key: key, nonce: nonce)"))
     }
 
     /// "No owner" and "an owner" are never both held: a GET_INFO that says an owner clears "no owner", and the other way round.

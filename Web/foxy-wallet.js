@@ -17897,10 +17897,10 @@
        * after: the same card, in the same session, with the same key. A card
        * that has signed a payment here has proved it too (`cardProvedHere`).
        * (Looked at above, before this read's own leave to skip the proof.) */
-      var mine = new Uint8Array(16);
-      window.crypto.getRandomValues(mine);
-      card._nonce = hexOf(mine);
-      return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card').then(function (a) {
+      return cardAuthNonce(link).then(function (nonce) {
+        card._nonce = nonce;
+        return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card');
+      }).then(function (a) {
         if (!cardHexOk(a, 80)) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
         var tag = sha256(cardAscii(CARD_AUTH_LABEL));
         var said = tag.concat(tag, Array.prototype.slice.call(bytesOfHex(card._nonce)),
@@ -17911,7 +17911,6 @@
         if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
         card.proved = true;
         cardProvedHere(link, card.key);
-        cardProvedAt[card.key] = Date.now();
       });
     }).then(function () {
       if (!o.noAuth) mark('proof');
@@ -18161,21 +18160,23 @@
       || cardStore(CARD_OWED).some(function (r) { return r && r.card === key && Array.isArray(r.blind) && r.blind.some(function (x) { return x && x.written; }); });
   }
 
+  /* The sixteen bytes the card signs to prove its key (AUTH): the phone's own for this tap (`link.authNonce`, cardAuthNonce), which the
+   * phone takes as proof (external audit 2026-11-23, B3-H7); where the phone gives none (a link with no such step, or a refusal), sixteen
+   * of this page's own, which prove the card to this page alone, as before. */
+  function cardAuthNonce(link) {
+    var own = function () { var mine = new Uint8Array(16); window.crypto.getRandomValues(mine); return hexOf(mine); };
+    if (!link || typeof link.authNonce !== 'function') return Promise.resolve(own());
+    return Promise.resolve().then(function () { return link.authNonce(); }).then(function (h) {
+      return /^[0-9a-f]{32}$/.test(String(h || '')) ? String(h) : own();
+    }, own);
+  }
+
   /* This card has shown, in this session, that it holds its key: by AUTH, or by a
    * signature for a payment that was good for that key. */
   function cardProvedHere(link, key) {
     if (link && link.one && key) link.one.proved = key;
   }
 
-  /* The cards whose key was proved by AUTH in this run of the app, by key, with when (kept in memory only). A set-up is begun from a
-   * scan that proved the card (the first scan, before SET UP YOUR CARD), and its tap takes that proof for the same key, within
-   * CARD_PROVED_KEEP, instead of asking the card again (`cardProvedLately`). */
-  var cardProvedAt = /** @type {Object<string, number>} */ ({});
-  var CARD_PROVED_KEEP = 30 * 60 * 1000;
-  function cardProvedLately(key) {
-    var at = key ? Number(cardProvedAt[key]) || 0 : 0;
-    return at > 0 && Date.now() - at < CARD_PROVED_KEEP;
-  }
 
   /* The mint's proof for each unspent piece of a card that this phone does not know to be real (`cardRealSet`), read from the card
    * with GET_DLEQ, two places to a command, and kept on the piece: `dleq: { e, s, r }` as hex, or null where the card gave none (`00`:
@@ -57935,18 +57936,15 @@
       var card, design = '';
       // the newest block this phone holds, the card's clock from its first set-up (none where this phone holds no fresh one)
       var tip = cardFreshHeader();
-      /* read the short way: what is on the card is no part of setting it up. The card proves it is genuine (AUTH) at the first scan,
-       * before SET UP YOUR CARD; this tap takes that proof for the same card (`o.only`, its key, proved in this run of the app within
-       * `cardProvedLately`) instead of asking again, most of a second, and a card held up with another key is refused below. A set-up
-       * with no such proof asks the card here, as before. */
-      var setUpAuth = !!o.only && cardProvedLately(o.only);
+      /* read the short way: what is on the card is no part of setting it up. The card proves it is genuine (AUTH) in this tap too, over
+       * the phone's own sixteen bytes (`authNonce`), though it proved it at the first scan before SET UP YOUR CARD: the phone keeps the
+       * holder's numbers at the claim only for a card that proved its key in the tap that claims it (external audit 2026-11-23, B3-H7).
+       * A card held up with another key than the one the set-up began on (`o.only`) is refused below. */
       var finishing = false;
       // what the set-up writes, for the read after it (`cardSetUpAfter`)
       var out = {};
-      return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c) {
+      return cardLook(link, { short: true }).then(function (c) {
         card = c;
-        // (proved at the first scan: said for this sheet too, so that the read after the set-up asks no proof either, `cardProvedHere`)
-        if (setUpAuth && card.key === o.only) { card.proved = true; cardProvedHere(link, card.key); }
         /* `o.only`: the key of the card the set-up began on (its entries kept after NO CONNECTION, 26j-card-wheel.js `fcSetUpSteps`).
          * Any other card held up is refused before anything is written to it. */
         if (o.only && card.key !== o.only) throw cardError('wrong-card', 'That is another card. Hold up the card you began setting up, or go back and start again.');
@@ -57984,7 +57982,7 @@
          * its PIN, anchored at that block (`cardResetForSetUp`), and goes on with the card as it reads after it.) */
         if (!card.info.pinSet) return null;
         return cardResetForSetUp(t, link, card, pin, tip, o.onHold).then(function () {
-          return cardLook(link, { short: true, noAuth: setUpAuth }).then(function (c2) { card = c2; if (setUpAuth && card.key === o.only) card.proved = true; });
+          return cardLook(link, { short: true }).then(function (c2) { card = c2; });
         });
       }).then(function () {
         if (finishing) return null;
@@ -60307,6 +60305,17 @@
               throw Object.assign(new Error('unsupported'), { unsupported: true });
             }
             throw e;
+          });
+        },
+        /* Sixteen random bytes from the phone for the card's proof of its key (AUTH) in this sheet's tap (`cardAuthNonce`,
+         * FoxyBridge+Flashcard.swift): the phone takes an AUTH as proof only over its own, never over bytes this page chose (B3-H7).
+         * Resolves 32 hex, or rejects. */
+        authNonce: function () {
+          if (link.released) return Promise.reject(new Error('the card was let go'));
+          return bridgeAsk('cardAuthNonce', {}, 5000).then(function (text) {
+            var h = String(text || '').toLowerCase();
+            if (!/^[0-9a-f]{32}$/.test(h)) throw new Error('the phone gave no nonce');
+            return h;
           });
         },
         say: function (line) {
@@ -62767,4 +62776,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fd5b019049b9b43eb9e09080f3f0b645987c0e3aac4a28dffb126edafa19ec87';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '69cf2aa913b1464383a365fca97bddd61cdbda96d66092fff7db658fca893f66';

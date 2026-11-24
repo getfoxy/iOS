@@ -125,6 +125,15 @@ function page(o) {
         ctx.timesList = []; ctx.timesLooks = 0;
         return reply(w, m.id, out);
       }
+      /* Sixteen random bytes for the card's AUTH in this tap, made by the phone (FoxyBridge+Flashcard.swift, handleCardAuthNonce): kept by
+       * the keeper's model (`phone.gate.nonce`), which takes an AUTH as proof only over them; refused with no session or no key (B3-H7).
+       * `ctx.noAuthNonce`: a phone with no such step. */
+      if (m.action === 'cardAuthNonce') {
+        if (ctx.noAuthNonce) return reply(w, m.id, null, 'Unknown action: cardAuthNonce');
+        if (ctx.ended || !ctx.nfc || ctx.nfc === 'off') return reply(w, m.id, null, 'the tag was lost');
+        const n = phone.gate ? phone.gate.nonce() : require('crypto').randomBytes(16).toString('hex');
+        return n ? reply(w, m.id, n) : reply(w, m.id, null, 'the tag was lost');
+      }
       if (m.action === 'cardSend') {
         // the sheet has ended: the phone has no session to carry a command (Foxy/Bridge/FoxyBridge+Flashcard.swift)
         if (ctx.ended) { ctx.refusedAfterEnd += 1; return reply(w, m.id, null, 'the tag was lost'); }
