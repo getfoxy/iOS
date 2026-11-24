@@ -6,6 +6,7 @@
  *   fcWriteRun   the PIN tap waits for the mint's word on drop-offs (`cardHandOffFresh`, up to FC_FRESH_WAIT_MS); the lock coming up
  *                in that wait, or a newer card flow, ends it: no card sheet over FOXY IS LOCKED with the PIN in it
  *   fcPickupRun  the same for PUT IT ON, and its card is bound as the PIN is asked (`fcFlowStart`)
+ *   fcPickupRun  its TRY AGAIN keeps "unchecked": the retry's pad does not promise an amount nobody has checked
  *   putAway      Foxy put away lets go of the card PINs kept for a screen's next step (`fcPinsForget`)
  */
 const fs = require('fs');
@@ -90,6 +91,17 @@ const lock = (a) => { a._pinLocked = true; a._lockGen = (a._lockGen || 0) + 1; a
     lock(a);
     await wait(100);
     ok(a.taps.length === 0 && !a.pickups, 'fcPickupRun: the lock coming up in the wait ends it, and no sheet takes the PIN', JSON.stringify(a.taps));
+  }
+  {
+    const a = app(Promise.resolve());
+    const asked = [];
+    a.fcAskPin = (o, go) => { asked.push(o.subtitle); if (asked.length === 1) go('1234'); };
+    a.fcTap = () => Promise.reject(Object.assign(new Error('gone'), { card: 'gone' }));
+    a.fcFailed = (e, o) => { a.again = o && o.again; };
+    a.fcPickupRun('card1', 1, 'sat', [], true);
+    await wait(50);
+    if (a.again) a.again();
+    ok(asked.length === 2 && asked[1] === asked[0] && /check it/.test(asked[1]), 'fcPickupRun: TRY AGAIN on money not checked yet asks as it did, promising no amount', JSON.stringify(asked));
   }
   {
     const a = app(Promise.resolve());

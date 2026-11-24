@@ -58,7 +58,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26u-header-warm.js` | 24 | `headerWarmOn`, `syncHeaderWarm` |
 | `26u-my-cards.js` | 297 | `fcTileRenewSecs`, `fcDayShort`, `cardButton`, `myCardsUnreadable`, `goMyCards`, `myCardWhen`, `myCardWarn`, `myCardsOrder`, `myCardBalance`, `myCardTile`, `myCardsVals`, `cardTagKeys`, `myCardsAdd`, `myCardOpen`, `myCardFc`, `fcLiveFirst`, `fcFromList`, `fcBackToList`, `myCardsRemovable`, `myCardsRemove` |
 | `26v-beta.js` | 87 | `betaNoticeMaybe`, `betaKeep`, `betaSet`, `betaSharing`, `betaToggle`, `goBetaReports`, `betaLoad`, `betaShow`, `betaNote`, `betaDeleteAsk` |
-| `26v-card-delivery.js` | 175 | `fcDropCan`, `fcDropDeposit`, `fcDropChoice`, `fcDropSend`, `fcDropLine`, `fcPickupOffer`, `fcPriceAll`, `fcPickupRun` |
+| `26v-card-delivery.js` | 176 | `fcDropCan`, `fcDropDeposit`, `fcDropChoice`, `fcDropSend`, `fcDropLine`, `fcPickupOffer`, `fcPriceAll`, `fcPickupRun` |
 | `26v-card-tap-log.js` | 75 | `fcTapLogBegin`, `fcTapLogEvent`, `fcTapLogStep`, `fcTapLogProgress`, `fcTapLogEnd` |
 | `26v-legal.js` | 14 | `legalShow` |
 | `26w-card-dropoff.js` | 132 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |

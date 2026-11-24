@@ -45827,7 +45827,8 @@ class Component extends DCLogic {
           // (the card would not take it: money that is not this card's. Nothing went on)
           this.toast('That money can’t go on this card. Nothing was put on it.', true);
         }
-      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit, also) }));
+      // (TRY AGAIN asks as this did: money not checked yet is promised as no amount on the retry's pad either)
+      }, (e) => this.fcFailed(e, { again: () => this.fcPickupRun(key, amount, unit, also, unchecked) }));
     });
   }
   /* ---- one line for each card tap, for the log ---------------------------------------------------------------------------
