@@ -271,6 +271,7 @@ check "on-chain faults"  1 node tests/onchain-faults.js
 check "lows-b (red team build 3)" 1 node tests/lows-b.js
 check "postfix: tap money (post-fix audit)" 1 node tests/postfix-tap.js
 check "audit: tap under the lock (external audit)" 1 node tests/audit-tap-lock.js
+check "audit: wallet (external audit)" 1 node tests/audit-wallet.js
 check "postfix: card flows (post-fix audit)" 1 node tests/postfix-card.js
 check "postfix: app races (post-fix audit)" 1 node tests/postfix-js.js
 check "on-chain old address" 1 node tests/onchain-old-address.js

@@ -1,0 +1,69 @@
+'use strict';
+/* audit-wallet.js — the wallet's items of the external audit of 2026-11-23 (build 3), each held to the function it is about, lifted
+ * out of build/wallet and run against stubs.
+ *
+ *     node tests/audit-wallet.js
+ *
+ *   B3-H9  payments to the Ecash ID key itself (bare rows) do not hold the seed (`cidInboxWaiting`), and are kept a month at most
+ */
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.join(__dirname, '..');
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+const wallet = (f) => read(path.join('build/wallet', f));
+/* A function's source by its name: from `function name(` to the closing brace at the same indent. */
+function fnSrc(text, name) {
+  const m = new RegExp('^([ \\t]*)function ' + name + '\\s*\\(', 'm').exec(text);
+  if (!m) throw new Error('no function ' + name);
+  const end = text.indexOf('\n' + m[1] + '}', m.index);
+  if (end < 0) throw new Error('no end of ' + name);
+  return text.slice(m.index, end + m[1].length + 2);
+}
+/* The functions `names` of `text`, with `deps` in scope and any other name a do-nothing function (globals stay globals). */
+function liftAuto(text, names, deps) {
+  const d = deps || {};
+  const own = new Set(names);
+  const scope = new Proxy(d, {
+    has: (t, k) => typeof k === 'string' && !own.has(k) && (k in t || !(k in globalThis)),
+    get: (t, k) => (k in t ? t[k] : (k in globalThis ? globalThis[k] : () => undefined)),
+  });
+  const body = 'with (scope) {\n' + names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};\n}';
+  return new Function('scope', body)(scope);
+}
+const cases = [];
+const test = (name, fn) => cases.push([name, fn]);
+
+/* ---- B3-H9: bare rows never hold the seed, and are kept a month at most ---------------------------------------------------------- */
+test('B3-H9', () => {
+  const store = {};
+  const DAY = 86400;
+  const deps = {
+    K: { cidInbox: 'inbox' }, CID_DAY_S: DAY, CID_BARE_KEEP_S: 30 * DAY, CID_BARE_INBOX_MAX: 10, CID_BARE_INBOX_BYTES: 1 << 20,
+    CID_INBOX_MAX: 40, CID_INBOX_BYTES: 1 << 22,
+    load: (k, d) => (k in store ? JSON.parse(JSON.stringify(store[k])) : d), save: (k, v) => { store[k] = v; }, mustSave: (k, v) => { store[k] = v; },
+    cidLocktimeOf: (p) => Number(p.lt) || 0,
+  };
+  const T = liftAuto(wallet('08e-cashu-id.js'), ['cidRowsOf', 'cidInboxRows', 'cidInboxWaiting', 'cidInboxKeep', 'cidBareKeep'], deps);
+  const far = Math.floor(Date.now() / 1000) + 5 * 365 * DAY;
+  ok(T.cidBareKeep('bare1', '{"x":1}', 'https://m.test', [{ lt: far }]) === '', 'B3-H9 a bare delivery with a far locktime is kept');
+  const row = store.inbox.filter((r) => r.key === 'bare1')[0];
+  ok(!!row && row.drop <= Date.now() + 30 * DAY * 1000 + 1000, 'B3-H9 kept a month at most, not until a locktime years away',
+    row && new Date(row.drop).toISOString());
+  ok(T.cidInboxWaiting() === 0, 'B3-H9 a bare row does not count as waiting, so it never holds the seed (Replace)', String(T.cidInboxWaiting()));
+  store.inbox.push({ key: 'blind1', body: '{}', at: Date.now(), mint: 'https://m.test', drop: Date.now() + 3600000 });
+  ok(T.cidInboxWaiting() === 1, 'B3-H9 a blinded delivery kept still does');
+});
+
+(async () => {
+  for (const [name, fn] of cases) {
+    try { await fn(); } catch (e) { ok(false, name + ' ran', (e && e.stack) || e); }
+  }
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})();

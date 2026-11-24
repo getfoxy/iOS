@@ -843,10 +843,13 @@
     return left;
   }
 
-  /* Kept deliveries not yet let go, read without letting any go: locked to this seed's keys (`settling`). */
+  /* Kept deliveries not yet let go, read without letting any go: locked to this seed's keys (`settling`). Not one paid to the ID key
+   * itself (`bare`): it is not the person's money until TAKE IT ANYWAY, and LEAVE IT is the default. Counted, anybody holding the ID key
+   * could hold the seed with ten such payments, refusing Replace until their locktime, years on where its card was never raised again
+   * (a mint the phone no longer uses, keys that never load) (external audit 2026-11-23, B3-H9). */
   function cidInboxWaiting() {
     var now = Date.now();
-    return cidRowsOf(K.cidInbox).filter(function (r) { return Number(r.drop) > now; }).length;
+    return cidRowsOf(K.cidInbox).filter(function (r) { return r.bare !== true && Number(r.drop) > now; }).length;
   }
 
   /* Kept for later, as the till keeps a delivery (`tillInboxKeep`): once by its
@@ -2087,7 +2090,9 @@
   var CID_BARE_KEEP_S = 30 * CID_DAY_S;
   function cidBareKeep(key, text, mint, proofs) {
     var times = proofs.map(cidLocktimeOf).filter(function (t) { return t > 0; });
-    var drop = times.length ? Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000 : Date.now() + CID_BARE_KEEP_S * 1000;
+    // (a month at most whatever its locktime says: a locktime years away kept the row, and its card, that long; B3-H9)
+    var most = Date.now() + CID_BARE_KEEP_S * 1000;
+    var drop = times.length ? Math.min(most, Math.min.apply(null, times) * 1000 - CID_DAY_S * 1000) : most;
     if (drop <= Date.now()) return 'its payer can have it back within a day';
     try { cidInboxKeep(key, text, mint, drop, true); } catch (e) { return String((e && e.message) || e); }
     return '';
