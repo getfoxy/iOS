@@ -103,7 +103,8 @@ enum NameFieldRules {
     ///
     /// Shown is read as the paste control's is (PasteAffordance.script, B3-H12): the opacity of the field and of every element
     /// above it to the root, multiplied (a filter's opacity() too), is 0.5 or more, it is `visible`, nothing on the way clips or
-    /// masks it, and the field is what is on top at its middle and at four corners set in by a quarter of its shorter side. Its
+    /// masks it, and the field is what is on top at its middle and at four corners set in by a quarter of its shorter side, asked
+    /// with every element taking touches for the moment (inline and important, each style attribute put back exactly). Its
     /// own opacity was all that was read, so a field inside a wrapper at opacity 0 passed. Anything the check cannot read is a no.
     static func script(field: CGRect, box: CGRect) -> String {
         let x = Double(field.midX), y = Double(field.midY)
@@ -143,8 +144,28 @@ enum NameFieldRules {
             }
             return true;
           }
-          var visible = false;
-          try { visible = seen(el) && whole(el); } catch (e) { visible = false; }
+          function touchable() {
+            var kept = [];
+            function undo() {
+              for (var j = kept.length - 1; j >= 0; j--) {
+                if (kept[j][1] === null) kept[j][0].removeAttribute('style');
+                else kept[j][0].setAttribute('style', kept[j][1]);
+              }
+            }
+            try {
+              var all = document.querySelectorAll('*');
+              for (var i = 0; i < all.length; i++) {
+                var n = all[i];
+                if (!n.style || !n.style.setProperty) continue;
+                kept.push([n, n.getAttribute('style')]);
+                n.style.setProperty('pointer-events', 'auto', 'important');
+              }
+            } catch (e) { undo(); throw e; }
+            return undo;
+          }
+          var visible = false, undo = null;
+          try { undo = touchable(); visible = seen(el) && whole(el); } catch (e) { visible = false; }
+          finally { try { if (undo) undo(); } catch (e) {} }
           var bg = '', n = el;
           while (n && n.nodeType === 1) {
             var c = window.getComputedStyle(n).backgroundColor;

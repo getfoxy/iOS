@@ -61,14 +61,14 @@ function page() {
       this.type = this.attrs.type || '';
       this.value = this.attrs.value || '';
       const own = this.own;
-      // the inline style, as the check forces touches on and gives them back
+      // the inline style, as the check forces touches on and gives them back (every style here counts as inline: the
+      // attribute is the whole of it, written and read back as JSON)
       this.style = {
-        getPropertyValue: (k) => (k === 'pointer-events' ? own.pointerEvents || '' : ''),
-        getPropertyPriority: () => '',
-        setProperty: (k, v) => { if (k === 'pointer-events') own.pointerEvents = v; },
-        removeProperty: (k) => { if (k === 'pointer-events') delete own.pointerEvents; },
+        setProperty: (k, v) => { if (this.throwOnStyle) throw new Error('no style here'); if (k === 'pointer-events') own.pointerEvents = v; },
       };
     }
+    getAttributeStyle() { return JSON.stringify(this.own); }
+    setAttributeStyle(v) { const o = JSON.parse(v); for (const k of Object.keys(this.own)) delete this.own[k]; Object.assign(this.own, o); }
     querySelectorAll(sel) {
       const out = [];
       (function walk(n) { for (const k of n.kids) if (k.nodeType === 1) { if (sel === '*' || k.matches(sel)) out.push(k); walk(k); } })(this);
@@ -76,7 +76,9 @@ function page() {
     }
     add(...kids) { for (const k of kids) { k.parentElement = this; this.kids.push(k); } return this; }
     text(value, box) { return this.add(new Text(value, box || this.box)); }
-    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+    getAttribute(k) { return k === 'style' ? this.getAttributeStyle() : (k in this.attrs ? this.attrs[k] : null); }
+    setAttribute(k, v) { if (k === 'style') this.setAttributeStyle(v); else this.attrs[k] = v; }
+    removeAttribute(k) { if (k === 'style') this.setAttributeStyle('{}'); else delete this.attrs[k]; }
     matches(sel) {
       if (sel === '[style*="pointer-events"]') return 'pointerEvents' in this.own;
       const m = /^\[([\w-]+)="([^"]*)"\]$/.exec(sel);
@@ -91,7 +93,8 @@ function page() {
     }
   }
   function style(el, pseudo) {
-    if (pseudo) return { content: (el.own[pseudo] || 'none') };
+    if (pseudo === '::before' || pseudo === '::after') return { content: (el.own[pseudo] || 'none') };
+    if (pseudo) return Object.assign(style(el), el.own[pseudo] || {});
     const s = Object.assign({}, DEFAULTS, el.own);
     for (const k of INHERITED) {
       if (k in el.own) continue;
@@ -124,7 +127,7 @@ function page() {
       for (let i = order.length - 1; i >= 0; i--) {
         const el = order[i];
         const s = style(el);
-        if (!drawn(el) || (s.pointerEvents === 'none' && !forced()) || s.visibility !== 'visible') continue;
+        if (!drawn(el) || s.pointerEvents === 'none' || s.visibility !== 'visible') continue;
         if (inside(el.box, x, y)) return el;
       }
       return null;
@@ -352,6 +355,61 @@ const plainly = (b) => { b.own.color = 'rgb(255, 255, 255)'; b.own.backgroundCol
   const a = lure((p, b) => { plainly(b); b.add(p.el('div', {}, { backgroundColor: 'rgb(22, 22, 22)' }, { x: 130, y: 610, w: 120, h: 40 })); });
   ok(!a.shown, 'F2: something inside the button painted over its words is refused (hit test at the words)', a.why);
 }
+/* ---- round 2 (REVIEW-b4-paste R2-2) --------------------------------------------------------------------------------- */
+{
+  // touches forced on for the check, and every style put back exactly; a page whose overlay lets touches through keeps that
+  const p = page();
+  confirmUnder(p, at);
+  const b = p.el('div', { 'data-foxy-paste': '1' }, { color: 'rgb(255, 255, 255)', backgroundColor: 'rgb(22, 22, 22)' }, Object.assign({}, at));
+  b.text('PASTE');
+  const over = p.el('div', {}, { pointerEvents: 'none', backgroundColor: 'rgba(255, 242, 4, 0.1)' }, { x: 0, y: 0, w: 390, h: 100 });
+  p.body.add(b, over);
+  const all = () => { const out = []; (function walk(n) { out.push(JSON.stringify(n.own)); for (const k of n.kids) if (k.nodeType === 1) walk(k); })(p.document.documentElement); return out.join('|'); };
+  const before = all();
+  const a = paste(p);
+  ok(a.shown && all() === before, 'R2-2: every element\'s style is put back exactly after the check', a.why);
+  // a run cut short half way (an element whose style cannot be set) is put back as far as it got, and refused
+  const late = p.el('div', {}, {}, { x: 0, y: 800, w: 10, h: 10 });
+  late.throwOnStyle = true;
+  p.body.add(late);
+  const before2 = all();
+  const c = paste(p);
+  ok(!c.shown && all() === before2, 'R2-2: a check cut short puts back what it changed, and is a no', c.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own['::first-line'] = { color: 'rgba(0, 0, 0, 0)', webkitTextFillColor: 'rgba(0, 0, 0, 0)' }; });
+  ok(!a.shown, 'R2-2: words made clear by ::first-line are refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own['::first-letter'] = { color: 'rgb(22, 22, 22)', webkitTextFillColor: 'rgb(22, 22, 22)' }; });
+  ok(!a.shown, 'R2-2: a ::first-letter in the colour behind it is refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own.webkitTextSecurity = 'disc'; });
+  ok(!a.shown, 'R2-2: words drawn as dots (-webkit-text-security) are refused', a.why);
+}
+{
+  // squeezed sideways (scaleX): the height reads right, the width does not
+  const a = lure((p, b) => { plainly(b); b.own.fontSize = '22px'; b.kids = []; b.text('PASTE', { x: 165, y: 615, w: 6, h: 28 }); });
+  ok(!a.shown, 'R2-2: words squeezed to a sliver of their width are refused', a.why);
+}
+{
+  // a thin band of the word left showing between two covers inside the button: its middle is the word, little else is
+  const a = lure((p, b) => {
+    plainly(b); b.own.fontSize = '22px'; b.kids = []; b.text('PASTE', { x: 130, y: 610, w: 120, h: 40 });
+    b.add(p.el('div', {}, { backgroundColor: 'rgb(22, 22, 22)' }, { x: 130, y: 610, w: 120, h: 18 }));
+    b.add(p.el('div', {}, { backgroundColor: 'rgb(22, 22, 22)' }, { x: 130, y: 632, w: 120, h: 18 }));
+  });
+  ok(!a.shown, 'R2-2: a word showing only as a thin band is refused (nine points across it)', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); b.own.fontSize = '12px'; });
+  ok(!a.shown, 'R2-2: words under 14 px are refused', a.why);
+}
+{
+  const a = lure((p, b) => { plainly(b); const host = p.el('div', {}, {}, { x: 0, y: 590, w: 390, h: 100 }); host.shadowRoot = {}; return p.el('div', {}, {}, { x: 0, y: 0, w: 390, h: 844 }).add(b, host); });
+  ok(!a.shown, 'R2-2: an open shadow root over the button is refused (what is in it is not read)', a.why);
+}
 {
   const a = lure((p, b) => plainly(b));
   ok(a.found && a.word && a.shown, 'and the same button drawn plainly is taken (the fixture is not refused for anything else)', a.why);
@@ -385,6 +443,12 @@ function nameCard(build) {
 {
   const a = nameCard((p, screen, box) => screen.add(p.el('div', {}, { clipPath: 'inset(0px 0px 100%)' }, { x: 0, y: 0, w: 390, h: 844 }).add(box)));
   ok(a.found && !a.shown, 'B3-H12: a clipped name field is refused');
+}
+
+{
+  // R2: NAME CARD's field under an overlay that lets touches through
+  const a = nameCard((p, screen, box) => screen.add(box, p.el('div', {}, { pointerEvents: 'none', backgroundColor: 'rgb(255, 242, 4)' }, { x: 30, y: 196, w: 330, h: 66 })));
+  ok(a.found && !a.shown, 'R2-2: a name field under an overlay that lets touches through is refused');
 }
 
 if (failed) { console.log(failed + ' paste-visibility check(s) FAILED'); process.exit(1); }

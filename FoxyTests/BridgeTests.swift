@@ -298,6 +298,9 @@ final class PasteAffordanceTests: XCTestCase {
     <style>body{margin:0;background:#111214;font-family:sans-serif}
     .b{position:absolute;left:20px;width:300px;height:60px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}
     .confirm{background:#FFF204;color:#0B0B0B}</style></head><body>
+    <style>.ov{pointer-events:none!important}</style>
+    <div class="b" data-foxy-paste="1" style="top:20px;background:#161616;color:#fff">PASTE</div>
+    <div class="b confirm ov" style="top:20px">CONFIRM</div>
     <div class="b" data-foxy-paste="1" style="top:100px;background:#161616;color:#fff" id="pseudo">PASTE</div>
     <style>#pseudo::after{content:"CONFIRM";position:absolute;inset:0;background:#FFF204;color:#0B0B0B;display:flex;align-items:center;justify-content:center}</style>
     <div class="b" data-foxy-paste="1" style="top:200px;background:#161616;color:#fff">PASTE</div>
@@ -321,6 +324,17 @@ final class PasteAffordanceTests: XCTestCase {
         XCTAssertFalse(check(CGRect(x: 20, y: 300, width: 300, height: 60), in: web), "inside a wrapper at opacity 0, over CONFIRM")
         XCTAssertFalse(check(CGRect(x: 20, y: 400, width: 300, height: 60), in: web), "clear text over a visible CONFIRM")
         XCTAssertFalse(check(CGRect(x: 20, y: 500, width: 300, height: 60), in: web), "clear by its fill colour")
+        let page = { () -> String in
+            var html = ""
+            let read = self.expectation(description: "read")
+            web.evaluateJavaScript("document.documentElement.outerHTML") { v, _ in html = v as? String ?? ""; read.fulfill() }
+            self.wait(for: [read], timeout: 10)
+            return html
+        }
+        let before = page()
+        XCTAssertFalse(check(CGRect(x: 20, y: 20, width: 300, height: 60), in: web),
+                       "CONFIRM over it in a layer a style sheet's !important lets touches through (REVIEW R2-2)")
+        XCTAssertEqual(page(), before, "the check leaves the page exactly as it was: every style attribute put back, nothing added (R2-2)")
         XCTAssertFalse(check(CGRect(x: 20, y: 100, width: 300, height: 60), in: web), "CONFIRM drawn over it by its own ::after (REVIEW F2)")
         XCTAssertFalse(check(CGRect(x: 20, y: 200, width: 300, height: 60), in: web), "CONFIRM over it in a layer that lets touches through (REVIEW F2)")
         XCTAssertTrue(check(CGRect(x: 20, y: 600, width: 300, height: 56), in: web), "the bank account screen's PASTE")

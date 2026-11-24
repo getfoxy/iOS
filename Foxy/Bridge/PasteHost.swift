@@ -181,11 +181,14 @@ enum PasteAffordance {
     ///   more, it is `visible`, and nothing on the way clips or masks it;
     /// - the button is what is on top at the middle and at four corners set in by a quarter of its shorter side (a rounded
     ///   corner is not a gap), so no other element covers part of it; asked with every element taking touches for the moment
-    ///   (an overlay that lets touches through still covers what is drawn under it);
+    ///   (an overlay that lets touches through still covers what is drawn under it), set inline and important on each element,
+    ///   which beats any style sheet, and each style attribute put back exactly after, a run cut short included; no open
+    ///   shadow root over it (what is inside one is not reached);
     /// - nothing inside it draws by itself what the check cannot read: no ::before or ::after content, no url() background;
-    /// - every piece of its text that is drawn is on top at its own middle; drawn in a colour (and fill) at least half opaque,
-    ///   1.5:1 or more against every colour behind it, 8 px or larger and drawn at least 0.6 of that tall (a label scaled down
-    ///   reads its size still); seen as above, with no filter but opacity, no blend mode and no zoom on the way up; in the button's box, and
+    /// - every piece of its text that is drawn is drawn in a colour (and fill) at least half opaque,
+    ///   1.5:1 or more against every colour behind it, also as any ::first-line or ::first-letter draws it, with no
+    ///   -webkit-text-security, 14 px or larger, drawn at least 0.6 of that tall and 0.3 of it wide per letter (a label scaled
+    ///   down reads its size still), and on top at nine points across it, not only its middle; seen as above, with no filter but opacity, no blend mode and no zoom on the way up; in the button's box, and
     ///   not inside an SVG; and some text is drawn.
     /// Not 3:1 contrast: the send screen's own PASTE is white on the accent's gradient, as little as 1.78:1 (GOLD's light end),
     /// and 3:1 would refuse it for every accent; 1.5:1 refuses text one step from its background and takes the app's own.
@@ -254,22 +257,34 @@ enum PasteAffordance {
             return true;
           }
           function touchable() {
-            var st = document.createElement('style');
-            st.textContent = '*{pointer-events:auto!important}';
-            (document.head || document.documentElement).appendChild(st);
-            var kept = [], inl = document.querySelectorAll('[style*="pointer-events"]');
-            for (var i = 0; i < inl.length; i++) {
-              var n = inl[i];
-              kept.push([n, n.style.getPropertyValue('pointer-events'), n.style.getPropertyPriority('pointer-events')]);
-              n.style.setProperty('pointer-events', 'auto', 'important');
-            }
-            return function () {
-              st.parentNode && st.parentNode.removeChild(st);
-              for (var j = 0; j < kept.length; j++) {
-                if (kept[j][1]) kept[j][0].style.setProperty('pointer-events', kept[j][1], kept[j][2]);
-                else kept[j][0].style.removeProperty('pointer-events');
+            /* every element takes touches for the moment, inline and important, which beats any style sheet's rule; each
+             * element's style attribute is kept first and put back exactly, and a run cut short is put back as far as it got */
+            var kept = [];
+            function undo() {
+              for (var j = kept.length - 1; j >= 0; j--) {
+                if (kept[j][1] === null) kept[j][0].removeAttribute('style');
+                else kept[j][0].setAttribute('style', kept[j][1]);
               }
-            };
+            }
+            try {
+              var all = document.querySelectorAll('*');
+              for (var i = 0; i < all.length; i++) {
+                var n = all[i];
+                if (!n.style || !n.style.setProperty) continue;
+                kept.push([n, n.getAttribute('style')]);
+                n.style.setProperty('pointer-events', 'auto', 'important');
+              }
+            } catch (e) { undo(); throw e; }
+            return undo;
+          }
+          function shadowed(box) {
+            var all = document.querySelectorAll('*');
+            for (var i = 0; i < all.length; i++) {
+              if (!all[i].shadowRoot) continue;
+              var q = all[i].getBoundingClientRect();
+              if (q.left < box.left + box.width && q.left + q.width > box.left && q.top < box.top + box.height && q.top + q.height > box.top) return true;
+            }
+            return false;
           }
           function whole(el) {
             var q = el.getBoundingClientRect(), d = Math.max(2, Math.min(q.width, q.height) * 0.25);
@@ -311,6 +326,21 @@ enum PasteAffordance {
             }
             return [];
           }
+          function firstLines(on, back) {
+            // a ::first-line or ::first-letter on the way up drawing the words in another colour is read as that colour
+            for (var n = on; n; n = n.parentElement) {
+              var own = style(n);
+              for (var k = 0; k < 2; k++) {
+                var ps = style(n, k ? '::first-letter' : '::first-line');
+                if (!ps) continue;
+                if (String(ps.color) === String(own.color) && String(ps.webkitTextFillColor) === String(own.webkitTextFillColor)) continue;
+                var c = rgba(ps.color), f = rgba(ps.webkitTextFillColor || ps.color);
+                if (!c || !f || c[3] < 0.5 || f[3] < 0.5) return false;
+                for (var i = 0; i < back.length; i++) if (contrast(f, back[i]) < 1.5) return false;
+              }
+            }
+            return true;
+          }
           function inked(el, box) {
             var w = document.createTreeWalker(el, 4), t, any = false;
             while ((t = w.nextNode())) {
@@ -324,15 +354,20 @@ enum PasteAffordance {
               if (on.closest('svg')) return false;
               var s = style(on), ink = rgba(s.color), fill = rgba(s.webkitTextFillColor || s.color);
               if (!ink || !fill || ink[3] < 0.5 || fill[3] < 0.5) return false;
-              var size = parseFloat(s.fontSize);
-              if (!(size >= 8) || q.height < size * 0.6) return false;
+              if (s.webkitTextSecurity && s.webkitTextSecurity !== 'none') return false;
+              var size = parseFloat(s.fontSize), letters = String(t.nodeValue).replace(/\\s+/g, '').length;
+              if (!(size >= 14) || q.height < size * 0.6 || q.width < size * 0.3 * letters) return false;
               if (!seen(on) || !plain(on)) return false;
               var back = behind(on);
               if (!back) return false;
               for (var i = 0; i < back.length; i++) if (contrast(fill, back[i]) < 1.5) return false;
+              if (!firstLines(on, back)) return false;
               var cx = q.left + q.width / 2, cy = q.top + q.height / 2;
               if (cx < box.left || cx > box.left + box.width || cy < box.top || cy > box.top + box.height) return false;
-              if (document.elementFromPoint(cx, cy) !== on) return false;
+              var xs = [0.2, 0.5, 0.8], ys = [0.3, 0.5, 0.7];
+              for (var xi = 0; xi < 3; xi++) for (var yi = 0; yi < 3; yi++) {
+                if (document.elementFromPoint(q.left + q.width * xs[xi], q.top + q.height * ys[yi]) !== on) return false;
+              }
               any = true;
             }
             return any;
@@ -341,12 +376,11 @@ enum PasteAffordance {
           try {
             undo = touchable();
             if (!seen(b)) why = 'faded';
-            else if (!whole(b)) why = 'covered';
+            else if (shadowed(r) || !whole(b)) why = 'covered';
             else if (!nothingDrawnUnread(b)) why = 'draws what is not read';
             else if (!inked(b, r)) why = 'no ink';
             else shown = true;
-          } catch (e) { why = 'unread'; }
-          try { if (undo) undo(); } catch (e) {}
+          } catch (e) { why = 'unread'; } finally { try { if (undo) undo(); } catch (e) {} }
           return { found: true, x: r.left, y: r.top, w: r.width, h: r.height,
                    word: shownWords === '\(word)', shown: shown, why: why };
         })()
