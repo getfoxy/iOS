@@ -41,4 +41,24 @@ final class PasteNameBridgeSourceTests: XCTestCase {
         XCTAssertEqual(start.components(separatedBy: "guard UIApplication.shared.applicationState == .active else { refuse(").count, 3,
                        "checked before asking and on the answer")
     }
+
+    /// The paste control too: not placed while Foxy is not in front, checked before the page is asked.
+    func testThePasteControlIsPlacedOnlyWithFoxyInFront() throws {
+        let start = body(try source("Foxy/Bridge/FoxyBridge.swift"), "    private func startPasteControl(id: String, body: [String: Any]) {")
+        guard let active = start.range(of: "guard UIApplication.shared.applicationState == .active else {"),
+              let check = start.range(of: "PasteAffordance.check(") else { return XCTFail(String(start.prefix(1200))) }
+        XCTAssertLessThan(active.lowerBound, check.lowerBound)
+    }
+
+    /// A page gone (reloaded, its process ended) moves the paste control's turn on, as the background does: a check of the old
+    /// page's that answers after it places nothing at the old rectangle over the new page.
+    func testAPageGoneMakesALateChecksAnswerPlaceNothing() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        let gone = body(src, "    func pageGone() {")
+        XCTAssertTrue(gone.contains("pasteGen += 1"), String(gone.prefix(1200)))
+        XCTAssertTrue(gone.contains("pasteHost?.removeFromSuperview()"))
+        // and the check's answer is held to the turn it was asked in
+        let start = body(src, "    private func startPasteControl(id: String, body: [String: Any]) {")
+        XCTAssertTrue(start.contains("let gen = pasteGen\n        PasteAffordance.check(") && start.contains("guard gen == self.pasteGen else {"))
+    }
 }

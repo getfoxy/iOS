@@ -1350,6 +1350,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         SeedVault.forgetNativeSeed()
         // and no seed screen of Foxy's left for a page that is not there
         SeedScreens.closeAll()
+        // and a paste check of the gone page's that answers after this places no control over the next page (external audit 2026-11-23)
+        pasteGen += 1
         // and nothing advertised or searched for on behalf of a page that is gone
         stopTap()
         // and no Ecash ID inbox, and no card's box being looked in, for a page that is gone, as Foxy leaving the
@@ -1444,6 +1446,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private func startPasteControl(id: String, body: [String: Any]) {
         guard let presenter, let webView else {
             resolve(id: id, text: "", error: "Nothing to attach the button to.")
+            return
+        }
+        /* Only with Foxy in front (external audit 2026-11-23): not in the background, nor under Control Center, an iOS sheet or
+         * iOS's own paste prompt. A control already laid is left as it is: a paste on its way arrives through it. */
+        guard UIApplication.shared.applicationState == .active else {
+            resolve(id: id, text: "", error: "Foxy is not in front.")
             return
         }
         let rect = CGRect(
