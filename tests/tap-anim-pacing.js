@@ -152,7 +152,7 @@ const stageOf = (p) => { const A = p._fcAnim; return A ? (A.done ? 'done' : (p.f
   // second tap (a card just set up there: its first load), and a card at another mint
   const ff = read('26f-flashcard.js');
   const body = (sig) => lift(ff, sig);
-  ok(/pieces: Number\(made\.pieces\) \|\| 0/.test(body('fcAddRun(')) && /pieces: Number\(opt\.pieces\) \|\| 0/.test(body('fcWriteRun(')),
+  ok(/pieces: Number\(made\.pieces\) \|\| 0/.test(body('fcAddRun(')) && /pieces: Number\(opt\.pieces\) \|\| 0/.test(body('fcWriteRunNow(')),
      'ADD FUNDS hands the pieces it made to its tap', '');
   ok(/flow: 'load'[^\n]*pieces: Number\(m && m\.pieces\) \|\| 0/.test(body('fcSendLoad(')), 'SEND > FOXY CARD’s write (and a holder’s first load) too');
   ok(/flow: 'load'[^\n]*pieces: Number\(made && made\.pieces\) \|\| 0/.test(body('fcXlWrite(')), 'and a load from another mint');
