@@ -1210,7 +1210,7 @@
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
-    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or a paste handed over then
      * would be paid or taken under the lock, out of sight. */
     if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');

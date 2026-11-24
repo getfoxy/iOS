@@ -2,12 +2,11 @@ import XCTest
 import WebKit
 @testable import Foxy
 
-/// REVIEW-b4-paste F4: the checks that decide where the paste control and NAME CARD's field may go (PasteAffordance.script,
-/// NameFieldRules.script) accept the app's own PASTE buttons and NAME CARD's field, as the app draws them, in WebKit: the
+/// REVIEW-b4-paste F4: the check that decides where NAME CARD's field may go (NameFieldRules.script) accepts NAME CARD's field,
+/// as the app draws it, in WebKit (the paste control's half went with the control, the keeper 2026-11-24): the
 /// screens as the real template renders them (tests/snapshots/render, written by tests/render-snapshots.js from build/markup.html
 /// and the app's own render), under the page's own style sheets (build/markup.html's, which tools/pack-index.py puts in
-/// Web/index.html), in the dark and the light theme, and in the accents whose light end is closest to the white of the send
-/// screen's PASTE. Each page is measured as the app measures it, and asked as the phone asks.
+/// Web/index.html), in the dark and the light theme. Each page is measured as the app measures it, and asked as the phone asks.
 final class RealPagePlacementTests: XCTestCase {
     private var window: UIWindow?
 
@@ -77,43 +76,6 @@ final class RealPagePlacementTests: XCTestCase {
         }
         wait(for: [done], timeout: 10)
         return out
-    }
-
-    /// The page's PASTE where the app measures it (startPasteButton: its box, rounded), and the phone's answer for it.
-    private func pasteAnswer(_ web: WKWebView) -> (rect: CGRect, accepted: Bool, answer: Any?) {
-        let n = (run("""
-            (function () { var e = document.querySelector('[data-foxy-paste="1"]'); if (!e) return [];
-              var r = e.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()
-            """, in: web) as? [NSNumber] ?? []).map { CGFloat($0.doubleValue) }
-        guard n.count == 4 else { return (.null, false, nil) }
-        let rect = CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
-        let answer = run(PasteAffordance.script(for: rect), in: web, world: .defaultClient)
-        return (rect, PasteAffordance.accepts(answer, rect: rect), answer)
-    }
-
-    private let accents: [(String, [String])] = [
-        ("FOXY", ["#E8622A", "#F79A3C", "#C24A1B", "232,98,42"]),
-        ("GREEN", ["#3AB54A", "#5CD46C", "#2C9A3B", "58,181,74"]),
-        ("GOLD", ["#D19A0E", "#EDBB3C", "#A87A0A", "209,154,14"]),
-    ]
-
-    func testTheAppsOwnPasteButtonsAreAccepted() throws {
-        for theme in ["dark", "light"] {
-            for (snapshot, what) in [("041-home-a-balance-and-a-chart.html", "home"), ("013-screen-home.html", "home, first render"),
-                                     ("643-screen-bankask.html", "bank account"),
-                                     ("652-bank-account-river-an-invoice-to-paste-river-kept.html", "bank account, River")] {
-                let web = try screen(snapshot, theme: theme)
-                let got = pasteAnswer(web)
-                XCTAssertFalse(got.rect.isNull, "\(what) (\(theme)): no PASTE on the page")
-                XCTAssertTrue(got.accepted, "\(what) (\(theme)) at \(got.rect): \(PasteAffordance.why(got.answer)) \(String(describing: got.answer))")
-            }
-            for (name, accent) in accents {
-                let web = try screen("023-screen-sendhow.html", theme: theme, accent: accent)
-                let got = pasteAnswer(web)
-                XCTAssertFalse(got.rect.isNull, "send (\(theme), \(name)): no PASTE on the page")
-                XCTAssertTrue(got.accepted, "send (\(theme), \(name)) at \(got.rect): \(PasteAffordance.why(got.answer)) \(String(describing: got.answer))")
-            }
-        }
     }
 
     func testNameCardsFieldIsAccepted() throws {

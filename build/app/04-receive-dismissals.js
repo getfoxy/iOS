@@ -8,7 +8,7 @@
     this.stopReceive();
     clearTimeout(this._slideWait);
     if (this._unlisten) this._unlisten();
-    if (window.FoxyWallet) { window.FoxyWallet.stopPreview(); window.FoxyWallet.stopPasteButton(); }
+    if (window.FoxyWallet) window.FoxyWallet.stopPreview();
     clearTimeout(this._sendA); clearTimeout(this._sendB); clearInterval(this._eta);
     // home, or in the till its SET AMOUNT, for the next customer (26m-till.js, `homeState`)
     this.setState(Object.assign({ noteOpen: false }, (this.homeState ? this.homeState() : { screen: 'home', stack: [] })));

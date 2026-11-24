@@ -101,8 +101,8 @@
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
     v.cidHomeGo = () => this.cidShow();
     /* SCAN and PASTE are the two ways money arrives at a phone, so they are on
-     * home rather than a screen in. PASTE carries the marker
-     * Apple's paste control is laid over (15-paid-wake-keyboard.js).
+     * home rather than a screen in. PASTE reads the clipboard through the
+     * phone, which asks iOS's "Allow Paste" each time (`pickPaste`).
      *
      * There is no TAP here. There was, for a day, when the
      * payer was the phone on the air and a button was the only honest way to
@@ -120,9 +120,9 @@
     v.homeButtons = [
       // the fur turned around on SCAN; its icon and label are turned back
       { label: 'SCAN', path: MENU_ICON.scan, tap: v.goScan, spin: 'rotate(180deg)' },
-      { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste, pasteHere: '1' },
+      { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste },
       { label: 'CARD', path: MENU_ICON.card, tap: () => this.cardButton() },
-    ].map(b => Object.assign({ pasteHere: '', spin: 'none' }, b));
+    ].map(b => Object.assign({ spin: 'none' }, b));
     // the same row at a mint with two balances, one pill or two
     const twoHere = this.twoUnitsOn();
     v.homeButtonsTwo = !twoHere ? [] : v.homeButtons.map(b => Object.assign({ dim: '1' }, b));

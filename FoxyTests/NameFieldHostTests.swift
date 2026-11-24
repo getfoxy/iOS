@@ -105,7 +105,7 @@ final class NameFieldHostTests: XCTestCase {
         XCTAssertEqual(sent.last?.unicodeScalars.count, 24)
     }
 
-    /// Review 2026-11-23 (4): a paste goes through SeedPasteboard.forPage, as the paste control's does.
+    /// Review 2026-11-23 (4): a paste goes through SeedPasteboard.forPage, as PASTE's clipboard read does.
     func testAPastedSeedPhraseNeverReachesThePage() {
         var sent: [String] = []
         let host = NameFieldHost(max: 24, mayFocus: { true }, onText: { sent.append($0) }, onDone: {})

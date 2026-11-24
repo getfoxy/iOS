@@ -170,6 +170,28 @@
     return true;
   }
 
+  /* Home's PASTE, SEND's and BANK ACCOUNT's: the clipboard read through the phone (`FoxyWallet.clipboard`), where iOS asks
+   * "Allow Paste" each time and a seed phrase on the clipboard is answered as nothing (SeedPasteboard.forPage). The keeper's
+   * choice, 2026-11-24: no near-invisible control of the phone's own over the button any more, since no check run in the
+   * page could keep one honest. A browser with no phone behind it reads with its own clipboard, as it always did. */
+  pasteRead(then, hint) {
+    const W = window.FoxyWallet;
+    const phone = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+    if (phone && W && W.clipboard) {
+      Promise.resolve(W.clipboard()).then((text) => {
+        if (!String(text || '').trim()) { this.toast('Nothing on the clipboard.', true); return; }
+        then(String(text));
+      });
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then((t) => then(t))
+        .catch(() => this.toast('Could not read the clipboard.' + (hint ? ' ' + hint : ''), true));
+      return;
+    }
+    this.toast('Paste is not available here.' + (hint ? ' ' + hint : ''), true);
+  }
+
   pasteEcashToken() {
     const W = window.FoxyWallet;
     // one at a time, and only from the screen that offers it — a share sheet
@@ -827,8 +849,8 @@
       this.pinUnlocked().then(() => this.tillResume()).catch(() => {});
     }
     // NOT checking the clipboard on launch: reading it makes iOS put up its
-    // "allow paste?" prompt every time the app opens. The paste button uses
-    // UIPasteControl, which needs no prompt, so paste stays one tap away.
+    // "Allow Paste" prompt every time the app opens. It is asked only when the
+    // person presses PASTE (`FoxyWallet.clipboard`).
     return balance;
   }
 

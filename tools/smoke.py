@@ -2302,7 +2302,7 @@ else:
 # and the restore screen ends editing, disables its cells and empties and hides
 # its suggestion bar (M3). A paste of words Foxy put on the pasteboard is refused
 # there, a pasted phrase is cleared, and the cells offer no copy, cut or share
-# (M8, L7). The clipboard and the paste control never hand the page a seed
+# (M8, L7). The clipboard read (every PASTE) never hands the page a seed
 # phrase (L7). The screens come one at a time, are cancelled with closeAll and on
 # a seed change, read the words on seedQueue (L1, L4), draw their tiles from
 # SecRandomCopyBytes (L3), and are sheets under a native bar (L8).
@@ -2395,13 +2395,11 @@ need34('SeedPasteboard.holdsSeedPhrase', body34(paste34, 'static func holdsSeedP
 need34('readClipboard', body34(bridge32, 'private func readClipboard('),
        ['let text = SeedPasteboard.forPage(UIPasteboard.general.string ?? "", from: "clipboard")', 'resolve(id: id, text: text, error: nil)'],
        'the clipboard action hands the page a phrase')
-need34('placePasteControl', body34(bridge32, 'private func placePasteControl('),
-       ['let given = SeedPasteboard.forPage(text, from: "paste control")', '_pasted(\\(Self.literalStatic(given)))'],
-       'the paste control hands the page a phrase')
-# and is put only over one of the page's own paste buttons, asked in a world the page cannot touch
-need34('startPasteControl', body34(bridge32, 'private func startPasteControl('),
-       ['PasteAffordance.check(rect, in: webView)', 'self.placePasteControl(id: id, rect: rect, on: presenter, over: webView)'],
-       'the paste control is placed wherever the page asks again')
+# and no paste control of the phone's own over the page (the keeper, 2026-11-24): every PASTE is the read above, behind iOS's
+# "Allow Paste", so nothing hands the page the pasteboard by another way
+for gone34 in ('"pasteStart"', '"pasteStop"', 'PasteHost', 'PasteAffordance', '_pasted('):
+    if gone34 in bridge32:
+        problems34.append('the paste control is back (' + gone34 + ')')
 # one screen at a time, cancelled, and read on seedQueue
 for action34 in ('seedShow', 'seedEnter'):
     need34(action34, bridge_handler(both32, action34) or '',

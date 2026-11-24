@@ -75,11 +75,9 @@ const shut = (n) => n.hasAttribute('inert') && n.getAttribute('aria-hidden') ===
   {
     const calls = [];
     let onCode = null;
-    const keep = { start: W.startPreview, stop: W.stopPreview, paste: W.startPasteButton, unpaste: W.stopPasteButton };
+    const keep = { start: W.startPreview, stop: W.stopPreview };
     W.startPreview = (el, cb) => { calls.push('start'); onCode = cb; return true; };
     W.stopPreview = () => { calls.push('stop'); };
-    W.startPasteButton = () => { calls.push('paste'); return true; };
-    W.stopPasteButton = () => { calls.push('unpaste'); };
     const pane = doc.createElement('div'); pane.setAttribute('data-qr-vignette', '1');
     doc.body.appendChild(pane);
     const b = appOn(H, { screen: 'sendScan' }, { send: true });
@@ -105,7 +103,7 @@ const shut = (n) => n.hasAttribute('inert') && n.getAttribute('aria-hidden') ===
     await settle();
     check('unlocked, the camera is back', !b._pinLocked && calls.indexOf('start') >= 0 && b._previewOn, calls.join(','));
     pane.remove();
-    Object.assign(W, { startPreview: keep.start, stopPreview: keep.stop, startPasteButton: keep.paste, stopPasteButton: keep.unpaste });
+    Object.assign(W, { startPreview: keep.start, stopPreview: keep.stop });
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall lock-inert checks pass');

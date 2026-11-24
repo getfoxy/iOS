@@ -369,6 +369,8 @@ check "amount coercion" 1 node tests/amount-coercion.js
 check "seeded send"    1 node tests/seeded-send.js
 check "fuzz"           1 node tests/fuzz-parsers.js
 check "bank account"   1 node tests/bank-account.js
+# every PASTE reads through the phone, behind iOS's Allow Paste; no paste control of its own (the keeper, 2026-11-24)
+check "paste prompt"   1 node tests/paste-prompt.js
 check "chosen offline"  1 node tests/chosen-offline.js
 # XCTest reports on stderr, which check leaves out: keep its count and any error
 native_tests() {

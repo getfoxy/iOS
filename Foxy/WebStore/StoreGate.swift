@@ -55,8 +55,6 @@ final class StoreGate {
         "p2pkPubkeys": "reads public lock keys",
         "previewStart": "shows the camera inside the page",
         "previewStop": "takes the camera away",
-        "pasteStart": "lays the system paste button over the page's",
-        "pasteStop": "takes the paste button away",
         "nameFieldStart": "lays NAME CARD's field of the phone's own over the page's",
         "nameFieldStop": "takes NAME CARD's field away",
         "awake": "keeps the screen lit",

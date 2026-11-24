@@ -306,17 +306,6 @@ ok(/var shaped = \(isFinite\(expect\) && expect > 0 && !\(opts && opts\.plain\)\
      'the door byte is re-sent only to the payers owed it, a dead payer is dropped, and the line prints once');
 }
 
-// A system paste button that takes the tap and pastes nothing hands the tap
-// to a direct read: 1.5 s, only while Foxy is active,
-// and never twice for one tap.
-{
-  const host = read('Foxy/Bridge/PasteHost.swift');
-  ok(/deadline: \.now\(\) \+ 1\.5, execute: work/.test(host)
-     && /UIApplication\.shared\.applicationState == \.active/.test(host)
-     && /if self\.pastedOnce \{ return \}/.test(host)
-     && /self\.onText\(UIPasteboard\.general\.string \?\? ""\)/.test(host),
-     'a paste-control tap that pastes nothing reads the pasteboard directly after 1.5 s, once, while Foxy is active');
-}
 ok(/exact\.length > 24 && exact\.length <= mintArrayCap\(w\) && routeOpen\(\)/.test(read('build/wallet/05-paying-this-mint.js'))
    && /if \(!exactGoesAsIs\(w, exact\)\) exact = null;/.test(read('build/wallet/19-bill-split.js'))
    && /shapeOutputs\(proofs\(intoMint, unit\), expect, mintArrayCap\(w\) - 16\)/.test(read('build/wallet/19-bill-split.js')),

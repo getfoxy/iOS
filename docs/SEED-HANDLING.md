@@ -401,8 +401,9 @@ or the seed.
   what Foxy last wrote (a copy for the page, the share sheet's Copy, or the web
   view's own copy), so a page cannot hand the person words it knows to restore.
   A phrase pasted there is cleared from the pasteboard, and the cells offer no
-  copy, cut, share or drag. The `clipboard` action and the paste control never
-  give the page text holding a BIP-39 phrase; they answer as an empty clipboard
+  copy, cut, share or drag. The `clipboard` action, which every PASTE in the
+  page reads through, and NAME CARD's field never give the page text holding a
+  BIP-39 phrase; they answer as an empty clipboard
   (`Foxy/Bridge/SeedPasteboard.swift`).
 - **Changing the seed.** `seedAdopt` compares the typed words' BIP-39 seed with
   the saved one. The same seed writes nothing and answers `same`, and raises the

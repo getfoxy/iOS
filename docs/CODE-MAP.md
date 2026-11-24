@@ -23,7 +23,7 @@ build/              the source of index.html and foxy-wallet.js — see build/RE
   shell/            the rest of the page: head.html, manifest.json, assets/, page.json
 Foxy/               the Swift host
   FoxyWebView.swift the web view, its network block, the snapshot cover, the install marker
-  Bridge/           the native bridge (FoxyBridge), the paste control, notifications
+  Bridge/           the native bridge (FoxyBridge), the clipboard, notifications
   Tor/              Tor (TorService), the transport fallback, the built-in bridges
   TorSeed/          a Tor directory pre-seed that ships in the app
   Network/          the request router (Route), Orbot, onion post and inbox, loopback HTTP

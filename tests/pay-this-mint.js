@@ -131,7 +131,7 @@ const check = (name, ok, detail) => results.push((ok ? 'ok    ' : 'FAIL  ') + na
   }
   {
     // the scan screen's camera is a native view over the page: it must not sit over a card
-    const W = wallet({ startPreview() { W.calls.push('startPreview'); return true; }, stopPreview() { W.calls.push('stopPreview'); }, stopPasteButton() {} });
+    const W = wallet({ startPreview() { W.calls.push('startPreview'); return true; }, stopPreview() { W.calls.push('stopPreview'); } });
     const a = app(W, { screen: 'sendScan' });
     a._previewOn = true;
     a._blockedEl = {};
@@ -141,7 +141,7 @@ const check = (name, ok, detail) => results.push((ok ? 'ok    ' : 'FAIL  ') + na
   {
     /* nor over the connection screen: back from the background on a scan
      * screen, the camera sat live across SECURING YOUR CONNECTION. The gate is drawn on the page; the pane is above it. */
-    const W = wallet({ startPreview() { W.calls.push('startPreview'); return true; }, stopPreview() { W.calls.push('stopPreview'); }, stopPasteButton() {} });
+    const W = wallet({ startPreview() { W.calls.push('startPreview'); return true; }, stopPreview() { W.calls.push('stopPreview'); } });
     const a = app(W, { screen: 'sendScan' });
     let up = true;
     global.window.FoxyGate = { visible: () => up };

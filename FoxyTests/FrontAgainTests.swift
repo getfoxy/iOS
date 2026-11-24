@@ -5,7 +5,7 @@ import XCTest
 @testable import Foxy
 #endif
 
-/// REVIEW-b4-paste F1, F3: the paste control and NAME CARD's field are laid only with Foxy in front, and a refusal in a moment
+/// REVIEW-b4-paste F3: NAME CARD's field is laid only with Foxy in front, and a refusal in a moment
 /// it was not (Face ID's answer before Foxy is active again, the card's sheet, Control Center) is asked for again once it is
 /// (FrontAgain, Foxy/Bridge/NameFieldRules.swift). A name of the test's own stands for UIApplication.didBecomeActiveNotification.
 final class FrontAgainTests: XCTestCase {

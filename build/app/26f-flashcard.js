@@ -7886,17 +7886,14 @@
   }
 
   /* PASTE, in the row at the bottom of the card's screen: what the clipboard holds, paid from the card as SEND pays what its
-   * camera reads (`fcOutOpen`, card mode). The clipboard is read at the press, before any tap of the card. */
+   * camera reads (`fcOutOpen`, card mode). The clipboard is read at the press, before any tap of the card: through the phone,
+   * iOS's "Allow Paste" each time (09-melt-paste-switch.js `pasteRead`). */
   fcOutPaste() {
-    const clip = typeof navigator !== 'undefined' && navigator.clipboard;
-    if (!clip || !clip.readText) { this.toast('Paste is not available here. Use scan.', true); return; }
-    clip.readText()
-      .then((t) => {
-        const text = String(t || '').trim();
-        if (!text) { this.toast('There is nothing to paste.', true); return; }
-        this.fcOutOpen(text);
-      })
-      .catch(() => this.toast('Could not read the clipboard. Try scan.', true));
+    this.pasteRead((t) => {
+      const text = String(t || '').trim();
+      if (!text) { this.toast('There is nothing to paste.', true); return; }
+      this.fcOutOpen(text);
+    }, 'Use scan.');
   }
 
   /* A card of software 1.23 that holds both, paying from SEND: which pays, asked on the confirmation once what is paid is known (the

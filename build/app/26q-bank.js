@@ -153,7 +153,7 @@
     });
   }
 
-  /* PASTE, by Apple's button over it (`syncPreview`) or the page's own: a username into the field, checked at once; for
+  /* PASTE, read through the phone (`bankPaste`): a username into the field, checked at once; for
    * River or Cash App, the invoice, on to where any pasted invoice goes. */
   bankPasted(text) {
     const W = window.FoxyWallet;
@@ -176,11 +176,8 @@
   }
 
   bankPaste() {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then((t) => this.bankPasted(t)).catch(() => this.toast('Could not read the clipboard.', true));
-      return;
-    }
-    this.toast('Paste is not available here.', true);
+    // through the phone, iOS's "Allow Paste" each time (09-melt-paste-switch.js `pasteRead`)
+    this.pasteRead((t) => this.bankPasted(t));
   }
 
   /* SET AMOUNT for the address chosen, dollars first, as a Lightning address any other way is paid (`acceptTarget`). */

@@ -917,6 +917,11 @@
       });
     },
 
+    /* How long a PASTE waits for the phone's answer. Every PASTE reads here, and iOS asks "Allow Paste" first (the keeper,
+     * 2026-11-24): the phone answers once the person has, so the wait is the person's, not the bridge's. Four seconds read a
+     * slow ALLOW as an empty clipboard. */
+    CLIPBOARD_WAIT_MS: 60000,
+
     clipboard: function () {
       return new Promise(function (ok) {
         var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
@@ -930,12 +935,12 @@
           ok(text || '');
         };
         FoxyWallet._scans[id] = { ok: done, no: function () { done(''); } };
-        FoxyStore.post({ action: 'clipboard', id: id }, { timeoutMs: 4000 });
+        FoxyStore.post({ action: 'clipboard', id: id }, { timeoutMs: FoxyWallet.CLIPBOARD_WAIT_MS });
         /* The one bridge call that had no deadline. Every other one arms a
          * timer that settles the promise and forgets the id — an answer that
          * never comes left this promise pending for the life of the page, and
          * the paste waiting on it with it. */
-        setTimeout(function () { done(''); }, 4000);
+        setTimeout(function () { done(''); }, FoxyWallet.CLIPBOARD_WAIT_MS);
       });
     },
 

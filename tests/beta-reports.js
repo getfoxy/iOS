@@ -411,7 +411,7 @@ function stubWallet() {
     primeLocks: () => Promise.resolve(1), openInbox: () => Promise.reject(new Error('no inbox here')), closeInbox() {},
     watch: () => () => {}, warm: () => Promise.resolve(true), defaultRail: () => 'LIGHTNING',
     lastToken: () => ({}), clearLastToken() {}, pendingMelts: () => [], splitPending: () => null,
-    stopPreview() {}, stopPasteButton() {}, notify() {},
+    stopPreview() {}, notify() {},
     share() { return true; },
     fieldLog: () => Promise.resolve([{ at: Date.now(), text: '[foxy] a line', bad: false }]),
   };

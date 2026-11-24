@@ -19,8 +19,12 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 102, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 100, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
+        // the near-invisible paste control is gone (the keeper, 2026-11-24): every PASTE is `clipboard`, behind iOS's Allow Paste
+        XCTAssertNil(FoxyBridge.handlers["pasteStart"])
+        XCTAssertNil(FoxyBridge.handlers["pasteStop"])
+        XCTAssertNotNil(FoxyBridge.handlers["clipboard"])
     }
 
     func testEveryDocumentedActionRunsItsHandler() throws {
@@ -203,158 +207,6 @@ final class BridgeTests: XCTestCase {
             XCTAssertFalse(FoxyBridge.movesMoney(method: "POST", path: path), path)
         }
         XCTAssertFalse(FoxyBridge.movesMoney(method: "GET", path: "/v1/swap"))
-    }
-}
-
-/// Where the system paste button may go: over one of the page's own paste
-/// buttons, as a script in a world of the bridge's own finds the page, and
-/// nowhere else (PasteAffordance). A rectangle in the lower two-thirds was all
-/// that was checked, and that is where the confirm buttons are.
-final class PasteAffordanceTests: XCTestCase {
-    private let page = """
-    <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>body{margin:0} div{position:absolute;left:20px;width:300px;height:60px}</style></head><body>
-    <div id="paste" data-foxy-paste="1" style="top:500px"><span>PASTE</span></div>
-    <div id="home" data-foxy-paste="1" aria-label="PASTE" style="top:420px;width:80px;height:82px"><div style="position:static">PASTE</div></div>
-    <div id="labelled" data-foxy-paste="1" aria-label="PASTE" style="top:760px">CONFIRM</div>
-    <div id="send" style="top:600px">SEND 21 SATS</div>
-    <div id="lure" data-foxy-paste="1" style="top:680px">CONFIRM</div>
-    <div id="faint" data-foxy-paste="1" style="top:340px;opacity:0.1">PASTE</div>
-    <script>
-      // a page script that tries to make the bridge's check see a paste button everywhere
-      Element.prototype.getBoundingClientRect = function () { return { left: 20, top: 600, width: 300, height: 60 }; };
-      document.elementFromPoint = function () { return document.getElementById('paste'); };
-    </script></body></html>
-    """
-
-    /// On screen, as the app's is: a web view in no window lays nothing out, and has nothing at any point.
-    private var window: UIWindow?
-
-    override func tearDown() {
-        window?.isHidden = true
-        window = nil
-        super.tearDown()
-    }
-
-    private func loaded(_ html: String? = nil, readyWhen: String = "send") throws -> WKWebView {
-        let frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-        let web = WKWebView(frame: frame)
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
-        window.frame = frame
-        window.addSubview(web)
-        window.isHidden = false
-        self.window = window
-        web.loadHTMLString(html ?? page, baseURL: nil)
-        let ready = expectation(description: "the page is up")
-        func poll() {
-            // this page's, not the blank one that is up before it
-            web.evaluateJavaScript("document.readyState === 'complete' && !!document.getElementById('\(readyWhen)')") { state, _ in
-                if (state as? Bool) == true { ready.fulfill() } else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: poll) }
-            }
-        }
-        poll()
-        wait(for: [ready], timeout: 10)
-        return web
-    }
-
-    private func check(_ rect: CGRect, in web: WKWebView) -> Bool {
-        var answer: Bool?
-        let done = expectation(description: "checked")
-        PasteAffordance.check(rect, in: web) { ok, _ in answer = ok; done.fulfill() }
-        wait(for: [done], timeout: 10)
-        return answer ?? false
-    }
-
-    func testOnlyThePagesPasteButtonsTakeTheControl() throws {
-        let web = try loaded()
-        XCTAssertTrue(check(CGRect(x: 20, y: 500, width: 300, height: 60), in: web), "the send screen's PASTE")
-        XCTAssertTrue(check(CGRect(x: 21, y: 421, width: 79, height: 81), in: web), "the home screen's PASTE, as the page rounds it")
-        XCTAssertFalse(check(CGRect(x: 20, y: 600, width: 300, height: 60), in: web),
-                       "a confirm button, even with the page's own functions saying otherwise")
-        XCTAssertFalse(check(CGRect(x: 20, y: 680, width: 300, height: 60), in: web), "marked, but its label is not PASTE")
-        XCTAssertFalse(check(CGRect(x: 20, y: 760, width: 300, height: 60), in: web),
-                       "marked, named PASTE for a screen reader, but showing CONFIRM (P2-M9)")
-        XCTAssertFalse(check(CGRect(x: 20, y: 340, width: 300, height: 60), in: web), "a paste button that cannot be seen")
-        // and that one was found, and turned away for being faint, not for not being there
-        var faint: [String: Any]?
-        let read = expectation(description: "read")
-        web.evaluateJavaScript(PasteAffordance.script(for: CGRect(x: 20, y: 340, width: 300, height: 60)), in: nil, in: .defaultClient) {
-            if case .success(let answer) = $0 { faint = answer as? [String: Any] }
-            read.fulfill()
-        }
-        wait(for: [read], timeout: 10)
-        XCTAssertEqual(faint?["found"] as? Bool, true)
-        XCTAssertEqual(faint?["shown"] as? Bool, false)
-        XCTAssertFalse(check(CGRect(x: 20, y: 500, width: 300, height: 140), in: web), "a rectangle bigger than the button")
-        XCTAssertFalse(check(CGRect(x: 20, y: 300, width: 300, height: 60), in: web), "nothing there at all")
-    }
-
-    /// B3-H12 (external audit 2026-11-23): only the button's own opacity was read, so a paste button a person cannot see, laid
-    /// over a CONFIRM drawn under it, took the control, and a tap on CONFIRM read the clipboard with no prompt. The page here
-    /// hides two that way; the app's own buttons, drawn as build/markup.html draws them, are still taken.
-    private let hiding = """
-    <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
-    <style>body{margin:0;background:#111214;font-family:sans-serif}
-    .b{position:absolute;left:20px;width:300px;height:60px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800}
-    .confirm{background:#FFF204;color:#0B0B0B}</style></head><body>
-    <style>.ov{pointer-events:none!important}</style>
-    <div class="b" data-foxy-paste="1" style="top:20px;background:#161616;color:#fff">PASTE</div>
-    <div class="b confirm ov" style="top:20px">CONFIRM</div>
-    <div class="b" data-foxy-paste="1" style="top:100px;background:#161616;color:#fff" id="pseudo">PASTE</div>
-    <style>#pseudo::after{content:"CONFIRM";position:absolute;inset:0;background:#FFF204;color:#0B0B0B;display:flex;align-items:center;justify-content:center}</style>
-    <div class="b" data-foxy-paste="1" style="top:200px;background:#161616;color:#fff">PASTE</div>
-    <div class="b confirm" style="top:200px;pointer-events:none">CONFIRM</div>
-    <div class="b confirm" style="top:300px">CONFIRM</div>
-    <div style="opacity:0"><div class="b" data-foxy-paste="1" style="top:300px;color:#fff">PASTE</div></div>
-    <div class="b confirm" style="top:400px">CONFIRM</div>
-    <div class="b" data-foxy-paste="1" style="top:400px;color:transparent">PASTE</div>
-    <div class="b" data-foxy-paste="1" style="top:500px;color:#fff;-webkit-text-fill-color:transparent">PASTE</div>
-    <div class="b" data-foxy-paste="1" style="top:600px;height:56px;border-radius:28px;background:#161616;border:1.5px solid rgba(255,255,255,.18);box-sizing:border-box;color:#fff;font-size:18px">PASTE</div>
-    <div id="sendpaste" class="b" data-foxy-paste="1" style="top:700px;height:54px;border-radius:24px;overflow:hidden;justify-content:flex-start;gap:16px;padding:0 22px;box-sizing:border-box;background:conic-gradient(from 196deg at 50% 44%,rgba(255,255,255,.15) 0 7deg,rgba(255,255,255,0) 7deg 25deg),linear-gradient(165deg,#5CD46C 0%,#3AB54A 100%)">
-      <div style="position:absolute;right:-14px;bottom:-22px;pointer-events:none;opacity:.16;width:118px;height:118px"></div>
-      <div style="flex:none;width:44px;height:44px;border-radius:50%;background:linear-gradient(160deg,#1C1C1E,#050505)"></div>
-      <div style="position:relative;font-size:22px;font-weight:800;color:#fff">PASTE</div>
-    </div>
-    </body></html>
-    """
-
-    func testAPasteButtonNobodyCanSeeIsRefused() throws {
-        let web = try loaded(hiding, readyWhen: "sendpaste")
-        XCTAssertFalse(check(CGRect(x: 20, y: 300, width: 300, height: 60), in: web), "inside a wrapper at opacity 0, over CONFIRM")
-        XCTAssertFalse(check(CGRect(x: 20, y: 400, width: 300, height: 60), in: web), "clear text over a visible CONFIRM")
-        XCTAssertFalse(check(CGRect(x: 20, y: 500, width: 300, height: 60), in: web), "clear by its fill colour")
-        let page = { () -> String in
-            var html = ""
-            let read = self.expectation(description: "read")
-            web.evaluateJavaScript("document.documentElement.outerHTML") { v, _ in html = v as? String ?? ""; read.fulfill() }
-            self.wait(for: [read], timeout: 10)
-            return html
-        }
-        let before = page()
-        XCTAssertFalse(check(CGRect(x: 20, y: 20, width: 300, height: 60), in: web),
-                       "CONFIRM over it in a layer a style sheet's !important lets touches through (REVIEW R2-2)")
-        XCTAssertEqual(page(), before, "the check leaves the page exactly as it was: every style attribute put back, nothing added (R2-2)")
-        XCTAssertFalse(check(CGRect(x: 20, y: 100, width: 300, height: 60), in: web), "CONFIRM drawn over it by its own ::after (REVIEW F2)")
-        XCTAssertFalse(check(CGRect(x: 20, y: 200, width: 300, height: 60), in: web), "CONFIRM over it in a layer that lets touches through (REVIEW F2)")
-        XCTAssertTrue(check(CGRect(x: 20, y: 600, width: 300, height: 56), in: web), "the bank account screen's PASTE")
-        XCTAssertTrue(check(CGRect(x: 20, y: 700, width: 300, height: 54), in: web), "the send screen's PASTE, white on the GREEN accent")
-    }
-
-    func testAnAnswerIsReadStrictly() {
-        let rect = CGRect(x: 20, y: 500, width: 300, height: 60)
-        let good: [String: Any] = ["found": true, "word": true, "shown": true, "x": 20, "y": 500, "w": 300, "h": 60]
-        XCTAssertTrue(PasteAffordance.accepts(good, rect: rect))
-        for (key, value) in [("found", false), ("word", false), ("shown", false)] as [(String, Any)] {
-            var bad = good
-            bad[key] = value
-            XCTAssertFalse(PasteAffordance.accepts(bad, rect: rect), key)
-        }
-        var off = good
-        off["y"] = 503
-        XCTAssertFalse(PasteAffordance.accepts(off, rect: rect), "three points off")
-        XCTAssertFalse(PasteAffordance.accepts(nil, rect: rect))
-        XCTAssertFalse(PasteAffordance.accepts("yes", rect: rect))
     }
 }
 

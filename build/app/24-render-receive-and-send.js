@@ -521,15 +521,8 @@
           asset: 'DOLLARS', recipientKind: 'email', unit: 'USD', amount: '',
         }));
       },
-      pickPaste: () => {
-        if (navigator.clipboard && navigator.clipboard.readText) {
-          navigator.clipboard.readText()
-            .then(t => this.acceptTarget(t))
-            .catch(() => this.toast('Could not read the clipboard. Try scan.', true));
-          return;
-        }
-        this.toast('Paste is not available here. Use scan.', true);
-      },
+      // through the phone, iOS's "Allow Paste" each time (09-melt-paste-switch.js `pasteRead`)
+      pickPaste: () => this.pasteRead((t) => this.acceptTarget(t), 'Use scan.'),
       camOn: !!s.camOk, camOff: !s.camOk,
       scanHint: !s.camOk ? 'CAMERA IS OFF' : (s.scanWhy || 'HOLD STEADY'),
       /* The viewfinder is not a button.

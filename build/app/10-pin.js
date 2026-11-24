@@ -894,7 +894,7 @@
       if (gen !== this._lockGen || !this._pinLocked) return;
       this._pinLocked = false;
       this.pinDismiss();
-      // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it
+      // what was under the lock is in reach again, the scan screen's camera with it
       this.lockInert(false);
       if (this.syncPreview) this.syncPreview();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
@@ -957,7 +957,7 @@
       });
     };
     ask();
-    // and nothing under it is in reach while it is up: no live camera over it, no paste control (`syncPreview`)
+    // and nothing under it is in reach while it is up: no live camera over it (`syncPreview`)
     this.lockInert(true);
     if (this.syncPreview) this.syncPreview();
     tryFace(true);
