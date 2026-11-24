@@ -11,6 +11,8 @@
  *   BARE   TAKE IT ANYWAY refused or failed lets the card go from memory, so it is raised again and takes none of the places asked about
  *   TILLW  a cashier's payment kept unchecked does not hold the seed (`tillInboxWaiting` counts checked rows only)
  *   CHOICE "always" for a mint is saved only once the payment it came with went that way (`cidDecide`)
+ *   DROP   a drop-off row partly spent or pending is not asked of the mint at every tap; a pickup's "on the card already" reads what any
+ *          read of the card listed; a drop-off posted in parts and cut short by a card sheet posts the rest once the sheet has gone
  *   TILL   a till row sent in parts splits its tip across them by each part's amount, and measures a part in UTF-8 bytes (`tillParts`)
  */
 const fs = require('fs');
@@ -176,6 +178,56 @@ test('CHOICE saved after', async () => {
     await T.cidDecide('k', 'home', true);
     ok((set.length === 1) === saved, 'CHOICE "always" ' + (saved ? 'saved' : 'not saved') + ' when the payment ended ' + state, JSON.stringify(set));
   }
+});
+
+/* ---- drop-offs: a partly spent row, the pickup's "already", a drop-off cut short by a sheet ------------------------------------------ */
+const CARD = '02' + 'a'.repeat(64);
+test('DROP partly spent', async () => {
+  let rows = [{ id: 'r1', card: CARD, elsewhere: true, token: 'tok', unit: 'sat' }];
+  const asked = [];
+  const T = liftAuto(wallet('08j-card-delivery.js'), ['cdHandOffFresh'], {
+    CD_HEX33: /^0[23][0-9a-f]{64}$/, CD_HANDOFF_FRESH_WAIT: 8000, CD_HANDOFF_PART_MS: 6 * 3600 * 1000, CARD_OWED: 'owed',
+    cardSheetUp: () => false, routeOpen: () => true, cdHandSeen: {}, cdHandFound: {}, cdHandOffDrops: () => [],
+    cardStore: () => rows.map((r) => Object.assign({}, r)), mustSave: (k, v) => { rows = v; },
+    FoxyWallet: { tokenInfo: () => ({ mint: 'https://m.test', unit: 'sat', proofs: [{ secret: 'a' }, { secret: 'b' }] }) },
+    canonicalMint: (m) => m, unitOf: (u) => u, wallet: {}, mintOf: () => 'https://m.test', withTimeout: (p) => p, cdId: () => 'x',
+    cdStates: (w, k, ps) => { asked.push(ps.length); return Promise.resolve(['SPENT', 'PENDING']); }, hostOf: (m) => m,
+  });
+  await T.cdHandOffFresh(CARD);
+  ok(rows.length === 1 && Number(rows[0].partAt) > 0, 'DROP a row partly spent or pending at the mint is marked, not left to be asked again', JSON.stringify(rows));
+  await T.cdHandOffFresh(CARD);
+  ok(asked.length === 1, 'DROP and is not asked of the mint again at the next tap', String(asked.length));
+});
+test('DROP pickup already', () => {
+  const body = fnSrc(wallet('08j-card-delivery.js'), 'cdPickup');
+  ok(/cdHandSeen\[key\] && cdHandSeen\[key\]\.onCard/.test(body), 'DROP a pickup’s "on the card already" reads what a read of the card for drop-offs listed too (`cdHandSeen`)');
+});
+test('DROP parts after the sheet', async () => {
+  let rows = [{ id: 'r1', card: CARD, token: 'tok', unit: 'sat' }];
+  let sheet = false, soon = 0;
+  const posted = [];
+  const ps = [1, 2, 3, 4].map((i) => ({ secret: 's' + i, amount: 1 }));
+  const deps = {
+    CARD_HANDOFF: true, CD_HEX33: /^0[23][0-9a-f]{64}$/, CD_HANDOFF_AGAIN_MS: 24 * 3600 * 1000, CD_PIECES_MOST: 2, CD_HANDOFF_TYPE: 'foxy-card-handoff',
+    CARD_OWED: 'owed', cdHandOffBusy: null, cdHandOffPosting: {},
+    routeOpen: () => true, cardSheetUp: () => sheet, cdHandOffSoon: () => { soon += 1; },
+    cardStore: () => rows.map((r) => Object.assign({}, r)), mustSave: (k, v) => { rows = v; },
+    FoxyWallet: { tokenInfo: () => ({ mint: 'https://m.test', unit: 'sat', proofs: ps }) },
+    cdHandOffParts: () => ({ D: 0, nonces: [], ids: [] }), cardDateMargin: () => 0, cdNow: () => 1, cdWeekOf: () => 1,
+    cdHandOffBox: () => ({ s: 's', Q: 'q' }), canonicalMint: (m) => m, unitOf: (u) => u,
+    encodeToken: (m, list) => list.map((p) => p.secret).join('+'), cdId: () => 'id', cdSign: () => 'sig', cdPad: () => '', cidNprofile: () => 'np',
+    cdPostTwice: (to, make) => { posted.push(JSON.parse(make()).token); if (posted.length === 1) sheet = true; return Promise.resolve(); },
+    sumProofs: (l) => l.length, cardSaid: (n) => String(n),
+  };
+  const T = liftAuto(wallet('08j-card-delivery.js'), ['cdHandOffAll', 'cdHandOffDue'], deps);
+  await T.cdHandOffAll();
+  ok(posted.length === 1 && !(Number(rows[0].handedAt) > 0) && soon > 0,
+    'DROP a drop-off in two parts cut short by a card sheet stays due, to go on once the sheet has gone (not in an hour)', JSON.stringify({ posted, row: rows[0], soon }));
+  sheet = false;
+  deps.cdHandOffBusy = null;
+  await T.cdHandOffAll();
+  ok(JSON.stringify(posted) === JSON.stringify(['s1+s2', 's3+s4']) && Number(rows[0].handedAt) > 0,
+    'DROP then the part not sent goes, and not the one sent already', JSON.stringify({ posted, row: rows[0] }));
 });
 
 (async () => {
