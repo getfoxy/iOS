@@ -1937,6 +1937,13 @@
     var pub = row ? lockPubOf(row) : '';
     if (!pub) return no('this phone made no key for that payment');
     if (!list.every(function (pr) { return onlyLockedTo(pr, pub); })) return no('it is not locked to the key this phone made for that payment');
+    /* And never pieces this phone already took, or already holds, as change asks (`checkChange`): the other phone may send
+     * a refund over the link any number of times, and each time a short one came back after the wait it was kept once and
+     * counted again on its entry, so the entry said more had come back than had (external audit 2026-11-23). */
+    if (takenAnyBefore(list)) return no('this phone has already taken that ecash');
+    var heldAs = '';
+    try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
+    if (heldAs) return no('this phone already holds that ecash');
     var want = Math.round(Number(paid) || 0);
     return { ok: true, why: '', signed: mintSigned(wallet, list), sats: u === 'sat' ? sum : 0, unit: u, amount: sum,
              short: sum < want - Math.max(6, Math.ceil(want / 100)) };
