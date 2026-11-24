@@ -264,9 +264,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cardSession = 0
     var cardSessionOpen = false
     var cardSeen = CardOwner.Seen()
-    /// The card keys proved by AUTH in this run of the app, with when (memory only): a set-up the page begins on a card proved at its
-    /// first scan does not ask again, and its numbers are pegged at the claim only for such a key (CardOwner.pegsAtClaim).
-    var cardProvedAt: [[UInt8]: Date] = [:]
+    /// This phone's owner key for each card it was asked for (cardOwnerKey), newest last, in memory only: a claim is noted and pegged
+    /// only where it gave the card that key (CardOwner.claimIsOurs, B3-H7).
+    var cardOwnerKeys: [[UInt8]: [UInt8]] = [:]
+    var cardOwnerKeysOrder: [[UInt8]] = []
 
     /// A yes or no to deleting or replacing the seed, from an alert iOS draws,
     /// in the one queue every native question waits in (NativePrompts). No,
@@ -560,6 +561,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardAgain": FoxyBridge.handleCardAgain,
         "cardEnd": FoxyBridge.handleCardEnd,
         "cardTimes": FoxyBridge.handleCardTimes,
+        // sixteen random bytes for the card's proof of its key (AUTH) in this tap, made here and not by the page (B3-H7)
+        "cardAuthNonce": FoxyBridge.handleCardAuthNonce,
         // A card's owner key stays in native code: the page gets its public half and signatures for a
         // fixed list of labels (NativeSeedBridge.swift)
         "cardOwnerKey": FoxyBridge.handleCardOwnerKey,

@@ -228,7 +228,9 @@ const flows = [];
     let g = cardGate();
     const key = '02' + '79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
     const hx = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
-    const R = 97000;
+    /* a rate a keeper can agree to (100 to 20,000 sats a dollar, CardOwner.rateLowest...rateHighest): 9,700, about $10,300 for one bitcoin.
+     * (It was 97,000, about $1,030, which no price check takes; since B3-H7 a card's rate outside them is never taken as agreed.) */
+    const R = 9700;
     // the card's record (GET_CARD): its unit (1 dollars, 0 bitcoin), its mint, and its budget and no-PIN switch as a card says them unset
     const record = (unit) => { const b = Buffer.alloc(106 + 14); b[2] = unit; b[105] = 14; Buffer.from('https://m.test').copy(b, 106); g.saw('b016000000', b.toString('hex') + '9000'); };
     /* A card of 2.3 read as its owner's phone reads it: its record (`o.unit`, a dollar card by default), then GET_INFO P1 = 4 with these

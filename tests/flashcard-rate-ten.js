@@ -36,6 +36,8 @@ console.log = (...a) => { const s = a.join(' '); if (!/^\[(foxy|gate)\]/.test(s)
 
 const KEY = '02' + '11'.repeat(32);
 const u32 = (n) => ('00000000' + (n >>> 0).toString(16)).slice(-8);
+// this phone's owner key for a card in these flows (cardOwnerKey's answer, 04 || X || Y): a claim notes and pegs only for it (B3-H7)
+const OWN = '04' + '77'.repeat(64);
 const limit = (day, tap, noPin, rate) => u32(day) + u32(tap) + u32(noPin) + '07' + u32(rate);
 
 /* A card of 2.3 read by its owner's phone in the model, as p1 read it: its key, the owner's grant, GET_INFO (59 bytes) with its figures
@@ -59,6 +61,8 @@ function watched(H, card) {
   const g = H.phone.gate;
   const send = card.send.bind(card);
   card.send = (a) => Promise.resolve(send(a)).then((r) => { g.saw(a, r); return r; });
+  // and the phone's sixteen bytes for the card's AUTH in the tap, as the session's link asks them (cardAuthNonce, B3-H7)
+  card.authNonce = () => Promise.resolve(g.nonce()).then((n) => { if (!n) throw new Error('no nonce'); return n; });
   return async (fn) => { g.begin(); try { return await fn(); } finally { g.end(); } };
 }
 const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.cardLook(card, Object.assign({ mine: true, price }, more || {}))); };
@@ -221,15 +225,17 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(g.agreedOf(card.key) === 1000 && !g.pegs.some((p) => p.card === fake(2000)),
        'E  600 SET_LIMIT_PIN answered 9000 outside a set-up: nothing pegged', String(g.pegs.length));
     /* 512 others set up (each saying it has no owner, then a SET_LIMIT_PIN the phone saw, with its rate, then the claim, each key proved
-     * by AUTH earlier in this run, as the page's first scan does): those do push it out */
+     * by AUTH in its own tap, over the phone's nonce: B3-H7): those do push it out */
     const ownerless = Buffer.alloc(59); ownerless[16] = 0;
     for (let n = 0; n < 512; n++) {
-      g.provedAt[fake(1000 + n)] = Date.now();
       g.begin();
       g.saw('b0100000', fake(1000 + n) + '9000');
+      g.seen.proved = true;
       g.saw('b0010400', ownerless.toString('hex') + '9000');
       g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
-      g.saw('b0430000', '9000');
+      // the claim, with this phone's own owner key for the card (cardOwnerKey's, noted: B3-H7)
+      g.ownerKey(fake(1000 + n), OWN);
+      g.saw('b043000041' + OWN, '9000');
       g.end();
     }
     ok(g.pegs.length === 512 && g.agreedOf(card.key) === 0, 'E  512 others kept: this card’s agreed rate is pushed out', String(g.pegs.length));
@@ -301,11 +307,15 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
      * and rate 1,000, held until the card takes this phone as its owner (the claim, SET_OWNER P1 = 0), and pegged then (red team
      * 2026-11-23 H3) */
     const real = cardAuthFor(77n);
+    // the card's AUTH in this tap, over the sixteen bytes the phone hands out for it (cardAuthNonce, `nonce`: B3-H7)
+    const prove = (gate, auth) => { const a = cardAuthFor(auth.k, auth.signer, gate.nonce()); gate.saw(a.apdu, a.answer); };
     const setUp = (gate, auth, claim) => {
-      gate.begin(); gate.saw('b0100000', auth.key + '9000'); gate.saw(auth.apdu, auth.answer); gate.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      gate.begin(); gate.saw('b0100000', auth.key + '9000'); prove(gate, auth); gate.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
       gate.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000');
       ok(gate.agreedOf(auth.key) === 0, 'H  H3: nothing pegged at the SET_LIMIT_PIN\u2019s 9000 itself');
-      if (claim) gate.saw('b0430000', '9000');
+      // the claim, with this phone's own owner key for the card (cardOwnerKey's, noted: B3-H7)
+      gate.ownerKey(auth.key, OWN);
+      if (claim) gate.saw('b043000041' + OWN, '9000');
       gate.end();
     };
     const unclaimed = cardGate();
@@ -316,6 +326,47 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(unproved.agreedOf(real.key) === 0 && !unproved.pegs.length, 'H  H3: a device that cannot prove the key pegs nothing at its claim', JSON.stringify(unproved.pegs));
     setUp(g, real, true);
     ok(g.agreedOf(real.key) === 1000, 'H  the set-up\u2019s SET_LIMIT_PIN pegs its rate at the claim of a card that proved its key: 1,000');
+    /* B3-H7 (external audit 2026-11-23): only numbers the keeper can set here are pegged at the claim, each figure 0 to 999,999,999 and
+     * the rate 100 to 20,000 sats a dollar; and a rate said at an owner's read outside them is not taken as agreed */
+    [[limit(0, 1e9, 200, 1000), 'a figure past the keypad\u2019s nine digits'], [limit(0, 500, 0xffffffff, 1000), '0xFFFFFFFF without a PIN'],
+     [limit(0, 500, 200, 99), 'a rate under 100'], [limit(0, 500, 200, 20001), 'a rate over 20,000']].forEach(([v, why]) => {
+      const b = cardGate();
+      b.begin(); b.saw('b0100000', real.key + '9000'); prove(b, real); b.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      b.saw(pinSet(v + '01'), '9000'); b.ownerKey(real.key, OWN); b.saw('b043000041' + OWN, '9000'); b.end();
+      ok(!b.pegs.length, 'H  B3-H7: ' + why + ' pegs nothing at the claim', JSON.stringify(b.pegs));
+    });
+    /* B3-H7: a claim that gave the card another owner key than this phone's for it (or with none derived here) makes the card somebody
+     * else's: not noted as set up here, and nothing pegged */
+    [[OWN.slice(0, -2) + '78', 'another owner key'], [null, 'no owner key derived for it here']].forEach(([mine, why]) => {
+      const b = cardGate();
+      b.begin(); b.saw('b0100000', real.key + '9000'); prove(b, real); b.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      b.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000');
+      if (mine) b.ownerKey(real.key, mine);
+      b.saw('b043000041' + OWN, '9000'); b.end();
+      ok(!b.pegs.length && !b.setUp.includes(real.key), 'H  B3-H7: a claim with ' + why + ' is not noted as set up, and pegs nothing', JSON.stringify({ pegs: b.pegs, setUp: b.setUp }));
+    });
+    /* B3-H7: the card's own genuine proof over bytes the page chose (no nonce from the phone), or a proof from an earlier tap, pegs
+     * nothing at the claim: only a proof in the claim's own tap, over the phone's own nonce, does */
+    {
+      const b = cardGate();
+      b.begin(); b.saw('b0100000', real.key + '9000'); b.saw(real.apdu, real.answer); b.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      b.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000'); b.ownerKey(real.key, OWN); b.saw('b043000041' + OWN, '9000'); b.end();
+      ok(!b.pegs.length, 'H  B3-H7: a proof over the page\u2019s own bytes pegs nothing at the claim', JSON.stringify(b.pegs));
+      const e = cardGate();
+      e.begin(); e.saw('b0100000', real.key + '9000'); prove(e, real); e.end();
+      e.begin(); e.saw('b0100000', real.key + '9000'); e.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000');
+      e.saw(pinSet(limit(0, 500, 200, 1000) + '01'), '9000'); e.ownerKey(real.key, OWN); e.saw('b043000041' + OWN, '9000'); e.end();
+      ok(!e.pegs.length, 'H  B3-H7: a proof from an earlier tap pegs nothing at this tap\u2019s claim', JSON.stringify(e.pegs));
+      const r2 = cardGate();
+      r2.begin(); r2.saw('b0100000', real.key + '9000'); const n1 = r2.nonce(); const a1 = cardAuthFor(77n, undefined, n1); r2.saw(a1.apdu, a1.answer);
+      r2.saw(a1.apdu, a1.answer); r2.end();
+      r2.begin(); r2.saw('b0100000', real.key + '9000'); r2.nonce(); r2.saw(a1.apdu, a1.answer);
+      ok(r2.seen.proved === false, 'H  B3-H7: a recorded proof replayed in a later tap, over that tap\u2019s new nonce, proves nothing');
+      r2.end();
+    }
+    ok(cardGate().seedsAgreed('02' + '44'.repeat(32), 99) === false && cardGate().seedsAgreed('02' + '44'.repeat(32), 20001) === false
+       && cardGate().seedsAgreed('02' + '44'.repeat(32), 100) === true && cardGate().seedsAgreed('02' + '44'.repeat(32), 20000) === true,
+       'H  B3-H7: a rate said outside 100 to 20,000 is not taken as agreed');
     g.pegs.forEach((p) => { if (p.card === real.key) p.card = KEY; });
     g.setUp.push(KEY);
     // a device giving the card's key and answering 9000 to a SET_LIMIT_PIN, then to a RESET_CARD nobody signed
@@ -347,7 +398,7 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
      * (red team 2026-11-23 H3). At the real card's next tap, a limit turning every figure off is not signed unasked, and a second such
      * answer pegs nothing either */
     const r = cardGate();
-    const fake = (v) => { r.begin(); r.saw('b0100000', KEY + '9000'); r.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000'); r.saw(pinSet(v), '9000'); r.saw('b0430000', '9000'); r.end(); };
+    const fake = (v) => { r.begin(); r.saw('b0100000', KEY + '9000'); r.saw('b0010400', Buffer.alloc(59).toString('hex') + '9000'); r.saw(pinSet(v), '9000'); r.ownerKey(KEY, OWN); r.saw('b043000041' + OWN, '9000'); r.end(); };
     fake(limit(0, 0, 0, 1000) + '01');
     const poisoned = JSON.stringify((r.pegs.find((p) => p.card === KEY) || {}).figures);
     ok(poisoned === undefined, 'H  H3: the device\u2019s answer and claim peg nothing (it never proved the key)', String(poisoned));
@@ -398,6 +449,44 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     const ways = {};
     v.cases.forEach((c) => { ways[c[6]] = (ways[c[6]] || 0) + 1; });
     ok(Object.keys(ways).length === 5, 'F  every way is in the cases: ' + JSON.stringify(ways));
+  }
+
+  /* ---- I: B3-H7 through the phone's own card session (flashcard-kit.js): a set-up's AUTH over the phone's nonce pegs at the claim; a
+   * phone with no such step (`noAuthNonce`) still sets the card up and notes it, the page saying its proof is its own, nothing is pegged at
+   * the claim, and the card's figures and rate are taken at the owner's read after it ------------------------------------------------------ */
+  {
+    const warned = [];
+    const warn = console.warn;
+    console.warn = (...a) => { warned.push(a.join(' ')); };
+    try {
+      const setUpVia = async (noNonce) => {
+        const H = await funded({ feePpk: 0, units: ['sat', 'usd'] }, 0);
+        priceAt(H, 100000);
+        const card = newCard(H, undefined, { floorBits: CHEAP });
+        H.nfc = card;
+        H.noAuthNonce = noNonce;
+        warned.length = 0;
+        const set = await H.W.cardSession('Hold the card.', (link) => H.W.cardSetUp(link, { pin: '1234', recoverable: true, unit: 'usd', tapLimit: 500, noPin: 200, price: 100000 }))
+          .then(() => true, (e) => String((e && e.message) || e));
+        return { H, card, set, g: H.phone.gate };
+      };
+      const a = await setUpVia(false);
+      const pa = a.g.pegs.find((p) => p.card === a.card.key);
+      ok(a.set === true && a.g.setUp.includes(a.card.key) && pa && pa.rate === 1000 && pa.figures.tap === 500 && pa.figures.noPin === 200
+         && !warned.some((w) => /no nonce from the phone/.test(w)),
+         'I  B3-H7: a set-up through the phone\u2019s session, its AUTH over the phone\u2019s nonce: noted and pegged at the claim', JSON.stringify({ set: a.set, peg: pa }));
+      const b = await setUpVia(true);
+      // nothing of the keeper's pegged at the claim (no set figures); the read after the set-up, in the same sheet, takes the card's own
+      const pb = b.g.pegs.find((p) => p.card === b.card.key);
+      ok(b.set === true && b.card.state.owner && b.g.setUp.includes(b.card.key) && pb && Object.keys(pb.figures).length === 0,
+         'I  B3-H7: a phone with no nonce step: the set-up still completes and the card is noted as set up, no figures pegged at the claim',
+         JSON.stringify({ set: b.set, peg: pb }));
+      ok(warned.some((w) => /no nonce from the phone; this proof is the page/.test(w)), 'I  B3-H7: and the page says its proof is its own', JSON.stringify(warned));
+      ok(pb && pb.rate === 1000 && pb.held && pb.held.tap === 500 && pb.held.noPin === 200,
+         'I  B3-H7: its figures and rate are taken later, at the owner\u2019s read after the set-up, as the card said them', JSON.stringify(pb));
+    } finally {
+      console.warn = warn;
+    }
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-rate-ten check(s) failed' : 'all flashcard-rate-ten checks pass'));
@@ -492,7 +581,9 @@ function vectors() {
         g.saw('b033000011' + limit(0, 500, 200, 1000), '9000');
         // held until the claim of a card that proved its key, and pegged there (CardOwner.pegsAtClaim, red team 2026-11-23 H3)
         g.seen.proved = true;
-        g.saw('b0430000', '9000');
+        // the claim, with this phone's own owner key for the card (B3-H7)
+        g.ownerKey(key, OWN);
+        g.saw('b043000041' + OWN, '9000');
         const pegged = g.agreedOf(key) === 1000;
         g.pegs = [{ card: key, figures: {}, rate: 777 }];
         g.setUp = [key];

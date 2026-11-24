@@ -31,6 +31,8 @@ function watched(H, card) {
   const g = H.phone.gate;
   const send = card.send.bind(card);
   card.send = (a) => Promise.resolve(send(a)).then((r) => { g.saw(a, r); return r; });
+  // and the phone's sixteen bytes for the card's AUTH in the tap, as the session's link asks them (cardAuthNonce, B3-H7)
+  card.authNonce = () => Promise.resolve(g.nonce()).then((n) => { if (!n) throw new Error('no nonce'); return n; });
   return async (fn) => { g.begin(); try { return await fn(); } finally { g.end(); } };
 }
 // an owner's read at `price`, the screen's way

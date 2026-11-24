@@ -538,11 +538,30 @@ extension FoxyBridge {
 
     /// {key} → {"pub"}: the owner public key for the card at `key`, 130 hex
     /// characters. The private half is derived from the seed and never leaves.
+    /// The key answered is noted for the card (`cardOwnerKeys`) before the page hears it: a claim is this phone's only where it gives
+    /// the card that key (CardOwner.claimIsOurs, B3-H7).
     func handleCardOwnerKey(id: String, body: [String: Any]) {
         switch Self.cardOwnerKeyCheck(body) {
         case .refuse(let why): resolve(id: id, text: nil, error: why)
-        case .ok(let key): onSeedQueue(id: id) { SeedActions.cardOwnerKey(key: key, env: $0) }
+        case .ok(let key):
+            Self.seedQueue.async {
+                let reply = SeedActions.cardOwnerKey(key: key, env: .live)
+                DispatchQueue.main.async {
+                    if let pub = CardOwner.ownerKeyAnswered(reply.text) { self.noteOwnerKey(card: key, pub) }
+                    self.resolve(id: id, text: reply.text, error: reply.error)
+                }
+            }
         }
+    }
+
+    /// This phone's owner key for a card, as cardOwnerKey derived it, kept in memory (the newest `CardOwner.mostOwnerKeysNoted`).
+    /// Main queue.
+    func noteOwnerKey(card: [UInt8], _ pub: [UInt8]) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        cardOwnerKeys[card] = pub
+        cardOwnerKeysOrder.removeAll { $0 == card }
+        cardOwnerKeysOrder.append(card)
+        while cardOwnerKeysOrder.count > CardOwner.mostOwnerKeysNoted { cardOwnerKeys[cardOwnerKeysOrder.removeFirst()] = nil }
     }
 
     /// {key, pinKey, pinSig} → {"envelope", "check"}, or {key, c} → {"n"}: the card's c from the words (CardOwnerC.swift), only for
@@ -814,21 +833,25 @@ extension FoxyBridge {
             adoptRate(body)
             adoptFigures(body)
         // the card proved it holds the key it gave (AUTH), checked here: what a claim in this tap may peg (CardOwner.pegsAtClaim)
+        // only over the sixteen bytes native handed out for this tap's AUTH (cardAuthNonce), used once (B3-H7)
         case 0x15:
-            if let key = cardSeen.key, CardOwner.authProved(command: c, answer: body, key: key) {
-                cardSeen.proved = true
-                cardProvedAt[key] = Date()
+            if let key = cardSeen.key, let nonce = cardSeen.authNonce {
+                cardSeen.authNonce = nil
+                if CardOwner.authProved(command: c, answer: body, key: key, nonce: nonce) { cardSeen.proved = true }
             }
         /* the card took an owner (SET_OWNER P1 = 0, the claim): its key is kept as one that has, for good. Not the c seal sent
          * just before it as SET_OWNER P1 = 1: a card pulled away after that 9000 had no owner, and was listed as one that had
          * (red team 2026-11-22 NFC-M5) */
         case 0x43 where c[2] == 0x00:
-            if let key = cardSeen.key, !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
-            /* the holder's numbers held from this tap's SET_LIMIT_PIN, pegged now that the card took this phone as its owner, and only for
-             * a card that proved its key (red team 2026-11-23 H3) */
-            if let key = cardSeen.key {
-                let proved = cardSeen.proved || cardProvedAt[key].map { Date().timeIntervalSince($0) < CardOwner.provedKeep } == true
-                if let value = CardOwner.pegsAtClaim(seen: cardSeen, pegs: CardPegs.kept(), proved: proved) {
+            /* only a claim that gave the card this phone's own owner key for it (the one cardOwnerKey derived): a claim for any other key
+             * made the card somebody else's, and it is neither noted as set up here nor pegged (external audit 2026-11-23, B3-H7) */
+            if let key = cardSeen.key, !CardOwner.claimIsOurs(c, ours: cardOwnerKeys[key]) {
+                print("[foxy] card: it took an owner key that is not this phone's for it: not noted as set up here, nothing pegged")
+            } else if let key = cardSeen.key {
+                if !CardsSetUp.keep(key) { print("[foxy] card: a card that took an owner could not be noted on the phone") }
+                /* the holder's numbers held from this tap's SET_LIMIT_PIN, pegged now that the card took this phone as its owner, and only
+                 * for a card that proved its key in this tap, over this tap's native nonce (red team 2026-11-23 H3, B3-H7) */
+                if let value = CardOwner.pegsAtClaim(seen: cardSeen, pegs: CardPegs.kept(), proved: cardSeen.proved) {
                     if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                         print("[foxy] card: the holder's numbers could not be pegged on the phone")
                     }

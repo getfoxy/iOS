@@ -142,6 +142,26 @@ extension FoxyBridge {
         }
     }
 
+    /// {} → 32 hex: sixteen random bytes (SecRandomCopyBytes) for the card held to prove its key (AUTH) over, in this tap. Kept in
+    /// the tap's `cardSeen` and used by the AUTH answer that follows (`cardSaw`, CardOwner.authProved), once; gone with the tap. Only
+    /// for the card held, in an open session, once it gave its key (GET_KEY); refused otherwise. An AUTH over bytes the page chose
+    /// still answers the page, and proves nothing to the phone (external audit 2026-11-23, B3-H7).
+    func handleCardAuthNonce(id: String, body: [String: Any]) {
+        DispatchQueue.main.async {
+            guard self.cardLink != nil, self.cardSessionOpen, self.cardSeen.key != nil else {
+                self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
+                return
+            }
+            var nonce = [UInt8](repeating: 0, count: 16)
+            guard SecRandomCopyBytes(kSecRandomDefault, nonce.count, &nonce) == errSecSuccess else {
+                self.resolve(id: id, text: nil, error: "No random bytes for the card.")
+                return
+            }
+            self.cardSeen.authNonce = nonce
+            self.resolve(id: id, text: CardGate.hex(Data(nonce)), error: nil)
+        }
+    }
+
     /// {apdus}: several commands for the card, sent back to back with no trip to the page between them, as hex. Answers
     /// each reply as hex, in order, joined by commas; it stops after the first reply that is not 9000 (that reply is the
     /// last), and ends with `lost` where the card left part way. Refused, with nothing sent, where any one is not a

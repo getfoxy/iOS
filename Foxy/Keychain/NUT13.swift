@@ -723,6 +723,9 @@ enum CardOwner {
         var heldPegs: [UInt8]?
         /// The card proved in this tap that it holds `key` (AUTH answered, its signature checked here: `authProved`).
         var proved = false
+        /// The sixteen random bytes this phone handed the page for this tap's AUTH (cardAuthNonce), used once: an AUTH proves the
+        /// card's key only over these, never over bytes the page chose (external audit 2026-11-23, B3-H7).
+        var authNonce: [UInt8]?
     }
 
     /// What this phone keeps of a card after a SELECT of its applet (NFC-H1). A card chosen again drops its owner's grant
@@ -1094,17 +1097,16 @@ enum CardOwner {
         return after
     }
 
-    /// How long a card's key proved by AUTH stands for a later tap of the same card in this run of the app: the page's own
-    /// `CARD_PROVED_KEEP`, after which it asks the card to prove its key again before a set-up.
-    static let provedKeep: TimeInterval = 30 * 60
-
     /// The AUTH label: the card signs SHA-256(SHA-256(label) || SHA-256(label) || the phone's 16 bytes || its own 16 || its key).
     static let authLabel = Array("CashuCard/auth".utf8)
 
     /// Whether an AUTH answered 9000 proves the card holds `key`: the command carries the phone's sixteen random bytes, the answer
-    /// (status bytes taken off) the card's own sixteen and its BIP-340 signature, checked here as the page checks it.
-    static func authProved(command c: [UInt8], answer: [UInt8], key: [UInt8]) -> Bool {
+    /// (status bytes taken off) the card's own sixteen and its BIP-340 signature, checked here as the page checks it. The phone's
+    /// bytes must be `nonce`, the ones native handed out for this tap's AUTH (cardAuthNonce): a page that chose its own could replay
+    /// a proof it had recorded once (external audit 2026-11-23, B3-H7).
+    static func authProved(command c: [UInt8], answer: [UInt8], key: [UInt8], nonce: [UInt8]?) -> Bool {
         guard c.count >= 21, c[1] == 0x15, c[4] == 16, answer.count == 80, key.count == 33 else { return false }
+        guard let nonce, nonce.count == 16, Array(c[5..<21]) == nonce else { return false }
         let tag = Array(SHA256.hash(data: authLabel))
         let said = tag + tag + Array(c[5..<21]) + Array(answer[0..<16]) + key
         let digest = Array(SHA256.hash(data: said))
@@ -1113,12 +1115,50 @@ enum CardOwner {
 
     /// The holder's numbers to peg for the card when it takes this phone as its owner (SET_OWNER P1 = 0 answered 9000), or nil: only
     /// numbers held at this tap's set-up (`heldPegs`, `pegsAtSetUp` when SET_LIMIT_PIN answered), only for a card that proved its key
-    /// (`proved`: in this tap, or by AUTH earlier in this run of the app within `provedKeep`, which is what lets the page skip asking
-    /// again at the set-up), and never over a peg kept for its key since (red team 2026-11-23 H3).
+    /// in this tap (`proved`: AUTH over this tap's native nonce, `authProved`; a proof from an earlier tap stands for nothing, B3-H7),
+    /// and never over a peg kept for its key since (red team 2026-11-23 H3).
+    /// Numbers outside what the keeper can set here (`numbersSettable`) peg nothing (external audit 2026-11-23, B3-H7).
     static func pegsAtClaim(seen: Seen, pegs: [Peg], proved: Bool) -> [UInt8]? {
-        guard let held = seen.heldPegs, let key = seen.key, proved, seen.unowned, !seen.setUpBefore else { return nil }
+        guard let held = seen.heldPegs, let key = seen.key, proved, seen.unowned, !seen.setUpBefore, numbersSettable(held) else { return nil }
         return pegs.contains(where: { $0.card == key }) ? nil : held
     }
+
+    /// Whether a limit's numbers are ones the keeper can set on this phone: each figure 0 (off) or 1...`mostFigure` (the keypad's nine
+    /// digits), and the rate, where the value carries one, 0 (none) or `rateLowest...rateHighest` (the prices the page's price check
+    /// takes). A set-up's numbers come from the phone's own command, so only a script in the page writes others; they are never kept
+    /// as the keeper's (external audit 2026-11-23, B3-H7).
+    static func numbersSettable(_ value: [UInt8]) -> Bool {
+        guard figures(value).values.allSatisfy({ $0 <= mostFigure }) else { return false }
+        guard let rate = rateOf(value) else { return true }
+        return rate == 0 || (rateLowest...rateHighest).contains(rate)
+    }
+
+    /// The owner key a claim (SET_OWNER P1 = 0) gives the card: the first 65 bytes of its data (04, X, Y), before the clock's anchor
+    /// (80 bytes) and the check of the owner's c (16) where it carries them. Nil for a command of any other shape.
+    static func claimOwner(_ c: [UInt8]) -> [UInt8]? {
+        guard c.count >= 5, c[1] == 0x43, c[2] == 0x00 else { return nil }
+        let length = Int(c[4])
+        guard [65, 81, 145, 161].contains(length), c.count >= 5 + length, c[5] == 0x04 else { return nil }
+        return Array(c[5..<70])
+    }
+
+    /// Whether a claim answered 9000 gave the card this phone's owner key for it (`ours`: the key this phone derived for that card,
+    /// cardOwnerKey's answer, noted by the bridge). A claim for any other key made the card somebody else's: it is not noted as set
+    /// up on this phone, and nothing is pegged for it (external audit 2026-11-23, B3-H7).
+    static func claimIsOurs(_ c: [UInt8], ours: [UInt8]?) -> Bool {
+        guard let ours, ours.count == 65, let given = claimOwner(c) else { return false }
+        return given == ours
+    }
+
+    /// The owner key in cardOwnerKey's answer ({"pub": 130 hex, from 04}), or nil.
+    static func ownerKeyAnswered(_ text: String?) -> [UInt8]? {
+        guard let data = text?.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let hex = json["pub"] as? String, hex.utf8.count == 130, let pub = try? NUT13.bytes(hex: hex), pub.count == 65, pub[0] == 0x04 else { return nil }
+        return pub
+    }
+
+    /// The most owner keys the bridge keeps noted (`FoxyBridge.cardOwnerKeys`), the newest kept.
+    static let mostOwnerKeysNoted = 16
 
     /// Whether a SET_LIMIT_PIN answered 9000 (the holder's numbers at a card's first set-up) is kept as the figures and rate agreed: only
     /// in a tap where the card said it had no owner and its key was never seen take one here (the tap that sets it up), and only where
@@ -1225,7 +1265,8 @@ enum CardOwner {
     /// Either order of the tap's reads takes it: the bridge asks at GET_INFO with the key known, and at GET_KEY with the rate said. Not
     /// once a rate was signed in the tap (`rateSigned`): a rate signed never counts as agreed.
     static func seedsAgreed(card: [UInt8], seen: Seen, pegs: [Peg]) -> Bool {
-        guard let said = seen.said, said > 0, !seen.rateSigned else { return false }
+        // a rate no keeper could agree to here (`rateLowest...rateHighest`) is not taken as agreed (external audit 2026-11-23, B3-H7)
+        guard let said = seen.said, (rateLowest...rateHighest).contains(said), !seen.rateSigned else { return false }
         return agreedRate(card, pegs: pegs) == 0 && pegs.count < mostPegs
     }
 
