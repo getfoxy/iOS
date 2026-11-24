@@ -101,6 +101,20 @@ final class LowsaSourceTests: XCTestCase {
         XCTAssertTrue(warm.prefix(2200).contains("jobs.failed(warmSession)"), "the job keeps the failed spare's session")
     }
 
+    /// B3-H2 after the merge: every change to the job pool that lets sessions go runs on the main queue, where every take
+    /// and `dataTask` runs, so a session is never invalidated between another request's take and its task (the crash).
+    func testThePoolLetsSessionsGoOnlyOnMain() throws {
+        let text = try source("Foxy/Network/Route.swift")
+        XCTAssertTrue(text.contains("onMain { jobs.failed(warmSession)"), "the failed spare's pool change hops to main")
+        XCTAssertTrue(text.contains("onMain { jobs.drain().forEach { $0.invalidateAndCancel() } }"), "network off drains on main")
+        XCTAssertTrue(text.contains("onMain { jobs.drain().forEach { $0.finishTasksAndInvalidate() } }"), "NEWNYM and put-away drain on main")
+        XCTAssertTrue(text.contains("if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }"), "onMain runs on main")
+        let unwrapped = text.components(separatedBy: "\n").filter {
+            ($0.contains("jobs.failed(") || $0.contains("jobs.drain()")) && !$0.contains("onMain {")
+        }
+        XCTAssertEqual(unwrapped, [], "no pool drain or failure outside onMain")
+    }
+
     /// The onion post fails on an error or a short body rather than reading what came (red team TAP-M9).
     func testAnOnionPostReadsNoBrokenAnswer() throws {
         let text = try source("Foxy/Network/OnionPost.swift")

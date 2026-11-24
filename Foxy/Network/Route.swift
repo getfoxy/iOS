@@ -341,7 +341,7 @@ enum Route {
                     warmSession.invalidateAndCancel()
                 } else {
                     // the spare was taken by its job already: the job must not reuse the session whose circuit just failed
-                    jobs.failed(warmSession).forEach { $0.finishTasksAndInvalidate() }
+                    onMain { jobs.failed(warmSession).forEach { $0.finishTasksAndInvalidate() } }
                 }
             }
             done(data, response, error)
@@ -381,7 +381,7 @@ enum Route {
     /// job's kept session are cancelled now.
     static func dropAllForNetworkOff() {
         dropWarm()
-        jobs.drain().forEach { $0.invalidateAndCancel() }
+        onMain { jobs.drain().forEach { $0.invalidateAndCancel() } }
     }
 
     /// Every job's kept connection out of the pool, each session let go once
@@ -390,7 +390,14 @@ enum Route {
     /// circuits (TorService's NEWNYM): a job's next request then opens a
     /// stream on a new circuit rather than riding one Tor has retired.
     static func letJobsGo() {
-        jobs.drain().forEach { $0.finishTasksAndInvalidate() }
+        onMain { jobs.drain().forEach { $0.finishTasksAndInvalidate() } }
+    }
+
+    /// The job pool is changed, and its sessions let go, on the main queue only, where every take and `dataTask` runs
+    /// (B3-H2): a session invalidated between another request's take and its `dataTask` would crash the app. Callers on
+    /// a URLSession delegate queue or Tor's control queue hop here.
+    static func onMain(_ work: @escaping () -> Void) {
+        if Thread.isMainThread { work() } else { DispatchQueue.main.async(execute: work) }
     }
 
     /* A job's connection to a host, kept three seconds after each answer for
