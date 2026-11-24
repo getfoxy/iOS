@@ -523,13 +523,20 @@ final class CardApprovalTests: XCTestCase {
         let bridge = FoxyBridge()
         try given(bridge, ["label": "set-limit", "lift": true])
         bridge.cardSessionBegan()
-        SeedStore.calls = failing
         sawKey(bridge)
-        XCTAssertTrue(bridge.cardSeen.setUpBefore, "a key the keychain would not say about is read as set up before")
         sawInfo(bridge, day: 1000, tap: 200, noPin: 50)
+        SeedStore.calls = failing
         XCTAssertFalse(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "no lift signed from a list that was not read")
         SeedStore.calls = saved
         XCTAssertTrue(bridge.cardOwnerAllows(limit(0, 0, 50, 9_700)), "the same lift once the keychain answers")
+        bridge.cardSessionEnded()
+        // a card's key read while the keychain would not say whether it took an owner here: read as one that did
+        let other = FoxyBridge()
+        other.cardSessionBegan()
+        SeedStore.calls = failing
+        sawKey(other)
+        SeedStore.calls = saved
+        XCTAssertTrue(other.cardSeen.setUpBefore, "a key the keychain would not say about is read as set up before")
     }
 
     /// The tap 2026-11-06 lost three times: WITHDRAW from the keeper's own card, which lifts its limit with the owner key and puts it
