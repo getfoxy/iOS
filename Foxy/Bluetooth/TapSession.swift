@@ -130,15 +130,16 @@ final class TapSession {
     /// Whether a sealed kind is one this side can hear now, by where the conversation has got. The payer hears the offer once
     /// and before it pays; terms and a person deciding any time after the offer (a late invoice comes as terms with no quote,
     /// ask-first and a dollar price make several rounds, the price card is a person deciding before the payment; terms are
-    /// never money, the page checks each one, and none once this side paid), a person deciding no more once the result is in; the result only after its
+    /// never money, the page checks each one; once this side paid they are opened and dropped), a person deciding no more once the
+    /// result is in; the result only after its
     /// payment went, and once; change only after its payment went. The receiver hears a quote and a payment (its size and parts too) only
     /// after its offer went and before a payment arrived; a change receipt only after its change went. A repeat asked for needs
     /// only the keys: it repeats what this side sealed, if anything.
     private func expected(_ kind: Kind) -> Bool {
         switch (role, kind) {
         case (.payer, .offer): return !offerHeard && !paymentSent
-        // (and never once the payment went: terms are what a payment answers, red team 2026-11-24)
-        case (.payer, .terms): return offerHeard && !paymentSent
+        // (after the payment went they are opened, to keep the count, and dropped: `received`)
+        case (.payer, .terms): return offerHeard
         case (.payer, .asking): return offerHeard && !resultHeard
         case (.payer, .result): return paymentSent && !resultHeard
         case (.payer, .change): return paymentSent
@@ -435,6 +436,13 @@ final class TapSession {
                 return .stop("terms that would not open")
             }
             heardCounter += 1
+            /* Terms are what a payment answers: once this side paid, one is dropped, never handed on. Not a stop: an honest
+             * receiver's late invoice can cross the payment, and stopping cut the link its result and change still needed
+             * (review of b31/rt2-ios-native, MEDIUM 2). */
+            if paymentSent {
+                note("terms arrived after the payment went; dropped")
+                return .waiting
+            }
             note("they agreed the price; the request arrived, sealed (\(rest.count) bytes on the wire)")
             return .terms(text)
 

@@ -264,4 +264,31 @@ final class LowsaTapTests: XCTestCase {
         let doorAt = try XCTUnwrap(late.range(of: "r?.onChangeAnswered = answer"), late)
         XCTAssertLessThan(guardAt.lowerBound, doorAt.lowerBound)
     }
+
+    /// Review of b31/rt2-ios-native, MEDIUM 2: the receiver sends no terms once the payment came (TapReceiver and the stand-in),
+    /// and the stand-in payer drops terms after its payment, as TapSession does.
+    func testNoTermsAreSentAfterThePayment() throws {
+        let src = try tapLink()
+        let terms = block(src, "    func sendTerms(_ text: String) -> Bool {")
+        XCTAssertTrue(terms.contains("guard !paymentHeard else {"), terms)
+        let sim = try XCTUnwrap(src.components(separatedBy: "final class SimTapReceiver {").last)
+        XCTAssertTrue(block(sim, "    func sendTerms(_ text: String) -> Bool {").contains("guard !paymentHeard, push(\"terms\", text)"))
+        let simPay = try XCTUnwrap(src.components(separatedBy: "        case \"terms\":\n").last)
+        XCTAssertTrue(simPay.prefix(300).contains("guard !paymentSent else"), String(simPay.prefix(300)))
+    }
+
+    /// Review of b31/rt2-ios-native, LOW 3: a stop pressed while a payment's parts were crossing waited 27 s from the press, and
+    /// let go before the payment's own 25 s result clock, armed later, had run. The payment's arrival pushes it out.
+    func testAPaymentArrivingPushesAWaitingStopOut() throws {
+        let pressed = 100.0
+        let waiting = TapPlace.stopUntil(now: pressed, askingSent: false, waiting: nil)
+        XCTAssertEqual(TapPlace.stopUntil(now: pressed + 20, askingSent: false, waiting: waiting), pressed + 20 + TapReceiver.resultWait + 2,
+                       accuracy: 0.001)
+        let src = try tapLink()
+        let payment = try XCTUnwrap(src.components(separatedBy: "case .payment(let text):").dropFirst().first)
+        let body = String(payment.prefix(2400))
+        let push = try XCTUnwrap(body.range(of: "if stopping {\n                        stopUntil = TapPlace.stopUntil(now: ProcessInfo.processInfo.systemUptime, askingSent: false, waiting: stopUntil)"), body)
+        let clock = try XCTUnwrap(body.range(of: "resultTimer = Timer.scheduledTimer(withTimeInterval: Self.resultWait"))
+        XCTAssertLessThan(push.lowerBound, clock.lowerBound)
+    }
 }

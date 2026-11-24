@@ -379,6 +379,11 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     /// conversation reaching the number both sides accept — and nothing has left
     /// the payer yet, which is why the order is this way round.
     func sendTerms(_ text: String) -> Bool {
+        // never after the payment came: terms are what a payment answers (review of b31/rt2-ios-native, MEDIUM 2)
+        guard !paymentHeard else {
+            print("[tap] receive: terms after the payment arrived; not sent")
+            return false
+        }
         guard linked, !finished, let made = session, let m = manager,
               let central = subscribed.first(where: { $0.identifier == talkingTo }),
               let sealed = made.sealTerms(text) else { return false }
@@ -852,6 +857,11 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                     paymentHeard = true
                     // the asking clock is a payment's: a stop waits for this payment's own clock from here (RT-TAP-H1)
                     askingSent = false
+                    /* and a stop already waiting waits for it too: pressed while the payment's parts were crossing, it was set
+                     * from the press and let go before the result clock below had run (review of b31/rt2-ios-native, LOW 3) */
+                    if stopping {
+                        stopUntil = TapPlace.stopUntil(now: ProcessInfo.processInfo.systemUptime, askingSent: false, waiting: stopUntil)
+                    }
                     expecting = 0; arrivedBefore = 0; arrivedSaid = TapProgress()
                     // the answer is this session's and this payer's alone (`answerGoesTo`)
                     let heard = ObjectIdentifier(made), heardFrom = talkingTo
@@ -2546,7 +2556,8 @@ final class SimTapReceiver {
     }
 
     func sendTerms(_ text: String) -> Bool {
-        guard push("terms", text) else { return false }
+        // never after the payment came, as TapReceiver's
+        guard !paymentHeard, push("terms", text) else { return false }
         print("[tap] sim receive: the price was agreed; the request is on its way")
         return true
     }
@@ -2757,6 +2768,8 @@ final class SimTapPayer {
             print("[tap] sim pay: they are asking a person; waiting")
             onStage(.asking)
         case "terms":
+            // dropped once the payment went, as TapSession drops them (review of b31/rt2-ios-native, MEDIUM 2)
+            guard !paymentSent else { print("[tap] sim pay: terms after the payment went; dropped"); break }
             print("[tap] sim pay: they agreed the price; the request is in")
             onTerms(body)
         default:

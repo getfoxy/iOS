@@ -210,9 +210,11 @@ final class TapSessionTests: XCTestCase {
         guard case .result = payer.received(m6) else { return XCTFail("the result did not open after an early ask") }
     }
 
-    /// Red team 2026-11-24: terms are what a payment answers, so a payer that has paid hears none: one sealed after the payment
-    /// stops the link. Before it, terms still come (a late invoice, ask-first, a dollar price).
-    func testTermsAfterThePaymentStopTheLink() throws {
+    /// Review of b31/rt2-ios-native, MEDIUM 2: a same-mint payer pays at once, and the receiver's invoice comes in about three
+    /// seconds later and goes over the link as terms. The payer drops those terms (it paid; terms are what a payment answers)
+    /// and keeps the link: the result and the change still arrive and open. It stopped the link, and the payment it had just
+    /// sent read as lost. Terms before the payment still come through.
+    func testTermsAfterThePaymentAreDroppedAndTheLinkStays() throws {
         let service = TapCrypto.newService()
         let payer = TapSession(role: .payer, service: service)
         let receiver = TapSession(role: .receiver, service: service)
@@ -220,9 +222,17 @@ final class TapSessionTests: XCTestCase {
         guard case .offer = payer.received(try XCTUnwrap(receiver.sealOffer("{\"v\":2,\"req\":\"creqA\"}"))) else { return XCTFail("no offer") }
         guard case .terms = payer.received(try XCTUnwrap(receiver.sealTerms("{\"req\":\"creqB\"}"))) else { return XCTFail("terms before the payment") }
         guard case .payment = receiver.received(try XCTUnwrap(payer.sealPayment("{\"proofs\":[]}"))) else { return XCTFail("no payment") }
-        guard case .stop = payer.received(try XCTUnwrap(receiver.sealTerms("{\"req\":\"creqC\"}"))) else {
-            return XCTFail("terms after the payment opened")
+        // the late invoice, as terms, after the payment went
+        let late = payer.received(try XCTUnwrap(receiver.sealTerms("{\"inv\":\"lnbc10n1late\"}")))
+        XCTAssertEqual(late, .waiting, "dropped, and the link kept")
+        guard case .result(let answer) = payer.received(try XCTUnwrap(receiver.sealResult("{\"ok\":true}"))) else {
+            return XCTFail("the result did not open after the late terms")
         }
+        XCTAssertEqual(answer, "{\"ok\":true}")
+        guard case .change(let back) = payer.received(try XCTUnwrap(receiver.sealChange("cashuBchange"))) else {
+            return XCTFail("the change did not open after the late terms")
+        }
+        XCTAssertEqual(back, "cashuBchange")
     }
 
     /// A payment bigger than one message goes as parts and arrives whole; one
