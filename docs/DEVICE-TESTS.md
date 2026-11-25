@@ -2082,6 +2082,11 @@ on a real card. The sheet's lines are short from this release: `Tap behind the p
 9. **A card with a PIN.** Same, with a card that has one (any phone's). **Pass:** the sheet ends `Enter the card's PIN` in no red,
    the pad comes up with `TAP AGAIN`, and the second tap writes the money. Nothing was made for the card before the PIN. A wrong
    PIN leaves the money owed to the card; TRY AGAIN asks again.
+   - **The card first, then its PIN (2026-11-24).** Even with a card this phone knows wants its PIN, the sheet comes up first and
+     no PIN pad opens before a card is read. At the pad's `TAP AGAIN`, hold a different card. **Pass:** `A DIFFERENT CARD`, and the
+     other card's PIN tries are unchanged (nothing was asked of it). Hold the first card again from the start: the money goes on it.
+   - **Money waiting for two cards, from Home.** With money owed to two cards, TAP CARD from Home. **Pass:** the sheet reads the card
+     before the PIN pad opens, and the PIN typed goes to that card alone.
 10. **Over the per tap limit.** LIMITS, PER TAP LIMIT. **Pass:** MAX PER SECOND comes straight away (no HOW TAP LIMIT WORKS
     screen). Charge over the limit and watch the screen behind the sheet: PAYING (1c) stays up for about the confirmation's
     figure (two more seconds for each further limit's worth), and the till's sheet reads `Over per tap limit`, `x2`, `x3` as it goes on.

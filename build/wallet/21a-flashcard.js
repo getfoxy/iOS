@@ -1855,13 +1855,12 @@
     /* On the holder's phone the keys come from c alone: nothing is asked, and a c it does not trust now is `keys-needed` (CARD_KEYS_CHECK_WORDS).
      * Any other phone asks the card every time, in this tap: keys heard in an earlier tap (or said by a payment) are never what a load is
      * locked to. */
-    /* `opts.only`: the key of the card the PIN was typed for. A PIN is sent to `card` only where that is the card named (`wrong-card`
-     * otherwise, and `no-card` with none named: re-review N1, 2026-11-24, a PIN typed for one card sent to the next one read).
-     * `opts.pinFirst`: SEND > FOXY CARD's PIN typed before any card was read (the keeper's PIN-first rule, 2026-11-21), which goes to the
-     * card that answers. TODO(keeper): whether that stands is the keeper's decision (asked 2026-11-24); until then it is kept as it was. */
+    /* `opts.only`: the key of the card the PIN was typed for, read before the PIN was asked (the keeper, 2026-11-24: card first, then
+     * PIN). A PIN is sent to `card` only where that is the card named (`wrong-card` otherwise, and `no-card` with none named: re-review
+     * N1, 2026-11-24, a PIN typed for one card sent to the next one read). */
     cardKeysAsk: function (link, card, pin, opts) {
       var ko = opts || {};
-      if (pin !== undefined && pin !== null && pin !== '' && ko.pinFirst !== true) {
+      if (pin !== undefined && pin !== null && pin !== '') {
         if (!(typeof ko.only === 'string' && ko.only)) return Promise.reject(cardPinUnbound({ pin: pin }));
         if (card && card.key && card.key !== ko.only) return Promise.reject(cardError('wrong-card', 'That is not the card the PIN was typed for. Nothing was asked of it.'));
       }

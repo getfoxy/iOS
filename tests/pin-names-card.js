@@ -30,12 +30,9 @@ const PIN_FNS = ['cardSetUp', 'cardSetUpFor', 'cardGuestLook', 'cardMend', 'card
 const BY_PLACE = { cardKeysAsk: { card: 1, pin: 2, opts: 3 } };
 /* the one function that takes its card as `card:` (a drop-off's card); for any other `card:` names nothing (re-review N3) */
 const CARD_KEY_OK = ['cardPickup'];
-/* SEND > FOXY CARD's PIN typed before any card is read (`pinFirst`, the keeper's PIN-first rule of 2026-11-21): it goes to the card that
- * answers. Pending the keeper's decision (asked 2026-11-24): each such call is listed here by its line, and a new one fails. */
-const PIN_FIRST_PENDING = {
-  'build/app/26f-flashcard.js:return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin, pinFor ? { only: pinFor } : { pinFirst: true })), () => null).then(() => { throw xa; });': 'SEND to a card at another mint, PIN-first',
-  "build/app/26f-flashcard.js:return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, pinFor ? { only: pinFor } : { pinFirst: true }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));": 'SEND > FOXY CARD, PIN-first',
-};
+/* No PIN is typed before the card it is for was read (the keeper, 2026-11-24: card first, then PIN; the PIN-first rule of 2026-11-21
+ * is gone): a call saying `pinFirst` is refused here, wherever it is. */
+const PIN_FIRST_PENDING = {};
 const ANY_CARD_OK = ['cardSetUp', 'cardSetUpFor'];
 /* "<file>:<the call's line, trimmed>" → why that call need not show its card here */
 const EXCEPTIONS = {
@@ -368,7 +365,7 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
     ['an options object built above', app, 'const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});', 'const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, {});'],
     ['a card asked for its keys with no card named', app, 'W.cardKeysAsk(link, c, pin, { only: card.key })', 'W.cardKeysAsk(link, c, pin)'],
     ['card: on a function that does not take it', app, W7507, 'return W.cardWrite(link, { pin: pin || undefined, progress, card: card.key });'],
-    ['a new PIN-first call', app, W7507, 'return W.cardWrite(link, { pin: pin || undefined, progress, pinFirst: true });'],
+    ['a PIN-first call (gone since 2026-11-24)', app, W7507, 'return W.cardWrite(link, { pin: pin || undefined, progress, pinFirst: true });'],
     ["the till's payment (.call on a choice of two)", app, 'pinCard ? { only: pinCard } : {},', '{},'],
     ['a new change of PIN', app, 'return W.cardChangePin(link, { newPin: a, only: key });', 'return W.cardChangePin(link, { newPin: a });'],
     ['in the wallet', 'build/wallet/08j-card-delivery.js', 'FoxyWallet.cardWrite(link, { pin: o.pin, only: key })', 'FoxyWallet.cardWrite(link, { pin: o.pin })'],
@@ -381,7 +378,7 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
   }
   // the card named is the one this same tap read: that binds the write to the read, not to the card the PIN was typed for (re-review N1)
   for (const [what, from, to] of [
-    ["SEND's keys asked of the card read in the tap", 'W.cardKeysAsk(link, card, pin, pinFor ? { only: pinFor } : { pinFirst: true }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));',
+    ["SEND's keys asked of the card read in the tap", 'W.cardKeysAsk(link, card, pin, { only: pinFor }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));',
       'W.cardKeysAsk(link, card, pin, { only: card.key }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));'],
     ['a load held to the card its own tap read', 'W.cardKeysAsk(link, c, pin, { only: card.key })', 'W.cardKeysAsk(link, c, pin, { only: c.key })'],
   ]) {

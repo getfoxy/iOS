@@ -2507,32 +2507,37 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(!H2.sheet.some((x) => /^begin:/.test(x)), 'and no sheet has come up yet');
       keyIn(owner, 999999);
       ok(owner.state.screen === 'amount' && /^You have /.test(owner.toasts.slice(-1)[0]), 'more than the phone holds goes no further', owner.toasts.slice(-1)[0]);
-      // another phone's card: the last card this phone read was its own, which wants its PIN first, so the pad comes before any sheet
+      /* another phone's card: the card first, then its PIN (the keeper, 2026-11-24): no pad comes before the card is read, though the
+       * last card this phone read was its own, which wants one; the read ends asking for this card's PIN, TAP AGAIN */
       H2.nfc = free;
       H2.sheet.length = 0;
       const had = await H2.W.balanceSats();
+      let padAtRead = null;
+      const freeSend = free.send;
+      free.send = function () { if (padAtRead === null) padAtRead = !!pad(owner); return freeSend.apply(free, arguments); };
       keyIn(owner, 700);
-      ok(!!pad(owner) && pad(owner).cta === 'TAP CARD' && !H2.sheet.some((x) => /^begin:/.test(x)),
-         'NEXT asks for the PIN first, before any sheet: the last card this phone read wants one, as every card does', (pad(owner) && pad(owner).cta) + ' | ' + H2.sheet[0]);
-      if (pad(owner)) pad(owner).type('1234');
+      await until('the PIN pad after the read', () => !!pad(owner));
+      free.send = freeSend;
+      ok(padAtRead === false && pad(owner).cta === 'TAP AGAIN', 'NEXT opens no PIN pad before the card is read, whatever card was read last; then its PIN, TAP AGAIN', String(padAtRead) + ' | ' + pad(owner).cta);
+      pad(owner).type('1234');
       await until('the money to be on the card', () => owner.state.screen === 'paid' && owner.state.paidSays === 'ON THE CARD');
       await settle();
       ok(free.balance() === 700 && owner.state.paidAmount === 700 && owner.state.stack.slice(-1)[0] === 'home' && (await H2.W.balanceSats()) < had - 699,
          'the card took the money in that tap, and ON THE CARD, the success screen, says so over Home', owner.state.paidAmount + ' | ' + free.balance());
       // (two sheets, the mint asked between them with no card held: the keeper's rule of 2026-11-21, 26f-flashcard.js `fcSendLoad`)
-      ok(H2.W.cardOwed().length === 0 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 2, 'in two sheets, the read and the write, and nothing is left owed', H2.sheet.join(' / '));
+      ok(H2.W.cardOwed().length === 0 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 3, 'in three sheets, the read, the read under its PIN and the write, and nothing is left owed', H2.sheet.join(' / '));
       owner.setState({ screen: 'home', stack: [] }); if (owner.paidDismissed) owner.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
       ok(owner.state.screen === 'home' && owner.state.stack.length === 0, 'DONE: home');
-      // this phone's own card, after another phone's: the cards on file here want the PIN first, so the pad comes before any sheet
+      // this phone's own card, which wants its PIN: the card is read first, and its tap ends asking for the PIN, nothing made or written
       owner.setState({ screen: 'sendHow', stack: ['home'] });
       owner.fcSendCard();
       H2.nfc = keyed;
       H2.sheet.length = 0;
       keyIn(owner, 500);
       await until('the PIN pad', () => !!pad(owner));
-      ok(!H2.sheet.some((x) => /^begin:/.test(x)) && keyed.balance() === 0 && H2.W.cardOwed().length === 0 && owner.state.screen === 'amount',
-         'the card last read not this phone’s, the cards on file all wanting the PIN first: the pad, before any sheet, with nothing made or written', H2.sheet.join(' / '));
-      ok(pad(owner).title === 'CARD PIN' && pad(owner).cta === 'TAP CARD' && /^To put ₿500 on the card\./.test(pad(owner).sub), 'the pad says what the PIN is for, and TAP CARD writes it', pad(owner).cta + ' | ' + pad(owner).sub);
+      ok(H2.sheet.filter((x) => /^begin:/.test(x)).length === 1 && keyed.balance() === 0 && H2.W.cardOwed().length === 0,
+         'the card first: one sheet reads it, and it ends asking for its PIN, with nothing made or written', H2.sheet.join(' / '));
+      ok(pad(owner).title === 'CARD PIN' && pad(owner).cta === 'TAP AGAIN' && /^To put ₿500 on the card\./.test(pad(owner).sub), 'the pad says what the PIN is for, and TAP AGAIN goes on with it', pad(owner).cta + ' | ' + pad(owner).sub);
       keyed.tap();
       // a wrong PIN: the pieces were made, owed to the card, and the way on is the pad again
       H2.sheet.length = 0;
@@ -2547,19 +2552,19 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await settle();
       ok(keyed.balance() === 500 && H2.W.cardOwed().length === 0, 'and with the right one it is on', String(keyed.balance()));
       owner.setState({ screen: 'home', stack: [] }); if (owner.paidDismissed) owner.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
-      /* and with its PIN right the first time. The card last read is this one, this phone's own of 1.21 with a PIN: known to want it,
-       * so the PIN comes before any sheet, and the card is tapped once */
+      /* and with its PIN right the first time. The card last read is this one, known to want its PIN: still the card first (the keeper,
+       * 2026-11-24), then the PIN for it, then the write: one sheet more than the PIN-first rule of 2026-11-21 took */
       owner.setState({ screen: 'sendHow', stack: ['home'] });
       owner.fcSendCard();
       H2.sheet.length = 0;
       keyIn(owner, 300);
       await until('the PIN pad', () => !!pad(owner));
-      ok(pad(owner).cta === 'TAP CARD' && !H2.sheet.some((x) => /^begin:/.test(x)) && owner.fcSendPinFirst() === true,
-         'a card of 1.21 just read: the PIN pad first, before any sheet, and TAP CARD writes it in the one tap', pad(owner).cta + ' | ' + H2.sheet.join(' / '));
+      ok(pad(owner).cta === 'TAP AGAIN' && H2.sheet.filter((x) => /^begin:/.test(x)).length === 1 && typeof owner.fcSendPinFirst !== 'function',
+         'a card known to want its PIN: read first all the same, then the pad, TAP AGAIN (no PIN-first rule)', pad(owner).cta + ' | ' + H2.sheet.join(' / '));
       pad(owner).type('1234');
       await until('the money to be on the card', () => owner.state.screen === 'paid' && owner.state.paidSays === 'ON THE CARD');
       await settle();
-      ok(keyed.balance() === 800 && owner.state.paidAmount === 300 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 2, 'the right PIN writes it, in two sheets (the read, then the write)', String(keyed.balance()) + ' | ' + H2.sheet.join(' / '));
+      ok(keyed.balance() === 800 && owner.state.paidAmount === 300 && H2.sheet.filter((x) => /^begin:/.test(x)).length === 3, 'the right PIN writes it, in three sheets (the read, the read under the PIN, then the write)', String(keyed.balance()) + ' | ' + H2.sheet.join(' / '));
       const lastRead = H2.W.cardLastRead();
       ok(!!lastRead && lastRead.key === keyed.key && lastRead.info.pinFirst === true && lastRead.info.version === CARD_V,
          'the wallet keeps the last card read in any flow, its key and what it said (`cardLastRead`)', JSON.stringify(lastRead && [lastRead.key === keyed.key, lastRead.info.version]));
@@ -2593,23 +2598,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       owner._fcCard = own;
       last = { key: own.key, info: own.info, at: Date.now() };
       ok(owner.fcCardPinFirst() === true, 'on the card’s screen, the card shown when it is the one last read');
-      // SEND > FOXY CARD (from home: no card on screen)
+      // SEND > FOXY CARD asks no PIN ahead of any card: the card first, then its PIN (the keeper, 2026-11-24; `fcSendPinFirst` is gone)
       owner.setState({ screen: 'home', stack: [], fc: null });
-      const ahead = [];
-      file = { [own.key]: { pinFirst: true, software: '2.3' } };
-      last = { key: own.key, info: own.info, at: Date.now() };
-      ahead.push(owner.fcSendPinFirst());                    // its own card, just read
-      file = {};
-      last = { key: customer.key, info: customer.info, at: Date.now() };
-      ahead.push(owner.fcSendPinFirst());                    // a customer's card just read, not this phone's: not the likely card
-      last = null;
-      file = { a: { mint: 'm' } };
-      ahead.push(owner.fcSendPinFirst());                    // none read, a card on file that says nothing
-      file = { a: { pinFirst: true, software: '2.3' }, b: { mint: 'm' } };
-      ahead.push(owner.fcSendPinFirst());                    // none read, the cards on file that say want it first
-      ok(ahead.join() === 'true,true,true,true',
-         'SEND > FOXY CARD asks the PIN ahead of any card (every card needs its PIN to be loaded): its own card just read, a customer’s, none read',
-         ahead.join());
+      ok(typeof owner.fcSendPinFirst !== 'function' && typeof customer.key === 'string' && typeof file === 'object',
+         'SEND > FOXY CARD has no rule that asks the PIN ahead of the card');
       /* the edge swipe back off the card's screen leaves the card behind, as HOME does; a screen above it comes back to it (the app's
        * own `back`, 01-ui-basics.js, lifted out of its file: the kit's stands in for it everywhere else) */
       const uiSrc = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'app', '01-ui-basics.js'), 'utf8');
