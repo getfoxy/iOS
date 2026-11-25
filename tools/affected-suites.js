@@ -10,7 +10,8 @@
  *                                                      a time, with its canary: check-all.sh --keep-going on a copy
  *                                                      of it holding only these stages
  *   ... --names                                        stage names only, one a line
- *   ... --allow-empty                                  accept that no stage covers the change (otherwise NOT CHECKED, exit 3)
+ *   ... --allow-empty                                  accept that no stage covers the change, or that a changed function of build/
+ *                                                      is named by no stage that runs code (otherwise NOT CHECKED, exit 3)
  *
  * A stage covers a changed file when:
  *   - the stage runs that file, or a tests/ module the stage's file requires (at any depth: tests/harness.js and so on);
@@ -134,7 +135,7 @@ function defaultBase() {
 }
 
 const GENERATED = [/^Web\/foxy-wallet\.js$/, /^build\/foxy-app\.js$/, /^build\/foxy-render\.js$/, /^Web\/index\.html$/,
-  /^tests\/snapshots\//, /^build\/.*README\.md$/];
+  /^tests\/snapshots\//, /^build\/.*README\.md$/, /^build\/wallet\/zz-build-stamp\.js$/];
 const generated = (f) => GENERATED.some((re) => re.test(f));
 
 const KEYWORDS = new Set(['if', 'for', 'while', 'switch', 'catch', 'function', 'return', 'typeof', 'await', 'async', 'new',
@@ -207,8 +208,20 @@ function namesFromChange(file, now, was, added, removed) {
       // (a comment line sets nothing)
       if (l === undefined || !l.trim() || /^\s*(\/\/|\/\*|\*)/.test(l) || enclosing(lines, [i]).size) continue;
       const re = /(?:^|[\s,;({])(?:var|let|const)?\s*([A-Za-z_$][\w$]*)\s*=(?![=>])/g;
-      let m;
-      while ((m = re.exec(l))) if (m[1].length >= 4 && !KEYWORDS.has(m[1])) set.add(m[1]);
+      let m, any = false;
+      while ((m = re.exec(l))) if (m[1].length >= 4 && !KEYWORDS.has(m[1])) { set.add(m[1]); any = true; }
+      /* a row inside a table that spans lines (`dleq: '1a',` inside `var CARD_INS = { ... }`): the table's own name, from the line
+       * above it that starts the statement holding it (re-review N5) */
+      if (!any) {
+        let ind = indent(l);
+        for (let k = i - 1; k >= 0; k--) {
+          const u = lines[k];
+          if (!u.trim() || indent(u) >= ind) continue;
+          const st = /^\s*(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=|^\s*([A-Za-z_$][\w$.]*)\s*=(?![=>])/.exec(u);
+          if (st) { const nm = (st[1] || st[2]).split('.').pop(); if (nm.length >= 4 && !KEYWORDS.has(nm)) set.add(nm); break; }
+          ind = indent(u);
+        }
+      }
     }
   }
   if (set.size) {
@@ -237,11 +250,16 @@ function changedFiles(base) {
 }
 
 /* ---- the map ----------------------------------------------------------------------------------------------------- */
-function affected(files, base, stages) {
+/* the stages that check build/ as a whole (that it joins, ships, packs, type-checks and renders): they run no function of it, so
+ * they never count as a test of a changed function (re-review N4) */
+const GENERAL = ['joined sources', 'shipped files', 'smoke', 'types', 'app types', 'render parity', 'render snapshots', 'type-check finds'];
+function affected(files, base, stages, fnsFor) {
   const why = new Map(); // stage name -> Set of reasons
   const say = (st, r) => { if (!why.has(st.name)) why.set(st.name, new Set()); why.get(st.name).add(r); };
   const byName = (n) => stages.filter((s) => s.name === n);
   const fnsOf = {};
+  // a changed .js file of build/ with a function (or table) no behavioural stage names: { file: [names] } ('' where none was found)
+  const untested = {};
   const pkg = read('tools/nativetests/Package.swift') || '';
   for (const file of files) {
     // fixed rules
@@ -260,8 +278,9 @@ function affected(files, base, stages) {
       }
     }
     if (generated(file)) continue;
-    const fns = changedFunctions(file, base);
+    const fns = (fnsFor && fnsFor[file]) || changedFunctions(file, base);
     if (fns.length) fnsOf[file] = fns;
+    const tested = new Set();
     const fnRes = fns.map((n) => [n, new RegExp('(^|[^\\w$])' + n.replace(/\$/g, '\\$') + '([^\\w$]|$)')]);
     for (const st of stages) {
       for (const f of st.files) {
@@ -271,11 +290,16 @@ function affected(files, base, stages) {
         if (text.includes(base_) || new RegExp('require\\([\'"][./]*(?:[\\w-]+/)*' + noExt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '[\'"]\\)').test(text)) {
           if (f !== file) say(st, f + ' names ' + base_);
         }
-        for (const [n, re] of fnRes) if (re.test(text)) say(st, f + ' names ' + n + '()');
+        for (const [n, re] of fnRes) if (re.test(text)) { say(st, f + ' names ' + n + '()'); if (!GENERAL.includes(st.name)) tested.add(n); }
       }
     }
+    if (/^build\/.*\.js$/.test(file)) {
+      const left = fns.filter((n) => !tested.has(n));
+      if (!fns.length) untested[file] = [''];
+      else if (left.length) untested[file] = left;
+    }
   }
-  return { why, fnsOf };
+  return { why, fnsOf, untested };
 }
 
 /* ---- run --------------------------------------------------------------------------------------------------------- */
@@ -326,7 +350,10 @@ function main(argv) {
   const stages = stagesOf(text);
   if (stages.length < 50) { console.error('affected-suites: read only ' + stages.length + ' stages from tools/check-all.sh; its markers moved?'); return 2; }
   const files = given.length ? given : changedFiles(base);
-  const { why, fnsOf } = affected(files, base, stages);
+  // (FOXY_AFFECTED_FNS, JSON { file: [names] }: the changed names given rather than read from git, for tests/affected-suites.js)
+  let fnsFor = null;
+  try { fnsFor = process.env.FOXY_AFFECTED_FNS ? JSON.parse(process.env.FOXY_AFFECTED_FNS) : null; } catch (e) { fnsFor = null; }
+  const { why, fnsOf, untested } = affected(files, base, stages, fnsFor);
   const chosen = stages.filter((s) => why.has(s.name));
   if (names) { chosen.forEach((s) => console.log(s.name)); }
   else {
@@ -337,6 +364,14 @@ function main(argv) {
       const r = [...why.get(s.name)];
       console.log('  ' + s.name + '  [' + s.cmd + ']\n      ' + r.slice(0, 4).join('; ') + (r.length > 4 ? '; and ' + (r.length - 4) + ' more' : ''));
     }
+  }
+  // a changed function of build/ that no behavioural stage names: the general checks do not run it (re-review N4)
+  const gaps = Object.keys(untested);
+  if (gaps.length && !allowEmpty) {
+    console.log('\nNOT CHECKED: no stage that runs code names these changed parts of build/ (the joins, smoke, types and renders do not run them):');
+    for (const f of gaps) console.log('  ' + f + ': ' + (untested[f][0] === '' ? '(no function or table found for the change)' : untested[f].join(', ')));
+    console.log('Add a test that runs them, or give --allow-empty to accept this.');
+    return 3;
   }
   // nothing covers the change: never read as a pass (the canary's lesson: "0 failures" having run nothing)
   if (!chosen.length && !allowEmpty) {

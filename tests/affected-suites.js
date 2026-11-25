@@ -132,6 +132,27 @@ const stages = A.stagesOf(text);
   const got = A.namesFromChange('build/wallet/zz-none.js', note, note, [0, 1], []);
   ok(got.length === 0, 'a changed comment line at the top sets nothing (no words of it are read as names)', got.join(', '));
 }
+// 4f. a changed function of build/ that only the general checks "cover" (joins, smoke, types, renders): NOT CHECKED (re-review N4)
+{
+  const env = (fns) => Object.assign({}, process.env, { FOXY_AFFECTED_FNS: JSON.stringify(fns) });
+  const f = 'build/app/26v-card-tap-log.js';
+  const step = 'fcTapLog' + 'Step'; // (in pieces, so that this suite does not name it)
+  const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', f], { cwd: ROOT, encoding: 'utf8', env: env({ [f]: [step] }) });
+  ok(r.status === 3 && /NOT CHECKED: no stage that runs code names[\s\S]*26v-card-tap-log\.js: fcTapLog/.test(r.stdout), 'a changed function only the general checks cover is NOT CHECKED, exit 3', r.stdout.split('\n').slice(-4).join(' / '));
+  const a = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', f, '--allow-empty'], { cwd: ROOT, encoding: 'utf8', env: env({ [f]: [step] }) });
+  ok(a.status === 0, 'and --allow-empty accepts it', a.stdout.split('\n').slice(-3).join(' / '));
+  const w = 'build/wallet/21a-flashcard.js';
+  const c = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', w], { cwd: ROOT, encoding: 'utf8', env: env({ [w]: ['cardWrite'] }) });
+  ok(c.status === 0 && !/NOT CHECKED/.test(c.stdout), 'a changed function suites name is covered', c.stdout.split('\n').slice(-3).join(' / '));
+}
+// 4g. a changed row inside a table that spans lines maps to the table and its users (re-review N5)
+{
+  const f = 'build/wallet/08a-flashcard.js';
+  const L = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
+  const i = L.findIndex((l) => /^\s+dleq: '1a',/.test(l));
+  const got = A.namesFromChange(f, L, L, [i], []);
+  ok(i > 0 && got.includes('CARD_INS') && got.length > 1, 'a row of CARD_INS maps to CARD_INS and the functions that use it (' + got.length + ')', got.slice(0, 5).join(', '));
+}
 // 4e. the default base is where the branch began, and the output says which base it used and why
 {
   const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--allow-empty'], { cwd: ROOT, encoding: 'utf8' });
