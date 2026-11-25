@@ -97,7 +97,8 @@ final class SeedScreenTests: XCTestCase {
         // and loosely (SeedPhraseShape): eleven words, a wrong checksum, are refused too
         XCTAssertTrue(holds(words(other).dropFirst().joined(separator: " ")), "eleven words")
         XCTAssertTrue(holds("legal winner thank year wave sausage worth useful legal winner thank year"), "a wrong checksum")
-        XCTAssertFalse(holds(words(other).prefix(10).joined(separator: " ")), "ten words")
+        XCTAssertTrue(holds(words(other).prefix(10).joined(separator: " ")), "ten words (R2-1)")
+        XCTAssertFalse(holds(words(other).prefix(9).joined(separator: " ")), "nine words")
         XCTAssertFalse(holds("cashuBo2FteCJodHRwczovL3Rlc3RudXQuY2FzaHUuc3BhY2VhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEQYXN4QDEzYjM"))
         XCTAssertFalse(holds("lnbc10u1pjzq2jhpp5r2fz5w0kx6gl9x3dj8zqvm4f6mq0g2y0q2e8yq8a0s6rd9zv9lqsdqqcqzzsxqyz5vqsp5"))
         XCTAssertFalse(holds("The mint at https://testnut.cashu.space answered with a new keyset, please try again."))
