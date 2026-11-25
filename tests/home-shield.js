@@ -1,6 +1,12 @@
 'use strict';
 require('./page-store');   // the store under every page (tests/page-store.js)
-/* home-shield.js — the shield on the money card, the one card for every mint, and the card's own screen.
+/* home-shield.js — the connection on home (the price pill), the ?, the one card for every mint, and the card's own screen.
+ *
+ * Since 2026-11-24 (the keeper, ASK FOXY) home's shield is the ? that opens the help chat, always the menu headings'
+ * orange, and the connection's state is said by the pill under BITCOIN PRICE (26x-help-chat.js `routePillVals`):
+ * CONNECTING, MINT NOT ANSWERING, OFFLINE or IP ADDRESS EXPOSED, the day's change while connected, and the shield's old tap
+ * behind it. The card's own screen keeps its shield. What follows is the shield's original note: `shieldVals` still
+ * decides every state by name, and these check its values as before.
  *
  *     node tests/home-shield.js
  *
@@ -160,6 +166,11 @@ const STATES = [
   const settle = () => wait(60);
   const V = () => A.renderVals();
   const shieldEl = () => w.document.querySelector('[data-shield]');
+  // home's connection: the price pill (`routePillVals`), and the ? in the shield's corner
+  const pillEl = () => w.document.querySelector('[data-foxy-delta-pill]');
+  const helpEl = () => w.document.querySelector('[data-help-button]');
+  const PILL_WORD = { securing: 'CONNECTING', mint: 'CONNECTING', mintDown: 'MINT NOT ANSWERING', offline: 'OFFLINE', cannot: 'OFFLINE',
+    exposed: 'IP ADDRESS EXPOSED' };
   const text = () => (w.document.getElementById('dc-root') || w.document.body).textContent;
   const toasts = [];
   const toast = A.toast.bind(A);
@@ -183,12 +194,18 @@ const STATES = [
       const markOk = s.mark instanceof RegExp ? s.mark.test(v.shieldMark) : v.shieldMark === s.mark;
       ok(v.shieldState === s.state && v.shieldBg === s.bg && v.shieldInk === s.ink && markOk,
         at + ': drawn as ' + s.state, JSON.stringify([v.shieldState, v.shieldBg, v.shieldInk, v.shieldMark]));
-      const el = shieldEl();
-      ok(!!el && el.getAttribute('data-shield') === s.state && el.getAttribute('aria-label') === s.label,
-        at + ': the shield is on the card, labelled "' + s.label + '"', el ? el.getAttribute('aria-label') : 'no shield');
-      const ring = el && el.firstElementChild && el.firstElementChild.firstElementChild;
-      const turning = !!ring && /foxyRing/.test(ring.style.animation);
-      ok(turning === (s.state === 'securing'), at + ': the ring turns only while securing', ring ? ring.style.animation : 'no ring');
+      ok(v.shieldLabel === s.label, at + ': its words, for the connection card, "' + s.label + '"', v.shieldLabel);
+      ok(!shieldEl(), at + ': no shield on home');
+      const q = helpEl();
+      const qBox = q && q.firstElementChild;
+      ok(!!qBox && qBox.style.background === 'rgb(255, 162, 77)' && !qBox.querySelector('div') && q.getAttribute('aria-label') === 'Ask Foxy',
+        at + ': the ? in its place, always the headings’ orange, with no ring', qBox ? qBox.outerHTML.slice(0, 200) : 'no ?');
+      const pill = pillEl();
+      const want = PILL_WORD[s.state];
+      if (want) ok(!!pill && pill.getAttribute('data-route') === s.state && pill.textContent.trim() === want,
+        at + ': the price pill says ' + want, pill ? pill.textContent : 'no pill');
+      else ok(!pill || (pill.getAttribute('data-route') === s.state && Object.values(PILL_WORD).indexOf(pill.textContent.trim()) < 0),
+        at + ': connected, the pill keeps the price’s own words', pill ? pill.textContent : 'no pill');
       ok(!/SECURING YOUR CONNECTION|OFFLINE - NO CONNECTION|IP Address Exposed|Connected To Your VPN|Connected Via Orbot/.test(text()),
         at + ': no banner at the bottom of the screen saying it in words');
     }
@@ -198,21 +215,30 @@ const STATES = [
   // the banner made no claim while Tor connected; the shield is there all the same, so the corner never jumps
   route = ROUTE({ tor: 'connecting', progress: 40, everUp: false });
   await home(false);
-  ok(V().torBannerShown === false && !!shieldEl(), 'Tor connecting: the banner would have been absent, and the shield is drawn');
+  ok(V().torBannerShown === false && !!pillEl() && pillEl().textContent.trim() === 'CONNECTING', 'Tor connecting: the banner would have been absent, and the pill says CONNECTING');
+  // money pending with the mint is never hidden by the state: both share the pill, in heldPill's words
+  route = ROUTE({ tor: 'connecting', progress: 0, offline: true, network: 'none' });
+  await home(false);
+  w.FoxyWallet.heldSats = () => 5000;
+  A.setState({ routeAt: Date.now() });
+  await settle();
+  ok(!!pillEl() && /^OFFLINE \u00b7 \$\s?3\.20 PENDING$/.test(pillEl().textContent.trim()),
+    'offline with money pending: the pill says both, OFFLINE · $3.20 PENDING', pillEl() ? pillEl().textContent : 'no pill');
   delete w.FoxyWallet;
   A.setState({ routeAt: Date.now() });
   await settle();
   ok(V().shieldState === 'securing', 'before the wallet is up: SECURING, never a claim', V().shieldState);
 
   // ---- 2. the tap is the banner's ----------------------------------------------------------------
-  ok(/sc-camel-on-click="\{\{ torBanner \}\}" role="button" aria-label="\{\{ shieldLabel \}\}" data-shield=/.test(markup),
-    'the shield’s tap is bound to the banner’s own handler, `torBanner`');
+  ok(/data-foxy-delta-pill data-route="\{\{ routeState \}\}" sc-camel-on-click="\{\{ deltaTap \}\}"/.test(markup)
+    && /sc-camel-on-click="\{\{ helpOpen \}\}" role="button" aria-label="Ask Foxy" data-help-button/.test(markup),
+    'home: the pill’s tap is its own (`deltaTap`, the banner’s handler while it shows a state), and the ? opens the chat');
   ok(markup.indexOf('{{ torBannerText }}') < 0 && markup.indexOf('{{ torBannerShown }}') < 0,
     'and the banner itself is gone from the markup, from home and from the card’s screen');
   {
     route = ROUTE({ tor: 'connecting', progress: 0, unprotected: true });
     await home(false);
-    shieldEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     const t = w.document.body.textContent;
     ok(A._blockedKind === 'torConnection' && /TOR CONNECTION/.test(t) && /IP Address Exposed/.test(t),
@@ -225,7 +251,7 @@ const STATES = [
     route = ROUTE({ tor: 'failed', progress: 0, offline: true });
     await home(false);
     const before = toasts.length;
-    shieldEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     ok(left === 1 && toasts.slice(before).indexOf('Looking for Tor again…') >= 0 && !A._blockedEl,
       'CANNOT CONNECT: the tap is the way back, as the banner’s was: it asks for Tor again and says so', left + ' / ' + toasts.slice(before));
@@ -238,7 +264,7 @@ const STATES = [
     route = ROUTE({ tor: 'failed', progress: 0, everUp: false });
     await home(false);
     ok(V().torBannerShown === false && V().shieldState === 'cannot', 'Tor failed, not chosen offline: the banner was blank, the shield says CANNOT CONNECT');
-    shieldEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     const t = A._blockedEl ? A._blockedEl.textContent : '';
     ok(left === 0 && A._blockedKind === 'torConnection' && /CANNOT CONNECT/.test(t) && !/TAP TO RETRY/.test(t),
@@ -264,12 +290,11 @@ const STATES = [
     A.shieldWatch();
     await settle();
     eq(said() - was, 1, 'the turn to exposed is said once, however many times the route is pushed while it stays exposed');
-    const box = shieldEl().firstElementChild;
-    ok(A.state.shieldPulse === true && /shieldPulse 1s ease-out 3/.test(box.style.animation),
-      'and the circle pulses, in an animation of three beats that ends by itself', box.style.animation);
+    ok(A.state.shieldPulse === true && /shieldPulse 1s ease-out 3/.test(V().shieldPulse),
+      'and the shield (the card screen’s) pulses, in an animation of three beats that ends by itself', V().shieldPulse);
     ok(!!A._shieldT, 'with one timer to end the pulse');
     await wait(260);
-    ok(A.state.shieldPulse === false && A._shieldT === null && /none/.test(shieldEl().firstElementChild.style.animation),
+    ok(A.state.shieldPulse === false && A._shieldT === null && /none/.test(V().shieldPulse),
       'the timer ran once and stopped: no pulse, and no timer left', String(A.state.shieldPulse) + ' / ' + A._shieldT);
     route = ROUTE();
     A.shieldWatch();
@@ -299,7 +324,7 @@ const STATES = [
     route = ROUTE();
     A.setState({ routeAt: Date.now() });
     await settle();
-    ok(/none/.test(shieldEl().firstElementChild.style.animation), 'a pulse still running when the route turns secure stops showing at once');
+    ok(/none/.test(V().shieldPulse), 'a pulse still running when the route turns secure stops showing at once');
     A.SHIELD_PULSE_MS = 3000;
   }
 
@@ -421,7 +446,8 @@ const STATES = [
     const shields = markup.split('data-shield="{{ shieldState }}"').length - 1;
     const one = (from) => { const a = markup.lastIndexOf('<div', markup.indexOf('data-shield=', from)); return markup.slice(a, markup.indexOf('</svg></div></div>', a)); };
     const first = markup.indexOf('data-shield=');
-    ok(shields === 2 && one(0) === one(first + 1), 'and the shield on both screens is the same markup');
+    ok(shields === 1 && one(0).indexOf('data-help-button') < 0 && first > markup.indexOf('data-help-button'),
+      'the shield is drawn once, on the card’s screen; home has the ? in its place', String(shields));
   }
 
   // ---- 7. a long mint name stops short of the shield ------------------------------------------------
@@ -596,7 +622,7 @@ const STATES = [
 
   // ---- 9. a mint switched to at once: CONNECTING TO it until it answers, NOT ANSWERING if it will not --------------
   {
-    const ringOf = () => { const el = shieldEl(); const r = el && el.firstElementChild && el.firstElementChild.firstElementChild; return r ? r.style.animation : ''; };
+    const said = () => (pillEl() ? pillEl().textContent.trim() : '');
     let pend = { url: 'https://forge.flashapp.me', host: 'forge.flashapp.me', since: Date.now(), noKeys: false, failed: '' };
     const withPending = async (r) => {
       route = r;
@@ -609,9 +635,8 @@ const STATES = [
     let v = V();
     ok(v.shieldState === 'mint' && v.shieldLabel === 'CONNECTING TO FORGE.FLASHAPP.ME' && v.shieldBg === 'var(--frost-chip)' && v.shieldMark === '',
       'Tor up and a mint not answered yet: CONNECTING TO it, in the securing look', JSON.stringify([v.shieldState, v.shieldLabel, v.shieldBg]));
-    ok(shieldEl().getAttribute('data-shield') === 'mint' && shieldEl().getAttribute('aria-label') === 'CONNECTING TO FORGE.FLASHAPP.ME'
-      && /foxyRing/.test(ringOf()), 'and the shield on the card says so, with its ring turning', ringOf());
-    shieldEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    ok(pillEl().getAttribute('data-route') === 'mint' && said() === 'CONNECTING', 'and the pill says CONNECTING', said());
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     const card = A._blockedEl ? A._blockedEl.textContent : '';
     ok(/CONNECTING TO FORGE\.FLASHAPP\.ME/.test(card) && /waits until it answers/.test(card) && /locked to this phone/.test(card),
@@ -620,7 +645,7 @@ const STATES = [
     // with no keys on file there is nothing to check a tap's ecash by, and the card does not promise it
     pend = Object.assign({}, pend, { noKeys: true });
     await withPending(ROUTE());
-    shieldEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     const cardNoKeys = A._blockedEl ? A._blockedEl.textContent : '';
     ok(/waits until it answers/.test(cardNoKeys) && !/locked to this phone/.test(cardNoKeys),
@@ -641,9 +666,9 @@ const STATES = [
     await withPending(ROUTE());
     v = V();
     ok(v.shieldState === 'mintDown' && v.shieldLabel === 'FORGE.FLASHAPP.ME IS NOT ANSWERING' && v.shieldBg === '#E6D8A8'
-      && v.shieldMark === 'M12 8v4.6M12 15.8h.01' && !/foxyRing/.test(ringOf()),
-      'a mint that did not answer: NOT ANSWERING, amber with the exclamation, no ring', JSON.stringify([v.shieldState, v.shieldLabel, ringOf()]));
-    shieldEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+      && v.shieldMark === 'M12 8v4.6M12 15.8h.01' && said() === 'MINT NOT ANSWERING',
+      'a mint that did not answer: NOT ANSWERING, and the pill says MINT NOT ANSWERING', JSON.stringify([v.shieldState, v.shieldLabel, said()]));
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     const card2 = A._blockedEl ? A._blockedEl.textContent : '';
     ok(/IS NOT ANSWERING/.test(card2) && /keeps asking/.test(card2) && /did not answer within 30s/.test(card2), 'and its tap says why', card2.slice(0, 240));
@@ -652,7 +677,7 @@ const STATES = [
     pend = null;
     A.setState({ routeAt: Date.now() });
     await settle();
-    ok(V().shieldState === 'secure' && shieldEl().getAttribute('aria-label') === 'Connected Over Tor', 'once it answers the shield clears to Tor', V().shieldState);
+    ok(V().shieldState === 'secure' && Object.values(PILL_WORD).indexOf(said()) < 0, 'once it answers the pill clears to the price', said());
     delete w.FoxyWallet.connectPending;
   }
 

@@ -958,15 +958,19 @@
   /** @param {RenderContext} c */
   renderContacts(c) {
     const { s, sc } = c;
+    // the rows once a render: sorted by name, each with its star (16-history-lists.js)
+    const rows = this.contactRows();
+    const favs = rows.filter(r => r.star);
+    const rest = rows.filter(r => !r.star);
     return {
       isContacts: sc === 'contacts',
       // FAVORITES first, the starred ones; RECENTS and ALL CONTACTS are the rest, each in the order it had
-      contactFavs: this.contactRows().filter(r => r.star),
-      contactFavsShown: this.contactRows().some(r => r.star),
-      contactAll: this.contactRows().filter(r => !r.star),
-      contactLetter: (this.contactRows().filter(r => !r.star)[0] || {}).ini || '',
-      contactRecents: this.contactRows().filter(r => !r.star).slice(0, 3),
-      contactRestShown: this.contactRows().some(r => !r.star),
+      contactFavs: favs,
+      contactFavsShown: favs.length > 0,
+      contactAll: rest,
+      contactLetter: (rest[0] || {}).ini || '',
+      contactRecents: rest.slice(0, 3),
+      contactRestShown: rest.length > 0,
       // PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS (26o-cashu-id.js); not offered where the wallet
       // cannot read an ID, nor SCAN where it cannot scan. PASTE reads the clipboard.
       ctAddShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck),
@@ -994,14 +998,22 @@
       ctFocusRef: this._refCt || (this._refCt = (el) => this.autoFocus('ct', el)),
       ctEmpty: (s.ctQuery || '').trim().toLowerCase().length === 0,
       contactsEmptyText: 'Ask another Foxy user to share their Ecash ID with you to add them as a contact.',
-      contactsEmpty: s.walletLive ? this.contactRows().length === 0 : !!s.fresh,
-      contactsAny: s.walletLive ? this.contactRows().length > 0 : !s.fresh,
+      contactsEmpty: s.walletLive ? rows.length === 0 : !!s.fresh,
+      contactsAny: s.walletLive ? rows.length > 0 : !s.fresh,
       ctResults: (function (qq) {
         if (!qq || s.fresh) return [];
-        return (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)
+        // favourites first, then the rest, each by name as CONTACTS lists them, each row with its star
+        const hit = (c) => String(c.name || '').toLowerCase().indexOf(qq) >= 0 || String(c.handle || '').toLowerCase().indexOf(qq) >= 0;
+        const found = (s.contacts || []).filter(hit);
+        const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' });
+        return found.filter(c => c.star).sort(byName).concat(found.filter(c => !c.star).sort(byName))
           // each row pays its own contact: one shared handler paid the first match whichever row was tapped
-          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
-            tap: () => this.ctPayOne(c) }));
+          .map(c => Object.assign({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+            tap: () => this.ctPayOne(c) }, {
+            starFill: c.star ? 'var(--acc)' : 'none', starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
+            starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
+            starTap: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.contactStar(c); },
+          }));
       }).call(this, (s.ctQuery || '').trim().toLowerCase()),
       ctHasResults: (function (qq) {
         if (!qq || s.fresh) return false;

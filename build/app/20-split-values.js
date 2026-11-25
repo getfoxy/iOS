@@ -407,7 +407,8 @@
     v.spContactList = (this.state.contacts || []).filter(c => c.star).concat((this.state.contacts || []).filter(c => !c.star)).map(c => {
       const isTaken = taken.indexOf(c.handle) >= 0 && cur.handle !== c.handle;
       return {
-        name: c.name, sub: c.handle, ini: this.spInitials(c.name), taken: isTaken,
+        // an Ecash ID is a hundred characters: shortened as everywhere else (03-send.js `shortId`)
+        name: c.name, sub: c.cid ? this.shortId(String(c.handle || '')) : c.handle, ini: this.spInitials(c.name), taken: isTaken,
         op: isTaken ? '0.4' : '1',
         avBg: cur.handle === c.handle ? 'var(--acc)' : 'var(--chip)',
         avInk: cur.handle === c.handle ? '#fff' : 'rgba(var(--ink-rgb),.6)',

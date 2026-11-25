@@ -3390,22 +3390,25 @@
       });
       if (starred) row.star = true;
       list.unshift(row);
-      save('foxy.contacts', list.slice(0, 50));
+      list = capContacts(list);
+      save('foxy.contacts', list);
       return list;
     },
 
     /* A contact starred or not (the keeper, 2026-11-24, PROTOTYPE): `star: true` on its record in this phone's
      * contact book, and nothing at all when it is not. Kept on this phone only; nothing that leaves the phone reads it.
-     * Returns the book. */
+     * Handles are matched without regard to case, as `remember` and `forgetContact` match them. Returns the book; throws
+     * when the book could not be written. */
     starContact: function (handle, on) {
-      var h = String(handle || '');
+      var h = String(handle || '').toLowerCase();
       var list = FoxyWallet.book().map(function (c) {
-        if (!c || String(c.handle) !== h) return c;
+        if (!c || String(c.handle).toLowerCase() !== h) return c;
         var n = Object.assign({}, c);
         if (on) n.star = true; else delete n.star;
         return n;
       });
-      save('foxy.contacts', list);
+      // not written (the store full, or a newer one on disk): said, so the screen does not draw a star it did not keep
+      if (save('foxy.contacts', list) === false) throw new Error('The contact could not be saved.');
       return list;
     },
 

@@ -3890,6 +3890,8 @@ class Component extends DCLogic {
     this._putAway = !!on;
     clearTimeout(this._closingT);
     if (!on) return;
+    // the help chat's question under way stops, its puzzle and its post with it (26x-help-chat.js `hcStop`)
+    if (this.hcStop) this.hcStop();
     // a question waiting to be asked again on a new circuit is not asked from the background (the house rule for timers)
     try { const Wa = window.FoxyWallet; if (Wa && Wa._stopAskingAgain) Wa._stopAskingAgain(); } catch (e) {}
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
@@ -8169,7 +8171,7 @@ class Component extends DCLogic {
     const n = Number(tries) || 0;
     if (!this.holdDue()) return;
     const busy = !!(this._blockedEl && this._blockedEl.parentNode) || !!(this._pinEl && this._pinEl.parentNode)
-      || this.state.screen !== 'home' || !!this.state.open0;
+      || this.state.screen !== 'home' || !!this.state.open0 || !!(this.state.hc && this.state.hc.open);
     if (busy) {
       clearTimeout(this._holdT);
       if (n < 40) this._holdT = setTimeout(() => this.offerHoldChoice(n + 1), 1500);
@@ -17793,7 +17795,8 @@ class Component extends DCLogic {
     v.spContactList = (this.state.contacts || []).filter(c => c.star).concat((this.state.contacts || []).filter(c => !c.star)).map(c => {
       const isTaken = taken.indexOf(c.handle) >= 0 && cur.handle !== c.handle;
       return {
-        name: c.name, sub: c.handle, ini: this.spInitials(c.name), taken: isTaken,
+        // an Ecash ID is a hundred characters: shortened as everywhere else (03-send.js `shortId`)
+        name: c.name, sub: c.cid ? this.shortId(String(c.handle || '')) : c.handle, ini: this.spInitials(c.name), taken: isTaken,
         op: isTaken ? '0.4' : '1',
         avBg: cur.handle === c.handle ? 'var(--acc)' : 'var(--chip)',
         avInk: cur.handle === c.handle ? '#fff' : 'rgba(var(--ink-rgb),.6)',
@@ -22147,15 +22150,19 @@ class Component extends DCLogic {
   /** @param {RenderContext} c */
   renderContacts(c) {
     const { s, sc } = c;
+    // the rows once a render: sorted by name, each with its star (16-history-lists.js)
+    const rows = this.contactRows();
+    const favs = rows.filter(r => r.star);
+    const rest = rows.filter(r => !r.star);
     return {
       isContacts: sc === 'contacts',
       // FAVORITES first, the starred ones; RECENTS and ALL CONTACTS are the rest, each in the order it had
-      contactFavs: this.contactRows().filter(r => r.star),
-      contactFavsShown: this.contactRows().some(r => r.star),
-      contactAll: this.contactRows().filter(r => !r.star),
-      contactLetter: (this.contactRows().filter(r => !r.star)[0] || {}).ini || '',
-      contactRecents: this.contactRows().filter(r => !r.star).slice(0, 3),
-      contactRestShown: this.contactRows().some(r => !r.star),
+      contactFavs: favs,
+      contactFavsShown: favs.length > 0,
+      contactAll: rest,
+      contactLetter: (rest[0] || {}).ini || '',
+      contactRecents: rest.slice(0, 3),
+      contactRestShown: rest.length > 0,
       // PASTE AN ECASH ID and SCAN AN ECASH ID, on the empty CONTACTS (26o-cashu-id.js); not offered where the wallet
       // cannot read an ID, nor SCAN where it cannot scan. PASTE reads the clipboard.
       ctAddShown: !!(window.FoxyWallet && window.FoxyWallet.cashuIdCheck),
@@ -22183,14 +22190,22 @@ class Component extends DCLogic {
       ctFocusRef: this._refCt || (this._refCt = (el) => this.autoFocus('ct', el)),
       ctEmpty: (s.ctQuery || '').trim().toLowerCase().length === 0,
       contactsEmptyText: 'Ask another Foxy user to share their Ecash ID with you to add them as a contact.',
-      contactsEmpty: s.walletLive ? this.contactRows().length === 0 : !!s.fresh,
-      contactsAny: s.walletLive ? this.contactRows().length > 0 : !s.fresh,
+      contactsEmpty: s.walletLive ? rows.length === 0 : !!s.fresh,
+      contactsAny: s.walletLive ? rows.length > 0 : !s.fresh,
       ctResults: (function (qq) {
         if (!qq || s.fresh) return [];
-        return (s.contacts || []).filter(c => c.name.toLowerCase().indexOf(qq) >= 0 || c.handle.toLowerCase().indexOf(qq) >= 0)
+        // favourites first, then the rest, each by name as CONTACTS lists them, each row with its star
+        const hit = (c) => String(c.name || '').toLowerCase().indexOf(qq) >= 0 || String(c.handle || '').toLowerCase().indexOf(qq) >= 0;
+        const found = (s.contacts || []).filter(hit);
+        const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' });
+        return found.filter(c => c.star).sort(byName).concat(found.filter(c => !c.star).sort(byName))
           // each row pays its own contact: one shared handler paid the first match whichever row was tapped
-          .map(c => ({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
-            tap: () => this.ctPayOne(c) }));
+          .map(c => Object.assign({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
+            tap: () => this.ctPayOne(c) }, {
+            starFill: c.star ? 'var(--acc)' : 'none', starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
+            starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
+            starTap: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.contactStar(c); },
+          }));
       }).call(this, (s.ctQuery || '').trim().toLowerCase()),
       ctHasResults: (function (qq) {
         if (!qq || s.fresh) return false;
@@ -28480,6 +28495,8 @@ class Component extends DCLogic {
    * asks for a backup of the words over home, is named by its flag. */
   cardTapOver() {
     if (this.state.bkAskOpen) return 'the backup question';
+    // the help chat, drawn by the template over home (26x-help-chat.js)
+    if (this.state.hc && this.state.hc.open) return 'the help chat';
     const lockPad = this._pinLocked ? this._pinEl : null;
     const kids = document.body ? Array.prototype.slice.call(document.body.children) : [];
     for (let i = 0; i < kids.length; i++) {
@@ -46120,16 +46137,17 @@ class Component extends DCLogic {
   }
   /* ---- ASK FOXY: the website's help chat, in the app (PROTOTYPE, branch b31/help-chat-proto) ------------------------
    *
-   * The keeper, 2026-11-24: the ? on the money card (where the shield was, `shieldVals` still colours it and turns its
-   * ring) and ASK FOXY at the foot of the menu open one sheet over home, the chat as getfoxy.io has it: FOXY's head, the
+   * The keeper, 2026-11-24: the ? on the money card (where the shield was; the connection is said by the price pill now,
+   * `routePillVals`) and ASK FOXY at the foot of the menu open one sheet over home, the chat as getfoxy.io has it: FOXY's head, the
    * greeting, the five first questions, a box and SEND, the round X at the top left to put it away (the keeper's v2,
    * 2026-11-24). The conversation is kept in memory while the app runs and begins again at the next launch; nothing of
    * it is written to the phone's store.
    *
    * What goes out: the question's own words, and `from: 'starter'` for a first question, POSTed to getfoxy.io's
    * /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
-   * this conversation's own, never a mint's). No history, no wallet data, no balance, no ID. An email typed is sent as
-   * [email]; a token, an invoice or a key is not sent at all. The server's puzzle (a 428 with need 'pow') is solved here,
+   * the question's own, shared only with its puzzle, never a mint's; never while the route is closed or WORK OFFLINE is
+   * chosen). No history, no wallet data, no balance, no ID. An email typed is sent as
+   * [email]; recovery words, a token, an invoice, an LNURL or a key is not sent at all, and not shown (`hcRefuse`). The server's puzzle (a 428 with need 'pow') is solved here,
    * in the page, in slices so the screen keeps moving.
    *
    * Where the server cannot be reached (no route, no bridge, no answer), a first question is answered from the answers
@@ -46156,19 +46174,25 @@ class Component extends DCLogic {
   }
 
   hcOpen() {
-    const hc = this.hcNow();
-    // one circuit for this conversation, no other: the puzzle's challenge and its answer must leave by one exit
-    let circuit = hc.circuit;
-    if (!circuit) {
-      const b = new Uint8Array(16);
-      (window.crypto || /** @type {any} */ (window).msCrypto).getRandomValues(b);
-      circuit = Array.from(b, x => ('0' + x.toString(16)).slice(-2)).join('');
-    }
-    this.hcSet({ open: true, circuit });
+    this.hcSet({ open: true });
     setTimeout(() => this.hcScroll(), 30);
   }
 
-  hcClose() { this.hcSet({ open: false }); }
+  /* Closed, or Foxy put away (07-history-tokens-mints.js `putAway`): the question under way stops where it is, its puzzle
+   * and its post with it (`hcGen`). */
+  hcClose() { this.hcStop(); this.hcSet({ open: false }); }
+
+  hcStop() {
+    this._hcGen = (this._hcGen || 0) + 1;
+    if (this.hcNow().busy) this.hcSet({ busy: false, status: '' });
+  }
+
+  // A circuit for one question and its puzzle: the challenge and its answer leave by one exit; nothing else does.
+  hcCircuit() {
+    const b = new Uint8Array(16);
+    (window.crypto || /** @type {any} */ (window).msCrypto).getRandomValues(b);
+    return Array.from(b, x => ('0' + x.toString(16)).slice(-2)).join('');
+  }
 
   hcScroll() {
     const el = this._hcList;
@@ -46180,76 +46204,152 @@ class Component extends DCLogic {
     setTimeout(() => this.hcScroll(), 30);
   }
 
-  /* What must never leave in a question: ecash, an invoice, a key. Caught here, before anything is sent. */
+  /* What must never leave in a question, caught here before anything is drawn or sent: the chat server's own patterns
+   * (FoxyChat src/secrets.js: a Cashu token, a Nostr secret, an extended private key, twelve or more recovery words in a
+   * row, a word known by its first four letters as wallets and plates keep them), and the money a question here might
+   * hold: an invoice, a payment request, an LNURL, an encrypted Nostr key. Not a 64-character hex string (a payment hash,
+   * a transaction id) and not a BOLT12 offer (lno1), which are public. */
   hcRefuse(text) {
-    return /\bcashu[AB][A-Za-z0-9_\-]{20,}/.test(text) || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(text)
-      || /\b(nsec1|xprv|tprv)[0-9a-z]{20,}/i.test(text) || /\bcreq[AB][A-Za-z0-9_\-]{20,}/.test(text);
+    const t = String(text || '');
+    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\bcreq[AB][A-Za-z0-9_\-+/=]{20,}/.test(t)
+      || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
+      || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
+      || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
+    return this.hcWordRun(t) >= 12;
   }
 
+  // The longest run of recovery-list words (FoxyBip39.wordlist), as the server counts it (`longestWordRun`).
+  hcWordRun(text) {
+    const list = (window.FoxyBip39 && window.FoxyBip39.wordlist) || [];
+    if (!list.length) return 0;
+    if (!this._hcWords) {
+      this._hcWords = new Set(list);
+      this._hcPre = new Set(list.map(w => w.slice(0, 4)));
+    }
+    const isWord = (w) => this._hcWords.has(w) || (w.length >= 4 && w.length <= 9 && this._hcPre.has(w.slice(0, 4)));
+    let best = 0, run = 0;
+    String(text).toLowerCase().split(/[^a-z]+/).filter(Boolean).forEach(w => {
+      run = isWord(w) ? run + 1 : 0;
+      if (run > best) best = run;
+    });
+    return best;
+  }
+
+  HC_REFUSED = "That looks like recovery words, a key or money. I didn't show it or send it anywhere. Never share your words, "
+    + 'keys or tokens with anyone, here included.';
+  HC_ANSWER_MAX = 8192;
+
+  /* One question, numbered (`_hcGen`): a newer question, closing the chat, Foxy put away or the time running out stops
+   * this one's puzzle and its post, and whatever comes back for it after that is dropped. */
   hcAsk(question, from) {
     const hc = this.hcNow();
     const shown = String(question || '').trim().slice(0, 600);
     if (!shown || hc.busy) return;
     this.hcSet({ draft: '' });
-    this.hcAdd({ who: 'you', text: shown });
+    // checked before it is drawn: a refused question is shown as a placeholder, never as itself
     if (this.hcRefuse(shown)) {
-      this.hcAdd({ who: 'foxy', text: "That looks like money or a key. Never share it, not even with me. I didn't send it anywhere." });
+      this.hcAdd({ who: 'you', text: '(hidden: it looked like a secret)' });
+      this.hcAdd({ who: 'foxy', text: this.HC_REFUSED });
       return;
     }
+    this.hcAdd({ who: 'you', text: shown });
     // every email address, but ours, leaves as [email] (the website's rule)
     const sent = shown.replace(/[^\s@<>()"']+@[^\s@<>()"']+\.[a-z]{2,}/gi, m => m.toLowerCase() === 'hello@getfoxy.io' ? m : '[email]');
-    this.hcSet({ busy: true, status: 'Thinking…' });
-    this.hcSend(sent, from).then((data) => {
+    this._hcGen = (this._hcGen || 0) + 1;
+    const gen = this._hcGen;
+    const job = { alive: () => this._hcGen === gen, posted: false };
+    this.hcSet({ busy: true, status: 'Thinking\u2026' });
+    let timer = null;
+    let mine = false;
+    const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), this.HC_TIMEOUT_MS); });
+    Promise.race([this.hcSend(sent, from, job), timeout]).then((data) => {
+      if (!job.alive()) return;
+      mine = true;
       if (data && data.answer) {
         if (typeof data.freeLeft === 'number') this.hcSet({ freeLeft: data.freeLeft });
-        this.hcAdd({ who: 'foxy', text: String(data.answer), next: Array.isArray(data.next) ? data.next.slice(0, 3) : [] });
+        const next = Array.isArray(data.next) ? data.next.filter(q => typeof q === 'string' && q.trim()).slice(0, 3).map(q => q.slice(0, 200)) : [];
+        this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next });
       } else {
-        this.hcAdd({ who: 'foxy', text: String((data && data.error) || 'The chat could not answer just now. Try again in a minute.') });
+        this.hcAdd({ who: 'foxy', text: String((data && typeof data.error === 'string' && data.error) || 'The chat could not answer just now. Try again in a minute.').slice(0, 600) });
       }
-    }, () => {
+    }, (e) => {
+      if (!job.alive() && !(e && e.message === 'timeout')) return;
+      mine = true;
+      const posted = job.posted;
+      // the time is up: nothing more goes out for this question
+      this._hcGen += 1;
+      /* Asked and not answered in time: the question did go, so the words are not "not reached". Otherwise it never left
+       * the phone, and a first question has its stored answer. */
+      const timedOut = !!(e && e.message === 'timeout');
+      if (posted && timedOut) {
+        this.hcAdd({ who: 'foxy', text: 'No answer came back in time. Try again in a minute.' });
+        return;
+      }
+      // sent and failed (a 5xx, no connection): the chat did not answer; never sent: it was not reached
+      const why = posted ? 'STORED ANSWER \u00b7 THE CHAT DID NOT ANSWER' : 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED';
       const stored = this.HC_STORED[shown];
       this.hcAdd(stored
-        ? { who: 'foxy', text: stored, standIn: true }
-        : { who: 'foxy', text: "I can't reach the chat right now. Try again once Foxy is connected.", standIn: true });
-    }).then(() => this.hcSet({ busy: false, status: '' }));
+        ? { who: 'foxy', text: stored, standIn: true, why }
+        : { who: 'foxy', text: posted ? 'The chat could not answer just now. Try again in a minute.'
+          : "I can't reach the chat right now. Try again once Foxy is connected.", standIn: !posted, why });
+    }).then(() => {
+      clearTimeout(timer);
+      if (mine) this.hcSet({ busy: false, status: '' });
+    });
   }
 
-  /* One question to the live chat. Resolves the server's JSON (an answer, or its own words for a refusal); rejects only
-   * when there was no answer at all, which is when the stored answers stand in. */
-  hcSend(question, from) {
+  HC_TIMEOUT_MS = 45000;
+
+  /* One question to the live chat. Resolves the server's JSON (an answer, or its own words for a refusal); rejects when
+   * there was no answer at all (no route, no bridge, a 5xx, the job stopped), which is when the stored answers stand in.
+   * The route is asked before anything and again just before the post: WORK OFFLINE chosen, or the route turned
+   * unprotected, while the puzzle was being solved, and nothing goes. */
+  hcSend(question, from, job) {
     const W = window.FoxyWallet;
+    const j = job || { alive: () => true, posted: false };
     if (!W || typeof W.nativeRequest !== 'function') return Promise.reject(new Error('no bridge'));
-    const p = W.privacy ? W.privacy() : null;
-    if (p && p.tor !== 'up' && !p.unprotected) return Promise.reject(new Error('no route'));
-    const circuit = this.hcNow().circuit;
+    const routeOpen = () => (typeof W.routeOpen === 'function' ? !!W.routeOpen() : !!(W.privacy && W.privacy().tor === 'up'));
+    const unprotected = () => !!(W.privacy && W.privacy().unprotected);
+    if (!routeOpen()) return Promise.reject(new Error('no route'));
+    const wasUnprotected = unprotected();
+    const circuit = this.hcCircuit();
     const body = { question };
     if (from) body.from = from;
-    const ask = (pow) => W.nativeRequest({
-      endpoint: this.HC_BASE + '/api/chat/ask', method: 'POST', headers: { 'Content-Type': 'application/json' },
-      requestBody: pow ? Object.assign({ pow }, body) : body, foxyCircuit: circuit, foxyText: true, foxyNoPace: true,
-    }).then(raw => JSON.parse(String(raw || '{}')), (e) => {
-      if (e && e.status === 428 && e.body && e.body.need === 'pow' && !pow) return this.hcPuzzle().then(ask);
-      if (e && typeof e.status === 'number' && e.status > 0) return Object.assign({ error: '' }, e.body || {});
-      throw e;
-    });
-    const go = this.hcNow().freeLeft === 0 ? this.hcPuzzle().then(ask) : ask(null);
-    // the bridge's own minute is too long to look at a still screen
-    return Promise.race([go, new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 45000))]);
+    const ask = (pow) => {
+      if (!j.alive()) return Promise.reject(new Error('stopped'));
+      if (!routeOpen() || unprotected() !== wasUnprotected) return Promise.reject(new Error('route changed'));
+      j.posted = true;
+      return W.nativeRequest({
+        endpoint: this.HC_BASE + '/api/chat/ask', method: 'POST', headers: { 'Content-Type': 'application/json' },
+        requestBody: pow ? Object.assign({ pow }, body) : body, foxyCircuit: circuit, foxyText: true, foxyNoPace: true,
+        // a 429 asked again from this exit: the puzzle is tied to it
+        foxyKeepCircuit: true,
+      }).then(raw => JSON.parse(String(raw || '{}').slice(0, 65536)), (e) => {
+        if (e && e.status === 428 && e.body && e.body.need === 'pow' && !pow) return this.hcPuzzle(circuit, j).then(ask);
+        // a server that failed is no answer: the stored answers stand in
+        if (e && typeof e.status === 'number' && e.status >= 500) throw e;
+        if (e && typeof e.status === 'number' && e.status > 0) return Object.assign({ error: '' }, e.body || {});
+        throw e;
+      });
+    };
+    return this.hcNow().freeLeft === 0 ? this.hcPuzzle(circuit, j).then(ask) : ask(null);
   }
 
-  hcPuzzle() {
+  hcPuzzle(circuit, job) {
     const W = window.FoxyWallet;
-    this.hcSet({ status: 'Working out a small puzzle so the chat stays free…' });
+    if (!job.alive()) return Promise.reject(new Error('stopped'));
+    this.hcSet({ status: 'Working out a small puzzle so the chat stays free\u2026' });
     return W.nativeRequest({ endpoint: this.HC_BASE + '/api/chat/challenge', method: 'GET',
-      foxyCircuit: this.hcNow().circuit, foxyText: true, foxyNoPace: true })
-      .then(raw => JSON.parse(String(raw || '{}')))
-      .then(job => this.hcSolve(String(job.challenge || ''), Number(job.difficulty) || 20)
-        .then(nonce => { this.hcSet({ status: 'Thinking…' }); return { challenge: job.challenge, nonce }; }));
+      foxyCircuit: circuit, foxyText: true, foxyNoPace: true, foxyKeepCircuit: true })
+      .then(raw => JSON.parse(String(raw || '{}').slice(0, 4096)))
+      .then(c => this.hcSolve(String(c.challenge || ''), Number(c.difficulty) || 20, job.alive)
+        .then(nonce => { if (job.alive()) this.hcSet({ status: 'Thinking\u2026' }); return { challenge: c.challenge, nonce }; }));
   }
 
   /* The website's puzzle (FoxyChat public/pow.js): a decimal nonce such that SHA-256 of the challenge's hex followed by
    * the nonce starts with `difficulty` zero bits. One 64-byte block a try; 20,000 tries a slice, then the screen. */
-  hcSolve(challenge, difficulty) {
+  hcSolve(challenge, difficulty, alive) {
+    const live = typeof alive === 'function' ? alive : () => true;
     const K = [
       0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01,
       0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc,
@@ -46286,17 +46386,21 @@ class Component extends DCLogic {
       return z;
     };
     return new Promise((ok, no) => {
-      if (!/^[0-9a-f]{16,40}$/.test(challenge) || !(difficulty > 0 && difficulty < 33)) { no(new Error('puzzle')); return; }
+      // at most 24 bits (about 17 million tries): more is a server asking a phone for minutes of work, refused
+      if (!/^[0-9a-f]{16,40}$/.test(challenge) || !(difficulty > 0 && difficulty <= this.HC_MAX_BITS)) { no(new Error('puzzle')); return; }
       let nonce = 0;
       const slice = () => {
+        if (!live()) { no(new Error('stopped')); return; }
         const end = nonce + 20000;
         for (; nonce < end; nonce++) if (first(challenge + nonce) >= difficulty) { ok(String(nonce)); return; }
-        if (nonce > 2e8) { no(new Error('puzzle')); return; }
+        if (nonce > 2 ** (this.HC_MAX_BITS + 4)) { no(new Error('puzzle')); return; }
         setTimeout(slice, 0);
       };
       slice();
     });
   }
+
+  HC_MAX_BITS = 24;
 
   /* The sheet's bindings, and the ? on the money card's tap. `v` is renderVals' own (the home's `torBanner`, `shieldVals`). */
   helpChatVals(v) {
@@ -46319,6 +46423,7 @@ class Component extends DCLogic {
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,
+        standInText: l.why || 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED',
         next: (i === last && !hc.busy && l.next) ? l.next.map(q => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
       })),
       hcStatus: hc.status,
@@ -46336,22 +46441,27 @@ class Component extends DCLogic {
    *
    *   secure, tunnel (Orbot, a VPN)             the day's change, as before; its tap opens the range, as before
    *   securing, mint (a mint switched to)       CONNECTING
-   *   mintDown (a mint not answering)           CONNECTING: Foxy keeps asking it
+   *   mintDown (a mint not answering)           MINT NOT ANSWERING, the app's own words for it (11-mint-risk.js)
    *   offline, cannot                           OFFLINE, in the banner's amber ink
    *   exposed                                   IP ADDRESS EXPOSED, the banner's own words, in the app's red
    *
-   * A state's tap is the shield's old tap (`torBanner`): the connection card, or offline the way back (RETRY). */
+   * Money pending with the mint is never hidden by it: the state and the held amount share the pill
+   * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
+   * card, or offline the way back (RETRY). */
   routePillVals(v) {
     const st = this.shieldVals().shieldState;
-    const word = (st === 'securing' || st === 'mint' || st === 'mintDown') ? 'CONNECTING'
+    const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
+      : st === 'mintDown' ? 'MINT NOT ANSWERING'
       : (st === 'offline' || st === 'cannot') ? 'OFFLINE'
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
     if (!word) return { routeState: st, deltaTap: v.toggleRange };
+    const held = this.heldPill ? String(this.heldPill() || '') : '';
     return {
       routeState: st,
       deltaShown: true,
-      deltaText: word,
-      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'CONNECTING' ? 'rgba(var(--ink-rgb),.62)' : 'var(--bad)',
+      deltaText: held ? word + ' \u00b7 ' + held.replace(/ with the mint$/i, '').toUpperCase() : word,
+      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
+        : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
       deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
   }

@@ -68,5 +68,40 @@ const row = comp.contactRows().find(r => r.name === 'Ben');
 row.starTap({ stopPropagation: () => { opened = false; } });
 ok(comp.state.contacts.find(c => c.name === 'Ben').star === true && !opened, '3 the star’s tap stars it and opens nothing');
 
+// 4: the review's (2026-11-24): the fifty kept without a star lost, a save that failed, case, search order
+{
+  const many = [{ handle: 'old@example.test', name: 'Old', at: 0, star: true }];
+  const c4 = loadReal({ storage: { 'foxy.contacts': JSON.stringify(many) } });
+  for (let i = 0; i < 60; i++) c4.W.remember('n' + i + '@example.test', 'N' + i);
+  const bk = c4.W.book();
+  ok(bk.length === 50 && bk.some(c => c.handle === 'old@example.test' && c.star === true),
+    '4 remember(): the book stays at fifty, and the oldest starred contact is kept', bk.length + ' / ' + bk.some(c => c.star));
+  c4.W.starContact('OLD@EXAMPLE.TEST', false);
+  ok(!c4.W.book().some(c => c.star), '4 starContact matches a handle whatever its case');
+  c4.W.starContact('Old@Example.Test', true);
+  const real = c4.window.Storage.prototype.setItem;
+  c4.window.Storage.prototype.setItem = function () { throw new Error('QuotaExceededError'); };
+  let threw = false;
+  try { c4.W.starContact('n1@example.test', true); } catch (e) { threw = true; }
+  c4.window.Storage.prototype.setItem = real;
+  ok(threw && !c4.W.book().some(c => c.handle === 'n1@example.test' && c.star), '4 a star that could not be saved throws, so the screen says so');
+}
+{
+  global.window = { FoxyWallet: { starContact: () => {} } };
+  const cs = new C();
+  cs.legacyName = (n) => n;
+  cs.ctPayOne = () => {};
+  cs.state = { contacts: [{ handle: 'zed@x.test', name: 'Zed Ann', star: true }, { handle: 'ann@x.test', name: 'Ann' },
+    { handle: 'bo@x.test', name: 'Annabel' }, { handle: 'cy@x.test', name: 'Annie Cy', star: true }], ctQuery: 'ann' };
+  let n = 0;
+  const real = cs.contactRows.bind(cs);
+  cs.contactRows = () => { n += 1; return real(); };
+  const vv = cs.renderContacts({ s: Object.assign({ walletLive: true }, cs.state), sc: 'contacts' });
+  ok(vv.ctResults.map(r => r.name).join() === 'Annie Cy,Zed Ann,Ann,Annabel', '4 search: favourites first, then the rest, each by name',
+    vv.ctResults.map(r => r.name).join());
+  ok(vv.ctResults[0].starFill === 'var(--acc)' && vv.ctResults[2].starFill === 'none', '4 search rows show the star');
+  ok(n === 1, '4 contactRows() is read once a render', String(n));
+}
+
 console.log(failed ? failed + ' FAILED' : 'all passed');
 process.exit(failed ? 1 : 0);

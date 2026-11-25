@@ -590,8 +590,12 @@
           busyOnce = true;
           var busyPause = Number(FoxyWallet._busyPauseMs) >= 0 && FoxyWallet._busyPauseMs !== undefined && FoxyWallet._busyPauseMs !== null
             ? Number(FoxyWallet._busyPauseMs) : 300 + Math.floor(Math.random() * 201);
-          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on another circuit in ' + busyPause + ' ms');
-          return new Promise(function (go) { setTimeout(go, busyPause); }).then(function () { return ask(''); }).then(answered);
+          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on '
+            + (o.foxyKeepCircuit && o.foxyCircuit ? 'the same circuit' : 'another circuit') + ' in ' + busyPause + ' ms');
+          /* `foxyKeepCircuit` (the help chat): asked again from the same exit, which its puzzle is tied to. */
+          return new Promise(function (go) { setTimeout(go, busyPause); }).then(function () {
+            return ask(o.foxyKeepCircuit && o.foxyCircuit ? String(o.foxyCircuit) : '');
+          }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
         var parsed = null, unread = false;

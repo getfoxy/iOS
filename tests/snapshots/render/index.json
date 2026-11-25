@@ -1351,8 +1351,8 @@
  },
  "contacts, searching, a match": {
   "file": "114-contacts-searching-a-match.html",
-  "markup": "06a2ef3ee1b23a95fbe7841c53f1d0eeb9285f37cb390f58e587039ea65f6683",
-  "vals": "cf38ae644a9acbdc1467951d480024424b1362ccc0cf885423d04109eec7f930"
+  "markup": "f8e488183404bab931daff98e67628d2d201204fa721e89d6efeb9f0a56daf36",
+  "vals": "afd8f5f58860e0e7782b660af3539224f42ede176928a9ebabaa050abbbeaccd"
  },
  "contacts, searching, a handle nobody saved": {
   "file": "115-contacts-searching-a-handle-nobody-saved.html",
@@ -1846,8 +1846,8 @@
  },
  "two balances: home, a swap still going through": {
   "file": "416-two-balances-home-a-swap-still-going-through.html",
-  "markup": "60e7632ffc9278f4b6592643ecc23095f2b5a13ff714ad078a07294542a9fdeb",
-  "vals": "5834da4ef0bb4d8886a830e705e4e0e4b7f40fd7f37d8ede679cb6e2f199f70d"
+  "markup": "d3f8750114e4be2fcdd0444030325fe2e49ae754ed16d4df2308a796aa12b2bc",
+  "vals": "12078fac745dee9bec2703d98c116a07055f996e20ce3dd47670da6bc06b53ca"
  },
  "two balances: SWAP confirm, bitcoin into dollars": {
   "file": "417-two-balances-swap-confirm-bitcoin-into-dollars.html",
@@ -3127,7 +3127,7 @@
  "contacts, an Ecash ID among them": {
   "file": "765-contacts-an-ecash-id-among-them.html",
   "markup": "f0debccfb0bf082d39df6cdec381fa3113642a3ed0b4b01ffda0cf3f9f9d73bf",
-  "vals": "89946170d944cd5829b63952d6556abeb61e4b4ea3594378f7247095627db82d"
+  "vals": "fdc290af67e7d6166d6ff78b623cef6e1ef80f1f9690f3060302d655500888a8"
  },
  "contacts, empty": {
   "file": "680-contacts-empty.html",

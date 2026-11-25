@@ -164,6 +164,18 @@ final class RouteTests: XCTestCase {
         }
     }
 
+    /// ASK FOXY's host is approved by its exact name only: a name under it (a future subdomain, a dangling record) is
+    /// asked about like any other host (outside review 2026-11-24, item 2).
+    func testFoxysOwnSiteIsApprovedByItsExactNameOnly() {
+        XCTAssertTrue(HostApprovals.isOwnSite("getfoxy.io"))
+        XCTAssertTrue(HostApprovals.isOwnSite("GetFoxy.IO"))
+        for no in ["evil.getfoxy.io", "x.y.getfoxy.io", "getfoxy.io.evil.com", "notgetfoxy.io", ""] {
+            XCTAssertFalse(HostApprovals.isOwnSite(no), no)
+        }
+        XCTAssertFalse(HostApprovals.approves("evil.getfoxy.io", approved: HostApprovals.builtIn.union(HostApprovals.explorers), carried: []))
+        XCTAssertFalse(HostApprovals.isApproved("evil.getfoxy.io"))
+    }
+
     func testTheDefaultMintsAreApproved() {
         for host in HostApprovals.builtIn {
             XCTAssertTrue(HostApprovals.approves(host, approved: HostApprovals.builtIn, carried: []), host)
