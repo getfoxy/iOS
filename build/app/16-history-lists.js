@@ -42,7 +42,12 @@
   contactStar(c) {
     const on = !c.star;
     const W = window.FoxyWallet;
-    if (W && W.starContact) { try { W.starContact(c.handle, on); } catch (e) { this.toast('That contact could not be changed.', true); return; } }
+    if (W && W.starContact) {
+      try { W.starContact(c.handle, on); } catch (e) {
+        this.toast(e && e.code === 'favorites-full' ? 'Up to 50 favorites' : 'That contact could not be changed.', true);
+        return;
+      }
+    }
     this.setState(p => ({ contacts: (p.contacts || []).map(x => x.handle === c.handle
       ? Object.assign({}, x, { star: on }) : x) }));
   }

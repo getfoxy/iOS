@@ -462,8 +462,8 @@
    * asks for a backup of the words over home, is named by its flag. */
   cardTapOver() {
     if (this.state.bkAskOpen) return 'the backup question';
-    // the help chat, drawn by the template over home (26x-help-chat.js)
-    if (this.state.hc && this.state.hc.open) return 'the help chat';
+    // the help chat, drawn by the template over home (26x-help-chat.js): only while home is the screen it covers
+    if (this.state.screen === 'home' && this.state.hc && this.state.hc.open) return 'the help chat';
     const lockPad = this._pinLocked ? this._pinEl : null;
     const kids = document.body ? Array.prototype.slice.call(document.body.children) : [];
     for (let i = 0; i < kids.length; i++) {

@@ -76,7 +76,8 @@ User-Agent and no cookies.
   your Face ID or PIN, where one is set.
 - **Foxy's help chat (getfoxy.io).** When you ask a question in ASK FOXY (the ?
   on the home screen, or the last row of the menu), Foxy sends that question, and
-  nothing else, to getfoxy.io over Tor: no balance, no history, no contact, no ID
+  nothing else, to getfoxy.io over Tor (or over the open connection if you
+  chose CONTINUE UNPROTECTED, below): no balance, no history, no contact, no ID
   and no earlier question. An email address in it is sent as [email]. A question
   that looks like recovery words, a key, an LNURL, an invoice or ecash is not sent
   at all. Each question goes on a Tor circuit of its own. Nothing is sent while you
@@ -100,9 +101,9 @@ Three exceptions leave Foxy's Tor:
 - If Tor cannot connect, Foxy offers CONTINUE UNPROTECTED. It takes effect
   only after you confirm it in an iOS alert, and it lasts until Tor connects or
   the app is closed. During that time a row across the app reads IP ADDRESS
-  EXPOSED, and mints, price sources, Lightning address servers and the block
-  explorers' ordinary addresses are reached over HTTPS from your own IP
-  address. Onion addresses and Nostr relays are reached over Tor only.
+  EXPOSED, and mints, price sources, Lightning address servers, the block
+  explorers' ordinary addresses and ASK FOXY's questions to getfoxy.io are
+  reached over HTTPS from your own IP address. Onion addresses and Nostr relays are reached over Tor only.
 - If you run Orbot, Foxy asks Orbot for its bypass, and Foxy's Tor reaches its
   relays through Orbot's local port. Everything Foxy sends still goes only
   through Foxy's own Tor. Orbot hands Foxy an access key through the

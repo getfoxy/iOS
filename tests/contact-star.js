@@ -74,8 +74,8 @@ ok(comp.state.contacts.find(c => c.name === 'Ben').star === true && !opened, '3 
   const c4 = loadReal({ storage: { 'foxy.contacts': JSON.stringify(many) } });
   for (let i = 0; i < 60; i++) c4.W.remember('n' + i + '@example.test', 'N' + i);
   const bk = c4.W.book();
-  ok(bk.length === 50 && bk.some(c => c.handle === 'old@example.test' && c.star === true),
-    '4 remember(): the book stays at fifty, and the oldest starred contact is kept', bk.length + ' / ' + bk.some(c => c.star));
+  ok(bk.length === 51 && bk.filter(c => !c.star).length === 50 && bk.some(c => c.handle === 'old@example.test' && c.star === true),
+    '4 remember(): fifty contacts with no star, and the oldest starred contact kept on top of them', bk.length + ' / ' + bk.some(c => c.star));
   c4.W.starContact('OLD@EXAMPLE.TEST', false);
   ok(!c4.W.book().some(c => c.star), '4 starContact matches a handle whatever its case');
   c4.W.starContact('Old@Example.Test', true);
@@ -85,6 +85,32 @@ ok(comp.state.contacts.find(c => c.name === 'Ben').star === true && !opened, '3 
   try { c4.W.starContact('n1@example.test', true); } catch (e) { threw = true; }
   c4.window.Storage.prototype.setItem = real;
   ok(threw && !c4.W.book().some(c => c.handle === 'n1@example.test' && c.star), '4 a star that could not be saved throws, so the screen says so');
+}
+// 5: round 2 (2026-11-24): fifty starred and a new contact is still kept; a 51st star is refused
+{
+  const fifty = [];
+  for (let i = 0; i < 50; i++) fifty.push({ handle: 's' + i + '@example.test', name: 'S' + i, at: i, star: true });
+  const c5 = loadReal({ storage: { 'foxy.contacts': JSON.stringify(fifty) } });
+  c5.W.remember('newperson@example.test', 'New');
+  const b5 = c5.W.book();
+  ok(b5.length === 51 && b5[0].handle === 'newperson@example.test' && b5.filter(c => c.star).length === 50,
+    '5 all fifty starred: a new contact is kept, and every star with it', b5.length + ' / ' + (b5[0] && b5[0].handle));
+  let code = '';
+  try { c5.W.starContact('newperson@example.test', true); } catch (e) { code = e.code; }
+  ok(code === 'favorites-full' && !c5.W.book().find(c => c.handle === 'newperson@example.test').star,
+    '5 a 51st star is refused, and no star is set', code);
+  c5.W.starContact('s3@example.test', true);
+  ok(c5.W.book().filter(c => c.star).length === 50, '5 starring one already starred is not refused');
+  // the screen says it in the app's toast
+  global.window = { FoxyWallet: c5.W };
+  const ct = new C();
+  ct.legacyName = (n) => n;
+  const said = [];
+  ct.toast = (m, amber) => said.push(m + (amber ? ' (amber)' : ''));
+  ct.state = { contacts: c5.W.book() };
+  ct.setState = (f) => { ct.state = Object.assign({}, ct.state, typeof f === 'function' ? f(ct.state) : f); };
+  ct.contactStar(ct.state.contacts[0]);
+  ok(said[0] === 'Up to 50 favorites (amber)' && !ct.state.contacts[0].star, '5 the screen says Up to 50 favorites and draws no star', said.join());
 }
 {
   global.window = { FoxyWallet: { starContact: () => {} } };

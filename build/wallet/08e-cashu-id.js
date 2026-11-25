@@ -771,15 +771,17 @@
     return t.replace(/\ba (?:Cashu|Foxy) ID\b/g, 'an Ecash ID').replace(/^(?:Cashu|Foxy) ID$/, 'Ecash ID');
   }
 
-  /* The contact book's fifty, kept by dropping the oldest contact with no star first: a star is a contact picked on
-   * purpose, and a run of new addresses must not push it out. Only a book of fifty starred contacts loses a starred one.
-   * Shared by `cidKeep` and `remember` (20-helpers.js). */
+  /* The contact book's fifty: fifty contacts with no star, the oldest of them dropped first, and the starred ones on top
+   * of those, never dropped (a star is a contact picked on purpose; `starContact` allows fifty). The row at the front,
+   * the one just written, is never the one dropped. Shared by `cidKeep` and `remember` (20-helpers.js). */
   function capContacts(list) {
     var out = (list || []).slice();
-    while (out.length > 50) {
+    var plain = function () { return out.filter(function (c) { return !(c && c.star === true); }).length; };
+    while (plain() > 50) {
       var at = -1;
-      for (var i = out.length - 1; i >= 0; i--) { if (!(out[i] && out[i].star === true)) { at = i; break; } }
-      out.splice(at >= 0 ? at : out.length - 1, 1);
+      for (var i = out.length - 1; i >= 1; i--) { if (!(out[i] && out[i].star === true)) { at = i; break; } }
+      if (at < 0) break;
+      out.splice(at, 1);
     }
     return out;
   }

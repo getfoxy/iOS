@@ -3401,7 +3401,15 @@
      * when the book could not be written. */
     starContact: function (handle, on) {
       var h = String(handle || '').toLowerCase();
-      var list = FoxyWallet.book().map(function (c) {
+      var book = FoxyWallet.book();
+      /* Fifty favourites at most: they are kept over the book's fifty (`capContacts`), so a limit of their own. */
+      var already = book.some(function (c) { return c && c.star === true && String(c.handle).toLowerCase() === h; });
+      if (on && !already && book.filter(function (c) { return c && c.star === true; }).length >= 50) {
+        var full = new Error('Up to 50 favorites');
+        /** @type {any} */ (full).code = 'favorites-full';
+        throw full;
+      }
+      var list = book.map(function (c) {
         if (!c || String(c.handle).toLowerCase() !== h) return c;
         var n = Object.assign({}, c);
         if (on) n.star = true; else delete n.star;

@@ -13,7 +13,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   5  the network: a 5xx is no answer (the stored answer); the answer is cut at 8 KB and `next` keeps short strings only;
  *      the post asks the wallet to keep its circuit on a 429; each question has a circuit of its own, shared with its puzzle
  *   6  the overlay: the card's tap and the CURRENCIES question know the chat is open
- *   7  the wallet: `foxyKeepCircuit` asks a 429 again on the same circuit; without it, on a new one
+ *   7  the wallet: `foxyKeepCircuit` never asks a 429 again; without it, once more on a new circuit
+ *   8  round 2: a 429 then the chat closed, or WORK OFFLINE chosen, sends no second post; the chat's own one retry stays on
+ *      its circuit; a stopped question's time-out says nothing about the next; a phrase split 6 + 6 over two questions,
+ *      or broken by one word, is refused; ordinary questions, one after another, are not
  *
  * The chat's own functions on a stand-in component; the real wallet (tests/harness.js `loadReal`) for 7. */
 process.env.TZ = 'UTC';
@@ -177,7 +180,7 @@ const lines = (c) => c.hcNow().lines;
   ok(JSON.stringify(Object.keys(posts[0].requestBody)) === '["question"]', '5 only the question is sent', JSON.stringify(posts[0].requestBody));
 
   // ---- 6 ----
-  ok(/if \(this\.state\.hc && this\.state\.hc\.open\) return 'the help chat';/.test(src[1]), '6 cardTapOver names the open chat');
+  ok(/if \(this\.state\.screen === 'home' && this\.state\.hc && this\.state\.hc\.open\) return 'the help chat';/.test(src[1]), '6 cardTapOver names the open chat, while home is the screen');
   ok(/\|\| !!\(this\.state\.hc && this\.state\.hc\.open\)/.test(src[2].slice(src[2].indexOf('offerHoldChoice('))), '6 offerHoldChoice waits while the chat is open');
 
   // ---- 7 ----
@@ -193,10 +196,82 @@ const lines = (c) => c.hcNow().lines;
   ctx.W._busyPauseMs = 0;
   await ctx.W.nativeRequest({ endpoint: 'https://getfoxy.io/api/chat/ask', method: 'POST', requestBody: { question: 'q' },
     foxyCircuit: 'aa'.repeat(16), foxyText: true, foxyNoPace: true, foxyKeepCircuit: true }).catch(() => {});
-  ok(circuits.length === 2 && circuits[1] === 'aa'.repeat(16), '7 foxyKeepCircuit: a 429 is asked again on the same circuit', JSON.stringify(circuits));
+  ok(circuits.length === 1, '7 foxyKeepCircuit: the wallet never asks a 429 again (the chat decides)', JSON.stringify(circuits));
   circuits.length = 0; n = 0;
   await ctx.W.nativeRequest({ endpoint: 'https://mempool.space/api/x', method: 'GET', foxyCircuit: 'bb'.repeat(16), foxyText: true, foxyNoPace: true }).catch(() => {});
   ok(circuits.length === 2 && circuits[1] === '', '7 without it, on a new circuit as before', JSON.stringify(circuits));
+
+  // ---- 8 ----
+  {
+    const sent8 = [];
+    const busy = (o) => { sent8.push(o); return Promise.reject(Object.assign(new Error('429'), { status: 429, body: { error: 'Wait a moment.' } })); };
+    routeState.open = true;
+    window.FoxyWallet = stubWallet({ nativeRequest: busy });
+    const a = chat();
+    a.HC_BUSY_PAUSE_MS = 40;
+    a.hcAsk('What is a mint?');
+    await wait(5);
+    a.hcClose();
+    await wait(120);
+    ok(sent8.length === 1, '8 a 429, then the chat closed: no second post', String(sent8.length));
+    sent8.length = 0;
+    const b = chat();
+    b.HC_BUSY_PAUSE_MS = 40;
+    b.hcAsk('What is a mint?');
+    await wait(5);
+    routeState.open = false;
+    await wait(120);
+    routeState.open = true;
+    ok(sent8.length === 1, '8 a 429, then WORK OFFLINE: no second post', String(sent8.length));
+    sent8.length = 0;
+    const c = chat();
+    c.HC_BUSY_PAUSE_MS = 10;
+    c.hcAsk('What is a mint?');
+    await wait(120);
+    ok(sent8.length === 2 && sent8[0].foxyCircuit === sent8[1].foxyCircuit && /Wait a moment/.test(lines(c)[1].text),
+      '8 otherwise the chat asks once more, on the same circuit, and then says the server\u2019s words', JSON.stringify(lines(c)[1]));
+    // a stopped question's time-out
+    let slow = null;
+    window.FoxyWallet = stubWallet({ nativeRequest: (o) => {
+      if (o.requestBody.question === 'Q1') return new Promise((res) => { slow = res; });
+      return new Promise((res) => setTimeout(() => res(JSON.stringify({ answer: 'A2' })), 15));
+    } });
+    const d = chat();
+    d.HC_TIMEOUT_MS = 50;
+    d.hcAsk('Q1');
+    await wait(10);
+    d.hcClose();
+    d.hcOpen();
+    // Q2 with the usual clock, asked inside Q1's 50 ms
+    d.HC_TIMEOUT_MS = 45000;
+    d.hcAsk('Q2');
+    await wait(150);
+    if (slow) slow(JSON.stringify({ answer: 'A1 late' }));
+    await wait(20);
+    const texts = lines(d).map((l) => l.text);
+    ok(JSON.stringify(texts) === JSON.stringify(['Q1', 'Q2', 'A2']) || (texts[2] === 'A2' && texts.length === 3),
+      '8 Q1 slow, closed and reopened: Q2 is answered as normal, and Q1 says nothing', JSON.stringify(texts));
+    // the split phrase and the broken phrase
+    window.FoxyWallet = stubWallet();
+    const ws = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
+    const e = chat();
+    e.hcAsk(ws.slice(0, 6).join(' '));
+    await wait(20);
+    const before = posts.length;
+    e.hcAsk(ws.slice(6).join(' '));
+    await wait(20);
+    ok(posts.length === before && /hidden/.test(lines(e)[lines(e).length - 2].text), '8 a phrase split 6 + 6 over two questions: the second is refused', JSON.stringify(lines(e).slice(-2)));
+    ok(c1.hcRefuse(ws.slice(0, 6).join(' ') + ' and ' + ws.slice(6).join(' ')) === true, '8 a phrase broken by one word is refused');
+    ok(c1.hcRefuse(ws.slice(0, 6).join(' ') + ' and so ' + ws.slice(6).join(' ')) === false, '8 but two words break it, as the server reads it');
+    const f = chat();
+    const ordinary = ['How do I back up my wallet?', 'What happens if I lose my phone?', 'Can I pay a shop with a card?',
+      'Why is Tor on and what do I lose if I turn it off?', 'How much should I keep in Foxy?', 'Is there a fee to send money to a friend?',
+      'Where should I store recovery words? Paper, steel, password manager, phone notes, cloud drive?'];
+    const n0 = posts.length;
+    for (const q of ordinary) { f.hcAsk(q); await wait(15); }
+    ok(posts.length - n0 === ordinary.length && !lines(f).some((l) => /hidden/.test(l.text)),
+      '8 ordinary questions, one after another, are all sent', (posts.length - n0) + ' of ' + ordinary.length);
+  }
 
   console.log(failed ? failed + ' FAILED' : 'all passed');
   process.exit(failed ? 1 : 0);

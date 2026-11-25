@@ -586,16 +586,15 @@
          * to calm down, only so the two are not one burst at it. Once, as
          * before; a second 429 is the answer (`_busyPauseMs` for a suite). */
         if (code === 429) noteMintBusy(String(o.endpoint || ''));
-        if (code === 429 && !busyOnce) {
+        /* `foxyKeepCircuit` (the help chat): never asked again here. Its 429 is the answer, and the chat decides whether
+         * to ask once more, on the same circuit, only while the question is still wanted and the route still open
+         * (26x-help-chat.js `hcSend`): a retry here could not see either. */
+        if (code === 429 && !busyOnce && !o.foxyKeepCircuit) {
           busyOnce = true;
           var busyPause = Number(FoxyWallet._busyPauseMs) >= 0 && FoxyWallet._busyPauseMs !== undefined && FoxyWallet._busyPauseMs !== null
             ? Number(FoxyWallet._busyPauseMs) : 300 + Math.floor(Math.random() * 201);
-          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on '
-            + (o.foxyKeepCircuit && o.foxyCircuit ? 'the same circuit' : 'another circuit') + ' in ' + busyPause + ' ms');
-          /* `foxyKeepCircuit` (the help chat): asked again from the same exit, which its puzzle is tied to. */
-          return new Promise(function (go) { setTimeout(go, busyPause); }).then(function () {
-            return ask(o.foxyKeepCircuit && o.foxyCircuit ? String(o.foxyCircuit) : '');
-          }).then(answered);
+          console.log('[foxy] ' + hostOf(String(o.endpoint || '')).split('/')[0] + ' is turning requests away (429); asking once more on another circuit in ' + busyPause + ' ms');
+          return new Promise(function (go) { setTimeout(go, busyPause); }).then(function () { return ask(''); }).then(answered);
         }
         /* Parsed the same way, or large amounts lose precision silently. */
         var parsed = null, unread = false;
