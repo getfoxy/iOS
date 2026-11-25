@@ -46220,7 +46220,8 @@ class Component extends DCLogic {
 
   // The longest run of recovery-list words (FoxyBip39.wordlist), as the server counts it (`longestWordRun`).
   hcWordRun(text) {
-    const list = (window.FoxyBip39 && window.FoxyBip39.wordlist) || [];
+    const B39 = /** @type {any} */ (window).FoxyBip39;
+    const list = (B39 && B39.wordlist) || [];
     if (!list.length) return 0;
     if (!this._hcWords) {
       this._hcWords = new Set(list);
