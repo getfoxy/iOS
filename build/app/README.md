@@ -62,5 +62,5 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26v-card-tap-log.js` | 75 | `fcTapLogBegin`, `fcTapLogEvent`, `fcTapLogStep`, `fcTapLogProgress`, `fcTapLogEnd` |
 | `26v-legal.js` | 14 | `legalShow` |
 | `26w-card-dropoff.js` | 132 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |
-| `26x-help-chat.js` | 331 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordRun`, `hcAsk`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `routePillVals` |
+| `26x-help-chat.js` | 334 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordRun`, `hcAsk`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `routePillVals` |
 | `27-render-mints-restore-backup.js` | 356 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

@@ -31,7 +31,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 60000).unref();
 
 const real = loadReal();
-global.window = { FoxyBip39: real.window.FoxyBip39, crypto: globalThis.crypto };
+global.window = { crypto: globalThis.crypto };
 const src = ['26x-help-chat.js', '26f-flashcard.js', '10-pin.js'].map((f) => fs.readFileSync(path.join(ROOT, 'build', 'app', f), 'utf8'));
 const C = new Function('return class C {' + src[0] + '}')();
 
@@ -47,6 +47,9 @@ const lines = (c) => c.hcNow().lines;
 (async () => {
   // ---- 1 ----
   const c1 = chat();
+  const txt = fs.readFileSync(path.join(ROOT, 'Foxy', 'Keychain', 'bip39-english.txt'), 'utf8').split(/\s+/).filter(Boolean);
+  ok(c1.HC_WORDS.split(' ').join() === txt.join() && txt.length === 2048, '1 the chat\u2019s list is the phone\u2019s 2,048 recovery words');
+  ok(!/FoxyBip39/.test(src[0]), '1 and the chat reads no FoxyBip39 (the page has none)');
   const words = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
   const yes = {
     'twelve words': 'is this right: ' + words,
