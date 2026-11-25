@@ -100,6 +100,39 @@ final class PagePasteGuardTests: XCTestCase {
         }
     }
 
+    /// R2-3: a drop, the input a paste or drop makes, and a clipboard holding only rich text are checked as a paste is.
+    func testADropTheInputItMakesAndRichTextAreCheckedToo() throws {
+        let (view, _) = page(wordlist: try list())
+        let phrase = "legal winner thank year wave sausage worth useful legal winner thank yellow"
+        let html = "<ol>" + phrase.split(separator: " ").map { "<li><b>\($0)</b></li>" }.joined() + "</ol>"
+        let r = js(view, """
+            var heard = [];
+            ['paste', 'drop', 'beforeinput'].forEach(function (t) { document.addEventListener(t, function () { heard.push(t); }); });
+            function send(e) { return document.getElementById('f').dispatchEvent(e); }
+            function dt(type, value) { var d = new DataTransfer(); d.setData(type, value); return d; }
+            var out = {};
+            out.drop = send(new DragEvent('drop', { dataTransfer: dt('text/plain', phrase), bubbles: true, cancelable: true }));
+            // (a page cannot build an InputEvent carrying a DataTransfer: WebKit leaves it out, so the input a paste makes is
+            // checked here by its data, as a drop's is; WebKit's own carries the transfer, which `stop` reads the same way)
+            out.input = send(new InputEvent('beforeinput', { inputType: 'insertFromPaste', data: phrase, bubbles: true, cancelable: true }));
+            out.inputData = send(new InputEvent('beforeinput', { inputType: 'insertFromDrop', data: phrase, bubbles: true, cancelable: true }));
+            out.html = send(new ClipboardEvent('paste', { clipboardData: dt('text/html', html), bubbles: true, cancelable: true }));
+            out.stopped = heard.length;
+            out.fineDrop = send(new DragEvent('drop', { dataTransfer: dt('text/plain', 'alice@strike.me'), bubbles: true, cancelable: true }));
+            out.typed = send(new InputEvent('beforeinput', { inputType: 'insertText', data: phrase, bubbles: true, cancelable: true }));
+            out.heard = heard.join();
+            return out;
+            """, ["phrase": phrase, "html": html]) as? [String: Any] ?? [:]
+        XCTAssertEqual(r["drop"] as? Bool, false, "a dropped phrase")
+        XCTAssertEqual(r["input"] as? Bool, false, "the input a pasted phrase makes")
+        XCTAssertEqual(r["inputData"] as? Bool, false, "the input a dropped phrase makes, by its data")
+        XCTAssertEqual(r["html"] as? Bool, false, "a phrase on the clipboard as rich text only")
+        XCTAssertEqual(r["stopped"] as? Int, 0, "none of them heard by the page")
+        XCTAssertEqual(r["fineDrop"] as? Bool, true, "another drop goes through")
+        XCTAssertEqual(r["typed"] as? Bool, true, "typing is never stopped")
+        XCTAssertEqual(r["heard"] as? String, "drop,beforeinput")
+    }
+
     func testWithNoListEveryPasteIntoThePageIsStopped() {
         let (view, _) = page(wordlist: nil)
         let r = js(view, pasteAt, ["text": "alice@strike.me"]) as? [String: Any] ?? [:]

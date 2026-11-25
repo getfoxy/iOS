@@ -1707,8 +1707,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// Guarded (ClipboardAsk, review F6): only with Foxy in front and no native screen over the page, one read at a time, and
     /// quiet for two seconds after an empty one, so a script cannot put Allow Paste up again and again.
     ///
-    /// The read runs on the main queue, and on iOS 16 and later it returns only once the person has answered Allow Paste:
-    /// every other answer the bridge owes the page waits behind it meanwhile (DEVICE-TESTS §21f, a payment under the prompt).
+    /// Off the main queue (review F5): on iOS 16 and later the read returns only once the person has answered Allow Paste,
+    /// and on the main queue it held up every other answer the bridge owes the page (a payment's mint replies, Tor, a tap)
+    /// for as long as the alert was up. So, on main: the checks, `hasStrings`, and the flag that tells the app switcher the
+    /// prompt is Foxy's own (`pastePromptExpected`, for as long as the read is out, however long the person takes); on a
+    /// private serial queue: the read and the seed filter (UIPasteboard is not one of UIKit's main-actor classes, and
+    /// `SeedPasteboard.forPage` reads only the wordlist, a `static let`); back on main: the flag down, the quiet time, the answer.
+    /// A phone run checks it (DEVICE-TESTS §21f step 8): the prompt still comes up and the Main Thread Checker stays quiet.
     private func readClipboard(id: String) {
         guard UIPasteboard.general.hasStrings else {
             resolve(id: id, text: "", error: nil)
@@ -1716,23 +1721,33 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         }
         clipboardReading = true
         // iOS's "Allow Paste" takes focus from Foxy: that is not leaving it (WebHostController.resigningActive)
-        Self.pastePromptUntil = Date().addingTimeInterval(30)
-        // never a seed phrase: answered as a clipboard with nothing usable on it
-        let text = SeedPasteboard.forPage(UIPasteboard.general.string ?? "", from: "clipboard")
-        Self.pastePromptUntil = Date().addingTimeInterval(2)
-        clipboardReading = false
-        if text.isEmpty { clipboardQuietUntil = Date().addingTimeInterval(ClipboardAsk.quiet) }
-        resolve(id: id, text: text, error: nil)
+        Self.clipboardPromptUp = true
+        Self.clipboardQueue.async { [weak self] in
+            // never a seed phrase: answered as a clipboard with nothing usable on it
+            let text = SeedPasteboard.forPage(UIPasteboard.general.string ?? "", from: "clipboard")
+            DispatchQueue.main.async {
+                Self.clipboardPromptUp = false
+                Self.pastePromptUntil = Date().addingTimeInterval(2)
+                guard let self else { return }
+                self.clipboardReading = false
+                if text.isEmpty { self.clipboardQuietUntil = Date().addingTimeInterval(ClipboardAsk.quiet) }
+                self.resolve(id: id, text: text, error: nil)
+            }
+        }
     }
+
+    /// Where the clipboard is read, one read at a time, off the main queue.
+    private static let clipboardQueue = DispatchQueue(label: "foxy.clipboard-read")
 
     /// A clipboard read under way, and until when an ask is answered "" without asking (ClipboardAsk). Main queue only.
     private var clipboardReading = false
     private var clipboardQuietUntil = Date.distantPast
 
-    /// Until when a loss of focus is iOS's paste prompt, which Foxy asked for.
-    /// Main thread only.
+    /// Until when a loss of focus is iOS's paste prompt, which Foxy asked for, and whether a read (and so the prompt) is out
+    /// now. Main thread only.
     static var pastePromptUntil = Date.distantPast
-    static var pastePromptExpected: Bool { Date() < pastePromptUntil }
+    static var clipboardPromptUp = false
+    static var pastePromptExpected: Bool { clipboardPromptUp || Date() < pastePromptUntil }
 
     /// What the person is told when a mint request fails.
     ///

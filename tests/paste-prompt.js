@@ -190,8 +190,11 @@ async function run() {
     const list = read('Foxy/Keychain/bip39-english.txt').trim().split('\n');
     const swift = read('Foxy/Keychain/PagePasteGuard.swift');
     const m = swift.match(/return """\n([\s\S]*?)\n\s*"""/);
-    const shapeFewest = /static let fewest = (\d+)/.exec(read('Foxy/Keychain/SeedPhraseShape.swift'))[1];
-    const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shapeFewest).replace(/\\\\/g, '\\');
+    const shapeSrc = read('Foxy/Keychain/SeedPhraseShape.swift');
+    const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = (\\d+)').exec(shapeSrc) || [])[1]))[0];
+    const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
+      .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
+      .replace(/\\\\/g, '\\');
     const pageWith = (wl) => {
       const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
       const w = dom.window;
@@ -226,6 +229,12 @@ async function run() {
       '"Word 1:" labels': seed.map((x, i) => 'Word ' + (i + 1) + ': ' + x).join('\n'),
       '"1st" labels': seed.map((x, i) => (i + 1) + (['st', 'nd', 'rd'][i] || 'th') + ' ' + x).join(' '),
       'eleven words': seed.slice(1).join(' '),
+      'ten of the twelve words': seed.slice(0, 10).join(' '),
+      'two words typed wrong': seed.slice(0, 10).concat(['xqzv', 'qqqq']).join(' '),
+      'three words with their first letter wrong': seed.map((x, i) => (i < 3 ? 'x' + x.slice(1) : x)).join(' '),
+      'two columns inside a longer note, under a heading': 'Foxy backup, written down Tuesday, kept inside the drawer\nPlease never share this with anyone at all\n'
+        + [0, 1, 2, 3, 4, 5].map((i) => (i + 1) + '. ' + seed[i] + '    ' + (i + 7) + '. ' + seed[i + 6]).join('\n')
+        + '\nAlso the wifi password is on the fridge door, and the gym locker code is 4411',
       'a word typed wrong': seed.map((x, i) => (i === 3 ? 'zzzzz' : x)).join(' '),
       'four-letter prefixes': seed.map((x) => x.slice(0, 4)).join(' '),
       'a phrase split by other words': seed.slice(0, 6).join(' ') + ' and then ' + seed.slice(6).join(' '),
@@ -239,13 +248,66 @@ async function run() {
       'an invoice': 'lnbc10u1pjzq2jhpp5r2fz5w0kx6gl9x3dj8zqvm4f6mq0g2y0q2e8yq8a0s6rd9zv9lqsdqqcqzzsxqyz5vqsp5',
       'an address': 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
       'a username': 'alice@strike.me',
-      'ten words': seed.slice(0, 10).join(' '),
+      'nine words': seed.slice(0, 9).join(' '),
       'a note': 'Hi Sam, thanks for dinner last night. Can you send me the photos from the beach when you get a chance? Also remind me '
         + 'about the concert ticket for Friday, I think we need to buy them before the price goes up again next week.',
     };
     for (const [what, text] of Object.entries(fine)) {
       const r = paste(pageWith(list), text);
       ok(r.heard === 1 && r.went === true, 'a paste of ' + what + ' goes through', JSON.stringify(r));
+    }
+    // R2-3: a drop, the input a paste or drop makes, and rich text only
+    const send = (win, e) => {
+      const heard = [];
+      ['paste', 'drop', 'beforeinput'].forEach((t) => win.document.addEventListener(t, () => heard.push(t)));
+      const went = win.document.getElementById('f').dispatchEvent(e);
+      return { heard: heard.length, went };
+    };
+    const ev = (win, type, extra) => Object.assign(new win.Event(type, { bubbles: true, cancelable: true }), extra);
+    const dt = (map) => ({ getData: (t) => map[t] || '' });
+    const phrase = seed.join(' ');
+    const html = '<ol>' + seed.map((x) => '<li><b>' + x + '</b></li>').join('') + '</ol>';
+    let w2 = pageWith(list);
+    let r = send(w2, ev(w2, 'drop', { dataTransfer: dt({ 'text/plain': phrase }) }));
+    ok(r.heard === 0 && !r.went, 'a dropped phrase is stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'beforeinput', { inputType: 'insertFromPaste', dataTransfer: dt({ 'text/plain': phrase }) }));
+    ok(r.heard === 0 && !r.went, 'the input a pasted phrase makes is stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'beforeinput', { inputType: 'insertFromDrop', data: phrase }));
+    ok(r.heard === 0 && !r.went, 'the input a dropped phrase makes is stopped (by its data)', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'paste', { clipboardData: dt({ 'text/html': html }) }));
+    ok(r.heard === 0 && !r.went, 'a phrase on the clipboard as rich text only is stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'beforeinput', { inputType: 'insertText', data: phrase }));
+    ok(r.heard === 1 && r.went, 'typing is never stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'drop', { dataTransfer: dt({ 'text/plain': 'alice@strike.me', 'text/html': '<b>alice@strike.me</b>' }) }));
+    ok(r.heard === 1 && r.went, 'another drop goes through', JSON.stringify(r));
+    // the false-refusal sweep: every payment string in the suites, and random token- and invoice-shaped strings
+    {
+      const looks = (text) => { const ww = pageWith(list); return paste(ww, text).heard === 0; };
+      const seen = new Set();
+      const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { if (!/snapshots|node_modules/.test(e.name)) walk(p); return; }
+        if (!/\.(json|js|txt)$/.test(e.name)) return;
+        for (const mm of fs.readFileSync(p, 'utf8').matchAll(/(?:cashu[AB]|creqA|lnbc|lntb|lnurl|LNURL|ecashid1|foxyid1|bc1)[A-Za-z0-9_\-+\/=]{20,}/g)) seen.add(mm[0]);
+      });
+      walk(path.join(ROOT, 'tests', 'fixtures'));
+      const refusedReal = [...seen].filter(looks);
+      ok(seen.size >= 20 && !refusedReal.length, 'none of ' + seen.size + ' payment strings in the fixtures is refused', refusedReal.slice(0, 3).join(' | '));
+      let x = 0x2545F491;
+      const next = (n) => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n; };
+      const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', b32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+      const rnd = (a, n) => Array.from({ length: n }, () => a[next(a.length)]).join('');
+      let refusedRandom = 0;
+      for (let i = 0; i < 200; i++) {
+        if (looks('cashuB' + rnd(b64, 200 + next(4000)))) refusedRandom += 1;
+        if (looks('lnbc' + rnd(b32, 200 + next(1300)))) refusedRandom += 1;
+      }
+      ok(refusedRandom === 0, 'none of 200 random token-shaped and 200 invoice-shaped strings is refused', String(refusedRandom));
     }
     const none = paste(pageWith([]), 'alice@strike.me');
     ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');
@@ -267,6 +329,9 @@ async function run() {
     const rc = bridge.slice(bridge.indexOf('private func readClipboard('));
     ok(/let text = SeedPasteboard\.forPage\(UIPasteboard\.general\.string \?\? "", from: "clipboard"\)\s*\n[\s\S]*?resolve\(id: id, text: text, error: nil\)/.test(rc.slice(0, 1400)),
       'and that read passes the seed filter before the page has it (SeedPasteboard.forPage)');
+    ok(/Self\.clipboardPromptUp = true\s*\n\s*Self\.clipboardQueue\.async \{[\s\S]{0,300}?let text = SeedPasteboard\.forPage\(UIPasteboard\.general\.string[\s\S]{0,200}?DispatchQueue\.main\.async \{\s*Self\.clipboardPromptUp = false/.test(rc.slice(0, 1600))
+       && /static var pastePromptExpected: Bool \{ clipboardPromptUp \|\| Date\(\) < pastePromptUntil \}/.test(bridge),
+      'F5: the read is made off the main queue, the prompt flagged as Foxy’s own while it is out, and answered back on main');
     const gate = read('Foxy/WebStore/StoreGate.swift'), store = read('Web/foxy-store.js');
     ok(!/pasteStart|pasteStop/.test(gate) && !/pasteStart|pasteStop/.test(store), 'nor are they in the store gate’s free list, on either side');
   }

@@ -830,21 +830,26 @@ of Foxy's own over the button any more.
 7. Copy a token. Tap PASTE and leave the prompt up; have the other phone pay
    this one so PAID comes up under it, then ALLOW. **Pass:** nothing is pasted
    onto PAID (Console: `its answer is dropped`).
-8. A payment under the prompt (the read waits on the main queue for the
-   person's answer, so every other answer the phone owes the page waits too):
-   start a payment that takes a while (a melt to a slow invoice), tap PASTE at
-   once, wait 25 seconds, then ALLOW. **Pass:** the payment ends as it would
-   have (PAID, or its real failure), never "did not answer" because of the
-   wait; history and the balance agree.
+8. A payment under the prompt. The read is made off the main queue (it
+   waits for the person's answer, and on the main queue every other answer
+   the phone owes the page waited with it): start a payment that takes a
+   while (a melt to a slow invoice), tap PASTE at once, wait 25 seconds, then
+   ALLOW. **Pass:** the payment ends as it would have (PAID, or its real
+   failure), never "did not answer" because of the wait; history and the
+   balance agree. Run it from Xcode with the Main Thread Checker on (a Debug
+   run): iOS's Allow Paste prompt must still come up, the paste must work, and
+   the checker must say nothing about UIPasteboard. If the prompt does not
+   come up or the checker complains, the read goes back to the main queue.
 9. Tap PASTE and, with the prompt up, go to the home screen; come back.
    **Pass:** the app-switcher picture is covered, Foxy is as it was, and a
    second PASTE asks again.
 10. Tap PASTE, ALLOW, then lock the phone at once and unlock with Face ID.
     **Pass:** FOXY IS LOCKED covers the page; nothing pasted shows behind it.
 11. Copy a written-down phrase in Notes as two columns (`1. word   7. word` on
-    each line), and again as `Word 1: …` lines. Tap PASTE, then long-press
-    Paste into HISTORY's search. **Pass:** `Nothing on the clipboard.`, and the
-    search field takes nothing.
+    each line) under a heading line, and again as `Word 1: …` lines. Tap
+    PASTE, then long-press Paste into HISTORY's search, then drag the text
+    from Notes (Split View on an iPad) into the search field. **Pass:**
+    `Nothing on the clipboard.`, and the search field takes nothing.
 
 #### 21g. Ecash in and out
 

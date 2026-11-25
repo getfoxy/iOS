@@ -403,8 +403,8 @@ or the seed.
   A phrase pasted there is cleared from the pasteboard, and the cells offer no
   copy, cut, share or drag. The `clipboard` action, which every PASTE in the
   page reads through, and NAME CARD's field never give the page text holding a
-  BIP-39 phrase, or anything that looks like one written down (eleven or more
-  list words or their four-letter prefixes, in columns, under labels, mistyped
+  BIP-39 phrase, or anything that looks like one written down (ten or more list
+  words within any 40 (a list word, its four-letter prefix, or one letter off one), in columns, under labels, mistyped
   or interrupted: `Foxy/Keychain/SeedPhraseShape.swift`); they answer as an
   empty clipboard (`Foxy/Bridge/SeedPasteboard.swift`). WebKit's own clipboard
   reads are closed to the page, and a phrase pasted into one of its fields is
