@@ -13,6 +13,12 @@
  * A helper that only wraps such a call (WRAPPERS) is checked where it is called instead. Exceptions are listed with reasons
  * (there are none today); a listed wrapper or exception that matches nothing fails, so the lists cannot go stale.
  *
+ * Since 2026-11-24 the wallet holds the same rule at run time (re-review N6): every wallet newWallet makes refuses its money calls
+ * while no record is open on it (03-seed-counters-logs.js `moneyGuarded`), and the last part of this suite runs that refusal. This
+ * reading of the source stays as a second layer. Its known gaps, which the run-time guard covers: a watch set up in a branch never
+ * taken, or stopped through another name for it; a watch on another wallet than the one that pays; a money call reached through a
+ * name computed at run time (w[nm](..)), a method taken off the wallet into a variable, or one destructured from it.
+ *
  *     node tests/money-record-first.js
  */
 const fs = require('fs');
@@ -78,8 +84,17 @@ function sites(parts) {
       : (ts.isElementAccessExpression(e) && ts.isStringLiteralLike(e.argumentExpression)) ? e.argumentExpression.text : null;
     if (!name || !MONEY.test(name)) return null;
     const recv = e.expression;
-    if (ts.isIdentifier(recv) && recv.text === 'link') return null; // a card's APDU, not a mint
+    // a card's APDU (`link.send`), not a mint: only where `link` is the card link a function was given, not any name `link`
+    if (ts.isIdentifier(recv) && recv.text === 'link' && isLinkParam(n, recv)) return null;
     return e.getText();
+  };
+  // whether `id` (named link) is a parameter of the function the call is in, or of one around it
+  const isLinkParam = (n, id) => {
+    for (let p = n.parent; p; p = p.parent) {
+      if (fnLike(p) && (p.parameters || []).some((x) => ts.isIdentifier(x.name) && x.name.text === id.text)) return true;
+      if (fnLike(p) && p.body && contains(p.body, (d) => ts.isVariableDeclaration(d) && ts.isIdentifier(d.name) && d.name.text === id.text && nearestFn(d) === p)) return false;
+    }
+    return false;
   };
   const visit = (n, anc) => {
     let what = null;
@@ -178,7 +193,7 @@ for (const [what, file, from, to] of cases) {
   for (const [what, call] of [['completeSwap', 'w.completeSwap(pre)'], ['completeMelt', 'w.completeMelt(q)'], ['completeMint', 'w.completeMint(q)'],
     ['completeBatchMint', 'w.completeBatchMint(q)'], ['mintBatch', 'w.mintBatch(q)'], ['Mint.melt', 'w.mint.melt(q)'], ['Mint.mint', 'w.mint.mint(q)'],
     ["w['send'](..)", "w['send'](1, pre)"], ['w.send.call(w, ..)', 'w.send.call(w, 1, pre)'], ['w.send.apply(w, ..)', 'w.send.apply(w, [1, pre])'],
-    ['w.send.bind(w)(..)', 'w.send.bind(w)(1, pre)']]) {
+    ['w.send.bind(w)(..)', 'w.send.bind(w)(1, pre)'], ['a wallet named link', '(function () { var link = w; return link.meltProofsBolt11(q); })()']]) {
     const b = check(swap(file, at, '  function zzNoRecord(w, pre, q) { return ' + call + '; }\n' + at));
     ok(b.bad.some((x) => x.file === file && x.line > 1), 'caught with no record: ' + what, where(b.bad) || '(nothing caught)');
   }
@@ -208,5 +223,34 @@ for (const [what, file, from, to] of cases) {
   ok(b.bad.some((s) => s.file === file && s.what === 'mintQuoteProofs()'), 'caught: a wrapper called outside a record', where(b.bad));
 }
 
-console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
-process.exit(failed ? 1 : 0);
+// 3. at run time (the wallet's own guard): a money call with no record open is refused before anything is sent; with one, it goes on
+(async () => {
+  const { loadReal } = require('./harness');
+  const ctx = loadReal({});
+  const W = ctx.W;
+  const g = W._moneyGuard;
+  ok(!!g && typeof g.newWallet === 'function', 'the guard\u2019s parts are open to this suite (test hooks on)');
+  if (!g) return;
+  const w = g.newWallet('https://m.test', { bip39seed: new ctx.window.Uint8Array(64).fill(7) });
+  const names = ['send', 'receive', 'swap', 'meltProofsBolt11', 'mintProofsBolt11', 'completeSwap', 'completeMelt', 'completeMint'].filter((n) => typeof w[n] === 'function');
+  ok(names.length >= 5, 'the wallet has its money calls (' + names.join(', ') + ')');
+  const outcome = (fn) => Promise.resolve().then(() => w[fn](1, [])).then(() => 'went', (e) => (e && e.noRecord ? 'refused' : 'went'));
+  const none = await Promise.all(names.map(outcome));
+  ok(none.every((x) => x === 'refused'), 'with no record open, every one is refused before it is sent (noRecord)', names.map((n, i) => n + '=' + none[i]).join(' '));
+  const stop = g.watchReserved(w, () => {});
+  const open = await Promise.all(names.map(outcome));
+  stop();
+  ok(open.every((x) => x === 'went'), 'with a watch on its reserved outputs open, none is refused by the guard', names.map((n, i) => n + '=' + open[i]).join(' '));
+  const other = g.newWallet('https://m.test', { bip39seed: new ctx.window.Uint8Array(64).fill(8) });
+  const stopOther = g.watchReserved(other, () => {});
+  const wrongWallet = await outcome('send');
+  stopOther();
+  ok(wrongWallet === 'refused', 'a watch on another wallet opens nothing for this one');
+  const stopLocked = g.watchLockedOutputs(() => {});
+  const locked = await outcome('send');
+  stopLocked();
+  ok(locked === 'went' && (await outcome('send')) === 'refused', 'a locked send\u2019s watch opens it while it is up, and no longer');
+})().catch((e) => { failed += 1; console.log('THREW ' + (e && e.stack || e)); }).then(() => {
+  console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+  process.exit(failed ? 1 : 0);
+});

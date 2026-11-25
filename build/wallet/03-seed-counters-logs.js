@@ -639,6 +639,46 @@
     return function () { lockedWatcher = null; };
   }
 
+  /* No request that makes money at a mint leaves without its record (the rule tests/money-record-first.js reads in the source,
+   * held here at run time since 2026-11-24, re-review N6). A record is open on a wallet while a watch on its reserved outputs is
+   * (`watchReserved`: a melt's hold, and every `outputsRecorder` attempt, which every `swapGuard` run is), or while a locked
+   * send's outputs are watched (`watchLockedOutputs`). Every wallet `newWallet` makes has its money calls held to it
+   * (`moneyGuarded`): one called with no record open is refused before anything is sent (`unsent`, `noRecord`). */
+  var MONEY_CALLS = /^(send|receive|swap|meltProofs\w*|mintProofs\w*|completeSwap|completeMelt|completeMint|completeBatchMint|mintBatch\w*)$/;
+  function recordOpen(w) {
+    var done = false;
+    try { if (w) w.foxyRecords = (Number(w.foxyRecords) || 0) + 1; } catch (e) {}
+    return function () {
+      if (done) return;
+      done = true;
+      try { if (w) w.foxyRecords = Math.max(0, (Number(w.foxyRecords) || 0) - 1); } catch (e) {}
+    };
+  }
+  function recordIsOpen(w) { return !!lockedWatcher || !!(w && Number(w.foxyRecords) > 0); }
+  function moneyGuarded(w) {
+    var seen = {};
+    for (var p = w; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
+      Object.getOwnPropertyNames(p).forEach(function (name) {
+        if (seen[name] || !MONEY_CALLS.test(name)) return;
+        seen[name] = true;
+        var orig = w[name];
+        if (typeof orig !== 'function') return;
+        try {
+          w[name] = function () {
+            if (!recordIsOpen(this)) {
+              var e = /** @type {any} */ (new Error('A request to the mint was stopped before it left: what it would make was not written down first. Nothing was sent.'));
+              e.unsent = true; e.noRecord = true; e.definite = true; e.call = name;
+              console.error('[foxy] money call with no record open, refused:', name);
+              return Promise.reject(e);
+            }
+            return orig.apply(this, arguments);
+          };
+        } catch (x) {}
+      });
+    }
+    return w;
+  }
+
   /* A watcher that could not write them down throws, and so does this: the
    * outputs are made inside cashu-ts as it builds the request, so the throw
    * stops the request before it is sent. It was caught here and logged, and
@@ -1347,7 +1387,8 @@
     try { made.foxySeeded = !!o.bip39seed; } catch (e) {}
     if (native) { try { made.foxyNativeSecrets = true; } catch (e) {} }   // restoreFrom reads this
     if (candidate) { try { made.foxyCandidate = candidate; } catch (e) {} }  // and this
-    return made;
+    // its money calls leave only with a record open (`moneyGuarded`)
+    return moneyGuarded(made);
   }
 
   /* Serialise and parse the way cashu-ts does.
