@@ -387,10 +387,27 @@ final class TorResilienceTests: XCTestCase {
         XCTAssertLessThan(sync.lowerBound, hop.lowerBound)
         XCTAssertTrue(bridge.contains("self.outOverTor.exchange { $0.subtracting([id]) }"), "let go of on its answer")
         let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
-        for head in ["func handleNostrSend(id: String, body: [String: Any]) {\n        outOverTor.exchange",
-                     "func handleOnionPost(id: String, body: [String: Any]) {\n        outOverTor.exchange",
-                     "func handleHttpsPost(id: String, body: [String: Any]) {\n        outOverTor.exchange"] {
-            XCTAssertTrue(delivery.contains(head), head)
-        }
+        XCTAssertTrue(delivery.contains("func handleOnionPost(id: String, body: [String: Any]) {\n        outOverTor.exchange"),
+                      "an onion post, which asks nothing first, from the top")
+    }
+
+    /// N1 (round 2): a Nostr send and an https post count as money out only once they leave, after the alert a new
+    /// relay or website gets is answered: an alert left open held moves between networks (up to 100 s) and stage-2 nudges.
+    func testADeliveryCountsOnlyOnceItsAlertIsAnswered() throws {
+        let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
+        // an https post: nothing counted in its handler, which asks first; only in `postPayment`, below
+        XCTAssertFalse(body(delivery, "    func handleHttpsPost(id: String, body: [String: Any]) {").contains("outOverTor.exchange"),
+                       "an https post counts before its alert")
+        // a Nostr send: nothing counted before `go`, which runs only once the relay is allowed (at once where none is asked about)
+        let nostr = body(delivery, "    func handleNostrSend(id: String, body: [String: Any]) {")
+        guard let go = nostr.range(of: "let go: ([String]) -> Void = { [weak self] relays in") else { return XCTFail("no `go` in handleNostrSend") }
+        XCTAssertFalse(nostr[..<go.lowerBound].contains("outOverTor.exchange"), "a Nostr send counts before its alert")
+        guard let count = nostr.range(of: "self?.outOverTor.exchange { $0.union([id]) }"),
+              let send = nostr.range(of: "NostrDelivery.send(payload:") else { return XCTFail("a Nostr send is not counted as it leaves") }
+        XCTAssertTrue(go.upperBound <= count.lowerBound && count.upperBound <= send.lowerBound, "counted in `go`, before the send")
+        let post = body(delivery, "    private func postPayment(id: String, request: URLRequest, url: URL, host: String) {")
+        guard let pCount = post.range(of: "outOverTor.exchange { $0.union([id]) }"),
+              let start = post.range(of: "Route.start(request") else { return XCTFail("an https post is not counted as it leaves") }
+        XCTAssertLessThan(pCount.lowerBound, start.lowerBound)
     }
 }

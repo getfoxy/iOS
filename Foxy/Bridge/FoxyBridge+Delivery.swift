@@ -320,7 +320,6 @@ extension FoxyBridge {
     /// {target, body}: a payment handed to the relays a request's nprofile
     /// names, over Tor (NostrDelivery). Answers how many took it.
     func handleNostrSend(id: String, body: [String: Any]) {
-        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         guard let target = body["target"] as? String, !target.isEmpty else {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
@@ -350,6 +349,9 @@ extension FoxyBridge {
                 self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
                 return
             }
+            /* A delivery out from here: a move between networks waits for it (review L2). Here and not at the top, so an
+             * alert about a new relay left open holds no move and no nudge (review round 2 N1). */
+            self?.outOverTor.exchange { $0.union([id]) }
             NostrDelivery.send(payload: sent, receiver: receiver, relays: relays) { result in
                 switch result {
                 case .success(let answer):
@@ -483,7 +485,6 @@ extension FoxyBridge {
     /// The person's choice of the open connection is honoured here as it is
     /// for a mint: it is one policy, not two.
     func handleHttpsPost(id: String, body: [String: Any]) {
-        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         // the host as a resolver reads it: "x.onion." is an onion too, and is never posted through an exit
         guard let text = body["url"] as? String, text.count <= 2048, let url = URL(string: text),
               url.scheme == "https", let host = url.host, !host.isEmpty,
@@ -524,6 +525,9 @@ extension FoxyBridge {
 
     /// The post itself, once the website is one Foxy may contact (`handleHttpsPost`).
     private func postPayment(id: String, request: URLRequest, url: URL, host: String) {
+        /* A delivery out from here: a move between networks waits for it (review L2). Here and not in `handleHttpsPost`, so an
+         * alert about a new website left open holds no move and no nudge (review round 2 N1). */
+        outOverTor.exchange { $0.union([id]) }
         let began = Date()
         // the task, for how much of the payment left before a failure (DeliveryRules.postMaybeSent)
         let sending = Locked<URLSessionDataTask?>(nil)
