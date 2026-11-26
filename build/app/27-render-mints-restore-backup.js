@@ -328,7 +328,7 @@
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
-      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false, rsOtherWords: 0 }),
+      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0 }),
       /* Held only by a cashier's payment at a mint that has not answered Foxy for two weeks (06-wallet-boot-and-restore.js
        * `adoptRestoreMint`): each mint and its money, dollars first, and the one button that writes it off. A payment the
        * mint's keys could not check is named apart, by count, and counted in no amount (98a-replace-write-off.js
@@ -361,13 +361,16 @@
           ? ' Foxy couldn\u2019t check the payments marked not checked, so their amounts may not be real. They aren\u2019t counted above.'
           : ''),
       /* Under the settling words: cashier's payments that wait for the words their code was made under (they hold nothing,
-       * 98a-replace-write-off.js `replaceOtherWords`). */
+       * 98a-replace-write-off.js `replaceOtherWords`), and why nothing is offered where the written-off store is full. */
       rsWriteOffNote: [
         (Number(s.rsOtherWords) || 0) === 1
           ? '1 cashier payment waits on this phone for the words its code was made with. Foxy takes it in if you put those words back.'
           : (Number(s.rsOtherWords) || 0) > 1
             ? Number(s.rsOtherWords) + ' cashier payments wait on this phone for the words their codes were made with. Foxy takes them in if you put those words back.'
             : '',
+        s.rsWriteOffFull
+          ? 'Foxy can\u2019t offer to write this money off. The space it keeps for money written off at earlier replaces is full. Foxy won\u2019t delete anything to make room.'
+          : '',
       ].filter(Boolean).join(' '),
       rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
       rsWriteOffGo: () => this.adoptRestoreWriteOff(),

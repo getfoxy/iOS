@@ -71,7 +71,8 @@ function page(o) {
         const origin = new URL(m.url).origin;
         if (origin === DEAD) {
           dead.asked += 1;
-          return dead.answers ? answer(w, m.id, '200\n{"name":"back"}') : answer(w, m.id, null, 'mintRequest did not answer.');
+          // `answerAt`: answers from that ask on (the yes's second or third ask, N3)
+          return (dead.answers || (dead.answerAt && dead.asked >= dead.answerAt)) ? answer(w, m.id, '200\n{"name":"back"}') : answer(w, m.id, null, 'mintRequest did not answer.');
         }
         if (origin === TILLM) {
           if (dead.down) { dead.asked += 1; return answer(w, m.id, null, 'mintRequest did not answer.'); }
@@ -105,6 +106,8 @@ function page(o) {
       }
     },
   });
+  // the yes's three asks of a mint a few milliseconds apart, not seconds (N3)
+  if (ctx.W._writeOffAskGap) ctx.W._writeOffAskGap(o.gap == null ? 5 : o.gap);
   return Object.assign(ctx, { phone, dead });
 }
 
@@ -426,7 +429,12 @@ function onePlace(R, key, oldWords, label) {
     holdAtDead(P, 15);
     P.storage.setItem(WO, JSON.stringify([{ id: 'wo-old', at: 1, state: 'written off', seed: 'f'.repeat(32), keys: ['x'],
       rows: [{ key: 'x', row: { key: 'x', pass: 'bbbbbbbbbbbbbbbb', body: 'y'.repeat(2 * 1024 * 1024) } }], passes: [], locks: {} }]));
-    ok(await P.W.replaceWriteOffPlan() === null, 'R7: the written-off store at its limit, nothing more is offered');
+    const full = await P.W.replaceWriteOffPlan();
+    ok(!!full && full.full === true && full.keys.length === 0 && full.mints.length === 0,
+      'R7, N4: the written-off store at its limit: nothing more is offered, and the plan says why', JSON.stringify(full));
+    ok(JSON.parse(P.storage.getItem(WO)).length === 1, 'N4: and nothing kept there is deleted for room');
+    const e = await threw(() => P.W.adoptScan(P.rows, { candidate: P.other, overwrite: true, writeOff: [KEY] }));
+    ok(!!e && e.message === SETTLING && P.phone.keychain.words === WORDS, 'N4: a yes given anyway is refused', e && e.message);
   }
   {
     // silent six days: not yet
@@ -680,6 +688,70 @@ function onePlace(R, key, oldWords, label) {
     ok(!e3 && K.phone.keychain.words === OTHER, 'P1.2: its week over, Replace goes through', e3 && e3.message);
   }
   {
+    // N2: killed at each write of the put-back (the words written off under brought back): no "Written off" row is left by a payment come home
+    const { K, plan, rows, other, real } = await realTill();
+    const key = plan.keys.filter((k) => !/^swap:/.test(k))[0];
+    await K.W.adoptScan(rows, { candidate: other, overwrite: true, writeOff: plan.keys });
+    ok(woLog(K).length === 1 && woRows(K).length === 1, '(set-up) written off, with its history row');
+    const e = await replaceTo(K, WORDS, MINT);
+    ok(!e && K.phone.keychain.words === WORDS && woRows(K).length === 1, '(set-up) the old words back, the record not looked at yet', e && e.message);
+    const points = [];
+    const S = K.window.FoxyStore;
+    const set0 = S.setItem, rm0 = S.removeItem;
+    S.setItem = function (k) { const r = set0.apply(S, arguments); points.push({ at: 'after writing ' + k, items: dump(K) }); return r; };
+    S.removeItem = function (k) { const r = rm0.apply(S, arguments); points.push({ at: 'after removing ' + k, items: dump(K) }); return r; };
+    await K.W._writeOffReconcile();
+    S.setItem = set0; S.removeItem = rm0;
+    ok(points.length >= 3 && woRows(K).length === 0 && woLog(K).length === 0, '(set-up) the put-back made ' + points.length + ' writes', points.map((p) => p.at).join('; '));
+    let bad = 0;
+    for (const pt of points) {
+      const R = page({ phone: K.phone, storage: pt.items, real, dead: { answers: false, down: false, asked: 0 } });
+      await R.W.seedReady();
+      await R.W._writeOffReconcile();
+      const before = failed;
+      onePlace(R, key, true, 'N2: killed in the put-back ' + pt.at);
+      if (failed > before) bad += 1;
+    }
+    ok(bad === 0, 'N2: killed at each of ' + points.length + ' writes of the put-back, the payment is home with no "Written off" row', bad + ' wrong');
+  }
+  {
+    // N5: a put-back a full store refuses is tried again at the next look, not the next launch
+    const { K, plan, rows, other } = await realTill();
+    await K.W.adoptScan(rows, { candidate: other, overwrite: true, writeOff: plan.keys });
+    const e = await replaceTo(K, WORDS, MINT);
+    ok(!e && woRows(K).length === 1 && read(K, 'foxy.till.inbox', []).length === 0, '(set-up) the old words back, the record not looked at yet', e && e.message);
+    const S = K.window.FoxyStore;
+    const set0 = S.setItem;
+    S.setItem = function (k) { if (k === 'foxy.till.inbox') throw new Error('QuotaExceededError'); return set0.apply(S, arguments); };
+    await K.W._writeOffReconcile();
+    S.setItem = set0;
+    ok(woRows(K).length === 1 && read(K, 'foxy.till.inbox', []).length === 0, '(set-up) the full store refused the put-back; the record stays');
+    await K.W._writeOffReconcile();
+    ok(woRows(K).length === 0 && read(K, 'foxy.till.inbox', []).length === 1 && woLog(K).length === 0,
+      'N5: the next look, in the same launch, puts it back', woRows(K).length + ' kept, inbox ' + read(K, 'foxy.till.inbox', []).length);
+  }
+  {
+    // N3: at the yes each mint is asked three times, a few seconds apart; an answer to any of them writes nothing off
+    const P = await ready({ gap: 60 });
+    holdAtDead(P, 15);
+    const plan = await P.W.replaceWriteOffPlan();
+    const before = P.dead.asked;
+    let atAlert = -1;
+    const t0 = Date.now();
+    P.phone.hooks.adopt = () => { atAlert = P.dead.asked; return true; };
+    await P.W.adoptScan(P.rows, { candidate: P.other, overwrite: true, writeOff: plan.keys });
+    P.phone.hooks.adopt = null;
+    ok(atAlert - before === 3 && Date.now() - t0 >= 120 && P.phone.keychain.words === OTHER,
+      'N3: the yes asks the silent mint three times, apart, before the phone is asked', (atAlert - before) + ' asks in ' + (Date.now() - t0) + ' ms');
+    const Q = await ready({ gap: 20 });
+    holdAtDead(Q, 15);
+    const plan2 = await Q.W.replaceWriteOffPlan();
+    Q.dead.answerAt = Q.dead.asked + 2;
+    const e = await threw(() => Q.W.adoptScan(Q.rows, { candidate: Q.other, overwrite: true, writeOff: plan2.keys }));
+    ok(!!e && e.message === SETTLING && Q.phone.keychain.words === WORDS && Q.W.writtenOff().length === 0 && inboxKeys(Q).length === 1,
+      'N3: the mint answering the yes’s second ask: nothing written off, nothing replaced', e && e.message);
+  }
+  {
     /* The Replace screen (06-wallet-boot-and-restore.js), against a stand-in wallet: REPLACE AND RESTORE refused as settling asks
      * for the plan and shows it; THIS MONEY IS LOST. REPLACE ANYWAY sends the plan's keys, and nothing is sent without that tap. */
     const text = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '06-wallet-boot-and-restore.js'), 'utf8');
@@ -727,6 +799,13 @@ function onePlace(R, key, oldWords, label) {
     app.adoptRestoreMint();
     await settle();
     ok(app.state.rsWriteOff === null && app.state.rsPickErr === SETTLING, 'nothing offered: the screen says it is still settling', app.state.rsPickErr);
+    // N4: the written-off store full: no offer, and the screen says why
+    W.replaceWriteOffPlan = () => Promise.resolve({ full: true, keys: [], mints: [] });
+    Object.assign(app.state, { screen: 'rsConfirm', rsPick: row, rsBusy2: false, rsAdopted: false, rsWriteOff: null, rsWriteOffYes: false, rsPickErr: '' });
+    app.adoptRestoreMint();
+    await settle();
+    ok(app.state.rsWriteOff === null && app.state.rsWriteOffFull === true && app.state.rsPickErr === SETTLING,
+      'N4: the written-off store full: nothing offered, and the screen is told why', JSON.stringify({ full: app.state.rsWriteOffFull, err: app.state.rsPickErr }));
     // P1.1: the payments that wait for other words, counted for the screen as it opens
     W.replaceOtherWords = () => Promise.resolve(2);
     app.pickRestoreMint = methodOf('pickRestoreMint');
@@ -734,7 +813,7 @@ function onePlace(R, key, oldWords, label) {
     app.state.screen = 'importSeed';
     app.pickRestoreMint(row);
     await settle();
-    ok(app.state.screen === 'rsConfirm' && app.state.rsOtherWords === 2,
+    ok(app.state.screen === 'rsConfirm' && app.state.rsOtherWords === 2 && app.state.rsWriteOffFull === false,
       'P1.1: the confirm screen is told how many payments wait for other words', JSON.stringify({ n: app.state.rsOtherWords }));
     // R4: left while the mint is asked: the buttons are let go, and nothing is offered
     let answerPlan = null;

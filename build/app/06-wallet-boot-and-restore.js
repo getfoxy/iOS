@@ -964,7 +964,7 @@
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsOtherWords: 0,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0,
     }));
     /* And how many cashier's payments wait on this phone for the words their code was made under: they hold nothing, and
      * the screen says they wait (98a-replace-write-off.js `replaceOtherWords`). */
@@ -1077,7 +1077,10 @@
           this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
           return;
         }
-        this.setState({ rsBusy2: false, rsPickErr: plan ? '' : W.reason(e), rsWriteOff: plan || null, rsWriteOffYes: false });
+        // the written-off store full: no offer, and the screen says why (review 2, N4)
+        const full = !!(plan && plan.full);
+        this.setState({ rsBusy2: false, rsPickErr: plan && !full ? '' : W.reason(e), rsWriteOff: plan && !full ? plan : null,
+          rsWriteOffYes: false, rsWriteOffFull: full });
       });
     });
   }

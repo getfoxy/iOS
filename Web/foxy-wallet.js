@@ -63855,7 +63855,8 @@
    *     first that long ago, and no answer since (98-mint-health.js clears the record on any answer, a refusal as well, and
    *     counts a failure only while Tor is shown carrying other traffic);
    *   - and asked again now, it still does not answer while Tor carries other traffic (`writeOffProbe`): asked afresh at
-   *     the person's yes, never an answer from the offer reused (review R3);
+   *     the person's yes, never an answer from the offer reused (review R3), and there three times a few seconds apart,
+   *     any answer meaning it answers (review 2, N3: the fortnight is a failure that long ago and none counted since);
    *   - every row's and take's code is locked to the words in use, as the phone says (08d-till.js `tillWordsKnown`). A
    *     code outlives a Seed Replace, so a payment by it can be locked to older words: those are not these words' money,
    *     never hold Replace and are never offered; they wait in the inbox for their words (review 2, N1 and P1);
@@ -63891,12 +63892,14 @@
    * Replace back to them) bring it home: its rows to the inbox and its takes to the swaps' records, taken and recovered once
    * the mint answers. The record is on this phone only: ERASE deletes it with every other foxy.* key (10-connection.js).
    *
-   * The store is held to WRITTEN_OFF_BYTES_MAX: an offer that would take it past is not made. A row already kept there is
-   * not kept twice. */
+   * The store is held to WRITTEN_OFF_BYTES_MAX: an offer that would take it past is not made, and the screen says why (review
+   * 2, N4); nothing kept is deleted for room. A row already kept there is not kept twice. */
   var WRITTEN_OFF_KEY = 'foxy.replace.writtenoff';
   var WRITE_OFF_SILENT_MS = 14 * 86400000;
   var WRITE_OFF_PROBE_MS = 20000;            // how long a fresh ask is given
   var WRITE_OFF_PROBED_FOR_MS = 5 * 60000;   // the offer's "still silent" is good this long, for the offer alone
+  var WRITE_OFF_YES_ASKS = 3;                // at the yes, each mint asked this many times (N3)
+  var writeOffAskGapMs = 4000;               // and this far apart (the suites shorten it: `_writeOffAskGap`)
   // the written-off store's limit, in characters of its JSON: twice the till inbox's (TILL_INBOX_BYTES)
   var WRITTEN_OFF_BYTES_MAX = 2 * 1024 * 1024;
   var writeOffProbed = /** @type {Object<string, number>} */ ({});
@@ -63993,9 +63996,19 @@
   /* The mint asked once more, now: true only for no answer while Tor carries other traffic. Any answer clears its record
    * (`noteMintAnswer`); Tor not up, or nothing else getting through, is no proof the mint is gone. `fresh`: asked whatever
    * was answered a moment ago (the person's yes, and after the phone's alert: R3). */
-  function writeOffProbe(mint, fresh) {
+  /** @param {string} mint @param {boolean} fresh @param {number=} times */
+  function writeOffProbe(mint, fresh, times) {
     var had = writeOffProbed[mint];
     if (!fresh && had && Date.now() - had < WRITE_OFF_PROBED_FOR_MS && writeOffSilentSince(mint, Date.now())) return Promise.resolve(true);
+    // `times`: asked again a few seconds apart while it stays silent, any answer ending it (the yes: N3)
+    var more = Math.max(1, Math.floor(Number(times) || 1)) - 1;
+    return writeOffAskOnce(mint).then(function (silent) {
+      if (!silent || !more) return silent;
+      return new Promise(function (go) { setTimeout(go, writeOffAskGapMs); }).then(function () { return writeOffProbe(mint, true, more); });
+    });
+  }
+
+  function writeOffAskOnce(mint) {
     var timer = /** @type {any} */ (null);
     var late = new Promise(function (go) { timer = setTimeout(function () { go('late'); }, WRITE_OFF_PROBE_MS); });
     var asked = Promise.resolve().then(function () {
@@ -64047,14 +64060,16 @@
         || held.swaps.some(function (x) { return tillWordsKnown(String(x.swap.till.pass || '')) !== true; })) {
         return null;
       }
-      if (!writeOffRoomFor(held)) {
-        console.warn('[foxy] replace: the written-off store is at its limit (' + WRITTEN_OFF_BYTES_MAX + ' characters); nothing more is offered');
-        return null;
-      }
       var mints = held.rows.map(function (x) { return x.mint; }).concat(held.swaps.map(function (x) { return x.mint; }))
         .filter(function (m, i, a) { return a.indexOf(m) === i; });
-      return Promise.all(mints.map(function (m) { return writeOffProbe(m, !!fresh); })).then(function (silent) {
+      return Promise.all(mints.map(function (m) { return writeOffProbe(m, !!fresh, fresh ? WRITE_OFF_YES_ASKS : 1); })).then(function (silent) {
         if (silent.some(function (s) { return !s; })) return null;
+        /* The store at its limit: nothing is offered, and the screen says why (N4). Nothing kept there is deleted for room:
+         * each record is money its words can still bring home. */
+        if (!writeOffRoomFor(held)) {
+          console.warn('[foxy] replace: the written-off store is at its limit (' + WRITTEN_OFF_BYTES_MAX + ' characters); nothing more is offered');
+          return { full: true, keys: [], mints: [] };
+        }
         var by = /** @type {Object<string, any>} */ ({}), out = /** @type {any[]} */ ([]);
         var group = function (x) {
           var k = x.mint + '|' + x.unit;
@@ -64090,7 +64105,7 @@
   function writeOffForReplace(keys) {
     var want = (Array.isArray(keys) ? keys : []).map(String).sort().join('\n');
     return writeOffPlan(true).then(function (plan) {
-      if (!plan || !want || plan.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
+      if (!plan || plan.full || !want || plan.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
       return tillWordsLookHeld().then(function () {
         // made again after the phone answered: nothing new holds the seed, and it is what the person saw
         var held = writeOffHeld();
@@ -64229,16 +64244,18 @@
       if (back.length) mustSave(K.tillInbox, inbox.concat(back.map(function (x) { return x.row; })));
       if (takes.length) mustSave(K.swaps, swaps.concat(takes.map(writeOffSwapBack)));
     }
-    // and only then off the written-off store: a kill between leaves it in both, which the next look settles here
-    writeOffForget(rec.id);
+    /* then its history rows, refused aloud (`mustSave`), and only then off the written-off store: a kill (or a full store)
+     * between any two leaves the record, which the next look settles here. History went last, with `save`, and a kill
+     * before it left a "Written off" row for good beside the payment come home (review 2, N2). */
     var drop = /** @type {Object<string, boolean>} */ ({});
     rec.rows.forEach(function (x) { drop[writeOffHash(x.key)] = true; });
     writeOffSwapsOf(rec).forEach(function (s) { drop[writeOffHash('swap:' + s.id)] = true; });
     var log = load(K.log, []);
     if (Array.isArray(log)) {
       var kept = log.filter(function (e) { return !(e && drop[e.hash]); });
-      if (kept.length !== log.length) save(K.log, kept);
+      if (kept.length !== log.length) mustSave(K.log, kept);
     }
+    writeOffForget(rec.id);
     if (back.length || takes.length || rec.state === 'written off') {
       console.log('[foxy] replace: the words a write-off was made under are this phone’s; ' + back.length
         + ' cashier payment(s) back in the inbox' + (takes.length ? ' and ' + takes.length + ' take(s) back to be recovered' : '')
@@ -64296,10 +64313,12 @@
           }
         } catch (e) {
           // a write refused (the store full): the record stays as it was, for the next look
+          open += 1;
           console.error('[foxy] replace: a written-off record could not be settled now; it stays for the next look:', (e && e.message) || e);
         }
       });
-      // looked at for this seed only when the phone said of every record still waiting
+      /* Looked at for this seed only when nothing was left for a later look: a write a full store refused, or a phone that
+       * did not say, is tried at the next drain, not at the next launch (review 2, N5). */
       if (!open && epoch === secretEpoch && !writtenOffList().some(function (r) { return r.state === 'replacing'; })) writeOffLookedAt = epoch;
       return n;
     });
@@ -64384,6 +64403,8 @@
   FoxyWallet.writtenOff = function () { return writtenOffList(); };
   // the look at every record against the words in use (step 3), for the suites and the boot
   FoxyWallet._writeOffReconcile = function () { return writeOffReconcile(); };
+  // the gap between the yes's asks of a mint, for the suites (N3)
+  FoxyWallet._writeOffAskGap = function (ms) { writeOffAskGapMs = Math.max(0, Number(ms) || 0); };
   /* ---- the screen door: nothing reaches the screen before what was written before it is on disk ----
    *
    * Nothing another party can act on leaves the wallet until every write made before it is durable (docs/STORAGE.md,
@@ -64854,4 +64875,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f53b3ba693ea127e2043ee93e432577d85687cce615631ffea799dbdc8c6472a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fdc40cc4c8c372ed5a85e6df216ab888bfd7a3cb12044dd0391250709dd81085';
