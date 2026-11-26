@@ -302,6 +302,39 @@ final class CardTagTests: XCTestCase {
         XCTAssertEqual(calls, [CardTag.pageCall(.mine(cardA))])
     }
 
+    /// The page gone while the cards are read (REL-CONN-13 with PERF-CARD-11, the build-3 trunk's merge of b4/radio): the next page
+    /// is not told the address with no route meanwhile, it is asked afresh, the gone page's read moves nothing, and the tap is told
+    /// once, with its route.
+    func testAPageGoneWhileTheCardsAreReadAsksTheNextPageAfresh() {
+        let a = "https://getfoxy.io/card#" + CardTag.fragment(c: bytes(c1), random: bytes("0123456789abcdeffedcba9876543210"))
+        let delivery = CardTapDelivery()
+        var calls: [String] = []
+        var asked = 0
+        var out: [(() -> CardTag.Mine, (CardTag.Mine) -> Void)] = []
+        delivery.say = { _ in }
+        delivery.wait = { _, _ in }
+        let card = cardA
+        delivery.ownedKeys = { done in asked += 1; done(.keys([card])) }
+        delivery.ownedCards = { keys in CardTag.Mine(owned: self.owned.filter { keys.contains($0.card) }, unsure: false) }
+        delivery.offMain = { read, back in out.append((read, back)) }
+        delivery.tell = { done in calls.append(delivery.pageCall); done(true) }
+        delivery.pageLoaded()
+        delivery.coverChanged(up: false)
+        delivery.received(url(a))
+        XCTAssertEqual(out.count, 1)
+        delivery.pageGone()
+        delivery.pageLoaded()
+        XCTAssertTrue(calls.isEmpty, "the next page was told the address with no route while the cards were read")
+        XCTAssertEqual(asked, 2, "the next page is asked which cards are this phone's")
+        XCTAssertEqual(out.count, 2)
+        let (goneRead, goneBack) = out.removeFirst()
+        goneBack(goneRead())
+        XCTAssertTrue(calls.isEmpty, "the gone page's read moved something")
+        let (read, back) = out.removeFirst()
+        back(read())
+        XCTAssertEqual(calls, [CardTag.pageCall(.mine(cardA))])
+    }
+
     /// What the page says of its cards: a list of text, or not yet, or unknown.
     func testThePagesAnswer() {
         XCTAssertEqual(CardTapDelivery.keys(fromPage: nil), .notYet)

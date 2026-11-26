@@ -315,14 +315,20 @@ final class CardTapDelivery {
                         self.unread = nil
                         self.route = .plain
                     case .keys(let keys):
-                        self.unread = nil
                         // the cards' secrets read off the main queue, the route back on it (PERF-CARD-11)
                         let read = self.ownedCards
                         self.asking = true
                         self.offMain({ read(keys) }) { [weak self] mine in
-                            guard let self else { return }
+                            /* The page gone while the cards were read (`pageGone`, REL-CONN-13): the address is still unread, so
+                             * the next page is asked of it afresh, and this answer, of a question that page never had, moves nothing.
+                             * Left as it was, `pageGone` had cleared `asking`, so a new page was told the address with no route
+                             * while this read was out, and this answer then cleared that telling's `asking` and told it twice. */
+                            guard let self, self.generation == asked else { return }
                             self.asking = false
                             guard self.since != nil else { return }
+                            // another address came while the cards were read: that one is read instead
+                            guard self.unread == url else { self.attempt(); return }
+                            self.unread = nil
                             self.route = CardTag.route(url, mine: { mine })
                             self.attempt()
                         }
