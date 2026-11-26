@@ -75,7 +75,9 @@ const stages = A.stagesOf(text);
   const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'c2ff56d6~1', 'build/wallet/98z-store-doors.js'], { cwd: ROOT, encoding: 'utf8' });
   const out = r.stdout;
   ok(r.status === 0, 'the map runs', r.stderr);
-  ok(/functions: .*_onNameAgain/.test(out) && /_onPasteAgain/.test(out), 'the change since the base is read: the two keys added', out.split('\n').slice(0, 3).join('\n'));
+  // (that commit added _onNameAgain and _onPasteAgain; b31/paste-prompt removed the paste control and _onPasteAgain with it, so the
+  // change since that base, read against the tree, is the one key still there)
+  ok(/functions: .*_onNameAgain/.test(out), 'the change since the base is read: the key added', out.split('\n').slice(0, 3).join('\n'));
   for (const n of ['store doors', 'joined sources', 'shipped files', 'smoke', 'types']) ok(new RegExp('^  ' + n + '  \\[', 'm').test(out), 'it lists ' + n, out);
   ok(!/^ {2}two balances {2}\[/m.test(out), 'and not a suite that names neither the file nor its changes', out);
 }
