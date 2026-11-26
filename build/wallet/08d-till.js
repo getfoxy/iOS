@@ -2166,7 +2166,7 @@
       var rows = made.map(lockedRow);
       if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
       tillQuoteNote(quoteId, rows);
-    });
+    }, w);
     var asked;
     try {
       asked = Promise.resolve(w.mintProofsBolt11(mintAmountOf(entry, entry.amount),
@@ -2245,7 +2245,7 @@
         var rows = made.map(lockedRow);
         if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
         tillQuoteNote(quoteId, rows, 'tillRelocked');
-      });
+      }, w);
       var asked;
       try {
         asked = Promise.resolve(w.send(want, fresh, { includeFees: false }, { send: { type: 'p2pk', options: { pubkey: pub } } }));

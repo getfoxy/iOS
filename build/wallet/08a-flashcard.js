@@ -1679,6 +1679,20 @@
     return e;
   }
 
+  /* A card PIN goes to one card, named: `only`, the key of the card the PIN was typed for, held up again or not (`cardPickup` names it
+   * as `card`, the card a drop-off is for, and turns that into `only` before it asks here). A PIN with no card named is refused before the card is asked anything (`no-card`): the next card held up
+   * would otherwise be asked for it (red team 2026-11-22/23 CRD-C3, held in the wallet since 2026-11-24, not only by the page's
+   * care). `anyCard: true` says the PIN is for whatever card is held up, and only a set-up of a blank card says it: the PIN is the
+   * one being given to the card. Null when the call may go on. */
+  function cardPinUnbound(o) {
+    o = o || {};
+    var given = function (v) { return v !== undefined && v !== null && v !== '' && v !== false; };
+    if (!given(o.pin) && !given(o.newPin)) return null;
+    if (o.anyCard === true) return null;
+    if (typeof o.only === 'string' && o.only) return null;
+    return cardError('no-card', 'That PIN is for one card, and no card was named, so nothing was sent to the card. Start again from the card\u2019s screen.');
+  }
+
   /* Room for everything a tap that can make a card sign writes, and for the
    * swap after it, asked before the card is asked for anything: null, or the
    * refusal (`storage-full`, `unsent`: the card was asked nothing). A card that
@@ -14034,6 +14048,8 @@
       if (e && e.card === 'waiting' && afterCard) e.after = afterCard;
       // every refusal once the card is read says its unit, so a figure on it is said in that unit (`pin-needed` from the card's own word too)
       if (e && typeof e === 'object' && e.card && card && card.record && e.cardUnit === undefined) { try { e.cardUnit = card.record.unit; } catch (x) {} }
+      // and which card it is, so that a PIN typed after this refusal goes to this card alone (`pinCard`, the page's `only`)
+      if (e && typeof e === 'object' && e.card && card && typeof card.key === 'string' && !e.pinCard) { try { e.pinCard = card.key; } catch (x3) {} }
       // and the pieces put aside before it, as a payment made says them
       if (e && typeof e === 'object' && asideN > 0 && card) { try { e.fake = asideN; e.fakeAmount = asideSum; if (!e.key) e.key = card.key; } catch (x2) {} }
       throw e;

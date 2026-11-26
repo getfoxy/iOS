@@ -275,6 +275,10 @@
   FoxyWallet._storeBytes = storeBytes;
   FoxyWallet._trimStore = trimStore;
   FoxyWallet._storeRoom = STORE_ROOM;
+  // (the money guard's parts, for tests/money-record-first.js only: where the tests' hooks are on, as a test's page alone sets them)
+  if (typeof window !== 'undefined' && window.__foxyTestHooks === true) {
+    FoxyWallet._moneyGuard = { newWallet: newWallet, watchReserved: watchReserved, watchLockedOutputs: watchLockedOutputs };
+  }
   FoxyWallet._tidySentTokens = tidySentTokens;
   // for the tests: the card loads' sweep (`cardLoadsSpent`), and its hour's notes made older by `ms` (tests/card-loads-spent.js)
   FoxyWallet._cardLoadsSpent = function (at) { return cardLoadsSpent(wallet, at || mintUrl); };

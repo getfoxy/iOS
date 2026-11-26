@@ -104,6 +104,17 @@ const spec = (a) => a.fcXlSpec();
 const rowOf = (a, label) => (spec(a).rows || []).filter((r) => r.label === label)[0] || {};
 const home = (R) => waitFor(() => bare(R.W.mintUrl) === MINT2 && !R.W.cardAwayNow(), 30000);
 const confirmed = (a) => until('the confirmation with both mints’ figures', () => a.state.screen === 'fcXlConfirm' && !!(a.state.fcXl && (a.state.fcXl.plan || a.state.fcXl.err)));
+/* the card first, then its PIN (the keeper, 2026-11-24): the PIN pad comes up once the card has been read, when the load goes on;
+ * typed here when it does (false where none came up within `ms`) */
+const pinWhenAsked = (a, pin, ms) => new Promise((res) => {
+  const t0 = Date.now();
+  const tick = () => {
+    if (pad(a) && pad(a).title === 'CARD PIN') { pad(a).type(pin); res(true); } else if (Date.now() - t0 > (ms || 8000)) res(false); else setTimeout(tick, 20);
+  };
+  tick();
+});
+/* (and armed ahead: the PIN typed whenever its pad comes up next, before or after the card is read, as a person does) */
+const pinLater = (a, pin) => { pinWhenAsked(a, pin, 60000); };
 function booksGood(name, ...pages) {
   const wrong = [];
   pages.forEach((c) => booksWrong(c).forEach((l) => wrong.push(l)));
@@ -172,9 +183,7 @@ async function world(o) {
     a.fcSendCard();
     ok(a.state.screen === 'amount' && a.state.flow === 'cardSend', 'SEND > FOXY CARD asks for the amount first');
     keyIn(a, 1000);
-    ok(!!pad(a) && pad(a).title === 'CARD PIN' && pad(a).cta === 'TAP CARD' && begins(R) === 0,
-       'a phone that knows a card asks the PIN before the card is asked for', pad(a) && pad(a).cta);
-    pad(a).type('2468');
+    ok(!pad(a), 'the card first: no PIN pad before the card is read, on a phone that knows it (the keeper, 2026-11-24)', pad(a) && pad(a).cta);
     await confirmed(a);
     const x = a.state.fcXl;
     ok(begins(R) === 1 && !signed(k) && k.balance() === cardBefore && R.W.balanceAt(MINT2) === atB && !pad(a),
@@ -191,11 +200,12 @@ async function world(o) {
        'it says what goes on the card, what leaves this phone, the fee and the two mints side by side', JSON.stringify((spec(a).rows || []).map((r) => r.label + '=' + r.value)));
     ok(spec(a).cta === 'PUT ₿ 1,000 ON CARD' && !spec(a).ctaBusy, 'the button says what it does, with the amount', spec(a).cta);
     spec(a).go();
+    console.log('note  1: PIN asked after the confirmation: ' + await pinWhenAsked(a, '2468'));
     await waitFor(() => k.balance() === cardBefore + 1000, 40000);
     await waitFor(() => a.state.screen === 'paid' && a.state.paidSays === 'ON THE CARD', 20000);
     await home(R);
     await settle();
-    ok(!pad(a) && begins(R) === 2, 'no PIN asked again, and one more tap wrote it: two taps in all', String(begins(R)));
+    ok(!pad(a) && begins(R) === 2, 'its PIN asked once, after the confirmation, and one more tap wrote it: two taps in all', String(begins(R)));
     ok(a.state.paidAmount === 1000 && a.state.stack.slice(-1)[0] === 'home', 'said as any load from SEND is: ON THE CARD on the success screen, over Home', JSON.stringify([a.state.paidAmount, a.state.stack]));
     a.setState({ screen: 'home', stack: [] }); if (a.paidDismissed) a.paidDismissed(); await new Promise((ok2) => setTimeout(ok2, 100));
     const spent = atB - R.W.balanceAt(MINT2);
@@ -244,21 +254,20 @@ async function world(o) {
     R.fate = (m) => { const u = new URL(m.url); if (beginsAtMelt < 0 && u.origin === MINT2 && u.pathname === '/v1/melt/bolt11') beginsAtMelt = begins(R); return fate0(m); };
     a.fcSendCard();
     keyIn(a, 700);
-    // (2026-11-21: every card needs its PIN to be loaded, so SEND asks it before any tap, even on a phone that knows no card)
-    ok(!!pad(a) && pad(a).title === 'CARD PIN' && pad(a).cta === 'TAP CARD' && begins(R) === 0 && R.W.balanceAt(MINT2) === atB,
-       'a phone that knows no card asks the PIN first, with nothing tapped or moved yet', pad(a) && (pad(a).sub + ' / ' + pad(a).cta));
-    pad(a).type('1357');
+    // (the card first, then its PIN: the keeper, 2026-11-24, in place of 2026-11-21's PIN before any tap)
+    ok(!pad(a) && R.W.balanceAt(MINT2) === atB, 'a phone that knows no card asks no PIN before the card is read, and nothing moves', pad(a) && (pad(a).sub + ' / ' + pad(a).cta));
     await confirmed(a);
-    const keysIn = k.sent.some((x) => /^b01d/.test(x)) && k.sent.filter((x) => /^b040/.test(x)).length === 1 && !k.sent.some((x) => /^b022/.test(x));
-    ok(!pad(a) && begins(R) === 1 && keysIn && R.W.balanceAt(MINT2) === atB, 'then one tap reads it, gives its keys under the PIN and signs nothing, and the confirmation comes before anything moves',
-       JSON.stringify({ pad: !!pad(a), begins: begins(R), keysIn }));
+    ok(!pad(a) && begins(R) === 1 && !k.sent.some((x) => /^b040/.test(x)) && !k.sent.some((x) => /^b022/.test(x)) && R.W.balanceAt(MINT2) === atB,
+       'then one tap reads it, with no PIN and signing nothing, and the confirmation comes before anything moves', JSON.stringify({ pad: !!pad(a), begins: begins(R) }));
     spec(a).go();
+    ok(await pinWhenAsked(a, '1357'), 'PUT ... ON CARD asks the PIN of the card read, then');
     await waitFor(() => k.balance() === cardBefore + 700, 40000);
     await home(R);
     await settle();
-    ok(beginsAtMelt === 1, 'the read’s tap, under the PIN, gave the card’s keys before B is asked to pay anything', String(beginsAtMelt));
-    ok(begins(R) === 2 && atB - R.W.balanceAt(MINT2) === 702 && R.W.balanceAt(MINT) === 0,
-       'and one more tap, under the PIN, writes it: on the card, B down by the amount and its fee, nothing kept at A', JSON.stringify({ begins: begins(R), spent: atB - R.W.balanceAt(MINT2) }));
+    const keysIn = k.sent.some((x) => /^b01d/.test(x)) && !k.sent.some((x) => /^b022/.test(x));
+    ok(beginsAtMelt === 2 && keysIn, 'a tap under the PIN, held to the card read, gave the card’s keys before B is asked to pay anything', String(beginsAtMelt));
+    ok(begins(R) === 3 && atB - R.W.balanceAt(MINT2) === 702 && R.W.balanceAt(MINT) === 0,
+       'and one more tap, under the PIN, writes it: on the card, B down by the amount and its fee, nothing kept at A (one tap more than PIN-first)', JSON.stringify({ begins: begins(R), spent: atB - R.W.balanceAt(MINT2) }));
     const load = (await R.W.transactions(50)).filter((t) => t.card === k.key && t.memo === 'to card')[0];
     ok(!!load && !R.W.cardKnownHere(k.key), 'the load’s row names the card, which is not this phone’s: home’s list keeps it');
     booksGood('somebody else’s card at another mint', H, R);
@@ -296,12 +305,15 @@ async function world(o) {
     const cardBefore = k.balance(), atB = R.W.balanceAt(MINT2);
     a.fcSendCard();
     keyIn(a, 700);
-    pad(a).type('9999');
+    // (the card first, then its PIN: the read, the confirmation, then the PIN for the card read, the keeper 2026-11-24)
+    await confirmed(a);
+    spec(a).go();
+    await pinWhenAsked(a, '9999');
     await waitFor(() => !!card(a) && !(a._fcTaps > 0), 40000);
     await settle();
-    ok(a.state.screen !== 'fcXlConfirm' && /TRY AGAIN/.test(card(a).all), 'the wrong PIN at the read’s tap: refused there, no confirmation, TRY AGAIN', card(a).all);
+    ok(/Wrong PIN\. 2 tries left\. Nothing was taken\./.test(card(a).all), 'the wrong PIN at the keys’ tap, held to the card read: refused there, said with the tries left, nothing taken', card(a).all);
     nothingMoved('the wrong PIN');
-    card(a).press('CANCEL');
+    card(a).press(card(a).has('CANCEL') ? 'CANCEL' : 'CLOSE');
     await settle();
     // the right PIN, and another card held up at the write's tap: refused before anything is written to it, the money owed to the card read
     a.setState({ screen: 'home', stack: [], fcXl: null });
@@ -309,12 +321,12 @@ async function world(o) {
     k.tap();
     a.fcSendCard();
     keyIn(a, 700);
-    pad(a).type('1357');
     await confirmed(a);
     const k2before = k2.balance();
     const fate1 = R.fate;
     R.fate = (m) => { const u = new URL(m.url); if (u.origin === MINT2 && u.pathname === '/v1/melt/bolt11') R.nfc = k2; return fate1 ? fate1(m) : null; };
     spec(a).go();
+    await pinWhenAsked(a, '1357');
     await waitFor(() => !!card(a) && !(a._fcTaps > 0) && /not the card that was read/.test(card(a).all), 40000);
     await settle();
     R.fate = fate1;
@@ -341,7 +353,7 @@ async function world(o) {
     spec(a).go();
     await until('the PIN pad', () => !!pad(a));
     ok(pad(a).title === 'CARD PIN', 'the card wants its PIN from its owner too');
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => k.balance() === cardBefore + 600, 40000);
     await home(R);
     await settle();
@@ -368,7 +380,7 @@ async function world(o) {
     R.sheet.length = 0;
     a.fcSendCard();
     keyIn(a, 5000);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await until('the refusal', () => !!card(a));
     ok(card(a).title === 'A DOLLAR CARD' && card(a).reason === 'This card holds dollars. Type the amount in dollars.' && !a.state.fcXl && k.balance() === cardBefore,
        'typed in sats, a dollar card is refused in plain words, and nothing is asked of any mint', card(a).all);
@@ -378,8 +390,7 @@ async function world(o) {
     a.state.amount = '5.00';
     a.state.unit = 'USD';
     a.fcAmountNext();
-    await until('the PIN pad', () => !!pad(a));
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const x = a.state.fcXl;
     const sats = Math.round(Number(x.plan && x.plan.melt && x.plan.melt.amount) || 0);
@@ -401,7 +412,7 @@ async function world(o) {
     const atB = R.W.balanceAt(MINT2), cardBefore = k.balance();
     a.fcSendCard();
     keyIn(a, 500);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     offline(R);
     const asked = R.trace.length;
@@ -431,7 +442,7 @@ async function world(o) {
     R.sheet.length = 0;
     a.fcSendCard();
     keyIn(a, 800);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     spec(a).go();
     await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD', 40000);
@@ -450,7 +461,7 @@ async function world(o) {
     const cardBefore = k.balance();
     a.fcSendCard();
     keyIn(a, 1000);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const sp = spec(a);
     ok(a.state.fcXl.short && /isn.t enough to cover/.test(sp.warn || '') && sp.ctaBusy === true && sp.cta === 'PUT ₿ 1,000 ON CARD' && sp.amount === 'UP TO ₿ 1,010',
@@ -467,7 +478,7 @@ async function world(o) {
     const atA = R.W.balanceAt(MINT), atB = R.W.balanceAt(MINT2), cardBefore = k.balance();
     a.fcSendCard();
     keyIn(a, 900);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const plan = a.state.fcXl.plan;
     spec(a).go();
@@ -504,8 +515,7 @@ async function world(o) {
        'a dollar card, this phone with $1.00 and bitcoin: the bitcoin pays $5.00, asked nothing, and the button is live',
        JSON.stringify({ pu: x.payUnit, short: x.short, err: x.err, cta: sp.cta, busy: sp.ctaBusy }));
     sp.go();
-    await until('the PIN pad', () => !!pad(a));
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => k.balance() === cardBefore + 500, 40000);
     await home(R);
     await settle();
@@ -528,8 +538,7 @@ async function world(o) {
     ok(x.cardUnit === 'sat' && x.payUnit === 'usd' && !x.short && !sp.ctaBusy && /^UP TO \$/.test(sp.amount),
        'a bitcoin card, this phone with dollars only: the dollars pay (payUnit usd), nothing greyed', JSON.stringify({ pu: x.payUnit, short: x.short, amount: sp.amount }));
     sp.go();
-    await until('the PIN pad', () => !!pad(a));
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => k.balance() === cardBefore + 600, 40000);
     await home(R);
     await settle();
@@ -560,8 +569,7 @@ async function world(o) {
     ok(x.payUnit === 'usd' && x.plan.payUnit === 'usd' && x.payFixed && /^UP TO \$/.test(sp.amount) && rowOf(a, 'ON THE CARD').value === '$ 2.00' && !sp.ctaBusy,
        'dollars chosen: the confirmation pays from the dollars', JSON.stringify({ pu: x.payUnit, amount: sp.amount }));
     sp.go();
-    await until('the PIN pad', () => !!pad(a));
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => k.balance() === cardBefore + 200, 40000);
     await home(R);
     await settle();
@@ -589,7 +597,7 @@ async function world(o) {
        'SEND from a phone whose two balances both cover it: which pays, asked after the amount and before any card is read', JSON.stringify(a.state.curCard));
     a.currencyPick('sat');
     await until('the PIN pad, or the card’s question', () => !!pad(a) || a.state.screen === 'currency' || a.state.screen === 'fcXlConfirm');
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await until('the card’s question', () => (a.state.screen === 'currency' && a.state.curCard && !/Either balance/.test(a.state.curCard.foot || '')) || a.state.screen === 'fcXlConfirm');
     if (a.state.screen === 'currency' && a.state.curCard.question === 'SEND WHICH TO THE CARD?') {
       ok(!a.state.curCard.short.usd && !a.state.curCard.short.sat && begins(R) === 1, 'read once: a card of both asks which goes on it, with nothing greyed', JSON.stringify(a.state.curCard));
@@ -609,7 +617,7 @@ async function world(o) {
     spec(a).go();
     // (the PIN was typed before the read where the card was known to want it: then no pad here, the write goes on the PIN it has)
     await until('the PIN pad, or the write', () => !!pad(a) || (a.state.screen === 'paid' && a.state.paidSays === 'ON THE CARD'));
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => a.state.screen === 'paid' && a.state.paidSays === 'ON THE CARD', 40000);
     await home(R);
     await settle();
@@ -632,8 +640,7 @@ async function world(o) {
     x = a.state.fcXl;
     ok(x.cardUnit === 'usd' && x.amount === 150 && x.plan && x.plan.cardUnit === 'usd', 'the dollars to go on the card at its mint', JSON.stringify({ cu: x.cardUnit, amount: x.amount }));
     spec(a).go();
-    await until('the PIN pad', () => !!pad(a));
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => a.state.screen === 'flashcard' && !(a._fcTaps > 0) && !!a.state.fc && !!a.state.fc.bal && a.state.fc.bal.usd === 150, 40000);
     await home(R);
     await settle();
@@ -660,12 +667,12 @@ async function world(o) {
     a.state.amount = '3.00'; a.state.unit = 'USD';
     a.fcAmountNext();
     await until('the PIN pad, or the confirmation', () => !!pad(a) || a.state.screen === 'fcXlConfirm');
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const plan = a.state.fcXl.plan;
     spec(a).go();
     await waitFor(() => !!pad(a) || (!!card(a) && card(a).title === 'NOT ON THE CARD'), 20000);
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD', 40000);
     await home(R);
     await settle();
@@ -696,7 +703,7 @@ async function world(o) {
     };
     a.fcSendCard();
     keyIn(a, 700);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const plan = a.state.fcXl.plan;
     spec(a).go();
@@ -723,7 +730,7 @@ async function world(o) {
     };
     a.fcSendCard();
     keyIn(a, 650);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const plan = a.state.fcXl.plan;
     spec(a).go();
@@ -743,7 +750,7 @@ async function world(o) {
     const cardBefore = k.balance();
     a.fcSendCard();
     keyIn(a, 550);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     // the card taken away before the tap that writes
     R.nfc = null;
@@ -760,7 +767,7 @@ async function world(o) {
     R.nfc = k;
     card(a).press('TRY AGAIN');
     await until('the PIN pad, or the write', () => !!pad(a) || k.balance() === cardBefore + 550);
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => k.balance() === cardBefore + 550, 40000);
     await settle();
     ok(k.balance() === cardBefore + 550 && !R.W.cardOwed().filter((r) => r.card === k.key).length && bare(R.W.mintUrl) === MINT2,
@@ -773,7 +780,7 @@ async function world(o) {
     const { R, a, k } = await world({ own: true, onCard: 1000, atB: 4000 });
     a.fcSendCard();
     keyIn(a, 800);
-    pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     const plan = a.state.fcXl.plan;
     ok(plan.worth === Math.round(plan.melt.amount * plan.land / plan.issue) && plan.fee === Math.max(0, plan.total - plan.worth),
@@ -849,11 +856,11 @@ async function world(o) {
     a.fcSendCard();
     keyIn(a, 600);
     await until('the PIN pad, or the confirmation', () => !!pad(a) || a.state.screen === 'fcXlConfirm');
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await confirmed(a);
     spec(a).go();
     await waitFor(() => !!pad(a) || (!!card(a) && card(a).title === 'NOT ON THE CARD'), 20000);
-    if (pad(a)) pad(a).type('2468');
+    pinLater(a, '2468');
     await waitFor(() => !!card(a) && card(a).title === 'NOT ON THE CARD', 40000);
     await home(R);
     await settle();
@@ -895,19 +902,18 @@ async function world(o) {
     a.state.amount = '5.00';
     a.state.unit = 'USD';
     a.fcAmountNext();
-    // (the PIN first, before any tap: every card needs its PIN to be loaded)
-    await until('the PIN pad', () => !!pad(a));
-    pad(a).type('1357');
+    // (the card first, then its PIN: the keeper, 2026-11-24)
     await confirmed(a);
     const x = a.state.fcXl;
     ok(x.cardUnit === 'usd' && x.payUnit === 'sat' && !!x.plan && x.plan.amount === 500, 'somebody else’s dollar card: $5.00 to go on, paid from this phone’s bitcoin',
        JSON.stringify({ cu: x.cardUnit, pu: x.payUnit, amount: x.plan && x.plan.amount }));
     spec(a).go();
+    await pinWhenAsked(a, '1357');
     await waitFor(() => k.balance() === cardBefore + 500, 40000);
     await home(R);
     await settle();
-    ok(k.balance() === cardBefore + 500 && beginsAtMelt === 1 && begins(R) === 2 && R.W.balanceAt(MINT2) < atB && !R.W.pendingMoves().length && !R.W.cardOwed().length,
-       'the card’s keys asked under the PIN in the read’s tap before B pays, then the crossing, then the tap that writes the dollars on',
+    ok(k.balance() === cardBefore + 500 && beginsAtMelt === 2 && begins(R) === 3 && R.W.balanceAt(MINT2) < atB && !R.W.pendingMoves().length && !R.W.cardOwed().length,
+       'the card read, then its keys asked under its PIN, held to it, before B pays, then the crossing, then the tap that writes the dollars on',
        JSON.stringify({ card: k.balance() - cardBefore, beginsAtMelt, begins: begins(R) }));
     booksGood('somebody else’s dollar card at another mint', H, R);
   }

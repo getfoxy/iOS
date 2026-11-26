@@ -130,7 +130,11 @@ const clean = (c, name) => {
   if (sender) {
     const pile = JSON.parse(c.storage.getItem('foxy.cashu.proofs.' + MINT) || '[]');
     const held = pile.reduce((n, p) => n + Number(p.amount), 0);
+    // (inside a record, as every money call of the wallet is: the wallet's guard refuses one with none open, before cashu-ts sees it)
+    const guard = c.W._moneyGuard;
+    const stop = guard ? guard.watchReserved(sender, () => {}) : () => {};
     refused = await sender.send(held + 5, pile, { includeFees: true }).then(() => null, (e) => e);
+    stop();
   }
   ok(!!refused && /^Not enough funds available to send: \d+ available, \d+ required/.test(refused.message),
     'cashu-ts refuses a send it cannot cover in its own words', refused && refused.message);

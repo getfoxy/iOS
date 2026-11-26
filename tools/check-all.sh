@@ -9,7 +9,7 @@
 # BIP-39, the counters and every seed action, no simulator). Without swift they
 # say SKIP; FOXY_NATIVE_TESTS=skip skips them where another job runs them.
 # FoxyTests (the Xcode unit tests) run after them when FOXY_SIM_UDID names a simulator, and say SKIP when it does not.
-# Stops at the first failure. Simulator tests are in tools/sim; the live
+# Stops at the first failure (FOXY_KEEP_GOING=1 or --keep-going: runs every stage and lists every failure, below). Simulator tests are in tools/sim; the live
 # test-mint run is tools/live.
 #
 # The integration vectors stage compares this app's protocol vectors with the copies kept
@@ -31,7 +31,9 @@
 # Each step's exit status decides, not its last line. Piping a step through
 # `tail` used to hide it: a test that crashed printed a stack trace's last line
 # and this still ended "all checks pass".
-cd "$(dirname "$0")/.." || exit 1
+# this file, read again at the end to count its stages; FOXY_CHECK_ROOT runs a copy of it from the repository (tools/affected-suites.js --run)
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+cd "${FOXY_CHECK_ROOT:-$(dirname "$0")/..}" || exit 1
 
 # Card software 3.1 is the only one in the wild (the keeper, 2026-11-23): every card suite runs on a 3.1 card, the model's default for the run.
 # The 2.3 and 3.0 suites that only pin those versions' own bytes are not run here (the files are kept: tests/flashcard-30-runs.js, flashcard-model.js, flashcard-vectors.js, flashcard-read23.js ...).
@@ -43,24 +45,77 @@ export FOXY_CARD_VERSION
 # is killed with everything it started and fails as hung. A stage that keeps printing
 # is never cut short, however long it runs. A stage that prints only at its end names the
 # file it writes meanwhile in STAGE_WATCH, and growth there counts as well.
+#
+# Keep going (FOXY_KEEP_GOING=1 or --keep-going): no stop at a failure. Every stage runs, the
+# `node tests/...` stages (and the integration vectors' tool, which only reads) up to FOXY_JOBS
+# (default 4) at a time, and the run ends with one list of every stage that failed and its first
+# FAIL lines, and the slowest stages; it exits 1 if any failed. Every node test makes its own
+# temporary files (2026-11-24: none writes a fixed path, a tracked file or a port). A stage that
+# is not one of those (python, sh, tsc) or is named in SERIAL_STAGES waits for the stages running
+# beside it and runs alone; the Swift and simulator stages are last and alone. The four parts of
+# the card suites start first (card_runs). The skip and PARTIAL rules are the same in both modes.
+#
+# The runner canary: two stages run tests/canary-must-fail.js, which fails by design, one beside
+# others when keeping going and one alone (SERIAL_STAGES), so both ways a result is read are proved.
+# If a canary passes, the run ends at once. The run is RUNNER BROKEN (exit 2), whatever the stages
+# said, if a canary passed or left no result, if fewer results were read than stages started, if a
+# stage name was started twice, if the stages started and skipped are not, in order, the ones a dry
+# pass of this file in the same mode lists, or not, as a set, the ones this file names (its
+# `check` and `skip` lines, loops expanded): a stage that silently did not run is never a pass.
+KEEP_GOING=""
+for arg in "$@"; do
+  case "$arg" in
+    --keep-going) KEEP_GOING=1 ;;
+    *) printf 'check-all: unknown argument %s (only --keep-going)\n' "$arg"; exit 2 ;;
+  esac
+done
+if [ "${FOXY_KEEP_GOING:-}" = "1" ]; then KEEP_GOING=1; fi
+JOBS="${FOXY_JOBS:-4}"
+case "$JOBS" in ''|*[!0-9]*|0*) printf 'check-all: FOXY_JOBS must be a whole number of 1 or more, not "%s"\n' "$JOBS"; exit 2 ;; esac
+# node stages kept alone even when keeping going (one name a line): this runner's own suite times
+# stages on the wall clock, which three other suites beside it could push past its marks
+SERIAL_STAGES="
+the runner itself
+runner canary, alone (fails by design)
+"
 # the stages this run skipped, which keep it from ending "all checks pass"
 skipped=""
 # the stages that passed but said they skipped part of themselves (a stage with no FOXY_LIBS, say): named at the end, so a
 # pass is never read as more than it was (red team 2026-11-22 FSG-H7)
 noted=""
-skip() { printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; }
-check() {
+# each stage's results (out, code, why, noted, pid) under RUN_DIR/<seq>.*, removed as they are read
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/check-all.XXXXXX")"
+seq=0          # stages started
+executed=0     # stage results read back (a result is written only after the stage's command ended)
+pooled=0       # of them, run beside others
+pending=""     # "seq:pid" of the stages started beside others, in start order
+canaries=0     # canary stages started
+canaries_failed=0  # of them, read back as failed, as they must be
+failures=0
+CANARY=""
+nskip=0
+skip() {
+  printf '\n== %s\nSKIP: %s\n' "$1" "$2"; skipped="${skipped:+$skipped, }$1"; nskip=$((nskip + 1))
+  if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then printf '%s\n' "$1" >> "$RUN_DIR/started"; fi
+}
+# the results folder goes when the run ends, however it ends
+trap 'rm -f "$RUN_DIR/failed" "$RUN_DIR/times" "$RUN_DIR/started"; rmdir "$RUN_DIR" 2>/dev/null' EXIT
+
+# run_stage NAME LINES COMMAND... — runs the stage with RES set to its result prefix, writes
+# what it would show to $RES.out, the first FAIL lines to $RES.why, $RES.noted if it skipped
+# part of itself, and its exit status (or "hung") to $RES.code last.
+run_stage() {
   name="$1"; lines="$2"; shift 2
   silent="${FOXY_STAGE_SILENT:-900}"
   watch="${STAGE_WATCH:-}"
-  printf '\n== %s\n' "$name"
-  if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf 'DRY: not run\n'; return 0; fi
-  log="$(mktemp)"
+  log="$RES.log"
+  began=$(date +%s)
   rm -f "$log.hung"
   # job control gives the stage its own process group, so one kill reaches its children too
   set -m
   "$@" > "$log" 2>/dev/null < /dev/null &
   pid=$!
+  printf '%s\n' "$pid" > "$RES.pid"
   (
     last=-1; quiet=0
     while sleep 1; do
@@ -80,28 +135,156 @@ check() {
   watcher=$!
   wait "$pid" 2>/dev/null
   code=$?
+  # whatever the stage left running in its group (a child that ignored TERM, a stray server) goes with it
+  kill -KILL -- "-$pid" 2>/dev/null
   kill "$watcher" 2>/dev/null
   wait "$watcher" 2>/dev/null
   set +m
   if [ -e "$log.hung" ]; then
     rm -f "$log.hung"
-    tail -5 "$log"
-    rm -f "$log"
     if [ $((silent % 60)) -eq 0 ]; then span="$((silent / 60)) min"; else span="$silent s"; fi
-    printf '\n%s HUNG (silent %s)\n' "$name" "$span"
-    exit 1
+    { tail -5 "$log"; printf '\n%s HUNG (silent %s)\n' "$name" "$span"; } >> "$RES.out"
+    { printf 'HUNG (silent %s); its last lines:\n' "$span"; tail -3 "$log"; } > "$RES.why"
+    rm -f "$log"
+    printf '%s\n' "$(( $(date +%s) - began ))" > "$RES.secs"
+    printf 'hung\n' > "$RES.code"
+    pid=""
+    return
   fi
   if [ "$code" -ne 0 ]; then
-    grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -20
-    tail -3 "$log"
-    rm -f "$log"
-    printf '\n%s FAILED (exit %s)\n' "$name" "$code"
-    exit 1
+    { grep -E "^(FAIL|THREW|WATCHDOG)|Error" "$log" | head -20; tail -3 "$log"; printf '\n%s FAILED (exit %s)\n' "$name" "$code"; } >> "$RES.out"
+    # (indented too: a stage that runs suites, the card parts, says each failed suite's own FAIL lines under its name)
+    grep -E "^[[:space:]]*(FAIL|THREW|WATCHDOG)|Error" "$log" | head -8 > "$RES.why"
+    if [ ! -s "$RES.why" ]; then tail -3 "$log" > "$RES.why"; fi
+  else
+    tail -"$lines" "$log" >> "$RES.out"
+    if grep -qiE "(^|: )skipped \(|^SKIP" "$log"; then : > "$RES.noted"; fi
   fi
-  tail -"$lines" "$log"
-  if grep -qiE "(^|: )skipped \(|^SKIP" "$log"; then noted="${noted:+$noted, }$name"; fi
   rm -f "$log"
+  printf '%s\n' "$(( $(date +%s) - began ))" > "$RES.secs"
+  printf '%s\n' "$code" > "$RES.code"
+  pid=""
 }
+
+# collect SEQ — show a finished stage's lines and count its result; outside keep-going a failure ends the run
+collect() {
+  r="$RUN_DIR/$1"
+  cname="$(cat "$r.name")"
+  if [ -e "$r.code" ]; then ccode="$(cat "$r.code")"; else ccode="lost"; fi
+  if [ -e "$r.out" ]; then cat "$r.out"; fi
+  if [ "$ccode" != "lost" ]; then executed=$((executed + 1)); fi
+  if [ -e "$r.secs" ]; then printf '%s %s\n' "$(cat "$r.secs")" "$cname" >> "$RUN_DIR/times"; fi
+  if [ -e "$r.canary" ]; then
+    if [ "$ccode" = "0" ]; then
+      # a runner that cannot see a failure: nothing after this is worth waiting for
+      printf '\nRUNNER BROKEN: the canary stage passed; it fails by design, so this runner is not seeing failures\nnot a pass, whatever the stages said\n'
+      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary" "$r.secs"
+      pool_kill
+      exit 2
+    elif [ "$ccode" = "lost" ]; then
+      printf '\nRUNNER BROKEN: the canary stage left no result\n'
+    else
+      canaries_failed=$((canaries_failed + 1))
+      printf '(the canary fails by design: this runner sees a failing stage)\n'
+    fi
+  elif [ "$ccode" != "0" ]; then
+    if [ -z "$KEEP_GOING" ]; then
+      rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary" "$r.secs"
+      exit 1
+    fi
+    failures=$((failures + 1))
+    {
+      if [ "$ccode" = "hung" ] || [ "$ccode" = "lost" ]; then printf -- '- %s (%s)\n' "$cname" "$ccode"; else printf -- '- %s (exit %s)\n' "$cname" "$ccode"; fi
+      if [ -e "$r.why" ]; then sed 's/^/      /' "$r.why"; fi
+    } >> "$RUN_DIR/failed"
+  elif [ -e "$r.noted" ]; then
+    noted="${noted:+$noted, }$cname"
+  fi
+  rm -f "$r.name" "$r.code" "$r.out" "$r.why" "$r.noted" "$r.pid" "$r.canary" "$r.secs"
+}
+
+# a stage that may run beside others: `node tests/...` (or the integration vectors' tool, which only reads), alone or after
+# `env NAME=value ...`, and not in SERIAL_STAGES
+poolable() {
+  pname="$1"; shift 2
+  if printf '%s\n' "$SERIAL_STAGES" | grep -qxF "$pname"; then return 1; fi
+  if [ "$1" = "env" ]; then
+    shift
+    while [ $# -gt 0 ]; do case "$1" in *=*) shift ;; *) break ;; esac; done
+  fi
+  [ "$1" = "node" ] || return 1
+  case "$2" in tests/*.js|tools/check-integration-vectors.js) return 0 ;; esac
+  return 1
+}
+
+# pool_reap — show the finished stages at the head of the pool, in the order they were started; sets running
+pool_reap() {
+  keep=""; running=0; head=1
+  for ent in $pending; do
+    s="${ent%%:*}"; p="${ent#*:}"
+    if [ -e "$RUN_DIR/$s.code" ]; then done_=1
+    elif kill -0 "$p" 2>/dev/null; then done_=0
+    else sleep 1; if [ -e "$RUN_DIR/$s.code" ]; then done_=1; else done_=lost; fi
+    fi
+    if [ "$done_" = "0" ]; then running=$((running + 1)); fi
+    if [ "$head" = "1" ] && [ "$done_" != "0" ]; then collect "$s"; continue; fi
+    head=0
+    keep="$keep $ent"
+  done
+  pending="$keep"
+}
+pool_drain() {
+  while [ -n "$pending" ]; do pool_reap; if [ -n "$pending" ]; then sleep 0.2; fi; done
+}
+# on an interrupt, the pool's stages (each in its own process group) are stopped too
+# (pool_kill: every stage running now, beside others or alone, and its group; their subshells waited for and their files removed)
+pool_kill() {
+  for ent in $pending; do
+    s="${ent%%:*}"
+    if [ -e "$RUN_DIR/$s.pid" ]; then kill -TERM -- "-$(cat "$RUN_DIR/$s.pid")" 2>/dev/null; fi
+  done
+  if [ -n "${pid:-}" ]; then kill -TERM -- "-$pid" 2>/dev/null; fi
+  wait 2>/dev/null
+  for ent in $pending; do
+    s="$RUN_DIR/${ent%%:*}"
+    rm -f "$s.name" "$s.code" "$s.out" "$s.why" "$s.noted" "$s.pid" "$s.canary" "$s.secs" "$s.log" "$s.log.hung"
+  done
+  pending=""
+}
+pool_stop() {
+  pool_kill
+  exit 130
+}
+trap pool_stop INT TERM
+
+check() {
+  seq=$((seq + 1))
+  RES="$RUN_DIR/$seq"
+  if [ "${FOXY_CHECK_DRY:-}" = "1" ]; then printf '\n== %s\nDRY: not run\n' "$1"; return 0; fi
+  printf '%s\n' "$1" > "$RES.name"
+  printf '%s\n' "$1" >> "$RUN_DIR/started"
+  if [ -n "$CANARY" ]; then : > "$RES.canary"; canaries=$((canaries + 1)); fi
+  if [ -n "$KEEP_GOING" ] && poolable "$@"; then
+    pool_reap
+    while [ "$running" -ge "$JOBS" ]; do sleep 0.2; pool_reap; done
+    ( printf '\n== %s\n' "$1" > "$RES.out"; run_stage "$@" ) > /dev/null 2>&1 &
+    pending="$pending $seq:$!"
+    pooled=$((pooled + 1))
+    return 0
+  fi
+  pool_drain
+  printf '\n== %s\n' "$1"
+  : > "$RES.out"
+  run_stage "$@"
+  collect "$seq"
+}
+
+# the runner canary first, so a runner that cannot see a failure is known before an hour of passes
+CANARY=1
+check "runner canary (fails by design)" 1 node tests/canary-must-fail.js
+check "runner canary, alone (fails by design)" 1 node tests/canary-must-fail.js
+CANARY=""
+# ---- the stages: tests/check-all-runner.js runs the runner above and the end below around stages of its own ----
 
 # the tests print the warnings they provoke on purpose to stderr; stdout and the
 # exit status carry the verdict
@@ -117,6 +300,21 @@ check "smoke"          3 python3 tools/smoke.py
 check "types"          1 node node_modules/typescript/bin/tsc -p tests/types --pretty false --listEmittedFiles
 check "app types"      1 node node_modules/typescript/bin/tsc -p tests/types/tsconfig.app.json --pretty false --listEmittedFiles
 check "type-check finds" 1 node tests/type-check-finds.js
+# this runner on stages of its own: stop at the first failure, keep going, four at a time, the canary (tests/check-all-runner.js)
+check "the runner itself" 1 node tests/check-all-runner.js
+# the file → stage map a builder runs before reporting done (tools/affected-suites.js): the stages read are these, --run uses this runner
+check "affected suites map" 1 node tests/affected-suites.js
+# the card suites on a 3.1 card (tests/flashcard-31-runs.js): a card payment cut at every write the till makes, and Foxy launched
+# again on what was saved, and the rest of the card suites. By far the longest stage (67 minutes alone, 2026-11-24), so it is four
+# parts (FOXY_RUNS_PART), and keeping going they start here, after the last stage that runs alone (the runner itself; a
+# stage that runs alone waits for every one beside it). With FOXY_JOBS=4 the four parts take every slot until the first
+# ends (about 15 minutes), and the other node stages start as each part ends; a larger FOXY_JOBS runs them beside the parts
+card_runs() {
+  for part in 1 2 3 4; do
+    check "flashcard suites on a 3.1 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-31-runs.js
+  done
+}
+if [ -n "$KEEP_GOING" ]; then card_runs; fi
 check "wallet tests"   1 node tests/run.js
 check "other units"    1 node tests/units.js
 check "two balances"   1 node tests/two-balances.js
@@ -240,8 +438,8 @@ check "flashcard name and labels" 1 node tests/flashcard-select.js
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
 check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.1)" 1 node tests/flashcard-two-tap.js
-# a card payment cut at every write the till makes, and Foxy launched again on what was saved (about two minutes; 3.0 in the next line's runs)
-check "flashcard suites on a 3.1 card" 1 node tests/flashcard-31-runs.js
+# (its four parts run here when not keeping going: card_runs, above)
+if [ -z "$KEEP_GOING" ]; then card_runs; fi
 check "my cards" 1 node tests/my-cards.js
 check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
 check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js
@@ -277,6 +475,10 @@ check "audit: tap under the lock (external audit)" 1 node tests/audit-tap-lock.j
 check "audit: wallet (external audit)" 1 node tests/audit-wallet.js
 check "audit: wallet (outside red team 2)" 1 node tests/audit-wallet-2.js
 check "audit: card PIN over the lock (external audit)" 1 node tests/audit-card-pin.js
+# a rule written twice: every page call that sends a card PIN names its card (only, a flow's card, card:), and the wallet reads it
+check "every card PIN names its card" 1 node tests/pin-names-card.js
+# a PIN typed for one card never reaches another: SEND > FOXY CARD after TAP AGAIN, cardAdd, cardKeysAsk (re-review N1, N2)
+check "a card PIN reaches its card alone" 1 node tests/send-pin-card.js
 check "postfix: card flows (post-fix audit)" 1 node tests/postfix-card.js
 check "postfix: app races (post-fix audit)" 1 node tests/postfix-js.js
 check "on-chain old address" 1 node tests/onchain-old-address.js
@@ -372,11 +574,15 @@ check "spec vectors"   1 node tests/nut-vectors.js
 check "amount coercion" 1 node tests/amount-coercion.js
 # cashu-ts's send() only on a wallet built on the seed (4.13.1 changed its path for one built with none)
 check "seeded send"    1 node tests/seeded-send.js
+# a rule written twice: no send, receive, melt or claim at a mint leaves before its record is written (swapGuard, outputsRecorder, watchReserved, watchLockedOutputs)
+check "money record first" 1 node tests/money-record-first.js
 check "fuzz"           1 node tests/fuzz-parsers.js
 check "bank account"   1 node tests/bank-account.js
 # every PASTE reads through the phone, behind iOS's Allow Paste; no paste control of its own (the keeper, 2026-11-24)
 check "paste prompt"   1 node tests/paste-prompt.js
 check "chosen offline"  1 node tests/chosen-offline.js
+# the Swift and simulator stages run last and alone
+pool_drain
 # XCTest reports on stderr, which check leaves out: keep its count and any error
 native_tests() {
   swift test --package-path tools/nativetests > "$NATIVE_LOG" 2>&1
@@ -416,7 +622,54 @@ else
   check "FoxyTests (simulator)" 4 xcode_tests
   STAGE_WATCH=""
 fi
+# ---- the end of the run ----
+pool_drain
+if [ "${FOXY_CHECK_DRY:-}" != "1" ]; then
+  # the runner's own checks (above, at the top of this file)
+  broken=""
+  if [ "$canaries" -lt 1 ] || [ "$canaries_failed" -ne "$canaries" ]; then broken="$canaries canary stage(s) started, $canaries_failed read back as failed"; fi
+  if [ "$executed" -ne "$seq" ]; then broken="${broken:+$broken; }$seq stages started but $executed results were read"; fi
+  twice=$(sort "$RUN_DIR/started" 2>/dev/null | uniq -d | head -3 | tr '\n' '|')
+  if [ -n "$twice" ]; then broken="${broken:+$broken; }started more than once: $twice"; fi
+  # a dry pass of this same file, in this same mode, lists the stages it would start and skip, in order
+  if [ -n "$KEEP_GOING" ]; then mode="--keep-going"; else mode=""; fi
+  FOXY_CHECK_DRY=1 sh "$SELF" $mode 2>/dev/null | sed -n 's/^== //p' > "$RUN_DIR/dry"
+  if ! cmp -s "$RUN_DIR/dry" "$RUN_DIR/started"; then
+    broken="${broken:+$broken; }the stages started and skipped are not the ones a dry pass lists ($(wc -l < "$RUN_DIR/started" | tr -d ' ') against $(wc -l < "$RUN_DIR/dry" | tr -d ' '))"
+  fi
+  # and the stages this file names, its check and skip lines with every loop expanded: none of them may have gone unstarted
+  awk '
+    function nm(line,  n) { if (line ~ /^[ \t]*#/ || !match(line, /(^|[ \t;])(check|skip) "/)) return ""; n = substr(line, RSTART + RLENGTH); sub(/".*$/, "", n); return n }
+    inloop { if ($0 ~ /^[ \t]*done[ \t]*$/) { k = split(vals, v, " "); for (i = 1; i <= k; i++) for (j = 1; j <= nb; j++) { n = nm(body[j]); if (n != "") { gsub("\\$" var, v[i], n); print n } } inloop = 0; next } body[++nb] = $0; next }
+    /^[ \t]*for [A-Za-z_]+ in [^;]*; do[ \t]*$/ { l = $0; sub(/^[ \t]*for /, "", l); var = l; sub(/ .*/, "", var); vals = l; sub(/^[A-Za-z_]+ in /, "", vals); sub(/; do[ \t]*$/, "", vals); inloop = 1; nb = 0; next }
+    { n = nm($0); if (n != "") print n }
+  ' "$SELF" | sort -u > "$RUN_DIR/named"
+  sort -u "$RUN_DIR/started" > "$RUN_DIR/ran"
+  if ! cmp -s "$RUN_DIR/named" "$RUN_DIR/ran"; then
+    gone=$(comm -23 "$RUN_DIR/named" "$RUN_DIR/ran" | head -3 | tr '\n' '|')
+    extra=$(comm -13 "$RUN_DIR/named" "$RUN_DIR/ran" | head -3 | tr '\n' '|')
+    broken="${broken:+$broken; }the stages started are not the ones this file names${gone:+ (never started: $gone)}${extra:+ (not named: $extra)}"
+  fi
+  rm -f "$RUN_DIR/dry" "$RUN_DIR/named" "$RUN_DIR/ran"
+  printf '\nstages run: %s of %s started' "$executed" "$seq"
+  if [ -n "$KEEP_GOING" ]; then printf ' (%s beside others, up to %s at a time)' "$pooled" "$JOBS"; fi
+  printf ', %s skipped; %s of %s canaries failed, as they must\n' "$nskip" "$canaries_failed" "$canaries"
+  if [ -n "$KEEP_GOING" ] && [ -s "$RUN_DIR/times" ]; then
+    printf 'slowest stages (seconds): '; sort -rn "$RUN_DIR/times" | head -5 | awk '{ s = $1; $1 = ""; printf "%s%s %s", (NR > 1 ? "; " : ""), substr($0, 2), s } END { print "" }'
+  fi
+  if [ -n "$broken" ]; then
+    printf '\nRUNNER BROKEN: %s\nnot a pass, whatever the stages said\n' "$broken"
+    exit 2
+  fi
+fi
 if [ -n "$noted" ]; then printf '\nstages that passed with a part skipped: %s\n' "$noted"; fi
+# keep-going: every failure, in one list
+if [ "$failures" -gt 0 ]; then
+  printf '\nFAILED: %s stage(s)\n' "$failures"
+  cat "$RUN_DIR/failed"
+  if [ -n "$skipped" ]; then printf '\nPARTIAL as well: %s skipped\n' "$skipped"; fi
+  exit 1
+fi
 # a skipped stage is never "all checks pass" (red team 2026-11-22, FSG-C1)
 if [ -n "$skipped" ]; then
   printf '\nPARTIAL: %s skipped\n' "$skipped"

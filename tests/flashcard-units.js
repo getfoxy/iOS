@@ -610,7 +610,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const holder = appOn(H, { screen: 'flashcard', stack: ['home'] });
       holder.price = PRICE;
       card.tap();
-      holder.fcSwapOn(sw2.to.amount, 'sat', '1234', sw2, { amount: back, unit: 'usd' });
+      // (the card SWAP was begun on, as the app passes it, `sc.key`: the wallet refuses a PIN that names no card)
+      holder.fcSwapOn(sw2.to.amount, 'sat', '1234', sw2, { amount: back, unit: 'usd' }, card.key);
       await until('the second tap', () => !(holder._fcTaps > 0) && holder.state.screen === 'swapDone');
       card.tap();
       const seen = await H.W.cardLook(card, { mine: true, price: PRICE });
@@ -1736,7 +1737,9 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       ok(a.state.screen === 'currency' && a.state.curCard && a.state.curCard.question === 'SEND WHICH TO THE CARD?' && !pad(a) && !cardUp(a),
          'not started in a currency: the card read, the CURRENCY screen asks which, nothing made yet', a.state.screen);
       a.currencyPick('sat');
-      ok(a.state.screen === 'amount' && !!pad(a) && /1,000/.test(pad(a).sub), 'bitcoin chosen: its PIN, for the sats the dollars typed come to', pad(a) && pad(a).sub);
+      // (the card first, then its PIN: the keeper, 2026-11-24; the pad comes up once the card has been read)
+      await until('the PIN pad after the read', () => !!pad(a));
+      ok(a.state.screen === 'amount' && !!pad(a) && /1,000/.test(pad(a).sub), 'bitcoin chosen: the card read, then its PIN, for the sats the dollars typed come to', pad(a) && pad(a).sub);
       both.tap();
       pad(a).type('1234');
       await until('the sats on the card', () => !(a._fcTaps > 0) && (a.state.screen === 'home' || (a.state.screen === 'paid' && a.state.paidSays === 'ON THE CARD')));
@@ -1744,11 +1747,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       both.tap();
       look = await H.W.cardLook(both, { mine: true, price: PRICE });
       ok(look.units.sat.balance === 1500 && look.units.usd.balance === 350, 'and they go on', JSON.stringify([look.units.sat.balance, look.units.usd.balance]));
-      // a card its owner set up for dollars alone: the guard stays (the PIN is asked ahead of the read now, so it is typed first)
+      // a card its owner set up for dollars alone: the guard stays (the card is read first, so it refuses before any PIN is asked)
       a = await sendTo(usdOnly, 'sat', '500', 'SATS');
-      ok(!!pad(a) && !cardUp(a), 'started in bitcoin at a dollars-only card: the PIN first, as for any card', cardUp(a) && cardUp(a).reason);
-      usdOnly.tap();
-      pad(a).type('1234');
       await until('the dollars-only card to refuse', () => !(a._fcTaps > 0) && !!cardUp(a));
       ok(!!cardUp(a) && /holds dollars, so it is loaded from your dollars/.test(cardUp(a).reason) && !pad(a), 'a card set up for dollars alone still refuses bitcoin, nothing made', cardUp(a) && cardUp(a).reason);
       /* Not started in a currency, and both of this phone's balances could pay $1.00: the currency is asked after the amount (the

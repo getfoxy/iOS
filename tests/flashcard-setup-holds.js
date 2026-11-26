@@ -276,14 +276,17 @@ const diff = (a, b, at) => {
     const stranger = appOn(R);
     stranger.price = 60000;
     await stranger.refreshBalance();
-    ok(Object.keys(R.W.cardsKnown() || {}).length === 0 && stranger.fcSendPinFirst() === true, '7a a phone with no card on file asks the PIN first');
+    ok(Object.keys(R.W.cardsKnown() || {}).length === 0 && typeof stranger.fcSendPinFirst !== 'function', '7a a phone with no card on file asks no PIN before the card (the keeper, 2026-11-24: card first, then PIN)');
     R.nfc = c;
     c.tap();
     const from = R.trace.length;
+    const at0 = c.sent.length;
     stranger.fcSendCard();
     keyIn(stranger, 700);
-    ok(!!pad(stranger) && pad(stranger).title === 'CARD PIN' && pad(stranger).cta === 'TAP CARD' && R.trace.slice(from).indexOf('begin') < 0,
-       '7a the PIN pad comes up after the amount, before any tap', pad(stranger) && pad(stranger).title);
+    await until('the PIN pad after the read', () => !!pad(stranger));
+    const read = insOf(c.sent.slice(at0));
+    ok(pad(stranger).title === 'CARD PIN' && pad(stranger).cta === 'TAP AGAIN' && R.trace.slice(from).indexOf('begin') >= 0 && !read.includes('40'),
+       '7a the card first: one tap reads it, with no PIN sent; then the PIN pad, TAP AGAIN', pad(stranger).cta + ' | ' + read.join(' '));
     const at = c.sent.length;
     const marks = [];
     R.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) marks.push(c.sent.length); return null; };
@@ -293,11 +296,11 @@ const diff = (a, b, at) => {
     R.fate = null;
     const sheets = sheetsOf(R, from);
     const tap1 = insOf(c.sent.slice(at, marks[0])), tap2 = insOf(c.sent.slice(marks[0]));
-    ok(sheets.good && sheets.sheets === 2 && sheets.between > 0, '7b two taps, the mint asked between them and never while a sheet was up', JSON.stringify(sheets));
+    ok(sheets.good && sheets.sheets === 3 && sheets.between > 0, '7b three taps (the read, then two under the PIN), the mint asked between them and never while a sheet was up', JSON.stringify(sheets));
     ok(tap1.includes('15') && tap1.filter((x) => x === '40').length === 1 && tap1[tap1.length - 1] === '1d' && !tap1.includes('30'),
-       '7b the first tap: read, proved (AUTH), its PIN shown once, its keys for the date (GROUP_KEYS) last; nothing written', tap1.join(' '));
+       '7b the tap under the PIN: read, proved (AUTH), its PIN shown once, its keys for the date (GROUP_KEYS) last; nothing written', tap1.join(' '));
     ok(tap2.filter((x) => x === '15').length === 1 && tap2.filter((x) => x === '40').length === 1 && tap2.includes('30') && !tap2.includes('45'),
-       '7b-d the second tap: its own AUTH (review M1), its PIN once, its pieces, and no grant asked', tap2.join(' '));
+       '7b-d the last tap: its own AUTH (review M1), its PIN once, its pieces, and no grant asked', tap2.join(' '));
     // (d) a write by a phone that is not the card's holder asks no grant
     ok(!insOf(c.sent.slice(at)).includes('45'), '7d no ALLOW_LOAD from a phone that is not the card’s holder', insOf(c.sent.slice(at)).join(' '));
     // (e) the budget of a load's tap
@@ -429,6 +432,8 @@ const diff = (a, b, at) => {
     a.fcSendCard();
     keyIn(a, 600);
     R.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) R.nfc = null; return null; };
+    // (the card first, then its PIN: the pad comes up once the card has been read)
+    await until('the PIN pad after the read', () => !!pad(a));
     pad(a).type('1357');
     await until('the deposit’s sheet not answered', () => !(a._fcTaps > 0) && R.W.cardOwed().some((x) => x.card === c.key) && !!cardUp(a));
     await settle();

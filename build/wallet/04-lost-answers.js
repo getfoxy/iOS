@@ -2759,7 +2759,7 @@
               rec.locked = (rec.locked || []).concat(made.map(lockedRow).filter(Boolean));
               // thrown through to cashu-ts, which is making these outputs for the request: it is not sent
               writeBefore();
-            });
+            }, w);
           }
           var release = function () { if (stop) { stop(); stop = null; } };
           releases.push(release);

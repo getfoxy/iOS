@@ -442,6 +442,8 @@
    * for as long as the returned function is not called. A wallet without the
    * event gives nothing, and the melt's change is then left for a restore. */
   function watchReserved(w, fn) {
+    // a record is open on `w` from here until it is let go: its money requests may leave (`moneyGuarded`, 03-seed-counters-logs.js)
+    var opened = recordOpen(w);
     try {
       if (w && w.on && typeof w.on.countersReserved === 'function') {
         var off = w.on.countersReserved(function (r) {
@@ -449,10 +451,10 @@
             fn({ keysetId: String(r.keysetId), start: Number(r.start) || 0, count: Number(r.count) });
           }
         });
-        return typeof off === 'function' ? off : function () {};
+        return function () { opened(); if (typeof off === 'function') off(); };
       }
     } catch (e) {}
-    return function () {};
+    return opened;
   }
 
   /* The change outputs a held melt reserved, written to its hold at once, so

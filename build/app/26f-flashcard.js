@@ -1019,7 +1019,8 @@
       const goIn = (u2) => {
         const alt2 = u2 === 'usd' ? { sats: fig.sat, have: this.fcHave('sat') } : null;
         this._fcSendTapped = false;
-        if (this.fcSendPinFirst()) this.fcSendAsk(fig[u2], u2, alt2); else this.fcSendRun(fig[u2], '', u2, alt2);
+        // (the card first, then its PIN, bound to it: the keeper, 2026-11-24)
+        this.fcSendRun(fig[u2], '', u2, alt2);
       };
       if (canUsd && canSat) {
         this.fcPickUnit({ question: 'SEND WHICH TO THE CARD?', foot: 'Either balance could pay. The card takes it in the one it holds.',
@@ -1060,12 +1061,11 @@
      * this phone's price, from this phone's bitcoin (`alt`), as it always was. */
     if (flow === 'cardSend') {
       const alt = unit === 'usd' ? { sats: this.wantedSats(), have: Math.floor(this.balNow().sats || 0) } : null;
-      /* The PIN before the card is asked for, so the card is tapped once: every card of 1.21 and on takes money under its PIN only,
-       * and the owner found the tap, then "enter the card's PIN", then a second tap (`fcSendPinFirst`). A card read without a PIN
-       * after all ignores the one typed (`fcSendRun`). */
+      /* The card first, then its PIN (the keeper, 2026-11-24, in place of the PIN-first rule of 2026-11-21): the first tap reads the
+       * card, and one that wants its PIN ends asking for it; the PIN typed then goes to that card alone, by its key (`pinFor`), and
+       * any other card held up is refused with nothing asked of it. A PIN is never typed before the card it is for was read. */
       // (a new send: no card has been tapped for it yet, whatever the last one did)
       this._fcSendTapped = false;
-      if (this.fcSendPinFirst()) { this.fcSendAsk(sats, unit, alt); return; }
       this.fcSendRun(sats, '', unit, alt);
       return;
     }
@@ -1216,6 +1216,8 @@
       // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)
       // (TRY AGAIN only where another tap may read what this one could not: `e.retry`)
       'unproved': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'THAT DID NOT WORK', reason: said }, (e && e.retry) ? again : {}),
+      // the card's keys for a load not known after all, nothing made: TRY AGAIN asks the PIN again for the same card (`fcSendLoad`)
+      'keys-needed': () => Object.assign({ tone: 'warn', title: 'THAT DID NOT WORK', reason: said }, again),
       /* A till, and the card's day has too little left for this payment: said
        * before the PIN was sent, in the amounts a person reads, with when the
        * day turns. */
@@ -2043,6 +2045,8 @@
   /* `usd`: a dollar receive this payment is for (`payUsdByCard`), carried as `share` and `send` are, or none. `terms`: an
    * offline dollar receive's price, kept with the payment so its sats become dollars once it settles (`payUsdByCard`). */
   fcPayStart(sats, offline, share, send, usd, terms) {
+    // a new payment: no card yet that a PIN would be for (`_fcPinCard`, set by the card's answer)
+    this._fcPinCard = null;
     this.fcPayRun(sats, '', offline, false, share, send, usd, terms);
   }
 
@@ -2198,6 +2202,8 @@
                  };
                  /* (a card of software 1.23 that holds both: the currency its holder chose for this payment, `fcPayChoose`; the card it
                   * was chosen for alone, and for a few minutes) */
+                 // a PIN goes to the card that asked for it (`_fcPinCard`), or the one these terms are for; the wallet refuses a PIN for no card
+                 const pinCard = pin ? (this._fcPinCard || (terms && terms.key) || '') : '';
                  const from = (this._fcFrom && Date.now() - this._fcFrom.at < 180000) ? this._fcFrom : null;
                  /* (this receive's unit, picked by the person for it, 12-receive.js `recvPicked`: what is paid in it stays in it, and a
                   * payment kept offline is not swapped into the unit the phone holds) */
@@ -2212,6 +2218,7 @@
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
                  return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                                                      pinCard ? { only: pinCard } : {},
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -2372,6 +2379,8 @@
          * always asks): the sheet ended saying so, nothing was signed or taken, and the pad comes up. */
         /* (1.25: the no-PIN total for these 24 hours is used up, 6A9E, `limitReached`: said first, LIMIT REACHED. ENTER PIN., and the same
          * payment is then signed with the PIN, `fcLimitReached`) */
+        // the PIN typed next is for this card and no other (the wallet's `pinCard` on the refusal; `only` on the tap that sends it)
+        if (e && e.card === 'pin-needed' && !pin) this._fcPinCard = e.pinCard || null;
         if (e && e.card === 'pin-needed' && !pin) {
           // (with no route, change the card will make itself: said on the pad before the PIN, `offlineChange`)
           this._fcPayNote = (e && e.offlineChange) || null;
@@ -2593,6 +2602,7 @@
    * figure (`fcOuSpec`), with TAP CARD. */
   fcOtherAgree(e, terms, sats, offline, share) {
     if (e.pinSet && !(Number(e.noPinLeft) >= terms.pay + 1)) {
+      this._fcPinCard = (e && e.pinCard) || null;
       this.fcPayAsk(sats, offline, false, share, null, null, terms, 'usd');
       return;
     }
@@ -3420,7 +3430,18 @@
      * card (`only`), fixed now, as the pad opens, so the PIN never goes to another card held up, nor to a fake one that would learn it
      * (review of the post-fix follow-ups, 2026-11-23, 2). A card already named (`opt.only`) is kept. */
     const mine = !!(fc0 && fc0.key && forThis.length && forThis.every((r) => r.card === fc0.key));
-    const held = (!opt.only && mine) ? Object.assign({}, opt, { only: fc0.key }) : opt;
+    /* (and where the money waiting is all one card's, from any screen, YOUR CARD HAS MONEY WAITING's TAP CARD: that card; the wallet refuses
+     * a PIN that names no card, so money waiting for two cards is put on from each card's own screen) */
+    const one = forThis.length && forThis.every((r) => r.card && r.card === forThis[0].card) ? forThis[0].card : '';
+    const held = opt.only ? opt : mine ? Object.assign({}, opt, { only: fc0.key }) : one ? Object.assign({}, opt, { only: one }) : opt;
+    /* No card known for the PIN (money waiting for more than one card, off any card's screen): the card first, then its PIN (the keeper,
+     * 2026-11-24). The tap reads the card, and the pad then asks the PIN for that card alone; the write after it is held to it. */
+    if (!held.only) {
+      this.fcTap({ flow: 'load' }, (link) => W.cardLook(link, { short: true }))
+        .then((c) => { if (c && c.key) this.fcWriteAsk(Object.assign({}, opt, { only: c.key, pin: true })); },
+              (e) => this.fcFailed(e, { again: () => this.fcWriteAsk(opt) }));
+      return;
+    }
     this.fcAskPin({
       title: 'CARD PIN',
       subtitle: owed > 0 ? 'To put ' + this.fcBoth(owed, sum.unit) + ' on the card.' : 'To write to the card.',
@@ -4575,7 +4596,8 @@
   fcSetUpRun(pin, recoverable, unit) {
     const W = this.fcW();
     // (the unit only where one was chosen: a card set up at a mint with one balance is set up as every card was)
-    const how = /** @type {any} */ (Object.assign({ pin, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
+    // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
+    const how = /** @type {any} */ (Object.assign({ pin, anyCard: true, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
     /* A card of 1.21 takes this phone as its owner only after about ten seconds of asking: each asking says Keep holding again. */
     this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
       .then((card) => {
@@ -5244,6 +5266,8 @@
   fcChangePin() {
     const fc = this.state.fc;
     if (!fc) return;
+    // the card on the screen as CHANGE PIN is pressed: the new PIN goes to it alone (`only`; the keeper, 2026-11-24)
+    const key = this.fcOnly();
     const W = this.fcW();
     // said before anything is asked
     if (!fc.owner) { this.fcFailed({ card: 'no-owner', message: 'This card has no owner, so its PIN cannot be changed.' }); return; }
@@ -5254,7 +5278,7 @@
     }, (a) => this.fcAskPin({ title: 'NEW PIN AGAIN', subtitle: 'So a mistyped digit does not become the card’s PIN.' }, (b) => {
       if (a !== b) { fresh('Those did not match. Start again.'); return; }
       this.fcApprove({ label: 'change-pin', pin: a })
-        .then(() => this.fcTap({ flow: 'pin' }, (link, on) => { on('writing'); return W.cardChangePin(link, { newPin: a }); }))
+        .then(() => this.fcTap({ flow: 'pin' }, (link, on) => { on('writing'); return W.cardChangePin(link, { newPin: a, only: key }); }))
         .then(() => {
           this.haptic && this.haptic('success');
           this.blockedCard('fc-pin', { tone: 'ask', title: was ? 'CARD UNBLOCKED' : 'PIN CHANGED', reason: 'The card asks for the new one from now on.', shut: { label: 'DONE' } });
@@ -5971,7 +5995,7 @@
           e.card = 'wrong-card';
           throw e;
         }
-        return (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => card);
+        return (pin && W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: key }) : Promise.resolve()).then(() => card);
       });
     });
   }
@@ -6842,12 +6866,12 @@
 
   /* ---- FOXY CARD on the send screen -----------------------------------------------
    *
-   * Money onto a card held to this phone, any card: the amount first (the keypad every amount is typed on), then its PIN
-   * (`fcSendPinFirst`: every card needs its PIN to be loaded), then two taps, and the card is never held while the mint is asked
-   * (the keeper's rule of 2026-11-21): the first reads it, proves it (AUTH), shows its PIN and asks its keys for the load's date
-   * (GROUP_KEYS), and lets it go; the mint makes the pieces for that card's key with no card held; the second writes them under the
-   * PIN (`fcSendLoad`). A card that asks for its PIN after the read (none typed) ends the first sheet asking for it, nothing made
-   * yet: the pad comes up, and TAP AGAIN reads it again with it.
+   * Money onto a card held to this phone, any card: the amount first (the keypad every amount is typed on), then the card (the keeper,
+   * 2026-11-24: card first, then PIN), and the card is never held while the mint is asked (the keeper's rule of 2026-11-21). The first
+   * tap reads it; a card that wants its PIN ends that sheet asking for it, nothing made yet, and the pad comes up with TAP AGAIN: that
+   * tap is held to the card read first (`pinFor`, `wrong-card` for any other), proves it (AUTH), shows its PIN and asks its keys for
+   * the load's date (GROUP_KEYS), and lets it go; the mint makes the pieces for that card's key with no card held; the last tap writes
+   * them under the PIN (`fcSendLoad`). A card with no PIN is loaded with no pad.
    * A tap that fails after they were made leaves them owed to the card, and the way to finish is the same as for any money
    * owed (`fcWriteRun`, `fcWriteAsk`). */
   fcSendCard() {
@@ -6856,31 +6880,19 @@
     this.fcAmount('cardSend');
   }
 
-  fcSendAsk(sats, unit, alt) {
-    // the pad before any tap (`fcSendPinFirst`) says TAP CARD; asked by the card after a tap, it says TAP AGAIN
+  // `pinFor`: the key of the card that asked for its PIN (TAP AGAIN): the PIN typed goes to that card alone (re-review N1, 2026-11-24)
+  fcSendAsk(sats, unit, alt, pinFor) {
+    // asked by the card after its tap, the pad says TAP AGAIN (and TAP CARD where no tap is on record, as after a cut sheet)
     const tapped = !!(this._fcTaps > 0) || this._fcSendTapped === true;
     this._fcSendTapped = false;
     this.fcAskPin({
       title: 'CARD PIN',
       subtitle: 'To put ' + this.fcBoth(sats, unit) + ' on the card.',
       cta: tapped ? 'TAP AGAIN' : 'TAP CARD',
-    }, (pin) => this.fcSendRun(sats, pin, unit, alt));
+    }, (pin) => this.fcSendRun(sats, pin, unit, alt, undefined, pinFor));
   }
 
-  /* Whether SEND > FOXY CARD from home asks the card's PIN before the card is asked for (the keeper's rule, 2026-11-21: every card needs its
-   * PIN to be loaded, so the PIN comes first and the card is tapped once for it). Not only where the card most likely to be held to it
-   * (the last card read in this run, `cardLastRead`, where that is one of this phone's own on file or the card on screen) is known to have
-   * no PIN: a new card, whose set-up asks for a PIN of its own (a PIN typed for a card that turns out to have none is never sent to it).
-   * Before, a phone with no card on file read the card first and then asked the PIN: a tap for nothing. */
-  fcSendPinFirst() {
-    const W = this.fcW();
-    const known = /** @type {any} */ ((W && W.cardsKnown) ? W.cardsKnown() : null) || {};
-    const last = (W && W.cardLastRead) ? W.cardLastRead() : null;
-    const fc = this.state.fc;
-    const likely = !!(last && last.info && last.key) && (Object.prototype.hasOwnProperty.call(known, last.key) || !!(fc && fc.key === last.key));
-    if (likely) return last.info.pinSet !== false;
-    return true;
-  }
+
 
 
   /* `unit`: the balance the money comes from ('usd' from this phone's dollars), which the card held to the phone must hold:
@@ -6888,8 +6900,9 @@
    * dollars, what a bitcoin card is loaded with instead ({ sats, have }: the sats at this phone's price, and its bitcoin);
    * a dollar card typed in sats is refused as ever. */
   /* `fig`: { usd, sat }, where the send was not started in either balance (unit ''): the figure in each, and the currency is chosen
-   * once the card is read (`fcSendUnit`). */
-  fcSendRun(sats, pin, unit, alt, fig) {
+   * once the card is read (`fcSendUnit`). `pinFor`: the card the PIN was typed for, the one read first that asked for it (TAP AGAIN);
+   * another card held up is refused before anything is asked of it (`wrong-card`; the keeper, 2026-11-24: card first, then PIN). */
+  fcSendRun(sats, pin, unit, alt, fig, pinFor) {
     const W = this.fcW();
     if (!W) return;
     const made = null;
@@ -6903,6 +6916,13 @@
         return W.cardLook(link, { short: true }).then((card) => {
           // the card has been tapped for this send: a PIN asked after this says TAP AGAIN (`fcSendAsk`)
           this._fcSendTapped = true;
+          // a PIN typed for one card, and another held up: nothing is asked of it (re-review N1). A PIN is typed only after its card
+          // was read (`pinFor`), so a PIN with no card it was typed for is refused the same way
+          if (pin && card.key !== pinFor) {
+            const wc = /** @type {any} */ (new Error('That is not the card that asked for its PIN. Nothing was asked of it.'));
+            wc.card = 'wrong-card';
+            throw wc;
+          }
           /* A new card, with no PIN and no owner, of software 1.22: the first phone that sends it money sets it up for its holder
            * (`fcSendSetUp`). The sheet ends calmly, nothing made, and the set-up's steps come up. */
           // (a new card of 1.21 takes no money with no owner: its holder sets it up on a Foxy of their own first)
@@ -6936,7 +6956,7 @@
             /* (its PIN typed before the read: the card's keys for the load are asked in this same tap, under it, `cardKeysAsk`, so that no
              * tap of its own is wanted for them after the confirmation, `fcXlKeys`; nothing moves before the confirmation all the same) */
             if (pin && card.info.pinSet && W.cardKeysAsk && W.cardLoadKeysKnown) {
-              return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin)), () => null).then(() => { throw xa; });
+              return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin, { only: pinFor })), () => null).then(() => { throw xa; });
             }
             throw xa;
           }
@@ -6949,6 +6969,7 @@
               q.card = 'choose-unit';
               q.sheetText = 'Choose a currency';
               q.pinSet = !!card.info.pinSet;
+              q.key = card.key;
               throw q;
             }
             unit = pick.unit;
@@ -6957,18 +6978,21 @@
           }
           // a card set up for the other currency alone is refused before anything is made for it (its PIN may have been typed ahead of the read)
           if (unit) this.fcSendGuard(card, unit, alt);
-          // a PIN typed before the read (`fcSendPinFirst`), for a card that turns out to have none: not sent to it
+          // (a PIN for a card that, read again, says it has none: not sent to it)
           if (pin && !card.info.pinSet) pin = '';
           // a card that has a PIN is asked for it before any money is made for it: the sheet ends saying so
           if (card.info.pinSet && !pin) {
             const x = /** @type {any} */ (new Error('The card wants its PIN first.'));
             x.card = 'pin-needed';
             x.sheetText = 'Enter the card\u2019s PIN';
+            // (the card that asks: its PIN, typed next, goes to it alone, `pinFor`)
+            x.key = card.key;
             throw x;
           }
           /* the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them (`cardKeysAsk`); and the
            * card let go: the mint makes its pieces with no card held, and they go on in a tap of their own (`fcSendLoad`) */
-          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
+          // (to the card the PIN was typed for, `pinFor`, the card read first)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
         });
       })
       .then((r) => {
@@ -6979,11 +7003,11 @@
           this.fcPickUnit({ question: 'SEND WHICH TO THE CARD?', foot: 'This card holds dollars and bitcoin. You are asked when both could pay.',
                             short: { usd: fig.usd > this.fcHave('usd') ? 'NOT ENOUGH' : '', sat: fig.sat > this.fcHave('sat') ? 'NOT ENOUGH' : '' },
                             why: 'This phone does not hold that much of it.' },
-                          (u) => { if (e.pinSet) this.fcSendAsk(fig[u], u, null); else this.fcSendRun(fig[u], '', u, null); });
+                          (u) => { if (e.pinSet) this.fcSendAsk(fig[u], u, null, e.key); else this.fcSendRun(fig[u], '', u, null); });
           return;
         }
         // (not started in a currency, and decided by the card: what is asked again is in the one decided)
-        if (e && e.card === 'pin-needed' && !pin && !made) { this.fcSendAsk(sats, unit || 'sat', alt); return; }
+        if (e && e.card === 'pin-needed' && !pin && !made) { this.fcSendAsk(sats, unit || 'sat', alt, e.key); return; }
         /* (WELCOME TO YOUR FOXY CARD first, the one way into any card's set-up, 26j-card-wheel.js `fcWelcomeSend`: its SET UP CARD is
          * the set-up for the holder, with what is being sent) */
         if (e && e.card === 'needs-set-up' && !made) {
@@ -7004,7 +7028,7 @@
           this.fcFailed(e, { again: () => ((e && e.card === 'wrong-pin') ? this.fcWriteAsk({}) : this.fcWriteRun(pin || '', {})) });
           return;
         }
-        this.fcFailed(e, { again: () => (pin ? this.fcSendAsk(sats, unit || 'sat', alt) : this.fcSendRun(sats, '', unit, alt, fig)) });
+        this.fcFailed(e, { again: () => (pin ? this.fcSendAsk(sats, unit || 'sat', alt, pinFor) : this.fcSendRun(sats, '', unit, alt, fig)) });
       });
   }
 
@@ -7097,8 +7121,8 @@
    *
    *   the confirmation (`fcXlSpec`)  what goes on the card, the most that leaves this phone, the fee and the two mints, asked of both
    *                                  mints before anything moves; where this phone cannot cover it, said, with the button greyed;
-   *   PUT ... ON CARD                the card's PIN, where it wants one and it was not typed before the read (SEND asks it first on a
-   *                                  card of 1.21 and on, `fcSendPinFirst`); the owner's own proof on its screen where the card
+   *   PUT ... ON CARD                the card's PIN, where it wants one and it was not typed after SEND's read of it (`pinFor`); the
+   *                                  owner's own proof on its screen where the card
    *                                  takes it (`fcAddPin`'s rule); on a phone that is not the card's holder, a tap in which the
    *                                  card gives its keys for the load under the PIN (`fcXlKeys`), before anything moves; then the
    *                                  crossing, with this phone visiting the card's mint for the claim and the pieces (`cardVisit`),
@@ -7375,7 +7399,7 @@
         e.card = 'wrong-card';
         throw e;
       }
-      return W.cardKeysAsk(link, c, pin);
+      return W.cardKeysAsk(link, c, pin, { only: card.key });
     }));
   }
 
@@ -7471,7 +7495,7 @@
     this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
       on('writing');
       // (the dollars each number was chosen in, and the price: a card of software 1.23 keeps them in cents with its rate)
-      return W.cardSetUpFor(link, { pin: c.pin, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
+      return W.cardSetUpFor(link, { pin: c.pin, anyCard: true, unit: c.unit, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
                                     tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0),
                                     only: only || undefined });
     }).then((card) => {
@@ -7533,7 +7557,8 @@
       }
       /* nothing made. The card's keys for the load were not known after all (`keys-needed`): back to a tap that asks them, the PIN asked
        * again; otherwise the pieces made again with no card held, and then the write's tap */
-      if (e && e.card === 'keys-needed') { pin = ''; this.fcFailed(e, { again: () => this.fcSendAsk(sats, unit, alt) }); return; }
+      // (to this card: the PIN typed again is for the card read first, `pinFor`, re-review R2)
+      if (e && e.card === 'keys-needed') { pin = ''; this.fcFailed(e, { again: () => this.fcSendAsk(sats, unit, alt, card.key) }); return; }
       /* (the PIN is not held by the screen that says so: TRY AGAIN asks it again, so it lives only until this flow's screen closes) */
       const again = () => {
         if (!(card.info && card.info.pinSet)) { this.fcSendLoad(card, sats, unit, alt, '', o); return; }
