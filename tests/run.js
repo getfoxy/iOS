@@ -6072,12 +6072,13 @@ const eq = (got, want, what) =>
         outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }], outputsMint: NS_MINT }]));
       B.storage.setItem('foxy.cashu.onchain.out', JSON.stringify([{ quote: 'om-2', mint: NS_MINT, address: 'bc1qpayee',
         sats: 1, state: 'PAID', at: 1, proofs: [], outputs: [{ keysetId: X.mint.id, start: 0, count: 1 }] }]));
-      /* Nor an invoice with no claim asked (no outputs), a cashier's kept row whose code's window has closed, or an Ecash ID
-       * delivery past the day it is let go: none of them can be taken by this seed any more, or none needs its counters. */
+      /* Nor an invoice with no claim asked (no outputs), a cashier's row kept unchecked whose code's listen has ended, or an Ecash ID
+       * delivery past the day it is let go: none of them can be taken by this seed any more, or none needs its counters. (A row
+       * kept checked holds the seed whatever its code's date since outside red team 2, RT-JS4: `tillArriveOne` still takes it.) */
       B.storage.setItem('foxy.cashu.quotes', JSON.stringify([{ quote: 'q-open', mint: NS_MINT, amount: 5, at: 1 }]));
       B.storage.setItem('foxy.till.passes', JSON.stringify([{ id: 'aaaaaaaaaaaaaaaa', lock: '02' + 'ab'.repeat(32),
         to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) - 8 * 86400, mint: NS_MINT }]));
-      B.storage.setItem('foxy.till.inbox', JSON.stringify([{ key: 'k1', pass: 'aaaaaaaaaaaaaaaa', body: '{}', at: 1 }]));
+      B.storage.setItem('foxy.till.inbox', JSON.stringify([{ key: 'k1', pass: 'aaaaaaaaaaaaaaaa', body: '{}', at: 1, unchecked: true }]));
       B.storage.setItem('foxy.cid.inbox', JSON.stringify([{ key: 'c1', body: '{}', at: 1, mint: NS_MINT, drop: Date.now() - 1000 }]));
       const held = await threw(() => B.W.adoptScan(rows, { candidate: other, overwrite: true }));
       rebook(B); // a restore brings the other wallet's ecash in with no entry
