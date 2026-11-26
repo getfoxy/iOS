@@ -7502,9 +7502,12 @@
             var at = Date.now(), small = 0;
             return sendProved(todo[0], 'compressed').then(function () {
               small = Date.now() - at;
+              // (a card with no room for the mint's proofs said so at the first: the rest go plain, as `proved` says, and nothing is timed)
+              if (!proved(todo[1])) return next(1).then(function () { return 'plain'; });
               at = Date.now();
               return sendProved(todo[1], 'whole');
-            }).then(function () {
+            }).then(function (r) {
+              if (r === 'plain') return;
               if (!cardWholeCOff[key]) cardFormPicked(card, small, Date.now() - at);
               return next(2);
             });

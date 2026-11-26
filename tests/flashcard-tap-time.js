@@ -76,9 +76,19 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
   // (under the PIN, as every load is)
   let r = await W.cardSession('Hold the card.', (link) => W.cardWrite(link, { pin: '1234' }));
   // (the set-up taught the mint's keys: the load's tap writes its pieces and nothing after them)
-  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === made.pieces && H.batches.every((n) => n <= 8) && H.batches.reduce((a, b) => a + b, 0) >= made.pieces,
-     'written in lists of at most eight to the phone, a command a piece as ever', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
-  ok(loads(card).every((a) => a.length === loads(card)[0].length), 'every load command the same size', String(loads(card)[0].length / 2));
+  /* (PERF-CARD-10, `cardFormPicked`: a card not timed yet is sent its first two pieces by themselves, the first in the 33-byte form
+   * (184 bytes with its proof) and the second in the 04 form (216), each timed; the rest go in lists in the faster of the two. Both
+   * forms are LOAD_PROOF as the 3.1 applet reads it: the 04 form is made the 33-byte form in place before anything is checked or
+   * written, so the card stores the same bytes and its transaction is the same; both fit a short APDU, and the 04 form was every
+   * piece's before.) */
+  const sizes = loads(card).map((a) => a.length / 2);
+  // (a card with no 04 form, 2.3, is not timed: one size, all in lists)
+  const probed = sizes[0] !== sizes[1];
+  ok(r.amount === 2500 && card.balance() === 2500 && loads(card).length === made.pieces && H.batches.every((n) => n <= 8) && H.batches.reduce((a, b) => a + b, 0) + (probed ? 2 : 0) >= made.pieces,
+     'written in lists of at most eight to the phone after the two pieces that time the card, a command a piece as ever', JSON.stringify({ lists: H.batches, loads: loads(card).length }));
+  ok(probed ? (sizes[0] === 184 && sizes[1] === 216 && sizes.slice(2).every((n) => n === sizes[2]) && (sizes[2] === 184 || sizes[2] === 216))
+     : sizes.every((n) => n === sizes[0]),
+     'the first load command in the 33-byte form, the second in the 04 form, and every one after them the same size, of the form kept', JSON.stringify(sizes.slice(0, 4)));
   const after = card.sent.slice(card.sent.indexOf(loads(card).slice(-1)[0]) + 1);
   ok(after.length === 0 && card.sent.filter((a) => /^b038/.test(a)).length === 0 && r.card.balance === 2500 && r.card.info.unspent === made.pieces,
      'nothing taught and nothing read after the pieces: what the card holds is known from what went on', JSON.stringify({ after: after.map((a) => a.slice(0, 6)), bal: r.card.balance }));
