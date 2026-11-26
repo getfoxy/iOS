@@ -37,7 +37,7 @@ final class OnionInbox {
     static let bodyPatience: TimeInterval = 10
     /// How long the page may take to redeem and answer: a swap at the mint over
     /// Tor, which a bridge can make slow.
-    private static let answerPatience: TimeInterval = 100
+    static let answerPatience: TimeInterval = 100
 
     typealias Answer = (_ status: Int, _ body: String) -> Void
     /// The body of a payment that reached the right path, on the main queue.

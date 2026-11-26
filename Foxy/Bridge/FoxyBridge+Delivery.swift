@@ -354,11 +354,16 @@ extension FoxyBridge {
          * the two failures measured were 120893 ms and 130714 ms, one
          * ceiling and two. A live rendezvous between two Foxys takes about
          * three seconds; nothing that has not answered in a few tens of seconds
-         * is going to. */
+         * is going to.
+         *
+         * That budget is for reaching their phone and handing the payment over. Once it went, the answer has its own
+         * clock, as long as their inbox gives itself to take it (OnionPost.answerPatience): one budget for both had a
+         * payer, out of time while the receiver's mint took 32 s, send the same proofs to public relays as well
+         * (neon audit REL-CONN-29). */
         let seconds = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         let ceiling = seconds > 0 ? min(max(seconds / 1000, 3), 120) : 120
         OnionPost.send(url, body: sent, circuit: MintCircuit.label(body["circuit"]),
-                       timeout: ceiling) { [weak self] result in
+                       timeout: ceiling, answerTimeout: OnionPost.answerPatience) { [weak self] result in
             switch result {
             case .success(let answer):
                 self?.resolve(id: id, text: "\(answer.status)\n" + answer.body, error: nil)

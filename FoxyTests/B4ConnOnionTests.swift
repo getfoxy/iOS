@@ -96,4 +96,44 @@ final class B4ConnOnionTests: XCTestCase {
         XCTAssertEqual(OnionPost.readStep(bare, closed: false, failed: true), .broken)
         XCTAssertEqual(OnionPost.readStep(Data(count: OnionPost.largestAnswer + 1), closed: false, failed: false), .broken)
     }
+
+    // MARK: REL-CONN-29
+
+    /// Where an exchange was decides what its failure is: before the payment went, a break is an address not reached
+    /// (tried again); after, for a payment, a break or a timeout is an answer lost (may have reached them).
+    func testAFailureIsToldByWhetherThePaymentWent() {
+        XCTAssertEqual(OnionPost.failure(.broken, sent: false, paying: true), .lostBeforeSending)
+        XCTAssertEqual(OnionPost.failure(.timedOut, sent: false, paying: true), .timedOut, "nothing went: another road may be tried")
+        XCTAssertEqual(OnionPost.failure(.broken, sent: true, paying: true), .answerLost)
+        XCTAssertEqual(OnionPost.failure(.timedOut, sent: true, paying: true), .answerLost)
+        XCTAssertEqual(OnionPost.failure(.broken, sent: true, paying: false), .broken, "a block explorer's GET is not a payment")
+        XCTAssertEqual(OnionPost.failure(.timedOut, sent: true, paying: false), .timedOut)
+        XCTAssertEqual(OnionPost.failure(.unreachable(0xF0), sent: false, paying: true), .unreachable(0xF0))
+    }
+
+    /// Tor's codes for an address that will never be reached are told from the ones for one not found yet, and the page
+    /// reads the two by their words: "could not be reached" is asked again, "cannot be reached" is not.
+    func testAnAddressThatWillNeverBeReachedIsToldApart() {
+        for code: UInt8 in [0xF1, 0xF4, 0xF5, 0xF6, 0x02, 0x05] {
+            XCTAssertTrue(OnionPost.permanent(code), String(code, radix: 16))
+            XCTAssertFalse(OnionPost.Failure.unreachable(code).text.contains("could not be reached"))
+            XCTAssertTrue(OnionPost.Failure.unreachable(code).text.contains("cannot be reached"))
+        }
+        for code: UInt8 in [0xF0, 0xF2, 0xF3, 0xF7, 0x01, 0x04, 0x06] {
+            XCTAssertFalse(OnionPost.permanent(code), String(code, radix: 16))
+            XCTAssertTrue(OnionPost.Failure.unreachable(code).text.contains("could not be reached"))
+        }
+        XCTAssertTrue(OnionPost.Failure.lostBeforeSending.text.contains("could not be reached"), "a break before sending is asked again")
+    }
+
+    /// The answer's clock is longer than the receiver's own, and the page knows the phone's words for an answer lost.
+    func testTheAnswerHasLongerThanTheReceiverTakes() throws {
+        XCTAssertGreaterThan(OnionPost.answerPatience, OnionInbox.answerPatience)
+        let page = try String(contentsOf: repoRoot().appendingPathComponent("build/wallet/07-request-delivery.js"), encoding: .utf8)
+        XCTAssertTrue(page.contains("var ONION_MAYBE = /has the payment and did not say whether it took it/;"))
+        XCTAssertTrue(OnionPost.answerLostText.contains("has the payment and did not say whether it took it"))
+        XCTAssertTrue(page.contains("var ONION_ANSWER_MS = \(Int(OnionPost.answerPatience * 1000));"))
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Delivery.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("timeout: ceiling, answerTimeout: OnionPost.answerPatience"), "the payer's post has no answer clock")
+    }
 }

@@ -1421,8 +1421,8 @@
   /* A payment short of a sale asked with no route, put to the cashier by post (`tillShortAsk`): every listener of
    * `onRequestPaid` hears stage 'ask' with its `id` and `decide(yes)`. Resolves true for TAKE AS PAID, false for NOT
    * PAID, or false once twelve seconds have gone with no answer (`_tillAskMs`). The payer's post waits on it, and the
-   * payer's phone waits thirty seconds for its onion's answer, five more for the bridge (07-request-delivery.js
-   * `ONION_REACH_MS`): twelve leaves the mint's check before it, and the write after, inside that. A minute ran past it,
+   * payer's phone waits 105 seconds for its onion's answer once the payment went (07-request-delivery.js
+   * `ONION_ANSWER_MS`; thirty, before REL-CONN-29): twelve leaves the mint's check before it, and the write after, well inside that. A minute ran past it,
    * and the payer gave up while the cashier was still asked (review of 9a4478a1, M2). The answer is the payer's in that
    * same post: 200 paid, or 422 with the words that it does not cover the sale, so NOT PAID never reads as paid there.
    * Over a tap nobody is asked (`tillRequestPaid`): the tap's own check refuses a short payment before the payer makes

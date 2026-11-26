@@ -2883,7 +2883,9 @@
                * wins and the other is refused by the mint. A relay taking it is no
                * promise, so `confirmed` stays false and the claim watch goes on. */
               var msg = String((e && e.message) || e);
-              var reach = /could not be reached|did not answer in time|timed out|unreachable/i.test(msg);
+              // (an address Tor says will never be reached, "cannot be reached", is not asked again but goes there at once: REL-CONN-29)
+              var reach = /could not be reached|cannot be reached|did not answer in time|timed out|unreachable/i.test(msg);
+              if (e && e.foxyMaybeSent) throw e;
               if (!reach || (e && e.foxyRefused) || !req.nostrFallback) throw e;
               console.log('[foxy] pay steps: their onion could not be reached (' + msg + '); the same payment goes to their Nostr inbox');
               over = 'onion, then nostr';

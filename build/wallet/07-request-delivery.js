@@ -3349,17 +3349,45 @@
    * that might not be published yet; the receiver's is warm before it is shown,
    * so what is left to wait for is a few lookups, and something that has not
    * answered in thirty seconds is not going to. The money is never lost either
-   * way — the token is made first and the payer keeps it. */
-  var ONION_REACH_MS = 30000;
-  var ONION_RETRY_MS = 1500;
+   * way — the token is made first and the payer keeps it.
+   *
+   * That budget is for reaching their phone and handing the payment over, and
+   * nothing more (neon audit REL-CONN-29). Once the payment went, the phone
+   * gives the answer its own 105 s, as long as the receiver's inbox gives
+   * itself to take it (OnionPost.answerPatience): one 30 s for both had a
+   * payer whose receiver's mint took 32 s give up on a payment their phone
+   * already had, and send the same proofs to three public relays as well. A
+   * payment that went and was not answered is "may have reached them"
+   * (`ONION_MAYBE`), never a road to try another way. The bridge waits for
+   * both and its slack, 135 s at least. The retry, for an address Tor has not
+   * found yet, waits 1, 2, 4 and then 8 s, each a quarter either way at
+   * random, inside 35 s; an address Tor says will never be reached is not
+   * asked again (OnionPost.permanent). */
+  var ONION_REACH_MS = 35000;
+  var ONION_RETRY_MS = 1000;
+  var ONION_RETRY_MOST_MS = 8000;
   var ONION_SLACK_MS = 5000;
+  var ONION_ANSWER_MS = 105000;
+  var ONION_BRIDGE_LEAST_MS = 135000;
+  /* The phone's words for a payment that went and was not answered (OnionPost.swift `answerLostText`). */
+  var ONION_MAYBE = /has the payment and did not say whether it took it/;
+
+  /* The wait before the `n`th retry (from 0): `ONION_RETRY_MS` doubled each time up to `ONION_RETRY_MOST_MS`, a quarter
+   * either way at random, so payers retrying together do not ask Tor in step. */
+  function onionRetryWait(n) {
+    var base = Math.min(ONION_RETRY_MOST_MS, ONION_RETRY_MS * Math.pow(2, Math.max(0, n)));
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(base * (0.75 + (b[0] / 255) * 0.5));
+  }
 
   function deliverToOnion(target, body) {
     var started = Date.now();
+    var tries = 0;
     function attempt() {
       var left = Math.max(ONION_REACH_MS - (Date.now() - started), 3000);
       return bridgeAsk('onionPost', { url: target, body: body, timeout: left },
-                       left + ONION_SLACK_MS).then(function (text) {
+                       Math.max(ONION_BRIDGE_LEAST_MS, left + ONION_ANSWER_MS + ONION_SLACK_MS)).then(function (text) {
         var s = String(text || '');
         var nl = s.indexOf('\n');
         var code = Number(s.slice(0, nl)) || 0;
@@ -3396,8 +3424,18 @@
         throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
-        if (/could not be reached/.test(String(e && e.message)) && Date.now() - started + ONION_RETRY_MS < ONION_REACH_MS) {
-          return new Promise(function (r) { setTimeout(r, ONION_RETRY_MS); }).then(attempt);
+        var said = String(e && e.message);
+        /* The payment went and no answer came: their phone may have it. The token stays as it is and its claim watch
+         * decides, as for a 5xx, and nothing tries another road (REL-CONN-29). */
+        if (ONION_MAYBE.test(said)) {
+          var lost = /** @type {any} */ (new Error(HTTPS_MAYBE));
+          lost.foxyMaybeSent = true;
+          throw lost;
+        }
+        var wait = onionRetryWait(tries);
+        if (/could not be reached/.test(said) && Date.now() - started + wait < ONION_REACH_MS) {
+          tries += 1;
+          return new Promise(function (r) { setTimeout(r, wait); }).then(attempt);
         }
         throw e;
       });
