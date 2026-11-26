@@ -41,6 +41,27 @@ private func framed(_ body: Data) -> Data {
     Data([UInt8(body.count >> 8), UInt8(body.count & 0xff)]) + body
 }
 
+/// The rules a radio that went away and came back is taken up again by, with no radio in them (TapLowsTests).
+enum TapRadio {
+    /// How long before a service or an advertisement the radio refused is asked for again: half a second, then one, two and
+    /// four; nil after the fourth, and it is left (REL-CONN-12).
+    static func againAfter(tries: Int) -> TimeInterval? {
+        guard tries >= 1, tries <= 4 else { return nil }
+        return 0.5 * pow(2, Double(tries - 1))
+    }
+
+    /// How long the payer's own clock gives a payment of `bytes` to be answered (M6) before it is told lost: thirty-five
+    /// seconds and one more for every 2,000 bytes. M9 hands the wait to the person's clock (`personWait`) (REL-CONN-57).
+    static func sendWait(bytes: Int) -> TimeInterval {
+        35 + (Double(max(0, bytes)) / 2000).rounded(.up)
+    }
+
+    /// The pieces still to go once a central has gone: its own are dropped, the others' kept in order (REL-CONN-39).
+    static func pruned<C>(_ queued: [(C, Data)], gone: (C) -> Bool) -> [(C, Data)] {
+        queued.filter { !gone($0.0) }
+    }
+}
+
 /* Which side owns the radio, and why it is this way round.
  *
  * The receiver advertises and the payer listens. It has been both ways:
@@ -182,6 +203,10 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     /// When the payer's M12 last made this receiver say again (`TapAgain`).
     private var again = TapAgain()
     private var added = false
+    /// The service has been handed to the radio and the radio has not said yet whether it took it (`didAdd`).
+    private var adding = false
+    /// How many times running the radio refused the service or the advertisement (`TapRadio.againAfter`).
+    private var refusedTries = 0
     private var armed = false
     private var linked = false
     private var finished = false
@@ -565,6 +590,55 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         doorSaid = ""
         queued.removeAll()
         added = false
+        adding = false
+    }
+
+    /* The radio went off, or iOS's Bluetooth restarted under it. Every service and every subscriber went with it, with no
+     * word to say so: `added` stayed true, so the radio came back advertising a service with nothing in it, which payers
+     * took for "not a Foxy" for as long as the screen was up. Taken down here as for a payer that left, a payment the page
+     * already has kept for the page to answer (REL-CONN-12). */
+    private func radioWentDown() {
+        added = false
+        adding = false
+        refusedTries = 0
+        outChar = nil
+        nearChars = []
+        nearCentrals.removeAll()
+        nearWho.removeAll()
+        doorOwedTo.removeAll()
+        doorRefusals.removeAll()
+        doorSaid = ""
+        queued.removeAll()
+        subscribed.removeAll()
+        handshakeTimer?.invalidate(); handshakeTimer = nil
+        guard talkingTo != nil else { return }
+        print("[tap] receive: Bluetooth went away under a payer")
+        if linked, !resultSent { onEvent(.gone, nil) }
+        if !paymentHeard {
+            resultTimer?.invalidate(); resultTimer = nil
+            arriving = TapProtocol.Bytes()
+        }
+        if changeOwed && !changeTaken {
+            changeOwed = false
+            changeAnswered(false)
+        }
+        if TapPlace.givenBackByLeaving(paymentHeard: paymentHeard, resultSent: resultSent, changeOwed: changeOwed) {
+            talkingTo = nil
+            letSessionGo()
+            linked = false
+            linkedCentral = nil
+            offerSent = false
+        }
+    }
+
+    /// The radio refused the service or the advertisement: asked again a moment later, four times at most.
+    private func refusedThenAgain(_ what: String) {
+        refusedTries += 1
+        guard let wait = TapRadio.againAfter(tries: refusedTries) else {
+            print("[tap] receive: the radio refused \(what) \(refusedTries - 1) times; left")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.advertise() }
     }
 
     private func advertise() {
@@ -573,6 +647,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
         if guesses.spent { pause(); return }
         guard let m = manager, m.state == .poweredOn else { return }
         if !added {
+            // the radio says whether it took it (`didAdd`): asked once at a time
+            guard !adding else { return }
             let out = CBMutableCharacteristic(type: outId, properties: [.notify],
                                               value: nil, permissions: [.readable])
             let into = CBMutableCharacteristic(type: inId, properties: [.write],
@@ -586,7 +662,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             outChar = out
             nearChars = [nearL, nearR]
             m.add(svc)
-            added = true
+            adding = true
             return
         }
         if !m.isAdvertising {
@@ -596,20 +672,25 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
 
     func peripheralManagerDidUpdateState(_ p: CBPeripheralManager) {
-        if let bad = cbState(p.state) { onEvent(bad, nil); return }
+        if let bad = cbState(p.state) { radioWentDown(); onEvent(bad, nil); return }
         advertise()
     }
 
     func peripheralManager(_ p: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        adding = false
         guard error == nil else {
             print("[tap] receive: the service would not go up —", error!.localizedDescription)
+            refusedThenAgain("the service")
             return
         }
+        // up only once the radio says so: a service taken for up before it was had nothing to advertise (REL-CONN-12)
+        added = true
         advertise()
     }
 
     func peripheralManagerDidStartAdvertising(_ p: CBPeripheralManager, error: Error?) {
-        if let error { print("[tap] receive: not advertising —", error.localizedDescription); return }
+        if let error { print("[tap] receive: not advertising —", error.localizedDescription); refusedThenAgain("the advertisement"); return }
+        refusedTries = 0
         onEvent(.searching, nil)
         print("[tap] receive: on the air as \(service.uuidString)")
     }
@@ -623,8 +704,10 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             let edge = characteristic.uuid == nearId("left") ? "left" : "right"
             nearCentrals[central.identifier] = edge
             nearWho[central.identifier] = central
-            if let ch = characteristic as? CBMutableCharacteristic {
-                _ = p.updateValue(doorByte, for: ch, onSubscribedCentrals: [central])
+            // a byte the radio would not take now is owed, and goes when it is ready (REL-CONN-39)
+            if let ch = characteristic as? CBMutableCharacteristic,
+               !p.updateValue(doorByte, for: ch, onSubscribedCentrals: [central]) {
+                doorOwedTo.insert(central.identifier)
             }
             if !linked, talkingTo == nil { onEvent(.nearby, edge) }
             return
@@ -710,6 +793,10 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             return
         }
         subscribed.removeAll { $0.identifier == central.identifier }
+        /* and what was still to go to it: a piece for a phone that has gone held the head of the queue, and nobody after it
+         * heard anything again (REL-CONN-39) */
+        queued = TapRadio.pruned(queued) { $0.identifier == central.identifier }
+        pump()
         guard central.identifier == talkingTo else { return }
         if busy {
             /* A payer that leaves with a payment half-written. Nothing is
@@ -1020,6 +1107,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
 
     private func pump() {
         guard let m = manager, let ch = outChar else { return }
+        // pieces for a phone no longer listening go nowhere and hold nobody up (REL-CONN-39)
+        queued = TapRadio.pruned(queued) { c in !subscribed.contains { $0.identifier == c.identifier } }
         while let (central, piece) = queued.first {
             guard m.updateValue(piece, for: ch, onSubscribedCentrals: [central]) else { return }
             queued.removeFirst()
@@ -1279,7 +1368,12 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func scan() {
-        guard let m = manager, m.state == .poweredOn, !finished, !paused else { return }
+        // never under a link: one still linked made every later `retry` do nothing (REL-CONN-12)
+        guard let m = manager, m.state == .poweredOn, !finished, !paused, !linked else { return }
+        giveUp?.invalidate(); giveUp = nil
+        outgoing.drop()
+        writing = false
+        modelAbsent = false
         letSessionGo()
         if guesses.spent { pause(); return }
         proximity.forget()
@@ -1308,8 +1402,27 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManagerDidUpdateState(_ c: CBCentralManager) {
-        if let bad = cbState(c.state) { onStage(bad); return }
+        if let bad = cbState(c.state) { radioWentDown(); onStage(bad); return }
         scan()
+    }
+
+    /* The radio went off, or iOS's Bluetooth restarted under it, and iOS need not say the link went: a payment waited for an
+     * answer for ever, its pieces stayed queued for the next phone, and `linked` stayed true, so the scan when the radio came
+     * back could never link again. All of it let go here, the payment told lost (REL-CONN-12). */
+    private func radioWentDown() {
+        guard !finished else { return }
+        tick?.invalidate(); tick = nil
+        giveUp?.invalidate(); giveUp = nil
+        againTimer?.invalidate(); againTimer = nil
+        outgoing.drop()
+        writing = false
+        if sendDone != nil { finishSend(.lost("Bluetooth turned off.")) }
+        if target != nil || linked { print("[tap] pay: Bluetooth went away under the link") }
+        letSessionGo()
+        linked = false
+        target = nil
+        nearNow = false
+        spoke = false
     }
 
     /// The shape an iOS app's advertisement has, and nothing else's. A Watch,
@@ -1360,6 +1473,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// link is warm.
     private static var models: [UUID: String] = [:]
     private var theirModel: String { target.flatMap { Self.models[$0.identifier] } ?? "" }
+    /// The other phone serves no model (no 180A, or no 2A24 in it): nothing to wait for (PERF-APP-10).
+    private var modelAbsent = false
     static let deviceInformation = CBUUID(string: "180A")
     static let modelNumber = CBUUID(string: "2A24")
 
@@ -1530,7 +1645,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                  * pair, and a card that goes up on the default edge and then
                  * jumps to the other side is worse than one a moment later. */
                 let waited = now - nearSince > 1.5
-                if !theirModel.isEmpty || waited { announce(true) }
+                if !theirModel.isEmpty || modelAbsent || waited { announce(true) }
                 /* The card waits for the receiver's own word that it is on its
                  * invoice screen. The second and a half ran out before the
                  * link was warm, so the card went up and came straight down
@@ -1826,15 +1941,18 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                                    CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)),
                                    CBUUID(nsuuid: TapCrypto.nearCharacteristic(for: s, edge: "left")),
                                    CBUUID(nsuuid: TapCrypto.nearCharacteristic(for: s, edge: "right"))], for: svc)
-        // and which iPhone it is, for the edge to hold against it (TapEdges)
+        // and which iPhone it is, for the edge to hold against it (TapEdges); a phone that serves none is not waited for
         if let info = p.services?.first(where: { $0.uuid == Self.deviceInformation }) {
             p.discoverCharacteristics([Self.modelNumber], for: info)
+        } else if p === target {
+            modelAbsent = true
         }
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor svc: CBService, error: Error?) {
         if svc.uuid == Self.deviceInformation {
             if let model = svc.characteristics?.first(where: { $0.uuid == Self.modelNumber }) { p.readValue(for: model) }
+            else if p === target { modelAbsent = true }
             return
         }
         guard let s = service,
@@ -1982,6 +2100,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                 }
                 print("[tap] pay: they are asking a person; waiting")
                 waitingOnPerson = true
+                sendTimer?.invalidate(); sendTimer = nil
                 giveUp?.invalidate()
                 giveUp = Timer.scheduledTimer(withTimeInterval: Self.personWait,
                                               repeats: false) { [weak self] _ in
@@ -2052,11 +2171,16 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func pumpWrites(to p: CBPeripheral) {
-        guard !writing, !outgoing.isEmpty, p.state == .connected,
+        guard !writing, !outgoing.isEmpty else { return }
+        guard p.state == .connected,
               let s = service,
               let ch = p.services?.first(where: { $0.uuid == CBUUID(nsuuid: s) })?
                 .characteristics?.first(where: { $0.uuid == CBUUID(nsuuid: TapCrypto.inCharacteristic(for: s)) })
-        else { return }
+        else {
+            // nowhere to write a payment's pieces: told lost now, not left to wait for an answer nobody can give (REL-CONN-57)
+            if sendDone != nil { outgoing.drop(); finishSend(.lost("That phone is no longer connected.")) }
+            return
+        }
         guard let piece = outgoing.take() else { return }
         writing = true
         // the question is out only once one of its own pieces is
@@ -2143,6 +2267,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private var sendDone: ((Handover) -> Void)?
+    /// The payer's clock on a payment's answer (`TapRadio.sendWait`).
+    private var sendTimer: Timer?
 
     /// Hand the payment to the receiver. The link is still up — this phone
     /// stays subscribed until the payment is over — so there is nothing to
@@ -2178,6 +2304,17 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         }
         sendDone = then
         paymentSent = true
+        /* The payer's own clock on the answer: nothing here gave up on a write iOS never confirmed, nor on an M6 that never
+         * came. An asking (M9) hands it to the person's clock (REL-CONN-57). */
+        sendTimer?.invalidate()
+        sendTimer = Timer.scheduledTimer(withTimeInterval: TapRadio.sendWait(bytes: body.utf8.count), repeats: false) { [weak self] _ in
+            guard let self, self.sendDone != nil, !self.waitingOnPerson, self.againTimer == nil else { return }
+            print("[tap] pay: no answer to the payment in time; letting the link go")
+            self.linked = false
+            self.finishSend(.lost("That phone did not answer in time."))
+            if let t = self.target { self.manager?.cancelPeripheralConnection(t) }
+            self.target = nil
+        }
         if let size { write(size, to: p) }
         frames.forEach { write($0, to: p) }
         sendPieces = outgoing.count
@@ -2193,6 +2330,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private func finishSend(_ how: Handover) {
         let tell = sendDone
         sendDone = nil
+        sendTimer?.invalidate(); sendTimer = nil
         againTimer?.invalidate(); againTimer = nil
         /* the send is over: a person's clock (`personWait`) firing later cancelled a link already answered, with change maybe
          * still coming, or looked again in a listen whose offer the page has (red team 2026-11-24) */
@@ -2231,6 +2369,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
          * taken for the payment's: given up as lost while the receiver held it. */
         write(sealed, to: p, question: true)
         guard sendDone != nil else { return }
+        // the six seconds from now are the answer's clock (`sendTimer` gives way to it)
+        sendTimer?.invalidate(); sendTimer = nil
         againTimer?.invalidate()
         againTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: false) { [weak self] _ in
             guard let self = self, self.sendDone != nil else { return }
