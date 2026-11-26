@@ -2783,6 +2783,11 @@ else:
         ('ws://' not in nostr_code, 'NostrDelivery names a ws:// relay: the wrap would go to it unencrypted'),
         (relays_fn and 'url.scheme == "wss"' in relays_fn.group(0),
          'NostrDelivery.relays no longer keeps only wss relays, so a request could name ws:// or http://'),
+        # nothing is asked about a request's relays (keeper, 2026-11-26), so what holds them is here
+        (relays_fn and 'relayProblem(url) == nil' in relays_fn.group(0) and 'mostStrangers' in relays_fn.group(0),
+         'NostrDelivery.relays no longer refuses LAN, IP and onion relays, or no longer caps the relays Foxy does not ship'),
+        (re.search(r'guard let \w+ = connect\(\w+, MintCircuit\.label\(nil\)\)\s*else', nostr_code),
+         'NostrDelivery no longer asks for each relay on a fresh circuit of its own'),
         (named and all(n.startswith('wss://') for n in named),
          'a relay Foxy falls back to is not wss: ' + ', '.join(n for n in named if not n.startswith('wss://'))[:120]),
     ]

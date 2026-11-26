@@ -29,6 +29,19 @@ enum NostrDelivery {
     /// At most this many relays for one payment, and this long on each.
     static let mostRelays = 5
     static let patience: TimeInterval = 25
+    /// At most this many of a payment's relays may be ones Foxy does not ship (`fallbackRelays`). A request is another
+    /// wallet's, and each relay it names is sent to with nothing asked (keeper, 2026-11-26), so a request cannot make one
+    /// payment open more than this many sockets to hosts of its choosing.
+    static let mostStrangers = 3
+    /// The longest relay address a request may name, in UTF-8 bytes.
+    static let longestRelay = 256
+
+    /// How a socket to one relay is opened, on the circuit named: over Tor (`Route.startSocket`, nil while Tor is not
+    /// running, so never the open connection), or a test's stand-in.
+    static var connect: (URL, String) -> NostrRelaySocket? = { url, circuit in
+        guard let socket = Route.startSocket(url, circuit: circuit) else { return nil }
+        return URLSessionRelaySocket(task: socket.task, session: socket.session)
+    }
 
     struct Result {
         var accepted: [String] = []
@@ -98,24 +111,61 @@ enum NostrDelivery {
     }
 
     /// The relays to try: the request's own first, then Foxy's fallbacks when it
-    /// named none. Only wss, and at most `mostRelays`.
+    /// named none. Only wss, a public name (`relayProblem`), no longer than `longestRelay`,
+    /// at most `mostRelays`, and of those at most `mostStrangers` that Foxy does not ship.
     static func relays(_ listed: [String]) -> [URL] {
         let names = listed.isEmpty ? fallbackRelays : listed
+        let shipped = Set(fallbackRelays.compactMap { URL(string: $0)?.host?.lowercased() })
         var out = [URL]()
+        var strangers = 0
         for name in names {
-            guard out.count < mostRelays, let url = URL(string: name.trimmingCharacters(in: .whitespaces)),
-                  url.scheme == "wss", url.host != nil,
+            let text = name.trimmingCharacters(in: .whitespaces)
+            guard out.count < mostRelays, text.utf8.count <= longestRelay, let url = URL(string: text),
+                  url.scheme == "wss", url.host != nil, relayProblem(url) == nil,
                   !out.contains(where: { $0.absoluteString == url.absoluteString }) else { continue }
+            if !shipped.contains(relayName(url)) {
+                guard strangers < mostStrangers else { continue }
+                strangers += 1
+            }
             out.append(url)
         }
         return out
+    }
+
+    /// A relay's host as it is matched: lower case, without brackets or a trailing dot.
+    static func relayName(_ url: URL) -> String {
+        (url.host ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+    }
+
+    /// Why a relay a request names is not one Foxy will open a socket to, or nil. A request is another wallet's and is
+    /// sent to with nothing asked, so it must not steer the phone into its own network: the names Route refuses for a mint
+    /// (`Route.hostProblem`: an IP literal in any form, localhost, a one-label or local-network name) and, here, an .onion
+    /// too, and an address with a user or password in it. Letters, digits, dots and hyphens only. Route.startSocket checks
+    /// the host again as it opens the socket, over Tor.
+    static func relayProblem(_ url: URL) -> String? {
+        let refuse = "That is not a relay Foxy will use."
+        guard url.user == nil, url.password == nil else { return refuse }
+        let host = relayName(url)
+        guard !host.isEmpty, host != "localhost", host.contains("."), host.count <= 253,
+              host.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "-" }) else {
+            return refuse
+        }
+        // an IPv4 literal in any form the resolver takes (127.1, 0x7f.1, 10.0.0.1)
+        var literal = in_addr()
+        if inet_aton(host, &literal) != 0 { return refuse }
+        for suffix in [".local", ".localhost", ".localdomain", ".internal", ".lan", ".home", ".home.arpa", ".corp", ".onion"]
+            where host.hasSuffix(suffix) {
+            return refuse
+        }
+        return nil
     }
 
     /// One relay: send the event, wait for its OK. `done` with nil when the
     /// relay took it, or why it did not.
     private static func publish(_ message: String, id: String, to relay: URL,
                                 done: @escaping (String?) -> Void) {
-        guard let socket = Route.startSocket(relay, circuit: MintCircuit.label(nil)) else {
+        // a circuit of its own for each relay, made fresh: no two relays, and no two payments, share one
+        guard let socket = connect(relay, MintCircuit.label(nil)) else {
             DispatchQueue.main.async { done(Route.refusal) }
             return
         }
@@ -127,24 +177,17 @@ enum NostrDelivery {
              * in send() then skipped 0, so the page's promise was never
              * answered; or it reached 0 early and was answered twice. */
             if answered.exchange({ _ in true }) { return }
-            socket.task.cancel(with: .goingAway, reason: nil)
-            socket.session.invalidateAndCancel()
+            socket.end()
             DispatchQueue.main.async { done(refusal) }
         }
         DispatchQueue.global().asyncAfter(deadline: .now() + patience) { finish("no answer in time") }
 
         func listen() {
-            socket.task.receive { result in
+            socket.receiveText { result in
                 switch result {
                 case .failure(let error):
                     finish(NostrInbox.whyNot(error))
-                case .success(let answer):
-                    let text: String
-                    switch answer {
-                    case .string(let s): text = s
-                    case .data(let d): text = String(decoding: d, as: UTF8.self)
-                    @unknown default: text = ""
-                    }
+                case .success(let text):
                     switch reading(text, id: id) {
                     case .some(let refusal): finish(refusal.isEmpty ? nil : refusal)
                     case .none: listen()               // something else the relay said
@@ -152,7 +195,7 @@ enum NostrDelivery {
                 }
             }
         }
-        socket.task.send(.string(message)) { error in
+        socket.sendText(message) { error in
             // a relay Tor could not reach fails here, as soon as Tor gives up on it (NostrInbox.whyNot)
             if let error { finish(NostrInbox.whyNot(error)); return }
             listen()
