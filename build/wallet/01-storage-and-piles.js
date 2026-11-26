@@ -115,6 +115,14 @@
    * off the curve; it takes an uncompressed key, which is a real point in the
    * form NUT-01 does not allow, so the shape is checked too. */
   var KEY_HEX = /^0[23][0-9a-f]{64}$/;
+  /* The error for keys refused as they came (`mintKeysProblem`): the mint answered, so a keys request it ends is the mint's no
+   * (`keysMintSaidNo`, 02-dleq), not a lost answer. */
+  function mintAnsweredNo(why) {
+    var e = /** @type {any} */ (new Error(String(why)));
+    e.foxyMintAnswered = true;
+    return e;
+  }
+
   function mintKeysProblem(parsed) {
     var sets = parsed && parsed.keysets;
     if (!Array.isArray(sets)) return '';

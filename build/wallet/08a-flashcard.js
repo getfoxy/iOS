@@ -6188,6 +6188,17 @@
 
   // the most places a tap looks through for change whose opening the card no longer lists, and how many taps of a row look at all
   var CARD_CHANGE_LOOK = 12, CARD_CHANGE_LOOK_TAPS = 3;
+  /* A change piece the card made, as this phone notes it (`cardLoadedNote`): with its whole secret, hashed, rebuilt from the card's keys
+   * for its date, and the whole id of the keyset the mint signed it in where the card holds it in that one. Noted on the short fields
+   * alone, a piece of another secret with the same C matched it (outside red team 2; the 2026-11-23 hardening did this for other loads). */
+  function cardChangePinned(card, piece, b) {
+    var out = Object.assign({}, piece);
+    try { out.sh = cardLoadedHash(cardSecretOf(card, out.nonce, out.date)); } catch (e) { delete out.sh; }
+    var fid = String((b && b.id) || '').toLowerCase();
+    if (fid.length > 16 && cardShortId(fid) === out.keyset) out.fid = fid;
+    return out;
+  }
+
   function cardLoadChange(t, card, row, openings, landed, mend, writing) {
     var CT = window.CashuTS;
     var date = Number(row.date) || 0, pieces = [], stuck = [], refused = 0, mended = 0;
@@ -6279,6 +6290,7 @@
             /* (a card this phone knows to have no room for proofs, `cardNoRoomOf`, keeps no r with the piece (its second byte 00), and has nothing
              * to prove it by: taken on its word, as before, for that card alone) */
             if (h.substr(2, 2) === '00' && cardNoRoomOf(card.key)) {
+              piece = cardChangePinned(card, piece, b);
               pieces.push(piece);
               if (other) mended += amount;
               try { landed(piece); } catch (eN) {}
@@ -6309,7 +6321,7 @@
       return cardChangeProve(t, card, writ).then(function (proved) {
         proved.forEach(function (x) {
           if (x.ok === true) {
-            var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') };
+            var piece = cardChangePinned(card, x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') }, x.b);
             pieces.push(piece);
             // proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again
             try {
@@ -7265,7 +7277,13 @@
             var stamped = row;
             save(CARD_OWED, cardStore(CARD_OWED).map(function (r) { return (r && r.id === stamped.id) ? Object.assign({}, r, { tried: stamped.tried }) : r; }));
           }
-        } catch (e) { misfit = misfit || e; left.push(row.id); return null; }
+        } catch (e) {
+          misfit = misfit || e;
+          left.push(row.id);
+          // (another phone's drop-off the card's own keys refuse: its pieces are not offered again in this session, 08j `cdHandOffMisfit`)
+          if (e && e.card === 'misfit' && (row.handoff || (row._drop && row._drop.handoff))) { try { cdHandOffMisfit(card, row); } catch (eM) {} }
+          return null;
+        }
         return got.then(function (prep) {
           var pieces = prep.pieces;
           /* Where the pieces came from: the mint's own answer to a swap of this phone's (a top-up, change, a refund, the card's own change,
@@ -8377,11 +8395,18 @@
     try { save(CARD_PICKUP_SKIP, all); } catch (e) {}
   }
   // what is kept for a card, as the screens say it: { unit, amount, sats, count }
+  /* (each unit on its own: a card of both may have change kept in each, `cardPickupAsk`; the first row's unit says `unit` and `amount`,
+   * and the other's is in `also`, never sats and cents added together; review of the RT-JS2 fixes, finding 3) */
   function cardPickupWaiting(cardKey) {
-    var rows = cardPickupOf(cardKey);
-    var unit = rows.length ? (unitOf(rows[0].unit) || 'sat') : 'sat';
-    var n = rows.reduce(function (m, r) { return m + r.blind.reduce(function (k, b) { return k + satsOf(b.amount); }, 0); }, 0);
-    return Object.assign(cardGot(unit, n), { count: rows.reduce(function (m, r) { return m + r.blind.length; }, 0) });
+    var all = cardPickupOf(cardKey);
+    var unit = all.length ? (unitOf(all[0].unit) || 'sat') : 'sat';
+    var ofUnit = function (u) {
+      var rows = all.filter(function (r) { return (unitOf(r.unit) || 'sat') === u; });
+      var n = rows.reduce(function (m, r) { return m + r.blind.reduce(function (k, b) { return k + satsOf(b.amount); }, 0); }, 0);
+      return Object.assign(cardGot(u, n), { count: rows.reduce(function (m, r) { return m + r.blind.length; }, 0) });
+    };
+    var also = ['sat', 'usd'].filter(function (u) { return u !== unit; }).map(ofUnit).filter(function (x) { return x.count > 0; });
+    return Object.assign(ofUnit(unit), { also: also });
   }
   // the outputs a card's rows of this phone already cover, by blinded message: its owed rows, and what was picked up for it
   function cardPickupCovered(cardKey) {
@@ -8471,9 +8496,19 @@
   }
   /* What was picked up for the card, put on in this tap: { unit, amount, sats, pieces, done } (`done` the blinded messages ended here), or
    * null where nothing was kept for it. */
+  // the unit of change put on at each card's last tap here (`cardPickupWrite`), for this session
+  var cardPickupTurn = /** @type {Object<string, string>} */ ({});
   function cardPickupWrite(t, card, list) {
     var rows = cardPickupOf(card.key);
     if (!rows.length) return Promise.resolve(null);
+    /* One unit a tap: a card of both units may have change kept in each (`cardPickupAsk`), and what a tap put on is said in one. Turn
+     * about: the unit not tried at this card's last tap here, so one unit's change that keeps failing never keeps the other's off the
+     * card (review of the RT-JS2 fixes, finding 3). */
+    var units0 = [];
+    rows.forEach(function (r) { var u = unitOf(r.unit) || 'sat'; if (units0.indexOf(u) < 0) units0.push(u); });
+    var unit0 = units0.length > 1 && cardPickupTurn[card.key] === units0[0] ? units0[1] : units0[0];
+    cardPickupTurn[card.key] = unit0;
+    rows = rows.filter(function (r) { return (unitOf(r.unit) || 'sat') === unit0; });
     var CT = window.CashuTS;
     var wide = function (hex) { return CT.pointFromHex(String(hex)).toHex(false); };
     var listed = {};
@@ -8578,10 +8613,13 @@
         var unit = unitOf(card.record.unit) || 'sat';
         var fresh = [];
         var covered = cardPickupCovered(card.key);
+        /* (each opening in the unit of the keyset the mint signed it in: a card that holds both units has dollar change too, and taught
+         * in the card record's unit its keyset was not found, the change skipped and remembered as never to go on here; outside red team 2) */
+        var unitOfB = function (b) { var ku = keysetUnit(mint, String(b.id || ''), w); return (ku === 'sat' || ku === 'usd') ? ku : unit; };
         r.rows.forEach(function (row) {
           var blind = row.blind.filter(function (b) { return !covered[String(b.B_).toLowerCase()]; }).map(function (b) {
             // the key's path in its keyset's tree, for KEYSET_KEYS P1 = 3 at the next tap (no wallet needed then)
-            var set = cardKeysetTeach(w, cardShortId(b.id), unit);
+            var set = cardKeysetTeach(w, cardShortId(b.id), unitOfB(b));
             var Kc = '';
             try { Kc = window.CashuTS.pointFromHex(String(b.K)).toHex(true).toLowerCase(); } catch (e) { Kc = ''; }
             var path = (set && Kc) ? cardKeyPath(set, satsOf(b.amount), Kc) : '';
@@ -8595,14 +8633,21 @@
             if (!fit || (op && (String(op.K || '').toLowerCase() !== Kc0 || op.keyset !== cardShortId(b.id)))) { cardPickupSkip([b.B_]); return false; }
             return true;
           });
-          if (blind.length) fresh.push({ id: 'pickup-' + piecesFingerprint(blind.map(function (b) { return { secret: b.B_ }; })), card: card.key, mint: canonicalMint(mint), unit: unit, at: Date.now(), blind: blind });
+          // (a row a unit: each is written in its own unit)
+          ['sat', 'usd'].forEach(function (bu) {
+            var mineU = blind.filter(function (b) { return unitOfB(b) === bu; });
+            if (mineU.length) fresh.push({ id: 'pickup-' + piecesFingerprint(mineU.map(function (b) { return { secret: b.B_ }; })), card: card.key, mint: canonicalMint(mint), unit: bu, at: Date.now(), blind: mineU });
+          });
         });
         if (fresh.length) {
           try { save(CARD_PICKUP, cardPickupAll().concat(fresh)); } catch (eS) { console.warn('[foxy] card: change a card is owed could not be written down here; its next tap asks again'); return null; }
-          var amount = fresh.reduce(function (n, x) { return n + x.blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0); }, 0);
-          console.log('[foxy] card: the mint has signed ' + cardSaid(amount, unit) + ' of change another card is owed; it goes on at that card’s next tap here');
-          var told = Object.assign(cardGot(unit, amount), { key: card.key });
-          cardPickupHeard.slice().forEach(function (fn) { try { fn(told); } catch (eT) {} });
+          ['sat', 'usd'].forEach(function (fu) {
+            var amount = fresh.filter(function (x) { return x.unit === fu; }).reduce(function (n, x) { return n + x.blind.reduce(function (m, b) { return m + satsOf(b.amount); }, 0); }, 0);
+            if (!(amount > 0)) return;
+            console.log('[foxy] card: the mint has signed ' + cardSaid(amount, fu) + ' of change another card is owed; it goes on at that card’s next tap here');
+            var told = Object.assign(cardGot(fu, amount), { key: card.key });
+            cardPickupHeard.slice().forEach(function (fn) { try { fn(told); } catch (eT) {} });
+          });
         }
         // (openings that can never go on from here: remembered, and not asked about again)
         cardPickupSkip(r.blocked.filter(function (x) { return x.why === 'signature' || x.why === 'unit'; }).map(function (x) { return x.item.B_; }));

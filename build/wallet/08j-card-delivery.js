@@ -480,17 +480,6 @@
   /* A piece by more than its nonce: its nonce and its C. Two pieces with one nonce and two Cs are twins (the mint signed the same secret
    * twice, for whoever read it), and neither is taken for the other (DEP-C2's shape, as the drop-offs keep a shared piece off the card). */
   function cdPieceId(nonce, C) { return String(nonce || '') + '|' + String(C || '').toLowerCase(); }
-  /* Drop-offs found for a card with every piece that has a twin in another of them (the same nonce, another C) left out: neither is put
-   * on, since the card would take whichever came first and refuse the other as held already. */
-  function cdHandOffNoTwins(drops) {
-    var cOf = /** @type {Object<string, Object<string, boolean>>} */ ({});
-    drops.forEach(function (d) { (d.ids || []).forEach(function (id) { var n = id.split('|')[0]; (cOf[n] = cOf[n] || {})[id] = true; }); });
-    return drops.filter(function (d) {
-      var twin = (d.ids || []).some(function (id) { return Object.keys(cOf[id.split('|')[0]] || {}).length > 1; });
-      if (twin) console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin in another drop-off (the same nonce, another C)');
-      return !twin;
-    });
-  }
   /* A token's pieces as a card's: all of one date D, dated with a refund key or undated with none, each locked to a key. { D, nonces } or null. */
   function cdHandOffParts(ps) {
     var D = -1, nonces = [], ids = [];
@@ -658,8 +647,8 @@
       var had = (cdHandFound[cardKey] && Date.now() - cdHandFound[cardKey].at < CD_HANDOFF_FOUND_MS) ? cdHandFound[cardKey].drops : [];
       var ids = {};
       var all = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return true; });
-      // (a twin between what this look found and what an earlier one did: neither is offered)
-      all = cdHandOffNoTwins(all);
+      // (a twin between what this look found and what an earlier one did, or a piece in both: the larger kept, `cdHandOffPick`)
+      all = cdHandOffPick(all);
       cdHandFound[cardKey] = { at: Date.now(), drops: all };
       var sums = cdByUnit(all);
       if (all.length) console.log('[foxy] card: ' + cardSaid(sums.amount, sums.unit || 'sat') + ' another phone made for this card is waiting for it; it goes on at its next tap here with the PIN');
@@ -687,6 +676,8 @@
       /* (the card's owner holds its secret c: every secret rebuilt from it for the date, and money locked to anything else is never offered
        * there; any other phone has the card rebuild them at the PIN tap, `cardWriteKeys`, which writes nothing that does not fit) */
       if (!cdHandOffHolderFits(card, j.D, ps)) { console.log('[foxy] card: a drop-off for it was left: not locked to this card'); return; }
+      // (a piece the card's own keys refused at a tap here, `cdHandOffMisfit`: never offered again in this session, nor asked of the mint)
+      if (ps.some(function (p) { return !!cdHandRefused[String(p.secret)]; })) { console.log('[foxy] card: a drop-off for it was left: the card refused a piece of it here'); return; }
       /* (a piece whose nonce the card holds under another C is a twin of the one on it, not that piece: never put on, DEP-C2's shape) */
       var onC = function (i) { var c = seen.onCard && seen.onCard[shape.nonces[i]]; return typeof c === 'string' ? c : ''; };
       if (shape.ids.some(function (id, i) { return !!onC(i) && id !== cdPieceId(shape.nonces[i], onC(i)); })) {
@@ -694,7 +685,8 @@
       }
       // (on the card already: never. The same pieces read already in another message, and a piece read with another C, below)
       if (shape.nonces.every(function (n) { return seen.onCard && seen.onCard[n]; })) return;
-      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, ids: shape.ids, D: j.D, ps: ps, handoff: true });
+      read.push({ id: String(j.id), card: key, token: j.token, unit: u, amount: sumProofs(ps), nonces: shape.nonces, ids: shape.ids, D: j.D, ps: ps, handoff: true,
+                 amts: ps.map(function (p) { return satsOf(p.amount); }), secs: ps.map(function (p) { return String(p.secret); }) });
     });
     if (!read.length) return Promise.resolve([]);
     var home = !!wallet && mintOf(wallet) === mint;
@@ -722,51 +714,145 @@
       }).then(null, function () { return null; });
     }, Promise.resolve()).then(function () {
       if (stopped) return [];
-      /* The same pieces in two messages once, pieces two messages hold under one nonce and two Cs neither, and one message that holds some
-       * of another's again not at all: only among messages whose keysets and mint's proof held. The box is named and signed from the
-       * card's key alone, so whoever read the card can post a copy with a piece's C or its proof changed; counted before the proof was
-       * checked, such a copy kept the real drop-off from ever being offered, or was read first and the real one skipped as seen
-       * (external audit 2026-11-23, B3-H4). */
-      var idSeen = /** @type {Object<string, boolean>} */ ({});
-      good = good.filter(function (d) { if (d.ids.every(function (id) { return idSeen[id]; })) return false; d.ids.forEach(function (id) { idSeen[id] = true; }); return true; });
-      good = cdHandOffNoTwins(good);
-      var once = /** @type {Object<string, boolean>} */ ({});
-      good = good.filter(function (d) { if (d.ids.some(function (id) { return once[id]; })) return false; d.ids.forEach(function (id) { once[id] = true; }); return true; });
-      /* (a box anybody who knows the card's key can post to: pieces of keysets the card is known to hold first, then the rest; at most
-       * CD_HANDOFF_PER_LOOK messages and one tap's worth of pieces twice over asked of the mint in one look, and the soonest to close first) */
+      /* The mint asked first, by piece, and only then the same pieces in two messages sorted out (`cdHandOffPick`): the box is named and
+       * signed from the card's key alone, so whoever read the card can post anything into it. Sorted out before the mint was asked, a
+       * twin the attacker had blind-signed at 1 sat left the real piece unoffered with it, a copy holding one spent piece read first hid
+       * the real message as seen, and six messages of spent pieces took every place of every look (outside red team 2, RT-JS1).
+       * Pieces of keysets the card is known to hold first, then the soonest to close; at most CD_HANDOFF_PER_LOOK messages' new pieces
+       * and one tap's worth of pieces twice over asked of the mint in one look. A piece the mint says SPENT is remembered for the
+       * session and never asked about again, so spent pieces cannot take the places of the next look. */
       var known = seen.sets || {};
       var ofKnown = function (d) { return d.ps.every(function (p) { return !!known[cardShortId(String(p.id))]; }) ? 0 : 1; };
       good.sort(function (a, b) { return ofKnown(a) - ofKnown(b) || ((a.D || Infinity) - (b.D || Infinity)); });
-      var pieces = 0;
-      var asked = good.slice(0, CD_HANDOFF_PER_LOOK).filter(function (d) { if (pieces + d.nonces.length > 2 * CD_PIECES_MOST) return false; pieces += d.nonces.length; return true; });
-      var byUnit = {};
-      asked.forEach(function (d) { (byUnit[d.unit] = byUnit[d.unit] || []).push(d); });
-      var out = [];
+      var stateOf = /** @type {Object<string, string>} */ ({});
+      good.forEach(function (d) { d.ps.forEach(function (p) { if (cdHandSpent[String(p.secret)]) stateOf[String(p.secret)] = 'SPENT'; }); });
+      var live = good.filter(function (d) { return !d.ps.some(function (p) { return stateOf[String(p.secret)] === 'SPENT'; }); });
+      var byUnit = /** @type {Object<string, Array<any>>} */ ({});
+      var asking = /** @type {Object<string, boolean>} */ ({});
+      var messages = 0, pieces = 0;
+      live.forEach(function (d) {
+        var fresh = [];
+        d.ps.forEach(function (p) { var sx = String(p.secret); if (!stateOf[sx] && !asking[sx] && !fresh.some(function (q) { return String(q.secret) === sx; })) fresh.push(p); });
+        if (!fresh.length) return;
+        if (messages >= CD_HANDOFF_PER_LOOK || pieces + fresh.length > 2 * CD_PIECES_MOST) return;
+        messages += 1;
+        pieces += fresh.length;
+        fresh.forEach(function (p) { asking[String(p.secret)] = true; });
+        byUnit[d.unit] = (byUnit[d.unit] || []).concat(fresh);
+      });
       return Object.keys(byUnit).reduce(function (chain, u) {
         return chain.then(function () {
           if (cardSheetUp()) { stop(); return null; }
-          var list = byUnit[u], w = wallets[u];
-          var ps = [];
-          list.forEach(function (d) { ps = ps.concat(d.ps); });
-          return cdStates(w, 'cardhandoff:' + cdId(), ps).then(function (states) {
-            var at = 0;
-            list.forEach(function (d) {
-              var mine = states.slice(at, at + d.ps.length);
-              at += d.ps.length;
-              if (mine.length !== d.ps.length || mine.some(function (y) { return y !== 'UNSPENT'; })) { console.log('[foxy] card: a drop-off for it was left: the mint does not say it is unspent'); return; }
-              var x = Object.assign({}, d, { freshAt: Date.now() });
-              delete x.ps;
-              out.push(x);
+          var ps = byUnit[u];
+          return cdStates(wallets[u], 'cardhandoff:' + cdId(), ps).then(function (states) {
+            if (!Array.isArray(states) || states.length !== ps.length) return;
+            ps.forEach(function (p, i) {
+              var st = String(states[i] || '');
+              stateOf[String(p.secret)] = st;
+              if (st === 'SPENT') cdHandSpentAdd(String(p.secret));
             });
           });
         }).then(null, function () { return null; });
-      }, Promise.resolve()).then(function () { return out; });
+      }, Promise.resolve()).then(function () {
+        if (stopped) return [];
+        var now = Date.now();
+        var unspent = live.filter(function (d) {
+          var all = d.ps.every(function (p) { return stateOf[String(p.secret)] === 'UNSPENT'; });
+          if (!all && d.ps.every(function (p) { return !!stateOf[String(p.secret)]; })) console.log('[foxy] card: a drop-off for it was left: the mint does not say it is unspent');
+          return all;
+        });
+        return cdHandOffPick(unspent).map(function (d) {
+          var x = Object.assign({}, d, { freshAt: now });
+          delete x.ps;
+          return x;
+        });
+      });
     });
+  }
+  /* Of the drop-offs found for a card (each with `ids`, nonce|C by piece, `secs`, its secrets, and `amts`), those to offer, no piece in
+   * two: for a secret held under two Cs (a twin: the same secret signed again at another amount; the mint's word on it is the same for
+   * both) the piece of the larger amount, the other's message left; then the messages with the most pieces first, so a part of a drop-off
+   * posted alone gives way to the whole, and the larger and the soonest after them. A message sharing a piece with one already kept
+   * waits for a later look. Twins used to leave both unoffered (outside red team 2, RT-JS1). Twins by the secret, not the nonce: a piece
+   * of anybody's own secret, written with the real piece's nonce and signed for more, took the real message's place at every look on a
+   * phone that cannot tell the card's keys (review of the RT-JS1 fix, finding 2); the card refuses it at the tap (`cdHandOffMisfit`). */
+  function cdHandOffPick(drops) {
+    var pieceOf = function (d, i) { var sx = (d.secs || [])[i]; return typeof sx === 'string' && sx ? 's:' + sx : 'n:' + String((d.ids || [])[i] || '').split('|')[0]; };
+    var best = /** @type {Object<string, {id: string, amt: number}>} */ ({});
+    drops.forEach(function (d) {
+      (d.ids || []).forEach(function (id, i) {
+        var k = pieceOf(d, i), amt = Number((d.amts || [])[i]) || 0, b = best[k];
+        if (!b || amt > b.amt || (amt === b.amt && id < b.id)) best[k] = { id: id, amt: amt };
+      });
+    });
+    var fits = drops.filter(function (d) {
+      var good = (d.ids || []).every(function (id, i) { return best[pieceOf(d, i)].id === id; });
+      if (!good) console.warn('[foxy] card: a drop-off for it was left: a piece of it has a twin of more value (the same secret, another C)');
+      return good;
+    });
+    fits.sort(function (a, b) {
+      return (b.ids || []).length - (a.ids || []).length || satsOf(b.amount) - satsOf(a.amount)
+        || ((a.D || Infinity) - (b.D || Infinity)) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
+    });
+    var taken = /** @type {Object<string, boolean>} */ ({});
+    return fits.filter(function (d) {
+      if ((d.ids || []).some(function (id, i) { return taken[pieceOf(d, i)]; })) return false;
+      (d.ids || []).forEach(function (id, i) { taken[pieceOf(d, i)] = true; });
+      return true;
+    });
+  }
+  /* Pieces of a drop-off the card's own keys refused at a tap here (`cardWrite`'s misfit: not locked to the card, not written as it writes
+   * them), by secret, for this session: never offered again, nor asked of the mint, so they cannot hold the look's places or the
+   * real message's (review of the RT-JS1 fix, finding 2). Only the pieces that fail the card's keys, where the tap learnt them; where
+   * it did not, the message alone is let go. */
+  var cdHandRefused = /** @type {Object<string, boolean>} */ (Object.create(null));
+  var cdHandRefusedOrder = /** @type {Array<string>} */ ([]);
+  function cdHandRefusedAdd(secret) {
+    if (cdHandRefused[secret]) return;
+    cdHandRefused[secret] = true;
+    cdHandRefusedOrder.push(secret);
+    while (cdHandRefusedOrder.length > CD_HANDOFF_SPENT_MOST) delete cdHandRefused[String(cdHandRefusedOrder.shift())];
+  }
+  function cdHandOffMisfit(card, row) {
+    if (!card || !card.key || !row) return;
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(row.token); } catch (e) { info = null; }
+    var ps = (info && info.proofs) || [];
+    var bad = ps.filter(function (p) {
+      var parts = cardSecretParts(p && p.secret);
+      if (!parts) return true;
+      try { return !cardLockedHere(card, parts) || cardSecretOf(card, parts.nonce, parts.date) !== String(p.secret); } catch (e) { return false; }
+    });
+    bad.forEach(function (p) { cdHandRefusedAdd(String(p.secret)); });
+    var dropId = String(row.drop || (row._drop && row._drop.id) || '');
+    var f = cdHandFound[card.key];
+    if (f && dropId) f.drops = f.drops.filter(function (d) { return d.id !== dropId; });
+    console.warn('[foxy] card: a drop-off for it was refused by the card here (' + bad.length + ' piece(s) not its own); not offered again');
+  }
+  // pieces the mint said SPENT, by secret, for this session: never asked about again (`cdHandOffCheck`)
+  var cdHandSpent = /** @type {Object<string, boolean>} */ (Object.create(null));
+  var cdHandSpentOrder = /** @type {Array<string>} */ ([]);
+  var CD_HANDOFF_SPENT_MOST = 4096;
+  function cdHandSpentAdd(secret) {
+    if (cdHandSpent[secret]) return;
+    cdHandSpent[secret] = true;
+    cdHandSpentOrder.push(secret);
+    while (cdHandSpentOrder.length > CD_HANDOFF_SPENT_MOST) delete cdHandSpent[String(cdHandSpentOrder.shift())];
   }
   // true where this phone is not the card's holder (nothing to hold the pieces to here), or where it is and every secret is the card's for D
   function cdHandOffHolderFits(card, D, ps) {
     var R = String((card.record && card.record.refundKey) || '').toLowerCase();
-    if (!cardHolderOf(card.key, R)) return true;
+    if (!cardHolderOf(card.key, R)) {
+      /* (not the holder: where the card said its keys for D in this session, `cardKeysLearn`, every piece is held to them; else nothing to
+       * hold them to here, and the PIN tap's `cardWriteKeys` does) */
+      var learnt = null;
+      try { learnt = cardKeysLearnt[card.key] && cardKeysLearnt[card.key][(Number(D) || 0) >>> 0]; } catch (eL) { learnt = null; }
+      if (!learnt || !learnt.key) return true;
+      return ps.every(function (p) {
+        var parts = cardSecretParts(p && p.secret);
+        return !!parts && String(parts.key || '').toLowerCase() === learnt.key && (!learnt.refund || String(parts.refundKey || '').toLowerCase() === learnt.refund);
+      });
+    }
     var held = cardSecretsHeld[card.key];
     if (!Array.isArray(held) || !held.length) return true;
     try {
@@ -843,8 +929,9 @@
                 console.log('[foxy] card: money this phone dropped off for a card is spent at the mint: put on it elsewhere (or spent from it); no longer owed here');
               } else if (mine.length === j.ps.length) {
                 /* Part of it spent, or pending: neither written nor ended. Marked, and not asked again at every tap for CD_HANDOFF_PART_MS; the
-                 * refund after its date still brings back what is left (external audit 2026-11-23). */
-                mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === j.r.id) ? Object.assign({}, x, { partAt: now }) : x; }));
+                 * refund after its date still brings back what is left (external audit 2026-11-23). And no longer fresh: an earlier UNSPENT
+                 * let a write within its two minutes send it all the same (outside red team 2, RT-JS5). */
+                mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (x) { return (x && x.id === j.r.id) ? Object.assign({}, x, { partAt: now, freshAt: 0 }) : x; }));
                 console.log('[foxy] card: money this phone dropped off for a card is partly spent or pending at the mint; not written, asked again later');
               }
             });

@@ -3896,6 +3896,9 @@ class Component extends DCLogic {
     if (this.fcSuForget) this.fcSuForget();
     // nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go
     if (this.fcPinsForget) this.fcPinsForget();
+    /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
+     * screen lock they ran after Foxy was put away (outside red team 2) */
+    this._fcFlowGen = (this._fcFlowGen || 0) + 1;
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
@@ -21244,11 +21247,11 @@ class Component extends DCLogic {
     const twoAt = new Map();
     books.forEach((b) => {
       twoAt.set(b.mint, b.two);
-      /* a row's balance in its own currency at a mint of two; at a mint of one, the bitcoin balance on every row, as it was */
+      /* a row's balance in its own currency at a mint of two; at a mint of one, the bitcoin balance on its bitcoin rows. A dollar row
+       * there has none: it was given the bitcoin book's, written "BAL ₿" under a dollar figure (outside red team 2) */
       b.A.balOf.forEach((v, t) => {
         const ru = t.unit === 'usd' ? 'usd' : 'sat';
         if (ru === b.unit && (b.two || ru === 'sat')) balRow.set(t, v);
-        else if (b.unit === 'sat' && !balRow.has(t)) balRow.set(t, v);
       });
       b.A.flagged.forEach((v, t) => flagged.set(t, v));
     });
@@ -21437,7 +21440,8 @@ class Component extends DCLogic {
           : t.unit ? this.unitLabel(t.unit) + ' ecash' : t.usd != null ? 'Cash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
         // dollars at today's price, and the sats that actually add up
         // the wallet's running balance, which is not a card's: left off a card's own list
-        balText: ofCard ? '' : 'BAL ' + (this.px()
+        // (a dollar row with no dollar book at its mint, `histBalFill`: no balance, rather than the bitcoin one under a dollar figure)
+        balText: (ofCard || (allMode && unitOf(t) === 'usd' && !balRow.has(t))) ? '' : 'BAL ' + (this.px()
           ? this.stageMoney(Math.max(0, balRow.get(t) || 0)) + ' \u00b7 \u20bf ' + this.group(Math.max(0, balRow.get(t) || 0))
           : '\u20bf ' + this.group(Math.max(0, balRow.get(t) || 0))),
         // the collecting screen, not a transaction detail, while a bill is open

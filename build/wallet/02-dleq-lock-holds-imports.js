@@ -25,6 +25,74 @@
     } catch (e) { return null; }
   }
 
+  /* The keyset ids of `list` that the wallet `w` lists with no keys: a keyset the mint has retired is listed by `/v1/keysets` and
+   * given no keys by `/v1/keys` (the active keysets' alone), so a wallet made after the mint retired it cannot check a signature
+   * in it. A delivery in it was refused as "the mint's signature does not check out" and dropped for good (outside red team 2,
+   * RT-JS2). Each id once. */
+  function keysMissingIds(w, list) {
+    var out = [];
+    (list || []).forEach(function (p) {
+      var id = p && typeof p.id === 'string' ? p.id : '';
+      if (id && out.indexOf(id) < 0 && !keysetFor(w, id)) out.push(id);
+    });
+    return out;
+  }
+
+  /* Whether every piece of `list` names a keyset the mint lists under that very id, in `unit` (`sets`: `keysetsOf`). Only such an id
+   * is fetched by id (`keysFetchMissing`): a 16-hex prefix of a long (01…) id is read by `keysetUnit` as the keyset, has no keys of its
+   * own, and its fetch never brings any; another unit's keyset is never fetched by this unit's wallet. Kept as "unchecked" for want of
+   * keys that could never come, a made-up delivery held Seed Replace at a healthy mint (review of the RT-JS2 fix, finding 1). */
+  function keysetsExact(sets, list, unit) {
+    return !!sets && (list || []).every(function (p) {
+      var id = p && typeof p.id === 'string' ? p.id : '';
+      return !!id && Object.prototype.hasOwnProperty.call(sets, id) && !!sets[id] && sets[id].unit === unit;
+    });
+  }
+
+  /* Those keysets' keys asked of the mint one by one (`ensureOperableKeysets`, cashu-ts's `/v1/keys/{id}`, the only call that
+   * gives a retired keyset's keys). Resolves 'had' (every one is here now), 'no' (the mint answered, and its answer was a no) or
+   * 'unanswered' (anything else); never rejects. Only 'no' may refuse a delivery; 'unanswered' keeps it unchecked. Only the keysets
+   * of the wallet's own unit are fetched, so `w` is the wallet of the delivery's unit. */
+  var KEYS_MISSING_WAIT_MS = 20000;
+  /* The mint's no, and only on what shows it: an HTTP 4xx other than 408, 425 and 429 whose body is a mint's own error (a numeric
+   * `code`, as Nutshell and cdk always send, read by `nativeRequest` into `e.body`): a 403, 404 or 421 page from a proxy or CDN in
+   * front of the mint (a challenge to a Tor exit), or a front end's `{"detail":"Forbidden"}`, is no answer (review rounds 3 and 4,
+   * R3-1, R4-1). Or keys this phone refused as they came
+   * (`foxyMintAnswered`), or cashu-ts's own verdict on what the mint sent (no keys for the id, keys that do not make the id,
+   * another unit or expiry, the id not the mint's after a reload that worked, a keyset of a version it cannot use: cashu-ts's
+   * fixed words, never the phone's). Anything else, a failed connection in whatever language the phone speaks, an answer too
+   * large, a cancel, is no answer. Read the other way round (an English list of no-answers), "Could not connect to the
+   * server." was the mint's no, and a real payment was dropped (review round 2, R2-1). */
+  function keysMintSaidNo(e) {
+    if (!e || typeof e !== 'object') return false;
+    var status = Number(e.status) || 0;
+    if (status >= 400 && status < 500) {
+      if (status === 408 || status === 425 || status === 429) return false;
+      var body = e.body;
+      return !!body && typeof body === 'object' && typeof body.code === 'number';
+    }
+    if (status) return false;
+    if (e.foxyMintAnswered === true) return true;
+    var why = typeof e.message === 'string' ? e.message : '';
+    return /^Mint returned no keys for keyset '/.test(why) || /^Keyset verification failed for ID /.test(why)
+      || /^Mismatched keyset (ids|units|expiry)/.test(why) || /^Keyset '[^']*' not found$/.test(why)
+      || /^Keyset '[^']*' is not a keyset of this mint$/.test(why) || /^Keyset '[^']*' is a .*Upgrade to use this keyset\.$/.test(why);
+  }
+  /* (resolved with the keys still missing is no verdict: cashu-ts throws the keys it fetched away when the key chain was rebuilt
+   * during the fetch, a reload of the same mint at the same moment. Asked once more, then no answer, never the mint's no; review
+   * round 3, R3-2) */
+  function keysFetchMissing(w, ids) {
+    if (!ids || !ids.length) return Promise.resolve('had');
+    if (!w || typeof w.ensureOperableKeysets !== 'function') return Promise.resolve('unanswered');
+    var hadAll = function () { return ids.every(function (id) { return !!keysetFor(w, id); }); };
+    var ask = function () { return withTimeout(Promise.resolve().then(function () { return w.ensureOperableKeysets(ids); }), KEYS_MISSING_WAIT_MS, 'the keys of a keyset'); };
+    var verdict = function (e) { return keysMintSaidNo(e) ? 'no' : 'unanswered'; };
+    return ask().then(function () {
+      if (hadAll()) return 'had';
+      return ask().then(function () { return hadAll() ? 'had' : 'unanswered'; }, verdict);
+    }, verdict);
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {

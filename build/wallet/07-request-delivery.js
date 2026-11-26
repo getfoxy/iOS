@@ -3188,6 +3188,11 @@
      * an Ecash ID's alone) or a witness the payer filled in made pieces locked to this phone that this phone could not sign
      * for, shown paid all the same (red team 2026-11-22, TAP-H7). */
     if (proofs.some(function (pr) { return pr.p2pk_e != null; })) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
+    /* A till's: forwarded to the keeper as it came, so its lock must be one the keeper's mint spends. One that names a key twice was
+     * taken here and never went in there (`namesKeyTwice`, from the Android review). */
+    if (open.purpose === 'till' && proofs.some(namesKeyTwice)) {
+      throw refundable(paymentRefused(422, 'That payment names one key twice in its lock, so the till cannot pass it on. Pay the request on screen.'));
+    }
     proofs = proofs.map(plainProof);
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross

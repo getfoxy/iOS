@@ -401,9 +401,17 @@ async function brokenLoad(S, card, sats) {
     // (the card's holder reads it whole, every piece with its C)
     k9.tap(); await H.W.cardLook(k9);
     await settle(); await settle();
-    ok(H.W.cardHandOffWaiting(k9.key).amount === 0, '9  a drop-off whose piece has a twin on the card is never offered', JSON.stringify(H.W.cardHandOffWaiting(k9.key)));
+    /* (this read lists no pieces, so the twin on the card is not seen here: of the two messages the real one, of more value, is offered and
+     * the 1 sat twin is not (outside red team 2, RT-JS1; both were left before). Put on, the card answers 6A94 for every nonce it holds:
+     * nothing goes on twice, and the twin is never replaced) */
+    const w9 = H.W.cardHandOffWaiting(k9.key);
+    ok(w9.amount !== 1 && w9.drops <= 1, '9  of a drop-off and its 1 sat twin, the twin is never the one offered', JSON.stringify(w9));
+    await H.W.cardHandOffFresh(k9.key);
+    k9.tap();
+    await H.W.cardPickup(k9, { pin: '1234', card: k9.key }).catch(() => null);
+    ok(k9.balance() === 1 + 200 - Number(small.amount), '9  and putting it on adds nothing the card holds already', String(k9.balance()));
   }
-  /* ---- 10: two drop-offs that hold one nonce under two Cs: neither is offered -------------------------------------------------- */
+  /* ---- 10: two drop-offs that hold one nonce under two Cs: the larger is offered -------------------------------------------------- */
   {
     const k10 = newCard(H);
     await H.W.cardSetUp(k10, { pin: '1234', recoverable: true });
@@ -435,7 +443,9 @@ async function brokenLoad(S, card, sats) {
     k10.tap();
     const t10 = await R11.W.cardPickup(k10, { pin: '1234', card: k10.key }).then((r) => r, (e) => ({ error: (e && e.card) || (e && e.message) }));
     const smallIn = (() => { for (let q = 0; q < real.length; q += 16) { const part = real.slice(q, q + 16); if (part.includes(small)) return part.reduce((n, p) => n + Number(p.amount), 0); } return 0; })();
-    ok(w10.amount === 200 - smallIn && k10.balance() === 200 - smallIn, '10 a drop-off and a twin of one of its pieces in another: neither is offered or written (the rest is), so the twin never takes the piece\u2019s place',
+    /* (the twin of more value is kept, the 1 sat one left: both were left before, and the twin kept the real piece off the card;
+     * outside red team 2, RT-JS1) */
+    ok(w10.amount === 200 && k10.balance() === 200, '10 a drop-off and a 1 sat twin of one of its pieces in another: the real one is offered and written, the twin never takes the piece\u2019s place',
        JSON.stringify({ offered: w10.amount, tap: t10.error || t10.amount, card: k10.balance() }));
   }
 

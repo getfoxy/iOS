@@ -1847,8 +1847,11 @@
       var found = tags.filter(function (t) { return Array.isArray(t) && String(t[0]).toLowerCase() === 'locktime'; });
       if (!found.length) return 0;
       if (found.length > 1 || found[0][0] !== 'locktime') return -1;
-      var n = Number(found[0][1]);
-      return (Number.isFinite(n) && n > 0) ? n : -1;
+      /* A whole number of seconds, given as a number or as digits: `Number` read "1800000000.5" as a time and `true` as 1 (outside red
+       * team 2); a mint that reads the tag otherwise sees another time than this phone. */
+      var v = found[0][1];
+      var n = typeof v === 'number' ? v : (typeof v === 'string' && /^[0-9]{1,16}$/.test(v)) ? Number(v) : NaN;
+      return (Number.isSafeInteger(n) && n > 0) ? n : -1;
     } catch (e) { return -1; }
   }
 
@@ -1917,6 +1920,31 @@
    * to this phone (`plainProof`). */
   function addedToProof(pr) {
     return !!pr && (pr.p2pk_e != null || ownLockWitness(pr));
+  }
+
+  /* Whether a P2PK secret names one key twice: among its spending keys (`data` and the `pubkeys` tag), or among its refund keys. A mint
+   * may refuse to spend it (Nutshell wants each key once), so a till's payment written so was taken by the cashier and its forward to
+   * the keeper never went in (from the Android review of the shared page). Read by the key's x, as `sameLockKey` reads it. */
+  function namesKeyTwice(proof) {
+    var j = null;
+    try { j = JSON.parse(String((proof && proof.secret) || '')); } catch (e) { return false; }
+    if (!Array.isArray(j) || j[0] !== 'P2PK' || !j[1] || typeof j[1] !== 'object') return false;
+    var tags = Array.isArray(j[1].tags) ? j[1].tags : [];
+    var named = function (name) {
+      var out = [];
+      tags.forEach(function (t) { if (Array.isArray(t) && t[0] === name) out = out.concat(t.slice(1)); });
+      return out;
+    };
+    var twice = function (list) {
+      var seen = {};
+      return list.some(function (k) {
+        var x = String(k || '').toLowerCase().replace(/^0[23](?=[0-9a-f]{64}$)/, '');
+        if (seen[x]) return true;
+        seen[x] = true;
+        return false;
+      });
+    };
+    return twice([j[1].data].concat(named('pubkeys'))) || twice(named('refund'));
   }
 
   function onlyLockedTo(proof, pub, opts) {
