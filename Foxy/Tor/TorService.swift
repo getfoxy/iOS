@@ -1596,6 +1596,8 @@ enum TorService {
         deadline = nil
         if ready { return }
         ready = true
+        // the route is open: inboxes waiting to ask a relay again ask it now (NostrInbox.routeCameBack, R2-L1)
+        NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil)
         everUp = true
         directTries = 0                           // connected: the next stall starts from one
         // the shipped directory built a circuit, so it is not taken out next launch
@@ -1789,7 +1791,11 @@ enum TorService {
     static func networkWent(_ have: Bool) {
         if !have { blackout = true }
         if have {
-            DispatchQueue.main.async { networkCameBack() }
+            DispatchQueue.main.async {
+                // with Tor up throughout, the network's return is the route's: inboxes ask their relays now (R2-L1)
+                if ready { NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil) }
+                networkCameBack()
+            }
         } else {
             /* After a moment, as the page waits before it says NO CONNECTION:
              * iOS reports a brief gap while it hands a phone from wifi to

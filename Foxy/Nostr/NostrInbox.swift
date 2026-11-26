@@ -613,6 +613,11 @@ final class NostrInbox {
             }
         }
 
+        if reconnects, !oneRelay, routeObserver == nil {
+            routeObserver = NotificationCenter.default.addObserver(forName: Self.routeOpened, object: nil, queue: .main) { [weak self] _ in
+                self?.routeCameBack()
+            }
+        }
         if oneRelay {
             order = urls.shuffled()
             tried = 0
@@ -836,20 +841,39 @@ final class NostrInbox {
         reconnectTries[place] = tries + 1
         let wait = Self.reconnectWait(tries: tries, base: reconnectBase, most: reconnectMost)
         print("[foxy] \(label): a relay is asked again in \(Int(wait.rounded()))s")
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !self.closed else { return }
-            self.reconnectWork[place] = nil
-            guard self.relaySockets[place] == nil else { return }
-            self.reconnected += 1
-            self.settled.remove(place)
-            self.start(url, place: place) { [weak self] ok in
-                guard let self, !ok, !self.closed else { return }
-                // (a socket that would not open was let go already, and asked again from there; one with no Tor at all here)
-                if self.relaySockets[place] == nil { self.reconnectLater(place) }
-            }
-        }
+        let work = DispatchWorkItem { [weak self] in self?.redial(place, url) }
         reconnectWork[place] = work
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    private func redial(_ place: Int, _ url: URL) {
+        guard !closed else { return }
+        reconnectWork[place] = nil
+        guard relaySockets[place] == nil else { return }
+        reconnected += 1
+        settled.remove(place)
+        start(url, place: place) { [weak self] ok in
+            guard let self, !ok, !self.closed else { return }
+            // (a socket that would not open was let go already, and asked again from there; one with no Tor at all here)
+            if self.relaySockets[place] == nil { self.reconnectLater(place) }
+        }
+    }
+
+    /// Posted on the main queue when the route opens (Tor up, or the network back with Tor up: TorService).
+    static let routeOpened = Notification.Name("foxy.route.opened")
+    private var routeObserver: NSObjectProtocol?
+
+    /// The route opened: every relay waiting to be asked again is asked now, its tries from the first (review of
+    /// b4/connections, R2-L1: after a long outage a receive screen sat deaf in the five-to-ten-minute wait). One that still
+    /// fails backs off again from there.
+    func routeCameBack() {
+        guard reconnects, !oneRelay, !closed else { return }
+        for (place, work) in reconnectWork {
+            work.cancel()
+            reconnectTries[place] = 0
+            guard let url = relayURLs[place] else { reconnectWork[place] = nil; continue }
+            redial(place, url)
+        }
     }
 
     /// `page`: a page has ended there, so its overall clock starts again too, as `armOverall` does for one relay.
@@ -1371,6 +1395,7 @@ final class NostrInbox {
         most = nil
         reconnectWork.values.forEach { $0.cancel() }
         reconnectWork.removeAll()
+        if let o = routeObserver { NotificationCenter.default.removeObserver(o); routeObserver = nil }
         manyDeadline.values.forEach { $0.cancel() }
         manyDeadline.removeAll()
         manyOverall.values.forEach { $0.cancel() }
@@ -1388,6 +1413,7 @@ final class NostrInbox {
     /* And the keys it was handed, wiped as `close` wipes them, however it ends: an inbox let go without a close kept them in
      * freed memory (red team FSV-L1). */
     deinit {
+        if let o = routeObserver { NotificationCenter.default.removeObserver(o) }
         if !closed { sockets.forEach { $0.end() } }
         for key in Array(secrets.keys) { NUT13.wipe(&secrets[key]!) }
         for at in Array(unbuilt.keys) { for i in unbuilt[at]!.secrets.indices { NUT13.wipe(&unbuilt[at]!.secrets[i]) } }

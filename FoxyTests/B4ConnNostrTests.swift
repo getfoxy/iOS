@@ -331,4 +331,38 @@ final class B4ConnNostrTests: XCTestCase {
         // L3: a relay that always fails waits five to ten minutes once it has failed five times in a row
         for _ in 0..<20 { XCTAssertTrue((300...600).contains(NostrInbox.reconnectWait(tries: 5, base: 2, most: 60))) }
     }
+
+    /// R2-L1: a relay waiting its long back-off is asked at once when the route opens, its tries from the first; one that
+    /// fails again then waits from the first wait, not ten minutes.
+    func testTheRouteOpeningAsksAWaitingRelayAtOnce() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        inbox.reconnects = true
+        var made: [String: [Wire]] = [:]
+        var up = true
+        inbox.connect = { url, _ in
+            guard up else { return nil }
+            let w = Wire(); made[url.absoluteString, default: []].append(w); return w
+        }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { made.values.allSatisfy { $0.first?.reader != nil } && made.count == 3 })
+        let relay = try XCTUnwrap(made.keys.sorted().first)
+        // the route goes: every dial fails, and the relay's tries climb into the long wait
+        up = false
+        inbox.reconnectBase = 0.001
+        inbox.reconnectMost = 0.002
+        made[relay]?.first?.die()
+        XCTAssertTrue(waitFor(15) { inbox.reconnected >= 5 }, "the tries did not climb")
+        let before = inbox.reconnected
+        drain(1.5)
+        XCTAssertEqual(inbox.reconnected, before, "not in the long wait")
+        // the route opens: asked at once
+        up = true
+        NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil)
+        drain(0.2)
+        XCTAssertEqual(made[relay]?.count, 2, "the relay was not asked again when the route opened")
+        inbox.close()
+        NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil)
+        drain(0.1)
+        XCTAssertEqual(made[relay]?.count, 2, "asked again after the inbox closed")
+    }
 }
