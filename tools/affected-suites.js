@@ -157,23 +157,33 @@ function defName(line) {
 const indent = (l) => /^\s*/.exec(l)[0].length;
 /* the innermost named function each changed line is in (or defines), and a distinctive key a changed line sets
  * (`_onNameAgain: '...'`, `cardWriteMost: 3`: a key with a capital or a leading _ and six letters or more) */
+/* a closure's holder: `goIn` (a `const goIn = (u2) => ...` inside fcAmountNext) → fcAmountNext, the named function around it, as far
+ * out as there is one (re-review R6: no test can name a closure, so it is covered through the method that holds it) */
+const HOLDER = new Map();
 function enclosing(lines, at) {
   const names = new Set();
+  // the named functions around line `from` at less indent than `ind`, innermost first
+  const around = (from, ind) => {
+    const got = [];
+    for (let k = from - 1; k >= 0; k--) {
+      const l = lines[k];
+      if (!l.trim() || indent(l) >= ind) continue;
+      const n = defName(l);
+      if (n) got.push(n);
+      ind = indent(l); // an enclosing block: only what encloses it can be
+    }
+    return got;
+  };
+  const hold = (n, outer) => { if (outer.length) { const h = outer[outer.length - 1]; if (h !== n) { HOLDER.set(n, h); names.add(h); } } };
   for (const i of at) {
     const here = lines[i];
     if (here === undefined || !here.trim()) continue;
     const own = defName(here);
-    if (own) { names.add(own); continue; }
+    if (own) { names.add(own); hold(own, around(i, indent(here))); continue; }
     const key = /^\s*['"]?([A-Za-z_$][\w$]*)['"]?\s*:/.exec(here);
     if (key && key[1].length >= 6 && /^_|[A-Z]/.test(key[1])) names.add(key[1]);
-    let ind = indent(here);
-    for (let k = i - 1; k >= 0; k--) {
-      const l = lines[k];
-      if (!l.trim() || indent(l) >= ind) continue;
-      const n = defName(l);
-      if (n) { names.add(n); break; }
-      ind = indent(l); // an enclosing block that is not a function: only what encloses it can be
-    }
+    const chain = around(i, indent(here));
+    if (chain.length) { names.add(chain[0]); hold(chain[0], chain.slice(1)); }
   }
   return names;
 }
@@ -252,6 +262,11 @@ function changedFiles(base) {
 /* ---- the map ----------------------------------------------------------------------------------------------------- */
 /* the stages that check build/ as a whole (that it joins, ships, packs, type-checks and renders): they run no function of it, so
  * they never count as a test of a changed function (re-review N4) */
+/* what every money call of the wallet runs through (newWallet's guard, the records it reads, a view's routing): a change to one of
+ * these is a change to every suite that loads the wallet (re-review R6), whatever names its tests do or do not say */
+const CORE = new Set(['newWallet', 'moneyGuarded', 'recordOpen', 'recordIsOpen', 'mintOpen', 'noRecord', 'MONEY_CALLS', 'MINT_CALLS',
+  'RECORD_HOLD_MOST_MS', 'baseOf', 'openList', 'live', 'recordsOn', 'watchReserved', 'watchLockedOutputs', 'outputsRecorder', 'swapGuard', 'onLabel']);
+const loadsWallet = (st) => st.files.some((f) => depsOf(f).has('tests/harness.js') || /foxy-wallet\.js|Web\/index\.html/.test(read(f) || ''));
 const GENERAL = ['joined sources', 'shipped files', 'smoke', 'types', 'app types', 'render parity', 'render snapshots', 'type-check finds'];
 function affected(files, base, stages, fnsFor) {
   const why = new Map(); // stage name -> Set of reasons
@@ -293,8 +308,11 @@ function affected(files, base, stages, fnsFor) {
         for (const [n, re] of fnRes) if (re.test(text)) { say(st, f + ' names ' + n + '()'); if (!GENERAL.includes(st.name)) tested.add(n); }
       }
     }
+    // a change to the wallet's core: every suite that loads the wallet
+    const core = fns.filter((n) => CORE.has(n));
+    if (core.length && /^build\/wallet\//.test(file)) stages.filter(loadsWallet).forEach((st) => say(st, 'every suite that loads the wallet: ' + core.join(', ') + ' runs under every money call'));
     if (/^build\/.*\.js$/.test(file)) {
-      const left = fns.filter((n) => !tested.has(n));
+      const left = fns.filter((n) => !tested.has(n) && !(HOLDER.has(n) && tested.has(HOLDER.get(n))) && !CORE.has(n));
       if (!fns.length) untested[file] = [''];
       else if (left.length) untested[file] = left;
     }

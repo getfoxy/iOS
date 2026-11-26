@@ -61,7 +61,7 @@ const stages = A.stagesOf(text);
     'W.cardWriteMost = (n) => n;' // 18
   ];
   const at = (i) => [...A.enclosing(src, [i])].join(',');
-  ok(at(3) === 'inner', 'a line in a nested function is that function', at(3));
+  ok(at(3) === 'inner,outer', 'a line in a nested function is that function, and the one holding it', at(3));
   ok(at(5) === 'outer' && at(1) === 'outer', 'a line beside it is the outer one', at(5));
   ok(at(10) === 'payThis', 'a line in a method, under an if, is the method', at(10));
   ok(at(8) === 'payThis', 'a changed definition line is its own function', at(8));
@@ -152,6 +152,25 @@ const stages = A.stagesOf(text);
   const i = L.findIndex((l) => /^\s+dleq: '1a',/.test(l));
   const got = A.namesFromChange(f, L, L, [i], []);
   ok(i > 0 && got.includes('CARD_INS') && got.length > 1, 'a row of CARD_INS maps to CARD_INS and the functions that use it (' + got.length + ')', got.slice(0, 5).join(', '));
+}
+// 4h. a closure maps to the method that holds it, and is covered through it (re-review R6)
+{
+  const f = 'build/app/26f-flashcard.js';
+  const L = fs.readFileSync(path.join(ROOT, f), 'utf8').split('\n');
+  const i = L.findIndex((l) => /const goIn = \(u2\) =>/.test(l));
+  const got = A.namesFromChange(f, L, L, [i + 1], []);
+  ok(i > 0 && got.includes('goIn') && got.includes('fcAmountNext'), 'a line in the closure goIn maps to goIn and fcAmountNext, the method holding it', got.join(', '));
+  const u = A.affected([f], 'HEAD', stages, { [f]: ['goIn'] }).untested;
+  ok(!u[f], 'and a change to it alone is covered through its holder, not NOT CHECKED for want of a test naming a closure', JSON.stringify(u));
+}
+// 4i. a change to what every money call runs (the guard's own parts) maps to every suite that loads the wallet (re-review R6)
+{
+  const w = 'build/wallet/03-seed-counters-logs.js';
+  const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', w, '--names'], { cwd: ROOT, encoding: 'utf8',
+    env: Object.assign({}, process.env, { FOXY_AFFECTED_FNS: JSON.stringify({ [w]: ['recordIsOpen'] }) }) });
+  const names = r.stdout.split('\n');
+  ok(r.status === 0 && names.includes('amount coercion') && names.includes('locked send lost') && names.length > 150,
+    'a change to recordIsOpen lists every suite that loads the wallet, amount coercion and locked send lost among them (' + names.length + ')', r.stdout.slice(-200));
 }
 // 4e. the default base is where the branch began, and the output says which base it used and why
 {
