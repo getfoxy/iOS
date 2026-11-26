@@ -3448,7 +3448,12 @@ class Component extends DCLogic {
         return;
       }
       Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
-        if (this.state.screen !== 'rsConfirm') return;
+        /* Left while the mint was asked (CANCEL, or back): the buttons are let go all the same, and nothing is offered. They
+         * stayed on WORKING… until a relaunch (review R4). */
+        if (this.state.screen !== 'rsConfirm') {
+          this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
+          return;
+        }
         this.setState({ rsBusy2: false, rsPickErr: plan ? '' : W.reason(e), rsWriteOff: plan || null, rsWriteOffYes: false });
       });
     });
@@ -9775,8 +9780,10 @@ class Component extends DCLogic {
       'Tokens you sent, not yet claimed: ' + mb(r.sent) + (sent ? ' (' + sent + ')' : ''),
       'Loads on your cards, kept to take a lost card back: ' + mb(r.cardLoads) + (loads ? ' (' + loads + ')' : ''),
       'History, which clearing frees: ' + mb(r.clearable),
-      'Your ecash and its records: ' + mb(r.money),
-      'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
+      'Your ecash and its records: ' + mb(r.money)]
+      // cashier payments written off at a Seed Replace (98a-replace-write-off.js), named where there are any
+      .concat(Number(r.writtenOff) > 0 ? ['Money written off when you replaced your words: ' + mb(r.writtenOff)] : [])
+      .concat(['Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)]).join('\n');
     /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
      * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
     const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;
@@ -21470,8 +21477,8 @@ class Component extends DCLogic {
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
-          // a cashier's payment at a mint gone for good, written off at a Seed Replace (98a-replace-write-off.js)
-          : t.writtenOff ? 'Written off \u00b7 mint gone'
+          // a cashier's payment at a mint that had not answered Foxy for two weeks, written off at a Seed Replace (98a-replace-write-off.js)
+          : t.writtenOff ? 'Written off \u00b7 mint didn\u2019t answer'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'
@@ -46918,6 +46925,9 @@ class Component extends DCLogic {
     /* The twelve words are typed on the phone's own screen: no cells here,
      * and the button asks the phone for them, so it is always ready. */
     const ready = true;
+    // what a Replace would write off, by mint and unit, and whether that is more than one mint (98a-replace-write-off.js)
+    const woMints = (s.rsWriteOff && Array.isArray(s.rsWriteOff.mints)) ? s.rsWriteOff.mints : [];
+    const woSeveral = woMints.map((m) => m.mint).filter((m, i, a) => a.indexOf(m) === i).length > 1;
     return {
       isImportSeed: sc === 'importSeed',
       /* Paste proofs back in.
@@ -46982,21 +46992,37 @@ class Component extends DCLogic {
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
       rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false }),
-      /* Held only by a cashier's payment at a mint gone for good (06-wallet-boot-and-restore.js `adoptRestoreMint`): each
-       * mint and its money, dollars first, and the one button that writes it off. */
+      /* Held only by a cashier's payment at a mint that has not answered Foxy for two weeks (06-wallet-boot-and-restore.js
+       * `adoptRestoreMint`): each mint and its money, dollars first, and the one button that writes it off. A payment the
+       * mint's keys could not check is named apart, by count, and counted in no amount (98a-replace-write-off.js
+       * `writeOffPlan`). The words say what the wallet does: kept, the words take it in if the mint answers; replaced, only
+       * those words back on this phone bring it home (`writeOffReconcile`), and ERASE deletes the copy. Written by FOXY. */
       rsWriteOff: !!s.rsWriteOff,
       rsNoWriteOff: !s.rsWriteOff,
-      rsWriteOffLead: (s.rsWriteOff && s.rsWriteOff.mints.length > 1)
-        ? 'Some money is waiting for you at mints that haven\u2019t answered in over two weeks:'
-        : 'Some money is waiting for you at a mint that hasn\u2019t answered in over two weeks:',
-      rsWriteOffLines: ((s.rsWriteOff && s.rsWriteOff.mints) || []).map((m) => {
-        if (m.unit !== 'sat') return { text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host };
-        const v = this.money(m.amount);
-        return { text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host };
-      }),
-      rsWriteOffTail: 'It can\u2019t come with you to the new words. If you replace them now, this money is lost. Foxy keeps a copy, '
-        + 'and your current words can still open it if ' + ((s.rsWriteOff && s.rsWriteOff.mints.length > 1) ? 'those mints ever come' : 'the mint ever comes')
-        + ' back, so write them down first.',
+      rsWriteOffLead: woSeveral
+        ? 'Some money is waiting at mints that haven\u2019t answered Foxy in over two weeks, not even a moment ago:'
+        : 'Some money is waiting at a mint that hasn\u2019t answered Foxy in over two weeks, not even a moment ago:',
+      rsWriteOffLines: woMints.reduce((out, m) => {
+        if (Number(m.amount) > 0) {
+          if (m.unit !== 'sat') out.push({ text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host });
+          else {
+            const v = this.money(m.amount);
+            out.push({ text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host });
+          }
+        }
+        const n = Number(m.unchecked) || 0;
+        if (n > 0) out.push({ text: (n === 1 ? '1 payment' : n + ' payments') + ' at ' + m.host + ', not checked' });
+        return out;
+      }, []),
+      rsWriteOffTail: (woSeveral
+        ? 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in from each mint that answers again. '
+          + 'Replace them, and each mint\u2019s money is lost unless that mint answers and you put your current words back on this phone. '
+        : 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in if the mint answers again. '
+          + 'Replace them, and it\u2019s lost unless the mint answers and you put your current words back on this phone. ')
+        + 'Foxy keeps a copy here for that. Erasing Foxy deletes it. Write your current words down first.'
+        + (woMints.some((m) => Number(m.unchecked) > 0)
+          ? ' Foxy couldn\u2019t check the payments marked not checked, so their amounts may not be real. They aren\u2019t counted above.'
+          : ''),
       rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
       rsWriteOffGo: () => this.adoptRestoreWriteOff(),
       rsShowSeedFirst: () => this.showSeed(),

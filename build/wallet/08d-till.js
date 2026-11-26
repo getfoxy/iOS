@@ -1236,13 +1236,22 @@
 
   /* What was kept for later, taken now that there is a route: at whichever
    * of its code's mints it was paid, the phone staying where it is. */
+  /* A Seed Replace's written-off records looked at first (98a-replace-write-off.js `writeOffReconcile`): the words they were
+   * written under back on this phone put their rows back here, to be taken now. */
   function tillDrain() {
+    if (!writeOffPending()) return tillDrainNow();
+    return writeOffReconcile().then(tillDrainNow, tillDrainNow);
+  }
+
+  function tillDrainNow() {
     var rows = tillInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
+    // nor a row of a write-off no look could settle: it may be locked to words the phone no longer holds
+    var hold = writeOffUnsettled();
     var took = 0;
     return rows.reduce(function (chain, r) {
       var pass = tillPassById(r.pass);
-      if (!pass) return chain;
+      if (!pass || hold[String(r.key)]) return chain;
       return chain.then(function () {
         return tillArrived(r.pass, r.body).then(function (got) { if (got === 'taken') took += 1; });
       });
@@ -2547,7 +2556,8 @@
   function tillCatchUp() {
     try {
       if (tillOutboxRows().some(tillUnsent)) tillDeliverAll().then(null, function () {});
-      if (tillPassRows().length || tillInboxRows().length) {
+      // and where a Seed Replace wrote payments off: the words they were written under back on this phone bring them home
+      if (tillPassRows().length || tillInboxRows().length || writeOffPending()) {
         Promise.resolve().then(function () { return FoxyWallet.tillListen(); }).then(null, function () {});
       }
     } catch (e) {

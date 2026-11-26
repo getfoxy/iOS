@@ -1063,7 +1063,12 @@
         return;
       }
       Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
-        if (this.state.screen !== 'rsConfirm') return;
+        /* Left while the mint was asked (CANCEL, or back): the buttons are let go all the same, and nothing is offered. They
+         * stayed on WORKING… until a relaunch (review R4). */
+        if (this.state.screen !== 'rsConfirm') {
+          this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
+          return;
+        }
         this.setState({ rsBusy2: false, rsPickErr: plan ? '' : W.reason(e), rsWriteOff: plan || null, rsWriteOffYes: false });
       });
     });

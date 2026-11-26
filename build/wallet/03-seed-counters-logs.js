@@ -1250,14 +1250,18 @@
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
      * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
-    /* The cashier's rows apart (`settlingHolds`): only they can be written off at a mint gone for good (98a-replace-write-off.js). */
-    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
-    return { other: other, till: tillInboxWaiting() };
+    /* The cashier's rows apart (`settlingHolds`), and a take of one whose answer never came (a receive swap with the till's
+     * `till`, `tillTakeSwap`): only they can be written off at a mint gone for good (98a-replace-write-off.js). Every try to
+     * take a kept row while its mint was silent left such a record, and with it counted among the rest nothing was ever
+     * offered on a phone that had a route meanwhile. */
+    var tillSwaps = swaps.filter(tillTakeSwap).length;
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > tillSwaps || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    return { other: other, till: tillInboxWaiting(), tillSwaps: tillSwaps };
   }
 
   function settling() {
     var h = settlingHolds();
-    return h.other || h.till > 0;
+    return h.other || h.till > 0 || h.tillSwaps > 0;
   }
 
   function refuseWhileSettling(candidate) {

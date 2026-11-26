@@ -866,6 +866,9 @@ function representative(logic) {
   add('rsConfirm, write off two mints', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 },
     rsWriteOff: { keys: ['k1', 'k2'], mints: [{ mint: 'https://gone.example.com', host: 'gone.example.com', unit: 'sat', amount: 21000, count: 1, since: 1 },
       { mint: 'https://lost.example.com', host: 'lost.example.com', unit: 'usd', amount: 1250, count: 1, since: 1 }] } }));
+  // a payment the mint's keys could not check: named by count, in no amount
+  add('rsConfirm, write off with one not checked', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 },
+    rsWriteOff: { keys: ['k1', 'k2', 'k3'], mints: [{ mint: 'https://gone.example.com', host: 'gone.example.com', unit: 'sat', amount: 21000, count: 1, unchecked: 2, since: 1 }] } }));
   // backup: the words and their quiz are the phone's screens
   add('bkStart', at('bkStart', {}));
   // split a bill

@@ -243,8 +243,8 @@
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
-          // a cashier's payment at a mint gone for good, written off at a Seed Replace (98a-replace-write-off.js)
-          : t.writtenOff ? 'Written off \u00b7 mint gone'
+          // a cashier's payment at a mint that had not answered Foxy for two weeks, written off at a Seed Replace (98a-replace-write-off.js)
+          : t.writtenOff ? 'Written off \u00b7 mint didn\u2019t answer'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'

@@ -1278,10 +1278,8 @@ img[data-logo-lt]{display:none !important;}
 <sc-if value="{{ isRsConfirm }}">
 <div data-template="list" style="height:100%;display:flex;flex-direction:column;background:var(--bg);font-family:SatSymbol,Figtree,system-ui,sans-serif;animation:foxyIn .22s ease">
 <div style="background:var(--bg);padding:56px 22px 0;box-sizing:border-box;flex:none"><div style="font-size:22px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);text-align:center;line-height:1.25">REPLACE THIS WALLET</div></div>
-<div style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:stretch;padding:18px 24px 26px;gap:14px">
-<sc-if value="{{ rsNoWriteOff }}">
+<div style="flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;display:flex;flex-direction:column;align-items:stretch;padding:18px 24px 26px;gap:14px">
 <div style="flex:none;border-radius:20px;background:rgba(255,92,92,.1);border:1.5px solid rgba(255,92,92,.45);box-sizing:border-box;padding:18px;font-size:18px;font-weight:600;line-height:1.45;color:#FF5C5C;text-wrap:pretty">This erases the seed phrase on this phone and uses the one you entered instead. If you hold a balance under the current phrase, write it down before continuing \u2014 afterwards these words will not reach it.</div>
-</sc-if>
 <div style="flex:none;border-radius:20px;background:var(--surface);border:1.5px solid rgba(var(--ink-rgb),.12);box-sizing:border-box;padding:18px;display:flex;flex-direction:column;gap:10px"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="font-size:18px;font-weight:600;color:rgba(var(--ink-rgb),.55)">Mint</div><div style="font-size:18px;font-weight:800;color:var(--ink);word-break:break-all">{{ rsPickHost }}</div></div><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div style="font-size:18px;font-weight:600;color:rgba(var(--ink-rgb),.55)">Restoring</div><div style="font-size:18px;font-weight:800;color:var(--acc-ink)">{{ rsPickSats }}</div></div></div>
 <div style="flex:none;min-height:22px;max-height:110px;overflow:hidden;font-size:18px;font-weight:600;line-height:1.4;color:#FF5C5C;text-align:center;text-wrap:pretty">{{ rsPickErr }}</div>
 <sc-if value="{{ rsWriteOff }}">
