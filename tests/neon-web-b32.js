@@ -14,6 +14,7 @@
  *        (`componentWillUnmount`)
  *   C36  REL-CONN-36: an address that failed to open is asked for again a few seconds on with no render (`inboxRetryLater`), and
  *        a request made without it is made again naming it once it opens (`inboxOpened`)
+ *   C27  REL-CONN-27, the page: an address that opens after its receive screen was left is closed (`syncInbox` runs on its answer)
  *   P01  PERF-CARD-01: the next sheet of a card flow waits only as long as the last sheet needs: none on Android, none once an iPhone's
  *        sheet is known gone, else what is left of 1.3 s from the card's release; and only for the same flow, unlocked
  *   C24  REL-CONN-24: a melt answered 408, 425 or 429 is no proof the mint read it: an UNPAID quote then keeps the ecash held;
@@ -278,6 +279,23 @@ function win(W) {
     ok(!a._creqs['m|21|receive|$0'] && !!a._creqs['m|5|receive|$0'] && renders > 0,
       'C36: the request made without it is made again naming it, and the screen draws it; one being made is left', JSON.stringify(Object.keys(a._creqs)));
     clearTimeout(a._inboxRetryT);
+  }
+
+  console.log('C27  a receive screen left while its address was still opening');
+  {
+    let opens = 0, closed = [], open;
+    const W = { openInbox: () => { opens += 1; return new Promise((r) => { open = r; }); }, closeInbox: (h) => closed.push(h) };
+    const a = app({ forgetRequests() {} }, win(W));
+    a.state = { screen: 'confirm', flow: 'receive' };
+    a._creqs = {};
+    a.syncInbox();
+    a.state = { screen: 'home', flow: '' };
+    a.syncInbox();
+    open({ onion: 'o', nostr: 'n' });
+    await wait(1800);
+    ok(opens === 1 && closed.length === 1 && closed[0] === 0 && !a._inboxUrl,
+      'C27: the address that opened after Receive was left is closed, with no render', JSON.stringify({ opens, closed, url: a._inboxUrl }));
+    clearTimeout(a._inboxWait);
   }
 
   console.log('C24  a melt whose answer was lost, or was "not now"');

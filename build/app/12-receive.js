@@ -172,6 +172,8 @@
     const both = opening.then(ways => {
       this._inboxOpening = null;
       this._inboxUrl = ways;
+      // (a screen left while it was opening closes it: `syncInbox`, neon audit REL-CONN-27)
+      setTimeout(() => this.syncInbox(), 0);
       return ways;
     }, () => {
       this._inboxOpening = null;
@@ -493,7 +495,7 @@
         // (an answer from before a trip to the background is dropped: `inboxWake` moved `_inboxGen` on)
         const gen = this._inboxGen || 0;
         const mine = () => gen === (this._inboxGen || 0) && this._inboxOpening === opening;
-        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this.inboxOpened(url); },
+        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this.inboxOpened(url); this.syncInbox(); },
           () => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = Date.now(); this.inboxRetryLater(); });
       }
       return;
@@ -504,6 +506,8 @@
      * phone with no route has no address, so it returned here and kept every
      * request it had made for as long as the page lived (forgetRequests). */
     if (!this._inboxUrl && !this._inboxOpening && this.forgetRequests) this.forgetRequests();
+    /* An address still opening is closed once it opens: its answer runs this again (above, and `railRequest`). It was left open on Home
+     * when the screen was left before it opened, as nothing ran this again (neon audit REL-CONN-27). */
     if (!this._inboxUrl || this._inboxOpening) return;
     // a beat before closing, so a screen change in two steps does not churn
     this._inboxLeftAt = this._inboxLeftAt || Date.now();
