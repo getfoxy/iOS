@@ -515,6 +515,13 @@ wv_src = open(os.path.join('Foxy', 'FoxyWebView.swift')).read()
 needs = [
     ("'RTCPeerConnection'" in wv_src and 'forMainFrameOnly: false' in wv_src,
      'WebRTC is no longer removed from every frame (its STUN traffic goes around Tor)'),
+    # FOXY-HIGH-26: WebKit's own switches, set on the configuration before the web view is made, are what reach a
+    # srcdoc or src= frame's first window (frames[n]), which no document-start script does
+    ('webKitSwitchesOff = ["peerConnectionEnabled", "mediaDevicesEnabled"]' in wv_src
+     and 0 <= wv_src.find('Self.blockWebRTC(config)') < wv_src.find('WKWebView(frame: .zero, configuration: config)'),
+     "WebKit's WebRTC switch is no longer turned off before the web view is made (a frame's first window has WebRTC)"),
+    ('webView.uiDelegate = self' in wv_src and 'decisionHandler(.deny)' in wv_src,
+     'the page could ask for the camera or microphone again'),
     ('allowsLinkPreview = false' in wv_src, 'link previews are back on the web view'),
     ('-webkit-touch-callout:none' in wv_src, 'the long-press callout and selection menu are back'),
     ('c.options["SafeSocks"] = "1"' in swift_src, 'Tor no longer refuses requests that arrive as bare IP addresses (SafeSocks)'),

@@ -734,6 +734,16 @@ Snowflake the first choice on every later launch, anywhere.
 - WebRTC is removed from every frame before the page's own script runs. Its
   STUN traffic is UDP that neither the content rule list nor the page policy
   sees, so script in the page could otherwise learn the phone's IP address.
+  WebKit's own switches (`peerConnectionEnabled`, `mediaDevicesEnabled`) are
+  off in the web view's settings, so WebKit builds no frame with WebRTC or the
+  camera: not about:blank, and not a srcdoc or src= frame's first window, which
+  no document-start script reaches (FOXY-HIGH-26, keeper 2026-11-26). The
+  script that removed them before stays as a second layer, built so a page
+  that replaces the built-ins it calls cannot turn it off, and a camera or
+  microphone request is refused without a prompt. Neither switch is public
+  WebKit: they are set only when WebKit answers to them, and WebRTCBlockTests
+  fails when it stops. The script alone would leave a srcdoc frame's first
+  window open again.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so
