@@ -748,6 +748,8 @@ function fakeMint(w, opts) {
        * default, because a mint that does not do NUT-11 is a case worth having
        * too: Foxy leaves the lock off a request such a mint would refuse. */
       if (o.p2pk) { nuts[10] = { supported: true }; nuts[11] = { supported: true }; }
+      // o.nut17: a mint that pushes a mint quote's state over NUT-17's websocket (PERF-APP-06)
+      if (o.nut17) nuts[17] = { supported: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] };
       // a cap on inputs/outputs per request (NUT-06 max_array_length), when a test wants one
       // what the mint says it runs (NUT-06), when a test needs it to be a named implementation
       const info = { name: 'fake mint', pubkey: pubs['1'], version: o.version || 'fake/1', nuts: nuts };

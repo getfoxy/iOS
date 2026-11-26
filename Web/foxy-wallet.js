@@ -3264,6 +3264,20 @@
     }, verdict);
   }
 
+  /* Verdicts already reached, by everything a verdict is made of (PERF-APP-12): the amount, the mint's key for it, the
+   * secret, C and the DLEQ's e, s and r, exactly as `hasValidDleq` reads them. The same piece checked by the till or the
+   * Ecash ID and then by the receive that takes it, or by a restore's walk and its row, is worked out once. Only a
+   * verdict from a key in hand is kept; held in memory, never written, the oldest going past DLEQ_SEEN_MAX. */
+  var DLEQ_SEEN_MAX = 2048;
+  var dleqVerdicts = new Map();
+  function dleqVerdictKey(p, ks) {
+    var d = p.dleq, k = ks && ks.keys ? ks.keys[String(p.amount)] : null;
+    if (typeof k !== 'string' || !d || typeof d.e !== 'string' || typeof d.s !== 'string' || typeof d.r !== 'string'
+        || typeof p.secret !== 'string' || typeof p.C !== 'string') return '';
+    // (JSON, so no field's text can run into the next: a secret holding a separator makes another key, never this one)
+    return JSON.stringify([String(p.amount), k, p.secret, p.C, d.e, d.s, d.r]);
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {
@@ -3275,8 +3289,16 @@
       if (!p.dleq) { r.missing++; return; }
       var ks = keysetFor(w, p.id);
       if (!ks) { r.unknown++; return; }
-      var ok = false;
-      try { ok = CT.hasValidDleq(p, ks, { require: true }); } catch (e) { ok = false; }
+      var key = dleqVerdictKey(p, ks);
+      var ok = key ? dleqVerdicts.get(key) : undefined;
+      if (typeof ok !== 'boolean') {
+        ok = false;
+        try { ok = CT.hasValidDleq(p, ks, { require: true }) === true; } catch (e) { ok = false; }
+        if (key) {
+          dleqVerdicts.set(key, ok);
+          if (dleqVerdicts.size > DLEQ_SEEN_MAX) dleqVerdicts.delete(dleqVerdicts.keys().next().value);
+        }
+      }
       if (ok) r.valid++; else { r.invalid++; if (bad) bad.push(p.secret); }
     });
     return r;
@@ -3292,10 +3314,11 @@
    * against a keyset this wallet holds; one missing, or from a keyset not
    * loaded, and the answer is no (audit N1: 5,000 forged sats
    * were announced as paid). */
-  function mintSigned(w, list) {
+  /* `audit`: this list's `dleqAudit` by these keys, where the caller has just made it (one check a piece: PERF-APP-12). */
+  function mintSigned(w, list, audit) {
     var l = list || [];
     if (!w || !l.length) return false;
-    return dleqAudit(w, l).valid === l.length;
+    return (audit || dleqAudit(w, l)).valid === l.length;
   }
 
   /* Stored proofs whose DLEQ does not verify, said once per call: the console,
@@ -6124,6 +6147,40 @@
     var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
     var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
     return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
+  }
+
+  /* Every request handed to the phone for a mint (`nativeRequest`), counted, so a sweep can tell whether it asked anything. */
+  var mintAsksLeft = 0;
+  /* An invoice's watch (`watch`, PERF-APP-06): asked every second for its first fifteen seconds, and a question that has
+   * said nothing asked again beside it on another circuit after 4.5 seconds at least. */
+  var POLL_EARLY_MS = 15000;
+  var POLL_HEDGE_LEAST_MS = 4500;
+
+  /* Whether a mint says it pushes a mint quote's state over NUT-17 (`watch`'s `pushStart`): bolt11 mint quotes, in its info. */
+  function mintPushes(w) {
+    try {
+      var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
+      var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
+      return list.some(function (e) {
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0;
+      });
+    } catch (e) { return false; }
+  }
+
+  /* `step`, then a pause only if a request to a mint left while it ran (PERF-APP-06).
+   *
+   * The pause is there so that requests to a mint from one wallet do not arrive in the same second (MINT-PRIVACY.md N4). A
+   * sweep that found nothing to ask sent nothing, and the 1.5 to 5 seconds after it hid nothing: on a wallet with nothing
+   * outstanding a connect waited up to fifteen seconds before what comes after the sweeps (`claimUnclaimed`, the till's and
+   * the Ecash ID's catch-up). A step that asked anything is still followed by the pause, as before; a request from
+   * anything else in the same moment counts as well, which keeps a pause rather than dropping one. */
+  function sweepStep(step) {
+    return function () {
+      var at = mintAsksLeft;
+      return Promise.resolve().then(step).then(function (v) {
+        return mintAsksLeft === at ? v : sweepPause().then(function () { return v; });
+      });
+    };
   }
 
   /* `chain`, then a pause when there is one to take: no pause adds no step. */
@@ -32494,7 +32551,8 @@
       }
       return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
     }
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return refuse('the mint’s signature on it does not check out');
+    var kAudit = dleqAudit(kw, proofs);
+    if (kAudit.invalid || !mintSigned(kw, proofs, kAudit)) return refuse('the mint’s signature on it does not check out');
     key = '';
     var seen = tillSeenList();
     if (proofs.some(function (pr) { return seen.indexOf(pr.secret) >= 0; })) {
@@ -33266,10 +33324,11 @@
     if (repeatedProof(list)) return Promise.resolve('That payment names the same ecash more than once.');
     var notOurs = tillLockWhy(list, lock);
     if (notOurs) return Promise.resolve(notOurs);
-    if (dleqAudit(dw, list).invalid) {
+    var audit = dleqAudit(dw, list);
+    if (audit.invalid) {
       return Promise.resolve('That ecash’s signatures do not match the keys this mint publishes, so it was not taken.');
     }
-    if (!mintSigned(dw, list)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
+    if (!mintSigned(dw, list, audit)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;
@@ -35659,7 +35718,8 @@
     if (!proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) {
       return 'its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets';
     }
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return 'the mint’s signature on it does not check out';
+    var audit = dleqAudit(kw, proofs);
+    if (audit.invalid || !mintSigned(kw, proofs, audit)) return 'the mint’s signature on it does not check out';
     return '';
   }
 
@@ -43283,6 +43343,14 @@
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
     defaultMint: 'https://forge.flashapp.me',
 
+    /* An invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`, PERF-APP-06). OFF:
+     * it must not go out before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are merged, and the
+     * phone refuses it while its own switch (MintPush.enabled) is off too. */
+    MINT_PUSH: false,
+
+    /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
+    RESTORE_AHEAD: 3,
+
     /* The mint hosts whose requests carry a test mark (`requestMarkFor`).
      * Empty: only tests, and a debug build launched with -FoxyRequestIdHosts
      * (FoxyWebView), fill it. */
@@ -44155,12 +44223,15 @@
          * answer was lost after the mint made it. One after another, each after
          * a pause, not all in the second the wallet connects (sweepPause). */
         // this mint's invoices; the other mints' are walked once all of this is done (below)
-        FoxyWallet.sweepQuotes({ awayLater: true })
-          .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-          .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
-          // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
-          .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
-          .then(sweepPause).then(function () { return FoxyWallet.claimUnclaimed(); })
+        // (each step paused after only when it asked a mint something: `sweepStep`)
+        sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+          .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+          .then(sweepStep(function () {
+            return FoxyWallet.recoverSwaps()
+              // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
+              .then(function () { return tidySentTokens().then(null, function () { return 0; }); });
+          }))
+          .then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
           .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)
@@ -44758,6 +44829,9 @@
         var m = made[i];
         var url = m.url;
         var host = hostOf(url);
+        /* The secrets of the pieces whose DLEQ was checked in the walk and does not verify: the one check each piece gets,
+         * which the row's `dleqInvalid` reads (PERF-APP-11; it was checked a second time there). */
+        var dleqWrong = {};
         say({ url: url, host: host, state: 'looking' });
         var w = m.w;
         var scanOpts = m.opts;
@@ -44887,22 +44961,50 @@
                 + NATIVE_RESTORE_WINDOW : Infinity;
               var step = size;
               function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
-              function batch(tries) {
-                return withTimeout(restoreFrom(ww, start, step, id),
+              function batch(from, count, tries) {
+                return withTimeout(restoreFrom(ww, from, count, id),
                                    FoxyWallet.RESTORE_BATCH_MS || 45000,
-                                   host + ' restore ' + id + ' from ' + start)
+                                   host + ' restore ' + id + ' from ' + from)
                   .catch(function (e) {
                     // the phone's refusals of a range are its answer, and asking again changes nothing
                     if (tries >= 2 || NO_RETRY.test(String(e && e.message))) throw e;
-                    console.warn('[foxy]', host, 'restore batch from', start, 'failed, trying again:',
+                    /* Too many (429): the rest of this walk asks one batch at a time (`askAhead`), as it always did. */
+                    if (Number(e && e.status) === 429 || mintBusy(url)) wide = 1;
+                    console.warn('[foxy]', host, 'restore batch from', from, 'failed, trying again:',
                                  (e && e.message) || e);
                     return wait((tries + 1) * (FoxyWallet.RESTORE_RETRY_MS || 2000))
-                      .then(function () { return batch(tries + 1); });
+                      .then(function () { return batch(from, count, tries + 1); });
                   });
               }
+              /* Batches asked ahead of the one being read (PERF-APP-11): up to RESTORE_AHEAD at once on this scan's circuit,
+               * each read strictly in counter order below, so what is found, the counters and where the walk ends are
+               * those of one batch after another. Never past the last batch a walk of one batch after another is sure
+               * to ask (the empty batches it still needs before it ends, `horizon`), so the mint is asked for the
+               * same batches as before; only a batch that fails can leave ones after it asked and not read. The
+               * first batch of a keyset goes alone (a range the phone refuses is asked once), and the walk goes
+               * one batch at a time again while the mint is turning requests away (`mintBusy`, a 429). */
+              var wide = Math.max(1, Math.floor(Number(FoxyWallet.RESTORE_AHEAD) || 3));
+              var gapBatches = Math.ceil(RESTORE_GAP / size);
+              var asked = {}, askedTo = 0, answered = false;
+              function askAhead() {
+                var most = (mintBusy(url) || !answered) ? 1 : wide;
+                var horizon = start + Math.max(1, gapBatches - empty) * size;
+                if (askedTo < start) askedTo = start;
+                while (askedTo < limit && askedTo < horizon && Object.keys(asked).length < most) {
+                  var k = Math.min(size, limit - askedTo);
+                  var got = batch(askedTo, k, 0);
+                  got.then(null, function () {});
+                  asked[askedTo] = { count: k, got: got };
+                  askedTo += k;
+                }
+              }
               function more() {
-                step = Math.min(size, limit - start);
-                return batch(0).then(function (r) {
+                askAhead();
+                var mine = asked[start];
+                delete asked[start];
+                step = mine.count;
+                return mine.got.then(function (r) {
+                  answered = true;
                   /* Only pieces of the keyset walked: a mint that answered with another keyset's (another unit's) had them
                    * filed in this unit's pile with no unit check (neon HIGH-02). They are left at the mint. */
                   var got = ((r && r.proofs) || []).filter(function (p) {
@@ -44922,7 +45024,7 @@
                   var proved = [], wrong = [], bare = [];
                   got.forEach(function (p) {
                     var a = dleqAudit(ww, [p]);
-                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) wrong.push(p); else bare.push(p);
+                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) { wrong.push(p); dleqWrong[p.secret] = 1; } else bare.push(p);
                   });
                   proved.forEach(function (p) {
                     var c = counterOf[p.secret];
@@ -45137,10 +45239,13 @@
             var keptAside = {};
             setAsideRows().forEach(function (a) { a.proofs.forEach(function (p) { if (p && p.secret) keptAside[p.secret] = 1; }); });
             if (Object.keys(row.aside).some(function (u) { return row.aside[u].some(function (p) { return !keptAside[p.secret]; }); })) row.partial = true;
-            dleqAudit(w, r.proofs, row.dleqInvalid);
+            var wrongOf = function (list) {
+              (list || []).forEach(function (p) { if (p && p.secret && dleqWrong[p.secret]) row.dleqInvalid.push(p.secret); });
+            };
+            wrongOf(r.proofs);
             Object.keys(r.units || {}).forEach(function (u) {
               var ur = r.units[u];
-              dleqAudit(w, ur.proofs, row.dleqInvalid);
+              wrongOf(ur.proofs);
               row.units[u] = { amount: sumProofs(ur.proofs), count: ur.proofs.length, proofs: ur.proofs,
                                partial: !!ur.failed.length, missing: ur.failed.slice() };
               if (ur.proofs.length) {
@@ -45515,6 +45620,8 @@
               console.log('[foxy] move pass', pass, ': asking', amount,
                           'melt says amount', satsOf(xq.amount),
                           'reserve', satsOf(xq.fee_reserve), 'owed', owed);
+              // what this mint really holds back, for the next move from it (as `sweepQuote` keeps it: PERF-APP-14)
+              rememberReserve(hostOf(from), spendable, owed - amount);
               if (owed <= spendable) {
                 return {
                   from: from, to: to,
@@ -45532,7 +45639,15 @@
             });
           });
         }
-        return attempt(spendable, 1);
+        /* One ask, where this mint's reserve is already known (`reserveSeen`, as `sweepQuote` asks): asked for all of
+         * `spendable`, any reserve at all made the first invoice too big, and a second invoice and quote were asked
+         * every time. A guess too small costs that pass, as before; a reserve gone up is caught by the same loop. */
+        var guess = reserveSeen(hostOf(from), spendable);
+        var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;
+        if (first !== spendable) {
+          console.log('[foxy] move: ' + hostOf(from) + ' held back ' + guess + ' last time, so asking ' + first + ' straight off');
+        }
+        return attempt(first, 1);
       });
     },
 
@@ -46616,6 +46731,14 @@
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
       var mine = {
+        /* The phone's socket said this quote's state (`_quotePushed`): it works, so the poll slows, and a paid one is
+         * asked about now, over HTTP, before anything is claimed. */
+        pushed: function (state) {
+          if (done || halted) return false;
+          socketWorks = true;
+          if (state === 'PAID' || state === 'ISSUED') return mine.kick(20000);
+          return true;
+        },
         kick: function (ms, ko) {
           if (done || halted) return false;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
@@ -46646,6 +46769,9 @@
         if (mintBusy(askedMint())) return 5000;
         if (Date.now() < fastUntil) return 1000;
         var age = Date.now() - started;
+        /* The first seconds, while the person shows the code to a payer who is paying it (PERF-APP-06): asked every second,
+         * then every two. The mint's "too many" above still paces it; `o.pollMs` a suite's own. */
+        if (age < POLL_EARLY_MS) return 1000;
         /* A usd quote lives a minute, and a mint with no socket for mint
          * quotes (Forge) tells nobody when it is paid: asked every two
          * seconds for its whole life, so the claim comes while it can. */
@@ -46656,7 +46782,8 @@
         // old code slowed polling to 8s on that false signal, which is what
         // made a receive take 20 seconds to confirm.
         if (socketWorks) return age < 120000 ? 8000 : 30000;
-        return age < 120000 ? 2000 : age < 900000 ? 10000 : 30000;
+        // two seconds to two minutes, five to five, ten to fifteen, then thirty (five was ten from two minutes on)
+        return age < 120000 ? 2000 : age < 300000 ? 5000 : age < 900000 ? 10000 : 30000;
       }
 
       /* Instant path: the mint pushes the state change down an open socket.
@@ -46666,11 +46793,31 @@
       var socketWorks = false;
       var claimFails = 0;
 
-      /* No socket. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
+      /* No socket from the page. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
        * WebSocket from the page cannot be routed through the native side: it
        * resolves and connects in the clear whatever this app believes about
        * Tor. That socket is what leaked mint.macadamia.cash in capture 4.
-       * Polling below does the same job a few seconds slower. */
+       * Polling below does the same job a few seconds slower.
+       *
+       * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
+       * to a mint that says it takes NUT-17 for mint quotes. OFF (`MINT_PUSH`) until the relay sockets' keepalives
+       * (REL-CONN-01/02, b4/connections) are in: without them iOS ends such a socket at sixty seconds and Android's
+       * labels crowd the mint's pool. What it says is never taken as paid: it only asks now (`kick`), and the mint is
+       * asked over HTTP before anything is claimed. Polling goes on beside it, slower once it has said something. */
+      function pushStart() {
+        if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
+        var at = askedMint();
+        var view = awayFor() ? awayW : wallet;
+        if (!at || !view || !mintPushes(view)) return;
+        var circuit = circuitFor('quote:' + quoteId);
+        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: String(at), quote: quoteId, circuit: circuit }, 15000)).then(function () {
+          if (halted || done) { pushStop(); return; }
+          unsub = pushStop;
+        }, function () {});
+      }
+      function pushStop() {
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { quote: quoteId }, 15000)).then(null, function () {});
+      }
 
       /* The next pass, from wherever this one ended.
        *
@@ -46831,12 +46978,14 @@
         });
       }
 
-      /* `first()`, and `second()` beside it when the first has said nothing in eight seconds (`_pollHedgeMs` for a suite):
+      /* `first()`, and `second()` beside it when the first has said nothing in 4.5 seconds (`_pollHedgeMs` for a suite), or
+       * twice this mint's middle answer time where that is longer (`askAgainWait`), so a slow mint is not asked twice as
+       * often; it was a flat eight seconds, a third of them waited on a circuit that went nowhere (PERF-APP-06):
        * whichever answers first is the answer. The invoice poll's question over a circuit that went nowhere sat there until
        * the phone gave up on it, sixty seconds, while the payer waited to see it paid. Not while the mint is saying "too
        * many", nor with no route, nor once the watch has stopped; a first that fails before then is the failure it was. */
       function hedge(first, second) {
-        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : 8000;
+        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : askAgainWait(askedMint(), POLL_HEDGE_LEAST_MS);
         return new Promise(function (ok, no) {
           var settled = false, out = 1, clock = null;
           var end = function () { settled = true; if (clock) { clearTimeout(clock); clock = null; } if (hedgeStop === letGo) hedgeStop = null; };
@@ -46859,7 +47008,16 @@
       }
 
       poll();
+      pushStart();
       return function () { halted = true; stop(); };
+    },
+
+    /* The phone's NUT-17 socket for a quote said its state (`mintQuoteSubscribe`, PERF-APP-06): handed to that quote's watch,
+     * which only asks now. Nothing else reads it. */
+    _quotePushed: function (quote, state) {
+      var w = FoxyWallet._watches && typeof quote === 'string' ? FoxyWallet._watches[quote] : null;
+      if (!w || typeof w.pushed !== 'function') return false;
+      return w.pushed(String(state || ''));
     },
 
     /* Turn a paid quote into proofs on this device. */
@@ -62539,7 +62697,7 @@
       var lockTries = 0;
       // when the request now out left, for how long the mint took to answer it (`noteAnswerTime`)
       var sentAt = 0;
-      var ask = function (circuit) { sentAt = Date.now(); noteRequestLeft(circuit, !!o.foxyWarm); return bridgeAsk('mintRequest', withMark({
+      var ask = function (circuit) { sentAt = Date.now(); mintAsksLeft++; noteRequestLeft(circuit, !!o.foxyWarm); return bridgeAsk('mintRequest', withMark({
         url: String(o.endpoint || ''),
         method: String(o.method || 'GET'),
         headers: o.headers || null,
@@ -63142,9 +63300,10 @@
      * mint switch another go. */
     resumeSweeps: function () {
       var awayNow = function () { FoxyWallet._sweepAway().then(null, function () { return []; }); };
-      return FoxyWallet.sweepQuotes({ awayLater: true })
-        .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-        .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
+      // (each step paused after only when it asked a mint something: `sweepStep`)
+      return sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+        .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+        .then(function () { return FoxyWallet.recoverSwaps(); })
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
         // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js)
@@ -63777,4 +63936,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fb51bab1c008d1dde16d512e7adc0393847fe4d796f4440f44d552002f5a20bb';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c3e1c44ea1123f0b9728704bb5b7e7aedd7dca2421c2afffdcb1fbb396c3ceaf';

@@ -285,6 +285,17 @@ async function run() {
     check('an invoice too big for the fee beside it is asked again, smaller',
       sw.asked.mint.length === 2 && sw.asked.mint[1].amount < sw.asked.mint[0].amount, JSON.stringify(sw.asked.mint));
 
+    /* PERF-APP-14: the reserve this mint held back is kept, as a sweep keeps it, and the next move from it asks once:
+     * one invoice and one melt quote, not two of each. */
+    const askedBefore = { mint: sw.asked.mint.length, melt: sw.asked.melt.length };
+    const again = await V.moveQuote(TO);
+    check('a second move from the same mint asks for one invoice and one melt quote (its reserve seen before)',
+      sw.asked.mint.length - askedBefore.mint === 1 && sw.asked.melt.length - askedBefore.melt === 1,
+      JSON.stringify({ mint: sw.asked.mint.slice(askedBefore.mint), melt: sw.asked.melt.slice(askedBefore.melt) }));
+    check('and its plan is the same as the first one settled on',
+      again.moving === plan.moving && again.feeSats === plan.feeSats && again.moving + again.meltQuote.fee_reserve <= again.balance,
+      JSON.stringify({ first: plan.moving, again: again.moving }));
+
     // nothing at the mint it leaves: no invoice, no fee, only a change of address
     const bare = mints(10);
     const c0 = load({ cashu: bare.cashu });

@@ -1467,7 +1467,8 @@
     if (!proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) {
       return 'its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets';
     }
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return 'the mint’s signature on it does not check out';
+    var audit = dleqAudit(kw, proofs);
+    if (audit.invalid || !mintSigned(kw, proofs, audit)) return 'the mint’s signature on it does not check out';
     return '';
   }
 

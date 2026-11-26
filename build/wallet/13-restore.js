@@ -67,6 +67,9 @@
         var m = made[i];
         var url = m.url;
         var host = hostOf(url);
+        /* The secrets of the pieces whose DLEQ was checked in the walk and does not verify: the one check each piece gets,
+         * which the row's `dleqInvalid` reads (PERF-APP-11; it was checked a second time there). */
+        var dleqWrong = {};
         say({ url: url, host: host, state: 'looking' });
         var w = m.w;
         var scanOpts = m.opts;
@@ -196,22 +199,50 @@
                 + NATIVE_RESTORE_WINDOW : Infinity;
               var step = size;
               function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
-              function batch(tries) {
-                return withTimeout(restoreFrom(ww, start, step, id),
+              function batch(from, count, tries) {
+                return withTimeout(restoreFrom(ww, from, count, id),
                                    FoxyWallet.RESTORE_BATCH_MS || 45000,
-                                   host + ' restore ' + id + ' from ' + start)
+                                   host + ' restore ' + id + ' from ' + from)
                   .catch(function (e) {
                     // the phone's refusals of a range are its answer, and asking again changes nothing
                     if (tries >= 2 || NO_RETRY.test(String(e && e.message))) throw e;
-                    console.warn('[foxy]', host, 'restore batch from', start, 'failed, trying again:',
+                    /* Too many (429): the rest of this walk asks one batch at a time (`askAhead`), as it always did. */
+                    if (Number(e && e.status) === 429 || mintBusy(url)) wide = 1;
+                    console.warn('[foxy]', host, 'restore batch from', from, 'failed, trying again:',
                                  (e && e.message) || e);
                     return wait((tries + 1) * (FoxyWallet.RESTORE_RETRY_MS || 2000))
-                      .then(function () { return batch(tries + 1); });
+                      .then(function () { return batch(from, count, tries + 1); });
                   });
               }
+              /* Batches asked ahead of the one being read (PERF-APP-11): up to RESTORE_AHEAD at once on this scan's circuit,
+               * each read strictly in counter order below, so what is found, the counters and where the walk ends are
+               * those of one batch after another. Never past the last batch a walk of one batch after another is sure
+               * to ask (the empty batches it still needs before it ends, `horizon`), so the mint is asked for the
+               * same batches as before; only a batch that fails can leave ones after it asked and not read. The
+               * first batch of a keyset goes alone (a range the phone refuses is asked once), and the walk goes
+               * one batch at a time again while the mint is turning requests away (`mintBusy`, a 429). */
+              var wide = Math.max(1, Math.floor(Number(FoxyWallet.RESTORE_AHEAD) || 3));
+              var gapBatches = Math.ceil(RESTORE_GAP / size);
+              var asked = {}, askedTo = 0, answered = false;
+              function askAhead() {
+                var most = (mintBusy(url) || !answered) ? 1 : wide;
+                var horizon = start + Math.max(1, gapBatches - empty) * size;
+                if (askedTo < start) askedTo = start;
+                while (askedTo < limit && askedTo < horizon && Object.keys(asked).length < most) {
+                  var k = Math.min(size, limit - askedTo);
+                  var got = batch(askedTo, k, 0);
+                  got.then(null, function () {});
+                  asked[askedTo] = { count: k, got: got };
+                  askedTo += k;
+                }
+              }
               function more() {
-                step = Math.min(size, limit - start);
-                return batch(0).then(function (r) {
+                askAhead();
+                var mine = asked[start];
+                delete asked[start];
+                step = mine.count;
+                return mine.got.then(function (r) {
+                  answered = true;
                   /* Only pieces of the keyset walked: a mint that answered with another keyset's (another unit's) had them
                    * filed in this unit's pile with no unit check (neon HIGH-02). They are left at the mint. */
                   var got = ((r && r.proofs) || []).filter(function (p) {
@@ -231,7 +262,7 @@
                   var proved = [], wrong = [], bare = [];
                   got.forEach(function (p) {
                     var a = dleqAudit(ww, [p]);
-                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) wrong.push(p); else bare.push(p);
+                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) { wrong.push(p); dleqWrong[p.secret] = 1; } else bare.push(p);
                   });
                   proved.forEach(function (p) {
                     var c = counterOf[p.secret];
@@ -446,10 +477,13 @@
             var keptAside = {};
             setAsideRows().forEach(function (a) { a.proofs.forEach(function (p) { if (p && p.secret) keptAside[p.secret] = 1; }); });
             if (Object.keys(row.aside).some(function (u) { return row.aside[u].some(function (p) { return !keptAside[p.secret]; }); })) row.partial = true;
-            dleqAudit(w, r.proofs, row.dleqInvalid);
+            var wrongOf = function (list) {
+              (list || []).forEach(function (p) { if (p && p.secret && dleqWrong[p.secret]) row.dleqInvalid.push(p.secret); });
+            };
+            wrongOf(r.proofs);
             Object.keys(r.units || {}).forEach(function (u) {
               var ur = r.units[u];
-              dleqAudit(w, ur.proofs, row.dleqInvalid);
+              wrongOf(ur.proofs);
               row.units[u] = { amount: sumProofs(ur.proofs), count: ur.proofs.length, proofs: ur.proofs,
                                partial: !!ur.failed.length, missing: ur.failed.slice() };
               if (ur.proofs.length) {
