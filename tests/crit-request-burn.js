@@ -17,7 +17,8 @@
  *              on, every request takes only ecash whose signatures can be checked, so eight requests cost at most 5 × 65
  *              counters (it was 195 per request seen: about six passed RESTORE_GAP); a real payment with no DLEQ to a fresh
  *              request is then 422 with no swap, one with its DLEQ lands, and that landing opens the wallet to unproved
- *              ecash again (backlog 494 a)
+ *              ecash again (backlog 494 a; 07-request-delivery.js REQUEST_REFUSED_KEY `foxy.req.refused`,
+ *              REQUEST_REFUSED_WALLET_MOST, `requestRefusedNote`, `requestRefusedAll`, `requestRefusedClear`)
  *   6  twin    a forged post to a request with a twin that reuses a secret its mint already calls spent (the poster's own
  *              spent ecash, not this phone's): the twin is open again, so a real payment to it lands, and so does one to
  *              the request itself (it was: twin closed, "already been paid in the other currency"; review round 1)
