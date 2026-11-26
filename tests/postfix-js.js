@@ -119,6 +119,9 @@ async function run() {
     const u = { state: { screen: 'confirm', flow: 'receive' }, _creqs: {} };
     u.syncInbox = eval('(' + method(A, 'syncInbox') + ')');
     u.inboxWake = eval('(' + method(A, 'inboxWake') + ')');
+    // (an open's answer goes through these: 12-receive.js, REL-CONN-36)
+    u.inboxOpened = eval('(' + method(A, 'inboxOpened') + ')');
+    u.inboxRetryLater = eval('(' + method(A, 'inboxRetryLater') + ')');
     u.forgetRequests = () => {};
     u.syncInbox();
     u.inboxWake();

@@ -124,7 +124,9 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
     /* (2.3: and the holder's numbers in SET_LIMIT_PIN, written at every set-up with the no-PIN window off, then the PIN key again for
      * the envelope of the card's c from this phone's words, SET_OWNER P1 = 1, and the claim) */
     /* (3.1, D234: the first SET_PIN stands as the PIN given, so no VERIFY_PIN, and no PIN key's nonce before it, follows) */
-    const wantOrder = CARD_V === '3.1' ? '44,41,32,33,44,43,43' : '44,41,44,40,32,33,44,43,43';
+    /* (and the c sealed to the PIN key heard before SET_PIN, not asked for again before SET_OWNER P1 = 1: the card makes it only at its
+     * set-up and a reset, neon audit PERF-CARD-12) */
+    const wantOrder = CARD_V === '3.1' ? '44,41,32,33,43,43' : '44,41,44,40,32,33,43,43';
     ok(at >= 1 && ins.slice(at - 1, at - 1 + wantOrder.split(',').length).join() === wantOrder, 'in the order PIN, PIN checked, record, numbers, the c, owner, each PIN sealed to the card’s PIN key (3.1: the PIN is given by its first SET_PIN)', ins.slice(at - 1, at + 8).join());
     const cmds = card.sent.filter((a) => a.slice(0, 2) === 'b0');
     const until = cmds.slice(0, at + 5).map((a) => a.slice(2, 6));
@@ -203,7 +205,8 @@ const insOf = (card) => card.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) 
   ok(resumed.info.pin === 'set' && resumed.info.hasRecord && resumed.info.owner && half.state.pin === hexOfPin('5555') && half.key !== halfKey,
      'tapped again with its own PIN, the card is reset by it (through the wait the wrong one left) and set up as new under that PIN');
   const cut = newCard(P);
-  cut.leaveAfter(12);     // a look, SET_PIN, SET_HEADER and VERIFY_PIN (after the PIN key) and SET_CARD, then gone before the owner is given
+  // a look, the PIN key, SET_PIN (2.3: and the PIN key and VERIFY_PIN), SET_CARD, SET_LIMIT and (3.1) the c, then gone before the owner is given
+  cut.leaveAfter(CARD_V === '3.1' ? 11 : 12);
   const first = await why(W.cardSetUp(cut, { pin: '4321', recoverable: true }));
   ok(first === 'gone' && cut.state.pinState === 1 && !cut.state.owner && cut.state.record.set, 'a card taken away before its owner was given has its PIN and its record and no owner', first);
   // a PIN on a card with a record is kept: the set-up tried again with another is a wrong PIN that changes nothing
