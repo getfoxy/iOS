@@ -2747,6 +2747,25 @@ export the log. The storage line is at the foot of the menu, under the page's ha
 12. Tap a starred contact's name. **Pass:** its payment opens as before. Search for it with the search button.
     **Pass:** starred matches first, each with its star.
 
+### J. Connections that drop (build 4, 2026-11-26; needs phone)
+
+Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android ReconnectTest, B4ConnOnionPostTest). Over real Tor:
+
+1. **A relay socket past a minute** (REL-CONN-01): open RECEIVE and leave the code on screen for three minutes. **Pass:** the
+   log shows no "nostr inbox: a relay stopped listening" at the one-minute mark; a payment from cashu.me to the nprofile at
+   minute 2 arrives. (On the Mac neither session limit ended an open websocket; this is the run that shows the minute's cut is gone.)
+2. **A relay that goes is asked again** (REL-CONN-03): with RECEIVE open, switch the network off for 20 s and back. **Pass:**
+   "a relay is asked again in Ns" lines, then a payment over Nostr still arrives on the same code. The same for an open till.
+3. **An onion payment whose receiver is slow** (REL-CONN-29): pay a Foxy request at a mint that takes over 30 s to swap.
+   **Pass:** the payer waits and shows paid; no Nostr send in the payer's log ("the same payment goes to their Nostr inbox").
+4. **An onion address that is gone for good** (REL-CONN-29): pay a request whose onion was closed long ago. **Pass:** the
+   payer goes to the request's Nostr inbox at once, without 35 s of retries.
+5. **Onion addresses left up** (REL-CONN-31): open and close RECEIVE five times, then put Foxy away and come back. **Pass:**
+   no "onion address(es) left up are ended" line on a quiet run; with the network cut while closing RECEIVE, that line on the
+   next control link, and `GETINFO onions/detached` (debug) lists only the address on screen.
+6. **Nostr payment quorum** (REL-CONN-28): send to an Ecash ID with one of the three relays unreachable. **Pass:** SENT within a
+   few seconds (two relays took it), not 25 s; put Foxy away a second later and the receiver still finds it.
+
 ## Getting a log off somebody else's phone
 
 `tools/pull-device-log.sh` needs a Debug build and a cable. A person running a

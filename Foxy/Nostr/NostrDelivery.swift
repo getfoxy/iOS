@@ -29,6 +29,33 @@ enum NostrDelivery {
     /// At most this many relays for one payment, and this long on each.
     static let mostRelays = 5
     static let patience: TimeInterval = 25
+    /// How many relays must take a payment before it is answered as sent: two, as an Ecash ID's listen reads two relays
+    /// (FoxyBridge+CashuID.swift `relaysWanted`), or every relay where fewer were asked (REL-CONN-28).
+    static let quorum = 2
+    /// With fewer than `quorum` taken, how long after the first relay took it the rest are waited for.
+    static let graceAfterFirst: TimeInterval = 3
+
+    /// Where a payment's publishing stands: taken, refused by every relay, or not settled yet (nil).
+    enum Verdict: Equatable { case taken, refused }
+
+    /// `accepted` relays have taken it and `answered` of `total` have answered (taken, refused or out of time);
+    /// `graceOver`: `graceAfterFirst` has passed since the first took it.
+    ///
+    /// Answered at the first relay that took it, it was: a sender who put Foxy away a second after "sent" took Tor off
+    /// the network under the other relays' publishes, and a payment on one relay of three was missed by a receiver whose
+    /// listen reads two (neon audit REL-CONN-28). Waiting for every relay held each send to the slowest's patience: one
+    /// dead relay made it 25 s (Android). So: `quorum` relays, or one and then every answer or `graceAfterFirst`.
+    static func verdict(accepted: Int, answered: Int, total: Int, graceOver: Bool) -> Verdict? {
+        if accepted >= min(quorum, max(1, total)) { return .taken }
+        if accepted >= 1, answered >= total || graceOver { return .taken }
+        if answered >= total { return .refused }
+        return nil
+    }
+
+    /// How one relay is published to: `publish`, or a test's stand-in.
+    static var publishOne: (_ message: String, _ id: String, _ relay: URL, _ done: @escaping (String?) -> Void) -> Void = { m, i, r, d in
+        publish(m, id: i, to: r, done: d)
+    }
 
     struct Result {
         var accepted: [String] = []
@@ -36,8 +63,8 @@ enum NostrDelivery {
     }
 
     /// Wrap `payload` for the `nprofile` in a payment request and publish it.
-    /// `done` on the main queue at the first relay that takes it, or once every
-    /// relay has refused or timed out.
+    /// `done` on the main queue once `quorum` relays take it, or one has and the rest have answered or
+    /// `graceAfterFirst` has passed (`verdict`), or once every relay has refused or timed out.
     static func send(payload: String, to nprofile: String,
                      done: @escaping (Swift.Result<Result, Error>) -> Void) {
         guard let (pubkey, listed) = Bech32.nprofile(nprofile) else {
@@ -68,32 +95,42 @@ enum NostrDelivery {
         var result = Result()
         var left = urls.count
         var answered = false
+        var grace: DispatchWorkItem?
+        /* Every relay's publish is counted as out (`Route.hold`) until it answers or runs out of patience, after the
+         * payment is answered too: Foxy put away waits a few seconds for it (FoxyWebView, `Route.leaving`), as for any
+         * request out, rather than cutting the relays still being asked (REL-CONN-28). */
+        let release = Route.hold()
+        let settle: (Bool) -> Void = { graceOver in
+            // on the main queue; taken or refused, the result says which (`accepted` empty: refused)
+            guard !answered, verdict(accepted: result.accepted.count, answered: urls.count - left,
+                                     total: urls.count, graceOver: graceOver) != nil else { return }
+            answered = true
+            grace?.cancel()
+            grace = nil
+            done(.success(result))
+        }
         let finish: (String, String?) -> Void = { relay, refusal in
             // on the main queue
             if let refusal { result.refused[relay] = refusal } else { result.accepted.append(relay) }
             left -= 1
-            /* Answered at the FIRST relay that takes it, not the last to
-             * answer: one relay slow or dead over Tor (nos.lol was, and is no longer listed) held every
-             * payment's "sent" for the whole 25 s of patience while the
-             * receiver had the money in two. The other relays go on being
-             * asked for the log, and for the payment's reach. Only when every
-             * relay has refused is the answer a refusal. */
-            if !answered, refusal == nil || left == 0 {
-                answered = true
-                done(.success(result))
-                return
-            }
-            #if DEBUG
             if left == 0 {
+                release()
+                #if DEBUG
                 print("[foxy] nostr: in all, \(result.accepted.count) relay(s) took the payment, \(result.refused.count) did not")
+                #endif
             }
-            #endif
+            if refusal == nil, result.accepted.count == 1, !answered, left > 0 {
+                let work = DispatchWorkItem { settle(true) }
+                grace = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + graceAfterFirst, execute: work)
+            }
+            settle(false)
         }
         #if DEBUG
         print("[foxy] nostr: wrap \(wrap.id) to \(urls.count) relay(s)")
         #endif
         for relay in urls {
-            publish(message, id: wrap.id, to: relay) { refusal in finish(relay.absoluteString, refusal) }
+            publishOne(message, wrap.id, relay) { refusal in finish(relay.absoluteString, refusal) }
         }
     }
 
@@ -113,13 +150,14 @@ enum NostrDelivery {
 
     /// One relay: send the event, wait for its OK. `done` with nil when the
     /// relay took it, or why it did not.
-    private static func publish(_ message: String, id: String, to relay: URL,
+    static func publish(_ message: String, id: String, to relay: URL,
                                 done: @escaping (String?) -> Void) {
         guard let socket = Route.startSocket(relay, circuit: MintCircuit.label(nil)) else {
             DispatchQueue.main.async { done(Route.refusal) }
             return
         }
         let answered = Locked(false)
+        let clock = Locked<DispatchWorkItem?>(nil)
         func finish(_ refusal: String?) {
             /* One step, not two. The timeout below runs on a global queue and
              * the socket's completions run on URLSession's — a read then a
@@ -127,11 +165,15 @@ enum NostrDelivery {
              * in send() then skipped 0, so the page's promise was never
              * answered; or it reached 0 early and was answered twice. */
             if answered.exchange({ _ in true }) { return }
+            // (the clock goes with the answer: it held this socket's closures for the whole patience, REL-CONN-28)
+            clock.exchange { _ in nil }?.cancel()
             socket.task.cancel(with: .goingAway, reason: nil)
             socket.session.invalidateAndCancel()
             DispatchQueue.main.async { done(refusal) }
         }
-        DispatchQueue.global().asyncAfter(deadline: .now() + patience) { finish("no answer in time") }
+        let work = DispatchWorkItem { finish("no answer in time") }
+        clock.exchange { _ in work }
+        DispatchQueue.global().asyncAfter(deadline: .now() + patience, execute: work)
 
         func listen() {
             socket.task.receive { result in
@@ -164,13 +206,27 @@ enum NostrDelivery {
     ///
     /// NIP-01: `["OK", <id>, <true|false>, <message>]`. A "duplicate:" refusal
     /// means the relay already has it, which is as good as taking it.
+    ///
+    /// A NOTICE whose words say no (rate limits, a block, a proof of work asked, too large, an error) is that relay's
+    /// refusal too: relays send one in place of an OK, and the payment waited out the whole patience on it (REL-CONN-28).
     static func reading(_ text: String, id: String) -> String? {
         guard let data = text.data(using: .utf8),
-              let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any],
-              parts.count >= 3, (parts[0] as? String) == "OK", (parts[1] as? String) == id else { return nil }
+              let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
+        if parts.count >= 2, (parts[0] as? String) == "NOTICE", let said = parts[1] as? String, noticeRefuses(said) {
+            return "the relay said: " + String(said.prefix(120))
+        }
+        guard parts.count >= 3, (parts[0] as? String) == "OK", (parts[1] as? String) == id else { return nil }
         let took = (parts[2] as? Bool) ?? ((parts[2] as? NSNumber)?.boolValue ?? false)
         let said = parts.count > 3 ? (parts[3] as? String ?? "") : ""
         if took || said.hasPrefix("duplicate:") { return "" }
         return said.isEmpty ? "the relay refused it" : String(said.prefix(120))
+    }
+
+    /// Whether a NOTICE's words are a refusal: the prefixes NIP-01 gives a refusal its reason by, and the words relays
+    /// use beside them. Anything else a relay says in a NOTICE (a welcome, a note) is not.
+    static func noticeRefuses(_ said: String) -> Bool {
+        let text = said.lowercased()
+        return ["rate-limit", "rate limit", "ratelimit", "blocked", "error", "invalid", "pow:", "proof of work",
+                "restricted", "too large", "too big", "auth-required"].contains { text.contains($0) }
     }
 }

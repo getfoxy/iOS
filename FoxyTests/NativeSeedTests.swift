@@ -121,7 +121,8 @@ final class NativeSeedTests: XCTestCase {
     /// than the window; with none, ID 0 from the oldest of `days`, as a page before there were several asked.
     func testCashuIdListenIdsAreRead() {
         let today = 20_770
-        let given: [Any] = [[5, today - 3], [5, today], [2_147_483_648, today], [7, today + 1], [9, today - 400], "x", [1.5, today], [0, today]]
+        // (a day two past today is no day this phone asks; one past is asked from today since REL-CONN-33: B4ConnAppTests)
+        let given: [Any] = [[5, today - 3], [5, today], [2_147_483_648, today], [7, today + 2], [9, today - 400], "x", [1.5, today], [0, today]]
         let got = FoxyBridge.cashuIdListenIds(given, days: nil, today: today)
         XCTAssertEqual(got, [.init(index: 5, oldest: today - 3), .init(index: 9, oldest: today - 32), .init(index: 0, oldest: today)])
         XCTAssertEqual(FoxyBridge.cashuIdListenIds(nil, days: [today, today - 1, today - 2], today: today), [.init(index: 0, oldest: today - 2)])

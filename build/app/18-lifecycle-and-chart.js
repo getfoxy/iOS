@@ -174,6 +174,8 @@
       .then(series => {
         const rows = this.chartRows(series);
         if (rows.length < 4) throw new Error('thin series');
+        // (a line in: the next failure waits from the start again, not from where the last run of them left it, REL-CONN-36)
+        this._seriesTries = 0;
         this.showSeries(r, this.buildChart(rows, cfg.label));
       })
       .catch(e => {
@@ -420,21 +422,40 @@
    * trade — a ticker that updates on the second is not worth a company
    * watching the app run.
    */
+  /* One ask at a time, the next twenty seconds after the last answer, longer after each failure up to two minutes, and a
+   * fifth either way at random: on a slow Tor a walk of the sources took longer than twenty seconds, and a clock that
+   * fired every twenty started the next beside it (neon audit REL-CONN-36). */
   openFeed() {
     if (this.props.startStatic || this._feedT) return;
+    this._feedFails = 0;
+    const next = () => {
+      const base = Math.min(120000, 20000 * Math.pow(2, this._feedFails || 0));
+      this._feedT = setTimeout(tick, Math.round(base * (0.8 + Math.random() * 0.4)));
+    };
     const tick = () => {
+      this._feedT = null;
       const W = window.FoxyWallet;
-      if (!W || !W.rate) return;
+      if (!W || !W.rate) { next(); return; }
+      const run = this._feedRun = {};
       W.rate().then(p => {
+        if (this._feedRun !== run) return;
+        this._feedFails = 0;
         if (isFinite(p) && p > 0) this.setState({ livePrice: p, feedLive: true });
-      }).catch(() => this.setState({ feedLive: false }));
+      }, () => {
+        if (this._feedRun !== run) return;
+        this._feedFails = Math.min(3, (this._feedFails || 0) + 1);
+        this.setState({ feedLive: false });
+      }).then(() => { if (this._feedRun === run) { this._feedRun = null; next(); } });
     };
     tick();
-    this._feedT = setInterval(tick, 20000);
+    // (a placeholder until the first answer, so a second openFeed meanwhile does not start another chain)
+    if (!this._feedT) this._feedT = true;
   }
 
   closeFeed() {
-    if (this._feedT) { clearInterval(this._feedT); this._feedT = null; }
+    if (this._feedT && this._feedT !== true) clearTimeout(this._feedT);
+    this._feedT = null;
+    this._feedRun = null;
     this.setState({ feedLive: false });
   }
 

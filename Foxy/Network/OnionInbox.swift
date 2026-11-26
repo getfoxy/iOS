@@ -37,7 +37,7 @@ final class OnionInbox {
     static let bodyPatience: TimeInterval = 10
     /// How long the page may take to redeem and answer: a swap at the mint over
     /// Tor, which a bridge can make slow.
-    private static let answerPatience: TimeInterval = 100
+    static let answerPatience: TimeInterval = 100
 
     typealias Answer = (_ status: Int, _ body: String) -> Void
     /// The body of a payment that reached the right path, on the main queue.
@@ -50,6 +50,31 @@ final class OnionInbox {
     private var connections: [ObjectIdentifier: NWConnection] = [:]
     /// Who holds the places, in the order they came, and which have sent a head.
     private var places = InboxPlaces<ObjectIdentifier>()
+    /// Connections answered and closing (`respond`): out of `places`, each let go `linger` after its answer went, at most
+    /// `mostLingering` of them, the oldest let go first. An answer's two seconds held its place, so 404s asked twice a
+    /// second held them all (neon audit REL-CONN-30).
+    private var lingering: [ObjectIdentifier: NWConnection] = [:]
+    private var lingerOrder: [ObjectIdentifier] = []
+    static let mostLingering = 16
+    static let linger: TimeInterval = 2
+    /// Each connection's clocks (its head's, its body's, its read's, its answer's), cancelled as it leaves: left to
+    /// run they held the connection, and the page's answer, for up to `answerPatience` after it had gone (REL-CONN-30).
+    private var clocks: [ObjectIdentifier: [DispatchWorkItem]] = [:]
+
+    /// How many places are held now, and how many answered connections are closing. A test reads them.
+    var placesHeld: Int { queue.sync { places.order.count } }
+    var lingeringNow: Int { queue.sync { lingering.count } }
+
+    /// `work` on `queue` after `seconds`, as one of `key`'s clocks.
+    private func clock(_ key: ObjectIdentifier, after seconds: TimeInterval, _ work: @escaping () -> Void) {
+        let item = DispatchWorkItem(block: work)
+        clocks[key, default: []].append(item)
+        queue.asyncAfter(deadline: .now() + seconds, execute: item)
+    }
+
+    private func endClocks(_ key: ObjectIdentifier) {
+        clocks.removeValue(forKey: key)?.forEach { $0.cancel() }
+    }
     private let queue = DispatchQueue(label: "foxy.onion.inbox")
     private var closed = false
 
@@ -135,7 +160,13 @@ final class OnionInbox {
                      * thing that answers inboxOpen, so a listener that sits
                      * here leaves the receive screen waiting for ever. */
                     print("[foxy] onion inbox listener waiting —", self.note, "\(why)")
-                    report(nil)
+                    /* and let go, while it is still opening: a listener left waiting was never closed, and an address Tor made
+                     * for it later stayed (REL-CONN-31). One already open, its address on screen, is left as it is (review
+                     * of b4/connections, L2). */
+                    if !reported {
+                        report(nil)
+                        self.close()
+                    }
                 default:
                     break
                 }
@@ -166,6 +197,11 @@ final class OnionInbox {
         queue.async {
             self.connections.values.forEach { $0.cancel() }
             self.connections.removeAll()
+            self.lingering.values.forEach { $0.cancel() }
+            self.lingering.removeAll()
+            self.lingerOrder.removeAll()
+            self.clocks.values.forEach { $0.forEach { $0.cancel() } }
+            self.clocks.removeAll()
             self.places = InboxPlaces()
         }
         print("[foxy] onion inbox closed —", note)
@@ -189,6 +225,7 @@ final class OnionInbox {
             print("[foxy] onion inbox: every place was taken; the oldest connection with no request gives its place up")
             connections[evicted]?.cancel()
             connections[evicted] = nil
+            endClocks(evicted)
         }
         guard arrival.admit else { conn.cancel(); return }
         connections[key] = conn
@@ -197,19 +234,29 @@ final class OnionInbox {
             print("[foxy] onion inbox: connection \(state)")
             #endif
             switch state {
-            case .failed, .cancelled: self?.queue.async { self?.connections[key] = nil; self?.places.leave(key) }
+            case .failed, .cancelled:
+                self?.queue.async {
+                    guard let self else { return }
+                    self.connections[key] = nil
+                    self.places.leave(key)
+                    self.endClocks(key)
+                    // (its answer clock went with it: nor does it stay answering, for a later connection given the same key, L4)
+                    self.answering.remove(key)
+                    if self.lingering.removeValue(forKey: key) != nil { self.lingerOrder.removeAll { $0 == key } }
+                }
             default: break
             }
         }
         conn.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + Self.headPatience) { [weak self] in
+        clock(key, after: Self.headPatience) { [weak self, weak conn] in
             // connected and still no whole head: not a payer, and its place is given back
-            guard let self, self.connections[key] != nil, !self.places.hasHead(key) else { return }
+            guard let self, let conn, self.connections[key] != nil, !self.places.hasHead(key) else { return }
             conn.cancel()
         }
-        queue.asyncAfter(deadline: .now() + Self.readPatience) { [weak self] in
+        clock(key, after: Self.readPatience) { [weak self, weak conn] in
             // still reading: a payer that stalls does not hold a slot
-            if self?.connections[key] != nil, conn.state != .cancelled, !(self?.answering.contains(key) ?? false) {
+            guard let self, let conn else { return }
+            if self.connections[key] != nil, conn.state != .cancelled, !self.answering.contains(key) {
                 conn.cancel()
             }
         }
@@ -228,8 +275,9 @@ final class OnionInbox {
                 self.places.headIn(key)
                 // and from now its body has `bodyPatience` to come whole, or the place goes
                 let patience = HTTPRequestHead.bodyPatience(buffer, base: Self.bodyPatience, largestBody: Self.largestPayment)
-                self.queue.asyncAfter(deadline: .now() + patience) { [weak self] in
-                    guard let self, self.connections[key] != nil, conn.state != .cancelled, !self.answering.contains(key) else { return }
+                self.clock(key, after: patience) { [weak self, weak conn] in
+                    guard let self, let conn, self.connections[key] != nil, conn.state != .cancelled,
+                          !self.answering.contains(key) else { return }
                     print("[foxy] onion inbox: a request's body did not come in time; its place is given back")
                     conn.cancel()
                 }
@@ -243,7 +291,7 @@ final class OnionInbox {
                 #if DEBUG
                 print("[foxy] onion inbox: a request was refused with \(status)")
                 #endif
-                self.respond(conn, status: status, body: "")
+                self.respond(conn, key: key, status: status, body: "")
             case .payment(let body):
                 self.answering.insert(key)
                 let answered = Locked(false)
@@ -252,10 +300,10 @@ final class OnionInbox {
                         guard !answered.value else { return }
                         answered.value = true
                         self.answering.remove(key)
-                        self.respond(conn, status: status, body: text)
+                        self.respond(conn, key: key, status: status, body: text)
                     }
                 }
-                self.queue.asyncAfter(deadline: .now() + Self.answerPatience) {
+                self.clock(key, after: Self.answerPatience) {
                     answer(504, "{\"error\":\"no answer in time\"}")
                 }
                 DispatchQueue.main.async {
@@ -272,7 +320,7 @@ final class OnionInbox {
      * put the bytes on the wire: the payer saw a reset and no answer at all
      * (two simulators). `isComplete` sends the close after the
      * answer, and the connection is let go a moment later. */
-    private func respond(_ conn: NWConnection, status: Int, body: String) {
+    private func respond(_ conn: NWConnection, key: ObjectIdentifier, status: Int, body: String) {
         let bytes = Data(body.utf8)
         let reason = [200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed",
                       410: "Gone", 413: "Payload Too Large", 422: "Unprocessable Content",
@@ -284,7 +332,17 @@ final class OnionInbox {
         print("[foxy] onion inbox: answering \(status)")
         #endif
         conn.send(content: Data(head.utf8) + bytes, isComplete: true, completion: .contentProcessed { _ in
-            self.queue.asyncAfter(deadline: .now() + 2) { conn.cancel() }
+            // on `queue`: answered, so out of its place, and closing beside the places for `linger` (REL-CONN-30)
+            self.endClocks(key)
+            guard self.connections.removeValue(forKey: key) != nil else { conn.cancel(); return }
+            self.places.leave(key)
+            self.lingering[key] = conn
+            self.lingerOrder.append(key)
+            while self.lingerOrder.count > Self.mostLingering {
+                let oldest = self.lingerOrder.removeFirst()
+                self.lingering.removeValue(forKey: oldest)?.cancel()
+            }
+            self.clock(key, after: Self.linger) { [weak conn] in conn?.cancel() }
         })
     }
 }
@@ -343,7 +401,8 @@ enum HTTPRequestHead {
               let head = String(data: data[data.startIndex..<end.lowerBound], encoding: .utf8),
               let first = head.components(separatedBy: "\r\n").first else { return false }
         let parts = first.split(separator: " ", omittingEmptySubsequences: false)
-        return parts.count == 3 && parts[1] == path
+        // a POST, to the path, over HTTP/1: a GET to the right path held a place no newcomer could take (REL-CONN-30)
+        return parts.count == 3 && parts[0] == "POST" && parts[1] == path && parts[2].hasPrefix("HTTP/1.")
     }
 
     /// How long a request whose head is in may take over its body: `base`, and a second for every 16 KB of the

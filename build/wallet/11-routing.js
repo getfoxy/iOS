@@ -104,7 +104,10 @@
       // and the newest Bitcoin block header is fetched for the cards, if the one kept is old (08b-block-headers.js)
       if (!wasUp && privacy.tor === 'up') headerLater();
       // and what a cashier took and could not send with no route goes now (08d-till.js), not at its next minute
-      if (!wasUp && privacy.tor === 'up' && routeOpen()) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
+      /* and on any return of the route, not only Tor's: a network gone and back inside Tor's own patience left Tor "up"
+       * throughout, and the Ecash ID outbox, which waits on no clock while there is no route, waited for the next wake
+       * (review of b4/connections, M1) */
+      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
       return FoxyWallet.privacy();
     },
 

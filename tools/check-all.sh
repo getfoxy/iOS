@@ -540,9 +540,15 @@ check "quick code cases" 1 node tests/quick-code-cases.js
 check "cross online"   1 node tests/cross-mint-online-only.js
 check "settle quiet"   1 node tests/settle-quiet.js
 check "retry/re-arm"   1 node tests/retry-and-rearm.js
+# build 4: the live price one ask at a time, the price line's wait, the claim's slow tries (REL-CONN-36)
+check "b4 retry loops" 1 node tests/b4-conn-retry.js
 check "onion fallback" 1 node tests/onion-fallback.js
+# build 4: an onion payment that went and was not answered, an address never reached, and the bridge's wait (REL-CONN-29)
+check "b4 onion answer" 1 node tests/b4-conn-onion.js
 check "https delivery" 1 node tests/https-delivery.js
 check "ecash id"       1 node tests/cashu-id.js
+# build 4: the listen's day, and this seed's copies read again when cut or not ended (REL-CONN-33, REL-CONN-56)
+check "b4 ecash id reads" 1 node tests/b4-conn-cid.js
 check "ecash id, other mints" 1 node tests/cashu-id-choice.js
 check "ecash id, screens" 1 node tests/cashu-id-ui.js
 check "ecash id, any wallet" 1 node tests/cashu-id-any.js

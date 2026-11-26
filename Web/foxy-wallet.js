@@ -14608,17 +14608,45 @@
    * that might not be published yet; the receiver's is warm before it is shown,
    * so what is left to wait for is a few lookups, and something that has not
    * answered in thirty seconds is not going to. The money is never lost either
-   * way — the token is made first and the payer keeps it. */
-  var ONION_REACH_MS = 30000;
-  var ONION_RETRY_MS = 1500;
+   * way — the token is made first and the payer keeps it.
+   *
+   * That budget is for reaching their phone and handing the payment over, and
+   * nothing more (neon audit REL-CONN-29). Once the payment went, the phone
+   * gives the answer its own 105 s, as long as the receiver's inbox gives
+   * itself to take it (OnionPost.answerPatience): one 30 s for both had a
+   * payer whose receiver's mint took 32 s give up on a payment their phone
+   * already had, and send the same proofs to three public relays as well. A
+   * payment that went and was not answered is "may have reached them"
+   * (`ONION_MAYBE`), never a road to try another way. The bridge waits for
+   * both and its slack, 135 s at least. The retry, for an address Tor has not
+   * found yet, waits 1, 2, 4 and then 8 s, each a quarter either way at
+   * random, inside 35 s; an address Tor says will never be reached is not
+   * asked again (OnionPost.permanent). */
+  var ONION_REACH_MS = 35000;
+  var ONION_RETRY_MS = 1000;
+  var ONION_RETRY_MOST_MS = 8000;
   var ONION_SLACK_MS = 5000;
+  var ONION_ANSWER_MS = 105000;
+  var ONION_BRIDGE_LEAST_MS = 135000;
+  /* The phone's words for a payment that went and was not answered (OnionPost.swift `answerLostText`). */
+  var ONION_MAYBE = /has the payment and did not say whether it took it/;
+
+  /* The wait before the `n`th retry (from 0): `ONION_RETRY_MS` doubled each time up to `ONION_RETRY_MOST_MS`, a quarter
+   * either way at random, so payers retrying together do not ask Tor in step. */
+  function onionRetryWait(n) {
+    var base = Math.min(ONION_RETRY_MOST_MS, ONION_RETRY_MS * Math.pow(2, Math.max(0, n)));
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(base * (0.75 + (b[0] / 255) * 0.5));
+  }
 
   function deliverToOnion(target, body) {
     var started = Date.now();
+    var tries = 0;
     function attempt() {
       var left = Math.max(ONION_REACH_MS - (Date.now() - started), 3000);
       return bridgeAsk('onionPost', { url: target, body: body, timeout: left },
-                       left + ONION_SLACK_MS).then(function (text) {
+                       Math.max(ONION_BRIDGE_LEAST_MS, left + ONION_ANSWER_MS + ONION_SLACK_MS)).then(function (text) {
         var s = String(text || '');
         var nl = s.indexOf('\n');
         var code = Number(s.slice(0, nl)) || 0;
@@ -14655,8 +14683,18 @@
         throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
-        if (/could not be reached/.test(String(e && e.message)) && Date.now() - started + ONION_RETRY_MS < ONION_REACH_MS) {
-          return new Promise(function (r) { setTimeout(r, ONION_RETRY_MS); }).then(attempt);
+        var said = String(e && e.message);
+        /* The payment went and no answer came: their phone may have it. The token stays as it is and its claim watch
+         * decides, as for a 5xx, and nothing tries another road (REL-CONN-29). */
+        if (ONION_MAYBE.test(said)) {
+          var lost = /** @type {any} */ (new Error(HTTPS_MAYBE));
+          lost.foxyMaybeSent = true;
+          throw lost;
+        }
+        var wait = onionRetryWait(tries);
+        if (/could not be reached/.test(said) && Date.now() - started + wait < ONION_REACH_MS) {
+          tries += 1;
+          return new Promise(function (r) { setTimeout(r, wait); }).then(attempt);
         }
         throw e;
       });
@@ -33112,8 +33150,8 @@
   /* A payment short of a sale asked with no route, put to the cashier by post (`tillShortAsk`): every listener of
    * `onRequestPaid` hears stage 'ask' with its `id` and `decide(yes)`. Resolves true for TAKE AS PAID, false for NOT
    * PAID, or false once twelve seconds have gone with no answer (`_tillAskMs`). The payer's post waits on it, and the
-   * payer's phone waits thirty seconds for its onion's answer, five more for the bridge (07-request-delivery.js
-   * `ONION_REACH_MS`): twelve leaves the mint's check before it, and the write after, inside that. A minute ran past it,
+   * payer's phone waits 105 seconds for its onion's answer once the payment went (07-request-delivery.js
+   * `ONION_ANSWER_MS`; thirty, before REL-CONN-29): twelve leaves the mint's check before it, and the write after, well inside that. A minute ran past it,
    * and the payer gave up while the cashier was still asked (review of 9a4478a1, M2). The answer is the payer's in that
    * same post: 200 paid, or 422 with the words that it does not cover the sale, so NOT PAID never reads as paid there.
    * Over a tap nobody is asked (`tillRequestPaid`): the tap's own check refuses a short payment before the payer makes
@@ -36996,6 +37034,8 @@
     // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
     cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
+    // and a copies read waiting to be asked again: the next listen asks it (REL-CONN-56)
+    cidCopiesStop();
   }
 
   /* What one listen asks the phone for (`cashuIdInboxOpen`): { days, any }. `days`: today (UTC) and every day since
@@ -37100,7 +37140,10 @@
     }
     var plan = cidListenPlan(null, !!(opts && opts.all));
     var gen = cidListenGen;
-    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids }, CID_LISTEN_WAIT_MS).then(function (n) {
+    /* `today` goes with it: the phone listens for this day, the one marked heard below, and answers no "1" for a day its own
+     * clock does not share or an ID it could not ask (neon audit REL-CONN-33). Each worked the day out for itself, and a
+     * clock stepping back across UTC midnight between the two marked IDs heard that the phone had not asked. */
+    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids, today: plan.today }, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
       // gone meanwhile (put away, offline): the phone closed it, and this answer marks nothing open and arms no day (`cidListenGen`)
@@ -37122,14 +37165,8 @@
     }).then(function (n) {
       // after a restore, and for a week: this seed's own copies of what it paid, read back (`cidCopyArrived`)
       if (!cidRecovering()) return n;
-      var since = Math.floor(Date.now() / 1000) - CID_SINCE_S + 300;
-      return bridgeAsk('cashuIdCopiesOpen', { since: since }, 70000).then(function (c) {
-        console.log('[foxy] ecash id: ' + ((Number(String(c).trim()) || 0) ? 'reading back this seed’s copies' : 'no relay is holding this seed’s copies yet'));
-        return n;
-      }, function (e) {
-        console.warn('[foxy] ecash id: the copies were not read back:', (e && e.message) || e);
-        return n;
-      });
+      cidCopiesTries = 0;
+      return cidCopiesOpen().then(function () { return n; });
     }).then(function (n) {
       return cidDrain().then(function () { return n; }, function () { return n; });
     });
@@ -37137,6 +37174,72 @@
     var done = function () { if (cidListenRun === run) cidListenRun = null; };
     run.then(done, done);
     return run;
+  }
+
+  /* This seed's copies read back (`cashuIdCopiesOpen`), after a restore. "1" was all the page heard, once a relay listened,
+   * before any page was read: a read cut short mid-page, or that no relay ended, was taken for done, and one that failed
+   * was not asked again until the next listen (neon audit REL-CONN-56). Now the phone says when every relay has ended the
+   * read or failed, and how many of its REQs were cut (`_cashuIdCopiesHeard`); a read that fails, is cut, or does not end
+   * within `CID_COPIES_END_MS` is asked again, a minute or two on at random and longer each time, at most
+   * `CID_COPIES_TRIES` times a listen, while the week after the restore lasts. Put away, none waits (`cidListenGone`). */
+  var CID_COPIES_END_MS = 3 * 60 * 1000;
+  var CID_COPIES_TRIES = 5;
+  var cidCopiesTries = 0;
+  var cidCopiesTimer = null;
+  var cidCopiesWait = null;
+  var cidCopiesGen = 0;
+
+  function cidCopiesStop() {
+    if (cidCopiesTimer) { clearTimeout(cidCopiesTimer); cidCopiesTimer = null; }
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    cidCopiesGen += 1;
+  }
+
+  function cidCopiesLater(why) {
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    if (!cidRecovering() || cidCopiesTries >= CID_COPIES_TRIES || cidCopiesTimer) return;
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    var base = CID_TESTS && Number(FoxyWallet._cashuIdCopiesRetryMs) > 0 ? Number(FoxyWallet._cashuIdCopiesRetryMs) : 60000;
+    var wait = Math.round((base + (b[0] / 255) * base) * Math.pow(2, Math.max(0, cidCopiesTries - 1)));
+    console.log('[foxy] ecash id: this seed’s copies ' + why + '; read again in ' + Math.round(wait / 1000) + 's');
+    var gen = cidCopiesGen;
+    cidCopiesTimer = setTimeout(function () {
+      cidCopiesTimer = null;
+      if (gen === cidCopiesGen) cidCopiesOpen();
+    }, wait);
+  }
+
+  function cidCopiesOpen() {
+    if (!cidRecovering()) return Promise.resolve(0);
+    cidCopiesTries += 1;
+    var gen = cidCopiesGen;
+    var since = Math.floor(Date.now() / 1000) - CID_SINCE_S + 300;
+    return bridgeAsk('cashuIdCopiesOpen', { since: since }, 70000).then(function (c) {
+      var ok = Number(String(c).trim()) || 0;
+      console.log('[foxy] ecash id: ' + (ok ? 'reading back this seed’s copies' : 'no relay is holding this seed’s copies yet'));
+      if (gen !== cidCopiesGen) return ok;
+      if (!ok) { cidCopiesLater('were not read'); return 0; }
+      if (cidCopiesWait) clearTimeout(cidCopiesWait);
+      cidCopiesWait = setTimeout(function () {
+        cidCopiesWait = null;
+        if (gen === cidCopiesGen) cidCopiesLater('were not read to their end');
+      }, CID_TESTS && Number(FoxyWallet._cashuIdCopiesEndMs) > 0 ? Number(FoxyWallet._cashuIdCopiesEndMs) : CID_COPIES_END_MS);
+      return ok;
+    }, function (e) {
+      console.warn('[foxy] ecash id: the copies were not read back:', (e && e.message) || e);
+      if (gen === cidCopiesGen) cidCopiesLater('were not read');
+      return 0;
+    });
+  }
+
+  /* From the bridge: every relay has ended this seed's copies read, or failed; `cut` of its REQs were cut short. */
+  function cidCopiesHeard(cut) {
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    var n = Math.max(0, Math.floor(Number(cut) || 0));
+    if (n > 0) { cidCopiesLater('were cut short at a relay'); return n; }
+    console.log('[foxy] ecash id: this seed’s copies are read to their end');
+    return 0;
   }
 
   /* ---- the payer's outbox ---- */
@@ -37239,7 +37342,9 @@
     var due = cidOutboxRows().filter(function (r) { return cidDue(r, now); });
     var run = due.reduce(function (chain, r) {
       return chain.then(function () {
-        if (!routeOpen()) { cidOutboxAmend(r.id, { tries: (Number(r.tries) || 0) + 1 }); return null; }
+        /* No route: not a try. Each counted as one, and a phone offline for half an hour spent the thirty quick ones and
+         * waited a quarter of an hour once it was back; the route's return sends it (`cidOnRoute`, neon audit REL-CONN-36). */
+        if (!routeOpen()) return null;
         // to one of the sixteen keys of today (UTC), never to the delivery key itself
         var day = cidDay();
         return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r)).then(function () {
@@ -37273,12 +37378,22 @@
     return run;
   }
 
+  /* `ms` a quarter longer or shorter at random: every phone's outbox asked the relays on the minute (REL-CONN-36). */
+  function cidJitter(ms) {
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(ms * (0.75 + (b[0] / 255) * 0.5));
+  }
+
   function cidRetryArm() {
     if (cidRetryTimer) { clearTimeout(cidRetryTimer); cidRetryTimer = null; }
+    // no route: nothing waits on a clock; the route's return sends what waits (`cidOnRoute`, REL-CONN-36)
+    if (!routeOpen()) return;
     var left = cidOutboxRows().filter(function (r) { return r.state === 'out' && !r.sentAt && Number(r.lockUntil) * 1000 > Date.now(); });
     if (!left.length) return;
     var ms = cidRetryMs();
     if (left.every(function (r) { return Number(r.tries) >= CID_TRIES_FAST; })) ms *= CID_RETRY_SLOW;
+    ms = cidJitter(ms);
     cidRetryTimer = setTimeout(function () {
       cidRetryTimer = null;
       cidDeliverAll().then(null, function () {});
@@ -37519,7 +37634,7 @@
         }, function (e) {
           // tried again on the first wrap's schedule (`cidRetryArm`): once a minute, a quarter of an hour after thirty tries
           var tries = (Math.floor(Number(r.aheadTries)) || 0) + 1;
-          cidOutboxAmend(r.id, { aheadAt: Date.now() + cidRetryMs() * (tries >= CID_TRIES_FAST ? CID_RETRY_SLOW : 1), aheadTries: tries });
+          cidOutboxAmend(r.id, { aheadAt: Date.now() + cidJitter(cidRetryMs() * (tries >= CID_TRIES_FAST ? CID_RETRY_SLOW : 1)), aheadTries: tries });
           console.warn('[foxy] ecash id: a payment’s second wrap was not sent yet:', (e && e.message) || e);
         });
       });
@@ -44000,7 +44115,10 @@
       // and the newest Bitcoin block header is fetched for the cards, if the one kept is old (08b-block-headers.js)
       if (!wasUp && privacy.tor === 'up') headerLater();
       // and what a cashier took and could not send with no route goes now (08d-till.js), not at its next minute
-      if (!wasUp && privacy.tor === 'up' && routeOpen()) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
+      /* and on any return of the route, not only Tor's: a network gone and back inside Tor's own patience left Tor "up"
+       * throughout, and the Ecash ID outbox, which waits on no clock while there is no route, waited for the next wake
+       * (review of b4/connections, M1) */
+      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
       return FoxyWallet.privacy();
     },
 
@@ -46976,6 +47094,14 @@
       var unsub = null;
       var socketWorks = false;
       var claimFails = 0;
+      // the slow claims after the three fast ones (REL-CONN-36): how many, and how long each waits
+      var CLAIM_SLOW_TRIES = 5;
+      function claimSlowWait() {
+        var base = Number(o.claimSlowMs) > 0 ? Number(o.claimSlowMs) : 60000;
+        var b = new Uint8Array(1);
+        try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (x) { b[0] = 128; }
+        return Math.round(base + (b[0] / 255) * base / 2);
+      }
 
       /* No socket. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
        * WebSocket from the page cannot be routed through the native side: it
@@ -47042,12 +47168,20 @@
            * open, reserving counters each time. */
           claimFails += 1;
           tell(o.onError, e);
-          if (claimFails >= 3) {
-            console.warn('[foxy] claim: three tries failed; leaving it for the next sweep');
+          /* Past three fast tries, a slow one every minute or so (60 to 90 s at random) while the watch lasts, five at most:
+           * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
+           * REL-CONN-36). The next sweep still takes it if these do not. */
+          if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
           done = false;
           relist();
+          if (claimFails >= 3) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; trying again in a minute or so');
+            again(claimSlowWait());
+            return;
+          }
           again(4000 * Math.pow(3, claimFails));
         });
       }
@@ -57851,7 +57985,9 @@
                * wins and the other is refused by the mint. A relay taking it is no
                * promise, so `confirmed` stays false and the claim watch goes on. */
               var msg = String((e && e.message) || e);
-              var reach = /could not be reached|did not answer in time|timed out|unreachable/i.test(msg);
+              // (an address Tor says will never be reached, "cannot be reached", is not asked again but goes there at once: REL-CONN-29)
+              var reach = /could not be reached|cannot be reached|did not answer in time|timed out|unreachable/i.test(msg);
+              if (e && e.foxyMaybeSent) throw e;
               if (!reach || (e && e.foxyRefused) || !req.nostrFallback) throw e;
               console.log('[foxy] pay steps: their onion could not be reached (' + msg + '); the same payment goes to their Nostr inbox');
               over = 'onion, then nostr';
@@ -62087,6 +62223,10 @@
       return cidIdsHeard(String(ids || '').split(',').filter(function (x) { return /^\d{1,10}$/.test(x); }), day);
     },
 
+    /* This seed's copies read after a restore has ended at every relay, or failed there; `cut` of its REQs were cut
+     * short, and are read again (`cidCopiesHeard`, REL-CONN-56). */
+    _cashuIdCopiesHeard: function (cut) { return cidCopiesHeard(cut); },
+
     _cashuIdAnyHeard: function (ids) {
       var list = String(ids || '').split(',').filter(function (x) { return /^[0-9a-f]{8}$/.test(x); });
       cidAnyAsked(list, cidDay());
@@ -64135,4 +64275,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5ce4ddd059c211243c818dda1dd5b577d756e3040efa97e6578c563f269d3f12';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bf1ab50e43486b0ececcb8b2451dadea2ce367db8a70af50263d531f9e0a64a5';

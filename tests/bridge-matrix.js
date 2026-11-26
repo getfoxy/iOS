@@ -81,7 +81,7 @@ const TOKENS = {
   'ecash id days': /Self\.cashuIdDays\(/,
   // several IDs: which IDs a listen asks and from which day (`cashuIdListenIds`: [index, oldest day], each index once,
   // below 2^31, inside the window; with none, ID 0 on `cashuIdDays`)
-  'ecash id ids': /Self\.cashuIdListenIds\(/,
+  'ecash id ids': /Self\.cashuIdListen(Ids|Pick)\(/,
   // a card's boxes (FoxyBridge+CardMail.swift): at most four REQs of at most 48 keys of 64 hex each, reaching back no more than 24 days
   'card box': /Self\.cardMailAsks\(/,
   // the screen kept lit: the flag is the only thing this action touches

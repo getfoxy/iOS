@@ -1,0 +1,368 @@
+import XCTest
+import Network
+#if canImport(FoxyNostr)
+@testable import FoxyNostr
+#else
+@testable import Foxy
+#endif
+
+/// Build 4, connections that drop, in Foxy/Nostr: the delivery's quorum (REL-CONN-28), the relay socket's keepalive
+/// (REL-CONN-01), the inboxes' reconnects, CLOSED and deadlines (REL-CONN-03), and the recovery copies' end
+/// (REL-CONN-56). Runs in tools/nativetests, where Foxy/Nostr is its own module, FoxyNostr (no socket opens: the relays
+/// are stand-ins), and in FoxyTests.
+final class B4ConnNostrTests: XCTestCase {
+
+    // MARK: REL-CONN-28
+
+    func testTheVerdictWaitsForTwoRelaysOrOneAndTheRest() {
+        typealias D = NostrDelivery
+        XCTAssertEqual(D.verdict(accepted: 2, answered: 2, total: 3, graceOver: false), .taken)
+        XCTAssertNil(D.verdict(accepted: 1, answered: 1, total: 3, graceOver: false), "one of three, the rest still out")
+        XCTAssertEqual(D.verdict(accepted: 1, answered: 1, total: 3, graceOver: true), .taken)
+        XCTAssertEqual(D.verdict(accepted: 1, answered: 3, total: 3, graceOver: false), .taken)
+        XCTAssertEqual(D.verdict(accepted: 1, answered: 1, total: 1, graceOver: false), .taken, "one relay asked is the whole quorum")
+        XCTAssertNil(D.verdict(accepted: 0, answered: 2, total: 3, graceOver: false))
+        XCTAssertEqual(D.verdict(accepted: 0, answered: 3, total: 3, graceOver: false), .refused)
+    }
+
+    private func receiver() throws -> [UInt8] {
+        try NostrCrypto.publicKey(of: try NostrCrypto.newKey())
+    }
+
+    /// Relays that answer as told: `after` seconds, then nil (took it) or a refusal; `never` for a relay that does not.
+    private func standIn(_ plan: [String: (after: TimeInterval, refusal: String?)?]) {
+        NostrDelivery.publishOne = { _, _, relay, done in
+            guard let step = plan[relay.absoluteString], let step else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + step.after) { done(step.refusal) }
+        }
+    }
+
+    override func tearDown() {
+        NostrDelivery.publishOne = { m, i, r, d in NostrDelivery.publish(m, id: i, to: r, done: d) }
+        super.tearDown()
+    }
+
+    private let three = ["wss://a.example", "wss://b.example", "wss://c.example"]
+
+    /// Two relays quick, one dead: answered at the second's OK, not the first's, and not at the dead one's patience.
+    func testTwoQuickRelaysAnswerWithoutTheDeadOne() throws {
+        let before = Route.out
+        standIn(["wss://a.example": (0.1, nil), "wss://b.example": (0.3, nil), "wss://c.example": nil])
+        let came = expectation(description: "answered")
+        let began = Date()
+        var accepted = -1
+        var took: TimeInterval = 0
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: three) { r in
+            if case .success(let a) = r { accepted = a.accepted.count }
+            took = Date().timeIntervalSince(began)
+            came.fulfill()
+        }
+        wait(for: [came], timeout: 5)
+        XCTAssertEqual(accepted, 2)
+        XCTAssertGreaterThan(took, 0.25, "answered at the first OK")
+        XCTAssertLessThan(took, 2)
+        XCTAssertEqual(Route.out, before + 1, "the dead relay's publish is still counted out, so a put-away waits for it")
+    }
+
+    /// One quick, two dead: answered `graceAfterFirst` after the first OK, with one relay.
+    func testOneRelayAndTwoDeadAnswersAfterTheGrace() throws {
+        standIn(["wss://a.example": (0.1, nil), "wss://b.example": nil, "wss://c.example": nil])
+        let came = expectation(description: "answered")
+        let began = Date()
+        var accepted = -1
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: three) { r in
+            if case .success(let a) = r { accepted = a.accepted.count }
+            came.fulfill()
+        }
+        wait(for: [came], timeout: 8)
+        XCTAssertEqual(accepted, 1)
+        XCTAssertEqual(Date().timeIntervalSince(began), 0.1 + NostrDelivery.graceAfterFirst, accuracy: 1)
+    }
+
+    /// Every relay refusing is answered at the last refusal, with none taken; and nothing is left counted out.
+    func testEveryRelayRefusingIsARefusalAndLeavesNothingOut() throws {
+        let before = Route.out
+        standIn(["wss://a.example": (0.05, "no"), "wss://b.example": (0.1, "no"), "wss://c.example": (0.15, "no")])
+        let came = expectation(description: "answered")
+        var accepted = -1
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: three) { r in
+            if case .success(let a) = r { accepted = a.accepted.count }
+            came.fulfill()
+        }
+        wait(for: [came], timeout: 3)
+        XCTAssertEqual(accepted, 0)
+        XCTAssertEqual(Route.out, before)
+    }
+
+    /// A NOTICE that says no is the relay's refusal; one that says something else is not.
+    func testANoticeThatRefusesIsARefusal() {
+        XCTAssertEqual(NostrDelivery.reading("[\"NOTICE\",\"rate-limited: slow down\"]", id: "x"), "the relay said: rate-limited: slow down")
+        XCTAssertNotNil(NostrDelivery.reading("[\"NOTICE\",\"blocked: not allowed\"]", id: "x"))
+        XCTAssertNotNil(NostrDelivery.reading("[\"NOTICE\",\"ERROR: bad msg\"]", id: "x"))
+        XCTAssertNil(NostrDelivery.reading("[\"NOTICE\",\"welcome to the relay\"]", id: "x"))
+        XCTAssertEqual(NostrDelivery.reading("[\"OK\",\"x\",true,\"\"]", id: "x"), "")
+    }
+
+    // MARK: REL-CONN-01
+
+    private func waitFor(_ seconds: TimeInterval, _ test: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if test() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        return test()
+    }
+
+    /// Pongs that come keep the pings going; a pong that does not come, or a ping that fails, lets the socket go; and a
+    /// keepalive stopped pings no more.
+    func testAKeepalivePingsAndLetsGoOfASilentRelay() {
+        var lost = 0
+        let alive = RelayKeepalive(every: 0.05...0.08, pongWithin: 0.3, ping: { $0(nil) }, lost: { lost += 1 })
+        alive.start()
+        XCTAssertTrue(waitFor(2) { alive.pings >= 4 })
+        XCTAssertEqual(lost, 0)
+        alive.stop()
+        let after = alive.pings
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertLessThanOrEqual(alive.pings, after + 1)
+
+        var lostSilent = 0
+        let silent = RelayKeepalive(every: 0.05...0.06, pongWithin: 0.2, ping: { _ in }, lost: { lostSilent += 1 })
+        let began = Date()
+        silent.start()
+        XCTAssertTrue(waitFor(2) { lostSilent == 1 }, "no pong, and the socket was kept")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 1)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertEqual(silent.pings, 1, "it pinged on after letting go")
+
+        var lostFailed = 0
+        let failing = RelayKeepalive(every: 0.05...0.06, pongWithin: 5, ping: { $0(URLError(.networkConnectionLost)) }, lost: { lostFailed += 1 })
+        failing.start()
+        XCTAssertTrue(waitFor(2) { lostFailed == 1 })
+    }
+
+    /// The numbers: a ping every 22 to 28 s, 15 s for its pong, and an idle limit above both together.
+    func testTheKeepalivesNumbersFitTheIdleLimit() throws {
+        XCTAssertEqual(RelayKeepalive.every, 22...28)
+        XCTAssertEqual(RelayKeepalive.pongWithin, 15)
+        XCTAssertGreaterThan(RelayKeepalive.socketIdle, RelayKeepalive.every.upperBound + RelayKeepalive.pongWithin)
+        let tor = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        XCTAssertTrue(tor.contains("socksSession(circuit: circuit, idle: RelayKeepalive.socketIdle, life: nil)"),
+                      "a relay socket's session has a life limit of its own")
+        XCTAssertTrue(tor.contains("if let life { cfg.timeoutIntervalForResource = life }"))
+        XCTAssertFalse(tor.contains("timeoutIntervalForResource = 0"), "0 is no limit on some builds and none at once on others")
+        let route = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Network/Route.swift"), encoding: .utf8)
+        XCTAssertTrue(route.contains("guard TorService.isRunning, !shut() else { return nil }\n        let session = TorService.webSocketSession(circuit: circuit)"))
+    }
+
+    /// A real websocket on loopback (no Tor), on a session shaped as a relay's is now (an idle limit, no life limit of its
+    /// own): its pings are answered by a real server's pongs and the socket is kept, quiet, for six seconds. (On this Mac
+    /// neither limit ended an open websocket in a test, so the minute's cut on the phone is to be seen there: DEVICE-TESTS.)
+    func testAPingingSocketIsKeptByARealServer() throws {
+        let params = NWParameters.tcp
+        let ws = NWProtocolWebSocket.Options()
+        ws.autoReplyPing = true
+        params.defaultProtocolStack.applicationProtocols.insert(ws, at: 0)
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: "127.0.0.1", port: .any)
+        let listener = try NWListener(using: params)
+        let q = DispatchQueue(label: "b4.ws")
+        var held: [NWConnection] = []
+        listener.newConnectionHandler = { c in held.append(c); c.start(queue: q)
+            func read() { c.receiveMessage { _, _, _, e in if e == nil { read() } } }
+            read()
+        }
+        let ready = DispatchSemaphore(value: 0)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.signal() } }
+        listener.start(queue: q)
+        guard ready.wait(timeout: .now() + 5) == .success, let port = listener.port?.rawValue else { throw XCTSkip("no listener") }
+        defer { listener.cancel(); q.sync { held.forEach { $0.cancel() } } }
+
+        func socket(life: TimeInterval?) -> (URLSessionRelaySocket, () -> Error?) {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 2
+            if let life { cfg.timeoutIntervalForResource = life }
+            let session = URLSession(configuration: cfg)
+            let task = session.webSocketTask(with: URL(string: "ws://127.0.0.1:\(port)/")!)
+            task.resume()
+            let s = URLSessionRelaySocket(task: task, session: session, pingEvery: 0.4...0.5, pongWithin: 1)
+            var failed: Error?
+            s.receiveText { if case .failure(let e) = $0 { failed = e } }
+            return (s, { failed })
+        }
+        let (kept, keptFailed) = socket(life: nil)
+        RunLoop.current.run(until: Date().addingTimeInterval(6))
+        XCTAssertNil(keptFailed(), "a relay-shaped socket that pings was cut, or a pong did not come")
+        kept.end()
+    }
+
+    // MARK: REL-CONN-03
+
+    /// A relay's socket whose reads the test answers, and whose sends it records.
+    final class Wire: NostrRelaySocket {
+        var sent: [String] = []
+        var reader: ((Swift.Result<String, Error>) -> Void)?
+        var ended = false
+        func sendText(_ text: String, _ done: @escaping (Error?) -> Void) { sent.append(text); done(nil) }
+        func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) { reader = done }
+        func end() { ended = true }
+        /// The relay says `line` (on the main queue, where the inbox reads).
+        func say(_ line: String) { let r = reader; reader = nil; r?(.success(line)) }
+        func die() { let r = reader; reader = nil; r?(.failure(URLError(.networkConnectionLost))) }
+        var subscription: String? {
+            guard let first = sent.first, let data = first.data(using: .utf8),
+                  let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
+            return parts[1] as? String
+        }
+    }
+
+    private func drain(_ seconds: TimeInterval = 0.05) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+
+    /// A request's inbox that reconnects: a relay whose socket dies, or that closes the REQ, is asked again on a circuit of
+    /// its own, with the same REQ; closed, nothing is asked again.
+    func testAListeningInboxAsksARelayAgainAfterItGoes() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        inbox.reconnects = true
+        inbox.reconnectBase = 0.05
+        inbox.reconnectMost = 0.1
+        var wires: [String: [Wire]] = [:]
+        var circuits: [String] = []
+        inbox.connect = { url, circuit in
+            let w = Wire()
+            wires[url.absoluteString, default: []].append(w)
+            circuits.append(circuit)
+            return w
+        }
+        var ok: Bool?
+        inbox.open { ok = $0 }
+        XCTAssertTrue(waitFor(2) { ok == true })
+        let relay = try XCTUnwrap(wires.keys.sorted().first)
+        let first = try XCTUnwrap(wires[relay]?.first)
+        let req = first.sent.first
+        first.die()
+        XCTAssertTrue(waitFor(6) { (wires[relay]?.count ?? 0) == 2 }, "a relay whose socket died was not asked again")
+        let second = try XCTUnwrap(wires[relay]?.last)
+        XCTAssertEqual(second.sent.first, req, "asked again for something else")
+        XCTAssertEqual(Set(circuits).count, circuits.count, "a circuit used twice")
+        XCTAssertEqual(inbox.reconnected, 1)
+        // a CLOSED for its REQ: let go, and asked again (once the new socket is read, as the inbox reads it)
+        XCTAssertTrue(waitFor(2) { second.reader != nil })
+        second.say("[\"CLOSED\",\"\(second.subscription ?? "")\",\"rate-limited: slow down\"]")
+        XCTAssertTrue(waitFor(6) { (wires[relay]?.count ?? 0) == 3 }, "a relay that closed the REQ was not asked again")
+        XCTAssertTrue(second.ended)
+        inbox.close()
+        let count = wires[relay]?.count
+        wires[relay]?.last?.die()
+        drain(0.4)
+        XCTAssertEqual(wires[relay]?.count, count, "asked again after the inbox closed")
+    }
+
+    /// An inbox that does not reconnect (a one-off look) lets a relay that goes stay gone.
+    func testAOneOffLookDoesNotAskAgain() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        inbox.reconnectBase = 0.05
+        var made: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); made.append(w); return w }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { !made.isEmpty && made.allSatisfy { $0.reader != nil } })
+        let n = made.count
+        made[0].die()
+        drain(0.4)
+        XCTAssertEqual(made.count, n)
+        inbox.close()
+    }
+
+    /// A look at every relay that reports its end (the ANY WALLET keys', the copies'): a relay that never ends its REQ is
+    /// let go at its deadline, and the end comes from the others; one that CLOSEs it is let go at once.
+    func testAnEveryRelayLookEndsThoughOneRelayNeverDoes() throws {
+        let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test look", pages: 1, everyRelay: true, onPayment: { _ in }))
+        inbox.relayDeadline = 0.2
+        inbox.relayOverall = 1
+        var ended = false
+        inbox.onEnded = { ended = true }
+        var made: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); made.append(w); return w }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { made.count >= 3 && made.allSatisfy { $0.reader != nil } })
+        made[0].say("[\"EOSE\",\"\(made[0].subscription ?? "")\"]")
+        made[1].say("[\"CLOSED\",\"\(made[1].subscription ?? "")\",\"error: shutting down\"]")
+        // made[2] says nothing
+        XCTAssertTrue(waitFor(2) { ended }, "the look never ended: one relay held it")
+        XCTAssertTrue(made[1].ended && made[2].ended)
+        // M2: but not whole: two relays were let go before their end, and what they hold was not read
+        XCTAssertTrue(inbox.endedShort, "a look with relays let go read as whole")
+        inbox.close()
+    }
+
+    /// M2: a look every relay ended is whole; and a relay paging slowly is given its overall clock again at each page.
+    func testALookEveryRelayEndedIsWholeAndAPageMovesTheOverallClock() throws {
+        let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test look", pages: 1, everyRelay: true, onPayment: { _ in }))
+        inbox.relayDeadline = 0.3
+        inbox.relayOverall = 0.4
+        var ended = false
+        inbox.onEnded = { ended = true }
+        var made: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); made.append(w); return w }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { made.count >= 3 && made.allSatisfy { $0.reader != nil } })
+        for w in made { w.say("[\"EOSE\",\"\(w.subscription ?? "")\"]") }
+        XCTAssertTrue(waitFor(2) { ended })
+        XCTAssertFalse(inbox.endedShort)
+        inbox.close()
+        let source = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Nostr/NostrInbox.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("if manyDeadline[relay] != nil { armManyDeadline(relay, page: true) }"))
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+CashuID.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("guard lasting?.endedShort != true else {"), "ANY WALLET marks its requests asked with a relay unread")
+        XCTAssertTrue(bridge.contains("Self.cashuIdCopiesCut(inbox.cutAsks.count, short: inbox.endedShort, asks: inbox.asks.count)"))
+    }
+
+    func testTheReconnectWaitIsAtRandomAndCapped() {
+        for tries in 0..<5 {
+            for _ in 0..<20 {
+                let w = NostrInbox.reconnectWait(tries: tries, base: 2, most: 60)
+                XCTAssertGreaterThanOrEqual(w, 1)
+                XCTAssertLessThanOrEqual(w, min(60, 2 * pow(2, Double(min(tries, 6)))) + 0.001)
+            }
+        }
+        let many = (0..<50).map { _ in NostrInbox.reconnectWait(tries: 4, base: 2, most: 60) }
+        XCTAssertGreaterThan(Set(many.map { Int($0) }).count, 5, "not at random")
+        // L3: a relay that always fails waits five to ten minutes once it has failed five times in a row
+        for _ in 0..<20 { XCTAssertTrue((300...600).contains(NostrInbox.reconnectWait(tries: 5, base: 2, most: 60))) }
+    }
+
+    /// R2-L1: a relay waiting its long back-off is asked at once when the route opens, its tries from the first; one that
+    /// fails again then waits from the first wait, not ten minutes.
+    func testTheRouteOpeningAsksAWaitingRelayAtOnce() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        inbox.reconnects = true
+        var made: [String: [Wire]] = [:]
+        var up = true
+        inbox.connect = { url, _ in
+            guard up else { return nil }
+            let w = Wire(); made[url.absoluteString, default: []].append(w); return w
+        }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { made.values.allSatisfy { $0.first?.reader != nil } && made.count == 3 })
+        let relay = try XCTUnwrap(made.keys.sorted().first)
+        // the route goes: every dial fails, and the relay's tries climb into the long wait
+        up = false
+        inbox.reconnectBase = 0.001
+        inbox.reconnectMost = 0.002
+        made[relay]?.first?.die()
+        XCTAssertTrue(waitFor(15) { inbox.reconnected >= 5 }, "the tries did not climb")
+        let before = inbox.reconnected
+        drain(1.5)
+        XCTAssertEqual(inbox.reconnected, before, "not in the long wait")
+        // the route opens: asked at once
+        up = true
+        NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil)
+        drain(0.2)
+        XCTAssertEqual(made[relay]?.count, 2, "the relay was not asked again when the route opened")
+        inbox.close()
+        NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil)
+        drain(0.1)
+        XCTAssertEqual(made[relay]?.count, 2, "asked again after the inbox closed")
+    }
+}

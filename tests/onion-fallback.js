@@ -127,7 +127,7 @@ async function run() {
     await W.payRequest(req, () => {});
     const first = ctx.script.posts[0];
     ok(ctx.script.posts.length === 1, 'a reachable address is posted to once');
-    ok(first && first.timeout > 0 && first.timeout <= 30000,
+    ok(first && first.timeout > 0 && first.timeout <= 35000,
       'and the attempt carries a ceiling inside the budget (' + (first && first.timeout) + ' ms)');
   }
 
@@ -136,8 +136,9 @@ async function run() {
     /* The failure that was measured. Every attempt is refused at once here, so
      * what is being checked is the arithmetic: the budget shrinks, the last
      * attempt is not handed more time than is left, and the whole thing ends
-     * around 30 s rather than the 90 s it used to allow or the 120 s per
-     * attempt the phone would otherwise take on its own. */
+     * around 35 s rather than the 90 s it used to allow or the 120 s per
+     * attempt the phone would otherwise take on its own. The waits between
+     * attempts grow (1, 2, 4, 8 s, a quarter either way: REL-CONN-29). */
     const ctx = page({ posts: [], closes: [], reachable: false });
     const W = ctx.W;
     await W.connect(MINT, { remember: true });
@@ -151,12 +152,15 @@ async function run() {
     ok(!!(threw && threw.foxyToken && threw.foxyToken.token),
       'and the token comes back with it, so the money is not lost');
     ok(posts.length > 1, 'it was tried again (' + posts.length + ' attempts)');
-    ok(posts.every((p) => p.timeout > 0 && p.timeout <= 30000),
+    ok(posts.every((p) => p.timeout > 0 && p.timeout <= 35000),
       'no attempt is given more than the whole budget');
     const falling = posts.every((p, i) => i === 0 || p.timeout <= posts[i - 1].timeout);
     ok(falling, 'and each is given less than the last, because the budget is spent');
     const span = posts[posts.length - 1].at - posts[0].at;
-    ok(span < 30000, 'the last attempt starts inside the budget (' + span + ' ms in)');
+    ok(span < 35000, 'the last attempt starts inside the budget (' + span + ' ms in)');
+    const gaps = posts.slice(1).map((p, i) => p.at - posts[i].at);
+    ok(gaps.length >= 3 && gaps.every((g, i) => i === 0 || g > gaps[i - 1] || gaps[i - 1] >= 6000),
+      'and each wait is longer than the last, to the most (' + gaps.join(', ') + ' ms)');
   }
 }
 
