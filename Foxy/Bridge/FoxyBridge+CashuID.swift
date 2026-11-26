@@ -303,6 +303,11 @@ extension FoxyBridge {
         lasting?.onEnded = { [weak self, weak lasting] in
             // only now does the page count these requests as asked (a listen put away before this asks them again);
             // never one whose REQ a relay cut short or dropped lines from: the page asks that one again
+            // and none at all where a relay was let go before its end: what it holds was not read (review of b4/connections, M2)
+            guard lasting?.endedShort != true else {
+                print("[foxy] ecash id any wallet: a relay was let go before its end; the requests are asked again")
+                return
+            }
             let cut = Set(lasting?.cutAsks ?? [])
             let asked = Self.cashuIdAnyAsked(any, cutAsks: cut)
             guard !asked.isEmpty else { return }
@@ -370,6 +375,10 @@ extension FoxyBridge {
         }
     }
 
+    /// The copies read's cut count for the page: its REQs cut short, or every REQ where a relay was let go before its end
+    /// (what that relay holds was not read: review of b4/connections, M2).
+    static func cashuIdCopiesCut(_ cut: Int, short: Bool, asks: Int) -> Int { short ? max(cut, asks, 1) : cut }
+
     /// Which of the two keys an inbox listens on.
     enum CashuIdInbox {
         /// The delivery key's: payments to this ID, to `_cashuIdArrived`.
@@ -412,7 +421,7 @@ extension FoxyBridge {
              * read or failed, and how many REQs were cut short, and reads again where one was (REL-CONN-56). */
             inbox.onEnded = { [weak self, weak inbox] in
                 guard let self, let inbox, self.cashuIdCopies === inbox else { return }
-                self.evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdCopiesHeard && window.FoxyWallet._cashuIdCopiesHeard(\(inbox.cutAsks.count))")
+                self.evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdCopiesHeard && window.FoxyWallet._cashuIdCopiesHeard(\(Self.cashuIdCopiesCut(inbox.cutAsks.count, short: inbox.endedShort, asks: inbox.asks.count)))")
             }
         }
         inbox.open { [weak self, weak inbox] ok in

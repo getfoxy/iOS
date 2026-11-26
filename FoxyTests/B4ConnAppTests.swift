@@ -38,4 +38,11 @@ final class B4ConnAppTests: XCTestCase {
         XCTAssertEqual(far.ids.map { $0.index }, [0])
         XCTAssertTrue(far.dropped)
     }
+
+    /// M2: the copies read with a relay let go before its end reports every REQ cut, so the page reads it again.
+    func testACopiesReadWithARelayLetGoIsCut() {
+        XCTAssertEqual(FoxyBridge.cashuIdCopiesCut(0, short: false, asks: 1), 0)
+        XCTAssertEqual(FoxyBridge.cashuIdCopiesCut(0, short: true, asks: 1), 1)
+        XCTAssertEqual(FoxyBridge.cashuIdCopiesCut(2, short: true, asks: 1), 2)
+    }
 }

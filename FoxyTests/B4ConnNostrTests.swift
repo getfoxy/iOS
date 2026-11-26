@@ -290,18 +290,45 @@ final class B4ConnNostrTests: XCTestCase {
         // made[2] says nothing
         XCTAssertTrue(waitFor(2) { ended }, "the look never ended: one relay held it")
         XCTAssertTrue(made[1].ended && made[2].ended)
+        // M2: but not whole: two relays were let go before their end, and what they hold was not read
+        XCTAssertTrue(inbox.endedShort, "a look with relays let go read as whole")
         inbox.close()
     }
 
+    /// M2: a look every relay ended is whole; and a relay paging slowly is given its overall clock again at each page.
+    func testALookEveryRelayEndedIsWholeAndAPageMovesTheOverallClock() throws {
+        let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test look", pages: 1, everyRelay: true, onPayment: { _ in }))
+        inbox.relayDeadline = 0.3
+        inbox.relayOverall = 0.4
+        var ended = false
+        inbox.onEnded = { ended = true }
+        var made: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); made.append(w); return w }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { made.count >= 3 && made.allSatisfy { $0.reader != nil } })
+        for w in made { w.say("[\"EOSE\",\"\(w.subscription ?? "")\"]") }
+        XCTAssertTrue(waitFor(2) { ended })
+        XCTAssertFalse(inbox.endedShort)
+        inbox.close()
+        let source = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Nostr/NostrInbox.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("if manyDeadline[relay] != nil { armManyDeadline(relay, page: true) }"))
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+CashuID.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("guard lasting?.endedShort != true else {"), "ANY WALLET marks its requests asked with a relay unread")
+        XCTAssertTrue(bridge.contains("Self.cashuIdCopiesCut(inbox.cutAsks.count, short: inbox.endedShort, asks: inbox.asks.count)"))
+    }
+
     func testTheReconnectWaitIsAtRandomAndCapped() {
-        for tries in 0..<10 {
+        for tries in 0..<5 {
             for _ in 0..<20 {
                 let w = NostrInbox.reconnectWait(tries: tries, base: 2, most: 60)
                 XCTAssertGreaterThanOrEqual(w, 1)
                 XCTAssertLessThanOrEqual(w, min(60, 2 * pow(2, Double(min(tries, 6)))) + 0.001)
             }
         }
-        let many = (0..<50).map { _ in NostrInbox.reconnectWait(tries: 6, base: 2, most: 60) }
+        let many = (0..<50).map { _ in NostrInbox.reconnectWait(tries: 4, base: 2, most: 60) }
         XCTAssertGreaterThan(Set(many.map { Int($0) }).count, 5, "not at random")
+        // L3: a relay that always fails waits five to ten minutes once it has failed five times in a row
+        for _ in 0..<20 { XCTAssertTrue((300...600).contains(NostrInbox.reconnectWait(tries: 5, base: 2, most: 60))) }
     }
 }
