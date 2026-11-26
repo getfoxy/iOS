@@ -83,7 +83,7 @@ final class DeliveryRulesTests: XCTestCase {
     func testOnlyWhatAPaymentHoldsGoesToAnOnion() throws {
         var first = proof(0)
         first["dleq"] = ["e": String(repeating: "1", count: 64), "s": String(repeating: "2", count: 64), "r": String(repeating: "3", count: 64)]
-        first["witness"] = "{\"signatures\":[]}"
+        first["witness"] = "{\"signatures\":[\"" + String(repeating: "f", count: 128) + "\"]}"   // one signature at least (RT-X1c)
         first["extra"] = String(repeating: "z", count: 1000)
         let payment: [String: Any] = ["id": "abc", "mint": "https://mint.example", "unit": "sat", "memo": "lunch", "from": "0123456789abcdef",
                                       "changeTo": "02" + String(repeating: "c", count: 64), "overpaid": true,
@@ -450,5 +450,133 @@ final class DeliveryRulesTests: XCTestCase {
         XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [signed.merging(["secret": huge]) { $1 }]])), "the sizes still hold")
         XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [signed.merging(["witness": "{\"words\":\"abandon\"}"]) { $1 }]])),
                         "and the witness is still a witness")
+    }
+
+    // MARK: red team 2026-11-24 RT-X1
+
+    /// RT-X1a: JSONSerialization keeps one copy of a repeated key and says nothing, so the check read one copy and the raw text
+    /// carried the other out. A body, at any depth, that names a key twice is refused, the key compared as it reads.
+    func testABodyThatNamesAKeyTwiceIsRefused() {
+        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
+        let refused = "That is not a message Foxy will send over Nostr."
+        let typed = #"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","type":"SEED words go here"}"#
+        XCTAssertEqual(DeliveryRules.nostrProblem(typed), refused, "a second type")
+        let memo = #"{"proofs":[{"id":"00ad268c4d1f5826","amount":1,"secret":"\#(hex64)","C":"\#(key66)"}],"memo":"hi","memo":"SEED"}"#
+        XCTAssertEqual(DeliveryRules.nostrProblem(memo), refused, "a second memo, its name escaped")
+        let inner = #"{"proofs":[{"id":"00ad268c4d1f5826","amount":1,"secret":"\#(hex64)","C":"\#(key66)","C":"\#(key66)"}]}"#
+        XCTAssertEqual(DeliveryRules.nostrProblem(inner), refused, "a second C inside a proof")
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(Data(inner.utf8)), "over an onion too")
+        // the same keys in different objects are not repeats
+        let fine = #"{"proofs":[{"id":"00ad268c4d1f5826","amount":1,"secret":"\#(hex64)","C":"\#(key66)"},{"id":"00ad268c4d1f5826","amount":2,"secret":"\#(hex64)","C":"\#(key66)"}],"memo":"id \"C\":"}"#
+        XCTAssertNil(DeliveryRules.nostrProblem(fine))
+        XCTAssertFalse(DeliveryRules.hasDuplicateKey(#"{"a":{"a":[{"a":1},{"a":2}]},"b":"\"a\":"}"#))
+        XCTAssertTrue(DeliveryRules.hasDuplicateKey(#"{"a":1,"b":[{"c":1,"c":2}]}"#))
+        XCTAssertTrue(DeliveryRules.hasDuplicateKey(#"{"a":"never closed}"#), "not JSON: refused either way")
+    }
+
+    /// RT-X1a, review HIGH 1: what goes over Nostr is the page's own text, byte for byte, once it names no key twice and holds its
+    /// shape. Written again (keys sorted), a Drop Off ID batch failed its signature at the person's phone: `doBatchDigest`
+    /// (08k-card-dropoff.js) hashes the batch's own text in the page's key order. Every body the page sent in the suites, the
+    /// batches built by `doBatchFor` among them, goes out unchanged.
+    func testANostrSendGoesAsThePageWroteIt() throws {
+        let url = repoRoot().appendingPathComponent("tests/fixtures/delivery-bodies.json")
+        let list = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [[String: String]])
+        var batches = 0
+        for one in list where one["action"] != "onionPost" {
+            let text = try XCTUnwrap(one["body"])
+            XCTAssertEqual(DeliveryRules.nostrBody(text), text, "\(one["kind"] ?? ""): \(text.prefix(200))")
+            if one["kind"] == "foxy-dropoff-batch" {
+                batches += 1
+                // the text the receiver's doBatchDigest hashes (the batch less its sig, in its own key order) is the page's own
+                let sent = try XCTUnwrap(DeliveryRules.nostrBody(text))
+                XCTAssertEqual(batchDigestText(sent), batchDigestText(text))
+                XCTAssertTrue(sent.hasPrefix("{\"v\":1,\"type\":\"foxy-dropoff-batch\",\"tag\":"), String(sent.prefix(80)))
+            }
+        }
+        XCTAssertGreaterThan(batches, 0, "the suites' corpus holds Drop Off ID batches")
+        // escapes and spaces inside strings stay as the page wrote them; a body that is not a message goes nowhere
+        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
+        let escaped = "{\"v\":\"2\",\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"note\":\"\\u0041 b\\/c \\\" { x\",\"pad\":\"00\"}"
+        XCTAssertEqual(DeliveryRules.nostrBody(escaped), escaped)
+        XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"nope"}"#))
+        XCTAssertNil(DeliveryRules.nostrBody(#"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","type":"foxy-cashu-id"}"#))
+    }
+
+    /// Red team 2026-11-24 (iOS round 2 INFO, Android review INFO 3): whitespace outside a string carries no value, so it was a
+    /// channel of its own within the 32 KiB, a mark readable by anyone who sees the body. `JSON.stringify` never writes any, so
+    /// a body with a space, tab, return or line feed between its tokens is refused; inside a string (escaped or not) it stays.
+    func testANostrBodyWithWhitespaceBetweenItsTokensIsRefused() throws {
+        let token = "cashuBo2FteBtodHRwczovL21pbnQubWluaWJpdHMuY2FzaGhh"
+        let tight = #"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","note":"a b\tc \" }","pad":"00"}"#
+        XCTAssertNotNil(DeliveryRules.nostrBody(tight), "no whitespace between tokens: sent")
+        for (spaced, why) in [
+            (#"{ "v":"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space after {"),
+            (#"{"v" :"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space before :"),
+            (#"{"v":"2", "type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space after ,"),
+            ("{\"v\":\"2\",\n\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"pad\":\"00\"}", "a line feed"),
+            ("{\"v\":\"2\",\t\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"pad\":\"00\"}", "a tab"),
+            ("{\"v\":\"2\",\r\"type\":\"foxy-cashu-id\",\"token\":\"\(token)\",\"pad\":\"00\"}", "a return"),
+            (#"{"v":"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"} "#, "a space at the end"),
+            (#" {"v":"2","type":"foxy-cashu-id","token":"\#(token)","pad":"00"}"#, "a space at the start"),
+        ] {
+            XCTAssertNil(DeliveryRules.nostrBody(spaced), why)
+            XCTAssertNotNil(DeliveryRules.nostrProblem(spaced), why)
+        }
+        XCTAssertFalse(DeliveryRules.hasWhitespaceBetweenTokens(Data(tight.utf8)))
+        XCTAssertTrue(DeliveryRules.hasWhitespaceBetweenTokens(Data(#"{"a":[1, 2]}"#.utf8)))
+        XCTAssertFalse(DeliveryRules.hasWhitespaceBetweenTokens(Data(#"{"a":"x\\","b":" "}"#.utf8)), "an escaped backslash ends no string early")
+    }
+
+    /// The keys of a batch, in its text's order, less `sig`: what `doBatchDigest`'s JSON.stringify(copy) walks.
+    private func batchDigestText(_ text: String) -> [String] {
+        var keys: [String] = []
+        var depth = 0, i = text.startIndex, expectKey = false
+        while i < text.endIndex {
+            let c = text[i]
+            if c == "{" || c == "[" { depth += 1; expectKey = c == "{" && depth == 1 }
+            else if c == "}" || c == "]" { depth -= 1 }
+            else if c == "," && depth == 1 { expectKey = true }
+            else if c == "\"" {
+                var j = text.index(after: i)
+                while text[j] != "\"" { if text[j] == "\\" { j = text.index(after: j) }; j = text.index(after: j) }
+                if expectKey && depth == 1 { let k = String(text[text.index(after: i)..<j]); if k != "sig" { keys.append(k) }; expectKey = false }
+                i = j
+            }
+            i = text.index(after: i)
+        }
+        return keys
+    }
+
+    /// RT-X1b: a secret goes out as it came (the mint hashes its text), so a key named twice inside it, or inside a witness
+    /// written as a string, is refused, on both rules.
+    func testASecretOrWitnessThatNamesAKeyTwiceIsRefused() {
+        let twice = "[\"P2PK\",{\"nonce\":\"\(hex64)\",\"data\":\"\(key66)\",\"nonce\":\"\(hex64)\"}]"
+        XCTAssertFalse(DeliveryRules.isSecret(twice))
+        XCTAssertFalse(DeliveryRules.isPassedOnSecret(twice))
+        XCTAssertTrue(DeliveryRules.isSecret("[\"P2PK\",{\"nonce\":\"\(hex64)\",\"data\":\"\(key66)\"}]"))
+        let witness = "{\"signatures\":[\"\(sig128)\"],\"signatures\":[\"\(sig128)\"]}"
+        XCTAssertFalse(DeliveryRules.isPassedOnWitness(witness))
+        XCTAssertFalse(DeliveryRules.isWitness(witness))
+        XCTAssertTrue(DeliveryRules.isPassedOnWitness("{\"signatures\":[\"\(sig128)\"]}"))
+    }
+
+    /// RT-X1c: a witness signs for its piece or opens its hash. `{"signatures":[]}` did neither and only moved its piece to the
+    /// looser passed-on rules; an HTLC's `{"preimage":…,"signatures":[]}` still goes.
+    func testAWitnessNeedsASignatureOrAPreimage() {
+        XCTAssertFalse(DeliveryRules.isPassedOnWitness(["signatures": [String]()]))
+        XCTAssertFalse(DeliveryRules.isPassedOnWitness("{\"signatures\":[]}"))
+        XCTAssertTrue(DeliveryRules.isPassedOnWitness(["preimage": hex64, "signatures": [String]()]))
+        XCTAssertTrue(DeliveryRules.isPassedOnWitness(["signatures": [sig128]]))
+        let loose = proof(0).merging(["secret": "any printable text", "witness": ["signatures": [String]()]]) { $1 }
+        XCTAssertNotNil(DeliveryRules.onionPaymentProblem(body(["proofs": [loose]])))
+    }
+
+    /// RT-X1e: an onion payment is written with `/` as itself (it was `\/`, up to twice its size) and is held to the inbox's
+    /// size as it is built, not only as the page handed it.
+    func testAnOnionPaymentIsWrittenWithoutEscapedSlashes() throws {
+        let sent = try XCTUnwrap(DeliveryRules.onionPaymentBody(body(["proofs": [proof(0)], "mint": "https://mint.example/a/b"])))
+        let text = String(decoding: sent, as: UTF8.self)
+        XCTAssertTrue(text.contains("https://mint.example/a/b"), text)
+        XCTAssertFalse(text.contains("\\/"), text)
     }
 }

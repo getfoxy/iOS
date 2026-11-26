@@ -401,6 +401,8 @@ extension FoxyBridge {
              * answers after the seven is still heard: the page is told then,
              * takes the code down and writes "given back". */
             let wait = ChangeHandover()
+            self.tapChangeLeg += 1
+            let leg = self.tapChangeLeg
             let answer: (Bool) -> Void = { [weak self] kept in
                 switch wait.heard(kept: kept) {
                 case .kept?:
@@ -421,10 +423,13 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: "That phone is no longer connected.")
                 return
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak r] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) { [weak self, weak r] in
                 guard !wait.answered else { return }
                 answer(false)
-                // still listening: a late "kept" comes through the same door
+                /* still listening: a late "kept" comes through the same door, unless a later leg has the door now. Put back over
+                 * it, the later leg's M8 answered this one, which was then written "given back", and the later one showed its code
+                 * (red team 2026-11-24 RT-TAP-H3). */
+                guard self?.tapChangeLeg == leg else { return }
                 r?.onChangeAnswered = answer
             }
         }

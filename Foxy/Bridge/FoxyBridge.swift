@@ -99,6 +99,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// `TapRx`/`TapTx`: the Bluetooth link on a phone, its stand-in in the
     /// simulator, which has no Bluetooth (TapLink.swift).
     var tapReceiver: TapRx?
+    /// Which change leg (`tapChange`) is the newest: an older leg's late door is not put back over a newer one's (RT-TAP-H3).
+    var tapChangeLeg = 0
     var tapPayer: TapTx?
     /// Whether a shake presses TAP right now: on only while the receive invoice
     /// screen is up with something to offer (TAP-TO-PAY.md).
@@ -337,8 +339,17 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     func endSeedChange(id: String, text: String?, error: String?) {
         DispatchQueue.main.async {
             self.seedChanging = false
+            /* a seed replaced or wiped: the owner keys noted for the old one's cards are not this phone's any more, so a claim
+             * carrying one is not taken as ours (red team 2026-11-24; B3-H7) */
+            if error == nil { self.forgetCardOwnerKeys() }
             self.resolve(id: id, text: text, error: error)
         }
+    }
+
+    /// The owner keys noted for cards (`cardOwnerKeys`), let go: at a seed change and when the page is gone.
+    func forgetCardOwnerKeys() {
+        cardOwnerKeys = [:]
+        cardOwnerKeysOrder = []
     }
 
     /// The only way Tor is turned off: a tap on an alert iOS draws.
@@ -1363,6 +1374,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         SeedVault.forgetNativeSeed()
         // and no seed screen of Foxy's left for a page that is not there
         SeedScreens.closeAll()
+        // and no owner key noted for a card (red team 2026-11-24)
+        forgetCardOwnerKeys()
         // and a paste check of the gone page's that answers after this places no control over the next page (external audit 2026-11-23)
         pasteGen += 1
         pasteAgain.drop()

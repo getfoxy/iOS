@@ -950,7 +950,7 @@ final class NostrInboxTests: XCTestCase {
     }
 
     /// The deadline counts from the first REQ having gone, not from the socket being asked for (a slow circuit and
-    /// handshake are not the relay's silence), and each wrap streaming in starts it again as each EOSE does.
+    /// handshake are not the relay's silence), and each real wrap streaming in starts it again as each EOSE does.
     func testTheIDsRelayDeadlineStartsWhenTheREQsHaveGoneAndEachWrapMovesItOn() throws {
         let q = try NostrCrypto.newKey()
         var made: [StandIn] = []
@@ -966,9 +966,11 @@ final class NostrInboxTests: XCTestCase {
         }
         pause(0.8)
         XCTAssertEqual(made.count, 1, "0.6 s to send the first REQ is not counted against a 0.4 s deadline")
-        // a backlog streaming in, a wrap every 0.25 s for a second and more, before the first EOSE
+        // a backlog streaming in, a real wrap (kind 1059, its id its own) every 0.25 s for a second and more, before the first
+        // EOSE; a junk EVENT line no longer moves the deadline (LowsaNostrTests.testJunkEventsDoNotHoldARelaysReadOpen)
+        let stranger = try NostrCrypto.publicKey(of: try NostrCrypto.newKey())
         for _ in 0..<5 {
-            inbox.took("[\"EVENT\",\"\(inbox.asks[0].subscription)\",{}]", relay: 0)
+            inbox.took("[\"EVENT\",\"\(inbox.asks[0].subscription)\",\(NostrEvent.json(try NostrEvent.giftWrapped(payload: "{}", receiver: stranger)))]", relay: 0)
             pause(0.25)
         }
         XCTAssertEqual(made.count, 1, "each wrap starts the deadline again")

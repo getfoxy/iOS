@@ -100,6 +100,56 @@ final class NostrInbox {
         }
     }
     var remembered: Remembered?
+
+    /* How far back a relay had read a REQ when it was let go mid-page (round 3 review of rt2-ios-native, MEDIUM): a stranger
+     * flooding an Ecash ID's or a card box's key with large real wraps newer than a payment made every relay's first page
+     * outlast the overall clock, so each was cut, page 2 was never asked, and every listen began again at the newest wrap:
+     * the payment under the flood was never fetched. The oldest second a relay had read is kept here, by the relay and the
+     * REQ (its real keys, `since` and `until`, hashed), and the next time that relay is asked that REQ it is asked `until`
+     * that second, so each listen moves back past the flood. Kept per relay, never handed to another: a relay can only skip
+     * its own wraps by it (which it could by sending EOSE), never make an honest relay skip theirs. Let go once the relay
+     * ends the REQ. In memory only, for the run of the app (`shared`); a test makes its own. */
+    final class Progress {
+        static let shared = Progress()
+        private var until: [String: Int] = [:]
+        private var order: [String] = []
+        let cap: Int
+        init(cap: Int = 1_024) { self.cap = cap }
+        func get(_ key: String) -> Int? { until[key] }
+        /// How many resume points are kept (a test reads it).
+        var count: Int { until.count }
+        func note(_ key: String, _ second: Int) {
+            if let had = until[key] { until[key] = min(had, second); return }
+            until[key] = second
+            order.append(key)
+            if order.count > cap { until[order.removeFirst()] = nil }
+        }
+        func clear(_ key: String) {
+            guard until.removeValue(forKey: key) != nil else { return }
+            order.removeAll { $0 == key }
+        }
+    }
+    var progress = Progress.shared
+    /// Each REQ's own name in `progress` (nil for one with no real key), set as it is built.
+    private var progressKeys: [Int: String] = [:]
+    /// Each relay's address, by its place, for `progress`.
+    private var relayAddresses: [Int: String] = [:]
+
+    private static func progressKey(realKeys: [String], since: Int, until: Int?) -> String? {
+        guard !realKeys.isEmpty else { return nil }
+        let text = "foxy-inbox-progress-v1|" + realKeys.sorted().joined(separator: ",") + "|\(since)|\(until ?? -1)"
+        return NostrEvent.hex([UInt8](SHA256.hash(data: Data(text.utf8))))
+    }
+
+    /// The `until` REQ `index` goes with to the relay at `place`: its own, or the second that relay had read it back to
+    /// when it was let go mid-page (`progress`), whichever is older.
+    private func untilFor(_ index: Int, place: Int) -> Int? {
+        let own = asks[index].until
+        guard oneRelay, let address = relayAddresses[place], let key = progressKeys[index],
+              let kept = progress.get(address + "|" + key) else { return own }
+        if kept < (own ?? Int.max) { resumedBy[place, default: []].insert(index) }
+        return min(own ?? Int.max, kept)
+    }
     /// The most EVENTs one relay may send this inbox in one open, every REQ's pages together; past it, no page more is
     /// asked. Nil: no limit (every inbox but the till's).
     var eventBudget: Int?
@@ -183,6 +233,8 @@ final class NostrInbox {
         for place in endedPlaces { for (ask, oldest) in cutBy[place] ?? [:] { all[ask] = max(all[ask] ?? Int.min, oldest) } }
         // a drop wins over any later cut: the REQ is asked again from its start
         for place in endedPlaces { for ask in droppedBy[place] ?? [] { all[ask] = asks[ask].since } }
+        // and so does a REQ asked from a resume point: a wrap sent since may sit above that point (Android reviewer on 76c4c26f)
+        for place in endedPlaces { for ask in resumedBy[place] ?? [] { all[ask] = asks[ask].since } }
         return all
     }
     /// Whether what came back was cut short at any counted relay.
@@ -202,6 +254,31 @@ final class NostrInbox {
     /// that relay go and asks the next (a relay that hangs). A test shortens it.
     var relayDeadline: TimeInterval = 30
     private var deadline: DispatchWorkItem?
+    /// How long a `oneRelay` inbox gives the relay it asked, from its socket opening (the first REQ gone: the Tor connect
+    /// and the handshake are not counted) and again from each page it ends (EOSE), to end its next one, whatever streams in
+    /// meanwhile (Android review of round 2, LOW 1, RT-AND5's parity): anyone can make a real wrap, so a relay streaming
+    /// them with no end would otherwise hold the read open for ever. An honest relay paging back through a large catch-up
+    /// ends a page well inside it, and each page gives it the clock again. A test shortens it.
+    var relayOverall: TimeInterval = 120
+    private var overall: DispatchWorkItem?
+    /// And the clock grows by a second for every this many bytes of real wraps read since it started (60 s per 2 MB): a
+    /// relay steadily sending real wraps, however large, is not cut for being slow; junk grows nothing (round 3 review).
+    var overallBytesPerSecond: Double = 2_000_000.0 / 60
+    /// The most the clock grows: wraps whose id is their own cost a relay nothing to make, so bytes alone could hold the read
+    /// for ever (round 4 review). Ten minutes past `relayOverall` for one page, whatever is read.
+    var overallMostExtra: TimeInterval = 600
+    /// The most one relay has in one listen, however it keeps the clocks above moving (a page of wraps it makes for nothing,
+    /// ends sent now and then): from its socket opening, never started again (Android reviewer on 76c4c26f). A test shortens it.
+    var relayMost: TimeInterval = 600
+    private var most: DispatchWorkItem?
+    /// The wrap ids each relay has sent in this listen, to tell a page of new wraps from one of wraps sent before; at most
+    /// `idsHeldMost` (past it every wrap counts as new, and `relayMost` still bounds the relay).
+    private var idsBy: [Int: Set<String>] = [:]
+    static let idsHeldMost = 20_000
+    /// The REQs each relay was asked from a resume point (`progress`): never heard whole there, and cut from their `since`.
+    private var resumedBy: [Int: Set<Int>] = [:]
+    private var overallStarted = Date()
+    private var overallBytes = 0
     /// What the log calls this inbox. The request's keeps the words it always
     /// had; a till's says which, so four of them closing are not one line four times.
     let label: String
@@ -226,6 +303,10 @@ final class NostrInbox {
         var asked = 1
         /// Wraps on this page that no earlier open had seen (`remembered`).
         var fresh = 0
+        /// The oldest `created_at` among this page's real wraps (`movesTheDeadline`): how far back it was read (`progress`).
+        var realOldest = Int.max
+        /// Wraps on this page this relay had not sent before in this listen (`idsBy`): a page with none is no progress.
+        var newHere = 0
     }
     /// Which page: the relay's place and the REQ's.
     struct PageKey: Hashable {
@@ -322,6 +403,7 @@ final class NostrInbox {
         var held: [String: [UInt8]] = [:]
         var byKey: [String: Int] = [:]
         var later: [Int: Wanted] = [:]
+        var keysByAsk: [Int: String] = [:]
         // (a copy of its own, not a second name for the caller's bytes: each side's wipe reaches its own, red team M9.3)
         var salt = padSalt.map { $0.withUnsafeBufferPointer { Array($0) } } ?? []
         for (at, one) in wanted.enumerated() {
@@ -333,6 +415,7 @@ final class NostrInbox {
                 }
                 for (k, v) in b.held { held[k] = v }
                 for (k, v) in b.byKey { byKey[k] = v }
+                if let k = Self.progressKey(realKeys: Array(b.held.keys), since: one.since, until: one.until) { keysByAsk[at] = k }
                 made.append(Ask(subscription: Self.newSubscription(), pubkeys: b.keys, since: one.since, until: one.until))
             } else {
                 later[at] = one
@@ -350,6 +433,7 @@ final class NostrInbox {
         self.secrets = held
         self.whose = byKey
         self.unbuilt = later
+        self.progressKeys = keysByAsk
         self.stablePads = stablePads
         self.pubkey = first
         self.onPayment = onPayment
@@ -449,6 +533,7 @@ final class NostrInbox {
             }
             for (k, v) in b.held { secrets[k] = v }
             for (k, v) in b.byKey { whose[k] = v }
+            progressKeys[index] = Self.progressKey(realKeys: Array(b.held.keys), since: one.since, until: one.until)
             asks[index].pubkeys = b.keys
         }
         return asks[index]
@@ -566,6 +651,8 @@ final class NostrInbox {
         tried += 1
         finished[place] = nil
         deadline?.cancel()
+        overall?.cancel()
+        most?.cancel()
         // the answer waits for every REQ's end (`took`); a relay whose first REQ did not go is passed over. The
         // deadline starts once that first REQ has gone (`start`): the circuit and the handshake are not counted
         start(order[place], place: place) { [weak self] ok in
@@ -575,8 +662,8 @@ final class NostrInbox {
     }
 
     /// From now, `relayDeadline` for the relay at `place` to end its next REQ or
-    /// send the next wrap; past it, while the listen still waits for its answer,
-    /// the relay is let go.
+    /// send the next real wrap (kind 1059, its id its own: `movesTheDeadline`); past it, while the listen still waits for
+    /// its answer, the relay is let go.
     private func armDeadline(_ place: Int) {
         deadline?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -588,6 +675,46 @@ final class NostrInbox {
         DispatchQueue.main.asyncAfter(deadline: .now() + relayDeadline, execute: work)
     }
 
+    /// From now, `relayOverall` for the relay at `place` to end its next page; past it, while the listen still waits for its
+    /// answer, the relay is let go, however many wraps it is sending.
+    private func armMost(_ place: Int) {
+        most?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed, self.answer != nil, self.relaySockets[place] != nil else { return }
+            print("[foxy] \(self.label): the relay had its most for one listen")
+            self.relayLost(place)
+        }
+        most = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + relayMost, execute: work)
+    }
+
+    private func armOverall(_ place: Int) {
+        overallStarted = Date()
+        overallBytes = 0
+        scheduleOverall(place, after: relayOverall)
+    }
+
+    private func scheduleOverall(_ place: Int, after: TimeInterval) {
+        overall?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed, self.answer != nil, self.relaySockets[place] != nil else { return }
+            let allowed = self.relayOverall + min(self.overallMostExtra, Double(self.overallBytes) / self.overallBytesPerSecond)
+            let spent = Date().timeIntervalSince(self.overallStarted)
+            if spent + 0.001 < allowed { self.scheduleOverall(place, after: allowed - spent); return }
+            print("[foxy] \(self.label): the relay did not end a page in time")
+            self.relayLost(place)
+        }
+        overall = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + after, execute: work)
+    }
+
+    /// Whether a wrap starts the relay's deadline again: kind 1059 and its id its own, as only a real wrap is (one that opens
+    /// for nobody here counts: the relay cannot know whose a wrap is). A junk EVENT line, or one naming another kind or an
+    /// id not its own, is not the relay answering.
+    static func movesTheDeadline(_ wrap: NostrEvent.Event) -> Bool {
+        wrap.kind == 1059 && NostrEvent.withID(wrap).id == wrap.id
+    }
+
     /// One relay: its socket, and every REQ on it. `report` once, with whether the first REQ went.
     private func start(_ relay: URL, place: Int, report: @escaping (Bool) -> Void) {
         guard let socket = connect(relay, MintCircuit.label(nil)) else {
@@ -597,9 +724,15 @@ final class NostrInbox {
         }
         sockets.append(socket)
         relaySockets[place] = socket
+        relayAddresses[place] = relay.absoluteString
         for index in asks.indices { paging[PageKey(relay: place, ask: index)] = Paging() }
         let first = min(asks.count, mostOpen)
-        let texts = (0..<first).map { built($0) }.map { Self.ask(subscription: $0.subscription, pubkeys: $0.pubkeys, since: $0.since, until: $0.until, limit: limit) }
+        let texts = (0..<first).map { index -> String in
+            let one = built(index)
+            let until = untilFor(index, place: place)
+            paging[PageKey(relay: place, ask: index)]?.until = until
+            return Self.ask(subscription: one.subscription, pubkeys: one.pubkeys, since: one.since, until: until, limit: limit)
+        }
         sentAsks[place] = first
         socket.sendText(texts[0]) { [weak self] error in
             DispatchQueue.main.async {
@@ -617,7 +750,11 @@ final class NostrInbox {
                     return
                 }
                 for text in texts.dropFirst() { socket.sendText(text) { _ in } }
-                if self.oneRelay, self.answer != nil, self.relaySockets[place] === socket { self.armDeadline(place) }
+                if self.oneRelay, self.answer != nil, self.relaySockets[place] === socket {
+                    self.armDeadline(place)
+                    self.armOverall(place)
+                    self.armMost(place)
+                }
                 self.listen(on: socket, relay: place)
                 report(true)
             }
@@ -649,6 +786,7 @@ final class NostrInbox {
         sockets.removeAll { $0 === socket }
         if relaySockets[relay] === socket { relaySockets[relay] = nil }
         for key in paging.keys where key.relay == relay { paging[key] = nil }
+        idsBy[relay] = nil
         if !oneRelay { settled.insert(relay); endedCheck() }
     }
 
@@ -664,8 +802,28 @@ final class NostrInbox {
     private func relayLost(_ relay: Int) {
         guard oneRelay, !closed, let socket = relaySockets[relay] else { return }
         print("[foxy] \(label): the relay stopped answering; trying another")
+        noteProgress(relay)
         drop(socket, relay: relay)
         tryNextRelay()
+    }
+
+    /// The second each REQ not yet ended at `relay` was read back to, kept for the next time that relay is asked it
+    /// (`progress`): the oldest real wrap of the page being read, or where that page began. Never for a REQ this relay
+    /// dropped a line of or cut short (`droppedBy`, `cutBy`): what it read is not whole, so one it had is let go too and the
+    /// REQ is asked again from its own start (round 4 review).
+    private func noteProgress(_ relay: Int) {
+        guard let address = relayAddresses[relay] else { return }
+        for index in asks.indices where index < (sentAsks[relay] ?? 0) && finished[relay]?.contains(index) != true {
+            guard let key = progressKeys[index] else { continue }
+            if droppedBy[relay]?.contains(index) == true || cutBy[relay]?[index] != nil {
+                progress.clear(address + "|" + key)
+                continue
+            }
+            guard let p = paging[PageKey(relay: relay, ask: index)] else { continue }
+            let reached = min(p.realOldest, p.until ?? Int.max)
+            guard reached != Int.max else { continue }
+            progress.note(address + "|" + key, reached)
+        }
     }
 
     /// Why a relay's socket failed, in words. URLSession reports a SOCKS
@@ -703,6 +861,8 @@ final class NostrInbox {
         p.oldest = Int.max
         p.fresh = 0
         p.newest = Int.min
+        p.realOldest = Int.max
+        p.newHere = 0
         guard full else { return nil }
         /* A full page that is not read to its end is a cut answer, and the look says so (`cutBy`): with no page left to
          * ask, and also where the relay's ceiling was filled by wraps too large to read (`took` counts them, but they say
@@ -757,7 +917,9 @@ final class NostrInbox {
         closedByUs[relay, default: []].insert(asks[index].subscription)
         closeSentAt[relay] = Date()
         sendAsk?(relay, "[\"CLOSE\",\"\(asks[index].subscription)\"]")
-        sendAsk?(relay, Self.ask(subscription: next.subscription, pubkeys: next.pubkeys, since: next.since, until: next.until, limit: limit))
+        let until = untilFor(sent, place: relay)
+        paging[PageKey(relay: relay, ask: sent)]?.until = until
+        sendAsk?(relay, Self.ask(subscription: next.subscription, pubkeys: next.pubkeys, since: next.since, until: until, limit: limit))
     }
 
     /// Read from one relay until it stops or this inbox closes.
@@ -776,8 +938,12 @@ final class NostrInbox {
                 }
                 return
             }
-            DispatchQueue.main.async { self.took(text, relay: relay) }
-            self.listen(on: socket, relay: relay)
+            /* The next line is asked for only once this one is handled (red team 2026-11-24 RT-X2c): with the main queue busy,
+             * at most one line per socket waits for it, not every line the relay can stream in meanwhile. */
+            DispatchQueue.main.async {
+                self.took(text, relay: relay)
+                self.listen(on: socket, relay: relay)
+            }
         }
     }
 
@@ -827,6 +993,14 @@ final class NostrInbox {
         return false
     }
 
+    /// A line from `relay` dropped that cannot be told to one REQ: every REQ at that relay is marked dropped (`droppedBy`),
+    /// never heard there and asked again from its `since`, as a line over the cap whose REQ cannot be told is.
+    private func droppedAll(_ relay: Int, why: String) {
+        guard relay >= 0 else { return }
+        if droppedBy[relay]?.count != asks.count { print("[foxy] \(label): \(why) was dropped; every REQ at that relay is asked again") }
+        droppedBy[relay, default: []].formUnion(asks.indices)
+    }
+
     /// One line from a relay. `["EVENT", <sub>, <event>]` is the only kind that
     /// carries anything; an EOSE for one of this inbox's subscriptions may ask
     /// for the next page (`pageEnded`); a CLOSED for one moves the Ecash ID's
@@ -835,7 +1009,14 @@ final class NostrInbox {
     func took(_ text: String, relay: Int = -1) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !closed else { return }
-        if Self.isEventLine(text), !withinEventAllowance(text, relay: relay) { return }
+        let counted = Self.isEventLine(text)
+        if counted, !withinEventAllowance(text, relay: relay) { return }
+        if text.utf8.count > Self.largestPayment, !counted {
+            /* Too large to read and not a literal ["EVENT": it may be an EVENT spelled with an escape, which the cap did not count
+             * and whose page cannot be told (red team 2026-11-24 RT-X2b). Every REQ at this relay is cut: asked again. */
+            droppedAll(relay, why: "a line too large to read that is not a plain EVENT")
+            return
+        }
         if text.utf8.count > Self.largestPayment {
             /* Too large to read, but the relay's limit counted it: so does its page. One such wrap and the limit less one of
              * small ones read as a page not full, and the answer as whole (red team EID-S4). */
@@ -851,6 +1032,12 @@ final class NostrInbox {
         }
         guard let data = text.data(using: .utf8),
               let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return }
+        /* An EVENT the cap did not count: its name spelled with an escape ("\u0045VENT"), which no honest relay writes. It would
+         * be opened past the per-second cap (red team 2026-11-24 RT-X2a): dropped, and every REQ at this relay cut. */
+        if (parts.first as? String) == "EVENT", !counted {
+            droppedAll(relay, why: "an EVENT spelled with an escape")
+            return
+        }
         // a NOTICE while the Ecash ID's listen waits for its REQs' ends is a refusal (a relay over its limits says so)
         if (parts.first as? String) == "NOTICE", relay >= 0, noticeAnswersClose(parts, relay: relay) { return }
         if (parts.first as? String) == "NOTICE", oneRelay, relay >= 0, answer != nil, relaySockets[relay] != nil {
@@ -863,14 +1050,21 @@ final class NostrInbox {
         if (parts[0] as? String) == "EOSE" {
             // an end for a REQ this relay was not sent yet is no end
             if relay >= 0, index >= (sentAsks[relay] ?? asks.count) { return }
+            // nor is a second end for a REQ this relay has ended: it moves no clock (Android reviewer on 76c4c26f)
+            if relay >= 0, finished[relay]?.contains(index) == true { return }
+            let heldNew = (paging[PageKey(relay: relay, ask: index)]?.newHere ?? 0) > 0
             let more = pages > 1 ? pageEnded(relay: relay, ask: index) : nil
             guard relay >= 0, relaySockets[relay] != nil else { return }
-            if oneRelay, answer != nil { armDeadline(relay) }
+            // the clocks start again for a page of wraps this relay had not sent before, or the REQ's own end; a page of wraps
+            // it already sent, with another page asked, is no progress
+            if oneRelay, answer != nil, heldNew || more == nil { armDeadline(relay); armOverall(relay) }
             guard more == nil else { return }
             guard finished[relay, default: []].insert(index).inserted else { return }
+            if oneRelay, let address = relayAddresses[relay], let key = progressKeys[index] { progress.clear(address + "|" + key) }
             /* A REQ is heard once `relaysWanted` relays have each ended it whole: never where this relay cut it short (its
              * day is asked again), and not at the first relay where more are wanted (red team M9.1, EID-S3, EID-S4). */
-            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil, droppedBy[relay]?.contains(index) != true {
+            if oneRelay, !unasked.contains(index), cutBy[relay]?[index] == nil, droppedBy[relay]?.contains(index) != true,
+               resumedBy[relay]?.contains(index) != true {
                 endedWhole[index, default: 0] += 1
                 if endedWhole[index] == relaysWanted { onAskEnded?(index) }
             }
@@ -883,6 +1077,10 @@ final class NostrInbox {
                 if answer != nil, relaysEnded < relaysWanted, tried < order.count, let socket = relaySockets[relay] {
                     deadline?.cancel()
                     deadline = nil
+                    overall?.cancel()
+                    overall = nil
+                    most?.cancel()
+                    most = nil
                     drop(socket, relay: relay)
                     tryNextRelay()
                     return
@@ -897,6 +1095,10 @@ final class NostrInbox {
             if oneRelay, let waiting = answer {
                 deadline?.cancel()
                 deadline = nil
+                overall?.cancel()
+                overall = nil
+                most?.cancel()
+                most = nil
                 answer = nil
                 waiting(true)
             }
@@ -908,20 +1110,35 @@ final class NostrInbox {
             if relay >= 0 { relayLost(relay) }
             return
         }
-        // a wrap streaming in is the relay answering: the deadline starts again
-        if (parts[0] as? String) == "EVENT", oneRelay, relay >= 0, answer != nil, relaySockets[relay] != nil { armDeadline(relay) }
         guard parts.count >= 3, (parts[0] as? String) == "EVENT",
               let object = parts[2] as? [String: Any],
               let json = try? JSONSerialization.data(withJSONObject: object),
               let wrap = NostrEvent.parse(String(decoding: json, as: UTF8.self)) else { return }
-        // counted for the page whether or not it opens: the relay's limit counts every wrap it sends
-        if relay >= 0, pages > 1 {
+        // a real wrap streaming in is the relay answering: the deadline starts again (any EVENT line did, so junk held the
+        // read open: Android review of round 2, LOW 1); the overall clock does not (`relayOverall`)
+        let real = Self.movesTheDeadline(wrap)
+        if oneRelay, relay >= 0, answer != nil, relaySockets[relay] != nil, real {
+            armDeadline(relay)
+            overallBytes += text.utf8.count
+        }
+        // counted for the page whether or not it opens: the relay's limit counts every wrap it sends (and a one-relay inbox's
+        // page of one keeps how far back it was read too, for `progress`)
+        if relay >= 0, pages > 1 || oneRelay {
             let key = PageKey(relay: relay, ask: index)
             var p = paging[key] ?? Paging()
             p.count += 1
             p.oldest = min(p.oldest, wrap.createdAt)
             p.newest = max(p.newest, wrap.createdAt)
+            if real { p.realOldest = min(p.realOldest, wrap.createdAt) }
+            if (idsBy[relay]?.count ?? 0) >= Self.idsHeldMost || idsBy[relay, default: []].insert(wrap.id).inserted { p.newHere += 1 }
             paging[key] = p
+            /* An honest page ends at its limit; one past it is a relay holding the read with wraps it makes for nothing
+             * (round 4 review): let go, as a relay that hangs is. */
+            if oneRelay, p.count > limit, answer != nil, relaySockets[relay] != nil {
+                print("[foxy] \(label): the relay sent more than a page without ending it; trying another")
+                relayLost(relay)
+                return
+            }
         }
         if relay >= 0 { eventsBy[relay, default: 0] += 1 }
         /* Not seen on any page of an earlier open, whether it opens or not: this page was worth reading, and the next
@@ -1015,6 +1232,10 @@ final class NostrInbox {
         whose.removeAll()
         deadline?.cancel()
         deadline = nil
+        overall?.cancel()
+        overall = nil
+        most?.cancel()
+        most = nil
         seen.removeAll()
         seenOrder.removeAll()
         for key in Array(secrets.keys) { NUT13.wipe(&secrets[key]!) }

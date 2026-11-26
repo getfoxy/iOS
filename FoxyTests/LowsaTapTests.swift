@@ -216,4 +216,79 @@ final class LowsaTapTests: XCTestCase {
         XCTAssertTrue(after.contains("paymentSent = false"), after)
         XCTAssertTrue(after.contains("waitingOnPerson = false"), after)
     }
+
+    // MARK: red team 2026-11-24
+
+    /// RT-TAP-H1: an M9 before the payment (the price card, carry-home) arms no clock and sets no `askingSent`: its 90 s clock
+    /// sealed "did not answer" before the payment and dropped or failed it, and a stop waited 92 s. The payment clears
+    /// `askingSent`, so a stop after it waits for the payment's own clock. The stand-in does the same.
+    func testAnAskingBeforeThePaymentArmsNoClock() throws {
+        let src = try tapLink()
+        let asking = block(src, "    func sendAsking() -> Bool {")
+        let gate = try XCTUnwrap(asking.range(of: "if paymentHeard {"), asking)
+        for armed in ["askingSent = true", "resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait", "askingAt = now"] {
+            let at = try XCTUnwrap(asking.range(of: armed), armed)
+            XCTAssertGreaterThan(at.lowerBound, gate.upperBound, "\(armed) is only for a payment heard")
+        }
+        XCTAssertTrue(asking.contains("push(sealed, to: central)"), "M9 still goes")
+        let payment = try XCTUnwrap(src.components(separatedBy: "case .payment(let text):").dropFirst().first)
+        XCTAssertTrue(payment.prefix(1600).contains("paymentHeard = true\n                    // the asking clock is a payment's: a stop waits for this payment's own clock from here (RT-TAP-H1)\n                    askingSent = false"),
+                      String(payment.prefix(1600)))
+        let sim = try XCTUnwrap(src.components(separatedBy: "final class SimTapReceiver {").last)
+        let simAsking = block(sim, "    func sendAsking() -> Bool {")
+        let simGate = try XCTUnwrap(simAsking.range(of: "if paymentHeard {"), simAsking)
+        let simClock = try XCTUnwrap(simAsking.range(of: "TapReceiver.askingWait"))
+        XCTAssertGreaterThan(simClock.lowerBound, simGate.upperBound)
+    }
+
+    /// The payer's person clock (`giveUp`, `personWait`) is let go when its send is over and when a linked link stops or
+    /// reads a bad message: firing later, it cancelled a link already answered or looked again in a listen whose offer the page has.
+    func testThePayersPersonClockGoesWithItsSend() throws {
+        let src = try tapLink()
+        let finish = block(src, "    private func finishSend(_ how: Handover) {")
+        XCTAssertTrue(finish.contains("giveUp?.invalidate(); giveUp = nil"), finish)
+        let bad = try XCTUnwrap(src.components(separatedBy: "print(\"[tap] pay: a message from the receiver would not read\")").dropFirst().first)
+        XCTAssertTrue(bad.prefix(300).contains("giveUp?.invalidate(); giveUp = nil"), String(bad.prefix(300)))
+        let stopped = try XCTUnwrap(src.components(separatedBy: "print(\"[tap] pay: the link stopped (\\(why)); letting it go\")").dropFirst().first)
+        XCTAssertTrue(stopped.prefix(400).contains("giveUp?.invalidate(); giveUp = nil"), String(stopped.prefix(400)))
+    }
+
+    /// RT-TAP-H3: a change leg's 7 s wait puts its door back for a late "kept" only while no later leg has started: put back
+    /// over a later leg, that leg's M8 answered the earlier one.
+    func testAnExpiredChangeLegLeavesALaterLegsDoorAlone() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Tap.swift"), encoding: .utf8)
+        let change = block(src, "    func handleTapChange(id: String, body: [String: Any]) {")
+        XCTAssertTrue(change.contains("self.tapChangeLeg += 1\n            let leg = self.tapChangeLeg"), change)
+        let late = try XCTUnwrap(change.components(separatedBy: "answer(false)\n").last)
+        let guardAt = try XCTUnwrap(late.range(of: "guard self?.tapChangeLeg == leg else { return }"), late)
+        let doorAt = try XCTUnwrap(late.range(of: "r?.onChangeAnswered = answer"), late)
+        XCTAssertLessThan(guardAt.lowerBound, doorAt.lowerBound)
+    }
+
+    /// Review of b31/rt2-ios-native, MEDIUM 2: the receiver sends no terms once the payment came (TapReceiver and the stand-in),
+    /// and the stand-in payer drops terms after its payment, as TapSession does.
+    func testNoTermsAreSentAfterThePayment() throws {
+        let src = try tapLink()
+        let terms = block(src, "    func sendTerms(_ text: String) -> Bool {")
+        XCTAssertTrue(terms.contains("guard !paymentHeard else {"), terms)
+        let sim = try XCTUnwrap(src.components(separatedBy: "final class SimTapReceiver {").last)
+        XCTAssertTrue(block(sim, "    func sendTerms(_ text: String) -> Bool {").contains("guard !paymentHeard, push(\"terms\", text)"))
+        let simPay = try XCTUnwrap(src.components(separatedBy: "        case \"terms\":\n").last)
+        XCTAssertTrue(simPay.prefix(300).contains("guard !paymentSent else"), String(simPay.prefix(300)))
+    }
+
+    /// Review of b31/rt2-ios-native, LOW 3: a stop pressed while a payment's parts were crossing waited 27 s from the press, and
+    /// let go before the payment's own 25 s result clock, armed later, had run. The payment's arrival pushes it out.
+    func testAPaymentArrivingPushesAWaitingStopOut() throws {
+        let pressed = 100.0
+        let waiting = TapPlace.stopUntil(now: pressed, askingSent: false, waiting: nil)
+        XCTAssertEqual(TapPlace.stopUntil(now: pressed + 20, askingSent: false, waiting: waiting), pressed + 20 + TapReceiver.resultWait + 2,
+                       accuracy: 0.001)
+        let src = try tapLink()
+        let payment = try XCTUnwrap(src.components(separatedBy: "case .payment(let text):").dropFirst().first)
+        let body = String(payment.prefix(2400))
+        let push = try XCTUnwrap(body.range(of: "if stopping {\n                        stopUntil = TapPlace.stopUntil(now: ProcessInfo.processInfo.systemUptime, askingSent: false, waiting: stopUntil)"), body)
+        let clock = try XCTUnwrap(body.range(of: "resultTimer = Timer.scheduledTimer(withTimeInterval: Self.resultWait"))
+        XCTAssertLessThan(push.lowerBound, clock.lowerBound)
+    }
 }

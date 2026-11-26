@@ -43,10 +43,88 @@ enum DeliveryRules {
     /// a whole positive `amount`, a `secret`, `C` (a compressed point, 66 hex) and, where it has them, its `witness` and
     /// `dleq`; and the keys above. Anything else the page put in it, of any size, is not sent.
     static func onionPaymentBody(_ body: Data) -> Data? {
-        guard !body.isEmpty, body.count <= onionLargest,
+        guard !body.isEmpty, body.count <= onionLargest, !hasDuplicateKey(body),
               let object = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
-              let out = payment(object, strict: false) else { return nil }
-        return try? JSONSerialization.data(withJSONObject: out)
+              let out = payment(object, strict: false),
+              let sent = try? JSONSerialization.data(withJSONObject: out, options: [.withoutEscapingSlashes]) else { return nil }
+        // what goes is what was checked, at its size as built (red team 2026-11-24 RT-X1e: written again, a text can grow)
+        return sent.count <= onionLargest ? sent : nil
+    }
+
+    // MARK: one copy of each key (red team 2026-11-24 RT-X1)
+    //
+    // JSONSerialization keeps one copy of a repeated key (the first on a current Mac and iPhone; others keep the last) and says
+    // nothing, so a check reads one copy while the text sent carries the other. `JSON.stringify` never writes a key twice and no
+    // wallet writes one twice in a secret, so a text that does is refused: the whole body, and every secret and string witness
+    // inside it, which go out as they came (a secret cannot be written again: the mint hashes its text).
+
+    /// Whether a JSON text names a key twice in one object, at any depth, keys compared as they read (`"a"` and `"\u0061"` are
+    /// one key). A text that is not JSON (a string never closed) counts as a repeat, so it is refused either way.
+    static func hasDuplicateKey(_ data: Data) -> Bool {
+        let b = [UInt8](data)
+        var stack: [Set<String>?] = []      // an object's keys so far; nil for a list
+        var expectKey = false
+        var i = 0
+        while i < b.count {
+            switch b[i] {
+            case UInt8(ascii: "{"): stack.append(Set()); expectKey = true
+            case UInt8(ascii: "["): stack.append(nil); expectKey = false
+            case UInt8(ascii: "}"), UInt8(ascii: "]"): _ = stack.popLast(); expectKey = false
+            case UInt8(ascii: ","): expectKey = stack.last.map { $0 != nil } ?? false
+            case UInt8(ascii: ":"): expectKey = false
+            case UInt8(ascii: "\""):
+                var j = i + 1, escaped = false
+                while j < b.count, b[j] != UInt8(ascii: "\"") {
+                    if b[j] == UInt8(ascii: "\\") { escaped = true; j += 1 }
+                    j += 1
+                }
+                guard j < b.count else { return true }
+                if expectKey, var keys = stack.last ?? nil {
+                    let raw = Array(b[i...j])
+                    let key: String
+                    if escaped {
+                        guard let k = (try? JSONSerialization.jsonObject(with: Data(raw), options: .fragmentsAllowed)) as? String else { return true }
+                        key = k
+                    } else {
+                        key = String(decoding: raw.dropFirst().dropLast(), as: UTF8.self)
+                    }
+                    guard keys.insert(key).inserted else { return true }
+                    stack[stack.count - 1] = keys
+                    expectKey = false
+                }
+                i = j
+            default: break
+            }
+            i += 1
+        }
+        return false
+    }
+
+    static func hasDuplicateKey(_ text: String) -> Bool { hasDuplicateKey(Data(text.utf8)) }
+
+    /// Whether a JSON text has a space, tab, return or line feed outside its strings (red team 2026-11-24, iOS round 2 INFO and
+    /// Android review INFO 3). Such whitespace carries no value, so in a Nostr body, which goes out as the page wrote it, it was
+    /// a channel of its own within the size cap. `JSON.stringify` never writes any, so a body that has some is refused. A
+    /// string never closed counts as whitespace found, so the text is refused either way.
+    static func hasWhitespaceBetweenTokens(_ data: Data) -> Bool {
+        let b = [UInt8](data)
+        var i = 0
+        while i < b.count {
+            switch b[i] {
+            case 0x20, 0x09, 0x0A, 0x0D: return true
+            case UInt8(ascii: "\""):
+                var j = i + 1
+                while j < b.count, b[j] != UInt8(ascii: "\"") {
+                    if b[j] == UInt8(ascii: "\\") { j += 1 }
+                    j += 1
+                }
+                guard j < b.count else { return true }
+                i = j
+            default: break
+            }
+            i += 1
+        }
+        return false
     }
 
     /// A payment's own fields, each held to its shape and size (outside audit 2026-11-23, B3-H11): `mint` an https address
@@ -159,7 +237,7 @@ enum DeliveryRules {
     /// any, are NUT-11's (each named once, at most `mostTags`, each with 1 to `mostTagValues` short values).
     static func isSecret(_ secret: String) -> Bool {
         if matches(secret, #"\A[0-9a-fA-F]{64}\z"#) { return true }
-        guard secret.utf8.count <= longestSecret,
+        guard secret.utf8.count <= longestSecret, !hasDuplicateKey(secret),
               let list = (try? JSONSerialization.jsonObject(with: Data(secret.utf8))) as? [Any], list.count == 2,
               let kind = list[0] as? String, kind == "P2PK", let body = list[1] as? [String: Any],
               let nonce = body["nonce"] as? String, matches(nonce, #"\A[0-9a-fA-F]{64}\z"#),
@@ -185,7 +263,7 @@ enum DeliveryRules {
     static func isWitness(_ witness: Any) -> Bool {
         var object = witness as? [String: Any]
         if let text = witness as? String {
-            guard text.utf8.count <= longestSecret else { return false }
+            guard text.utf8.count <= longestSecret, !hasDuplicateKey(text) else { return false }
             object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
         }
         guard let w = object, Set(w.keys) == ["signatures"], let sigs = w["signatures"] as? [Any], sigs.count <= onionMostSignatures else { return false }
@@ -211,7 +289,7 @@ enum DeliveryRules {
     static func isPassedOnSecret(_ secret: String) -> Bool {
         guard secret.utf8.count <= longestSecret else { return false }
         guard secret.hasPrefix("[") else { return matches(secret, #"\A[\x21-\x7E]{1,256}\z"#) }
-        guard let list = (try? JSONSerialization.jsonObject(with: Data(secret.utf8))) as? [Any], list.count == 2,
+        guard !hasDuplicateKey(secret), let list = (try? JSONSerialization.jsonObject(with: Data(secret.utf8))) as? [Any], list.count == 2,
               let kind = list[0] as? String, kind == "P2PK" || kind == "HTLC", let body = list[1] as? [String: Any],
               let nonce = body["nonce"] as? String, matches(nonce, #"\A[\x20-\x7E]{1,128}\z"#),
               let data = body["data"] as? String, matches(data, #"\A[0-9a-fA-F]{1,66}\z"#),
@@ -232,18 +310,22 @@ enum DeliveryRules {
     static func isPassedOnWitness(_ witness: Any) -> Bool {
         var object = witness as? [String: Any]
         if let text = witness as? String {
-            guard text.utf8.count <= longestSecret else { return false }
+            guard text.utf8.count <= longestSecret, !hasDuplicateKey(text) else { return false }
             object = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any]
         }
         guard let w = object, !w.isEmpty, Set(w.keys).isSubset(of: ["signatures", "preimage"]) else { return false }
+        var signatures = 0
         if let sigs = w["signatures"] {
             guard let list = sigs as? [Any], list.count <= onionMostSignatures,
                   list.allSatisfy({ ($0 as? String).map { matches($0, #"\A[0-9a-fA-F]{1,128}\z"#) } ?? false }) else { return false }
+            signatures = list.count
         }
         if let preimage = w["preimage"] {
             guard let p = preimage as? String, matches(p, #"\A[0-9a-fA-F]{1,64}\z"#) else { return false }
         }
-        return true
+        /* A witness signs for its piece or opens its hash: at least one signature or a preimage (red team 2026-11-24 RT-X1c).
+         * `{"signatures":[]}` signed for nothing and only moved its piece to these looser rules. */
+        return signatures > 0 || w["preimage"] != nil
     }
 
     /// A proof's `dleq` (NUT-12): `e` and `s`, and `r` where it has one, each 64 hex, and nothing else.
@@ -272,11 +354,26 @@ enum DeliveryRules {
         return nostrBodyShaped(body) ? nil : "That is not a message Foxy will send over Nostr."
     }
 
+    /// The Nostr body that goes on the wire, or nil when `nostrProblem` names one (red team 2026-11-24 RT-X1a): the page's own text,
+    /// byte for byte, once it names no key twice and holds the shape. Not written again: a Drop Off ID batch is signed over its own
+    /// text in the page's key order (08k-card-dropoff.js `doBatchDigest`), which JSONSerialization cannot keep (review of
+    /// b31/rt2-ios-native, HIGH 1). With no key named twice every reader reads the values that were checked; escapes carry no
+    /// value, and whitespace between tokens, which carries none either, is refused (`hasWhitespaceBetweenTokens`).
+    static func nostrBody(_ body: String) -> String? {
+        nostrProblem(body) == nil ? body : nil
+    }
+
+    /// Whether a body names no key twice, has no whitespace between its tokens, and is one of the page's messages, each key held
+    /// to its shape.
     static func nostrBodyShaped(_ body: String) -> Bool {
-        guard let object = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) as? [String: Any] else { return false }
-        guard let type = object["type"] else { return payment(object, strict: true, extra: tillFields, digitAmounts: true, passedOn: true) != nil }
-        guard let name = type as? String, let kind = nostrKinds[name] else { return false }
-        return kind.holds(object)
+        let data = Data(body.utf8)
+        guard !hasDuplicateKey(data), !hasWhitespaceBetweenTokens(data),
+              let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        if let type = object["type"] {
+            guard let name = type as? String, let kind = nostrKinds[name] else { return false }
+            return kind.holds(object)
+        }
+        return payment(object, strict: true, extra: tillFields, digitAmounts: true, passedOn: true) != nil
     }
 
     /// What a till adds to a payment for its keeper (08d-till.js `tillBodyOf`).

@@ -379,6 +379,11 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     /// conversation reaching the number both sides accept — and nothing has left
     /// the payer yet, which is why the order is this way round.
     func sendTerms(_ text: String) -> Bool {
+        // never after the payment came: terms are what a payment answers (review of b31/rt2-ios-native, MEDIUM 2)
+        guard !paymentHeard else {
+            print("[tap] receive: terms after the payment arrived; not sent")
+            return false
+        }
         guard linked, !finished, let made = session, let m = manager,
               let central = subscribed.first(where: { $0.identifier == talkingTo }),
               let sealed = made.sealTerms(text) else { return false }
@@ -401,23 +406,28 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
               let central = subscribed.first(where: { $0.identifier == talkingTo }),
               let sealed = made.sealAsking() else { return false }
         _ = m
-        /* The page's own clock goes too. Twenty-five seconds is right for a swap
-         * over a cold circuit and wrong for somebody reading a warning; ninety is
-         * long enough to read it and still short enough that a phone put in a
-         * pocket does not hold the payer for ever. */
-        resultTimer?.invalidate()
-        // to this session and this payer only, as the payment's own clock is (`answerGoesTo`)
-        let heard = ObjectIdentifier(made), heardFrom = talkingTo
-        clockFor = heard
-        askingSent = true
-        /* And a stop already waiting waits for this clock too: it was set at 27 s when M9 had not gone, and let the link
-         * go under a person still reading (external audit 2026-11-23). The page's answer key is kept to it (the bridge). */
-        let now = ProcessInfo.processInfo.systemUptime
-        askingAt = now
-        if stopping { stopUntil = TapPlace.stopUntil(now: now, askingSent: true, waiting: stopUntil) }
-        resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait,
-                                           repeats: false) { [weak self] _ in
-            self?.sealResult(504, "They did not answer in time.", heard: heard, from: heardFrom)
+        /* Before the payment (the price card, carry-home) M9 goes alone: nothing of the payer's is held here yet, the page's own
+         * clock holds its screen, and a clock armed now sealed "did not answer" before the payment came, which then dropped it
+         * or failed the tap after a long price decision (red team 2026-11-24 RT-TAP-H1). */
+        if paymentHeard {
+            /* The page's own clock goes too. Twenty-five seconds is right for a swap
+             * over a cold circuit and wrong for somebody reading a warning; ninety is
+             * long enough to read it and still short enough that a phone put in a
+             * pocket does not hold the payer for ever. */
+            resultTimer?.invalidate()
+            // to this session and this payer only, as the payment's own clock is (`answerGoesTo`)
+            let heard = ObjectIdentifier(made), heardFrom = talkingTo
+            clockFor = heard
+            askingSent = true
+            /* And a stop already waiting waits for this clock too: it was set at 27 s when M9 had not gone, and let the link
+             * go under a person still reading (external audit 2026-11-23). The page's answer key is kept to it (the bridge). */
+            let now = ProcessInfo.processInfo.systemUptime
+            askingAt = now
+            if stopping { stopUntil = TapPlace.stopUntil(now: now, askingSent: true, waiting: stopUntil) }
+            resultTimer = Timer.scheduledTimer(withTimeInterval: Self.askingWait,
+                                               repeats: false) { [weak self] _ in
+                self?.sealResult(504, "They did not answer in time.", heard: heard, from: heardFrom)
+            }
         }
         push(sealed, to: central)
         print("[tap] receive: telling the payer a person is deciding")
@@ -845,6 +855,13 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
                      * forty seconds for an answer nobody was writing. */
                     guard !resultSent, !paymentHeard else { break }
                     paymentHeard = true
+                    // the asking clock is a payment's: a stop waits for this payment's own clock from here (RT-TAP-H1)
+                    askingSent = false
+                    /* and a stop already waiting waits for it too: pressed while the payment's parts were crossing, it was set
+                     * from the press and let go before the result clock below had run (review of b31/rt2-ios-native, LOW 3) */
+                    if stopping {
+                        stopUntil = TapPlace.stopUntil(now: ProcessInfo.processInfo.systemUptime, askingSent: false, waiting: stopUntil)
+                    }
                     expecting = 0; arrivedBefore = 0; arrivedSaid = TapProgress()
                     // the answer is this session's and this payer's alone (`answerGoesTo`)
                     let heard = ObjectIdentifier(made), heardFrom = talkingTo
@@ -1904,6 +1921,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             incoming = TapProtocol.Bytes()
             if linked {
                 print("[tap] pay: a message from the receiver would not read")
+                // and no person's clock left to fire on a link that is over (red team 2026-11-24)
+                giveUp?.invalidate(); giveUp = nil
                 if sendDone != nil { finishSend(.lost("A message from that phone would not read.")) }
                 return
             }
@@ -1980,6 +1999,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                     print("[tap] pay: the link stopped (\(why)); letting it go")
                     // no longer linked, and that phone forgotten, as `personNeverCame` lets a link go
                     linked = false
+                    giveUp?.invalidate(); giveUp = nil
                     if sendDone != nil { finishSend(.lost("That phone said something this one could not follow.")) }
                     if let t = target { manager?.cancelPeripheralConnection(t) }
                     target = nil
@@ -2174,6 +2194,9 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         let tell = sendDone
         sendDone = nil
         againTimer?.invalidate(); againTimer = nil
+        /* the send is over: a person's clock (`personWait`) firing later cancelled a link already answered, with change maybe
+         * still coming, or looked again in a listen whose offer the page has (red team 2026-11-24) */
+        giveUp?.invalidate(); giveUp = nil
         tell?(how)
     }
 
@@ -2533,7 +2556,8 @@ final class SimTapReceiver {
     }
 
     func sendTerms(_ text: String) -> Bool {
-        guard push("terms", text) else { return false }
+        // never after the payment came, as TapReceiver's
+        guard !paymentHeard, push("terms", text) else { return false }
         print("[tap] sim receive: the price was agreed; the request is on its way")
         return true
     }
@@ -2543,10 +2567,13 @@ final class SimTapReceiver {
 
     func sendAsking() -> Bool {
         guard !resultSent, push("asking", "") else { return false }
-        askingAt = ProcessInfo.processInfo.systemUptime
-        resultTimer?.invalidate()
-        resultTimer = Timer.scheduledTimer(withTimeInterval: TapReceiver.askingWait, repeats: false) { [weak self] _ in
-            self?.sealResult(504, "They did not answer in time.")
+        // the clock only once the payment is here, as TapReceiver's (RT-TAP-H1)
+        if paymentHeard {
+            askingAt = ProcessInfo.processInfo.systemUptime
+            resultTimer?.invalidate()
+            resultTimer = Timer.scheduledTimer(withTimeInterval: TapReceiver.askingWait, repeats: false) { [weak self] _ in
+                self?.sealResult(504, "They did not answer in time.")
+            }
         }
         print("[tap] sim receive: telling the payer a person is deciding")
         return true
@@ -2741,6 +2768,8 @@ final class SimTapPayer {
             print("[tap] sim pay: they are asking a person; waiting")
             onStage(.asking)
         case "terms":
+            // dropped once the payment went, as TapSession drops them (review of b31/rt2-ios-native, MEDIUM 2)
+            guard !paymentSent else { print("[tap] sim pay: terms after the payment went; dropped"); break }
             print("[tap] sim pay: they agreed the price; the request is in")
             onTerms(body)
         default:

@@ -141,6 +141,92 @@ final class NetDiaryTests: XCTestCase {
         XCTAssertEqual(LogRedaction.redact(plain), plain)
     }
 
+    /// Red team 2026-11-24: an escaped return, a numbered object, and the gaps Android's FieldLog already takes (a URL's %20 and
+    /// +, |, a bullet, a no-break space) no longer let a phrase through; the escapes elsewhere in the line stay as they were.
+    func testARecoveryPhraseInTheOtherShapesIsTakenOut() throws {
+        let list = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/bip39-english.txt"), encoding: .utf8)
+        LogRedaction.wordSet = Set(list.split(whereSeparator: \.isNewline).map(String.init))
+        let twelve = Array(list.split(whereSeparator: \.isNewline).map(String.init).prefix(12))
+        let numbered = "{" + twelve.enumerated().map { "\"\($0.offset + 1)\":\"\($0.element)\"" }.joined(separator: ",") + "}"
+        let numberedSpaced = "{" + twelve.enumerated().map { "\"\($0.offset + 1)\": \"\($0.element)\"" }.joined(separator: ", ") + "}"
+        let pretty = "{\n" + twelve.enumerated().map { "  \"\($0.offset + 1)\": \"\($0.element)\"" }.joined(separator: ",\n") + "\n}"
+        for (shaped, why) in [
+            (twelve.joined(separator: "\\r\\n"), "escaped CR LF"),
+            (twelve.joined(separator: "\\r"), "escaped CR"),
+            (numbered, "a numbered object"),
+            (numberedSpaced, "a numbered object with spaces"),
+            (pretty, "a numbered object, pretty-printed"),
+            (twelve.joined(separator: "%20"), "%20"),
+            (twelve.joined(separator: "+"), "+"),
+            (twelve.joined(separator: " | "), "|"),
+            (twelve.joined(separator: " \u{2022} "), "a bullet"),
+            (twelve.joined(separator: "\u{00A0}"), "a no-break space"),
+        ] {
+            let kept = LogRedaction.redact("[foxy] \(shaped) ok")
+            XCTAssertTrue(kept.contains("<recovery phrase, 12 words, not logged>"), "\(why): \(kept)")
+            XCTAssertFalse(kept.contains(twelve[3]), why)
+        }
+        let kept = LogRedaction.redact("a\\rb %20x [foxy] " + twelve.joined(separator: " ") + " c\\td")
+        XCTAssertEqual(kept, "a\\rb %20x [foxy] <recovery phrase, 12 words, not logged> c\\td")
+        let plain = "[foxy] the mint answered after a short wait and the token was kept for the next try with no change"
+        XCTAssertEqual(LogRedaction.redact(plain), plain)
+    }
+
+    /// Red team 2026-11-24 LOW 3 (the run had been widened three times): a line is judged by what it holds, not by how its
+    /// words are joined. Twelve or more listed words, at least twice as many of them different as the line's other different words, go,
+    /// in shapes no list of gaps names: objects with longer keys, idx and num keys, `=` and `&` joins.
+    func testARecoveryPhraseIsTakenOutWhateverJoinsIt() throws {
+        let list = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/bip39-english.txt"), encoding: .utf8)
+        LogRedaction.wordSet = Set(list.split(whereSeparator: \.isNewline).map(String.init))
+        let all = list.split(whereSeparator: \.isNewline).map(String.init)
+        let twelve = Array(all.prefix(12))
+        let byPos = "[" + twelve.enumerated().map { #"{"pos":\#($0.offset + 1),"value":"\#($0.element)"}"# }.joined(separator: ",") + "]"
+        let byIdx = "[" + twelve.enumerated().map { #"{"idx":\#($0.offset),"num":\#($0.offset + 1),"id":"\#($0.element)"}"# }.joined(separator: ", ") + "]"
+        let pairs = stride(from: 0, to: 12, by: 2).map { "\(twelve[$0])=\(twelve[$0 + 1])" }.joined(separator: "&")
+        let keyed = twelve.enumerated().map { "w\($0.offset)=\($0.element)" }.joined(separator: "&")
+        let tagged = twelve.map { "<w>\($0)</w>" }.joined()
+        for (shaped, why) in [(byPos, "pos and value keys"), (byIdx, "idx, num and id keys"), (pairs, "= and & joins"),
+                              (keyed, "numbered keys with = and &"), (tagged, "markup around each word")] {
+            let kept = LogRedaction.redact("[foxy] got \(shaped) ok")
+            XCTAssertTrue(kept.contains("<recovery phrase, 12 words, not logged>"), "\(why): \(kept)")
+            for w in twelve { XCTAssertFalse(kept.contains(w), "\(why): \(w) in \(kept)") }
+        }
+        // a phrase with a word twice is still twelve words
+        let twice = Array(all.prefix(11)) + [all[0]]
+        let kept = LogRedaction.redact(#"[foxy] {"# + twice.enumerated().map { #""pos\#($0.offset)":"\#($0.element)""# }.joined(separator: ",") + "}")
+        XCTAssertFalse(kept.contains(all[5]), kept)
+        // the run's exact shape is kept where the run already found it
+        XCTAssertEqual(LogRedaction.redact("[foxy] seed typed: \(twelve.joined(separator: " ")) ok"),
+                       "[foxy] seed typed: <recovery phrase, 12 words, not logged> ok")
+        // ordinary lines stay: a sentence of ordinary words, eleven listed words among keys, repeated listed keys among ids
+        let ordinary = [
+            "[foxy] the mint answered after a short wait and the token was kept for the next try with no change",
+            "[foxy] " + all.prefix(11).enumerated().map { "k\($0.offset)=\($0.element)" }.joined(separator: "&"),
+            "[foxy] proofs " + (0..<14).map { #"{"amount":\#(1 << ($0 % 6)),"id":"009a1f29\#($0)","secret":"5f\#($0)a9e"}"# }.joined(separator: ","),
+            "[foxy] The owner can give up to 8 people a Drop Off ID each (card screen > menu > SHARE DROP OFF ID): a code the person pastes into their",
+        ]
+        for line in ordinary { XCTAssertEqual(LogRedaction.redact(line), line) }
+    }
+
+    /// No line of a real field log changes because of the phrase rules (FOXY_REDACTION_LOGS: a folder of *.log files, as the
+    /// two-phone tap runs write them; the test passes over when it is not set).
+    func testRealLogLinesAreNotTakenForAPhrase() throws {
+        guard let dir = ProcessInfo.processInfo.environment["FOXY_REDACTION_LOGS"] else { throw XCTSkip("FOXY_REDACTION_LOGS not set") }
+        let list = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/bip39-english.txt"), encoding: .utf8)
+        LogRedaction.wordSet = Set(list.split(whereSeparator: \.isNewline).map(String.init))
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir).filter { $0.hasSuffix(".log") }
+        XCTAssertFalse(files.isEmpty)
+        var lines = 0
+        for f in files {
+            let text = try String(contentsOfFile: (dir as NSString).appendingPathComponent(f), encoding: .utf8)
+            for line in text.split(whereSeparator: \.isNewline).map(String.init) {
+                lines += 1
+                XCTAssertEqual(LogRedaction.redactDenseLine(LogRedaction.redactPhrases(line)), line, "\(f): \(line)")
+            }
+        }
+        print("checked \(lines) lines in \(files.count) logs")
+    }
+
     /// An onion host is a name for a person, and still goes.
     func testRedactionTakesAnOnionHostOutOfADiaryLine() {
         let onion = String(repeating: "a", count: 56) + ".onion"
