@@ -55,7 +55,7 @@ WHAT IT CHECKS
  39. the Nostr gift wrap is published through that socket and nothing else
  40. the onion inbox listens on 127.0.0.1 behind a random path, holds its size
      caps, and closes its address with its listener
- 41. the app hashes the page it staged, by the same rule tools/page-hash.py
+ 41. the app hashes the page it serves, by the same rule tools/page-hash.py
      follows, and hands it to the drawer to show; the tool is run over a small
      folder with subfolders and must print the number FoxyTests/PageHashTests
      expects of the Swift, and the same number however a commit is spelled
@@ -2995,14 +2995,16 @@ if not problems40c:
 #
 # verify-shipped.sh and verify-vendor.py both look at the repository. The one
 # thing that reaches the user's hand is the number the drawer shows: the app
-# hashes the files it staged and `python3 tools/page-hash.py` prints the same
+# hashes the files it serves and `python3 tools/page-hash.py` prints the same
 # string from the tree. Each link is one line of code, and each would be easy to
 # lose in a tidy-up — a hash computed but never told to the page, a footer
 # dropped from the drawer as decoration, a rule that drifted on one side only —
 # and losing any of them leaves a number on the screen that proves nothing, or
 # no number at all, with nothing else failing.
 wv41 = swift_code(open(os.path.join('Foxy', 'FoxyWebView.swift'), encoding='utf8').read())
-stage41 = re.search(r'func stageWebFiles\(\).*?\n    \}', wv41, re.S)
+# load() hashes the folder the handler serves (webDirectory), off the main thread (PERF-APP-01): it used to be the
+# folder stageWebFiles had just copied the page into
+stage41 = re.search(r'private func load\(\) \{.*?\n    \}', wv41, re.S)
 stage41 = stage41.group(0) if stage41 else ''
 hash41 = re.search(r'static func manifestHash\(of dir: URL\) -> String \{.*?\n    \}', wv41, re.S)
 hash41 = hash41.group(0) if hash41 else ''
@@ -3012,12 +3014,13 @@ tool41 = os.path.join('tools', 'page-hash.py')
 vals41 = open(os.path.join('build', 'app', '21-render-values.js'), encoding='utf8').read()
 needs = [
     (hash41, 'FoxyWebView.manifestHash is gone: nothing on the phone hashes the page it is running'),
-    # it must hash the folder it just staged, not the bundle it copied from: a
-    # hash of the source would match the tool while the staged page differed
-    (re.search(r'Self\.manifestHash\(of: dir\)', stage41),
-     'stageWebFiles no longer hashes the folder it staged, so the number would not cover what the web view loads'),
+    # it must hash the folder the handler serves, and no other: a hash of
+    # another folder would match the tool while the served page differed
+    (re.search(r'guard let root = Self\.webDirectory else', stage41) and re.search(r'Self\.manifestHash\(of: root\)', stage41)
+     and re.search(r'WebSchemeHandler\(root: \{ WebHostController\.webDirectory \}\)', wv41),
+     'load no longer hashes the folder the page is served from, so the number would not cover what the web view loads'),
     (re.search(r'Self\.pageHash\s*=', stage41) and 'page hash' in stage41,
-     'the page hash is no longer kept or logged at staging'),
+     'the page hash is no longer kept or logged at load'),
     # the rule, on the Swift side: every file under the folder, dot files out,
     # sorted by path as bytes, the line shasum prints. tools/page-hash.py
     # follows the same rule in prose; if either side drifts the two numbers
@@ -3044,7 +3047,7 @@ if broken:
     for msg in broken:
         fail(msg)
 else:
-    ok('the staged page is hashed, logged and handed to the drawer; tools/page-hash.py is there to compare with')
+    ok('the served page is hashed, logged and handed to the drawer; tools/page-hash.py is there to compare with')
 
 # The above reads the two rules; this runs one of them. Reading alone passed
 # while Web/ gained its first folder, the app's hash went empty and the tool
@@ -3352,16 +3355,21 @@ for folder in ('build/app', 'build/wallet'):
                              % (folder, name))
 
 fl45 = blank_comments(open(os.path.join('Foxy', 'Debug', 'FieldLog.swift'), encoding='utf8').read())
-w45 = re.search(r'static func write\(_ raw: String\) \{(.*?)\n    \}\n', fl45, re.S)
-if not w45:
-    bad45.append('FieldLog.write was not found, so whether it redacts could not be read')
+# write() hands the line to its queue (PERF-APP-04: redaction off the caller's thread), and take() is where it is redacted
+# and stored: write may do nothing with `raw` but pass it to take, and take's first step is the redaction.
+wr45 = re.search(r'static func write\(_ raw: String\) \{(.*?)\n    \}\n', fl45, re.S)
+w45 = re.search(r'private static func take\(_ raw: String, at: Date\) \{(.*?)\n    \}\n', fl45, re.S)
+if not w45 or not wr45:
+    bad45.append('FieldLog.write or FieldLog.take was not found, so whether it redacts could not be read')
 else:
+    if re.findall(r'\braw\b', wr45.group(1)) != ['raw'] or not re.search(r'take\(raw, at: at\)', wr45.group(1)):
+        bad45.append('FieldLog.write does something with the line other than hand it to take(), where it is redacted')
     wb45 = w45.group(1)
     if wb45.strip().split('\n', 1)[0].strip() != 'let text = redact(raw)' or len(re.findall(r'\braw\b', wb45)) != 1:
-        bad45.append('FieldLog.write keeps something other than the redacted line: its first step must be '
+        bad45.append('FieldLog.take keeps something other than the redacted line: its first step must be '
                      '`let text = redact(raw)`, with `raw` used nowhere else')
     if re.search(r'\b(ring|keep)\.append\(', fl45[:w45.start()] + fl45[w45.end():]):
-        bad45.append('FieldLog stores a line somewhere other than write(), past the redaction')
+        bad45.append('FieldLog stores a line somewhere other than take(), past the redaction')
 if not re.search(r'static func redact\(_ line: String\) -> String \{ LogRedaction\.redact\(line\) \}', fl45):
     bad45.append('FieldLog.redact no longer hands the line to LogRedaction.redact, the rules the native tests hold')
 
@@ -3400,6 +3408,49 @@ if bad45:
         fail('connection diary: ' + m)
 else:
     ok('connection diary: the request mark is Debug-only and set only by NetDiary.applyMark; FieldLog keeps only redacted lines; every mint request and onion GET writes its line')
+
+# ---- 46. launch speed: nothing heavy on the main thread ----------------------
+#
+# Build 4 (PERF-APP-01, PERF-APP-04) took the launch's and the way out's heavy work off the main thread. Each was one
+# line in a tidy-up from coming back: a log written in the willResignActive observer (added before the page's, so it
+# ran ahead of the app-switcher cover), a beta batch's proof of work there too, and at launch a copy and hash of the
+# whole page, a walk of WebKit's folder and the Tor directory seed unpacked.
+bad46 = []
+fl46 = blank_comments(open(os.path.join('Foxy', 'Debug', 'FieldLog.swift'), encoding='utf8').read())
+if re.search(r'willResignActiveNotification,\s*object: nil, queue: nil\) \{ _ in saveForNextRun\(\) \}', fl46) \
+        or not re.search(r'willResignActiveNotification,[^}]*saveInBackground\(\)', fl46):
+    bad46.append('FieldLog writes its file in the willResignActive observer on the main thread, ahead of the cover')
+if not re.search(r'static func write\(_ raw: String\) \{\s*let at = Date\(\)\s*queue\.async \{', fl46):
+    bad46.append('FieldLog.write redacts on the caller\'s thread again (the main thread, for most prints)')
+br46 = blank_comments(open(os.path.join('Foxy', 'Debug', 'BetaReportsApp.swift'), encoding='utf8').read())
+beg46 = re.search(r'static func begin\(\) \{(.*?)\n    \}\n', br46, re.S)
+if not beg46 or 'flushQueue.async { shared.flushIfDue() }' not in beg46.group(1) \
+        or re.search(r'\{ _ in\s*shared\.flushIfDue\(\)', beg46.group(1)):
+    bad46.append('BetaReports makes its batch (and its proof of work) on the main thread when Foxy is put away')
+wv46 = blank_comments(open(os.path.join('Foxy', 'FoxyWebView.swift'), encoding='utf8').read())
+load46 = re.search(r'private func load\(\) \{.*?\n    \}\n', wv46, re.S)
+load46 = load46.group(0) if load46 else ''
+if 'func stageWebFiles' in wv46:
+    bad46.append('stageWebFiles is back: the whole page copied into Caches on the main thread at every launch')
+if not re.search(r'DispatchQueue\.global\([^)]*\)\.async \{[^}]*Self\.manifestHash\(of: root\)', load46, re.S):
+    bad46.append('the page hash (every byte of the page) is taken on the main thread again')
+pws46 = re.search(r'static func protectWebStore\(\) \{.*?\n    \}\n', wv46, re.S)
+if not pws46 or not re.search(r'DispatchQueue\.global\([^)]*\)\.async \{\s*if let walk = FileManager\.default\.enumerator', pws46.group(0)):
+    bad46.append('protectWebStore walks WebKit\'s whole folder on the main thread in viewDidLoad again')
+tor46 = blank_comments(open(os.path.join('Foxy', 'Tor', 'TorService.swift'), encoding='utf8').read())
+if not re.search(r'DispatchQueue\.global\([^)]*\)\.async \{\s*TorSeed\.plant\(in: dir\)', tor46) \
+        or len(re.findall(r'TorSeed\.plant\(', tor46)) != 1:
+    bad46.append('TorSeed.plant (an LZMA unpack on a first launch) runs on the main thread again')
+ws46 = blank_comments(open(os.path.join('Foxy', 'WebStore', 'WebSchemeHandler.swift'), encoding='utf8').read())
+start46 = re.search(r'func webView\(_ webView: WKWebView, start task: WKURLSchemeTask\) \{.*?\n    \}\n', ws46, re.S)
+if not start46 or not re.search(r'Self\.reads\.async \{\s*let outcome = Self\.outcome\(', start46.group(0)):
+    bad46.append('WebSchemeHandler reads the page\'s files on the main thread again')
+if bad46:
+    for m in bad46:
+        fail('launch speed: ' + m)
+else:
+    ok('launch speed: the page is served from the bundle and hashed, read, protected and Tor seeded off the main thread; '
+       'the way out puts the cover up first, the field log and the beta batch work off it')
 
 print()
 if skipped:

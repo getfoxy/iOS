@@ -265,6 +265,8 @@ enum TorService {
         failed = false
 
         if thread == nil {
+            // the directory seed is still being laid down for a launch already asked for (launch)
+            guard !seeding else { return }
             changed()
             launch()                  // picks the transport, then starts its clock
         } else if controller == nil {
@@ -1104,15 +1106,30 @@ enum TorService {
         }
     }
 
+    /// The directory seed is being laid down off the main thread, and Tor starts once it is (launch).
+    private static var seeding = false
+
     private static func launch() {
         let dir = dataDirectory()
         /* The relay directory Foxy ships with, on a first run only. Tor cannot
          * build a circuit before it holds the relays' microdescriptors, and
          * downloading all of them was 37 of the 45 seconds a first launch took
          * on a phone (TorSeed). Tor verifies every one of them
-         * against the signed consensus regardless of where they came from. */
-        TorSeed.plant(in: dir)
+         * against the signed consensus regardless of where they came from.
+         *
+         * Unpacked and written off the main thread (PERF-APP-01): about 5 MB out of LZMA on a first launch, which
+         * held the launch screen. Tor is started on the main thread once it is down, as before. */
+        seeding = true
+        DispatchQueue.global(qos: .userInitiated).async {
+            TorSeed.plant(in: dir)
+            DispatchQueue.main.async {
+                seeding = false
+                launchTor(dir: dir)
+            }
+        }
+    }
 
+    private static func launchTor(dir: URL) {
         let c = TorConfiguration()
         c.ignoreMissingTorrc = true
         c.cookieAuthentication = true

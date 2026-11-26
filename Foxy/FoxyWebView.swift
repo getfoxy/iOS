@@ -14,9 +14,9 @@ final class WebHostController: UIViewController {
     private let bridge = FoxyBridge()
     private var splash: UIImageView?
 
-    /* The page is served at foxy-app://wallet (WebStore), from the staged
-     * folder only, so its storage is keyed by a name that no move of the app's
-     * folder can change. */
+    /* The page is served at foxy-app://wallet (WebStore), from the app's own
+     * Web folder only, so its storage is keyed by a name that no move of the
+     * app's folder can change. */
     private let pageServer = WebSchemeHandler(root: { WebHostController.webDirectory })
     /// Which launch of the store is current; an answer for an older one is dropped.
     private var storeRun = 0
@@ -28,6 +28,10 @@ final class WebHostController: UIViewController {
     private var fatalViews: [UIView] = []
     /// The launch is asking a mint about what the previous version left (StoreLaunch, `checking`).
     private var storeCheckingNow = false
+    /// The page's hash is known and its network block is on (load): until then the page is not loaded.
+    private var pageReady = false
+    /// The store was ready before the page (loadStaged): the page loads as soon as it is.
+    private var loadWaiting = false
     /// The native store's launch (StoreLaunch): the file opened beside the look at WebKit's old stores,
     /// decided on, and the page given its store.
     private var storeLaunch: StoreLaunch?
@@ -69,6 +73,9 @@ final class WebHostController: UIViewController {
     }
 
     override func viewDidLoad() {
+        Launch.mark("viewDidLoad")
+        let viewDidLoadBegan = Date()
+        defer { Launch.note("viewDidLoad", since: viewDidLoadBegan) }
         UIApplication.shared.applicationSupportsShakeToEdit = false
         /* Which way up the phone is, for the invoice screen to turn itself
          * round: a receiver lays the phone on the table top-down, and the
@@ -406,6 +413,7 @@ final class WebHostController: UIViewController {
          * of the bare home shell showing in between. */
         NotificationCenter.default.addObserver(forName: FoxyBridge.pageCovered, object: nil,
                                                queue: .main) { [weak self] _ in
+            Launch.markOnce("page covered")
             self?.hideSplash()
             self?.removeCover()
         }
@@ -484,52 +492,106 @@ final class WebHostController: UIViewController {
     private func load() {
         // before the page's first load writes any storage (SeedMigrationWindow)
         SeedMigrationWindow.noteLaunch()
-        guard stageWebFiles() != nil else {
+        Launch.mark("load")
+        guard let root = Self.webDirectory else {
             showMissingBundle()
             return
         }
-        // Tell the page its own hash, before any of its script runs.
-        //
-        // The drawer shows the first twelve characters (21-render-values.js),
-        // so the person can compare the page on the phone with
-        // `python3 tools/page-hash.py` at the commit they reviewed. A document-
-        // start script rather than an evaluateJavaScript after loading, so the
-        // value is there for the page's first render and cannot be raced.
-        // Only hex from manifestHash goes in, never a path or a name.
-        webView.configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.__foxyPageHash = '\(Self.pageHash.filter { $0.isHexDigit })';",
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true))
-
-        #if DEBUG
-        if UserDefaults.standard.bool(forKey: "FoxyNetBlockOff") {
-            DebugLog.both("[netblock]", "rule list DISABLED for a control run")
-            openStore()
-            return
+        /* The page's hash, the content rules and then the store, with nothing of it on the main thread (PERF-APP-01):
+         * the hash reads every byte of the page (15 MB), and was taken on the main thread after a copy of all of it.
+         * It runs beside the rule list's compiling, and the page is not opened until both are done. */
+        let ready = DispatchGroup()
+        var hash = ""
+        ready.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let began = Date()
+            hash = Self.manifestHash(of: root)
+            Launch.note("page hash", since: began)
+            ready.leave()
         }
+        var rules: WKContentRuleList?
+        var rulesError: Error?
+        var rulesOff = false
+        #if DEBUG
+        rulesOff = UserDefaults.standard.bool(forKey: "FoxyNetBlockOff")
         #endif
-        // The page is not loaded until the block is in place. If it cannot be
-        // built, Foxy does not start rather than starting without it.
-        WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "foxy-no-network",
-            encodedContentRuleList: Self.noNetworkRules
-        ) { [weak self] list, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard let list else {
-                    print("[foxy] could not build the web view's network block:", error.map { "\($0)" } ?? "?")
-                    self.hideSplash()
-                    self.showFatal("Foxy could not start safely.\n\nThe block that keeps this screen off the network could not be built. Close Foxy and open it again.")
-                    return
+        if !rulesOff {
+            // The page is not loaded until the block is in place. If it cannot be
+            // built, Foxy does not start rather than starting without it.
+            ready.enter()
+            WKContentRuleListStore.default().compileContentRuleList(
+                forIdentifier: "foxy-no-network",
+                encodedContentRuleList: Self.noNetworkRules
+            ) { list, error in
+                DispatchQueue.main.async {
+                    rules = list
+                    rulesError = error
+                    ready.leave()
                 }
-                self.webView.configuration.userContentController.add(list)
-                self.openStore()
             }
+        }
+        /* The store is opened meanwhile (it reads and checks the whole file, off the main thread too): a store ready
+         * first waits in loadStaged for `pageReady`, and a page whose rules could not be built is never loaded. */
+        openStore()
+        ready.notify(queue: .main) { [weak self] in
+            guard let self else { return }
+            Self.pageHash = hash
+            // In groups of sixteen, which is not an evasion of the log's redaction
+            // but the reason it does not apply: DebugLog hides runs of 64 hex
+            // characters because that shape is a key or a seed in this app's logs.
+            // This one is neither — tools/page-hash.py prints it, and the drawer
+            // shows its first twelve characters — and a redacted line would leave
+            // the log unable to say which page ran. page-hash.py prints the same
+            // grouping, so the two can be compared as they stand.
+            print("[foxy] page hash", Self.grouped(Self.pageHash))
+            // Tell the page its own hash, before any of its script runs.
+            //
+            // The drawer shows the first twelve characters (21-render-values.js),
+            // so the person can compare the page on the phone with
+            // `python3 tools/page-hash.py` at the commit they reviewed. A document-
+            // start script rather than an evaluateJavaScript after loading, so the
+            // value is there for the page's first render and cannot be raced.
+            // Only hex from manifestHash goes in, never a path or a name.
+            self.webView.configuration.userContentController.addUserScript(WKUserScript(
+                source: "window.__foxyPageHash = '\(Self.pageHash.filter { $0.isHexDigit })';",
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true))
+            if rulesOff {
+                #if DEBUG
+                DebugLog.both("[netblock]", "rule list DISABLED for a control run")
+                #endif
+                self.pageIsReady()
+                return
+            }
+            guard let list = rules else {
+                print("[foxy] could not build the web view's network block:", rulesError.map { "\($0)" } ?? "?")
+                self.hideSplash()
+                self.showFatal("Foxy could not start safely.\n\nThe block that keeps this screen off the network could not be built. Close Foxy and open it again.")
+                return
+            }
+            self.webView.configuration.userContentController.add(list)
+            Launch.mark("rules and hash ready")
+            self.pageIsReady()
+        }
+    }
+
+    /// The page's hash is told and its content rules are on: it may be loaded, and is if the store was ready first.
+    private func pageIsReady() {
+        pageReady = true
+        if loadWaiting {
+            loadWaiting = false
+            loadStaged()
         }
     }
 
     /// The page, once its store has been checked (openStore).
     private func loadStaged() {
+        // never before the network block and the page's hash are in place (load)
+        guard pageReady else {
+            loadWaiting = true
+            return
+        }
+        Launch.mark("page load")
         print("[foxy] loading", WebStore.indexURL.absoluteString)
         SeedVault.pageWillLoad()                  // nothing kept for the page before carries over
         bridge.storeShut = false                  // a new page: the gate it meets is the one set up for it
@@ -1167,86 +1229,31 @@ final class WebHostController: UIViewController {
     /// A directory the app owns has no such restriction.
     /// Library/Caches/web: where the page is staged, and the only place the
     /// navigation check lets the web view load from.
-    private static var webDirectory: URL? {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?
-            .appendingPathComponent("web", isDirectory: true)
-    }
-
-    private func stageWebFiles() -> URL? {
+    /// The folder the page is served from: the app's own Web folder, read-only and sealed by the app's signature
+    /// (PERF-APP-01). It used to be copied whole (15 MB) into Library/Caches/web on the main thread at every launch,
+    /// a leftover of the file URLs before WebSchemeHandler; the handler serves the bundle's files where they are,
+    /// and the page hash is taken of this folder, the one served.
+    ///
+    /// A Debug build with a local card picture is the one exception: that page is staged with the picture over
+    /// Foxy's (stageLocalCardPicture), and served and hashed from there.
+    static let webDirectory: URL? = {
         let fm = FileManager.default
-        guard let dir = Self.webDirectory else { return nil }
-
-        // start clean so a rebuild never serves a stale mix of old and new
-        try? fm.removeItem(at: dir)
-        do {
-            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        } catch {
-            print("[foxy] could not make the staging folder:", error)
+        guard let bundled = Bundle.main.url(forResource: "Web", withExtension: nil),
+              fm.fileExists(atPath: bundled.appendingPathComponent("index.html").path) else {
+            print("[foxy] no Web folder with an index.html in the bundle")
             return nil
         }
-
-        // The files may sit in a Web/ folder or be flattened into the bundle
-        // root, depending on how Xcode added them. Either way, take everything
-        // the web layer could need rather than a list of names — a hardcoded
-        // list silently misses any file added later.
-        let wanted = ["html", "js", "css", "json", "svg", "png", "jpg", "webp", "woff2", "woff", "wasm", "mp4"]
-        var sources: [URL] = []
-
-        if let webDir = Bundle.main.url(forResource: "Web", withExtension: nil),
-           let items = try? fm.contentsOfDirectory(at: webDir, includingPropertiesForKeys: nil) {
-            sources = items
-        } else if let root = Bundle.main.resourceURL,
-                  let items = try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
-            sources = items.filter { wanted.contains($0.pathExtension.lowercased()) }
-        }
-
-        // index.html has to be among them or there is nothing to load
-        guard sources.contains(where: { $0.lastPathComponent == "index.html" }) else {
-            print("[foxy] no index.html in the bundle; found:", sources.map { $0.lastPathComponent })
-            return nil
-        }
-
-        // copyItem THROWS if the destination exists, so without removing the old
-        // copy first the cache is written once on the very first launch and
-        // never updated again — every later change to the web files silently
-        // never reaches the screen. Remove, then copy.
-        var staged = 0
-        for source in sources {
-            let target = dir.appendingPathComponent(source.lastPathComponent)
-            do {
-                if fm.fileExists(atPath: target.path) {
-                    try fm.removeItem(at: target)
-                }
-                try fm.copyItem(at: source, to: target)
-                staged += 1
-            } catch {
-                print("[foxy] could not stage", source.lastPathComponent, error)
-            }
-        }
-
+        let staged = fm.urls(for: .cachesDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("web", isDirectory: true)
         #if DEBUG
-        Self.stageLocalCardPicture(into: dir)
+        if let staged, let dir = stageLocalCardPicture(bundled: bundled, into: staged) { return dir }
         #endif
-
-        let index = dir.appendingPathComponent("index.html")
-        guard fm.fileExists(atPath: index.path) else { return nil }
-        // report bytes too, so a stale file is obvious at a glance
-        let sizes = sources.sorted { $0.lastPathComponent < $1.lastPathComponent }.map { url -> String in
-            let n = (try? fm.attributesOfItem(atPath: dir.appendingPathComponent(url.lastPathComponent).path)[.size]) as? Int ?? 0
-            return "\(url.lastPathComponent) \(n)"
+        // what an earlier version staged is not read again: gone, off the main thread
+        if let staged, fm.fileExists(atPath: staged.path) {
+            DispatchQueue.global(qos: .utility).async { try? FileManager.default.removeItem(at: staged) }
         }
-        print("[foxy] staged \(staged)/\(sources.count) files:", sizes.joined(separator: ", "))
-        Self.pageHash = Self.manifestHash(of: dir)
-        // In groups of sixteen, which is not an evasion of the log's redaction
-        // but the reason it does not apply: DebugLog hides runs of 64 hex
-        // characters because that shape is a key or a seed in this app's logs.
-        // This one is neither — tools/page-hash.py prints it, and the drawer
-        // shows its first twelve characters — and a redacted line would leave
-        // the log unable to say which page ran. page-hash.py prints the same
-        // grouping, so the two can be compared as they stand.
-        print("[foxy] page hash", Self.grouped(Self.pageHash))
-        return index
-    }
+        return bundled
+    }()
 
     #if DEBUG
     /// A local build's own card picture, in place of Foxy's.
@@ -1263,18 +1270,23 @@ final class WebHostController: UIViewController {
     /// with `Local/` in it is refused by that project's own build step. The
     /// page hash then covers the picture shown, so it differs from the
     /// tree's, as it should for a page that is not the reviewed one.
-    private static func stageLocalCardPicture(into dir: URL) {
-        guard let root = Bundle.main.resourceURL else { return }
+    private static func stageLocalCardPicture(bundled: URL, into dir: URL) -> URL? {
+        guard let root = Bundle.main.resourceURL else { return nil }
         let picture = root.appendingPathComponent("card-picture.jpg")
         let fm = FileManager.default
-        guard fm.fileExists(atPath: picture.path) else { return }
-        let target = dir.appendingPathComponent("img").appendingPathComponent("card-fx1-portrait.jpg")
+        guard fm.fileExists(atPath: picture.path) else { return nil }
         do {
+            // start clean so a rebuild never serves a stale mix of old and new
+            try? fm.removeItem(at: dir)
+            try fm.copyItem(at: bundled, to: dir)
+            let target = dir.appendingPathComponent("img").appendingPathComponent("card-fx1-portrait.jpg")
             if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
             try fm.copyItem(at: picture, to: target)
             print("[foxy] LOCAL BUILD: the card picture is Local/card-picture.jpg")
+            return dir
         } catch {
             print("[foxy] the local card picture could not be staged:", error)
+            return nil
         }
     }
     #endif
@@ -1287,13 +1299,13 @@ final class WebHostController: UIViewController {
     /// person installed. Between the commit and the phone sit a build machine,
     /// a signing step and a delivery, and a page swapped anywhere along that
     /// road looks exactly like the reviewed one from inside the app. This
-    /// hashes what was actually staged, so the person can read the number off
+    /// hashes the folder the page is served from (webDirectory), so the person can read the number off
     /// the menu drawer and compare it with `python3 tools/page-hash.py` at the
     /// commit they reviewed.
     ///
     /// THE RULE, WHICH tools/page-hash.py FOLLOWS TOO
     ///
-    /// Every regular file under the staged folder, at any depth, named by its
+    /// Every regular file under the served folder, at any depth, named by its
     /// path from that folder with a slash between the parts (`index.html`,
     /// `img/card-fx1.png`). One line per file, `"<sha256 of its bytes>␠␠<path>\n"`,
     /// sorted by path as bytes; a file whose name begins with a dot is left
@@ -1303,7 +1315,7 @@ final class WebHostController: UIViewController {
     /// agree on exactly which files count and in which order or the numbers
     /// mean nothing.
     ///
-    /// It goes into the folders because stageWebFiles copies them, and the web
+    /// It goes into the folders because the handler serves them, and the web
     /// view loads what is in them: a rule that stopped at the top would leave
     /// those files under no number. It once did stop there, and read every name
     /// as a file, so the first folder in Web/ left the phone with no number at
@@ -1315,7 +1327,7 @@ final class WebHostController: UIViewController {
     /// into the folder. The line format is the one `shasum -a 256` prints, so a
     /// third party can recompute the whole thing with shasum and nothing else.
     ///
-    /// Returns an empty string if the staged folder cannot be read, rather than
+    /// Returns an empty string if the served folder cannot be read, rather than
     /// a hash of nothing: a number that looks real but covers no files would be
     /// worse than none. The same for anything in it that is neither a regular
     /// file nor a folder — the web view would follow a link, and the number
@@ -1344,7 +1356,7 @@ final class WebHostController: UIViewController {
         return SHA256.hash(data: Data(lines.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The hash of the page this run staged. Empty until staging has run.
+    /// The hash of the page this run serves. Empty until load has taken it (off the main thread).
     private(set) static var pageHash = ""
 
     /// A digest in groups of sixteen, for the log. tools/page-hash.py prints
@@ -1735,7 +1747,7 @@ final class WebHostController: UIViewController {
     /// The one failure that looks like a blank screen otherwise.
     private func showMissingBundle() {
         let label = UILabel()
-        label.text = "Could not stage the web files.\n\nCheck the target's Build Phases → Copy Bundle Resources lists index.html, foxy-wallet.js and qrcode.js."
+        label.text = "Could not find the web files.\n\nCheck the app bundle has its Web folder (project.yml), with index.html in it."
         label.numberOfLines = 0
         label.textAlignment = .center
         label.textColor = .white
@@ -1952,11 +1964,16 @@ final class WebHostController: UIViewController {
         if !FileManager.default.fileExists(atPath: root.path) {
             try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         }
+        /* The folder itself here, before WebKit writes into it: a file made in it takes the folder's protection, and
+         * nothing under a folder excluded from backups is backed up. What is already in it is gone over off the main
+         * thread (PERF-APP-01): the walk grows with WebKit's caches and ran in viewDidLoad. */
         apply(root)
-        if let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) {
-            for case let child as URL in walk { apply(child) }
+        DispatchQueue.global(qos: .utility).async {
+            if let walk = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) {
+                for case let child as URL in walk { apply(child) }
+            }
+            print("[foxy] web store excluded from backups, protection completeUnlessOpen (WebKit's salt: until first unlock)")
         }
-        print("[foxy] web store excluded from backups, protection completeUnlessOpen (WebKit's salt: until first unlock)")
     }
 }
 
@@ -2053,6 +2070,7 @@ extension WebHostController: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         // the blank page a stopped session is left on: nothing of the page's
         if WebStore.isBlank(webView.url) { return }
+        Launch.markOnce("page finished loading")
         // WebKit sets the scroll view's zoom range from the page as it loads: held at 1 again
         webView.scrollView.minimumZoomScale = 1
         webView.scrollView.maximumZoomScale = 1

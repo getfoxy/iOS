@@ -264,6 +264,7 @@ final class NativeStore {
         // object, on whatever thread drops it, is not a use
         guard let db else { return }
         noteUse()
+        opening = nil
         sqlite3_close_v2(db)
         self.db = nil
     }
@@ -431,7 +432,10 @@ final class NativeStore {
         var total = 0
         var idx: [Data: (sum: Data, size: Int)] = [:]
         var problem: String?
-        try each("SELECT key, form, value, sum FROM kv") { st in
+        /* The rows as readAll gives them, kept from this read for the first page load (PERF-APP-03): the launch read
+         * every row here, decoded it and dropped it, and read and decoded all of them again for the page. */
+        var snap: [(key: NSString, value: NSString)] = []
+        try each("SELECT key, form, value, sum FROM kv ORDER BY key") { st in
             guard problem == nil else { return }
             let key = Self.blob(st, 0)
             let form = sqlite3_column_int(st, 1)
@@ -439,14 +443,18 @@ final class NativeStore {
             let s = Self.blob(st, 3)
             guard form == 0 || form == 1 else { problem = "a row of form \(form)"; return }
             let v = Stored(form: UInt8(form), bytes: value)
-            guard String(data: key, encoding: .utf8) != nil else { problem = "a key that is not UTF-8"; return }
-            guard Self.decode(v) != nil else { problem = "a value that is not its form"; return }
+            guard String(data: key, encoding: .utf8) != nil,
+                  let k = NSString(data: key, encoding: String.Encoding.utf8.rawValue) ?? (key.isEmpty ? "" : nil) else {
+                problem = "a key that is not UTF-8"; return
+            }
+            guard let decoded = Self.decode(v) else { problem = "a value that is not its form"; return }
             let made = Self.sum(key: key, v)
             guard made == s else { problem = "a row whose sum differs"; return }
             n += 1
             f = Self.xor(f, made)
             total += key.count + value.count
             idx[key] = (made, key.count + value.count)
+            snap.append((k, decoded))
         }
         if let problem { throw BadFile(why: problem) }
         guard let metaRows = meta("rows").flatMap(Int.init), metaRows == n else {
@@ -460,6 +468,7 @@ final class NativeStore {
         fold = f
         bytes = total
         index = idx
+        opening = snap
         if let s = metaBlob("salt"), s.count == 16 {
             salt = s
         } else {
@@ -496,8 +505,19 @@ final class NativeStore {
 
     // MARK: Reading
 
+    /// The rows the open's check read and verified, given once to the first readAll and dropped by any write
+    /// (PERF-APP-03): the same rows, checked, without a second read of the whole file.
+    private var opening: [(key: NSString, value: NSString)]?
+
+    /// Whether the open's rows are still held for the first readAll (tests).
+    var holdsOpeningRows: Bool { opening != nil }
+
     /// Every row, as the page wrote it, in key order.
     func readAll() throws -> [(key: NSString, value: NSString)] {
+        if let rows = opening {
+            opening = nil
+            return rows
+        }
         var out: [(NSString, NSString)] = []
         var problem: String?
         try each("SELECT key, form, value FROM kv ORDER BY key") { st in
@@ -538,6 +558,8 @@ final class NativeStore {
     /// this object as they were.
     func put(_ changes: [Change], meta extra: [String: String] = [:]) throws {
         guard db != nil else { throw PutError.sqlite(SQLITE_MISUSE, "the store is closed") }
+        // the open's rows are the file's no longer
+        opening = nil
         // everything worked out before the transaction, so a refusal changes nothing
         struct Row { var key: Data; var value: Stored?; var sum: Data?; var size: Int }
         var plan: [Row] = []
@@ -1131,7 +1153,10 @@ final class StoreWriter {
     /// On `queue`, after a commit: a fold at once past the size, else one
     /// planned for when the writer has been idle long enough.
     private func planFold() {
-        if store.logBytes() >= foldAtOnceBytes {
+        // past the size, at once, but never in front of an action held at the door (PERF-APP-17): a payment's own
+        // commits came after a whole fold of the log; held, it waits for the idle fold below like any other
+        lock.lock(); let held = holdingNow; lock.unlock()
+        if store.logBytes() >= foldAtOnceBytes && !held {
             fold(.passive)
             return
         }

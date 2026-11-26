@@ -46,8 +46,11 @@ extension BetaReports {
                 return bytes
             })
         return BetaReports(dir: base.appendingPathComponent("foxy-beta", isDirectory: true), env: env) { url, body, circuit, done in
-            OnionPost.send(url, body: body, circuit: circuit, timeout: 90) { result in
-                if case .success(let answer) = result, (200...204).contains(answer.status) { done(true) } else { done(false) }
+            // the batch is made on `flushQueue`; the request leaves from the main queue, as every OnionPost does
+            DispatchQueue.main.async {
+                OnionPost.send(url, body: body, circuit: circuit, timeout: 90) { result in
+                    if case .success(let answer) = result, (200...204).contains(answer.status) { done(true) } else { done(false) }
+                }
             }
         }
     }()
@@ -71,12 +74,18 @@ extension BetaReports {
     /// address empty, a try is nothing.
     static func begin() {
         _ = shared
+        /* Off the main thread (PERF-APP-04, FOXY-MED-66). A batch carries a proof of work (`powBits`, about 65,000
+         * hashes) made under the queue's lock, and these observers are added before the page's: on the main thread it
+         * ran ahead of the app-switcher cover, while iOS took the switcher's picture. */
         for name in [UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                shared.flushIfDue()
+                flushQueue.async { shared.flushIfDue() }
             }
         }
     }
+
+    /// Where a batch is made, one at a time.
+    static let flushQueue = DispatchQueue(label: "foxy.beta-reports", qos: .utility)
 
     /// One step measured in native code, through the same check as the page's.
     static func note(_ step: String, ms: Int, outcome: String, code: String? = nil, mint: String? = nil) {
