@@ -807,6 +807,17 @@ async function run() {
     ok(rowLate().tries === t0 && !rowLate().sentAt, 'REL-CONN-36: offline, a send is not counted as a try', JSON.stringify({ was: t0, now: rowLate().tries }));
     B.W._privacy({ tor: 'up', progress: 100, everUp: true });
   }
+  {
+    // M1 (review of b4/connections): the network goes and comes back while Tor still says up: the outbox goes on the route's
+    // return, not at the next wake (it waits on no clock while there is no route)
+    await wait(400);
+    B.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
+    await B.W.cashuIdDeliver();
+    await wait(100);
+    relayDown = false;
+    B.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    ok(await until(() => rowLate().sentAt > 0, 4000), 'M1: an outbox row goes once the network is back, though Tor stayed up throughout');
+  }
   relayDown = false;
   ok(await until(() => rowLate().sentAt > 0, 3000), 'and goes once a relay takes it');
   ok(relay.length === 1, 'once');
