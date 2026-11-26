@@ -666,6 +666,8 @@
       try { info = FoxyWallet.tokenInfo(j.token); } catch (e2) { info = null; }
       var ps = (info && info.proofs) || [];
       if (!ps.length || ps.length > CD_PIECES_MOST) return;
+      // the same piece twice was counted at each repeat, and the note waiting for the card said more than it held (neon HIGH-12)
+      if (repeatedProof(ps)) { console.log('[foxy] card: a drop-off for it was left: it names the same piece twice'); return; }
       var parts = cdHandOffParts(ps);
       if (!parts || parts.D !== j.D) { console.log('[foxy] card: a drop-off for it was left: not card pieces of its date'); return; }
       var shape = parts;
@@ -1573,6 +1575,8 @@
     try { info = FoxyWallet.tokenInfo(j.token); } catch (e2) { info = null; }
     if (!info || !Array.isArray(info.proofs) || !info.proofs.length) return { why: 'it holds no token' };
     if (info.proofs.length > CD_PIECES_MOST) return { why: 'more pieces than one tap' };
+    // (each piece once: a repeat counted twice in the amount it says, neon HIGH-12)
+    if (repeatedProof(info.proofs)) return { why: 'it names the same piece twice' };
     var nonces = [];
     for (var i = 0; i < info.proofs.length; i++) {
       var parts = cardSecretParts(info.proofs[i].secret);

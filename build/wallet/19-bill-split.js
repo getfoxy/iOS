@@ -580,17 +580,27 @@
       var want = Math.round(Number(asked) || 0);
       var at = canonicalMint(String(mint || ''));
       if (!(want > 0) || !at) return '';
-      var ids = Object.keys(openRequests);
-      for (var i = 0; i < ids.length; i++) {
-        var o = openRequests[ids[i]];
-        if (!o || o.twinPaid || recordUnit(o) !== 'sat') continue;
+      var ids = Object.keys(openRequests).filter(function (id) {
+        var o = openRequests[id];
+        if (!o || o.twinPaid || recordUnit(o) !== 'sat') return false;
         /* Not one closed by another road (a share paid otherwise, a bill stopped), past its hour, or whose change was made for a
          * scanned token already: one request lets one payment ask for change (red team 2026-11-23, POS-C2 residual). */
-        if (o.closed || o.changeAnswered || !(Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS)) continue;
-        var n = amountOfRecord(o);
-        if (!(n > 0)) continue;
+        if (o.closed || o.changeAnswered || !(Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS)) return false;
+        if (!(amountOfRecord(o) > 0)) return false;
         var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
-        if (!mints.some(function (m) { return canonicalMint(String(m || '')) === at; })) continue;
+        return mints.some(function (m) { return canonicalMint(String(m || '')) === at; });
+      });
+      /* Only the request made last, the one on the screen (and the other shares of its bill): an older, smaller one still open
+       * from a screen since closed let a full-price token name its amount and take the difference back as change (neon HIGH-08). */
+      var newest = '';
+      ids.forEach(function (id) { if (!newest || (Number(openRequests[id].at) || 0) > (Number(openRequests[newest].at) || 0)) newest = id; });
+      if (!newest) return '';
+      var groupOf = function (o) { var m = /^(split:[^:]+:)/.exec(String((o && o.purpose) || '')); return m ? m[1] : ''; };
+      var group = groupOf(openRequests[newest]);
+      for (var i = 0; i < ids.length; i++) {
+        var o = openRequests[ids[i]];
+        if (ids[i] !== newest && !(group && groupOf(o) === group)) continue;
+        var n = amountOfRecord(o);
         if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
       }
       return '';
@@ -622,6 +632,8 @@
       // from the mint the token was taken at, which is the one this phone is on: never another mint's money (POS-C2)
       if (!got.mint || canonicalMint(String(got.mint)) !== canonicalMint(String(mintUrl || ''))) {
         console.warn('[foxy] change for a scanned token was not made: the phone is no longer on the mint it was taken at');
+        // this phone kept the lot, and its entry says so, not change waiting for good (neon HIGH-08)
+        if (got.hash && FoxyWallet.changeSettled) { try { FoxyWallet.changeSettled(String(got.hash), 0); } catch (eS) {} }
         return Promise.resolve(null);
       }
       var asked = note.asked;
@@ -641,7 +653,11 @@
       }
       // less what it costs to make and to take; nothing when that leaves nothing (`changeFor`)
       var back = changeFromPile(wallet, owed);
-      if (!(back > 0)) return Promise.resolve(null);
+      if (!(back > 0)) {
+        // nothing left to make once its cost is taken: kept, and said so on its entry (neon HIGH-08)
+        if (hash && FoxyWallet.changeSettled) { try { FoxyWallet.changeSettled(hash, 0); } catch (eS) {} }
+        return Promise.resolve(null);
+      }
       console.log('[foxy] a scanned token paid ' + paid + ' for ' + note.asked
         + ' and named a key: making ' + owed + ' sats of change locked to it');
       /* Said before the change is made, so the screen can hold the payment's

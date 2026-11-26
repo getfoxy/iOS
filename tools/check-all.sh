@@ -186,6 +186,8 @@ check "long exact set" 1 node tests/long-exact-set.js
 check "held swap"      1 node tests/held-swap.js
 check "pile merge"     1 node tests/pile-merge.js
 check "merge recovery" 1 node tests/pile-merge-recovery.js
+check "lost swap ended by its inputs" 1 node tests/neon-swap-inputs.js
+check "neon wallet fixes" 1 node tests/neon-wallet-fixes.js
 check "merge, store full" 1 node tests/pile-merge-store-full.js
 check "kept token"     1 node tests/kept-token.js
 check "price terms"    1 node tests/price-terms.js

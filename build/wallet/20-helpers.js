@@ -484,15 +484,22 @@
       /* And a payment taken with no route and not yet swapped in (`unclaimed`): its row is finished when it is, and the
        * books count it as arriving by that row. Gone, the books were off by it (red team 2026-11-22, POS-M8). So is a sale
        * whose tip is still to be sent: the tip's job marks that row when it is sent or given up. */
+      /* (and of those, the ones the balance counts as waiting, as `unclaimedIn` does: their settled entries say money the pile does
+       * not hold yet, so the opening row is not cut by them. It was, and the history said DOES NOT ADD UP for good, neon MED-16) */
+      var waitingIn = /** @type {Object<string, boolean>} */ (Object.create(null));
       try {
         var waiting = unclaimed() || {};
         Object.keys(waiting).forEach(function (id) {
           kept['req-' + id] = true;
           if (waiting[id] && typeof waiting[id].hash === 'string' && waiting[id].hash) kept[waiting[id].hash] = true;
+          var wr = waiting[id];
+          if (!wr || wr.aside || (arrivingNow && arrivingNow[id]) || rowSwappedIn(wr) || !(amountOfRecord(wr) > 0)) return;
+          waitingIn['req-' + id] = true;
+          if (typeof wr.hash === 'string' && wr.hash) waitingIn[wr.hash] = true;
         });
       } catch (eU) {}
       try {
-        (load(K.tillTipJobs, []) || []).forEach(function (j) { if (j && j.state === 'due' && j.sale) kept[String(j.sale)] = true; });
+        (load(K.tillTipJobs, []) || []).forEach(function (j) { if (j && (j.state === 'due' || j.state === 'sending') && j.sale) kept[String(j.sale)] = true; });
       } catch (eJ) {}
       /* And the entries an unpaid share of the bill being collected is ticked by: its invoice's, or the card payment's
        * noted on it (`splitNoteCard`). The reconcile ticks a share by its settled entry, and with the entry folded into
@@ -533,7 +540,7 @@
         var u = unitOf(e.unit) || 'sat';
         // (`satsOf`: an amount from a row may be the library's own Amount, which Number() would coerce)
         var amt = satsOf(u === 'sat' ? e.sats : e.amount) || 0;
-        if (e.dir === 'in') { if (!(e.state === 'pending' && !e.settled)) add(e.mint, u, -amt); return; }
+        if (e.dir === 'in') { if (!(e.state === 'pending' && !e.settled) && !waitingIn[e.hash]) add(e.mint, u, -amt); return; }
         var fee = Math.max(0, satsOf(u === 'sat' ? e.feeSats : e.feeAmount) || 0);
         var owed = e.changeState === 'owed' ? (satsOf(u === 'sat' ? e.changeSats : e.changeAmount) || 0) : 0;
         add(e.mint, u, amt + fee + owed);

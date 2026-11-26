@@ -2415,18 +2415,23 @@
      * paid on (`tillIssuedFor`), however long ago, while the code lives and the week after. A payer who could not
      * deliver shows the token instead. Ecash locked to the code's own key is no request's, and is the one thing a
      * payer could hand to two tills; it is refused. */
-    var reqId = '';
+    var reqId = '', shut = false;
     Object.keys(openRequests).forEach(function (rid) {
       var o2 = openRequests[rid];
       if (!reqId && o2 && o2.purpose === 'till' && o2.tillPass === pass.id && TILL_NONCE.test(String(o2.tillNonce || ''))
-          && want && sameLockKey(String(o2.tillLock || ''), want)) reqId = rid;
+          && want && sameLockKey(String(o2.tillLock || ''), want)) {
+        /* (never a request its twin's payment closed, or one closed by another road: a token for it is the payer paying
+         * twice, taken as extra, with no sale and no tip, neon MED-02) */
+        if (o2.twinPaid || o2.closed) shut = true;
+        else reqId = rid;
+      }
     });
     var open = reqId ? openRequests[reqId] : null;
     var issued = late ? any : want ? tillIssuedFor(pass, want) : null;
     /* A key already paid: a second, different token locked to it is the payer paying twice. It is the keeper's money
      * and nobody else can deliver it, so it is taken whole, as extra, with no tip and no sale (the same token twice is
      * refused above, by its pieces). */
-    var extra = !open && !!issued && !!issued.paidAt;
+    var extra = !open && !!issued && (!!issued.paidAt || shut);
     if (!late && !open && !issued && want && sameLockKey(want, pass.lock)) {
       return Promise.reject(new Error('That ecash is locked to the till’s code, not to a payment asked for here, so it was not taken. Pay the request on screen.'));
     }

@@ -998,7 +998,9 @@
           total: got.total, amount: got.amount, fee: got.fee, get: got.get,
           mode: mode, asked: mode ? asked : got.total, inputFee: sz.inputFee, spend: got.total + sz.inputFee,
           rate: { usdPerBtc: usdPerBtc, by: hostOf(at) },
-          market: market, spread: spread, spreadWarn: spread > 0.02,
+          /* (with no market price yet, or no rate from the mint, the spread is not known: warned, so an automatic conversion
+           * waits rather than running at any rate, neon MED-08) */
+          market: market, spread: spread, spreadWarn: !(market > 0) || !(usdPerBtc > 0) || spread > 0.02,
           expiresAt: Math.min.apply(null, ends),
           state: 'quoted',
         });

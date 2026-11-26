@@ -1271,6 +1271,10 @@
            * its row and the record's drop not reached), or the mint refused it and what is signed there is somebody
            * else's, spent. Only its inputs can tell which, and the mint is asked about them (`mergeByInputs`). */
           if (r.kind === 'merge') return mergeByInputs(uw, r, true).then(function () {});
+          /* Any other kind: its held inputs go as spent only on the mint's word that they are (`swapByInputs`, neon HIGH-01) */
+          var endBySpent = function () {
+            return swapByInputs(uw, r).then(function (v) { if (v === 'spent') { dropSwap(r.id); releaseHeld(r.id, false); } });
+          };
           /* A receive whose outputs are in the pile already, with no entry: killed after its swap filed them and before its entry
            * was written (a lost card's take-back, a card payment, a token; the record goes after the entry, 19-bill-split.js). The
            * entry is written now, under the name the record gives it (`swapEntryHash`), from what is filed, when what is filed is what
@@ -1290,11 +1294,11 @@
                 console.warn('[foxy] lost ' + r.kind + ' swap: filed, with no entry, and what is filed is not what the record says it made; no entry written');
               }
               cardRowFound(r);
-              if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
+              if (!(r && r.locked && r.locked.length)) return endBySpent();
             });
           }
           if (r.kind === 'receive' || r.kind === 'reclaim') cardRowFound(r);
-          if (!(r && r.locked && r.locked.length)) { dropSwap(r.id); releaseHeld(r.id, false); }
+          if (!(r && r.locked && r.locked.length)) return endBySpent();
           return;
         }
               // unspent, but not what this swap made: said by restoreSwap, the record kept
@@ -1644,37 +1648,49 @@
               return;
             }
             if (state === 'UNPAID' || state === 'FAILED') {
-              /* addOwnProofs, not addProofs: the whole sequence has to survive
-               * being run twice. addProofs is a blind concat, and dropMelt
-               * reports a refused write by returning false — so a store that
-               * would not take the drop left the hold in place with the proofs
-               * already back in the pile, and the next sweep added the same
-               * proofs again. The mint then refuses any send containing them:
-               * "each proof may appear only once". That is the duplicate the
-               * PAID branch above was fixed for, reached from the other side.
-               * `restored` because these are this wallet's own proofs coming
-               * home, not ecash from anywhere else. */
-              /* A card's pieces go back to the hold they came from, for the card (08a-flashcard.js, `cardOutsLeft` takes them
-               * there at once), and not into this phone's pile. */
-              if (entry.cardOut) cardOutReturn(entry.cardOut, entry.proofs || [], here, entry.cardHold || { card: entry.card || '', unit: unit }, 0);
-              else addOwnProofs(entry.proofs || [], here, mw, unit, true);
-              /* Charged only when the hold really went: a drop that was refused
-               * leaves it for the next sweep, which would charge it again. */
-              dropMelt(entry.quote);
-              /* The crossing's note stays unless the mint said FAILED. UNPAID two minutes on is
-               * a guess that the melt never arrived, and it can still arrive: the far mint's
-               * invoice is then paid, and the note holds the only copy of that quote and of the
-               * key (NUT-20) that claims it. Dropped here, those sats sat at the far mint with
-               * no key anywhere. `finishMove` lets the note go once the far mint says how its
-               * quote ended (claimed, or UNPAID past its expiry), and runs on every connect and
-               * return to the app. */
-              if (unit !== 'sat') { if (meltGone(entry.quote)) meltBackFee(here, unit, entry.splitFee); }
-              else if (meltGone(entry.quote)) { chargeUnsentFee(here, entry.splitFee); if (state === 'FAILED') dropMoveNoteFor(entry.bolt11); }
-              if (entry.swap) unitSwapLanded(entry.swap, 'melt', 'back');
-              settled.push({ quote: entry.quote, paid: false, unit: unit });
-              console.log('[foxy] held melt', entry.quote,
-                'did not go \u2014 returned', formatAmount(sumProofs(entry.proofs || []), unit));
-              return;
+              /* Given back only on the mint's word that every input is unspent, as PENDING is below: a mint that read UNPAID or
+               * FAILED while it held them spent had them back in the balance, and history said the payment did not go (neon MED-04).
+               * Anything else leaves the hold for the next sweep. */
+              var giveBack = function () {
+                /* addOwnProofs, not addProofs: the whole sequence has to survive
+                 * being run twice. addProofs is a blind concat, and dropMelt
+                 * reports a refused write by returning false — so a store that
+                 * would not take the drop left the hold in place with the proofs
+                 * already back in the pile, and the next sweep added the same
+                 * proofs again. The mint then refuses any send containing them:
+                 * "each proof may appear only once". That is the duplicate the
+                 * PAID branch above was fixed for, reached from the other side.
+                 * `restored` because these are this wallet's own proofs coming
+                 * home, not ecash from anywhere else. */
+                /* A card's pieces go back to the hold they came from, for the card (08a-flashcard.js, `cardOutsLeft` takes them
+                 * there at once), and not into this phone's pile. */
+                if (entry.cardOut) cardOutReturn(entry.cardOut, entry.proofs || [], here, entry.cardHold || { card: entry.card || '', unit: unit }, 0);
+                else addOwnProofs(entry.proofs || [], here, mw, unit, true);
+                /* Charged only when the hold really went: a drop that was refused
+                 * leaves it for the next sweep, which would charge it again. */
+                dropMelt(entry.quote);
+                /* The crossing's note stays unless the mint said FAILED. UNPAID two minutes on is
+                 * a guess that the melt never arrived, and it can still arrive: the far mint's
+                 * invoice is then paid, and the note holds the only copy of that quote and of the
+                 * key (NUT-20) that claims it. Dropped here, those sats sat at the far mint with
+                 * no key anywhere. `finishMove` lets the note go once the far mint says how its
+                 * quote ended (claimed, or UNPAID past its expiry), and runs on every connect and
+                 * return to the app. */
+                if (unit !== 'sat') { if (meltGone(entry.quote)) meltBackFee(here, unit, entry.splitFee); }
+                else if (meltGone(entry.quote)) { chargeUnsentFee(here, entry.splitFee); if (state === 'FAILED') dropMoveNoteFor(entry.bolt11); }
+                if (entry.swap) unitSwapLanded(entry.swap, 'melt', 'back');
+                settled.push({ quote: entry.quote, paid: false, unit: unit });
+                console.log('[foxy] held melt', entry.quote,
+                  'did not go \u2014 returned', formatAmount(sumProofs(entry.proofs || []), unit));
+              };
+              if (!(entry.proofs || []).length) { giveBack(); return; }
+              return statesOf(mw, entry.proofs).then(function (states) {
+                if (!allUnspent(states)) {
+                  console.warn('[foxy] held melt', entry.quote, 'reads', state, 'but its inputs read', states.join(','), '\u2014 left held');
+                  return;
+                }
+                giveBack();
+              });
             }
             /* PENDING with every input UNSPENT, two minutes on: the mint is not
              * spending them (see pay). Younger holds are left alone, in case the

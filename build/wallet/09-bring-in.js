@@ -28,6 +28,9 @@
     'foxy.schema': 1, 'foxy.price.last': 1, 'foxy.price.line': 1, 'foxy.intro.seen': 1, 'foxy.intro.day': 1,
     'foxy.mint.health': 1, 'foxy.seed.v1': 1, 'foxy.seed.v1.toPhone': 1, 'foxy.pin.v1': 1, 'foxy.pin.tries': 1,
     'foxy.pin.bio': 1,
+    /* keys made ahead for requests, from this seed: an older store's were another seed's, and a request made from one could
+     * never be paid to this wallet (the pool's first entry alone is checked, once a launch; neon HIGH-05). Made again here. */
+    'foxy.req.lockpool': 1,
   };
   var BRING_EMPTY = { '': 1, '[]': 1, '{}': 1, 'null': 1, '""': 1, '0': 1 };
   var BRING_MEMO = 'Brought in from another version of Foxy';
