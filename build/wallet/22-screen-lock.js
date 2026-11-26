@@ -126,9 +126,15 @@
      * A failure is kept for connect to refuse with, and the next connect asks
      * again: a phone that could not answer is not a wallet with no seed. With no
      * bridge there is nothing to ask. */
+    /* And, the seed known, a Seed Replace's written-off records looked at against the words in use, not waited for
+     * (98a-replace-write-off.js `writeOffReconcile`): a page killed while the phone's Replace alert was up comes back to
+     * its rows in the inbox. */
     seedReady: function () {
       if (!bridged()) return Promise.resolve(null);
-      return nativeReady().then(function () { return null; }, function (e) {
+      return nativeReady().then(function () {
+        Promise.resolve().then(writeOffReconcile).then(null, function () {});
+        return null;
+      }, function (e) {
         seedError = (e && e.message) || String(e);
         console.error('[foxy] the phone could not say whether it has a seed:', seedError);
         return null;

@@ -1081,13 +1081,18 @@
     replacingDone();
   }
 
-  function adoptCandidate(candidate, counters, reach) {
+  /* `writeOff`: the keys of the cashier's payments the person agreed to write off at a mint gone for good
+   * (98a-replace-write-off.js): a settling refusal of only those is passed, and they are written off. */
+  function adoptCandidate(candidate, counters, reach, writeOff) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
      * the adopted seed. A phone that cannot finish them adopts nothing. */
     return nativeReady().then(function () {
-      return refuseWhileSettling(candidate);
-    }).then(function () {
+      return refuseWhileSettling(candidate).then(adoptNow, function (refused) {
+        return adoptPastSettling(refused, writeOff, adoptNow);
+      });
+    });
+    function adoptNow() {
       settleReplacing();
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
@@ -1148,7 +1153,7 @@
         }
         return mayBeSaved(why);
       });
-    });
+    }
   }
 
   /* Any outcome of seedAdopt but adopted, "same" and a refusal known to come before the write: the phone may hold the
@@ -1157,6 +1162,8 @@
    * replaced, but", not the keychain's "could not say"): told as saved, the flag goes once marked, and adopting the same
    * words again finishes it ("same"). Otherwise the flag stays, and the person is told the words may have been saved.
    * Either sentence asks for the same words again, which loses nothing either way. */
+  // (marked, for a write-off that must stay written off when the words may be the phone's: 98a-replace-write-off.js)
+  function maybeSaved(e) { /** @type {any} */ (e).foxyMaybeSaved = true; return e; }
   function mayBeSaved(why) {
     var known = why.indexOf(SEED_REPLACED_BUT) === 0 && why.indexOf(SEED_REPLACED_UNCHECKED) !== 0;
     var marked = true;
@@ -1169,10 +1176,10 @@
     if (known) {
       console.error('[foxy] the phone saved the restored words but did not finish:', why);
       try { cidRestored(); } catch (x) {}
-      throw new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+      throw maybeSaved(new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
     }
     console.error('[foxy] whether the phone saved the restored words is not known:', why);
-    throw new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+    throw maybeSaved(new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
   }
 
   /* Candidates this page has seen adopted, or found to be this wallet's seed
@@ -1199,7 +1206,7 @@
    * and waits like new words. */
   var SETTLING = 'A payment or swap is still settling. Wait for it to finish before replacing the seed.';
 
-  function settling() {
+  function settlingHolds() {
     var melting = load(K.melting, []);
     /* A locked send's record does not count as settling.
      *
@@ -1243,13 +1250,36 @@
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
      * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
-    var inboxes = tillInboxWaiting() > 0 || cidInboxWaiting() > 0;
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || inboxes;
+    /* The cashier's rows apart (`settlingHolds`), and a take of one whose answer never came (a receive swap with the till's
+     * `till`, `tillTakeSwap`): only they can be written off at a mint gone for good (98a-replace-write-off.js). Every try to
+     * take a kept row while its mint was silent left such a record, and with it counted among the rest nothing was ever
+     * offered on a phone that had a route meanwhile. */
+    var takes = swaps.filter(tillTakeSwap);
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > takes.length || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    /* Not a take of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`), as not its row: these
+     * words cannot finish it, and only those words back on this phone can (review 2 of b32/replace-override, P1). */
+    var tillSwaps = takes.filter(writeOffTakeHolds).length;
+    return { other: other, till: tillInboxWaiting(), tillSwaps: tillSwaps };
   }
 
+  function settling() {
+    var h = settlingHolds();
+    return h.other || h.till > 0 || h.tillSwaps > 0;
+  }
+
+  /* And while one of this phone's cashier codes can still be paid by (08d-till.js `tillCodesListening`): a payment by it
+   * is locked to the words in use, and after a Replace it would come to words that cannot take it (review 2 of
+   * b32/replace-override, P1). Refused as that, never as settling: nothing can be written off past it. Whose words each
+   * kept payment is locked to is asked of the phone first (`tillWordsLookHeld`). */
   function refuseWhileSettling(candidate) {
-    if (!settling()) return Promise.resolve();
-    var refused = new Error(SETTLING);
+    return tillWordsLookHeld().then(null, function () {}).then(function () { return refuseNowWhileSettling(candidate); });
+  }
+
+  function refuseNowWhileSettling(candidate) {
+    var codes = tillCodesListening();
+    if (!codes && !settling()) return Promise.resolve();
+    var refused = /** @type {any} */ (new Error(codes ? replaceCodesWhy(codes) : SETTLING));
+    if (codes) refused.foxyTillCodes = true; else refused.foxySettling = true;
     var id = candidateKeysets[candidate];
     if (!id) return Promise.reject(refused);
     return Promise.all([

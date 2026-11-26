@@ -860,6 +860,19 @@ function representative(logic) {
   add('importSeed, an error', at('importSeed', { rsErr: 'The phone did not answer.' }));
   add('rsConfirm, a pick', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 }, rsPickErr: 'Could not reach it.' }));
   add('rsConfirm, units, working', at('rsConfirm', { rsPick: { host: 'stablenut.example.com', sats: 0, units: { usd: { amount: 123 } } }, rsBusy2: true }));
+  // held only by cashier's payments at mints gone for good: the write-off offer (98a-replace-write-off.js)
+  add('rsConfirm, write off one mint', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 },
+    rsWriteOff: { keys: ['k1'], mints: [{ mint: 'https://gone.example.com', host: 'gone.example.com', unit: 'sat', amount: 21000, count: 1, since: 1 }] } }));
+  add('rsConfirm, write off two mints', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 },
+    rsWriteOff: { keys: ['k1', 'k2'], mints: [{ mint: 'https://gone.example.com', host: 'gone.example.com', unit: 'sat', amount: 21000, count: 1, since: 1 },
+      { mint: 'https://lost.example.com', host: 'lost.example.com', unit: 'usd', amount: 1250, count: 1, since: 1 }] } }));
+  // a payment the mint's keys could not check: named by count, in no amount
+  add('rsConfirm, write off with one not checked', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 },
+    rsWriteOff: { keys: ['k1', 'k2', 'k3'], mints: [{ mint: 'https://gone.example.com', host: 'gone.example.com', unit: 'sat', amount: 21000, count: 1, unchecked: 2, since: 1 }] } }));
+  // no offer, and why: the written-off store full; and payments that wait for the words their code was made with (review 2, N4 and P1)
+  add('rsConfirm, written-off store full, two wait for other words', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 },
+    rsPickErr: 'A payment or swap is still settling. Wait for it to finish before replacing the seed.', rsWriteOffFull: true, rsOtherWords: 2 }));
+  add('rsConfirm, one waits for other words', at('rsConfirm', { rsPick: { host: 'mint.minibits.cash', sats: 5000 }, rsOtherWords: 1 }));
   // backup: the words and their quiz are the phone's screens
   add('bkStart', at('bkStart', {}));
   // split a bill
