@@ -243,10 +243,13 @@ const logged = [];
     const top = await W.cardPrepare(longSeen, 2500);
     ok(top.pieces <= B.load && W.cardTapEstimate('load', top.pieces) <= 5000 && top.pieces > 0,
        '4  a top-up after it keeps the five seconds: ' + top.pieces + ' pieces', W.cardTapEstimate('load', top.pieces) + ' ms by the budget');
-    // and a card timed at the floor, 170 ms a piece: more pieces a tap, and still the five seconds by its own time
+    // and a card timed at the floor (115 ms a piece on a card of 3.1 since PERF-CARD-14, 170 ms before it): more pieces a tap, and still
+    // the five seconds by its own time
     H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(Object.assign(times, { [long.key]: [1] })));
     const floorEach = W.cardPieceMs(longSeen), floorCap = W.cardLoadCap(longSeen);
-    ok(floorEach === 170 && floorCap > B.load && 1000 + floorCap * floorEach <= 5000,
+    const v = String((longSeen.info && longSeen.info.version) || '').split('.').map(Number);
+    const floorWant = (v[0] > 3 || (v[0] === 3 && v[1] >= 1)) ? 115 : 170;
+    ok(floorEach === floorWant && floorCap > B.load && 1000 + floorCap * floorEach <= 5000,
        '4  and timed at the floor: ' + floorCap + ' pieces a tap at ' + floorEach + ' ms', (1000 + floorCap * floorEach) + ' ms by its own time');
     delete times[long.key];
     H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(times));
