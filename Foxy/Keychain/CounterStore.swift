@@ -965,10 +965,10 @@ final class CounterStore {
         }
     }
 
-    /// `foxy-p2pk-window.json`: when the current hour of reservations began, and how many indices it reserved (`P2PK.reserveWindow`).
+    /// `foxy-lock-key-hour.json`: when the current hour of reservations began, and how many indices it reserved (`P2PK.reserveWindow`).
     /// Kept on disk so that a page loaded again, or Foxy opened again, does not start a fresh hour. Not money: one that cannot be read
     /// starts a fresh hour.
-    private var reserveWindowURL: URL { directory.appendingPathComponent("foxy-p2pk-window.json") }
+    private var reserveWindowURL: URL { directory.appendingPathComponent("foxy-lock-key-hour.json") }
     private func loadReserveWindow() -> P2PK.ReserveWindow? {
         guard let data = try? Data(contentsOf: reserveWindowURL) else { return nil }
         return try? JSONDecoder().decode(P2PK.ReserveWindow.self, from: data)

@@ -855,7 +855,7 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         var dollars = CardOwner.Seen()
         dollars.unit = 0x01
@@ -1078,7 +1078,7 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         let lift = kept[1]
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: seen), "a card before 1.23: the day's and the one payment's")
@@ -1123,7 +1123,7 @@ final class NUT13Tests: XCTestCase {
         var lifted = CardOwner.Seen()
         lifted.limits = [.day: 0, .tap: 0, .noPin: 50]
         lifted.rate = 95_000
-        lifted.budget = 7
+        lifted.budget = 7; lifted.proved = true  // its settings as a card that proved its key said them (R3)
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200)), kept, seen: lifted), 1)
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(96_000)), kept, seen: lifted,
                                           pegs: [CardOwner.Peg(card: key).with(rate: 95_000)]), 1, "with a rate within 10% of the one agreed")
@@ -1174,7 +1174,7 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 0, .tap: 200, .noPin: 50]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         let some = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), some, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "the limit chosen")
@@ -1215,7 +1215,7 @@ final class NUT13Tests: XCTestCase {
         seen.unit = 0x01
         seen.limits = [.day: 2_000, .tap: 1_000, .noPin: 500]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         let yes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["noPin"], "numbers": ["noPin": 1_000], "unit": "usd",
                                                     "card": NUT13.hex(key)], at: 0))
