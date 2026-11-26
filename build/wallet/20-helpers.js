@@ -1564,16 +1564,19 @@
       /* The ones taken on trust go first. They are the only rows somebody
        * else can still spend, so they do not wait behind ecash that is locked
        * to this phone and safe where it is. */
+      /* And a row whose claim was cut off CLAIM_TRIES_MOST times goes after every other, so it holds up none of them (review R1). */
+      var cutOff = function (r) { return r && r.tries && Number(r.tries.open) >= CLAIM_TRIES_MOST ? 1 : 0; };
       ids.sort(function (a, b) {
-        return (all[b] && all[b].trusted ? 1 : 0) - (all[a] && all[a].trusted ? 1 : 0) || cardKeptOrder(all[a], all[b]);
+        return cutOff(all[a]) - cutOff(all[b])
+          || (all[b] && all[b].trusted ? 1 : 0) - (all[a] && all[a].trusted ? 1 : 0) || cardKeptOrder(all[a], all[b]);
       });
       var walk = ids.reduce(function (chain, id) {
         return chain.then(function () {
           if (walkOvertaken()) return null;
           var one = all[id];
           if (!one || typeof one.token !== 'string') { dropUnclaimed(id); return null; }
-          // set aside: claimed by no walk (`claimTryBegin`, neon CRIT-02)
-          if (one.aside) return null;
+          // set aside: asked again only once a day (`claimAsideDue`, neon CRIT-02, review R1)
+          if (!claimAsideDue(one)) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
@@ -1631,7 +1634,8 @@
           // a card's payment kept with no route: its record is told it is being posted, or the row goes if it is over
           // (posted anyway, the mint would call it spent and the walk would find that this phone's own: this spares the asking)
           if (one.cardKept && cardKeptPost(id) === 'drop') { dropUnclaimed(id); return null; }
-          arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
+          // (one set aside is shown as that, not as arriving, while it is asked again)
+          if (!one.aside) arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
           // counted before it is begun, so a claim that never comes back still counts (`claimTryBegin`)
           if (!claimTryBegin(id)) { arrivingLetGo(id); return null; }
           walkCalling = true;
@@ -1660,6 +1664,7 @@
                 var cost = Math.max(0, amountOfRecord(one) - got);
                 try { amendTx('req-' + id, amountFields(ru, Math.max(got, one.whole - cost))); } catch (x) {}
               }
+              if (one.aside) unclaimedAsideBack(one);
               dropUnclaimed(id);
               dropLockKey(id);
               /* Sats owed to be swapped into dollars are in the pile now. Only
@@ -2515,7 +2520,8 @@
             && loadSwaps().some(function (r) { return r && r.into === into; }));
           if (unverified) unclaimedNotVerified(p.id, null, e);
           // nothing taken and nothing kept: the request and its twin are open again, as they were (neon HIGH-03)
-          if (!spent && !unsure) { dropUnclaimed(p.id); reopenTaken(p.id, wasTaken, twinClosed); }
+          // (and counted, where the mint or this wallet said no for good: `reopenTaken`, review R2)
+          if (!spent && !unsure) { dropUnclaimed(p.id); reopenTaken(p.id, wasTaken, twinClosed, mintRefusedIt(e) || !!(e && e.foxyNotEcash)); }
           /* And its record: gone is for `convertGone` to read, nothing taken
            * leaves nothing to swap, and unsure stays owed for the claim that
            * finds out. */

@@ -13,8 +13,9 @@
  *   3  a relaunch with a forged 2^33 row already on foxy.req.unclaimed (written by a build before this fix): connect and the
  *      walk finish each time, the page reaches home; after three refusals (by the third launch) the row is set aside, kept on the list, out of
  *      the balance, its entry not landed, and not asked about again
- *   4  a row whose claim was begun three times and never finished (a page that froze inside it): set aside at the next walk
- *      without being claimed again
+ *   4  a row whose claim was begun three times and never finished (a page killed inside it): NOT set aside for that (a
+ *      cut-off claim is no answer, review R1); it is asked again at the next walk, and only its refusal counts
+ *      (tests/crit-aside-retry.js holds the real payment's side of this)
  *
  * Each scenario runs in a child process with a time limit: the bug was a page that froze, which no timer in the same
  * process can stop. FOXY_WALLET_JS runs it against another joined wallet (on b30/final's, 3 hangs and 1 and 2 fail). */
@@ -141,13 +142,14 @@ const cashuA = (proofs) => 'cashuA' + Buffer.from(JSON.stringify({ token: [{ min
     ok(!!row, (scenario === 'froze' ? '4' : '3') + '  launch ' + k + ': the row is kept on the list, not deleted');
     ok(!P.seen.slice(n0).some((p) => /checkstate|swap/.test(p)), (scenario === 'froze' ? '4' : '3') + '  launch ' + k + ': no checkstate and no swap asked for it', JSON.stringify(P.seen.slice(n0)));
     const aside = !!(row && row.aside);
-    const due = scenario === 'froze' ? 1 : 3;
+    const due = scenario === 'froze' ? Infinity : 3;
     // (a launch walks once at connect and may walk again: three refusals are reached by the third launch, never at the first)
     if (k === 1 || k >= due) ok(aside === (k >= due), (scenario === 'froze' ? '4' : '3') + '  launch ' + k + ': ' + (k >= due ? 'set aside' : 'not set aside yet'), JSON.stringify(row && { tries: row.tries, aside: row.aside }));
     if (k >= due) {
       ok(Number(await P.W.balanceSats()) === 0, (scenario === 'froze' ? '4' : '3') + '  launch ' + k + ': not counted in the balance', String(await P.W.balanceSats()));
       ok(!!row.stranded, (scenario === 'froze' ? '4' : '3') + '  launch ' + k + ': no longer holds the seed (stranded)');
     }
+    if (scenario === 'froze') ok(!!row && row.tries && row.tries.open === 0 && row.tries.bad >= 1, '4  launch 1: asked again; its cut-offs no longer count, its refusal does', JSON.stringify(row && row.tries));
     if (k === 4) ok(JSON.stringify(row.tries) === JSON.stringify(json(store && { getItem: (x) => store[x] }, 'foxy.req.unclaimed', {})[id].tries),
       '3  launch 4: set aside, it is not asked about again');
     store = P.dump();

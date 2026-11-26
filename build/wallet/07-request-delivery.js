@@ -92,12 +92,21 @@
 
   /* Undone, for a payment to `id` that was refused after all with nothing taken and nothing kept: the mark this payment put
    * on the request's lock row (`markLockTaken`, where `wasTaken` says there was none before it) and, where `closed`, its
-   * twin's closing (`closeTwin`). Left, the next real payment to either was answered "already paid" (neon HIGH-03). */
-  function reopenTaken(id, wasTaken, closed) {
+   * twin's closing (`closeTwin`). Left, the next real payment to either was answered "already paid" (neon HIGH-03).
+   * `refused`: the mint (or this wallet) said no for good. Counted on the request: from REQUEST_REFUSED_MOST on, it takes
+   * only pieces whose mint's signature is proved here (`readPayment`), so one QR cannot burn counters for ever (review R2). */
+  var REQUEST_REFUSED_MOST = 3;
+  function reopenTaken(id, wasTaken, closed, refused) {
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
     var t = open && typeof open.twin === 'string' ? open.twin : '';
+    if (open && refused) {
+      open.refused = (Number(open.refused) || 0) + 1;
+      saveOpenRequests();
+      if (open.refused === REQUEST_REFUSED_MOST) console.warn('[foxy] a request was answered ' + open.refused
+        + ' times with ecash its mint refused; it now takes only ecash whose signatures can be checked here');
+    }
     if (closed && t && Object.prototype.hasOwnProperty.call(openRequests, t) && openRequests[t].twinPaid === id) {
       delete openRequests[t].twinPaid;
       saveOpenRequests();
@@ -654,18 +663,27 @@
     return Promise.resolve(null);
   }
 
-  /* A waiting row that can hold up every connect: its claim began and never came to an answer CLAIM_TRIES_MOST times
-   * (the page froze or was closed inside it), or this wallet refused it as no mint's ecash that many times. One forged
-   * row froze `connect` at every launch (neon audit CRIT-02). Such a row is set aside (`unclaimedAside`): never claimed by
-   * a walk again, out of the balance and of the seed's hold, its entry said as not landed, and kept where it is, marked,
-   * for the keeper to see, since a row whose claim hung may be real money. `claimTryBegin` before each claim, written
-   * first, so a freeze still counts; `claimTryEnd` after it, either way. */
+  /* A waiting row this wallet refused as no mint's ecash CLAIM_TRIES_MOST times (`foxyNotEcash`, or signatures that do not
+   * match the mint's keys): set aside (`unclaimedAside`). Only an answer counts. A claim begun and cut off (the page killed
+   * or reloaded while the mint was slow) is no answer, and set a real payment aside for good (review R1); since the amount
+   * check (`amountsIssued`) and the dividing splits, no row can freeze a claim either. Such a row is only asked after the
+   * others (`claimUnclaimed`), so it holds up nothing. `claimTryBegin` before each claim, written first; `claimTryEnd`
+   * after it, either way. */
   var CLAIM_TRIES_MOST = 3;
+  // a row set aside is asked again this long after its last asking: it may be money after all
+  var CLAIM_ASIDE_AGAIN_MS = 24 * 60 * 60 * 1000;
+  function claimAsideDue(row) {
+    var a = row && row.aside;
+    if (!a) return true;
+    var last = Number(a.tried) || Number(a.at) || 0;
+    var now = Date.now();
+    return !(last > 0 && last <= now && now - last < CLAIM_ASIDE_AGAIN_MS);
+  }
   function claimTryBegin(id) {
     var all = unclaimed(), row = all[id];
-    if (!row || row.aside) return false;
+    if (!row || !claimAsideDue(row)) return false;
+    if (row.aside) row.aside.tried = Date.now();
     var t = row.tries && typeof row.tries === 'object' ? row.tries : {};
-    if ((Number(t.open) || 0) >= CLAIM_TRIES_MOST) { unclaimedAside(id, 'its claim was begun ' + t.open + ' times and never finished'); return false; }
     row.tries = { open: (Number(t.open) || 0) + 1, bad: Number(t.bad) || 0 };
     save(UNCLAIMED, all);
     return true;
@@ -673,20 +691,42 @@
   function claimTryEnd(id, e) {
     var all = unclaimed(), row = all[id];
     if (!row) return;
-    var bad = (Number(row.tries && row.tries.bad) || 0) + (e && e.foxyNotEcash ? 1 : 0);
+    var no = !!e && (e.foxyNotEcash || badSignatures(e));
+    var bad = (Number(row.tries && row.tries.bad) || 0) + (no ? 1 : 0);
     row.tries = { open: 0, bad: bad };
     save(UNCLAIMED, all);
     if (bad >= CLAIM_TRIES_MOST) unclaimedAside(id, 'refused ' + bad + ' times as ecash no mint issues (' + String((e && e.message) || e).slice(0, 80) + ')');
   }
+  /* Out of the balance and of the seed's hold, and kept: its row and lock key stay, it is asked again each
+   * CLAIM_ASIDE_AGAIN_MS (`claimAsideDue`), and its pieces are shown with the money set aside (`setAsideKeep`, said by
+   * `_onSetAside`, as `unclaimedNotVerified` does). Its entry is said as not landed, never failed. */
   function unclaimedAside(id, why) {
     var all = unclaimed(), row = all[id];
     if (!row || row.aside) return;
     row.aside = { at: Date.now(), why: String(why || '').slice(0, 200) };
     row.stranded = true;
     if (!save(UNCLAIMED, all)) console.warn('[foxy] a waiting payment could not be marked as set aside; it is asked again');
-    try { amendTx('req-' + id, { state: 'failed', settled: false, setAside: true }); } catch (x) {}
-    console.warn('[foxy] a waiting payment is set aside, not claimed again and not counted: ' + row.aside.why
-      + '; it is kept on the list (foxy.req.unclaimed, ' + id + ')');
+    try { amendTx('req-' + id, { settled: false, setAside: true }); } catch (x) {}
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(row.token); } catch (x) { info = null; }
+    var mint = (info && info.mint) || unclaimedMint(row), u = (info && unitOf(info.unit)) || recordUnit(row);
+    var got = info && Array.isArray(info.proofs) ? setAsideKeep(mint, u, info.proofs) : { added: 0, left: 0 };
+    console.warn('[foxy] a waiting payment is set aside, out of the balance, and asked again in a day: ' + row.aside.why
+      + (got.added > 0 ? '' : '; none of it can be read as money to show') + ' (foxy.req.unclaimed, ' + id + ')');
+    if (got.added > 0 && typeof FoxyWallet._onSetAside === 'function') {
+      try { FoxyWallet._onSetAside([{ host: hostOf(mint), mint: canonicalMint(String(mint || '')), unit: u, amount: got.added, left: got.left }]); } catch (x) {}
+    }
+  }
+  /* Claimed after all: its pieces are no longer shown as set aside. */
+  function unclaimedAsideBack(row) {
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(row.token); } catch (x) { info = null; }
+    if (!info || !Array.isArray(info.proofs)) return;
+    var gone = {};
+    info.proofs.forEach(function (p) { if (p && p.secret) gone[p.secret] = 1; });
+    var n = 0, rows = setAsideRows();
+    rows.forEach(function (r) { var k = r.proofs.length; r.proofs = r.proofs.filter(function (p) { return !(p && gone[p.secret]); }); n += k - r.proofs.length; });
+    if (n) save(K.unprovedAside, rows.filter(function (r) { return r.proofs.length; }));
   }
 
   /* Whether a payment is still waiting on this wallet. `unclaimedSats` counts a
@@ -3243,6 +3283,18 @@
      * for, shown paid all the same (red team 2026-11-22, TAP-H7). */
     if (proofs.some(function (pr) { return pr.p2pk_e != null; })) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
     proofs = proofs.map(plainProof);
+    /* And each signature a point on the curve, as every signature a mint makes is: a made-up one is refused here, with no
+     * counter reserved for its swap (review R2). */
+    var CT = window.CashuTS;
+    if (CT && typeof CT.pointFromHex === 'function' && proofs.some(function (pr) { try { CT.pointFromHex(pr.C); return false; } catch (x) { return true; } })) {
+      throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
+    }
+    /* Refused by its mint REQUEST_REFUSED_MOST times already (`reopenTaken`): only pieces whose mint's signature is proved
+     * here (NUT-12). Below that, a wallet that sends no proof is taken as ever (review R2). */
+    if ((Number(open.refused) || 0) >= REQUEST_REFUSED_MOST && !mintSigned(kw, proofs)) {
+      console.log('[foxy] a request refused ' + open.refused + ' times was paid with ecash whose signatures cannot be checked here; not taken');
+      throw paymentRefused(422, 'This request now takes only ecash whose signatures can be checked. Ask for a new request.');
+    }
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross
      * sum, so at a mint that charges per piece a payment could add up to the

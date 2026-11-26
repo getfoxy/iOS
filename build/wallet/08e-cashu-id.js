@@ -1907,20 +1907,14 @@
 
   /* What was kept for later, taken now that there is a route: not a row whose
    * mint is in its backoff, which would only be kept again. */
-  /* A row read CID_TRIES_MOST times without coming to an answer (the page froze or was closed inside it) is set aside:
-   * not read again by a drain, kept until its own drop date as any kept row is (neon audit CRIT-01). Counted before each
-   * reading, so a freeze still counts; an answer clears it. */
+  /* A row read CID_TRIES_MOST times without coming to an answer (the page killed or reloaded inside it, the mint slow) is
+   * read after every other row, so it holds up none of them; it is never set aside for that, since a cut-off reading is no
+   * answer and a real payment was let go so at its payer's locktime (review R1). A delivery refused for good goes by its
+   * refusal (`cidArriveOne`). Counted before each reading; an answer clears it. */
   var CID_TRIES_MOST = 3;
   function cidInboxTry(key, open) {
     var rows = cidRowsOf(K.cidInbox), row = rows.filter(function (x) { return x.key === key; })[0];
     if (!row) return false;
-    if (open && row.aside) return false;
-    if (open && (Number(row.tries) || 0) >= CID_TRIES_MOST) {
-      row.aside = Date.now();
-      save(K.cidInbox, rows);
-      console.warn('[foxy] ecash id: a kept delivery was read ' + row.tries + ' times and never came to an answer; set aside, kept until its date');
-      return false;
-    }
     row.tries = open ? (Number(row.tries) || 0) + 1 : 0;
     save(K.cidInbox, rows);
     return true;
@@ -1929,11 +1923,13 @@
     var rows = cidInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
     var took = 0;
-    return rows.reduce(function (chain, r) {
+    var cutOff = function (r) { return (Number(r.tries) || 0) >= CID_TRIES_MOST ? 1 : 0; };
+    return rows.slice().sort(function (a, b) { return cutOff(a) - cutOff(b); }).reduce(function (chain, r) {
       return chain.then(function () {
         if (r.mint && cidBackedOff(r.mint)) return null;
         if (!cidInboxTry(r.key, true)) return null;
-        return cidArrived(r.body).then(function (got) { cidInboxTry(r.key, false); if (got === 'taken') took += 1; });
+        return cidArrived(r.body).then(function (got) { cidInboxTry(r.key, false); if (got === 'taken') took += 1; },
+          function () { cidInboxTry(r.key, false); });
       });
     }, Promise.resolve()).then(function () { return took; });
   }
