@@ -151,8 +151,11 @@ enum OnionPost {
                 break
             }
         }
+        // (a clock that goes with the exchange: an uncancelled one held it, and its connection, to the end of the timeout)
+        let clock = DispatchWorkItem { [weak exchange] in exchange?.finish(.failure(.timedOut)) }
+        exchange.clock = clock
         conn.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + timeout) { exchange.finish(.failure(.timedOut)) }
+        queue.asyncAfter(deadline: .now() + timeout, execute: clock)
         return { queue.async { exchange.drop() } }
     }
 
@@ -160,6 +163,8 @@ enum OnionPost {
     private final class Exchange {
         let conn: NWConnection
         private var done: ((Result<(status: Int, body: String), Failure>) -> Void)?
+        /// The attempt's clock, cancelled once it ends.
+        var clock: DispatchWorkItem?
 
         init(conn: NWConnection, done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) {
             self.conn = conn
@@ -169,6 +174,8 @@ enum OnionPost {
         func finish(_ result: Result<(status: Int, body: String), Failure>) {
             guard let done else { return }
             self.done = nil
+            clock?.cancel()
+            clock = nil
             conn.cancel()
             DispatchQueue.main.async { done(result) }
         }
@@ -177,6 +184,8 @@ enum OnionPost {
         func drop() {
             guard done != nil else { return }
             done = nil
+            clock?.cancel()
+            clock = nil
             conn.cancel()
         }
 
@@ -276,32 +285,43 @@ enum OnionPost {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
                 var buffer = buffer
                 if let data { buffer.append(data) }
-                if buffer.count > OnionPost.largestAnswer { self.finish(.failure(.broken)); return }
-                /* An error is a broken answer, unless what had come by then is whole by its own Content-Length: it was
-                 * read as the whole answer, and a connection cut half way through a body was taken for what the other
-                 * side said (red team TAP-M9). */
-                if let error {
-                    if let answer = HTTPAnswer.parse(buffer, lengthNeeded: true) { self.finish(.success(answer)); return }
+                switch OnionPost.readStep(buffer, closed: complete, failed: error != nil) {
+                case .more:
+                    self.collect(buffer)
+                case .done(let status, let body):
+                    self.finish(.success((status, body)))
+                case .broken:
                     #if DEBUG
-                    print("[foxy] onion http: the answer broke off after \(buffer.count) bytes, \(error)")
+                    print("[foxy] onion http: the answer broke off after \(buffer.count) bytes" + (error.map { ", \($0)" } ?? ", closed"))
                     #endif
                     self.finish(.failure(.broken))
-                    return
                 }
-                if complete {
-                    guard let answer = HTTPAnswer.parse(buffer) else {
-                        #if DEBUG
-                        print("[foxy] onion http: the answer was \(buffer.count) bytes, closed")
-                        #endif
-                        self.finish(.failure(.broken))
-                        return
-                    }
-                    self.finish(.success(answer))
-                    return
-                }
-                self.collect(buffer)
             }
         }
+    }
+
+    /// What an answer read so far comes to.
+    enum Step: Equatable {
+        /// Not whole yet: read on.
+        case more
+        case done(status: Int, body: String)
+        case broken
+    }
+
+    /// One read's verdict on the answer so far (`buffer`), `closed` where the other side ended it, `failed` where the
+    /// read broke off.
+    ///
+    /// Whole by its own Content-Length is the answer, at once, whether or not the other side has closed: it waited for
+    /// the close, and a phone or Tor slow to send its end held a payment already answered to the attempt's clock
+    /// (neon audit REL-CONN-55). An error is a broken answer, unless what came is whole by that length: a connection
+    /// cut half way through a body was taken for what the other side said (red team TAP-M9). A clean close reads what
+    /// came, to its length where it declares one.
+    static func readStep(_ buffer: Data, closed: Bool, failed: Bool) -> Step {
+        if buffer.count > largestAnswer { return .broken }
+        if let a = HTTPAnswer.parse(buffer, lengthNeeded: true) { return .done(status: a.status, body: a.body) }
+        if failed { return .broken }
+        if closed { return HTTPAnswer.parse(buffer).map { .done(status: $0.status, body: $0.body) } ?? .broken }
+        return .more
     }
 }
 

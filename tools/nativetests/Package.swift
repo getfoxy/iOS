@@ -237,6 +237,7 @@ let package = Package(
                 "LowsaOnionTests.swift",
                 "LowsaTapTests.swift",
                 "LowsaSourceTests.swift",
+                "B4ConnOnionTests.swift",
             ]
         ),
     ]
