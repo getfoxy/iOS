@@ -3349,8 +3349,15 @@ class Component extends DCLogic {
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false,
     }));
+  }
+
+  /* THIS MONEY IS LOST. REPLACE ANYWAY: the cashier's payments the screen named, at mints gone for good, written off as the
+   * words are replaced (98a-replace-write-off.js). Only those: the wallet makes the plan again and refuses any other. */
+  adoptRestoreWriteOff() {
+    if (!this.state.rsWriteOff || this.state.rsBusy2) return;
+    this.setState({ rsWriteOffYes: true }, () => this.adoptRestoreMint());
   }
 
   /* Confirmed. The entered phrase becomes this device's seed and EVERY mint
@@ -3388,6 +3395,8 @@ class Component extends DCLogic {
 
     this.setState({ rsBusy2: true, rsPickErr: '' });
     const total = keep.reduce((n, r) => n + r.sats, 0);
+    // the person's yes to writing off what the screen named, and nothing else
+    const writeOff = this.state.rsWriteOffYes && this.state.rsWriteOff ? this.state.rsWriteOff.keys : null;
 
     /* Adopt, wait, and only then connect.
      *
@@ -3397,7 +3406,7 @@ class Component extends DCLogic {
      * the app went on to the mint as if the words had been written. */
     Promise.resolve().then(() =>
       // the seed goes in once, with the first write
-      W.adoptScan(keep, candidate ? { overwrite: true, candidate: candidate } : { overwrite: true })
+      W.adoptScan(keep, candidate ? Object.assign({ overwrite: true, candidate: candidate }, writeOff ? { writeOff: writeOff } : {}) : { overwrite: true })
     ).then(() => {
       console.log('[foxy] adopted', keep.length, 'mints,', total, 'sats');
       /* The words are this phone's from here: a mint answering from now on is written as it lands (above), and one that
@@ -3414,7 +3423,7 @@ class Component extends DCLogic {
     }).then(w => {
       // rsAdopted keeps the scan writing as later mints answer; the rows are
       // left alone so a scan in flight still has somewhere to land
-      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true });
+      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true, rsWriteOff: null, rsWriteOffYes: false });
       // the adopted words are the phone's seed now; their candidate goes once no scan needs it
       if (candidate) {
         this.setState({ rsCandidate: null });
@@ -3432,7 +3441,16 @@ class Component extends DCLogic {
         : 'Restored on ' + row.host)
         + (inUnits.length ? ', and ' + inUnits.map(u => this.unitMoney(u.amount, u.unit)).join(' + ') + ' in other units' : ''));
     }).catch(e => {
-      this.setState({ rsBusy2: false, rsPickErr: W.reason(e) });
+      /* Held by money still settling: where all of it is a cashier's payment at a mint gone for good, the screen offers to
+       * write it off (98a-replace-write-off.js), asked while WORKING still shows. */
+      if (!(e && e.foxySettling) || !W.replaceWriteOffPlan) {
+        this.setState({ rsBusy2: false, rsPickErr: W.reason(e), rsWriteOff: null, rsWriteOffYes: false });
+        return;
+      }
+      Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
+        if (this.state.screen !== 'rsConfirm') return;
+        this.setState({ rsBusy2: false, rsPickErr: plan ? '' : W.reason(e), rsWriteOff: plan || null, rsWriteOffYes: false });
+      });
     });
   }
 
@@ -21452,6 +21470,8 @@ class Component extends DCLogic {
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
+          // a cashier's payment at a mint gone for good, written off at a Seed Replace (98a-replace-write-off.js)
+          : t.writtenOff ? 'Written off \u00b7 mint gone'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'
@@ -21915,7 +21935,7 @@ class Component extends DCLogic {
        * then says what that means. "Pending" on its own is what a broadcast
        * says, and a broadcast cannot be taken away from anybody. */
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
-      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -46961,7 +46981,24 @@ class Component extends DCLogic {
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
-      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '' }),
+      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false }),
+      /* Held only by a cashier's payment at a mint gone for good (06-wallet-boot-and-restore.js `adoptRestoreMint`): each
+       * mint and its money, dollars first, and the one button that writes it off. */
+      rsWriteOff: !!s.rsWriteOff,
+      rsNoWriteOff: !s.rsWriteOff,
+      rsWriteOffLead: (s.rsWriteOff && s.rsWriteOff.mints.length > 1)
+        ? 'Some money is waiting for you at mints that haven\u2019t answered in over two weeks:'
+        : 'Some money is waiting for you at a mint that hasn\u2019t answered in over two weeks:',
+      rsWriteOffLines: ((s.rsWriteOff && s.rsWriteOff.mints) || []).map((m) => {
+        if (m.unit !== 'sat') return { text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host };
+        const v = this.money(m.amount);
+        return { text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host };
+      }),
+      rsWriteOffTail: 'It can\u2019t come with you to the new words. If you replace them now, this money is lost. Foxy keeps a copy, '
+        + 'and your current words can still open it if ' + ((s.rsWriteOff && s.rsWriteOff.mints.length > 1) ? 'those mints ever come' : 'the mint ever comes')
+        + ' back, so write them down first.',
+      rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
+      rsWriteOffGo: () => this.adoptRestoreWriteOff(),
       rsShowSeedFirst: () => this.showSeed(),
       rsCanRetry: !s.rsBusy && (s.rsRows || []).some(r => r.state === 'failed' || r.partial),
       rsNote: s.rsErr || s.rsKept || '',

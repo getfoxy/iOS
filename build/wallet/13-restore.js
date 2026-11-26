@@ -545,7 +545,7 @@
         });
       });
       if (o.candidate) {
-        return adoptCandidate(String(o.candidate), counted, proven).then(function (replaced) {
+        return adoptCandidate(String(o.candidate), counted, proven, o.writeOff).then(function (replaced) {
           newSeed = replaced;
           return adopt();
         });

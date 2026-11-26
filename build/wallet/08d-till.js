@@ -743,6 +743,11 @@
   /* Kept rows still to be taken: of a cashier code of this phone's whose window is open (`tillArriveOne` takes nothing
    * after it). Locked to this seed's keys, so a seed replacement waits for them (`settling`). */
   function tillInboxWaiting() {
+    return tillInboxHolding().length;
+  }
+
+  // the rows themselves (`tillInboxWaiting`), for a Replace that writes them off (98a-replace-write-off.js)
+  function tillInboxHolding() {
     var now = Date.now();
     /* A row kept unchecked counts too: it is kept only after its sale key's lock check (`tillArriveOne`), so it is money locked to a key
      * this seed derives, kept because the mint's keys could not be read then; left out, words replaced meanwhile lost it (review of the
@@ -758,7 +763,7 @@
       var id = String(r.pass);
       unchecked[id] = (unchecked[id] || 0) + 1;
       return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
-    }).length;
+    });
   }
 
   function tillInboxKey(passId, j) {

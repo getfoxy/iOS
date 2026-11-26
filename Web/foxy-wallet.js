@@ -5416,13 +5416,18 @@
     replacingDone();
   }
 
-  function adoptCandidate(candidate, counters, reach) {
+  /* `writeOff`: the keys of the cashier's payments the person agreed to write off at a mint gone for good
+   * (98a-replace-write-off.js): a settling refusal of only those is passed, and they are written off. */
+  function adoptCandidate(candidate, counters, reach, writeOff) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
      * the adopted seed. A phone that cannot finish them adopts nothing. */
     return nativeReady().then(function () {
-      return refuseWhileSettling(candidate);
-    }).then(function () {
+      return refuseWhileSettling(candidate).then(adoptNow, function (refused) {
+        return adoptPastSettling(refused, writeOff, adoptNow);
+      });
+    });
+    function adoptNow() {
       settleReplacing();
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
@@ -5483,7 +5488,7 @@
         }
         return mayBeSaved(why);
       });
-    });
+    }
   }
 
   /* Any outcome of seedAdopt but adopted, "same" and a refusal known to come before the write: the phone may hold the
@@ -5492,6 +5497,8 @@
    * replaced, but", not the keychain's "could not say"): told as saved, the flag goes once marked, and adopting the same
    * words again finishes it ("same"). Otherwise the flag stays, and the person is told the words may have been saved.
    * Either sentence asks for the same words again, which loses nothing either way. */
+  // (marked, for a write-off that must stay written off when the words may be the phone's: 98a-replace-write-off.js)
+  function maybeSaved(e) { /** @type {any} */ (e).foxyMaybeSaved = true; return e; }
   function mayBeSaved(why) {
     var known = why.indexOf(SEED_REPLACED_BUT) === 0 && why.indexOf(SEED_REPLACED_UNCHECKED) !== 0;
     var marked = true;
@@ -5504,10 +5511,10 @@
     if (known) {
       console.error('[foxy] the phone saved the restored words but did not finish:', why);
       try { cidRestored(); } catch (x) {}
-      throw new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+      throw maybeSaved(new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
     }
     console.error('[foxy] whether the phone saved the restored words is not known:', why);
-    throw new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+    throw maybeSaved(new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
   }
 
   /* Candidates this page has seen adopted, or found to be this wallet's seed
@@ -5534,7 +5541,7 @@
    * and waits like new words. */
   var SETTLING = 'A payment or swap is still settling. Wait for it to finish before replacing the seed.';
 
-  function settling() {
+  function settlingHolds() {
     var melting = load(K.melting, []);
     /* A locked send's record does not count as settling.
      *
@@ -5578,13 +5585,20 @@
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
      * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
-    var inboxes = tillInboxWaiting() > 0 || cidInboxWaiting() > 0;
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || inboxes;
+    /* The cashier's rows apart (`settlingHolds`): only they can be written off at a mint gone for good (98a-replace-write-off.js). */
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    return { other: other, till: tillInboxWaiting() };
+  }
+
+  function settling() {
+    var h = settlingHolds();
+    return h.other || h.till > 0;
   }
 
   function refuseWhileSettling(candidate) {
     if (!settling()) return Promise.resolve();
-    var refused = new Error(SETTLING);
+    var refused = /** @type {any} */ (new Error(SETTLING));
+    refused.foxySettling = true;
     var id = candidateKeysets[candidate];
     if (!id) return Promise.reject(refused);
     return Promise.all([
@@ -32413,6 +32427,11 @@
   /* Kept rows still to be taken: of a cashier code of this phone's whose window is open (`tillArriveOne` takes nothing
    * after it). Locked to this seed's keys, so a seed replacement waits for them (`settling`). */
   function tillInboxWaiting() {
+    return tillInboxHolding().length;
+  }
+
+  // the rows themselves (`tillInboxWaiting`), for a Replace that writes them off (98a-replace-write-off.js)
+  function tillInboxHolding() {
     var now = Date.now();
     /* A row kept unchecked counts too: it is kept only after its sale key's lock check (`tillArriveOne`), so it is money locked to a key
      * this seed derives, kept because the mint's keys could not be read then; left out, words replaced meanwhile lost it (review of the
@@ -32428,7 +32447,7 @@
       var id = String(r.pass);
       unchecked[id] = (unchecked[id] || 0) + 1;
       return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
-    }).length;
+    });
   }
 
   function tillInboxKey(passId, j) {
@@ -45545,7 +45564,7 @@
         });
       });
       if (o.candidate) {
-        return adoptCandidate(String(o.candidate), counted, proven).then(function (replaced) {
+        return adoptCandidate(String(o.candidate), counted, proven, o.writeOff).then(function (replaced) {
           newSeed = replaced;
           return adopt();
         });
@@ -63663,6 +63682,208 @@
     var rec = FoxyWallet.mintHealth(mint);
     return mintDownRecord(rec) ? rec : null;
   };
+  /* ---- Seed Replace past a cashier's payment at a mint gone for good ---------------------------------------------------
+   *
+   * A cashier's payment kept for later (`foxy.till.inbox`, 08d-till.js) is locked to keys this seed derives, so it holds Seed
+   * Replace (`settling`) until it is taken. Taking it needs its mint. A mint that never comes back held Replace for good, with
+   * no way out (keeper, 2026-11-26: "this money is lost; replace anyway").
+   *
+   * So the Replace screen offers to write such payments off, and only when all of these hold:
+   *   - nothing else holds the seed (`settlingHolds().other`): no melt, swap, claim, on-chain record, payment waiting in
+   *     `foxy.req.unclaimed` (in the balance, and a card's money is kept there) or Ecash ID delivery (those go back to
+   *     their payer at their locktime by themselves);
+   *   - every row's mint has been silent for WRITE_OFF_SILENT_MS: three counted failures at least, the first that long ago,
+   *     and no answer since (98-mint-health.js clears the record on any answer, a refusal as well, and counts a failure
+   *     only while Tor is shown carrying other traffic);
+   *   - and asked again now, it still does not answer while Tor carries other traffic (`writeOffProbe`).
+   *
+   * Two weeks, not one: a hold let go at the week is how a payment at a mint down for ten days was lost to new words
+   * before (`tillInboxHolding`, outside red team 2, RT-JS4), and a mint's maintenance or a host's outage is days, not
+   * weeks. A wait of a fortnight costs a rare person a fortnight; writing off money at a mint that comes back on day
+   * eleven costs them the money.
+   *
+   * Written off is not deleted. Each row goes whole, with its cashier code, into `foxy.replace.writtenoff`, before the
+   * inbox lets it go, and a FAILED row marked `writtenOff` goes into history, outside the sums as any failed row is. The
+   * pieces stay locked to the seed being replaced: if the mint comes back, those words open them. The phone's Replace alert
+   * answered No (or refused before its write) puts every row back where it was. */
+  var WRITTEN_OFF_KEY = 'foxy.replace.writtenoff';
+  var WRITE_OFF_SILENT_MS = 14 * 86400000;
+  var WRITE_OFF_PROBE_MS = 20000;            // how long the fresh ask is given
+  var WRITE_OFF_PROBED_FOR_MS = 5 * 60000;   // a fresh ask's "still silent" is good for this long
+  var writeOffProbed = /** @type {Object<string, number>} */ ({});
+
+  function writtenOffList() {
+    var l = load(WRITTEN_OFF_KEY, []);
+    return Array.isArray(l) ? l : [];
+  }
+
+  // the rows holding Replace, each with its mint and money as its body says
+  function writeOffRows() {
+    return tillInboxHolding().map(function (r) {
+      var j = null;
+      try { j = JSON.parse(String(r.body || '')); } catch (e) { j = null; }
+      var proofs = j && Array.isArray(j.proofs) ? j.proofs : [];
+      return {
+        row: r,
+        mint: j && typeof j.mint === 'string' ? canonicalMint(j.mint) : '',
+        unit: unitOf(j && j.unit) || 'sat',
+        amount: proofs.reduce(function (n, p) { return n + Math.round(Number(satsOf(p && p.amount)) || 0); }, 0),
+      };
+    });
+  }
+
+  // when the mint fell silent, if that was WRITE_OFF_SILENT_MS ago and it has not answered since; else 0
+  function writeOffSilentSince(mint, now) {
+    var rec = FoxyWallet.mintHealth(mint);
+    if (!rec || !mintDownRecord(rec)) return 0;
+    var since = Number(rec.firstFailAt) || 0;
+    if (!(since > 0) || (Number(rec.lastOk) || 0) >= since || now - since < WRITE_OFF_SILENT_MS) return 0;
+    return since;
+  }
+
+  /* The mint asked once more, now: true only for no answer while Tor carries other traffic. Any answer clears its record
+   * (`noteMintAnswer`); Tor not up, or nothing else getting through, is no proof the mint is gone. */
+  function writeOffProbe(mint) {
+    var had = writeOffProbed[mint];
+    if (had && Date.now() - had < WRITE_OFF_PROBED_FOR_MS && writeOffSilentSince(mint, Date.now())) return Promise.resolve(true);
+    var timer = /** @type {any} */ (null);
+    var late = new Promise(function (go) { timer = setTimeout(function () { go('late'); }, WRITE_OFF_PROBE_MS); });
+    var asked = Promise.resolve().then(function () {
+      return FoxyWallet.nativeRequest({ endpoint: mint + '/v1/info', method: 'GET', foxyFresh: true });
+    }).then(function () { return 'answered'; }, function () { return 'no answer'; });
+    return Promise.race([asked, late]).then(function (how) {
+      clearTimeout(timer);
+      var now = Date.now();
+      if (how === 'answered' || !writeOffSilentSince(mint, now) || !torCarrying(mint, now)) {
+        delete writeOffProbed[mint];
+        return false;
+      }
+      writeOffProbed[mint] = now;
+      return true;
+    });
+  }
+
+  /* What a Replace would write off, or null where it offers nothing: { keys, mints: [{ mint, host, unit, amount, count,
+   * since }] }, by mint and unit. */
+  function writeOffPlan() {
+    var h = settlingHolds();
+    if (h.other || !(h.till > 0)) return Promise.resolve(null);
+    var list = writeOffRows();
+    var now = Date.now();
+    if (list.length !== h.till || list.some(function (x) { return !x.mint || !(x.amount > 0) || !writeOffSilentSince(x.mint, now); })) {
+      return Promise.resolve(null);
+    }
+    var mints = list.map(function (x) { return x.mint; }).filter(function (m, i, a) { return a.indexOf(m) === i; });
+    return Promise.all(mints.map(writeOffProbe)).then(function (silent) {
+      if (silent.some(function (s) { return !s; })) return null;
+      var by = /** @type {Object<string, any>} */ ({}), out = /** @type {any[]} */ ([]);
+      list.forEach(function (x) {
+        var k = x.mint + '|' + x.unit;
+        if (!by[k]) {
+          by[k] = { mint: x.mint, host: hostOf(x.mint), unit: x.unit, amount: 0, count: 0, since: writeOffSilentSince(x.mint, now) };
+          out.push(by[k]);
+        }
+        by[k].amount += x.amount;
+        by[k].count += 1;
+      });
+      return { keys: list.map(function (x) { return String(x.row.key); }), mints: out };
+    });
+  }
+
+  function writeOffRefusal() {
+    var e = /** @type {any} */ (new Error(SETTLING));
+    e.foxySettling = true;
+    return e;
+  }
+
+  /* Before the phone is asked: the rows the person saw (`keys`), and no others, into the written-off store and out of the
+   * inbox, with the plan made again (a mint that answered meanwhile, or a new row, and nothing is written). */
+  function writeOffForReplace(keys) {
+    var want = (Array.isArray(keys) ? keys : []).map(String).sort().join('\n');
+    return writeOffPlan().then(function (plan) {
+      if (!plan || !want || plan.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
+      var now = Date.now();
+      var list = writeOffRows();
+      var rec = {
+        id: 'wo-' + now, at: now, state: 'replacing',
+        rows: list.map(function (x) {
+          return { kind: 'till', key: String(x.row.key), mint: x.mint, unit: x.unit, amount: x.amount,
+                   silentSince: writeOffSilentSince(x.mint, now), row: x.row, pass: tillPassById(String(x.row.pass || '')) || null };
+        }),
+      };
+      mustSave(WRITTEN_OFF_KEY, writtenOffList().concat([rec]));
+      var gone = /** @type {Object<string, boolean>} */ ({});
+      rec.rows.forEach(function (x) { gone[x.key] = true; });
+      try { mustSave(K.tillInbox, tillInboxRows().filter(function (r) { return !gone[String(r.key)]; })); }
+      catch (e) { writeOffForget(rec.id); throw e; }
+      if (settling()) { writeOffUndo(rec); throw writeOffRefusal(); }
+      console.warn('[foxy] replace: ' + rec.rows.length + ' cashier payment(s) at ' + plan.mints.map(function (m) { return m.host; }).join(', ')
+        + ' set aside as written off; the mint has not answered since ' + new Date(plan.mints[0].since).toISOString());
+      return rec;
+    });
+  }
+
+  function writeOffForget(id) {
+    save(WRITTEN_OFF_KEY, writtenOffList().filter(function (r) { return !(r && r.id === id); }));
+  }
+
+  // nothing was replaced: every row back in the inbox, and the record let go
+  function writeOffUndo(rec) {
+    var rows = tillInboxRows();
+    var have = /** @type {Object<string, boolean>} */ ({});
+    rows.forEach(function (r) { have[String(r.key)] = true; });
+    rec.rows.forEach(function (x) { if (!have[x.key]) rows.push(x.row); });
+    try { mustSave(K.tillInbox, rows); }
+    catch (e) {
+      console.error('[foxy] replace: the cashier payments could not go back to the inbox; they stay in the written-off store');
+      return;
+    }
+    writeOffForget(rec.id);
+    console.log('[foxy] replace: nothing was replaced; ' + rec.rows.length + ' cashier payment(s) back in the inbox');
+  }
+
+  // replaced (or may be): the record kept for good, and each row in history
+  function writeOffKept(rec) {
+    save(WRITTEN_OFF_KEY, writtenOffList().map(function (r) {
+      return r && r.id === rec.id ? Object.assign({}, r, { state: 'written off', doneAt: Date.now() }) : r;
+    }));
+    rec.rows.forEach(function (x) {
+      try {
+        logTx(unitRow(x.unit, {
+          dir: 'in', sats: x.amount, feeSats: 0, settled: true, state: 'failed', failed: true, writtenOff: true,
+          memo: 'Written off', hash: 'writeoff-' + x.key, mint: x.mint,
+        }));
+      } catch (e) { console.error('[foxy] replace: a written-off payment could not go into history:', e && e.message); }
+    });
+    console.warn('[foxy] replace: the seed was replaced; ' + rec.rows.length + ' cashier payment(s) written off, kept in the written-off store');
+  }
+
+  /* adoptCandidate's settling refusal, with the person's yes: the rows written off first, and the outcome of the adoption
+   * deciding whether they stay so. `go` is the adoption, answering true for words replaced. */
+  /** @param {any} refused @param {any} writeOff @param {function(): any} go */
+  function adoptPastSettling(refused, writeOff, go) {
+    if (!writeOff || !(refused && refused.foxySettling)) return Promise.reject(refused);
+    return writeOffForReplace(writeOff).then(function (rec) {
+      return Promise.resolve().then(go).then(function (replaced) {
+        if (replaced === true) writeOffKept(rec); else writeOffUndo(rec);
+        return replaced;
+      }, function (e) {
+        // words that may have been saved keep the record as written off; a refusal before the phone's write puts it back
+        if (e && e.foxyMaybeSaved) writeOffKept(rec); else writeOffUndo(rec);
+        throw e;
+      });
+    });
+  }
+
+  /* For the Replace screen: what it would write off, or null (`writeOffPlan`). */
+  FoxyWallet.replaceWriteOffPlan = function () {
+    return writeOffPlan().then(null, function (e) {
+      console.warn('[foxy] replace: whether anything can be written off is not known:', e && e.message);
+      return null;
+    });
+  };
+  /* What was written off at Replaces before, newest last (kept for good). */
+  FoxyWallet.writtenOff = function () { return writtenOffList(); };
   /* ---- the screen door: nothing reaches the screen before what was written before it is on disk ----
    *
    * Nothing another party can act on leaves the wallet until every write made before it is durable (docs/STORAGE.md,
@@ -64133,4 +64354,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8ad63bbce299b5013f23102a6f5c4283d719430addcc2d81b67266c77e94d69a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a98e2af0009b224f53face85a4c4bfcce4246a0bd53dd9a9f1056d4d704b56f4';

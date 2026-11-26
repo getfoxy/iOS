@@ -325,7 +325,24 @@
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
-      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '' }),
+      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false }),
+      /* Held only by a cashier's payment at a mint gone for good (06-wallet-boot-and-restore.js `adoptRestoreMint`): each
+       * mint and its money, dollars first, and the one button that writes it off. */
+      rsWriteOff: !!s.rsWriteOff,
+      rsNoWriteOff: !s.rsWriteOff,
+      rsWriteOffLead: (s.rsWriteOff && s.rsWriteOff.mints.length > 1)
+        ? 'Some money is waiting for you at mints that haven\u2019t answered in over two weeks:'
+        : 'Some money is waiting for you at a mint that hasn\u2019t answered in over two weeks:',
+      rsWriteOffLines: ((s.rsWriteOff && s.rsWriteOff.mints) || []).map((m) => {
+        if (m.unit !== 'sat') return { text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host };
+        const v = this.money(m.amount);
+        return { text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host };
+      }),
+      rsWriteOffTail: 'It can\u2019t come with you to the new words. If you replace them now, this money is lost. Foxy keeps a copy, '
+        + 'and your current words can still open it if ' + ((s.rsWriteOff && s.rsWriteOff.mints.length > 1) ? 'those mints ever come' : 'the mint ever comes')
+        + ' back, so write them down first.',
+      rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
+      rsWriteOffGo: () => this.adoptRestoreWriteOff(),
       rsShowSeedFirst: () => this.showSeed(),
       rsCanRetry: !s.rsBusy && (s.rsRows || []).some(r => r.state === 'failed' || r.partial),
       rsNote: s.rsErr || s.rsKept || '',
