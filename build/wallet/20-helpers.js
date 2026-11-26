@@ -2379,6 +2379,8 @@
               dropOpenRequest(p.id);
               dropUnclaimed(p.id);
               dropLockKey(p.id);
+              // signed outputs at last: the run of refused posts' empty counters ends here (`requestRefusedAll`, backlog 494 a)
+              requestRefusedClear();
               if (arriving) { arriving = false; arrivingLetGo(p.id); }
               console.log('[foxy] pay steps: a request was paid and is now swapped in');
               // this phone's, at their mint: written on its job before anybody is told

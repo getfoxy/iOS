@@ -13,12 +13,17 @@
  *              answered 200, in the balance
  *   4  proved  three forged posts close a request to unproved ecash: a real payment with no DLEQ is answered 422 with no
  *              swap, and one with its DLEQ lands
+ *   5  wallet  forged posts spread over many requests (two each, under the per-request three): from the fifth refused post
+ *              on, every request takes only ecash whose signatures can be checked, so eight requests cost at most 5 × 65
+ *              counters (it was 195 per request seen: about six passed RESTORE_GAP); a real payment with no DLEQ to a fresh
+ *              request is then 422 with no swap, one with its DLEQ lands, and that landing opens the wallet to unproved
+ *              ecash again (backlog 494 a)
  *
  * FOXY_WALLET_JS runs it against another joined wallet (on 3da74d45, 1, 2 and 4 fail; 3 holds what must not break). */
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['burn', 'curve', 'real', 'proved'];
+const SCENARIOS = ['burn', 'curve', 'real', 'proved', 'wallet'];
 const LIMIT_MS = 120000;
 
 if (!process.argv[2]) {
@@ -118,6 +123,42 @@ const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'bigin
     const r = await post(rx, ask.id, [forged(rx, ks, false)], 'off');
     ok(r.said.length === 1 && /^422 /.test(r.said[0]), '2  a signature off the curve: answered 422', JSON.stringify(r.said));
     ok(!r.asked.some((p) => /checkstate|swap/.test(p)) && r.counters === 0, '2  no checkstate, no swap, no counter', JSON.stringify({ asked: r.asked, counters: r.counters }));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'wallet') {
+    const c0 = rx.counters();
+    let swapped = 0;
+    for (let q = 0; q < 8; q++) {
+      const a = rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive' })) || {};
+      for (let k = 1; k <= 2; k++) {
+        const r = await post(rx, a.id, [forged(rx, ks, true)], 'w' + q + '-' + k);
+        ok(r.said.length === 1 && /^422 /.test(r.said[0]), '5  request ' + (q + 1) + ', forged post ' + k + ': answered 422', JSON.stringify(r.said));
+        if (r.asked.some((p) => /\/v1\/swap$/.test(p))) swapped += 1;
+        if (q * 2 + k > 5) ok(!r.asked.some((p) => /checkstate|swap/.test(p)) && r.counters === 0, '5  refused post ' + (q * 2 + k) + ': no checkstate, no swap, no counter', JSON.stringify({ asked: r.asked, counters: r.counters }));
+      }
+    }
+    const used = rx.counters() - c0;
+    ok(swapped <= 5, '5  the mint was asked to swap no more than five of sixteen posts over eight requests', String(swapped));
+    ok(used <= 5 * 65, '5  sixteen forged posts over eight requests reserved no more than 5 × 65 counters', String(used));
+    const payer = page(OTHER_WORDS);
+    await payer.W.connect(MINT, { remember: true });
+    await payer.W.claim((await payer.W.invoice(900, '')).hash);
+    const realOf = async (dleq) => {
+      const pay = await payer.W.sendToken(120, { unit: 'sat' });
+      const proofs = plain(rx.W.tokenInfo(pay.token).proofs);
+      if (!dleq) proofs.forEach((p) => { delete p.dleq; });
+      return proofs;
+    };
+    const fresh = () => (rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive' })) || {}).id;
+    const r1 = await post(rx, fresh(), await realOf(false), 'bare');
+    ok(r1.said.length === 1 && /^422 /.test(r1.said[0]), '5  a fresh request, a real payment with no DLEQ: answered 422', JSON.stringify(r1.said));
+    ok(!r1.asked.some((p) => /checkstate|swap/.test(p)) && r1.counters === 0, '5  with no checkstate, no swap and no counter', JSON.stringify({ asked: r1.asked, counters: r1.counters }));
+    const r2 = await post(rx, fresh(), await realOf(true), 'proved');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '5  one with its DLEQ: answered 200', JSON.stringify(r2.said));
+    const r3 = await post(rx, fresh(), await realOf(false), 'bare2');
+    ok(r3.said.length === 1 && /^200/.test(r3.said[0]), '5  after a request payment landed, one with no DLEQ is taken again: 200', JSON.stringify(r3.said));
+    ok(Number(await rx.W.balanceSats()) >= 238, '5  both in the balance', String(await rx.W.balanceSats()));
     process.exit(failed ? 1 : 0);
   }
 

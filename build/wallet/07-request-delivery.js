@@ -96,11 +96,39 @@
    * `refused`: the mint (or this wallet) said no for good. Counted on the request: from REQUEST_REFUSED_MOST on, it takes
    * only pieces whose mint's signature is proved here (`readPayment`), so one QR cannot burn counters for ever (review R2). */
   var REQUEST_REFUSED_MOST = 3;
+  /* And counted across every request, since the last request payment that landed (backlog 494 a): three a request still
+   * let each request a stranger has seen burn 195 counters, so about six seen requests (a till with a fresh QR a sale)
+   * put later money past RESTORE_GAP. From REQUEST_REFUSED_WALLET_MOST refused posts on, every request takes only proved
+   * ecash, until one lands: its swap's outputs are signed, which ends the run of empty counters a restore walks across.
+   * Five, because one refused post reserves at most about a hundred (102 at a mint with keys to 2^63), so five stay
+   * well under RESTORE_GAP. Counted, not given back: a counter handed out again after a refusal makes the same blinded
+   * outputs (NUT-13), and a refusal is never proof that the mint signed nothing. Not by time either: the gap a restore
+   * gives up at does not close with time, only with signed outputs. */
+  var REQUEST_REFUSED_KEY = 'foxy.req.refused';
+  var REQUEST_REFUSED_WALLET_MOST = 5;
+  function requestRefusedAll() {
+    try {
+      var v = JSON.parse(FoxyStore.getItem(REQUEST_REFUSED_KEY) || 'null');
+      var n = Number(v && typeof v === 'object' ? v.n : 0);
+      return Number.isSafeInteger(n) && n > 0 ? n : 0;
+    } catch (e) { return 0; }
+  }
+  function requestRefusedNote() {
+    var n = requestRefusedAll() + 1;
+    try { FoxyStore.setItem(REQUEST_REFUSED_KEY, JSON.stringify({ n: n, at: Date.now() })); } catch (e) { /* counted per request all the same */ }
+    if (n === REQUEST_REFUSED_WALLET_MOST) console.warn('[foxy] requests were answered ' + n + ' times with ecash its mint refused;'
+      + ' every request now takes only ecash whose signatures can be checked here, until a request payment lands');
+  }
+  function requestRefusedClear() {
+    if (!requestRefusedAll()) return;
+    try { FoxyStore.removeItem(REQUEST_REFUSED_KEY); } catch (e) { /* asked again at the next landing */ }
+  }
   function reopenTaken(id, wasTaken, closed, refused) {
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
     var t = open && typeof open.twin === 'string' ? open.twin : '';
+    if (refused) requestRefusedNote();
     if (open && refused) {
       open.refused = (Number(open.refused) || 0) + 1;
       saveOpenRequests();
@@ -3331,6 +3359,11 @@
     if ((Number(open.refused) || 0) >= REQUEST_REFUSED_MOST && !mintSigned(kw, proofs)) {
       console.log('[foxy] a request refused ' + open.refused + ' times was paid with ecash whose signatures cannot be checked here; not taken');
       throw paymentRefused(422, 'This request now takes only ecash whose signatures can be checked. Ask for a new request.');
+    }
+    // and every request, past the wallet's own count (`requestRefusedAll`, backlog 494 a)
+    if (requestRefusedAll() >= REQUEST_REFUSED_WALLET_MOST && !mintSigned(kw, proofs)) {
+      console.log('[foxy] requests were refused ' + requestRefusedAll() + ' times since one was last paid, and this one was paid with ecash whose signatures cannot be checked here; not taken');
+      throw paymentRefused(422, 'Foxy takes only ecash whose signatures can be checked right now. Pay from a wallet that sends them.');
     }
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross
