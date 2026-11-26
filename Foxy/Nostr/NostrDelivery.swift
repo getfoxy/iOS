@@ -149,24 +149,33 @@ enum NostrDelivery {
     /// sent to with nothing asked, so it must not steer the phone into its own network: the names Route refuses for a mint
     /// (`Route.hostProblem`: an IP literal in any form, localhost, a one-label or local-network name), an address with a
     /// user or password in it, and an .onion that is not a v3 address (`isOnionV3`). Letters, digits, dots and hyphens
-    /// only. An onion relay is taken as it was before 2026-11-26 (keeper, "Yes allow them"): wss, as every relay, and only
-    /// over Tor, which is the one way to it: Route.startSocket refuses an .onion while Tor is not running, and checks the
-    /// host again as it opens the socket, over Tor.
+    /// only, and the host as written must be the host Foundation read (`writtenAuthority`), as Android reads it from the
+    /// text: no bracket, percent sign or empty label, and a port, if any, of digits from 1 to 65535 (review of relay-open,
+    /// round 2, LOW-2: both platforms answer alike). An onion relay is taken as it was before 2026-11-26 (keeper, "Yes
+    /// allow them"): wss, as every relay, and only over Tor, which is the one way to it: Route.startSocket refuses an
+    /// .onion while Tor is not running, and checks the host again as it opens the socket, over Tor.
     static func relayProblem(_ url: URL) -> String? {
         let refuse = "That is not a relay Foxy will use."
-        guard url.user == nil, url.password == nil else { return refuse }
+        guard url.user == nil, url.password == nil, let authority = writtenAuthority(url.absoluteString),
+              !authority.host.contains(where: { $0 == "[" || $0 == "]" || $0 == "%" }) else { return refuse }
         let host = relayName(url)
-        guard !host.isEmpty, host != "localhost", host.contains("."), host.count <= 253,
+        guard !host.isEmpty, host != "localhost", host.contains("."), host.count <= 253, !host.contains(".."),
               host.allSatisfy({ ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "." || $0 == "-" }) else {
             return refuse
         }
+        if let port = authority.port, !port.isEmpty {
+            guard port.allSatisfy({ ("0"..."9").contains($0) }), let number = Int(port), (1...65535).contains(number) else {
+                return refuse
+            }
+        }
+        let written = authority.host.lowercased()
         if host.hasSuffix(".onion") {
-            /* The host as written (not percent-decoded), a trailing dot aside: no empty label before the address, and the
-             * same name the checks above read, as Android reads it from the text. */
-            var written = (url.host(percentEncoded: true) ?? "").lowercased()
-            if written.hasSuffix(".") { written.removeLast() }
+            /* An onion exactly as written: no trailing dot either (round 2, LOW-1). Tor reads `….onion.` as an ordinary
+             * name, so an exit would look the requester's onion up in DNS, and the payment would not arrive. */
             return isOnionV3(written) && written == host ? nil : refuse
         }
+        // any other name as written, one trailing dot (the root) aside
+        guard (written.hasSuffix(".") ? String(written.dropLast()) : written) == host else { return refuse }
         // an IPv4 literal in any form the resolver takes (127.1, 0x7f.1, 10.0.0.1)
         var literal = in_addr()
         if inet_aton(host, &literal) != 0 { return refuse }
@@ -175,6 +184,17 @@ enum NostrDelivery {
             return refuse
         }
         return nil
+    }
+
+    /// The host and port of a wss address as written: the text between `wss://` and the first `/`, `?` or `#`, split at its
+    /// last `:` (no bracketed address is a relay, so there is no other colon to mind). nil when the text is not a wss
+    /// address or its authority holds a user (`@`) or a `\` (NostrDelivery.kt `relayProblem` reads the same).
+    static func writtenAuthority(_ text: String) -> (host: String, port: String?)? {
+        guard text.hasPrefix("wss://") else { return nil }
+        let authority = text.dropFirst("wss://".count).prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        guard !authority.contains("@"), !authority.contains("\\") else { return nil }
+        guard let colon = authority.lastIndex(of: ":") else { return (String(authority), nil) }
+        return (String(authority[..<colon]), String(authority[authority.index(after: colon)...]))
     }
 
     /// Whether `host` (lower case, no trailing dot) is a v3 onion address: 56 base32 characters (a to z, 2 to 7), then
