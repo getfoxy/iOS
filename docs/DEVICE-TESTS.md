@@ -707,6 +707,29 @@ Launch arguments
 beacon refused. Then add `-FoxyWebProxyOff YES` and `-FoxyNetBlockOff YES` for a
 control run: the line changes. Untick all three afterwards.
 
+#### 13k. No WebRTC in the page on a phone (FOXY-HIGH-26)
+
+The page's script removes WebRTC and the camera from every frame it reaches
+(`blockWebRTC`). It cannot reach a frame's first window, and in Foxy a frame
+never leaves it: a srcdoc frame, a `src=` frame and any frame whose navigation
+the app cancelled (or the page policy refused, as for `blob:` and `data:`)
+keep WebRTC for their whole life. That is a known gap the keeper accepted for
+build 3 (THREAT-MODEL.md). WebRTCBlockTests covers srcdoc and `src=` frames in
+the simulator, with navigations cancelled as the app cancels them. This test
+checks the blank frame and a srcdoc frame on the phone's own WebKit, both read
+as `frames[n]`.
+
+Launch arguments
+`-FoxyNetBlockTest YES`. Launch, wait for the home screen. Console: `[netblock]`.
+
+**Pass:** the line says `webrtc removed`, `webrtc removed in a blank frame` and
+`camera removed`. **Expected, the known gap:** `webrtc AVAILABLE in a srcdoc
+frame`. If it says `removed in a srcdoc frame`, the gap has closed on this
+iOS for srcdoc frames: note the iOS version, and check `src=` frames in
+WebRTCBlockTests before taking the gap out of THREAT-MODEL.md. Nothing a
+person sees changes: scanning a QR code still opens the native scanner, and
+the chime still plays. Untick the argument afterwards.
+
 #### 11. Release build is silent
 
 1. Edit Scheme → Run → Build Configuration → **Release**. Run.
@@ -2909,7 +2932,7 @@ been used on a phone. Update the table when a section is run.
 | Run on a device, passed | §1, §5a, §5f, §5g, §5h, §5i, §14a, §14b, §21a (all traffic is Tor; the control run with CONTINUE UNPROTECTED is not done), §22b |
 | Run on a device, in part | §4 (each transport connects; a payment through each is not run), §5b (long returns reconnect, including the recovery from a reclaimed control listener; the 30 minute return on cellular with the phone locked is not recorded), §14c (a pasted phrase stayed on the clipboard; fixed in code, not re-run), §17 (the card and the token work and three faults it found are fixed; run it again) |
 | Simulator only | §8, §10, §11, §12 (the keychain test, not 12b to 12d), §16, §19 (steps 1, 3 and 4), §20 (steps 1 and 4), §21b (the mechanism; the 4-to-5-second claim is not tested), §21c, §21e (steps 1 and 2), §21f (step 1), §21g (steps 1 and 2) |
-| Not run | §2, §3, §5d, §5e, §5j, §6, §7, §9, §12b, §12c, §12d, §13a to §13j, §14d, §14e, §15, §18, §21d, §21h, §22a, §22c, §22d, §22e, §22f, §22g, §22h, §22i, §22j, §22k, §22r, §23e |
+| Not run | §2, §3, §5d, §5e, §5j, §6, §7, §9, §12b, §12c, §12d, §13a to §13k, §14d, §14e, §15, §18, §21d, §21h, §22a, §22c, §22d, §22e, §22f, §22g, §22h, §22i, §22j, §22k, §22r, §23e |
 
 ## The confirmations and PAY FROM as drawn (2026-11-06)
 

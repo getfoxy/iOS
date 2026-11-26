@@ -11,8 +11,8 @@ import Foundation
 ///
 /// Outside audit 2026-11-23 (B3-H11): every field of what they carry is held to its shape and size, counted in UTF-8 bytes and
 /// matched whole (\A...\z), and a Nostr body is one of the messages the page sends (a payer's pieces a till passes on held to
-/// their sizes, not to Foxy's shape). The relay rule (only relays Foxy ships or the person allowed) is built and switched off
-/// (`gateRelays`) until the keeper decides.
+/// their sizes, not to Foxy's shape). The relays a request names are sent to with nothing asked (keeper, 2026-11-26): wss, public
+/// names or v3 onions, at most three hosts Foxy does not ship, each over Tor on its own circuit (NostrDelivery.relays).
 enum DeliveryRules {
     /// The failures of an https payment post that may come after the website took it: the wait ran out, the connection went, the
     /// answer was empty or could not be read, or the post was cancelled (Foxy put away mid-post: its sessions are let go). Each counts
@@ -531,39 +531,6 @@ enum DeliveryRules {
                                        required: ["drop"]),
         ]
     }()
-
-    /// The relays a Nostr send may go to (B3-H11): the request's relays that Foxy ships (`shipped`) or the person allowed
-    /// (HostApprovals), with the others left out; when the request names none of those, `ask` is the first relay it names,
-    /// to be asked about as a website is. A request that names no relay goes to Foxy's own (`shipped`, nothing asked); one that
-    /// names only addresses that are not wss relays goes nowhere (both empty).
-    /// Whether a Nostr send is held to the relays Foxy ships or the person allowed (`relaysAllowed`). Off for build 3, the
-    /// keeper's safe default (review of b40/delivery-rules F4): every relay a request names is tried and nothing is asked, as in
-    /// 2.1. The rule and its tests stay, to be switched on once the keeper decides.
-    static let gateRelays = false
-
-    /// The relays a Nostr send goes to: every one the request names while `gateRelays` is off (none named: NostrDelivery's own),
-    /// else `relaysAllowed`'s.
-    static func relaysToTry(_ listed: [String], shipped: [String], isApproved: (String) -> Bool) -> (send: [String], ask: String?) {
-        gateRelays ? relaysAllowed(listed, shipped: shipped, isApproved: isApproved) : (listed, nil)
-    }
-
-    static func relaysAllowed(_ listed: [String], shipped: [String], isApproved: (String) -> Bool) -> (send: [String], ask: String?) {
-        guard !listed.isEmpty else { return (shipped, nil) }
-        let shippedHosts = Set(shipped.compactMap { relayHost($0) })
-        let known = listed.filter { relay in
-            guard let host = relayHost(relay) else { return false }
-            return shippedHosts.contains(host) || isApproved(host)
-        }
-        if !known.isEmpty { return (known, nil) }
-        return ([], listed.lazy.compactMap { relayHost($0) }.first)
-    }
-
-    /// A relay's host, lower case, for a wss address, else nil.
-    static func relayHost(_ relay: String) -> String? {
-        guard let url = URL(string: relay.trimmingCharacters(in: .whitespaces)), url.scheme?.lowercased() == "wss",
-              let host = url.host?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: ". ")), !host.isEmpty else { return nil }
-        return host
-    }
 
     /// The words when the person did not allow the website, as `mintRequest` says them.
     static func notAllowed(_ host: String) -> String {

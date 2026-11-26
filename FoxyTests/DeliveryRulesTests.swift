@@ -307,28 +307,6 @@ final class DeliveryRulesTests: XCTestCase {
         }
     }
 
-    /// The relays a Nostr send goes to: the request's relays Foxy ships or the person allowed (HostApprovals), the others left
-    /// out; a request naming only relays of neither kind asks about its first, and one naming none goes to Foxy's own.
-    func testARelayIsOneFoxyShipsOrOneThePersonAllowed() {
-        let shipped = ["wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.minibits.cash"]
-        let allowed: (String) -> Bool = { $0 == "relay.allowed.example" }
-        let mixed = DeliveryRules.relaysAllowed(["wss://relay.damus.io/", "wss://evil.example", "wss://relay.allowed.example"],
-                                                shipped: shipped, isApproved: allowed)
-        XCTAssertEqual(mixed.send, ["wss://relay.damus.io/", "wss://relay.allowed.example"], "the one nobody allowed is left out")
-        XCTAssertNil(mixed.ask)
-        let strangers = DeliveryRules.relaysAllowed(["wss://Evil.Example.", "wss://other.example"], shipped: shipped, isApproved: allowed)
-        XCTAssertEqual(strangers.send, [])
-        XCTAssertEqual(strangers.ask, "evil.example", "the first relay it names is asked about")
-        let none = DeliveryRules.relaysAllowed([], shipped: shipped, isApproved: allowed)
-        XCTAssertEqual(none.send, shipped, "no relay named: Foxy's own, nothing asked")
-        XCTAssertNil(none.ask)
-        let notRelays = DeliveryRules.relaysAllowed(["https://relay.damus.io", "nope"], shipped: shipped, isApproved: allowed)
-        XCTAssertEqual(notRelays.send, [])
-        XCTAssertNil(notRelays.ask, "nothing that is a relay: nothing to ask about, nothing sent")
-        XCTAssertEqual(DeliveryRules.relaysAllowed(["wss://RELAY.PRIMAL.NET"], shipped: shipped, isApproved: { _ in false }).send,
-                       ["wss://RELAY.PRIMAL.NET"], "a shipped relay in capitals is still one")
-    }
-
     /// What the page really sent in the node suites (tests/harness.js, FOXY_DELIVERY_CAPTURE), every kind of body: none is
     /// refused (tests/fixtures/delivery-bodies.json).
     func testEveryBodyThePageSentInTheSuitesIsSent() throws {
@@ -412,19 +390,6 @@ final class DeliveryRulesTests: XCTestCase {
         for id in ["abc+/=", "order #1042 for Ana", String(repeating: "i", count: 256), "~!@$%^&*()[]{}<>?,;'\"`|\\"] {
             XCTAssertNil(DeliveryRules.onionPaymentProblem(body(["proofs": [proof(0)], "id": id])), id)
         }
-    }
-
-    /// F4: for build 3 relays are not gated (as 2.1): every relay the request names is tried, nothing asked. The rule stays,
-    /// switched off (`gateRelays`), for the keeper to turn on.
-    func testRelaysAreNotGatedUntilTheKeeperTurnsItOn() {
-        XCTAssertFalse(DeliveryRules.gateRelays)
-        let shipped = ["wss://relay.damus.io"]
-        let listed = ["wss://relay.cashu.me", "wss://nos.lol"]
-        let pick = DeliveryRules.relaysToTry(listed, shipped: shipped, isApproved: { _ in false })
-        XCTAssertEqual(pick.send, listed, "every listed relay is tried")
-        XCTAssertNil(pick.ask, "and nothing is asked")
-        XCTAssertEqual(DeliveryRules.relaysToTry([], shipped: shipped, isApproved: { _ in false }).send, [],
-                       "none named: NostrDelivery goes to Foxy's own, as before")
     }
 
     /// F5: a mint's path may hold an `@`, as the wallet's own rule takes it (`mintUrlProblem`); a sign-in may not.
