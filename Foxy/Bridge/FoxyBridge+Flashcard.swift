@@ -262,6 +262,15 @@ extension FoxyBridge {
         }
     }
 
+    /// {}: the page has put `_cardTapped` on its wallet and can take a card's tap now. A tap waiting is told at once, not at
+    /// the next of its third-of-a-second asks (CardTapDelivery.pageReady, PERF-CARD-13). Answers "ok"; it moves nothing else.
+    func handleCardTapReady(id: String, body: [String: Any]) {
+        DispatchQueue.main.async {
+            CardTapDelivery.shared.pageReady()
+            self.resolve(id: id, text: "ok", error: nil)
+        }
+    }
+
     /// {text}: the line on the phone's sheet, changed while a session is open.
     func handleCardSay(id: String, body: [String: Any]) {
         let text = CardGate.line(body["text"] as? String)

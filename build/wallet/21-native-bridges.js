@@ -78,6 +78,13 @@
       return bridgeAsk('awake', { on: !!on }, 5000).catch(function () {});
     },
 
+    /* The page can take a card's tap now (`_cardTapped` is on the wallet): the phone tells it at once rather than asking again
+     * on its own clock, a third of a second at a time (PERF-CARD-13). An older phone that does not know the word answers an
+     * error, which is swallowed: it goes on asking as before. */
+    cardTapReady: function () {
+      return bridgeAsk('cardTapReady', {}, 5000).catch(function () {});
+    },
+
     /* A shake presses TAP (TAP-TO-PAY.md): armed only while the receive
      * invoice screen has something a payer could pay; errors swallowed like
      * `keepAwake`. */

@@ -568,6 +568,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardAgain": FoxyBridge.handleCardAgain,
         "cardEnd": FoxyBridge.handleCardEnd,
         "cardTimes": FoxyBridge.handleCardTimes,
+        // the page can take a card's tap now: one waiting is told at once (CardTapDelivery, PERF-CARD-13)
+        "cardTapReady": FoxyBridge.handleCardTapReady,
         // sixteen random bytes for the card's proof of its key (AUTH) in this tap, made here and not by the page (B3-H7)
         "cardAuthNonce": FoxyBridge.handleCardAuthNonce,
         // A card's owner key stays in native code: the page gets its public half and signatures for a

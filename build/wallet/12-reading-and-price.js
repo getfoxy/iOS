@@ -101,6 +101,14 @@
       return Promise.resolve(load(K.log, []).slice(0, limit || 20));
     },
 
+    /* One entry of HISTORY by its hash, however far back, or null (REL-CONN-44): a card's settlement asked of the last fifty
+     * took a payment fifty-one entries back for one never made. */
+    transactionByHash: function (hash) {
+      var h = String(hash || '');
+      if (!h) return Promise.resolve(null);
+      return Promise.resolve(load(K.log, []).filter(function (x) { return x && x.hash === h; })[0] || null);
+    },
+
     /* No mint publishes an exchange rate, so this is the public feed only. */
     rate: function (opts) {
       var now = Date.now();

@@ -92,5 +92,36 @@ check('an instant failure backs off', /Math\.min\(/.test(ended),
 check('a long listen resets the backoff', /lasted\s*>=\s*\d+/.test(ended),
   'a budget that expires after half an hour is picked straight up');
 
+/* 4 — a tap that ends in a refusal or a CANCEL is heard again (build 4, REL-CONN-44) ----------- */
+
+const offered = startPay.slice(startPay.indexOf('const offer = this.tapOfferOf('), startPay.indexOf('search ended'));
+const unread = offered.slice(offered.indexOf('if (!offer) {'), offered.indexOf('if (offer.notSats) {'));
+const notSats = offered.slice(offered.indexOf('if (offer.notSats) {'), offered.indexOf('const paidAt'));
+check('an offer that could not be read lets its link go', /letLinkGo\(\)/.test(unread));
+check('an offer in a unit this phone cannot pay lets its link go', /letLinkGo\(\)/.test(notSats));
+check('letting it go stops the payer and listens again after a moment',
+  /W\.tapPayStop\(\)/.test(offered.slice(offered.indexOf('const letLinkGo'), offered.indexOf('if (!offer) {')))
+  && /_tapQuietUntil[^;]*1500/.test(offered));
+check('an offer taken has its fifteen seconds on a clock of their own', /_tapGotT = setTimeout\([\s\S]{0,80}syncTap\(\)/.test(offered));
+check('the person\'s own CANCEL does not double the wait before the next listen',
+  /_tapUserCancelled = true/.test(app) && /if \(this\._tapUserCancelled\) \{ this\._tapUserCancelled = false; this\._tapReArm = 1000; \}/.test(ended));
+check('a link that came to nothing leaves no screen saying it is connecting',
+  /tapStage === 'connecting'\) this\.setState\(\{ tapStage: '' \}\)/.test(app));
+
+/* 5 — a card's tap waiting for the page is told at once (build 4, PERF-CARD-13) ------------------ */
+
+check('the wallet tells the phone the page can take a card\'s tap', /cardTapReady: function[\s\S]{0,120}bridgeAsk\('cardTapReady'/.test(wallet));
+const boot = app.slice(app.indexOf('W._cardTapped = '), app.indexOf('this.arrivalWatch();'));
+check('as soon as the tap is put on the wallet', /W\.cardTapReady\(\)/.test(boot));
+const unlockedAt = app.indexOf('const unlocked = () => {');
+const unlocked = app.slice(unlockedAt, app.indexOf('\n    };', unlockedAt));
+check('a tap kept under the lock is looked at when the lock comes down', /this\._cardTapAt && this\.cardTapSettle\) this\.cardTapSettle\(\)/.test(unlocked));
+
+/* 6 — a card's settlement looks in the whole of HISTORY (REL-CONN-44) ---------------------------- */
+
+check('the wallet finds an entry by its hash in the whole of HISTORY', /transactionByHash: function \(hash\)[\s\S]{0,200}load\(K\.log/.test(wallet));
+const checking = body(app, 'fcChecking(id, o) {', 'fcChecking');
+check('fcChecking asks for the entry by its hash', /W\.transactionByHash\(id\)/.test(checking));
+
 console.log('\n' + (R.fail ? 'FAILED ' + R.fail : 'PASSED ' + R.pass) + ' of ' + (R.pass + R.fail));
 process.exit(R.fail ? 1 : 0);

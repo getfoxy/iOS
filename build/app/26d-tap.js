@@ -1552,6 +1552,8 @@
         this.showConnecting(() => {
           console.log('[foxy] tap: CANCEL on connecting; letting that link go');
           this._tapCancelUntil = Date.now() + 8000;
+          // the person's own CANCEL, not a radio that failed: the listen after it is not backed off (REL-CONN-44)
+          this._tapUserCancelled = true;
           this.tapBuzz(false);
           const W0 = window.FoxyWallet;
           if (W0 && W0.tapPayStop) W0.tapPayStop();
@@ -1570,6 +1572,8 @@
           this.tapBuzz(false);
           this._tapHeldUntil = 0;
           this.hideConnecting();
+          // and no screen goes on saying it is connecting (REL-CONN-44)
+          if (this.state && this.state.tapStage === 'connecting') this.setState({ tapStage: '' });
         }, 15000);
       }
       if (goingBack) this.tapBuzz(false);   // 'linked' keeps knocking: the screen has not changed yet
@@ -1654,9 +1658,16 @@
         return;
       }
       const offer = this.tapOfferOf(got.payload);
+      /* An offer refused here lets its link go too: the native payer stayed linked to that phone, and a listen started under it
+       * heard nobody again (REL-CONN-44). Listening again after a moment, so the same offer is not heard again at once. */
+      const letLinkGo = () => {
+        if (W.tapPayStop) W.tapPayStop();
+        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, Date.now() + 1500);
+      };
       if (!offer) {
         this.toast('That phone sent something Foxy could not read.', true);
         this.back();
+        letLinkGo();
         this.tapGaveNothing('their offer could not be read');
         return;
       }
@@ -1665,6 +1676,7 @@
         console.log('[foxy] tap: their request cannot be paid from here; not paid');
         this.hideConnecting();
         this.toast(offer.notSats, true);
+        letLinkGo();
         this.tapGaveNothing('their request is in a unit this phone cannot pay');
         return;
       }
@@ -1698,6 +1710,10 @@
       this._tapKeep = true;
       this._tapGotAt = Date.now();         // and when, so a tap that goes nowhere can be let go
       clearTimeout(this._tapStranded);
+      /* and its fifteen seconds on a clock of their own: the backstop in `syncTap` ran only when something else changed the
+       * screen, so a phone left on home with nothing changing stayed deaf (REL-CONN-44) */
+      clearTimeout(this._tapGotT);
+      this._tapGotT = setTimeout(() => { this._tapGotT = null; this.syncTap(); }, 15500);
       this.haptic('success');
       /* CONNECTING TO INVOICE stays up until there is something to put in its
        * place. It was taken down here, a beat before the confirmation opened,
@@ -1825,7 +1841,9 @@
        * be a hot loop — and resets as soon as one listen has run a while, so a
        * budget that expires after half an hour is always picked straight up. */
       const lasted = Date.now() - (this._tapSearchAt || 0);
-      if (lasted >= 30000) this._tapReArm = 1000;
+      // a CANCEL the person pressed is no failing radio: doubled up to a minute, it left the phone deaf to the next tap
+      if (this._tapUserCancelled) { this._tapUserCancelled = false; this._tapReArm = 1000; }
+      else if (lasted >= 30000) this._tapReArm = 1000;
       else this._tapReArm = Math.min((this._tapReArm || 1000) * 2, 60000);
       clearTimeout(this._tapReArmTimer);
       this._tapReArmTimer = setTimeout(() => {

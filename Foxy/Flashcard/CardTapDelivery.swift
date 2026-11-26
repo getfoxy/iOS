@@ -204,6 +204,17 @@ final class CardTapDelivery {
         attemptArrival()
     }
 
+    /// The page says it can take a tap now (`cardTapReady`): asked at once, and a question out that answers no is asked again
+    /// at once rather than after `retryAfter`, which stays only for a page that never says (PERF-CARD-13). Nothing gets past
+    /// the cover or a return not yet told (`ready`).
+    func pageReady() {
+        readyMeanwhile = asking
+        attempt()
+        attemptArrival()
+    }
+    /// The page said it was ready while a question to it was out (`pageReady`).
+    private var readyMeanwhile = false
+
     /// The page is gone (its process ended) and is being loaded again.
     func pageGone() {
         loaded = false
@@ -329,6 +340,8 @@ final class CardTapDelivery {
                 self.say("told the page")
                 return
             }
+            // the page said it was ready while this was out: asked again now, not on the clock
+            if self.readyMeanwhile { self.readyMeanwhile = false; self.attempt(); return }
             self.wait(Self.retryAfter) { [weak self] in self?.attempt() }
         }
     }

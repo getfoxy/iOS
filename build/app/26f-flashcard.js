@@ -1489,8 +1489,10 @@
         if (mine && mine.state === 'bad') return settled('bad');
         if (!mine) {
           // answered by the wallet's own asking, between two of ours: the entry says which way, and in which unit it was paid
-          return W.transactions(50).then((list) => {
-            const t = (list || []).filter(x => x.hash === id)[0];
+          // the whole of HISTORY, not its last fifty (REL-CONN-44)
+          const look = W.transactionByHash ? W.transactionByHash(id)
+            : W.transactions(50).then((list) => (list || []).filter(x => x.hash === id)[0] || null);
+          return look.then((t) => {
             return settled(t ? 'paid' : 'spent', t ? { unit: t.unit === 'usd' ? 'usd' : 'sat', amount: t.unit === 'usd' ? t.amount : t.sats } : null);
           });
         }
@@ -1498,7 +1500,15 @@
         if (tries >= this.FC_CHECK_ASKS) return settled('waiting');
         this._fcCheckT = setTimeout(ask, this.FC_CHECK_EVERY_MS);
         return null;
-      }, () => settled('waiting'));
+      }, () => {
+        /* An asking that failed (a Tor blip, the mint slow once) is one of the dozen, not the end of them: it ended them all,
+         * and the person was shown STILL CHECKING a few seconds in (REL-CONN-44). */
+        if (!this.stageUp('cardChecking')) return null;
+        tries += 1;
+        if (tries >= this.FC_CHECK_ASKS) return settled('waiting');
+        this._fcCheckT = setTimeout(ask, this.FC_CHECK_EVERY_MS);
+        return null;
+      });
     };
     this._fcCheckT = setTimeout(ask, this.FC_CHECK_FIRST_MS);
   }
