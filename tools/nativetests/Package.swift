@@ -238,6 +238,7 @@ let package = Package(
                 "LowsaTapTests.swift",
                 "LowsaSourceTests.swift",
                 "TapRadioTests.swift",
+                "CardLinkRulesTests.swift",
             ]
         ),
     ]

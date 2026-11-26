@@ -35,6 +35,8 @@ enum CardLinkError: Error, Equatable {
     case lost
     /// iOS ended the sheet for a reason that is not the person's own dismissal.
     case interrupted
+    /// A wait for a card that a later look for the card took the place of: the session goes on (REL-CONN-42).
+    case superseded
 
     var words: String {
         switch self {
@@ -42,7 +44,7 @@ enum CardLinkError: Error, Equatable {
         case .cancelled: return "the session was cancelled"
         case .timedOut: return "the session timed out"
         case .lost: return "the tag was lost"
-        case .interrupted: return "the session was interrupted"
+        case .interrupted, .superseded: return "the session was interrupted"
         }
     }
 }
@@ -58,6 +60,14 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     private var session: NFCTagReaderSession?
     private var card: NFCISO7816Tag?
     private var found: ((CardLinkError?) -> Void)?
+    /* The reader's own queue: what the card says arrives here, not on the main queue under the page's drawing, and a batch
+     * goes on from here to its next command with no trip to the main queue between (PERF-CARD-08). Everything this link keeps
+     * is still read and written on the main queue: the delegate's calls go there first. */
+    private static let queue = DispatchQueue(label: "foxy.card.nfc", qos: .userInitiated)
+    /// Which look a connect and a batch belong to (FOXY-HIGH-22).
+    private let look = CardLook()
+    /// The answers still owed to the page for commands out to the card: said lost when the session ends under them.
+    private var pending: [CardOnce<(Data?, CardLinkError?)>] = []
     /// Told once, when the session has gone for any reason.
     var onGone: (() -> Void)?
     /// Told as the session goes on, so Foxy's own screen behind the sheet can
@@ -87,6 +97,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     /// Open the sheet with `text` on it. `found(nil)` when a card is there to
     /// talk to; `found(why)` when the session ended first.
     func begin(text: String, found: @escaping (CardLinkError?) -> Void) {
+        look.next()
         self.found = found
         opening = text
         refusals = 0
@@ -107,7 +118,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     private var active = false
     private func open() {
         guard NFCTagReaderSession.readingAvailable,
-              let session = NFCTagReaderSession(pollingOption: [.iso14443], delegate: self, queue: .main) else {
+              let session = NFCTagReaderSession(pollingOption: [.iso14443], delegate: self, queue: Self.queue) else {
             let tell = found
             found = nil
             tell?(.unavailable)
@@ -135,6 +146,10 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     func again(text: String, found: @escaping (CardLinkError?) -> Void) {
         guard let session else { found(.cancelled); return }
         card = nil
+        // a connect or a batch of the last look is not this one's (FOXY-HIGH-22)
+        look.next()
+        // a wait this one takes the place of is answered, not left for ever (REL-CONN-42)
+        if let older = self.found { self.found = nil; older(.superseded) }
         self.found = found
         Self.show(text, on: session)
         print("[card] sheet: looking for the card again")
@@ -148,28 +163,74 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
 
     /// One command, and the card's answer with its two status bytes on the end.
     func send(_ apdu: Data, done: @escaping (Data?, CardLinkError?) -> Void) {
-        guard let card, session != nil, let command = NFCISO7816APDU(data: apdu) else {
+        guard let card, session != nil else {
             done(nil, .lost)
             return
         }
+        transmit(apdu, to: card) { answer in
+            // the answer back on the main queue, where the bridge reads it
+            DispatchQueue.main.async { done(answer, answer == nil ? .lost : nil) }
+        }
+    }
+
+    /* One command to `card`, its answer told once on the reader's queue: the card's, or nil where the card left, the reader
+     * did not answer in `CardLinkRules.commandWait`, or the session ended under it (REL-CONN-42). The measure and the lost
+     * line go to the main queue. */
+    private func transmit(_ apdu: Data, to card: NFCISO7816Tag, done: @escaping (Data?) -> Void) {
+        guard let command = NFCISO7816APDU(data: apdu) else { done(nil); return }
         let began = timed == nil ? 0 : DispatchTime.now().uptimeNanoseconds
-        card.sendCommand(apdu: command) { [weak self] data, sw1, sw2, error in
+        let once = CardOnce<(Data?, CardLinkError?)> { [weak self] answer, _ in
             let took = began == 0 ? 0 : Double(DispatchTime.now().uptimeNanoseconds &- began) / 1e9
             DispatchQueue.main.async {
-                if error != nil {
-                    self?.timed?(apdu, nil, took)
-                    self?.onProgress?("lost", CardLinkError.lost.words)
-                    done(nil, .lost)
-                    return
+                guard let self else { return }
+                self.pending.removeAll { $0.settled }
+                if let answer {
+                    if Self.clocked { self.clock.answered() }
+                    self.timed?(apdu, answer, took)
+                } else {
+                    self.timed?(apdu, nil, took)
+                    self.onProgress?("lost", CardLinkError.lost.words)
                 }
-                var answer = data
-                answer.append(sw1)
-                answer.append(sw2)
-                if Self.clocked { self?.clock.answered() }
-                self?.timed?(apdu, answer, took)
-                done(answer, nil)
             }
+            Self.queue.async { done(answer) }
         }
+        DispatchQueue.main.async { [weak self] in
+            // owed until answered: a session that ends first says it lost (`settlePending`)
+            if !once.settled { self?.pending.append(once) }
+        }
+        Self.queue.asyncAfter(deadline: .now() + CardLinkRules.commandWait) {
+            if once.settle((nil, .lost)) { print("[card] sheet: the card did not answer in \(Int(CardLinkRules.commandWait)) s; taken as gone") }
+        }
+        card.sendCommand(apdu: command) { data, sw1, sw2, error in
+            guard error == nil else { once.settle((nil, .lost)); return }
+            var answer = data
+            answer.append(sw1)
+            answer.append(sw2)
+            once.settle((answer, nil))
+        }
+    }
+
+    /// Several commands, back to back on the reader's queue with no trip to the main queue between them (PERF-CARD-08):
+    /// each asked of `CardGate.allows` just before it goes, and none once the card is looked for again (`look`). `done` on
+    /// the main queue, once, with the answers in order and whether the card left part way (`CardLinkRules.runBatch`).
+    func sendBatch(_ apdus: [Data], selected: Bool, done: @escaping ([Data], Bool) -> Void) {
+        guard let card, session != nil else { done([], true); return }
+        let look = self.look
+        let token = look.now
+        Self.queue.async { [weak self] in
+            CardLinkRules.runBatch(apdus, allows: { CardGate.allows($0, selected: selected) }, still: { look.still(token) },
+                                   transmit: { apdu, answered in
+                guard let self else { answered(nil); return }
+                self.transmit(apdu, to: card, done: answered)
+            }, done: { answers, lost in DispatchQueue.main.async { done(answers, lost) } })
+        }
+    }
+
+    /// Every answer still owed for a command out to the card, said lost: the session has ended under it (REL-CONN-42).
+    private func settlePending() {
+        let owed = pending
+        pending = []
+        owed.forEach { $0.settle((nil, .lost)) }
     }
 
     func say(_ text: String) {
@@ -202,6 +263,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         }
         self.session = nil
         card = nil
+        look.next()
+        settlePending()
         /* A sheet still waiting for a card is told it is over here, not by the
          * delegate: a session iOS has already let go of (the sheet gone while
          * the app was away, with no word to the delegate) answers nothing to
@@ -233,14 +296,25 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         }
     }
 
+    /* Foxy put away with a sheet up, a card held to it or not. iOS ends the session then, often with no word to the delegate:
+     * this only ended a sheet still waiting for a card, so one with a card held stayed taken for up, the app-switcher cover
+     * stayed off for it, and a command out to the card was never answered (REL-CONN-42). Ended here whatever it was doing,
+     * every answer owed said lost, and the bridge told the session has gone. */
     @objc private func wentAway() {
         NotificationCenter.default.removeObserver(self, name: UIApplication.didEnterBackgroundNotification, object: nil)
-        guard session != nil, card == nil, found != nil else { return }
-        print("[card] sheet: Foxy was put away while it waited for a card; the wait ends")
+        guard session != nil else { return }
+        print("[card] sheet: Foxy was put away with the sheet up\(card == nil ? " waiting for a card" : " and a card held"); it ends")
         end(error: "Foxy was put away", text: nil, reason: .interrupted)
+        let gone = onGone
+        onGone = nil
+        gone?()
     }
 
     func tagReaderSessionDidBecomeActive(_ session: NFCTagReaderSession) {
+        DispatchQueue.main.async { self.becameActive() }
+    }
+
+    private func becameActive() {
         active = true
         print("[card] sheet: scanning")
         if Self.clocked { clock.becameShown() }
@@ -254,6 +328,11 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     private static weak var openLink: NFCCardLink?
 
     func tagReaderSession(_ session: NFCTagReaderSession, didInvalidateWithError error: Error) {
+        // on the main queue, where all of the link's state is; the link is held until then (`kept`)
+        DispatchQueue.main.async { self.invalidated(session, error) }
+    }
+
+    private func invalidated(_ session: NFCTagReaderSession, _ error: Error) {
         print("[card] sheet: ended — \(error.localizedDescription)")
         if Self.openLink === self { Self.openLink = nil }
         // let go of last, below: the link must live to the end of this
@@ -278,6 +357,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         writeClock(why: ended ? nil : error.localizedDescription)
         self.session = nil
         card = nil
+        look.next()
+        settlePending()
         let why: CardLinkError
         switch (error as? NFCReaderError)?.code {
         case .readerSessionInvalidationErrorUserCanceled: why = .cancelled
@@ -298,6 +379,11 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     }
 
     func tagReaderSession(_ session: NFCTagReaderSession, didDetect tags: [NFCTag]) {
+        DispatchQueue.main.async { self.detected(session, tags) }
+    }
+
+    private func detected(_ session: NFCTagReaderSession, _ tags: [NFCTag]) {
+        guard self.session === session else { return }
         print("[card] sheet: \(tags.count) tag(s) in the field")
         /* One card, and one that speaks commands. Two cards in the field
          * answer over each other; anything else is not ours. Either way the
@@ -310,9 +396,19 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
             }
             return
         }
+        /* For this look only, one connect at a time, and never over a card already held: a second card in the field became the
+         * card under what the bridge knew of the first, its PIN included (FOXY-HIGH-22). */
+        guard let token = look.mayConnect(holding: card != nil) else {
+            print("[card] sheet: a tag while a card is held or another is connecting; left")
+            return
+        }
         session.connect(to: tags[0]) { [weak self] error in
             DispatchQueue.main.async {
                 guard let self, self.session === session else { return }
+                guard self.look.connected(token, holding: self.card != nil) else {
+                    print("[card] sheet: a connect for an earlier look finished; not this look's card")
+                    return
+                }
                 if error != nil {
                     session.restartPolling()
                     return
@@ -378,6 +474,9 @@ final class SimCardLink {
     func again(text: String, found: @escaping (CardLinkError?) -> Void) {
         guard !ended else { found(.cancelled); return }
         say(text)
+        look += 1
+        // as the phone's: a wait this one takes the place of is answered (REL-CONN-42)
+        if let older = self.found { self.found = nil; older(.superseded) }
         self.found = found
         deadline = Date().addingTimeInterval(Self.wait)
         if let conn {
@@ -485,6 +584,20 @@ final class SimCardLink {
             self?.timed?(apdu, bytes, took)
             done(bytes, nil)
         }
+    }
+
+    /// Which look a batch began in: as the phone's, none goes on once the card is looked for again.
+    private var look = 0
+
+    /// As the phone's (`NFCCardLink.sendBatch`): the commands back to back, here over the Mac's socket on the main queue.
+    func sendBatch(_ apdus: [Data], selected: Bool, done: @escaping ([Data], Bool) -> Void) {
+        let token = look
+        CardLinkRules.runBatch(apdus, allows: { CardGate.allows($0, selected: selected) },
+                               still: { [weak self] in self.map { !$0.ended && $0.look == token } ?? false },
+                               transmit: { [weak self] apdu, answered in
+            guard let self else { answered(nil); return }
+            self.send(apdu) { answer, _ in answered(answer) }
+        }, done: done)
     }
 
     func say(_ text: String) {

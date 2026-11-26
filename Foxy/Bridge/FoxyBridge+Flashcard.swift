@@ -86,8 +86,9 @@ extension FoxyBridge {
                 guard let self else { return }
                 if let why {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
-                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1). */
-                    if let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
+                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1).
+                     * Not a wait a later look took the place of: that look's session goes on (REL-CONN-42). */
+                    if why != .superseded, let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
                 }
@@ -114,6 +115,8 @@ extension FoxyBridge {
                 return
             }
             let choosing = CardGate.read(apdu) == .select
+            // not chosen while the choosing is out: its answer decides (AND-H11, REL-CONN-42)
+            if choosing { self.cardSelected = false }
             let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
                 guard let self else { return }
@@ -126,6 +129,8 @@ extension FoxyBridge {
                         self.cardSelected = false
                         self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)
                     }
+                    // any command's answer lost: the card may have gone, and is chosen again before anything else (AND-H11)
+                    if current { self.cardSelected = false }
                     self.resolve(id: id, text: nil, error: (why ?? .lost).words)
                     return
                 }
@@ -182,37 +187,21 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
                 return
             }
-            var answers = [Data]()
             let tap = self.cardTap
-            func next(_ i: Int) {
-                guard i < apdus.count else {
-                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: false), error: nil)
+            /* The whole batch on the reader's own queue, back to back, each command asked of CardGate just before it goes and none
+             * once the card is looked for again; one trip back here at the end (PERF-CARD-08). The answers are read here in
+             * order, as each would have been one at a time, before the page hears any of them. */
+            link.sendBatch(apdus, selected: self.cardSelected) { [weak self, weak link] answers, lost in
+                guard let self else { return }
+                let current = link.map { self.cardBatchGoesOn($0, tap: tap) } == true
+                if current { zip(apdus, answers).forEach { self.cardSaw($0, $1) } }
+                if answers.isEmpty, lost {
+                    self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
-                // the card looked for again, the session over or the applet not chosen: the rest is not sent
-                guard self.cardBatchGoesOn(link, tap: tap) else {
-                    print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with")
-                    if answers.isEmpty { self.resolve(id: id, text: nil, error: CardLinkError.lost.words); return }
-                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: true), error: nil)
-                    return
-                }
-                link.send(apdus[i]) { [weak self, weak link] answer, why in
-                    guard let self else { return }
-                    guard let answer else {
-                        if answers.isEmpty { self.resolve(id: id, text: nil, error: (why ?? .lost).words); return }
-                        self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: true), error: nil)
-                        return
-                    }
-                    if let link, self.cardTap == tap, self.cardLink === link { self.cardSaw(apdus[i], answer) }
-                    answers.append(answer)
-                    if !CardGate.succeeded(answer) {
-                        self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: false), error: nil)
-                        return
-                    }
-                    next(i + 1)
-                }
+                if lost, !current { print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with") }
+                self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: lost), error: nil)
             }
-            next(0)
         }
     }
 
@@ -234,8 +223,9 @@ extension FoxyBridge {
                 guard let self else { return }
                 if let why {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
-                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1). */
-                    if let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
+                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1).
+                     * Not a wait a later look took the place of: that look's session goes on (REL-CONN-42). */
+                    if why != .superseded, let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
                 }

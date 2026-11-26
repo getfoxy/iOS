@@ -166,20 +166,37 @@ enum CardGate {
     /// The most commands one batch carries (`cardSendMany`): a few seconds of a card's work at the most, so that the
     /// sheet's line is told how far it has got between batches.
     static let batchMost = 16
+    /// And a batch of reads only (`batchReads`), each a few milliseconds of the card's: twice as many (PERF-CARD-08).
+    static let batchMostReads = 32
 
-    /// A batch from the page, as commands: one to `batchMost` of them, each a load (LOAD, 0x30) or a part of a keyset's keys
-    /// (KEYSET_KEYS with P1 = 1) to this app's own applet once it has been chosen; never the choosing itself, never any other
-    /// command. Nil, with nothing to be sent, where any one is not.
+    /// The commands that are only read: what the card is, its key, its record, its pieces, its change's openings, the
+    /// mint's proof kept with a piece.
+    static let batchReads: Set<UInt8> = [0x01, 0x10, 0x16, 0x17, 0x19, 0x1A]
+
+    /// The commands that may go many at a time (PERF-CARD-08): the reads, a payment's outputs (23), its change made (26) and
+    /// that change put on as pieces (27), a load (30), and a keyset's keys (38) with P1 = 1, six to a command, or P1 = 3, the
+    /// key an opening is bound to shown before the 27 that puts it on. Never the choosing, a proof of the card's key (15),
+    /// a PIN (40, 41, 42), the owner's key, nonce or grant (43, 44, 45), a record or limit (32, 33, 34), a payment begun or
+    /// signed (22, 24, 25), a date's keys (1D), the clock (36, 37, 53) or a reset (51): those go one at a time, each with
+    /// whatever the bridge checks of it alone. The same list as Android's CardGate.kt.
+    static func batchable(_ apdu: Data) -> Bool {
+        guard case .applet(let ins) = read(apdu) else { return false }
+        if ins == 0x38 { return apdu.count > 2 && [0x01, 0x03].contains(apdu[apdu.startIndex + 2]) }
+        return batchReads.contains(ins) || [0x23, 0x26, 0x27, 0x30].contains(ins)
+    }
+
+    /// A batch from the page, as commands: one to `batchMost` of them (`batchMostReads` where every one is a read), each
+    /// `batchable`, to this app's own applet once it has been chosen; never the choosing itself, never any other command. Nil,
+    /// with nothing to be sent, where any one is not.
     static func batch(_ hexes: [String], selected: Bool) -> [Data]? {
-        guard selected, !hexes.isEmpty, hexes.count <= batchMost else { return nil }
+        guard selected, !hexes.isEmpty, hexes.count <= batchMostReads else { return nil }
         var out = [Data]()
         for hex in hexes {
-            // the two commands that are sent many at a time: a card's load, and the keys taught it, six to a command
-            guard let apdu = bytes(hex: hex) else { return nil }
-            let command = read(apdu)
-            guard command == .applet(0x30) || (command == .applet(0x38) && apdu[apdu.startIndex + 2] == 0x01) else { return nil }
+            guard let apdu = bytes(hex: hex), batchable(apdu) else { return nil }
             out.append(apdu)
         }
+        let reads = out.allSatisfy { if case .applet(let ins) = read($0) { return batchReads.contains(ins) } else { return false } }
+        guard out.count <= (reads ? batchMostReads : batchMost) else { return nil }
         return out
     }
 

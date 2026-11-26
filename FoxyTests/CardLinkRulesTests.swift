@@ -1,0 +1,177 @@
+import XCTest
+#if canImport(FoxyCardTap)
+@testable import FoxyCardTap
+#else
+@testable import Foxy
+#endif
+
+/// The card link's rules with no NFC in them (CardLinkRules.swift), and the link and bridge held to them by their source
+/// (build 4: FOXY-HIGH-22, REL-CONN-42, PERF-CARD-08). The reader itself needs a phone: DEVICE-TESTS.md, "A card pulled away
+/// mid-command".
+final class CardLinkRulesTests: XCTestCase {
+
+    private func file(_ path: String) throws -> String {
+        try String(contentsOf: repoRoot().appendingPathComponent(path), encoding: .utf8)
+    }
+
+    private func part(_ s: String, from: String, to: String) throws -> String {
+        let after = try XCTUnwrap(s.components(separatedBy: from).dropFirst().first, "no \(from)")
+        return try XCTUnwrap(after.components(separatedBy: to).first)
+    }
+
+    // MARK: FOXY-HIGH-22: a connect becomes the card only for its own look
+
+    /// A connect that finishes after the card was looked for again is not the card: card B under what was known of card A.
+    func testAConnectForAnEarlierLookIsNotTheCard() {
+        let look = CardLook()
+        let a = look.mayConnect(holding: false)
+        XCTAssertNotNil(a)
+        look.next()                                   // `again`
+        let b = look.mayConnect(holding: false)
+        XCTAssertNotNil(b, "a new look may connect")
+        XCTAssertFalse(look.connected(a!, holding: false), "the earlier look's connect became the card")
+        XCTAssertTrue(look.connected(b!, holding: false))
+    }
+
+    /// One connect at a time, and none over a card already held.
+    func testOneConnectAtATimeAndNoneOverACardHeld() {
+        let look = CardLook()
+        XCTAssertNil(look.mayConnect(holding: true), "a second tag connected over the card held")
+        let a = look.mayConnect(holding: false)
+        XCTAssertNotNil(a)
+        XCTAssertNil(look.mayConnect(holding: false), "two connects out at once")
+        XCTAssertFalse(look.connected(a!, holding: true), "a connect became the card over one already held")
+        XCTAssertNotNil(look.mayConnect(holding: false), "a finished connect still held the way")
+    }
+
+    // MARK: REL-CONN-42: one answer, said once
+
+    func testAnAnswerIsSaidOnceWhoeverSaysItFirst() {
+        var heard = [Int]()
+        let once = CardOnce<Int> { heard.append($0) }
+        XCTAssertFalse(once.settled)
+        XCTAssertTrue(once.settle(1))
+        XCTAssertFalse(once.settle(2), "the watchdog's answer went after the card's")
+        XCTAssertTrue(once.settled)
+        XCTAssertEqual(heard, [1])
+        XCTAssertEqual(CardLinkRules.commandWait, 10, "as long as Android's TRANSCEIVE_MS")
+    }
+
+    /// The link: Foxy put away ends the session whatever it was doing, a card held or not, and the bridge is told it has
+    /// gone; every command out is answered lost; a wait a later look takes the place of is answered, and does not end the
+    /// session in the bridge.
+    func testTheLinkEndsWhateverItWasDoingWhenFoxyIsPutAway() throws {
+        let s = try file("Foxy/Flashcard/CardLink.swift")
+        let away = try part(s, from: "@objc private func wentAway() {", to: "func tagReaderSessionDidBecomeActive")
+        XCTAssertFalse(away.contains("card == nil, found != nil"), "a sheet with a card held is left up when Foxy is put away")
+        XCTAssertTrue(away.contains("end(error:") && away.contains("gone?()"))
+        let end = try part(s, from: "func end(error: String?, text: String?, reason: CardLinkError) {", to: "@objc private func wentAway()")
+        XCTAssertTrue(end.contains("settlePending()") && end.contains("look.next()"))
+        let again = try part(s, from: "    func again(text: String, found: @escaping (CardLinkError?) -> Void) {", to: "restartPolling()")
+        XCTAssertTrue(again.contains("older(.superseded)"), "an older wait is left for ever")
+        XCTAssertTrue(again.contains("look.next()"))
+        let transmit = try part(s, from: "private func transmit(_ apdu: Data, to card: NFCISO7816Tag", to: "func sendBatch(")
+        XCTAssertTrue(transmit.contains("CardLinkRules.commandWait") && transmit.contains("CardOnce"), "a command is waited on for ever")
+        let detect = try part(s, from: "private func detected(_ session: NFCTagReaderSession, _ tags: [NFCTag]) {", to: "#endif")
+        XCTAssertTrue(detect.contains("look.mayConnect(holding: card != nil)") && detect.contains("look.connected(token, holding: self.card != nil)"))
+        let bridge = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")
+        XCTAssertEqual(bridge.components(separatedBy: "if why != .superseded, let link, self.cardLink === link").count - 1, 2,
+                       "a superseded wait ends the session the new look is using")
+    }
+
+    /// The bridge takes the card as not chosen while a choosing is out, and when any command's answer is lost (AND-H11).
+    func testTheBridgeTakesTheCardAsNotChosenOnALostAnswer() throws {
+        let s = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")
+        let send = try part(s, from: "func handleCardSend(id: String, body: [String: Any]) {", to: "func handleCardAuthNonce")
+        XCTAssertTrue(send.contains("if choosing { self.cardSelected = false }"))
+        XCTAssertTrue(send.contains("if current { self.cardSelected = false }"))
+    }
+
+    // MARK: PERF-CARD-08: a batch
+
+    private let load = "b0" + "30" + "0101" + "b2" + String(repeating: "ab", count: 178) + "02"
+
+    /// The reads, a payment's outputs and change, change put on, a load and a keyset's keys (P1 1 and 3) go many at a time;
+    /// nothing else does.
+    func testABatchCarriesExactlyTheListedCommands() {
+        func cmd(_ ins: UInt8, _ p1: UInt8 = 0) -> String { CardGate.hex(Data([0xB0, ins, p1, 0x00, 0x01, 0xAA])) }
+        let yes: [UInt8] = [0x01, 0x10, 0x16, 0x17, 0x19, 0x1A, 0x23, 0x26, 0x27, 0x30]
+        for ins in yes { XCTAssertNotNil(CardGate.batch([cmd(ins)], selected: true), String(format: "%02X is batched", ins)) }
+        XCTAssertNotNil(CardGate.batch([cmd(0x38, 1)], selected: true))
+        XCTAssertNotNil(CardGate.batch([cmd(0x38, 3), cmd(0x27)], selected: true), "an opening's key and its piece together")
+        for p1: UInt8 in [0, 2, 4] { XCTAssertNil(CardGate.batch([cmd(0x38, p1)], selected: true)) }
+        for ins in CardGate.instructions.subtracting(yes + [0x38]) {
+            XCTAssertNil(CardGate.batch([cmd(ins)], selected: true), String(format: "%02X goes alone", ins))
+        }
+        XCTAssertNil(CardGate.batch(["00a40400" + "0b" + "f043415348554341524401" + "00"], selected: true), "the choosing")
+        XCTAssertNil(CardGate.batch([cmd(0x01)], selected: false), "before the applet is chosen")
+    }
+
+    /// Reads go thirty-two at a time; any batch with something else in it sixteen.
+    func testReadsGoThirtyTwoAtATimeAndAnythingElseSixteen() {
+        let dleq = CardGate.hex(Data([0xB0, 0x1A, 0x00, 0x00, 0x01, 0x05]))
+        XCTAssertEqual(CardGate.batch(Array(repeating: dleq, count: 32), selected: true)?.count, 32)
+        XCTAssertNil(CardGate.batch(Array(repeating: dleq, count: 33), selected: true))
+        XCTAssertNil(CardGate.batch(Array(repeating: dleq, count: 16) + [load], selected: true))
+        XCTAssertEqual(CardGate.batch(Array(repeating: dleq, count: 15) + [load], selected: true)?.count, 16)
+        XCTAssertNil(CardGate.batch(Array(repeating: load, count: 17), selected: true))
+    }
+
+    private func answer(_ sw: [UInt8]) -> Data { Data([0x01] + sw) }
+
+    /// Each command is asked of the gate just before it goes, in order; the batch stops at the first answer that is not
+    /// 9000, which is its last.
+    func testABatchStopsAtTheFirstAnswerThatIsNot9000() {
+        let apdus = (0..<4).map { Data([0xB0, 0x30, UInt8($0), 0x00]) }
+        var sent = [Data](), asked = [Data]()
+        var result: ([Data], Bool)?
+        CardLinkRules.runBatch(apdus, allows: { asked.append($0); return true }, still: { true }, transmit: { apdu, done in
+            sent.append(apdu)
+            done(self.answer(apdu[2] == 1 ? [0x6A, 0x80] : [0x90, 0x00]))
+        }, done: { result = ($0, $1) })
+        XCTAssertEqual(sent, Array(apdus.prefix(2)))
+        XCTAssertEqual(asked, Array(apdus.prefix(2)), "the gate was not asked of each in order, just before it went")
+        XCTAssertEqual(result?.0.count, 2)
+        XCTAssertEqual(result?.1, false)
+    }
+
+    /// A card that leaves ends the batch as lost; a look that changes sends nothing more; a command the gate refuses is not sent.
+    func testABatchStopsWhenTheCardLeavesOrIsLookedForAgain() {
+        let apdus = (0..<4).map { Data([0xB0, 0x30, UInt8($0), 0x00]) }
+        var result: ([Data], Bool)?
+        CardLinkRules.runBatch(apdus, allows: { _ in true }, still: { true }, transmit: { apdu, done in
+            done(apdu[2] == 2 ? nil : self.answer([0x90, 0x00]))
+        }, done: { result = ($0, $1) })
+        XCTAssertEqual(result?.0.count, 2)
+        XCTAssertEqual(result?.1, true)
+
+        let look = CardLook()
+        let token = look.now
+        var sent = 0
+        CardLinkRules.runBatch(apdus, allows: { _ in true }, still: { look.still(token) }, transmit: { _, done in
+            sent += 1
+            if sent == 2 { look.next() }
+            done(self.answer([0x90, 0x00]))
+        }, done: { result = ($0, $1) })
+        XCTAssertEqual(sent, 2, "a command went after the card was looked for again")
+        XCTAssertEqual(result?.1, true)
+
+        sent = 0
+        CardLinkRules.runBatch(apdus, allows: { $0[2] != 1 }, still: { true }, transmit: { _, done in
+            sent += 1
+            done(self.answer([0x90, 0x00]))
+        }, done: { result = ($0, $1) })
+        XCTAssertEqual(sent, 1, "a command the gate refused went")
+    }
+
+    /// The bridge sends a batch through the link's own run, and reads every answer in order before the page hears any.
+    func testTheBridgeSendsTheBatchInOneRunAndReadsTheAnswersInOrder() throws {
+        let s = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")
+        let many = try part(s, from: "func handleCardSendMany(id: String, body: [String: Any]) {", to: "func handleCardAgain")
+        XCTAssertTrue(many.contains("link.sendBatch(apdus, selected: self.cardSelected)"))
+        XCTAssertTrue(many.contains("zip(apdus, answers).forEach { self.cardSaw($0, $1) }"))
+        XCTAssertFalse(many.contains("link.send(apdus[i])"), "a trip to the main queue for every command")
+        let link = try file("Foxy/Flashcard/CardLink.swift")
+        XCTAssertTrue(link.contains("delegate: self, queue: Self.queue"), "the reader answers on the main queue")
+    }
+}
