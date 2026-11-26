@@ -12,7 +12,7 @@ import Foundation
 /// Outside audit 2026-11-23 (B3-H11): every field of what they carry is held to its shape and size, counted in UTF-8 bytes and
 /// matched whole (\A...\z), and a Nostr body is one of the messages the page sends (a payer's pieces a till passes on held to
 /// their sizes, not to Foxy's shape). The relays a request names are sent to with nothing asked (keeper, 2026-11-26): wss, public
-/// names, at most three Foxy does not ship, each over Tor on its own circuit (NostrDelivery.relays).
+/// names or v3 onions, at most three hosts Foxy does not ship, each over Tor on its own circuit (NostrDelivery.relays).
 enum DeliveryRules {
     /// The failures of an https payment post that may come after the website took it: the wait ran out, the connection went, the
     /// answer was empty or could not be read, or the post was cancelled (Foxy put away mid-post: its sessions are let go). Each counts
