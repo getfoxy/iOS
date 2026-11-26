@@ -305,3 +305,45 @@ enum PageNavigation {
         return String(s[..<hash])
     }
 }
+
+/// Whether the page may be loaded now, for every load of it (WebHostController.loadPage; review L2, L3).
+///
+/// The store opens beside the page's hash and its network block (PERF-APP-01), so a load can be asked for before both
+/// are in place: the first page, a page again after the store broke, a page again after its process died. Every one
+/// comes here. Before `ready` the last one asked waits and goes then; once `refuse` (the block could not be built),
+/// none goes, ever, and no store screen may cover the screen that says why.
+struct PageLoadGate {
+    private(set) var isReady = false
+    private(set) var isRefused = false
+    /// The load asked for before `ready`: only the last, which carries the latest preparation.
+    private var waiting: (() -> Void)?
+
+    /// A load asked for: run now, kept for `ready`, or dropped (refused). Answers what became of it.
+    enum Asked: Equatable { case now, waits, refused }
+
+    mutating func ask(_ load: @escaping () -> Void) -> Asked {
+        if isRefused { return .refused }
+        guard isReady else { waiting = load; return .waits }
+        load()
+        return .now
+    }
+
+    /// The hash is told and the block is on: the load that waited goes.
+    mutating func ready() {
+        guard !isRefused else { return }
+        isReady = true
+        let w = waiting
+        waiting = nil
+        w?()
+    }
+
+    /// The block could not be built: no page, now or later.
+    mutating func refuse() {
+        isRefused = true
+        isReady = false
+        waiting = nil
+    }
+
+    /// A store screen (CHECKING, a stop screen) may go up: never over the screen a refusal left.
+    var storeScreensAllowed: Bool { !isRefused }
+}

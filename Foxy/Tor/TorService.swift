@@ -534,7 +534,11 @@ enum TorService {
      * slow thing this is meant to cure. */
     static func resumed(away given: TimeInterval, leftKnown: Bool = true) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard thread != nil else { return }
+        guard thread != nil else {
+            // back before the seed was down: Tor starts on the network as it would have (review L1)
+            if seedLaunch.cameBack() { parked = false }
+            return
+        }
         let wasParked = parked
         let sinceBroughtBack = broughtBackAt.map { Date().timeIntervalSince($0) }
         parked = false
@@ -831,6 +835,15 @@ enum TorService {
     /// `done` runs once Tor has answered, or has had four seconds to.
     static func backgrounded(_ done: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
+        /* Put away before Tor has a thread, while the directory seed is laid down (launch): parked now, and Tor starts
+         * off the network when the seed is down (review L1). */
+        if thread == nil, seedLaunch.putAway() {
+            parked = true
+            setUpGen += 1
+            print("[foxy] tor: put away while the directory seed is laid down; Tor starts off the network")
+            done()
+            return
+        }
         guard thread != nil, !parked else { done(); return }
         /* Parked first, with or without a control link: put away while the link was being made again (RESTART TOR, a
          * recovery, a return whose link iOS took), the early return on no controller left `parked` false and the deadline
@@ -1106,8 +1119,10 @@ enum TorService {
         }
     }
 
-    /// The directory seed is being laid down off the main thread, and Tor starts once it is (launch).
-    private static var seeding = false
+    /// The directory seed is being laid down off the main thread, and Tor starts once it is (launch); Foxy put away
+    /// meanwhile is noted there, and Tor starts parked (review L1).
+    private static var seedLaunch = TorReturn.SeedLaunch()
+    private static var seeding: Bool { seedLaunch.seeding }
 
     private static func launch() {
         let dir = dataDirectory()
@@ -1119,17 +1134,18 @@ enum TorService {
          *
          * Unpacked and written off the main thread (PERF-APP-01): about 5 MB out of LZMA on a first launch, which
          * held the launch screen. Tor is started on the main thread once it is down, as before. */
-        seeding = true
+        seedLaunch.began()
         DispatchQueue.global(qos: .userInitiated).async {
             TorSeed.plant(in: dir)
             DispatchQueue.main.async {
-                seeding = false
-                launchTor(dir: dir)
+                launchTor(dir: dir, away: seedLaunch.finished())
             }
         }
     }
 
-    private static func launchTor(dir: URL) {
+    /// `away`: Foxy was put away while the seed was laid down and is still away. Tor is parked and starts off the
+    /// network (`--DisableNetwork 1`); the return (`resumed`) sets it up as from any parked Tor.
+    private static func launchTor(dir: URL, away: Bool = false) {
         let c = TorConfiguration()
         c.ignoreMissingTorrc = true
         c.cookieAuthentication = true
@@ -1195,6 +1211,11 @@ enum TorService {
         // app write (EPERM on a phone; a Mac allowed it).
         c.arguments.add("-f")
         c.arguments.add(recoveryTorrc(dir).path)
+        if away {
+            print("[foxy] tor: put away while the directory seed was laid down; Tor starts off the network until Foxy is back")
+            c.arguments.add("--DisableNetwork")
+            c.arguments.add("1")
+        }
 
         #if DEBUG
         if let forced = UserDefaults.standard.string(forKey: "FoxyForceTransport"),
@@ -1242,6 +1263,8 @@ enum TorService {
         conf = c
         t.start()
         print("[foxy] tor starting; it chooses its SOCKS port")
+        // started away: no patience runs out in the background, as `backgrounded` leaves none armed
+        if away { deadline?.cancel(); deadline = nil }
         connectControl()
     }
 

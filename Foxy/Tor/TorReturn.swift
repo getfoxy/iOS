@@ -499,4 +499,42 @@ enum TorReturn {
         guard first == needsTor, torComing() else { done(first); return }
         wait { done(problem()) }
     }
+
+    // MARK: Put away while the directory seed is laid down
+
+    /// The launch's first moments, while the directory seed is unpacked off the main thread and Tor has no thread yet
+    /// (TorService.launch, PERF-APP-01): Foxy put away then is noted, and Tor starts off the network if it is still away
+    /// when the seed is down (review L1, the B3-H10 class: Tor's network on with Foxy away). A return before the seed is
+    /// down clears it.
+    struct SeedLaunch: Equatable {
+        /// The seed is being laid down; Tor has not started.
+        private(set) var seeding = false
+        /// Foxy was put away while it was, and has not come back.
+        private(set) var awayWhileSeeding = false
+
+        /// The launch began laying the seed down.
+        mutating func began() { seeding = true; awayWhileSeeding = false }
+
+        /// Foxy put away. True when this is the seeding window, so the caller parks Tor (no thread yet to park).
+        mutating func putAway() -> Bool {
+            guard seeding else { return false }
+            awayWhileSeeding = true
+            return true
+        }
+
+        /// Foxy back. True when it came back within the seeding window, so the caller unparks Tor.
+        mutating func cameBack() -> Bool {
+            guard seeding, awayWhileSeeding else { return false }
+            awayWhileSeeding = false
+            return true
+        }
+
+        /// The seed is down: whether Tor must start off the network (Foxy still away).
+        mutating func finished() -> Bool {
+            let away = seeding && awayWhileSeeding
+            seeding = false
+            awayWhileSeeding = false
+            return away
+        }
+    }
 }

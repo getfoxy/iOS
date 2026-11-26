@@ -301,6 +301,47 @@ final class WebStoreTests: XCTestCase {
         XCTAssertNil(task.error)
     }
 
+    // MARK: Every load of the page through one gate (review L2, L3)
+
+    func testALoadAskedBeforeThePageIsReadyWaitsAndOnlyTheLastGoes() {
+        var gate = PageLoadGate()
+        var ran: [String] = []
+        XCTAssertEqual(gate.ask { ran.append("launch") }, .waits)
+        XCTAssertEqual(gate.ask { ran.append("from the file again") }, .waits)
+        XCTAssertTrue(ran.isEmpty, "a page loaded before its hash and network block were in place")
+        gate.ready()
+        XCTAssertEqual(ran, ["from the file again"], "the last load asked goes once ready, and only it")
+        XCTAssertEqual(gate.ask { ran.append("after its process died") }, .now)
+        XCTAssertEqual(ran.last, "after its process died")
+    }
+
+    func testOnceTheNetworkBlockFailsNoPageAndNoStoreScreenEver() {
+        var gate = PageLoadGate()
+        var ran = 0
+        XCTAssertEqual(gate.ask { ran += 1 }, .waits)
+        gate.refuse()
+        gate.ready()
+        XCTAssertEqual(ran, 0, "a load that waited went after the block failed")
+        XCTAssertEqual(gate.ask { ran += 1 }, .refused)
+        XCTAssertEqual(ran, 0)
+        XCTAssertFalse(gate.storeScreensAllowed, "a store screen could cover the one that says why Foxy stopped")
+    }
+
+    /// The host asks the gate for every load: one `webView.load` of the page in FoxyWebView, inside `loadPage`, and
+    /// the failed block refuses the gate and lets the store's launch go; CHECKING and the store's open ask it first.
+    func testEveryLoadOfThePageGoesThroughTheGate() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        XCTAssertEqual(src.components(separatedBy: "request(WebStore.indexURL)").count - 1, 1, "a second way to load the page")
+        let lp = try XCTUnwrap(src.range(of: "private func loadPage(")), at = try XCTUnwrap(src.range(of: "request(WebStore.indexURL)"))
+        XCTAssertTrue(lp.lowerBound < at.lowerBound && src[lp.lowerBound..<at.lowerBound].contains("pageGate.ask"), "the load is not inside loadPage's gate")
+        for caller in ["loadPage(\"launch\")", "loadPage(\"from the file again\")", "loadPage(\"after its process died\")"] {
+            XCTAssertTrue(src.contains(caller), "missing: \(caller)")
+        }
+        XCTAssertTrue(src.contains("self.pageGate.refuse()\n                self.storeRun += 1\n                self.storeLaunch?.abandon()"), "a failed block does not refuse the gate and drop the store's launch")
+        XCTAssertTrue(src.contains("private func storeChecking(_ on: Bool) {\n        // never over the screen a failed network block left (review L3)\n        guard pageGate.storeScreensAllowed else { return }"), "CHECKING can cover the failure")
+        XCTAssertTrue(src.contains("guard pageGate.storeScreensAllowed else { return }\n        guard UIApplication.shared.isProtectedDataAvailable"), "the store opens after a failed block")
+    }
+
     func testRangesForTheVideo() throws {
         let root = try webRoot()
         guard case .reply(let part) = get("foxy-app://wallet/img/a.png", range: "bytes=10-19", root: root) else { return XCTFail() }

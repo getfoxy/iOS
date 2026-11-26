@@ -219,8 +219,10 @@ final class RedTeamPostfixSourceTests: XCTestCase {
     func testPutAwayWithNoControlLinkStillParks() throws {
         let src = try source("Foxy/Tor/TorService.swift")
         let away = body(src, "    static func backgrounded(_ done: @escaping () -> Void) {")
+        // (the seed window's parking above the guard is review L1's, TorReturnTests: this is the running Tor's)
         guard let first = away.range(of: "guard thread != nil, !parked else { done(); return }"),
-              let park = away.range(of: "parked = true"), let link = away.range(of: "guard let ctrl = controller else {") else {
+              let park = away.range(of: "parked = true", range: first.upperBound..<away.endIndex),
+              let link = away.range(of: "guard let ctrl = controller else {") else {
             return XCTFail("backgrounded: \(away.prefix(500))")
         }
         XCTAssertLessThan(first.lowerBound, park.lowerBound)

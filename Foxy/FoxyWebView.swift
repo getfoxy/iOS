@@ -28,10 +28,9 @@ final class WebHostController: UIViewController {
     private var fatalViews: [UIView] = []
     /// The launch is asking a mint about what the previous version left (StoreLaunch, `checking`).
     private var storeCheckingNow = false
-    /// The page's hash is known and its network block is on (load): until then the page is not loaded.
-    private var pageReady = false
-    /// The store was ready before the page (loadStaged): the page loads as soon as it is.
-    private var loadWaiting = false
+    /// Every load of the page waits here for its hash and its network block, and none goes once the block failed
+    /// (PageLoadGate, `loadPage`).
+    private var pageGate = PageLoadGate()
     /// The native store's launch (StoreLaunch): the file opened beside the look at WebKit's old stores,
     /// decided on, and the page given its store.
     private var storeLaunch: StoreLaunch?
@@ -531,7 +530,7 @@ final class WebHostController: UIViewController {
             }
         }
         /* The store is opened meanwhile (it reads and checks the whole file, off the main thread too): a store ready
-         * first waits in loadStaged for `pageReady`, and a page whose rules could not be built is never loaded. */
+         * first waits for both (`loadPage`, PageLoadGate), and a page whose rules could not be built is never loaded. */
         openStore()
         ready.notify(queue: .main) { [weak self] in
             guard let self else { return }
@@ -565,6 +564,15 @@ final class WebHostController: UIViewController {
             }
             guard let list = rules else {
                 print("[foxy] could not build the web view's network block:", rulesError.map { "\($0)" } ?? "?")
+                // no page ever, and the store's launch let go: its CHECKING or stop screen never covers this one (review L3)
+                self.pageGate.refuse()
+                self.storeRun += 1
+                self.storeLaunch?.abandon()
+                self.storeLaunch = nil
+                self.storeStop = nil
+                self.storeCheckingNow = false
+                self.fatalViews.forEach { $0.removeFromSuperview() }
+                self.fatalViews = []
                 self.hideSplash()
                 self.showFatal("Foxy could not start safely.\n\nThe block that keeps this screen off the network could not be built. Close Foxy and open it again.")
                 return
@@ -577,25 +585,30 @@ final class WebHostController: UIViewController {
 
     /// The page's hash is told and its content rules are on: it may be loaded, and is if the store was ready first.
     private func pageIsReady() {
-        pageReady = true
-        if loadWaiting {
-            loadWaiting = false
-            loadStaged()
+        pageGate.ready()
+    }
+
+    /// The one way the page is loaded (review L2): never before the network block and the page's hash are in place
+    /// (load), and never once the block could not be built. `prepare` runs just before the load, when it goes.
+    private func loadPage(_ why: String, _ prepare: @escaping () -> Void) {
+        let asked = pageGate.ask { [weak self] in
+            guard let self else { return }
+            prepare()
+            print("[foxy] loading", WebStore.indexURL.absoluteString, "(\(why))")
+            self.webView.load(PageNavigation.request(WebStore.indexURL))
         }
+        if asked == .waits { print("[foxy] the page waits for its hash and network block (\(why))") }
+        if asked == .refused { print("[foxy] the page is not loaded (\(why)): the network block could not be built") }
     }
 
     /// The page, once its store has been checked (openStore).
     private func loadStaged() {
-        // never before the network block and the page's hash are in place (load)
-        guard pageReady else {
-            loadWaiting = true
-            return
+        loadPage("launch") { [weak self] in
+            guard let self else { return }
+            Launch.mark("page load")
+            SeedVault.pageWillLoad()                  // nothing kept for the page before carries over
+            self.bridge.storeShut = false             // a new page: the gate it meets is the one set up for it
         }
-        Launch.mark("page load")
-        print("[foxy] loading", WebStore.indexURL.absoluteString)
-        SeedVault.pageWillLoad()                  // nothing kept for the page before carries over
-        bridge.storeShut = false                  // a new page: the gate it meets is the one set up for it
-        webView.load(PageNavigation.request(WebStore.indexURL))
     }
 
     /// Before the page runs: the native store's launch (StoreLaunch).
@@ -608,6 +621,8 @@ final class WebHostController: UIViewController {
     /// Not while the phone is locked: the file is unreadable then (its protection is completeUnlessOpen). It waits
     /// for the unlock.
     private func openStore() {
+        // the network block could not be built: no store's launch, whose screens would cover that one (review L3)
+        guard pageGate.storeScreensAllowed else { return }
         guard UIApplication.shared.isProtectedDataAvailable else {
             print("[foxy] store: the phone is locked; the page waits for it to be unlocked")
             guard unlockWait == nil else { return }
@@ -725,6 +740,8 @@ final class WebHostController: UIViewController {
     /// While the launch asks a mint about what the previous version left: the stop screen's look, with what is happening,
     /// until the answer opens the wallet or stops.
     private func storeChecking(_ on: Bool) {
+        // never over the screen a failed network block left (review L3)
+        guard pageGate.storeScreensAllowed else { return }
         storeCheckingNow = on
         fatalViews.forEach { $0.removeFromSuperview() }
         fatalViews = []
@@ -830,10 +847,12 @@ final class WebHostController: UIViewController {
     private func reloadFromFile() {
         // only while this launch's store is the bridge's: a session already stopped loads no page
         guard let launch = storeLaunch, let link = launch.link, bridge.storeLink === link else { return }
-        bridge.pageGone()
-        SeedVault.pageWillLoad()
-        launch.preparePage(webView: webView, server: pageServer)
-        webView.load(PageNavigation.request(WebStore.indexURL))
+        loadPage("from the file again") { [weak self] in
+            guard let self, self.storeLaunch === launch, self.bridge.storeLink === link else { return }
+            self.bridge.pageGone()
+            SeedVault.pageWillLoad()
+            launch.preparePage(webView: self.webView, server: self.pageServer)
+        }
     }
 
     /// One more line under the stop screen's button (what the button could not do).
@@ -2020,8 +2039,10 @@ extension WebHostController: WKNavigationDelegate {
             }
             return
         }
-        storeLaunch?.preparePage(webView: webView, server: pageServer)
-        webView.load(PageNavigation.request(WebStore.indexURL))
+        loadPage("after its process died") { [weak self] in
+            guard let self else { return }
+            self.storeLaunch?.preparePage(webView: self.webView, server: self.pageServer)
+        }
     }
 
 

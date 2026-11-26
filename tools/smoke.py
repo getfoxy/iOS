@@ -3432,6 +3432,8 @@ load46 = re.search(r'private func load\(\) \{.*?\n    \}\n', wv46, re.S)
 load46 = load46.group(0) if load46 else ''
 if 'func stageWebFiles' in wv46:
     bad46.append('stageWebFiles is back: the whole page copied into Caches on the main thread at every launch')
+if wv46.count('request(WebStore.indexURL)') != 1 or not re.search(r'private func loadPage\(.*?pageGate\.ask.*?request\(WebStore\.indexURL\)', wv46, re.S):
+    bad46.append('the page is loaded somewhere other than loadPage, past the gate that waits for its hash and network block')
 if not re.search(r'DispatchQueue\.global\([^)]*\)\.async \{[^}]*Self\.manifestHash\(of: root\)', load46, re.S):
     bad46.append('the page hash (every byte of the page) is taken on the main thread again')
 pws46 = re.search(r'static func protectWebStore\(\) \{.*?\n    \}\n', wv46, re.S)

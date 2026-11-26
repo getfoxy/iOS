@@ -383,4 +383,35 @@ final class SecondsAwayTests: XCTestCase {
         XCTAssertEqual(TorReturn.pageAway(wentAway: false, away: 0), 0, "a focus taken and given back does not lock")
         XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: s, wallLeft: 100, wallNow: 101), 1)
     }
+
+    // MARK: Put away while the directory seed is laid down (review L1)
+
+    func testPutAwayWhileTheSeedIsLaidDownStartsTorOffTheNetwork() {
+        var s = TorReturn.SeedLaunch()
+        XCTAssertFalse(s.putAway(), "no seed being laid down: nothing for the launch to note")
+        s.began()
+        XCTAssertTrue(s.putAway(), "put away in the window: Tor is parked though it has no thread")
+        XCTAssertTrue(s.finished(), "the seed down with Foxy still away: Tor starts off the network")
+        XCTAssertFalse(s.seeding)
+        XCTAssertFalse(s.putAway(), "after the seed, backgrounding is TorService's ordinary path")
+    }
+
+    func testBackBeforeTheSeedIsDownStartsTorOnTheNetwork() {
+        var s = TorReturn.SeedLaunch()
+        s.began()
+        XCTAssertFalse(s.cameBack(), "never away: nothing to unpark")
+        XCTAssertTrue(s.putAway())
+        XCTAssertTrue(s.cameBack(), "back within the window: unparked")
+        XCTAssertFalse(s.finished(), "Foxy in front when the seed is down: Tor starts on the network")
+    }
+
+    /// TorService asks the rule where it decides: backgrounded parks in the window, resumed unparks, and the launch
+    /// starts Tor with its network off when the seed finished away.
+    func testTorServiceAsksTheSeedRule() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        XCTAssertTrue(src.contains("if thread == nil, seedLaunch.putAway() {\n            parked = true"), "backgrounded does not park in the seed window")
+        XCTAssertTrue(src.contains("if seedLaunch.cameBack() { parked = false }"), "resumed does not unpark a return within the window")
+        XCTAssertTrue(src.contains("launchTor(dir: dir, away: seedLaunch.finished())"), "the launch does not ask whether Foxy is away")
+        XCTAssertTrue(src.contains("c.arguments.add(\"--DisableNetwork\")"), "Tor started away is not started off the network")
+    }
 }
