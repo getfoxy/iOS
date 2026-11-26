@@ -6,7 +6,8 @@
  *   P12  PERF-CARD-12: a payment's signature is checked once (one Schnorr check, not two); the swap's row is written once between the
  *        card's change and its SIGN, not once a piece and again; a set-up asks the card's PIN key once (GET_NONCE P1 = 1), the claim
  *        using the one the PIN was sealed to; the change proved in a tap comes off its row in one write
- *   P14  PERF-CARD-14: a 3.1 card's asking is 0.50 s for the seconds a wait holds it (the 40 s cap as it was), its held asking 500 ms,
+ *   P14  PERF-CARD-14: a 3.1 card's asking is 0.57 s for the seconds a wait holds it (the 40 s cap as it was; given up at the slow pace),
+ *        its held asking 570 ms,
  *        and its pieces' floor 115 ms; a 3.0 card's are as they were
  *   P10  (tests/flashcard-whole-c.js) PERF-CARD-10: the two forms timed on a card, the faster kept
  *
@@ -104,11 +105,21 @@ function writesOf(ctx, part) {
   {
     const W = H.W;
     const i30 = W.cardParse.info(infoHex('0300')), i31 = W.cardParse.info(infoHex('0301'));
-    ok(W.cardTapBudget(i31).holdAskMs === 500 && W.cardTapBudget(i30).holdAskMs === 650 && W.cardTapBudget().holdAskMs === 650,
-       'P14: a held asking is 500 ms on a 3.1 card, 650 on a 3.0 card and with no card', JSON.stringify([W.cardTapBudget(i31).holdAskMs, W.cardTapBudget(i30).holdAskMs]));
+    ok(W.cardTapBudget(i31).holdAskMs === 570 && W.cardTapBudget(i30).holdAskMs === 650 && W.cardTapBudget().holdAskMs === 650,
+       'P14: a held asking is 570 ms on a 3.1 card (the J3R452’s 569), 650 on a 3.0 card and with no card', JSON.stringify([W.cardTapBudget(i31).holdAskMs, W.cardTapBudget(i30).holdAskMs]));
     const c31 = { key: '02' + 'a'.repeat(64), info: i31 }, c30 = { key: '02' + 'b'.repeat(64), info: i30 };
-    ok(W._cardWaitSeconds(60, c31) === 34 && W._cardWaitSeconds(60, c30) === 48 && W._cardWaitSeconds(60) === 48,
-       'P14: sixty askings hold a 3.1 card about 34 s (under the 40 s cap), a 3.0 card 48', JSON.stringify([W._cardWaitSeconds(60, c31), W._cardWaitSeconds(60, c30)]));
+    ok(W._cardWaitSeconds(60, c31) === 38 && W._cardWaitSeconds(63, c31) === 40 && W._cardWaitSeconds(64, c31) > 40 && W._cardWaitSeconds(60, c30) === 48 && W._cardWaitSeconds(60) === 48,
+       'P14: sixty askings hold a 3.1 card about 38 s (under the 40 s cap; 63 the most it plans), a 3.0 card 48', JSON.stringify([W._cardWaitSeconds(60, c31), W._cardWaitSeconds(60, c30)]));
+    /* (review R3) the most a 3.1 wait is planned at under the 40 s cap, at a J3R452's 0.569 s an asking through a phone (about 0.63 s), is
+     * well inside the signing's give-up time, which is reckoned at every card's slow pace and not a 3.1 card's own */
+    let most = 0;
+    while (W._cardWaitSeconds(most + 1, c31) <= 40) most += 1;
+    const giveUp = Math.max(40, W._cardWaitSeconds(most)) + 5;
+    const loop = require('fs').readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '08a-flashcard.js'), 'utf8')
+      .match(/var waitSecs = Math\.max\(CARD_WAIT_MOST, cardWaitSeconds\(([^;]*)\)\) \+ 5;/);
+    ok(most === 63 && giveUp >= Math.ceil(most * 0.63 * 1.2) && loop && !/,\s*card\s*$/.test(loop[1]),
+       'P14: the most askings a 3.1 card is planned for (63) are given up on only after 51 + 5 s, at the slow pace, past the J3R452’s 40 s with room',
+       JSON.stringify({ most, giveUp, loop: loop && loop[1] }));
     const times = JSON.parse(H.storage.getItem('foxy.flashcard.piecetimes') || '{}');
     times[c31.key] = [95, 98, 100, 99, 97];
     times[c30.key] = [95, 98, 100, 99, 97];

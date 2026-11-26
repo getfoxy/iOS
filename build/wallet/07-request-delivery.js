@@ -3440,8 +3440,8 @@
       var code = /^\d{3}$/.test(line) ? Number(line) : 0;
       if (code >= 200 && code < 300) return true;
       /* A 5xx is their server, or a proxy in front of it, failing: a 502 or a 504 is often the proxy giving up on a handler that went on
-       * and took the proofs. Not a no: the token stays as it is and its claim watch decides, as for no answer (neon audit REL-CONN-35).
-       * Taking it back at once raced the site that had it. */
+       * and took the proofs. Not a no: the token is kept and watched, as for no answer (neon audit REL-CONN-35); the watch only marks it
+       * claimed, and RECLAIM on its history row takes it back by hand. Taking it back at once raced the site that had it. */
       if (code >= 500 && code < 600) {
         console.log('[foxy] pay steps: their website answered ' + code + '; the payment may have reached them');
         var m5 = /** @type {any} */ (new Error(HTTPS_MAYBE));

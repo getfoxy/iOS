@@ -5113,8 +5113,8 @@
    * (about 15 s). A slower card holds longer for the same counts, so these are said as "about". `CARD_RESET_ASKINGS` is the most the phone asks a
    * reset for (an earlier file of the card wanted sixty). */
   var CARD_HOLD_ASKING_MS = 650;
-  // (a 3.1 card's asking, measured at 462 to 569 ms: PERF-CARD-14)
-  var CARD_HOLD_ASKING_MS_31 = 500;
+  // (a 3.1 card's asking, measured at 462 to 569 ms: PERF-CARD-14; said at the slower chip's)
+  var CARD_HOLD_ASKING_MS_31 = 570;
   /** @param {any=} info */
   function cardHoldAskingMs(info) { return cardInfoIs31(info) ? CARD_HOLD_ASKING_MS_31 : CARD_HOLD_ASKING_MS; }
   var CARD_HOLD_ASKINGS = { claim: 4, history: 7, reset: 24 };
@@ -9343,8 +9343,9 @@
   var CARD_SIGN_SECONDS = 0.74;
   /* A 3.1 card's asking, for the seconds a wait holds it (`cardWaitSeconds`): measured at 0.462 s on a J3R180 and 0.569 s on a J3R452, so
    * 0.74 turned valid waits of 51 to 70 askings away as over 40 s (neon audit PERF-CARD-14). The budget of pieces a payment signs in
-   * (`cardSignBudget`) keeps 0.74: it decides which pieces pay, and that is not changed here. */
-  var CARD_SIGN_SECONDS_31 = 0.50;
+   * (`cardSignBudget`) keeps 0.74: it decides which pieces pay, and that is not changed here. Set at the slower chip's 0.57, so a J3R452's
+   * wait is never planned shorter than it is (with `cardWaitSeconds`' 0.06, 0.63 s an asking: 63 askings at most under the 40 s cap). */
+  var CARD_SIGN_SECONDS_31 = 0.57;
   var CARD_READ_SECONDS = 1.2;
   function cardSignBudget() {
     return Math.max(1, Math.floor((3 - CARD_READ_SECONDS) / CARD_SIGN_SECONDS));
@@ -11038,8 +11039,10 @@
             if (polls === 0) mark('first wait');
             waited = true;
             polls += 1;
-            // (and in time: CARD_WAIT_MOST, or the wait this phone worked out for the payment where that is longer, with room)
-            var waitSecs = Math.max(CARD_WAIT_MOST, cardWaitSeconds(Number(card && card.waitSigns) || 0, card)) + 5;
+            /* (and in time: CARD_WAIT_MOST, or the wait this phone worked out for the payment where that is longer, with room; given up at
+             * the slow pace of every card, not a 3.1 card's own, so a 3.1 wait planned under the 40 s cap (63 askings) is not cut off on a
+             * J3R452 through a phone: 51 s + 5) */
+            var waitSecs = Math.max(CARD_WAIT_MOST, cardWaitSeconds(Number(card && card.waitSigns) || 0)) + 5;
             var pollsMost = Math.max(CARD_WAIT_POLLS, (Number(card && card.waitSigns) || 0) + 4);
             if (polls > pollsMost || (Date.now() - since) / 1000 > waitSecs) {
               if (!claims) { asked = false; cardSwapDrop(plan.id); }

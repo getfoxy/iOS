@@ -3,10 +3,12 @@
    * not of the ones it must not: a card added later about the phone owner's own money (whose buttons move it in front of whoever holds
    * the phone) is kept by default (neon audit FOXY-HIGH-15). The till's own; a card's payment and the change put back on it, and a
    * card's refusal of a tap the till made (`tapRefusal`, 26f-flashcard.js `fcFailed`); a phone's tap payment; the till's tips list's
-   * three answers about an Ecash ID typed into it (26p-till-tips.js); the price; and the store, Tor and the network. */
+   * three answers about an Ecash ID typed into it (26p-till-tips.js); the refusal of a token the till scanned or was pasted
+   * (`claimFailed`: spent, already here, locked to another, mint not reached, bad signatures), none of which has a button that moves
+   * the owner's money; the price; and the store, Tor and the network. */
   tillLaterCard(kind, over) {
     if (over && over.tapRefusal) return false;
-    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
+    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
   }
 
   /* Something to show once the till ends, by `key` (the same key again replaces it). Run as the till's state goes

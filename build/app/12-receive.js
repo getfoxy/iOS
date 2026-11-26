@@ -451,14 +451,16 @@
   }
 
   /* The address is open: the requests made while it was not (no way to deliver in them, `inbox` null) are made again naming it, and the
-   * screen draws the new code (`railRequest`). A request one being made is left to finish. */
+   * screen draws the new code (`railRequest`). A request one being made is left to finish. The tap-only requests (`tap|`, `tapOnlyRequest`)
+   * and the till's twins (`twin|`, `tillTwinRequest`) never name an address, and are kept: made again, a tap offer would change its id
+   * under a payer mid-tap. */
   inboxOpened(url) {
     clearTimeout(this._inboxRetryT);
     this._inboxRetryT = null;
     this._inboxUrl = url;
     if (!url) return;
     const all = this._creqs || {};
-    const bare = Object.keys(all).filter((k) => all[k] && !all[k].making && !all[k].inbox);
+    const bare = Object.keys(all).filter((k) => all[k] && !all[k].making && !all[k].inbox && !/^(tap|twin)\|/.test(k));
     if (!bare.length) return;
     bare.forEach((k) => { delete all[k]; });
     console.log('[foxy] receive: the address opened; ' + bare.length + ' request(s) made without it are made again naming it');

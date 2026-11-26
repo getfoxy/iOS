@@ -225,6 +225,12 @@ function win(W) {
     ok(wrong.length === 0, 'H15: the till shows its own cards and keeps every other for after it, a new one too', wrong.join(', '));
     ok(a.tillLaterCard('fc-wrong-pin', { tapRefusal: true }) === false && a.tillLaterCard('fc-wrong-pin') === true,
       'H15: a card’s refusal of a tap the till made is shown there');
+    /* (review R1, the till-kinds probe) a token the keeper's till scanned or was pasted fails into `claimFailed` (11-cards.js), whose
+     * five refusals are shown in the till: kept for after it, the cashier saw the spinner go and nothing else */
+    const refusals = ['tokenSpent', 'tokenMine', 'lockedElsewhere', 'mintUnreachable', 'mintTrouble', 'tillTokenRefused'];
+    const hidden = refusals.filter((k) => a.tillLaterCard(k, {}));
+    ok(hidden.length === 0 && a.tillLaterCard('cidBare-x', {}) === true,
+      'H15: a scanned token’s refusal is shown in the till (spent, already here, locked to another, mint not reached, bad signatures)', hidden.join(', '));
   }
 
   console.log('C32  the listen that asks about a payment to the ID key itself');
@@ -279,6 +285,18 @@ function win(W) {
     ok(!a._creqs['m|21|receive|$0'] && !!a._creqs['m|5|receive|$0'] && renders > 0,
       'C36: the request made without it is made again naming it, and the screen draws it; one being made is left', JSON.stringify(Object.keys(a._creqs)));
     clearTimeout(a._inboxRetryT);
+  }
+  {
+    // (review R2, the inbox-opened probe) the tap-only request and the till's twin never name an address: kept when it opens
+    const a = app({}, win({}));
+    a._creqs = { 'https://m.test|21|receive|$0': { text: 'creqA-bare', inbox: null }, 'https://m.test|21|receive|$5': { text: 'creqA-named', inbox: { onion: 'x' } },
+      'tap|https://m.test|21': { text: 'creqT-taponly' }, 'twin|https://m.test|usd|0|$5|creqT-taponly': { text: 'creqU-twin' },
+      'https://m.test|22|receive|$0': { making: true } };
+    a.inboxOpened({ onion: 'o' });
+    const kept = Object.keys(a._creqs);
+    ok(kept.length === 4 && !a._creqs['https://m.test|21|receive|$0'] && a._creqs['tap|https://m.test|21'].text === 'creqT-taponly'
+      && a._creqs['twin|https://m.test|usd|0|$5|creqT-taponly'].text === 'creqU-twin',
+      'C36: the address opening drops only the requests made without it: a tap offer and its twin keep their ids', JSON.stringify(kept));
   }
 
   console.log('C27  a receive screen left while its address was still opening');
