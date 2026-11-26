@@ -11,7 +11,8 @@
  *              the balance, the row gone, its entry not failed
  *   2  aside   the same payment refused three times as no mint's ecash: set aside, out of the balance, its pieces shown with
  *              the money set aside (`_onSetAside`), its entry not landed but not failed, its row and lock key kept, not
- *              asked again the same day; a day on it is asked again, claimed, and no longer shown as set aside
+ *              asked again the same day; a day on it is asked again, claimed, and no longer shown as set aside (its
+ *              entry settled, its setAside flag gone: backlog 494 d)
  *   3  order   a row whose claim was cut off three times is asked after the others, and both are claimed
  *   4  cid     an Ecash ID delivery kept for later, read at three launches whose claim never comes back: never set aside,
  *              and taken at the launch with the mint well
@@ -172,6 +173,8 @@ async function twoPages() {
     ok(asideSum(Q) === 0, '2  and no longer shown as set aside', String(asideSum(Q)));
     const e2 = entryOf(Q, id);
     ok(!!e2 && e2.state !== 'failed', '2  its entry is not failed', JSON.stringify(e2 && { state: e2.state, settled: e2.settled }));
+    // settled, and no longer said to be set aside (backlog 494 d)
+    ok(!!e2 && e2.settled === true && !e2.setAside, '2  its entry is settled and no longer marked set aside', JSON.stringify(e2 && { settled: e2.settled, setAside: e2.setAside }));
     process.exit(failed ? 1 : 0);
   }
 
