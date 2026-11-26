@@ -143,12 +143,13 @@ class Component extends DCLogic {
     // there is no OFFLINE to tap while a connection is on its way: the banner says SECURING YOUR CONNECTION
     const coming = this.connecting();
     this.toast((what || 'That') + (coming ? ' needs a connection. One is on its way.'
-                                           : ' needs a connection. Tap the banner to retry.'), true);
+                                          : ' needs a connection. Tap the banner to retry.'), true);
   }
 
   toast(msg, amber) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     clearTimeout(this._toastT);
-    this.setState({ toastMsg: msg, toastAmber: !!amber });
+    this.setState({ toastMsg: _tx(msg), toastAmber: !!amber });
     this._toastT = setTimeout(() => this.setState({ toastMsg: '', toastAmber: false }), 2000);
   }
 
@@ -399,6 +400,7 @@ class Component extends DCLogic {
    * screen, and SEND, which makes the token (`payThisMintWithToken`). Nothing is made before it. */
   /** @returns {ConfirmSpec} */
   payAsTokenSpec() {
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const s = this.state;
     const W = window.FoxyWallet;
     const sats = (W && W.amountOf && W.amountOf(s.recipient)) || Math.round(parseFloat(s.amount) || 0);
@@ -415,6 +417,7 @@ class Component extends DCLogic {
       from: { word: String(s.payFrom || 'BITCOIN'), go: null },
       close: () => this.setState({ screen: 'home', stack: [] }),
     };
+    spec.stack[1].value = _tx(spec.stack[1].value);
     return spec;
   }
 
@@ -496,13 +499,14 @@ class Component extends DCLogic {
      * and the total are dollars, and nothing of a sats figure is set against what it holds. */
     const cardUsd = out && (this.fcUnit ? this.fcUnit() : s.fc.unit) === 'usd';
     const cfig = (n) => (cardUsd ? { main: this.unitFigure(n, 'usd'), sub: '' } : this.money(n));
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('DELIVERED TO', this.sendToText()),
       // (from a card the FROM FOXY CARD row below says where it is paid from, and PAYING FROM BITCOIN would say otherwise)
       // (with a choice on PAY FROM, the mint and the balance at it: 26l-pay-from.js)
-      out ? null : this.cfRow('PAYING FROM', (this.pfMany && this.pfMany('send')) ? this.pfLabel(this.pfHome(), 'sat') : (s.payFrom || 'BITCOIN'), { half: true }),
-      this.cfRow('NETWORK', s.recipientKind === 'address' ? 'ON-CHAIN' : 'LIGHTNING', { half: true }),
-      this.cfRow('ARRIVES', s.recipientKind === 'address' ? '~10 MINUTES' : 'INSTANTLY',
+      out ? null : this.cfRow('PAYING FROM', (this.pfMany && this.pfMany('send')) ? this.pfLabel(this.pfHome(), 'sat') : _tx(s.payFrom || 'BITCOIN'), { half: true }),
+      this.cfRow('NETWORK', _tx(s.recipientKind === 'address' ? 'ON-CHAIN' : 'LIGHTNING'), { half: true }),
+      this.cfRow('ARRIVES', _tx(s.recipientKind === 'address' ? '~10 MINUTES' : 'INSTANTLY'),
         { ink: s.recipientKind === 'address' ? 'var(--btc-ink)' : 'var(--acc)', half: true }),
       /* The fee, quoted before the payment rather than reported after it.
        *
@@ -520,11 +524,11 @@ class Component extends DCLogic {
        * pays the mint's fees, and the payer pays them (C16). */
       /* (from a card, as designed: "~$ 0.01", with nothing under it, in a grid of four with NETWORK, FROM and ARRIVES) */
       this.cfRow('FEE', s.quotedFee != null
-        ? (out ? '~' : 'UP TO ') + cfig(s.quotedFee).main
-        : held ? 'CHECKING…' : 'UNKNOWN',
+        ? (out ? '~' + cfig(s.quotedFee).main : _tx('UP TO ' + cfig(s.quotedFee).main))
+        : _tx(held ? 'CHECKING…' : 'UNKNOWN'),
         out ? { half: true } : { half: true, sub: s.quotedFee != null ? cfig(s.quotedFee).sub : '', sub2: 'You pay the mint\u2019s fees' }),
     ].filter(Boolean);
-    if (out) rows.splice(2, 0, this.cfRow('FROM', 'FOXY CARD', { half: true }));
+    if (out) rows.splice(2, 0, this.cfRow('FROM', _tx('FOXY CARD'), { half: true }));
     /* A dollar card paying a bitcoin invoice: the mint's own rate, read off its quote in dollars. It is said under the amount, as the price
      * every payment from a card is worked out at is, "(at $ 81,967 per bitcoin)" (the shell puts the brackets round it): the mint's for a
      * dollar card, this phone's for a bitcoin card (the design, where it was a RATE row). */
@@ -1027,15 +1031,16 @@ class Component extends DCLogic {
         if (pn && pn.need != null && Number(pn.need) > total) total = Math.round(Number(pn.need));
       } catch (e) { /* the quote's own sum, then */ }
     }
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('TO', this.sendToText()),
       this.cfRow('AMOUNT', q ? fig(q.amount).main : this.sendAmountText(), {
         // dollars paying bitcoin: what the payee is paid, in sats, under it
         sub: wallet === 'usd' ? (asked ? bracket('₿ ' + this.group(asked)) : '') : bracket(q ? fig(q.amount).sub : ''),
       }),
-      this.cfRow('FEE INCLUDED', q ? fig(q.feeReserve).main : held ? 'CHECKING…' : 'UNKNOWN',
+      this.cfRow('FEE INCLUDED', q ? fig(q.feeReserve).main : _tx(held ? 'CHECKING…' : 'UNKNOWN'),
         { sub: (q && wallet === 'sat') ? bracket(fig(q.feeReserve).sub) : '', sub2: 'You pay the mint\u2019s fees' }),
-      this.cfRow('NETWORK', 'LIGHTNING'),
+      this.cfRow('NETWORK', _tx('LIGHTNING')),
     ];
     // a choice of mints on PAY FROM: which mint and which balance, and the button that changes it says PAY FROM (26l-pay-from.js)
     const many = !!(this.pfMany && this.pfMany('send'));

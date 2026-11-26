@@ -278,19 +278,21 @@
         ? (this.mintNameOf(s.trTo) || 'That mint') + ' has no dollars, so the money becomes bitcoin.'
         : 'The dollars leave ' + (this.mintNameOf(s.trFrom) || 'the other mint') + '; bitcoin lands at ' + (this.mintNameOf(s.trTo) || 'this mint') + '.';
     }
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const waitingTx = _tx(waiting);
     return Object.assign({}, spec, {
       stack: [
-        { label: 'MOVING', value: o.moving != null ? o.fig(o.moving) : waiting },
-        { label: 'FEE', value: o.fee != null ? o.fig(o.fee) : waiting },
+        { label: 'MOVING', value: o.moving != null ? o.fig(o.moving) : waitingTx },
+        { label: 'FEE', value: o.fee != null ? o.fig(o.fee) : waitingTx },
         { label: 'RECEIVING', value: o.receiving, big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.receivingSub || '' },
       ],
       details: [
         { label: 'FROM', value: from },
         { label: 'TO', value: to },
-        { label: from + ' FEE', value: own != null ? o.fig(own) : waiting },
-        { label: 'LIGHTNING FEE', value: plan ? 'UP TO ' + o.fig(reserve) : waiting },
+        { label: from + ' FEE', value: own != null ? o.fig(own) : waitingTx },
+        { label: 'LIGHTNING FEE', value: plan ? _tx('UP TO ' + o.fig(reserve)) : waitingTx },
         // (the far mint's fee is in what it issues: sats)
-        { label: to + ' FEE', value: plan ? this.money(pad).main : waiting, wide: true },
+        { label: to + ' FEE', value: plan ? this.money(pad).main : waitingTx, wide: true },
       ],
       detailNote: note,
     });
@@ -298,6 +300,7 @@
 
   /* The confirmation screen's contents (confirmSpec). */
   transferSpec() {
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const s = this.state;
     if (s.trUnit === 'usd') return this.transferSpecUsd();
     const sats = s.trSats || 0;
@@ -308,11 +311,11 @@
     const rows = [
       this.cfRow('LANDING AT', (this.mintNameOf(s.trTo) || '').toUpperCase()),
       this.cfRow('PAYING FROM', (this.mintNameOf(s.trFrom) || '').toUpperCase(), { half: true }),
-      this.cfRow('NETWORK', 'LIGHTNING', { half: true }),
-      this.cfRow('ARRIVES', 'IN A MOMENT', { ink: 'var(--acc)', half: true }),
+      this.cfRow('NETWORK', _tx('LIGHTNING'), { half: true }),
+      this.cfRow('ARRIVES', _tx('IN A MOMENT'), { ink: 'var(--acc)', half: true }),
       // between two mints: the mints' fees are this phone's to pay, said in the words every crossing uses (C16)
-      this.cfRow('FEE', s.trErr ? 'UNKNOWN'
-        : fee == null ? 'CHECKING…' : 'UP TO ' + this.money(fee).main, { half: true, sub2: 'You pay the mint\u2019s fees' }),
+      this.cfRow('FEE', s.trErr ? _tx('UNKNOWN')
+        : fee == null ? _tx('CHECKING…') : _tx('UP TO ' + this.money(fee).main), { half: true, sub2: 'You pay the mint\u2019s fees' }),
     ];
     if (s.trErr) {
       /* Only the fee was in the way, and this is how much would go instead.
@@ -362,12 +365,13 @@
     const look = (sp) => (!this.trLook ? sp : this.trLook(sp, { usd: true, fig: (n) => this.unitFigure(n, 'usd'),
       moving: out != null && !s.trErr ? out : null, fee: fee != null && !s.trErr ? fee : null,
       receiving: lands, receivingSub: this.unitFigure(sats, 'sat') }));
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('LANDING AT', (this.mintNameOf(s.trTo) || '').toUpperCase()),
       this.cfRow('LANDING', this.unitFigure(sats, 'sat'), { half: true }),
-      this.cfRow('LEAVING', s.trErr ? 'UNKNOWN' : out == null ? 'CHECKING\u2026' : 'UP TO ' + this.unitFigure(out, 'usd'), { half: true }),
-      this.cfRow('PAYING FROM', from + ' \u00b7 DOLLARS', { half: true }),
-      this.cfRow('FEE', s.trErr ? 'UNKNOWN' : fee == null ? 'CHECKING\u2026' : 'UP TO ' + this.unitFigure(fee, 'usd'),
+      this.cfRow('LEAVING', s.trErr ? _tx('UNKNOWN') : out == null ? _tx('CHECKING\u2026') : _tx('UP TO ' + this.unitFigure(out, 'usd')), { half: true }),
+      this.cfRow('PAYING FROM', from + ' \u00b7 ' + _tx('DOLLARS'), { half: true }),
+      this.cfRow('FEE', s.trErr ? _tx('UNKNOWN') : fee == null ? _tx('CHECKING\u2026') : _tx('UP TO ' + this.unitFigure(fee, 'usd')),
                  { half: true, sub2: 'You pay the mint\u2019s fees' }),
     ];
     if (s.trErr) {

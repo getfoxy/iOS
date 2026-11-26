@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy فون کے قریب رکھے کارڈ کو پڑھتا ہے تاکہ اس سے ادائیگی کی جا سکے یا اس میں رقم ڈالی جا سکے۔";
+"NSBluetoothAlwaysUsageDescription" = "Foxy ایپ Bluetooth استعمال کرتی ہے تاکہ قریب موجود فون آپ کی انوائس ادا کر سکے۔";
+"NSCameraUsageDescription" = "مینٹ اور انوائس کے QR کوڈز اسکین کرنے کے لیے۔";
+"NSFaceIDUsageDescription" = "Face ID آپ کی Foxy ایپ اور والیٹ کے ریکوری فریز کو ان لاک کرتا ہے۔";

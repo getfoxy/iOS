@@ -131,8 +131,8 @@ POLICY = ("default-src 'self' file: blob: data:; script-src 'self' file: blob: "
           "connect-src 'self' file: blob: data:; object-src 'none'; base-uri 'none'; frame-src 'none'; "
           "form-action 'none'")
 BLOCKS = ['__bundler/ext_resources', '__bundler/manifest', '__bundler/page_order', '__bundler/template']
-# the native store's two scripts, in this order, before the loader: the snapshot the phone serves (.store.js) and its reader
-STORE_SCRIPTS = ['<script src=".store.js">', '<script src="foxy-store.js">']
+# the native store's two scripts and the i18n engine, in this order, before the loader
+STORE_SCRIPTS = ['<script src=".store.js">', '<script src="foxy-store.js">', '<script src="foxy-i18n.js">']
 if len(inline) != 1 or other != STORE_SCRIPTS:
     print('  FAIL  shell scripts: %d inline, others %s' % (len(inline), other)); bad += 1
 else:

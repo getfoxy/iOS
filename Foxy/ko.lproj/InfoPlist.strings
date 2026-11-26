@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "휴대폰에 가까이 댄 카드를 읽어 결제하거나 금액을 충전하기 위해 NFC를 사용합니다.";
+"NSBluetoothAlwaysUsageDescription" = "가까이 있는 휴대폰으로 인보이스를 결제할 수 있도록 Bluetooth를 사용합니다.";
+"NSCameraUsageDescription" = "Mint 및 인보이스 QR 코드를 스캔하기 위해 카메라를 사용합니다.";
+"NSFaceIDUsageDescription" = "Foxy와 지갑 시드의 잠금을 해제하기 위해 Face ID를 사용합니다.";

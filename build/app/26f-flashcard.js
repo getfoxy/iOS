@@ -2775,11 +2775,12 @@
     const satsOf = (c) => (rate > 0 ? Math.round(c * 1e6 / rate) : 0);
     const usd = (c, n) => ({ main: this.fcFig(c, 'usd'), sub: n > 0 ? '(' + this.fcFig(n, 'sat') + ')' : '' });
     const fee = own ? 0 : Math.max(0, cents - Math.round(Number(q.amount) || 0));
-    const rateText = rate > 0 ? '₿ 1 = $ ' + this.group(Math.round(rate)) : 'UNKNOWN';
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const rateText = rate > 0 ? '₿ 1 = $ ' + this.group(Math.round(rate)) : _tx('UNKNOWN');
     const held = this.fcOuHeld(t);
     const rows = [
       this.cfRow('YOU RECEIVE', this.fcFig(sats, 'sat')),
-      this.cfRow('FEE', own ? 'NONE' : usd(fee, satsOf(fee)).main, { sub: own ? '' : usd(fee, satsOf(fee)).sub, ink: 'var(--btc-ink)' }),
+      this.cfRow('FEE', own ? _tx('NONE') : usd(fee, satsOf(fee)).main, { sub: own ? '' : usd(fee, satsOf(fee)).sub, ink: 'var(--btc-ink)' }),
       own
         ? this.cfRow('THIS PHONE’S PRICE', rateText, { sub: 'Seen ' + this.agoWords(t.ageMs) })
         : this.cfRow(this.fcRateWho().toUpperCase(), rateText, {
@@ -3044,9 +3045,10 @@
     const fig = (n, unit) => (unit === 'usd' ? { main: this.fcSats(n, 'usd'), sub: '' } : this.money(n));
     const known = !!x.quote && x.pay > 0;
     const gets = fig(x.ask.amount, x.ask.unit);
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('YOU RECEIVE', gets.main, { sub: gets.sub }),
-      this.cfRow('FEE, PAID BY THE CARD', x.err && !known ? 'UNKNOWN' : known ? 'UP TO ' + fig(x.fee, u).main : 'CHECKING…',
+      this.cfRow('FEE, PAID BY THE CARD', x.err && !known ? _tx('UNKNOWN') : known ? _tx('UP TO ' + fig(x.fee, u).main) : _tx('CHECKING…'),
                  { sub: known ? fig(x.fee, u).sub : '', ink: 'var(--btc-ink)' }),
       this.cfRow('THE CARD’S MINT', String(this.mintNameOf(x.mint) || '').toUpperCase(), { half: true }),
       this.cfRow('YOUR MINT', String(this.mintNameOf(x.home) || '').toUpperCase(), { half: true }),
@@ -6274,8 +6276,9 @@
     const q = m.quote;
     const from = (this.mintNameOf(m.from) || '').toUpperCase();
     const to = (this.mintNameOf(m.to) || '').toUpperCase();
-    const asking = m.err ? 'UNKNOWN' : !q ? 'CHECKING…' : '';
-    const fee = (n, prefix) => asking || ((prefix || '') + this.fcMoveFig(n, u).main);
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const asking = m.err ? _tx('UNKNOWN') : !q ? _tx('CHECKING…') : '';
+    const fee = (n, prefix) => asking || (prefix ? _tx(prefix + this.fcMoveFig(n, u).main) : this.fcMoveFig(n, u).main);
     // what lands, in the unit it lands in: sats where the money becomes bitcoin, with what that is worth in the card's dollars under it
     const lands = !q ? null : q.converts ? { main: '₿ ' + this.group(q.lands), sub: '' } : this.fcMoveFig(q.lands, q.toUnit);
     const rows = [
@@ -6285,7 +6288,7 @@
       this.cfRow('LIGHTNING FEE', fee(q ? q.fees.lightning : 0, 'UP TO '), { half: true }),
       // the new mint's fee is in what lands there: in sats where the money becomes bitcoin
       this.cfRow(to + ' FEE', asking || this.fcMoveFig(q.fees.to, q.toUnit).main),
-      this.cfRow('ARRIVES ON THE CARD', asking || 'ABOUT ' + lands.main,
+      this.cfRow('ARRIVES ON THE CARD', asking || _tx('ABOUT ' + lands.main),
                  { ink: 'var(--acc)', sub: (q && q.converts) ? this.unitFigure(q.worth, u) : '' }),
     ];
     const cancel = { label: 'CANCEL', go: () => this.fcMoveCancel() };
@@ -7368,9 +7371,10 @@
     const known = !!p;
     // what the card will get: the pieces as cut at its mint (`plan.land`), which can differ from the amount typed
     const on = fig(this.fcXlLand(x), cu);
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('ON THE CARD', on.main, { sub: on.sub }),
-      this.cfRow('FEE, PAID BY YOU', x.err && !known ? 'UNKNOWN' : known ? 'UP TO ' + fig(p.fee, pu).main : 'CHECKING…',
+      this.cfRow('FEE, PAID BY YOU', x.err && !known ? _tx('UNKNOWN') : known ? _tx('UP TO ' + fig(p.fee, pu).main) : _tx('CHECKING…'),
                  { sub: known ? fig(p.fee, pu).sub : '', ink: 'var(--btc-ink)' }),
       this.cfRow('CARD’S MINT', String(this.mintNameOf(x.mint) || '').toUpperCase(), { half: true }),
       this.cfRow('YOUR MINT', String(this.mintNameOf(x.home) || '').toUpperCase(), { half: true }),

@@ -590,6 +590,7 @@ check "bank account"   1 node tests/bank-account.js
 # every PASTE reads through the phone, behind iOS's Allow Paste; no paste control of its own (the keeper, 2026-11-24)
 check "paste prompt"   1 node tests/paste-prompt.js
 check "chosen offline"  1 node tests/chosen-offline.js
+check "i18n"           1 node tests/i18n-all.js
 # the Swift and simulator stages run last and alone
 pool_drain
 # XCTest reports on stderr, which check leaves out: keep its count and any error

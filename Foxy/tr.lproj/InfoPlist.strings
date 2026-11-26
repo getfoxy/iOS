@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy, ödeme yapmak veya para yüklemek için telefona yaklaştırılan kartı okur.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy, yakınınızdaki bir telefonun faturanızı ödeyebilmesi için Bluetooth kullanır.";
+"NSCameraUsageDescription" = "Mint ve fatura QR kodlarını taramak için.";
+"NSFaceIDUsageDescription" = "Face ID, Foxy'nin ve cüzdan kurtarma ifadenizin kilidini açar.";

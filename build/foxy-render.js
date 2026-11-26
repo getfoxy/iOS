@@ -32,6 +32,87 @@
   const h = (...args) => React.createElement(...args);
   const message = (e) => (e instanceof Error && e.message ? e.message : String(e));
 
+  /* ---- i18n translation at display boundary -------------------------------
+   * Keeps English logic untouched while translating UI text and accessible labels
+   * in non-English modes, without altering user names, mint hosts, notes, logs,
+   * card names, or tokens. Scoped loop bindings prevent shared aliases like
+   * `r.name`, `r.text`, or `c.label` from misclassifying UI labels vs user data. */
+  const RAW_BINDINGS = new Set([
+    'homeMintName', 'fcMintName', 'fcTitle', 'holdMint', 'nmHost', 'rsPickHost',
+    'bkDomain', 'bkAccount', 'bkRouting',
+    'txParty', 'txMint', 'txNote', 'txPayHash', 'txPaymentId', 'txPreimage', 'txQuick', 'txTxid',
+    'spAssignedName', 'spAssignedHandle', 'spAssignedIni', 'spEditName',
+    'ctStrangerHandle', 'ctStrangerInitial',
+    'sentTo', 'sentFrom', 'paidAddedTo', 'pageHash', 'storeLine',
+  ]);
+  const RAW_LOOP_BINDINGS = new Set([
+    'contactFavs:c.name', 'contactFavs:c.handle', 'contactFavs:c.ini', 'contactFavs:c.initial',
+    'contactRecents:c.name', 'contactRecents:c.handle', 'contactRecents:c.ini', 'contactRecents:c.initial',
+    'contactAll:c.name', 'contactAll:c.handle', 'contactAll:c.ini', 'contactAll:c.initial',
+    'ctResults:c.name', 'ctResults:c.handle', 'ctResults:c.ini', 'ctResults:c.initial',
+    'spContactList:c.name', 'spContactList:c.sub', 'spContactList:c.ini', 'spContactList:c.initial',
+    'hcLines:l.text',
+    'cfRows:r.value', 'cfStack:x.value', 'cfDetails:d.value',
+    'flRows:r.text', 'flRows:r.time',
+    'fcChangeRows:r.name',
+    'paidBulkRows:r.who', 'paidBulkRows:r.mint',
+    'histFMints:c.label', 'histFMints:c.aria',
+    'histNotes:n.initial',
+    'homeTxs:t.initial', 'homeTxs:t.name', 'homeTxs:t.handle',
+    'g.items:t.initial', 'g.items:t.name', 'g.items:t.handle',
+    'mintRows:m.name', 'mintRows:m.host', 'mintRows:m.initial',
+    'tillPastRows:q.name', 'tillPastRows:q.host', 'tillPastRows:q.initial',
+    'spShareRows:r.name', 'spShareRows:r.ini',
+    'spWaitRows:r.name', 'spWaitRows:r.ini',
+    'rsRows:r.host',
+    'fpRows:r.name', 'frRows:r.name',
+    'homePillRows:p.sym', 'homePillRows:p.big', 'homePillRows:p.small',
+    'fcPillRows:q.sym', 'fcPillRows:q.big', 'fcPillRows:q.small',
+  ]);
+  const RTL_LTR_BINDINGS = new Set([
+    'amountDisplay', 'amountSub', 'cfAmount', 'cfAmountSub', 'cfCode',
+    'txTotal', 'txTotalAlt', 'txSent', 'txFee', 'txFeeAlt', 'txGross', 'txChange', 'txChangeNet',
+    'paidHeadline', 'sentHeadline', 'spAmount', 'spTotal',
+    'tapShownCode', 'spTapCode', 'recvClock', 'fsFigure', 'bkDomain', 'nmHost', 'rsPickHost',
+    'txPayHash', 'txPaymentId', 'txPreimage', 'txQuick', 'txTxid',
+  ]);
+  const RTL_LTR_LOOP_BINDINGS = new Set([
+    'homePillRows:p.sym', 'homePillRows:p.big', 'homePillRows:p.small',
+    'fcPillRows:q.sym', 'fcPillRows:q.big', 'fcPillRows:q.small',
+    'homeTxs:t.amtText', 'homeTxs:t.handle', 'g.items:t.amtText', 'g.items:t.amtSub', 'g.items:t.balText', 'g.items:t.handle',
+    'histNotes:n.amtText', 'histNotes:n.amtSub', 'histNotes:n.balText',
+    'mintRows:m.host', 'rsRows:r.host', 'tillPastRows:q.host',
+    'contactFavs:c.handle', 'contactRecents:c.handle', 'contactAll:c.handle', 'ctResults:c.handle',
+    'fcChangeRows:r.text', 'flRows:r.time',
+  ]);
+  const RTL_CHAR_RE = /[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+  const LTR_AMOUNT_RE = /^[+\-\u2212~\u2248]?\s*(?:(?:\$|₿|USD|BTC)\s*[\d,.]+(?:\s*(?:sats?|USD|BTC))?|[\d,.]+\s*(?:sats?|USD|BTC|%))$/i;
+  const LTR_PROTO_RE = /^(?:cashu[AB]|creq[AB]|lnbc|lntb|lnbcrt|lnurl|bc1|tb1|npub1|nsec1|ecashid1|foxyid1|https?:\/\/|wss?:\/\/|mailto:|[0-9a-f]{24,}$|[\w.+-]+@[\w.-]+\.[a-z]{2,}$|@[a-z0-9.-]+\.[a-z]{2,}$|(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:onion|[a-z]{2,})(?::\d+)?(?:\/\S*)?$)/i;
+  const KEYPAD_GRID_RE = /^repeat\(\s*3\s*,\s*(?:1fr|minmax\(\s*0\s*,\s*1fr\s*\))\s*\)$/;
+  const TX_ATTRS = new Set(['placeholder', 'aria-label', 'alt', 'title']);
+  const i18nTx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.lang() !== 'en'
+    ? window.FoxyI18n.tx(s) : s);
+  const isRtlNow = () => !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
+  function isScopedIn(set, expr, scopes) {
+    if (!scopes) return false;
+    const dot = expr.indexOf('.');
+    if (dot <= 0) return false;
+    const listExpr = scopes[expr.slice(0, dot)];
+    return !!(listExpr && set.has(listExpr + ':' + expr));
+  }
+  function isRawExpr(expr, scopes) {
+    return RAW_BINDINGS.has(expr) || isScopedIn(RAW_LOOP_BINDINGS, expr, scopes);
+  }
+  function isLtrExpr(expr, scopes) {
+    return RTL_LTR_BINDINGS.has(expr) || isScopedIn(RTL_LTR_LOOP_BINDINGS, expr, scopes);
+  }
+  function isLtrValue(str) {
+    if (!str || RTL_CHAR_RE.test(str)) return false;
+    const t = str.trim();
+    if (!t) return false;
+    return LTR_AMOUNT_RE.test(t) || LTR_PROTO_RE.test(t);
+  }
+
   /* ---- expressions --------------------------------------------------------
    * A name, a dotted path (a.b, a.0), true or false. Nothing is evaluated as
    * code; anything else in the template stops the page at compile time. */
@@ -207,7 +288,7 @@
     return s.length + '.' + (hash >>> 0).toString(36);
   }
 
-  function collectProps(el) {
+  function collectProps(el, scopes) {
     const getters = [];
     const pseudo = [];
     const boundPseudo = [];
@@ -226,44 +307,58 @@
       if (key === 'class') key = 'className';
       else if (key === 'for') key = 'htmlFor';
       else if (key.startsWith('on')) key = 'on' + key[2].toUpperCase() + key.slice(3);
-      getters.push([key, compileAttr(value)]);
+      let translateAttr = TX_ATTRS.has(key);
+      if (translateAttr && value.includes('{{')) {
+        const whole = value.match(/^\s*\{\{([\s\S]+?)\}\}\s*$/);
+        if (whole && isRawExpr(whole[1].trim(), scopes)) translateAttr = false;
+      }
+      getters.push([key, compileAttr(value), translateAttr]);
     }
     return { getters, pseudo, boundPseudo };
   }
 
-  function walkChildren(node) {
-    return [...node.childNodes].map(walk).filter((b) => b != null);
+  function walkChildren(node, scopes) {
+    return [...node.childNodes].map((n) => walk(n, scopes)).filter((b) => b != null);
   }
 
-  function walk(node) {
-    if (node.nodeType === Node.TEXT_NODE) return walkText(node);
+  function walk(node, scopes) {
+    if (node.nodeType === Node.TEXT_NODE) return walkText(node, scopes);
     if (node.nodeType !== Node.ELEMENT_NODE) return null;
     const tag = node.localName;
-    if (tag === 'sc-for') return walkFor(node);
-    if (tag === 'sc-if') return walkIf(node);
+    if (tag === 'sc-for') return walkFor(node, scopes);
+    if (tag === 'sc-if') return walkIf(node, scopes);
     if (tag === 'sc-helmet') return walkHelmet(node);
-    return walkElement(node);
+    return walkElement(node, scopes);
   }
 
-  function walkText(node) {
+  function walkText(node, scopes) {
     const text = node.nodeValue ?? '';
     if (!text.includes('{{')) {
       // newline-only runs between tags are layout of the source, not content
       if (!text.trim() && !text.includes(' ')) return null;
-      return () => text;
+      return () => i18nTx(text);
     }
-    const parts = text.split(/\{\{([\s\S]+?)\}\}/g).map((s, i) => (i & 1 ? [s.trim(), compileExpr(s)] : s));
+    const parts = text.split(/\{\{([\s\S]+?)\}\}/g).map((s, i) => {
+      if (!(i & 1)) return s;
+      const expr = s.trim();
+      return [expr, compileExpr(s), isRawExpr(expr, scopes), isLtrExpr(expr, scopes)];
+    });
     return (vals, key) => h(React.Fragment, { key }, ...parts.map((p, i) => {
-      if (typeof p === 'string') return p;
+      if (typeof p === 'string') return i18nTx(p);
       const v = p[1](vals);
       if (v === undefined) { warnOnce('{{ ' + p[0] + ' }} never resolved — rendered as empty'); return null; }
       if (React.isValidElement(v) || Array.isArray(v)) return h(React.Fragment, { key: i }, v);
       if (v === null || typeof v === 'boolean') return null;
-      return h('span', { key: i, className: 'sc-interp' }, String(v));
+      const str = String(v);
+      const out = p[2] ? str : i18nTx(str);
+      if (isRtlNow() && ((p[3] && !RTL_CHAR_RE.test(out)) || isLtrValue(out))) {
+        return h('span', { key: i, className: 'sc-interp', dir: 'ltr', 'data-ltr': '1' }, out);
+      }
+      return h('span', { key: i, className: 'sc-interp' }, out);
     }));
   }
 
-  function walkFor(el) {
+  function walkFor(el, scopes) {
     /* `list`, and nothing else. An sc-for spelled any other way used to
      * compile to the empty string, which reads as an empty list: the loop drew
      * nothing, for ever, and said so only in a console warning nobody was
@@ -277,7 +372,9 @@
     }
     const getList = compileAttr(source);
     const as = el.getAttribute('as') || 'item';
-    const kids = walkChildren(el);
+    const listExpr = source.replace(/^\s*\{\{\s*|\s*\}\}\s*$/g, '').trim();
+    const nextScopes = Object.assign({}, scopes || {}, { [as]: listExpr });
+    const kids = walkChildren(el, nextScopes);
     return (vals, key) => {
       let list = getList(vals);
       if (!Array.isArray(list)) {
@@ -291,30 +388,37 @@
     };
   }
 
-  function walkIf(el) {
+  function walkIf(el, scopes) {
     const getValue = compileAttr(el.getAttribute('value') || '');
-    const kids = walkChildren(el);
+    const kids = walkChildren(el, scopes);
     return (vals, key) => (getValue(vals) ? h(React.Fragment, { key }, kids.map((b, j) => b(vals, j))) : null);
   }
 
-  function walkElement(el) {
+  function walkElement(el, scopes) {
     const tag = el.localName;
     const inlineOnly = el.childNodes.length > 0 && !NEVER_CONTENT_KEYED.has(tag) && el.querySelector(NOT_INLINE) === null;
     const keySuffix = inlineOnly ? '|' + contentKey(el) : '';
-    const { getters, pseudo, boundPseudo } = collectProps(el);
-    const kids = walkChildren(el);
+    const { getters, pseudo, boundPseudo } = collectProps(el, scopes);
+    const kids = walkChildren(el, scopes);
     return (vals, key) => {
       const props = { key: key + keySuffix };
-      for (const [k, get] of getters) {
+      for (const [k, get, translateAttr] of getters) {
         let v = get(vals);
         if (k === 'style' && typeof v === 'string') v = cssToObject(v);
         if ((k === 'value' || k === 'checked') && v === undefined) v = k === 'checked' ? false : '';
+        if (translateAttr && typeof v === 'string') v = i18nTx(v);
         props[k] = v;
       }
       const classes = boundPseudo.length
         ? pseudo.concat(boundPseudo.map(([p, get]) => pseudoClass(p, get(vals), 'scd')))
         : pseudo;
       if (classes.length) props.className = [props.className, ...classes].filter(Boolean).join(' ');
+      if (isRtlNow() && props.style && typeof props.style === 'object'
+          && typeof props.style.gridTemplateColumns === 'string'
+          && KEYPAD_GRID_RE.test(props.style.gridTemplateColumns.trim())) {
+        props.dir = 'ltr';
+        props['data-ltr'] = '1';
+      }
       return h(tag, props, ...kids.map((b, j) => b(vals, j)));
     };
   }
@@ -414,6 +518,15 @@
       }
 
       componentDidMount() {
+        if (typeof window !== 'undefined' && window.FoxyI18n) {
+          if (window.FoxyI18n.applyDoc) window.FoxyI18n.applyDoc();
+          if (window.FoxyI18n.onChange) {
+            this.__unsubI18n = window.FoxyI18n.onChange(() => {
+              try { if (this.logic && this.logic.loadHistory) this.logic.loadHistory(); } catch (e) {}
+              this.setState((s) => ({ v: s.v + 1 }));
+            });
+          }
+        }
         try { this.logic.componentDidMount(); } catch (e) { console.error(e); }
       }
 
@@ -425,6 +538,7 @@
       }
 
       componentWillUnmount() {
+        if (this.__unsubI18n) { try { this.__unsubI18n(); } catch (e) {} this.__unsubI18n = null; }
         try { this.logic.componentWillUnmount(); } catch (e) { console.error(e); }
       }
 
@@ -467,6 +581,9 @@
   }
 
   function boot() {
+    if (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.applyDoc) {
+      window.FoxyI18n.applyDoc();
+    }
     const dc = document.querySelector('x-dc');
     if (!dc) return;
     const scriptEl = document.querySelector('script[data-dc-script]');
@@ -509,6 +626,10 @@
     const reactDom = typeof res[REACT_DOM_URL] === 'string' && res[REACT_DOM_URL].startsWith('blob:') ? res[REACT_DOM_URL] : null;
     if (!react || !reactDom) return Promise.reject(new Error('[foxy] React is not embedded in this page'));
     return Promise.all([loadScript(react), loadScript(reactDom)]).then(() => undefined);
+  }
+
+  if (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.applyDoc) {
+    window.FoxyI18n.applyDoc();
   }
 
   const hide = document.createElement('style');

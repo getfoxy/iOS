@@ -76,6 +76,7 @@
       chat: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8.5L6 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM9.8 9.3a2.2 2.2 0 1 1 3 2c-.5.2-.8.6-.8 1.1v.4M12 15.2h.01',
       // a head over a pair of shoulders: a person's own profile (MY ECASH ID, and home's round button at the top left)
       profile: 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
+      globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z',
     };
     /* A row that opens something: the drawer shuts, and the screen it opens goes back to the menu when it is left
      * (01-ui-basics.js, `menuReturnArm`). What the row starts may be an answer and not a screen (a PIN pad, the phone's own
@@ -398,6 +399,7 @@
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
       [
+        { label: 'LANGUAGE', path: MENU_ICON.globe, value: this.langValue(), tap: shut(() => this.langOpen()) },
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of
          * any kind behind it. */
         { label: 'TEST LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },

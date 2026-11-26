@@ -132,14 +132,18 @@
   /* One question, numbered (`_hcGen`): a newer question, closing the chat, Foxy put away or the time running out stops
    * this one's puzzle and its post, and whatever comes back for it after that is dropped. */
   hcAsk(question, from) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    const hasOwn = Object.prototype.hasOwnProperty;
     const hc = this.hcNow();
-    const shown = String(question || '').trim().slice(0, 600);
+    const raw = String(question || '').trim().slice(0, 600);
+    const starterCanon = (from === 'starter' && hasOwn.call(this.HC_STORED, raw)) ? raw : '';
+    const shown = String(starterCanon ? _tx(starterCanon) : raw).trim().slice(0, 600);
     if (!shown || hc.busy) return;
     this.hcSet({ draft: '' });
     // checked before it is drawn: a refused question is shown as a placeholder, never as itself
     if (this.hcRefuseWithEarlier(shown)) {
-      this.hcAdd({ who: 'you', text: '(hidden: it looked like a secret)' });
-      this.hcAdd({ who: 'foxy', text: this.HC_REFUSED });
+      this.hcAdd({ who: 'you', text: _tx('(hidden: it looked like a secret)') });
+      this.hcAdd({ who: 'foxy', text: _tx(this.HC_REFUSED) });
       return;
     }
     this.hcAdd({ who: 'you', text: shown });
@@ -150,7 +154,7 @@
     this._hcGen = (this._hcGen || 0) + 1;
     const gen = this._hcGen;
     const job = { alive: () => this._hcGen === gen, posted: false };
-    this.hcSet({ busy: true, status: 'Thinking\u2026' });
+    this.hcSet({ busy: true, status: _tx('Thinking\u2026') });
     let timer = null;
     let mine = false;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), this.HC_TIMEOUT_MS); });
@@ -163,7 +167,8 @@
         const next = Array.isArray(data.next) ? data.next.filter(q => typeof q === 'string' && q.trim()).slice(0, 3).map(q => q.slice(0, 200)) : [];
         this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next });
       } else {
-        this.hcAdd({ who: 'foxy', text: String((data && typeof data.error === 'string' && data.error) || 'The chat could not answer just now. Try again in a minute.').slice(0, 600) });
+        const errMsg = (data && typeof data.error === 'string' && data.error) ? data.error : _tx('The chat could not answer just now. Try again in a minute.');
+        this.hcAdd({ who: 'foxy', text: String(errMsg).slice(0, 600) });
       }
     }, (e) => {
       // a question already stopped (closed, put away, a newer one) says nothing more, its time-out included
@@ -176,16 +181,18 @@
        * the phone, and a first question has its stored answer. */
       const timedOut = !!(e && e.message === 'timeout');
       if (posted && timedOut) {
-        this.hcAdd({ who: 'foxy', text: 'No answer came back in time. Try again in a minute.' });
+        this.hcAdd({ who: 'foxy', text: _tx('No answer came back in time. Try again in a minute.') });
         return;
       }
       // sent and failed (a 5xx, no connection): the chat did not answer; never sent: it was not reached
-      const why = posted ? 'STORED ANSWER \u00b7 THE CHAT DID NOT ANSWER' : 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED';
-      const stored = this.HC_STORED[shown];
+      const why = _tx(posted ? 'STORED ANSWER \u00b7 THE CHAT DID NOT ANSWER' : 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED');
+      const canonKey = starterCanon
+        || (hasOwn.call(this.HC_STORED, shown) ? shown : (this.HC_STARTERS.find(k => _tx(k) === shown) || ''));
+      const stored = canonKey ? this.HC_STORED[canonKey] : '';
       this.hcAdd(stored
-        ? { who: 'foxy', text: stored, standIn: true, why }
-        : { who: 'foxy', text: posted ? 'The chat could not answer just now. Try again in a minute.'
-          : "I can't reach the chat right now. Try again once Foxy is connected.", standIn: !posted, why });
+        ? { who: 'foxy', text: _tx(stored), standIn: true, why }
+        : { who: 'foxy', text: _tx(posted ? 'The chat could not answer just now. Try again in a minute.'
+          : "I can't reach the chat right now. Try again once Foxy is connected."), standIn: !posted, why });
     }).then(() => {
       clearTimeout(timer);
       if (this._hcTimer === timer) this._hcTimer = null;
@@ -238,14 +245,15 @@
   }
 
   hcPuzzle(circuit, job) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const W = window.FoxyWallet;
     if (!job.alive()) return Promise.reject(new Error('stopped'));
-    this.hcSet({ status: 'Working out a small puzzle so the chat stays free\u2026' });
+    this.hcSet({ status: _tx('Working out a small puzzle so the chat stays free\u2026') });
     return W.nativeRequest({ endpoint: this.HC_BASE + '/api/chat/challenge', method: 'GET',
       foxyCircuit: circuit, foxyText: true, foxyNoPace: true, foxyKeepCircuit: true })
       .then(raw => JSON.parse(String(raw || '{}').slice(0, 4096)))
       .then(c => this.hcSolve(String(c.challenge || ''), Number(c.difficulty) || 20, job.alive)
-        .then(nonce => { if (job.alive()) this.hcSet({ status: 'Thinking\u2026' }); return { challenge: c.challenge, nonce }; }));
+        .then(nonce => { if (job.alive()) this.hcSet({ status: _tx('Thinking\u2026') }); return { challenge: c.challenge, nonce }; }));
   }
 
   /* The website's puzzle (FoxyChat public/pow.js): a decimal nonce such that SHA-256 of the challenge's hex followed by
@@ -306,6 +314,7 @@
 
   /* The sheet's bindings, and the ? on the money card's tap. `v` is renderVals' own (the home's `torBanner`, `shieldVals`). */
   helpChatVals(v) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hc = this.hcNow();
     const typed = String(hc.draft || '').trim().length > 0 && !hc.busy;
     const bubbleYou = 'background:var(--acc);color:#fff;align-self:flex-end;border-radius:22px 22px 6px 22px';
@@ -325,7 +334,7 @@
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,
-        standInText: l.why || 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED',
+        standInText: l.why || _tx('STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED'),
         next: (i === last && !hc.busy && l.next) ? l.next.map(q => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
       })),
       hcStatus: hc.status,
@@ -351,6 +360,8 @@
    * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
    * card, or offline the way back (RETRY). */
   routePillVals(v) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    const isRtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const st = this.shieldVals().shieldState;
     const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
       : st === 'mintDown' ? 'MINT NOT ANSWERING'
@@ -358,10 +369,18 @@
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
     if (!word) return { routeState: st, deltaTap: v.toggleRange };
     const held = this.heldPill ? String(this.heldPill() || '') : '';
+    const wordTx = _tx(word);
+    let deltaText = wordTx;
+    if (held) {
+      const shortHeld = held.replace(/ with the mint$/i, '').toUpperCase();
+      const heldTx = _tx(shortHeld);
+      const iso = (s) => (isRtl && !/\u2066/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
+      deltaText = wordTx + ' \u00b7 ' + iso(heldTx);
+    }
     return {
       routeState: st,
       deltaShown: true,
-      deltaText: held ? word + ' \u00b7 ' + held.replace(/ with the mint$/i, '').toUpperCase() : word,
+      deltaText,
       deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
         : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
       deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },

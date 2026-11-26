@@ -17,7 +17,10 @@
    * between the first buzz and the link being made. VERIFYING is the bill going
    * round, for every wait where money is the thing being waited on.
    */
-  loaderConnecting() { return "<div style=\"position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);color:#13333C\">\n\n      <div style=\"position:absolute;left:50%;top:44%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 65%);animation:glowDrift 5s ease-in-out infinite;pointer-events:none\"></div>\n      \n\n      \n\n      <div style=\"position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;padding:0 28px\">\n\n        <div style=\"position:relative;width:260px;height:150px;display:flex;align-items:center;justify-content:space-between\">\n\n          <div style=\"position:relative;width:72px;height:128px;animation:phoneBob 2.8s ease-in-out infinite\">\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out .8s infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out 1.6s infinite\"></div>\n            <div style=\"position:relative;width:100%;height:100%;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center\">\n              <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n              <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:30px;height:30px\"><path d=\"M13.5 2.5 5.5 13.5h5.5l-1 8 8-11h-5.5z\" fill=\"#13333C\"></path></svg>\n            </div>\n          </div>\n\n          <div style=\"position:absolute;left:86px;right:86px;top:50%;height:12px;margin-top:-6px\">\n            <div style=\"position:absolute;left:0;right:0;top:5px;border-top:2px dashed rgba(19,51,60,.3)\"></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) .53s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) 1.06s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n          </div>\n\n          <div style=\"position:relative;width:72px;height:128px;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;animation:receivePulse 1.6s ease-out infinite\">\n            <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n            <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:32px;height:32px\"><rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><path d=\"M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18v2.5\" stroke=\"#13333C\" stroke-width=\"2\" stroke-linecap=\"round\"></path></svg>\n          </div>\n        </div>\n\n        <div style=\"display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center\">\n          <h1 style=\"margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase;color:#13333C\">{{TITLE}}</h1>\n          <div style=\"display:flex;gap:8px\">\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .2s infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .4s infinite\"></span>\n          </div>\n        </div>\n      </div>\n\n      {{CANCEL}}\n    </div>"; }
+  loaderConnecting() {
+    const rtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
+    return "<div style=\"position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);color:#13333C\">\n\n      <div style=\"position:absolute;left:50%;top:44%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 65%);animation:glowDrift 5s ease-in-out infinite;pointer-events:none\"></div>\n      \n\n      \n\n      <div style=\"position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;padding:0 28px\">\n\n        <div" + (rtl ? " dir=\"ltr\" data-ltr=\"1\"" : "") + " style=\"position:relative;width:260px;height:150px;display:flex;align-items:center;justify-content:space-between\">\n\n          <div style=\"position:relative;width:72px;height:128px;animation:phoneBob 2.8s ease-in-out infinite\">\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out .8s infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out 1.6s infinite\"></div>\n            <div style=\"position:relative;width:100%;height:100%;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center\">\n              <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n              <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:30px;height:30px\"><path d=\"M13.5 2.5 5.5 13.5h5.5l-1 8 8-11h-5.5z\" fill=\"#13333C\"></path></svg>\n            </div>\n          </div>\n\n          <div style=\"position:absolute;left:86px;right:86px;top:50%;height:12px;margin-top:-6px\">\n            <div style=\"position:absolute;left:0;right:0;top:5px;border-top:2px dashed rgba(19,51,60,.3)\"></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) .53s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) 1.06s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n          </div>\n\n          <div style=\"position:relative;width:72px;height:128px;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;animation:receivePulse 1.6s ease-out infinite\">\n            <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n            <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:32px;height:32px\"><rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><path d=\"M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18v2.5\" stroke=\"#13333C\" stroke-width=\"2\" stroke-linecap=\"round\"></path></svg>\n          </div>\n        </div>\n\n        <div style=\"display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center\">\n          <h1 style=\"margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase;color:#13333C\">{{TITLE}}</h1>\n          <div style=\"display:flex;gap:8px\">\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .2s infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .4s infinite\"></span>\n          </div>\n        </div>\n      </div>\n\n      {{CANCEL}}\n    </div>";
+  }
 
   loaderVerifying() { return "<div style=\"position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);color:#13333C\">\n      <div style=\"position:absolute;left:50%;top:44%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 65%);animation:glowDrift 5s ease-in-out infinite;pointer-events:none\"></div>\n      \n\n      \n\n      <div style=\"position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;padding:0 28px\">\n        <div style=\"position:relative;width:240px;height:150px;display:flex;align-items:center;justify-content:center\">\n          <div style=\"position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border:2px dashed rgba(19,51,60,.2);animation:orbit 18s linear infinite\"></div>\n          <div style=\"position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;animation:orbit 2.4s linear infinite\"><div style=\"position:absolute;left:50%;top:-6px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n\n          <div style=\"position:relative;width:200px;height:86px;animation:billFloat 3.2s ease-in-out infinite\">\n            <div style=\"position:absolute;inset:0;border-radius:8px;background:#FFFFFF;box-shadow:0 14px 30px rgba(19,51,60,.22);overflow:hidden\">\n              <div style=\"position:absolute;inset:5px;border-radius:5px;border:1.5px solid #2D6273;background:repeating-linear-gradient(135deg, rgba(45,98,115,.08) 0 2px, transparent 2px 6px)\"></div>\n              <div style=\"position:absolute;inset:10px;border-radius:3px;border:1px dashed rgba(45,98,115,.5)\"></div>\n              <div style=\"position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:1.5px solid #2D6273;background:#FFFFFF;display:flex;align-items:center;justify-content:center\">\n                <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:24px;height:24px\"><path d=\"M12 3v18M7 8h10M7 12h10M7 16h10\" stroke=\"#13333C\" stroke-width=\"2.4\" stroke-linecap=\"round\"></path></svg>\n              </div>\n              <div style=\"position:absolute;left:16px;top:14px;font-family:'Sora',sans-serif;font-weight:800;font-size:10px;letter-spacing:.08em;color:#13333C;;display:flex;align-items:center;gap:1px\"><svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:11px;height:11px\"><path d=\"M12 3v18M7 8h10M7 12h10M7 16h10\" stroke=\"#13333C\" stroke-width=\"3\" stroke-linecap=\"round\"></path></svg>{{SATS}}</div>\n              <div style=\"position:absolute;right:16px;bottom:14px;font-family:'Sora',sans-serif;font-weight:800;font-size:10px;letter-spacing:.08em;color:#13333C;\">{{MINT}}</div>\n              <div style=\"position:absolute;left:0;right:0;height:18px;background:linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(191,227,236,.95) 50%, rgba(255,255,255,0) 100%);animation:scan 1.6s cubic-bezier(.45,0,.55,1) infinite alternate\"></div>\n            </div>\n          </div>\n        </div>\n\n        <div style=\"display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center\">\n          <h1 style=\"margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase;color:#13333C\">{{TITLE}}</h1>\n          <div style=\"display:flex;gap:8px\">\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .2s infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .4s infinite\"></span>\n          </div>\n        </div>\n      </div>\n\n      {{CANCEL}}\n    </div>"; }
 
@@ -36,7 +39,9 @@
    * One at a time. `kind` names it, so whatever put one up can take down its
    * own and nothing else's.
    */
-  STAGE_ART = {
+  get STAGE_ART() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    return {
     phone: '<div style="position:relative;width:72px;height:128px;border-radius:16px;border:3px dashed #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;animation:offlineFade 2.4s ease-in-out infinite">'
       + '<div style="position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8"></div>'
       + '<div style="position:relative;width:34px;height:34px;border-radius:50%;border:3px solid #13333C">'
@@ -50,14 +55,15 @@
       + '<svg viewBox="0 0 24 24" fill="none" stroke="#13333C" stroke-width="2.2" stroke-linecap="round" style="position:absolute;right:14px;top:24px;width:44px;height:44px">'
       + '<path d="M7.75 9A3.5 3.5 0 0 1 7.75 15M9.25 6.4A6.5 6.5 0 0 1 9.25 17.6M10.75 3.8A9.5 9.5 0 0 1 10.75 20.2"></path></svg>'
       + '</div>',
-    mints: (function () {
+    mints: (() => {
+      const rtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
       var bank = '<svg viewBox="0 0 64 64" fill="none" style="width:64px;height:64px"><path d="M6 22 32 8l26 14z" fill="#13333C"></path><rect x="8" y="24" width="48" height="4" rx="1" fill="#13333C"></rect><rect x="12" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="23" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="35" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="46" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="6" y="52" width="52" height="5" rx="1.5" fill="#13333C"></rect></svg>';
-      var side = function (name) {
+      var side = (name) => {
         return '<div style="display:flex;flex-direction:column;align-items:center;gap:8px">' + bank
-          + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;color:#13333C">' + name + '</span></div>';
+          + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;color:#13333C">' + _tx(name) + '</span></div>';
       };
       return '<div style="position:relative;width:260px;display:flex;flex-direction:column;align-items:center">'
-        + '<div style="position:relative;width:100%;display:flex;align-items:flex-end;justify-content:space-between">'
+        + '<div' + (rtl ? ' dir="ltr" data-ltr="1"' : '') + ' style="position:relative;width:100%;display:flex;align-items:flex-end;justify-content:space-between">'
         + side('YOUR MINT')
         + '<div style="position:absolute;left:78px;right:78px;top:24px;height:22px">'
         + '<div style="position:absolute;left:0;right:0;top:20px;border-top:2px dashed rgba(19,51,60,.3)"></div>'
@@ -67,7 +73,7 @@
         + side('THEIR MINT')
         + '</div></div>';
     })(),
-  };
+  }; }
 
   /* A stage's title or body as markup that is text: every character escaped, then only <br> and <strong>…</strong>
    * given back. Both carried words from outside, a cashier code's mint address and a mint's own name, and the page
@@ -85,6 +91,7 @@
    * body are text with those tags only (`stageText`): anything else in them is
    * shown as it is written, never parsed. */
   stageScreen(kind, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     this.hideStage();
     // the fox, for a fee being checked or money moving (26r-fox-wait.js)
     if (o && o.fox && this.foxStage) { this.foxStage(kind, o); return; }
@@ -97,22 +104,24 @@
     root.style.cssText = 'position:fixed;inset:0;z-index:2147483300;display:flex;flex-direction:column;'
       + 'overflow:hidden;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);'
       + "color:#13333C;font-family:Sora,system-ui,sans-serif;animation:foxyIn .18s ease";
+    const rtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
+    const ltrAttr = rtl ? ' dir="ltr" data-ltr="1"' : '';
     const hasQr = !!(o.qr && W && W.qr);
     const head = '<h1 style="margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;'
-      + 'text-transform:uppercase;color:#13333C">' + this.stageText(o.title) + '</h1>';
+      + 'text-transform:uppercase;color:#13333C">' + this.stageText(_tx(o.title)) + '</h1>';
     const amount = o.amount
-      ? '<div style="font-weight:800;font-size:44px;line-height:1;letter-spacing:-.03em;color:#13333C">'
+      ? '<div' + ltrAttr + ' style="font-weight:800;font-size:44px;line-height:1;letter-spacing:-.03em;color:#13333C">'
         + esc(o.amount) + '</div>' : '';
     const body = o.body
       ? '<p style="margin:0;max-width:300px;text-align:center;font-family:Figtree,Sora,system-ui,sans-serif;'
-        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + this.stageText(o.body) + '</p>' : '';
+        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + this.stageText(_tx(o.body)) + '</p>' : '';
     /* The four digits, where this screen covers the one that was showing
      * them. They are what the two people compare, and a waiting screen that
      * hid them would hide the one check the tap has. */
     const code = o.code
       ? '<div style="display:flex;flex-direction:column;align-items:center;gap:4px">'
-        + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;opacity:.7">THEIR SCREEN SHOWS</span>'
-        + '<span style="font-weight:800;font-size:40px;letter-spacing:.12em;line-height:1">' + esc(o.code) + '</span></div>' : '';
+        + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;opacity:.7">' + esc(_tx('THEIR SCREEN SHOWS')) + '</span>'
+        + '<span' + ltrAttr + ' style="font-weight:800;font-size:40px;letter-spacing:.12em;line-height:1">' + esc(o.code) + '</span></div>' : '';
     const dots = o.dots
       ? '<div style="display:flex;gap:8px;margin-top:4px">'
         + [0, .2, .4].map((d) => '<span style="width:8px;height:8px;border-radius:50%;background:#13333C;'
@@ -127,10 +136,13 @@
      * number on it (the change card's three). */
     const rows = (o.rows && o.rows.length)
       ? '<div style="width:100%;max-width:320px;display:flex;flex-direction:column">'
-        + o.rows.map((r) => '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;'
-          + 'padding:9px 0;border-top:1px solid rgba(19,51,60,.14)">'
-          + '<span style="font-weight:700;font-size:12px;letter-spacing:.1em;opacity:.7">' + esc(r.label) + '</span>'
-          + '<span style="font-weight:800;font-size:19px;letter-spacing:-.01em;white-space:nowrap">' + esc(r.value) + '</span></div>').join('')
+        + o.rows.map((r) => {
+          const rowLtr = (rtl && !/[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(r.value || ''))) ? ltrAttr : '';
+          return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;'
+            + 'padding:9px 0;border-top:1px solid rgba(19,51,60,.14)">'
+            + '<span style="font-weight:700;font-size:12px;letter-spacing:.1em;opacity:.7">' + esc(_tx(r.label)) + '</span>'
+            + '<span' + rowLtr + ' style="font-weight:800;font-size:19px;letter-spacing:-.01em;white-space:nowrap">' + esc(r.value) + '</span></div>';
+        }).join('')
         + '</div>' : '';
     // (`still`: the picture without its breathing, for a screen that is read and not waited at)
     // ('cardspin': the card's picture on its turntable, 26j-card-wheel.js `fcCardStageHtml`)
@@ -164,7 +176,7 @@
     if (o.above) {
       const u = document.createElement('div');
       u.style.cssText = b.style.cssText + ';margin-bottom:12px;background:#13333C;color:#fff';
-      u.textContent = o.above;
+      u.textContent = _tx(o.above);
       u.addEventListener('click', () => { if (typeof o.aboveGo === 'function') o.aboveGo(); });
       wrap.appendChild(u);
     }
@@ -179,15 +191,15 @@
         const u = document.createElement('div');
         u.style.cssText = b.style.cssText + (p.round ? ';flex:0 0 60px;width:60px;border-radius:30px;font-size:22px' : ';flex:1 1 0')
           + ';background:#13333C;color:#fff';
-        u.textContent = p.label;
+        u.textContent = _tx(p.label);
         u.setAttribute('role', 'button');
-        if (p.aria) u.setAttribute('aria-label', p.aria);
+        if (p.aria) u.setAttribute('aria-label', _tx(p.aria));
         u.addEventListener('click', () => { if (typeof p.go === 'function') p.go(); });
         row.appendChild(u);
       });
       wrap.appendChild(row);
     });
-    b.textContent = o.button || 'CANCEL';
+    b.textContent = _tx(o.button || 'CANCEL');
     // found by a screen that takes its button away part-way through (26f-flashcard.js)
     b.setAttribute('data-stage-button', '1');
     b.addEventListener('click', () => {
@@ -201,7 +213,7 @@
       const a = document.createElement('div');
       a.style.cssText = "margin-top:14px;text-align:center;font-family:Sora,system-ui,sans-serif;font-weight:800;"
         + 'font-size:14px;letter-spacing:.1em;color:#13333C;opacity:.75;cursor:pointer;padding:6px';
-      a.textContent = o.alt;
+      a.textContent = _tx(o.alt);
       a.addEventListener('click', () => { this.hideStage(kind); if (typeof o.altGo === 'function') o.altGo(); });
       wrap.appendChild(a);
     }
@@ -291,13 +303,14 @@
    * left, and letting go costs the person nothing but the tap.
    */
   showConnecting(onCancel) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     if (document.getElementById('foxy-connecting')) return;
     const root = document.createElement('div');
     root.id = 'foxy-connecting';
     root.style.cssText = 'position:fixed;inset:0;z-index:2147483300;'
       + 'display:flex;flex-direction:column;animation:foxyIn .18s ease';
     root.innerHTML = this.loaderConnecting()
-      .replace('{{TITLE}}', 'Connecting<br>to invoice')
+      .replace('{{TITLE}}', () => _tx('Connecting<br>to invoice'))
       .replace('{{CANCEL}}', '');
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:absolute;left:0;right:0;bottom:0;z-index:2;'
@@ -308,7 +321,7 @@
       + "font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:17px;"
       + 'letter-spacing:.08em;color:#13333C;display:flex;align-items:center;'
       + 'justify-content:center;cursor:pointer';
-    b.textContent = 'CANCEL';
+    b.textContent = _tx('CANCEL');
     b.addEventListener('click', () => {
       this.hideConnecting();
       if (typeof onCancel === 'function') onCancel();
@@ -347,6 +360,7 @@
    * and the native side works it out. `left` is the layout for anything it
    * could not. */
   ctpParts(edge, withX) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const left = edge === 'left';
     const INK = '#050505';
     /* One arrow in the half of the mark that shows, pointing at the edge of
@@ -364,7 +378,7 @@
       + '<svg viewBox="0 0 100 92" width="140" height="130" fill="none"><path d="M50 90 C20 68 2 50 2 28 C2 13 14 2 28 2 C38 2 46 8 50 16 C54 8 62 2 72 2 C86 2 98 13 98 28 C98 50 80 68 50 90 Z" fill="' + INK + '"></path></svg></div>'
       + arrow + '</div>'
       // the words, centred in what the mark leaves of the card
-      + '<div style="position:absolute;left:' + (left ? 'calc(70px + (100% - 70px) / 2)' : 'calc((100% - 70px) / 2)') + ';top:50%;transform:translate(-50%,-50%);font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:min(42px,10.4vw);line-height:1.02;color:' + INK + ';text-align:left;white-space:nowrap;pointer-events:none">CONNECT<br>TO PAY</div>'
+      + '<div style="position:absolute;left:' + (left ? 'calc(70px + (100% - 70px) / 2)' : 'calc((100% - 70px) / 2)') + ';top:50%;transform:translate(-50%,-50%);font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:min(42px,10.4vw);line-height:1.02;color:' + INK + ';text-align:' + (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl() ? 'right' : 'left') + ';white-space:nowrap;pointer-events:none">' + _tx('CONNECT<br>TO PAY') + '</div>'
       // the payer's sheet has no X: pressing it connects, and it goes when the receiver does.
       // The receiver's sits in the corner away from the mark.
       + (!withX ? '' : '<div data-ctp-x="1" style="position:absolute;' + (left ? 'right:16px' : 'left:16px') + ';top:16px;width:44px;height:44px;border-radius:50%;background:' + INK + ';display:flex;align-items:center;justify-content:center;cursor:pointer">'

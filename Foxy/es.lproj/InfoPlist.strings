@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy lee una tarjeta acercada al teléfono para pagar con ella o cargarle dinero.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy usa Bluetooth para que un teléfono cercano pague tu factura.";
+"NSCameraUsageDescription" = "Escanear códigos QR de mints y facturas.";
+"NSFaceIDUsageDescription" = "Face ID desbloquea Foxy y la semilla de tu billetera.";

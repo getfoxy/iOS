@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy membaca kartu yang ditempelkan ke ponsel untuk membayar atau mengisi saldo ke kartu.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy menggunakan Bluetooth agar ponsel di dekat Anda dapat membayar faktur Anda.";
+"NSCameraUsageDescription" = "Memindai kode QR mint dan faktur.";
+"NSFaceIDUsageDescription" = "Face ID membuka kunci Foxy dan frasa benih dompet Anda.";

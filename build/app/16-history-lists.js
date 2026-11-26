@@ -5,7 +5,7 @@
     const list = (s.contacts || [])
       .slice()
       .sort((a, b) => String(a.name || a.handle)
-        .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
+        .localeCompare(String(b.name || b.handle), window.FoxyI18n ? window.FoxyI18n.lang() : undefined, { sensitivity: 'base' }));
     return list.map(c => ({
       /* The star on the row's left (the keeper, 2026-11-24, PROTOTYPE): its own tap, which toggles it and opens nothing.
        * A starred contact is listed under FAVORITES and not again below (`renderContacts`). */
@@ -806,20 +806,25 @@
   // best guess at who the other side was: a lightning address if one shows up
   // in the payment's metadata, otherwise the memo, otherwise the rail
   txWho(t) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hay = (t.memo || '') + ' ' + JSON.stringify(t.extra || {});
     const m = hay.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
     if (m) return m[0];
     // the row clearing history leaves behind: the balance that was there
-    if (t.memo === 'opening') return 'Balance carried forward';
+    if (t.memo === 'opening') return _tx('Balance carried forward');
     // the fee for merging the pile's pieces (the wallet's `mergeRow`)
-    if (t.memo === 'merge') return 'Pieces merged';
+    if (t.memo === 'merge') return _tx('Pieces merged');
     // the wallet's own words for money that moved by a card (08a-flashcard.js), with the card's name where this phone gave it one
     if (this.CARD_MEMOS[t.memo]) {
       const named = this.txCardName(t);
-      return named ? (this.CARD_NAMED[t.memo] || 'From ') + named : this.CARD_MEMOS[t.memo];
+      return named ? _tx(this.CARD_NAMED[t.memo] || 'From ') + named : _tx(this.CARD_MEMOS[t.memo]);
     }
-    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return this.legacyName(t.memo.trim());
-    return t.dir === 'in' ? 'Received' : 'Sent';
+    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') {
+      const rawMemo = this.legacyName(t.memo.trim());
+      if (rawMemo === 'Swap' || rawMemo === 'Reclaimed') return _tx(rawMemo);
+      return rawMemo;
+    }
+    return _tx(t.dir === 'in' ? 'Received' : 'Sent');
   }
 
   /* Whether the name a row would show (`txWho`, or the note's `to`) is only the wallet's fallback: nothing a person chose
@@ -857,6 +862,7 @@
   }
 
   loadHistory() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const W = window.FoxyWallet;
     if (!W || !W.connected) return;
     // nor the history, which is read mint by mint (`refreshBalance`)
@@ -1069,6 +1075,14 @@
           convertUsd: t.convertUsd == null ? null : Number(t.convertUsd),
           convertWhy: t.convertWhy || '',
         });
+        if (t.lost || (meta.bank && this.bankName)) {
+          const entry = buckets[key][buckets[key].length - 1];
+          const txWho = t.lost
+            ? (this.txCardName(t) ? _tx('Taken back from ') + this.txCardName(t) : _tx('Taken back from a lost card'))
+            : _tx('To ') + this.bankName(meta.bank);
+          entry.name = txWho;
+          if (!meta.address) entry.party = txWho;
+        }
         // Anyone address-shaped is saved to the book on sight, once.
         //
         // Contacts used to be the book plus whatever history happened to
@@ -1121,8 +1135,8 @@
         const spKey = spDay.toDateString() === now.toDateString() ? 'TODAY' : spDay.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
         const spMint = String(sp.mint || '');
         const row = {
-          name: 'Split \u2014 ' + owed + ' of ' + sp.rows.length + ' still owed',
-          party: 'Split the bill',
+          name: _tx('Split \u2014 ' + owed + ' of ' + sp.rows.length + ' still owed'),
+          party: _tx('Split the bill'),
           note: '',
           hash: 'split-pending',
           dir: 'in',

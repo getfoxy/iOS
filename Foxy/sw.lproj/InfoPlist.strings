@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy inasoma kadi inayoshikwa kwenye simu ili kulipa nayo au kuweka pesa juu yake.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy hutumia Bluetooth ili simu inayoshikwa karibu na yako iweze kulipa ankara yako.";
+"NSCameraUsageDescription" = "Kuchanganua misimbo ya QR ya mints na ankara.";
+"NSFaceIDUsageDescription" = "Face ID hufungua Foxy na maneno ya urejeshaji ya pochi yako.";

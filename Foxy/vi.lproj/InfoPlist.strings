@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy đọc thẻ áp vào điện thoại để thanh toán hoặc nạp tiền vào thẻ.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy dùng Bluetooth để điện thoại đặt gần có thể thanh toán hóa đơn của bạn.";
+"NSCameraUsageDescription" = "Quét mã QR của Mint và hóa đơn.";
+"NSFaceIDUsageDescription" = "Face ID mở khóa Foxy và cụm từ hạt giống ví của bạn.";

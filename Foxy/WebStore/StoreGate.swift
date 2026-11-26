@@ -339,6 +339,11 @@ final class StoreLink {
         }
         switch gate.put(gen: b.gen, seq: b.seq) {
         case .accept:
+            for op in b.ops {
+                if let k = op[0] as? String, k == "foxy.lang" {
+                    StoreLangLink.onChange?(op[1] as? String)
+                }
+            }
             outstanding.append((b.seq, now()))
             writer?.put(StoreWriter.Batch(gen: b.gen, seq: b.seq, ops: b.ops))
             arm()
@@ -468,5 +473,16 @@ final class StoreLink {
     /// but actions: the main thread's time per message.
     func measures() -> [String: Any] {
         ["main": ["n": mainCount, "longest": Int(mainLongestMs), "over16": mainOver16]]
+    }
+}
+
+/// Passive bridge letting `NativeStore` and `StoreGate` notify the host's `FoxyLang`
+/// when `foxy.lang` loads or changes without coupling `FoxyWebStore` to host code.
+enum StoreLangLink {
+    private static let lock = NSLock()
+    private static var _onChange: ((String?) -> Void)?
+    static var onChange: ((String?) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return _onChange }
+        set { lock.lock(); defer { lock.unlock() }; _onChange = newValue }
     }
 }

@@ -773,7 +773,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       'MINTS', 'SWITCH/ADD MINTS', 'TRANSFER MONEY',
       'TOOLS', 'POINT OF SALE', 'SPLIT A BILL',
       'SECURITY', 'FACE ID LOCK', 'SET PIN', 'BACKUP', 'RESTORE', 'RESTORE LOST CARD',
-      'SETTINGS', 'BLUETOOTH TAP', 'TEST LOGS',
+      'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
       'OFFLINE LIMITS', 'PER PERSON', 'TOTAL',

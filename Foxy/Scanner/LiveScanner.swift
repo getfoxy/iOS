@@ -220,6 +220,7 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
 
     /// The number, large, with what to do under it.
     private func say(percent: Int?, words: String) {
+        let localized = FoxyLang.t(words)
         let text = NSMutableAttributedString()
         let centred = NSMutableParagraphStyle()
         centred.alignment = .center
@@ -233,7 +234,7 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         } else {
             bar.isHidden = true
         }
-        text.append(NSAttributedString(string: words, attributes: [
+        text.append(NSAttributedString(string: localized, attributes: [
             .font: UIFont.systemFont(ofSize: 16, weight: .bold),
             .foregroundColor: UIColor.white, .paragraphStyle: centred]))
         progress.attributedText = text

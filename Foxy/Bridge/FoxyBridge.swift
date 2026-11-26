@@ -1008,7 +1008,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // seed reads made while this is up wait for its answer (SeedVault.awaitLockAnswer)
         let asking = SeedVault.lockPromptBegan()
         ctx.evaluatePolicy(policy,
-                           localizedReason: Self.biometricReason(body["reason"])) { ok, _ in
+                           localizedReason: FoxyLang.t(Self.biometricReason(body["reason"]))) { ok, _ in
             // the seed read after an unlock uses this approval instead of asking again
             if ok { SeedVault.noteUnlock(ctx) }
             SeedVault.lockPromptAnswered(asking)
@@ -1276,7 +1276,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             resolve(id: id, text: nil, error: "Nothing to present the scanner from.")
             return
         }
-        let scanner = QRScannerViewController(prompt: prompt) { [weak self] result in
+        let scanner = QRScannerViewController(prompt: FoxyLang.t(prompt)) { [weak self] result in
             self?.scannerOpen = nil
             switch result {
             case .success(let text):  self?.resolve(id: id, text: text, error: nil)

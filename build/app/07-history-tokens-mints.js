@@ -6,6 +6,7 @@
    * already at the top, so it never fights an ordinary scroll.
    */
   histRef(el) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     if (!el || el === this._histEl) return;
     this._histEl = el;
 
@@ -16,7 +17,7 @@
       'font-family:SatSymbol,Sora,system-ui,sans-serif;font-size:15px;font-weight:800;' +
       'letter-spacing:.06em;color:rgba(255,255,255,.55);opacity:0;' +
       'transition:opacity .15s ease';
-    bar.textContent = 'PULL TO REFRESH';
+    bar.textContent = _tx('PULL TO REFRESH');
     el.style.position = el.style.position || 'relative';
     el.appendChild(bar);
 
@@ -36,7 +37,7 @@
       const shift = Math.min(pulled * 0.4, 72);
       el.style.transform = 'translateY(' + shift + 'px)';
       bar.style.opacity = String(Math.min(shift / READY, 1));
-      bar.textContent = shift >= READY * 0.9 ? 'RELEASE TO REFRESH' : 'PULL TO REFRESH';
+      bar.textContent = _tx(shift >= READY * 0.9 ? 'RELEASE TO REFRESH' : 'PULL TO REFRESH');
     }, { passive: true });
 
     const finish = () => {
@@ -49,7 +50,7 @@
       if (!go) { bar.style.opacity = '0'; return; }
 
       busy = true;
-      bar.textContent = 'REFRESHING\u2026';
+      bar.textContent = _tx('REFRESHING\u2026');
       bar.style.opacity = '1';
       // the mint is not asked about every proof held (see retryConnect)
       Promise.resolve(this.refreshBalance())
@@ -58,7 +59,7 @@
         .then(() => {
           busy = false;
           bar.style.opacity = '0';
-          bar.textContent = 'PULL TO REFRESH';
+          bar.textContent = _tx('PULL TO REFRESH');
         });
     };
     el.addEventListener('touchend', finish, { passive: true });

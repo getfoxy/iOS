@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy อ่านบัตรที่แตะกับโทรศัพท์เพื่อชำระเงินหรือเติมเงินเข้าบัตร";
+"NSBluetoothAlwaysUsageDescription" = "Foxy ใช้ Bluetooth เพื่อให้โทรศัพท์ที่อยู่ใกล้เคียงชำระใบแจ้งหนี้ของคุณได้";
+"NSCameraUsageDescription" = "ใช้สแกนคิวอาร์โค้ดของ Mint และใบแจ้งหนี้";
+"NSFaceIDUsageDescription" = "Face ID ใช้ปลดล็อก Foxy และชุดคำกู้คืนกระเป๋าของคุณ";

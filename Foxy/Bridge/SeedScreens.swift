@@ -331,11 +331,15 @@ enum SeedStyle {
 
     static func spaced(_ text: String, size: CGFloat, weight: UIFont.Weight = .heavy,
                        color: UIColor = ink, kern: CGFloat = 1) -> NSAttributedString {
-        NSAttributedString(string: text.uppercased(), attributes: [
+        var attrs: [NSAttributedString.Key: Any] = [
             .font: UIFont.systemFont(ofSize: size, weight: weight),
             .foregroundColor: color,
-            .kern: kern,
-        ])
+        ]
+        // Omit tracking in RTL so CoreText preserves Arabic/Farsi/Urdu cursive ligatures and default contextual kerning.
+        if !FoxyLang.isRTL {
+            attrs[.kern] = kern
+        }
+        return NSAttributedString(string: text.uppercased(), attributes: attrs)
     }
 
     static func title(_ text: String) -> UILabel {
@@ -369,6 +373,9 @@ enum SeedStyle {
         let button = UIButton(type: .custom)
         button.layer.cornerRadius = 30
         button.heightAnchor.constraint(equalToConstant: 60).isActive = true
+        button.titleLabel?.adjustsFontSizeToFitWidth = true
+        button.titleLabel?.minimumScaleFactor = 0.72
+        button.titleLabel?.lineBreakMode = .byTruncatingTail
         setPrimary(button, title: title, enabled: true)
         return button
     }
@@ -383,14 +390,14 @@ enum SeedStyle {
 
     static func backButton() -> UIButton {
         let button = UIButton(type: .system)
-        button.setImage(UIImage(systemName: "arrow.left",
+        button.setImage(UIImage(systemName: "arrow.backward",
                                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)), for: .normal)
         button.tintColor = ink
         button.backgroundColor = ink(0.07)
         button.layer.cornerRadius = 26
         button.layer.borderWidth = 1
         button.layer.borderColor = ink(0.16).cgColor
-        button.accessibilityLabel = "Back"
+        button.accessibilityLabel = FoxyLang.t("Back")
         NSLayoutConstraint.activate([
             button.widthAnchor.constraint(equalToConstant: 52),
             button.heightAnchor.constraint(equalToConstant: 52),
@@ -410,7 +417,7 @@ enum SeedStyle {
         lock.tintColor = .systemGreen
         lock.setContentHuggingPriority(.required, for: .horizontal)
         let label = UILabel()
-        label.text = nativeBarText
+        label.text = FoxyLang.t(nativeBarText)
         label.font = .systemFont(ofSize: 15, weight: .semibold)
         label.textColor = .label
         label.adjustsFontSizeToFitWidth = true
@@ -437,7 +444,7 @@ enum SeedStyle {
             line.heightAnchor.constraint(equalToConstant: 0.5),
         ])
         bar.isAccessibilityElement = true
-        bar.accessibilityLabel = nativeBarText
+        bar.accessibilityLabel = FoxyLang.t(nativeBarText)
         return bar
     }
 
@@ -449,10 +456,12 @@ enum SeedStyle {
         blur.layer.cornerRadius = 15
         blur.clipsToBounds = true
         let veil = UIButton(type: .custom)
-        veil.accessibilityLabel = "Tap to reveal"
+        veil.accessibilityLabel = FoxyLang.t("Tap to reveal")
         let pill = UILabel()
-        pill.attributedText = spaced("TAP TO REVEAL", size: 16, color: ink, kern: 0.7)
+        pill.attributedText = spaced(FoxyLang.t("TAP TO REVEAL"), size: 16, color: ink, kern: 0.7)
         pill.textAlignment = .center
+        pill.adjustsFontSizeToFitWidth = true
+        pill.minimumScaleFactor = 0.72
         pill.backgroundColor = UIColor.black.withAlphaComponent(0.62)
         pill.layer.cornerRadius = 24
         pill.layer.borderWidth = 1
@@ -532,6 +541,7 @@ enum SeedStyle {
             config.background.strokeWidth = 1.5
         }
         let button = UIButton(configuration: config)
+        button.semanticContentAttribute = .forceLeftToRight
         button.isUserInteractionEnabled = kind == .tile
         return button
     }
@@ -597,7 +607,7 @@ final class FlowView: UIView {
 /// mirrored or shared.
 final class SecretBox: UIView {
     let content = UIView()
-    private let notice = SeedStyle.body("Hidden while the screen is recorded or shared", size: 17)
+    private let notice = SeedStyle.body(FoxyLang.t("Hidden while the screen is recorded or shared"), size: 17)
 
     init() {
         super.init(frame: .zero)
@@ -665,6 +675,7 @@ class SeedScreenController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.semanticContentAttribute = FoxyLang.isRTL ? .forceRightToLeft : .forceLeftToRight
         view.backgroundColor = SeedStyle.background
         lockBar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(lockBar)
@@ -774,10 +785,10 @@ class SeedScreenController: UIViewController {
         card.layer.borderWidth = 1
         card.layer.borderColor = SeedStyle.accent.withAlphaComponent(0.5).cgColor
         card.translatesAutoresizingMaskIntoConstraints = false
-        let title = SeedStyle.title("THAT SCREENSHOT SHOWS YOUR SEED")
-        let reason = SeedStyle.body("Anyone who sees that picture can take the money. Delete it from Photos, "
-                                    + "then from Recently Deleted, and from anywhere it has already synced.")
-        let closeButton = SeedStyle.primaryButton("CLOSE")
+        let title = SeedStyle.title(FoxyLang.t("THAT SCREENSHOT SHOWS YOUR SEED"))
+        let reason = SeedStyle.body(FoxyLang.t("Anyone who sees that picture can take the money. Delete it from Photos, "
+                                    + "then from Recently Deleted, and from anywhere it has already synced."))
+        let closeButton = SeedStyle.primaryButton(FoxyLang.t("CLOSE"))
         closeButton.addAction(UIAction { [weak self, weak backdrop] _ in
             backdrop?.removeFromSuperview()
             self?.shotWarning = nil
@@ -918,7 +929,7 @@ final class SeedShowController: SeedScreenController {
     }
 
     private func buildWords() {
-        let verify = SeedStyle.primaryButton("VERIFY WORDS")
+        let verify = SeedStyle.primaryButton(FoxyLang.t("VERIFY WORDS"))
         verify.addAction(UIAction { [weak self] _ in self?.show(.quiz) }, for: .touchUpInside)
         /* DELETE ALL DATA lives here, on the phone's screen, and takes a long
          * press: a tap in passing does nothing. The screen
@@ -929,9 +940,12 @@ final class SeedShowController: SeedScreenController {
         delete.layer.borderColor = SeedStyle.red.withAlphaComponent(0.5).cgColor
         delete.backgroundColor = SeedStyle.red.withAlphaComponent(0.1)
         delete.heightAnchor.constraint(equalToConstant: 56).isActive = true
-        delete.setAttributedTitle(SeedStyle.spaced("HOLD TO DELETE ALL DATA", size: 15, color: SeedStyle.red, kern: 1),
+        delete.setAttributedTitle(SeedStyle.spaced(FoxyLang.t("HOLD TO DELETE ALL DATA"), size: 15, color: SeedStyle.red, kern: 1),
                                   for: .normal)
-        delete.accessibilityHint = "Touch and hold to erase this wallet from the iPhone"
+        delete.titleLabel?.adjustsFontSizeToFitWidth = true
+        delete.titleLabel?.minimumScaleFactor = 0.72
+        delete.titleLabel?.lineBreakMode = .byClipping
+        delete.accessibilityHint = FoxyLang.t("Touch and hold to erase this wallet from the iPhone")
         let hold = UILongPressGestureRecognizer(target: self, action: #selector(deleteHeld(_:)))
         hold.minimumPressDuration = 1.2
         delete.addGestureRecognizer(hold)
@@ -940,16 +954,20 @@ final class SeedShowController: SeedScreenController {
         buttons.axis = .vertical
         buttons.spacing = 12
         let stack = column(in: page, bottom: buttons)
-        let title = SeedStyle.title("YOUR SEED PHRASE")
-        let sub = SeedStyle.body("These twelve words recover everything, on any Cashu wallet. Anyone who has "
+        let title = SeedStyle.title(FoxyLang.t("YOUR SEED PHRASE"))
+        let sub = SeedStyle.body(FoxyLang.t("These twelve words recover everything, on any Cashu wallet. Anyone who has "
                                  + "them has your money. Write these down on paper, never take a photo of them "
-                                 + "or save them on a computer.")
+                                 + "or save them on a computer."))
         let rule = SeedStyle.rule()
         var items: [(UIView, CGFloat)] = [(title, 10.0), (sub, 16.0)]
+        let englishNotice = FoxyLang.seedWordsAreEnglishNotice
+        if !englishNotice.isEmpty {
+            items.append((SeedStyle.body(englishNotice, size: 15, color: SeedStyle.accent), 12.0))
+        }
         // no passcode: nothing asked before this screen opens, and the person should know
         if !SeedVault.passcodeSet {
-            items.append((SeedStyle.body("This iPhone has no passcode, so anyone who picks it up can open this "
-                                         + "screen. Setting one in Settings makes Foxy ask for it first."), 16.0))
+            items.append((SeedStyle.body(FoxyLang.t("This iPhone has no passcode, so anyone who picks it up can open this "
+                                         + "screen. Setting one in Settings makes Foxy ask for it first.")), 16.0))
         }
         items.append((rule, 16.0))
         for (item, after) in items {
@@ -961,11 +979,13 @@ final class SeedShowController: SeedScreenController {
         // and anyone holding the unlocked phone can reach this screen.
         let box = secretBox()
         let grid = UIStackView()
+        grid.semanticContentAttribute = .forceLeftToRight
         grid.axis = .vertical
         grid.spacing = 9
         grid.translatesAutoresizingMaskIntoConstraints = false
         for first in stride(from: 0, to: words.count, by: 2) {
             let row = UIStackView(arrangedSubviews: [wordCell(first), first + 1 < words.count ? wordCell(first + 1) : UIView()])
+            row.semanticContentAttribute = .forceLeftToRight
             row.axis = .horizontal
             row.distribution = .fillEqually
             row.spacing = 9
@@ -999,6 +1019,7 @@ final class SeedShowController: SeedScreenController {
 
     private func wordCell(_ i: Int) -> UIView {
         let cell = UIView()
+        cell.semanticContentAttribute = .forceLeftToRight
         cell.backgroundColor = SeedStyle.ink(0.05)
         cell.layer.cornerRadius = 15
         cell.layer.borderWidth = 1
@@ -1011,6 +1032,7 @@ final class SeedShowController: SeedScreenController {
         word.text = revealed ? words[i] : "••••••"
         word.font = .systemFont(ofSize: 20, weight: .bold)
         word.textColor = revealed ? SeedStyle.ink : SeedStyle.ink(0.3)
+        word.textAlignment = .left
         word.adjustsFontSizeToFitWidth = true
         word.minimumScaleFactor = 0.7
         [number, word].forEach {
@@ -1035,8 +1057,8 @@ final class SeedShowController: SeedScreenController {
         let tilesBox = secretBox()
         let tiles = FlowView()
         let stack = column(in: page, bottom: tilesBox)
-        let title = SeedStyle.title("VERIFY")
-        let sub = SeedStyle.body("Tap the twelve words back in order.", color: SeedStyle.ink)
+        let title = SeedStyle.title(FoxyLang.t("VERIFY"))
+        let sub = SeedStyle.body(FoxyLang.t("Tap the twelve words back in order."), color: SeedStyle.ink)
         let rule = SeedStyle.rule()
         for (item, after) in [(title, 8.0), (sub, 14.0), (rule, 16.0)] as [(UIView, CGFloat)] {
             stack.addArrangedSubview(item)
@@ -1044,6 +1066,8 @@ final class SeedShowController: SeedScreenController {
         }
         let slotsBox = secretBox()
         let slots = FlowView()
+        slots.semanticContentAttribute = .forceLeftToRight
+        tiles.semanticContentAttribute = .forceLeftToRight
         for (flow, box) in [(slots, slotsBox), (tiles, tilesBox)] {
             flow.translatesAutoresizingMaskIntoConstraints = false
             box.content.addSubview(flow)
@@ -1090,11 +1114,11 @@ final class SeedShowController: SeedScreenController {
         case .ignored:
             return
         case .wrong(let expected):
-            quizSubtitle?.text = "That is not word \(expected). Start again."
+            quizSubtitle?.text = FoxyLang.t("That is not word \(expected). Start again.")
             quizSubtitle?.textColor = SeedStyle.red
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         case .right:
-            quizSubtitle?.text = "Tap the twelve words back in order."
+            quizSubtitle?.text = FoxyLang.t("Tap the twelve words back in order.")
             quizSubtitle?.textColor = SeedStyle.ink
         case .done:
             print("[foxy] seed phrase verified")
@@ -1105,7 +1129,7 @@ final class SeedShowController: SeedScreenController {
     }
 
     private func buildBackedUp() {
-        let done = SeedStyle.primaryButton("DONE")
+        let done = SeedStyle.primaryButton(FoxyLang.t("DONE"))
         done.addAction(UIAction { [weak self] _ in
             guard let self else { return }
             let verified = self.quiz.isComplete
@@ -1120,8 +1144,8 @@ final class SeedShowController: SeedScreenController {
         tick.tintColor = SeedStyle.accent
         tick.translatesAutoresizingMaskIntoConstraints = false
         ring.addSubview(tick)
-        let title = SeedStyle.title("BACKED UP")
-        let sub = SeedStyle.body("Keep those twelve words somewhere safe. They are the only way back.")
+        let title = SeedStyle.title(FoxyLang.t("BACKED UP"))
+        let sub = SeedStyle.body(FoxyLang.t("Keep those twelve words somewhere safe. They are the only way back."))
         let column = UIStackView(arrangedSubviews: [ring, title, sub])
         column.axis = .vertical
         column.alignment = .center
@@ -1163,7 +1187,7 @@ final class SeedEnterController: SeedScreenController, UITextFieldDelegate, UITe
     private var pendingPaste: (count: Int, at: Date)?
     private let subtitle = SeedStyle.body("")
     private let note = SeedStyle.body("", size: 16, color: SeedStyle.red)
-    private let cta = SeedStyle.primaryButton("LOOK FOR BALANCES")
+    private let cta = SeedStyle.primaryButton(FoxyLang.t("LOOK FOR BALANCES"))
     private let bar = SuggestionBar()
     private weak var scroll: UIScrollView?
     /// LOOK FOR BALANCES shows only once the twelve words are a valid phrase;
@@ -1203,19 +1227,27 @@ final class SeedEnterController: SeedScreenController, UITextFieldDelegate, UITe
         for name in [UIResponder.keyboardDidChangeFrameNotification, UIResponder.keyboardDidShowNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(keyboardMoved), name: name, object: nil)
         }
-        let title = SeedStyle.title("RESTORE A WALLET")
+        let title = SeedStyle.title(FoxyLang.t("RESTORE A WALLET"))
         let rule = SeedStyle.rule()
-        for (item, after) in [(title, 8.0), (subtitle, 16.0), (rule, 16.0)] as [(UIView, CGFloat)] {
+        var topItems: [(UIView, CGFloat)] = [(title, 8.0), (subtitle, 10.0)]
+        let englishNotice = FoxyLang.seedWordsAreEnglishNotice
+        if !englishNotice.isEmpty {
+            topItems.append((SeedStyle.body(englishNotice, size: 15, color: SeedStyle.accent), 12.0))
+        }
+        topItems.append((rule, 16.0))
+        for (item, after) in topItems {
             stack.addArrangedSubview(item)
             stack.setCustomSpacing(after, after: item)
         }
         let box = secretBox()
         let grid = UIStackView()
+        grid.semanticContentAttribute = .forceLeftToRight
         grid.axis = .vertical
         grid.spacing = 9
         grid.translatesAutoresizingMaskIntoConstraints = false
         for first in stride(from: 0, to: SeedEntry.cells, by: 2) {
             let row = UIStackView(arrangedSubviews: [cell(first), cell(first + 1)])
+            row.semanticContentAttribute = .forceLeftToRight
             row.axis = .horizontal
             row.distribution = .fillEqually
             row.spacing = 9
@@ -1241,6 +1273,7 @@ final class SeedEnterController: SeedScreenController, UITextFieldDelegate, UITe
 
     private func cell(_ i: Int) -> UIView {
         let frame = UIView()
+        frame.semanticContentAttribute = .forceLeftToRight
         frame.backgroundColor = SeedStyle.ink(0.05)
         frame.layer.cornerRadius = 15
         frame.layer.borderWidth = 1
@@ -1257,9 +1290,11 @@ final class SeedEnterController: SeedScreenController, UITextFieldDelegate, UITe
         field.textDropDelegate = self
         if #available(iOS 18.0, *) { field.writingToolsBehavior = .none }
         field.font = .systemFont(ofSize: 20, weight: .bold)
+        field.textAlignment = .left
+        field.semanticContentAttribute = .forceLeftToRight
         field.textColor = SeedStyle.ink
         field.tintColor = SeedStyle.accent
-        field.accessibilityLabel = "Word \(i + 1)"
+        field.accessibilityLabel = FoxyLang.t("Word \(i + 1)")
         // what the keyboard may do to a seed word: nothing
         field.autocapitalizationType = .none
         field.autocorrectionType = .no
@@ -1458,18 +1493,18 @@ final class SeedEnterController: SeedScreenController, UITextFieldDelegate, UITe
             frames[i].layer.borderColor = color.cgColor
         }
         if let pasteNotice {
-            note.text = pasteNotice
+            note.text = FoxyLang.t(pasteNotice)
         } else if let first = check.unknown.first(where: { $0 != focused }) {
-            note.text = "Word \(first + 1) is not one of the 2048 seed words."
+            note.text = FoxyLang.t("Word \(first + 1) is not one of the 2048 seed words.")
         } else if check.filled == SeedEntry.cells, check.unknown.isEmpty, !check.valid {
-            note.text = "These twelve words are not a valid seed phrase. Check each one."
+            note.text = FoxyLang.t("These twelve words are not a valid seed phrase. Check each one.")
         } else {
             note.text = ""
         }
-        subtitle.text = check.valid
+        subtitle.text = FoxyLang.t(check.valid
             ? "Twelve words in. Look for balances, then tap a mint."
-            : "Type or paste the twelve words from your other wallet."
-        SeedStyle.setPrimary(cta, title: "LOOK FOR BALANCES", enabled: check.valid)
+            : "Type or paste the twelve words from your other wallet.")
+        SeedStyle.setPrimary(cta, title: FoxyLang.t("LOOK FOR BALANCES"), enabled: check.valid)
         if cta.isHidden == check.valid, let aboveCta, let aboveKeyboard {
             cta.isHidden = !check.valid
             aboveKeyboard.isActive = !check.valid
@@ -1549,6 +1584,7 @@ final class SuggestionBar: UIInputView {
         autoresizingMask = .flexibleWidth
         overrideUserInterfaceStyle = .dark
         stack.axis = .horizontal
+        stack.semanticContentAttribute = .forceLeftToRight
         stack.distribution = .fillEqually
         stack.spacing = 6
         stack.translatesAutoresizingMaskIntoConstraints = false

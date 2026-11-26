@@ -29,6 +29,7 @@ interface Window {
   FoxyReceiving: any;                  // Web/foxy-receive-progress.js
   FoxyMoving: any;                     // Web/foxy-move-progress.js
   FoxyLegal: any;                      // Web/foxy-legal.js: the Terms and Privacy texts and their screen
+  FoxyI18n?: any;                      // Web/foxy-i18n.js: English / Spanish UI localization
   webkit: any;                         // WKWebView's message handlers, present only in the app
   FOXY_DEBUG: any;                     // set by the native side at document start, in a debug build only
   __foxyGateChanged: () => void;       // the app sets it; the gate calls it when its warning changes

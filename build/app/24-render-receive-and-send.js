@@ -892,13 +892,14 @@
       amountSub: '',
       // the question is the buttons; a row asking it again was one too many
       rows: (forUsd ? [this.cfRow('YOU ASKED FOR', this.unitFigure(Math.round(Number(q.usd) || 0), 'usd'))] : []).concat([
-        this.cfRow('DIFFERENCE', difference),
-        this.cfRow('RESULT', result),
-      ]).concat(theirWords ? [this.cfRow('THEIR PRICE SEEN', theirWords)] : [])
-        .concat(myWords ? [this.cfRow('YOUR PRICE SEEN', myWords)] : [])
-        .concat(forUsd ? [this.cfRow('THEN', online ? 'Foxy swaps it into dollars at the mint as soon as it is in.'
-          : 'Foxy swaps it into dollars at the mint as soon as you are online.')] : [])
-        .concat(said ? [this.cfRow('YOU AGREED TO THIS PRICE', 'Working out the rest with their phone\u2026')] : []),
+        this.cfRow('DIFFERENCE', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(difference) : difference)),
+        this.cfRow('RESULT', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(result) : result)),
+      ]).concat(theirWords ? [this.cfRow('THEIR PRICE SEEN', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(theirWords) : theirWords))] : [])
+        .concat(myWords ? [this.cfRow('YOUR PRICE SEEN', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(myWords) : myWords))] : [])
+        .concat(forUsd ? [this.cfRow('THEN', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(online ? 'Foxy swaps it into dollars at the mint as soon as it is in.'
+          : 'Foxy swaps it into dollars at the mint as soon as you are online.') : (online ? 'Foxy swaps it into dollars at the mint as soon as it is in.'
+          : 'Foxy swaps it into dollars at the mint as soon as you are online.')))] : [])
+        .concat(said ? [this.cfRow('YOU AGREED TO THIS PRICE', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx('Working out the rest with their phone\u2026') : 'Working out the rest with their phone\u2026'))] : []),
       // answered: there is nothing left to reject, and the tap leg owns what happens next
       secondary: said ? null : { label: 'NO, CANCEL', go: () => this.priceAnswer(false) },
       close: said ? null : () => this.priceAnswer(false),
@@ -975,7 +976,7 @@
       rows: [
         this.cfRow('RECEIVER GETS', m(net), { sub: d(net).trim() }),
         // the same FEE row, in the same words, as every payment that crosses mints or units (C16)
-        this.cfRow('FEE', waiting ? 'WORKING IT OUT…' : m(fee),
+        this.cfRow('FEE', waiting ? (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx('WORKING IT OUT…') : 'WORKING IT OUT…') : m(fee),
           { sub: waiting ? '' : d(fee).trim(), ink: 'var(--btc-ink)', sub2: 'You pay the mint\u2019s fees' }),
         this.cfRow('THEIR MINT', String(c.them || '').toUpperCase(), { half: true }),
         this.cfRow('PAYING FROM', String(c.mine || '').toUpperCase(), { half: true }),
@@ -1148,26 +1149,27 @@
     const head = (n) => (agreed && sats > 0
       ? { main: '\u20bf ' + this.group(n), sub: this.unitFigure(Math.round(Number(s.tapQuoteUsd) || 0), 'usd') }
       : fig(n));
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = (byTap ? [] : [this.cfRow('DELIVERED TO', to, siteHost ? { sub: siteHost } : undefined)]).concat([
       // (the source chosen on PAY FROM, its mint and balance: 26l-pay-from.js)
       // (or the mint it is paid at on a visit, where this phone holds enough: `reqHeldAt`)
       this.cfRow('PAYING FROM', src && this.pfLabel ? this.pfLabel(src.mint, src.unit || 'sat')
         : (lack && lack.there && judgeAt && this.pfLabel) ? this.pfLabel(judgeAt, usdReq ? 'usd' : 'sat')
-        : (this.mintName() || 'THIS MINT').toUpperCase(), { half: true }),
-      this.cfRow('NETWORK', 'CASHU', { half: true }),
+        : (this.mintName() || _tx('THIS MINT')).toUpperCase(), { half: true }),
+      this.cfRow('NETWORK', _tx('CASHU'), { half: true }),
       // not in the accent: the accent on this screen belongs to the code, and
       // two orange things is one too many to look at
-      this.cfRow('ARRIVES', d ? 'IN SECONDS' : 'WHEN THEY TAKE IT',
+      this.cfRow('ARRIVES', _tx(d ? 'IN SECONDS' : 'WHEN THEY TAKE IT'),
         { ink: d ? 'var(--ink)' : 'var(--btc-ink)', half: feeShown }),
     ]).concat(feeShown ? [
       /* The design's rule for fees (C16): paid in the unit asked, at the mint it
        * is asked at, Foxy charges nothing and says nothing; a fee the mint
        * itself takes for the pieces, or a payment across units, is the
        * payer's, and the row says whose. */
-      this.cfRow('FEE', held ? 'CHECKING…' : fig(crossFee > 0 ? crossFee : lack && lack.fee > 0 ? lack.fee : 0).main,
+      this.cfRow('FEE', held ? _tx('CHECKING…') : fig(crossFee > 0 ? crossFee : lack && lack.fee > 0 ? lack.fee : 0).main,
         { half: true, sub2: held ? '' : 'You pay the mint\u2019s fees' }),
     ] : []).concat(swapSrc ? [this.cfRow('SWAP', this.pfSwapText(swapSrc.e, swapSrc.q), { sub2: 'Swapped at the mint, then paid' })] : [])
-      .concat(usdReq ? (swapSrc ? [] : [this.cfRow('FROM', 'DOLLARS')]) : agreed ? agreedRows() : this.peerRateRow());
+      .concat(usdReq ? (swapSrc ? [] : [this.cfRow('FROM', _tx('DOLLARS'))]) : agreed ? agreedRows() : this.peerRateRow());
     /* The keeper's 1m (2026-11-06): RECEIVER GETS, FEE and PAYING stacked, with no RECEIVER (the four digits of a tap are
      * above them, DELIVERED TO), and PAYING FROM's pill at the foot, which opens PAY FROM again where it offered a choice
      * (`pfReopen`). Paid from the other balance, swapped first: what the swap takes, in what leaves. */

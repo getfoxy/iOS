@@ -49,6 +49,7 @@
   // as the other overlays: it must appear reliably, and it must not depend on
   // the design runtime re-rendering.
   showSeed() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const W = window.FoxyWallet;
     if (!W || !W.showSeedNative) { this.toast('Seed phrases are not available on this build.', true); return; }
     /* The words are the phone's, and its own screen shows them
@@ -58,7 +59,7 @@
     const el = (style, text) => {
       const d = document.createElement('div');
       d.style.cssText = style;
-      if (text) d.textContent = text;
+      if (text) d.textContent = _tx(text);
       return d;
     };
 
@@ -123,6 +124,13 @@
       'These twelve words recover everything, on any Cashu wallet. The phone shows them '
       + 'on its own screen, where Foxy’s page cannot read them. Write them down on paper, '
       + 'never take a photo of them or save them on a computer.'));
+    if (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.lang() !== 'en') {
+      const notice = window.FoxyI18n.recoveryWordsNotice ? window.FoxyI18n.recoveryWordsNotice() : '';
+      if (notice) {
+        root.appendChild(el('padding:0 6px 14px;font-size:16px;font-weight:700;color:rgba(242,128,46,.95);text-align:center',
+          notice));
+      }
+    }
     root.appendChild(el(RULE));
 
     // the words are on the phone's screen, behind its TAP TO REVEAL; from here they are shown again
@@ -162,10 +170,11 @@
    * older sheet): two prompts, then the wipe, which asks iOS for Face ID or the
    * passcode. `overlay` is removed once it is done. */
   askDeleteAll(overlay) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
       const d = document.createElement('div');
       d.style.cssText = style;
-      if (text) d.textContent = text;
+      if (text) d.textContent = _tx(text);
       return d;
     };
     /* Two prompts before anything is erased. The first states what goes, the

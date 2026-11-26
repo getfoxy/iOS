@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy 使用 NFC 读取贴近手机的卡片，用于付款或向卡片充值。";
+"NSBluetoothAlwaysUsageDescription" = "Foxy 使用蓝牙让靠近的手机可以支付你的账单。";
+"NSCameraUsageDescription" = "用于扫描铸币厂和账单的二维码。";
+"NSFaceIDUsageDescription" = "Face ID 用于解锁 Foxy 及你的钱包助记词。";

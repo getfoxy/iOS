@@ -121,14 +121,15 @@
    * mint with two balances, where there is a choice (`o.go`) and opens nothing where there is not. No note button: the
    * design has none (a confirmation at a mint with two balances had none already); a note already written is drawn. */
   cfPayLook(spec, o) {
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const red = spec.amountInk === '#FF5C5C';
     /* Each { label, value }: `big` the last, 68px in the accent (red where it cannot be paid), `small` a name or an invoice at
      * 24px, `sub` a line under it. */
     /** @type {Array<{ label: string, value: string, big?: boolean, small?: boolean, ink?: string, sub?: string }>} */
     const stack = [
-      { label: 'RECEIVER GETS', value: String(o.gets || ''), sub: o.getsSub || '' },
-      { label: 'FEE', value: String(o.fee || '') },
-      { label: 'PAYING', value: String(o.paying || spec.amount || ''), big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.payingSub || '' },
+      { label: 'RECEIVER GETS', value: _tx(String(o.gets || '')), sub: o.getsSub || '' },
+      { label: 'FEE', value: _tx(String(o.fee || '')) },
+      { label: 'PAYING', value: _tx(String(o.paying || spec.amount || '')), big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.payingSub || '' },
     ];
     if (o.receiver) stack.push({ label: 'RECEIVER', value: String(o.receiver), small: true });
     // a note already written travels with the payment, so it is drawn; there is no button to add one (as drawn)

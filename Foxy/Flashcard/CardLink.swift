@@ -115,7 +115,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         }
         self.session = session
         active = false
-        session.alertMessage = opening
+        session.alertMessage = FoxyLang.t(opening)
         Self.openLink = self
         /* Foxy put away with the sheet still waiting for a card: the wait ends here. iOS has let go of the sheet by
          * then, at times with no word to the delegate, and a page left waiting on it ran to its own timeout with
@@ -181,7 +181,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     /// The sheet's line, changed only when it is different: the same words
     /// set again make the sheet flicker.
     private static func show(_ text: String, on session: NFCTagReaderSession) {
-        if session.alertMessage != text { session.alertMessage = text }
+        let localized = FoxyLang.t(text)
+        if session.alertMessage != localized { session.alertMessage = localized }
     }
 
     /// Close the sheet: with a tick and `text`, or with `error` said in red.
@@ -303,7 +304,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
          * answer over each other; anything else is not ours. Either way the
          * sheet stays up and goes on looking. */
         guard tags.count == 1, case let .iso7816(tag) = tags[0] else {
-            session.alertMessage = "Hold one card to the top of the phone"
+            session.alertMessage = FoxyLang.t("Hold one card to the top of the phone")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 guard let self, self.session === session, self.card == nil else { return }
                 session.restartPolling()

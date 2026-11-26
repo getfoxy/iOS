@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy läser ett kort som hålls mot telefonen för att betala med det eller ladda det med pengar.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy använder Bluetooth så att en telefon intill din kan betala din faktura.";
+"NSCameraUsageDescription" = "Skanna QR-koder för mintar och fakturor.";
+"NSFaceIDUsageDescription" = "Face ID låser upp Foxy och din plånboks seed.";

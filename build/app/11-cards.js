@@ -19,6 +19,7 @@
   }
 
   blockedCard(kind, over) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     /* Never SECURE FOXY over a till (10-pin.js, `offerSecureFoxy`): whoever holds the phone there may be the cashier. Refused here
      * too, so a SECURE FOXY queued behind another card before the till opened is dropped as the queue is drawn. */
     if (kind === 'secureFoxy' && this.state && this.state.till) return;
@@ -103,7 +104,7 @@
 
     const title = el('font-size:22px;font-weight:800;letter-spacing:-0.022em;' +
       'color:#F5F1EC;text-align:center;margin-top:16px');
-    title.textContent = spec.title;
+    title.textContent = _tx(spec.title);
     card.appendChild(title);
 
     // pre-line: a card can put its sentences on lines of their own (`tapOfflineCross`)
@@ -112,7 +113,7 @@
     const reason = el('font-size:18px;font-weight:500;line-height:1.4;white-space:pre-line;' +
       'color:rgba(245,241,236,.62);text-align:center;margin-top:7px;max-width:310px'
       + (spec.long ? ';max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch' : ''));
-    reason.textContent = spec.reason || '';
+    reason.textContent = _tx(spec.reason || '');
     card.appendChild(reason);
 
     if (spec.chip) {
@@ -120,7 +121,7 @@
         'background:rgba(' + glowRgb + ',' + (ask ? '.12' : warn ? '.14' : '.12') + ');' +
         'font-size:16px;font-weight:700;color:' + accent + ';text-align:center;' +
         'white-space:pre-line;line-height:1.45');
-      chip.textContent = spec.chip;
+      chip.textContent = _tx(spec.chip);
       card.appendChild(chip);
     }
 
@@ -131,7 +132,7 @@
       field = document.createElement('input');
       field.type = 'text';
       field.value = String(spec.field.value || '');
-      field.placeholder = String(spec.field.placeholder || '');
+      field.placeholder = _tx(String(spec.field.placeholder || ''));
       field.maxLength = Number(spec.field.max) > 0 ? Number(spec.field.max) : 40;
       field.autocapitalize = 'words';
       field.setAttribute('autocorrect', 'off');
@@ -154,7 +155,7 @@
       const box = el('width:22px;height:22px;flex:0 0 22px;border-radius:7px;box-sizing:border-box;display:flex;align-items:center;'
         + 'justify-content:center;font-size:15px;font-weight:900;line-height:1');
       const text = el('');
-      text.textContent = spec.tick.label;
+      text.textContent = _tx(spec.tick.label);
       const draw = () => {
         row.setAttribute('aria-checked', tickOn ? 'true' : 'false');
         box.style.border = '2px solid ' + (tickOn ? accent : 'rgba(245,241,236,.35)');
@@ -199,7 +200,7 @@
         : 'background:#F2802E;color:#fff;') +
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;cursor:' + (spec.retryOff ? 'default' : 'pointer'));
-      go.textContent = spec.retry;
+      go.textContent = _tx(spec.retry);
       if (spec.retryOff) go.setAttribute('aria-disabled', 'true');
       else {
         go.addEventListener('click', () => {
@@ -219,7 +220,7 @@
       if (spec.retryNote) {
         const note = el('margin-top:-4px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;white-space:pre-line;'
           + 'color:rgba(245,241,236,' + (spec.retryOff ? '.5' : '.6') + ')');
-        note.textContent = spec.retryNote;
+        note.textContent = _tx(spec.retryNote);
         stack.appendChild(note);
       }
     }
@@ -244,7 +245,7 @@
     /* A card can name its second choice and give it something to do
      * (PAYING ANOTHER … USER's CONTINUE OVER LIGHTNING). Tapping outside the
      * card still only closes it. */
-    shut.textContent = (spec.shut && spec.shut.label) || 'CLOSE';
+    shut.textContent = _tx((spec.shut && spec.shut.label) || 'CLOSE');
     shut.addEventListener('click', () => {
       const kept = ticked();
       close();
@@ -262,13 +263,13 @@
         'box-shadow:0 8px 18px rgba(0,0,0,.6);box-sizing:border-box;' +
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;color:#F5F1EC;cursor:pointer');
-      b.textContent = pill.label;
+      b.textContent = _tx(pill.label);
       b.addEventListener('click', () => { const kept = ticked(); close(); if (pill.tap) pill.tap(kept); });
       pills.push(b);
       if (pill.note) {
         const note = el('margin-top:-4px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;white-space:pre-line;'
           + 'color:rgba(245,241,236,.6)');
-        note.textContent = pill.note;
+        note.textContent = _tx(pill.note);
         pills.push(note);
       }
     });
@@ -281,7 +282,7 @@
     if (spec.also && spec.also.label) {
       const also = el('height:44px;display:flex;align-items:center;justify-content:center;' +
         'font-size:16px;font-weight:700;color:rgba(245,241,236,.4);cursor:pointer');
-      also.textContent = spec.also.label;
+      also.textContent = _tx(spec.also.label);
       also.addEventListener('click', () => { const kept = ticked(); close(); if (spec.also.tap) spec.also.tap(kept); });
       stack.appendChild(also);
     }
@@ -1287,6 +1288,7 @@
    * is literal rather than a var().
    */
   showPriceError() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     // dismissed stays dismissed until a price loads and fails again, or this
     // would reappear on every refresh cycle and there would be no using the app
     if (this._priceOff) return;
@@ -1327,12 +1329,12 @@
 
     const title = el('font-size:22px;font-weight:700;letter-spacing:-0.022em;' +
       'color:#F5F1EC;text-align:center;margin-top:16px');
-    title.textContent = 'NO BITCOIN PRICE';
+    title.textContent = _tx('NO BITCOIN PRICE');
     card.appendChild(title);
 
     const body = el('font-size:18px;font-weight:500;line-height:1.4;' +
       'color:rgba(245,241,236,.62);text-align:center;margin-top:7px;max-width:300px');
-    body.textContent = 'Your balance is safe. Dollar amounts stay hidden until a price loads.';
+    body.textContent = _tx('Your balance is safe. Dollar amounts stay hidden until a price loads.');
     card.appendChild(body);
 
     const stack = el('align-self:stretch;display:flex;flex-direction:column;gap:12px;margin-top:24px');
@@ -1340,19 +1342,19 @@
     const retry = el('height:60px;border-radius:30px;background:#F2802E;color:#fff;' +
       'display:flex;align-items:center;justify-content:center;font-size:20px;' +
       'font-weight:800;letter-spacing:0.02em;cursor:pointer');
-    retry.textContent = 'TRY AGAIN';
+    retry.textContent = _tx('TRY AGAIN');
     retry.addEventListener('click', () => {
       if (retry.dataset.busy) return;
       retry.dataset.busy = '1';
-      retry.textContent = 'TRYING\u2026';
+      retry.textContent = _tx('TRYING\u2026');
       this.refreshBalance();
-      setTimeout(() => { retry.dataset.busy = ''; retry.textContent = 'TRY AGAIN'; }, 2500);
+      setTimeout(() => { retry.dataset.busy = ''; retry.textContent = _tx('TRY AGAIN'); }, 2500);
     });
     stack.appendChild(retry);
 
     const later = el('height:52px;display:flex;align-items:center;justify-content:center;' +
       'font-size:18px;font-weight:800;color:rgba(245,241,236,.55);cursor:pointer');
-    later.textContent = 'NOT NOW';
+    later.textContent = _tx('NOT NOW');
     later.addEventListener('click', () => {
       this._priceOff = true;
       this.hidePriceError();

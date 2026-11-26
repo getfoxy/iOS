@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "يقرأ Foxy البطاقة المقرّبة من الهاتف للدفع بها أو شحنها بالأموال.";
+"NSBluetoothAlwaysUsageDescription" = "يستخدم Foxy تقنية Bluetooth لكي يتمكن هاتف قريب من دفع فاتورتك.";
+"NSCameraUsageDescription" = "مسح رموز QR الخاصة بالمينت والفواتير.";
+"NSFaceIDUsageDescription" = "يفتح Face ID تطبيق Foxy وعبارة الاسترداد لمحفظتك.";

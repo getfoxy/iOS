@@ -14,6 +14,7 @@
    * it is over would be worse than none, and most of these waits are a swap the
    * mint has already begun. */
   showMelt(label, patience, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const opts = o || {};
     this.hideMelt();
     const W = window.FoxyWallet;
@@ -32,7 +33,7 @@
     const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // replaced by functions: a mint named with $' or $& in it no longer had those read as replacement patterns (FST-M2)
     root.innerHTML = this.loaderVerifying()
-      .replace('{{TITLE}}', () => esc(title))
+      .replace('{{TITLE}}', () => esc(_tx(title)))
       .replace('{{SATS}}', () => esc(sats))
       .replace('{{MINT}}', () => esc(mintName.toUpperCase()))
       .replace('{{CANCEL}}', () => '');
@@ -54,7 +55,7 @@
         + "font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:17px;"
         + 'letter-spacing:.08em;color:#13333C;display:flex;align-items:center;'
         + 'justify-content:center;cursor:pointer';
-      b.textContent = 'CANCEL';
+      b.textContent = _tx('CANCEL');
       b.addEventListener('click', () => { this.hideMelt(); opts.onCancel(); });
       wrap.appendChild(b);
       root.appendChild(wrap);
@@ -87,6 +88,7 @@
 
   /* A title and a line above the animation, without restarting it. */
   meltHeading(title, line) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const root = document.getElementById('foxy-melt');
     if (!root) return;
     let head = document.getElementById('foxy-melt-head');
@@ -104,15 +106,16 @@
       head.appendChild(l);
       root.insertBefore(head, root.firstChild);
     }
-    head.children[0].textContent = title || '';
-    head.children[1].textContent = line || '';
+    head.children[0].textContent = _tx(title || '');
+    head.children[1].textContent = _tx(line || '');
   }
 
   /* Change the line without restarting the animation. */
   meltSays(label) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const cap = document.getElementById('foxy-melt-label');
     if (cap) {
-      cap.textContent = label;
+      cap.textContent = _tx(label);
       cap.style.display = label ? '' : 'none';
     }
   }

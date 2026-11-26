@@ -9,6 +9,7 @@
    * has been typed could actually be a mint.
    */
   typeMint() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const root = document.createElement('div');
     root.style.cssText =
       'position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.72);' +
@@ -50,14 +51,14 @@
     title.style.cssText =
       'font-family:Sora,system-ui,sans-serif;font-size:22px;font-weight:800;' +
       'letter-spacing:-0.022em;color:#F5F1EC;text-align:center';
-    title.textContent = 'MINT ADDRESS';
+    title.textContent = _tx('MINT ADDRESS');
     card.appendChild(title);
 
     const hint = document.createElement('div');
     hint.style.cssText =
       'font-size:18px;font-weight:600;line-height:1.4;color:rgba(245,241,236,.55);' +
       'text-align:center;text-wrap:pretty';
-    hint.textContent = 'The web address of a Cashu mint.';
+    hint.textContent = _tx('The web address of a Cashu mint.');
     card.appendChild(hint);
 
     const input = document.createElement('input');
@@ -87,7 +88,7 @@
       'height:60px;border-radius:30px;display:flex;align-items:center;' +
       'justify-content:center;font-family:Sora,system-ui,sans-serif;font-size:20px;' +
       'font-weight:800;letter-spacing:0.02em';
-    add.textContent = 'ADD';
+    add.textContent = _tx('ADD');
     add.addEventListener('click', () => {
       if (!add.dataset.ok) return;
       if (add.dataset.busy) return;
@@ -102,7 +103,7 @@
       add.innerHTML =
         '<div style="width:19px;height:19px;border-radius:50%;border:2px solid ' +
         'rgba(255,255,255,.28);border-top-color:#fff;margin-right:10px" ' +
-        'id="fx-mint-spin"></div>CONNECTING\u2026';
+        'id="fx-mint-spin"></div>' + _tx('CONNECTING\u2026');
       add.style.display = 'flex';
       add.style.alignItems = 'center';
       add.style.justifyContent = 'center';
@@ -139,7 +140,7 @@
       'height:52px;display:flex;align-items:center;justify-content:center;' +
       'font-family:Sora,system-ui,sans-serif;font-size:18px;font-weight:800;' +
       'color:rgba(245,241,236,.55);cursor:pointer';
-    cancel.textContent = 'CANCEL';
+    cancel.textContent = _tx('CANCEL');
     cancel.addEventListener('click', done);
     card.appendChild(cancel);
 
@@ -303,6 +304,7 @@
   /* One sheet, every caller. `o.edit`: a note that exists may be saved
    * empty, which removes it. */
   noteSheet(existing, onSave, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const editing = !!(o && o.edit) && !!String(existing || '').trim();
 
     const root = document.createElement('div');
@@ -380,14 +382,14 @@
     title.style.cssText =
       'font-family:Sora,system-ui,sans-serif;font-size:22px;font-weight:800;' +
       'letter-spacing:-0.022em;color:#F5F1EC;text-align:center';
-    title.textContent = 'WHAT IS THIS FOR?';
+    title.textContent = _tx('WHAT IS THIS FOR?');
     card.appendChild(title);
 
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 120;
     input.value = existing;
-    input.placeholder = 'Lunch, rent, a gift\u2026';
+    input.placeholder = _tx('Lunch, rent, a gift\u2026');
     input.style.cssText =
       'height:56px;border-radius:18px;background:#0B0B0C;border:1.5px solid ' +
       'rgba(245,241,236,.18);box-sizing:border-box;padding:0 16px;color:#F5F1EC;' +
@@ -399,7 +401,7 @@
       'height:60px;border-radius:30px;display:flex;align-items:center;' +
       'justify-content:center;font-family:Sora,system-ui,sans-serif;font-size:20px;' +
       'font-weight:800;letter-spacing:0.02em';
-    save.textContent = editing ? 'SAVE' : 'ADD';
+    save.textContent = _tx(editing ? 'SAVE' : 'ADD');
     const setLive = () => {
       const ok = editing || input.value.trim().length > 0;
       save.style.background = ok ? '#F2802E' : 'rgba(245,241,236,.12)';
@@ -422,7 +424,7 @@
       'height:52px;display:flex;align-items:center;justify-content:center;' +
       'font-family:Sora,system-ui,sans-serif;font-size:18px;font-weight:800;' +
       'color:rgba(245,241,236,.55);cursor:pointer';
-    cancel.textContent = 'CANCEL';
+    cancel.textContent = _tx('CANCEL');
     cancel.addEventListener('click', () => close());
     card.appendChild(cancel);
 

@@ -350,6 +350,7 @@
   /* The animation's parts, made once for a screen: TAP BEHIND PHONE (the chevrons, the title, the line under it), and the work: the
    * stage's word, the card with what each stage does to it, the coins, and the bars. What moves is in the stylesheet. */
   fcAnimLayer() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = document.createElement('div');
     el.setAttribute('data-fa', '1');
     // (how far a running stage's bar goes: the pacing table's, read by the stylesheet's `faRun`)
@@ -362,8 +363,8 @@
     el.innerHTML =
       '<div data-fa-intro>'
       + '<svg data-fa-chev viewBox="0 -40 200 230" width="56" height="64" fill="none" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">' + chev + '</svg>'
-      + '<div data-fa-title><div>TAP BEHIND</div><div data-fa-or>PHONE</div></div>'
-      + '<div data-fa-sub>Hold your card to the top of the phone</div></div>'
+      + '<div data-fa-title><div>' + _tx('TAP BEHIND') + '</div><div data-fa-or>' + _tx('PHONE') + '</div></div>'
+      + '<div data-fa-sub>' + _tx('Hold your card to the top of the phone') + '</div></div>'
       + '<div data-fa-work>'
       + '<div data-fa-words><div data-fa-list></div></div>'
       + '<div data-fa-cardbox>' + coins('up')
@@ -385,6 +386,7 @@
   /* The animation at its stage: attributes, the words, the card's picture and the bars, changed only where something has changed
    * (a boundary), so the motion the stylesheet runs is not begun again. */
   fcAnimPaint(layer, A, intro, amount) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const stages = this.fcAnimStages(A);
     const run = A.run;
     const key = intro ? 'intro' : A.done ? 'done' : (stages[Math.max(0, Math.min(stages.length - 1, A.seg))] || '');
@@ -405,11 +407,14 @@
     const list = q('[data-fa-list]');
     const words = stages.concat(['done']);
     if (list) {
-      if (list.getAttribute('data-k') !== words.join(',')) {
-        list.setAttribute('data-k', words.join(','));
+      const kLang = (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.lang() : 'en');
+      const wordsKey = kLang === 'en' ? words.join(',') : kLang + ':' + words.join(',');
+      if (list.getAttribute('data-k') !== wordsKey) {
+        list.setAttribute('data-k', wordsKey);
         // (the longest word of the animation, in letters: the stylesheet keeps the word's type small enough for it to fit the width, at .67 em a letter)
-        list.style.setProperty('--fa-len', String(Math.max.apply(null, words.map((w) => this.FC_ANIM_WORDS[w].length))));
-        list.innerHTML = words.map((w) => '<div data-w="' + w + '">' + this.FC_ANIM_WORDS[w] + '</div>').join('');
+        const txWords = words.map((w) => _tx(this.FC_ANIM_WORDS[w]));
+        list.style.setProperty('--fa-len', String(Math.max.apply(null, txWords.map((t) => t.length))));
+        list.innerHTML = words.map((w, i) => '<div data-w="' + w + '">' + txWords[i] + '</div>').join('');
       }
       const at = A.done ? words.length - 1 : Math.max(0, A.seg);
       // (a row is the stylesheet's `--fa-wh` high)

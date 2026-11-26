@@ -127,6 +127,7 @@
 
   /* The stage itself (`stageScreen` with `o.fox`). */
   foxStage(kind, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const flow = this.FOX_FLOWS[o.fox] ? o.fox : 'fee';
     const f = this.FOX_FLOWS[flow];
     const root = document.createElement('div');
@@ -140,7 +141,7 @@
       '<div style="position:absolute;left:0;right:0;top:' + top + ';display:flex;flex-direction:column;align-items:center;'
       + 'gap:14px;text-align:center;padding:0 28px;box-sizing:border-box;z-index:1">'
       + '<div data-fox-title style="width:100%;white-space:nowrap;overflow:hidden;font-weight:800;font-size:34px;'
-      + 'letter-spacing:.1em">' + this.stageText(o.foxTitle || f.title) + '</div>'
+      + 'letter-spacing:.1em">' + this.stageText(_tx(o.foxTitle || f.title)) + '</div>'
       + '<div style="font-weight:800;font-size:76px;line-height:1;letter-spacing:-.04em;color:#EB6A2E;'
       + 'font-variant-numeric:tabular-nums"><span data-fox-pct>0</span>%</div></div>';
     const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -180,7 +181,7 @@
       b.setAttribute('data-stage-button', '1');
       b.style.cssText = 'height:58px;border-radius:999px;border:2px solid #2E2E2E;background:#121212;display:flex;'
         + 'align-items:center;justify-content:center;font-weight:800;font-size:17px;letter-spacing:.08em;color:#FFFFFF;cursor:pointer';
-      b.textContent = o.button || 'CANCEL';
+      b.textContent = _tx(o.button || 'CANCEL');
       b.addEventListener('click', () => {
         this.hideStage(kind);
         o.go();
@@ -215,7 +216,7 @@
       if (fig >= 100 && !fox.held) {
         fox.held = true;
         const t = root.querySelector('[data-fox-title]');
-        if (t) { t.textContent = 'ALL SET'; this.foxFit(t); }
+        if (t) { t.textContent = _tx('ALL SET'); this.foxFit(t); }
         setTimeout(() => { if (root.isConnected) this.hideStage(kind); }, this.FOX_HOLD_MS);
         return;
       }

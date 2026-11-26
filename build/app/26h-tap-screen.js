@@ -464,6 +464,7 @@
 
   /* Fill the screen for `spec` (`fcTapSpec`'s shape): its ground and ink, the words, the dots' pace, and the pills. */
   fcFamilyFill(root, spec) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const S = this.FC_TAP_SCREENS[spec.screen] || this.FC_TAP_SCREENS['1a'];
     const q = (sel) => /** @type {HTMLElement | null} */ (root.querySelector(sel));
     root.setAttribute('data-scheme', spec.screen);
@@ -494,7 +495,7 @@
     const sub = q('[data-tap-amount-sub]');
     if (sub) { sub.textContent = spec.amountSub || ''; shown(sub, !!spec.amountSub); }
     const words = q('[data-tp-words]');
-    if (words) { words.textContent = spec.words || ''; words.style.color = S.words || S.ink; shown(words, !!spec.words); }
+    if (words) { words.textContent = spec.words ? _tx(spec.words) : ''; words.style.color = S.words || S.ink; shown(words, !!spec.words); }
     const chip = q('[data-tp-chip]');
     if (chip) {
       const c = spec.chip;
@@ -505,7 +506,7 @@
         const icon = this.FC_TAP_ICONS[c.icon] || '';
         if (svg && svg.getAttribute('data-icon') !== c.icon) { svg.innerHTML = icon; svg.setAttribute('data-icon', c.icon); }
         const span = chip.querySelector('span');
-        if (span) span.textContent = c.text;
+        if (span) span.textContent = _tx(c.text);
       }
     }
     const dots = q('[data-tp-dots]');
@@ -531,7 +532,7 @@
     const pill = (el, b, solid) => {
       if (!el) return;
       /** @type {any} */ (el)._go = b ? b.go : null;
-      el.textContent = b ? b.label : '';
+      el.textContent = b ? _tx(b.label) : '';
       el.style.display = b ? 'flex' : 'none';
       el.style.visibility = b ? 'visible' : 'hidden';
       if (solid) { el.style.background = S.solid || '#0A0A0A'; el.style.color = S.solidInk || '#FFFFFF'; }
@@ -542,9 +543,11 @@
 
   /* The title on one line: 34px, smaller only where a phone is too narrow for it. */
   fcFamilyTitle(root, text) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const h = /** @type {HTMLElement | null} */ (root.querySelector('h1'));
     if (!h) return;
-    if (h.textContent !== text) h.textContent = text;
+    const out = _tx(text);
+    if (h.textContent !== out) h.textContent = out;
     // (hidden under the animation: nothing to measure, and no layout asked for while the card works)
     if (root.getAttribute('data-anim') === '1') return;
     try {

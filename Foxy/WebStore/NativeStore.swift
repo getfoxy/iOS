@@ -1223,6 +1223,8 @@ final class StoreWriter {
             self.view { result in
                 switch result {
                 case .success(let rows):
+                    let langRow = rows.first { ($0.key as String) == "foxy.lang" }
+                    StoreLangLink.onChange?(langRow?.value as String?)
                     // asked as the script is made, after the view: a stall told later reaches the page by `_stalled`
                     done(StoreScript.make(gen: gen, report: self.store.reports(), data: rows, stalled: stalled()))
                 case .failure:

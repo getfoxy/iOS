@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy អានកាតដែលដាក់ជិតទូរស័ព្ទ ដើម្បីទូទាត់ ឬបញ្ចូលប្រាក់ទៅក្នុងកាត។";
+"NSBluetoothAlwaysUsageDescription" = "Foxy ប្រើ Bluetooth ដើម្បីឱ្យទូរស័ព្ទនៅជិតអាចទូទាត់វិក្កយបត្ររបស់អ្នកបាន។";
+"NSCameraUsageDescription" = "សម្រាប់ស្កេនកូដ QR នៃ Mint និងវិក្កយបត្រ។";
+"NSFaceIDUsageDescription" = "Face ID ដោះសោ Foxy និងឃ្លាស្ដារកាបូបរបស់អ្នក។";

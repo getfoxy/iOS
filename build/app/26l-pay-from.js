@@ -508,14 +508,15 @@
     const asking = !e || e.ok === null;
     const total = q ? Math.round(Number(q.need) || 0) : null;
     const fee = q ? Math.max(0, total - Math.round(Number(q.amount) || 0)) : null;
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('TO', this.sendToText()),
       this.cfRow('AMOUNT', q ? fig(q.amount).main : this.sendAmountText(), {
         sub: unit === 'usd' ? (asked ? bracket('₿ ' + this.group(asked)) : '') : bracket(q ? fig(q.amount).sub : ''),
       }),
-      this.cfRow('FEE INCLUDED', q ? fig(fee).main : asking ? 'CHECKING…' : 'UNKNOWN',
+      this.cfRow('FEE INCLUDED', q ? fig(fee).main : _tx(asking ? 'CHECKING…' : 'UNKNOWN'),
         { sub: (q && unit === 'sat') ? bracket(fig(fee).sub) : '', sub2: 'You pay the mint’s fees' }),
-      this.cfRow('NETWORK', 'LIGHTNING'),
+      this.cfRow('NETWORK', _tx('LIGHTNING')),
       this.cfRow('PAYING FROM', this.pfLabel(s.payMint, unit)),
     ];
     const rate = q && q.rate ? Math.round(Number(q.rate.usdPerBtc) || 0) : 0;

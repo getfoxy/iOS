@@ -692,11 +692,19 @@ enum SeedVault {
         return error?.code != LAError.passcodeNotSet.rawValue
     }
 
+    /// Host hook for translating Keychain/Face ID reasons without coupling FoxyKeychain to UI modules.
+    private static let localizeLock = NSLock()
+    private static var _localize: (String) -> String = { $0 }
+    static var localize: (String) -> String {
+        get { localizeLock.lock(); defer { localizeLock.unlock() }; return _localize }
+        set { localizeLock.lock(); defer { localizeLock.unlock() }; _localize = newValue }
+    }
+
     private static func context(_ reason: String, forScreen: Bool = false) -> LAContext {
         awaitLockAnswer(forScreen: forScreen)
         if let approved = takeUnlock(forScreen: forScreen) { return approved }
         let ctx = LAContext()
-        ctx.localizedReason = reason
+        ctx.localizedReason = localize(reason)
         return ctx
     }
 
@@ -1162,7 +1170,7 @@ enum SeedVault {
         }
         let answer = Answer()
         let answered = DispatchSemaphore(value: 0)
-        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in
+        ctx.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: localize(reason)) { ok, _ in
             answer.lock.lock()
             answer.yes = ok
             answer.lock.unlock()

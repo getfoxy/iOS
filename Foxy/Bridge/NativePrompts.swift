@@ -194,9 +194,9 @@ final class PromptQueue {
         NameFieldGuard.nativeScreenComing()
         guard var top = presenter else { return nil }
         while let shown = top.presentedViewController { top = shown }
-        let alert = UIAlertController(title: prompt.title, message: prompt.message, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: prompt.no, style: .cancel) { _ in answer(false) })
-        let yes = UIAlertAction(title: prompt.yes, style: prompt.yesStyle) { _ in answer(true) }
+        let alert = UIAlertController(title: FoxyLang.t(prompt.title), message: FoxyLang.t(prompt.message), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: FoxyLang.t(prompt.no), style: .cancel) { _ in answer(false) })
+        let yes = UIAlertAction(title: FoxyLang.t(prompt.yes), style: prompt.yesStyle) { _ in answer(true) }
         alert.addAction(yes)
         if prompt.armAfter > 0 { yes.isEnabled = false }
         top.present(alert, animated: true) { arm(yes, after: prompt.armAfter) }

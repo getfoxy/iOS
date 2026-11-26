@@ -403,6 +403,7 @@
    *             because it says what the PIN will do ("PAY $0.43") and must
    *             not look ready before it is. */
   pinOverlay(opts) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const o = opts || {};
     /* While Foxy is locked the lock's own pad is the one pad (`o.lock`): another, raised by an answer that came late (a face
      * asked before the lock, a retry's timer), would take its place, and its CANCEL would open the wallet. */
@@ -439,20 +440,20 @@
       const row = el('flex:none;align-self:stretch;min-height:52px;display:flex;align-items:center;justify-content:center;'
         + 'padding:0 60px;box-sizing:border-box');
       title = el('min-width:0;font-size:22px;font-weight:800;letter-spacing:-0.022em;line-height:1.25;'
-        + 'color:var(--ink,#F5F1EC);text-align:center;text-wrap:balance', o.title || '');
+        + 'color:var(--ink,#F5F1EC);text-align:center;text-wrap:balance', _tx(o.title || ''));
       row.appendChild(title);
       root.appendChild(row);
       const rule = el('flex:none;align-self:stretch;height:1px;margin:16px -2px 0;background:rgba(var(--ink-rgb,245,241,236),.1)');
       rule.setAttribute('data-pin-rule', '1');
       root.appendChild(rule);
       sub = el('flex:none;align-self:stretch;padding:14px 0 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;'
-        + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', o.subtitle || '');
+        + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(sub);
     } else {
       title = el('font-size:26px;font-weight:800;letter-spacing:-0.02em;'
-        + 'color:var(--ink,#F5F1EC);text-align:center', o.title || '');
+        + 'color:var(--ink,#F5F1EC);text-align:center', _tx(o.title || ''));
       sub = el('margin-top:10px;font-size:17px;font-weight:500;line-height:1.4;'
-        + 'color:rgba(245,241,236,.6);text-align:center;text-wrap:pretty', o.subtitle || '');
+        + 'color:rgba(245,241,236,.6);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(title);
       root.appendChild(sub);
     }
@@ -465,7 +466,7 @@
     root.appendChild(dots);
 
     const note = el('margin-top:18px;min-height:22px;font-size:16px;font-weight:700;'
-      + 'color:#FF5C5C;text-align:center', o.warn || '');
+      + 'color:#FF5C5C;text-align:center', _tx(o.warn || ''));
     note.setAttribute('data-pin-note', '1');
     root.appendChild(note);
 
@@ -497,9 +498,12 @@
      * nothing. Now the cells meet edge to edge, a key takes the touch the
      * moment it lands, and it turns orange while it is down so there is no
      * doubt it was felt. */
+    const rtlPin = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const pad = el('margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);'
+      + (rtlPin ? 'direction:ltr;' : '')
       + 'width:100%;max-width:336px;touch-action:manipulation;'
       + '-webkit-user-select:none;user-select:none;-webkit-touch-callout:none');
+    if (rtlPin) { pad.setAttribute('dir', 'ltr'); pad.setAttribute('data-ltr', '1'); }
     const key = (label, onTap, quiet) => {
       const k = el('height:80px;display:flex;align-items:center;justify-content:center;'
         + 'cursor:pointer;-webkit-tap-highlight-color:transparent');
@@ -563,7 +567,7 @@
       + 'width:100%;max-width:300px;height:60px;border-radius:30px;'
       + 'background:var(--acc,#F2802E);color:#fff;display:flex;align-items:center;'
       + 'justify-content:center;font-size:19px;font-weight:800;letter-spacing:0.02em;'
-      + 'cursor:pointer', o.cta || 'CONTINUE');
+      + 'cursor:pointer', _tx(o.cta || 'CONTINUE'));
     if (o.gate) {
       cta.setAttribute('data-pin-cta', '1');
       /* The SET AMOUNT screen's NEXT, to the pixel: the same width, height,
@@ -594,13 +598,13 @@
       if (o.noKeypad) { if (o.face) o.face(); return; }
       if (entry.length < 4) {
         // a gated button says nothing: it is grey, and that is the saying
-        if (!o.gate) note.textContent = 'At least four digits.';
+        if (!o.gate) note.textContent = _tx('At least four digits.');
         return;
       }
       const value = entry;
       entry = '';
       paint(); ready();
-      o.onSubmit(value, (message) => { note.textContent = message; });
+      o.onSubmit(value, (message) => { note.textContent = _tx(message); });
     });
     root.appendChild(cta);
 
@@ -610,7 +614,7 @@
         + 'border-radius:26px;border:1.5px solid rgba(245,241,236,.2);'
         + 'display:flex;align-items:center;justify-content:center;font-size:17px;'
         + 'font-weight:800;letter-spacing:0.02em;color:var(--ink,#F5F1EC);'
-        + 'cursor:pointer;display:none', 'USE FACE ID');
+        + 'cursor:pointer;display:none', _tx('USE FACE ID'));
       face.addEventListener('click', o.face);
       root.appendChild(face);
       /* Shown only where the menu's FACE ID LOCK is on and there is a PIN to
@@ -625,7 +629,7 @@
     if (o.onCancel) {
       const back = el('margin-top:8px;height:46px;display:flex;align-items:center;'
         + 'justify-content:center;font-size:17px;font-weight:700;'
-        + 'color:rgba(245,241,236,.5);cursor:pointer', 'CANCEL');
+        + 'color:rgba(245,241,236,.5);cursor:pointer', _tx('CANCEL'));
       back.addEventListener('click', () => { root.remove(); this._pinEl = null; o.onCancel(); });
       root.appendChild(back);
     }
@@ -633,7 +637,7 @@
     /* Back, at the top left, as on every screen: the same round button, in
      * the same place. Added last so the pad's own parts keep their order. */
     if (o.back) {
-      const b = el('position:absolute;left:22px;top:56px;width:52px;height:52px;border-radius:50%;'
+      const b = el('position:absolute;' + (rtlPin ? 'right:22px;' : 'left:22px;') + 'top:56px;width:52px;height:52px;border-radius:50%;'
         + 'background:linear-gradient(180deg,var(--lift,#2A2B2E),var(--sink,#151618)),var(--chip,#1C1D20);'
         + 'border-top:1px solid var(--lift-edge,rgba(255,255,255,.14));'
         + 'box-shadow:inset 0 2px 0 var(--lift-edge,rgba(255,255,255,.14)),inset 0 -3px 0 var(--sink-edge,rgba(0,0,0,.5)),0 8px 16px rgba(0,0,0,.34);'
@@ -642,7 +646,7 @@
         + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12H5m0 0 6-6m-6 6 6 6"></path></svg>';
       b.setAttribute('data-pin-back', '1');
       b.setAttribute('role', 'button');
-      b.setAttribute('aria-label', 'Back');
+      b.setAttribute('aria-label', _tx('Back'));
       b.addEventListener('click', () => { root.remove(); this._pinEl = null; o.back(); });
       root.appendChild(b);
     }

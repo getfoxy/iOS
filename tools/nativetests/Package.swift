@@ -164,10 +164,14 @@ let package = Package(
             name: "FoxyNameField",
             path: "Sources/FoxyNameField"
         ),
+        .target(
+            name: "FoxyLang",
+            path: "Sources/FoxyLang"
+        ),
         .testTarget(
             name: "FoxyTests",
             dependencies: ["Foxy", "FoxyCardTap", "FoxyNetDiary", "FoxyTorReturn", "FoxyWebStore", "FoxyTextExport", "FoxyBetaReports", "FoxyDeliveryRules", "FoxyParsers",
-                           "FoxyTap", "FoxyJobPool", "FoxyNameField", "FoxyNostr", "FoxyOnion"],
+                           "FoxyTap", "FoxyJobPool", "FoxyNameField", "FoxyNostr", "FoxyOnion", "FoxyLang"],
             path: "Tests/FoxyTests",
             // the app's own tests, which need Foxy.app (sh tools/unit-tests.sh)
             exclude: [
@@ -242,6 +246,7 @@ let package = Package(
                 "NeonNostrTests.swift",
                 "NeonDeliveryTests.swift",
                 "NeonSourceTests.swift",
+                "FoxyLangTests.swift",
             ]
         ),
     ]

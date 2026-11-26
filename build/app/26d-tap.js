@@ -1310,12 +1310,13 @@
    * more is heard for twenty seconds, which is a payer that went. The
    * payment landing puts up the ordinary receiving screen in its place. */
   tapReceiving(pct) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     if (!this._recvProg || !document.getElementById('foxy-melt')) {
       this._recvProg = true;
       this.showMelt('Receiving ecash\u2026');
     }
     const h = document.querySelector('#foxy-melt h1');
-    if (h) h.innerHTML = 'Receiving ecash<br>' + Math.max(0, Math.min(99, Math.round(pct))) + '%';
+    if (h) h.innerHTML = _tx('Receiving ecash<br>' + Math.max(0, Math.min(99, Math.round(pct))) + '%');
     clearTimeout(this._recvProgT);
     this._recvProgT = setTimeout(() => {
       if (!this._recvProg) return;

@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Binabasa ng Foxy ang card na idinikit sa telepono para magbayad o maglagay ng pera rito.";
+"NSBluetoothAlwaysUsageDescription" = "Gumagamit ang Foxy ng Bluetooth para mabayaran ng malapit na telepono ang invoice mo.";
+"NSCameraUsageDescription" = "Pag-scan ng mga QR code ng mint at invoice.";
+"NSFaceIDUsageDescription" = "Ina-unlock ng Face ID ang Foxy at ang seed ng wallet mo.";

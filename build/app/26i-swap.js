@@ -937,7 +937,8 @@
        * balance is what leaves, shown as the keypad showed it: bitcoin in
        * dollars at the mint's last rate with the exact sats under it
        * (`swapPx`), and with no price at all the sats alone. */
-      const word = s.swapQuoting ? 'CHECKING…' : 'UNKNOWN';
+      const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+      const word = _tx(s.swapQuoting ? 'CHECKING…' : 'UNKNOWN');
       const guess = this.swapPx();
       const wrong = !s.swapQuoting && !s.swapLapsed;
       const red = wrong ? { ink: '#FF5C5C' } : {};
@@ -1008,7 +1009,7 @@
       block('RECEIVING', got, to, getOpt),
       block('FEE', fee, ''),
       block('SPENDING', spent, from),
-      this.cfRow(this.swapRateHead(), rate > 0 ? this.swapRateText(rate) : 'UNKNOWN', {
+      this.cfRow(this.swapRateHead(), rate > 0 ? this.swapRateText(rate) : (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx('UNKNOWN') : 'UNKNOWN'), {
         sub: 'Rate held for ' + this.swapClockText(this.swapLeft()),
         // far from the market price: the market's, in red, under the mint's
         sub2: (q.spreadWarn && market > 0) ? 'Market ' + this.swapRateText(market) : '',

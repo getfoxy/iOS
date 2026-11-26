@@ -642,6 +642,8 @@ final class WebHostController: UIViewController {
         StoreSeedTag.sink = { StoreSeedLink.sink?($0) }
         StoreSeedTag.fill = { StoreSeedLink.fill?($0) }
         StoreSeedTag.truth = { StoreSeedLink.truthTag }
+        StoreLangLink.onChange = { FoxyLang.setOverride($0) }
+        SeedVault.localize = { FoxyLang.t($0) }
     }
 
     /// How the launch asks a mint about what the previous version left (StoreLaunch, `LeftoverCheck`): over the route
@@ -790,11 +792,12 @@ final class WebHostController: UIViewController {
 
     /// One more line under the stop screen's button (what the button could not do).
     private func showFatalLine(_ text: String) {
+        let localized = FoxyLang.t(text)
         guard let above = fatalViews.last else { return }
-        if let old = fatalViews.last as? UILabel, old.tag == 7 { old.text = text; return }
+        if let old = fatalViews.last as? UILabel, old.tag == 7 { old.text = localized; return }
         let line = UILabel()
         line.tag = 7
-        line.text = text
+        line.text = localized
         line.numberOfLines = 0
         line.textAlignment = .center
         line.textColor = .white
@@ -814,11 +817,12 @@ final class WebHostController: UIViewController {
     private func showFatal(_ text: String,
                            button: (title: String, ask: (title: String, message: String, confirm: String)?)? = nil,
                            action: (() -> Void)? = nil) {
+        let localizedText = FoxyLang.t(text)
         let label = UILabel()
-        label.text = text
+        label.text = localizedText
         label.numberOfLines = 0
         // numbered steps read down the left edge; every other stop is centred
-        label.textAlignment = text.contains("\n1. ") ? .natural : .center
+        label.textAlignment = localizedText.contains("\n1. ") ? .natural : .center
         label.textColor = .white
         label.font = .systemFont(ofSize: 15)
         label.translatesAutoresizingMaskIntoConstraints = false
@@ -831,7 +835,7 @@ final class WebHostController: UIViewController {
         ])
         guard let button, let action else { return }
         var look = UIButton.Configuration.plain()
-        look.attributedTitle = AttributedString(button.title, attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .semibold)]))
+        look.attributedTitle = AttributedString(FoxyLang.t(button.title), attributes: AttributeContainer([.font: UIFont.systemFont(ofSize: 15, weight: .semibold)]))
         look.baseForegroundColor = .white
         look.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 22, bottom: 10, trailing: 22)
         look.background.strokeColor = .white
@@ -841,9 +845,9 @@ final class WebHostController: UIViewController {
         tap.translatesAutoresizingMaskIntoConstraints = false
         tap.addAction(UIAction { [weak self] _ in
             guard let ask = button.ask else { action(); return }
-            let alert = UIAlertController(title: ask.title, message: ask.message, preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            alert.addAction(UIAlertAction(title: ask.confirm, style: .destructive) { _ in action() })
+            let alert = UIAlertController(title: FoxyLang.t(ask.title), message: FoxyLang.t(ask.message), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: FoxyLang.t("Cancel"), style: .cancel))
+            alert.addAction(UIAlertAction(title: FoxyLang.t(ask.confirm), style: .destructive) { _ in action() })
             self?.present(alert, animated: true)
         }, for: .touchUpInside)
         view.addSubview(tap)

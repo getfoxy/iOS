@@ -438,18 +438,19 @@
      * NEXT, which reads the card (`fcOcNext`). */
     const out = !!(this.fcOutMode && this.fcOutMode()) && !!s.fc;
     const cardHas = out ? this.fcSatsHeld(s.fc) : 0;
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('DELIVERED TO', short.slice(0, 12) + '…' + short.slice(-8)),
       // (with a choice on PAY FROM, the mint and the balance: 26l-pay-from.js)
       out ? null : this.cfRow('PAYING FROM', (this.pfMany && this.pfMany('oc') && this.pfLabel)
-        ? this.pfLabel(s.payMint || this.pfHere(), 'sat') : (this.mintName() || 'THIS MINT').toUpperCase(), { half: true }),
-      this.cfRow('NETWORK', 'ON-CHAIN', { half: true }),
-      this.cfRow('ARRIVES', pick ? this.ocFeeLabel(pick).split(' · ')[0] : 'CHECKING…',
+        ? this.pfLabel(s.payMint || this.pfHere(), 'sat') : (this.mintName() || _tx('THIS MINT')).toUpperCase(), { half: true }),
+      this.cfRow('NETWORK', _tx('ON-CHAIN'), { half: true }),
+      this.cfRow('ARRIVES', pick ? _tx(this.ocFeeLabel(pick).split(' · ')[0]) : _tx('CHECKING…'),
         { ink: 'var(--btc-ink)', half: true }),
-      this.cfRow('FEE', s.ocErr ? 'UNKNOWN' : pick ? 'UP TO ' + this.money(pick.fee).main : 'CHECKING…',
+      this.cfRow('FEE', s.ocErr ? _tx('UNKNOWN') : pick ? _tx('UP TO ' + this.money(pick.fee).main) : _tx('CHECKING…'),
         out && pick && !s.ocErr ? { half: true, sub: this.money(pick.fee).sub, sub2: 'You pay the mint\u2019s fees' } : { half: true, sub2: 'You pay the mint\u2019s fees' }),
     ].filter(Boolean);
-    if (out) rows.splice(2, 0, this.cfRow('FROM', 'FOXY CARD', { half: true, sub: String(this.mintNameOf(s.fc.mint) || '') }));
+    if (out) rows.splice(2, 0, this.cfRow('FROM', _tx('FOXY CARD'), { half: true, sub: String(this.mintNameOf(s.fc.mint) || '') }));
     const many = !!(plan && plan.options.length > 1);
     /* Once the quote is in: can the balance cover the payout and its fees?
      *

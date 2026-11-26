@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "端末にかざしたカードを読み取り、支払いやチャージを行うためにNFCを使用します。";
+"NSBluetoothAlwaysUsageDescription" = "近くの端末から請求書を支払えるようにするためBluetoothを使用します。";
+"NSCameraUsageDescription" = "Mintや請求書のQRコードをスキャンするためにカメラを使用します。";
+"NSFaceIDUsageDescription" = "Foxyおよびウォレットのシードを保護・解除するためにFace IDを使用します。";

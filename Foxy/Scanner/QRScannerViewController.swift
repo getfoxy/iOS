@@ -136,7 +136,7 @@ final class QRScannerViewController: UIViewController {
     }
 
     private func addChrome() {
-        label.text = prompt.isEmpty ? "Point at the code" : prompt
+        label.text = FoxyLang.t(prompt.isEmpty ? "Point at the code" : prompt)
         label.textColor = .white
         label.font = .systemFont(ofSize: 17, weight: .medium)
         label.textAlignment = .center
@@ -144,7 +144,7 @@ final class QRScannerViewController: UIViewController {
         label.translatesAutoresizingMaskIntoConstraints = false
 
         let cancel = UIButton(type: .system)
-        cancel.setTitle("Cancel", for: .normal)
+        cancel.setTitle(FoxyLang.t("Cancel"), for: .normal)
         cancel.tintColor = .white
         cancel.titleLabel?.font = .systemFont(ofSize: 17)
         cancel.addTarget(self, action: #selector(cancelTapped), for: .touchUpInside)
@@ -211,9 +211,9 @@ extension QRScannerViewController: AVCaptureMetadataOutputObjectsDelegate {
         case .progress(let share):
             // the camera stays open until every frame needed is in
             label.font = .systemFont(ofSize: 34, weight: .heavy)
-            label.text = "SCANNING \(Int((share * 100).rounded(.down)))%\nKeep the camera on the code"
+            label.text = FoxyLang.t("SCANNING \(Int((share * 100).rounded(.down)))%\nKeep the camera on the code")
         case .rejected:
-            label.text = "That animated code could not be read. Hold the camera on it to try again."
+            label.text = FoxyLang.t("That animated code could not be read. Hold the camera on it to try again.")
         }
     }
 }

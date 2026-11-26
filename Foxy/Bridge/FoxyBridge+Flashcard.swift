@@ -82,7 +82,7 @@ extension FoxyBridge {
                       let js = CardGate.progressScript(stage: stage, text: text) else { return }
                 self.evaluate(js)
             }
-            link.begin(text: text.isEmpty ? "Hold the card to the top of the phone" : text) { [weak self, weak link] why in
+            link.begin(text: FoxyLang.t(text.isEmpty ? "Hold the card to the top of the phone" : text)) { [weak self, weak link] why in
                 guard let self else { return }
                 if let why {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
@@ -267,7 +267,7 @@ extension FoxyBridge {
             // perhaps another card: what the last one said is not this one's, and nothing from before goes on to it
             self.cardLookedAgain()
             self.cardTimes.lookedAgain()
-            link.again(text: text.isEmpty ? "Hold the card here again" : text) { [weak self, weak link] why in
+            link.again(text: FoxyLang.t(text.isEmpty ? "Hold the card here again" : text)) { [weak self, weak link] why in
                 guard let self else { return }
                 if let why {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
@@ -313,7 +313,7 @@ extension FoxyBridge {
     func handleCardSay(id: String, body: [String: Any]) {
         let text = CardGate.line(body["text"] as? String)
         DispatchQueue.main.async {
-            self.cardLink?.say(text)
+            self.cardLink?.say(FoxyLang.t(text))
             self.resolve(id: id, text: "ok", error: nil)
         }
     }
@@ -327,8 +327,8 @@ extension FoxyBridge {
         /* The sheet ends with the tick only where the page says the tap finished what it was for; every other end is the "!" with a
          * line that says what to do next (`CardGate.endMarks`). */
         let bang = CardGate.endMark(body["outcome"] as? String, failed: failed != nil) == .bang
-        let error: String? = bang ? (said.isEmpty ? "See the screen." : said) : nil
-        let text = bang ? "" : said
+        let error: String? = bang ? FoxyLang.t(said.isEmpty ? "See the screen." : said) : nil
+        let text = bang ? "" : FoxyLang.t(said)
         DispatchQueue.main.async {
             let link = self.cardLink
             // the link tells the page it has ended while it is still the session in hand

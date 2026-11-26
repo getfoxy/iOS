@@ -145,12 +145,13 @@ class Component extends DCLogic {
     // there is no OFFLINE to tap while a connection is on its way: the banner says SECURING YOUR CONNECTION
     const coming = this.connecting();
     this.toast((what || 'That') + (coming ? ' needs a connection. One is on its way.'
-                                           : ' needs a connection. Tap the banner to retry.'), true);
+                                          : ' needs a connection. Tap the banner to retry.'), true);
   }
 
   toast(msg, amber) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     clearTimeout(this._toastT);
-    this.setState({ toastMsg: msg, toastAmber: !!amber });
+    this.setState({ toastMsg: _tx(msg), toastAmber: !!amber });
     this._toastT = setTimeout(() => this.setState({ toastMsg: '', toastAmber: false }), 2000);
   }
 
@@ -401,6 +402,7 @@ class Component extends DCLogic {
    * screen, and SEND, which makes the token (`payThisMintWithToken`). Nothing is made before it. */
   /** @returns {ConfirmSpec} */
   payAsTokenSpec() {
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const s = this.state;
     const W = window.FoxyWallet;
     const sats = (W && W.amountOf && W.amountOf(s.recipient)) || Math.round(parseFloat(s.amount) || 0);
@@ -417,6 +419,7 @@ class Component extends DCLogic {
       from: { word: String(s.payFrom || 'BITCOIN'), go: null },
       close: () => this.setState({ screen: 'home', stack: [] }),
     };
+    spec.stack[1].value = _tx(spec.stack[1].value);
     return spec;
   }
 
@@ -498,13 +501,14 @@ class Component extends DCLogic {
      * and the total are dollars, and nothing of a sats figure is set against what it holds. */
     const cardUsd = out && (this.fcUnit ? this.fcUnit() : s.fc.unit) === 'usd';
     const cfig = (n) => (cardUsd ? { main: this.unitFigure(n, 'usd'), sub: '' } : this.money(n));
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('DELIVERED TO', this.sendToText()),
       // (from a card the FROM FOXY CARD row below says where it is paid from, and PAYING FROM BITCOIN would say otherwise)
       // (with a choice on PAY FROM, the mint and the balance at it: 26l-pay-from.js)
-      out ? null : this.cfRow('PAYING FROM', (this.pfMany && this.pfMany('send')) ? this.pfLabel(this.pfHome(), 'sat') : (s.payFrom || 'BITCOIN'), { half: true }),
-      this.cfRow('NETWORK', s.recipientKind === 'address' ? 'ON-CHAIN' : 'LIGHTNING', { half: true }),
-      this.cfRow('ARRIVES', s.recipientKind === 'address' ? '~10 MINUTES' : 'INSTANTLY',
+      out ? null : this.cfRow('PAYING FROM', (this.pfMany && this.pfMany('send')) ? this.pfLabel(this.pfHome(), 'sat') : _tx(s.payFrom || 'BITCOIN'), { half: true }),
+      this.cfRow('NETWORK', _tx(s.recipientKind === 'address' ? 'ON-CHAIN' : 'LIGHTNING'), { half: true }),
+      this.cfRow('ARRIVES', _tx(s.recipientKind === 'address' ? '~10 MINUTES' : 'INSTANTLY'),
         { ink: s.recipientKind === 'address' ? 'var(--btc-ink)' : 'var(--acc)', half: true }),
       /* The fee, quoted before the payment rather than reported after it.
        *
@@ -522,11 +526,11 @@ class Component extends DCLogic {
        * pays the mint's fees, and the payer pays them (C16). */
       /* (from a card, as designed: "~$ 0.01", with nothing under it, in a grid of four with NETWORK, FROM and ARRIVES) */
       this.cfRow('FEE', s.quotedFee != null
-        ? (out ? '~' : 'UP TO ') + cfig(s.quotedFee).main
-        : held ? 'CHECKING…' : 'UNKNOWN',
+        ? (out ? '~' + cfig(s.quotedFee).main : _tx('UP TO ' + cfig(s.quotedFee).main))
+        : _tx(held ? 'CHECKING…' : 'UNKNOWN'),
         out ? { half: true } : { half: true, sub: s.quotedFee != null ? cfig(s.quotedFee).sub : '', sub2: 'You pay the mint\u2019s fees' }),
     ].filter(Boolean);
-    if (out) rows.splice(2, 0, this.cfRow('FROM', 'FOXY CARD', { half: true }));
+    if (out) rows.splice(2, 0, this.cfRow('FROM', _tx('FOXY CARD'), { half: true }));
     /* A dollar card paying a bitcoin invoice: the mint's own rate, read off its quote in dollars. It is said under the amount, as the price
      * every payment from a card is worked out at is, "(at $ 81,967 per bitcoin)" (the shell puts the brackets round it): the mint's for a
      * dollar card, this phone's for a bitcoin card (the design, where it was a RATE row). */
@@ -1029,15 +1033,16 @@ class Component extends DCLogic {
         if (pn && pn.need != null && Number(pn.need) > total) total = Math.round(Number(pn.need));
       } catch (e) { /* the quote's own sum, then */ }
     }
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('TO', this.sendToText()),
       this.cfRow('AMOUNT', q ? fig(q.amount).main : this.sendAmountText(), {
         // dollars paying bitcoin: what the payee is paid, in sats, under it
         sub: wallet === 'usd' ? (asked ? bracket('₿ ' + this.group(asked)) : '') : bracket(q ? fig(q.amount).sub : ''),
       }),
-      this.cfRow('FEE INCLUDED', q ? fig(q.feeReserve).main : held ? 'CHECKING…' : 'UNKNOWN',
+      this.cfRow('FEE INCLUDED', q ? fig(q.feeReserve).main : _tx(held ? 'CHECKING…' : 'UNKNOWN'),
         { sub: (q && wallet === 'sat') ? bracket(fig(q.feeReserve).sub) : '', sub2: 'You pay the mint\u2019s fees' }),
-      this.cfRow('NETWORK', 'LIGHTNING'),
+      this.cfRow('NETWORK', _tx('LIGHTNING')),
     ];
     // a choice of mints on PAY FROM: which mint and which balance, and the button that changes it says PAY FROM (26l-pay-from.js)
     const many = !!(this.pfMany && this.pfMany('send'));
@@ -3443,6 +3448,7 @@ class Component extends DCLogic {
    * already at the top, so it never fights an ordinary scroll.
    */
   histRef(el) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     if (!el || el === this._histEl) return;
     this._histEl = el;
 
@@ -3453,7 +3459,7 @@ class Component extends DCLogic {
       'font-family:SatSymbol,Sora,system-ui,sans-serif;font-size:15px;font-weight:800;' +
       'letter-spacing:.06em;color:rgba(255,255,255,.55);opacity:0;' +
       'transition:opacity .15s ease';
-    bar.textContent = 'PULL TO REFRESH';
+    bar.textContent = _tx('PULL TO REFRESH');
     el.style.position = el.style.position || 'relative';
     el.appendChild(bar);
 
@@ -3473,7 +3479,7 @@ class Component extends DCLogic {
       const shift = Math.min(pulled * 0.4, 72);
       el.style.transform = 'translateY(' + shift + 'px)';
       bar.style.opacity = String(Math.min(shift / READY, 1));
-      bar.textContent = shift >= READY * 0.9 ? 'RELEASE TO REFRESH' : 'PULL TO REFRESH';
+      bar.textContent = _tx(shift >= READY * 0.9 ? 'RELEASE TO REFRESH' : 'PULL TO REFRESH');
     }, { passive: true });
 
     const finish = () => {
@@ -3486,7 +3492,7 @@ class Component extends DCLogic {
       if (!go) { bar.style.opacity = '0'; return; }
 
       busy = true;
-      bar.textContent = 'REFRESHING\u2026';
+      bar.textContent = _tx('REFRESHING\u2026');
       bar.style.opacity = '1';
       // the mint is not asked about every proof held (see retryConnect)
       Promise.resolve(this.refreshBalance())
@@ -3495,7 +3501,7 @@ class Component extends DCLogic {
         .then(() => {
           busy = false;
           bar.style.opacity = '0';
-          bar.textContent = 'PULL TO REFRESH';
+          bar.textContent = _tx('PULL TO REFRESH');
         });
     };
     el.addEventListener('touchend', finish, { passive: true });
@@ -6402,6 +6408,7 @@ class Component extends DCLogic {
    * has been typed could actually be a mint.
    */
   typeMint() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const root = document.createElement('div');
     root.style.cssText =
       'position:fixed;inset:0;z-index:2147483500;background:rgba(0,0,0,.72);' +
@@ -6443,14 +6450,14 @@ class Component extends DCLogic {
     title.style.cssText =
       'font-family:Sora,system-ui,sans-serif;font-size:22px;font-weight:800;' +
       'letter-spacing:-0.022em;color:#F5F1EC;text-align:center';
-    title.textContent = 'MINT ADDRESS';
+    title.textContent = _tx('MINT ADDRESS');
     card.appendChild(title);
 
     const hint = document.createElement('div');
     hint.style.cssText =
       'font-size:18px;font-weight:600;line-height:1.4;color:rgba(245,241,236,.55);' +
       'text-align:center;text-wrap:pretty';
-    hint.textContent = 'The web address of a Cashu mint.';
+    hint.textContent = _tx('The web address of a Cashu mint.');
     card.appendChild(hint);
 
     const input = document.createElement('input');
@@ -6480,7 +6487,7 @@ class Component extends DCLogic {
       'height:60px;border-radius:30px;display:flex;align-items:center;' +
       'justify-content:center;font-family:Sora,system-ui,sans-serif;font-size:20px;' +
       'font-weight:800;letter-spacing:0.02em';
-    add.textContent = 'ADD';
+    add.textContent = _tx('ADD');
     add.addEventListener('click', () => {
       if (!add.dataset.ok) return;
       if (add.dataset.busy) return;
@@ -6495,7 +6502,7 @@ class Component extends DCLogic {
       add.innerHTML =
         '<div style="width:19px;height:19px;border-radius:50%;border:2px solid ' +
         'rgba(255,255,255,.28);border-top-color:#fff;margin-right:10px" ' +
-        'id="fx-mint-spin"></div>CONNECTING\u2026';
+        'id="fx-mint-spin"></div>' + _tx('CONNECTING\u2026');
       add.style.display = 'flex';
       add.style.alignItems = 'center';
       add.style.justifyContent = 'center';
@@ -6532,7 +6539,7 @@ class Component extends DCLogic {
       'height:52px;display:flex;align-items:center;justify-content:center;' +
       'font-family:Sora,system-ui,sans-serif;font-size:18px;font-weight:800;' +
       'color:rgba(245,241,236,.55);cursor:pointer';
-    cancel.textContent = 'CANCEL';
+    cancel.textContent = _tx('CANCEL');
     cancel.addEventListener('click', done);
     card.appendChild(cancel);
 
@@ -6696,6 +6703,7 @@ class Component extends DCLogic {
   /* One sheet, every caller. `o.edit`: a note that exists may be saved
    * empty, which removes it. */
   noteSheet(existing, onSave, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const editing = !!(o && o.edit) && !!String(existing || '').trim();
 
     const root = document.createElement('div');
@@ -6773,14 +6781,14 @@ class Component extends DCLogic {
     title.style.cssText =
       'font-family:Sora,system-ui,sans-serif;font-size:22px;font-weight:800;' +
       'letter-spacing:-0.022em;color:#F5F1EC;text-align:center';
-    title.textContent = 'WHAT IS THIS FOR?';
+    title.textContent = _tx('WHAT IS THIS FOR?');
     card.appendChild(title);
 
     const input = document.createElement('input');
     input.type = 'text';
     input.maxLength = 120;
     input.value = existing;
-    input.placeholder = 'Lunch, rent, a gift\u2026';
+    input.placeholder = _tx('Lunch, rent, a gift\u2026');
     input.style.cssText =
       'height:56px;border-radius:18px;background:#0B0B0C;border:1.5px solid ' +
       'rgba(245,241,236,.18);box-sizing:border-box;padding:0 16px;color:#F5F1EC;' +
@@ -6792,7 +6800,7 @@ class Component extends DCLogic {
       'height:60px;border-radius:30px;display:flex;align-items:center;' +
       'justify-content:center;font-family:Sora,system-ui,sans-serif;font-size:20px;' +
       'font-weight:800;letter-spacing:0.02em';
-    save.textContent = editing ? 'SAVE' : 'ADD';
+    save.textContent = _tx(editing ? 'SAVE' : 'ADD');
     const setLive = () => {
       const ok = editing || input.value.trim().length > 0;
       save.style.background = ok ? '#F2802E' : 'rgba(245,241,236,.12)';
@@ -6815,7 +6823,7 @@ class Component extends DCLogic {
       'height:52px;display:flex;align-items:center;justify-content:center;' +
       'font-family:Sora,system-ui,sans-serif;font-size:18px;font-weight:800;' +
       'color:rgba(245,241,236,.55);cursor:pointer';
-    cancel.textContent = 'CANCEL';
+    cancel.textContent = _tx('CANCEL');
     cancel.addEventListener('click', () => close());
     card.appendChild(cancel);
 
@@ -6857,6 +6865,7 @@ class Component extends DCLogic {
    * it is over would be worse than none, and most of these waits are a swap the
    * mint has already begun. */
   showMelt(label, patience, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const opts = o || {};
     this.hideMelt();
     const W = window.FoxyWallet;
@@ -6875,7 +6884,7 @@ class Component extends DCLogic {
     const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     // replaced by functions: a mint named with $' or $& in it no longer had those read as replacement patterns (FST-M2)
     root.innerHTML = this.loaderVerifying()
-      .replace('{{TITLE}}', () => esc(title))
+      .replace('{{TITLE}}', () => esc(_tx(title)))
       .replace('{{SATS}}', () => esc(sats))
       .replace('{{MINT}}', () => esc(mintName.toUpperCase()))
       .replace('{{CANCEL}}', () => '');
@@ -6897,7 +6906,7 @@ class Component extends DCLogic {
         + "font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:17px;"
         + 'letter-spacing:.08em;color:#13333C;display:flex;align-items:center;'
         + 'justify-content:center;cursor:pointer';
-      b.textContent = 'CANCEL';
+      b.textContent = _tx('CANCEL');
       b.addEventListener('click', () => { this.hideMelt(); opts.onCancel(); });
       wrap.appendChild(b);
       root.appendChild(wrap);
@@ -6930,6 +6939,7 @@ class Component extends DCLogic {
 
   /* A title and a line above the animation, without restarting it. */
   meltHeading(title, line) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const root = document.getElementById('foxy-melt');
     if (!root) return;
     let head = document.getElementById('foxy-melt-head');
@@ -6947,15 +6957,16 @@ class Component extends DCLogic {
       head.appendChild(l);
       root.insertBefore(head, root.firstChild);
     }
-    head.children[0].textContent = title || '';
-    head.children[1].textContent = line || '';
+    head.children[0].textContent = _tx(title || '');
+    head.children[1].textContent = _tx(line || '');
   }
 
   /* Change the line without restarting the animation. */
   meltSays(label) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const cap = document.getElementById('foxy-melt-label');
     if (cap) {
-      cap.textContent = label;
+      cap.textContent = _tx(label);
       cap.style.display = label ? '' : 'none';
     }
   }
@@ -8493,6 +8504,7 @@ class Component extends DCLogic {
    *             because it says what the PIN will do ("PAY $0.43") and must
    *             not look ready before it is. */
   pinOverlay(opts) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const o = opts || {};
     /* While Foxy is locked the lock's own pad is the one pad (`o.lock`): another, raised by an answer that came late (a face
      * asked before the lock, a retry's timer), would take its place, and its CANCEL would open the wallet. */
@@ -8529,20 +8541,20 @@ class Component extends DCLogic {
       const row = el('flex:none;align-self:stretch;min-height:52px;display:flex;align-items:center;justify-content:center;'
         + 'padding:0 60px;box-sizing:border-box');
       title = el('min-width:0;font-size:22px;font-weight:800;letter-spacing:-0.022em;line-height:1.25;'
-        + 'color:var(--ink,#F5F1EC);text-align:center;text-wrap:balance', o.title || '');
+        + 'color:var(--ink,#F5F1EC);text-align:center;text-wrap:balance', _tx(o.title || ''));
       row.appendChild(title);
       root.appendChild(row);
       const rule = el('flex:none;align-self:stretch;height:1px;margin:16px -2px 0;background:rgba(var(--ink-rgb,245,241,236),.1)');
       rule.setAttribute('data-pin-rule', '1');
       root.appendChild(rule);
       sub = el('flex:none;align-self:stretch;padding:14px 0 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;'
-        + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', o.subtitle || '');
+        + 'line-height:1.3;color:var(--ink,#F5F1EC);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(sub);
     } else {
       title = el('font-size:26px;font-weight:800;letter-spacing:-0.02em;'
-        + 'color:var(--ink,#F5F1EC);text-align:center', o.title || '');
+        + 'color:var(--ink,#F5F1EC);text-align:center', _tx(o.title || ''));
       sub = el('margin-top:10px;font-size:17px;font-weight:500;line-height:1.4;'
-        + 'color:rgba(245,241,236,.6);text-align:center;text-wrap:pretty', o.subtitle || '');
+        + 'color:rgba(245,241,236,.6);text-align:center;text-wrap:pretty', _tx(o.subtitle || ''));
       root.appendChild(title);
       root.appendChild(sub);
     }
@@ -8555,7 +8567,7 @@ class Component extends DCLogic {
     root.appendChild(dots);
 
     const note = el('margin-top:18px;min-height:22px;font-size:16px;font-weight:700;'
-      + 'color:#FF5C5C;text-align:center', o.warn || '');
+      + 'color:#FF5C5C;text-align:center', _tx(o.warn || ''));
     note.setAttribute('data-pin-note', '1');
     root.appendChild(note);
 
@@ -8587,9 +8599,12 @@ class Component extends DCLogic {
      * nothing. Now the cells meet edge to edge, a key takes the touch the
      * moment it lands, and it turns orange while it is down so there is no
      * doubt it was felt. */
+    const rtlPin = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const pad = el('margin-top:auto;display:grid;grid-template-columns:repeat(3,1fr);'
+      + (rtlPin ? 'direction:ltr;' : '')
       + 'width:100%;max-width:336px;touch-action:manipulation;'
       + '-webkit-user-select:none;user-select:none;-webkit-touch-callout:none');
+    if (rtlPin) { pad.setAttribute('dir', 'ltr'); pad.setAttribute('data-ltr', '1'); }
     const key = (label, onTap, quiet) => {
       const k = el('height:80px;display:flex;align-items:center;justify-content:center;'
         + 'cursor:pointer;-webkit-tap-highlight-color:transparent');
@@ -8653,7 +8668,7 @@ class Component extends DCLogic {
       + 'width:100%;max-width:300px;height:60px;border-radius:30px;'
       + 'background:var(--acc,#F2802E);color:#fff;display:flex;align-items:center;'
       + 'justify-content:center;font-size:19px;font-weight:800;letter-spacing:0.02em;'
-      + 'cursor:pointer', o.cta || 'CONTINUE');
+      + 'cursor:pointer', _tx(o.cta || 'CONTINUE'));
     if (o.gate) {
       cta.setAttribute('data-pin-cta', '1');
       /* The SET AMOUNT screen's NEXT, to the pixel: the same width, height,
@@ -8684,13 +8699,13 @@ class Component extends DCLogic {
       if (o.noKeypad) { if (o.face) o.face(); return; }
       if (entry.length < 4) {
         // a gated button says nothing: it is grey, and that is the saying
-        if (!o.gate) note.textContent = 'At least four digits.';
+        if (!o.gate) note.textContent = _tx('At least four digits.');
         return;
       }
       const value = entry;
       entry = '';
       paint(); ready();
-      o.onSubmit(value, (message) => { note.textContent = message; });
+      o.onSubmit(value, (message) => { note.textContent = _tx(message); });
     });
     root.appendChild(cta);
 
@@ -8700,7 +8715,7 @@ class Component extends DCLogic {
         + 'border-radius:26px;border:1.5px solid rgba(245,241,236,.2);'
         + 'display:flex;align-items:center;justify-content:center;font-size:17px;'
         + 'font-weight:800;letter-spacing:0.02em;color:var(--ink,#F5F1EC);'
-        + 'cursor:pointer;display:none', 'USE FACE ID');
+        + 'cursor:pointer;display:none', _tx('USE FACE ID'));
       face.addEventListener('click', o.face);
       root.appendChild(face);
       /* Shown only where the menu's FACE ID LOCK is on and there is a PIN to
@@ -8715,7 +8730,7 @@ class Component extends DCLogic {
     if (o.onCancel) {
       const back = el('margin-top:8px;height:46px;display:flex;align-items:center;'
         + 'justify-content:center;font-size:17px;font-weight:700;'
-        + 'color:rgba(245,241,236,.5);cursor:pointer', 'CANCEL');
+        + 'color:rgba(245,241,236,.5);cursor:pointer', _tx('CANCEL'));
       back.addEventListener('click', () => { root.remove(); this._pinEl = null; o.onCancel(); });
       root.appendChild(back);
     }
@@ -8723,7 +8738,7 @@ class Component extends DCLogic {
     /* Back, at the top left, as on every screen: the same round button, in
      * the same place. Added last so the pad's own parts keep their order. */
     if (o.back) {
-      const b = el('position:absolute;left:22px;top:56px;width:52px;height:52px;border-radius:50%;'
+      const b = el('position:absolute;' + (rtlPin ? 'right:22px;' : 'left:22px;') + 'top:56px;width:52px;height:52px;border-radius:50%;'
         + 'background:linear-gradient(180deg,var(--lift,#2A2B2E),var(--sink,#151618)),var(--chip,#1C1D20);'
         + 'border-top:1px solid var(--lift-edge,rgba(255,255,255,.14));'
         + 'box-shadow:inset 0 2px 0 var(--lift-edge,rgba(255,255,255,.14)),inset 0 -3px 0 var(--sink-edge,rgba(0,0,0,.5)),0 8px 16px rgba(0,0,0,.34);'
@@ -8732,7 +8747,7 @@ class Component extends DCLogic {
         + 'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 12H5m0 0 6-6m-6 6 6 6"></path></svg>';
       b.setAttribute('data-pin-back', '1');
       b.setAttribute('role', 'button');
-      b.setAttribute('aria-label', 'Back');
+      b.setAttribute('aria-label', _tx('Back'));
       b.addEventListener('click', () => { root.remove(); this._pinEl = null; o.back(); });
       root.appendChild(b);
     }
@@ -9080,6 +9095,7 @@ class Component extends DCLogic {
   }
 
   blockedCard(kind, over) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     /* Never SECURE FOXY over a till (10-pin.js, `offerSecureFoxy`): whoever holds the phone there may be the cashier. Refused here
      * too, so a SECURE FOXY queued behind another card before the till opened is dropped as the queue is drawn. */
     if (kind === 'secureFoxy' && this.state && this.state.till) return;
@@ -9164,7 +9180,7 @@ class Component extends DCLogic {
 
     const title = el('font-size:22px;font-weight:800;letter-spacing:-0.022em;' +
       'color:#F5F1EC;text-align:center;margin-top:16px');
-    title.textContent = spec.title;
+    title.textContent = _tx(spec.title);
     card.appendChild(title);
 
     // pre-line: a card can put its sentences on lines of their own (`tapOfflineCross`)
@@ -9173,7 +9189,7 @@ class Component extends DCLogic {
     const reason = el('font-size:18px;font-weight:500;line-height:1.4;white-space:pre-line;' +
       'color:rgba(245,241,236,.62);text-align:center;margin-top:7px;max-width:310px'
       + (spec.long ? ';max-height:46vh;overflow-y:auto;-webkit-overflow-scrolling:touch' : ''));
-    reason.textContent = spec.reason || '';
+    reason.textContent = _tx(spec.reason || '');
     card.appendChild(reason);
 
     if (spec.chip) {
@@ -9181,7 +9197,7 @@ class Component extends DCLogic {
         'background:rgba(' + glowRgb + ',' + (ask ? '.12' : warn ? '.14' : '.12') + ');' +
         'font-size:16px;font-weight:700;color:' + accent + ';text-align:center;' +
         'white-space:pre-line;line-height:1.45');
-      chip.textContent = spec.chip;
+      chip.textContent = _tx(spec.chip);
       card.appendChild(chip);
     }
 
@@ -9192,7 +9208,7 @@ class Component extends DCLogic {
       field = document.createElement('input');
       field.type = 'text';
       field.value = String(spec.field.value || '');
-      field.placeholder = String(spec.field.placeholder || '');
+      field.placeholder = _tx(String(spec.field.placeholder || ''));
       field.maxLength = Number(spec.field.max) > 0 ? Number(spec.field.max) : 40;
       field.autocapitalize = 'words';
       field.setAttribute('autocorrect', 'off');
@@ -9215,7 +9231,7 @@ class Component extends DCLogic {
       const box = el('width:22px;height:22px;flex:0 0 22px;border-radius:7px;box-sizing:border-box;display:flex;align-items:center;'
         + 'justify-content:center;font-size:15px;font-weight:900;line-height:1');
       const text = el('');
-      text.textContent = spec.tick.label;
+      text.textContent = _tx(spec.tick.label);
       const draw = () => {
         row.setAttribute('aria-checked', tickOn ? 'true' : 'false');
         box.style.border = '2px solid ' + (tickOn ? accent : 'rgba(245,241,236,.35)');
@@ -9260,7 +9276,7 @@ class Component extends DCLogic {
         : 'background:#F2802E;color:#fff;') +
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;cursor:' + (spec.retryOff ? 'default' : 'pointer'));
-      go.textContent = spec.retry;
+      go.textContent = _tx(spec.retry);
       if (spec.retryOff) go.setAttribute('aria-disabled', 'true');
       else {
         go.addEventListener('click', () => {
@@ -9280,7 +9296,7 @@ class Component extends DCLogic {
       if (spec.retryNote) {
         const note = el('margin-top:-4px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;white-space:pre-line;'
           + 'color:rgba(245,241,236,' + (spec.retryOff ? '.5' : '.6') + ')');
-        note.textContent = spec.retryNote;
+        note.textContent = _tx(spec.retryNote);
         stack.appendChild(note);
       }
     }
@@ -9305,7 +9321,7 @@ class Component extends DCLogic {
     /* A card can name its second choice and give it something to do
      * (PAYING ANOTHER … USER's CONTINUE OVER LIGHTNING). Tapping outside the
      * card still only closes it. */
-    shut.textContent = (spec.shut && spec.shut.label) || 'CLOSE';
+    shut.textContent = _tx((spec.shut && spec.shut.label) || 'CLOSE');
     shut.addEventListener('click', () => {
       const kept = ticked();
       close();
@@ -9323,13 +9339,13 @@ class Component extends DCLogic {
         'box-shadow:0 8px 18px rgba(0,0,0,.6);box-sizing:border-box;' +
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;color:#F5F1EC;cursor:pointer');
-      b.textContent = pill.label;
+      b.textContent = _tx(pill.label);
       b.addEventListener('click', () => { const kept = ticked(); close(); if (pill.tap) pill.tap(kept); });
       pills.push(b);
       if (pill.note) {
         const note = el('margin-top:-4px;font-size:15px;font-weight:600;line-height:1.35;text-align:center;white-space:pre-line;'
           + 'color:rgba(245,241,236,.6)');
-        note.textContent = pill.note;
+        note.textContent = _tx(pill.note);
         pills.push(note);
       }
     });
@@ -9342,7 +9358,7 @@ class Component extends DCLogic {
     if (spec.also && spec.also.label) {
       const also = el('height:44px;display:flex;align-items:center;justify-content:center;' +
         'font-size:16px;font-weight:700;color:rgba(245,241,236,.4);cursor:pointer');
-      also.textContent = spec.also.label;
+      also.textContent = _tx(spec.also.label);
       also.addEventListener('click', () => { const kept = ticked(); close(); if (spec.also.tap) spec.also.tap(kept); });
       stack.appendChild(also);
     }
@@ -10348,6 +10364,7 @@ class Component extends DCLogic {
    * is literal rather than a var().
    */
   showPriceError() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     // dismissed stays dismissed until a price loads and fails again, or this
     // would reappear on every refresh cycle and there would be no using the app
     if (this._priceOff) return;
@@ -10388,12 +10405,12 @@ class Component extends DCLogic {
 
     const title = el('font-size:22px;font-weight:700;letter-spacing:-0.022em;' +
       'color:#F5F1EC;text-align:center;margin-top:16px');
-    title.textContent = 'NO BITCOIN PRICE';
+    title.textContent = _tx('NO BITCOIN PRICE');
     card.appendChild(title);
 
     const body = el('font-size:18px;font-weight:500;line-height:1.4;' +
       'color:rgba(245,241,236,.62);text-align:center;margin-top:7px;max-width:300px');
-    body.textContent = 'Your balance is safe. Dollar amounts stay hidden until a price loads.';
+    body.textContent = _tx('Your balance is safe. Dollar amounts stay hidden until a price loads.');
     card.appendChild(body);
 
     const stack = el('align-self:stretch;display:flex;flex-direction:column;gap:12px;margin-top:24px');
@@ -10401,19 +10418,19 @@ class Component extends DCLogic {
     const retry = el('height:60px;border-radius:30px;background:#F2802E;color:#fff;' +
       'display:flex;align-items:center;justify-content:center;font-size:20px;' +
       'font-weight:800;letter-spacing:0.02em;cursor:pointer');
-    retry.textContent = 'TRY AGAIN';
+    retry.textContent = _tx('TRY AGAIN');
     retry.addEventListener('click', () => {
       if (retry.dataset.busy) return;
       retry.dataset.busy = '1';
-      retry.textContent = 'TRYING\u2026';
+      retry.textContent = _tx('TRYING\u2026');
       this.refreshBalance();
-      setTimeout(() => { retry.dataset.busy = ''; retry.textContent = 'TRY AGAIN'; }, 2500);
+      setTimeout(() => { retry.dataset.busy = ''; retry.textContent = _tx('TRY AGAIN'); }, 2500);
     });
     stack.appendChild(retry);
 
     const later = el('height:52px;display:flex;align-items:center;justify-content:center;' +
       'font-size:18px;font-weight:800;color:rgba(245,241,236,.55);cursor:pointer');
-    later.textContent = 'NOT NOW';
+    later.textContent = _tx('NOT NOW');
     later.addEventListener('click', () => {
       this._priceOff = true;
       this.hidePriceError();
@@ -11217,6 +11234,7 @@ class Component extends DCLogic {
   /* `rows` is an array, or a function returning one — which is how a sheet
    * that can be changed from inside itself redraws without closing. */
   chooseFrom(title, rows) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     document.querySelectorAll('[data-foxy-rail-sheet]').forEach(n => n.remove());
     const root = document.createElement('div');
     root.setAttribute('data-foxy-rail-sheet', '1');
@@ -11227,7 +11245,7 @@ class Component extends DCLogic {
       + 'display:flex;flex-direction:column;gap:12px';
     const head = document.createElement('div');
     head.style.cssText = 'font-size:22px;font-weight:800;letter-spacing:-0.022em;color:#F5F1EC;text-align:center;margin-bottom:4px';
-    head.textContent = title;
+    head.textContent = _tx(title);
     card.appendChild(head);
     const close = () => root.remove();
     const draw = () => {
@@ -11253,7 +11271,7 @@ class Component extends DCLogic {
       text.style.cssText = 'flex:1;min-width:0';
       const name = document.createElement('div');
       name.style.cssText = 'font-size:18px;font-weight:800;color:#F5F1EC;margin-bottom:' + (o.sub ? '3px' : '0') + ';line-height:30px';
-      name.textContent = o.label;
+      name.textContent = _tx(o.label);
       text.appendChild(name);
       let sub = null;
       if (o.sub) {
@@ -11261,7 +11279,7 @@ class Component extends DCLogic {
         // flow-root so the floated pill is inside it rather than hanging out
         sub.style.cssText = 'font-size:16px;font-weight:500;line-height:1.35;'
           + 'color:rgba(245,241,236,.6);display:flow-root';
-        sub.textContent = o.sub;
+        sub.textContent = _tx(o.sub);
         text.appendChild(sub);
       }
       /* Two different questions in one sheet: the tick is which network this
@@ -11282,7 +11300,7 @@ class Component extends DCLogic {
           + (isDef
             ? 'background:rgba(191,227,236,.16);color:#BFE3EC;border:1.5px solid rgba(191,227,236,.5)'
             : 'background:transparent;color:rgba(245,241,236,.45);border:1.5px solid rgba(255,255,255,.14);cursor:pointer');
-        pill.textContent = isDef ? 'DEFAULT' : 'SET DEFAULT';
+        pill.textContent = _tx(isDef ? 'DEFAULT' : 'SET DEFAULT');
         if (!isDef && o.makeDefault) {
           pill.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -11297,7 +11315,7 @@ class Component extends DCLogic {
       if (off && o.offWhy) {
         const why = document.createElement('div');
         why.style.cssText = 'margin-top:5px;font-size:15px;font-weight:700;color:#F7931A;display:flow-root';
-        why.textContent = o.offWhy;
+        why.textContent = _tx(o.offWhy);
         text.appendChild(why);
       }
       row.appendChild(text);
@@ -12391,6 +12409,7 @@ class Component extends DCLogic {
   // as the other overlays: it must appear reliably, and it must not depend on
   // the design runtime re-rendering.
   showSeed() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const W = window.FoxyWallet;
     if (!W || !W.showSeedNative) { this.toast('Seed phrases are not available on this build.', true); return; }
     /* The words are the phone's, and its own screen shows them
@@ -12400,7 +12419,7 @@ class Component extends DCLogic {
     const el = (style, text) => {
       const d = document.createElement('div');
       d.style.cssText = style;
-      if (text) d.textContent = text;
+      if (text) d.textContent = _tx(text);
       return d;
     };
 
@@ -12465,6 +12484,13 @@ class Component extends DCLogic {
       'These twelve words recover everything, on any Cashu wallet. The phone shows them '
       + 'on its own screen, where Foxy’s page cannot read them. Write them down on paper, '
       + 'never take a photo of them or save them on a computer.'));
+    if (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.lang() !== 'en') {
+      const notice = window.FoxyI18n.recoveryWordsNotice ? window.FoxyI18n.recoveryWordsNotice() : '';
+      if (notice) {
+        root.appendChild(el('padding:0 6px 14px;font-size:16px;font-weight:700;color:rgba(242,128,46,.95);text-align:center',
+          notice));
+      }
+    }
     root.appendChild(el(RULE));
 
     // the words are on the phone's screen, behind its TAP TO REVEAL; from here they are shown again
@@ -12504,10 +12530,11 @@ class Component extends DCLogic {
    * older sheet): two prompts, then the wipe, which asks iOS for Face ID or the
    * passcode. `overlay` is removed once it is done. */
   askDeleteAll(overlay) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
       const d = document.createElement('div');
       d.style.cssText = style;
-      if (text) d.textContent = text;
+      if (text) d.textContent = _tx(text);
       return d;
     };
     /* Two prompts before anything is erased. The first states what goes, the
@@ -13657,7 +13684,7 @@ class Component extends DCLogic {
     const list = (s.contacts || [])
       .slice()
       .sort((a, b) => String(a.name || a.handle)
-        .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
+        .localeCompare(String(b.name || b.handle), window.FoxyI18n ? window.FoxyI18n.lang() : undefined, { sensitivity: 'base' }));
     return list.map(c => ({
       /* The star on the row's left (the keeper, 2026-11-24, PROTOTYPE): its own tap, which toggles it and opens nothing.
        * A starred contact is listed under FAVORITES and not again below (`renderContacts`). */
@@ -14458,20 +14485,25 @@ class Component extends DCLogic {
   // best guess at who the other side was: a lightning address if one shows up
   // in the payment's metadata, otherwise the memo, otherwise the rail
   txWho(t) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hay = (t.memo || '') + ' ' + JSON.stringify(t.extra || {});
     const m = hay.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
     if (m) return m[0];
     // the row clearing history leaves behind: the balance that was there
-    if (t.memo === 'opening') return 'Balance carried forward';
+    if (t.memo === 'opening') return _tx('Balance carried forward');
     // the fee for merging the pile's pieces (the wallet's `mergeRow`)
-    if (t.memo === 'merge') return 'Pieces merged';
+    if (t.memo === 'merge') return _tx('Pieces merged');
     // the wallet's own words for money that moved by a card (08a-flashcard.js), with the card's name where this phone gave it one
     if (this.CARD_MEMOS[t.memo]) {
       const named = this.txCardName(t);
-      return named ? (this.CARD_NAMED[t.memo] || 'From ') + named : this.CARD_MEMOS[t.memo];
+      return named ? _tx(this.CARD_NAMED[t.memo] || 'From ') + named : _tx(this.CARD_MEMOS[t.memo]);
     }
-    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') return this.legacyName(t.memo.trim());
-    return t.dir === 'in' ? 'Received' : 'Sent';
+    if (t.memo && t.memo.trim() && t.memo !== 'Foxy') {
+      const rawMemo = this.legacyName(t.memo.trim());
+      if (rawMemo === 'Swap' || rawMemo === 'Reclaimed') return _tx(rawMemo);
+      return rawMemo;
+    }
+    return _tx(t.dir === 'in' ? 'Received' : 'Sent');
   }
 
   /* Whether the name a row would show (`txWho`, or the note's `to`) is only the wallet's fallback: nothing a person chose
@@ -14509,6 +14541,7 @@ class Component extends DCLogic {
   }
 
   loadHistory() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const W = window.FoxyWallet;
     if (!W || !W.connected) return;
     // nor the history, which is read mint by mint (`refreshBalance`)
@@ -14721,6 +14754,14 @@ class Component extends DCLogic {
           convertUsd: t.convertUsd == null ? null : Number(t.convertUsd),
           convertWhy: t.convertWhy || '',
         });
+        if (t.lost || (meta.bank && this.bankName)) {
+          const entry = buckets[key][buckets[key].length - 1];
+          const txWho = t.lost
+            ? (this.txCardName(t) ? _tx('Taken back from ') + this.txCardName(t) : _tx('Taken back from a lost card'))
+            : _tx('To ') + this.bankName(meta.bank);
+          entry.name = txWho;
+          if (!meta.address) entry.party = txWho;
+        }
         // Anyone address-shaped is saved to the book on sight, once.
         //
         // Contacts used to be the book plus whatever history happened to
@@ -14773,8 +14814,8 @@ class Component extends DCLogic {
         const spKey = spDay.toDateString() === now.toDateString() ? 'TODAY' : spDay.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
         const spMint = String(sp.mint || '');
         const row = {
-          name: 'Split \u2014 ' + owed + ' of ' + sp.rows.length + ' still owed',
-          party: 'Split the bill',
+          name: _tx('Split \u2014 ' + owed + ' of ' + sp.rows.length + ' still owed'),
+          party: _tx('Split the bill'),
           note: '',
           hash: 'split-pending',
           dir: 'in',
@@ -17962,6 +18003,7 @@ class Component extends DCLogic {
       chat: 'M5 4.5h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8.5L6 21v-3.5H5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM9.8 9.3a2.2 2.2 0 1 1 3 2c-.5.2-.8.6-.8 1.1v.4M12 15.2h.01',
       // a head over a pair of shoulders: a person's own profile (MY ECASH ID, and home's round button at the top left)
       profile: 'M12 12.2a4.1 4.1 0 1 0 0-8.2 4.1 4.1 0 0 0 0 8.2ZM4.5 20.5c0-3.9 3.4-6.4 7.5-6.4s7.5 2.5 7.5 6.4',
+      globe: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z',
     };
     /* A row that opens something: the drawer shuts, and the screen it opens goes back to the menu when it is left
      * (01-ui-basics.js, `menuReturnArm`). What the row starts may be an answer and not a screen (a PIN pad, the phone's own
@@ -18284,6 +18326,7 @@ class Component extends DCLogic {
           this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
         } }, sw(tapAuto))],
       [
+        { label: 'LANGUAGE', path: MENU_ICON.globe, value: this.langValue(), tap: shut(() => this.langOpen()) },
         /* Everything that happened, errors among them. Kept on the phone and copied out by hand: there is no reporting of
          * any kind behind it. */
         { label: 'TEST LOGS', path: MENU_ICON.logs, tap: shut(() => this.goFieldLog(false)) },
@@ -20421,13 +20464,14 @@ class Component extends DCLogic {
       amountSub: '',
       // the question is the buttons; a row asking it again was one too many
       rows: (forUsd ? [this.cfRow('YOU ASKED FOR', this.unitFigure(Math.round(Number(q.usd) || 0), 'usd'))] : []).concat([
-        this.cfRow('DIFFERENCE', difference),
-        this.cfRow('RESULT', result),
-      ]).concat(theirWords ? [this.cfRow('THEIR PRICE SEEN', theirWords)] : [])
-        .concat(myWords ? [this.cfRow('YOUR PRICE SEEN', myWords)] : [])
-        .concat(forUsd ? [this.cfRow('THEN', online ? 'Foxy swaps it into dollars at the mint as soon as it is in.'
-          : 'Foxy swaps it into dollars at the mint as soon as you are online.')] : [])
-        .concat(said ? [this.cfRow('YOU AGREED TO THIS PRICE', 'Working out the rest with their phone\u2026')] : []),
+        this.cfRow('DIFFERENCE', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(difference) : difference)),
+        this.cfRow('RESULT', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(result) : result)),
+      ]).concat(theirWords ? [this.cfRow('THEIR PRICE SEEN', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(theirWords) : theirWords))] : [])
+        .concat(myWords ? [this.cfRow('YOUR PRICE SEEN', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(myWords) : myWords))] : [])
+        .concat(forUsd ? [this.cfRow('THEN', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(online ? 'Foxy swaps it into dollars at the mint as soon as it is in.'
+          : 'Foxy swaps it into dollars at the mint as soon as you are online.') : (online ? 'Foxy swaps it into dollars at the mint as soon as it is in.'
+          : 'Foxy swaps it into dollars at the mint as soon as you are online.')))] : [])
+        .concat(said ? [this.cfRow('YOU AGREED TO THIS PRICE', (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx('Working out the rest with their phone\u2026') : 'Working out the rest with their phone\u2026'))] : []),
       // answered: there is nothing left to reject, and the tap leg owns what happens next
       secondary: said ? null : { label: 'NO, CANCEL', go: () => this.priceAnswer(false) },
       close: said ? null : () => this.priceAnswer(false),
@@ -20504,7 +20548,7 @@ class Component extends DCLogic {
       rows: [
         this.cfRow('RECEIVER GETS', m(net), { sub: d(net).trim() }),
         // the same FEE row, in the same words, as every payment that crosses mints or units (C16)
-        this.cfRow('FEE', waiting ? 'WORKING IT OUT…' : m(fee),
+        this.cfRow('FEE', waiting ? (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx('WORKING IT OUT…') : 'WORKING IT OUT…') : m(fee),
           { sub: waiting ? '' : d(fee).trim(), ink: 'var(--btc-ink)', sub2: 'You pay the mint\u2019s fees' }),
         this.cfRow('THEIR MINT', String(c.them || '').toUpperCase(), { half: true }),
         this.cfRow('PAYING FROM', String(c.mine || '').toUpperCase(), { half: true }),
@@ -20677,26 +20721,27 @@ class Component extends DCLogic {
     const head = (n) => (agreed && sats > 0
       ? { main: '\u20bf ' + this.group(n), sub: this.unitFigure(Math.round(Number(s.tapQuoteUsd) || 0), 'usd') }
       : fig(n));
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = (byTap ? [] : [this.cfRow('DELIVERED TO', to, siteHost ? { sub: siteHost } : undefined)]).concat([
       // (the source chosen on PAY FROM, its mint and balance: 26l-pay-from.js)
       // (or the mint it is paid at on a visit, where this phone holds enough: `reqHeldAt`)
       this.cfRow('PAYING FROM', src && this.pfLabel ? this.pfLabel(src.mint, src.unit || 'sat')
         : (lack && lack.there && judgeAt && this.pfLabel) ? this.pfLabel(judgeAt, usdReq ? 'usd' : 'sat')
-        : (this.mintName() || 'THIS MINT').toUpperCase(), { half: true }),
-      this.cfRow('NETWORK', 'CASHU', { half: true }),
+        : (this.mintName() || _tx('THIS MINT')).toUpperCase(), { half: true }),
+      this.cfRow('NETWORK', _tx('CASHU'), { half: true }),
       // not in the accent: the accent on this screen belongs to the code, and
       // two orange things is one too many to look at
-      this.cfRow('ARRIVES', d ? 'IN SECONDS' : 'WHEN THEY TAKE IT',
+      this.cfRow('ARRIVES', _tx(d ? 'IN SECONDS' : 'WHEN THEY TAKE IT'),
         { ink: d ? 'var(--ink)' : 'var(--btc-ink)', half: feeShown }),
     ]).concat(feeShown ? [
       /* The design's rule for fees (C16): paid in the unit asked, at the mint it
        * is asked at, Foxy charges nothing and says nothing; a fee the mint
        * itself takes for the pieces, or a payment across units, is the
        * payer's, and the row says whose. */
-      this.cfRow('FEE', held ? 'CHECKING…' : fig(crossFee > 0 ? crossFee : lack && lack.fee > 0 ? lack.fee : 0).main,
+      this.cfRow('FEE', held ? _tx('CHECKING…') : fig(crossFee > 0 ? crossFee : lack && lack.fee > 0 ? lack.fee : 0).main,
         { half: true, sub2: held ? '' : 'You pay the mint\u2019s fees' }),
     ] : []).concat(swapSrc ? [this.cfRow('SWAP', this.pfSwapText(swapSrc.e, swapSrc.q), { sub2: 'Swapped at the mint, then paid' })] : [])
-      .concat(usdReq ? (swapSrc ? [] : [this.cfRow('FROM', 'DOLLARS')]) : agreed ? agreedRows() : this.peerRateRow());
+      .concat(usdReq ? (swapSrc ? [] : [this.cfRow('FROM', _tx('DOLLARS'))]) : agreed ? agreedRows() : this.peerRateRow());
     /* The keeper's 1m (2026-11-06): RECEIVER GETS, FEE and PAYING stacked, with no RECEIVER (the four digits of a tap are
      * above them, DELIVERED TO), and PAYING FROM's pill at the foot, which opens PAY FROM again where it offered a choice
      * (`pfReopen`). Paid from the other balance, swapped first: what the swap takes, in what leaves. */
@@ -20943,14 +20988,15 @@ class Component extends DCLogic {
    * mint with two balances, where there is a choice (`o.go`) and opens nothing where there is not. No note button: the
    * design has none (a confirmation at a mint with two balances had none already); a note already written is drawn. */
   cfPayLook(spec, o) {
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const red = spec.amountInk === '#FF5C5C';
     /* Each { label, value }: `big` the last, 68px in the accent (red where it cannot be paid), `small` a name or an invoice at
      * 24px, `sub` a line under it. */
     /** @type {Array<{ label: string, value: string, big?: boolean, small?: boolean, ink?: string, sub?: string }>} */
     const stack = [
-      { label: 'RECEIVER GETS', value: String(o.gets || ''), sub: o.getsSub || '' },
-      { label: 'FEE', value: String(o.fee || '') },
-      { label: 'PAYING', value: String(o.paying || spec.amount || ''), big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.payingSub || '' },
+      { label: 'RECEIVER GETS', value: _tx(String(o.gets || '')), sub: o.getsSub || '' },
+      { label: 'FEE', value: _tx(String(o.fee || '')) },
+      { label: 'PAYING', value: _tx(String(o.paying || spec.amount || '')), big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.payingSub || '' },
     ];
     if (o.receiver) stack.push({ label: 'RECEIVER', value: String(o.receiver), small: true });
     // a note already written travels with the payment, so it is drawn; there is no button to add one (as drawn)
@@ -22215,7 +22261,7 @@ class Component extends DCLogic {
         // favourites first, then the rest, each by name as CONTACTS lists them, each row with its star
         const hit = (c) => String(c.name || '').toLowerCase().indexOf(qq) >= 0 || String(c.handle || '').toLowerCase().indexOf(qq) >= 0;
         const found = (s.contacts || []).filter(hit);
-        const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' });
+        const byName = (a, b) => String(a.name || a.handle).localeCompare(String(b.name || b.handle), window.FoxyI18n ? window.FoxyI18n.lang() : undefined, { sensitivity: 'base' });
         return found.filter(c => c.star).sort(byName).concat(found.filter(c => !c.star).sort(byName))
           // each row pays its own contact: one shared handler paid the first match whichever row was tapped
           .map(c => Object.assign({ name: this.legacyName(c.name), handle: c.cid ? 'ECASH ID' : c.handle, initial: this.legacyName(c.name).charAt(0), tint: c.tint,
@@ -22545,19 +22591,21 @@ class Component extends DCLogic {
         ? (this.mintNameOf(s.trTo) || 'That mint') + ' has no dollars, so the money becomes bitcoin.'
         : 'The dollars leave ' + (this.mintNameOf(s.trFrom) || 'the other mint') + '; bitcoin lands at ' + (this.mintNameOf(s.trTo) || 'this mint') + '.';
     }
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const waitingTx = _tx(waiting);
     return Object.assign({}, spec, {
       stack: [
-        { label: 'MOVING', value: o.moving != null ? o.fig(o.moving) : waiting },
-        { label: 'FEE', value: o.fee != null ? o.fig(o.fee) : waiting },
+        { label: 'MOVING', value: o.moving != null ? o.fig(o.moving) : waitingTx },
+        { label: 'FEE', value: o.fee != null ? o.fig(o.fee) : waitingTx },
         { label: 'RECEIVING', value: o.receiving, big: true, ink: red ? '#FF5C5C' : 'var(--acc)', sub: o.receivingSub || '' },
       ],
       details: [
         { label: 'FROM', value: from },
         { label: 'TO', value: to },
-        { label: from + ' FEE', value: own != null ? o.fig(own) : waiting },
-        { label: 'LIGHTNING FEE', value: plan ? 'UP TO ' + o.fig(reserve) : waiting },
+        { label: from + ' FEE', value: own != null ? o.fig(own) : waitingTx },
+        { label: 'LIGHTNING FEE', value: plan ? _tx('UP TO ' + o.fig(reserve)) : waitingTx },
         // (the far mint's fee is in what it issues: sats)
-        { label: to + ' FEE', value: plan ? this.money(pad).main : waiting, wide: true },
+        { label: to + ' FEE', value: plan ? this.money(pad).main : waitingTx, wide: true },
       ],
       detailNote: note,
     });
@@ -22565,6 +22613,7 @@ class Component extends DCLogic {
 
   /* The confirmation screen's contents (confirmSpec). */
   transferSpec() {
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const s = this.state;
     if (s.trUnit === 'usd') return this.transferSpecUsd();
     const sats = s.trSats || 0;
@@ -22575,11 +22624,11 @@ class Component extends DCLogic {
     const rows = [
       this.cfRow('LANDING AT', (this.mintNameOf(s.trTo) || '').toUpperCase()),
       this.cfRow('PAYING FROM', (this.mintNameOf(s.trFrom) || '').toUpperCase(), { half: true }),
-      this.cfRow('NETWORK', 'LIGHTNING', { half: true }),
-      this.cfRow('ARRIVES', 'IN A MOMENT', { ink: 'var(--acc)', half: true }),
+      this.cfRow('NETWORK', _tx('LIGHTNING'), { half: true }),
+      this.cfRow('ARRIVES', _tx('IN A MOMENT'), { ink: 'var(--acc)', half: true }),
       // between two mints: the mints' fees are this phone's to pay, said in the words every crossing uses (C16)
-      this.cfRow('FEE', s.trErr ? 'UNKNOWN'
-        : fee == null ? 'CHECKING…' : 'UP TO ' + this.money(fee).main, { half: true, sub2: 'You pay the mint\u2019s fees' }),
+      this.cfRow('FEE', s.trErr ? _tx('UNKNOWN')
+        : fee == null ? _tx('CHECKING…') : _tx('UP TO ' + this.money(fee).main), { half: true, sub2: 'You pay the mint\u2019s fees' }),
     ];
     if (s.trErr) {
       /* Only the fee was in the way, and this is how much would go instead.
@@ -22629,12 +22678,13 @@ class Component extends DCLogic {
     const look = (sp) => (!this.trLook ? sp : this.trLook(sp, { usd: true, fig: (n) => this.unitFigure(n, 'usd'),
       moving: out != null && !s.trErr ? out : null, fee: fee != null && !s.trErr ? fee : null,
       receiving: lands, receivingSub: this.unitFigure(sats, 'sat') }));
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('LANDING AT', (this.mintNameOf(s.trTo) || '').toUpperCase()),
       this.cfRow('LANDING', this.unitFigure(sats, 'sat'), { half: true }),
-      this.cfRow('LEAVING', s.trErr ? 'UNKNOWN' : out == null ? 'CHECKING\u2026' : 'UP TO ' + this.unitFigure(out, 'usd'), { half: true }),
-      this.cfRow('PAYING FROM', from + ' \u00b7 DOLLARS', { half: true }),
-      this.cfRow('FEE', s.trErr ? 'UNKNOWN' : fee == null ? 'CHECKING\u2026' : 'UP TO ' + this.unitFigure(fee, 'usd'),
+      this.cfRow('LEAVING', s.trErr ? _tx('UNKNOWN') : out == null ? _tx('CHECKING\u2026') : _tx('UP TO ' + this.unitFigure(out, 'usd')), { half: true }),
+      this.cfRow('PAYING FROM', from + ' \u00b7 ' + _tx('DOLLARS'), { half: true }),
+      this.cfRow('FEE', s.trErr ? _tx('UNKNOWN') : fee == null ? _tx('CHECKING\u2026') : _tx('UP TO ' + this.unitFigure(fee, 'usd')),
                  { half: true, sub2: 'You pay the mint\u2019s fees' }),
     ];
     if (s.trErr) {
@@ -23101,18 +23151,19 @@ class Component extends DCLogic {
      * NEXT, which reads the card (`fcOcNext`). */
     const out = !!(this.fcOutMode && this.fcOutMode()) && !!s.fc;
     const cardHas = out ? this.fcSatsHeld(s.fc) : 0;
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('DELIVERED TO', short.slice(0, 12) + '…' + short.slice(-8)),
       // (with a choice on PAY FROM, the mint and the balance: 26l-pay-from.js)
       out ? null : this.cfRow('PAYING FROM', (this.pfMany && this.pfMany('oc') && this.pfLabel)
-        ? this.pfLabel(s.payMint || this.pfHere(), 'sat') : (this.mintName() || 'THIS MINT').toUpperCase(), { half: true }),
-      this.cfRow('NETWORK', 'ON-CHAIN', { half: true }),
-      this.cfRow('ARRIVES', pick ? this.ocFeeLabel(pick).split(' · ')[0] : 'CHECKING…',
+        ? this.pfLabel(s.payMint || this.pfHere(), 'sat') : (this.mintName() || _tx('THIS MINT')).toUpperCase(), { half: true }),
+      this.cfRow('NETWORK', _tx('ON-CHAIN'), { half: true }),
+      this.cfRow('ARRIVES', pick ? _tx(this.ocFeeLabel(pick).split(' · ')[0]) : _tx('CHECKING…'),
         { ink: 'var(--btc-ink)', half: true }),
-      this.cfRow('FEE', s.ocErr ? 'UNKNOWN' : pick ? 'UP TO ' + this.money(pick.fee).main : 'CHECKING…',
+      this.cfRow('FEE', s.ocErr ? _tx('UNKNOWN') : pick ? _tx('UP TO ' + this.money(pick.fee).main) : _tx('CHECKING…'),
         out && pick && !s.ocErr ? { half: true, sub: this.money(pick.fee).sub, sub2: 'You pay the mint\u2019s fees' } : { half: true, sub2: 'You pay the mint\u2019s fees' }),
     ].filter(Boolean);
-    if (out) rows.splice(2, 0, this.cfRow('FROM', 'FOXY CARD', { half: true, sub: String(this.mintNameOf(s.fc.mint) || '') }));
+    if (out) rows.splice(2, 0, this.cfRow('FROM', _tx('FOXY CARD'), { half: true, sub: String(this.mintNameOf(s.fc.mint) || '') }));
     const many = !!(plan && plan.options.length > 1);
     /* Once the quote is in: can the balance cover the payout and its fees?
      *
@@ -24809,12 +24860,13 @@ class Component extends DCLogic {
    * more is heard for twenty seconds, which is a payer that went. The
    * payment landing puts up the ordinary receiving screen in its place. */
   tapReceiving(pct) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     if (!this._recvProg || !document.getElementById('foxy-melt')) {
       this._recvProg = true;
       this.showMelt('Receiving ecash\u2026');
     }
     const h = document.querySelector('#foxy-melt h1');
-    if (h) h.innerHTML = 'Receiving ecash<br>' + Math.max(0, Math.min(99, Math.round(pct))) + '%';
+    if (h) h.innerHTML = _tx('Receiving ecash<br>' + Math.max(0, Math.min(99, Math.round(pct))) + '%');
     clearTimeout(this._recvProgT);
     this._recvProgT = setTimeout(() => {
       if (!this._recvProg) return;
@@ -27597,7 +27649,10 @@ class Component extends DCLogic {
    * between the first buzz and the link being made. VERIFYING is the bill going
    * round, for every wait where money is the thing being waited on.
    */
-  loaderConnecting() { return "<div style=\"position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);color:#13333C\">\n\n      <div style=\"position:absolute;left:50%;top:44%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 65%);animation:glowDrift 5s ease-in-out infinite;pointer-events:none\"></div>\n      \n\n      \n\n      <div style=\"position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;padding:0 28px\">\n\n        <div style=\"position:relative;width:260px;height:150px;display:flex;align-items:center;justify-content:space-between\">\n\n          <div style=\"position:relative;width:72px;height:128px;animation:phoneBob 2.8s ease-in-out infinite\">\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out .8s infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out 1.6s infinite\"></div>\n            <div style=\"position:relative;width:100%;height:100%;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center\">\n              <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n              <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:30px;height:30px\"><path d=\"M13.5 2.5 5.5 13.5h5.5l-1 8 8-11h-5.5z\" fill=\"#13333C\"></path></svg>\n            </div>\n          </div>\n\n          <div style=\"position:absolute;left:86px;right:86px;top:50%;height:12px;margin-top:-6px\">\n            <div style=\"position:absolute;left:0;right:0;top:5px;border-top:2px dashed rgba(19,51,60,.3)\"></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) .53s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) 1.06s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n          </div>\n\n          <div style=\"position:relative;width:72px;height:128px;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;animation:receivePulse 1.6s ease-out infinite\">\n            <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n            <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:32px;height:32px\"><rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><path d=\"M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18v2.5\" stroke=\"#13333C\" stroke-width=\"2\" stroke-linecap=\"round\"></path></svg>\n          </div>\n        </div>\n\n        <div style=\"display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center\">\n          <h1 style=\"margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase;color:#13333C\">{{TITLE}}</h1>\n          <div style=\"display:flex;gap:8px\">\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .2s infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .4s infinite\"></span>\n          </div>\n        </div>\n      </div>\n\n      {{CANCEL}}\n    </div>"; }
+  loaderConnecting() {
+    const rtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
+    return "<div style=\"position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);color:#13333C\">\n\n      <div style=\"position:absolute;left:50%;top:44%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 65%);animation:glowDrift 5s ease-in-out infinite;pointer-events:none\"></div>\n      \n\n      \n\n      <div style=\"position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;padding:0 28px\">\n\n        <div" + (rtl ? " dir=\"ltr\" data-ltr=\"1\"" : "") + " style=\"position:relative;width:260px;height:150px;display:flex;align-items:center;justify-content:space-between\">\n\n          <div style=\"position:relative;width:72px;height:128px;animation:phoneBob 2.8s ease-in-out infinite\">\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out .8s infinite\"></div>\n            <div style=\"position:absolute;left:50%;top:50%;width:130px;height:130px;margin:-65px 0 0 -65px;border-radius:50%;border:2px solid rgba(19,51,60,.45);animation:wave 2.4s ease-out 1.6s infinite\"></div>\n            <div style=\"position:relative;width:100%;height:100%;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center\">\n              <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n              <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:30px;height:30px\"><path d=\"M13.5 2.5 5.5 13.5h5.5l-1 8 8-11h-5.5z\" fill=\"#13333C\"></path></svg>\n            </div>\n          </div>\n\n          <div style=\"position:absolute;left:86px;right:86px;top:50%;height:12px;margin-top:-6px\">\n            <div style=\"position:absolute;left:0;right:0;top:5px;border-top:2px dashed rgba(19,51,60,.3)\"></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) .53s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n            <div style=\"position:absolute;inset:0;animation:travel 1.6s cubic-bezier(.45,0,.55,1) 1.06s infinite\"><div style=\"width:12px;height:12px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n          </div>\n\n          <div style=\"position:relative;width:72px;height:128px;border-radius:16px;border:3px solid #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;animation:receivePulse 1.6s ease-out infinite\">\n            <div style=\"position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8\"></div>\n            <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:32px;height:32px\"><rect x=\"3.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"13.5\" y=\"3.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><rect x=\"3.5\" y=\"13.5\" width=\"7\" height=\"7\" rx=\"1.5\" stroke=\"#13333C\" stroke-width=\"2\"></rect><path d=\"M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM18 14h2.5M14 18v2.5\" stroke=\"#13333C\" stroke-width=\"2\" stroke-linecap=\"round\"></path></svg>\n          </div>\n        </div>\n\n        <div style=\"display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center\">\n          <h1 style=\"margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase;color:#13333C\">{{TITLE}}</h1>\n          <div style=\"display:flex;gap:8px\">\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .2s infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .4s infinite\"></span>\n          </div>\n        </div>\n      </div>\n\n      {{CANCEL}}\n    </div>";
+  }
 
   loaderVerifying() { return "<div style=\"position:relative;height:100%;overflow:hidden;display:flex;flex-direction:column;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);color:#13333C\">\n      <div style=\"position:absolute;left:50%;top:44%;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 65%);animation:glowDrift 5s ease-in-out infinite;pointer-events:none\"></div>\n      \n\n      \n\n      <div style=\"position:relative;z-index:1;flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:56px;padding:0 28px\">\n        <div style=\"position:relative;width:240px;height:150px;display:flex;align-items:center;justify-content:center\">\n          <div style=\"position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;border-radius:50%;border:2px dashed rgba(19,51,60,.2);animation:orbit 18s linear infinite\"></div>\n          <div style=\"position:absolute;left:50%;top:50%;width:230px;height:230px;margin:-115px 0 0 -115px;animation:orbit 2.4s linear infinite\"><div style=\"position:absolute;left:50%;top:-6px;width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#13333C;box-shadow:0 0 12px rgba(255,255,255,.9)\"></div></div>\n\n          <div style=\"position:relative;width:200px;height:86px;animation:billFloat 3.2s ease-in-out infinite\">\n            <div style=\"position:absolute;inset:0;border-radius:8px;background:#FFFFFF;box-shadow:0 14px 30px rgba(19,51,60,.22);overflow:hidden\">\n              <div style=\"position:absolute;inset:5px;border-radius:5px;border:1.5px solid #2D6273;background:repeating-linear-gradient(135deg, rgba(45,98,115,.08) 0 2px, transparent 2px 6px)\"></div>\n              <div style=\"position:absolute;inset:10px;border-radius:3px;border:1px dashed rgba(45,98,115,.5)\"></div>\n              <div style=\"position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:1.5px solid #2D6273;background:#FFFFFF;display:flex;align-items:center;justify-content:center\">\n                <svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:24px;height:24px\"><path d=\"M12 3v18M7 8h10M7 12h10M7 16h10\" stroke=\"#13333C\" stroke-width=\"2.4\" stroke-linecap=\"round\"></path></svg>\n              </div>\n              <div style=\"position:absolute;left:16px;top:14px;font-family:'Sora',sans-serif;font-weight:800;font-size:10px;letter-spacing:.08em;color:#13333C;;display:flex;align-items:center;gap:1px\"><svg viewBox=\"0 0 24 24\" fill=\"none\" style=\"width:11px;height:11px\"><path d=\"M12 3v18M7 8h10M7 12h10M7 16h10\" stroke=\"#13333C\" stroke-width=\"3\" stroke-linecap=\"round\"></path></svg>{{SATS}}</div>\n              <div style=\"position:absolute;right:16px;bottom:14px;font-family:'Sora',sans-serif;font-weight:800;font-size:10px;letter-spacing:.08em;color:#13333C;\">{{MINT}}</div>\n              <div style=\"position:absolute;left:0;right:0;height:18px;background:linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(191,227,236,.95) 50%, rgba(255,255,255,0) 100%);animation:scan 1.6s cubic-bezier(.45,0,.55,1) infinite alternate\"></div>\n            </div>\n          </div>\n        </div>\n\n        <div style=\"display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center\">\n          <h1 style=\"margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;text-transform:uppercase;color:#13333C\">{{TITLE}}</h1>\n          <div style=\"display:flex;gap:8px\">\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .2s infinite\"></span>\n            <span style=\"width:8px;height:8px;border-radius:50%;background:#13333C;animation:dot 1.4s ease-in-out .4s infinite\"></span>\n          </div>\n        </div>\n      </div>\n\n      {{CANCEL}}\n    </div>"; }
 
@@ -27616,7 +27671,9 @@ class Component extends DCLogic {
    * One at a time. `kind` names it, so whatever put one up can take down its
    * own and nothing else's.
    */
-  STAGE_ART = {
+  get STAGE_ART() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    return {
     phone: '<div style="position:relative;width:72px;height:128px;border-radius:16px;border:3px dashed #13333C;background:rgba(255,255,255,.45);display:flex;align-items:center;justify-content:center;animation:offlineFade 2.4s ease-in-out infinite">'
       + '<div style="position:absolute;top:7px;width:20px;height:4px;border-radius:2px;background:#13333C;opacity:.8"></div>'
       + '<div style="position:relative;width:34px;height:34px;border-radius:50%;border:3px solid #13333C">'
@@ -27630,14 +27687,15 @@ class Component extends DCLogic {
       + '<svg viewBox="0 0 24 24" fill="none" stroke="#13333C" stroke-width="2.2" stroke-linecap="round" style="position:absolute;right:14px;top:24px;width:44px;height:44px">'
       + '<path d="M7.75 9A3.5 3.5 0 0 1 7.75 15M9.25 6.4A6.5 6.5 0 0 1 9.25 17.6M10.75 3.8A9.5 9.5 0 0 1 10.75 20.2"></path></svg>'
       + '</div>',
-    mints: (function () {
+    mints: (() => {
+      const rtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
       var bank = '<svg viewBox="0 0 64 64" fill="none" style="width:64px;height:64px"><path d="M6 22 32 8l26 14z" fill="#13333C"></path><rect x="8" y="24" width="48" height="4" rx="1" fill="#13333C"></rect><rect x="12" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="23" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="35" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="46" y="31" width="6" height="19" rx="1.5" fill="#13333C"></rect><rect x="6" y="52" width="52" height="5" rx="1.5" fill="#13333C"></rect></svg>';
-      var side = function (name) {
+      var side = (name) => {
         return '<div style="display:flex;flex-direction:column;align-items:center;gap:8px">' + bank
-          + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;color:#13333C">' + name + '</span></div>';
+          + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;color:#13333C">' + _tx(name) + '</span></div>';
       };
       return '<div style="position:relative;width:260px;display:flex;flex-direction:column;align-items:center">'
-        + '<div style="position:relative;width:100%;display:flex;align-items:flex-end;justify-content:space-between">'
+        + '<div' + (rtl ? ' dir="ltr" data-ltr="1"' : '') + ' style="position:relative;width:100%;display:flex;align-items:flex-end;justify-content:space-between">'
         + side('YOUR MINT')
         + '<div style="position:absolute;left:78px;right:78px;top:24px;height:22px">'
         + '<div style="position:absolute;left:0;right:0;top:20px;border-top:2px dashed rgba(19,51,60,.3)"></div>'
@@ -27647,7 +27705,7 @@ class Component extends DCLogic {
         + side('THEIR MINT')
         + '</div></div>';
     })(),
-  };
+  }; }
 
   /* A stage's title or body as markup that is text: every character escaped, then only <br> and <strong>…</strong>
    * given back. Both carried words from outside, a cashier code's mint address and a mint's own name, and the page
@@ -27665,6 +27723,7 @@ class Component extends DCLogic {
    * body are text with those tags only (`stageText`): anything else in them is
    * shown as it is written, never parsed. */
   stageScreen(kind, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     this.hideStage();
     // the fox, for a fee being checked or money moving (26r-fox-wait.js)
     if (o && o.fox && this.foxStage) { this.foxStage(kind, o); return; }
@@ -27677,22 +27736,24 @@ class Component extends DCLogic {
     root.style.cssText = 'position:fixed;inset:0;z-index:2147483300;display:flex;flex-direction:column;'
       + 'overflow:hidden;background:linear-gradient(170deg,#D3EDF4 0%,#C5E6EF 45%,#B5DDE9 80%,#A9D6E4 100%);'
       + "color:#13333C;font-family:Sora,system-ui,sans-serif;animation:foxyIn .18s ease";
+    const rtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
+    const ltrAttr = rtl ? ' dir="ltr" data-ltr="1"' : '';
     const hasQr = !!(o.qr && W && W.qr);
     const head = '<h1 style="margin:0;font-weight:800;font-size:30px;line-height:1.1;letter-spacing:-.01em;'
-      + 'text-transform:uppercase;color:#13333C">' + this.stageText(o.title) + '</h1>';
+      + 'text-transform:uppercase;color:#13333C">' + this.stageText(_tx(o.title)) + '</h1>';
     const amount = o.amount
-      ? '<div style="font-weight:800;font-size:44px;line-height:1;letter-spacing:-.03em;color:#13333C">'
+      ? '<div' + ltrAttr + ' style="font-weight:800;font-size:44px;line-height:1;letter-spacing:-.03em;color:#13333C">'
         + esc(o.amount) + '</div>' : '';
     const body = o.body
       ? '<p style="margin:0;max-width:300px;text-align:center;font-family:Figtree,Sora,system-ui,sans-serif;'
-        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + this.stageText(o.body) + '</p>' : '';
+        + 'font-weight:500;font-size:17px;line-height:1.45;color:#13333C;text-wrap:pretty">' + this.stageText(_tx(o.body)) + '</p>' : '';
     /* The four digits, where this screen covers the one that was showing
      * them. They are what the two people compare, and a waiting screen that
      * hid them would hide the one check the tap has. */
     const code = o.code
       ? '<div style="display:flex;flex-direction:column;align-items:center;gap:4px">'
-        + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;opacity:.7">THEIR SCREEN SHOWS</span>'
-        + '<span style="font-weight:800;font-size:40px;letter-spacing:.12em;line-height:1">' + esc(o.code) + '</span></div>' : '';
+        + '<span style="font-weight:800;font-size:11px;letter-spacing:.14em;opacity:.7">' + esc(_tx('THEIR SCREEN SHOWS')) + '</span>'
+        + '<span' + ltrAttr + ' style="font-weight:800;font-size:40px;letter-spacing:.12em;line-height:1">' + esc(o.code) + '</span></div>' : '';
     const dots = o.dots
       ? '<div style="display:flex;gap:8px;margin-top:4px">'
         + [0, .2, .4].map((d) => '<span style="width:8px;height:8px;border-radius:50%;background:#13333C;'
@@ -27707,10 +27768,13 @@ class Component extends DCLogic {
      * number on it (the change card's three). */
     const rows = (o.rows && o.rows.length)
       ? '<div style="width:100%;max-width:320px;display:flex;flex-direction:column">'
-        + o.rows.map((r) => '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;'
-          + 'padding:9px 0;border-top:1px solid rgba(19,51,60,.14)">'
-          + '<span style="font-weight:700;font-size:12px;letter-spacing:.1em;opacity:.7">' + esc(r.label) + '</span>'
-          + '<span style="font-weight:800;font-size:19px;letter-spacing:-.01em;white-space:nowrap">' + esc(r.value) + '</span></div>').join('')
+        + o.rows.map((r) => {
+          const rowLtr = (rtl && !/[\u0590-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/.test(String(r.value || ''))) ? ltrAttr : '';
+          return '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:12px;'
+            + 'padding:9px 0;border-top:1px solid rgba(19,51,60,.14)">'
+            + '<span style="font-weight:700;font-size:12px;letter-spacing:.1em;opacity:.7">' + esc(_tx(r.label)) + '</span>'
+            + '<span' + rowLtr + ' style="font-weight:800;font-size:19px;letter-spacing:-.01em;white-space:nowrap">' + esc(r.value) + '</span></div>';
+        }).join('')
         + '</div>' : '';
     // (`still`: the picture without its breathing, for a screen that is read and not waited at)
     // ('cardspin': the card's picture on its turntable, 26j-card-wheel.js `fcCardStageHtml`)
@@ -27744,7 +27808,7 @@ class Component extends DCLogic {
     if (o.above) {
       const u = document.createElement('div');
       u.style.cssText = b.style.cssText + ';margin-bottom:12px;background:#13333C;color:#fff';
-      u.textContent = o.above;
+      u.textContent = _tx(o.above);
       u.addEventListener('click', () => { if (typeof o.aboveGo === 'function') o.aboveGo(); });
       wrap.appendChild(u);
     }
@@ -27759,15 +27823,15 @@ class Component extends DCLogic {
         const u = document.createElement('div');
         u.style.cssText = b.style.cssText + (p.round ? ';flex:0 0 60px;width:60px;border-radius:30px;font-size:22px' : ';flex:1 1 0')
           + ';background:#13333C;color:#fff';
-        u.textContent = p.label;
+        u.textContent = _tx(p.label);
         u.setAttribute('role', 'button');
-        if (p.aria) u.setAttribute('aria-label', p.aria);
+        if (p.aria) u.setAttribute('aria-label', _tx(p.aria));
         u.addEventListener('click', () => { if (typeof p.go === 'function') p.go(); });
         row.appendChild(u);
       });
       wrap.appendChild(row);
     });
-    b.textContent = o.button || 'CANCEL';
+    b.textContent = _tx(o.button || 'CANCEL');
     // found by a screen that takes its button away part-way through (26f-flashcard.js)
     b.setAttribute('data-stage-button', '1');
     b.addEventListener('click', () => {
@@ -27781,7 +27845,7 @@ class Component extends DCLogic {
       const a = document.createElement('div');
       a.style.cssText = "margin-top:14px;text-align:center;font-family:Sora,system-ui,sans-serif;font-weight:800;"
         + 'font-size:14px;letter-spacing:.1em;color:#13333C;opacity:.75;cursor:pointer;padding:6px';
-      a.textContent = o.alt;
+      a.textContent = _tx(o.alt);
       a.addEventListener('click', () => { this.hideStage(kind); if (typeof o.altGo === 'function') o.altGo(); });
       wrap.appendChild(a);
     }
@@ -27871,13 +27935,14 @@ class Component extends DCLogic {
    * left, and letting go costs the person nothing but the tap.
    */
   showConnecting(onCancel) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     if (document.getElementById('foxy-connecting')) return;
     const root = document.createElement('div');
     root.id = 'foxy-connecting';
     root.style.cssText = 'position:fixed;inset:0;z-index:2147483300;'
       + 'display:flex;flex-direction:column;animation:foxyIn .18s ease';
     root.innerHTML = this.loaderConnecting()
-      .replace('{{TITLE}}', 'Connecting<br>to invoice')
+      .replace('{{TITLE}}', () => _tx('Connecting<br>to invoice'))
       .replace('{{CANCEL}}', '');
     const wrap = document.createElement('div');
     wrap.style.cssText = 'position:absolute;left:0;right:0;bottom:0;z-index:2;'
@@ -27888,7 +27953,7 @@ class Component extends DCLogic {
       + "font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:17px;"
       + 'letter-spacing:.08em;color:#13333C;display:flex;align-items:center;'
       + 'justify-content:center;cursor:pointer';
-    b.textContent = 'CANCEL';
+    b.textContent = _tx('CANCEL');
     b.addEventListener('click', () => {
       this.hideConnecting();
       if (typeof onCancel === 'function') onCancel();
@@ -27927,6 +27992,7 @@ class Component extends DCLogic {
    * and the native side works it out. `left` is the layout for anything it
    * could not. */
   ctpParts(edge, withX) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const left = edge === 'left';
     const INK = '#050505';
     /* One arrow in the half of the mark that shows, pointing at the edge of
@@ -27944,7 +28010,7 @@ class Component extends DCLogic {
       + '<svg viewBox="0 0 100 92" width="140" height="130" fill="none"><path d="M50 90 C20 68 2 50 2 28 C2 13 14 2 28 2 C38 2 46 8 50 16 C54 8 62 2 72 2 C86 2 98 13 98 28 C98 50 80 68 50 90 Z" fill="' + INK + '"></path></svg></div>'
       + arrow + '</div>'
       // the words, centred in what the mark leaves of the card
-      + '<div style="position:absolute;left:' + (left ? 'calc(70px + (100% - 70px) / 2)' : 'calc((100% - 70px) / 2)') + ';top:50%;transform:translate(-50%,-50%);font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:min(42px,10.4vw);line-height:1.02;color:' + INK + ';text-align:left;white-space:nowrap;pointer-events:none">CONNECT<br>TO PAY</div>'
+      + '<div style="position:absolute;left:' + (left ? 'calc(70px + (100% - 70px) / 2)' : 'calc((100% - 70px) / 2)') + ';top:50%;transform:translate(-50%,-50%);font-family:Sora,system-ui,sans-serif;font-weight:800;font-size:min(42px,10.4vw);line-height:1.02;color:' + INK + ';text-align:' + (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl() ? 'right' : 'left') + ';white-space:nowrap;pointer-events:none">' + _tx('CONNECT<br>TO PAY') + '</div>'
       // the payer's sheet has no X: pressing it connects, and it goes when the receiver does.
       // The receiver's sits in the corner away from the mark.
       + (!withX ? '' : '<div data-ctp-x="1" style="position:absolute;' + (left ? 'right:16px' : 'left:16px') + ';top:16px;width:44px;height:44px;border-radius:50%;background:' + INK + ';display:flex;align-items:center;justify-content:center;cursor:pointer">'
@@ -30826,11 +30892,12 @@ class Component extends DCLogic {
     const satsOf = (c) => (rate > 0 ? Math.round(c * 1e6 / rate) : 0);
     const usd = (c, n) => ({ main: this.fcFig(c, 'usd'), sub: n > 0 ? '(' + this.fcFig(n, 'sat') + ')' : '' });
     const fee = own ? 0 : Math.max(0, cents - Math.round(Number(q.amount) || 0));
-    const rateText = rate > 0 ? '₿ 1 = $ ' + this.group(Math.round(rate)) : 'UNKNOWN';
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const rateText = rate > 0 ? '₿ 1 = $ ' + this.group(Math.round(rate)) : _tx('UNKNOWN');
     const held = this.fcOuHeld(t);
     const rows = [
       this.cfRow('YOU RECEIVE', this.fcFig(sats, 'sat')),
-      this.cfRow('FEE', own ? 'NONE' : usd(fee, satsOf(fee)).main, { sub: own ? '' : usd(fee, satsOf(fee)).sub, ink: 'var(--btc-ink)' }),
+      this.cfRow('FEE', own ? _tx('NONE') : usd(fee, satsOf(fee)).main, { sub: own ? '' : usd(fee, satsOf(fee)).sub, ink: 'var(--btc-ink)' }),
       own
         ? this.cfRow('THIS PHONE’S PRICE', rateText, { sub: 'Seen ' + this.agoWords(t.ageMs) })
         : this.cfRow(this.fcRateWho().toUpperCase(), rateText, {
@@ -31095,9 +31162,10 @@ class Component extends DCLogic {
     const fig = (n, unit) => (unit === 'usd' ? { main: this.fcSats(n, 'usd'), sub: '' } : this.money(n));
     const known = !!x.quote && x.pay > 0;
     const gets = fig(x.ask.amount, x.ask.unit);
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('YOU RECEIVE', gets.main, { sub: gets.sub }),
-      this.cfRow('FEE, PAID BY THE CARD', x.err && !known ? 'UNKNOWN' : known ? 'UP TO ' + fig(x.fee, u).main : 'CHECKING…',
+      this.cfRow('FEE, PAID BY THE CARD', x.err && !known ? _tx('UNKNOWN') : known ? _tx('UP TO ' + fig(x.fee, u).main) : _tx('CHECKING…'),
                  { sub: known ? fig(x.fee, u).sub : '', ink: 'var(--btc-ink)' }),
       this.cfRow('THE CARD’S MINT', String(this.mintNameOf(x.mint) || '').toUpperCase(), { half: true }),
       this.cfRow('YOUR MINT', String(this.mintNameOf(x.home) || '').toUpperCase(), { half: true }),
@@ -34325,8 +34393,9 @@ class Component extends DCLogic {
     const q = m.quote;
     const from = (this.mintNameOf(m.from) || '').toUpperCase();
     const to = (this.mintNameOf(m.to) || '').toUpperCase();
-    const asking = m.err ? 'UNKNOWN' : !q ? 'CHECKING…' : '';
-    const fee = (n, prefix) => asking || ((prefix || '') + this.fcMoveFig(n, u).main);
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+    const asking = m.err ? _tx('UNKNOWN') : !q ? _tx('CHECKING…') : '';
+    const fee = (n, prefix) => asking || (prefix ? _tx(prefix + this.fcMoveFig(n, u).main) : this.fcMoveFig(n, u).main);
     // what lands, in the unit it lands in: sats where the money becomes bitcoin, with what that is worth in the card's dollars under it
     const lands = !q ? null : q.converts ? { main: '₿ ' + this.group(q.lands), sub: '' } : this.fcMoveFig(q.lands, q.toUnit);
     const rows = [
@@ -34336,7 +34405,7 @@ class Component extends DCLogic {
       this.cfRow('LIGHTNING FEE', fee(q ? q.fees.lightning : 0, 'UP TO '), { half: true }),
       // the new mint's fee is in what lands there: in sats where the money becomes bitcoin
       this.cfRow(to + ' FEE', asking || this.fcMoveFig(q.fees.to, q.toUnit).main),
-      this.cfRow('ARRIVES ON THE CARD', asking || 'ABOUT ' + lands.main,
+      this.cfRow('ARRIVES ON THE CARD', asking || _tx('ABOUT ' + lands.main),
                  { ink: 'var(--acc)', sub: (q && q.converts) ? this.unitFigure(q.worth, u) : '' }),
     ];
     const cancel = { label: 'CANCEL', go: () => this.fcMoveCancel() };
@@ -35419,9 +35488,10 @@ class Component extends DCLogic {
     const known = !!p;
     // what the card will get: the pieces as cut at its mint (`plan.land`), which can differ from the amount typed
     const on = fig(this.fcXlLand(x), cu);
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('ON THE CARD', on.main, { sub: on.sub }),
-      this.cfRow('FEE, PAID BY YOU', x.err && !known ? 'UNKNOWN' : known ? 'UP TO ' + fig(p.fee, pu).main : 'CHECKING…',
+      this.cfRow('FEE, PAID BY YOU', x.err && !known ? _tx('UNKNOWN') : known ? _tx('UP TO ' + fig(p.fee, pu).main) : _tx('CHECKING…'),
                  { sub: known ? fig(p.fee, pu).sub : '', ink: 'var(--btc-ink)' }),
       this.cfRow('CARD’S MINT', String(this.mintNameOf(x.mint) || '').toUpperCase(), { half: true }),
       this.cfRow('YOUR MINT', String(this.mintNameOf(x.home) || '').toUpperCase(), { half: true }),
@@ -37257,6 +37327,7 @@ class Component extends DCLogic {
   /* The animation's parts, made once for a screen: TAP BEHIND PHONE (the chevrons, the title, the line under it), and the work: the
    * stage's word, the card with what each stage does to it, the coins, and the bars. What moves is in the stylesheet. */
   fcAnimLayer() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = document.createElement('div');
     el.setAttribute('data-fa', '1');
     // (how far a running stage's bar goes: the pacing table's, read by the stylesheet's `faRun`)
@@ -37269,8 +37340,8 @@ class Component extends DCLogic {
     el.innerHTML =
       '<div data-fa-intro>'
       + '<svg data-fa-chev viewBox="0 -40 200 230" width="56" height="64" fill="none" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">' + chev + '</svg>'
-      + '<div data-fa-title><div>TAP BEHIND</div><div data-fa-or>PHONE</div></div>'
-      + '<div data-fa-sub>Hold your card to the top of the phone</div></div>'
+      + '<div data-fa-title><div>' + _tx('TAP BEHIND') + '</div><div data-fa-or>' + _tx('PHONE') + '</div></div>'
+      + '<div data-fa-sub>' + _tx('Hold your card to the top of the phone') + '</div></div>'
       + '<div data-fa-work>'
       + '<div data-fa-words><div data-fa-list></div></div>'
       + '<div data-fa-cardbox>' + coins('up')
@@ -37292,6 +37363,7 @@ class Component extends DCLogic {
   /* The animation at its stage: attributes, the words, the card's picture and the bars, changed only where something has changed
    * (a boundary), so the motion the stylesheet runs is not begun again. */
   fcAnimPaint(layer, A, intro, amount) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const stages = this.fcAnimStages(A);
     const run = A.run;
     const key = intro ? 'intro' : A.done ? 'done' : (stages[Math.max(0, Math.min(stages.length - 1, A.seg))] || '');
@@ -37312,11 +37384,14 @@ class Component extends DCLogic {
     const list = q('[data-fa-list]');
     const words = stages.concat(['done']);
     if (list) {
-      if (list.getAttribute('data-k') !== words.join(',')) {
-        list.setAttribute('data-k', words.join(','));
+      const kLang = (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.lang() : 'en');
+      const wordsKey = kLang === 'en' ? words.join(',') : kLang + ':' + words.join(',');
+      if (list.getAttribute('data-k') !== wordsKey) {
+        list.setAttribute('data-k', wordsKey);
         // (the longest word of the animation, in letters: the stylesheet keeps the word's type small enough for it to fit the width, at .67 em a letter)
-        list.style.setProperty('--fa-len', String(Math.max.apply(null, words.map((w) => this.FC_ANIM_WORDS[w].length))));
-        list.innerHTML = words.map((w) => '<div data-w="' + w + '">' + this.FC_ANIM_WORDS[w] + '</div>').join('');
+        const txWords = words.map((w) => _tx(this.FC_ANIM_WORDS[w]));
+        list.style.setProperty('--fa-len', String(Math.max.apply(null, txWords.map((t) => t.length))));
+        list.innerHTML = words.map((w, i) => '<div data-w="' + w + '">' + txWords[i] + '</div>').join('');
       }
       const at = A.done ? words.length - 1 : Math.max(0, A.seg);
       // (a row is the stylesheet's `--fa-wh` high)
@@ -37862,6 +37937,7 @@ class Component extends DCLogic {
 
   /* Fill the screen for `spec` (`fcTapSpec`'s shape): its ground and ink, the words, the dots' pace, and the pills. */
   fcFamilyFill(root, spec) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const S = this.FC_TAP_SCREENS[spec.screen] || this.FC_TAP_SCREENS['1a'];
     const q = (sel) => /** @type {HTMLElement | null} */ (root.querySelector(sel));
     root.setAttribute('data-scheme', spec.screen);
@@ -37892,7 +37968,7 @@ class Component extends DCLogic {
     const sub = q('[data-tap-amount-sub]');
     if (sub) { sub.textContent = spec.amountSub || ''; shown(sub, !!spec.amountSub); }
     const words = q('[data-tp-words]');
-    if (words) { words.textContent = spec.words || ''; words.style.color = S.words || S.ink; shown(words, !!spec.words); }
+    if (words) { words.textContent = spec.words ? _tx(spec.words) : ''; words.style.color = S.words || S.ink; shown(words, !!spec.words); }
     const chip = q('[data-tp-chip]');
     if (chip) {
       const c = spec.chip;
@@ -37903,7 +37979,7 @@ class Component extends DCLogic {
         const icon = this.FC_TAP_ICONS[c.icon] || '';
         if (svg && svg.getAttribute('data-icon') !== c.icon) { svg.innerHTML = icon; svg.setAttribute('data-icon', c.icon); }
         const span = chip.querySelector('span');
-        if (span) span.textContent = c.text;
+        if (span) span.textContent = _tx(c.text);
       }
     }
     const dots = q('[data-tp-dots]');
@@ -37929,7 +38005,7 @@ class Component extends DCLogic {
     const pill = (el, b, solid) => {
       if (!el) return;
       /** @type {any} */ (el)._go = b ? b.go : null;
-      el.textContent = b ? b.label : '';
+      el.textContent = b ? _tx(b.label) : '';
       el.style.display = b ? 'flex' : 'none';
       el.style.visibility = b ? 'visible' : 'hidden';
       if (solid) { el.style.background = S.solid || '#0A0A0A'; el.style.color = S.solidInk || '#FFFFFF'; }
@@ -37940,9 +38016,11 @@ class Component extends DCLogic {
 
   /* The title on one line: 34px, smaller only where a phone is too narrow for it. */
   fcFamilyTitle(root, text) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const h = /** @type {HTMLElement | null} */ (root.querySelector('h1'));
     if (!h) return;
-    if (h.textContent !== text) h.textContent = text;
+    const out = _tx(text);
+    if (h.textContent !== out) h.textContent = out;
     // (hidden under the animation: nothing to measure, and no layout asked for while the card works)
     if (root.getAttribute('data-anim') === '1') return;
     try {
@@ -38949,7 +39027,8 @@ class Component extends DCLogic {
        * balance is what leaves, shown as the keypad showed it: bitcoin in
        * dollars at the mint's last rate with the exact sats under it
        * (`swapPx`), and with no price at all the sats alone. */
-      const word = s.swapQuoting ? 'CHECKING…' : 'UNKNOWN';
+      const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
+      const word = _tx(s.swapQuoting ? 'CHECKING…' : 'UNKNOWN');
       const guess = this.swapPx();
       const wrong = !s.swapQuoting && !s.swapLapsed;
       const red = wrong ? { ink: '#FF5C5C' } : {};
@@ -39020,7 +39099,7 @@ class Component extends DCLogic {
       block('RECEIVING', got, to, getOpt),
       block('FEE', fee, ''),
       block('SPENDING', spent, from),
-      this.cfRow(this.swapRateHead(), rate > 0 ? this.swapRateText(rate) : 'UNKNOWN', {
+      this.cfRow(this.swapRateHead(), rate > 0 ? this.swapRateText(rate) : (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx('UNKNOWN') : 'UNKNOWN'), {
         sub: 'Rate held for ' + this.swapClockText(this.swapLeft()),
         // far from the market price: the market's, in red, under the mint's
         sub2: (q.spreadWarn && market > 0) ? 'Market ' + this.swapRateText(market) : '',
@@ -40995,14 +41074,15 @@ class Component extends DCLogic {
     const asking = !e || e.ok === null;
     const total = q ? Math.round(Number(q.need) || 0) : null;
     const fee = q ? Math.max(0, total - Math.round(Number(q.amount) || 0)) : null;
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('TO', this.sendToText()),
       this.cfRow('AMOUNT', q ? fig(q.amount).main : this.sendAmountText(), {
         sub: unit === 'usd' ? (asked ? bracket('₿ ' + this.group(asked)) : '') : bracket(q ? fig(q.amount).sub : ''),
       }),
-      this.cfRow('FEE INCLUDED', q ? fig(fee).main : asking ? 'CHECKING…' : 'UNKNOWN',
+      this.cfRow('FEE INCLUDED', q ? fig(fee).main : _tx(asking ? 'CHECKING…' : 'UNKNOWN'),
         { sub: (q && unit === 'sat') ? bracket(fig(fee).sub) : '', sub2: 'You pay the mint’s fees' }),
-      this.cfRow('NETWORK', 'LIGHTNING'),
+      this.cfRow('NETWORK', _tx('LIGHTNING')),
       this.cfRow('PAYING FROM', this.pfLabel(s.payMint, unit)),
     ];
     const rate = q && q.rate ? Math.round(Number(q.rate.usdPerBtc) || 0) : 0;
@@ -43451,12 +43531,13 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     const at = (this.mintNameOf && W ? this.mintNameOf(W.mintUrl) : '') || 'THIS MINT';
     const days = this.cidDays();
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('TO', name.toUpperCase()),
-      this.cfRow('PAYING FROM', String(at).toUpperCase() + (unit === 'usd' ? ' · DOLLARS' : ''), { half: true }),
-      this.cfRow('NETWORK', 'ECASH ID', { half: true }),
+      this.cfRow('PAYING FROM', String(at).toUpperCase() + (unit === 'usd' ? ' · ' + _tx('DOLLARS') : ''), { half: true }),
+      this.cfRow('NETWORK', _tx('ECASH ID'), { half: true }),
       // not a promise of when: their phone has to be listening, and the relays have to keep it (ECASH-ID.md)
-      this.cfRow('GOES BY', 'NOSTR, SENT DAILY', { ink: 'var(--acc)', half: true }),
+      this.cfRow('GOES BY', _tx('NOSTR, SENT DAILY'), { ink: 'var(--acc)', half: true }),
     ];
     if ((s.note || '').trim()) rows.push(this.cfRow('NOTE', (s.note || '').trim()));
     const back = { label: 'CANCEL', go: () => this.setState({ screen: 'home', stack: [], cidBusy: false, cidErr: '' }) };
@@ -44801,6 +44882,7 @@ class Component extends DCLogic {
 
   /* The stage itself (`stageScreen` with `o.fox`). */
   foxStage(kind, o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const flow = this.FOX_FLOWS[o.fox] ? o.fox : 'fee';
     const f = this.FOX_FLOWS[flow];
     const root = document.createElement('div');
@@ -44814,7 +44896,7 @@ class Component extends DCLogic {
       '<div style="position:absolute;left:0;right:0;top:' + top + ';display:flex;flex-direction:column;align-items:center;'
       + 'gap:14px;text-align:center;padding:0 28px;box-sizing:border-box;z-index:1">'
       + '<div data-fox-title style="width:100%;white-space:nowrap;overflow:hidden;font-weight:800;font-size:34px;'
-      + 'letter-spacing:.1em">' + this.stageText(o.foxTitle || f.title) + '</div>'
+      + 'letter-spacing:.1em">' + this.stageText(_tx(o.foxTitle || f.title)) + '</div>'
       + '<div style="font-weight:800;font-size:76px;line-height:1;letter-spacing:-.04em;color:#EB6A2E;'
       + 'font-variant-numeric:tabular-nums"><span data-fox-pct>0</span>%</div></div>';
     const reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -44854,7 +44936,7 @@ class Component extends DCLogic {
       b.setAttribute('data-stage-button', '1');
       b.style.cssText = 'height:58px;border-radius:999px;border:2px solid #2E2E2E;background:#121212;display:flex;'
         + 'align-items:center;justify-content:center;font-weight:800;font-size:17px;letter-spacing:.08em;color:#FFFFFF;cursor:pointer';
-      b.textContent = o.button || 'CANCEL';
+      b.textContent = _tx(o.button || 'CANCEL');
       b.addEventListener('click', () => {
         this.hideStage(kind);
         o.go();
@@ -44889,7 +44971,7 @@ class Component extends DCLogic {
       if (fig >= 100 && !fox.held) {
         fox.held = true;
         const t = root.querySelector('[data-fox-title]');
-        if (t) { t.textContent = 'ALL SET'; this.foxFit(t); }
+        if (t) { t.textContent = _tx('ALL SET'); this.foxFit(t); }
         setTimeout(() => { if (root.isConnected) this.hideStage(kind); }, this.FOX_HOLD_MS);
         return;
       }
@@ -46399,14 +46481,18 @@ class Component extends DCLogic {
   /* One question, numbered (`_hcGen`): a newer question, closing the chat, Foxy put away or the time running out stops
    * this one's puzzle and its post, and whatever comes back for it after that is dropped. */
   hcAsk(question, from) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    const hasOwn = Object.prototype.hasOwnProperty;
     const hc = this.hcNow();
-    const shown = String(question || '').trim().slice(0, 600);
+    const raw = String(question || '').trim().slice(0, 600);
+    const starterCanon = (from === 'starter' && hasOwn.call(this.HC_STORED, raw)) ? raw : '';
+    const shown = String(starterCanon ? _tx(starterCanon) : raw).trim().slice(0, 600);
     if (!shown || hc.busy) return;
     this.hcSet({ draft: '' });
     // checked before it is drawn: a refused question is shown as a placeholder, never as itself
     if (this.hcRefuseWithEarlier(shown)) {
-      this.hcAdd({ who: 'you', text: '(hidden: it looked like a secret)' });
-      this.hcAdd({ who: 'foxy', text: this.HC_REFUSED });
+      this.hcAdd({ who: 'you', text: _tx('(hidden: it looked like a secret)') });
+      this.hcAdd({ who: 'foxy', text: _tx(this.HC_REFUSED) });
       return;
     }
     this.hcAdd({ who: 'you', text: shown });
@@ -46417,7 +46503,7 @@ class Component extends DCLogic {
     this._hcGen = (this._hcGen || 0) + 1;
     const gen = this._hcGen;
     const job = { alive: () => this._hcGen === gen, posted: false };
-    this.hcSet({ busy: true, status: 'Thinking\u2026' });
+    this.hcSet({ busy: true, status: _tx('Thinking\u2026') });
     let timer = null;
     let mine = false;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), this.HC_TIMEOUT_MS); });
@@ -46430,7 +46516,8 @@ class Component extends DCLogic {
         const next = Array.isArray(data.next) ? data.next.filter(q => typeof q === 'string' && q.trim()).slice(0, 3).map(q => q.slice(0, 200)) : [];
         this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next });
       } else {
-        this.hcAdd({ who: 'foxy', text: String((data && typeof data.error === 'string' && data.error) || 'The chat could not answer just now. Try again in a minute.').slice(0, 600) });
+        const errMsg = (data && typeof data.error === 'string' && data.error) ? data.error : _tx('The chat could not answer just now. Try again in a minute.');
+        this.hcAdd({ who: 'foxy', text: String(errMsg).slice(0, 600) });
       }
     }, (e) => {
       // a question already stopped (closed, put away, a newer one) says nothing more, its time-out included
@@ -46443,16 +46530,18 @@ class Component extends DCLogic {
        * the phone, and a first question has its stored answer. */
       const timedOut = !!(e && e.message === 'timeout');
       if (posted && timedOut) {
-        this.hcAdd({ who: 'foxy', text: 'No answer came back in time. Try again in a minute.' });
+        this.hcAdd({ who: 'foxy', text: _tx('No answer came back in time. Try again in a minute.') });
         return;
       }
       // sent and failed (a 5xx, no connection): the chat did not answer; never sent: it was not reached
-      const why = posted ? 'STORED ANSWER \u00b7 THE CHAT DID NOT ANSWER' : 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED';
-      const stored = this.HC_STORED[shown];
+      const why = _tx(posted ? 'STORED ANSWER \u00b7 THE CHAT DID NOT ANSWER' : 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED');
+      const canonKey = starterCanon
+        || (hasOwn.call(this.HC_STORED, shown) ? shown : (this.HC_STARTERS.find(k => _tx(k) === shown) || ''));
+      const stored = canonKey ? this.HC_STORED[canonKey] : '';
       this.hcAdd(stored
-        ? { who: 'foxy', text: stored, standIn: true, why }
-        : { who: 'foxy', text: posted ? 'The chat could not answer just now. Try again in a minute.'
-          : "I can't reach the chat right now. Try again once Foxy is connected.", standIn: !posted, why });
+        ? { who: 'foxy', text: _tx(stored), standIn: true, why }
+        : { who: 'foxy', text: _tx(posted ? 'The chat could not answer just now. Try again in a minute.'
+          : "I can't reach the chat right now. Try again once Foxy is connected."), standIn: !posted, why });
     }).then(() => {
       clearTimeout(timer);
       if (this._hcTimer === timer) this._hcTimer = null;
@@ -46505,14 +46594,15 @@ class Component extends DCLogic {
   }
 
   hcPuzzle(circuit, job) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const W = window.FoxyWallet;
     if (!job.alive()) return Promise.reject(new Error('stopped'));
-    this.hcSet({ status: 'Working out a small puzzle so the chat stays free\u2026' });
+    this.hcSet({ status: _tx('Working out a small puzzle so the chat stays free\u2026') });
     return W.nativeRequest({ endpoint: this.HC_BASE + '/api/chat/challenge', method: 'GET',
       foxyCircuit: circuit, foxyText: true, foxyNoPace: true, foxyKeepCircuit: true })
       .then(raw => JSON.parse(String(raw || '{}').slice(0, 4096)))
       .then(c => this.hcSolve(String(c.challenge || ''), Number(c.difficulty) || 20, job.alive)
-        .then(nonce => { if (job.alive()) this.hcSet({ status: 'Thinking\u2026' }); return { challenge: c.challenge, nonce }; }));
+        .then(nonce => { if (job.alive()) this.hcSet({ status: _tx('Thinking\u2026') }); return { challenge: c.challenge, nonce }; }));
   }
 
   /* The website's puzzle (FoxyChat public/pow.js): a decimal nonce such that SHA-256 of the challenge's hex followed by
@@ -46573,6 +46663,7 @@ class Component extends DCLogic {
 
   /* The sheet's bindings, and the ? on the money card's tap. `v` is renderVals' own (the home's `torBanner`, `shieldVals`). */
   helpChatVals(v) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hc = this.hcNow();
     const typed = String(hc.draft || '').trim().length > 0 && !hc.busy;
     const bubbleYou = 'background:var(--acc);color:#fff;align-self:flex-end;border-radius:22px 22px 6px 22px';
@@ -46592,7 +46683,7 @@ class Component extends DCLogic {
         text: l.text,
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,
-        standInText: l.why || 'STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED',
+        standInText: l.why || _tx('STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED'),
         next: (i === last && !hc.busy && l.next) ? l.next.map(q => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
       })),
       hcStatus: hc.status,
@@ -46618,6 +46709,8 @@ class Component extends DCLogic {
    * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
    * card, or offline the way back (RETRY). */
   routePillVals(v) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    const isRtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const st = this.shieldVals().shieldState;
     const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
       : st === 'mintDown' ? 'MINT NOT ANSWERING'
@@ -46625,14 +46718,179 @@ class Component extends DCLogic {
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
     if (!word) return { routeState: st, deltaTap: v.toggleRange };
     const held = this.heldPill ? String(this.heldPill() || '') : '';
+    const wordTx = _tx(word);
+    let deltaText = wordTx;
+    if (held) {
+      const shortHeld = held.replace(/ with the mint$/i, '').toUpperCase();
+      const heldTx = _tx(shortHeld);
+      const iso = (s) => (isRtl && !/\u2066/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
+      deltaText = wordTx + ' \u00b7 ' + iso(heldTx);
+    }
     return {
       routeState: st,
       deltaShown: true,
-      deltaText: held ? word + ' \u00b7 ' + held.replace(/ with the mint$/i, '').toUpperCase() : word,
+      deltaText,
       deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
         : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
       deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
+  }
+  /* ---- LANGUAGE (window.FoxyI18n) -----------------------------------------
+   *
+   * Stored in FoxyStore key `foxy.lang` (language code, absent for auto) and
+   * synced passively to iOS NativeStore -> FoxyLang. Auto follows the phone
+   * language. Scales cleanly from 2 languages to all 35 languages with scroll
+   * and instant search by native or English name. */
+  langMode() {
+    return (typeof window !== 'undefined' && window.FoxyI18n) ? window.FoxyI18n.mode() : 'auto';
+  }
+
+  langValue() {
+    return (typeof window !== 'undefined' && window.FoxyI18n) ? window.FoxyI18n.langLabel() : 'AUTO';
+  }
+
+  langOpen() {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    const I18n = typeof window !== 'undefined' ? window.FoxyI18n : null;
+    const langs = (I18n && I18n.availableLanguages)
+      ? I18n.availableLanguages()
+      : [{ code: 'en', native: 'English', en: 'English', dir: 'ltr' }];
+    document.querySelectorAll('[data-foxy-rail-sheet],[data-foxy-lang-sheet]').forEach((n) => n.remove());
+
+    const root = document.createElement('div');
+    root.setAttribute('data-foxy-lang-sheet', '1');
+    root.setAttribute('data-foxy-close-on-lock', '');
+    root.style.cssText = 'position:fixed;inset:0;z-index:2147483300;background:rgba(0,0,0,.64);display:flex;'
+      + 'flex-direction:column;justify-content:flex-end;font-family:SatSymbol,Sora,system-ui,sans-serif;animation:foxyIn .16s ease';
+
+    const card = document.createElement('div');
+    card.style.cssText = 'background:#141518;border-radius:28px 28px 0 0;padding:24px 22px calc(24px + env(safe-area-inset-bottom));'
+      + 'display:flex;flex-direction:column;gap:12px;max-height:82vh;box-sizing:border-box';
+
+    const headRow = document.createElement('div');
+    headRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none';
+    const spacer = document.createElement('div');
+    spacer.style.cssText = 'width:40px;height:40px;flex:none';
+    const head = document.createElement('div');
+    head.style.cssText = 'flex:1;min-width:0;font-size:22px;font-weight:800;letter-spacing:-0.022em;color:#F5F1EC;text-align:center';
+    head.textContent = _tx('LANGUAGE');
+    const closeBtn = document.createElement('div');
+    closeBtn.setAttribute('role', 'button');
+    closeBtn.setAttribute('aria-label', _tx('Close'));
+    closeBtn.style.cssText = 'width:40px;height:40px;flex:none;border-radius:50%;background:rgba(245,241,236,.08);'
+      + 'border:1px solid rgba(245,241,236,.16);display:flex;align-items:center;justify-content:center;cursor:pointer';
+    closeBtn.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F5F1EC" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+    const close = () => root.remove();
+    closeBtn.addEventListener('click', close);
+    headRow.appendChild(spacer);
+    headRow.appendChild(head);
+    headRow.appendChild(closeBtn);
+    card.appendChild(headRow);
+
+    const fold = (s) => {
+      try { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+      catch (e) { return String(s || '').toLowerCase(); }
+    };
+    let query = '';
+    if (langs.length > 6) {
+      const search = document.createElement('input');
+      search.type = 'search';
+      search.setAttribute('aria-label', _tx('Search languages'));
+      search.placeholder = _tx('Search languages');
+      search.autocomplete = 'off';
+      search.autocapitalize = 'none';
+      search.spellcheck = false;
+      search.style.cssText = 'flex:none;width:100%;height:46px;border-radius:16px;background:#1C1C1E;'
+        + 'border:1.5px solid rgba(255,255,255,.14);padding:0 16px;box-sizing:border-box;outline:none;'
+        + 'font-family:Figtree,Sora,system-ui,sans-serif;font-size:16px;font-weight:600;color:#F5F1EC;caret-color:#F2802E';
+      search.addEventListener('input', () => {
+        query = fold(search.value.trim());
+        draw();
+      });
+      card.appendChild(search);
+    }
+
+    const list = document.createElement('div');
+    list.style.cssText = 'flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;'
+      + 'display:flex;flex-direction:column;gap:10px;padding:2px 0 4px';
+    card.appendChild(list);
+
+    const makeRow = (opts) => {
+      const on = !!opts.on;
+      const row = document.createElement('div');
+      row.setAttribute('role', 'button');
+      row.setAttribute('data-lang-opt', opts.code);
+      row.style.cssText = 'flex:none;display:flex;align-items:center;gap:14px;padding:13px 16px;border-radius:20px;cursor:pointer;'
+        + 'background:' + (on ? 'rgba(242,128,46,.14)' : '#1C1C1E') + ';'
+        + 'border:1.5px solid ' + (on ? '#F2802E' : 'rgba(255,255,255,.1)');
+      const text = document.createElement('div');
+      text.style.cssText = 'flex:1;min-width:0';
+      const name = document.createElement('div');
+      name.setAttribute('dir', 'auto');
+      name.style.cssText = 'font-size:18px;font-weight:800;color:#F5F1EC;line-height:1.3';
+      name.textContent = opts.label;
+      text.appendChild(name);
+      if (opts.sub) {
+        const sub = document.createElement('div');
+        sub.style.cssText = 'font-size:14px;font-weight:600;line-height:1.35;color:rgba(245,241,236,.58);margin-top:2px';
+        sub.textContent = opts.sub;
+        text.appendChild(sub);
+      }
+      row.appendChild(text);
+      if (on) {
+        const tick = document.createElement('div');
+        tick.style.cssText = 'flex:none;width:28px;height:28px;border-radius:50%;background:#F2802E;'
+          + 'display:flex;align-items:center;justify-content:center';
+        tick.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+        row.appendChild(tick);
+      }
+      row.addEventListener('click', () => {
+        close();
+        this.langChoose(opts.code);
+      });
+      return row;
+    };
+
+    const draw = () => {
+      list.textContent = '';
+      const cur = this.langMode();
+      const osCode = I18n && I18n.osLang ? I18n.osLang() : 'en';
+      const osInfo = I18n && I18n.langInfo ? I18n.langInfo(osCode) : null;
+      const autoLabel = _tx('AUTO');
+      const autoSub = _tx('Follow phone language') + (osInfo ? ' \u00b7 ' + osInfo.native : '');
+      let shown = 0;
+      if (!query || fold('auto ' + autoLabel + ' ' + autoSub).includes(query)) {
+        list.appendChild(makeRow({ code: 'auto', label: autoLabel, sub: autoSub, on: cur === 'auto' }));
+        shown++;
+      }
+      langs.forEach((item) => {
+        if (query) {
+          const hay = fold(item.native + ' ' + item.en + ' ' + item.code);
+          if (!hay.includes(query)) return;
+        }
+        const sub = item.code === 'en' ? _tx('Always use English') : item.en;
+        list.appendChild(makeRow({ code: item.code, label: item.native, sub: sub, on: cur === item.code }));
+        shown++;
+      });
+      if (shown === 0) {
+        const empty = document.createElement('div');
+        empty.setAttribute('data-lang-empty', '1');
+        empty.style.cssText = 'padding:28px 16px;text-align:center;font-size:16px;font-weight:600;color:rgba(245,241,236,.52)';
+        empty.textContent = _tx('No matching languages.');
+        list.appendChild(empty);
+      }
+    };
+
+    draw();
+    root.appendChild(card);
+    root.addEventListener('click', (e) => { if (e.target === root) close(); });
+    document.body.appendChild(root);
+  }
+
+  langChoose(next) {
+    if (typeof window !== 'undefined' && window.FoxyI18n) window.FoxyI18n.setMode(next);
+    if (this.loadHistory) { try { this.loadHistory(); } catch (e) {} }
+    this.setState({ langTick: (this.state.langTick || 0) + 1, menuTick: (this.state.menuTick || 0) + 1 });
   }
 
   /* switchMint: the mint list. */

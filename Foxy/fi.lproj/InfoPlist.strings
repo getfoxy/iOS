@@ -1,0 +1,4 @@
+"NFCReaderUsageDescription" = "Foxy lukee puhelimen lähelle tuodun kortin maksamista tai rahan lataamista varten.";
+"NSBluetoothAlwaysUsageDescription" = "Foxy käyttää Bluetoothia, jotta lähellä oleva puhelin voi maksaa laskusi.";
+"NSCameraUsageDescription" = "Mintien ja laskujen QR-koodien skannaaminen.";
+"NSFaceIDUsageDescription" = "Face ID avaa Foxyn ja lompakon siemenlauseen lukituksen.";

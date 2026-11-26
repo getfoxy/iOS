@@ -66,8 +66,8 @@ enum Reminder {
 
     static func request() -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
+        content.title = FoxyLang.t(title)
+        content.body = FoxyLang.t(body)
         content.sound = .default
         content.interruptionLevel = .active
         content.userInfo = ["foxy": true]

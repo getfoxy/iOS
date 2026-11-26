@@ -456,12 +456,13 @@
     const W = window.FoxyWallet;
     const at = (this.mintNameOf && W ? this.mintNameOf(W.mintUrl) : '') || 'THIS MINT';
     const days = this.cidDays();
+    const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const rows = [
       this.cfRow('TO', name.toUpperCase()),
-      this.cfRow('PAYING FROM', String(at).toUpperCase() + (unit === 'usd' ? ' · DOLLARS' : ''), { half: true }),
-      this.cfRow('NETWORK', 'ECASH ID', { half: true }),
+      this.cfRow('PAYING FROM', String(at).toUpperCase() + (unit === 'usd' ? ' · ' + _tx('DOLLARS') : ''), { half: true }),
+      this.cfRow('NETWORK', _tx('ECASH ID'), { half: true }),
       // not a promise of when: their phone has to be listening, and the relays have to keep it (ECASH-ID.md)
-      this.cfRow('GOES BY', 'NOSTR, SENT DAILY', { ink: 'var(--acc)', half: true }),
+      this.cfRow('GOES BY', _tx('NOSTR, SENT DAILY'), { ink: 'var(--acc)', half: true }),
     ];
     if ((s.note || '').trim()) rows.push(this.cfRow('NOTE', (s.note || '').trim()));
     const back = { label: 'CANCEL', go: () => this.setState({ screen: 'home', stack: [], cidBusy: false, cidErr: '' }) };

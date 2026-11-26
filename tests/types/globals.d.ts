@@ -6,6 +6,7 @@ interface Window {
   qrcode: any;           // Web/qrcode.js
   FoxyWallet: any;       // this file's own export
   FoxyGate: any;         // Web/foxy-tor-gate.js
+  FoxyI18n?: any;        // Web/foxy-i18n.js
   webkit: any;           // WKWebView's message handlers, present only in the app
   __foxyTestHooks?: boolean;  // set by tests/harness.js before the wallet loads; never in the app
   __foxyUptime: any;     // set by the native side: seconds up and a process marker

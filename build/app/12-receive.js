@@ -672,6 +672,7 @@
   /* `rows` is an array, or a function returning one — which is how a sheet
    * that can be changed from inside itself redraws without closing. */
   chooseFrom(title, rows) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     document.querySelectorAll('[data-foxy-rail-sheet]').forEach(n => n.remove());
     const root = document.createElement('div');
     root.setAttribute('data-foxy-rail-sheet', '1');
@@ -682,7 +683,7 @@
       + 'display:flex;flex-direction:column;gap:12px';
     const head = document.createElement('div');
     head.style.cssText = 'font-size:22px;font-weight:800;letter-spacing:-0.022em;color:#F5F1EC;text-align:center;margin-bottom:4px';
-    head.textContent = title;
+    head.textContent = _tx(title);
     card.appendChild(head);
     const close = () => root.remove();
     const draw = () => {
@@ -708,7 +709,7 @@
       text.style.cssText = 'flex:1;min-width:0';
       const name = document.createElement('div');
       name.style.cssText = 'font-size:18px;font-weight:800;color:#F5F1EC;margin-bottom:' + (o.sub ? '3px' : '0') + ';line-height:30px';
-      name.textContent = o.label;
+      name.textContent = _tx(o.label);
       text.appendChild(name);
       let sub = null;
       if (o.sub) {
@@ -716,7 +717,7 @@
         // flow-root so the floated pill is inside it rather than hanging out
         sub.style.cssText = 'font-size:16px;font-weight:500;line-height:1.35;'
           + 'color:rgba(245,241,236,.6);display:flow-root';
-        sub.textContent = o.sub;
+        sub.textContent = _tx(o.sub);
         text.appendChild(sub);
       }
       /* Two different questions in one sheet: the tick is which network this
@@ -737,7 +738,7 @@
           + (isDef
             ? 'background:rgba(191,227,236,.16);color:#BFE3EC;border:1.5px solid rgba(191,227,236,.5)'
             : 'background:transparent;color:rgba(245,241,236,.45);border:1.5px solid rgba(255,255,255,.14);cursor:pointer');
-        pill.textContent = isDef ? 'DEFAULT' : 'SET DEFAULT';
+        pill.textContent = _tx(isDef ? 'DEFAULT' : 'SET DEFAULT');
         if (!isDef && o.makeDefault) {
           pill.addEventListener('click', (e) => {
             e.stopPropagation();
@@ -752,7 +753,7 @@
       if (off && o.offWhy) {
         const why = document.createElement('div');
         why.style.cssText = 'margin-top:5px;font-size:15px;font-weight:700;color:#F7931A;display:flow-root';
-        why.textContent = o.offWhy;
+        why.textContent = _tx(o.offWhy);
         text.appendChild(why);
       }
       row.appendChild(text);

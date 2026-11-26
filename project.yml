@@ -1,6 +1,43 @@
 name: Foxy
 options:
   bundleIdPrefix: io.getfoxi
+  developmentLanguage: en
+  knownRegions:
+    - en
+    - es
+    - pt-BR
+    - pt-PT
+    - fr
+    - it
+    - de
+    - nl
+    - ru
+    - uk
+    - pl
+    - cs
+    - sv
+    - fi
+    - ha
+    - yo
+    - ig
+    - af
+    - zu
+    - xh
+    - sw
+    - ja
+    - ko
+    - zh-Hans
+    - vi
+    - th
+    - km
+    - hi
+    - id
+    - ms
+    - tl
+    - tr
+    - ar
+    - fa
+    - ur
   deploymentTarget:
     # iOS 17: the first where a proxy can be told never to fail over, so a
     # request that cannot reach Tor fails instead of going out without it.
