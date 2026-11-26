@@ -543,6 +543,7 @@ check "settle quiet"   1 node tests/settle-quiet.js
 check "retry/re-arm"   1 node tests/retry-and-rearm.js
 # build 4: the live price one ask at a time, the price line's wait, the claim's slow tries (REL-CONN-36)
 check "b4 retry loops" 1 node tests/b4-conn-retry.js
+check "tap send away"  1 node tests/tap-send-away.js
 check "onion fallback" 1 node tests/onion-fallback.js
 # build 4: an onion payment that went and was not answered, an address never reached, and the bridge's wait (REL-CONN-29)
 check "b4 onion answer" 1 node tests/b4-conn-onion.js

@@ -131,6 +131,51 @@ final class CardTapDeliveryTests: XCTestCase {
         XCTAssertEqual(rig.asked, 3, "and nothing asks again")
     }
 
+    /// The page says it can take a tap (`cardTapReady`): a tap waiting is told at once, not on the clock (PERF-CARD-13).
+    func testAPageThatSaysItIsReadyIsToldAtOnce() {
+        let rig = Rig()
+        rig.answers = [false, true]
+        rig.open()
+        rig.delivery.received(card)
+        XCTAssertEqual(rig.asked, 1)
+        XCTAssertEqual(rig.timers.count, 1, "the clock's ask to come")
+        rig.delivery.pageReady()
+        XCTAssertEqual(rig.asked, 2, "the page said it was ready and was not asked")
+        XCTAssertNil(rig.delivery.since, "told")
+    }
+
+    /// Ready while a question is out: its no is followed by another question at once; one question at a time all the same.
+    func testReadyWhileAQuestionIsOutAsksAgainAtOnceAfterItsNo() {
+        let rig = Rig()
+        rig.answers = [false, true]
+        rig.holdAnswers = true
+        rig.open()
+        rig.delivery.received(card)
+        XCTAssertEqual(rig.asked, 1)
+        rig.delivery.pageReady()
+        XCTAssertEqual(rig.asked, 1, "two questions out at once")
+        rig.holdAnswers = false
+        rig.held.removeFirst()(false)
+        XCTAssertEqual(rig.asked, 2, "the no waited for the clock though the page had said it was ready")
+        XCTAssertNil(rig.delivery.since)
+        XCTAssertTrue(rig.timers.isEmpty)
+    }
+
+    /// Ready does not get past the cover or a return not yet told.
+    func testReadyDoesNotGetPastTheCover() {
+        let rig = Rig()
+        rig.delivery.pageLoaded()
+        rig.delivery.received(card)
+        rig.delivery.pageReady()
+        XCTAssertEqual(rig.asked, 0, "told under the cover")
+        rig.delivery.coverChanged(up: false)
+        rig.delivery.wentToBackground()
+        rig.delivery.received(card)
+        let before = rig.asked
+        rig.delivery.pageReady()
+        XCTAssertEqual(rig.asked, before, "told before the page was told Foxy is back")
+    }
+
     /// A page that never says yes is asked for a minute, and then given up on.
     func testGivenUpAMinuteAfterTheAddressArrived() {
         let rig = Rig()

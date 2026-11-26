@@ -254,6 +254,9 @@ let package = Package(
                 "B4ConnSourceTests.swift",
                 "B4ConnNostrTests.swift",
                 "B4ConnTorTests.swift",
+                "TapRadioTests.swift",
+                "CardLinkRulesTests.swift",
+                "CardKeptCacheTests.swift",
             ]
         ),
     ]

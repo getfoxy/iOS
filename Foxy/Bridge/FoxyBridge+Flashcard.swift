@@ -86,7 +86,9 @@ extension FoxyBridge {
                 guard let self else { return }
                 if let why {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
-                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1). */
+                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1).
+                     * Not a wait a later look took the place of: that look's session goes on (REL-CONN-42). */
+                    if why == .superseded { self.resolve(id: id, text: nil, error: why.words); return }
                     if let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
@@ -105,61 +107,72 @@ extension FoxyBridge {
             return
         }
         DispatchQueue.main.async {
-            guard let link = self.cardLink else {
+            guard let held = self.cardLink else {
                 self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                 return
             }
-            guard CardGate.allows(apdu, selected: self.cardSelected) else {
-                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
-                return
-            }
-            // a claim gives the card this phone's own owner key for it, checked before it is sent (FOXY-HIGH-18)
-            guard CardOwner.claimSendable([UInt8](apdu), key: self.cardSeen.key, ours: self.cardOwnerKeys) else {
-                print("[foxy] card: a claim for an owner key that is not this phone's for the card held: not sent")
-                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
-                return
-            }
-            // and no more wrong PINs in one session than a person types (CardGate.mostWrongPins, FOXY-HIGH-18)
-            guard CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins, pending: self.cardPinsPending) else {
-                print("[foxy] card: \(self.cardWrongPins) wrong PINs and \(self.cardPinsPending) waiting in this session: no more PIN checks sent")
-                self.resolve(id: id, text: nil, error: "Too many wrong PINs. Try again later.")
-                return
-            }
-            let pinCheck = CardGate.checksPin(apdu)
-            let session = self.cardSession
-            // out until its answer comes: counted against the cap meanwhile (R2)
-            if pinCheck { self.cardPinsPending += 1 }
-            let choosing = CardGate.read(apdu) == .select
-            let tap = self.cardTap
-            link.send(apdu) { [weak self, weak link] answer, why in
-                guard let self else { return }
-                /* answered: no longer out. A check with no answer (the card looked for again, the field lost) stays counted for the
-                 * session, as on Android: the card may have taken and counted that try, and `cardAgain` would otherwise let a page
-                 * burn tries past the cap (review of b32/ios-native, R3); the next session starts at none */
-                if pinCheck, answer != nil, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }
-                // an answer from before the card was looked for again is not this card's
-                let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
-                guard let answer else {
-                    /* a SELECT whose answer was lost: the card may have been chosen again and dropped its owner's grant, so this phone
-                     * keeps nothing of the grant or its limits either, and takes the card as not chosen (red team 2026-11-23) */
-                    if choosing, current {
-                        self.cardSelected = false
-                        self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)
-                    }
-                    self.resolve(id: id, text: nil, error: (why ?? .lost).words)
+            // nothing goes to the card beside a batch out on it: this waits for the batch's answer (review of b4/radio M2)
+            held.whenIdle {
+                guard let link = self.cardLink, link === held else {
+                    self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
-                // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
-                if choosing, current {
-                    self.cardSelected = CardGate.chosen(answer)
-                    // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
-                    self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
+                guard CardGate.allows(apdu, selected: self.cardSelected) else {
+                    self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
+                    return
                 }
-                // a wrong PIN counted for the session it was sent in, card looked for again or not
-                if pinCheck, self.cardSession == session, CardGate.wrongPin(answer) { self.cardWrongPins += 1 }
-                // what the card said of its limits and its record, for what the owner key will sign unasked
-                if current { self.cardSaw(apdu, answer) }
-                self.resolve(id: id, text: CardGate.hex(answer), error: nil)
+                // a claim gives the card this phone's own owner key for it, checked before it is sent (FOXY-HIGH-18)
+                guard CardOwner.claimSendable([UInt8](apdu), key: self.cardSeen.key, ours: self.cardOwnerKeys) else {
+                    print("[foxy] card: a claim for an owner key that is not this phone's for the card held: not sent")
+                    self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
+                    return
+                }
+                // and no more wrong PINs in one session than a person types (CardGate.mostWrongPins, FOXY-HIGH-18)
+                guard CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins, pending: self.cardPinsPending) else {
+                    print("[foxy] card: \(self.cardWrongPins) wrong PINs and \(self.cardPinsPending) waiting in this session: no more PIN checks sent")
+                    self.resolve(id: id, text: nil, error: "Too many wrong PINs. Try again later.")
+                    return
+                }
+                let pinCheck = CardGate.checksPin(apdu)
+                let session = self.cardSession
+                // out until its answer comes: counted against the cap meanwhile (R2)
+                if pinCheck { self.cardPinsPending += 1 }
+                let choosing = CardGate.read(apdu) == .select
+                // not chosen while the choosing is out: its answer decides (AND-H11, REL-CONN-42)
+                if choosing { self.cardSelected = false }
+                let tap = self.cardTap
+                link.send(apdu) { [weak self, weak link] answer, why in
+                    guard let self else { return }
+                    /* answered: no longer out. A check with no answer (the card looked for again, the field lost) stays counted for the
+                     * session, as on Android: the card may have taken and counted that try, and `cardAgain` would otherwise let a page
+                     * burn tries past the cap (review of b32/ios-native, R3); the next session starts at none */
+                    if pinCheck, answer != nil, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }
+                    // an answer from before the card was looked for again is not this card's
+                    let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
+                    guard let answer else {
+                        /* a SELECT whose answer was lost: the card may have been chosen again and dropped its owner's grant, so this phone
+                         * keeps nothing of the grant or its limits either, and takes the card as not chosen (red team 2026-11-23) */
+                        if choosing, current {
+                            self.cardSelected = false
+                            self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)
+                        }
+                        // any command's answer lost: the card may have gone, and is chosen again before anything else (AND-H11)
+                        if current { self.cardSelected = false }
+                        self.resolve(id: id, text: nil, error: (why ?? .lost).words)
+                        return
+                    }
+                    // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
+                    if choosing, current {
+                        self.cardSelected = CardGate.chosen(answer)
+                        // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
+                        self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
+                    }
+                    // a wrong PIN counted for the session it was sent in, card looked for again or not
+                    if pinCheck, self.cardSession == session, CardGate.wrongPin(answer) { self.cardWrongPins += 1 }
+                    // what the card said of its limits and its record, for what the owner key will sign unasked
+                    if current { self.cardSaw(apdu, answer) }
+                    self.resolve(id: id, text: CardGate.hex(answer), error: nil)
+                }
             }
         }
     }
@@ -209,47 +222,38 @@ extension FoxyBridge {
         // every entry a string, or none is sent: a list with something else in it is not counted short and sent in part
         let hexes = raw.compactMap { $0 as? String }
         DispatchQueue.main.async {
-            guard let link = self.cardLink else {
+            guard let held = self.cardLink else {
                 self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                 return
             }
-            // each one what `cardSend` would carry (CardGate.allows), and a load (CardGate.batch)
-            guard hexes.count == raw.count, let apdus = CardGate.batch(hexes, selected: self.cardSelected), apdus.count == raw.count,
-                  apdus.allSatisfy({ CardGate.allows($0, selected: self.cardSelected) }) else {
-                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
-                return
-            }
-            var answers = [Data]()
-            let tap = self.cardTap
-            func next(_ i: Int) {
-                guard i < apdus.count else {
-                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: false), error: nil)
+            // nothing goes to the card beside a batch out on it: this waits for the batch's answer (review of b4/radio M2)
+            held.whenIdle {
+                guard let link = self.cardLink, link === held else {
+                    self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
-                // the card looked for again, the session over or the applet not chosen: the rest is not sent
-                guard self.cardBatchGoesOn(link, tap: tap) else {
-                    print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with")
-                    if answers.isEmpty { self.resolve(id: id, text: nil, error: CardLinkError.lost.words); return }
-                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: true), error: nil)
+                // each one what `cardSend` would carry (CardGate.allows), and a load (CardGate.batch)
+                guard hexes.count == raw.count, let apdus = CardGate.batch(hexes, selected: self.cardSelected), apdus.count == raw.count,
+                      apdus.allSatisfy({ CardGate.allows($0, selected: self.cardSelected) }) else {
+                    self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
                     return
                 }
-                link.send(apdus[i]) { [weak self, weak link] answer, why in
+                let tap = self.cardTap
+                /* The whole batch on the reader's own queue, back to back, each command asked of CardGate just before it goes and none
+                 * once the card is looked for again; one trip back here at the end (PERF-CARD-08). The answers are read here in
+                 * order, as each would have been one at a time, before the page hears any of them. */
+                link.sendBatch(apdus, selected: self.cardSelected) { [weak self, weak link] answers, lost in
                     guard let self else { return }
-                    guard let answer else {
-                        if answers.isEmpty { self.resolve(id: id, text: nil, error: (why ?? .lost).words); return }
-                        self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: true), error: nil)
+                    let current = link.map { self.cardBatchGoesOn($0, tap: tap) } == true
+                    if current { zip(apdus, answers).forEach { self.cardSaw($0, $1) } }
+                    if answers.isEmpty, lost {
+                        self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                         return
                     }
-                    if let link, self.cardTap == tap, self.cardLink === link { self.cardSaw(apdus[i], answer) }
-                    answers.append(answer)
-                    if !CardGate.succeeded(answer) {
-                        self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: false), error: nil)
-                        return
-                    }
-                    next(i + 1)
+                    if lost, !current { print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with") }
+                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: lost), error: nil)
                 }
             }
-            next(0)
         }
     }
 
@@ -271,7 +275,9 @@ extension FoxyBridge {
                 guard let self else { return }
                 if let why {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
-                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1). */
+                     * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1).
+                     * Not a wait a later look took the place of: that look's session goes on (REL-CONN-42). */
+                    if why == .superseded { self.resolve(id: id, text: nil, error: why.words); return }
                     if let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
@@ -306,6 +312,15 @@ extension FoxyBridge {
             let text = self.cardTimes.json()
             self.cardTimes = CardTimes()
             self.resolve(id: id, text: text, error: nil)
+        }
+    }
+
+    /// {}: the page has put `_cardTapped` on its wallet and can take a card's tap now. A tap waiting is told at once, not at
+    /// the next of its third-of-a-second asks (CardTapDelivery.pageReady, PERF-CARD-13). Answers "ok"; it moves nothing else.
+    func handleCardTapReady(id: String, body: [String: Any]) {
+        DispatchQueue.main.async {
+            CardTapDelivery.shared.pageReady()
+            self.resolve(id: id, text: "ok", error: nil)
         }
     }
 

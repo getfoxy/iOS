@@ -236,6 +236,8 @@
         W._cardTagKeys = () => this.cardTagKeys();
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
+        // and the phone told the page can take a card's tap now, so one waiting is told at once (PERF-CARD-13)
+        if (W.cardTapReady) W.cardTapReady();
         this.arrivalWatch();
         if (W.onCaughtUp) W.onCaughtUp((info) => {
           console.log('[foxy] small change: connected and caught up; checking the pool');

@@ -244,13 +244,13 @@ final class CardGateTests: XCTestCase {
         XCTAssertNil(CardGate.batch([], selected: true), "an empty batch is none")
         let select = "00a40400" + "0b" + "f043415348554341524401" + "00"
         XCTAssertNil(CardGate.batch([load, select], selected: true), "the choosing is said alone")
-        // a keyset's keys, six to a command (KEYSET_KEYS with P1 = 1), go many at a time too, beside a load or alone; its beginning,
-        // its end and an opening's key shown do not
+        // a keyset's keys, six to a command (KEYSET_KEYS with P1 = 1), go many at a time too, beside a load or alone; its beginning
+        // and its end do not (an opening's key shown, P1 = 3, goes with the 27 that follows it since build 4, CardLinkRulesTests)
         let keys = "b0380100" + "f6" + String(repeating: "ab", count: 246)
         XCTAssertEqual(CardGate.batch([keys, keys, keys], selected: true)?.count, 3)
         XCTAssertEqual(CardGate.batch([load, keys], selected: true)?.count, 2)
         XCTAssertNil(CardGate.batch([keys], selected: false), "not before the applet is chosen")
-        for other in ["b0380000" + "08" + "00ad268c4d1f5826", "b038020000", "b0380300" + "c3" + "000506" + String(repeating: "ab", count: 192),
+        for other in ["b0380000" + "08" + "00ad268c4d1f5826", "b038020000",
                       "b0380400" + "f6" + String(repeating: "ab", count: 246)] {
             XCTAssertNil(CardGate.batch([keys, other], selected: true), "\(other.prefix(8)) is said alone")
         }

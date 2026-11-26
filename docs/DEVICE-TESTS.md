@@ -1678,6 +1678,44 @@ an invoice. Debug build, diary pulled afterwards.
    every return connects; RECEIVE makes an invoice after each. Nothing says
    Foxy is not connected to Tor once the home screen is up.
 
+#### 22u. Bluetooth off and on mid-tap, and two payers (build 4, needs phone)
+
+*Two iPhones on a Debug build of build 4 (the 17 as the receiver, the 14 as the payer unless a step says otherwise), test
+money only, `sh tools/pull-device-log.sh` on both afterwards. Each step was tested on a Mac without a radio
+(FoxyTests/TapRadioTests.swift); only the radio can show the rest.*
+
+1. **The receiver's Bluetooth toggled while it is on the air.** On the 17: RECEIVE, an amount, NEXT, TAP. Open Control
+   Centre and turn Bluetooth off, wait three seconds, turn it on, close Control Centre. Hold the 14 to it. **Pass:** the 14
+   shows CONNECT TO PAY within about two seconds and the payment goes through; the 17's log has `the radio refused` at most
+   once and `on the air as …` again after the toggle, and never a payer saying `not a Foxy` for the 17.
+2. **The receiver's Bluetooth toggled with a payer linked.** As step 1, but toggle Bluetooth on the 17 after the four digits
+   are on both screens and before CONFIRM on the 14. **Pass:** the 17 says the other phone went (no screen left waiting for
+   it); pressing TAP again on the 17 puts it back on the air and the 14 pays it.
+3. **The payer's Bluetooth toggled mid-payment.** On the 14, a payment large enough to take a few seconds (a 48 KB token: a
+   payment of many small pieces). Toggle Bluetooth on the 14 while SENDING shows. **Pass:** within a second the 14's log has
+   `Bluetooth went away under the link` and the payment falls back to the request's own way (the onion) or says it did not go,
+   never SENDING for good; with Bluetooth back on, the 14 hears the next TAP without leaving home.
+4. **iOS's Bluetooth restarted.** Settings > Bluetooth off for ten seconds and on again on either phone, with Foxy in front
+   and the other phone on the air. **Pass:** as steps 1 and 3; nothing needs Foxy to be closed and opened again.
+5. **A payer that walks off mid-handshake.** Hold the 14 to the 17 until the four digits show, then carry the 14 out of
+   range before CONFIRM. **Pass:** a second phone (or the 14 brought back) is heard by the 17 straight away; the 17's log
+   has no queued pieces held for the phone that left (no `the radio was busy` for it after it went).
+6. **Two payers.** A third phone (any Foxy) and the 14 both held near the 17 on its invoice screen. **Pass:** one of them
+   gets the four digits and pays; the other gets nothing until the first is done, then is heard; neither payment is split
+   or dropped.
+7. **The amount screen.** On the 17, RECEIVE and leave it on the amount keypad (not NEXT), with Bluetooth crowded (AirPods
+   connected, a watch nearby). Hold the 14 to it. **Pass:** the 14's card stays down until NEXT is pressed on the 17 (the door
+   byte reached it, `told 1 payer(s) nearby: amount screen` in the 17's log, perhaps after `to be said again`).
+8. **A receiver that never answers.** Pay the 17 and, the moment SENDING shows on the 14, put the 17 in airplane mode.
+   **Pass:** the 14 stops waiting within forty seconds (`no answer to the payment in time` or `went away`), and the payment
+   falls back to the onion as before.
+9. **Away before the answer.** Pay the 17 by tap from the 14 and, the moment SENDING shows on the 14, switch to another app
+   (or lock the 14) before the answer comes. Wait 40 s, then come back to Foxy. **Pass:** the 14 shows SENT within a few
+   seconds of coming back (`asking the receiver to say it again` in its log), never NOT PAID, and nothing goes over the
+   onion for it (no `falling back to` in the log). Repeat with two minutes away.
+10. **Android as the receiver** (the Pixel, which serves no model number to an iPhone). Hold the 14 to it. **Pass:** the 14's
+   card goes up on its first reading, not a second and a half later (`theirModel` empty, no wait in the log's stamps).
+
 ### G. A card that holds ecash
 
 This has run on one card and one phone, and not beyond that. The wallet, the
@@ -2669,6 +2707,32 @@ only.*
    first.
 3. **A mismatch given up.** MENU > POINT OF SALE with no lock, CREATE PIN, type 1234, then 4321, and tap CANCEL at once.
    **Pass:** the pad does not come back after a moment and no till opens.
+
+#### 22v. A card pulled away mid-command, Foxy put away with a card held, and a cold launch (build 4, needs phone)
+
+*The 17 and the 14, a 3.1 card with test money on it. Each part was tested on a Mac without NFC
+(FoxyTests/CardLinkRulesTests.swift, CardKeptCacheTests.swift, CardTapDeliveryTests.swift); only a card and a hand can
+show the rest.*
+
+1. **Pulled mid-command.** Pay a till from the card and lift the card the moment the sheet says it is reading. **Pass:**
+   the sheet says the card left within a second, Foxy's screen offers the card again, and holding it again finishes the
+   payment with the PIN asked no more often than before; the log has no command left without an answer.
+2. **A reader that never answers.** Hold the card at the very edge of the phone's reader so it flickers in and out during a
+   load of many pieces. **Pass:** no tap hangs: within ten seconds of the last answer the sheet ends or asks for the card
+   again (`the card did not answer in 10 s; taken as gone` at most).
+3. **Foxy put away with a card held.** Start a load, and with the card on the phone swipe Foxy away to the home screen.
+   Open the app switcher. **Pass:** Foxy's privacy cover is up in the switcher (not the card's screen); coming back, the page
+   says the tap was interrupted and a new tap works at once.
+4. **Two cards.** Start a payment with card A, lift it when asked to hold it again, and put card B down and lift it, then
+   card A. **Pass:** card B is never asked for A's PIN and nothing is written to it; A finishes.
+5. **The batch.** A load of 40 or more pieces on a 3.1 card, timed with SheetClock (a Debug build's `[card] sheet:` lines).
+   Compare with build 3 on the same card and phone. **Pass:** no slower; note the hold time for the speed report.
+6. **NDEF cold launch.** Close Foxy (swipe it away), lock the phone with a PIN or FACE ID LOCK on in Foxy, and hold an owned
+   card to the top of the phone. Tap the banner, unlock the phone and Foxy. **Pass:** the card's screen is up as soon as
+   Foxy's lock comes down, with no visible pause; the log has `told the page` within a few hundred milliseconds of the page
+   loading (`cardTapReady`). Repeat with Foxy left in the background instead of closed.
+7. **The same with no lock.** As step 6 with no Foxy lock. **Pass:** the card's screen is the first thing after the
+   launch image.
 
 ### H. The native store (`STORAGE.md`, "The native store")
 

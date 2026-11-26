@@ -314,6 +314,12 @@ final class WebHostController: UIViewController {
             object: nil
         )
 
+        /* The phone locking: the card lists kept in memory are forgotten, so a keychain that refuses them while locked is
+         * heard as before and nothing is signed from memory (SeedStore.cachedLists, CRD-H4; review of b4/radio M3). */
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
+        ) { _ in SeedStore.forgetLists() }
+
         // Cover the screen whenever Foxy stops being the active app, before
         // iOS takes the app-switcher snapshot.
         // only a real return from the background, not a prompt or Control Center
@@ -1513,6 +1519,8 @@ final class WebHostController: UIViewController {
         SeedVault.putAway()
         // nor does a seed screen stay up, to be found over the PIN lock on return
         SeedScreens.closeAll()
+        // a tap payment's clock that comes due on the return waits for the ask-again (TapPayer, review of b4/radio M1)
+        TapPayer.appWentAway()
         // nor a share or export sheet, the scanner, an alert or the live camera (LOCK-H2)
         bridge.closeForBackground()
         // the store's log folded and this session's door kept for the next report, inside a task that ends when it is done

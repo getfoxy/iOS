@@ -2831,8 +2831,11 @@
         if (/not available|cannot read|no nfc/i.test(why)) throw cardError('no-nfc', 'This phone cannot read a card.');
         /* Only the person's own dismissal of the sheet is a plain cancel. The sheet timing out, iOS ending it for any other reason, and
          * this deadline passing are the same kind but marked `quiet`, so the screen that asked can leave without making anything of it. */
+        /* A wait a newer look for the card took the place of (the phone's `superseded`): the session goes on for that look, so the
+         * sheet stays up for it; a quiet cancel for this one (review of b4/radio L3). */
+        if (/newer look for the card/i.test(why)) throw cardError('cancelled', 'The card was not tapped.', { quiet: true, superseded: true });
         var quiet = /timed out|did not answer|interrupted/i.test(why);
         throw cardError('cancelled', /timed out|did not answer/i.test(why) ? 'No card was tapped.' : 'The card was not tapped.', quiet ? { quiet: true } : undefined);
-      }).then(function (r) { sheetDown(); return r; }, function (e) { sheetDown(); throw e; });
+      }).then(function (r) { sheetDown(); return r; }, function (e) { if (!(e && e.superseded)) sheetDown(); throw e; });
     },
 

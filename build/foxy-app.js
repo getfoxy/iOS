@@ -2626,6 +2626,8 @@ class Component extends DCLogic {
         W._cardTagKeys = () => this.cardTagKeys();
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
+        // and the phone told the page can take a card's tap now, so one waiting is told at once (PERF-CARD-13)
+        if (W.cardTapReady) W.cardTapReady();
         this.arrivalWatch();
         if (W.onCaughtUp) W.onCaughtUp((info) => {
           console.log('[foxy] small change: connected and caught up; checking the pool');
@@ -9006,6 +9008,8 @@ class Component extends DCLogic {
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
       if (this.syncTap) this.syncTap();
+      // a card's tap kept while the lock was up is looked at now, not at its next quarter second (PERF-CARD-13)
+      if (this._cardTapAt && this.cardTapSettle) this.cardTapSettle();
     };
 
     /* Face ID first, when it is there and wanted.
@@ -15726,7 +15730,7 @@ class Component extends DCLogic {
     this.unwatchKeyboard();
     // every timer this component can start, or an orphan keeps running after unmount
     ['_cardBalT','_otpTick','_eta','_balT','_bkT','_headerWarmT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
-    ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
+    ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_tapGotT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
     Object.keys(this).filter(k => k.indexOf('_afT_') === 0).forEach(k => { (this[k] || []).forEach(clearTimeout); this[k] = null; });
     (this._fullT || []).forEach(clearTimeout); this._fullT = null;
     this.closeFeed();
@@ -25128,6 +25132,8 @@ class Component extends DCLogic {
         this.showConnecting(() => {
           console.log('[foxy] tap: CANCEL on connecting; letting that link go');
           this._tapCancelUntil = Date.now() + 8000;
+          // the person's own CANCEL, not a radio that failed: the listen after it is not backed off (REL-CONN-44)
+          this._tapUserCancelled = true;
           this.tapBuzz(false);
           const W0 = window.FoxyWallet;
           if (W0 && W0.tapPayStop) W0.tapPayStop();
@@ -25146,6 +25152,8 @@ class Component extends DCLogic {
           this.tapBuzz(false);
           this._tapHeldUntil = 0;
           this.hideConnecting();
+          // and no screen goes on saying it is connecting (REL-CONN-44)
+          if (this.state && this.state.tapStage === 'connecting') this.setState({ tapStage: '' });
         }, 15000);
       }
       if (goingBack) this.tapBuzz(false);   // 'linked' keeps knocking: the screen has not changed yet
@@ -25230,9 +25238,36 @@ class Component extends DCLogic {
         return;
       }
       const offer = this.tapOfferOf(got.payload);
+      /* An offer refused here lets its link go too: the native payer stayed linked to that phone, and a listen started under it
+       * heard nobody again (REL-CONN-44). Listening again after a moment, so the same offer is not heard again at once. */
+      /* A phone nearby that keeps offering what cannot be paid is not taken up again every second and a half, toast and all:
+       * that phone's offer is let go unread, and unsaid, for a wait that doubles with each refusal of it in a row, to a minute,
+       * and a refusal is said once a minute at most (review of b4/radio L4). The wait is that offer's alone, never the payer's:
+       * the payer still listens again after a second and a half, so a neighbour's refusals leave it deaf to no other phone, the
+       * right merchant included (review of b4/radio round 2, L4). Two minutes with no refusal of it starts it afresh. */
+      const from = String(got.payload || '');
+      const letLinkGo = (words) => {
+        if (W.tapPayStop) W.tapPayStop();
+        const now = Date.now();
+        const last = this._tapRefused;
+        const r = this._tapRefused = (last && last.from === from && now - last.at < 120000) ? last : { from, n: 0, at: 0, until: 0 };
+        r.n += 1;
+        r.at = now;
+        r.until = now + this.tapRefusedWait(r.n);
+        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, now + 1500);
+        if (words && now - (this._tapRefusedSaid || 0) >= 60000) { this._tapRefusedSaid = now; this.toast(words, true); }
+      };
+      const refused = this._tapRefused;
+      if (refused && refused.from === from && Date.now() < refused.until) {
+        console.log('[foxy] tap: the phone refused a moment ago is offering the same again; let go unread');
+        this.hideConnecting();
+        letLinkGo('');
+        this.tapGaveNothing('the same offer, refused a moment ago');
+        return;
+      }
       if (!offer) {
-        this.toast('That phone sent something Foxy could not read.', true);
         this.back();
+        letLinkGo('That phone sent something Foxy could not read.');
         this.tapGaveNothing('their offer could not be read');
         return;
       }
@@ -25240,7 +25275,7 @@ class Component extends DCLogic {
       if (offer.notSats) {
         console.log('[foxy] tap: their request cannot be paid from here; not paid');
         this.hideConnecting();
-        this.toast(offer.notSats, true);
+        letLinkGo(offer.notSats);
         this.tapGaveNothing('their request is in a unit this phone cannot pay');
         return;
       }
@@ -25270,10 +25305,15 @@ class Component extends DCLogic {
         return;
       }
       this._tapOfferNow = offer;           // what a payment that follows is paying (tapMarkPaid)
+      this._tapRefused = null;             // a phone heard and taken: no refusal's wait is held over (L4)
       this._tapGot = true;                 // do not go looking again: the link is the payment's
       this._tapKeep = true;
       this._tapGotAt = Date.now();         // and when, so a tap that goes nowhere can be let go
       clearTimeout(this._tapStranded);
+      /* and its fifteen seconds on a clock of their own: the backstop in `syncTap` ran only when something else changed the
+       * screen, so a phone left on home with nothing changing stayed deaf (REL-CONN-44) */
+      clearTimeout(this._tapGotT);
+      this._tapGotT = setTimeout(() => { this._tapGotT = null; this.syncTap(); }, 15500);
       this.haptic('success');
       /* CONNECTING TO INVOICE stays up until there is something to put in its
        * place. It was taken down here, a beat before the confirmation opened,
@@ -25401,7 +25441,9 @@ class Component extends DCLogic {
        * be a hot loop — and resets as soon as one listen has run a while, so a
        * budget that expires after half an hour is always picked straight up. */
       const lasted = Date.now() - (this._tapSearchAt || 0);
-      if (lasted >= 30000) this._tapReArm = 1000;
+      // a CANCEL the person pressed is no failing radio: doubled up to a minute, it left the phone deaf to the next tap
+      if (this._tapUserCancelled) { this._tapUserCancelled = false; this._tapReArm = 1000; }
+      else if (lasted >= 30000) this._tapReArm = 1000;
       else this._tapReArm = Math.min((this._tapReArm || 1000) * 2, 60000);
       clearTimeout(this._tapReArmTimer);
       this._tapReArmTimer = setTimeout(() => {
@@ -25409,6 +25451,11 @@ class Component extends DCLogic {
         if (!this._tapPaying) this.syncTap();
       }, this._tapReArm);
     });
+  }
+
+  /* How long the payer stays deaf after the `n`th refused offer in a row: a second and a half, doubled each time, a minute at most. */
+  tapRefusedWait(n) {
+    return Math.min(1500 * Math.pow(2, Math.max(0, (Number(n) || 1) - 1)), 60000);
   }
 
   /* Why a request read off a tap cannot be paid by one, or '' when it can.
@@ -29640,8 +29687,10 @@ class Component extends DCLogic {
         if (mine && mine.state === 'bad') return settled('bad');
         if (!mine) {
           // answered by the wallet's own asking, between two of ours: the entry says which way, and in which unit it was paid
-          return W.transactions(50).then((list) => {
-            const t = (list || []).filter(x => x.hash === id)[0];
+          // the whole of HISTORY, not its last fifty (REL-CONN-44)
+          const look = W.transactionByHash ? W.transactionByHash(id)
+            : W.transactions(50).then((list) => (list || []).filter(x => x.hash === id)[0] || null);
+          return look.then((t) => {
             return settled(t ? 'paid' : 'spent', t ? { unit: t.unit === 'usd' ? 'usd' : 'sat', amount: t.unit === 'usd' ? t.amount : t.sats } : null);
           });
         }
@@ -29649,7 +29698,15 @@ class Component extends DCLogic {
         if (tries >= this.FC_CHECK_ASKS) return settled('waiting');
         this._fcCheckT = setTimeout(ask, this.FC_CHECK_EVERY_MS);
         return null;
-      }, () => settled('waiting'));
+      }, () => {
+        /* An asking that failed (a Tor blip, the mint slow once) is one of the dozen, not the end of them: it ended them all,
+         * and the person was shown STILL CHECKING a few seconds in (REL-CONN-44). */
+        if (!this.stageUp('cardChecking')) return null;
+        tries += 1;
+        if (tries >= this.FC_CHECK_ASKS) return settled('waiting');
+        this._fcCheckT = setTimeout(ask, this.FC_CHECK_EVERY_MS);
+        return null;
+      });
     };
     this._fcCheckT = setTimeout(ask, this.FC_CHECK_FIRST_MS);
   }

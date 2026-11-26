@@ -905,6 +905,8 @@
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
       if (this.syncTap) this.syncTap();
+      // a card's tap kept while the lock was up is looked at now, not at its next quarter second (PERF-CARD-13)
+      if (this._cardTapAt && this.cardTapSettle) this.cardTapSettle();
     };
 
     /* Face ID first, when it is there and wanted.
