@@ -2315,6 +2315,8 @@
     if (meta && meta.till && typeof meta.till === 'object') {
       var t = meta.till, n = function (x) { var v = Number(x); return Math.floor(v) === v && v >= 0 ? v : null; };
       rec.till = { pass: String(t.pass || '').slice(0, 32), notSale: t.notSale === true, tip: n(t.tip), base: n(t.base), sum: n(t.sum) || 0, at: n(t.at),
+        // the sale's nonce and when this phone first read the delivery, for its one tip (neon CRIT-03)
+        n: typeof t.n === 'string' && /^[0-9a-f]{32}$/.test(t.n) ? t.n : '', arrived: n(t.arrived),
         across: t.across && typeof t.across === 'object' ? { unit: String(t.across.unit || ''), value: Number(t.across.value) || 0, rate: Number(t.across.rate) || 0 } : null };
     }
     /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are

@@ -1136,6 +1136,10 @@
      * dies after the swap and before the row is marked has its recovery mark it and pass its tip on (`tillSaleFiled`,
      * 15-receiving.js `recoverSwaps`). They were lost (red team 2026-11-22, POS-C8). */
     var tillRec = tillSaleRec(id, j, unit, proofs);
+    /* and when this phone first read it, by its own clock: the copy kept in the inbox says when it came, else now. An ended
+     * code's tips go by this, never by the cashier's word of when it sold (`tillSaleFiled`, neon CRIT-03). */
+    var keptRow = tillInboxRows().filter(function (x) { return x.key === at; })[0];
+    tillRec.arrived = keptRow && Number(keptRow.at) > 0 ? Math.min(Number(keptRow.at), Date.now()) : Date.now();
     return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec }, codeHow)).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
@@ -1173,7 +1177,9 @@
     var whole = function (x) { var n = Number(x); return Math.floor(n) === n && n >= 0 ? n : null; };
     return { pass: String(passId || ''), notSale: j.notSale === true,
       across: (j.forUnit === 'usd' || j.forUnit === 'sat') && j.forUnit !== unit ? { unit: j.forUnit, value: Number(j.value) || 0, rate: Number(j.rate) || 0 } : null,
-      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0, at: whole(j.at) };
+      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0, at: whole(j.at),
+      // the sale it names: its deliveries share one tip (`tipNonceTake`)
+      n: typeof j.n === 'string' && TILL_NONCE.test(j.n) ? j.n : '' };
   }
 
   /* A cashier's payment, filed under `hash` (taken at once, or found by a recovery after a kill): what the cashier says
@@ -1199,11 +1205,21 @@
      * on as any other: the time is the cashier's (`at`, in seconds, never later than now); a cashier's payment that does
      * not say it is taken as made after. */
     var soldAt = Number(t.at) > 0 ? Number(t.at) * 1000 : 0;
-    if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now())) {
+    /* The cashier's time is its own word, and `at: 1` passed for any sale (neon CRIT-03): an ended code's tip goes only for
+     * a delivery this phone itself first read within TIP_END_GRACE_MS of the end (`arrived`, its own clock; a record from
+     * before this has none, and passes none), and never for a sale said to be made before the code was. */
+    var arrived = Number(t.arrived) || 0;
+    if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now()
+      && arrived > 0 && arrived <= Number(pass.endedAt) + TIP_END_GRACE_MS)) {
       if (Number(t.tip) > 0) console.log('[foxy] till: a payment for a sale after its code was ended; its tip is not passed on, it stays here');
       return;
     }
-    var tip = tillTipOfBody({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
+    if (soldAt > 0 && Number(pass.made) > 0 && soldAt < Number(pass.made) - TILL_CLOCK_SKEW_MS) {
+      if (Number(t.tip) > 0) console.warn('[foxy] till: a payment says its sale was made before its code was; its tip is not passed on, it stays here');
+      return;
+    }
+    var parts = tillTipParts({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
+    var tip = parts.tip > 0 && tillTipsOn(pass) ? tipNonceTake(t.pass, t.n, hash, parts.base, parts.tip) : 0;
     if (tip > 0 && tillTipsOn(pass)) {
       try { tipForward({ tips: pass.tips, amount: tip, unit: unit, mint: mint, hash: hash, from: 'cashier' }); }
       catch (eTip) { console.warn('[foxy] till: a cashier’s tip could not be passed on; it stays here:', (eTip && eTip.message) || eTip); }

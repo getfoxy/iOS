@@ -230,6 +230,9 @@
     tillTipJobs: 'foxy.till.tips.jobs',
     tillTipCarry: 'foxy.till.tips.carry',
     tillTipSales: 'foxy.till.tips.sales',
+    /* and, per cashier code and sale nonce, what its deliveries said of the sale and how much tip was passed on for it, so a
+     * sale sent in several deliveries is held to one tip (08f-till-tips.js `tipNonceTake`, neon CRIT-03) */
+    tillTipNonces: 'foxy.till.tips.nonces',
     /* The Ecash ID (08e-cashu-id.js): what this phone sent to a contact, locked to a one-time key of theirs with a
      * refund key of its own, until the mint says it was collected or its locktime brings it back (money: mustSave);
      * the secrets of what came in (hashed), so a delivery read twice is taken once; and what came while it could not be taken. */
@@ -9516,6 +9519,8 @@
     if (meta && meta.till && typeof meta.till === 'object') {
       var t = meta.till, n = function (x) { var v = Number(x); return Math.floor(v) === v && v >= 0 ? v : null; };
       rec.till = { pass: String(t.pass || '').slice(0, 32), notSale: t.notSale === true, tip: n(t.tip), base: n(t.base), sum: n(t.sum) || 0, at: n(t.at),
+        // the sale's nonce and when this phone first read the delivery, for its one tip (neon CRIT-03)
+        n: typeof t.n === 'string' && /^[0-9a-f]{32}$/.test(t.n) ? t.n : '', arrived: n(t.arrived),
         across: t.across && typeof t.across === 'object' ? { unit: String(t.across.unit || ''), value: Number(t.across.value) || 0, rate: Number(t.across.rate) || 0 } : null };
     }
     /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
@@ -32351,6 +32356,10 @@
      * dies after the swap and before the row is marked has its recovery mark it and pass its tip on (`tillSaleFiled`,
      * 15-receiving.js `recoverSwaps`). They were lost (red team 2026-11-22, POS-C8). */
     var tillRec = tillSaleRec(id, j, unit, proofs);
+    /* and when this phone first read it, by its own clock: the copy kept in the inbox says when it came, else now. An ended
+     * code's tips go by this, never by the cashier's word of when it sold (`tillSaleFiled`, neon CRIT-03). */
+    var keptRow = tillInboxRows().filter(function (x) { return x.key === at; })[0];
+    tillRec.arrived = keptRow && Number(keptRow.at) > 0 ? Math.min(Number(keptRow.at), Date.now()) : Date.now();
     return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec }, codeHow)).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
@@ -32388,7 +32397,9 @@
     var whole = function (x) { var n = Number(x); return Math.floor(n) === n && n >= 0 ? n : null; };
     return { pass: String(passId || ''), notSale: j.notSale === true,
       across: (j.forUnit === 'usd' || j.forUnit === 'sat') && j.forUnit !== unit ? { unit: j.forUnit, value: Number(j.value) || 0, rate: Number(j.rate) || 0 } : null,
-      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0, at: whole(j.at) };
+      tip: whole(j.tip), base: whole(j.base), sum: Math.floor(sumProofs(proofs)) || 0, at: whole(j.at),
+      // the sale it names: its deliveries share one tip (`tipNonceTake`)
+      n: typeof j.n === 'string' && TILL_NONCE.test(j.n) ? j.n : '' };
   }
 
   /* A cashier's payment, filed under `hash` (taken at once, or found by a recovery after a kill): what the cashier says
@@ -32414,11 +32425,21 @@
      * on as any other: the time is the cashier's (`at`, in seconds, never later than now); a cashier's payment that does
      * not say it is taken as made after. */
     var soldAt = Number(t.at) > 0 ? Number(t.at) * 1000 : 0;
-    if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now())) {
+    /* The cashier's time is its own word, and `at: 1` passed for any sale (neon CRIT-03): an ended code's tip goes only for
+     * a delivery this phone itself first read within TIP_END_GRACE_MS of the end (`arrived`, its own clock; a record from
+     * before this has none, and passes none), and never for a sale said to be made before the code was. */
+    var arrived = Number(t.arrived) || 0;
+    if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now()
+      && arrived > 0 && arrived <= Number(pass.endedAt) + TIP_END_GRACE_MS)) {
       if (Number(t.tip) > 0) console.log('[foxy] till: a payment for a sale after its code was ended; its tip is not passed on, it stays here');
       return;
     }
-    var tip = tillTipOfBody({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
+    if (soldAt > 0 && Number(pass.made) > 0 && soldAt < Number(pass.made) - TILL_CLOCK_SKEW_MS) {
+      if (Number(t.tip) > 0) console.warn('[foxy] till: a payment says its sale was made before its code was; its tip is not passed on, it stays here');
+      return;
+    }
+    var parts = tillTipParts({ tip: t.tip, base: t.base == null ? undefined : t.base, proofs: [{ amount: t.sum }] }, r, unit);
+    var tip = parts.tip > 0 && tillTipsOn(pass) ? tipNonceTake(t.pass, t.n, hash, parts.base, parts.tip) : 0;
     if (tip > 0 && tillTipsOn(pass)) {
       try { tipForward({ tips: pass.tips, amount: tip, unit: unit, mint: mint, hash: hash, from: 'cashier' }); }
       catch (eTip) { console.warn('[foxy] till: a cashier’s tip could not be passed on; it stays here:', (eTip && eTip.message) || eTip); }
@@ -37713,9 +37734,19 @@
   var TIP_IDS_MAX = 8;
   // the smallest share sent on its own: a sat or a cent less than this rides with the next tip to that ID
   var TIP_MIN = { sat: 10, usd: 1 };
-  /* The most of a cashier's sale passed on as its tip: the sale itself, or this much where that is more (the till's
-   * largest tip button is $5). What a delivery says beyond it stays with the keeper (red team 2026-11-22, DEP-T2). */
-  var TIP_CAP_FLOOR = { sat: 5000, usd: 500 };
+  /* The most of a cashier's sale passed on as its tip, as a share of the sale itself (`base`), in percent: what a delivery
+   * says beyond it stays with the keeper (red team 2026-11-22, DEP-T2). There is no floor: with one ($5, the till's largest
+   * button) a sale sent as many deliveries of a cent's sale and a $5 tip each passed nearly all of it on as tips (neon
+   * CRIT-03). Held across every delivery of one sale (`tipNonceTake`). */
+  var TIP_CAP_PCT = 100;
+  // a sale's tip ledger (`K.tillTipNonces`): this many sales, each kept this long
+  var TIP_NONCES_MAX = 500;
+  var TIP_NONCE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+  /* After END THIS CODE, a delivery this phone first read more than this after the code was ended passes on no tip, whatever
+   * time the cashier says the sale was made: that time is the cashier's own word (neon CRIT-03). */
+  var TIP_END_GRACE_MS = 15 * 60 * 1000;
+  // how far a cashier's clock may be behind this phone's when it says a sale was made before its code was
+  var TILL_CLOCK_SKEW_MS = 5 * 60 * 1000;
   var TIP_TRIES_MAX = 10;
   var TIP_RETRY_MS = 60000;
   var TIP_GIVE_UP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -37959,9 +37990,12 @@
    * a tip over them, or a sale and tip that add up to more, passes on no tip at all (the payment is still
    * taken), and so does a sale of nothing. What is passed on is the tip, less any part of it the swap fee
    * took (never more than landed less the sale). A whole number; 0 otherwise. */
-  function tillTipOfBody(j, r, unit) {
+  function tillTipOfBody(j, r, unit) { return tillTipParts(j, r, unit).tip; }
+  // the same, with the sale it was held to (`base`), for the sale's ledger (`tipNonceTake`)
+  function tillTipParts(j, r, unit) {
+    var none = { tip: 0, base: 0 };
     var tip = Number(j && j.tip);
-    if (!(Math.floor(tip) === tip && tip > 0)) return 0;
+    if (!(Math.floor(tip) === tip && tip > 0)) return none;
     var came = 0;
     if (r && typeof r === 'object') came = unit === 'sat' ? satsOf(r.sats != null ? r.sats : r.amount) : satsOf(r.amount != null ? r.amount : r.sats);
     var sum = Math.floor(Array.isArray(j.proofs) ? sumProofs(j.proofs) : 0) || 0;
@@ -37969,18 +38003,47 @@
     var base = (Math.floor(said) === said && said >= 0) ? said : sum - tip;
     if (tip > sum || base > sum - tip) {
       console.warn('[foxy] till: a cashier’s delivery says a tip and sale beyond what arrived; no tip passed on');
-      return 0;
+      return none;
     }
     if (!(base > 0)) {
       console.warn('[foxy] till: a cashier’s delivery says the whole of it was a tip; no tip passed on');
-      return 0;
+      return none;
     }
     var landed = came > 0 ? Math.floor(came) : sum;
-    /* Never more than the sale itself, or TIP_CAP_FLOOR where that is more: a cashier who types a sale of $0.01 and a
-     * tip of $99.99 passes on $5.00, and the rest stays with the keeper (DEP-T2). */
-    var most = Math.max(base, TIP_CAP_FLOOR[unit] || 0);
-    if (tip > most) console.warn('[foxy] till: a cashier’s delivery says a tip larger than its sale; ' + tipSaid(most, unit) + ' of it passed on, the rest kept');
-    return Math.max(0, Math.min(tip, most, landed - base));
+    /* Never more than TIP_CAP_PCT of the sale itself: a cashier who types a sale of $0.01 and a tip of $99.99 passes on
+     * $0.01, and the rest stays with the keeper (DEP-T2, neon CRIT-03). */
+    var most = Math.floor(base * TIP_CAP_PCT / 100);
+    if (tip > most) console.warn('[foxy] till: a cashier’s delivery says a tip larger than its share of the sale; ' + tipSaid(most, unit) + ' of it passed on, the rest kept');
+    return { tip: Math.max(0, Math.min(tip, most, landed - base)), base: base };
+  }
+
+  /* One tip per sale (neon CRIT-03): every delivery naming the same sale (its code and nonce `n`) counts toward one budget,
+   * TIP_CAP_PCT of the sales they said together, less the tip passed on for it already. Each delivered row (`hash`) is
+   * counted once, so a recovery that files it again adds nothing. Answers the tip this delivery may pass on: 0 where the
+   * ledger cannot be written, so a tip is never passed on that it does not hold. A code made before sales had nonces
+   * names none: each delivery is its own sale. */
+  function tipNonceTake(passId, n, hash, base, tip) {
+    if (!(tip > 0) || !(base > 0) || !hash) return 0;
+    var key = String(passId || '') + '|' + (typeof n === 'string' && n ? n : 'row:' + hash);
+    var all = load(K.tillTipNonces, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    var now = Date.now();
+    var e = all[key] && typeof all[key] === 'object' ? all[key] : { base: 0, tip: 0, rows: [], at: now };
+    var rows = Array.isArray(e.rows) ? e.rows : [];
+    if (rows.indexOf(hash) >= 0) return 0;
+    var baseAll = (Math.floor(Number(e.base)) || 0) + base;
+    var tipped = Math.floor(Number(e.tip)) || 0;
+    var give = Math.max(0, Math.min(tip, Math.floor(baseAll * TIP_CAP_PCT / 100) - tipped));
+    if (give < tip) console.warn('[foxy] till: a sale sent in parts says more tip than its share of the sale; ' + give + ' of ' + tip + ' passed on, the rest kept');
+    all[key] = { base: baseAll, tip: tipped + give, rows: rows.concat([hash]).slice(-200), at: Number(e.at) || now };
+    var keys = Object.keys(all).filter(function (k) { return all[k] && Number(all[k].at) + TIP_NONCE_KEEP_MS > now; })
+      .sort(function (a, b) { return Number(all[a].at) - Number(all[b].at); }).slice(-TIP_NONCES_MAX);
+    var kept = {};
+    keys.forEach(function (k) { kept[k] = all[k]; });
+    if (!kept[key]) kept[key] = all[key];
+    try { mustSave(K.tillTipNonces, kept); }
+    catch (eS) { console.warn('[foxy] till: a sale’s tip could not be written down; no tip passed on:', (eS && eS.message) || eS); return 0; }
+    return give;
   }
 
   var tipRunning = null;
@@ -63320,4 +63383,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '14e48624fff8ca909089cb8a866df2ae9e99aa1b60109a72698c0136694b1cf1';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f6d6d65a0266ca1b8329ec5770e35a603b40939a825d897deabb9c72000c900d';
