@@ -50,10 +50,10 @@ mint is `forge.flashapp.me`.
   screen with its count and its choices. The banner is now a round shield in
   the money card's top right corner, in the same states and colours with a mark
   inside (a turning ring while securing, a red pulse and a toast when the IP
-  address is exposed), and its tap is the banner's. Back from the background
-  with Tor's circuit up and three askings in a row on fresh circuits left
-  unanswered, the phone asks Tor once for new circuits (SIGNAL NEWNYM, never a
-  restart, at most once per return and a minute apart), and the shield turns
+  address is exposed), and its tap is the banner's. With Tor's circuit up and
+  three askings in a row on fresh circuits left unanswered, at launch or after a
+  return, the phone asks Tor for new circuits (SIGNAL NEWNYM, never a restart,
+  at most once a minute), and the shield turns
   its ring with BUILDING NEW TOR CIRCUITS until a mint answers. Only a first launch, with nothing on
   file, waits behind that screen. Nothing about what is sent changes: the
   phone refuses every request without Tor, as before. A step that moves

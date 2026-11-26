@@ -586,6 +586,56 @@ again)` and `circuit established`, and the home screen loads without closing
 Foxy. A later recovery in the same launch uses c2. If it logs `only reopening Foxy
 can reach Tor`, the screen says TOR STOPPED: keep that log.
 
+#### 5j. Moving between networks with Tor up (build 4)
+
+*Needs a phone: the 17 and the 14, each in turn. Simulator only so far: the rules are held by TorResilienceTests,
+TorRebuildTests and TorReturnTests, and the wiring by their source checks.*
+
+A Debug build, debugger detached, Console.app streaming with the filter `tor:` (and a second window with
+`network`). Test money only: testnut, 21 sats a payment. Before each step Foxy is on the home screen and its banner
+says the connection is secure.
+
+1. **Wi-Fi off mid-payment (REL-CONN-08).** Wi-Fi and cellular both on, Foxy on Wi-Fi. Start a payment of a
+   21-sat testnut invoice. While it says it is paying, turn Wi-Fi off in Control Center. **Pass:** within 2 s
+   `the phone moved to another network (cellular)`; with the melt out, `waiting for the money out before Tor's
+   connections start again`, and once it has settled `starting Tor's connections again on it`, then `circuit
+   established` within about 5 s. The payment ends PAID or STILL CHECKING, never failed while the mint took it.
+   Turn Wi-Fi back on during the next payment and check the same, the other way.
+2. **Wi-Fi off with nothing out.** Home screen, no payment. Wi-Fi off. **Pass:** `starting Tor's connections again
+   on it` about half a second after the move, `circuit established` within 5 s, and the price refreshes when
+   asked. Before this build the circuit stayed "up" and requests hung for 30 to 120 s.
+3. **Airplane mode on and off (REL-CONN-19, -08).** Launch with `-FoxyForceTransport obfs4` so a bridge carries
+   Tor. Wait for up, then airplane mode on for 30 s, off. **Pass:** `off the network while the phone has none`,
+   no `obfs4` lines while off, then `the network is back` and `circuit established` through obfs4. Repeat with
+   `snowflake`.
+4. **A captive portal.** Join a Wi-Fi with a sign-in page without signing in (a hotel, or a hotspot that
+   needs one). iOS gives Foxy no captive-portal flag: **Pass:** Foxy does not walk the ladder to Snowflake while
+   the sign-in sheet is up (no `trying snowflake` within two minutes); note what it does say. Sign in: `the
+   phone moved to another network` or `the network is back`, then `circuit established`.
+5. **A VPN on and off (REL-CONN-08).** With Tor up on Wi-Fi, turn on any VPN (Settings → VPN), wait 10 s,
+   turn it off. **Pass:** each time `the phone moved to another network (wifi); starting Tor's connections
+   again on it`, then `circuit established`, and VPN DETECTED appears and goes with it. A payment within 10 s
+   of each change goes through.
+6. **Orbot (REL-CONN-08 with §6).** Orbot's VPN on, Foxy let past it (§6 steps 1 and 2). Stop Orbot's VPN.
+   **Pass:** `the phone moved to another network`, `no Orbot bypass; reaching relays directly`, `circuit
+   established` within 10 s, and a payment after it goes through. Start Orbot again: the same, with `going past
+   Orbot through its bypass port`.
+7. **The control link on a return (REL-CONN-05).** Launch with `-FoxyTorStall listener`, then put Foxy away for
+   10 s and bring it back. **Pass:** `the control listener is gone … asking Tor to open control socket c1`, no
+   `control authentication did not answer` and no `control authentication refused` before `Tor opened control
+   socket c1`, then `circuit established`. Then lock the phone for 2 minutes while Foxy is in front, and unlock:
+   **Pass:** never CANNOT CONNECT; at most `did not answer while Foxy is put away; a new link on the return`.
+8. **A return does not hold the screen (PERF-APP-07).** Put Foxy away for 40 s and bring it back, ten times.
+   **Pass:** the home screen is there and scrolls at once each time (it used to stall up to half a second);
+   `circuit established` follows. With home first off, the connecting screen's ending is short: under half a
+   second from 100% to the home screen.
+9. **New circuits from launch (REL-CONN-23).** Launch with the mint unreachable (testnut's host blocked on the
+   router, or Wi-Fi with no internet behind it) and the receive screen open: **Pass:** after three askings
+   unanswered, `asking Tor for new circuits (NEWNYM)` without Foxy ever having been put away, and not again for
+   a minute.
+
+Write down for each phone: the step, pass or not, and the seconds from the move to `circuit established`.
+
 #### 6. Orbot
 
 *Needs a phone.*
@@ -2716,7 +2766,7 @@ been used on a phone. Update the table when a section is run.
 | Run on a device, passed | §1, §5a, §5f, §5g, §5h, §5i, §14a, §14b, §21a (all traffic is Tor; the control run with CONTINUE UNPROTECTED is not done), §22b |
 | Run on a device, in part | §4 (each transport connects; a payment through each is not run), §5b (long returns reconnect, including the recovery from a reclaimed control listener; the 30 minute return on cellular with the phone locked is not recorded), §14c (a pasted phrase stayed on the clipboard; fixed in code, not re-run), §17 (the card and the token work and three faults it found are fixed; run it again) |
 | Simulator only | §8, §10, §11, §12 (the keychain test, not 12b to 12d), §16, §19 (steps 1, 3 and 4), §20 (steps 1 and 4), §21b (the mechanism; the 4-to-5-second claim is not tested), §21c, §21e (steps 1 and 2), §21f (step 1), §21g (steps 1 and 2) |
-| Not run | §2, §3, §5d, §5e, §6, §7, §9, §12b, §12c, §12d, §13a to §13j, §14d, §14e, §15, §18, §21d, §21h, §22a, §22c, §22d, §22e, §22f, §22g, §22h, §22i, §22j, §22k, §22r, §23e |
+| Not run | §2, §3, §5d, §5e, §5j, §6, §7, §9, §12b, §12c, §12d, §13a to §13j, §14d, §14e, §15, §18, §21d, §21h, §22a, §22c, §22d, §22e, §22f, §22g, §22h, §22i, §22j, §22k, §22r, §23e |
 
 ## The confirmations and PAY FROM as drawn (2026-11-06)
 

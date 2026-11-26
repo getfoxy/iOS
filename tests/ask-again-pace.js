@@ -500,20 +500,23 @@ async function partI() {
 }
 
 async function partJ() {
-  /* Tor up and carrying nothing after a return: the askings again on fresh circuits are counted in a row since Foxy
-   * was put away, each told to the phone (`torRebuild`), and any answer from a mint puts the count back to none. */
+  /* Tor up and carrying nothing: the askings again on fresh circuits are counted in a row from launch (REL-CONN-23:
+   * not only after Foxy was put away once), each told to the phone (`torRebuild`), and any answer from a mint puts the
+   * count back to none; being put away starts it over. */
   const c = await connectedPage();
   const pushes = [];
   c.W._onPrivacy = () => pushes.push(c.W.torRebuilding());
   c.W._askAgainMs = 500;
   c.delay = (m, path) => (path === '/v1/mint/quote/bolt11' ? 'hang' : 0);
   c.W.invoice(100, '').then(() => {}, () => {});
-  await pause(1700);
-  ok(quotes(c).length >= 3 && c.rebuilds.length === 0 && c.W._torSilent().count === 0 && !c.W._torSilent().armed,
-     'J. before Foxy has been put away, askings again are not counted and nothing is told to the phone',
+  await pause(1200);
+  ok(quotes(c).length >= 2 && c.rebuilds.length >= 1 && c.rebuilds[0] === 1 && c.W._torSilent().count >= 1 && c.W._torSilent().armed,
+     'J. before Foxy has ever been put away, askings again are counted and told to the phone, from launch (REL-CONN-23)',
      quotes(c).length + ' asked, told ' + JSON.stringify(c.rebuilds) + ', ' + JSON.stringify(c.W._torSilent()));
   c.W._stopAskingAgain();
   ok(c.W._torSilent().armed && c.W._torSilent().count === 0, 'J. put away: counted from here, from none', JSON.stringify(c.W._torSilent()));
+  // the phone's side as on a fresh return: nothing asked of Tor yet in this part
+  c.rebuilds.length = 0; c.rebuildAsked = false;
   c.W.invoice(100, '').then(() => {}, () => {});
   await pause(750);
   ok(c.rebuilds.join() === '1' && !c.W.torRebuilding(),

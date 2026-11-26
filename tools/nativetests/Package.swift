@@ -203,6 +203,7 @@ let package = Package(
                 "NetDiaryTests.swift",
                 "TorReturnTests.swift",
                 "TorRebuildTests.swift",
+                "TorResilienceTests.swift",
                 "WebStoreTests.swift",
                 "NativeStoreTests.swift",
                 "StoreGateTests.swift",

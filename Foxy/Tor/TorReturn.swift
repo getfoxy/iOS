@@ -308,8 +308,8 @@ enum TorReturn {
     // MARK: A circuit that is up and carries nothing
 
     /// How many askings in a row, each on a fresh circuit and each left
-    /// unanswered, since a return from the background say Tor is not carrying
-    /// traffic, whatever its circuit-established says.
+    /// unanswered, say Tor is not carrying traffic, whatever its
+    /// circuit-established says.
     ///
     /// A phone back after 44 s away had Tor's circuit up and a new SOCKS port,
     /// and every request to the mint went unanswered for about 100 s, through
@@ -321,15 +321,23 @@ enum TorReturn {
     /// across returns too.
     static let rebuildCoolDown: TimeInterval = 60
 
-    /// The page's askings that went unanswered after a return, and the one
-    /// request for new circuits they may lead to (SIGNAL NEWNYM: Tor marks
-    /// every circuit it has as not for new requests and builds new ones). Never
-    /// a restart, never Tor's network off and on: that is `Restart`'s, the
-    /// second stage, when these were not enough.
+    /// The page's askings that went unanswered in a row, and the request for
+    /// new circuits they may lead to (SIGNAL NEWNYM: Tor marks every circuit it
+    /// has as not for new requests and builds new ones). Never a restart, never
+    /// Tor's network off and on: that is `Restart`'s, the second stage, when
+    /// these were not enough.
     ///
-    /// The count is the page's: consecutive askings on another circuit since
-    /// Foxy came back, back to none whenever any mint answers. Tor is asked at
-    /// most once per return, and not within `rebuildCoolDown` of the last time.
+    /// The count is the page's: consecutive askings on another circuit, back to
+    /// none whenever any mint answers. It counts from launch, not only after a
+    /// return from the background (REL-CONN-23): a fresh launch, a return of a
+    /// few seconds and a walk from Wi-Fi onto cellular with Foxy in front all
+    /// left Tor's stalled circuits as they were, because nothing was counted
+    /// before Foxy had been put away and parked once. And it is not once per
+    /// return any more: Tor is asked again whenever `rebuildAfterSilent` in a
+    /// row go unanswered and `rebuildCoolDown` has passed since the last time,
+    /// so a stall later in a long session is helped too. Inside the cool-down
+    /// the askings go on to the second stage (`coolingDown`).
+    ///
     /// `signal` sends the command on the control link Tor already has, and
     /// answers false at once when there is none (nothing is used up then);
     /// its `done` says whether Tor took it. Main queue, as TorService.
@@ -339,17 +347,13 @@ enum TorReturn {
             case sent = "rebuilding"
             /// Fewer than `rebuildAfterSilent` in a row.
             case tooFew = "counted"
-            /// No return from the background since launch, or the one asking already went on this return.
-            case notAfterReturn = "not after a return"
-            case doneThisReturn = "already asked on this return"
+            /// Tor was asked within `rebuildCoolDown`: the second stage decides.
             case coolingDown = "asked a moment ago"
             /// Tor is not up, or has no control link to ask on.
             case noLink = "no control link"
         }
 
         private let signal: (_ done: @escaping (_ took: Bool) -> Void) -> Bool
-        private var armed = false
-        private var askedThisReturn = false
         private(set) var lastAsked: Date?
         /// Says what Tor answered, for the log.
         var told: ((_ took: Bool) -> Void)?
@@ -358,21 +362,18 @@ enum TorReturn {
             self.signal = signal
         }
 
-        /// Foxy came back from the background with Tor parked: a return to count from.
-        func returned() {
-            armed = true
-            askedThisReturn = false
-        }
+        /// Foxy came back from the background with Tor parked. Kept for the
+        /// diary's sake and for `Restart`; the count is the page's, and the
+        /// cool-down holds across returns.
+        func returned() {}
 
-        /// The page counted `silent` askings in a row that went unanswered since the return.
+        /// The page counted `silent` askings in a row that went unanswered.
         func silent(_ silent: Int, now: Date = Date()) -> Answer {
-            guard armed else { return .notAfterReturn }
-            guard !askedThisReturn else { return .doneThisReturn }
-            guard silent >= TorReturn.rebuildAfterSilent else { return .tooFew }
+            // inside the minute every asking goes to the second stage, whatever the count, as it did once per return
             if let last = lastAsked, now.timeIntervalSince(last) < TorReturn.rebuildCoolDown { return .coolingDown }
+            guard silent >= TorReturn.rebuildAfterSilent else { return .tooFew }
             let told = self.told
             guard signal({ took in told?(took) }) else { return .noLink }
-            askedThisReturn = true
             lastAsked = now
             return .sent
         }
@@ -399,26 +400,27 @@ enum TorReturn {
     /// `nudge`), which closes every connection Tor has, guards included, and
     /// connects again.
     ///
-    /// Only after the request for new circuits on this return (`rebuilt`), only
-    /// when `restartAfterSilent` more askings have gone unanswered within
-    /// `restartWithin`, only while no host at all has answered since the return
-    /// (`answered`: a mint, the price source, an explorer, anything through the
-    /// route), at most once per return, never within `restartCoolDown` of the
-    /// last time Tor's network was switched off and on, and never while a
-    /// request that moves money is out (`moneyOut`): it waits for that, and the
-    /// next asking unanswered may do it. `nudge` switches the network and
-    /// answers false at once when there is no control link (nothing is used up
-    /// then). Main queue, as TorService.
+    /// Only after a request for new circuits (`rebuilt`), only when
+    /// `restartAfterSilent` more askings have gone unanswered within
+    /// `restartWithin`, only while no host at all has answered since that
+    /// request (`answered`: a mint, the price source, an explorer, anything
+    /// through the route), at most once per request for new circuits, never
+    /// within `restartCoolDown` of the last time Tor's network was switched off
+    /// and on, and never while a request that moves money is out (`moneyOut`):
+    /// it waits for that, and the next asking unanswered may do it. `nudge`
+    /// switches the network and answers false at once when there is no control
+    /// link (nothing is used up then). Main queue, as TorService.
     final class Restart {
         enum Answer: String {
             /// Tor's network was switched off and on.
             case sent = "restarting"
             /// Fewer than `restartAfterSilent` since the new circuits, or not within `restartWithin`.
             case tooFew = "counted after new circuits"
-            /// No request for new circuits yet on this return.
+            /// No request for new circuits yet.
             case notAfterRebuild = "no new circuits asked for on this return"
-            /// Some host answered since the return: Tor carries, and the silence is that host's.
+            /// Some host answered since the new circuits: Tor carries, and the silence is that host's.
             case answered = "a host answered since the return"
+            /// Already restarted after the last request for new circuits.
             case doneThisReturn = "already restarted on this return"
             case coolingDown = "Tor's connections started again a moment ago"
             /// A swap or a restore is out: it is not cut.
@@ -444,9 +446,12 @@ enum TorReturn {
             times = []
         }
 
-        /// Tor was asked for new circuits on this return (`Rebuild` answered `.sent`).
+        /// Tor was asked for new circuits (`Rebuild` answered `.sent`): a second stage may follow these,
+        /// once, if nothing answers after them (REL-CONN-23: not once per return any more).
         func rebuilt(now: Date = Date()) {
             rebuiltAt = now
+            heard = false
+            doneThisReturn = false
             times = []
         }
 
@@ -456,7 +461,7 @@ enum TorReturn {
             times = []
         }
 
-        /// Whether any host has answered since the return.
+        /// Whether any host has answered since the return or the last new circuits.
         var hostAnswered: Bool { heard }
 
         /// One more asking unanswered, told by the page after the new circuits.
@@ -498,5 +503,140 @@ enum TorReturn {
         let first = problem()
         guard first == needsTor, torComing() else { done(first); return }
         wait { done(problem()) }
+    }
+
+    // MARK: The control link: its cookie, a refusal, a wait
+
+    /// Tor's control cookie is 32 bytes (control-spec, COOKIE and SAFECOOKIE).
+    static let cookieLength = 32
+
+    /// Is this the whole cookie? A file read while Tor is still writing it is
+    /// shorter, and authenticating with it is refused (REL-CONN-05): the read is
+    /// made again until it is all there.
+    static func cookieComplete(_ cookie: Data?) -> Bool { cookie?.count == cookieLength }
+
+    /// How many times a refused authentication is tried again, on a cookie read
+    /// afresh half a second later, before Foxy says it could not connect. Tor
+    /// writes a new cookie when it reloads (the control listener's recovery,
+    /// SIGHUP), and a link that raced the new file used to end in CANNOT
+    /// CONNECT at the first refusal (REL-CONN-05).
+    static let authRefusalRetries = 2
+    static let authRefusalWait: TimeInterval = 0.5
+
+    static func retriesRefusedAuth(refusedSoFar: Int) -> Bool { refusedSoFar < authRefusalRetries }
+
+    /// How long to wait before looking again for something Tor is about to
+    /// write (its control port file and cookie, its SOCKS listener): at once,
+    /// then 25, 50, 100 ms and doubling, never more than `cap` (PERF-APP-07).
+    /// They were fixed half-second and one-second sleeps, which put up to a
+    /// second and a half of waiting into every start of Tor for files that are
+    /// there within milliseconds.
+    static func pollDelay(attempt: Int, cap: TimeInterval) -> TimeInterval {
+        guard attempt > 0 else { return 0 }
+        return min(cap, 0.025 * pow(2, Double(min(attempt - 1, 16))))
+    }
+
+    /// How long a loopback probe of Tor's listeners on a return may take. The
+    /// kernel answers a loopback connect at once; this bounds a probe that
+    /// gets no answer, off the main queue (PERF-APP-07).
+    static let probeWait: TimeInterval = 0.15
+
+    // MARK: Directory info
+
+    /// GETINFO status/enough-dir-info: "1" enough, "0" not, and anything else
+    /// (the empty answer of a timeout above all) unknown, nil, which is asked
+    /// again (REL-CONN-53). A timeout used to read as enough, `!= "0"`, and Tor
+    /// was called ready before it could build the next destination's circuit.
+    static func dirInfoAnswer(_ values: [String]) -> Bool? {
+        switch values.first?.trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "1": return true
+        case "0": return false
+        default: return nil
+        }
+    }
+
+    /// How many times an unknown answer is asked again, a second apart.
+    static let dirInfoAsks = 5
+
+    // MARK: The phone moving between networks
+
+    /// Is this path change a move from one network to another while there is
+    /// one (REL-CONN-08)? Wi-Fi to cellular and back, another Wi-Fi, a VPN
+    /// turned on or off. Tor's connections to its guards were made through the
+    /// old one, and they stay half open on an address the phone no longer has,
+    /// for 30 to 120 seconds, while Tor still says its circuit is up: every
+    /// request in that time waits on nothing. Only a change seen while there is
+    /// a network on both sides: none to some is the network coming back, and
+    /// unknown is the first answer, neither a move.
+    ///
+    /// `print`: what identifies the network (its kind, the interfaces it uses,
+    /// its gateways), never logged and never shown.
+    static func isHandoff(wasKind: String, nowKind: String, wasPrint: String, nowPrint: String) -> Bool {
+        let away: Set<String> = ["none", "unknown", ""]
+        guard !away.contains(wasKind), !away.contains(nowKind) else { return false }
+        return wasKind != nowKind || wasPrint != nowPrint
+    }
+
+    /// A move is acted on once it has held this long, so the two or three
+    /// path changes a move between networks makes (IPv4, then IPv6, then the
+    /// VPN on top) are one.
+    static let handoffSettle: TimeInterval = 0.5
+
+    /// While a request that moves money is out, the move waits for it this
+    /// long at most, looking again every second.
+    static let handoffMoneyWait: TimeInterval = 20
+
+    enum OnHandoff: Equatable {
+        /// nothing to do: Tor is not up, is parked, or has no control link; or money kept it waiting too long
+        case nothing
+        /// a request that moves money is out: it is not cut; look again in a second
+        case wait
+        /// Tor's network off and on (`nudge`): every connection closed and made again on the new network
+        case restart
+    }
+
+    /// What a move between networks does to Tor (REL-CONN-08).
+    ///
+    /// Tor's network off and on, not SIGNAL NEWNYM: new circuits are built over
+    /// the guard connections Tor already holds, and those are the half-open
+    /// ones. Only while Tor is up, in front and has its link (a set-up running
+    /// makes its own connections, and a parked Tor has none). Never with money
+    /// out: the request is not cut, and the move waits for it up to
+    /// `handoffMoneyWait`; after that it is left to the askings' own recovery
+    /// (`Rebuild`, `Restart`), which also waits for money.
+    static func onHandoff(ready: Bool, parked: Bool, hasLink: Bool, moneyOut: Bool, waited: TimeInterval) -> OnHandoff {
+        guard ready, !parked, hasLink else { return .nothing }
+        guard moneyOut else { return .restart }
+        return waited < handoffMoneyWait ? .wait : .nothing
+    }
+
+    // MARK: Tor's microdescriptor journal
+
+    /// The most `cached-microdescs.new` may be before a start of Tor throws it
+    /// away (REL-CONN-07). Tor appends every microdescriptor it fetches to this
+    /// journal and folds it into `cached-microdescs` once it grows; the
+    /// mmap-cache patch Tor.framework carried broke that fold, and a phone's
+    /// journal reached 44 MB, which Tor read whole before its control loop
+    /// started: more than twelve seconds of nothing on every launch.
+    static let journalMost: UInt64 = 16 * 1024 * 1024
+
+    /// Throws away an oversized journal in Tor's data directory `dir`, before
+    /// Tor starts; answers its size when it did. Only that file: `state` (the
+    /// guards Tor keeps for months on purpose), the consensus and
+    /// `cached-microdescs` are left as they are. Tor fetches what the journal
+    /// held again, a few hundred kilobytes over a circuit, and checks each
+    /// one against the signed consensus as always.
+    @discardableResult
+    static func healMicrodescJournal(in dir: URL, most: UInt64 = journalMost) -> UInt64? {
+        let fm = FileManager.default
+        let journal = dir.appendingPathComponent("cached-microdescs.new")
+        guard let size = (try? fm.attributesOfItem(atPath: journal.path))?[.size] as? NSNumber,
+              size.uint64Value > most else { return nil }
+        do {
+            try fm.removeItem(at: journal)
+        } catch {
+            return nil
+        }
+        return size.uint64Value
     }
 }

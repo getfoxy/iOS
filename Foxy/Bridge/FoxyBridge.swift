@@ -148,6 +148,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
              * payer does not spend retrying (warmSpare). */
             self?.warmSpare()
         }
+        // a move between networks waits for a swap or a restore out before Tor's connections start again (REL-CONN-08)
+        TorService.moneyOut = { [weak self] in !(self?.moneyInFlight.isEmpty ?? true) }
         OrbotLink.onChange = { [weak self] state in
             TorService.orbotChanged(state)
             self?.pushPrivacy()

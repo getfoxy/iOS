@@ -78,6 +78,8 @@ enum TorService {
     /// The link being authenticated now; a reply to one given up on is ignored.
     private static var authGen = 0
     private static var authTries = 0
+    /// Refusals in a row, each tried again on a cookie read afresh (`TorReturn.retriesRefusedAuth`).
+    private static var authRefusals = 0
     /// The last sign a connection attempt was getting somewhere: bytes from
     /// relays, an event from Tor, a new link, set-up or transport (`noteLife`).
     private static var lifeAt = Date()
@@ -125,7 +127,8 @@ enum TorService {
     /// and nothing else — after a fallback to Snowflake the price feeds timed
     /// out for a minute while "circuit established" had already been reported.
     private static var circuitUp = false
-    private static var dirInfo = true
+    /// Not until Tor says "1" (`askDirInfo`) or ENOUGH_DIR_INFO: a timeout is not enough (REL-CONN-53).
+    private static var dirInfo = false
     /// A circuit has existed since launch or the last set-up (`setUp`). A drop
     /// after that is Tor finding its way back, not a place it cannot reach, and
     /// the page shows no screen for it; before it, the page shows its launch
@@ -363,15 +366,23 @@ enum TorService {
     ///
     /// The handler is checked first: with none installed SIGHUP would end Foxy.
     /// If Tor opens no socket within 10 seconds, Foxy says to reopen it.
-    private static func recoverControlListener() {
+    ///
+    /// Answers whether a recovery is running now (this one, or one already
+    /// under way), which then owns the control link: it connects one itself
+    /// when the socket opens. False when it bailed out (parked, Tor gone, no
+    /// handler, no path): the caller is then not left authenticating, or every
+    /// later connectControl would wait on a link nobody is making (REL-CONN-05).
+    @discardableResult
+    private static func recoverControlListener() -> Bool {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard !recoveringControl, !controlUnreachable, !parked,
-              let t = thread, !t.isFinished else { return }
+        if recoveringControl { return true }
+        guard !controlUnreachable, !parked,
+              let t = thread, !t.isFinished else { return false }
         guard sighupReachesTor() else {
             print("[foxy] tor: the control listener is gone, and no signal handler is installed to have Tor open another; only reopening Foxy can reach it")
             controlUnreachable = true
             changed()
-            return
+            return false
         }
         controlSockets += 1
         let socket = recoverySocketDir.appendingPathComponent("c\(controlSockets)")
@@ -379,10 +390,10 @@ enum TorService {
             print("[foxy] tor: the control listener is gone, and a control socket path would be too long here (\(socket.path.utf8.count)); only reopening Foxy can reach Tor")
             controlUnreachable = true
             changed()
-            return
+            return false
         }
         let fm = FileManager.default
-        guard let dataDir = conf?.dataDirectory else { return }
+        guard let dataDir = conf?.dataDirectory else { return false }
         do {
             try? fm.removeItem(at: recoverySocketDir)     // earlier sockets, dead with the suspension
             try fm.createDirectory(at: recoverySocketDir, withIntermediateDirectories: true,
@@ -396,7 +407,7 @@ enum TorService {
             print("[foxy] tor: could not write the control socket's torrc: \(error); only reopening Foxy can reach Tor")
             controlUnreachable = true
             changed()
-            return
+            return false
         }
         recoveringControl = true
         print("[foxy] tor: the control listener is gone (iOS reclaims a suspended app's sockets); asking Tor to open control socket \(socket.lastPathComponent)")
@@ -412,6 +423,7 @@ enum TorService {
                 guard opened else {
                     print("[foxy] tor: no control socket 10s after the reload signal; only reopening Foxy can reach Tor")
                     controlUnreachable = true
+                    authenticating = false               // nothing is connecting any more
                     changed()
                     return
                 }
@@ -427,6 +439,7 @@ enum TorService {
                 connectControl()
             }
         }
+        return true
     }
 
     /// The torrc Tor is told to use (-f, in launch), in its own 0700 data directory.
@@ -503,7 +516,7 @@ enum TorService {
         if errno == ECONNREFUSED { return false }
         guard errno == EINPROGRESS else { return nil }
         var pfd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
-        guard poll(&pfd, 1, 250) == 1 else { return nil }
+        guard poll(&pfd, 1, Int32(TorReturn.probeWait * 1000)) == 1 else { return nil }
         var err: Int32 = 0
         var len = socklen_t(MemoryLayout<Int32>.size)
         guard getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 else { return nil }
@@ -533,68 +546,76 @@ enum TorService {
     static func resumed(away given: TimeInterval, leftKnown: Bool = true) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard thread != nil else { return }
-        let wasParked = parked
-        let sinceBroughtBack = broughtBackAt.map { Date().timeIntervalSince($0) }
-        parked = false
-        if wasParked { broughtBackAt = Date() }
-        if wasParked { rebuild.returned(); restartRule.returned() }   // the page's unanswered askings count from here (`silentAskings`)
-        /* A Foxy launched in the background, for the Bluetooth accessory, and
-         * never in front has no time put away: it reckons with at least half a
-         * minute (TorReturn.awayReckoned). And the SOCKS listener is asked, over
-         * loopback, whether it still answers: iOS reclaims a suspended app's
-         * sockets, and a listener it took is the one thing the flags cannot
-         * show. Three returns found it dead with "nothing to set up" said. */
-        let away = TorReturn.awayReckoned(away: given, leftKnown: leftKnown)
-        let listenerUp = socksListenerAnswers()
-        if !leftKnown || listenerUp == false {
-            print("[foxy] tor: back" + (leftKnown ? "" : " in front for the first time in this run (launched in the background; how long it was suspended is unknown)")
-                  + (listenerUp == false ? "; the SOCKS listener on 127.0.0.1:\(socksPort) does not answer (iOS reclaims a suspended app's sockets)" : ""))
+        /* Tor's two listeners are asked over loopback first, off the main queue (`probeListeners`): each is a connect and
+         * a wait of up to a quarter of a second, and they ran here, on the main queue, while Foxy was coming to the front,
+         * which held the screen for up to half a second on every return (PERF-APP-07). The return goes on, on the main
+         * queue, once both have answered or had `TorReturn.probeWait`; Foxy put away again meanwhile (`backgrounded`)
+         * calls it off. Parked stays as it is until then, so nothing is set up on a Tor still marked away. */
+        resumeGen += 1
+        let rg = resumeGen
+        probeListeners { listenerUp, controlUp in
+            guard rg == resumeGen, thread != nil else { return }
+            let wasParked = parked
+            let sinceBroughtBack = broughtBackAt.map { Date().timeIntervalSince($0) }
+            parked = false
+            if wasParked { broughtBackAt = Date() }
+            if wasParked { rebuild.returned(); restartRule.returned() }   // the page's unanswered askings count from here (`silentAskings`)
+            /* A Foxy launched in the background, for the Bluetooth accessory, and
+             * never in front has no time put away: it reckons with at least half a
+             * minute (TorReturn.awayReckoned). And the SOCKS listener is asked, over
+             * loopback, whether it still answers: iOS reclaims a suspended app's
+             * sockets, and a listener it took is the one thing the flags cannot
+             * show. Three returns found it dead with "nothing to set up" said. */
+            let away = TorReturn.awayReckoned(away: given, leftKnown: leftKnown)
+            if !leftKnown || listenerUp == false {
+                print("[foxy] tor: back" + (leftKnown ? "" : " in front for the first time in this run (launched in the background; how long it was suspended is unknown)")
+                      + (listenerUp == false ? "; the SOCKS listener on 127.0.0.1:\(socksPort) does not answer (iOS reclaims a suspended app's sockets)" : ""))
+            }
+            /* Not parked and up: nothing to set up, however long that took. Tor is
+             * now kept on the network for up to twenty seconds after Foxy is put
+             * away, while a payment or the change top-up is with the mint
+             * (FoxyWebView.appEnteredBackground). Somebody back inside that time
+             * was "away" two seconds, and the set-up that followed cut the swap
+             * it had been kept up for, and left its sats held. */
+            if TorReturn.returnFindsRouteUp(ready: ready, wasParked: wasParked, away: away,
+                                            sinceBroughtBack: sinceBroughtBack, listenerUp: listenerUp) {
+                print("[foxy] tor: back after \(Int(away))s and the circuit is up"
+                      + (away < TorReturn.upLeftAlone ? "" : ", brought back \(Int(sinceBroughtBack ?? 0))s ago")
+                      + "; nothing to set up")
+                return
+            }
+            /* Nor over a set-up that is already running.
+             *
+             * A permission alert, Face ID and Control Center all take the app's
+             * focus and hand it back without Foxy ever leaving — Tor was not parked,
+             * so whatever it was doing it is still doing. Setting up again switches
+             * its network off in the middle of that. On a first launch iOS asks
+             * about Bluetooth a few seconds in, and the set-up that followed the
+             * answer cut Tor off at 14%, mid-handshake with its first relay; it
+             * never recovered and the launch screen sat at 99% until the app was
+             * killed (on a first install).
+             *
+             * And not over a set-up begun a few seconds ago that is still moving,
+             * however long Foxy was away (`TorReturn.returnLeavesSetUpAlone`). Put
+             * away and brought back while the connection was still being made, Foxy
+             * started it over, and the set-up's first step switched Tor's network
+             * off in the middle of the handshake the first one was waiting on: the
+             * return then waited for two set-ups, one after the other. */
+            let age = setUpBegan.map { Date().timeIntervalSince($0) }
+            if TorReturn.returnLeavesSetUpAlone(wasParked: wasParked, away: away, failed: failed, stuck: stuck,
+                                                setUpRunning: deadline != nil || setUpPending,
+                                                setUpAge: age, quiet: Date().timeIntervalSince(lifeAt)) {
+                print("[foxy] tor: back after \(Int(away))s with a set-up already running"
+                      + (away < 1 ? "" : ", begun \(Int(age ?? 0))s ago and still moving") + "; left alone")
+                step("Foxy came back after \(Int(away))s; this set-up is left to finish")
+                return
+            }
+            /* And the control listener, the same way: a listener iOS took says the control link went with it, and the set-up
+             * connects it again at once rather than after a second of silence on it (`TorReturn.linkDeadOnReturn`). */
+            if controlUp == false { print("[foxy] tor: back; the control listener does not answer (iOS reclaims a suspended app's sockets)") }
+            returnProbe = (socks: listenerUp, control: controlUp)
+            setUp("back after \(Int(away))s", returning: true)
         }
-        /* Not parked and up: nothing to set up, however long that took. Tor is
-         * now kept on the network for up to twenty seconds after Foxy is put
-         * away, while a payment or the change top-up is with the mint
-         * (FoxyWebView.appEnteredBackground). Somebody back inside that time
-         * was "away" two seconds, and the set-up that followed cut the swap
-         * it had been kept up for, and left its sats held. */
-        if TorReturn.returnFindsRouteUp(ready: ready, wasParked: wasParked, away: away,
-                                        sinceBroughtBack: sinceBroughtBack, listenerUp: listenerUp) {
-            print("[foxy] tor: back after \(Int(away))s and the circuit is up"
-                  + (away < TorReturn.upLeftAlone ? "" : ", brought back \(Int(sinceBroughtBack ?? 0))s ago")
-                  + "; nothing to set up")
-            return
-        }
-        /* Nor over a set-up that is already running.
-         *
-         * A permission alert, Face ID and Control Center all take the app's
-         * focus and hand it back without Foxy ever leaving — Tor was not parked,
-         * so whatever it was doing it is still doing. Setting up again switches
-         * its network off in the middle of that. On a first launch iOS asks
-         * about Bluetooth a few seconds in, and the set-up that followed the
-         * answer cut Tor off at 14%, mid-handshake with its first relay; it
-         * never recovered and the launch screen sat at 99% until the app was
-         * killed (on a first install).
-         *
-         * And not over a set-up begun a few seconds ago that is still moving,
-         * however long Foxy was away (`TorReturn.returnLeavesSetUpAlone`). Put
-         * away and brought back while the connection was still being made, Foxy
-         * started it over, and the set-up's first step switched Tor's network
-         * off in the middle of the handshake the first one was waiting on: the
-         * return then waited for two set-ups, one after the other. */
-        let age = setUpBegan.map { Date().timeIntervalSince($0) }
-        if TorReturn.returnLeavesSetUpAlone(wasParked: wasParked, away: away, failed: failed, stuck: stuck,
-                                            setUpRunning: deadline != nil || setUpPending,
-                                            setUpAge: age, quiet: Date().timeIntervalSince(lifeAt)) {
-            print("[foxy] tor: back after \(Int(away))s with a set-up already running"
-                  + (away < 1 ? "" : ", begun \(Int(age ?? 0))s ago and still moving") + "; left alone")
-            step("Foxy came back after \(Int(away))s; this set-up is left to finish")
-            return
-        }
-        /* And the control listener, the same way: a listener iOS took says the control link went with it, and the set-up
-         * connects it again at once rather than after a second of silence on it (`TorReturn.linkDeadOnReturn`). */
-        let controlUp = controlListenerAnswers()
-        if controlUp == false { print("[foxy] tor: back; the control listener does not answer (iOS reclaims a suspended app's sockets)") }
-        returnProbe = (socks: listenerUp, control: controlUp)
-        setUp("back after \(Int(away))s", returning: true)
     }
 
     /// What the return found over loopback (`resumed`), for the set-up it starts; used once.
@@ -606,7 +627,12 @@ enum TorService {
     /// to: the socket Tor opened after a recovery, or its TCP port. `nil` when
     /// there is nothing to ask or no answer in a quarter of a second.
     static func controlListenerAnswers() -> Bool? {
-        if let socketURL = controlSocketURL {
+        controlListenerAnswers(socketURL: controlSocketURL, port: conf?.controlPortFile.flatMap { readControlPort($0)?.1 })
+    }
+
+    /// The same, for a socket or a port read beforehand: off the main queue, nothing of TorService's is read.
+    private static func controlListenerAnswers(socketURL: URL?, port: UInt16?) -> Bool? {
+        if let socketURL {
             let fd = socket(AF_UNIX, SOCK_STREAM, 0)
             guard fd >= 0 else { return nil }
             defer { close(fd) }
@@ -624,8 +650,36 @@ enum TorService {
             if r == 0 { return true }
             return errno == ECONNREFUSED || errno == ENOENT ? false : nil
         }
-        guard let file = conf?.controlPortFile, let port = readControlPort(file)?.1 else { return nil }
+        guard let port else { return nil }
         return loopbackAnswers(port)
+    }
+
+    /// Moves on every return and every putting away: a return whose probes answer after another began, or after Foxy
+    /// was put away again, is called off (`resumed`).
+    private static var resumeGen = 0
+
+    /// Both listeners asked at once over loopback, on a queue of their own, each for `TorReturn.probeWait` at most;
+    /// `done` on the main queue with what the SOCKS listener and the control listener said (`nil`: not asked, or no
+    /// answer). What is asked is read here, on the main queue.
+    private static func probeListeners(_ done: @escaping (_ socks: Bool?, _ control: Bool?) -> Void) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        let socks = socksPort
+        let socketURL = controlSocketURL
+        let portFile = conf?.controlPortFile
+        DispatchQueue.global(qos: .userInitiated).async {
+            let answers = Locked<[Bool?]>([nil, nil])
+            DispatchQueue.concurrentPerform(iterations: 2) { i in
+                let a: Bool?
+                if i == 0 {
+                    a = socks == 0 ? nil : loopbackAnswers(socks)
+                } else {
+                    a = controlListenerAnswers(socketURL: socketURL, port: portFile.flatMap { readControlPort($0)?.1 })
+                }
+                answers.exchange { var v = $0; v[i] = a; return v }
+            }
+            let got = answers.value
+            DispatchQueue.main.async { done(got[0], got[1]) }
+        }
     }
 
     /// A private connection set up on the daemon that is already running — Tor
@@ -829,6 +883,7 @@ enum TorService {
     /// `done` runs once Tor has answered, or has had four seconds to.
     static func backgrounded(_ done: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
+        resumeGen += 1                            // a return still asking its listeners (`resumed`) is called off
         guard thread != nil, !parked else { done(); return }
         /* Parked first, with or without a control link: put away while the link was being made again (RESTART TOR, a
          * recovery, a return whose link iOS took), the early return on no controller left `parked` false and the deadline
@@ -864,7 +919,7 @@ enum TorService {
                 if ok { offOnLink = ctrl }
                 openLinks = []
                 #if canImport(IPtProxy)
-                if transport != .direct { Bridges.stopAll() }
+                Bridges.stopAll()                 // whatever the transport now: one left from before a switch to direct too (REL-CONN-19)
                 #endif
                 print(ok ? "[foxy] tor: off the network while Foxy is in the background"
                          : "[foxy] tor: could not switch its network off (\(message))")
@@ -915,7 +970,7 @@ enum TorService {
         }
         guard let dir = conf?.dataDirectory else { return }
         #if canImport(IPtProxy)
-        if transport != .direct { Bridges.stopAll() }
+        Bridges.stopAll()                         // a transport left running from before, whatever this one is (REL-CONN-19)
         #endif
         guard let settings = transportSettings(transport, dir: dir) else {
             // this transport will not start now: on with the network, and the next one
@@ -944,7 +999,7 @@ enum TorService {
             openLinks = []
             stallReset()
             setUpProgress(30)
-            getInfo(ctrl, ["status/enough-dir-info"]) { values in dirInfoChanged(values.first != "0") }
+            askDirInfo(ctrl)
             readSocksPort()
             guard let then else {
                 // the clock again, from here: the steps so far reached no relay
@@ -1035,6 +1090,10 @@ enum TorService {
         changed()
     }
 
+    /// How many times the SOCKS listener is asked for before Foxy says Tor reports none: about twenty seconds at
+    /// `TorReturn.pollDelay`'s pace (six quick ones, then a second each).
+    static let socksReads = 26
+
     /// Where Tor's SOCKS listener is, from Tor itself.
     ///
     /// Asked until Tor answers, one read per listener at a time. A read that
@@ -1052,8 +1111,12 @@ enum TorService {
             guard gen == socksGen else { return }
             let port = values.first.flatMap(loopbackPort) ?? 0
             guard port != 0 else {
-                if attempt < 20 {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { readSocksPort(attempt: attempt + 1, asked: gen) }
+                /* Asked again after 25, 50, 100 ms and so on up to a second (`TorReturn.pollDelay`), where it was a whole
+                 * second each time: Tor opens the listener within moments of its network coming on, and that second was
+                 * waited on every set-up (PERF-APP-07). About twenty seconds of asking in all, as before. */
+                if attempt < socksReads {
+                    let wait = TorReturn.pollDelay(attempt: attempt + 1, cap: 1)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + wait) { readSocksPort(attempt: attempt + 1, asked: gen) }
                 } else {
                     socksReadingGen = -1
                     print("[foxy] tor: reports no SOCKS listener")
@@ -1087,6 +1150,21 @@ enum TorService {
         }
     }
 
+    /// Whether Tor has the directory info to build circuits, asked on `ctrl`: "1" or "0" is the answer, and anything
+    /// else (a timeout's nothing) is asked again a second later, `TorReturn.dirInfoAsks` times at most, while `ctrl` is
+    /// still the link. A timeout used to read as enough, and Tor was called ready on a circuit with no directory info for
+    /// the next destination's (REL-CONN-53).
+    private static func askDirInfo(_ ctrl: TorController, tries: Int = 0) {
+        getInfo(ctrl, ["status/enough-dir-info"]) { values in
+            guard controller === ctrl else { return }
+            if let enough = TorReturn.dirInfoAnswer(values) {
+                dirInfoChanged(enough)
+            } else if tries + 1 < TorReturn.dirInfoAsks {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { askDirInfo(ctrl, tries: tries + 1) }
+            }
+        }
+    }
+
     /// Tor gained or lost the directory info it needs to build circuits.
     private static func dirInfoChanged(_ enough: Bool) {
         guard enough != dirInfo else { return }
@@ -1106,6 +1184,12 @@ enum TorService {
 
     private static func launch() {
         let dir = dataDirectory()
+        /* A journal grown past what Tor ever folds away (TorReturn.healMicrodescJournal): Tor read all of it before its control
+         * loop started, more than twelve seconds at 44 MB, on every launch. Thrown away; the guards in `state` are kept
+         * (REL-CONN-07). */
+        if let size = TorReturn.healMicrodescJournal(in: dir) {
+            print("[foxy] tor: the relay descriptor journal had grown to \(size / 1_048_576) MB; thrown away before Tor starts (its guards are kept)")
+        }
         /* The relay directory Foxy ships with, on a first run only. Tor cannot
          * build a circuit before it holds the relays' microdescriptors, and
          * downloading all of them was 37 of the 45 seconds a first launch took
@@ -1289,17 +1373,24 @@ enum TorService {
         DispatchQueue.global(qos: .utility).async {
             var cookie: Data?
             var address: (String, UInt16)?
-            /* Looked for at once, then every half second. A link connected
-             * again (a return whose link iOS took away, a restart) finds both
-             * already there, and used to sleep half a second before looking. */
-            for attempt in 0..<61 {
-                if attempt > 0 { Thread.sleep(forTimeInterval: 0.5) }
+            /* Looked for at once, then after 25, 50, 100 ms and so on up to a quarter of a second
+             * (`TorReturn.pollDelay`), for 30 seconds. A link connected again (a return whose link iOS took away, a restart)
+             * finds both already there; a launch finds them within milliseconds of Tor writing them, where it used to sleep
+             * half a second between looks (PERF-APP-07). The cookie only whole: a file read while Tor was still writing it was
+             * taken, and authentication refused (REL-CONN-05). */
+            let until = Date().addingTimeInterval(30)
+            var attempt = 0
+            while true {
+                let wait = TorReturn.pollDelay(attempt: attempt, cap: 0.25)
+                if wait > 0 { Thread.sleep(forTimeInterval: wait) }
+                attempt += 1
                 if cookie == nil {
-                    cookie = c.cookie
-                        ?? (try? Data(contentsOf: dir.appendingPathComponent("control_auth_cookie")))
+                    let read = c.cookie ?? (try? Data(contentsOf: dir.appendingPathComponent("control_auth_cookie")))
+                    if TorReturn.cookieComplete(read) { cookie = read }
                 }
                 if address == nil, socketURL == nil { address = readControlPort(portFile) }
                 if cookie != nil && (address != nil || socketURL != nil) { break }
+                if Date() >= until { break }
             }
             guard let cookie, address != nil || socketURL != nil else {
                 DispatchQueue.main.async {
@@ -1346,11 +1437,19 @@ enum TorService {
             #endif
             print("[foxy] tor: control link to \(target) \(connected ? "connected" : "NOT connected: the listener refused it") (Tor thread \(threadState(torThread)))")
             if !connected {
-                // the listener is gone: have Tor open another (recoverControlListener)
-                DispatchQueue.main.async { if gen == authGen { recoverControlListener() } }
-                #if DEBUG
-                if simulated { return }                // no authentication on a link treated as refused
-                #endif
+                /* The listener is gone: have Tor open another (recoverControlListener), and nothing more on this link, in every
+                 * build. A release build went on to authenticate on the dead link and gave it four seconds, which ran out inside
+                 * the recovery's ten: the timeout connected yet another link to the dead port, or a refusal said CANNOT CONNECT
+                 * while the recovery was still opening the socket that would have worked. A recovery that does not start leaves
+                 * nothing authenticating, so the next connectControl is not refused for good (REL-CONN-05). */
+                DispatchQueue.main.async {
+                    guard gen == authGen else { return }
+                    if !recoverControlListener() {
+                        authenticating = false
+                        authTries = 0
+                    }
+                }
+                return
             }
             ctrl.authenticate(with: cookie) { ok, _ in
                 DispatchQueue.main.async {
@@ -1365,15 +1464,26 @@ enum TorService {
                     authenticating = false
                     authTries = 0
                     guard ok else {
+                        /* Tried again on a cookie read afresh, after a moment: Tor writes a new one when it reloads (the
+                         * listener's recovery), and a link that raced it was refused once and said CANNOT CONNECT (REL-CONN-05). */
+                        closeLink(ctrl)
+                        if TorReturn.retriesRefusedAuth(refusedSoFar: authRefusals), !parked {
+                            authRefusals += 1
+                            print("[foxy] tor: control authentication refused; reading the cookie again (\(authRefusals) of \(TorReturn.authRefusalRetries))")
+                            DispatchQueue.main.asyncAfter(deadline: .now() + TorReturn.authRefusalWait) { connectControl() }
+                            return
+                        }
+                        authRefusals = 0
                         print("[foxy] tor: control authentication refused")
                         fail()
                         return
                     }
+                    authRefusals = 0
                     controller = ctrl
                     noteLife()
                     step("control link connected")
                     observe(ctrl)
-                    getInfo(ctrl, ["status/enough-dir-info"]) { values in dirInfoChanged(values.first != "0") }
+                    askDirInfo(ctrl)
                     /* Where Tor has got to, asked rather than waited for. It
                      * bootstraps from the moment its thread starts and reports
                      * each step once, so a control link that came up late heard
@@ -1428,6 +1538,14 @@ enum TorService {
         authGen += 1                                           // a reply after this is not used
         authenticating = false
         closeLink(ctrl)                                        // the link only; Tor keeps running
+        /* Put away: no more links now, and none of the tries used up. iOS suspends Foxy in seconds and every link made then
+         * dies with it; eight of them burnt in the background ended in CANNOT CONNECT on the return. The return's set-up asks
+         * for a link afresh (`setUp`, no controller) (REL-CONN-05). */
+        guard !parked else {
+            authTries = 0
+            print("[foxy] tor: control authentication did not answer while Foxy is put away; a new link on the return")
+            return
+        }
         authTries += 1
         guard authTries < authenticationTries else {
             authTries = 0
@@ -1728,7 +1846,7 @@ enum TorService {
             return
         }
         #if canImport(IPtProxy)
-        if transport != .direct { Bridges.stopAll() }   // restarted with the new upstream
+        Bridges.stopAll()                         // restarted with the new upstream; one left from before goes too (REL-CONN-19)
         #endif
         guard let settings = transportSettings(transport, dir: dir) else {
             deadlineExpired()
@@ -1782,19 +1900,69 @@ enum TorService {
     static let directTriesMax = 2
     private static var directTries = 0
 
-    /// The path monitor's word, from Route. Nothing here acts on it directly —
-    /// it only decides what the ladder is allowed to conclude.
-    static func networkWent(_ have: Bool) {
-        if !have { blackout = true }
-        if have {
-            DispatchQueue.main.async { networkCameBack() }
-        } else {
+    /// The path monitor's word, from Route, on its own queue: whether there is a network, and whether this change
+    /// is a move from one network to another (`TorReturn.isHandoff`: Wi-Fi to cellular, another Wi-Fi, a VPN on or off).
+    ///
+    /// Everything it touches is the main queue's, so it goes there first: `blackout` was written here on the path
+    /// monitor's queue while the main queue read and wrote it, a data race (FOXY-LOW-25, REL-CONN-08).
+    static func networkWent(_ have: Bool, handoff: Bool = false) {
+        DispatchQueue.main.async { networkChanged(have, handoff: handoff) }
+    }
+
+    /// Whether a request that moves money is out now (the bridge's `moneyInFlight`); set by the bridge. A move
+    /// between networks waits for it (`networkMoved`). Main queue.
+    static var moneyOut: () -> Bool = { false }
+
+    private static func networkChanged(_ have: Bool, handoff: Bool) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard have else {
+            blackout = true
             /* After a moment, as the page waits before it says NO CONNECTION:
              * iOS reports a brief gap while it hands a phone from wifi to
              * cellular, and a working circuit is not torn down for one. */
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if !Route.hasNetwork { networkWentAway() }
             }
+            return
+        }
+        networkCameBack()
+        if handoff { networkMoved() }
+    }
+
+    /// Moves with every move between networks: a later one replaces one still settling.
+    private static var handoffGen = 0
+
+    /* The phone moved from one network to another with Tor up (REL-CONN-08).
+     *
+     * Before, a move was a network that was still there, and nothing happened: Tor's connections to its guards had been
+     * made from an address the phone no longer has, they stayed half open for 30 to 120 seconds, and Tor kept saying its
+     * circuit was up while every request in that time waited on nothing. Now, once the move has settled
+     * (`TorReturn.handoffSettle`), the jobs' kept connections are let go (none is cut) and Tor's network is switched off
+     * and on (`nudge`), which closes every connection it has and makes new ones from the new network. Not SIGNAL NEWNYM:
+     * new circuits would be built over the same half-open guard connections. Never with money out
+     * (`TorReturn.onHandoff`): it waits for that, a second at a time. */
+    private static func networkMoved() {
+        handoffGen += 1
+        let hg = handoffGen
+        let began = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + TorReturn.handoffSettle) { handoffSettled(hg, began: began, first: true) }
+    }
+
+    private static func handoffSettled(_ hg: Int, began: Date, first: Bool) {
+        guard hg == handoffGen else { return }
+        if first { Route.letJobsGo() }            // the next request opens a new stream; none out is cut
+        let waited = Date().timeIntervalSince(began)
+        switch TorReturn.onHandoff(ready: ready, parked: parked, hasLink: controller != nil, moneyOut: moneyOut(), waited: waited) {
+        case .nothing:
+            if waited >= TorReturn.handoffMoneyWait {
+                print("[foxy] tor: the phone moved to another network; money was out for \(Int(waited))s, so Tor's connections are left as they are")
+            }
+        case .wait:
+            if first { print("[foxy] tor: the phone moved to another network; waiting for the money out before Tor's connections start again") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handoffSettled(hg, began: began, first: false) }
+        case .restart:
+            print("[foxy] tor: the phone moved to another network (\(Route.network)); starting Tor's connections again on it")
+            nudge()
         }
     }
 
@@ -1830,6 +1998,12 @@ enum TorService {
         socksPort = 0
         socksGen += 1                             // the listener closes with the network
         changed()
+        /* And the transport with it: a Snowflake or obfs4 left running dialled its broker, its STUN servers and its bridge
+         * through the whole blackout, on nothing. The set-up on the way back starts it fresh (REL-CONN-19). */
+        #if canImport(IPtProxy)
+        Bridges.stopAll()
+        #endif
+        openLinks = []
         setConf(ctrl, ["DisableNetwork=1"], timeout: 4) { ok, message in
             print(ok ? "[foxy] tor: off the network while the phone has none"
                      : "[foxy] tor: could not switch its network off (\(message))")
@@ -2010,6 +2184,12 @@ enum TorService {
 
     private static func switchTransport(to next: TorTransport) {
         tried.insert(next)
+        /* The transport before goes first, whatever it was: started again by the ladder (obfs4, Snowflake, direct), the one
+         * left behind kept its goroutines and its STUN and bridge connections for the rest of the run, and once on direct
+         * nothing stopped it (REL-CONN-19). */
+        #if canImport(IPtProxy)
+        Bridges.stopAll()
+        #endif
         guard let ctrl = controller, let dir = conf?.dataDirectory,
               let settings = transportSettings(next, dir: dir) else {
             deadlineExpired()                     // could not start it: the one after
@@ -2022,14 +2202,26 @@ enum TorService {
         noteLife()
         armDeadline()
         changed()
+        /* A switch is a set-up of its own: a set-up's step still on its way (its SETCONF answered late) must not apply the
+         * transport before this one over it, and Tor.framework hands a reply to the latest command first, so two in
+         * flight could take each other's (REL-CONN-19). The network is switched on if the set-up this cuts short had not
+         * got that far yet. */
+        setUpGen += 1
+        let gen = setUpGen
+        let networkWasOn = stallOn
         // One SETCONF, so Tor goes through a single configuration change. The
         // version before reset three keys one at a time and then set new ones,
         // and each change made Tor close and reopen its SOCKS listener —
         // refusing whatever was connecting at that moment. For direct,
         // UseBridges=0 is enough: Bridge lines are ignored without it.
         apply(settings, on: ctrl) {
+            guard gen == setUpGen, !parked else { return }
+            guard networkWasOn else {
+                networkOn(gen, ctrl)              // the port read and a circuit asked for there
+                return
+            }
             readSocksPort()
-            askForCircuit(setUpGen)               // a circuit on the new transport, at launch or in a set-up
+            askForCircuit(gen)                    // a circuit on the new transport, at launch or in a set-up
         }
     }
 
@@ -2065,8 +2257,9 @@ enum TorService {
     private static let rebuild: TorReturn.Rebuild = {
         let r = TorReturn.Rebuild { done in
             guard ready, !parked, let ctrl = controller else { return false }
-            control(ctrl, "SIGNAL", ["NEWNYM"], timeout: 4, claims: { c, _ in
-                c.count == 1 && (c[0] == 250 || c[0] >= 500)
+            // only its own "250 OK", like SETCONF's: another command's 250 is not taken for it (REL-CONN-19)
+            control(ctrl, "SIGNAL", ["NEWNYM"], timeout: 4, claims: { c, l in
+                c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
             }, done: { c, _ in
                 // the jobs' kept connections ride circuits Tor has just retired: let go, never cut (Route.letJobsGo)
                 if c.first == 250 { Route.letJobsGo() }
@@ -2100,7 +2293,8 @@ enum TorService {
     }
 
     /// The page has asked `count` times in a row on another circuit, each left
-    /// unanswered, since Foxy came back (`torRebuild`). Answers what was done,
+    /// unanswered (`torRebuild`), from launch on, not only after a return
+    /// (REL-CONN-23). Answers what was done,
     /// in `TorReturn.Rebuild.Answer`'s words; "rebuilding" when Tor was asked;
     /// and once it has been, in `TorReturn.Restart.Answer`'s, "restarting"
     /// when Tor's network was switched off and on. `moneyOut`: a swap or a
@@ -2114,7 +2308,8 @@ enum TorService {
             print("[foxy] tor: \(count) askings in a row on fresh circuits went unanswered since the return; asking Tor for new circuits (NEWNYM)")
         case .tooFew:
             break
-        case .doneThisReturn:
+        case .coolingDown:
+            // Tor was asked for new circuits within the minute: the second stage decides (REL-CONN-23)
             let second = restartRule.silent(lastNudge: nudgedAt, moneyOut: moneyOut)
             switch second {
             case .sent, .tooFew, .doneThisReturn, .notAfterRebuild:
