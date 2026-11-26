@@ -481,8 +481,10 @@ enum Route {
     static func startSocket(_ url: URL, circuit: String) -> (task: URLSessionWebSocketTask, session: URLSession)? {
         guard url.scheme == "wss", let host = url.host, hostProblem(url) == nil, !host.isEmpty else { return nil }
 #if canImport(Tor)
-        guard TorService.isRunning else { return nil }
-        let session = TorService.socksSession(circuit: circuit)
+        /* Nor while Foxy is being put away, as every request (`start`): a socket dialled then was cut with the network a
+         * moment later, against the guard it was reaching (REL-CONN-01). */
+        guard TorService.isRunning, !shut() else { return nil }
+        let session = TorService.webSocketSession(circuit: circuit)
         let task = session.webSocketTask(with: url)
         task.resume()
         return (task, session)

@@ -604,7 +604,7 @@ final class NostrInbox {
         if sendAsk == nil {
             sendAsk = { [weak self] at, text in
                 guard let self, !self.closed, let open = self.relaySockets[at] else { return }
-                open.sendText(text) { _ in }
+                open.sendText(text) { [weak self] e in if e != nil { self?.sendFailed(open, relay: at) } }
             }
         }
 
@@ -749,7 +749,8 @@ final class NostrInbox {
                     report(false)
                     return
                 }
-                for text in texts.dropFirst() { socket.sendText(text) { _ in } }
+                // a REQ after the first that would not go is a relay gone mid-burst: let go as one (REL-CONN-01)
+                for text in texts.dropFirst() { socket.sendText(text) { [weak self] e in if e != nil { self?.sendFailed(socket, relay: place) } } }
                 if self.oneRelay, self.answer != nil, self.relaySockets[place] === socket {
                     self.armDeadline(place)
                     self.armOverall(place)
@@ -779,6 +780,16 @@ final class NostrInbox {
 
     /// How many relays this inbox still has a socket to. A test reads it.
     var relaysListening: Int { sockets.count }
+
+    /// A line to a relay that would not go (the socket closed under it): that relay is let go, as a socket that ended is
+    /// (`listen`). It was swallowed, and the REQs after the first could go missing with the relay counted as asked.
+    private func sendFailed(_ socket: NostrRelaySocket, relay: Int) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.closed, self.relaySockets[relay] === socket else { return }
+            print("[foxy] \(self.label): a line to a relay would not go; that relay is let go")
+            if self.oneRelay { self.relayLost(relay) } else { self.drop(socket, relay: relay) }
+        }
+    }
 
     /// Let go of one relay's socket for the rest of this listen.
     private func drop(_ socket: NostrRelaySocket, relay: Int) {
@@ -1262,11 +1273,25 @@ protocol NostrRelaySocket: AnyObject {
     func end()
 }
 
-/// The real one: a websocket over Tor and the session made for it alone.
+/// The real one: a websocket over Tor and the session made for it alone, kept alive by a ping (`RelayKeepalive`).
 final class URLSessionRelaySocket: NostrRelaySocket {
     let task: URLSessionWebSocketTask
     let session: URLSession
-    init(task: URLSessionWebSocketTask, session: URLSession) { self.task = task; self.session = session }
+    private var keepalive: RelayKeepalive?
+    init(task: URLSessionWebSocketTask, session: URLSession,
+         pingEvery: ClosedRange<TimeInterval> = RelayKeepalive.every, pongWithin: TimeInterval = RelayKeepalive.pongWithin) {
+        self.task = task
+        self.session = session
+        let keep = RelayKeepalive(every: pingEvery, pongWithin: pongWithin, ping: { [weak task] answered in
+            guard let task else { answered(URLError(.cancelled)); return }
+            task.sendPing(pongReceiveHandler: answered)
+        }, lost: { [weak task] in
+            // the read waiting on it fails, and the inbox lets the relay go as for any dead socket
+            task?.cancel(with: .goingAway, reason: nil)
+        })
+        keepalive = keep
+        keep.start()
+    }
     func sendText(_ text: String, _ done: @escaping (Error?) -> Void) { task.send(.string(text), completionHandler: done) }
     func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) {
         task.receive { result in
@@ -1279,7 +1304,81 @@ final class URLSessionRelaySocket: NostrRelaySocket {
         }
     }
     func end() {
+        keepalive?.stop()
         task.cancel(with: .goingAway, reason: nil)
         session.invalidateAndCancel()
+    }
+}
+
+/// A relay socket's keepalive: a ping every 22 to 28 s (at random, so two sockets' pings do not line up), and the socket
+/// let go when its pong has not come in 15 s or the ping fails (neon audit REL-CONN-01). A relay socket sent nothing
+/// once its REQs had gone, so a socket on a circuit that died stayed "open" with nothing coming. The pongs are traffic
+/// too, so an idle limit (`socketIdle`) is not reached while the relay answers.
+final class RelayKeepalive {
+    static let every: ClosedRange<TimeInterval> = 22...28
+    static let pongWithin: TimeInterval = 15
+    /// A relay socket's session's idle limit (TorService.webSocketSession): no frame for this long, pongs included, and the
+    /// socket is cut. Longer than a ping and its pong's wait together.
+    static let socketIdle: TimeInterval = 45
+
+    private let every: ClosedRange<TimeInterval>
+    private let pongWithin: TimeInterval
+    private let ping: (@escaping (Error?) -> Void) -> Void
+    private let lost: () -> Void
+    private let queue = DispatchQueue(label: "foxy.relay.keepalive")
+    private var next: DispatchWorkItem?
+    private var stopped = false
+    /// How many pings went (a test reads it).
+    private(set) var pings = 0
+
+    init(every: ClosedRange<TimeInterval>, pongWithin: TimeInterval,
+         ping: @escaping (@escaping (Error?) -> Void) -> Void, lost: @escaping () -> Void) {
+        self.every = every
+        self.pongWithin = pongWithin
+        self.ping = ping
+        self.lost = lost
+    }
+
+    func start() { queue.async { self.schedule() } }
+
+    func stop() {
+        queue.async {
+            self.stopped = true
+            self.next?.cancel()
+            self.next = nil
+        }
+    }
+
+    private func schedule() {
+        guard !stopped else { return }
+        let work = DispatchWorkItem { [weak self] in self?.beat() }
+        next = work
+        queue.asyncAfter(deadline: .now() + Double.random(in: every), execute: work)
+    }
+
+    private func beat() {
+        guard !stopped else { return }
+        pings += 1
+        var answered = false
+        let late = DispatchWorkItem { [weak self] in
+            guard let self, !self.stopped, !answered else { return }
+            self.fail()
+        }
+        queue.asyncAfter(deadline: .now() + pongWithin, execute: late)
+        ping { [weak self] error in
+            self?.queue.async {
+                guard let self, !self.stopped, !answered else { return }
+                answered = true
+                late.cancel()
+                if error != nil { self.fail() } else { self.schedule() }
+            }
+        }
+    }
+
+    private func fail() {
+        stopped = true
+        next?.cancel()
+        next = nil
+        lost()
     }
 }

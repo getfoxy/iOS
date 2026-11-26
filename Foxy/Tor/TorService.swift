@@ -2390,7 +2390,21 @@ enum TorService {
     /// circuits (IsolateSOCKSAuth, on by default), so each job at a mint leaves
     /// from its own exit. Without one, requests to the same host share a
     /// circuit for up to ten minutes, as the price sources' do.
+    /// The same for a relay's websocket (Route.startSocket): an idle limit (`RelayKeepalive.socketIdle`) the socket's
+    /// pings keep it inside, and no limit on its life but the system's own. It was the mint session's 60 s for both, and
+    /// `timeoutIntervalForResource` is the whole life of a task: every relay socket was cut at a minute, an open receive
+    /// screen's and the Ecash ID's listen with them (neon audit REL-CONN-01). Never 0, which is no limit on some builds and
+    /// none at once on others: the system's seven days.
+    static func webSocketSession(circuit: String) -> URLSession {
+        socksSession(circuit: circuit, idle: RelayKeepalive.socketIdle, life: nil)
+    }
+
     static func socksSession(circuit: String? = nil) -> URLSession {
+        socksSession(circuit: circuit, idle: 60, life: 60)
+    }
+
+    /// `idle`: no data for this long and a task fails; `life`: no task lives longer (nil: the system's own, seven days).
+    private static func socksSession(circuit: String?, idle: TimeInterval, life: TimeInterval?) -> URLSession {
         // Port 9 when Tor's is not known: nothing listens there, so a request
         // made anyway is refused rather than sent somewhere else.
         let port = socksPort == 0 ? 9 : socksPort
@@ -2413,8 +2427,8 @@ enum TorService {
         proxy.allowFailover = false
         if let circuit { proxy.applyCredential(username: circuit, password: circuit) }
         cfg.proxyConfigurations = [proxy]
-        cfg.timeoutIntervalForRequest = 60
-        cfg.timeoutIntervalForResource = 60
+        cfg.timeoutIntervalForRequest = idle
+        if let life { cfg.timeoutIntervalForResource = life }
         cfg.urlCache = nil
         cfg.httpCookieStorage = nil
         cfg.httpShouldSetCookies = false
