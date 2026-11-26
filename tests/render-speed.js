@@ -63,6 +63,10 @@ function codes() {
   W.qr(inv);
   ok(made === 1, 'the page hidden (put away, locked) lets every kept code go: a token\'s code is the token');
   ok(W.qr('') === '', 'nothing to draw is still nothing');
+  // a wipe lets every kept code go too (10-connection.js wipeDevice, after the phone erased the seed)
+  const src = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '10-connection.js'), 'utf8');
+  const wipe = src.slice(src.indexOf('wipeDevice: function'), src.indexOf('wipeDevice: function') + 3000);
+  ok(/wiped !== true[\s\S]*qrMemo\.clear\(\)/.test(wipe), 'a wipe lets every kept code go, once the phone has erased the seed');
 }
 
 /* ---- the app's renders (as render-snapshots.js mounts it) ---- */
@@ -143,6 +147,9 @@ async function renders() {
   walks = 0;
   L.renderVals(); L.renderVals();
   ok(walks === 2, 'a new render walks the books afresh: nothing is kept from one render to the next', walks + ' walks');
+  walks = 0;
+  L.histAudit(); L.histAudit();
+  ok(walks === 2 && !L._renderPass, 'outside a render (a handler, a timer) the books are walked afresh each time', walks + ' walks');
 
   const a = L.qrLoadingSrc();
   ok(typeof a === 'string' && a.length > 1000 && L.qrLoadingSrc() === a, 'the loading code is made once and is the same code');

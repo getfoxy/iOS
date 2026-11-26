@@ -17871,7 +17871,8 @@ class Component extends DCLogic {
   /** @typedef {ReturnType<Component["renderContext"]>} RenderContext */
 
   renderVals() {
-    /* One render: what it works out once is kept for the rest of it and for nothing after (`histAudit`, PERF-APP-08). */
+    /* One render: what it works out once is kept for the rest of it and for nothing after (`histAudit`, PERF-APP-08):
+     * let go when the render ends, so a call from outside one (a handler, a timer) walks the books afresh. */
     this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
@@ -18359,6 +18360,7 @@ class Component extends DCLogic {
       chars: String(onchainCode || creq || this.state.invoice || '').length,
       dense: dense, animating: !!(creq && dense && frame),
     });
+    this._renderPass = null;
     return v;
   }
 
