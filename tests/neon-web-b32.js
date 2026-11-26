@@ -14,6 +14,8 @@
  *        (`componentWillUnmount`)
  *   C36  REL-CONN-36: an address that failed to open is asked for again a few seconds on with no render (`inboxRetryLater`), and
  *        a request made without it is made again naming it once it opens (`inboxOpened`)
+ *   P01  PERF-CARD-01: the next sheet of a card flow waits only as long as the last sheet needs: none on Android, none once an iPhone's
+ *        sheet is known gone, else what is left of 1.3 s from the card's release; and only for the same flow, unlocked
  *   C24  REL-CONN-24: a melt answered 408, 425 or 429 is no proof the mint read it: an UNPAID quote then keeps the ecash held;
  *        and the quote is asked about on a circuit of its own, not the one that just failed
  */
@@ -43,7 +45,7 @@ function method(sig) {
 const SIGS = ['fcTap(o, fn) {', 'fcResumeNow(sats, pin, offline, share, send, usd, terms) {', 'fcReceiveNow(sats, paid, o) {', 'fcWriteAgain(o) {',
   'fcPinsForget() {', 'putAway(on) {', 'tillHoldsPaid(ev) {', 'tillQrUp() {', 'tillOwnWay(ev, row) {', 'tillRole() {', 'cidArrivingSaid(v) {',
   'tillLaterCard(kind, over) {', 'listenWallet() {', 'closeReceive(paidBy) {', 'componentWillUnmount() {', 'syncInbox() {',
-  'inboxRetryLater() {', 'inboxOpened(url) {'];
+  'inboxRetryLater() {', 'inboxOpened(url) {', 'fcSheetWaitMs() {'];
 const missing = SIGS.filter((s) => !method(s));
 ok(missing.length === 0, 'every method this suite lifts is in the app', missing.join(', '));
 
@@ -57,7 +59,8 @@ function app(extra, win) {
     const name = s.slice(0, s.indexOf('('));
     lifted[name] = new Function('window', 'document', 'FoxyStore', 'return ({' + src + '}).' + name + ';')(win, win.document, undefined);
   });
-  const target = Object.assign({ state: {} }, lifted, extra || {});
+  // (the app's own fields a lifted method reads: 26f-flashcard.js FC_SHEET_SETTLE_MS)
+  const target = Object.assign({ state: {}, FC_SHEET_SETTLE_MS: 1300 }, lifted, extra || {});
   target.setState = target.setState || function (p) { const v = typeof p === 'function' ? p(this.state) : p; this.state = Object.assign({}, this.state, v); };
   const self = new Proxy(target, {
     get(t, k) {
@@ -72,7 +75,7 @@ function app(extra, win) {
 function win(W) {
   const doc = { getElementById: () => null, querySelectorAll: () => [], body: { children: [] } };
   return { FoxyWallet: W || {}, document: doc, crypto: { getRandomValues: (b) => { for (let i = 0; i < b.length; i++) b[i] = (i * 37) & 255; return b; } },
-           removeEventListener() {}, addEventListener() {} };
+           navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }, removeEventListener() {}, addEventListener() {} };
 }
 
 (async () => {
@@ -130,6 +133,55 @@ function win(W) {
     a._fcFlowGen = 4;
     a.putAway(true);
     ok(a._fcFlowGen === 5 && a._forgot === 1, 'H14: Foxy put away moves the card flow’s mark on and lets the PINs go', JSON.stringify({ gen: a._fcFlowGen, forgot: a._forgot }));
+  }
+
+  console.log('P01  the wait before a card flow’s next sheet');
+  {
+    const ios = win({});
+    const a = app({ FC_SHEET_SETTLE_MS: 1300 }, ios);
+    const now = Date.now();
+    a._fcTapO = null;
+    const none = a.fcSheetWaitMs();
+    a._fcTapO = { t: { goneAt: now - 2000 } };
+    const long = a.fcSheetWaitMs();
+    a._fcTapO = { t: { goneAt: now - 500 } };
+    const part = a.fcSheetWaitMs();
+    a._fcTapO = { t: { goneAt: now - 200, sheetGoneAt: now - 100 } };
+    const gone = a.fcSheetWaitMs();
+    ok(none === 1300 && long === 0 && part > 700 && part <= 800 && gone === 0,
+      'P01: an iPhone waits what is left of 1.3 s after the card was let go, and nothing once its sheet is gone', JSON.stringify({ none, long, part, gone }));
+    const droid = win({});
+    droid.navigator = { userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 wv' };
+    const b = app({ FC_SHEET_SETTLE_MS: 1300 }, droid);
+    b._fcTapO = { t: { goneAt: Date.now() } };
+    const said = win({});
+    said.FoxyPlatform = 'android';
+    const c = app({ FC_SHEET_SETTLE_MS: 1300 }, said);
+    ok(b.fcSheetWaitMs() === 0 && c.fcSheetWaitMs() === 0, 'P01: Android waits nothing (its WebView, or the native side saying so)');
+  }
+  {
+    // the change tap on Android: asked at once; a newer card flow in the pause: not asked
+    const droid = win({});
+    droid.FoxyPlatform = 'android';
+    const writes = [];
+    const a = app({ FC_SHEET_SETTLE_MS: 1300, fcWriteRun: (...x) => writes.push(x), fcReceiveLook: () => ({}), fcOwedAfterPaying: () => true, fcW: () => ({}) }, droid);
+    a._fcFlowGen = 1;
+    a.fcReceiveNow(30, 100, {});
+    await wait(30);
+    const atOnce = writes.length;
+    a.fcReceiveNow(30, 100, {});
+    a._fcFlowGen = 2;
+    await wait(30);
+    ok(atOnce === 1 && writes.length === 1, 'P01: the change tap comes at once on Android, and not at all once another card flow began', JSON.stringify({ atOnce, after: writes.length }));
+  }
+  {
+    // a payment's sheet again on an iPhone whose sheet has gone: at once, not 2.5 s on
+    const runs = [];
+    const a = app({ FC_SHEET_SETTLE_MS: 1300, fcPayRun: (...x) => runs.push(x), fcPayLook: () => ({ amount: '$1' }) }, win({}));
+    a._fcTapO = { t: { goneAt: Date.now() - 300, sheetGoneAt: Date.now() - 10 } };
+    a.fcResumeNow(100, '1234', false, null, null, null, null);
+    await wait(40);
+    ok(runs.length === 1, 'P01: a payment’s next sheet comes at once once the last has gone', 'runs ' + runs.length);
   }
 
   console.log('H15  the keeper’s till');

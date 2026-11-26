@@ -2486,7 +2486,13 @@
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause lets this go with its PIN, and NOT PAID YET's TAP CARD asks for it again: `fcPinsForget`)
     this._fcResumeLost = () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
-    this._fcResumeT = setTimeout(() => { this._fcResumeT = null; this._fcResumeLost = null; this.fcPayRun(sats, pin, offline, true, share, send, usd, terms); }, 2500);
+    // (as long as the last sheet still needs, and no longer: `fcSheetWaitMs`; and only for this flow, unlocked)
+    const wait = this.fcSheetWaitMs(), gen = this._fcFlowGen;
+    this._fcResumeT = setTimeout(() => {
+      this._fcResumeT = null; this._fcResumeLost = null;
+      if (gen !== this._fcFlowGen || this._pinLocked) { console.log('[foxy] card: the payment’s next sheet is not asked: the lock or another card flow came first'); pin = ''; return; }
+      this.fcPayRun(sats, pin, offline, true, share, send, usd, terms);
+    }, wait);
     // TAP AGAIN stays up through the pause, with nothing to press
     const look = this.fcPayLook(sats, usd, terms);
     this._fcTapO = { amount: look.amount, paying: !send, lost: true };
@@ -3317,6 +3323,8 @@
     const putBack = !!(o && o.putBack);
     const unit = (o && o.unit === 'usd') ? 'usd' : undefined;
     clearTimeout(this._fcReceiveT);
+    // (as long as the last sheet still needs, and no longer: `fcSheetWaitMs`, read before TAP TO CONFIRM's look starts a new tap's)
+    const wait = this.fcSheetWaitMs(), gen = this._fcFlowGen;
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
     // (the lock or a put-away in the pause: no sheet, and what waits stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
@@ -3324,6 +3332,8 @@
     this._fcReceiveT = setTimeout(() => {
       this._fcReceiveT = null;
       this._fcReceiveLost = null;
+      // (the lock or another card flow first: no sheet, and what waits stays owed to the card)
+      if (gen !== this._fcFlowGen || this._pinLocked) { console.log('[foxy] card: the change tap is not asked: the lock or another card flow came first'); return; }
       const W = this.fcW();
       // written meanwhile (or never owed here): nothing to ask for, and nothing to hold a confirmation for
       if (!W || !this.fcOwedAfterPaying()) {
@@ -3333,7 +3343,28 @@
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
                                           sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {}));
-    }, 2500);
+    }, wait);
+  }
+
+  /* How long the next sheet of a card flow waits after the last (neon audit PERF-CARD-01). It was 2.5 s, always: iOS refuses a reading
+   * session begun on the heels of the last, while that one's sheet is still going away (about 1.2 s, Foxy/Flashcard/SheetClock.swift), and
+   * the phone's own link asks again by itself when it says busy (CardLink.swift). So: none on Android, which has no such sheet; none on an
+   * iPhone once the last sheet is known gone (`fcSheetGone`, the app given the screen back) after the card was let go; otherwise what is
+   * left of FC_SHEET_SETTLE_MS from the card's release (or from now, where none is known). The change tap is asked after the mint's
+   * swap, which most often outlasts the sheet: that wait was all dead air. */
+  FC_SHEET_SETTLE_MS = 1300;
+  fcSheetWaitMs() {
+    let android = false;
+    try {
+      const said = String(/** @type {any} */ (window).FoxyPlatform || '').toLowerCase();
+      android = said ? said === 'android' : /Android/.test(String((window.navigator && window.navigator.userAgent) || ''));
+    } catch (e) { android = false; }
+    if (android) return 0;
+    const t = (this._fcTapO && this._fcTapO.t) || null;
+    const let_go = t && t.goneAt ? Number(t.goneAt) : 0;
+    if (t && t.sheetGoneAt && Number(t.sheetGoneAt) >= let_go) return 0;
+    const since = let_go ? Math.max(0, Date.now() - let_go) : 0;
+    return Math.max(0, this.FC_SHEET_SETTLE_MS - since);
   }
 
   /* What TAP TO CONFIRM is drawn with for a tap that only takes change: the

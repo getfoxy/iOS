@@ -451,6 +451,7 @@ check "flashcard set-up holds" 1 node tests/flashcard-setup-holds.js
 check "flashcard take back, the mint's word" 1 node tests/flashcard-takeback-word.js
 check "name card keyboard" 1 node tests/name-keyboard.js
 check "flashcard whole C (LOAD_PROOF 04 form, D212)" 1 node tests/flashcard-whole-c.js
+check "neon audit: the card speed wins on the host (PERF-CARD-10, 12, 14)" 1 node tests/neon-card-speed.js
 check "flashcard owner after a write (no second read)" 1 node tests/flashcard-owner-after.js
 check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)

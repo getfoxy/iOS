@@ -15602,20 +15602,26 @@
    * than CARD_WAIT_MOST seconds (software 1.13 and on), to say what can be taken. It
    * takes nothing off for change, so it is the same whatever the card counts that
    * for (`costed`) and a part of that size is waited for no longer than that. */
-  function cardWaitUnitsMost(over, more, floor) {
+  /** @param {any=} card */
+  function cardWaitUnitsMost(over, more, floor, card) {
     var first = Number(over) > 0 ? Math.round(Number(over)) : CARD_WAIT_OVER;
     var step = Number(more) > 0 ? Math.round(Number(more)) : CARD_WAIT_MORE;
     // (2.3: the floor, then `over` for the first limit's worth past it and `more` for each after)
     if (Number(floor) > 0) {
       var u = 1;
-      while (u < CARD_WAIT_UNITS && cardWaitSeconds(Math.round(Number(floor)) + first + step * (u - 1)) <= CARD_WAIT_MOST) u += 1;
+      while (u < CARD_WAIT_UNITS && cardWaitSeconds(Math.round(Number(floor)) + first + step * (u - 1), card) <= CARD_WAIT_MOST) u += 1;
       return u;
     }
     var units = 2;
-    while (units < CARD_WAIT_UNITS && cardWaitSeconds(first + step * (units - 1)) <= CARD_WAIT_MOST) units += 1;
+    while (units < CARD_WAIT_UNITS && cardWaitSeconds(first + step * (units - 1), card) <= CARD_WAIT_MOST) units += 1;
     return units;
   }
-  function cardWaitSeconds(signs) { return Math.ceil((Number(signs) || 0) * (CARD_SIGN_SECONDS + 0.06)); }
+  /* The seconds a wait of `signs` askings holds the card for, at the card's own pace where it is known: a 3.1 card's CARD_SIGN_SECONDS_31,
+   * every other's (and a wait asked with no card) CARD_SIGN_SECONDS. The 40 s cap (CARD_WAIT_MOST) and the card's own counts stay as they are. */
+  /** @param {any=} card */
+  function cardWaitSeconds(signs, card) { return Math.ceil((Number(signs) || 0) * (cardSignSeconds(card) + 0.06)); }
+  /** @param {any=} card */
+  function cardSignSeconds(card) { return cardIs31(card) ? CARD_SIGN_SECONDS_31 : CARD_SIGN_SECONDS; }
 
   /* Whether a payment has been signed in this time in the field (`link.one.paid`,
    * which a sheet of the phone has and nothing else does, and which a card that
@@ -17086,6 +17092,15 @@
   }
   function cardOwnerCSeal(t, card, mark) {
     var lapOf = function (name) { try { if (typeof mark === 'function') mark(name); } catch (e) {} };
+    /* The PIN key this selection already heard and checked against the card's key (`cardSealKey`), with the owner's c made from it
+     * (`cardOwnerCAhead`): not asked of the card a second time (GET_NONCE P1 = 1, a command and a Schnorr check, PERF-CARD-12). The card
+     * makes its PIN key only at its set-up and at a reset, never in a tap; SET_OWNER P1 = 1 carries no nonce. Used once. */
+    var aheadNow = t.ownerCAhead, keyNow = t.pinKey;
+    if (aheadNow && keyNow && aheadNow.card === String(card.key) && keyNow.card === String(card.key) && aheadNow.pub === keyNow.pub) {
+      t.ownerCAhead = null;
+      lapOf('its PIN key, heard in this tap');
+      return aheadNow.made.then(function (j) { return cardOwnerCSend(t, j, lapOf); });
+    }
     return t.want(cardCommand(CARD_INS.nonce, 1, '', 113), 'its PIN key').then(function (d) {
       if (!cardHexOk(d, 113)) throw cardError('refused', 'The card did not give its PIN key.', { sw: '' });
       lapOf('its PIN key');
@@ -17094,14 +17109,16 @@
       t.ownerCAhead = null;
       if (ahead && ahead.card === String(card.key) && ahead.pub === pinKey && ahead.sig === pinSig) return ahead.made;
       return nativeJson('cardOwnerC', { key: card.key, pinKey: pinKey, pinSig: pinSig }, CARD_OWNER_C_MS);
-    }).then(function (j) {
-      lapOf('c made on the phone');
-      var envelope = String((j && j.envelope) || '').toLowerCase(), check = String((j && j.check) || '').toLowerCase();
-      if (!cardHexOk(envelope, 113) || !cardHexOk(check, 16)) throw new Error('the phone gave no envelope for the card');
-      return t.ask(cardCommand(CARD_INS.setOwner, 1, envelope)).then(function (r) {
-        if (r.sw !== '9000') throw cardRefused(r.sw, 'its owner\u2019s c');
-        return check;
-      });
+    }).then(function (j) { return cardOwnerCSend(t, j, lapOf); });
+  }
+  // native's envelope to the card as SET_OWNER P1 = 1; resolves the check (32 hex) the claim ends with
+  function cardOwnerCSend(t, j, lapOf) {
+    lapOf('c made on the phone');
+    var envelope = String((j && j.envelope) || '').toLowerCase(), check = String((j && j.check) || '').toLowerCase();
+    if (!cardHexOk(envelope, 113) || !cardHexOk(check, 16)) throw new Error('the phone gave no envelope for the card');
+    return t.ask(cardCommand(CARD_INS.setOwner, 1, envelope)).then(function (r) {
+      if (r.sw !== '9000') throw cardRefused(r.sw, 'its owner\u2019s c');
+      return check;
     });
   }
   // a card's answer to a block header it will not take: too little work for it (6A93), or a difficulty no block carries (6A80)
@@ -17904,6 +17921,14 @@
     return Number(v) || 0;
   }
   function cardIs30(card) { return cardMajor(card) === 3; }
+  /* Software 3.1 and on, by a card read here (`card.info`) or a GET_INFO as parsed (`info`): the cards whose timings were measured again for
+   * the host's estimates (neon audit PERF-CARD-14: 0.462 s an asking on a J3R180, 0.569 on a J3R452; pieces written in 139 to 157 ms). */
+  function cardInfoIs31(info) {
+    var v = String((info && info.version) || '').split('.');
+    var major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    return major > 3 || (major === 3 && minor >= 1);
+  }
+  function cardIs31(card) { return cardInfoIs31(card && card.info); }
   var CARD_OLD_WORDS = 'This card runs older software that Foxy doesn\u2019t work with anymore. Nothing on it was touched.';
 
   function cardLook(link, opts) {
@@ -19584,6 +19609,8 @@
    * CARD_PIECE_KEPT of them, by the card's key): the slowest of them with a tenth more, never under CARD_PIECE_LEAST nor over
    * CARD_PIECE_MOST. The slowest, since a drawer that fills writes slower (the study's 231 to 257 ms): the five seconds hold on a full one. */
   var CARD_PIECE_TIMES = 'foxy.flashcard.piecetimes', CARD_PIECE_TIMED = 4, CARD_PIECE_KEPT = 5, CARD_PIECE_LEAST = 170, CARD_PIECE_MOST = 320;
+  // (a 3.1 card's floor: its pieces were written in 139 to 157 ms on a phone, so 170 held a five-second tap to fewer than it takes, PERF-CARD-14)
+  var CARD_PIECE_LEAST_31 = 115;
   function cardPieceNote(key, ms) {
     var each = Math.round(Number(ms) || 0);
     if (!key || !(each > 0)) return;
@@ -19594,12 +19621,13 @@
       save(CARD_PIECE_TIMES, all);
     } catch (e) {}
   }
-  function cardPieceMeasured(key) {
+  /** @param {number=} least */
+  function cardPieceMeasured(key, least) {
     try {
       var all = load(CARD_PIECE_TIMES, {});
       var list = (all && Array.isArray(all[key])) ? all[key].map(Number).filter(function (n) { return n > 0; }) : [];
       if (!list.length) return 0;
-      return Math.min(CARD_PIECE_MOST, Math.max(CARD_PIECE_LEAST, Math.ceil(Math.max.apply(null, list) * 1.1)));
+      return Math.min(CARD_PIECE_MOST, Math.max(Number(least) > 0 ? Number(least) : CARD_PIECE_LEAST, Math.ceil(Math.max.apply(null, list) * 1.1)));
     } catch (e) { return 0; }
   }
   // (2.3: and the card's keys for the load's date, GROUP_KEYS, asked before the write, `cardWriteKeys`: about 0.16 s on a card)
@@ -19616,7 +19644,7 @@
   function cardProvedMs(card) {
     var t = /** @type {any} */ (FoxyWallet)._tapCosts;
     if (t && Number(t.provedPiece) > 0) return Number(t.provedPiece);
-    var mine = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key) : 0;
+    var mine = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key, cardIs31(card) ? CARD_PIECE_LEAST_31 : CARD_PIECE_LEAST) : 0;
     return mine > 0 ? mine : CARD_PROVED_PIECE_MS;
   }
   /* The held taps (software 1.21 and on), by the card's own count of askings answered 6A98 "keep holding", at about 0.75 s an asking measured: the
@@ -19624,6 +19652,10 @@
    * (about 15 s). A slower card holds longer for the same counts, so these are said as "about". `CARD_RESET_ASKINGS` is the most the phone asks a
    * reset for (an earlier file of the card wanted sixty). */
   var CARD_HOLD_ASKING_MS = 650;
+  // (a 3.1 card's asking, measured at 462 to 569 ms: PERF-CARD-14)
+  var CARD_HOLD_ASKING_MS_31 = 500;
+  /** @param {any=} info */
+  function cardHoldAskingMs(info) { return cardInfoIs31(info) ? CARD_HOLD_ASKING_MS_31 : CARD_HOLD_ASKING_MS; }
   var CARD_HOLD_ASKINGS = { claim: 4, history: 7, reset: 24 };
   /* Software 3.1 (D229, the keeper's "a person must not hold a card longer than the protection needs"): a card with no owner's history held
    * for 3 askings (about 1.5 s), its reset by the PIN 4 more (7 in all, about 3.5 s); the claim as it was (`info.holds`). */
@@ -20862,18 +20894,23 @@
     }).then(function () {
       if (!writ.length) return null;
       return cardChangeProve(t, card, writ).then(function (proved) {
+        /* Proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again. Every piece this
+         * proof proved comes off in one write of the row, before any of them is counted landed (it was a write for each, PERF-CARD-12). */
+        var off = {};
+        proved.forEach(function (x) { if (x.ok === true) off[String(x.b.B_).toLowerCase()] = true; });
+        if (Object.keys(off).length) {
+          try {
+            mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) {
+              if (!r || r.id !== row.id || !Array.isArray(r.blind)) return r;
+              var keep = r.blind.filter(function (y) { return !off[String(y.B_).toLowerCase()]; });
+              return keep.length === r.blind.length ? r : Object.assign({}, r, { blind: keep }, cardFig(cardRowUnit(r), keep.reduce(function (m, y) { return m + satsOf(y.amount); }, 0)));
+            }).filter(function (r) { return !(r && r.id === row.id && Array.isArray(r.blind) && !r.blind.length); }));
+          } catch (eP) {}
+        }
         proved.forEach(function (x) {
           if (x.ok === true) {
             var piece = x.piece || { keyset: cardShortId(x.b.id), amount: satsOf(x.b.amount), nonce: String(x.b.written), date: Number(x.b.writtenDate) || 0, C: String(x.b.writtenC || '') };
             pieces.push(piece);
-            // proved: off the row at once, so a row left owed for another of its outputs does not ask for this one again
-            try {
-              mustSave(CARD_OWED, cardStore(CARD_OWED).map(function (r) {
-                if (!r || r.id !== row.id || !Array.isArray(r.blind)) return r;
-                var keep = r.blind.filter(function (y) { return String(y.B_).toLowerCase() !== String(x.b.B_).toLowerCase(); });
-                return keep.length === r.blind.length ? r : Object.assign({}, r, { blind: keep }, cardFig(cardRowUnit(r), keep.reduce(function (m, y) { return m + satsOf(y.amount); }, 0)));
-              }).filter(function (r) { return !(r && r.id === row.id && Array.isArray(r.blind) && !r.blind.length); }));
-            } catch (eP) {}
             try { landed(piece); } catch (e) {}
             return;
           }
@@ -21158,7 +21195,27 @@
    * data; that card is then sent the 33-byte form for as long as this page runs (`cardWholeCOff`, by its key), the next taps too. */
   var CARD_LOAD_WHOLE_C = 8;
   var cardWholeCOff = /** @type {Object<string, boolean>} */ ({});
-  function cardWholeC(card) { return cardIs30(card) && !cardWholeCOff[String((card && card.key) || '')]; }
+  function cardWholeC(card) {
+    var key = String((card && card.key) || '');
+    return cardIs30(card) && !cardWholeCOff[key] && cardFormPick[key] !== 'compressed';
+  }
+  /* Which form is faster on this card, measured (neon audit PERF-CARD-10): a chip whose curve test of x is fast (D214 `fieldP`) loads the
+   * 33-byte form faster than the 04 form, and the 04 form also costs this page a square root a piece and 32 bytes on the air. On a write of
+   * CARD_FORM_PROBE pieces or more with the mint's proof, to a card not yet timed here, the first goes in the 33-byte form and the second in
+   * the 04 form, each by itself and timed from the command made to its answer; the faster is used for the rest and for this card from then
+   * on, for as long as this page runs. The 04 form must beat the other by CARD_FORM_EDGE_MS to be kept (a tie is the smaller command).
+   * (`FoxyWallet._cardFormPickFor(compressedMs, wholeMs)`, where a suite sets it, decides in place of the clock.) */
+  var CARD_FORM_PROBE = 4, CARD_FORM_EDGE_MS = 0;
+  var cardFormPick = /** @type {Object<string, string>} */ ({});
+  function cardFormPicked(card, compressedMs, wholeMs) {
+    var key = String((card && card.key) || '');
+    if (!key) return;
+    var by = /** @type {any} */ (FoxyWallet)._cardFormPickFor;
+    var pick = typeof by === 'function' ? by(compressedMs, wholeMs) : (wholeMs + CARD_FORM_EDGE_MS < compressedMs ? 'whole' : 'compressed');
+    cardFormPick[key] = pick === 'whole' ? 'whole' : 'compressed';
+    console.log('[foxy] card: a piece in the 33-byte form took ' + compressedMs + ' ms and in the 04 form ' + wholeMs + ' ms; this card is sent the '
+      + (cardFormPick[key] === 'whole' ? '04 form' : '33-byte form') + ' from here on');
+  }
   function cardWholeCRefused(card) {
     cardWholeCOff[String((card && card.key) || '')] = true;
     console.log('[foxy] card: this card takes only the 33-byte form of a piece (6B00 to the 04 form): sent that from here on');
@@ -21173,9 +21230,11 @@
     } catch (e) { return null; }
   }
   /* One piece with the mint's proof as LOAD_PROOF P1 = 1 sends it: { apdu, whole }, in the 04 form where the card takes it. */
-  function cardProvedApdu(card, piece, unit) {
+  /** @param {string=} force  'whole' or 'compressed' for the probe of the two (`cardFormPicked`) */
+  function cardProvedApdu(card, piece, unit, force) {
     var proof = piece.proof.e + piece.proof.s + piece.proof.r;
-    var wide = cardWholeC(card) ? cardPieceWhole(piece) : null;
+    var wholeOk = cardIs30(card) && !cardWholeCOff[String((card && card.key) || '')];
+    var wide = (force === 'compressed' ? false : force === 'whole' ? wholeOk : cardWholeC(card)) ? cardPieceWhole(piece) : null;
     if (wide) return { apdu: cardLoadApdu(card, 1, wide + proof, 2, unit, true), whole: true };
     return { apdu: cardLoadApdu(card, 1, cardPieceBytes(piece) + proof, 2, unit, false), whole: false };
   }
@@ -21897,10 +21956,11 @@
               }, Promise.resolve());
             });
           };
-          var sendProved = function (piece) {
+          /** @param {string=} force */
+          var sendProved = function (piece, force) {
             tell({ step: 'writing', i: written + 1, n: Math.max(toWrite, written + 1) });
             if (!loadBegan) loadBegan = Date.now();
-            var form = cardProvedApdu(card, piece, ru);
+            var form = cardProvedApdu(card, piece, ru, force);
             return cardLoadSend(t, card, 1, '', 2, 'a piece', ru, form.apdu).then(function (d) {
               if (form.whole) wholeSent += 1;
               // the place, and 01 where the proof was kept or 00 where the card has no room for proofs: the piece is on it either way
@@ -21974,7 +22034,21 @@
             while (some.length < size && from + some.length < todo.length && !proved(todo[from + some.length])) some.push(todo[from + some.length]);
             return send(some).then(function () { return next(from + some.length); });
           };
-          var each = next(0);
+          /* A card not timed yet, on a write long enough to be worth it: its first two pieces, one in each form, timed (`cardFormPicked`) */
+          var probe = function () {
+            var key = String((card && card.key) || '');
+            if (!cardWholeC(card) || cardFormPick[key] || todo.length < CARD_FORM_PROBE || !proved(todo[0]) || !proved(todo[1])) return null;
+            var at = Date.now(), small = 0;
+            return sendProved(todo[0], 'compressed').then(function () {
+              small = Date.now() - at;
+              at = Date.now();
+              return sendProved(todo[1], 'whole');
+            }).then(function () {
+              if (!cardWholeCOff[key]) cardFormPicked(card, small, Date.now() - at);
+              return next(2);
+            });
+          };
+          var each = probe() || next(0);
           return each.then(function () {
             // a piece the card refused as paid before: the row stays owed, and is struck off only on the mint's word that it is spent
             if (doubted.length) { left.push(row.id); return; }
@@ -23806,6 +23880,10 @@
    * is about CARD_READ_SECONDS, and a tap should stay under three seconds, so a
    * payment signs at most this many pieces. Two, on these timings. */
   var CARD_SIGN_SECONDS = 0.74;
+  /* A 3.1 card's asking, for the seconds a wait holds it (`cardWaitSeconds`): measured at 0.462 s on a J3R180 and 0.569 s on a J3R452, so
+   * 0.74 turned valid waits of 51 to 70 askings away as over 40 s (neon audit PERF-CARD-14). The budget of pieces a payment signs in
+   * (`cardSignBudget`) keeps 0.74: it decides which pieces pay, and that is not changed here. */
+  var CARD_SIGN_SECONDS_31 = 0.50;
   var CARD_READ_SECONDS = 1.2;
   function cardSignBudget() {
     return Math.max(1, Math.floor((3 - CARD_READ_SECONDS) / CARD_SIGN_SECONDS));
@@ -25315,6 +25393,8 @@
     group.forEach(function (p) { slotOf[p.secret] = p.slot; });
     // how long each part took, for one line of the log: times and counts and nothing else
     var began = Date.now(), last = began, took = [], waited = false;
+    // the card's signature for this payment once it has been checked (`holds`), so it is checked once
+    var heldSig = /** @type {string|null} */ (null);
     var mark = function (name) { var now = Date.now(); took.push(name + ' ' + (now - last)); last = now; };
     var wantN = Math.round(Number(note && note.want) || 0);
     var split = (note && note.own && !plain && !note.all && wantN > 0)
@@ -25440,8 +25520,8 @@
             if (good) { try { window.CashuTS.pointFromHex(r.data); } catch (eP) { good = false; } }
             if (!good) throw cardError('refused', 'The card did not make its change as it should.', { sw: '' });
             c.B_ = r.data;
-            // in the row before the card is asked for anything else
-            cardSwapAmend(plan);
+            /* (in the row once, after the last, still before the SIGN: the card signs nothing until then, so a tap cut short in here has
+             * nothing of the row's to recover; it was written once a piece and once more after, PERF-CARD-12) */
           });
         }, Promise.resolve());
       }).then(function () {
@@ -25498,7 +25578,7 @@
             waited = true;
             polls += 1;
             // (and in time: CARD_WAIT_MOST, or the wait this phone worked out for the payment where that is longer, with room)
-            var waitSecs = Math.max(CARD_WAIT_MOST, cardWaitSeconds(Number(card && card.waitSigns) || 0)) + 5;
+            var waitSecs = Math.max(CARD_WAIT_MOST, cardWaitSeconds(Number(card && card.waitSigns) || 0, card)) + 5;
             var pollsMost = Math.max(CARD_WAIT_POLLS, (Number(card && card.waitSigns) || 0) + 4);
             if (polls > pollsMost || (Date.now() - since) / 1000 > waitSecs) {
               if (!claims) { asked = false; cardSwapDrop(plan.id); }
@@ -25520,7 +25600,11 @@
         var holds = function (s) {
           var f = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
                                         witness: JSON.stringify({ signatures: [s] }) });
-          try { return cardHexOk(s, 64) && window.CashuTS.isP2PKSpendAuthorised(f, undefined, plan.message) === true; } catch (e) { return false; }
+          var yes = false;
+          try { yes = cardHexOk(s, 64) && window.CashuTS.isP2PKSpendAuthorised(f, undefined, plan.message) === true; } catch (e) { yes = false; }
+          // (the signature checked here is not checked again below: one Schnorr check a payment, PERF-CARD-12)
+          if (yes) heldSig = s;
+          return yes;
         };
         if (!holds(sig) && claims) {
           /* (claims: a signature that does not hold may still be the card's, damaged on the way; the card is asked for this payment's
@@ -25534,8 +25618,8 @@
       }).then(function (sig) {
         var first = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
                                           witness: JSON.stringify({ signatures: [sig] }) });
-        var good = false;
-        try { good = cardHexOk(sig, 64) && window.CashuTS.isP2PKSpendAuthorised(first, undefined, plan.message) === true; } catch (e) { good = false; }
+        var good = heldSig !== null && sig === heldSig;
+        if (!good) { try { good = cardHexOk(sig, 64) && window.CashuTS.isP2PKSpendAuthorised(first, undefined, plan.message) === true; } catch (e) { good = false; } }
         if (!good) {
           cardSwapDrop(plan.id);
           throw cardError('bad-signature', 'The card’s signature for this payment was not good. Nothing more was asked of it.');
@@ -28076,8 +28160,8 @@
         var leavesC = cardCeil(card, worth - madeBy);
         signs = cardWaitSigns((tap.limited && leavesC !== null) ? tap.limit : 0, leavesC === null ? 0 : leavesC, cut.length, second, true, card.info.waitOver, card.info.waitMore, card.info.waitFloor,
                               { second: card.info.waitSecond, half: card.info.waitHalf });
-        unitsMost = cardWaitUnitsMost(card.info.waitOver, card.info.waitMore, card.info.waitFloor);
-        secs = cardWaitSeconds(signs);
+        unitsMost = cardWaitUnitsMost(card.info.waitOver, card.info.waitMore, card.info.waitFloor, card);
+        secs = cardWaitSeconds(signs, card);
         // (the wait this phone worked out, for the signing's own time cap, `CARD_WAIT_POLLS`)
         card.waitSigns = signs;
         if (secs > CARD_WAIT_MOST) {
@@ -57922,7 +58006,7 @@
                // (2.3: a load in a tap that also teaches the card its mint's keys, `cardTeachKeys`)
                teachMs: CARD_TEACH_MS, loadTeaching: cardTapLoadTeaching(),
                // (the held taps: the askings the card wants and how long one takes)
-               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, (info && info.holds) || CARD_HOLD_ASKINGS),
+               holdAskMs: cardHoldAskingMs(info), holdAskings: Object.assign({}, (info && info.holds) || CARD_HOLD_ASKINGS),
                // (what the bar of a long tap is paced by, measured on a phone: 08a-flashcard.js CARD_BAR_*)
                bar: { pieceMs: CARD_BAR_PIECE_MS, teachMs: CARD_BAR_TEACH_MS, readMs: CARD_BAR_READ_MS, afterMs: CARD_BAR_AFTER_MS, setupMs: CARD_BAR_SETUP_MS } };
     },
@@ -60370,6 +60454,8 @@
     /* `over` (the sixth): the card's `info.waitOver`, the signatures for the first limit's worth over (7 to software 1.16, 10 from 1.17);
      * without it the answer is by the older rule. `more` and `floor` (the seventh and eighth): `info.waitMore` and `info.waitFloor`, the
      * card's every-payment floor (2.3). */
+    // (the seconds a wait of `signs` askings holds `card`, at its own pace: `cardWaitSeconds`, for the suites)
+    _cardWaitSeconds: function (signs, card) { return cardWaitSeconds(signs, card); },
     cardWait: function (limit, sats, made, second, costed, over, more, floor, shape) { return cardWaitSeconds(cardWaitSigns(limit, sats, made, second, costed, over, more, floor, shape)); },
     /* The receipts this phone has read from its own card: [{ n, time, sats, hash, out }], oldest first (08a-flashcard.js). */
     /* The hashes of what the card signed to let go of pieces the mint had spent (`cardLetGoNote`): its receipts with these hashes moved no money. */
@@ -63072,4 +63158,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3d8df8b31d165d3097f2bcf91ea1aba05509b29a2af430912e2b5ff95981c3a7';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '46a2cb77d43f325f4d48b2420cde06e953566d5eb548968d18a47a3cd3c318a2';

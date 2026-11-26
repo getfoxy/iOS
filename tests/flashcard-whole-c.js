@@ -103,17 +103,42 @@ async function loadedCard(c, sats, o, existing) {
 
   /* ---- the page ---------------------------------------------------------------------------------------------------------- */
   {
+    // the 04 form timed faster on this card (`cardFormPicked`): its first piece goes in the 33-byte form to time it, every other in the 04 form
+    H.W._cardFormPickFor = () => 'whole';
     const r = await loadedCard(H, 3000, { version: '3.0' });
     const L = loads(r.card);
     const proved = L.filter((a) => a.slice(4, 6) === '01');
-    ok(r.refused === null && proved.length > 0 && proved.every((a) => a.slice(6, 8) === '0b' && a.slice(8, 10) === hx(210)),
-       'a 3.0 card is sent every piece with the mint’s proof in the 04 form: P2 0B, 210 bytes (the unit, 113, the proof)', r.refused + ' ' + proved.map((a) => a.slice(4, 10)).join(','));
+    ok(r.refused === null && proved.length > 2 && proved[0].slice(6, 8) === '03' && proved.slice(1).every((a) => a.slice(6, 8) === '0b' && a.slice(8, 10) === hx(210)),
+       'a 3.0 card the 04 form is faster on is sent every piece with the mint’s proof in the 04 form after the first: P2 0B, 210 bytes (the unit, 113, the proof)', r.refused + ' ' + proved.map((a) => a.slice(4, 10)).join(','));
     const onCard = placed(r.card).map((d) => d.substr(88, 66)).sort();
     ok(JSON.stringify(onCard) === JSON.stringify(r.want), 'and the card holds exactly the pieces the mint signed, C compressed as ever', onCard.length + ' of ' + r.want.length);
     ok(r.card.state.dleq.filter((x) => x.length === 192).length === r.want.length, 'and keeps every piece’s proof');
     ok(/C whole \(04 form\)/.test(r.wrote) && !/refused the 04 form/.test(r.wrote), 'the write’s log line says the 04 form was used', r.wrote);
-    const ts = proved.map((a) => a.substr(12, 2 * 113));
+    const ts = proved.slice(1).map((a) => a.substr(12, 2 * 113));
     ok(ts.every((p) => p.substr(88, 2) === '04'), 'each 04 form’s C starts 04 and carries y');
+    // and its next write is not timed again: the 04 form from the first piece
+    const again = await loadedCard(H, 2000, null, r.card);
+    const P2 = loads(again.card).filter((a) => a.slice(4, 6) === '01');
+    ok(again.refused === null && P2.length > 0 && P2.every((a) => a.slice(6, 8) === '0b'), 'and its next write is sent the 04 form from its first piece (remembered by the card’s key)',
+       P2.map((a) => a.slice(4, 10)).join(','));
+  }
+  {
+    // PERF-CARD-10: a card the 33-byte form is faster on (a chip with D214's fast test of x): the first two pieces timed, one in each form, then the 33-byte form
+    let asked = null;
+    H.W._cardFormPickFor = (small, wide) => { asked = [small, wide]; return 'compressed'; };
+    const r = await loadedCard(H, 3000, { version: '3.0' });
+    const proved = loads(r.card).filter((a) => a.slice(4, 6) === '01');
+    ok(r.refused === null && asked && asked.every((n) => n >= 0) && proved.length > 3 && proved[0].slice(6, 8) === '03' && proved[1].slice(6, 8) === '0b'
+       && proved.slice(2).every((a) => (parseInt(a.slice(6, 8), 16) & 8) === 0),
+       'PERF-CARD-10: the first piece in the 33-byte form, the second in the 04 form, each timed; the rest in the faster, the 33-byte form', JSON.stringify(asked) + ' ' + proved.map((a) => a.slice(4, 8)).join(','));
+    const onCard = placed(r.card).map((d) => d.substr(88, 66)).sort();
+    ok(JSON.stringify(onCard) === JSON.stringify(r.want), 'PERF-CARD-10: and the card holds exactly the pieces the mint signed', onCard.length + ' of ' + r.want.length);
+    ok(r.lines.some((l) => /this card is sent the 33-byte form from here on/.test(l)), 'PERF-CARD-10: the log says which form was picked');
+    const again = await loadedCard(H, 2000, null, r.card);
+    const P2 = loads(again.card).filter((a) => a.slice(4, 6) === '01');
+    ok(again.refused === null && P2.length > 0 && P2.every((a) => (parseInt(a.slice(6, 8), 16) & 8) === 0), 'PERF-CARD-10: its next write is not timed again: the 33-byte form throughout',
+       P2.map((a) => a.slice(4, 8)).join(','));
+    H.W._cardFormPickFor = () => 'whole';
   }
   {
     const r = await loadedCard(H, 3000, { version: '2.3' });
