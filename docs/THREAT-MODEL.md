@@ -731,23 +731,28 @@ proxy, all outside Tor. Before, one Snowflake fallback on a bad network made
 Snowflake the first choice on every later launch, anywhere.
 
 **Closed after the IP review.** Each is guarded by smoke check 17b.
-- WebRTC is removed from every frame before the page's own script runs. Its
-  STUN traffic is UDP that neither the content rule list nor the page policy
+- WebRTC is removed from every frame the script reaches, before the page's
+  own script runs; not from every frame (see the known gap below). Its STUN
+  traffic is UDP that neither the content rule list nor the page policy
   sees, so script in the page could otherwise learn the phone's IP address.
   The script takes every built-in it calls before the page runs, so a page
-  that replaces them cannot turn it off, and it is carried into any frame read
-  through contentWindow or contentDocument. A camera or microphone request is
-  refused without a prompt.
-  **Known gap (FOXY-HIGH-26):** on iOS a frame's first window can still reach
-  WebRTC. WebKit runs no document-start script in the first window of a srcdoc
-  or src= frame, and script in the page can read that window at once as
-  `frames[n]` and take a working RTCPeerConnection from it, so a page that has
-  been tampered with could send UDP outside Tor and learn the phone's IP
-  address. WebKit's own switch would close it but is not public WebKit, so the
-  keeper left it out of build 3 (2026-11-26, App Store review risk). The
+  that replaces them cannot turn it off, and it is carried into any frame
+  read through contentWindow or contentDocument. A camera or microphone
+  request is refused without a prompt.
+  **Known gap (FOXY-HIGH-26):** on iOS a new frame keeps WebRTC for its whole
+  life, not only its first moments. WebKit runs no document-start script in a
+  frame's first window, and in Foxy a frame never leaves that window: the app
+  cancels the navigation of a srcdoc or src= frame (it allows only its own
+  page), and the page policy refuses blob: and data: frames. Script in the
+  page can read that window as `frames[n]`, or by the frame's name, whenever
+  it likes, and take a working RTCPeerConnection from it; there is no race to
+  win. So a page that has been tampered with could send UDP outside Tor and
+  learn the phone's IP address; neither the page policy nor the dead-end proxy
+  stops it. WebKit's own switch would close it but is not public WebKit, so
+  the keeper left it out of build 3 (2026-11-26, App Store review risk). The
   control is the pinned page hash: only the page Foxy ships runs, and it uses
-  no frames and no WebRTC. WebRTCBlockTests keeps the gap as a strict expected
-  failure.
+  no frames and no WebRTC. WebRTCBlockTests keeps the gap as strict expected
+  failures, with frame navigations cancelled as the app cancels them.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so

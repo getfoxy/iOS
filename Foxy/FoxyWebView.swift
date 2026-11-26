@@ -125,8 +125,9 @@ final class WebHostController: UIViewController {
             config.websiteDataStore.proxyConfigurations = [deadEnd]
         }
 
-        // No WebRTC, in any frame, before any of the page's own script runs (blockWebRTC; one known gap is named
-        // there). Added before the web view is made, so its first page already has the script.
+        // No WebRTC in any frame the script reaches, before any of the page's own script runs (blockWebRTC; the known
+        // gap, a frame's first window, is named there). Added before the web view is made, so its first page already
+        // has the script.
         Self.blockWebRTC(config)
 
         // the page's user-scalable=no is obeyed (no zoom, below)
@@ -864,7 +865,8 @@ final class WebHostController: UIViewController {
             + "betaSeen: \(beta && betaSeen), bluetooth: '\(said)'}), writable: false, configurable: false, enumerable: true});"
     }
 
-    /// No WebRTC, in any frame, before any of the page's own script runs (keeper, 2026-11-26, FOXY-HIGH-26).
+    /// No WebRTC in any frame the script reaches, before any of the page's own script runs (keeper, 2026-11-26,
+    /// FOXY-HIGH-26).
     ///
     /// The content rule list and the page policy stop every request the page could make — except WebRTC. A peer
     /// connection's STUN traffic is UDP that neither of them sees, and it goes straight out, not through Tor, so any
@@ -875,11 +877,15 @@ final class WebHostController: UIViewController {
     /// the page runs, as Android's does (FOXY-HIGH-26 there), and is carried into a child frame read through
     /// contentWindow or contentDocument. A camera or microphone request is refused as well (WKUIDelegate below).
     ///
-    /// KNOWN GAP (FOXY-HIGH-26, keeper 2026-11-26: script only for build 3): WebKit runs no document-start script in
-    /// the first window of a srcdoc or src= frame, and a page can read that window at once as `frames[n]` and take a
-    /// working RTCPeerConnection from it (REVIEW-b32-ios-native R1). Only WebKit's own peerConnectionEnabled switch
-    /// closes that, and it is not public WebKit, so it is left out for App Store review. WebRTCBlockTests keeps the
-    /// gap visible as an expected failure; the pinned page hash stays the control.
+    /// KNOWN GAP (FOXY-HIGH-26, keeper 2026-11-26: script only for build 3): WebKit runs no document-start script in a
+    /// frame's first window, and in this app a frame never leaves that window. A srcdoc or src= frame's navigation is
+    /// cancelled (decidePolicyFor allows only the staged .html), and a blob: or data: frame is refused by the page
+    /// policy (frame-src 'none'). So the first window keeps a working RTCPeerConnection for the frame's whole life, not
+    /// only its first moments: a page can read it as `frames[n]`, or by the frame's name, whenever it likes, and take
+    /// the constructor from it. There is no race to win (REVIEW-b32-ios-native R1). Only WebKit's own
+    /// peerConnectionEnabled switch closes that, and it is not public WebKit, so it is left out for App Store review.
+    /// WebRTCBlockTests keeps the gap visible as strict expected failures, with frames cancelled as this app cancels
+    /// them; the pinned page hash stays the control.
     static func blockWebRTC(_ config: WKWebViewConfiguration) {
         config.userContentController.addUserScript(WKUserScript(
             source: noWebRTC,
@@ -1044,15 +1050,18 @@ final class WebHostController: UIViewController {
         // WebRTC: only whether it exists, in this frame and a fresh blank one —
         // never a real peer connection, which would contact a STUN server
         r.push(typeof RTCPeerConnection === 'undefined' ? 'webrtc removed' : 'webrtc AVAILABLE');
+        // read as frames[n]: contentWindow goes through the script's own wrapper, which strips the window, so it would
+        // say removed even if WebKit stopped running the script in a blank frame
         try {
           const f = document.createElement('iframe');
           document.body.appendChild(f);
-          const cw = f.contentWindow;
-          r.push(!cw ? 'blank frame has no window' :
-            (typeof cw.RTCPeerConnection === 'undefined' ? 'webrtc removed in a blank frame' : 'webrtc AVAILABLE in a blank frame'));
+          const bw = frames[frames.length - 1];
+          r.push(!bw ? 'blank frame has no window' :
+            (typeof bw.RTCPeerConnection === 'undefined' ? 'webrtc removed in a blank frame' : 'webrtc AVAILABLE in a blank frame'));
           f.remove();
         } catch (e) { r.push('blank frame refused (' + e.message + ')'); }
-        // a srcdoc frame's first window, read at once as frames[n], which no document-start script reaches (FOXY-HIGH-26)
+        // a srcdoc frame's first window, read as frames[n], which no document-start script reaches; the app cancels the
+        // frame's navigation, so it keeps that window for its whole life (FOXY-HIGH-26, the known gap)
         try {
           const g = document.createElement('iframe');
           g.srcdoc = '<p>x</p>';

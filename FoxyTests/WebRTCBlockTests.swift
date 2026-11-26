@@ -6,12 +6,22 @@ import WebKit
 /// (`WebHostController.blockWebRTC`: the script only, the keeper's choice for build 3, 2026-11-26). What the script
 /// guarantees is asserted: RTCPeerConnection and navigator.mediaDevices are undefined in the main frame, in a fresh
 /// about:blank frame, in any frame read through contentWindow, and against a page that has shadowed the built-ins the
-/// script calls. What it cannot reach is kept as a KNOWN GAP, an expected failure (strict, so it is noticed the day it
-/// closes): the first window of a srcdoc or src= frame read at once as `frames[n]`, from which a working constructor can
-/// be taken (REVIEW-b32-ios-native R1). A control web view without the script shows the probe sees WebRTC when it is there.
+/// script calls. What it cannot reach is kept as a KNOWN GAP, strict expected failures (so each is noticed the day it
+/// closes): the first window of a srcdoc or src= frame, read as `frames[n]`, which in the app keeps WebRTC for the
+/// frame's whole life because the app cancels the frame's navigation, and the working constructor taken from it
+/// (REVIEW-b32-ios-native R1). A control web view without the script shows the probe sees WebRTC and the camera when
+/// they are there.
 final class WebRTCBlockTests: XCTestCase {
     private final class Waiter: NSObject, WKNavigationDelegate {
         var finished: (() -> Void)?
+        /// As the app's own decidePolicyFor treats this page's frames: the main frame loads, and every child frame's
+        /// navigation is cancelled (the app allows only its staged .html, which none of the probe's frames is), so a
+        /// child frame stays on its first window. Off, every navigation is allowed.
+        var cancelsFrames = false
+        func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            decisionHandler(!cancelsFrames || navigationAction.targetFrame?.isMainFrame == true ? .allow : .cancel)
+        }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { finished?() }
     }
 
@@ -20,12 +30,14 @@ final class WebRTCBlockTests: XCTestCase {
     /// The app's page policy for frames, as the page carries it.
     private static let csp = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; frame-src 'none'\">"
 
-    private func page(_ setUp: (WKWebViewConfiguration) -> Void, head: String = "") -> WKWebView {
+    /// `appFrames`: child frame navigations are cancelled as the app cancels them (Waiter.cancelsFrames).
+    private func page(_ setUp: (WKWebViewConfiguration) -> Void, head: String = "", appFrames: Bool = false) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         setUp(config)
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 300, height: 300), configuration: config)
         let waiter = Waiter()
+        waiter.cancelsFrames = appFrames
         waiters.append(waiter)
         view.navigationDelegate = waiter
         let done = expectation(description: "loaded")
@@ -88,44 +100,65 @@ final class WebRTCBlockTests: XCTestCase {
         })
     }
 
-    /// Without the block, the same probe sees WebRTC in every frame — so the test below is not passing on an engine that
-    /// has none.
+    /// Without the block, the same probe sees WebRTC in every frame, and the camera in the main frame — so the tests
+    /// below are not passing on an engine that has neither.
     func testTheProbeSeesWebRTCWhenItIsThere() {
         let got = js(page { _ in }, everyFrame)
         XCTAssertEqual(got["main"] as? String, "function")
+        XCTAssertEqual(got["mainMedia"] as? String, "object", "navigator.mediaDevices without the block: \(got)")
         XCTAssertEqual(got["srcdoc"] as? String, "function")
         XCTAssertEqual(got["src"] as? String, "function")
         XCTAssertTrue((got["steal"] as? String ?? "").hasPrefix("made"), "\(got)")
     }
 
+    /// The entry of `later` for child frame `i` (0 blank, 1 srcdoc, 2 src=), read again 1.5 s after it was added.
+    private static func later(_ got: [String: Any], _ i: Int) -> String? {
+        let parts = (got["later"] as? String)?.split(separator: ",").map(String.init) ?? []
+        return i < parts.count ? parts[i] : nil
+    }
+
+    /// With frame navigations allowed, and cancelled as the app cancels them.
     func testWhatTheScriptCovers() {
-        for head in ["", Self.csp] {
-            let got = js(page({ WebHostController.blockWebRTC($0) }, head: head), everyFrame)
-            let say = head.isEmpty ? "no page policy" : "the app's frame-src 'none'"
-            for key in ["main", "mainWebkit", "mainChannel", "mainMedia", "blank", "blankWebkit", "blankMedia"] {
-                XCTAssertEqual(got[key] as? String, "undefined", "\(key) with \(say): \(got)")
+        for appFrames in [false, true] {
+            for head in ["", Self.csp] {
+                let got = js(page({ WebHostController.blockWebRTC($0) }, head: head, appFrames: appFrames), everyFrame)
+                let say = (head.isEmpty ? "no page policy" : "the app's frame-src 'none'")
+                    + (appFrames ? ", frames cancelled as the app cancels them" : ", frames allowed")
+                for key in ["main", "mainWebkit", "mainChannel", "mainMedia", "blank", "blankWebkit", "blankMedia"] {
+                    XCTAssertEqual(got[key] as? String, "undefined", "\(key) with \(say): \(got)")
+                }
+                XCTAssertEqual(got["viaContentWindow"] as? String, "undefined,undefined,undefined", "\(say): \(got)")
+                XCTAssertEqual(Self.later(got, 0), "undefined", "blank frame 1.5 s later, \(say): \(got)")
             }
-            XCTAssertEqual(got["viaContentWindow"] as? String, "undefined,undefined,undefined", "\(say): \(got)")
-            XCTAssertEqual((got["later"] as? String)?.split(separator: ",").first, "undefined", "blank frame later, \(say)")
         }
     }
 
     /// KNOWN GAP, FOXY-HIGH-26 (REVIEW-b32-ios-native R1), left open by the keeper for build 3 (script only, App Store
-    /// review risk of WebKit's peerConnectionEnabled switch): a srcdoc or src= frame's first window, read at once as
-    /// `frames[n]`, still has WebRTC, and a constructor taken from it works. Strict: when WebKit or the script closes
-    /// it, this test fails, and the gap comes out of THREAT-MODEL.md.
+    /// review risk of WebKit's peerConnectionEnabled switch). With child frame navigations cancelled as the app cancels
+    /// them, a srcdoc or src= frame never leaves its first window, and that window keeps WebRTC for the frame's whole
+    /// life: at once, and still 1.5 s later. A constructor taken from it works. Each is its own strict expected failure,
+    /// so WebKit closing any one of them fails this test, and the gap's words in THREAT-MODEL.md are looked at again.
     func testKnownGapAFramesFirstWindow() {
         for head in ["", Self.csp] {
-            let got = js(page({ WebHostController.blockWebRTC($0) }, head: head), everyFrame)
-            let say = head.isEmpty ? "no page policy" : "the app's frame-src 'none'"
-            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a srcdoc or src= frame's first window keeps WebRTC (\(say))", strict: true) {
-                XCTAssertEqual(got["srcdoc"] as? String, "undefined", "\(say): \(got)")
-                XCTAssertEqual(got["steal"] as? String, "none", "a constructor was taken from a child frame with \(say)")
+            let got = js(page({ WebHostController.blockWebRTC($0) }, head: head, appFrames: true), everyFrame)
+            let say = (head.isEmpty ? "no page policy" : "the app's frame-src 'none'") + ", frames cancelled as the app cancels them"
+            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a srcdoc frame's first window keeps WebRTC, at once and later (\(say))",
+                             strict: true) {
+                XCTAssertEqual(got["srcdoc"] as? String, "undefined", "srcdoc frame at once, \(say): \(got)")
+                XCTAssertEqual(Self.later(got, 1), "undefined", "srcdoc frame 1.5 s later, \(say): \(got)")
             }
-            for key in ["src", "srcWebkit", "srcMedia", "srcdocWebkit", "srcdocMedia"] {
+            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a src= frame's first window keeps WebRTC, at once and later (\(say))",
+                             strict: true) {
+                XCTAssertEqual(got["src"] as? String, "undefined", "src= frame at once, \(say): \(got)")
+                XCTAssertEqual(Self.later(got, 2), "undefined", "src= frame 1.5 s later, \(say): \(got)")
+            }
+            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a constructor taken from a frame's first window works (\(say))",
+                             strict: true) {
+                XCTAssertEqual(got["steal"] as? String, "none", "a constructor was taken from a child frame, \(say): \(got)")
+            }
+            for key in ["srcdocWebkit", "srcdocMedia", "srcWebkit", "srcMedia"] {
                 print("[FOXY-HIGH-26 gap] \(key) with \(say): \(got[key] ?? "nil")")
             }
-            print("[FOXY-HIGH-26 gap] steal with \(say): \(got["steal"] ?? "nil"); later \(got["later"] ?? "nil")")
         }
     }
 

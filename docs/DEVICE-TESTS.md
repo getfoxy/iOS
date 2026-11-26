@@ -648,10 +648,14 @@ control run: the line changes. Untick all three afterwards.
 #### 13k. No WebRTC in the page on a phone (FOXY-HIGH-26)
 
 The page's script removes WebRTC and the camera from every frame it reaches
-(`blockWebRTC`). It cannot reach a srcdoc frame's first window: that is a
-known gap the keeper accepted for build 3 (THREAT-MODEL.md). WebRTCBlockTests
-covers this in the simulator. This test checks the same on the phone's own
-WebKit.
+(`blockWebRTC`). It cannot reach a frame's first window, and in Foxy a frame
+never leaves it: a srcdoc frame, a `src=` frame and any frame whose navigation
+the app cancelled (or the page policy refused, as for `blob:` and `data:`)
+keep WebRTC for their whole life. That is a known gap the keeper accepted for
+build 3 (THREAT-MODEL.md). WebRTCBlockTests covers srcdoc and `src=` frames in
+the simulator, with navigations cancelled as the app cancels them. This test
+checks the blank frame and a srcdoc frame on the phone's own WebKit, both read
+as `frames[n]`.
 
 Launch arguments
 `-FoxyNetBlockTest YES`. Launch, wait for the home screen. Console: `[netblock]`.
@@ -659,9 +663,10 @@ Launch arguments
 **Pass:** the line says `webrtc removed`, `webrtc removed in a blank frame` and
 `camera removed`. **Expected, the known gap:** `webrtc AVAILABLE in a srcdoc
 frame`. If it says `removed in a srcdoc frame`, the gap has closed on this
-iOS: note the iOS version. Nothing a person sees changes: scanning a QR code
-still opens the native scanner, and the chime still plays. Untick the
-argument afterwards.
+iOS for srcdoc frames: note the iOS version, and check `src=` frames in
+WebRTCBlockTests before taking the gap out of THREAT-MODEL.md. Nothing a
+person sees changes: scanning a QR code still opens the native scanner, and
+the chime still plays. Untick the argument afterwards.
 
 #### 11. Release build is silent
 
