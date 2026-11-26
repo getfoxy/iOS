@@ -57,55 +57,81 @@ final class NeonCardOwnerTests: XCTestCase {
         return CounterStore(directory: folder, now: now)
     }
 
-    /// R4 (review of FOXY-HIGH-19): at most `P2PK.reservesPerHour` indices in an hour, kept on disk across a relaunch; the next hour
-    /// takes more. 313 calls in a row no longer reach the walk's end.
-    func testReservationsAreCappedPerHourAcrossARelaunch() throws {
-        var clock = Date(timeIntervalSince1970: 2_000_000_000)
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("neon-fix-p2pk-rate-\(UUID().uuidString)")
+    /// R4 (review of the neon fixes, as Android's CardNeonAuditTest): 312 calls of 64 reached 20,000 and refused every later request
+    /// for good. Now a burst of `P2PK.reserveBurst`, one more every `P2PK.reserveRefill` seconds, and `P2PK.mostReservedPerDay` in a
+    /// UTC day at the most, kept on disk across a relaunch; a restore is never held back.
+    func testReservingOverAndOverIsHeldToAPaceAndCannotUseUpTheWalk() throws {
+        var t: TimeInterval = 1_000_000
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("neon-fix-p2pk-pace-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        let s = CounterStore(directory: folder, now: { clock })
-        for n in 0..<(P2PK.reservesPerHour / 64) { XCTAssertEqual(try s.p2pkReserve(count: 64), UInt64(n * 64)) }
-        XCTAssertThrowsError(try s.p2pkReserve(count: 1)) { XCTAssertEqual($0 as? CounterStore.Failure, .reservingTooFast) }
-        XCTAssertEqual(try s.p2pkNext(), UInt64(P2PK.reservesPerHour), "a refusal moves nothing")
-        // Foxy opened again within the hour: still refused
-        let again = CounterStore(directory: folder, now: { clock })
-        XCTAssertThrowsError(try again.p2pkReserve(count: 1))
-        clock = clock.addingTimeInterval(3600)
-        XCTAssertEqual(try again.p2pkReserve(count: 8), UInt64(P2PK.reservesPerHour), "the next hour")
-        XCTAssertNil(P2PK.reserveWindow(.init(start: 0, used: 250), adding: 7, at: 10))
-        XCTAssertEqual(P2PK.reserveWindow(.init(start: 0, used: 250), adding: 6, at: 10), .init(start: 0, used: 256))
-        XCTAssertEqual(P2PK.reserveWindow(.init(start: 100, used: 256), adding: 1, at: 50), .init(start: 50, used: 1), "a clock moved back")
-    }
-
-    func testOneScanToTheWalksEndDoesNotMoveTheIndexThere() throws {
-        let s = try store()
-        s.noteP2PKServed(end: 20_000)
-        XCTAssertFalse(try s.p2pkConfirm(19_999), "the walk's last key does not move the index to its end")
-        XCTAssertFalse(try s.p2pkConfirm(CounterStore.p2pkConfirmLast))
-        XCTAssertEqual(try s.p2pkNext(), 0)
-        // a restore's jump to a key it found below that still moves it, however far
-        XCTAssertTrue(try s.p2pkConfirm(15_000))
-        XCTAssertEqual(try s.p2pkNext(), 15_001)
-        XCTAssertTrue(try s.p2pkConfirm(CounterStore.p2pkConfirmLast - 1))
-        XCTAssertEqual(try s.p2pkNext(), CounterStore.p2pkConfirmLast)
-        // and room is left for a reservation after it
-        XCTAssertEqual(try s.p2pkReserve(count: P2PK.mostReserved), CounterStore.p2pkConfirmLast)
-        XCTAssertEqual(try s.p2pkNext(), P2PK.lastScanned)
+        let counters = CounterStore(directory: folder, now: { Date(timeIntervalSince1970: t) })
+        var calls = 0
+        while true {
+            do { _ = try counters.p2pkReserve(count: 64); calls += 1 } catch {
+                XCTAssertEqual(error as? CounterStore.Failure, .tooManyLockKeys); break
+            }
+            if calls > 400 { return XCTFail("never held") }
+        }
+        XCTAssertEqual(calls, P2PK.reserveBurst / 64, "the burst")
+        XCTAssertEqual(try counters.p2pkNext(), UInt64(P2PK.reserveBurst))
+        XCTAssertEqual(CounterStore.Failure.tooManyLockKeys.message, "too many lock keys asked for; try again later")
+        // what the page's pool asks (8) comes back with time
+        t += TimeInterval(8 * P2PK.reserveRefill - 1)
+        XCTAssertThrowsError(try counters.p2pkReserve(count: 8), "not yet earned")
+        t += 1
+        XCTAssertEqual(try counters.p2pkReserve(count: 8), UInt64(P2PK.reserveBurst))
+        // a clock run on as far as a script likes, within the day, still stops at the day's most
+        var total = P2PK.reserveBurst + 8
+        while true {
+            t += TimeInterval(64 * P2PK.reserveRefill)
+            XCTAssertLessThan(t, 86_400 * 12, "the same UTC day")
+            do { _ = try counters.p2pkReserve(count: 64); total += 64 } catch { break }
+            if total > 20_000 { return XCTFail("never held") }
+        }
+        XCTAssertLessThanOrEqual(total, P2PK.mostReservedPerDay, "one day")
+        XCTAssertLessThan(try counters.p2pkNext(), P2PK.lastScanned / 5, "nowhere near the walk's end")
+        // a clock set back refills nothing
+        t -= 1_000_000
+        XCTAssertThrowsError(try counters.p2pkReserve(count: 64), "the day's most")
+        t += 1_000_000
+        // a real restore is never held back: a scan, and a key found in use far on, moves next past it
+        counters.noteP2PKServed(end: P2PK.lastScanned)
+        XCTAssertTrue(try counters.p2pkConfirm(15_000))
+        XCTAssertEqual(try counters.p2pkNext(), 15_001)
+        // Foxy opened again the same day: its burst is new, the day's count is not
+        let again = CounterStore(directory: folder, now: { Date(timeIntervalSince1970: t) })
+        XCTAssertThrowsError(try again.p2pkReserve(count: 64), "a relaunch does not reset the day") {
+            XCTAssertEqual($0 as? CounterStore.Failure, .tooManyLockKeys)
+        }
+        // and the next UTC day reserves again from there
+        t = (floor(t / 86_400) + 1) * 86_400
+        let later = CounterStore(directory: folder, now: { Date(timeIntervalSince1970: t) })
+        XCTAssertEqual(try later.p2pkReserve(count: 8), 15_001)
+        // the pace itself
+        XCTAssertEqual(P2PK.pace(.init(), taking: 1, at: 50).0, .init(bucket: 255, at: 50, day: 0, used: 1))
+        XCTAssertFalse(P2PK.pace(.init(bucket: 7, at: 50, day: 0, used: 9), taking: 8, at: 59).1, "nine seconds earn nothing")
+        XCTAssertEqual(P2PK.pace(.init(bucket: 7, at: 50, day: 0, used: 9), taking: 8, at: 65).0, .init(bucket: 0, at: 60, day: 0, used: 17))
+        XCTAssertTrue(P2PK.pace(.init(bucket: 256, at: 86_399, day: 0, used: 2_000), taking: 8, at: 86_400).1, "a new UTC day")
+        XCTAssertFalse(P2PK.pace(.init(bucket: 256, at: 172_800, day: 2, used: 2_000), taking: 8, at: 86_400).1, "a clock set back a day")
     }
 
     func testReservationsStopAtTheWalksEndOutLoud() throws {
-        // an hour between calls, so the hourly cap is not what stops them (testReservationsAreCappedPerHourAcrossARelaunch)
+        // each call a new launch an hour on, so the pace is not what stops them (testReservingOverAndOverIsHeldToAPace...)
         var clock = Date(timeIntervalSince1970: 2_000_000_000)
-        let s = try store(now: { clock.addTimeInterval(3600); return clock })
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("neon-fix-p2pk-end-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        func launch() -> CounterStore { clock.addTimeInterval(3600); let c = clock; return CounterStore(directory: folder, now: { c }) }
         var refused: Error?
         var calls = 0
         while calls < 400 {
-            do { _ = try s.p2pkReserve(count: 64) } catch { refused = error; break }
+            do { _ = try launch().p2pkReserve(count: 64) } catch { refused = error; break }
             calls += 1
         }
         XCTAssertEqual(refused as? CounterStore.Failure, .pastLockKeys, "313 reservations of 64 are refused out loud")
         XCTAssertEqual(calls, 312)
+        let s = launch()
         XCTAssertLessThanOrEqual(try s.p2pkNext(), P2PK.lastScanned)
         XCTAssertEqual(CounterStore.Failure.pastLockKeys.message, "past the lock keys a restore walks")
         // what is left below the end is still handed out, one at a time

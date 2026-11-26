@@ -79,8 +79,8 @@ final class CounterStore {
         case alreadyImported
         /// A lock-key reservation past what a restore walks (P2PK.lastScanned): a key there would be one the words never find again.
         case pastLockKeys
-        /// More lock keys reserved in the last hour than a person's requests use (`P2PK.reservesPerHour`).
-        case reservingTooFast
+        /// More lock keys asked for than the pace gives (`P2PK.pace`): a burst of 256, one every 10 s, 2,000 a launch.
+        case tooManyLockKeys
 
         var message: String {
             switch self {
@@ -92,7 +92,7 @@ final class CounterStore {
             case .tooManyKeysets: return "too many keysets"
             case .alreadyImported: return "counters were already imported"
             case .pastLockKeys: return "past the lock keys a restore walks"
-            case .reservingTooFast: return "too many lock keys asked for in an hour"
+            case .tooManyLockKeys: return "too many lock keys asked for; try again later"
             }
         }
     }
@@ -956,25 +956,34 @@ final class CounterStore {
             guard count > 0 else { return start }
             guard count <= P2PK.mostReserved, P2PK.indicesFit(start: start, count: count) else { throw Failure.outOfRange }
             guard start + UInt64(count) <= P2PK.lastScanned else { throw Failure.pastLockKeys }
-            // and no faster than a person's requests use them: 313 calls in a row walked the index to its end for good (R4)
-            let window = P2PK.reserveWindow(loadReserveWindow(), adding: count, at: now().timeIntervalSince1970)
-            guard let window else { throw Failure.reservingTooFast }
+            // and at a pace a person's requests never meet: 313 calls in a row walked the index to its end for good (R4); refused
+            // before anything moves
+            var was = reservePace
+            // the later day of the file's and the memory's, and on the same day the larger count
+            if let kept = loadReserveDay(), kept.day >= was.day { was.used = kept.day > was.day ? kept.used : max(kept.used, was.used); was.day = kept.day }
+            let (pace, may) = P2PK.pace(was, taking: count, at: Int64(now().timeIntervalSince1970))
+            reservePace = pace
+            guard may else { throw Failure.tooManyLockKeys }
             try saveP2PK(start + UInt64(count))
-            saveReserveWindow(window)
+            // the day's count after the index (which makes the folder where none is yet); in memory too, where the file is not written
+            try? saveReserveDay(day: pace.day, used: pace.used)
             return start
         }
     }
 
-    /// `foxy-lock-key-hour.json`: when the current hour of reservations began, and how many indices it reserved (`P2PK.reserveWindow`).
-    /// Kept on disk so that a page loaded again, or Foxy opened again, does not start a fresh hour. Not money: one that cannot be read
-    /// starts a fresh hour.
-    private var reserveWindowURL: URL { directory.appendingPathComponent("foxy-lock-key-hour.json") }
-    private func loadReserveWindow() -> P2PK.ReserveWindow? {
-        guard let data = try? Data(contentsOf: reserveWindowURL) else { return nil }
-        return try? JSONDecoder().decode(P2PK.ReserveWindow.self, from: data)
+    /// What `p2pkReserve`'s pace still gives: the burst in memory, the day's count on disk (`loadReserveDay`).
+    private var reservePace = P2PK.ReservePace()
+
+    /// `foxy-lock-key-day.json`: the UTC day and how many lock keys it reserved (P2PK.mostReservedPerDay), so that opening Foxy again
+    /// does not reset it. Not seed-bound and not money: kept when the seed changes. One that cannot be read counts from the memory's.
+    private struct ReserveDay: Codable { var day: Int64; var used: Int }
+    private var reserveDayURL: URL { directory.appendingPathComponent("foxy-lock-key-day.json") }
+    private func loadReserveDay() -> ReserveDay? {
+        guard let data = try? Data(contentsOf: reserveDayURL) else { return nil }
+        return try? JSONDecoder().decode(ReserveDay.self, from: data)
     }
-    private func saveReserveWindow(_ w: P2PK.ReserveWindow) {
-        if let data = try? JSONEncoder().encode(w) { try? data.write(to: reserveWindowURL, options: .atomic) }
+    private func saveReserveDay(day: Int64, used: Int) throws {
+        try JSONEncoder().encode(ReserveDay(day: day, used: used)).write(to: reserveDayURL, options: .atomic)
     }
 
     /// The highest index p2pkConfirm moves `next` past: room is left for one reservation below `P2PK.lastScanned`.
