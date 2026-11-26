@@ -270,7 +270,8 @@ async function run() {
   const big = jobs(K).find((j) => j.sale === 'sale-big') || {};
   ok(fBig.jobs === 1 && big.state === 'due' && big.tries >= 2 && !!big.why, 'a payment that fails is tried again a minute later (here 40 ms), its tries counted', JSON.stringify({ tries: big.tries, why: big.why }));
   await K.W.claim((await K.W.invoice(1000, '')).hash);
-  await until(() => (jobs(K).find((j) => j.sale === 'sale-big') || {}).state !== 'due', 4000);
+  // (a job is 'sending' while its payment is under way, neon HIGH-09)
+  await until(() => ['due', 'sending'].indexOf((jobs(K).find((j) => j.sale === 'sale-big') || {}).state) < 0, 4000);
   ok((jobs(K).find((j) => j.sale === 'sale-big') || {}).state === 'sent', 'and goes once the balance covers it');
   // ten failures give up: the money stays and the sale's row says so
   const sale5 = await K.W.invoice(300, ''); await K.W.claim(sale5.hash);
@@ -378,9 +379,32 @@ async function run() {
   };
   await P.W.claim((await P.W.invoice(12000, '')).hash);
   const whole = await deliverTip(10014, { tip: 9999, base: 15 });
-  // DEP-T2: never more than the sale itself, or 5,000 sats where that is more
-  ok(whole.got === 'taken' && whole.jobs === 1 && whole.amount === 5000, 'a delivery of 10,014 that says its tip is 9,999 on a sale of 15 passes 5,000 on, the most for a sale that small (DEP-T2)', JSON.stringify([whole.got, whole.jobs, whole.amount]));
-  ok(whole.row.sats === 10014 && whole.row.tillTip === 5000, 'and the keeper’s row of it keeps the whole payment and the tip passed on, the two figures its screen shows (till-ui.js)', JSON.stringify({ sats: whole.row.sats, tip: whole.row.tillTip }));
+  // DEP-T2, neon CRIT-03: never more than the sale itself, with no floor: a sale of 15 passes at most 15 on
+  ok(whole.got === 'taken' && whole.jobs === 1 && whole.amount === 15, 'a delivery of 10,014 that says its tip is 9,999 on a sale of 15 passes 15 on, no more than the sale (DEP-T2, neon CRIT-03)', JSON.stringify([whole.got, whole.jobs, whole.amount]));
+  ok(whole.row.sats === 10014 && whole.row.tillTip === 15, 'and the keeper’s row of it keeps the whole payment and the tip passed on, the two figures its screen shows (till-ui.js)', JSON.stringify({ sats: whole.row.sats, tip: whole.row.tillTip }));
+  /* neon CRIT-03: one sale (one nonce) sent as several deliveries passes on one tip, held to the sales they said together.
+   * A cashier split a sale into deliveries of a sat's sale and a 500-sat tip each, and every one passed its tip on. */
+  const deliverPart = async (sl, n, k, extra) => {
+    const payK = await P.W.sendToken(n, { unit: 'sat', lockTo: sl.key });
+    const before = cashierJobs();
+    const got = await K.W._tillArrived(pass.id, JSON.stringify(Object.assign({ id: 'till:' + pass.id + ':40.' + k, mint: MINT, unit: 'sat',
+      proofs: proofsOf(P, payK.token), memo: 'till', n: sl.n }, extra)));
+    await wait(100);
+    const made = jobs(K).filter((j) => j.from === 'cashier').slice(before);
+    return { got, amount: made.reduce((t, j) => t + j.amount, 0) };
+  };
+  const split = saleOf(pass);
+  const parts = [];
+  for (let k = 0; k < 3; k++) parts.push(await deliverPart(split, 501, k, { tip: 500, base: 1 }));
+  const splitTip = parts.reduce((t, x) => t + x.amount, 0);
+  ok(parts.every((x) => x.got === 'taken') && splitTip <= 3, 'one sale sent as three deliveries of a 1-sat sale and a 500-sat tip passes on 3 at most, not 1,500 (neon CRIT-03)',
+    JSON.stringify(parts));
+  const honest = saleOf(pass);
+  const h1 = await deliverPart(honest, 30, 7, { tip: 10, base: 20 });
+  const h2 = await deliverPart(honest, 30, 8, { tip: 10, base: 20 });
+  // (by the rows' own marks: the split's few sats rode on into Ben's next job as a carry)
+  const tipOfRows = () => (K.store('foxy.cashu.log', []) || []).filter((e) => e.till && e.dir === 'in' && e.sats === 30 && e.tillTip > 0).slice(0, 2).reduce((t, e) => t + e.tillTip, 0);
+  ok(h1.got === 'taken' && h2.got === 'taken' && tipOfRows() === 20, 'a sale honestly sent in two parts, a tip of 10 on each part’s 20, passes both tips on', JSON.stringify([h1, h2, tipOfRows()]));
   const greedy = await deliverTip(15, { tip: 9999 });
   ok(greedy.got === 'taken' && greedy.jobs === 0, 'a delivery of 15 that says its tip is 9,999 is taken, and passes on no tip: more than arrived', JSON.stringify(greedy));
   const allTip = await deliverTip(15, { tip: 15, base: 0 });
@@ -454,6 +478,29 @@ async function run() {
   const got7 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':23', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay7.token), memo: 'till', n: s7.n, tip: 20, base: 20, at: Math.floor(endedAt / 1000) + 5 }));
   await wait(100);
   ok(got7 === 'taken' && jobs(K).length === jobs7, 'and one for a sale made after END is not (DEP-T2)', JSON.stringify([got7, jobs(K).length - jobs7]));
+  /* neon CRIT-03: the cashier's `at` is its own word. A sale made before END and first read by this phone an hour after it
+   * passes its tip, as within the code's listen week (review of b32/wallet, F1); one that says its sale was made before the
+   * code was (`at: 1`) passes none. */
+  const passesEnd = (when) => { const pr0 = K.store('foxy.till.passes', []); pr0.forEach((r) => { if (r.id === pass.id) r.endedAt = when; }); K.put('foxy.till.passes', pr0); };
+  passesEnd(Date.now() - 3600000);
+  // (a code made two hours ago, so the sale at its end's minute was made after it)
+  const madeWas = (K.store('foxy.till.passes', []).find((r) => r.id === pass.id) || {}).made;
+  const setMade = (when) => { const pr = K.store('foxy.till.passes', []); pr.forEach((r) => { if (r.id === pass.id) r.made = when; }); K.put('foxy.till.passes', pr); };
+  setMade(Date.now() - 2 * 3600000);
+  const s8 = saleOf(pass);
+  const pay8 = await P.W.sendToken(40, { unit: 'sat', lockTo: s8.key });
+  const jobs8 = jobs(K).length;
+  const got8 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':24', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay8.token), memo: 'till', n: s8.n, tip: 20, base: 20, at: Math.floor((Date.now() - 3600000) / 1000) - 60 }));
+  await wait(100);
+  ok(got8 === 'taken' && jobs(K).length === jobs8 + 1, 'a sale made before END and first read an hour after it passes its honest tip (review F1)', JSON.stringify([got8, jobs(K).length - jobs8]));
+  setMade(madeWas);
+  passesEnd(endedAt);
+  const s9 = saleOf(pass);
+  const pay9 = await P.W.sendToken(40, { unit: 'sat', lockTo: s9.key });
+  const jobs9 = jobs(K).length;
+  const got9 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':25', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay9.token), memo: 'till', n: s9.n, tip: 20, base: 20, at: 1 }));
+  await wait(100);
+  ok(got9 === 'taken' && jobs(K).length === jobs9, 'one that says its sale was made in 1970, before its code was, passes no tip (neon CRIT-03)', JSON.stringify([got9, jobs(K).length - jobs9]));
   // run out: PAST, expired
   const pr = K.store('foxy.till.passes', []);
   pr.forEach((r) => { if (r.id === noTips.id) r.exp = Math.floor(Date.now() / 1000) - 60; });

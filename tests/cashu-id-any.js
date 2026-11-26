@@ -7,8 +7,8 @@
  *      with the default first, single use, locked (nut10 P2PK) to a key of the seed's lock pool and never the ID, a
  *      Nostr transport to the delivery key's nprofile naming NostrDelivery's three relays; two openings, two keys
  *   2  paid by another wallet (a NUT-18 payload, no E, locked to that key): taken, "From another wallet", once; a
- *      second payment to the same key (a stale one) taken once too; a key no row names is found by the walk, five an
- *      hour; a key of somebody else's, a mint this phone does not use: refused
+ *      second payment to the same key (a stale one) taken once too; a key no ANY WALLET row names is refused with no
+ *      walk of the seed (neon HIGH-04, review F6); a key of somebody else's, a mint this phone does not use: refused
  *   3  paid to the ID key itself, unblinded: nothing signed, the card asked (`_onCashuIdUnblinded`) once; TAKE IT
  *      ANYWAY signs with the ID key for that delivery alone (`cashuIdSignUnblinded`) and takes it, "From someone,
  *      unblinded"; LEAVE IT drops it and it is not asked again; a blinded payment never asks; a mixed one is refused
@@ -202,27 +202,27 @@ async function run() {
   ok((await A.W._cashuIdArrived(body2)) === 'seen' && (await balance(A)) === before + 34, 'once');
   ok(!!A.store('foxy.req.lockkeys', {})['cid-any-' + r1.id] && (A.store('foxy.cid.walks', []) || []).length === 0,
     'its row stays once paid, so a second payer’s payment is found by it and not by a walk of the seed');
-  // the row gone (a restore from the words): the walk finds the key
+  /* the row gone: refused, and the seed is not walked for it. The walk answered a sender probing whether a card's refund key
+   * or an old request's key was this ID's (neon HIGH-04, review of b32/wallet F6) */
   const rr = A.store('foxy.req.lockkeys', {});
   delete rr['cid-any-' + r2.id];
   A.put('foxy.req.lockkeys', rr);
+  const walks3 = A.phone.said.filter((x) => /pubkeys/.test(x.text)).length;
   const pay3 = await B.W.sendToken(8, { unit: 'sat', lockTo: r2.pub });
-  ok((await A.W._cashuIdArrived(payload(r2.id, MINT, 'sat', proofsOf(B, pay3.token)))) === 'taken' && (await balance(A)) === before + 42,
-    'with no row naming its key (the words restored), the walk of the seed finds it');
-  ok((A.store('foxy.cid.walks', []) || []).length === 1, 'one walk counted against the hour', JSON.stringify(A.store('foxy.cid.walks', null)));
+  ok((await A.W._cashuIdArrived(payload(r2.id, MINT, 'sat', proofsOf(B, pay3.token)))) === 'refused' && (await balance(A)) === before + 34
+    && A.phone.said.filter((x) => /pubkeys/.test(x.text)).length === walks3,
+    'with no ANY WALLET row naming its key, a pool delivery is refused and the seed is not walked for it');
   // somebody else's key
   const cReq = await C.W.cashuIdAnyRequest({ unit: 'sat' });
   const pay4 = await B.W.sendToken(5, { unit: 'sat', lockTo: cReq.pub });
-  ok((await A.W._cashuIdArrived(payload(cReq.id, MINT, 'sat', proofsOf(B, pay4.token)))) === 'refused' && (await balance(A)) === before + 42,
+  ok((await A.W._cashuIdArrived(payload(cReq.id, MINT, 'sat', proofsOf(B, pay4.token)))) === 'refused' && (await balance(A)) === before + 34,
     'ecash locked to another phone’s key is refused');
   ok((await C.W._cashuIdArrived(payload(cReq.id, MINT, 'sat', proofsOf(B, pay4.token)))) === 'taken', 'and taken by that phone');
-  // five walks an hour
-  A.put('foxy.cid.walks', [Date.now(), Date.now(), Date.now(), Date.now(), Date.now()]);
+  // a key no row names at all: refused with no walk
   const walksBefore = A.phone.said.filter((x) => /pubkeys/.test(x.text)).length;
   const pay5 = await B.W.sendToken(5, { unit: 'sat', lockTo: '02' + 'c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5' });
   ok((await A.W._cashuIdArrived(payload('x', MINT, 'sat', proofsOf(B, pay5.token)))) === 'refused'
-    && A.phone.said.filter((x) => /pubkeys/.test(x.text)).length === walksBefore, 'after five walks in the hour a key no row names is refused without one');
-  A.put('foxy.cid.walks', []);
+    && A.phone.said.filter((x) => /pubkeys/.test(x.text)).length === walksBefore, 'a key no row names is refused without a walk');
   // a mint this phone does not use
   const Pp = page(OTHER_WORDS);
   await Pp.W.connect(PLAIN, { remember: true });

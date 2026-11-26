@@ -229,6 +229,9 @@
     tillTipJobs: 'foxy.till.tips.jobs',
     tillTipCarry: 'foxy.till.tips.carry',
     tillTipSales: 'foxy.till.tips.sales',
+    /* and, per cashier code and sale nonce, what its deliveries said of the sale and how much tip was passed on for it, so a
+     * sale sent in several deliveries is held to one tip (08f-till-tips.js `tipNonceTake`, neon CRIT-03) */
+    tillTipNonces: 'foxy.till.tips.nonces',
     /* The Ecash ID (08e-cashu-id.js): what this phone sent to a contact, locked to a one-time key of theirs with a
      * refund key of its own, until the mint says it was collected or its locktime brings it back (money: mustSave);
      * the secrets of what came in (hashed), so a delivery read twice is taken once; and what came while it could not be taken. */

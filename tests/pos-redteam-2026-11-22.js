@@ -283,6 +283,24 @@ async function tap() {
     const chk = rx.W.checkChange(withWitness, 100, 'sat');
     ok(chk.ok === false && /witness/.test(chk.why), 'TAP-H7 nor taken as change', chk.why);
   }
+  // ---- neon HIGH-06: change all to one key this phone asked for, never each piece to a different one ----------------
+  {
+    const { payer, rx } = await pair();
+    const G2 = '02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5';
+    const G3 = '02f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9';
+    const rows = JSON.parse(rx.storage.getItem('foxy.req.lockkeys') || '{}');
+    rows['change-n6a'] = { pub: G2, at: Date.now() };
+    rows['change-n6b'] = { pub: G3, at: Date.now() };
+    rx.storage.setItem('foxy.req.lockkeys', JSON.stringify(rows));
+    const piecesTo = async (n, pub) => payer.W.tokenInfo((await payer.W.sendToken(n, { unit: 'sat', lockTo: pub })).token).proofs;
+    const a = await piecesTo(64, G2), b = await piecesTo(32, G3), c = await piecesTo(32, G2);
+    const mixed = payer.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: a.concat(b) });
+    const chk = rx.W.checkChange(mixed, 96, 'sat');
+    ok(chk.ok === false, 'neon HIGH-06 change whose pieces are locked each to a different change key is refused', JSON.stringify(chk));
+    const one = payer.window.CashuTS.getEncodedToken({ mint: MINT, unit: 'sat', proofs: a.concat(c) });
+    const good = rx.W.checkChange(one, 96, 'sat');
+    ok(good.ok === true, 'and change all locked to one of them is taken', JSON.stringify(good));
+  }
 }
 
 (async () => {

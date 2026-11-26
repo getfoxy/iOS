@@ -107,7 +107,8 @@ test('POS-C8', () => {
   const T = lift(wallet('08d-till.js'), ['tillSaleRec', 'tillSaleFiled', 'tillSaleMarks'], {
     sumProofs: (ps) => ps.reduce((n, p) => n + Number(p.amount), 0), amendTx: (h, m) => amended.push([h, m]),
     tillPassById: (id) => (id === 'abcdef0123456789' ? { id, tips: { on: true, to: 'one' } } : null),
-    tillTipOfBody: (j, r) => Math.max(0, Math.min(j.tip, r.amount - j.base)), tillTipsOn: (p) => !!(p && p.tips && p.tips.on),
+    tillTipParts: (j, r) => ({ tip: Math.max(0, Math.min(j.tip, r.amount - j.base)), base: j.base }), tipNonceTake: (p, n, h, b, t) => t,
+    TILL_LISTEN_AFTER_MS: 7 * 86400000, TILL_CLOCK_SKEW_MS: 300000, tillTipsOn: (p) => !!(p && p.tips && p.tips.on),
     tipForward: (o) => tipped.push(o), console: { log() {}, warn() {} },
   });
   const rec = T.tillSaleRec('abcdef0123456789', { tip: 2, base: 8, forUnit: 'usd', value: 5, rate: 2 }, 'sat', [{ amount: 10 }]);

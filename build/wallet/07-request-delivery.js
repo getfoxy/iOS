@@ -225,15 +225,28 @@
           (keys || []).forEach(function (key) { named.push(key); });
         });
       });
-      var spared = function (k) {
-        if (k === id || (k in waiting)) return true;
+      var anyLive = Object.create(null);
+      try { cidAnyKeys().forEach(function (r) { anyLive[String(r.id)] = true; }); } catch (eAny) {}
+      // `forItself`: whether `k` is spared for what it is, leaving out that it is the row being kept now
+      var spared = function (k, forItself) {
+        if ((k === id && !forItself) || (k in waiting)) return true;
+        /* A random key from before keys came from the seed: nothing can ever rebuild it (neon MED-22). And an ANY WALLET request's
+         * while its listen lives (a year, CID_ANY_MOST at most: `cidAnyKeys`): a payment to it from another wallet is taken by its
+         * row alone (neon HIGH-04). */
+        if (all[k] && typeof all[k].key === 'string') return true;
+        if (k.indexOf('cid-any-') === 0 && anyLive[k.slice(8)]) return true;
         if (!named.length) return false;
         var pub = lockPubOf(all[k]);
         return !!pub && named.some(function (key) { return sameLockKey(key, pub); });
       };
-      ids.filter(function (k) { return !spared(k); })
-        .sort(function (a, b) { return (all[a].at || 0) - (all[b].at || 0); })
-        .slice(0, ids.length - LOCK_KEYS_MAX)
+      /* The spared rows do not count toward the cap: counted, a year of ANY WALLET rows left the others no room, and each new row
+       * pushed out every change and refund row at once, however new (review of b32/wallet, F3). The rest are held to the cap
+       * among themselves, oldest out first. */
+      /* (the row being kept is never the one pushed out, but it counts, unless it is spared for itself) */
+      var rest = ids.filter(function (k) { return !spared(k); });
+      var ownCounts = spared(id, true) ? 0 : 1;
+      rest.sort(function (a, b) { return (all[a].at || 0) - (all[b].at || 0); })
+        .slice(0, Math.max(0, rest.length + ownCounts - LOCK_KEYS_MAX))
         .forEach(function (k) { delete all[k]; });
     }
     /* mustSave, because this row is how the ecash paid to this request is found
@@ -526,7 +539,8 @@
     var tok = null;
     try { tok = FoxyWallet.tokenInfo(token); } catch (e) { tok = null; }
     if (!tok || !tok.proofs || !tok.proofs.length) return '';
-    var mine = {};
+    // (no prototype: a row piece whose secret is "toString" read as held for every token after it, neon MED-03)
+    var mine = Object.create(null);
     tok.proofs.forEach(function (pr) { if (pr && pr.secret) mine[String(pr.secret)] = true; });
     var all = unclaimed();
     var hit = Object.keys(all).filter(function (id) {
@@ -682,6 +696,11 @@
       var row = all[id];
       if (!row || row.stranded || typeof row.token !== 'string' || !(amountOfRecord(row) > 0)) return;
       if (recordUnit(row) !== want) return;
+      // swapped in already, its strike-off refused: the mint holds those pieces spent, and a payee handed them got nothing (neon MED-12)
+      if (rowSwappedIn(row)) return;
+      /* set aside as a row that cannot be claimed (`row.aside`, b31/crit-fixes' `unclaimedAside`): never handed on either. The field
+       * is written only once that branch is merged; until then this reads nothing (review of b32/wallet, F7) */
+      if (row.aside) return;
       var tok = null;
       try { tok = FoxyWallet.tokenInfo(row.token); } catch (e) { tok = null; }
       if (!tok || !tok.proofs || !tok.proofs.length) return;
@@ -724,6 +743,11 @@
       var row = all[id];
       if (!row || row.stranded || typeof row.token !== 'string' || !(amountOfRecord(row) > 0)) return;
       if (recordUnit(row) !== want) return;
+      // swapped in already, its strike-off refused: the mint holds those pieces spent, and a payee handed them got nothing (neon MED-12)
+      if (rowSwappedIn(row)) return;
+      /* set aside as a row that cannot be claimed (`row.aside`, b31/crit-fixes' `unclaimedAside`): never handed on either. The field
+       * is written only once that branch is merged; until then this reads nothing (review of b32/wallet, F7) */
+      if (row.aside) return;
       var tok = null;
       try { tok = FoxyWallet.tokenInfo(row.token); } catch (e) { tok = null; }
       if (!tok || !tok.proofs || !tok.proofs.length) return;
@@ -1945,8 +1969,14 @@
     try { heldAs = heldAlready(token); } catch (eHeld) { heldAs = ''; }
     if (heldAs) return no('this phone already holds that ecash');
     var want = Math.round(Number(paid) || 0);
+    /* Judged by what it comes to once swapped in, net of the mint's fee on its pieces, and short when it is in more pieces
+     * than one swap takes: a refund cut into dust at a fee mint lost the payer the fee and still read as whole (neon HIGH-07).
+     * Short, the at-risk path asks the mint which of the original pieces were spent before it strikes any. */
+    var fee = 0;
+    try { fee = wallet ? Math.max(0, Math.round(Number(swapFeeFor(wallet, list)) || 0)) : 0; } catch (eF) { fee = 0; }
+    var tooMany = list.length > mintArrayCap(wallet);
     return { ok: true, why: '', signed: mintSigned(wallet, list), sats: u === 'sat' ? sum : 0, unit: u, amount: sum,
-             short: sum < want - Math.max(6, Math.ceil(want / 100)) };
+             short: tooMany || sum - fee < want - Math.max(6, Math.ceil(want / 100)) };
   }
 
   /* ---- ecash at risk ----------------------------------------------------- */
@@ -2657,8 +2687,10 @@
       if (id.indexOf('change-') !== 0) return;
       var p = lockPubOf(rows[id]); if (p) pubs.push(p);
     });
-    var locked = list.every(function (pr) {
-      return pubs.some(function (pub) { return onlyLockedTo(pr, pub); });
+    /* All to one of those keys: pieces locked each to a different `change-` key passed, and the swap signs with the first
+     * piece's key alone, so the change was taken and could never be swapped in (neon HIGH-06). */
+    var locked = pubs.some(function (pub) {
+      return list.every(function (pr) { return onlyLockedTo(pr, pub); });
     });
     if (!locked) return no('it is not locked to a key this phone asked for');
     // and never pieces this phone already took, or already holds: the same change "came back" twice (finding 7a)

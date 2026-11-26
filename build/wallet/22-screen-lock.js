@@ -870,11 +870,12 @@
       var saltHex = Array.prototype.map.call(salt, function (b) {
         return ('0' + b.toString(16)).slice(-2);
       }).join('');
-      save('foxy.pin.v1', {
+      /* A write the store refused said PIN set all the same, and the phone then opened with none (neon MED-05). */
+      if (!saveMoney('foxy.pin.v1', {
         salt: saltHex,
         rounds: FoxyWallet.PIN_ROUNDS,
         hash: pinHash(digits, saltHex, FoxyWallet.PIN_ROUNDS),
-      });
+      })) throw new Error('Foxy could not save the PIN, so no PIN is set. ' + storeFullWay());
       FoxyWallet.pinTriesClear();
       // the answer an older Foxy kept about a face standing in for the PIN: read by nothing now
       try { FoxyStore.removeItem('foxy.pin.bio'); } catch (e) {}

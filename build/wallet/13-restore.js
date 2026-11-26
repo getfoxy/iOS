@@ -212,7 +212,15 @@
               function more() {
                 step = Math.min(size, limit - start);
                 return batch(0).then(function (r) {
-                  var got = (r && r.proofs) || [];
+                  /* Only pieces of the keyset walked: a mint that answered with another keyset's (another unit's) had them
+                   * filed in this unit's pile with no unit check (neon HIGH-02). They are left at the mint. */
+                  var got = ((r && r.proofs) || []).filter(function (p) {
+                    var pid = p ? String(p.id || '').toLowerCase() : '', wid = String(id).toLowerCase();
+                    // (a short id, NUT-02 v2, as the start of the full one)
+                    var mine = !!pid && (pid === wid || (pid.length >= 16 && wid.indexOf(pid) === 0) || (wid.length >= 16 && pid.indexOf(wid) === 0));
+                    if (!mine && p) console.warn('[foxy]', host, 'restore of keyset', id, ': a piece of keyset', String(p.id || '?').slice(0, 20), 'in its answer is left out');
+                    return mine;
+                  });
                   /* Proved: a DLEQ that checks against the keys this mint publishes (`dleqAudit`). Only those move
                    * the counter, by the counter each one's secret is (`restoreFrom`'s counterOf); the mint's own
                    * "last counter with a signature" is not taken on its word. */
@@ -592,8 +600,23 @@
         /* One pile: the sat pile, or one unit's. The same rules for each.
          * Returns what was written and the part of it that is new, or null when
          * the pile was left alone. */
-        function adoptPile(key, found, partial, r) {
+        function adoptPile(key, found, partial, r, unit) {
           var existing = load(key, []);
+          /* Only pieces of this pile's unit: a mint that answered a walk with another unit's pieces had them written
+           * straight into this pile, with no unit check (neon HIGH-02). They are left at the mint, and said. Only a keyset
+           * the mint's list names as another unit: one the list here does not name yet is kept, as the walk found it. */
+          var setsU = r && r.url ? keysetsOf(r.url, null) : null;
+          var wantU = unitOf(unit) || 'sat';
+          var wrongU = setsU ? found.filter(function (p) {
+            var their = p ? keysetUnit(r.url, p.id, null, setsU) : '';
+            return !!their && their !== wantU;
+          }) : [];
+          if (wrongU.length) {
+            var wrongS = Object.create(null);
+            wrongU.forEach(function (p) { if (p && p.secret) wrongS[p.secret] = 1; });
+            found = found.filter(function (p) { return p && !wrongS[p.secret]; });
+            console.warn('[foxy] restore: ' + wrongU.length + ' piece(s) of another unit left out of the ' + (unit || 'sat') + ' pile at ' + hostOf(r.url));
+          }
           if (existing.length && !o.overwrite && !o.merge) return null;
           /* What an overwrite may drop: only proofs these words can rebuild.
            * A partial scan may be missing some of those, and none of a replaced
@@ -653,7 +676,7 @@
           (rows || []).forEach(function (r) {
             if (r.state !== 'done') return;
             if (r.proofs && r.proofs.length) {
-              var keep = adoptPile(K.proofs + '.' + r.url, r.proofs, r.partial, r);
+              var keep = adoptPile(K.proofs + '.' + r.url, r.proofs, r.partial, r, 'sat');
               if (keep) kept.push({ host: r.host, sats: sumProofs(keep.list), added: keep.added, partial: !!r.partial });
               else skipped.push(r.host);
             }
@@ -663,7 +686,7 @@
               var ur = r.units[name];
               if (!u || u === 'sat' || !r.url || !ur || !ur.proofs || !ur.proofs.length) return;
               var part = !!(r.partial || ur.partial);
-              var keepU = adoptPile(proofKey(r.url, u), ur.proofs, part, r);
+              var keepU = adoptPile(proofKey(r.url, u), ur.proofs, part, r, u);
               if (keepU) keptUnits.push({ host: r.host, unit: u, amount: sumProofs(keepU.list), added: keepU.added, partial: part });
               else skippedUnits.push({ host: r.host, unit: u });
             });

@@ -38,9 +38,16 @@
   var TIP_IDS_MAX = 8;
   // the smallest share sent on its own: a sat or a cent less than this rides with the next tip to that ID
   var TIP_MIN = { sat: 10, usd: 1 };
-  /* The most of a cashier's sale passed on as its tip: the sale itself, or this much where that is more (the till's
-   * largest tip button is $5). What a delivery says beyond it stays with the keeper (red team 2026-11-22, DEP-T2). */
-  var TIP_CAP_FLOOR = { sat: 5000, usd: 500 };
+  /* The most of a cashier's sale passed on as its tip, as a share of the sale itself (`base`), in percent: what a delivery
+   * says beyond it stays with the keeper (red team 2026-11-22, DEP-T2). There is no floor: with one ($5, the till's largest
+   * button) a sale sent as many deliveries of a cent's sale and a $5 tip each passed nearly all of it on as tips (neon
+   * CRIT-03). Held across every delivery of one sale (`tipNonceTake`). */
+  var TIP_CAP_PCT = 100;
+  // a sale's tip ledger (`K.tillTipNonces`): this many sales, each kept this long
+  var TIP_NONCES_MAX = 500;
+  var TIP_NONCE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+  // how far a cashier's clock may be behind this phone's when it says a sale was made before its code was
+  var TILL_CLOCK_SKEW_MS = 5 * 60 * 1000;
   var TIP_TRIES_MAX = 10;
   var TIP_RETRY_MS = 60000;
   var TIP_GIVE_UP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -157,18 +164,50 @@
     return Array.isArray(l) ? l.filter(function (r) { return r && typeof r === 'object' && typeof r.id === 'string' && CID_HEX33.test(String(r.cid || '')); }) : [];
   }
 
-  function tipJobAmend(id, fields) {
+  /* `must`: the write is the only thing between a tip and its being sent twice (`tipOne`'s 'sending' and 'sent'), so a
+   * refused write throws (neon HIGH-09). */
+  function tipJobAmend(id, fields, must) {
     var rows = tipJobRows();
     var hit = null;
     rows.forEach(function (r) { if (r.id === id) { Object.assign(r, fields); hit = r; } });
-    if (hit) save(K.tillTipJobs, rows);
+    if (hit) { if (must) mustSave(K.tillTipJobs, rows); else save(K.tillTipJobs, rows); }
     return hit;
   }
+
+  /* A job left 'sending' by a phone that stopped inside its send (killed, or the page reloaded): sent if the Ecash ID's
+   * outbox holds the payment it began, made (its row names the tip, 08e-cashu-id.js `cashuIdPay`, written before any ecash
+   * is made; one still 'making' is waited on), otherwise nothing was made and it is due again. Before this a job was
+   * marked sent only after the payment came back, and a kill between the two sent the tip again at the next run (neon
+   * HIGH-09). */
+  function tipSendingSettle() {
+    var stuck = tipJobRows().filter(function (r) { return r.state === 'sending' && !tipSendingNow[r.id]; });
+    if (!stuck.length) return;
+    var out = [];
+    try { out = cidOutboxRows(); } catch (e) { return; }
+    stuck.forEach(function (r) {
+      var began = r.sale ? out.filter(function (o) { return o.tillTipTo === r.name && String(o.tillTipSale || '') === r.sale && o.contact === r.cid; })[0] : null;
+      try {
+        /* A row still 'making' is a payment its send never finished: whether it went is known only once the Ecash ID's recovery
+         * has ended it (08e-cashu-id.js `cidMakingFinish`: out, or dropped). The job waits for that; it was marked sent, and
+         * a payment then dropped as never made left the tip unpaid with its job saying sent (review of b32/wallet, F5). */
+        if (began && began.state === 'making') return;
+        if (began) {
+          tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String(began.hash || ''), relayed: !!began.sentAt }, true);
+          console.log('[foxy] till: a tip cut short in its send was made; it is not sent again');
+        } else if (r.sale) {
+          tipJobAmend(r.id, { state: 'due' }, true);
+        } else {
+          tipFail(r, 'cut short in its send, and whether it went cannot be told; it stays here');
+        }
+      } catch (eW) { console.warn('[foxy] till: a tip cut short in its send could not be settled yet:', (eW && eW.message) || eW); }
+    });
+  }
+  var tipSendingNow = /** @type {Object<string, boolean>} */ ({});
 
   // done rows (sent or given up) go a week after, so the list does not grow with every tip
   function tipJobsTidy(rows) {
     var now = Date.now();
-    return rows.filter(function (r) { return r.state === 'due' || !(Number(r.doneAt) > 0) || Number(r.doneAt) + TIP_JOBS_KEEP_MS > now; });
+    return rows.filter(function (r) { return r.state === 'due' || r.state === 'sending' || !(Number(r.doneAt) > 0) || Number(r.doneAt) + TIP_JOBS_KEEP_MS > now; });
   }
 
   function tipCarryKey(id, unit, mint) { return id + '|' + unit + '|' + canonicalMint(String(mint || '')); }
@@ -284,9 +323,12 @@
    * a tip over them, or a sale and tip that add up to more, passes on no tip at all (the payment is still
    * taken), and so does a sale of nothing. What is passed on is the tip, less any part of it the swap fee
    * took (never more than landed less the sale). A whole number; 0 otherwise. */
-  function tillTipOfBody(j, r, unit) {
+  function tillTipOfBody(j, r, unit) { return tillTipParts(j, r, unit).tip; }
+  // the same, with the sale it was held to (`base`), for the sale's ledger (`tipNonceTake`)
+  function tillTipParts(j, r, unit) {
+    var none = { tip: 0, base: 0 };
     var tip = Number(j && j.tip);
-    if (!(Math.floor(tip) === tip && tip > 0)) return 0;
+    if (!(Math.floor(tip) === tip && tip > 0)) return none;
     var came = 0;
     if (r && typeof r === 'object') came = unit === 'sat' ? satsOf(r.sats != null ? r.sats : r.amount) : satsOf(r.amount != null ? r.amount : r.sats);
     var sum = Math.floor(Array.isArray(j.proofs) ? sumProofs(j.proofs) : 0) || 0;
@@ -294,18 +336,47 @@
     var base = (Math.floor(said) === said && said >= 0) ? said : sum - tip;
     if (tip > sum || base > sum - tip) {
       console.warn('[foxy] till: a cashier’s delivery says a tip and sale beyond what arrived; no tip passed on');
-      return 0;
+      return none;
     }
     if (!(base > 0)) {
       console.warn('[foxy] till: a cashier’s delivery says the whole of it was a tip; no tip passed on');
-      return 0;
+      return none;
     }
     var landed = came > 0 ? Math.floor(came) : sum;
-    /* Never more than the sale itself, or TIP_CAP_FLOOR where that is more: a cashier who types a sale of $0.01 and a
-     * tip of $99.99 passes on $5.00, and the rest stays with the keeper (DEP-T2). */
-    var most = Math.max(base, TIP_CAP_FLOOR[unit] || 0);
-    if (tip > most) console.warn('[foxy] till: a cashier’s delivery says a tip larger than its sale; ' + tipSaid(most, unit) + ' of it passed on, the rest kept');
-    return Math.max(0, Math.min(tip, most, landed - base));
+    /* Never more than TIP_CAP_PCT of the sale itself: a cashier who types a sale of $0.01 and a tip of $99.99 passes on
+     * $0.01, and the rest stays with the keeper (DEP-T2, neon CRIT-03). */
+    var most = Math.floor(base * TIP_CAP_PCT / 100);
+    if (tip > most) console.warn('[foxy] till: a cashier’s delivery says a tip larger than its share of the sale; ' + tipSaid(most, unit) + ' of it passed on, the rest kept');
+    return { tip: Math.max(0, Math.min(tip, most, landed - base)), base: base };
+  }
+
+  /* One tip per sale (neon CRIT-03): every delivery naming the same sale (its code and nonce `n`) counts toward one budget,
+   * TIP_CAP_PCT of the sales they said together, less the tip passed on for it already. Each delivered row (`hash`) is
+   * counted once, so a recovery that files it again adds nothing. Answers the tip this delivery may pass on: 0 where the
+   * ledger cannot be written, so a tip is never passed on that it does not hold. A code made before sales had nonces
+   * names none: each delivery is its own sale. */
+  function tipNonceTake(passId, n, hash, base, tip) {
+    if (!(tip > 0) || !(base > 0) || !hash) return 0;
+    var key = String(passId || '') + '|' + (typeof n === 'string' && n ? n : 'row:' + hash);
+    var all = load(K.tillTipNonces, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    var now = Date.now();
+    var e = all[key] && typeof all[key] === 'object' ? all[key] : { base: 0, tip: 0, rows: [], at: now };
+    var rows = Array.isArray(e.rows) ? e.rows : [];
+    if (rows.indexOf(hash) >= 0) return 0;
+    var baseAll = (Math.floor(Number(e.base)) || 0) + base;
+    var tipped = Math.floor(Number(e.tip)) || 0;
+    var give = Math.max(0, Math.min(tip, Math.floor(baseAll * TIP_CAP_PCT / 100) - tipped));
+    if (give < tip) console.warn('[foxy] till: a sale sent in parts says more tip than its share of the sale; ' + give + ' of ' + tip + ' passed on, the rest kept');
+    all[key] = { base: baseAll, tip: tipped + give, rows: rows.concat([hash]).slice(-200), at: Number(e.at) || now };
+    var keys = Object.keys(all).filter(function (k) { return all[k] && Number(all[k].at) + TIP_NONCE_KEEP_MS > now; })
+      .sort(function (a, b) { return Number(all[a].at) - Number(all[b].at); }).slice(-TIP_NONCES_MAX);
+    var kept = {};
+    keys.forEach(function (k) { kept[k] = all[k]; });
+    if (!kept[key]) kept[key] = all[key];
+    try { mustSave(K.tillTipNonces, kept); }
+    catch (eS) { console.warn('[foxy] till: a sale’s tip could not be written down; no tip passed on:', (eS && eS.message) || eS); return 0; }
+    return give;
   }
 
   var tipRunning = null;
@@ -377,24 +448,32 @@
     if (!unitNow) return null;
     if (unitNow.unit !== r.unit) r = tipJobAmend(r.id, unitNow) || Object.assign({}, r, unitNow);
     if (!(r.amount > 0)) return tipFail(r, 'too little in ' + (r.unit === 'usd' ? 'dollars' : 'sats'));
+    // written before anything is sent: a kill inside the send leaves it 'sending', never 'due' (`tipSendingSettle`, neon HIGH-09)
+    try { tipJobAmend(r.id, { state: 'sending' }, true); }
+    catch (eW) { console.warn('[foxy] till: a tip was not sent, its job could not be written:', (eW && eW.message) || eW); return null; }
+    tipSendingNow[r.id] = true;
     var pay;
     try {
       pay = FoxyWallet.cashuIdPay(r.cid, r.amount, { unit: r.unit, read: { id: r.cid, nostr: r.nostr }, name: r.name, memo: 'Tip to ' + r.name,
                                                      tillTipTo: r.name, tillTipSale: r.sale || '' });
     } catch (e) { pay = Promise.reject(e); }
     return Promise.resolve(pay).then(function (res) {
-      tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String((res && res.hash) || ''), relayed: !!(res && res.sent) });
+      delete tipSendingNow[r.id];
+      /* (refused, the job stays 'sending', and the next run finds the payment in the outbox: `tipSendingSettle`) */
+      try { tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String((res && res.hash) || ''), relayed: !!(res && res.sent) }, true); }
+      catch (eW) { console.warn('[foxy] till: a tip went, and its job could not be marked:', (eW && eW.message) || eW); }
       if (res && res.hash) { try { amendTx(res.hash, { tillTipTo: r.name, tillTipSale: r.sale || '' }); } catch (x) {} }
       console.log('[foxy] till: a tip of ' + tipSaid(r.amount, r.unit) + ' went to ' + r.name);
       tipChanged();
     }, function (e) {
+      delete tipSendingNow[r.id];
       var why = String((e && e.message) || e);
       // another payment to a contact is being made this moment: the next try, with none counted
-      if (/being made/i.test(why)) return null;
+      if (/being made/i.test(why)) { tipJobAmend(r.id, { state: 'due' }); return null; }
       var tries = (Number(r.tries) || 0) + 1;
       // what no number of tries changes: their ID is this phone's own, or not an ID
       if (tries >= TIP_TRIES_MAX || /your own Ecash ID|not an Ecash ID/i.test(why)) return tipFail(r, why);
-      tipJobAmend(r.id, { tries: tries, why: why.slice(0, 160) });
+      tipJobAmend(r.id, { state: 'due', tries: tries, why: why.slice(0, 160) });
       console.warn('[foxy] till: a tip for ' + r.name + ' was not sent yet (' + tries + ' of ' + TIP_TRIES_MAX + '):', why);
       return null;
     });
@@ -405,6 +484,7 @@
   function tipRun() {
     if (tipRunning) return tipRunning;
     var run = Promise.resolve().then(function () {
+      tipSendingSettle();
       var due = tipJobRows().filter(function (r) { return r.state === 'due'; });
       return due.reduce(function (chain, r) { return chain.then(function () { return tipOne(r); }); }, Promise.resolve());
     }).then(function () {
@@ -424,13 +504,13 @@
 
   function tipArm() {
     if (tipTimer) { clearTimeout(tipTimer); tipTimer = null; }
-    if (!tipJobRows().some(function (r) { return r.state === 'due'; })) return;
+    if (!tipJobRows().some(function (r) { return r.state === 'due' || r.state === 'sending'; })) return;
     tipTimer = setTimeout(function () { tipTimer = null; tipRun().then(null, function () {}); }, tipRetryMs());
   }
 
   // after a connect, on the way back from the background, and when the route comes back: what is due goes
   function tipOnRoute() {
-    try { if (tipJobRows().some(function (r) { return r.state === 'due'; })) tipRunSoon(); }
+    try { if (tipJobRows().some(function (r) { return r.state === 'due' || r.state === 'sending'; })) tipRunSoon(); }
     catch (e) { console.warn('[foxy] till: tips on the route’s return:', (e && e.message) || e); }
   }
 

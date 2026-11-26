@@ -145,6 +145,9 @@ async function twoWallets() {
   // a value kept as plain text, not JSON, which the file lacks: carried as it was, character for character
   put('foxy.tap.auto', 'off');
   delete file['foxy.tap.auto'];
+  // keys an older store made ahead for requests, of another seed: never brought in (neon HIGH-05)
+  put('foxy.req.lockpool', JSON.stringify([{ pub: '02' + 'cd'.repeat(32), i: 99999 }]));
+  delete file['foxy.req.lockpool'];
   // and a held record that holds a piece the file holds already: kept aside, never a second claim on that piece
   put('foxy.cashu.held', JSON.stringify({ 'h-old': { mint: MINT, unit: 'sat', proofs: [both], kind: 'swap' } }));
   // the same for an entry of a list (a melt the old wallet had under way, with that piece)
@@ -200,6 +203,7 @@ function judge(name, ctx, w) {
   const imp = read(ctx, 'foxy.cashu.imported', []);
   ok(w.importedPieces.every((p) => imp.includes(p.secret)), name + ': the imported marks come across with their pieces');
   ok(ctx.storage.getItem('foxy.tap.auto') === 'off', name + ': a plain-text value is carried as it was', String(ctx.storage.getItem('foxy.tap.auto')));
+  ok(!String(ctx.storage.getItem('foxy.req.lockpool') || '').includes('cd'.repeat(32)), name + ': an older store’s request keys made ahead are not brought in (neon HIGH-05)');
   ok(ctx.storage.getItem(BRING) === null, name + ': the record is gone');
   ok((read(ctx, BROUGHT, {}) || {}).fp === FP, name + ': the done mark names the old store', ctx.storage.getItem(BROUGHT));
   const log = read(ctx, 'foxy.cashu.log', []);

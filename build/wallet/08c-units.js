@@ -120,7 +120,8 @@
    * looked at: a pile that already held a stray piece must not refuse every
    * write after it. */
   function unitGuard(list, mint, unit, w, before) {
-    var had = {};
+    // (no prototype: a piece whose secret is "toString" read as had, neon MED-03)
+    var had = Object.create(null);
     (Array.isArray(before) ? before : []).forEach(function (p) { if (p && p.secret) had[p.secret] = true; });
     var fresh = (Array.isArray(list) ? list : []).filter(function (p) { return p && !had[p.secret]; });
     if (!fresh.length) return;

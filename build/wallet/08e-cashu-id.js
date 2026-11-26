@@ -1400,6 +1400,27 @@
           return keep('the keys of ' + hostOf(mint) + ' can be had', true);
         });
       }
+      /* At the mint this phone is on: its keysets read again first, as `cidBare` does, once a minute at most; a mint that made a
+       * new keyset since the phone last read them had a blinded delivery refused for good, and its payer waited a month for it
+       * to come back (neon MED-14). A read that does not come keeps it; only one that came and still does not name it refuses. */
+      if (here && !loaded) {
+        var asked = cidKeysAsked[mint];
+        var lately = !!asked && Date.now() - asked.at < CID_KEYS_AGAIN_MS;
+        if (lately && asked.ok) return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets'));
+        if (lately || !routeOpen() || claimAway) return Promise.resolve(keep('this phone can read the keysets of ' + hostOf(mint) + ' again', true));
+        cidKeysAsked[mint] = { at: Date.now(), ok: false };
+        var uwA = unit !== 'sat' ? unitWalletNow(unit) : null;
+        return keysReadAgain(mint).then(function (fresh) {
+          if (!fresh) return keep('this phone can read the keysets of ' + hostOf(mint) + ' again', true);
+          var unitRead = uwA && typeof uwA.loadMint === 'function'
+            ? Promise.resolve().then(function () { return uwA.loadMint(true); }).then(function () { return true; }, function () { return false; }) : Promise.resolve(true);
+          return unitRead.then(function (came) {
+            if (!came) return keep('this phone can read the keysets of ' + hostOf(mint) + ' again', true);
+            cidKeysAsked[mint] = { at: Date.now(), ok: true };
+            return cidArriveOne(text, o, true);
+          });
+        });
+      }
       if (here || loaded) return Promise.resolve(refuse('its pieces are not of ' + hostOf(mint) + '’s keysets'));
       return Promise.resolve(keep('this phone can fetch the keys of ' + hostOf(mint), true));
     }
@@ -1594,8 +1615,10 @@
       if (cidBackedOff(mint)) return Promise.resolve(refuse(hostOf(mint) + ' failed a moment ago and is not asked again yet'));
       if (!cidForeignSpend(CID_FOREIGN_UNCHECKED)) return Promise.resolve(refuse('too many payments at mints this phone does not use have come in the last hour'));
       return (d.who ? Promise.resolve(d.who) : cidWho(d.got)).then(function (who) {
+        /* (its drop date a month out at the most, whatever its locktime says: nothing has checked it, and the locktime is the
+         * payer's word, neon HIGH-11) */
         var row = { key: d.at, body: d.text, at: Date.now(), mint: mint, unit: unit, amount: d.amount, name: who.name,
-                    from: who.back ? who.back.id : '', drop: drop, unchecked: true,
+                    from: who.back ? who.back.id : '', drop: Math.min(drop, Date.now() + CID_UNCHECKED_KEEP_S * 1000), unchecked: true,
                     q: { lands: 0, toUnit: '', fee: 0, why: '', unquoted: true, at: Date.now() } };
         var kept = false;
         try { kept = cidOfferKeep(row); } catch (e) { kept = false; }
@@ -1776,8 +1799,9 @@
             if (!name && t.name) name = t.name;
             return;
           }
-          // a waiting one that cannot be taken any more (its payer took it back, or the mint says no) goes
-          if (it.at !== items[0].at) cidOfferDrop(it.at);
+          /* a waiting one that cannot be taken any more (its payer took it back, or the mint says no) goes; one that may be taken
+           * later (a passing failure) stays: dropped, its receiver missed it and its payer had it back only at its locktime (neon MED-13) */
+          if (it.at !== items[0].at && t.drop) cidOfferDrop(it.at);
           console.warn('[foxy] ecash id: a payment at ' + hostOf(mint) + ' was not taken: ' + (t.why || t.later || 'it is being taken'));
         });
       });
@@ -1999,8 +2023,7 @@
    * opening takes a new key, so no two payers lock to the same one and the mint sees a key once; a key handed out
    * twice (a code shown again, a payer that pays twice) still opens what is locked to it, once per delivery. The
    * payment arrives on the ID's inbox as a NUT-18 payload with no E, and is taken as any ecash locked to this seed
-   * (`cidPoolTake`, `receiveToken`): a key no row names is found by the walk (`lockKeyMatching`), as after a restore
-   * from the words, at most five such walks an hour. */
+   * (`cidPoolTake`, `receiveToken`) by its row; a key no ANY WALLET row names is refused, never walked for (`cidWalkSpend`). */
   // NostrDelivery.fallbackRelays, the three the ID's inbox listens on (tests/cashu-id-any.js holds the two the same)
   var CID_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.minibits.cash'];
   var CID_ANY = 'cid-any-';
@@ -2073,20 +2096,21 @@
   }
 
   // whether a lock row of this phone's names `pub`
+  /* (an ANY WALLET request's row alone, `cid-any-`: any row matched, so a sat locked to a card's refund key or an old request's
+   * key, sent to an ID, was swapped with no limit, and the mint's word on it told the sender the two were one wallet's. Any
+   * other key of this seed is found by the walk, five an hour, neon HIGH-04) */
   function cidPoolNamed(pub) {
     var all = lockKeys();
-    return Object.keys(all).some(function (k) { return lockPubOf(all[k]) === pub; });
+    return Object.keys(all).some(function (k) { return k.indexOf(CID_ANY) === 0 && lockPubOf(all[k]) === pub; });
   }
 
-  // one more walk of the seed for a key no row names, five an hour, kept across a restart (as `cidForeignSpend`)
+  /* No walk of the seed for a pool delivery whose key no ANY WALLET row names (neon HIGH-04, review of b32/wallet F6): its main
+   * user was a sender probing whether a card's refund key or an old request's key is this ID's (the mint's word on the swap
+   * told them), and after a restore from the words the requests' own listen keys are gone, so their payments are not heard to
+   * walk for. ANY WALLET rows are spared from eviction while their listen lives (`keepLockKey`). Always no; `foxy.cid.walks`
+   * is no longer written. */
   function cidWalkSpend() {
-    var now = Date.now();
-    var l = load(CID_WALKS, []);
-    var times = (Array.isArray(l) ? l : []).map(Number).filter(function (t) { return t > now - CID_OFFER_RATE_MS && t <= now + 60000; });
-    if (times.length >= CID_WALKS_MAX) return false;
-    times.push(now);
-    save(CID_WALKS, times);
-    return true;
+    return false;
   }
 
   /* A payment to ANY WALLET's request: at a mint this phone uses, locked to a key of this seed, taken as any locked

@@ -1101,8 +1101,15 @@
    * no seed rebuilds), one the mint said was spent before it gave its outputs back (`unrestored`), or a lost card's take-back
    * (`cardback-`). Fifty refused till payments pushed a take-back's record out, and its money with it. */
   var SWAPS_KEPT = 50;
+  /* Nor one whose inputs are held for it (K.held): cut, nothing ever let them go, and they were held out of the balance for good
+   * (neon MED-10). */
   function swapsCut(l) {
-    var always = function (x) { return !!(x && ((x.locked && x.locked.length) || x.unrestored || /^cardback-/.test(String(x.into || '')))); };
+    var heldNow = null;
+    try { heldNow = load(K.held, {}); } catch (e) { heldNow = {}; }
+    var always = function (x) {
+      return !!(x && ((x.locked && x.locked.length) || x.unrestored || /^cardback-/.test(String(x.into || ''))
+        || (heldNow && x.id && Object.prototype.hasOwnProperty.call(heldNow, x.id))));
+    };
     var others = l.filter(function (x) { return !always(x); });
     var drop = {};
     others.slice(0, Math.max(0, others.length - SWAPS_KEPT)).forEach(function (x) { drop[x.id] = true; });
@@ -1672,6 +1679,35 @@
         + ' pieces are unspent and back in the balance' + (nSpent ? ', ' + nSpent + ' spent some other way are let go' : ''));
       return 'never';
     });
+  }
+
+  /* A swap of any other kind ended by the mint's word on what it holds back, not by its counters alone (neon HIGH-01). Its
+   * counters found only spent pieces, which says nothing of whether this swap made them: counters signed before for these
+   * words (a restore, a second phone on the same words) look the same. Asked about, the inputs held for it tell: all spent,
+   * the swap was made and they go as before (answers 'spent', for the caller to end the record); any unspent, the mint never
+   * made it, so the unspent are back in the pile, those spent some other way let go, and the record ended ('never'); no
+   * clear answer keeps the record and its hold ('kept'). With nothing held there is nothing to lose: 'spent' at once. Before
+   * this, only a merge was asked (`mergeByInputs`), and every other kind's held inputs were dropped as spent. */
+  function swapByInputs(w, rec) {
+    var h = rec && rec.id ? load(K.held, {})[rec.id] : null;
+    var ins = (h && Array.isArray(h.proofs) ? h.proofs : []).filter(function (p) { return p && p.secret; });
+    if (!ins.length) return Promise.resolve('spent');
+    return statesOf(w, ins).then(function (states) {
+      if (states.length !== ins.length) return 'kept';
+      var spent = /** @type {Object<string, boolean>} */ (Object.create(null)), nSpent = 0, nUnspent = 0;
+      ins.forEach(function (p, k) {
+        if (states[k] === 'SPENT') { spent[p.secret] = true; nSpent += 1; }
+        else if (states[k] === 'UNSPENT') nUnspent += 1;
+      });
+      if (nSpent + nUnspent !== ins.length) return 'kept';
+      if (!nUnspent) return 'spent';
+      if (nSpent) dropInputsOf(rec, spent);
+      releaseHeld(rec.id, true, spent);
+      dropSwap(rec.id);
+      console.log('[foxy] a ' + rec.kind + ' swap the mint did not make: ' + nUnspent + ' of its ' + ins.length
+        + ' pieces are unspent and back in the balance' + (nSpent ? ', ' + nSpent + ' spent some other way are let go' : ''));
+      return 'never';
+    }, function () { return 'kept'; });
   }
 
   /* Change that was made, settled against what was left over to make it from.
@@ -2315,6 +2351,8 @@
     if (meta && meta.till && typeof meta.till === 'object') {
       var t = meta.till, n = function (x) { var v = Number(x); return Math.floor(v) === v && v >= 0 ? v : null; };
       rec.till = { pass: String(t.pass || '').slice(0, 32), notSale: t.notSale === true, tip: n(t.tip), base: n(t.base), sum: n(t.sum) || 0, at: n(t.at),
+        // the sale's nonce and when this phone first read the delivery, for its one tip (neon CRIT-03)
+        n: typeof t.n === 'string' && /^[0-9a-f]{32}$/.test(t.n) ? t.n : '', arrived: n(t.arrived),
         across: t.across && typeof t.across === 'object' ? { unit: String(t.across.unit || ''), value: Number(t.across.value) || 0, rate: Number(t.across.rate) || 0 } : null };
     }
     /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
