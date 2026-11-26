@@ -1070,10 +1070,18 @@ enum TorService {
     /// one names STATUS_CLIENT too, so it takes away nothing the app reads.
     private static func watchCircuits(_ ctrl: TorController, then: @escaping () -> Void) {
         eventsAsked = ctrl
-        control(ctrl, "SETEVENTS", ["STATUS_CLIENT", "CIRC", "ORCONN"], timeout: 5, claims: { c, l in
+        control(ctrl, "SETEVENTS", ["STATUS_CLIENT", "CIRC", "ORCONN", "HS_DESC"], timeout: 5, claims: { c, l in
             c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
         }, events: { [weak ctrl] line in
+            // an onion's descriptor, made, asked for or found (`onionEvent`): its own few lines, never the diary's
+            if line.hasPrefix("HS_DESC ") {
+                DispatchQueue.main.async { onionEvent(line) }
+                return
+            }
             guard let e = TorReturn.parse(line) else { return }
+            if e.kind == .circuit, e.purpose.hasPrefix("HS_CLIENT") || e.purpose == "HS_SERVICE_REND" {
+                DispatchQueue.main.async { onionCircuit(e) }
+            }
             DispatchQueue.main.async {
                 guard let ctrl, controller === ctrl else { return }
                 circuitEvent(e)
@@ -1083,6 +1091,35 @@ enum TorService {
             if c.first != 250 { print("[foxy] tor: no circuit events from Tor: \(c.isEmpty ? "no answer" : (l.first ?? ""))") }
             then()
         })
+    }
+
+    /// The descriptor of one of this phone's own onion addresses reached a directory (UPLOADED), first time only: the
+    /// address can be found by a payer from now (OnionInbox.published). Main queue.
+    static var onionPublished: ((String) -> Void)?
+
+    /// An onion descriptor's event (HS_DESC). This phone's own address uploaded tells its inbox (`onionPublished`); a
+    /// payer's asking for one is said, in a Debug build only, while an onion payment is being reached (OnionPost.reaching),
+    /// with the milliseconds since that began: where an onion delivery's seconds go (2026-11-26). Never the address, the
+    /// directory or the relays, and in calm words (FieldLog.troubles). Main queue.
+    static func onionEvent(_ line: String) {
+        if let address = TorReturn.onionUploaded(line) { onionPublished?(address); return }
+        #if DEBUG
+        guard let since = OnionPost.reachingSince,
+              let words = TorReturn.onionDescriptorWords(line, ms: Int((Date().timeIntervalSince(since) * 1000).rounded())) else { return }
+        print("[foxy] tor onion: " + words)
+        #endif
+    }
+
+    /// An onion circuit's step (TorReturn.onionCircuitWords): a payer's while an onion payment is being reached, this
+    /// phone's own rendezvous for a payer whenever it comes. Debug builds only, as `onionEvent`.
+    static func onionCircuit(_ e: TorReturn.Event) {
+        #if DEBUG
+        let own = e.purpose == "HS_SERVICE_REND"
+        let since = OnionPost.reachingSince
+        guard own || since != nil else { return }
+        let ms = own ? nil : since.map { Int((Date().timeIntervalSince($0) * 1000).rounded()) }
+        if let words = TorReturn.onionCircuitWords(e, ms: ms) { print("[foxy] tor onion: " + words) }
+        #endif
     }
 
     /// A circuit or a relay connection changed. Progress counts as life (so a
@@ -2579,6 +2616,14 @@ enum TorService {
     /// `done` gets the 56-character service id without ".onion", or nil.
     static func addOnion(localPort: UInt16, done: @escaping (String?) -> Void) {
         guard ready, let ctrl = controller, localPort > 0 else { done(nil); return }
+        /* Tor's events on this link first, where no set-up has asked for them on it (a first launch's link, which reaches
+         * the route without a set-up): without them no word that the address was published ever comes (HS_DESC, the
+         * inbox's `publishedAt`), and a simulator's receiver said "not published yet" of every spare, 20 s old. Asked
+         * alone on the link and then the address, as the set-up asks them alone (`networkOff`). */
+        if eventsAsked !== ctrl {
+            watchCircuits(ctrl) { addOnion(localPort: localPort, done: done) }
+            return
+        }
         // ends that did not reach Tor before, sent now that the link is up (REL-CONN-31)
         if !onions.pending.isEmpty { tidyOnions(ctrl) }
         onions.addAsked()

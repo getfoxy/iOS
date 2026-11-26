@@ -207,6 +207,7 @@ let package = Package(
                 "CardGateVersionTests.swift",
                 "NetDiaryTests.swift",
                 "TorReturnTests.swift",
+                "OnionWordsTests.swift",
                 "TorRebuildTests.swift",
                 "TorResilienceTests.swift",
                 "WebStoreTests.swift",

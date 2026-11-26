@@ -90,6 +90,47 @@ enum TorReturn {
         }
     }
 
+    // MARK: An onion delivery's own events
+
+    /// The address of one of this phone's own onion services whose descriptor reached a directory: Tor's
+    /// "HS_DESC UPLOADED <address> …", lower case. Nil for any other line.
+    static func onionUploaded(_ line: String) -> String? {
+        let w = line.split(separator: " ").map(String.init)
+        guard w.count >= 3, w[0] == "HS_DESC", w[1] == "UPLOADED", !w[2].isEmpty else { return nil }
+        return w[2].lowercased()
+    }
+
+    /// A payer's descriptor event (HS_DESC REQUESTED, RECEIVED, FAILED) in a few calm words, with the milliseconds since
+    /// the delivery began reaching their phone: never the address, the directory or the relays (FieldLog.troubles reads
+    /// "failed" as trouble, and a directory without a descriptor is Tor's routine). Nil for anything else.
+    static func onionDescriptorWords(_ line: String, ms: Int) -> String? {
+        let w = line.split(separator: " ").map(String.init)
+        guard w.count >= 3, w[0] == "HS_DESC" else { return nil }
+        let reason = w.first(where: { $0.hasPrefix("REASON=") }).map { " (" + $0.dropFirst(7).lowercased() + ")" } ?? ""
+        switch w[1] {
+        case "REQUESTED": return "+\(ms) ms their address's descriptor asked of a directory"
+        case "RECEIVED": return "+\(ms) ms their address's descriptor came"
+        case "FAILED": return "+\(ms) ms a directory did not have their descriptor\(reason); Tor asks another"
+        default: return nil
+        }
+    }
+
+    /// An onion circuit's step in the same words: a payer's to a directory, its introduction and its rendezvous, and
+    /// this phone's own rendezvous for a payer (`ms` nil: said with no clock). Built and not built only.
+    static func onionCircuitWords(_ e: Event, ms: Int?) -> String? {
+        guard e.kind == .circuit, e.status == "BUILT" || e.status == "FAILED" else { return nil }
+        let what: String
+        switch e.purpose {
+        case "HS_CLIENT_HSDIR": what = "a circuit to a directory"
+        case "HS_CLIENT_INTRO": what = "the introduction circuit"
+        case "HS_CLIENT_REND": what = "the rendezvous circuit"
+        case "HS_SERVICE_REND": what = "this phone's rendezvous circuit for a payer"
+        default: return nil
+        }
+        let why = e.reason.isEmpty ? "" : " (\(e.reason.lowercased()))"
+        return (ms.map { "+\($0) ms " } ?? "") + what + (e.status == "BUILT" ? " built" : " not built\(why)")
+    }
+
     /// Does this event say the set-up is getting somewhere? A relay connection
     /// that opened, or a circuit that reached another relay. A failure is not
     /// progress: a Tor failing its circuits over and over is stuck, and must

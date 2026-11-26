@@ -152,7 +152,8 @@ extension FoxyBridge {
             ready.note = "for the request on screen"
             inbox = ready
             spareInbox = nil
-            print("[foxy] onion inbox handed the spare, already published")
+            // "already published" was said of any spare Tor had given an address; Tor's own word is said now (OnionInbox.publishedAt)
+            print("[foxy] onion inbox handed the spare, \(ready.publishedWords)")
             answerInboxOpen(id: id, onion: url.absoluteString, of: ready)
             warmSpare()
             return

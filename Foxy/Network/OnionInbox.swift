@@ -105,6 +105,31 @@ final class OnionInbox {
 
     var isOpen: Bool { url != nil && listener?.state == .ready }
 
+    /// When Tor gave the address, and when its descriptor first reached a directory (Tor's HS_DESC UPLOADED): from then a
+    /// payer's Tor can find it. Before, a payer's CONNECT walks every directory for some nine seconds and is told 0xF0
+    /// (measured 2026-11-26). Main queue.
+    private(set) var madeAt: Date?
+    private(set) var publishedAt: Date?
+
+    /// How long ago it was made, and whether it is published, in a few words for the log.
+    var publishedWords: String {
+        guard let madeAt else { return "no address yet" }
+        let age = Int((Date().timeIntervalSince(madeAt) * 1000).rounded())
+        if let publishedAt {
+            return "published \(Int((publishedAt.timeIntervalSince(madeAt) * 1000).rounded())) ms after it was made, \(age) ms ago"
+        }
+        return "not published yet, made \(age) ms ago"
+    }
+
+    /// The inboxes with an address, by it, for Tor's word that one is published (TorService.onionPublished). Main queue.
+    private final class Held { weak var inbox: OnionInbox?; init(_ i: OnionInbox) { inbox = i } }
+    private static var held: [String: Held] = [:]
+    static func published(_ serviceID: String) {
+        guard let inbox = held[serviceID.lowercased()]?.inbox, inbox.publishedAt == nil, !inbox.closed else { return }
+        inbox.publishedAt = Date()
+        print("[foxy] onion inbox published —", inbox.note + ",", inbox.publishedWords)
+    }
+
     /// Listen on a free loopback port, then ask Tor for an address pointing at it.
     func open(_ done: @escaping (URL?) -> Void) {
         /* Bound to 127.0.0.1, which is what keeps it off the network: Tor
@@ -145,6 +170,10 @@ final class OnionInbox {
                             return
                         }
                         self.serviceID = id
+                        self.madeAt = Date()
+                        OnionInbox.held = OnionInbox.held.filter { $0.value.inbox != nil }
+                        OnionInbox.held[id.lowercased()] = Held(self)
+                        if TorService.onionPublished == nil { TorService.onionPublished = { OnionInbox.published($0) } }
                         print("[foxy] onion inbox open —", self.note)
                         report(self.url)
                     }
