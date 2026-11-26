@@ -136,4 +136,81 @@ final class B4ConnOnionTests: XCTestCase {
         let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Delivery.swift"), encoding: .utf8)
         XCTAssertTrue(bridge.contains("timeout: ceiling, answerTimeout: OnionPost.answerPatience"), "the payer's post has no answer clock")
     }
+
+    // MARK: REL-CONN-30
+
+    /// Only a POST to the path over HTTP/1 is a payer's head: a GET to the right path held a place no newcomer could take.
+    func testOnlyAPostToThePathIsAPayersHead() {
+        XCTAssertTrue(HTTPRequestHead.headIsWhole(data("POST /p HTTP/1.1\r\nHost: x\r\n\r\n"), path: "/p"))
+        XCTAssertFalse(HTTPRequestHead.headIsWhole(data("GET /p HTTP/1.1\r\nHost: x\r\n\r\n"), path: "/p"))
+        XCTAssertFalse(HTTPRequestHead.headIsWhole(data("POST /p FOO/1.1\r\nHost: x\r\n\r\n"), path: "/p"))
+        XCTAssertFalse(HTTPRequestHead.headIsWhole(data("POST /q HTTP/1.1\r\nHost: x\r\n\r\n"), path: "/p"))
+    }
+
+    #if DEBUG
+    /// An inbox listening on loopback (no Tor here: it makes no address, and its listener stays up for the test).
+    private func openInbox(_ onPayment: @escaping (String, @escaping OnionInbox.Answer) -> Void) throws -> (OnionInbox, UInt16, String) {
+        let inbox = OnionInbox(note: "test", onPayment: onPayment)
+        let opened = expectation(description: "opened")
+        inbox.open { _ in opened.fulfill() }
+        wait(for: [opened], timeout: 5)
+        guard let local = inbox.localURL, let port = local.port.flatMap({ UInt16(exactly: $0) }) else {
+            throw XCTSkip("no loopback listener")
+        }
+        return (inbox, port, local.path)
+    }
+
+    /// One request on a connection of its own; `done` with what came back first (the connection is left open).
+    private func ask(port: UInt16, _ request: String, _ done: @escaping (String) -> Void) -> NWConnection {
+        let conn = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        conn.stateUpdateHandler = { state in
+            guard case .ready = state else { return }
+            conn.send(content: Data(request.utf8), completion: .contentProcessed { _ in })
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 4096) { d, _, _, _ in
+                done(String(decoding: d ?? Data(), as: UTF8.self))
+            }
+        }
+        conn.start(queue: .global())
+        return conn
+    }
+
+    private func waitUntil(_ seconds: TimeInterval, _ test: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end {
+            if test() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+        }
+        return test()
+    }
+
+    /// An answered connection leaves its place at once and closes beside the places: a flood of 404s and 405s never holds
+    /// the places a payer needs, and a payment after forty of them is taken.
+    func testAnAnsweredConnectionLeavesItsPlaceWhileItCloses() throws {
+        let (inbox, port, path) = try openInbox { _, answer in answer(200, "{\"ok\":true}") }
+        defer { inbox.close() }
+        var held: [NWConnection] = []
+        let got = expectation(description: "405")
+        var said = ""
+        held.append(ask(port: port, "GET \(path) HTTP/1.1\r\nHost: x\r\n\r\n") { said = $0; got.fulfill() })
+        wait(for: [got], timeout: 5)
+        XCTAssertTrue(said.hasPrefix("HTTP/1.1 405"), said)
+        XCTAssertTrue(waitUntil(1) { inbox.placesHeld == 0 }, "an answered connection kept its place while it closed")
+        XCTAssertEqual(inbox.lingeringNow, 1)
+
+        let flood = (0..<40).map { _ in expectation(description: "404") }
+        for one in flood { held.append(ask(port: port, "GET /wrong HTTP/1.1\r\nHost: x\r\n\r\n") { _ in one.fulfill() }) }
+        wait(for: flood, timeout: 10)
+        XCTAssertLessThanOrEqual(inbox.lingeringNow, OnionInbox.mostLingering)
+        let paid = expectation(description: "200")
+        var answer = ""
+        let body = "{\"id\":\"x\"}"
+        held.append(ask(port: port, "POST \(path) HTTP/1.1\r\nHost: x\r\nContent-Length: \(body.utf8.count)\r\n\r\n\(body)") {
+            answer = $0
+            paid.fulfill()
+        })
+        wait(for: [paid], timeout: 5)
+        XCTAssertTrue(answer.hasPrefix("HTTP/1.1 200"), answer)
+        held.forEach { $0.cancel() }
+    }
+    #endif
 }
