@@ -125,8 +125,8 @@ final class WebHostController: UIViewController {
             config.websiteDataStore.proxyConfigurations = [deadEnd]
         }
 
-        // No WebRTC, in any frame, before any of the page's own script runs (blockWebRTC). Set before the web view is
-        // made, so its first page already has none.
+        // No WebRTC, in any frame, before any of the page's own script runs (blockWebRTC; one known gap is named
+        // there). Added before the web view is made, so its first page already has the script.
         Self.blockWebRTC(config)
 
         // the page's user-scalable=no is obeyed (no zoom, below)
@@ -147,7 +147,7 @@ final class WebHostController: UIViewController {
         webView.isOpaque = false
         webView.backgroundColor = Self.splashGreen
         webView.navigationDelegate = self
-        // only to refuse the camera and microphone to the page (WKUIDelegate below); WebRTC is off already
+        // only to refuse the camera and microphone to the page (WKUIDelegate below)
         webView.uiDelegate = self
         // a long press shows no link preview, which would load the link outside Tor
         webView.allowsLinkPreview = false
@@ -871,39 +871,20 @@ final class WebHostController: UIViewController {
     /// hostile script in the page could learn the phone's IP address with it. The page never uses WebRTC, the camera or
     /// the microphone (the scanner is native); they are removed, not fenced.
     ///
-    /// Two layers:
-    /// - WebKit's own switches, `peerConnectionEnabled` and `mediaDevicesEnabled`, off in the configuration's
-    ///   preferences. WebKit then builds no frame's window with RTCPeerConnection or navigator.mediaDevices at all: not
-    ///   the main frame, not about:blank, and not the first window of a srcdoc or src= frame, which no document-start
-    ///   script reaches (REVIEW-b32-ios-native R1: `frames[n].RTCPeerConnection` was a working constructor there).
-    ///   WebKit has no public property for either; both are WKPreferences' own keys, set by key-value coding, and
-    ///   only when WebKit answers to them, so a WebKit without them cannot crash the launch. WebRTCBlockTests fails if
-    ///   a simulator's WebKit stops answering.
-    /// - `noWebRTC`, the same removal in script, kept for a WebKit that drops the switches. It takes every built-in it
-    ///   calls before the page runs, as Android's does (FOXY-HIGH-26 there), and is carried into a child frame read
-    ///   through contentWindow or contentDocument. It cannot reach a child frame's first window read as `frames[n]`;
-    ///   only the switch does.
+    /// The removal is `noWebRTC`, a script at document start in every frame. It takes every built-in it calls before
+    /// the page runs, as Android's does (FOXY-HIGH-26 there), and is carried into a child frame read through
+    /// contentWindow or contentDocument. A camera or microphone request is refused as well (WKUIDelegate below).
+    ///
+    /// KNOWN GAP (FOXY-HIGH-26, keeper 2026-11-26: script only for build 3): WebKit runs no document-start script in
+    /// the first window of a srcdoc or src= frame, and a page can read that window at once as `frames[n]` and take a
+    /// working RTCPeerConnection from it (REVIEW-b32-ios-native R1). Only WebKit's own peerConnectionEnabled switch
+    /// closes that, and it is not public WebKit, so it is left out for App Store review. WebRTCBlockTests keeps the
+    /// gap visible as an expected failure; the pinned page hash stays the control.
     static func blockWebRTC(_ config: WKWebViewConfiguration) {
-        for key in webKitSwitchesOff where config.preferences.responds(to: NSSelectorFromString(setter(key))) {
-            config.preferences.setValue(false, forKey: key)
-        }
         config.userContentController.addUserScript(WKUserScript(
             source: noWebRTC,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false))
-    }
-
-    /// WebKit's switches `blockWebRTC` turns off.
-    static let webKitSwitchesOff = ["peerConnectionEnabled", "mediaDevicesEnabled"]
-
-    /// WebKit's own setter for one of its preference keys, the one key-value coding finds: `_setPeerConnectionEnabled:`.
-    private static func setter(_ key: String) -> String { "_set" + key.prefix(1).uppercased() + key.dropFirst() + ":" }
-
-    /// Whether every switch in `webKitSwitchesOff` is answered and off in `preferences`.
-    static func webKitSwitchesAreOff(_ preferences: WKPreferences) -> Bool {
-        webKitSwitchesOff.allSatisfy { key in
-            preferences.responds(to: NSSelectorFromString(setter(key))) && (preferences.value(forKey: key) as? Bool) == false
-        }
     }
 
     /// Removes the page's WebRTC constructors and navigator.mediaDevices from this frame, locked so a later script
@@ -2066,7 +2047,7 @@ final class WebHostController: UIViewController {
 }
 
 /// The page never asks for the camera or the microphone: the scanner is native. A request is refused without a prompt,
-/// in case WebKit's media switch (blockWebRTC) is ever not there.
+/// from any frame, a frame's first window that the script misses included (blockWebRTC's known gap).
 extension WebHostController: WKUIDelegate {
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,

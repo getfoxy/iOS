@@ -645,21 +645,23 @@ Launch arguments
 beacon refused. Then add `-FoxyWebProxyOff YES` and `-FoxyNetBlockOff YES` for a
 control run: the line changes. Untick all three afterwards.
 
-#### 13k. No WebRTC in any frame on a phone (FOXY-HIGH-26)
+#### 13k. No WebRTC in the page on a phone (FOXY-HIGH-26)
 
-WebKit's own WebRTC and camera switches are off in the web view's settings
-(`blockWebRTC`), so no frame has WebRTC: not even a srcdoc frame's first
-window, which the old script missed (REVIEW-b32-ios-native R1).
-WebRTCBlockTests proves this in the simulator. This test checks the same on
-the phone's own WebKit.
+The page's script removes WebRTC and the camera from every frame it reaches
+(`blockWebRTC`). It cannot reach a srcdoc frame's first window: that is a
+known gap the keeper accepted for build 3 (THREAT-MODEL.md). WebRTCBlockTests
+covers this in the simulator. This test checks the same on the phone's own
+WebKit.
 
 Launch arguments
 `-FoxyNetBlockTest YES`. Launch, wait for the home screen. Console: `[netblock]`.
 
-**Pass:** the line says `webrtc removed`, `webrtc removed in a blank frame`,
-`webrtc removed in a srcdoc frame` and `camera removed`, and never `AVAILABLE`.
-Nothing a person sees changes: scanning a QR code still opens the native
-scanner, and the chime still plays. Untick the argument afterwards.
+**Pass:** the line says `webrtc removed`, `webrtc removed in a blank frame` and
+`camera removed`. **Expected, the known gap:** `webrtc AVAILABLE in a srcdoc
+frame`. If it says `removed in a srcdoc frame`, the gap has closed on this
+iOS: note the iOS version. Nothing a person sees changes: scanning a QR code
+still opens the native scanner, and the chime still plays. Untick the
+argument afterwards.
 
 #### 11. Release build is silent
 

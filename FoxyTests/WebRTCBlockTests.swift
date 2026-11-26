@@ -2,11 +2,13 @@ import XCTest
 import WebKit
 @testable import Foxy
 
-/// No WebRTC in any frame of the page (keeper 2026-11-26, FOXY-HIGH-26; REVIEW-b32-ios-native R1), in a real WKWebView
-/// set up as the app sets its own (`WebHostController.blockWebRTC`): RTCPeerConnection is undefined in the main frame,
-/// in a fresh about:blank frame, and in the first window of a srcdoc or src= frame read at once as `frames[n]`, which no
-/// document-start script reaches; so no constructor can be taken from a child frame. A control web view without the
-/// block shows the probe would see WebRTC if it were there.
+/// No WebRTC in the page (FOXY-HIGH-26), in a real WKWebView set up as the app sets its own
+/// (`WebHostController.blockWebRTC`: the script only, the keeper's choice for build 3, 2026-11-26). What the script
+/// guarantees is asserted: RTCPeerConnection and navigator.mediaDevices are undefined in the main frame, in a fresh
+/// about:blank frame, in any frame read through contentWindow, and against a page that has shadowed the built-ins the
+/// script calls. What it cannot reach is kept as a KNOWN GAP, an expected failure (strict, so it is noticed the day it
+/// closes): the first window of a srcdoc or src= frame read at once as `frames[n]`, from which a working constructor can
+/// be taken (REVIEW-b32-ios-native R1). A control web view without the script shows the probe sees WebRTC when it is there.
 final class WebRTCBlockTests: XCTestCase {
     private final class Waiter: NSObject, WKNavigationDelegate {
         var finished: (() -> Void)?
@@ -78,12 +80,9 @@ final class WebRTCBlockTests: XCTestCase {
         return out;
         """
 
-    func testWebKitsOwnSwitchesAreThereAndOff() {
+    func testTheScriptIsAddedAsTheAppAddsIt() {
         let config = WKWebViewConfiguration()
-        XCTAssertFalse(WebHostController.webKitSwitchesAreOff(config.preferences), "WebKit has WebRTC on by default")
         WebHostController.blockWebRTC(config)
-        XCTAssertTrue(WebHostController.webKitSwitchesAreOff(config.preferences),
-                      "this WebKit no longer answers peerConnectionEnabled/mediaDevicesEnabled: only the script is left")
         XCTAssertTrue(config.userContentController.userScripts.contains {
             $0.source == WebHostController.noWebRTC && $0.injectionTime == .atDocumentStart && !$0.isForMainFrameOnly
         })
@@ -99,23 +98,38 @@ final class WebRTCBlockTests: XCTestCase {
         XCTAssertTrue((got["steal"] as? String ?? "").hasPrefix("made"), "\(got)")
     }
 
-    func testNoFrameHasWebRTC() {
+    func testWhatTheScriptCovers() {
         for head in ["", Self.csp] {
             let got = js(page({ WebHostController.blockWebRTC($0) }, head: head), everyFrame)
             let say = head.isEmpty ? "no page policy" : "the app's frame-src 'none'"
-            for key in ["main", "mainWebkit", "mainChannel", "mainMedia",
-                        "blank", "blankWebkit", "blankMedia",
-                        "srcdoc", "srcdocWebkit", "srcdocMedia",
-                        "src", "srcWebkit", "srcMedia"] {
+            for key in ["main", "mainWebkit", "mainChannel", "mainMedia", "blank", "blankWebkit", "blankMedia"] {
                 XCTAssertEqual(got[key] as? String, "undefined", "\(key) with \(say): \(got)")
             }
-            XCTAssertEqual(got["steal"] as? String, "none", "a constructor was taken from a child frame with \(say)")
-            XCTAssertEqual(got["later"] as? String, "undefined,undefined,undefined", say)
-            XCTAssertEqual(got["viaContentWindow"] as? String, "undefined,undefined,undefined", say)
+            XCTAssertEqual(got["viaContentWindow"] as? String, "undefined,undefined,undefined", "\(say): \(got)")
+            XCTAssertEqual((got["later"] as? String)?.split(separator: ",").first, "undefined", "blank frame later, \(say)")
         }
     }
 
-    /// The script alone, for a WebKit without the switches: what it can reach, it holds, against a page that has
+    /// KNOWN GAP, FOXY-HIGH-26 (REVIEW-b32-ios-native R1), left open by the keeper for build 3 (script only, App Store
+    /// review risk of WebKit's peerConnectionEnabled switch): a srcdoc or src= frame's first window, read at once as
+    /// `frames[n]`, still has WebRTC, and a constructor taken from it works. Strict: when WebKit or the script closes
+    /// it, this test fails, and the gap comes out of THREAT-MODEL.md.
+    func testKnownGapAFramesFirstWindow() {
+        for head in ["", Self.csp] {
+            let got = js(page({ WebHostController.blockWebRTC($0) }, head: head), everyFrame)
+            let say = head.isEmpty ? "no page policy" : "the app's frame-src 'none'"
+            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a srcdoc or src= frame's first window keeps WebRTC (\(say))", strict: true) {
+                XCTAssertEqual(got["srcdoc"] as? String, "undefined", "\(say): \(got)")
+                XCTAssertEqual(got["steal"] as? String, "none", "a constructor was taken from a child frame with \(say)")
+            }
+            for key in ["src", "srcWebkit", "srcMedia", "srcdocWebkit", "srcdocMedia"] {
+                print("[FOXY-HIGH-26 gap] \(key) with \(say): \(got[key] ?? "nil")")
+            }
+            print("[FOXY-HIGH-26 gap] steal with \(say): \(got["steal"] ?? "nil"); later \(got["later"] ?? "nil")")
+        }
+    }
+
+    /// What the script reaches, it holds, against a page that has
     /// shadowed the built-ins it calls, and nothing puts the constructors back.
     func testTheScriptAloneHoldsAgainstShadowedBuiltIns() {
         let view = page { config in
