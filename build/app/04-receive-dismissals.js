@@ -7,7 +7,8 @@
     if (this.tillTipBind) this.tillTipBind(typeof paidBy === 'string' ? paidBy : '');
     this.stopReceive();
     clearTimeout(this._slideWait);
-    if (this._unlisten) this._unlisten();
+    /* (not the wallet's listen, which is the page's for as long as it lives: 15-paid-wake-keyboard.js `listenWallet`; closing a receive
+     * ended it, and nothing set it again until a return from the background, neon audit REL-CONN-32) */
     if (window.FoxyWallet) { window.FoxyWallet.stopPreview(); window.FoxyWallet.stopPasteButton(); }
     clearTimeout(this._sendA); clearTimeout(this._sendB); clearInterval(this._eta);
     // home, or in the till its SET AMOUNT, for the next customer (26m-till.js, `homeState`)

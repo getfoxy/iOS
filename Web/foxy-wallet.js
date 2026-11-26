@@ -14306,6 +14306,8 @@
    * read as paid while the handler that had the proofs had only said "go
    * elsewhere".
    *
+   * A 5xx is not that: their server failing says nothing about whether the handler kept the proofs, so it is "may have reached them"
+   * (`foxyMaybeSent`), as no answer is.
    * Any other answer is the site saying no after it has seen the proofs, so
    * it is a refusal (`foxyRefused`) and `payRequest` takes them back at once
    * (`afterRefusal`), as for a refusal over the link. It used to hand the
@@ -14327,6 +14329,16 @@
       var line = nl >= 0 ? s.slice(0, nl) : s;
       var code = /^\d{3}$/.test(line) ? Number(line) : 0;
       if (code >= 200 && code < 300) return true;
+      /* A 5xx is their server, or a proxy in front of it, failing: a 502 or a 504 is often the proxy giving up on a handler that went on
+       * and took the proofs. Not a no: the token stays as it is and its claim watch decides, as for no answer (neon audit REL-CONN-35).
+       * Taking it back at once raced the site that had it. */
+      if (code >= 500 && code < 600) {
+        console.log('[foxy] pay steps: their website answered ' + code + '; the payment may have reached them');
+        var m5 = /** @type {any} */ (new Error(HTTPS_MAYBE));
+        m5.foxyMaybeSent = true;
+        m5.foxyWebsite = true;
+        throw m5;
+      }
       var e = /** @type {any} */ (/^redirected\b/.test(line)
         ? new Error('Their website sent the payment elsewhere (' + (line.split(' ')[1] || '?') + '), so it was not taken.')
         : code === 404 || code === 410 ? new Error('That request is no longer open at their website.')
@@ -36038,10 +36050,15 @@
       return cidFromName(d.got).then(function (name) {
         var refund = proofs.some(function (x) { return cidLocktimeOf(x) > 0; });
         var w = { key: key, text: d.text, name: name, mint: mint, unit: unit, amount: amount, at: Date.now(), refund: refund };
-        cidBareWaiting[key] = w;
-        if (typeof FoxyWallet._onCashuIdUnblinded === 'function') {
-          try { FoxyWallet._onCashuIdUnblinded(cidBareView(w)); } catch (x) {}
+        /* Waiting here only once somebody is asked: with no page to ask (`_onCashuIdUnblinded` not set yet, a cold start's first listen),
+         * a row taken here was never asked about on this page load, and the next listen found it waiting and asked nothing either. Left
+         * kept (`cidBareKeep`) for the next listen to ask (neon audit REL-CONN-32). */
+        if (typeof FoxyWallet._onCashuIdUnblinded !== 'function') {
+          console.log('[foxy] ecash id: a delivery paid to the ID key itself waits for a listen with a screen to ask on');
+          return 'unblinded';
         }
+        cidBareWaiting[key] = w;
+        try { FoxyWallet._onCashuIdUnblinded(cidBareView(w)); } catch (x) {}
         return 'unblinded';
       });
     }
@@ -48036,8 +48053,13 @@
              * arrived. Otherwise UNPAID, like PENDING, stays held, and
              * sweepMelts gives it back once the hold is old enough that
              * nothing can still be in flight. */
-            var answered = mintRefused(e);
-            return withTimeout(w.checkMeltQuoteBolt11(quote.quote), 20000, 'the payment\u2019s state')
+            /* (and a refusal that is the mint's no: a 408, 425 or 429 is "not now", which may come back from a proxy or a mint that
+             * read the melt all the same, so it proves nothing about whether the melt is in, neon audit REL-CONN-24) */
+            var answered = mintRefusedOutright(e);
+            /* Asked on a circuit of its own: the one the melt went on has just failed, timed out or been cut, and a check on it
+             * failed the same way and read as no answer (neon audit REL-CONN-24). */
+            var after = onLabel(w, newCircuitLabel());
+            return withTimeout(Promise.resolve().then(function () { return after.checkMeltQuoteBolt11(quote.quote); }), 20000, 'the payment\u2019s state')
               .then(function (q) {
                 return { state: String((q && q.state) || '').toUpperCase(), change: (q && q.change) || [],
                          preimage: preimageOf(q) };
@@ -48075,7 +48097,7 @@
                  * the mint, so all UNSPENT after an answer means it did not take them.
                  * A melt that never answered is left held: it may not have arrived. */
                 if (r.state !== 'PENDING' || !answered) throw stillHeld();
-                return statesOf(w, split.send || []).then(function (states) {
+                return statesOf(after, split.send || []).then(function (states) {
                   if (allUnspent(states)) {
                     console.warn('[foxy] the mint left the quote PENDING but never took the ecash \u2014 giving it back');
                     throw notSent(msg);
@@ -60779,7 +60801,8 @@
       var h = String(hash || '');
       if (!h) return null;
       var e = (load(K.log, []) || []).filter(function (x) { return x && x.hash === h; })[0];
-      return e ? { till: !!e.till, forKeeper: !!e.forKeeper } : null;
+      // (`cid`: a payment to this phone's Ecash ID, which a keeper's till holds while a sale's QR is up, 26m-till.js `tillHoldsPaid`)
+      return e ? { till: !!e.till, forKeeper: !!e.forKeeper, cid: !!e.cid } : null;
     },
 
     /* Whether a token is locked to a sale this phone issued as a cashier (`tillIssuedAny`): shown after the till was
@@ -63049,4 +63072,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '17c8ffb71352c62dd8a7066865bf5d2ad2ff214b941102a06b27e148b211fee0';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3d8df8b31d165d3097f2bcf91ea1aba05509b29a2af430912e2b5ff95981c3a7';

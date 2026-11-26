@@ -1007,13 +1007,32 @@
    * payment, an invoice of theirs swept in) raised PAYMENT RECEIVED, SENT TO: THE KEEPER over the till, and the customer
    * was handed the goods for it (red team 2026-11-22, POS-C4). Such an arrival waits for the end of the shift
    * (`tillHeldLetGo`). `ev` is a payment as `announcePayment` is asked it, or a history row. */
+  /* And a keeper's till, whose sales are this phone's own money too: with a sale's QR up (`tillQrUp`), a payment by a way no till takes
+   * (`tillOwnWay`: its Ecash ID, on chain, a lost card's take-back, its own money moving between mints) raised PAYMENT RECEIVED over the
+   * QR, and was read as the sale (neon audit FOXY-HIGH-15). Held the same way, for the end of the till. */
   tillHoldsPaid(ev) {
-    if (!ev || this.tillRole() !== 'cashier' || (ev.dir || 'in') !== 'in') return false;
-    if (ev.till || ev.forKeeper) return false;
+    if (!ev || (ev.dir || 'in') !== 'in') return false;
+    const role = this.tillRole();
     const W = window.FoxyWallet;
     const hash = String(ev.hash || ev.tokenHash || '');
     const row = hash && W && W.tillRowOf ? W.tillRowOf(hash) : null;
+    if (role === 'keeper') return this.tillQrUp() && !ev.till && !(row && row.till) && this.tillOwnWay(ev, row);
+    if (role !== 'cashier') return false;
+    if (ev.till || ev.forKeeper) return false;
     return !(row && (row.till || row.forKeeper));
+  }
+
+  // a sale's QR on the till's receive screen
+  tillQrUp() {
+    const s = this.state || {};
+    return !!s.till && s.screen === 'confirm';
+  }
+
+  /* An arrival by a way no till takes (16-history-lists.js `ownWay`), from the payment, or the history row of it (`row`, the wallet's
+   * `tillRowOf`, which has the Ecash ID's mark once the wallet has written it). */
+  tillOwnWay(ev, row) {
+    const hash = String(ev.hash || ev.tokenHash || '');
+    return !!ev.cid || !!(row && row.cid) || ev.network === 'ON-CHAIN' || /^onchain-/.test(hash) || !!ev.lost || !!ev.leg;
   }
 
   tillHoldPaid(ev) {

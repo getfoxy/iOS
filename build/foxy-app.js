@@ -2062,7 +2062,8 @@ class Component extends DCLogic {
     if (this.tillTipBind) this.tillTipBind(typeof paidBy === 'string' ? paidBy : '');
     this.stopReceive();
     clearTimeout(this._slideWait);
-    if (this._unlisten) this._unlisten();
+    /* (not the wallet's listen, which is the page's for as long as it lives: 15-paid-wake-keyboard.js `listenWallet`; closing a receive
+     * ended it, and nothing set it again until a return from the background, neon audit REL-CONN-32) */
     if (window.FoxyWallet) { window.FoxyWallet.stopPreview(); window.FoxyWallet.stopPasteButton(); }
     clearTimeout(this._sendA); clearTimeout(this._sendB); clearInterval(this._eta);
     // home, or in the till its SET AMOUNT, for the next customer (26m-till.js, `homeState`)
@@ -3896,6 +3897,9 @@ class Component extends DCLogic {
     if (this.fcSuForget) this.fcSuForget();
     // nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go
     if (this.fcPinsForget) this.fcPinsForget();
+    /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
+     * screen lock they ran after Foxy was put away (outside red team 2) */
+    this._fcFlowGen = (this._fcFlowGen || 0) + 1;
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
@@ -9002,8 +9006,15 @@ class Component extends DCLogic {
     if (window.FoxyGate && window.FoxyGate.uncover) window.FoxyGate.uncover();
   }
 
-  // the cards kept for after a till (`blockedCard`): the phone owner's own money, raised by nothing the till did
-  tillLaterCard(kind) { return /^(cidBare-|cidOffer-|fc-money-waiting$|fc-drop$|spread$|carryHome$)/.test(String(kind)); }
+  /* The cards a till shows (`blockedCard`); every other is kept for after it (`tillLater`). A list of the cards a till's own work raises,
+   * not of the ones it must not: a card added later about the phone owner's own money (whose buttons move it in front of whoever holds
+   * the phone) is kept by default (neon audit FOXY-HIGH-15). The till's own; a card's payment and the change put back on it, and a
+   * card's refusal of a tap the till made (`tapRefusal`, 26f-flashcard.js `fcFailed`); a phone's tap payment; the till's tips list's
+   * three answers about an Ecash ID typed into it (26p-till-tips.js); the price; and the store, Tor and the network. */
+  tillLaterCard(kind, over) {
+    if (over && over.tapRefusal) return false;
+    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
+  }
 
   /* Something to show once the till ends, by `key` (the same key again replaces it). Run as the till's state goes
    * (26m-till.js `syncTill`); a page that closes first shows them as their own checks raise them again. */
@@ -9019,7 +9030,7 @@ class Component extends DCLogic {
     /* Nor a card about this phone's own money that comes by itself (a payment to its Ecash ID, a card's money waiting, the
      * spread nudge, a payment brought home): over a till its buttons move the phone owner's money in front of whoever holds
      * it. Kept, and shown once the till ends (`tillLater`, 26m-till.js `syncTill`) (red team 2026-11-22, POS-H4, POS-H6). */
-    if (this.state && this.state.till && this.tillLaterCard(kind)) {
+    if (this.state && this.state.till && this.tillLaterCard(kind, over)) {
       this.tillLater('card:' + kind, () => this.blockedCard(kind, over));
       return;
     }
@@ -10653,6 +10664,8 @@ class Component extends DCLogic {
       return ways;
     }, () => {
       this._inboxOpening = null;
+      // (online, the address is asked for again a few seconds on, and this request is made again naming it once it opens: `inboxRetryLater`)
+      if (!this.offlineNow()) { this._inboxFailedAt = Date.now(); this.inboxRetryLater(); }
       return null;
     });
     /* Kept so a caller that cannot make do with '' can wait for it
@@ -10913,6 +10926,32 @@ class Component extends DCLogic {
     if (let_go) console.log('[foxy] receive: ' + let_go + ' request(s) let go; the next is made fresh');
   }
 
+  /* The address failed to open: asked again in four to six seconds, at a random point in them, with nothing else needed to happen first.
+   * It was asked again only on a render, and a receive screen that drew nothing more kept its code with no way for a payer to reach it
+   * (neon audit REL-CONN-36). One wait at a time; `syncInbox` decides whether the screen still wants it. */
+  inboxRetryLater() {
+    clearTimeout(this._inboxRetryT);
+    const b = new Uint8Array(2);
+    try { window.crypto.getRandomValues(b); } catch (e) { b[0] = 0; b[1] = 0; }
+    const wait = 4100 + (((b[0] << 8) + b[1]) % 2000);
+    this._inboxRetryT = setTimeout(() => { this._inboxRetryT = null; this.syncInbox(); }, wait);
+  }
+
+  /* The address is open: the requests made while it was not (no way to deliver in them, `inbox` null) are made again naming it, and the
+   * screen draws the new code (`railRequest`). A request one being made is left to finish. */
+  inboxOpened(url) {
+    clearTimeout(this._inboxRetryT);
+    this._inboxRetryT = null;
+    this._inboxUrl = url;
+    if (!url) return;
+    const all = this._creqs || {};
+    const bare = Object.keys(all).filter((k) => all[k] && !all[k].making && !all[k].inbox);
+    if (!bare.length) return;
+    bare.forEach((k) => { delete all[k]; });
+    console.log('[foxy] receive: the address opened; ' + bare.length + ' request(s) made without it are made again naming it');
+    this.setState({ creqMade: Date.now() });
+  }
+
   syncInbox() {
     const W = window.FoxyWallet;
     const s = this.state;
@@ -10943,8 +10982,8 @@ class Component extends DCLogic {
         // (an answer from before a trip to the background is dropped: `inboxWake` moved `_inboxGen` on)
         const gen = this._inboxGen || 0;
         const mine = () => gen === (this._inboxGen || 0) && this._inboxOpening === opening;
-        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this._inboxUrl = url; },
-          () => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = Date.now(); });
+        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this.inboxOpened(url); },
+          () => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = Date.now(); this.inboxRetryLater(); });
       }
       return;
     }
@@ -12944,6 +12983,9 @@ class Component extends DCLogic {
     W._onCashuIdArriving = (v) => { if (this.cidArrivingSaid) this.cidArrivingSaid(v); };
     // one at a mint this phone does not use, waiting for its receiver's answer (26o-cashu-id.js)
     W._onCashuIdOffer = (v) => { if (this.loadHistory) this.loadHistory(); if (this.cidOfferCard) this.cidOfferCard(v); };
+    /* and one locked to the ID key itself, unblinded: asked, never signed for by itself. Set at boot as the others are, not only on
+     * a return (26o-cashu-id.js `cidWake`): a cold start's listen found one and nobody was asked (neon audit REL-CONN-32). */
+    W._onCashuIdUnblinded = (v) => { if (this.cidBareCard) this.cidBareCard(v); };
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     W._onCardPicked = () => { this.setState({}); };
@@ -15666,6 +15708,15 @@ class Component extends DCLogic {
     cancelAnimationFrame(this._mraf);
     // a line turning into the next one has nothing left to draw on
     if (this._morph) { cancelAnimationFrame(this._morph.raf); this._morph = null; }
+    /* And the wallet's listen and the hooks it set (15-paid-wake-keyboard.js `listenWallet`), and the timers of a card's pause, a
+     * held card payment, a put-away, a stage screen and the till's minute: none outlives the page (neon audit REL-CONN-32). */
+    if (this._unlisten) { try { this._unlisten(); } catch (e) {} this._unlisten = null; }
+    const Wu = window.FoxyWallet;
+    if (Wu) ['_onArriving', '_onCashuIdPaid', '_onCashuIdArriving', '_onCashuIdOffer', '_onCashuIdUnblinded', '_onCardWaiting', '_onCardPicked']
+      .forEach((k) => { Wu[k] = null; });
+    ['_arrivingT', '_fcResumeT', '_fcReceiveT', '_fcHeldT', '_closingT', '_stageT', '_inboxRetryT'].forEach((k) => { clearTimeout(this[k]); this[k] = null; });
+    this._fcResumeLost = null; this._fcReceiveLost = null;
+    clearInterval(this._tillTickT); this._tillTickT = null;
   }
 
   // candle configs, one per timeline the chip offers; the data comes from
@@ -28652,6 +28703,14 @@ class Component extends DCLogic {
   fcTap(o, fn) {
     const W = this.fcW();
     if (!W) return Promise.reject(new Error('The wallet is not ready.'));
+    /* Never under FOXY IS LOCKED, nor with Foxy put away: a step of a card flow that comes back by itself (a sheet asked again after a
+     * pause) opened the phone's sheet over the lock and finished with whatever card was held to it (neon audit FOXY-HIGH-14). One
+     * place for every tap: it ends as a sheet that timed out with no card read (`quiet`), so each flow says what it says then, once
+     * the app is unlocked, and no PIN goes to any card. */
+    if (this._pinLocked || this._putAway) {
+      console.log('[foxy] card: ' + (this._pinLocked ? 'Foxy is locked' : 'Foxy is put away') + '; no card is asked for');
+      return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true, locked: true }));
+    }
     // a tap is in progress from here until it settles, whatever is on the screen meanwhile (`cardFlowBusy`)
     this._fcTaps = (this._fcTaps || 0) + 1;
     // (the card's picture, which does not turn under a tap, goes on turning once the tap is over and nothing else is up: 26j-card-wheel.js)
@@ -29336,7 +29395,8 @@ class Component extends DCLogic {
       spec = this.fcSuKeepCard(spec);
     }
     this.haptic && this.haptic('error');
-    this.blockedCard('fc-' + (kind || 'failed'), spec);
+    /* (`tapRefusal`: the answer to a tap this screen made, which in a till is the till's own: shown there, 11-cards.js `tillLaterCard`) */
+    this.blockedCard('fc-' + (kind || 'failed'), Object.assign({ tapRefusal: true }, spec));
   }
 
   /* A refusal that asked the mint nothing for want of a route: the wallet's own words for it (`assertRoute`), or the route shut now. */
@@ -30462,7 +30522,9 @@ class Component extends DCLogic {
    * back to the card even with Foxy left open. */
   fcResumeNow(sats, pin, offline, share, send, usd, terms) {
     clearTimeout(this._fcResumeT);
-    this._fcResumeT = setTimeout(() => this.fcPayRun(sats, pin, offline, true, share, send, usd, terms), 2500);
+    // (the lock or a put-away in the pause lets this go with its PIN, and NOT PAID YET's TAP CARD asks for it again: `fcPinsForget`)
+    this._fcResumeLost = () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
+    this._fcResumeT = setTimeout(() => { this._fcResumeT = null; this._fcResumeLost = null; this.fcPayRun(sats, pin, offline, true, share, send, usd, terms); }, 2500);
     // TAP AGAIN stays up through the pause, with nothing to press
     const look = this.fcPayLook(sats, usd, terms);
     this._fcTapO = { amount: look.amount, paying: !send, lost: true };
@@ -31295,8 +31357,11 @@ class Component extends DCLogic {
     clearTimeout(this._fcReceiveT);
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
+    // (the lock or a put-away in the pause: no sheet, and what waits stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
+    this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
     this._fcReceiveT = setTimeout(() => {
       this._fcReceiveT = null;
+      this._fcReceiveLost = null;
       const W = this.fcW();
       // written meanwhile (or never owed here): nothing to ask for, and nothing to hold a confirmation for
       if (!W || !this.fcOwedAfterPaying()) {
@@ -31737,7 +31802,9 @@ class Component extends DCLogic {
 
   fcWriteAgain(o) {
     clearTimeout(this._fcResumeT);
-    this._fcResumeT = setTimeout(() => this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })), 2500);
+    // (the lock or a put-away in the pause: no sheet, and the rest stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
+    this._fcResumeLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
+    this._fcResumeT = setTimeout(() => { this._fcResumeT = null; this._fcResumeLost = null; this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })); }, 2500);
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)
@@ -31851,6 +31918,23 @@ class Component extends DCLogic {
     this.fcNotYetDrop();
     const xl = this.state && this.state.fcXl;
     if (xl && xl.pin && !xl.busy) this.setState({ fcXl: Object.assign({}, xl, { pin: '' }) });
+    /* And the sheet asked again after a 2.5 s pause (`fcResumeNow`, `fcWriteAgain`, `fcReceiveNow`, a withdrawal's rest), whose timer
+     * held the PIN: let go, and what each says when its sheet reads no card is said once the app is unlocked, with no PIN in it
+     * (neon audit FOXY-HIGH-14). */
+    const lost = [this._fcResumeLost, this._fcReceiveLost].filter((f) => typeof f === 'function');
+    clearTimeout(this._fcResumeT);
+    clearTimeout(this._fcReceiveT);
+    this._fcResumeT = null;
+    this._fcReceiveT = null;
+    this._fcResumeLost = null;
+    this._fcReceiveLost = null;
+    if (!lost.length) return;
+    console.log('[foxy] card: a sheet waiting to come back by itself is let go as the app locks');
+    // (after the lock is up, which `pinLock` raises after asking this, and then behind it)
+    setTimeout(() => {
+      const after = this.pinUnlocked ? this.pinUnlocked() : Promise.resolve();
+      Promise.resolve(after).then(() => lost.forEach((f) => { try { f(); } catch (e) { console.warn('[foxy] card: after the lock:', (e && e.message) || e); } }), () => {});
+    }, 0);
   }
 
   /* The PIN NOT ON THE CARD YET keeps, let go (`fcNotYet`): that holder's, or whichever is held. */
@@ -33134,6 +33218,8 @@ class Component extends DCLogic {
         // nothing left on the card to take: the withdrawal is whole
         if (!(Math.round(Number(e.left) || 0) > 0)) { said({ sats: 0 }); return; }
         clearTimeout(this._fcResumeT);
+        // (its own flow's mark ends it under the lock: nothing else to say, `fcPinsForget`)
+        this._fcResumeLost = null;
         // (by itself only for the flow still current: a newer card flow has the sheet now)
         this._fcResumeT = setTimeout(() => { if (this.fcFlowLive(f)) this.fcWithdrawRun(sats ? ask : 0, pin, took, { rest: ask }, u, f); }, 2500);
       });
@@ -42377,13 +42463,32 @@ class Component extends DCLogic {
    * payment, an invoice of theirs swept in) raised PAYMENT RECEIVED, SENT TO: THE KEEPER over the till, and the customer
    * was handed the goods for it (red team 2026-11-22, POS-C4). Such an arrival waits for the end of the shift
    * (`tillHeldLetGo`). `ev` is a payment as `announcePayment` is asked it, or a history row. */
+  /* And a keeper's till, whose sales are this phone's own money too: with a sale's QR up (`tillQrUp`), a payment by a way no till takes
+   * (`tillOwnWay`: its Ecash ID, on chain, a lost card's take-back, its own money moving between mints) raised PAYMENT RECEIVED over the
+   * QR, and was read as the sale (neon audit FOXY-HIGH-15). Held the same way, for the end of the till. */
   tillHoldsPaid(ev) {
-    if (!ev || this.tillRole() !== 'cashier' || (ev.dir || 'in') !== 'in') return false;
-    if (ev.till || ev.forKeeper) return false;
+    if (!ev || (ev.dir || 'in') !== 'in') return false;
+    const role = this.tillRole();
     const W = window.FoxyWallet;
     const hash = String(ev.hash || ev.tokenHash || '');
     const row = hash && W && W.tillRowOf ? W.tillRowOf(hash) : null;
+    if (role === 'keeper') return this.tillQrUp() && !ev.till && !(row && row.till) && this.tillOwnWay(ev, row);
+    if (role !== 'cashier') return false;
+    if (ev.till || ev.forKeeper) return false;
     return !(row && (row.till || row.forKeeper));
+  }
+
+  // a sale's QR on the till's receive screen
+  tillQrUp() {
+    const s = this.state || {};
+    return !!s.till && s.screen === 'confirm';
+  }
+
+  /* An arrival by a way no till takes (16-history-lists.js `ownWay`), from the payment, or the history row of it (`row`, the wallet's
+   * `tillRowOf`, which has the Ecash ID's mark once the wallet has written it). */
+  tillOwnWay(ev, row) {
+    const hash = String(ev.hash || ev.tokenHash || '');
+    return !!ev.cid || !!(row && row.cid) || ev.network === 'ON-CHAIN' || /^onchain-/.test(hash) || !!ev.lost || !!ev.leg;
   }
 
   tillHoldPaid(ev) {
@@ -43515,6 +43620,9 @@ class Component extends DCLogic {
    * as arriving and never as received. The money is not counted until the swap lands, and PAYMENT RECEIVED follows
    * then (`_onCashuIdPaid`). Three to six seconds sooner than that, which is the mint's check and swap over Tor. */
   cidArrivingSaid(v) {
+    /* Never in the till, the keeper's or a cashier's: "21 sats is arriving" over its QR reads as the sale coming in, and it is
+     * this phone's own money by a way no till takes. Its PAYMENT RECEIVED waits there too (26m-till.js `tillHoldsPaid`, neon audit FOXY-HIGH-15). */
+    if (this.state && this.state.till) { console.log('[foxy] ecash id: a payment arriving, not said over the till'); return; }
     const unit = v && v.unit === 'usd' ? 'usd' : 'sat';
     const amount = Math.max(0, Math.round(Number(v && v.amount) || 0));
     if (!amount) return;

@@ -460,6 +460,9 @@
     if (this.fcSuForget) this.fcSuForget();
     // nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go
     if (this.fcPinsForget) this.fcPinsForget();
+    /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
+     * screen lock they ran after Foxy was put away (outside red team 2) */
+    this._fcFlowGen = (this._fcFlowGen || 0) + 1;
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;

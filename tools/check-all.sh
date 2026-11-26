@@ -472,6 +472,7 @@ check "postfix: tap money (post-fix audit)" 1 node tests/postfix-tap.js
 check "audit: tap under the lock (external audit)" 1 node tests/audit-tap-lock.js
 check "audit: wallet (external audit)" 1 node tests/audit-wallet.js
 check "audit: card PIN over the lock (external audit)" 1 node tests/audit-card-pin.js
+check "neon audit: page fixes for build 3 (lock, till, ID, receive, melt)" 1 node tests/neon-web-b32.js
 # a rule written twice: every page call that sends a card PIN names its card (only, a flow's card, card:), and the wallet reads it
 check "every card PIN names its card" 1 node tests/pin-names-card.js
 # a PIN typed for one card never reaches another: SEND > FOXY CARD after TAP AGAIN, cardAdd, cardKeysAsk (re-review N1, N2)

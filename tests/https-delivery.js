@@ -162,6 +162,21 @@ async function run() {
     try { await W.payRequest(W.decodeRequest(creq(ctx, [post(SITE)])), () => {}); } catch (e) { threw = e; }
     ok(threw && /no longer open/.test(threw.message), 'a 410 says the request is closed: ' + (threw && threw.message));
   }
+  // a 5xx is their server (or its proxy) failing, not a no: the handler may have taken the proofs (neon audit REL-CONN-35)
+  for (const code of [500, 502, 503, 504]) {
+    const ctx = page({ posts: [], code });
+    const W = ctx.W;
+    await W.seedReady();
+    await W.connect(MINT, { remember: true });
+    const inv = await W.invoice(400, '');
+    await W.claim(inv.hash);
+    let threw = null;
+    try { await W.payRequest(W.decodeRequest(creq(ctx, [post(SITE)])), () => {}); } catch (e) { threw = e; }
+    const taken = !!(threw && threw.foxyAtRisk && threw.foxyAtRisk.safe === true);
+    ok(threw && threw.foxyMaybeSent && !threw.foxyRefused && !taken,
+      'a ' + code + ' is "may have reached them", and its pieces are not taken back: ' + JSON.stringify(threw && { m: threw.message, maybe: !!threw.foxyMaybeSent, refused: !!threw.foxyRefused, safe: taken }));
+    ok(ctx.script.posts.length === 1, 'and the ' + code + ' is not posted again');
+  }
   {
     const ctx = page({ posts: [], error: 'Their address could not be reached over Tor.' });
     const W = ctx.W;

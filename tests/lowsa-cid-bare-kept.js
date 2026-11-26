@@ -14,6 +14,7 @@
  *   C1  at the phone's own mint, in a keyset newer than its copy: the keysets are read again and the receiver is asked (L2)
  *   C2  the same with the mint not answering: kept, and asked about at the next listen once it answers (L2)
  *   C3  a keyset the mint does not list, after a fresh read: refused (L2)
+ *   E1  a listen before the page set its hook asks nobody and keeps nothing as asked: the next listen asks (REL-CONN-32)
  *   D1  fifty and more paid to the ID key itself never leave a blinded delivery no room to be kept (L3)
  */
 const fs = require('fs');
@@ -172,6 +173,22 @@ const all = (P) => { const o = {}; for (let i = 0; i < P.storage.length; i++) { 
     await A2.W.cashuIdListen();
     await settle();
     ok(waiting === 8 && again.length === waiting, 'B2: a page closed before the answers: the next page asks again', 'waiting ' + waiting + ', asked ' + again.length);
+  }
+
+  // E1 a cold start whose first listen runs before the page set its hook: nobody asked, and the next listen asks (neon audit REL-CONN-32)
+  {
+    const waiting = inbox(A).length;
+    const A3 = page(PHONE_WORDS, all(A));
+    await A3.W.connect(MINT, { remember: true });
+    A3.W._onCashuIdUnblinded = null;
+    await A3.W.cashuIdListen();
+    await settle();
+    const later = [];
+    A3.W._onCashuIdUnblinded = (v) => later.push(v);
+    await A3.W.cashuIdListen();
+    await settle();
+    ok(waiting > 0 && later.length === waiting,
+      'E1: a listen with no page hook yet takes nothing as asked; the next listen, with the hook, asks about every one kept', 'waiting ' + waiting + ', asked ' + later.length);
   }
 
   // B5 the card: shut with neither button, the wallet is told to ask again later (not LEAVE IT)

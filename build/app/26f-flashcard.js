@@ -665,6 +665,14 @@
   fcTap(o, fn) {
     const W = this.fcW();
     if (!W) return Promise.reject(new Error('The wallet is not ready.'));
+    /* Never under FOXY IS LOCKED, nor with Foxy put away: a step of a card flow that comes back by itself (a sheet asked again after a
+     * pause) opened the phone's sheet over the lock and finished with whatever card was held to it (neon audit FOXY-HIGH-14). One
+     * place for every tap: it ends as a sheet that timed out with no card read (`quiet`), so each flow says what it says then, once
+     * the app is unlocked, and no PIN goes to any card. */
+    if (this._pinLocked || this._putAway) {
+      console.log('[foxy] card: ' + (this._pinLocked ? 'Foxy is locked' : 'Foxy is put away') + '; no card is asked for');
+      return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true, locked: true }));
+    }
     // a tap is in progress from here until it settles, whatever is on the screen meanwhile (`cardFlowBusy`)
     this._fcTaps = (this._fcTaps || 0) + 1;
     // (the card's picture, which does not turn under a tap, goes on turning once the tap is over and nothing else is up: 26j-card-wheel.js)
@@ -1349,7 +1357,8 @@
       spec = this.fcSuKeepCard(spec);
     }
     this.haptic && this.haptic('error');
-    this.blockedCard('fc-' + (kind || 'failed'), spec);
+    /* (`tapRefusal`: the answer to a tap this screen made, which in a till is the till's own: shown there, 11-cards.js `tillLaterCard`) */
+    this.blockedCard('fc-' + (kind || 'failed'), Object.assign({ tapRefusal: true }, spec));
   }
 
   /* A refusal that asked the mint nothing for want of a route: the wallet's own words for it (`assertRoute`), or the route shut now. */
@@ -2475,7 +2484,9 @@
    * back to the card even with Foxy left open. */
   fcResumeNow(sats, pin, offline, share, send, usd, terms) {
     clearTimeout(this._fcResumeT);
-    this._fcResumeT = setTimeout(() => this.fcPayRun(sats, pin, offline, true, share, send, usd, terms), 2500);
+    // (the lock or a put-away in the pause lets this go with its PIN, and NOT PAID YET's TAP CARD asks for it again: `fcPinsForget`)
+    this._fcResumeLost = () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
+    this._fcResumeT = setTimeout(() => { this._fcResumeT = null; this._fcResumeLost = null; this.fcPayRun(sats, pin, offline, true, share, send, usd, terms); }, 2500);
     // TAP AGAIN stays up through the pause, with nothing to press
     const look = this.fcPayLook(sats, usd, terms);
     this._fcTapO = { amount: look.amount, paying: !send, lost: true };
@@ -3308,8 +3319,11 @@
     clearTimeout(this._fcReceiveT);
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
+    // (the lock or a put-away in the pause: no sheet, and what waits stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
+    this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
     this._fcReceiveT = setTimeout(() => {
       this._fcReceiveT = null;
+      this._fcReceiveLost = null;
       const W = this.fcW();
       // written meanwhile (or never owed here): nothing to ask for, and nothing to hold a confirmation for
       if (!W || !this.fcOwedAfterPaying()) {
@@ -3750,7 +3764,9 @@
 
   fcWriteAgain(o) {
     clearTimeout(this._fcResumeT);
-    this._fcResumeT = setTimeout(() => this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })), 2500);
+    // (the lock or a put-away in the pause: no sheet, and the rest stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
+    this._fcResumeLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
+    this._fcResumeT = setTimeout(() => { this._fcResumeT = null; this._fcResumeLost = null; this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })); }, 2500);
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)
@@ -3864,6 +3880,23 @@
     this.fcNotYetDrop();
     const xl = this.state && this.state.fcXl;
     if (xl && xl.pin && !xl.busy) this.setState({ fcXl: Object.assign({}, xl, { pin: '' }) });
+    /* And the sheet asked again after a 2.5 s pause (`fcResumeNow`, `fcWriteAgain`, `fcReceiveNow`, a withdrawal's rest), whose timer
+     * held the PIN: let go, and what each says when its sheet reads no card is said once the app is unlocked, with no PIN in it
+     * (neon audit FOXY-HIGH-14). */
+    const lost = [this._fcResumeLost, this._fcReceiveLost].filter((f) => typeof f === 'function');
+    clearTimeout(this._fcResumeT);
+    clearTimeout(this._fcReceiveT);
+    this._fcResumeT = null;
+    this._fcReceiveT = null;
+    this._fcResumeLost = null;
+    this._fcReceiveLost = null;
+    if (!lost.length) return;
+    console.log('[foxy] card: a sheet waiting to come back by itself is let go as the app locks');
+    // (after the lock is up, which `pinLock` raises after asking this, and then behind it)
+    setTimeout(() => {
+      const after = this.pinUnlocked ? this.pinUnlocked() : Promise.resolve();
+      Promise.resolve(after).then(() => lost.forEach((f) => { try { f(); } catch (e) { console.warn('[foxy] card: after the lock:', (e && e.message) || e); } }), () => {});
+    }, 0);
   }
 
   /* The PIN NOT ON THE CARD YET keeps, let go (`fcNotYet`): that holder's, or whichever is held. */
@@ -5147,6 +5180,8 @@
         // nothing left on the card to take: the withdrawal is whole
         if (!(Math.round(Number(e.left) || 0) > 0)) { said({ sats: 0 }); return; }
         clearTimeout(this._fcResumeT);
+        // (its own flow's mark ends it under the lock: nothing else to say, `fcPinsForget`)
+        this._fcResumeLost = null;
         // (by itself only for the flow still current: a newer card flow has the sheet now)
         this._fcResumeT = setTimeout(() => { if (this.fcFlowLive(f)) this.fcWithdrawRun(sats ? ask : 0, pin, took, { rest: ask }, u, f); }, 2500);
       });

@@ -70,6 +70,15 @@
     cancelAnimationFrame(this._mraf);
     // a line turning into the next one has nothing left to draw on
     if (this._morph) { cancelAnimationFrame(this._morph.raf); this._morph = null; }
+    /* And the wallet's listen and the hooks it set (15-paid-wake-keyboard.js `listenWallet`), and the timers of a card's pause, a
+     * held card payment, a put-away, a stage screen and the till's minute: none outlives the page (neon audit REL-CONN-32). */
+    if (this._unlisten) { try { this._unlisten(); } catch (e) {} this._unlisten = null; }
+    const Wu = window.FoxyWallet;
+    if (Wu) ['_onArriving', '_onCashuIdPaid', '_onCashuIdArriving', '_onCashuIdOffer', '_onCashuIdUnblinded', '_onCardWaiting', '_onCardPicked']
+      .forEach((k) => { Wu[k] = null; });
+    ['_arrivingT', '_fcResumeT', '_fcReceiveT', '_fcHeldT', '_closingT', '_stageT', '_inboxRetryT'].forEach((k) => { clearTimeout(this[k]); this[k] = null; });
+    this._fcResumeLost = null; this._fcReceiveLost = null;
+    clearInterval(this._tillTickT); this._tillTickT = null;
   }
 
   // candle configs, one per timeline the chip offers; the data comes from

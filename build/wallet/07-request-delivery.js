@@ -3416,6 +3416,8 @@
    * read as paid while the handler that had the proofs had only said "go
    * elsewhere".
    *
+   * A 5xx is not that: their server failing says nothing about whether the handler kept the proofs, so it is "may have reached them"
+   * (`foxyMaybeSent`), as no answer is.
    * Any other answer is the site saying no after it has seen the proofs, so
    * it is a refusal (`foxyRefused`) and `payRequest` takes them back at once
    * (`afterRefusal`), as for a refusal over the link. It used to hand the
@@ -3437,6 +3439,16 @@
       var line = nl >= 0 ? s.slice(0, nl) : s;
       var code = /^\d{3}$/.test(line) ? Number(line) : 0;
       if (code >= 200 && code < 300) return true;
+      /* A 5xx is their server, or a proxy in front of it, failing: a 502 or a 504 is often the proxy giving up on a handler that went on
+       * and took the proofs. Not a no: the token stays as it is and its claim watch decides, as for no answer (neon audit REL-CONN-35).
+       * Taking it back at once raced the site that had it. */
+      if (code >= 500 && code < 600) {
+        console.log('[foxy] pay steps: their website answered ' + code + '; the payment may have reached them');
+        var m5 = /** @type {any} */ (new Error(HTTPS_MAYBE));
+        m5.foxyMaybeSent = true;
+        m5.foxyWebsite = true;
+        throw m5;
+      }
       var e = /** @type {any} */ (/^redirected\b/.test(line)
         ? new Error('Their website sent the payment elsewhere (' + (line.split(' ')[1] || '?') + '), so it was not taken.')
         : code === 404 || code === 410 ? new Error('That request is no longer open at their website.')
