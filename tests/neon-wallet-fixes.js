@@ -17,6 +17,13 @@
  *   MED-08   a conversion quoted with no market price is marked to warn
  *   MED-16   a cleared history adds up with a locked payment still waiting
  *   MED-22   a random lock key from before keys came from the seed is never pushed out by newer rows
+ * And the review of b32/wallet (2026-11-26):
+ *   F1  a sale made before END and first read inside the code's listen week passes its tip; after that week, none
+ *   F3  ANY WALLET rows are spared only while their listen lives, and spared rows do not count toward the 500: a year of
+ *       them never pushes out a change row a minute old (P4)
+ *   F4  change is answered only by the request made last over every unit and mint (P3)
+ *   F5  a tip job whose payment is still 'making' in the outbox stays 'sending' (P2)
+ *   F7  a waiting row set aside (`row.aside`, b31/crit-fixes) is never handed on offline
  */
 const fs = require('fs');
 const path = require('path');
@@ -108,6 +115,20 @@ function lifted() {
     openRequests.s0 = { amount: 300, unit: 'sat', mint: M, at: Date.now() - 10e3, purpose: 'split:b7:0' };
     openRequests.s1 = { amount: 200, unit: 'sat', mint: M, at: Date.now() - 9e3, purpose: 'split:b7:1' };
     ok(f(300, M) === 's0' && f(200, M) === 's1', 'HIGH-08 every share of the bill made last answers for its own amount');
+    // P3: the request on screen in dollars, a stale 100-sat one at the same mint
+    Object.keys(openRequests).forEach((k) => delete openRequests[k]);
+    openRequests.stale = { amount: 100, unit: 'sat', mint: M, at: Date.now() - 20 * 60e3, purpose: 'receive' };
+    openRequests.usd = { amount: 500, unit: 'usd', mint: M, at: Date.now() - 10e3, purpose: 'receive' };
+    ok(f(100, M) === '', 'F4 the screen asks in dollars: a stale sat request at the same mint makes no change');
+    // P3: the request on screen at another mint
+    delete openRequests.usd;
+    openRequests.away = { amount: 1000, unit: 'sat', mint: 'https://other.test', at: Date.now() - 10e3, purpose: 'receive' };
+    ok(f(100, M) === '', 'F4 the screen asks at another mint: a stale request at the token’s mint makes no change');
+    // a till that takes both currencies: the screen's dollar request and its sat twin, made a moment before it
+    Object.keys(openRequests).forEach((k) => delete openRequests[k]);
+    openRequests.tSat = { amount: 2000, unit: 'sat', mint: M, at: Date.now() - 11e3, purpose: 'receive', twin: 'tUsd' };
+    openRequests.tUsd = { amount: 150, unit: 'usd', mint: M, at: Date.now() - 10e3, purpose: 'receive', twin: 'tSat' };
+    ok(f(2000, M) === 'tSat', 'F4 the sat twin of the request on screen still answers');
   }
   // ---- HIGH-09 ----
   {
@@ -147,14 +168,66 @@ function lifted() {
         { id: 'j2', cid, name: 'Ben', unit: 'sat', mint: 'https://m.test', amount: 40, sale: 'sale-1', at: Date.now(), state: 'sending' },
         { id: 'j3', cid, name: 'Ben', unit: 'sat', mint: 'https://m.test', amount: 40, sale: 'sale-2', at: Date.now(), state: 'sending' },
       ];
+      store.outbox = [{ id: 'o1', contact: cid, tillTipTo: 'Ben', tillTipSale: 'sale-1', hash: 'token-o1', sentAt: null, state: 'out' },
+        { id: 'o3', contact: cid, tillTipTo: 'Ben', tillTipSale: 'sale-3', hash: 'token-o3', sentAt: null, state: 'making', token: '' }];
+      store.jobs.push({ id: 'j4', cid, name: 'Ben', unit: 'sat', mint: 'https://m.test', amount: 40, sale: 'sale-3', at: Date.now(), state: 'sending' });
       T2.tipSendingSettle();
       ok(store.jobs[0].state === 'sent' && store.jobs[1].state === 'due',
         'HIGH-09 after a kill: the tip whose payment was made is not sent again, the one never made is due again', JSON.stringify(store.jobs.map((j) => j.state)));
+      ok(store.jobs[2].state === 'sending', 'F5 one whose payment is still being made waits for the outbox’s own recovery, not marked sent', store.jobs[2].state);
+      store.outbox = [];
+      T2.tipSendingSettle();
+      ok(store.jobs[2].state === 'due', 'F5 and once that payment is dropped as never made, it is due again', store.jobs[2].state);
     });
   }
 }
 
 function liftedSync() {
+  // ---- F1 ----
+  {
+    const tipped = [];
+    const endedAt = Date.now() - 2 * 3600e3;
+    const T = liftAuto(wallet('08d-till.js'), ['tillSaleFiled'], {
+      tillPassById: () => ({ id: 'abcdef0123456789', tips: { on: true, to: 'one' }, endedAt, made: endedAt - 86400e3 }),
+      tillTipParts: (j, r) => ({ tip: j.tip, base: j.base }), tipNonceTake: (p, n, h, b, t) => t, tillSaleMarks: () => ({}),
+      TILL_LISTEN_AFTER_MS: 7 * 86400e3, TILL_CLOCK_SKEW_MS: 300e3, tillTipsOn: () => true, tipForward: (o) => tipped.push(o),
+      amendTx: () => {}, console: { log() {}, warn() {} },
+    });
+    const sale = (arrived) => ({ pass: 'abcdef0123456789', tip: 20, base: 20, sum: 40, at: Math.floor((endedAt - 60e3) / 1000), arrived });
+    T.tillSaleFiled(sale(endedAt + 3600e3), 'h1', { amount: 40 }, 'sat', 'https://m.test');
+    ok(tipped.length === 1, 'F1 a sale made before END, first read an hour after it, passes its tip', JSON.stringify(tipped));
+    T.tillSaleFiled(sale(endedAt + 8 * 86400e3), 'h2', { amount: 40 }, 'sat', 'https://m.test');
+    ok(tipped.length === 1, 'F1 one first read after the code’s listen week passes none');
+  }
+  // ---- F3 (P4) ----
+  {
+    const rows = {};
+    const live = [];
+    for (let i = 0; i < 500; i++) { const id = i.toString(16).padStart(8, '0'); rows['cid-any-' + id] = { i, pub: '02aa', at: 1000 + i }; live.push({ id }); }
+    rows['change-r1'] = { i: 9001, pub: '02bb', at: Date.now() - 60e3 };
+    const store = { lk: rows };
+    const T = liftAuto(wallet('07-request-delivery.js'), ['keepLockKey'], {
+      lockKeys: () => JSON.parse(JSON.stringify(store.lk)), LOCK_KEYS_MAX: 500, LOCK_KEYS: 'lk', unclaimed: () => ({}),
+      cidAnyKeys: () => live, lockPubOf: (r) => r.pub, mustSave: (k, v) => { store[k] = v; },
+    });
+    T.keepLockKey('change-r2', { i: 9002, pub: '02cc', at: Date.now() });
+    ok('change-r1' in store.lk && 'change-r2' in store.lk, 'F3 500 ANY WALLET rows and a change row a minute old: a new row pushes nothing out', Object.keys(store.lk).length);
+    // their listen gone (past its year): no longer spared, the oldest of them go first
+    live.length = 0;
+    T.keepLockKey('change-r3', { i: 9003, pub: '02dd', at: Date.now() });
+    ok(Object.keys(store.lk).length === 500 && 'change-r1' in store.lk && 'change-r3' in store.lk && !('cid-any-00000000' in store.lk),
+      'F3 rows whose listen has ended are held to the cap with the rest, oldest out first', Object.keys(store.lk).length);
+  }
+  // ---- F7 ----
+  {
+    const T = liftAuto(wallet('07-request-delivery.js'), ['lockedPieces', 'lockedProofsFlat'], {
+      mintUrl: 'https://m.test', unitOf: (u) => u || 'sat', recordUnit: () => 'sat', amountOfRecord: (r) => r.amount, rowSwappedIn: () => false,
+      unclaimed: () => ({ a1: { token: 't', amount: 64, aside: { at: 1, why: 'x' } } }),
+      FoxyWallet: { tokenInfo: () => ({ mint: 'https://m.test', unit: 'sat', proofs: [{ amount: 64, secret: 's' }] }) },
+      lockedProofs: (l) => l, handedOn: () => false, satsOf: (x) => Number(x) || 0, window: {},
+    });
+    ok(T.lockedPieces('sat').length === 0 && T.lockedProofsFlat('sat').length === 0, 'F7 a waiting row set aside is never offered to hand on offline');
+  }
   // ---- HIGH-12 ----
   {
     const T = liftAuto(wallet('08j-card-delivery.js'), ['cdReadDrop'], {

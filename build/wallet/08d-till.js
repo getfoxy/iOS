@@ -1206,11 +1206,14 @@
      * not say it is taken as made after. */
     var soldAt = Number(t.at) > 0 ? Number(t.at) * 1000 : 0;
     /* The cashier's time is its own word, and `at: 1` passed for any sale (neon CRIT-03): an ended code's tip goes only for
-     * a delivery this phone itself first read within TIP_END_GRACE_MS of the end (`arrived`, its own clock; a record from
-     * before this has none, and passes none), and never for a sale said to be made before the code was. */
+     * a delivery this phone itself first read within the code's listen after the end (TILL_LISTEN_AFTER_MS, `arrived`, its
+     * own clock; a record from before this has none, and passes none), and never for a sale said to be made before the code
+     * was. Not fifteen minutes: Foxy reads deliveries only while it is open, and a sale sent before END, or by a cashier
+     * back online after it, kept its honest tip from the staff (review of b32/wallet, F1). After END a cashier can deliver
+     * only real money, and each delivery's tip is held to its share of the sale as before. */
     var arrived = Number(t.arrived) || 0;
     if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now()
-      && arrived > 0 && arrived <= Number(pass.endedAt) + TIP_END_GRACE_MS)) {
+      && arrived > 0 && arrived <= Number(pass.endedAt) + TILL_LISTEN_AFTER_MS)) {
       if (Number(t.tip) > 0) console.log('[foxy] till: a payment for a sale after its code was ended; its tip is not passed on, it stays here');
       return;
     }

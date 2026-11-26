@@ -46,9 +46,6 @@
   // a sale's tip ledger (`K.tillTipNonces`): this many sales, each kept this long
   var TIP_NONCES_MAX = 500;
   var TIP_NONCE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
-  /* After END THIS CODE, a delivery this phone first read more than this after the code was ended passes on no tip, whatever
-   * time the cashier says the sale was made: that time is the cashier's own word (neon CRIT-03). */
-  var TIP_END_GRACE_MS = 15 * 60 * 1000;
   // how far a cashier's clock may be behind this phone's when it says a sale was made before its code was
   var TILL_CLOCK_SKEW_MS = 5 * 60 * 1000;
   var TIP_TRIES_MAX = 10;
@@ -178,9 +175,10 @@
   }
 
   /* A job left 'sending' by a phone that stopped inside its send (killed, or the page reloaded): sent if the Ecash ID's
-   * outbox holds the payment it began (its row names the tip, 08e-cashu-id.js `cashuIdPay`, written before any ecash is
-   * made), otherwise nothing was made and it is due again. Before this a job was marked sent only after the payment came
-   * back, and a kill between the two sent the tip again at the next run (neon HIGH-09). */
+   * outbox holds the payment it began, made (its row names the tip, 08e-cashu-id.js `cashuIdPay`, written before any ecash
+   * is made; one still 'making' is waited on), otherwise nothing was made and it is due again. Before this a job was
+   * marked sent only after the payment came back, and a kill between the two sent the tip again at the next run (neon
+   * HIGH-09). */
   function tipSendingSettle() {
     var stuck = tipJobRows().filter(function (r) { return r.state === 'sending' && !tipSendingNow[r.id]; });
     if (!stuck.length) return;
@@ -189,6 +187,10 @@
     stuck.forEach(function (r) {
       var began = r.sale ? out.filter(function (o) { return o.tillTipTo === r.name && String(o.tillTipSale || '') === r.sale && o.contact === r.cid; })[0] : null;
       try {
+        /* A row still 'making' is a payment its send never finished: whether it went is known only once the Ecash ID's recovery
+         * has ended it (08e-cashu-id.js `cidMakingFinish`: out, or dropped). The job waits for that; it was marked sent, and
+         * a payment then dropped as never made left the tip unpaid with its job saying sent (review of b32/wallet, F5). */
+        if (began && began.state === 'making') return;
         if (began) {
           tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String(began.hash || ''), relayed: !!began.sentAt }, true);
           console.log('[foxy] till: a tip cut short in its send was made; it is not sent again');

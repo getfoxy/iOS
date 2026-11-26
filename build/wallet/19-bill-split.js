@@ -580,28 +580,37 @@
       var want = Math.round(Number(asked) || 0);
       var at = canonicalMint(String(mint || ''));
       if (!(want > 0) || !at) return '';
-      var ids = Object.keys(openRequests).filter(function (id) {
+      /* Only the request made last, over every unit and mint: the one on the screen (with its twin in the other currency and the
+       * other shares of its bill). An older, smaller one still open from a screen since closed let a full-price token name its
+       * amount and take the difference back as change (neon HIGH-08); taking the newest of the sat requests at the token's mint
+       * alone still answered by the stale one while the screen asked in dollars or at another mint (review of b32/wallet, F4). */
+      var now = Date.now();
+      var live = Object.keys(openRequests).filter(function (id) {
         var o = openRequests[id];
-        if (!o || o.twinPaid || recordUnit(o) !== 'sat') return false;
-        /* Not one closed by another road (a share paid otherwise, a bill stopped), past its hour, or whose change was made for a
-         * scanned token already: one request lets one payment ask for change (red team 2026-11-23, POS-C2 residual). */
-        if (o.closed || o.changeAnswered || !(Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS)) return false;
-        if (!(amountOfRecord(o) > 0)) return false;
-        var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
-        return mints.some(function (m) { return canonicalMint(String(m || '')) === at; });
+        return !!o && !o.twinPaid && !o.closed && Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS && (Number(o.at) || 0) <= now + 60000;
       });
-      /* Only the request made last, the one on the screen (and the other shares of its bill): an older, smaller one still open
-       * from a screen since closed let a full-price token name its amount and take the difference back as change (neon HIGH-08). */
       var newest = '';
-      ids.forEach(function (id) { if (!newest || (Number(openRequests[id].at) || 0) > (Number(openRequests[newest].at) || 0)) newest = id; });
+      live.forEach(function (id) { if (!newest || (Number(openRequests[id].at) || 0) > (Number(openRequests[newest].at) || 0)) newest = id; });
       if (!newest) return '';
+      var top = openRequests[newest];
       var groupOf = function (o) { var m = /^(split:[^:]+:)/.exec(String((o && o.purpose) || '')); return m ? m[1] : ''; };
-      var group = groupOf(openRequests[newest]);
-      for (var i = 0; i < ids.length; i++) {
-        var o = openRequests[ids[i]];
-        if (ids[i] !== newest && !(group && groupOf(o) === group)) continue;
+      var group = groupOf(top);
+      var inGroup = function (id) {
+        var o = openRequests[id];
+        return id === newest || (typeof top.twin === 'string' && top.twin === id) || (typeof o.twin === 'string' && o.twin === newest)
+          || (!!group && groupOf(o) === group);
+      };
+      for (var i = 0; i < live.length; i++) {
+        var o = openRequests[live[i]];
+        if (!inGroup(live[i]) || recordUnit(o) !== 'sat') continue;
+        /* (whose change was made for a scanned token already: one request lets one payment ask for change, red team 2026-11-23,
+         * POS-C2 residual) */
+        if (o.changeAnswered) continue;
         var n = amountOfRecord(o);
-        if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
+        if (!(n > 0)) continue;
+        var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
+        if (!mints.some(function (m) { return canonicalMint(String(m || '')) === at; })) continue;
+        if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return live[i];
       }
       return '';
     },

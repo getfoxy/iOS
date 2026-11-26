@@ -478,8 +478,9 @@ async function run() {
   const got7 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':23', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay7.token), memo: 'till', n: s7.n, tip: 20, base: 20, at: Math.floor(endedAt / 1000) + 5 }));
   await wait(100);
   ok(got7 === 'taken' && jobs(K).length === jobs7, 'and one for a sale made after END is not (DEP-T2)', JSON.stringify([got7, jobs(K).length - jobs7]));
-  /* neon CRIT-03: the cashier's `at` is its own word. Read by this phone well after the end, a delivery passes no tip, whatever
-   * time it says; and one that says its sale was made before the code was (`at: 1`) passes none either. */
+  /* neon CRIT-03: the cashier's `at` is its own word. A sale made before END and first read by this phone an hour after it
+   * passes its tip, as within the code's listen week (review of b32/wallet, F1); one that says its sale was made before the
+   * code was (`at: 1`) passes none. */
   const passesEnd = (when) => { const pr0 = K.store('foxy.till.passes', []); pr0.forEach((r) => { if (r.id === pass.id) r.endedAt = when; }); K.put('foxy.till.passes', pr0); };
   passesEnd(Date.now() - 3600000);
   const s8 = saleOf(pass);
@@ -487,7 +488,7 @@ async function run() {
   const jobs8 = jobs(K).length;
   const got8 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':24', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay8.token), memo: 'till', n: s8.n, tip: 20, base: 20, at: Math.floor((Date.now() - 3600000) / 1000) - 60 }));
   await wait(100);
-  ok(got8 === 'taken' && jobs(K).length === jobs8, 'a delivery first read an hour after END passes no tip, whatever sale time it says (neon CRIT-03)', JSON.stringify([got8, jobs(K).length - jobs8]));
+  ok(got8 === 'taken' && jobs(K).length === jobs8 + 1, 'a sale made before END and first read an hour after it passes its honest tip (review F1)', JSON.stringify([got8, jobs(K).length - jobs8]));
   passesEnd(endedAt);
   const s9 = saleOf(pass);
   const pay9 = await P.W.sendToken(40, { unit: 'sat', lockTo: s9.key });

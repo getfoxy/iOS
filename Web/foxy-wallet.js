@@ -11217,19 +11217,28 @@
           (keys || []).forEach(function (key) { named.push(key); });
         });
       });
-      var spared = function (k) {
-        if (k === id || (k in waiting)) return true;
-        /* A random key from before keys came from the seed: nothing can ever rebuild it (neon MED-22). And an ANY WALLET request's,
-         * kept for its year: a payment to it from another wallet is taken by its row, the walk only five an hour (neon HIGH-04). */
+      var anyLive = Object.create(null);
+      try { cidAnyKeys().forEach(function (r) { anyLive[String(r.id)] = true; }); } catch (eAny) {}
+      // `forItself`: whether `k` is spared for what it is, leaving out that it is the row being kept now
+      var spared = function (k, forItself) {
+        if ((k === id && !forItself) || (k in waiting)) return true;
+        /* A random key from before keys came from the seed: nothing can ever rebuild it (neon MED-22). And an ANY WALLET request's
+         * while its listen lives (a year, CID_ANY_MOST at most: `cidAnyKeys`): a payment to it from another wallet is taken by its
+         * row alone (neon HIGH-04). */
         if (all[k] && typeof all[k].key === 'string') return true;
-        if (k.indexOf('cid-any-') === 0) return true;
+        if (k.indexOf('cid-any-') === 0 && anyLive[k.slice(8)]) return true;
         if (!named.length) return false;
         var pub = lockPubOf(all[k]);
         return !!pub && named.some(function (key) { return sameLockKey(key, pub); });
       };
-      ids.filter(function (k) { return !spared(k); })
-        .sort(function (a, b) { return (all[a].at || 0) - (all[b].at || 0); })
-        .slice(0, ids.length - LOCK_KEYS_MAX)
+      /* The spared rows do not count toward the cap: counted, a year of ANY WALLET rows left the others no room, and each new row
+       * pushed out every change and refund row at once, however new (review of b32/wallet, F3). The rest are held to the cap
+       * among themselves, oldest out first. */
+      /* (the row being kept is never the one pushed out, but it counts, unless it is spared for itself) */
+      var rest = ids.filter(function (k) { return !spared(k); });
+      var ownCounts = spared(id, true) ? 0 : 1;
+      rest.sort(function (a, b) { return (all[a].at || 0) - (all[b].at || 0); })
+        .slice(0, Math.max(0, rest.length + ownCounts - LOCK_KEYS_MAX))
         .forEach(function (k) { delete all[k]; });
     }
     /* mustSave, because this row is how the ecash paid to this request is found
@@ -11681,6 +11690,9 @@
       if (recordUnit(row) !== want) return;
       // swapped in already, its strike-off refused: the mint holds those pieces spent, and a payee handed them got nothing (neon MED-12)
       if (rowSwappedIn(row)) return;
+      /* set aside as a row that cannot be claimed (`row.aside`, b31/crit-fixes' `unclaimedAside`): never handed on either. The field
+       * is written only once that branch is merged; until then this reads nothing (review of b32/wallet, F7) */
+      if (row.aside) return;
       var tok = null;
       try { tok = FoxyWallet.tokenInfo(row.token); } catch (e) { tok = null; }
       if (!tok || !tok.proofs || !tok.proofs.length) return;
@@ -11725,6 +11737,9 @@
       if (recordUnit(row) !== want) return;
       // swapped in already, its strike-off refused: the mint holds those pieces spent, and a payee handed them got nothing (neon MED-12)
       if (rowSwappedIn(row)) return;
+      /* set aside as a row that cannot be claimed (`row.aside`, b31/crit-fixes' `unclaimedAside`): never handed on either. The field
+       * is written only once that branch is merged; until then this reads nothing (review of b32/wallet, F7) */
+      if (row.aside) return;
       var tok = null;
       try { tok = FoxyWallet.tokenInfo(row.token); } catch (e) { tok = null; }
       if (!tok || !tok.proofs || !tok.proofs.length) return;
@@ -32480,11 +32495,14 @@
      * not say it is taken as made after. */
     var soldAt = Number(t.at) > 0 ? Number(t.at) * 1000 : 0;
     /* The cashier's time is its own word, and `at: 1` passed for any sale (neon CRIT-03): an ended code's tip goes only for
-     * a delivery this phone itself first read within TIP_END_GRACE_MS of the end (`arrived`, its own clock; a record from
-     * before this has none, and passes none), and never for a sale said to be made before the code was. */
+     * a delivery this phone itself first read within the code's listen after the end (TILL_LISTEN_AFTER_MS, `arrived`, its
+     * own clock; a record from before this has none, and passes none), and never for a sale said to be made before the code
+     * was. Not fifteen minutes: Foxy reads deliveries only while it is open, and a sale sent before END, or by a cashier
+     * back online after it, kept its honest tip from the staff (review of b32/wallet, F1). After END a cashier can deliver
+     * only real money, and each delivery's tip is held to its share of the sale as before. */
     var arrived = Number(t.arrived) || 0;
     if (pass.endedAt && !(soldAt > 0 && soldAt <= Number(pass.endedAt) && soldAt <= Date.now()
-      && arrived > 0 && arrived <= Number(pass.endedAt) + TIP_END_GRACE_MS)) {
+      && arrived > 0 && arrived <= Number(pass.endedAt) + TILL_LISTEN_AFTER_MS)) {
       if (Number(t.tip) > 0) console.log('[foxy] till: a payment for a sale after its code was ended; its tip is not passed on, it stays here');
       return;
     }
@@ -36073,8 +36091,7 @@
    * opening takes a new key, so no two payers lock to the same one and the mint sees a key once; a key handed out
    * twice (a code shown again, a payer that pays twice) still opens what is locked to it, once per delivery. The
    * payment arrives on the ID's inbox as a NUT-18 payload with no E, and is taken as any ecash locked to this seed
-   * (`cidPoolTake`, `receiveToken`): a key no row names is found by the walk (`lockKeyMatching`), as after a restore
-   * from the words, at most five such walks an hour. */
+   * (`cidPoolTake`, `receiveToken`) by its row; a key no ANY WALLET row names is refused, never walked for (`cidWalkSpend`). */
   // NostrDelivery.fallbackRelays, the three the ID's inbox listens on (tests/cashu-id-any.js holds the two the same)
   var CID_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.minibits.cash'];
   var CID_ANY = 'cid-any-';
@@ -36155,15 +36172,13 @@
     return Object.keys(all).some(function (k) { return k.indexOf(CID_ANY) === 0 && lockPubOf(all[k]) === pub; });
   }
 
-  // one more walk of the seed for a key no row names, five an hour, kept across a restart (as `cidForeignSpend`)
+  /* No walk of the seed for a pool delivery whose key no ANY WALLET row names (neon HIGH-04, review of b32/wallet F6): its main
+   * user was a sender probing whether a card's refund key or an old request's key is this ID's (the mint's word on the swap
+   * told them), and after a restore from the words the requests' own listen keys are gone, so their payments are not heard to
+   * walk for. ANY WALLET rows are spared from eviction while their listen lives (`keepLockKey`). Always no; `foxy.cid.walks`
+   * is no longer written. */
   function cidWalkSpend() {
-    var now = Date.now();
-    var l = load(CID_WALKS, []);
-    var times = (Array.isArray(l) ? l : []).map(Number).filter(function (t) { return t > now - CID_OFFER_RATE_MS && t <= now + 60000; });
-    if (times.length >= CID_WALKS_MAX) return false;
-    times.push(now);
-    save(CID_WALKS, times);
-    return true;
+    return false;
   }
 
   /* A payment to ANY WALLET's request: at a mint this phone uses, locked to a key of this seed, taken as any locked
@@ -37828,9 +37843,6 @@
   // a sale's tip ledger (`K.tillTipNonces`): this many sales, each kept this long
   var TIP_NONCES_MAX = 500;
   var TIP_NONCE_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
-  /* After END THIS CODE, a delivery this phone first read more than this after the code was ended passes on no tip, whatever
-   * time the cashier says the sale was made: that time is the cashier's own word (neon CRIT-03). */
-  var TIP_END_GRACE_MS = 15 * 60 * 1000;
   // how far a cashier's clock may be behind this phone's when it says a sale was made before its code was
   var TILL_CLOCK_SKEW_MS = 5 * 60 * 1000;
   var TIP_TRIES_MAX = 10;
@@ -37960,9 +37972,10 @@
   }
 
   /* A job left 'sending' by a phone that stopped inside its send (killed, or the page reloaded): sent if the Ecash ID's
-   * outbox holds the payment it began (its row names the tip, 08e-cashu-id.js `cashuIdPay`, written before any ecash is
-   * made), otherwise nothing was made and it is due again. Before this a job was marked sent only after the payment came
-   * back, and a kill between the two sent the tip again at the next run (neon HIGH-09). */
+   * outbox holds the payment it began, made (its row names the tip, 08e-cashu-id.js `cashuIdPay`, written before any ecash
+   * is made; one still 'making' is waited on), otherwise nothing was made and it is due again. Before this a job was
+   * marked sent only after the payment came back, and a kill between the two sent the tip again at the next run (neon
+   * HIGH-09). */
   function tipSendingSettle() {
     var stuck = tipJobRows().filter(function (r) { return r.state === 'sending' && !tipSendingNow[r.id]; });
     if (!stuck.length) return;
@@ -37971,6 +37984,10 @@
     stuck.forEach(function (r) {
       var began = r.sale ? out.filter(function (o) { return o.tillTipTo === r.name && String(o.tillTipSale || '') === r.sale && o.contact === r.cid; })[0] : null;
       try {
+        /* A row still 'making' is a payment its send never finished: whether it went is known only once the Ecash ID's recovery
+         * has ended it (08e-cashu-id.js `cidMakingFinish`: out, or dropped). The job waits for that; it was marked sent, and
+         * a payment then dropped as never made left the tip unpaid with its job saying sent (review of b32/wallet, F5). */
+        if (began && began.state === 'making') return;
         if (began) {
           tipJobAmend(r.id, { state: 'sent', doneAt: Date.now(), payHash: String(began.hash || ''), relayed: !!began.sentAt }, true);
           console.log('[foxy] till: a tip cut short in its send was made; it is not sent again');
@@ -52548,28 +52565,37 @@
       var want = Math.round(Number(asked) || 0);
       var at = canonicalMint(String(mint || ''));
       if (!(want > 0) || !at) return '';
-      var ids = Object.keys(openRequests).filter(function (id) {
+      /* Only the request made last, over every unit and mint: the one on the screen (with its twin in the other currency and the
+       * other shares of its bill). An older, smaller one still open from a screen since closed let a full-price token name its
+       * amount and take the difference back as change (neon HIGH-08); taking the newest of the sat requests at the token's mint
+       * alone still answered by the stale one while the screen asked in dollars or at another mint (review of b32/wallet, F4). */
+      var now = Date.now();
+      var live = Object.keys(openRequests).filter(function (id) {
         var o = openRequests[id];
-        if (!o || o.twinPaid || recordUnit(o) !== 'sat') return false;
-        /* Not one closed by another road (a share paid otherwise, a bill stopped), past its hour, or whose change was made for a
-         * scanned token already: one request lets one payment ask for change (red team 2026-11-23, POS-C2 residual). */
-        if (o.closed || o.changeAnswered || !(Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS)) return false;
-        if (!(amountOfRecord(o) > 0)) return false;
-        var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
-        return mints.some(function (m) { return canonicalMint(String(m || '')) === at; });
+        return !!o && !o.twinPaid && !o.closed && Date.now() - (Number(o.at) || 0) <= OPEN_REQUEST_MS && (Number(o.at) || 0) <= now + 60000;
       });
-      /* Only the request made last, the one on the screen (and the other shares of its bill): an older, smaller one still open
-       * from a screen since closed let a full-price token name its amount and take the difference back as change (neon HIGH-08). */
       var newest = '';
-      ids.forEach(function (id) { if (!newest || (Number(openRequests[id].at) || 0) > (Number(openRequests[newest].at) || 0)) newest = id; });
+      live.forEach(function (id) { if (!newest || (Number(openRequests[id].at) || 0) > (Number(openRequests[newest].at) || 0)) newest = id; });
       if (!newest) return '';
+      var top = openRequests[newest];
       var groupOf = function (o) { var m = /^(split:[^:]+:)/.exec(String((o && o.purpose) || '')); return m ? m[1] : ''; };
-      var group = groupOf(openRequests[newest]);
-      for (var i = 0; i < ids.length; i++) {
-        var o = openRequests[ids[i]];
-        if (ids[i] !== newest && !(group && groupOf(o) === group)) continue;
+      var group = groupOf(top);
+      var inGroup = function (id) {
+        var o = openRequests[id];
+        return id === newest || (typeof top.twin === 'string' && top.twin === id) || (typeof o.twin === 'string' && o.twin === newest)
+          || (!!group && groupOf(o) === group);
+      };
+      for (var i = 0; i < live.length; i++) {
+        var o = openRequests[live[i]];
+        if (!inGroup(live[i]) || recordUnit(o) !== 'sat') continue;
+        /* (whose change was made for a scanned token already: one request lets one payment ask for change, red team 2026-11-23,
+         * POS-C2 residual) */
+        if (o.changeAnswered) continue;
         var n = amountOfRecord(o);
-        if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return ids[i];
+        if (!(n > 0)) continue;
+        var mints = [o.mint].concat(Array.isArray(o.mints) ? o.mints : []);
+        if (!mints.some(function (m) { return canonicalMint(String(m || '')) === at; })) continue;
+        if (want >= n || (o.purpose === 'till' && tillPricedOf(o) && tillNearPrice(want, n))) return live[i];
       }
       return '';
     },
@@ -63577,4 +63603,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ff19c3edf9436033f985334cba02a1c5811d5ed650a10d67bb8593cdd63c2eae';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ec10101a7310c12d5487b1ed239e28314f659f1f872c11048980d08ac49a38a1';

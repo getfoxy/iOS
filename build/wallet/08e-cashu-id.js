@@ -2008,8 +2008,7 @@
    * opening takes a new key, so no two payers lock to the same one and the mint sees a key once; a key handed out
    * twice (a code shown again, a payer that pays twice) still opens what is locked to it, once per delivery. The
    * payment arrives on the ID's inbox as a NUT-18 payload with no E, and is taken as any ecash locked to this seed
-   * (`cidPoolTake`, `receiveToken`): a key no row names is found by the walk (`lockKeyMatching`), as after a restore
-   * from the words, at most five such walks an hour. */
+   * (`cidPoolTake`, `receiveToken`) by its row; a key no ANY WALLET row names is refused, never walked for (`cidWalkSpend`). */
   // NostrDelivery.fallbackRelays, the three the ID's inbox listens on (tests/cashu-id-any.js holds the two the same)
   var CID_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.minibits.cash'];
   var CID_ANY = 'cid-any-';
@@ -2090,15 +2089,13 @@
     return Object.keys(all).some(function (k) { return k.indexOf(CID_ANY) === 0 && lockPubOf(all[k]) === pub; });
   }
 
-  // one more walk of the seed for a key no row names, five an hour, kept across a restart (as `cidForeignSpend`)
+  /* No walk of the seed for a pool delivery whose key no ANY WALLET row names (neon HIGH-04, review of b32/wallet F6): its main
+   * user was a sender probing whether a card's refund key or an old request's key is this ID's (the mint's word on the swap
+   * told them), and after a restore from the words the requests' own listen keys are gone, so their payments are not heard to
+   * walk for. ANY WALLET rows are spared from eviction while their listen lives (`keepLockKey`). Always no; `foxy.cid.walks`
+   * is no longer written. */
   function cidWalkSpend() {
-    var now = Date.now();
-    var l = load(CID_WALKS, []);
-    var times = (Array.isArray(l) ? l : []).map(Number).filter(function (t) { return t > now - CID_OFFER_RATE_MS && t <= now + 60000; });
-    if (times.length >= CID_WALKS_MAX) return false;
-    times.push(now);
-    save(CID_WALKS, times);
-    return true;
+    return false;
   }
 
   /* A payment to ANY WALLET's request: at a mint this phone uses, locked to a key of this seed, taken as any locked
