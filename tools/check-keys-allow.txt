@@ -17,3 +17,6 @@ tests/fixtures/cashucard-cert-vectors.json:cf5f10ae0c999a0db5ea97023a78a94ec54ba
 tests/fixtures/cashucard-cert-vectors.json:a1340683b76547f04e1e803886f1e9b0107b29ed478fb9042599b0699f485b9f | a published certificate-profile test vector (test key only), not a card's or an issuer's key
 tests/fixtures/cashucard-cert-vectors.json:b95551f203713a61f7100b79b9f490f11fca5fb901ac0ca8951953b8907a80bc | a published certificate-profile test vector (test key only), not a card's or an issuer's key
 tests/fixtures/cashucard-cert-vectors.json:86da2016da4e06f9b287e0d36feb444a4fb012a7cc58023b5a2591c9eb57a936 | a published certificate-profile test vector (test key only), not a card's or an issuer's key
+# 2026-11-25: the help chat's secret-refusal test (tests/help-chat.js) feeds it published BIP-32 / BIP-84 test vectors; no wallet holds them.
+2243ae4c730144699810edff877f309b57c9f62289420157926505582ea6d1f9 | tests/help-chat.js: BIP-32 test vector 1's published master key, a test input the help chat must refuse to send, not a wallet's key
+14c426fa75e9b33bf0aab45b33e9b955437cf8a9ca3d6830d579a97fda56a41e | tests/help-chat.js: BIP-84's published root key of the public test words (abandon … about), a test input the help chat must refuse to send, not a wallet's key
