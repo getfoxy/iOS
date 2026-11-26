@@ -2051,11 +2051,14 @@ enum TorService {
         switch TorReturn.onHandoff(ready: ready, parked: parked, hasLink: controller != nil, moneyOut: moneyOut(), waited: waited,
                                    kindChanged: kindChanged, sinceLastRestart: handoffRestartAt.map { Date().timeIntervalSince($0) }) {
         case .nothing:
-            if first, !kindChanged, let at = handoffRestartAt, Date().timeIntervalSince(at) < TorReturn.handoffCoolDown {
-                print("[foxy] tor: the network changed again within \(Int(TorReturn.handoffCoolDown))s of the last restart; left as it is")
-            } else if waited >= TorReturn.handoffMoneyWait {
+            if waited >= TorReturn.handoffMoneyWait {
                 print("[foxy] tor: the phone moved to another network; money was out for \(Int(waited))s, so Tor's connections are left as they are")
             }
+        case .later(let wait):
+            /* Inside the cool-down of the last restart: put off to its end, not dropped (review round 2 N2). The same move
+             * (a later one moves `handoffGen` on and replaces it), its money wait counted from then. */
+            print("[foxy] tor: the network changed again within \(Int(TorReturn.handoffCoolDown))s of the last restart; Tor's connections start again in \(Int(wait.rounded(.up)))s")
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { handoffSettled(hg, began: Date(), first: false, kindChanged: kindChanged) }
         case .wait:
             if first { print("[foxy] tor: the phone moved to another network; waiting for the money out before Tor's connections start again") }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handoffSettled(hg, began: began, first: false, kindChanged: kindChanged) }

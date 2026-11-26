@@ -291,11 +291,12 @@ final class TorResilienceTests: XCTestCase {
         XCTAssertFalse(route.contains("path.availableInterfaces.map { $0.name }.joined"), "every available interface again")
     }
 
-    /// M2: a second restart for a move of the same kind waits 30 s; a change of kind does not.
+    /// M2: a second restart for a move of the same kind waits 30 s; a change of kind does not. N2: it waits, it is not
+    /// dropped: a move inside the cool-down is put off to its end.
     func testMovesOfTheSameKindRestartAtMostEveryThirtySeconds() throws {
         XCTAssertEqual(TorReturn.handoffCoolDown, 30)
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
-                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+                                           kindChanged: false, sinceLastRestart: 10), .later(20))
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
                                            kindChanged: false, sinceLastRestart: 30), .restart)
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
@@ -305,6 +306,27 @@ final class TorResilienceTests: XCTestCase {
         let tor = try source("Foxy/Tor/TorService.swift")
         let settled = body(tor, "    private static func handoffSettled(")
         XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt") && settled.contains("handoffRestartAt = Date()"))
+    }
+
+    /// N2 (round 2): Wi-Fi A, then B, then C inside the cool-down: C is not dropped but acted on once the cool-down ends,
+    /// by the same rules then (money out still waits; a later move replaces it); a Tor not up has nothing put off.
+    func testAMoveInsideTheCoolDownIsPutOffNotDropped() throws {
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 0), .later(30))
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 29.5), .later(0.5), "the cool-down first, then the money")
+        XCTAssertEqual(TorReturn.onHandoff(ready: false, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: true, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+        let tor = try source("Foxy/Tor/TorService.swift")
+        let settled = body(tor, "    private static func handoffSettled(")
+        guard let later = settled.range(of: "case .later(let wait):") else { return XCTFail("a move put off is not handled") }
+        let rest = settled[later.upperBound...]
+        XCTAssertTrue(rest.contains("DispatchQueue.main.asyncAfter(deadline: .now() + wait)"), "asked again when the cool-down ends")
+        XCTAssertTrue(rest.contains("handoffSettled(hg, began: Date(), first: false, kindChanged: kindChanged)"),
+                      "the same move (a later one replaces it), its money wait counted from then")
+        XCTAssertFalse(settled.contains("within \\(Int(TorReturn.handoffCoolDown))s of the last restart; left as it is"), "no longer dropped")
     }
 
     /// L5: Wi-Fi to none to cellular inside 1.5 s is a move; a longer gap is the network coming back.
