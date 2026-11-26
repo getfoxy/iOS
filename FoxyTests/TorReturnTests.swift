@@ -290,15 +290,15 @@ final class TorReturnTests: XCTestCase {
         }
         XCTAssertLessThan(up.lowerBound, alone.lowerBound)
         XCTAssertLessThan(alone.lowerBound, setUp.lowerBound)
-        // and the listener is asked on loopback, and the away time reckoned, before the route-up rule hears either
-        guard let probe = resumed.range(of: "socksListenerAnswers()"), let reckoned = resumed.range(of: "TorReturn.awayReckoned(") else {
+        // and the listeners are asked on loopback (off the main queue), and the away time reckoned, before the route-up rule hears either
+        guard let probe = resumed.range(of: "probeListeners { listenerUp, controlUp in"), let reckoned = resumed.range(of: "TorReturn.awayReckoned(") else {
             return XCTFail("resumed no longer probes the SOCKS listener or reckons the away time of a Foxy never put away")
         }
         XCTAssertLessThan(probe.lowerBound, up.lowerBound)
         XCTAssertLessThan(reckoned.lowerBound, up.lowerBound)
         XCTAssertFalse(resumed.contains("away < 30"), "the half minute is the rule's, counted from the later of the two")
         // brought back is noted only when the return takes Tor from parked
-        XCTAssertTrue(resumed.contains("if wasParked { broughtBackAt = Date() }"))
+        XCTAssertTrue(resumed.contains("            if wasParked { broughtBackAt = Date() }"))
     }
 
     func testTheDeadlineAsksTheRuleBeforeRestartingDirect() throws {
@@ -314,7 +314,7 @@ final class TorReturnTests: XCTestCase {
     func testTheReturnProbesTheListenersAndTheSetUpSendsNothingOnADeadLink() throws {
         let src = try torService()
         let resumed = body(src, "static func resumed(away given: TimeInterval")
-        XCTAssertTrue(resumed.contains("socksListenerAnswers()") && resumed.contains("controlListenerAnswers()"),
+        XCTAssertTrue(resumed.contains("probeListeners { listenerUp, controlUp in") && resumed.contains("returnProbe = (socks: listenerUp, control: controlUp)"),
                       "a return asks the SOCKS and the control listener over loopback")
         let setUp = body(src, "static func setUp(_ reason: String")
         guard let rule = setUp.range(of: "TorReturn.linkDeadOnReturn("),

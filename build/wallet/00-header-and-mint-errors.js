@@ -1544,10 +1544,12 @@
    * (`torRestarting`). A question out at that moment fails as it does when the route drops, and is asked again by
    * its own rules; what is asked again here (quotes, lookups, checks of pieces) commits to nothing.
    *
-   * Counted only after Foxy has been put away once (`armed`, from `_stopAskingAgain`): a launch has its own
-   * screens for a Tor still connecting. */
+   * Counted from launch, not only after Foxy has been put away once (REL-CONN-23): a fresh launch, a return of a few
+   * seconds and a walk from Wi-Fi onto cellular with Foxy in front all left stalled circuits as they were. The phone
+   * keeps it to once a minute, and answers "no control link" while Tor is not up (a launch has its own screens for
+   * that). Being put away (`_stopAskingAgain`) still starts the count over from none. */
   var TOR_REBUILD_SHOWN_MS = 30000;
-  var torSilent = { armed: false, count: 0, until: 0, restarting: false, timer: /** @type {any} */ (null) };
+  var torSilent = { armed: true, count: 0, until: 0, restarting: false, timer: /** @type {any} */ (null) };
   function torSilentAway() {
     torSilent.armed = true;
     torSilent.count = 0;

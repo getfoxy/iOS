@@ -611,6 +611,19 @@ enum Route {
                                       cellular: path.usesInterfaceType(.cellular),
                                       wired: path.usesInterfaceType(.wiredEthernet),
                                       interfaces: path.availableInterfaces.map { $0.name })
+            /* Which network this is, beyond its kind: the interfaces of the kind in use, a VPN's tunnels, and the gateways
+             * (TorReturn.pathFingerprint). Another Wi-Fi, a VPN turned on or off, is a move between networks with the kind
+             * unchanged (REL-CONN-08); cellular coming and going under Wi-Fi is not (review M2). Kept in memory to compare
+             * with the next path; never logged, never shown, never sent anywhere. */
+            let fingerprint = TorReturn.pathFingerprint(
+                kind: kind,
+                interfaces: path.availableInterfaces.map { i in
+                    TorReturn.PathInterface(name: i.name,
+                                            kind: i.type == .wifi ? "wifi" : i.type == .cellular ? "cellular"
+                                                : i.type == .wiredEthernet ? "wired" : "other",
+                                            tunnel: NetworkKind.isTunnel(i.name))
+                },
+                gateways: path.gateways.map { "\($0)" })
             // for the diary's line only: neither changes where a request goes
             Route.networkLock.lock()
             Route.pathCosts = (path.isExpensive, path.isConstrained)
@@ -618,11 +631,12 @@ enum Route {
 #if targetEnvironment(simulator)
             Route.networkLock.lock()
             Route.simPath = kind
+            Route.simPrint = fingerprint
             let pretend = Route.simOffline
             Route.networkLock.unlock()
-            Route.networkBecame(pretend ? "none" : kind)
+            Route.networkBecame(pretend ? "none" : kind, fingerprint: pretend ? "" : fingerprint)
 #else
-            Route.networkBecame(kind)
+            Route.networkBecame(kind, fingerprint: fingerprint)
 #endif
         }
         let queue = DispatchQueue(label: "foxy.network.path")
@@ -633,11 +647,21 @@ enum Route {
         return m
     }()
 
-    /// The network is this kind now. Said, and acted on, only when it changed.
-    private static func networkBecame(_ now: String) {
+    /// The network is this kind now. Said, and acted on, only when it changed: its kind, or which network it is
+    /// (`fingerprint`, a move between networks of the same kind).
+    private static func networkBecame(_ now: String, fingerprint: String = "") {
         networkLock.lock()
         let was = networkKind
+        let wasPrint = networkPrint
+        let lastKind = lastNetworkKind, lastPrint = lastNetworkPrint, noneAt = wentNoneAt
         networkKind = now
+        networkPrint = fingerprint
+        if now == "none" {
+            if was != "none" { wentNoneAt = Date() }
+        } else if now != "unknown" {
+            lastNetworkKind = now
+            lastNetworkPrint = fingerprint
+        }
         let line = NetDiary.networkLine(kind: now, expensive: pathCosts.expensive,
                                         constrained: pathCosts.constrained)
         let saidBefore = networkSaid
@@ -648,15 +672,27 @@ enum Route {
          * kind of network and a different one to wait on. Once each, in the
          * connection diary. */
         if line != saidBefore { print(line) }
-        /* Acted on only when the kind changed, and pushed, because a screen
-         * that says NO CONNECTION has to stop saying it the moment there is one. */
-        guard was != now else { return }
+        /* Acted on only when the kind changed, or the phone moved to another network of the same kind (another Wi-Fi, a
+         * VPN on or off: `TorReturn.isHandoff`), and pushed, because a screen that says NO CONNECTION has to stop saying
+         * it the moment there is one, and the page shows whether a VPN is up. */
+        var moved = TorReturn.isHandoff(wasKind: was, nowKind: now, wasPrint: wasPrint, nowPrint: fingerprint)
+        var kindChanged = was != now
+        // Wi-Fi to none to cellular inside the 1.5 s Tor waits before leaving the network: a move all the same (review L5)
+        if !moved, was == "none", let at = noneAt,
+           TorReturn.isHandoffAcrossGap(lastKind: lastKind, lastPrint: lastPrint, nowKind: now, nowPrint: fingerprint,
+                                        gap: Date().timeIntervalSince(at)) {
+            moved = true
+            kindChanged = lastKind != now
+        }
+        guard was != now || moved else { return }
         /* Tor is told, because a stretch with no interface makes its
          * transport ladder's verdicts worthless: every bridge fails the
          * same way with nothing to reach, and the one standing there
-         * when the radios come back must not take the credit. */
+         * when the radios come back must not take the credit. And a move
+         * leaves its guard connections half open on the old network
+         * (TorService.networkMoved, REL-CONN-08). */
 #if canImport(Tor)
-        TorService.networkWent(now != "none")
+        TorService.networkWent(now != "none", handoff: moved, kindChanged: kindChanged)
 #endif
         DispatchQueue.main.async { Route.onNetworkChange?() }
     }
@@ -676,6 +712,7 @@ enum Route {
      *
      * Not compiled for a phone. */
     private static var simPath = "unknown"
+    private static var simPrint = ""
     private static var simOffline = false
     private static var simTimer: DispatchSourceTimer?
     private static func simWatch(on queue: DispatchQueue) {
@@ -689,10 +726,11 @@ enum Route {
             let was = simOffline
             simOffline = want
             let real = simPath
+            let realPrint = simPrint
             networkLock.unlock()
             guard was != want else { return }
             print("[foxy] simulator: pretend airplane mode " + (want ? "on" : "off"))
-            networkBecame(want ? "none" : real)
+            networkBecame(want ? "none" : real, fingerprint: want ? "" : realPrint)
         }
         t.resume()
         simTimer = t
@@ -706,6 +744,12 @@ enum Route {
 
     private static let networkLock = NSLock()
     private static var networkKind = "unknown"
+    /// Which network the phone is on beyond its kind (`networkBecame`); behind networkLock, never logged.
+    private static var networkPrint = ""
+    /// The last network there was, and when the phone last went to none, for a move through a short gap (review L5).
+    private static var lastNetworkKind = ""
+    private static var lastNetworkPrint = ""
+    private static var wentNoneAt: Date?
     /// Whether iOS calls the path expensive or constrained, and the diary's
     /// last line about it (NetDiary.networkLine). Behind networkLock.
     private static var pathCosts: (expensive: Bool, constrained: Bool) = (false, false)

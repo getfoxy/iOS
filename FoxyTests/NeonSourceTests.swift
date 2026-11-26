@@ -110,8 +110,8 @@ final class NeonSourceTests: XCTestCase {
     // REL-CONN-18
     func testANudgeAsksForACircuitAgain() throws {
         let nudge = try body("private static func nudge()", in: try source("Foxy/Tor/TorService.swift"))
-        for line in ["circuitUp = false", "dirInfo = true", "armDeadline(extending: true)", "askForCircuit(gen)",
-                     "getInfo(ctrl, [\"status/enough-dir-info\"])"] {
+        for line in ["circuitUp = false", "dirInfo = false", "armDeadline(extending: true)", "askForCircuit(gen)",
+                     "askDirInfo(ctrl)"] {
             XCTAssertTrue(nudge.contains(line), line)
         }
     }

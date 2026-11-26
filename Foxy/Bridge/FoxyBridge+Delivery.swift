@@ -308,6 +308,7 @@ extension FoxyBridge {
     /// {target, body}: a payment handed to the relays a request's nprofile
     /// names, over Tor (NostrDelivery). Answers how many took it.
     func handleNostrSend(id: String, body: [String: Any]) {
+        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         guard let target = body["target"] as? String, !target.isEmpty else {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
@@ -366,6 +367,7 @@ extension FoxyBridge {
     /// {url, body, circuit}: "status\nbody" from the other phone, or an error
     /// the page shows as it is.
     func handleOnionPost(id: String, body: [String: Any]) {
+        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         guard let text = body["url"] as? String, let url = URL(string: text) else {
             resolve(id: id, text: nil, error: OnionPost.Failure.notOnion.text)
             return
@@ -418,6 +420,7 @@ extension FoxyBridge {
     /// The person's choice of the open connection is honoured here as it is
     /// for a mint: it is one policy, not two.
     func handleHttpsPost(id: String, body: [String: Any]) {
+        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         // the host as a resolver reads it: "x.onion." is an onion too, and is never posted through an exit
         guard let text = body["url"] as? String, text.count <= 2048, let url = URL(string: text),
               url.scheme == "https", let host = url.host, !host.isEmpty,

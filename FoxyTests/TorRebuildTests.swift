@@ -50,21 +50,23 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertEqual(TorReturn.Rebuild.Answer.sent.rawValue, "rebuilding", "the word the page waits for")
     }
 
-    func testAtMostOncePerReturn() {
+    /// Once a minute at most, not once a return (REL-CONN-23): a stall later in a long session is helped too, and
+    /// inside the minute the askings go to the second stage (`coolingDown`, which TorService hands to `Restart`).
+    func testAtMostOnceAMinuteNotOncePerReturn() {
         let link = FakeLink()
         let r = rebuild(link)
         let t0 = Date()
         r.returned()
         XCTAssertEqual(r.silent(3, now: t0), .sent)
-        // more askings unanswered, long after the cool-down: still this return
-        for (k, later) in [(4, 5.0), (5, 61.0), (9, 600.0)] {
-            XCTAssertEqual(r.silent(k, now: t0.addingTimeInterval(later)), .doneThisReturn, "\(k) at +\(later) s")
+        for (k, later) in [(4, 5.0), (5, 30.0), (6, 59.9)] {
+            XCTAssertEqual(r.silent(k, now: t0.addingTimeInterval(later)), .coolingDown, "\(k) at +\(later) s")
         }
-        XCTAssertEqual(link.sent.count, 1, "once on this return, however many follow")
-        // the next return may ask again, past the cool-down
-        r.returned()
-        XCTAssertEqual(r.silent(3, now: t0.addingTimeInterval(700)), .sent)
+        XCTAssertEqual(link.sent.count, 1, "nothing more within the minute")
+        // the same return, a minute on and still silent: Tor is asked again
+        XCTAssertEqual(r.silent(7, now: t0.addingTimeInterval(61)), .sent)
         XCTAssertEqual(link.sent.count, 2)
+        XCTAssertEqual(r.silent(9, now: t0.addingTimeInterval(600)), .sent, "and again ten minutes in")
+        XCTAssertEqual(link.sent.count, 3)
     }
 
     func testTheCoolDownHoldsAcrossReturns() {
@@ -82,13 +84,16 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertEqual(link.sent.count, 2)
     }
 
-    func testNothingBeforeAReturn() {
-        // a launch has its own screens for a Tor still connecting: only a return from the background counts
+    /// From launch, with no return from the background at all (REL-CONN-23): a fresh launch, a return too short to
+    /// park Tor, a walk from Wi-Fi onto cellular with Foxy in front. It answered "not after a return" there, and stalled
+    /// circuits stayed stalled for as long as Tor took to give up on them itself.
+    func testFromLaunchWithNoReturn() {
         let link = FakeLink()
         let r = rebuild(link)
-        XCTAssertEqual(r.silent(3), .notAfterReturn)
-        XCTAssertEqual(r.silent(10), .notAfterReturn)
+        XCTAssertEqual(r.silent(2), .tooFew)
         XCTAssertTrue(link.sent.isEmpty)
+        XCTAssertEqual(r.silent(3), .sent)
+        XCTAssertEqual(link.sent, ["SIGNAL NEWNYM"])
     }
 
     func testNoLinkUsesNothingUp() {
@@ -207,7 +212,7 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertEqual(sw.nudges, 1)
     }
 
-    func testAnyHostAnsweringStopsItForTheReturn() {
+    func testAnyHostAnsweringStopsItUntilTheNextNewCircuits() {
         // a dead mint, while the price source or an explorer answers: Tor carries, and nothing is switched
         let sw = FakeSwitch()
         let t0 = Date()
@@ -220,11 +225,13 @@ final class TorRebuildTests: XCTestCase {
             XCTAssertEqual(r.silent(now: t0.addingTimeInterval(Double(k)), lastNudge: nil, moneyOut: false), .answered, "at +\(k) s")
         }
         XCTAssertEqual(sw.nudges, 0, "a dead mint alone never switches Tor's network")
-        // an answer before the new circuits counts the same: since the return is what is asked
+        // an answer before the new circuits is older than them: the silence since is what counts (REL-CONN-23)
         let r2 = TorReturn.Restart { sw.nudge() }
         r2.returned()
         r2.answered()
         r2.rebuilt(now: t0)
+        XCTAssertFalse(r2.hostAnswered)
+        r2.answered()
         for k in 1...5 { XCTAssertEqual(r2.silent(now: t0.addingTimeInterval(Double(k)), lastNudge: nil, moneyOut: false), .answered) }
         XCTAssertEqual(sw.nudges, 0)
         // the next return starts over
@@ -234,7 +241,7 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertEqual(sw.nudges, 1, "a new return, nothing heard: the third more switches")
     }
 
-    func testAtMostOncePerReturnAndFiveMinutesApart() {
+    func testAtMostOncePerNewCircuitsAndFiveMinutesApart() {
         let sw = FakeSwitch()
         let t0 = Date()
         let r = afterNewCircuits(sw, at: t0)
@@ -244,7 +251,7 @@ final class TorRebuildTests: XCTestCase {
         for k in 4...20 {
             XCTAssertEqual(r.silent(now: t0.addingTimeInterval(Double(k) * 60), lastNudge: nudged, moneyOut: false), .doneThisReturn)
         }
-        XCTAssertEqual(sw.nudges, 1, "once on this return, however long it goes on")
+        XCTAssertEqual(sw.nudges, 1, "once after these new circuits, however long it goes on")
         // a return two minutes later: within five minutes of the last, it waits
         r.returned()
         let t1 = t0.addingTimeInterval(120)
@@ -303,7 +310,7 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertTrue(route.contains("if response is HTTPURLResponse { DispatchQueue.main.async { TorService.hostAnswered() } }"),
                       "every answer through the route is told")
         let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
-        XCTAssertTrue(bridge.contains("moneyOut: !moneyInFlight.isEmpty"), "the bridge passes a swap out")
+        XCTAssertTrue(bridge.contains("moneyOut: moneyOutOverTor"), "the bridge passes a swap or a delivery out")
     }
 
     // MARK: An .onion while Tor's link comes back
