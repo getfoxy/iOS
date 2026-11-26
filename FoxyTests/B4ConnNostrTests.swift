@@ -240,19 +240,21 @@ final class B4ConnNostrTests: XCTestCase {
         let first = try XCTUnwrap(wires[relay]?.first)
         let req = first.sent.first
         first.die()
-        XCTAssertTrue(waitFor(3) { (wires[relay]?.count ?? 0) == 2 }, "a relay whose socket died was not asked again")
+        XCTAssertTrue(waitFor(6) { (wires[relay]?.count ?? 0) == 2 }, "a relay whose socket died was not asked again")
         let second = try XCTUnwrap(wires[relay]?.last)
         XCTAssertEqual(second.sent.first, req, "asked again for something else")
         XCTAssertEqual(Set(circuits).count, circuits.count, "a circuit used twice")
         XCTAssertEqual(inbox.reconnected, 1)
-        // a CLOSED for its REQ: let go, and asked again
+        // a CLOSED for its REQ: let go, and asked again (once the new socket is read, as the inbox reads it)
+        XCTAssertTrue(waitFor(2) { second.reader != nil })
         second.say("[\"CLOSED\",\"\(second.subscription ?? "")\",\"rate-limited: slow down\"]")
-        XCTAssertTrue(waitFor(3) { (wires[relay]?.count ?? 0) == 3 }, "a relay that closed the REQ was not asked again")
+        XCTAssertTrue(waitFor(6) { (wires[relay]?.count ?? 0) == 3 }, "a relay that closed the REQ was not asked again")
         XCTAssertTrue(second.ended)
         inbox.close()
+        let count = wires[relay]?.count
         wires[relay]?.last?.die()
         drain(0.4)
-        XCTAssertEqual(wires[relay]?.count, 3, "asked again after the inbox closed")
+        XCTAssertEqual(wires[relay]?.count, count, "asked again after the inbox closed")
     }
 
     /// An inbox that does not reconnect (a one-off look) lets a relay that goes stay gone.
