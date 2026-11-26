@@ -6,6 +6,17 @@ import Foundation
 enum Route {
     static let refusal = "Foxy is not connected to Tor."
     static func startSocket(_ url: URL, circuit: String) -> (task: URLSessionWebSocketTask, session: URLSession)? { nil }
+    /// What is out on the route (Route.swift `out`, `hold`), counted as the app counts it.
+    static var out: Int { traffic.value }
+    private static let traffic = Locked(0)
+    static func hold() -> () -> Void {
+        traffic.exchange { $0 + 1 }
+        let once = Locked(false)
+        return {
+            if once.exchange({ _ in true }) { return }
+            traffic.exchange { max(0, $0 - 1) }
+        }
+    }
 }
 
 enum MintCircuit {

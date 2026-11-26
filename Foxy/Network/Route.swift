@@ -178,6 +178,18 @@ enum Route {
     static var out: Int { traffic.value }
     private static let traffic = Locked(0)
 
+    /// Something out on the route that is not a request of `start`'s (a Nostr publish still being asked after its payment
+    /// was answered, NostrDelivery): counted in `out` until the returned call, once, so Foxy put away waits for it as
+    /// for any request (REL-CONN-28).
+    static func hold() -> () -> Void {
+        traffic.exchange { $0 + 1 }
+        let once = Locked(false)
+        return {
+            if once.exchange({ _ in true }) { return }
+            traffic.exchange { max(0, $0 - 1) }
+        }
+    }
+
     /// `done`, counted: out from now until it is called. A request any host
     /// answered, whatever it said, is told to TorService (`hostAnswered`): Tor
     /// carries, so a silence after a return is that host's, not Tor's.
