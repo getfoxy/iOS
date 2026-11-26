@@ -109,6 +109,12 @@ final class B4ConnOnionTests: XCTestCase {
         XCTAssertEqual(OnionPost.failure(.broken, sent: true, paying: false), .broken, "a block explorer's GET is not a payment")
         XCTAssertEqual(OnionPost.failure(.timedOut, sent: true, paying: false), .timedOut)
         XCTAssertEqual(OnionPost.failure(.unreachable(0xF0), sent: false, paying: true), .unreachable(0xF0))
+        // L1: a connection to Tor that failed after the payment went may have reached them
+        XCTAssertEqual(OnionPost.failure(.noTor, sent: true, paying: true), .answerLost)
+        XCTAssertEqual(OnionPost.failure(.noTor, sent: false, paying: true), .noTor)
+        let inbox = (try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Network/OnionInbox.swift"), encoding: .utf8)) ?? ""
+        XCTAssertTrue(inbox.contains("if !reported {\n                        report(nil)\n                        self.close()"), "L2: an open inbox closed on .waiting")
+        XCTAssertTrue(inbox.contains("self.answering.remove(key)"), "L4")
     }
 
     /// Tor's codes for an address that will never be reached are told from the ones for one not found yet, and the page

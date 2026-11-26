@@ -209,7 +209,8 @@ enum OnionPost {
     static func failure(_ failure: Failure, sent: Bool, paying: Bool) -> Failure {
         switch failure {
         case .broken where !sent: return .lostBeforeSending
-        case .broken where paying, .timedOut where sent && paying: return .answerLost
+        // (and a connection to Tor that failed after it went, the order NWConnection reports the two in being its own: L1)
+        case .broken where paying, .timedOut where sent && paying, .noTor where sent && paying: return .answerLost
         default: return failure
         }
     }

@@ -160,9 +160,13 @@ final class OnionInbox {
                      * thing that answers inboxOpen, so a listener that sits
                      * here leaves the receive screen waiting for ever. */
                     print("[foxy] onion inbox listener waiting —", self.note, "\(why)")
-                    report(nil)
-                    // and let go: a listener left waiting was never closed, and an address Tor made for it later stayed (REL-CONN-31)
-                    self.close()
+                    /* and let go, while it is still opening: a listener left waiting was never closed, and an address Tor made
+                     * for it later stayed (REL-CONN-31). One already open, its address on screen, is left as it is (review
+                     * of b4/connections, L2). */
+                    if !reported {
+                        report(nil)
+                        self.close()
+                    }
                 default:
                     break
                 }
@@ -236,6 +240,8 @@ final class OnionInbox {
                     self.connections[key] = nil
                     self.places.leave(key)
                     self.endClocks(key)
+                    // (its answer clock went with it: nor does it stay answering, for a later connection given the same key, L4)
+                    self.answering.remove(key)
                     if self.lingering.removeValue(forKey: key) != nil { self.lingerOrder.removeAll { $0 == key } }
                 }
             default: break
