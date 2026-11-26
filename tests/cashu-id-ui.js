@@ -776,7 +776,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       'SETTINGS', 'BLUETOOTH TAP', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
-      'OFFLINE LIMITS', 'PER PERSON', 'TOTAL'];
+      'OFFLINE LIMITS', 'PER PERSON', 'TOTAL',
+      // ASK FOXY, the last row, in no section (26x-help-chat.js, PROTOTYPE 2026-11-24)
+      'ASK FOXY'];
     const full = (o) => {
       const W = stubWallet();
       W.mints = () => [MINT, 'https://other.example.com'];
@@ -805,13 +807,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
          && items.find((m) => m.label === 'SECURITY').section === 'security',
         'SECURITY holds FACE ID LOCK, SET PIN, BACKUP, RESTORE, RESTORE LOST CARD in that order, and SETTINGS none of them', JSON.stringify([sec, set]));
     }
-    ok(items.filter((m) => !m.hasChev).every((m) => m.indent === '10px')
+    ok(items.filter((m) => !m.hasChev && m.label !== 'ASK FOXY').every((m) => m.indent === '10px')
        && items.filter((m) => heads.indexOf(m.label) >= 0).every((m) => m.indent === '0px'),
       'every row a step in, PER PERSON and TOTAL too', items.map((m) => m.label + ' ' + m.indent).join(', '));
     ok(['AUTO TAP TO PAY', 'YOUR CHANGE', 'FOXY CARD'].every((l) => labels().indexOf(l) < 0), 'no AUTO TAP TO PAY, no YOUR CHANGE, no FOXY CARD', labels().join(', '));
     /* The gap above a heading is the gap the eye sees under MENU: the word about 8px up in its 44px row, the header's 6px
      * and the list's 10px, so 14px more than the list's 10px over every heading after the first, and nothing over a row. */
-    ok(items.every((m) => m.headTop === (m.hasChev && m.label !== 'WALLET' ? '14px' : '0px')), 'a heading after the first has 14px over it, nothing else does',
+    ok(items.every((m) => m.headTop === ((m.hasChev && m.label !== 'WALLET') || m.label === 'ASK FOXY' ? '14px' : '0px')), 'a heading after the first has 14px over it, nothing else does',
       items.map((m) => m.label + ' ' + m.headTop).join(', '));
     {
       const drawer = w.document.querySelector('[data-menu-drawer]');
@@ -833,7 +835,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(/50\.00/.test(per.value) && /300\.00/.test(items.find((m) => m.label === 'TOTAL').value), 'PER PERSON and TOTAL with their figures', per.value);
     const drawn = [...w.document.querySelectorAll('div')].filter((d) => d.style.height === '60px' && d.style.borderRadius === '18px')
       .map((d) => d.textContent.trim().replace(/\$.*$|₿.*$/, '').trim());
-    ok(drawn.length === ORDER.length && drawn[0] === 'WALLET' && drawn[drawn.length - 1] === 'TOTAL', 'all drawn in the drawer', drawn.join(', '));
+    ok(drawn.length === ORDER.length && drawn[0] === 'WALLET' && drawn[drawn.length - 1] === 'ASK FOXY', 'all drawn in the drawer', drawn.join(', '));
     // each section shuts and opens in place; the drawer stays
     for (const h of heads) {
       const n0 = labels().length;
@@ -851,7 +853,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const noCaps = full({ verified: true });
       noCaps.tillCaps = () => null;
       await fresh(noCaps, { open0: true, balSats: 50000 });
-      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 1] === 'PRIVACY POLICY', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
+      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 2] === 'PRIVACY POLICY', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
       await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
     }
     // the rows the keeper renamed, doing what they did

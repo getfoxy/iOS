@@ -586,7 +586,10 @@
          * to calm down, only so the two are not one burst at it. Once, as
          * before; a second 429 is the answer (`_busyPauseMs` for a suite). */
         if (code === 429) noteMintBusy(String(o.endpoint || ''));
-        if (code === 429 && !busyOnce) {
+        /* `foxyKeepCircuit` (the help chat): never asked again here. Its 429 is the answer, and the chat decides whether
+         * to ask once more, on the same circuit, only while the question is still wanted and the route still open
+         * (26x-help-chat.js `hcSend`): a retry here could not see either. */
+        if (code === 429 && !busyOnce && !o.foxyKeepCircuit) {
           busyOnce = true;
           var busyPause = Number(FoxyWallet._busyPauseMs) >= 0 && FoxyWallet._busyPauseMs !== undefined && FoxyWallet._busyPauseMs !== null
             ? Number(FoxyWallet._busyPauseMs) : 300 + Math.floor(Math.random() * 201);

@@ -137,7 +137,7 @@
     const n = Number(tries) || 0;
     if (!this.holdDue()) return;
     const busy = !!(this._blockedEl && this._blockedEl.parentNode) || !!(this._pinEl && this._pinEl.parentNode)
-      || this.state.screen !== 'home' || !!this.state.open0;
+      || this.state.screen !== 'home' || !!this.state.open0 || !!(this.state.hc && this.state.hc.open);
     if (busy) {
       clearTimeout(this._holdT);
       if (n < 40) this._holdT = setTimeout(() => this.offerHoldChoice(n + 1), 1500);

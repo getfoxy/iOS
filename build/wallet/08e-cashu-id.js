@@ -776,6 +776,21 @@
     return t.replace(/\ba (?:Cashu|Foxy) ID\b/g, 'an Ecash ID').replace(/^(?:Cashu|Foxy) ID$/, 'Ecash ID');
   }
 
+  /* The contact book's fifty: fifty contacts with no star, the oldest of them dropped first, and the starred ones on top
+   * of those, never dropped (a star is a contact picked on purpose; `starContact` allows fifty). The row at the front,
+   * the one just written, is never the one dropped. Shared by `cidKeep` and `remember` (20-helpers.js). */
+  function capContacts(list) {
+    var out = (list || []).slice();
+    var plain = function () { return out.filter(function (c) { return !(c && c.star === true); }).length; };
+    while (plain() > 50) {
+      var at = -1;
+      for (var i = out.length - 1; i >= 1; i--) { if (!(out[i] && out[i].star === true)) { at = i; break; } }
+      if (at < 0) break;
+      out.splice(at, 1);
+    }
+    return out;
+  }
+
   function cidCleanName(name) {
     return String(name || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, CID_NAME_MAX);
   }
@@ -803,7 +818,7 @@
       seen = true;
       return true;
     });
-    mustSave('foxy.contacts', list.slice(0, 50));
+    mustSave('foxy.contacts', capContacts(list));
     return row;
   }
 

@@ -984,8 +984,17 @@ enum HostApprovals {
         return carriedCache!
     }
 
+    /// Foxy's own site, for ASK FOXY's questions (build/app/26x-help-chat.js, PROTOTYPE): asked by the page when the
+    /// person asks, never by itself, so an alert for it would ask about Foxy's own address. That exact host only: a
+    /// name under it (a future subdomain, a dangling record) is asked about like any other host.
+    static let ownSite: Set<String> = ["getfoxy.io"]
+
+    /// Foxy's own site by its exact name (`ownSite`), never a name under it.
+    static func isOwnSite(_ host: String) -> Bool { ownSite.contains(normal(host)) }
+
     static func isApproved(_ host: String) -> Bool {
-        approves(host, approved: builtIn.union(explorers).union(stored()), carried: carried())
+        isOwnSite(host)
+            || approves(host, approved: builtIn.union(explorers).union(stored()), carried: carried())
     }
 
     /// The rule, apart from the keychain: a host in `approved` or under one, or

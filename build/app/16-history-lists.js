@@ -7,6 +7,13 @@
       .sort((a, b) => String(a.name || a.handle)
         .localeCompare(String(b.name || b.handle), undefined, { sensitivity: 'base' }));
     return list.map(c => ({
+      /* The star on the row's left (the keeper, 2026-11-24, PROTOTYPE): its own tap, which toggles it and opens nothing.
+       * A starred contact is listed under FAVORITES and not again below (`renderContacts`). */
+      star: !!c.star,
+      starFill: c.star ? 'var(--acc)' : 'none',
+      starInk: c.star ? 'var(--acc)' : 'rgba(var(--ink-rgb),.4)',
+      starLabel: c.star ? 'Remove from favorites' : 'Add to favorites',
+      starTap: (e) => { if (e && e.stopPropagation) e.stopPropagation(); this.contactStar(c); },
       name: this.legacyName(c.name || c.handle),
       // an Ecash ID is a hundred characters nobody reads: said as what it is (26o-cashu-id.js)
       handle: c.cid ? 'ECASH ID' : c.handle,
@@ -28,6 +35,21 @@
         wallet: '', walletAuto: false, walletTapped: false, feeQ: null,
       })),
     }));
+  }
+
+  /* Star a contact, or take its star off: written to the book on this phone (`starContact`), and the list on screen
+   * at once. */
+  contactStar(c) {
+    const on = !c.star;
+    const W = window.FoxyWallet;
+    if (W && W.starContact) {
+      try { W.starContact(c.handle, on); } catch (e) {
+        this.toast(e && e.code === 'favorites-full' ? 'Up to 50 favorites' : 'That contact could not be changed.', true);
+        return;
+      }
+    }
+    this.setState(p => ({ contacts: (p.contacts || []).map(x => x.handle === c.handle
+      ? Object.assign({}, x, { star: on }) : x) }));
   }
 
   // on launch, offer whatever payable thing is already on the clipboard
@@ -1143,7 +1165,7 @@
         name: c.name, handle: c.handle,
         tint: ['var(--acc)', '#5B45D0', '#0E9E93', '#D4409A', '#2E7CF6', '#E0602E'][i % 6],
       // an Ecash ID's two keys go with its name: they are how it is paid (26o-cashu-id.js)
-      }, c.cid ? { cid: c.cid } : {}));
+      }, c.cid ? { cid: c.cid } : {}, c.star === true ? { star: true } : {}));
 
       // Everything settled that has not been announced yet. Incoming ones queue
       // up and are shown one at a time, each waiting for its own dismissal, so

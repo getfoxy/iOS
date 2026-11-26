@@ -11,8 +11,9 @@ your iPhone. The app talks directly to the services you pay and get paid
 through. Foxy works without an account. The app contains no advertising or
 crash-reporting code, and no analytics apart from the beta reports below.
 
-An App Store install of Foxy sends Island Bitcoin nothing: Island Bitcoin runs
-no server that it talks to. A beta build (a TestFlight or Xcode install) can
+An App Store install of Foxy sends Island Bitcoin nothing unless you ask
+Foxy's help chat a question (ASK FOXY, below): Island Bitcoin runs no server the
+app needs to make a payment. A beta build (a TestFlight or Xcode install) can
 send Island Bitcoin beta reports: how long the app's own steps take and whether
 they worked, in words and rounded numbers from a fixed list, over Tor only, with
 no amounts, addresses, keys or names. You can see them and turn them off. See
@@ -73,6 +74,17 @@ User-Agent and no cookies.
   on your iPhone (MY IDS); only the names go out, in the encrypted copy to your
   own recovery key that lets a restore bring them back. MY IDS opens only after
   your Face ID or PIN, where one is set.
+- **Foxy's help chat (getfoxy.io).** When you ask a question in ASK FOXY (the ?
+  on the home screen, or the last row of the menu), Foxy sends that question, and
+  nothing else, to getfoxy.io over Tor (or over the open connection if you
+  chose CONTINUE UNPROTECTED, below): no balance, no history, no contact, no ID
+  and no earlier question. An email address in it is sent as [email]. A question
+  that looks like recovery words, a key, an LNURL, an invoice or ecash is not sent
+  at all. Each question goes on a Tor circuit of its own. Nothing is sent while you
+  have chosen to work offline. The chat is answered by an AI model, as on the
+  website; what Island Bitcoin keeps of a question is described on
+  getfoxy.io/privacy. The conversation stays in the app's memory and is gone when
+  Foxy is closed.
 - **The Tor network.** Tor relays and directory authorities, and when a direct
   connection to Tor fails, Tor's built-in obfs4 bridges or Snowflake. These
   carry everything above. Snowflake reaches Tor through a content delivery
@@ -89,9 +101,9 @@ Three exceptions leave Foxy's Tor:
 - If Tor cannot connect, Foxy offers CONTINUE UNPROTECTED. It takes effect
   only after you confirm it in an iOS alert, and it lasts until Tor connects or
   the app is closed. During that time a row across the app reads IP ADDRESS
-  EXPOSED, and mints, price sources, Lightning address servers and the block
-  explorers' ordinary addresses are reached over HTTPS from your own IP
-  address. Onion addresses and Nostr relays are reached over Tor only.
+  EXPOSED, and mints, price sources, Lightning address servers, the block
+  explorers' ordinary addresses and ASK FOXY's questions to getfoxy.io are
+  reached over HTTPS from your own IP address. Onion addresses and Nostr relays are reached over Tor only.
 - If you run Orbot, Foxy asks Orbot for its bypass, and Foxy's Tor reaches its
   relays through Orbot's local port. Everything Foxy sends still goes only
   through Foxy's own Tor. Orbot hands Foxy an access key through the
@@ -205,7 +217,7 @@ iPhone17,1), which every phone of that model shares.
 ## The getfoxy.io website
 
 getfoxy.io is a separate website run by Island Bitcoin. The app sends it
-nothing. The Terms and Privacy pages that the first screen asks you to agree
+nothing but the questions you ask its help chat (above). The Terms and Privacy pages that the first screen asks you to agree
 to are kept inside the app, word for word as on getfoxy.io/terms and
 getfoxy.io/privacy, and MENU, SETTINGS shows them again. Reading them reaches
 no network and opens no browser. A Foxy Card held to a phone without Foxy opens getfoxy.io/flashcard

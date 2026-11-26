@@ -2647,6 +2647,39 @@ export the log. The storage line is at the foot of the menu, under the page's ha
     words; the balances return.
 14. On the first phone, open Foxy. **Pass:** unchanged.
 
+### I. ASK FOXY and favourite contacts (2026-11-24)
+
+**ASK FOXY**
+
+1. On home, with Tor up, tap the orange ? on the money card. **Pass:** the chat covers home, with the round X at the
+   top left, ASK FOXY centred, FOXY's head at the top right, one opening bubble and five first questions.
+2. Tap "What is Cashu?". **Pass:** an answer within about 15 s, with no STORED ANSWER line under it, and three questions
+   offered under it. The log has `POST getfoxy.io/api/chat/ask · circuit …` and a different circuit for a second question.
+3. Type a question of your own and press SEND. **Pass:** an answer. Close with the X, open again. **Pass:** the
+   conversation is still there. Swipe Foxy away and open it. **Pass:** the conversation is gone.
+4. Airplane mode on. Ask "How does Foxy work offline?". **Pass:** at once, the answer with STORED ANSWER · THE CHAT WAS
+   NOT REACHED under it. Ask a question of your own. **Pass:** "I can't reach the chat right now", and nothing in the log
+   for getfoxy.io.
+5. Airplane mode off, Tor up, then choose WORK OFFLINE (MENU or the connecting screen). Ask a first question. **Pass:**
+   the stored answer, and no request to getfoxy.io in the log.
+6. Type twelve words from the recovery list (not your own), and press SEND. **Pass:** your bubble says "(hidden: it
+   looked like a secret)", FOXY warns, and the log has no request to getfoxy.io. The same for a `cashuB…` token and an
+   `lnurl1…`.
+7. While the chat waits for an answer, close it with the X. **Pass:** reopened, no answer appears late for that question.
+8. On home, the pill under BITCOIN PRICE: Tor up shows the day's change; airplane mode shows OFFLINE (amber), and its tap
+   brings the way back online; while Tor connects it shows CONNECTING. With money pending with the mint and offline:
+   **Pass:** "OFFLINE · $… PENDING".
+9. On home with the chat open, tap a Foxy Card to the phone. **Pass:** nothing happens to the chat or the screen behind.
+
+**Favourite contacts**
+
+10. MENU, WALLET, CONTACTS, with three contacts or more. Tap the star at the left of one row. **Pass:** the star fills
+    orange, the payment does not open, and the contact moves under FAVORITES at the top and is not listed again below.
+11. Swipe Foxy away and open CONTACTS again. **Pass:** the star is still there. Tap it again. **Pass:** FAVORITES goes
+    when nothing is starred.
+12. Tap a starred contact's name. **Pass:** its payment opens as before. Search for it with the search button.
+    **Pass:** starred matches first, each with its star.
+
 ## Getting a log off somebody else's phone
 
 `tools/pull-device-log.sh` needs a Debug build and a cable. A person running a

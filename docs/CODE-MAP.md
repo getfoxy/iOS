@@ -88,7 +88,7 @@ is the *receive* screen, not the send confirmation; a Lightning send lands on
 | `tokenOut` | `isTokenOut` | `renderToken` | a generated ecash token, with its QR |
 | `history` | `isHistory` | `renderHistory` | the transaction list |
 | `txDetail` | `isTxDetail` | `renderTxDetail` | one transaction: amounts, fee, mint, payment id, audit trail |
-| `contacts` | `isContacts` | `renderContacts` | saved handles |
+| `contacts` | `isContacts` | `renderContacts` | saved handles; FAVORITES (starred, `starContact`) at the top, not repeated below |
 | `switchMint` | `isSwitchMint` | `renderMints` | the mint list |
 | `newMint` | `isNewMint` | `renderNewMint` | adding a mint by address |
 | `importSeed` | `isImportSeed` | `renderRestore` | the twelve-word restore grid |
@@ -97,6 +97,11 @@ is the *receive* screen, not the send confirmation; a Lightning send lands on
 | `depConfirm` `sendConfirm` `reqOffer` and the other `*Confirm` keys | `isConfirmShell` | `renderConfirmShell` | one confirmation shell, filled in by `confirmSpec()`; a scanned payment request (`reqOffer`) is filled in by `requestSpec()` |
 | `sendFail` `netLost` and the other `BLOCKED` keys | `isBlocked` | `renderBlocked` | an action that did not happen, and why |
 | `spAmount` … `spAllPaid` | `spIs…` | `splitVals` | splitting a bill |
+
+ASK FOXY, the help chat, is not a screen either: a sheet over home (`hcShown`, `data-help-chat` in
+`build/markup.html`), opened by the ? on the money card (`helpOpen`) and the menu's last row, all in
+`build/app/26x-help-chat.js` (`helpChatVals`, `hcAsk`, `hcSend`, `hcRefuse`). The same file draws the connection's state
+in the price pill under BITCOIN PRICE (`routePillVals`), where home's shield used to say it.
 
 The Tor screens are not in this table. `Web/foxy-tor-gate.js` builds its own
 DOM, the same way `foxy-send-progress.js` does.
