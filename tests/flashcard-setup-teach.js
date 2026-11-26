@@ -231,10 +231,25 @@ const logged = [];
     W._cardFirstDepth = 0;
 
     // later top-ups keep the five seconds: taught (what fits after the teaching, none where taught) and untaught
+    /* (the stand-in writes its 40 pieces in a few milliseconds. At 0.5 ms a piece or more, which a busy machine reaches, the write notes that
+     * as this card's own time (`cardPieceNote`, rounded to 1 ms), read as the 170 ms floor, and the top-up is cut to 23 pieces by it, while
+     * the check reads the untimed 230 ms budget: under 0.5 ms it rounds to 0, is not noted, and the cut is 17. The untimed card is what this
+     * check is of, so the stand-in's note is let go first; the card timed at the floor is checked after it, by its own time.) */
+    const times = JSON.parse(H.storage.getItem('foxy.flashcard.piecetimes') || '{}');
+    delete times[long.key];
+    H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(times));
     long.tap();
-    const top = await W.cardPrepare(await W.cardLook(long, { mine: true, short: true }), 2500);
+    const longSeen = await W.cardLook(long, { mine: true, short: true });
+    const top = await W.cardPrepare(longSeen, 2500);
     ok(top.pieces <= B.load && W.cardTapEstimate('load', top.pieces) <= 5000 && top.pieces > 0,
        '4  a top-up after it keeps the five seconds: ' + top.pieces + ' pieces', W.cardTapEstimate('load', top.pieces) + ' ms by the budget');
+    // and a card timed at the floor, 170 ms a piece: more pieces a tap, and still the five seconds by its own time
+    H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(Object.assign(times, { [long.key]: [1] })));
+    const floorEach = W.cardPieceMs(longSeen), floorCap = W.cardLoadCap(longSeen);
+    ok(floorEach === 170 && floorCap > B.load && 1000 + floorCap * floorEach <= 5000,
+       '4  and timed at the floor: ' + floorCap + ' pieces a tap at ' + floorEach + ' ms', (1000 + floorCap * floorEach) + ' ms by its own time');
+    delete times[long.key];
+    H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(times));
     const un = newCard(H, undefined, { teachNoEntry: false });
     await W.cardSetUp(un, { pin: '5555', recoverable: true });
     await W.cardAdd(un, { sats: 300, pin: '5555' });
