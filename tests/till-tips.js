@@ -483,12 +483,17 @@ async function run() {
    * code was (`at: 1`) passes none. */
   const passesEnd = (when) => { const pr0 = K.store('foxy.till.passes', []); pr0.forEach((r) => { if (r.id === pass.id) r.endedAt = when; }); K.put('foxy.till.passes', pr0); };
   passesEnd(Date.now() - 3600000);
+  // (a code made two hours ago, so the sale at its end's minute was made after it)
+  const madeWas = (K.store('foxy.till.passes', []).find((r) => r.id === pass.id) || {}).made;
+  const setMade = (when) => { const pr = K.store('foxy.till.passes', []); pr.forEach((r) => { if (r.id === pass.id) r.made = when; }); K.put('foxy.till.passes', pr); };
+  setMade(Date.now() - 2 * 3600000);
   const s8 = saleOf(pass);
   const pay8 = await P.W.sendToken(40, { unit: 'sat', lockTo: s8.key });
   const jobs8 = jobs(K).length;
   const got8 = await K.W._tillArrived(pass.id, JSON.stringify({ id: 'till:' + pass.id + ':24', mint: MINT, unit: 'sat', proofs: proofsOf(P, pay8.token), memo: 'till', n: s8.n, tip: 20, base: 20, at: Math.floor((Date.now() - 3600000) / 1000) - 60 }));
   await wait(100);
   ok(got8 === 'taken' && jobs(K).length === jobs8 + 1, 'a sale made before END and first read an hour after it passes its honest tip (review F1)', JSON.stringify([got8, jobs(K).length - jobs8]));
+  setMade(madeWas);
   passesEnd(endedAt);
   const s9 = saleOf(pass);
   const pay9 = await P.W.sendToken(40, { unit: 'sat', lockTo: s9.key });
