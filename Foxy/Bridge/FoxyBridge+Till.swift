@@ -284,6 +284,8 @@ extension FoxyBridge {
                                                    everyRelay: true, stablePads: true, onPayment: { _ in }) {
             inbox.remembered = tillInboxes.remembered
             inbox.eventBudget = TillInboxes.budget
+            // it listens for as long as the till is open: a relay that goes is asked again (REL-CONN-03)
+            inbox.reconnects = true
             inbox.onPaymentTo = { [weak self] payment, key in
                 guard let self else { return }
                 guard let pass = self.tillInboxes.code(for: key) else {

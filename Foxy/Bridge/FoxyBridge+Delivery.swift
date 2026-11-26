@@ -86,6 +86,8 @@ extension FoxyBridge {
         guard let made = NostrInbox(onPayment: { [weak self] payment in
             self?.nostrPaymentArrived(payment)
         }) else { done(nil); return }
+        // it listens for as long as its code is out: a relay that goes is asked again (REL-CONN-03)
+        made.reconnects = true
         nostrInbox = made
         made.open { [weak self] ok in
             guard let self, self.nostrInbox === made else { made.close(); done(nil); return }

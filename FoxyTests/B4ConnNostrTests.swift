@@ -195,4 +195,111 @@ final class B4ConnNostrTests: XCTestCase {
         XCTAssertNil(keptFailed(), "a relay-shaped socket that pings was cut, or a pong did not come")
         kept.end()
     }
+
+    // MARK: REL-CONN-03
+
+    /// A relay's socket whose reads the test answers, and whose sends it records.
+    final class Wire: NostrRelaySocket {
+        var sent: [String] = []
+        var reader: ((Swift.Result<String, Error>) -> Void)?
+        var ended = false
+        func sendText(_ text: String, _ done: @escaping (Error?) -> Void) { sent.append(text); done(nil) }
+        func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) { reader = done }
+        func end() { ended = true }
+        /// The relay says `line` (on the main queue, where the inbox reads).
+        func say(_ line: String) { let r = reader; reader = nil; r?(.success(line)) }
+        func die() { let r = reader; reader = nil; r?(.failure(URLError(.networkConnectionLost))) }
+        var subscription: String? {
+            guard let first = sent.first, let data = first.data(using: .utf8),
+                  let parts = (try? JSONSerialization.jsonObject(with: data)) as? [Any] else { return nil }
+            return parts[1] as? String
+        }
+    }
+
+    private func drain(_ seconds: TimeInterval = 0.05) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+
+    /// A request's inbox that reconnects: a relay whose socket dies, or that closes the REQ, is asked again on a circuit of
+    /// its own, with the same REQ; closed, nothing is asked again.
+    func testAListeningInboxAsksARelayAgainAfterItGoes() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        inbox.reconnects = true
+        inbox.reconnectBase = 0.05
+        inbox.reconnectMost = 0.1
+        var wires: [String: [Wire]] = [:]
+        var circuits: [String] = []
+        inbox.connect = { url, circuit in
+            let w = Wire()
+            wires[url.absoluteString, default: []].append(w)
+            circuits.append(circuit)
+            return w
+        }
+        var ok: Bool?
+        inbox.open { ok = $0 }
+        XCTAssertTrue(waitFor(2) { ok == true })
+        let relay = try XCTUnwrap(wires.keys.sorted().first)
+        let first = try XCTUnwrap(wires[relay]?.first)
+        let req = first.sent.first
+        first.die()
+        XCTAssertTrue(waitFor(3) { (wires[relay]?.count ?? 0) == 2 }, "a relay whose socket died was not asked again")
+        let second = try XCTUnwrap(wires[relay]?.last)
+        XCTAssertEqual(second.sent.first, req, "asked again for something else")
+        XCTAssertEqual(Set(circuits).count, circuits.count, "a circuit used twice")
+        XCTAssertEqual(inbox.reconnected, 1)
+        // a CLOSED for its REQ: let go, and asked again
+        second.say("[\"CLOSED\",\"\(second.subscription ?? "")\",\"rate-limited: slow down\"]")
+        XCTAssertTrue(waitFor(3) { (wires[relay]?.count ?? 0) == 3 }, "a relay that closed the REQ was not asked again")
+        XCTAssertTrue(second.ended)
+        inbox.close()
+        wires[relay]?.last?.die()
+        drain(0.4)
+        XCTAssertEqual(wires[relay]?.count, 3, "asked again after the inbox closed")
+    }
+
+    /// An inbox that does not reconnect (a one-off look) lets a relay that goes stay gone.
+    func testAOneOffLookDoesNotAskAgain() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        inbox.reconnectBase = 0.05
+        var made: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); made.append(w); return w }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { !made.isEmpty && made.allSatisfy { $0.reader != nil } })
+        let n = made.count
+        made[0].die()
+        drain(0.4)
+        XCTAssertEqual(made.count, n)
+        inbox.close()
+    }
+
+    /// A look at every relay that reports its end (the ANY WALLET keys', the copies'): a relay that never ends its REQ is
+    /// let go at its deadline, and the end comes from the others; one that CLOSEs it is let go at once.
+    func testAnEveryRelayLookEndsThoughOneRelayNeverDoes() throws {
+        let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test look", pages: 1, everyRelay: true, onPayment: { _ in }))
+        inbox.relayDeadline = 0.2
+        inbox.relayOverall = 1
+        var ended = false
+        inbox.onEnded = { ended = true }
+        var made: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); made.append(w); return w }
+        inbox.open { _ in }
+        XCTAssertTrue(waitFor(2) { made.count >= 3 && made.allSatisfy { $0.reader != nil } })
+        made[0].say("[\"EOSE\",\"\(made[0].subscription ?? "")\"]")
+        made[1].say("[\"CLOSED\",\"\(made[1].subscription ?? "")\",\"error: shutting down\"]")
+        // made[2] says nothing
+        XCTAssertTrue(waitFor(2) { ended }, "the look never ended: one relay held it")
+        XCTAssertTrue(made[1].ended && made[2].ended)
+        inbox.close()
+    }
+
+    func testTheReconnectWaitIsAtRandomAndCapped() {
+        for tries in 0..<10 {
+            for _ in 0..<20 {
+                let w = NostrInbox.reconnectWait(tries: tries, base: 2, most: 60)
+                XCTAssertGreaterThanOrEqual(w, 1)
+                XCTAssertLessThanOrEqual(w, min(60, 2 * pow(2, Double(min(tries, 6)))) + 0.001)
+            }
+        }
+        let many = (0..<50).map { _ in NostrInbox.reconnectWait(tries: 6, base: 2, most: 60) }
+        XCTAssertGreaterThan(Set(many.map { Int($0) }).count, 5, "not at random")
+    }
 }

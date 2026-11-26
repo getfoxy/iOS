@@ -719,11 +719,13 @@ final class NostrInbox {
     private func start(_ relay: URL, place: Int, report: @escaping (Bool) -> Void) {
         guard let socket = connect(relay, MintCircuit.label(nil)) else {
             if !oneRelay { settled.insert(place) }
+            relayURLs[place] = relay
             DispatchQueue.main.async { [weak self] in self?.endedCheck(); report(false) }
             return
         }
         sockets.append(socket)
         relaySockets[place] = socket
+        relayURLs[place] = relay
         relayAddresses[place] = relay.absoluteString
         for index in asks.indices { paging[PageKey(relay: place, ask: index)] = Paging() }
         let first = min(asks.count, mostOpen)
@@ -756,6 +758,7 @@ final class NostrInbox {
                     self.armOverall(place)
                     self.armMost(place)
                 }
+                if self.relaySockets[place] === socket { self.armManyDeadline(place) }
                 self.listen(on: socket, relay: place)
                 report(true)
             }
@@ -778,6 +781,85 @@ final class NostrInbox {
 
     private var relaySockets: [Int: NostrRelaySocket] = [:]
 
+    /* ---- reconnecting, and every relay's deadline (neon audit REL-CONN-03) ----
+     *
+     * An inbox at every relay (a request's, a till's) let a relay go for good when its socket ended or it sent CLOSED,
+     * and once all had, it listened on nothing while its code stayed on screen. One that `reconnects` asks that relay
+     * again: a while on, at random up to 2 s doubled with each try (a minute at most, the tries counted to six), on a
+     * circuit of its own, the same REQs; the count starts again once that relay ends a REQ. A look at every relay that
+     * reports its end (`onEnded`, the ANY WALLET keys', the copies') let one relay that never ended hold the end for ever:
+     * each relay now has `relayDeadline` from its REQs going, and again from each end or real wrap, and `relayOverall`
+     * in all, to end every REQ, or it is let go (settled, its cuts not counted). */
+    /// Whether a relay let go is asked again (an inbox that listens for as long as it is open). Set before `open`.
+    var reconnects = false
+    /// The longest wait before asking a relay again, and the first's base.
+    var reconnectMost: TimeInterval = 60
+    var reconnectBase: TimeInterval = 2
+    private var reconnectTries: [Int: Int] = [:]
+    private var reconnectWork: [Int: DispatchWorkItem] = [:]
+    private var relayURLs: [Int: URL] = [:]
+    /// How many times a relay was asked again (a test reads it).
+    private(set) var reconnected = 0
+    private var manyDeadline: [Int: DispatchWorkItem] = [:]
+    private var manyOverall: [Int: DispatchWorkItem] = [:]
+    /// Whether this every-relay inbox gives each relay a deadline: one that reports its end and does not reconnect.
+    private var everyRelayDeadlines: Bool { !oneRelay && !reconnects && onEnded != nil }
+
+    /// The wait before asking a relay again after `tries` tries: at random up to `reconnectBase` doubled each try, at
+    /// least a second, at most `reconnectMost` (full jitter: relays let go together are not asked again together).
+    static func reconnectWait(tries: Int, base: TimeInterval, most: TimeInterval) -> TimeInterval {
+        let cap = min(most, base * pow(2, Double(min(max(tries, 0), 6))))
+        return max(1, Double.random(in: 0...max(0.001, cap)))
+    }
+
+    private func reconnectLater(_ place: Int) {
+        guard reconnects, !oneRelay, !closed, let url = relayURLs[place], reconnectWork[place] == nil else { return }
+        let tries = reconnectTries[place, default: 0]
+        reconnectTries[place] = tries + 1
+        let wait = Self.reconnectWait(tries: tries, base: reconnectBase, most: reconnectMost)
+        print("[foxy] \(label): a relay is asked again in \(Int(wait.rounded()))s")
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed else { return }
+            self.reconnectWork[place] = nil
+            guard self.relaySockets[place] == nil else { return }
+            self.reconnected += 1
+            self.settled.remove(place)
+            self.start(url, place: place) { [weak self] ok in
+                guard let self, !ok, !self.closed else { return }
+                // (a socket that would not open was let go already, and asked again from there; one with no Tor at all here)
+                if self.relaySockets[place] == nil { self.reconnectLater(place) }
+            }
+        }
+        reconnectWork[place] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    private func armManyDeadline(_ place: Int) {
+        guard everyRelayDeadlines else { return }
+        manyDeadline[place]?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !self.closed, let socket = self.relaySockets[place] else { return }
+            print("[foxy] \(self.label): a relay did not end its REQs in time; let go")
+            self.drop(socket, relay: place)
+        }
+        manyDeadline[place] = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + relayDeadline, execute: work)
+        if manyOverall[place] == nil {
+            let all = DispatchWorkItem { [weak self] in
+                guard let self, !self.closed, let socket = self.relaySockets[place] else { return }
+                print("[foxy] \(self.label): a relay had its most to end its REQs; let go")
+                self.drop(socket, relay: place)
+            }
+            manyOverall[place] = all
+            DispatchQueue.main.asyncAfter(deadline: .now() + relayOverall, execute: all)
+        }
+    }
+
+    private func endManyDeadline(_ place: Int) {
+        manyDeadline.removeValue(forKey: place)?.cancel()
+        manyOverall.removeValue(forKey: place)?.cancel()
+    }
+
     /// How many relays this inbox still has a socket to. A test reads it.
     var relaysListening: Int { sockets.count }
 
@@ -795,10 +877,14 @@ final class NostrInbox {
     private func drop(_ socket: NostrRelaySocket, relay: Int) {
         socket.end()
         sockets.removeAll { $0 === socket }
-        if relaySockets[relay] === socket { relaySockets[relay] = nil }
+        let was = relaySockets[relay] === socket
+        if was { relaySockets[relay] = nil }
         for key in paging.keys where key.relay == relay { paging[key] = nil }
         idsBy[relay] = nil
+        endManyDeadline(relay)
         if !oneRelay { settled.insert(relay); endedCheck() }
+        // a listening inbox asks that relay again (REL-CONN-03)
+        if was, !closed { reconnectLater(relay) }
     }
 
     /// An every-relay inbox's `onEnded`, once every relay it opened has ended or failed and one has ended.
@@ -1066,6 +1152,9 @@ final class NostrInbox {
             let heldNew = (paging[PageKey(relay: relay, ask: index)]?.newHere ?? 0) > 0
             let more = pages > 1 ? pageEnded(relay: relay, ask: index) : nil
             guard relay >= 0, relaySockets[relay] != nil else { return }
+            // a relay that ends a REQ is answering: asked again from the first wait if it goes, and its clock starts again
+            reconnectTries[relay] = 0
+            if manyDeadline[relay] != nil { armManyDeadline(relay) }
             // the clocks start again for a page of wraps this relay had not sent before, or the REQ's own end; a page of wraps
             // it already sent, with another page asked, is no progress
             if oneRelay, answer != nil, heldNew || more == nil { armDeadline(relay); armOverall(relay) }
@@ -1101,6 +1190,7 @@ final class NostrInbox {
                 endedAll = true
                 endedPlaces.insert(relay)
                 settled.insert(relay)
+                endManyDeadline(relay)
                 endedCheck()
             }
             if oneRelay, let waiting = answer {
@@ -1118,7 +1208,13 @@ final class NostrInbox {
         if (parts[0] as? String) == "CLOSED" {
             // the answer to this inbox's own CLOSE, or a CLOSED for a REQ this relay was not sent: nothing refused
             if relay >= 0, closedByUs[relay]?.contains(sub) == true || index >= (sentAsks[relay] ?? asks.count) { return }
-            if relay >= 0 { relayLost(relay) }
+            /* A relay that closed one of this inbox's REQs is listening for nothing on it: let go (and asked again, where this
+             * inbox reconnects). An every-relay inbox kept the socket with no REQ on it, and never heard its end (REL-CONN-03). */
+            if relay >= 0, oneRelay { relayLost(relay) }
+            else if relay >= 0, let socket = relaySockets[relay] {
+                print("[foxy] \(label): a relay closed a REQ; let go")
+                drop(socket, relay: relay)
+            }
             return
         }
         guard parts.count >= 3, (parts[0] as? String) == "EVENT",
@@ -1132,6 +1228,7 @@ final class NostrInbox {
             armDeadline(relay)
             overallBytes += text.utf8.count
         }
+        if !oneRelay, relay >= 0, real, manyDeadline[relay] != nil { armManyDeadline(relay) }
         // counted for the page whether or not it opens: the relay's limit counts every wrap it sends (and a one-relay inbox's
         // page of one keeps how far back it was read too, for `progress`)
         if relay >= 0, pages > 1 || oneRelay {
@@ -1247,6 +1344,12 @@ final class NostrInbox {
         overall = nil
         most?.cancel()
         most = nil
+        reconnectWork.values.forEach { $0.cancel() }
+        reconnectWork.removeAll()
+        manyDeadline.values.forEach { $0.cancel() }
+        manyDeadline.removeAll()
+        manyOverall.values.forEach { $0.cancel() }
+        manyOverall.removeAll()
         seen.removeAll()
         seenOrder.removeAll()
         for key in Array(secrets.keys) { NUT13.wipe(&secrets[key]!) }
