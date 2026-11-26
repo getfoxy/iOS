@@ -253,7 +253,8 @@
   /* Every split of an amount into pieces is held to this before it loops: a whole number a mint could issue, and no more
    * than SPLIT_MOST pieces of at most `top` (0: any power of two). A forged piece of 2^33 froze the page in a 32-bit split,
    * at every launch (neon audit CRIT-01). Throws, with nothing asked of a mint. */
-  var SPLIT_MOST = 4096;
+  // (65,536: far past any card or swap, under 2^33 cut at 32,768, and the cut property suites ask up to 12,500 of 16)
+  var SPLIT_MOST = 65536;
   function splitHeld(n, top) {
     var t = Math.max(0, Number(top) || 0);
     if (Number.isSafeInteger(n) && n >= 0 && !(t > 0 && n / t > SPLIT_MOST)) return;

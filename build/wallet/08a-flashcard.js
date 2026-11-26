@@ -4913,6 +4913,8 @@
         for (var k = held[d] || 0; k < (j < m ? deep : 1); k++) { gaps.push(d); spend += d; }
       }
       if (spend > amount) return null;
+      // more of the mint's largest than `cap` already: null as the cut would be, without asking `cut` (whose `splitHeld` throws past SPLIT_MOST)
+      if (top && Math.floor((amount - spend) / top) > cap) return null;
       var all = gaps.concat(cut(amount - spend));
       return all.length <= cap ? all : null;
     };

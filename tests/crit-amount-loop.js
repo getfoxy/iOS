@@ -7,7 +7,7 @@
  *
  *   1  shapeOutputs and changePlan, as joined, split 2^32, 2^33, 2^32 + 5 and 2^53 - 1 into powers of two that add up (they did
  *      the bit test with `&`, 32 bits, and never ended from 2^32 on); an amount that is not a safe whole number is refused
- *   2  the card's splits (`cardLadder`, `cardDeepLadder`) refuse an amount with no end, or one that is more than 4,096 pieces
+ *   2  the card's splits (`cardLadder`, `cardDeepLadder`) refuse an amount with no end, or one that is more than 65,536 pieces
  *      of the mint's largest, and still cut an ordinary one as before
  *   3  a forged ANY WALLET delivery to the Ecash ID, signed by the attacker (2^32) or locked to a key of this phone's own
  *      request (2^33): refused at once, no mint asked anything, no counter reserved, its pieces noted as seen
@@ -62,7 +62,7 @@ if (scenario === 'shape') {
   ok(!!parts[0] && !!parts[1], '1  shapeOutputs and changePlan found in the joined wallet');
   let low = [];
   const make = new Function('shortOf', 'satsOf', 'swapFeeFor', 'mintArrayCap',
-    'var SHAPE_MOST = 60; var SPLIT_MOST = 4096;\n' + (parts[2] || 'function splitHeld() {}') + '\n' + parts[0] + '\n' + parts[1]
+    'var SHAPE_MOST = 60; var SPLIT_MOST = 65536;\n' + (parts[2] || 'function splitHeld() {}') + '\n' + parts[0] + '\n' + parts[1]
     + '\nreturn { shapeOutputs: shapeOutputs, changePlan: changePlan };');
   const F = make(() => low.slice(), (v) => Number(v) || 0, () => 0, () => 100);
   const sum = (l) => l.reduce((a, b) => a + b, 0);
