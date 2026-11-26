@@ -1862,7 +1862,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private struct Sent {
         let url: URL
         let method: String
-        let circuit: String
+        var circuit: String
         let began: Date
         let mark: String?
         /// The page's spare circuit being opened.
@@ -1889,6 +1889,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
             #endif
         }
+    }
+
+    /// The circuit a request that never left is asked again on: a job's own label (the page's) or the spare's, as it
+    /// was, since the job's other requests ride it; a label made here for a request that came with none, a fresh one, so
+    /// the second try does not ride the circuit Tor just could not open a stream on (neon audit REL-CONN-54).
+    static func retryCircuit(_ circuit: String, job: Bool, warm: Bool) -> String {
+        job || warm ? circuit : MintCircuit.label(nil)
     }
 
     /* Asked again, once, when the request never left.
@@ -1918,8 +1925,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 if e.domain == NSURLErrorDomain, e.code == NSURLErrorBadURL, triesLeft > 0 {
                     print("[foxy] mint request to", LogRedaction.host(url.host),
                           "never left (the proxy refused the stream); asking again")
+                    var again = sent
+                    again.circuit = Self.retryCircuit(sent.circuit, job: sent.job, warm: sent.warm)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        self.sendMintRequest(id: id, mreq, sent: sent, triesLeft: triesLeft - 1)
+                        self.sendMintRequest(id: id, mreq, sent: again, triesLeft: triesLeft - 1)
                     }
                     return
                 }
