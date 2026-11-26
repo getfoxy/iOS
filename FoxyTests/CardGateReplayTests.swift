@@ -36,6 +36,10 @@ final class CardGateReplayTests: XCTestCase {
                     let card = try XCTUnwrap(CardGate.bytes(hex: step["card"] as? String ?? ""))
                     let pub = try XCTUnwrap(CardGate.bytes(hex: step["pub"] as? String ?? ""))
                     bridge.noteOwnerKey(card: [UInt8](card), [UInt8](pub))
+                // the sixteen bytes the phone handed the page for the tap's AUTH (cardAuthNonce): the card's recorded proof is over them
+                case "nonce":
+                    let nonce = try XCTUnwrap(CardGate.bytes(hex: step["nonce"] as? String ?? ""))
+                    bridge.cardSeen.authNonce = [UInt8](nonce)
                 case "begin": bridge.cardSessionBegan()
                 case "again": bridge.cardSeen = CardOwner.Seen()
                 case "end": bridge.cardSessionEnded()

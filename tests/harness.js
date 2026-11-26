@@ -1490,13 +1490,17 @@ function cardGate() {
   // `setUp`: the card keys seen take an owner (SET_OWNER answered 9000, or limits signed in a set-up), as the phone keeps them (`CardsSetUp`)
   const g = { trace: [], approvals: [], moves: [], lifts: [], session: 0, open: false, seen: {}, declined: [], setUp: [], pegs: [] };
   const fresh = () => ({ limits: null, unowned: false, owned: false, granted: false, key: null, unit: null, mint: null, moveSigned: null, setUpBefore: false, rate: null,
-    said: null, rateSigned: false, resetSigned: null, budget: null, window: null, heldPegs: null, proved: false, authNonce: null });
+    said: null, rateSigned: false, resetSigned: null, budget: null, window: null, heldPegs: null, proved: false, authNonce: null,
+    // a record and a limit this phone signed in the tap, until the card answers 9000 to it (CardOwner.Seen.recordSigned, FOXY-HIGH-16)
+    recordSigned: null, limitSigned: null });
   g.seen = fresh();
   /* sixteen random bytes for this tap's AUTH, made by the phone (cardAuthNonce, FoxyBridge+Flashcard.swift): only for the card that gave
    * its key in an open session; kept in the tap's `seen` and used once. An AUTH proves the key only over them (B3-H7). Null: refused. */
   g.nonce = () => {
     if (!g.open || !g.seen.key) return null;
     g.seen.authNonce = crypto.randomBytes(16).toString('hex');
+    // recorded, so the replay hands the Swift the same nonce the card signed over (CardGateReplayTests)
+    g.trace.push({ step: 'nonce', nonce: g.seen.authNonce });
     return g.seen.authNonce;
   };
   /* this phone's owner key for each card it was asked for (cardOwnerKey's answer, FoxyBridge.cardOwnerKeys, the newest 16): a claim is
@@ -1525,22 +1529,44 @@ function cardGate() {
   const rateKept = (v) => rateOf(v) === null || near(rateOf(v), g.seen.rate);
   const rateAgreed = (key, v) => rateOf(v) === null || (agreedOf(key) > 0 ? within(rateOf(v), agreedOf(key)) : rateOf(v) === 0 && g.seen.said === 0);
   const rateHeld = (key, v) => rateKept(v) && rateAgreed(key, v);
-  const settingsKept = (v) => (v.length < 13 || v[12] === g.seen.budget) && (v.length !== 18 || v[17] === g.seen.window);
+  /* (as kept for the card in its peg, `Peg.budget` and `Peg.window`, or where none is kept as said in this tap: CardOwner.settingsKept,
+   * FOXY-HIGH-16) */
+  const pegOf = (key) => g.pegs.find((x) => x.card === key) || null;
+  const settingsKept = (v, key, s) => {
+    const seen = s || g.seen, peg = pegOf(key) || {};
+    const budget = peg.budget != null ? peg.budget : seen.budget, window = peg.window != null ? peg.window : seen.window;
+    return (v.length < 13 || v[12] === budget) && (v.length !== 18 || v[17] === window);
+  };
+  /* what a tap's own answers stand for when nobody is asked: all of them for a card that proved its key in this tap, and where it did not,
+   * nothing of its record (CardOwner.trusted, FOXY-HIGH-16) */
+  const trusted = (s) => (s.proved ? s : Object.assign({}, s, { unit: null, mint: null, budget: null, window: null }));
+  // the card's unit and mint as kept for it (Peg, pinned together), or where none is kept as said in this tap (CardOwner.recordHeld)
+  const recordHeld = (key, s) => {
+    const peg = pegOf(key);
+    if (peg && peg.unit != null && peg.mint != null) return { unit: peg.unit, mint: peg.mint };
+    return s.key === key && s.unit != null && s.mint != null ? { unit: s.unit, mint: s.mint } : null;
+  };
+  // a REFRESH header's time (bytes 68 to 71, little-endian) within 3 h of the phone's clock (CardOwner.headerFresh, FOXY-HIGH-17)
+  const headerFresh = (v) => (v.length === 80 || v.length === 81)
+    && Math.abs(g.now() / 1000 - (v[68] + v[69] * 256 + v[70] * 65536 + v[71] * 16777216)) <= 3 * 3600;
   /* each figure the one kept as the keeper's (the peg), or on a bitcoin card within half and twice of the sats it was kept at; never
    * merely what the card said in this tap, which a relay can rewrite (CardOwner.repegged, AND-H10) */
-  const repegged = (key, v) => {
-    if (!g.seen.limits) return false;
+  const repegged = (key, v, s) => {
+    const seen = s || g.seen;
+    if (!seen.limits) return false;
     const found = g.pegs.find((x) => x.card === key) || {};
     const peg = found.figures || {}, held = found.held || {};
+    // a bitcoin card as kept for it, or as it said in this tap where none is kept (FOXY-HIGH-16)
+    const unit = found.unit != null ? found.unit : seen.unit;
     return Object.entries(figuresOf(v)).every(([f, n]) => {
       // a figure kept at 0 (turned off) passes only as 0, to a card that says 0
       if (peg[f] !== undefined) {
-        if (n === peg[f]) return peg[f] !== 0 || g.seen.limits[f] === 0;
-        return g.seen.unit === 0 && peg[f] !== 0 && n * 2 >= peg[f] && n <= peg[f] * 2;
+        if (n === peg[f]) return peg[f] !== 0 || seen.limits[f] === 0;
+        return unit === 0 && peg[f] !== 0 && n * 2 >= peg[f] && n <= peg[f] * 2;
       }
       // held as the card had it at its first owner's read: exactly, never re-pegged
       if (held[f] === undefined) return false;
-      return n === held[f] && (held[f] !== 0 || g.seen.limits[f] === 0);
+      return n === held[f] && (held[f] !== 0 || seen.limits[f] === 0);
     });
   };
   const keepPeg = (key, figs, rate) => {
@@ -1549,7 +1575,31 @@ function cardGate() {
     if (was.held) kept.held = Object.assign({}, was.held);
     const r = rate > 0 ? rate : (was.rate || 0);
     if (r > 0) kept.rate = r;
+    ['unit', 'mint', 'budget', 'window'].forEach((k) => { if (was[k] != null) kept[k] = was[k]; });
     g.pegs = g.pegs.filter((x) => x.card !== key).concat([kept]).slice(-MOST_PEGS);
+  };
+  // the card's peg with its record (unit and mint) and the budget and switch given, where given (CardPegs.keep(card:record:budget:window:))
+  const settlePeg = (key, o) => {
+    keepPeg(key, {});
+    const kept = pegOf(key);
+    if (o.unit != null && o.mint != null) { kept.unit = o.unit; kept.mint = o.mint; }
+    if (o.budget != null) kept.budget = o.budget;
+    if (o.window != null) kept.window = o.window;
+  };
+  const budgetOf = (v) => (v.length >= 13 ? v[12] : null);
+  const windowOf = (v) => (v.length === 18 ? v[17] : null);
+  /* a card that proved its key in this tap: its record (unit and mint together), budget and switch kept where its peg had none of them
+   * yet, and only while the pegs kept have room (CardOwner.recordAdopted, FOXY-HIGH-16) */
+  const adoptRecord = (key) => {
+    const s = g.seen;
+    if (!key || !s.proved || !s.owned || s.key !== key) return;
+    const was = pegOf(key);
+    if (!was && g.pegs.length >= MOST_PEGS) return;
+    const add = {};
+    if ((!was || was.unit == null || was.mint == null) && s.unit != null && s.mint != null) { add.unit = s.unit; add.mint = s.mint; }
+    if ((!was || was.budget == null) && s.budget != null) add.budget = s.budget;
+    if ((!was || was.window == null) && s.window != null) add.window = s.window;
+    if (Object.keys(add).length) settlePeg(key, add);
   };
   /* a card's rate at an owner's read taken as the one agreed (CardOwner.seedsAgreed): one it said, for a card with none agreed, not once a
    * rate was signed in the tap, and only while the pegs kept have room (once full, a card missing from them may have been pushed out) */
@@ -1561,13 +1611,15 @@ function cardGate() {
     return true;
   };
   // (only a rate the keeper could agree to here, RATE_LOWEST to RATE_HIGHEST: external audit 2026-11-23, B3-H7)
-  const seedsAgreed = (key, said, signed) => said >= RATE_LOWEST && said <= RATE_HIGHEST && !signed && !(agreedOf(key) > 0) && g.pegs.length < MOST_PEGS;
+  // (and only from a card that proved its key in this tap: FOXY-HIGH-16)
+  const seedsAgreed = (key, said, signed) => said >= RATE_LOWEST && said <= RATE_HIGHEST && !signed && g.seen.proved && !(agreedOf(key) > 0) && g.pegs.length < MOST_PEGS;
   const adopt = (key) => { if (key && seedsAgreed(key, g.seen.said, g.seen.rateSigned)) keepPeg(key, {}, g.seen.said); };
   /* the figures a card said to its owner's grant, kept as the keeper's where none are kept for them: a card that said it has an owner,
    * no lift kept for it, nothing signed in the tap, and room in the pegs (CardOwner.figuresAdopted, AND-H10) */
   const adoptFigures = (key) => {
     const l = g.seen.limits;
-    if (!key || !l || !g.seen.owned || !g.seen.granted || g.seen.rateSigned || g.seen.key !== key || g.lifts.some((x) => x.card === key)) return;
+    // (only from a card that proved its key in this tap: FOXY-HIGH-16)
+    if (!key || !l || !g.seen.proved || !g.seen.owned || !g.seen.granted || g.seen.rateSigned || g.seen.key !== key || g.lifts.some((x) => x.card === key)) return;
     const peg = g.pegs.find((x) => x.card === key);
     if (!peg && g.pegs.length >= MOST_PEGS) return;
     const have = Object.assign({}, (peg && peg.held) || {}, (peg && peg.figures) || {});
@@ -1582,7 +1634,7 @@ function cardGate() {
   const isLift = (asked, seen, value, key) => {
     const l = seen.limits;
     if (!l || !((l.day || 0) > 0 || (l.tap || 0) > 0) || !rateHeld(key, value)) return false;
-    if (!settingsKept(value) || !Object.keys(asked).every((f) => l[f] !== undefined) || asked.day !== 0) return false;
+    if (!settingsKept(value, key) || !Object.keys(asked).every((f) => l[f] !== undefined) || asked.day !== 0) return false;
     if (l.tap !== undefined && asked.tap !== 0) return false;
     if (asked.noPin !== undefined && asked.noPin !== l.noPin) return false;
     return true;
@@ -1610,11 +1662,12 @@ function cardGate() {
       // the rate alone: that rate, every figure the card's own (`held`)
       if (!a.figures) {
         const others = held(m.key);
-        return a.rate != null && rateOf(value) === a.rate && settingsKept(value) && !!others && Object.keys(asked).every((f) => others[f] === asked[f]);
+        return a.rate != null && rateOf(value) === a.rate && settingsKept(value, m.key) && !!others && Object.keys(asked).every((f) => others[f] === asked[f]);
       }
       // the numbers in its record's unit as it said it, its budget and switch its own
       if (!a.numbers || typeof a.cents !== 'boolean') return false;
-      if (g.seen.unit == null || (g.seen.unit === 1) !== a.cents || !settingsKept(value)) return false;
+      const rec = recordHeld(m.key, g.seen), unit = rec ? rec.unit : g.seen.unit;
+      if (unit == null || (unit === 1) !== a.cents || !settingsKept(value, m.key)) return false;
       const set = a.figures || [];
       if (!set.every((f) => asked[f] !== undefined)) return false;
       // each figure named at the number the keeper was shown; every other held to the card's own (`held`)
@@ -1626,10 +1679,16 @@ function cardGate() {
   const unasked = (m, value) => {
     if (m.label === 'set-limit') {
       // (never on the card's own "no owner": NUT13.swift `signsUnasked`, red team 2026-11-19)
-      return rateOf(value) !== null && rateHeld(m.key, value) && settingsKept(value) && repegged(m.key, value);
+      // the card's record as kept for it, or said in a tap it proved its key in (FOXY-HIGH-16)
+      const said = trusted(g.seen);
+      return rateOf(value) !== null && rateHeld(m.key, value) && settingsKept(value, m.key, said) && repegged(m.key, value, said);
     }
-    if (m.label === 'refresh') return g.seen.owned && g.seen.key === m.key;
-    if (m.label === 'set-card') { const r = recordMint(value); return !!r && g.seen.unit != null && r.unit === g.seen.unit && r.mint === g.seen.mint; }
+    // (only a header within 3 h of the phone's clock: FOXY-HIGH-17)
+    if (m.label === 'refresh') return g.seen.owned && g.seen.key === m.key && headerFresh(value);
+    if (m.label === 'set-card') {
+      const r = recordMint(value), held = recordHeld(m.key, trusted(g.seen));
+      return !!r && !!held && r.unit === held.unit && r.mint === held.mint;
+    }
     return false;
   };
   // a lift kept for the card that a GET_INFO answer shows it holding again is done with: from that answer's own figures alone
@@ -1674,7 +1733,7 @@ function cardGate() {
     const grantGiven = c.length >= 4 && c[1] === 0x45 && a.length === 2 && a[0] === 0x62 && a[1] === 0x00;
     if (c.length < 4 || a.length < 2 || !(grantGiven || (a[a.length - 2] === 0x90 && a[a.length - 1] === 0x00))) return;
     // (only the answers the rule reads: GET_INFO, GET_KEY, GET_CARD and the owner's grant)
-    if ([0x01, 0x10, 0x16, 0x32, 0x33, 0x43, 0x45, 0x51].includes(c[1])) g.trace.push({ step: 'saw', apdu, answer });
+    if ([0x01, 0x10, 0x15, 0x16, 0x32, 0x33, 0x34, 0x43, 0x45, 0x51].includes(c[1])) g.trace.push({ step: 'saw', apdu, answer });
     const body = a.slice(0, -2);
     if (c[1] === 0x01) {
       const l = limitsSeen(body, g.seen.granted);
@@ -1707,7 +1766,11 @@ function cardGate() {
       if (g.seen.key && nonce && c.length >= 21 && c[4] === 16 && hex(c.slice(5, 21)) === nonce && body.length === 80) {
         const tag = sha(Buffer.from('CashuCard/auth'));
         const digest = sha(tag, tag, c.slice(5, 21), body.slice(0, 16), Buffer.from(g.seen.key, 'hex'));
-        if (schnorrVerify(g.seen.key, digest, hex(body.slice(16, 80)))) g.seen.proved = true;
+        if (schnorrVerify(g.seen.key, digest, hex(body.slice(16, 80)))) {
+          g.seen.proved = true;
+          // what it said before its proof, kept now that it is proved (FOXY-HIGH-16)
+          adopt(g.seen.key); adoptFigures(g.seen.key); adoptRecord(g.seen.key);
+        }
       }
     } else if (c[1] === 0x43) {
       /* the claim (P1 = 0; never the c's seal, P1 = 1, NFC-M5), and only one that gave the card this phone's own owner key for it (B3-H7):
@@ -1724,7 +1787,11 @@ function cardGate() {
         const settable = Object.values(figuresOf(v || [])).every((n) => n <= MOST_FIGURE)
           && (rateOf(v || []) === null || rateOf(v || []) === 0 || (rateOf(v || []) >= RATE_LOWEST && rateOf(v || []) <= RATE_HIGHEST));
         if (key && v && proved && settable && g.seen.unowned && !g.seen.setUpBefore && !g.pegs.some((x) => x.card === key)
-          && [4, 8, 12, 13, 17, 18].includes(v.length)) keepPeg(key, figuresOf(v), rateOf(v) || 0);
+          && [4, 8, 12, 13, 17, 18].includes(v.length)) {
+          keepPeg(key, figuresOf(v), rateOf(v) || 0);
+          // with the budget and switch they carry (FOXY-HIGH-16)
+          settlePeg(key, { budget: budgetOf(v), window: windowOf(v) });
+        }
         g.seen.unowned = false; g.seen.heldPegs = null;
       }
     }
@@ -1732,6 +1799,7 @@ function cardGate() {
       if (body.length >= 107 && body[105] >= 1 && body[105] <= 80 && (body.length === 106 + body[105] || body.length === 109 + body[105])) {
         g.seen.unit = body[2]; g.seen.mint = hex(body.slice(106, 106 + body[105]));
         g.seen.budget = body[77] === 0 ? 7 : body[77]; g.seen.window = body[87];
+        adoptRecord(g.seen.key);
       }
     } else if (c[1] === 0x33) {
       /* the holder's numbers at a first set-up, held for the claim (above) and pegged at those sats there (CardsPegs): only in the tap
@@ -1745,7 +1813,17 @@ function cardGate() {
         g.setUp = g.setUp.filter((k) => k !== g.seen.key); g.pegs = g.pegs.filter((x) => x.card !== g.seen.key); g.seen.resetSigned = null;
       }
     } else if (c[1] === 0x45) g.seen.granted = true;
-    else if (c[1] === 0x32 && g.seen.moveSigned) { const k = g.seen.moveSigned; g.moves = g.moves.filter((x) => x.card !== k); g.seen.moveSigned = null; }
+    else if (c[1] === 0x32) {
+      if (g.seen.moveSigned) { const k = g.seen.moveSigned; g.moves = g.moves.filter((x) => x.card !== k); g.seen.moveSigned = null; }
+      // the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16)
+      const r = g.seen.key && g.seen.recordSigned ? recordMint(g.seen.recordSigned) : null;
+      if (r) { g.seen.recordSigned = null; g.seen.unit = r.unit; g.seen.mint = r.mint; settlePeg(g.seen.key, r); }
+    } else if (c[1] === 0x34 && g.seen.key && g.seen.limitSigned) {
+      // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16)
+      const v = g.seen.limitSigned;
+      g.seen.limitSigned = null;
+      if (budgetOf(v) != null || windowOf(v) != null) settlePeg(g.seen.key, { budget: budgetOf(v), window: windowOf(v) });
+    }
   };
   /* CardOwner.way: how the phone signs `m` ({ key, label, value }), with no side: 'lift' under a lift's yes; 'unasked'; 'putBack';
    * 'yes:i' for a yes it matches; null for none. `i` indexes this session's yeses, in order. */
@@ -1759,7 +1837,7 @@ function cardGate() {
     if (m.label === 'set-limit' && g.seen.limits && yeses.some((a) => a.lift && matches(r, value, a))
         && (() => { const k = g.lifts.find((x) => x.card === key); return !k || holds(k, g.seen.limits); })()) return 'lift';
     if (unasked(r, value)) return 'unasked';
-    if (m.label === 'set-limit' && g.seen.limits && rateHeld(key, value) && settingsKept(value) && g.lifts.some((x) => x.card === key && asked.day === x.from.day
+    if (m.label === 'set-limit' && g.seen.limits && rateHeld(key, value) && settingsKept(value, key) && g.lifts.some((x) => x.card === key && asked.day === x.from.day
         && (x.from.tap === undefined || asked.tap === x.from.tap) && Object.keys(asked).every((f) => x.from[f] === asked[f])
         && g.seen.limits.day === 0 && (x.from.tap === undefined || g.seen.limits.tap === 0))) return 'putBack';
     const n = yeses.findIndex((a) => !a.lift && matches(r, value, a));
@@ -1810,6 +1888,9 @@ function cardGate() {
     // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
     // (a whole reset only, an empty value: a give-up with a value leaves the card set up, CRD-H1)
     if (yes && m.label === 'reset' && !m.value) g.seen.resetSigned = key;
+    // and what the peg keeps once the card answers 9000 to it (`saw`, FOXY-HIGH-16)
+    if (yes && m.label === 'set-card') g.seen.recordSigned = value;
+    if (yes && m.label === 'set-limit') g.seen.limitSigned = value;
     g.trace.push({ step: 'sign', body: { key: m.key, label: m.label, nonce: m.nonce, value: m.value }, allowed: yes });
     if (!yes) {
       g.declined.push(m.label + ' ' + m.value);
