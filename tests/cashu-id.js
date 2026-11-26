@@ -1180,7 +1180,8 @@ async function run() {
     n2.ctx.W._resumed(40);
     await new Promise((r) => setTimeout(r, 8000));
     const r2 = JSON.parse(n2.ctx.storage.getItem('foxy.cid.outbox'))[0];
-    ok(n2.sent.length === 1 && r2.aheadTries === 1 && Number(r2.aheadAt) - Date.now() > 50000,
+    // (a minute on, a quarter either way at random since REL-CONN-36)
+    ok(n2.sent.length === 1 && r2.aheadTries === 1 && Number(r2.aheadAt) - Date.now() > 37000,
       'N2: a second wrap no relay takes is tried once in eight seconds, counted, and next a minute on',
       JSON.stringify({ sends: n2.sent.length, tries: r2.aheadTries, dueIn: Math.round((r2.aheadAt - Date.now()) / 1000) }));
 

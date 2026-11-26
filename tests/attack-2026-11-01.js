@@ -368,7 +368,8 @@ function sources() {
   // (the handler and the post it starts once the website is allowed, `postPayment`: red team 2026-11-22 NET-H2)
   const fn = sw.slice(sw.indexOf('func handleHttpsPost'), sw.indexOf('\n    }\n', sw.indexOf('func postPayment')));
   const tor = fs.readFileSync(path.join(ROOT, 'Foxy', 'Tor', 'TorService.swift'), 'utf8');
-  const torReq = Number((/timeoutIntervalForRequest = (\d+)/.exec(tor.slice(tor.indexOf('static func socksSession'))) || [])[1]);
+  // (the request's session: TorService's one builder at a 60 s idle limit and life, the relay socket's its own, REL-CONN-01)
+  const torReq = Number((/socksSession\(circuit: circuit, idle: (\d+), life: \d+\)/.exec(tor) || [])[1]);
   ok('E1 the native post honours the page’s timeout', /body\["timeout"\]/.test(fn) && /timeoutInterval = /.test(fn), 'handleHttpsPost never reads it');
   ok('E2 the page waits at least as long as the post can run (' + (reach + slack) + ' ms against Tor’s ' + torReq + ' s)',
     reach + slack >= torReq * 1000, 'gives up ' + (torReq * 1000 - reach - slack) + ' ms before the post can still land');
