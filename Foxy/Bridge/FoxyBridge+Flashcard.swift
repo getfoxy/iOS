@@ -88,7 +88,8 @@ extension FoxyBridge {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
                      * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1).
                      * Not a wait a later look took the place of: that look's session goes on (REL-CONN-42). */
-                    if why != .superseded, let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
+                    if why == .superseded { self.resolve(id: id, text: nil, error: why.words); return }
+                    if let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
                 }
@@ -225,7 +226,8 @@ extension FoxyBridge {
                     /* No sheet, or none that met a card: the session begun for it ends here too, as `onGone` ends it, so nothing
                      * is signed as if a card were held and the session is not left marked open (red team 2026-11-22 M5, NFC-M1).
                      * Not a wait a later look took the place of: that look's session goes on (REL-CONN-42). */
-                    if why != .superseded, let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
+                    if why == .superseded { self.resolve(id: id, text: nil, error: why.words); return }
+                    if let link, self.cardLink === link { self.cardLink = nil; self.cardSelected = false; self.cardSessionEnded() }
                     self.resolve(id: id, text: nil, error: why.words)
                     return
                 }

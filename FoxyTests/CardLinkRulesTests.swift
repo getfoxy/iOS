@@ -75,7 +75,7 @@ final class CardLinkRulesTests: XCTestCase {
         let detect = try part(s, from: "private func detected(_ session: NFCTagReaderSession, _ tags: [NFCTag]) {", to: "#endif")
         XCTAssertTrue(detect.contains("look.mayConnect(holding: card != nil)") && detect.contains("look.connected(token, holding: self.card != nil)"))
         let bridge = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")
-        XCTAssertEqual(bridge.components(separatedBy: "if why != .superseded, let link, self.cardLink === link").count - 1, 2,
+        XCTAssertEqual(bridge.components(separatedBy: "if why == .superseded { self.resolve(id: id, text: nil, error: why.words); return }").count - 1, 2,
                        "a superseded wait ends the session the new look is using")
     }
 
