@@ -592,6 +592,9 @@ socks_uses = [l.strip() for l in code_all.splitlines()
               and 'startOnce(TorService.socksSession(' not in l
               # Route.startSocket: one session for one relay socket, invalidated by its caller
               and 'let session = TorService.socksSession(circuit: circuit)' not in l
+              # TorService's own two shapes of it, the request's and the relay socket's (REL-CONN-01), both the one builder
+              and l.strip() != 'socksSession(circuit: circuit, idle: RelayKeepalive.socketIdle, life: nil)'
+              and l.strip() != 'socksSession(circuit: circuit, idle: 60, life: 60)'
               # Route.startWarm: the spare circuit's session, kept for one request (checked below)
               and 'let warmSession = TorService.socksSession(circuit: circuit)' not in l
               # Route.startPooled: a job's session, kept for its circuit and host a few seconds (checked below)
@@ -2743,7 +2746,10 @@ needs = [
      'Route.startSocket no longer insists on wss: a relay socket could go out as ws, unencrypted'),
     (any('TorService.isRunning' in cond and 'nil' in body for cond, body in socket_guards),
      'Route.startSocket no longer returns nil when Tor is not running: a socket would open around Tor'),
-    (re.search(r'TorService\.socksSession\(circuit:', socket_body),
+    # (the relay socket's own shape of it since REL-CONN-01, `webSocketSession`, made by the same builder: checked below)
+    (re.search(r'TorService\.(socksSession|webSocketSession)\(circuit:', socket_body)
+     and re.search(r'static func webSocketSession\(circuit: String\) -> URLSession \{\s*socksSession\(circuit: circuit,',
+                   swift_code(open(os.path.join('Foxy', 'Tor', 'TorService.swift'), encoding='utf8').read())),
      'Route.startSocket no longer makes its task on TorService.socksSession, so the socket bypasses Tor'),
     (re.search(r'#else\s*\n\s*return nil\s*\n\s*#endif', socket_body),
      'built without the Tor module, Route.startSocket no longer returns nil'),
@@ -2904,8 +2910,9 @@ else:
          'the spare address outlives the foreground: the phone would listen while it is away'),
         ('NEW:ED25519-V3' in torsrc and 'DiscardPK' in torsrc,
          'an onion address is no longer a fresh key Tor keeps to itself (NEW:ED25519-V3, DiscardPK)'),
-        ('ONION_RETRY_MS = 1500' in deliv_js,
-         'the retry on an address that is not published yet is no longer 1.5s'),
+        # 1 s, then 2, 4 and 8, a quarter either way (`onionRetryWait`, REL-CONN-29): 1.5 s fixed before
+        ('ONION_RETRY_MS = 1000' in deliv_js and 'ONION_RETRY_MOST_MS = 8000' in deliv_js,
+         'the retry on an address that is not published yet no longer starts at 1 s and stops growing at 8 s'),
         # A payment can be on the wire towards an address the screen has
         # finished with — the tap that falls back to the onion is exactly that.
         # Closed at once, the payer's Tor spends its own 120-second ceiling
@@ -2924,8 +2931,9 @@ else:
          'a retired address outlives the foreground: the phone would listen while it is away'),
         # The budget bounds the attempt, not only the gap between attempts.
         # OnionPost's own default is 120 s, which is Tor's SocksTimeout.
-        ('ONION_REACH_MS = 30000' in deliv_js,
-         'the whole budget for reaching an onion is no longer 30s'),
+        # 35 s since REL-CONN-29, for reaching it alone: the answer has its own 105 s (`ONION_ANSWER_MS`)
+        ('ONION_REACH_MS = 35000' in deliv_js and 'ONION_ANSWER_MS = 105000' in deliv_js,
+         'the budget for reaching an onion is no longer 35s, with 105s for its answer'),
         ('timeout: left' in deliv_js,
          'an attempt is no longer bounded by what is left of the budget, so one '
          'attempt can outlast the budget entirely'),
