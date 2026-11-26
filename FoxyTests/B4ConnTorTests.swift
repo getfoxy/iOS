@@ -80,6 +80,7 @@ final class B4ConnTorTests: XCTestCase {
         XCTAssertTrue(tor.contains("observe(ctrl)\n                    // the onion addresses' ends that did not reach Tor on the last link, and any it still lists unheld\n                    tidyOnions(ctrl)"))
         XCTAssertTrue(tor.contains("lateFor: 60"), "a late ADD_ONION is listened for only twenty seconds")
         let inbox = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Network/OnionInbox.swift"), encoding: .utf8)
-        XCTAssertTrue(inbox.contains("report(nil)\n                    // and let go"), "a listener left waiting is not closed")
+        // (closed while still opening; one already open is left as it is, review L2)
+        XCTAssertTrue(inbox.contains("if !reported {\n                        report(nil)\n                        self.close()"), "a listener left waiting is not closed")
     }
 }
