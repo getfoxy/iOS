@@ -410,7 +410,9 @@ const diff = (a, b, at) => {
     ok(each === Math.ceil(257 * 1.1) && cap === Math.floor(4000 / each) && 1000 + cap * 257 <= 5000,
        '10 timed: the slowest of its writes and a tenth, and the five seconds hold at a full drawer’s 257 ms a piece', JSON.stringify({ each, cap, ms: 1000 + cap * 257 }));
     H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify({ [c.key]: [40, 50, 60, 70] }));
-    ok(H.W.cardPieceMs(seen) === 170, '10 and never under 170 ms, however quick a stand-in was', String(H.W.cardPieceMs(seen)));
+    // (a 3.1 card's floor is its own, 115 ms: its pieces were written in 139 to 157 ms on a phone, neon audit PERF-CARD-14)
+    const least = CARD_V === '3.1' ? 115 : 170;
+    ok(H.W.cardPieceMs(seen) === least, '10 and never under ' + least + ' ms, however quick a stand-in was', String(H.W.cardPieceMs(seen)));
   }
 
   /* ---- 11: between the taps, what is said; leaving after the money is made ---------------------------------------------------- */

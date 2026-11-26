@@ -474,8 +474,8 @@ async function wallet() {
     ok('B4 (control) the site redeems, the watch reads it claimed and settles it: the books add up', st === 'claimed' && books(ctx) === '', st + ' ' + books(ctx));
   }
   {
-    // the site answers 500 having kept the pieces, the swap-back does not reach the mint, and the site redeems later
-    const script = { posts: [], code: 500 };
+    // the site answers 400 having kept the pieces, the swap-back does not reach the mint, and the site redeems later
+    const script = { posts: [], code: 400 };
     script.onPost = (c) => { c.down = (origin, p) => origin === HOME && p === '/v1/swap'; };
     const ctx = page(script);
     const W = ctx.W;
@@ -505,7 +505,7 @@ async function wallet() {
   {
     // a crossing whose move went, then the website refused the payment made at the far mint; a second refusal there whose
     // swap-back did not go, settled from home after the site redeemed it
-    const script = { posts: [], code: 500 };
+    const script = { posts: [], code: 400 };
     const ctx = page(script);
     const W = ctx.W;
     await W.seedReady();
