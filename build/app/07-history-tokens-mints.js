@@ -671,6 +671,9 @@
     if (!W || !W.scan) return;
     // a cashier's till takes a token for its keeper, never into this phone's pile (26m-till.js, `tillScanToken`)
     if (this.tillRole && this.tillRole() === 'cashier') { this.tillScanToken(); return; }
+    /* The requests this screen shows as SCAN is pressed, named before the camera and before the screen closes: a change note
+     * is followed only for one of them (12-receive.js `requestsOnScreen`, 19-bill-split.js `changeAskOpen`, backlog 492). */
+    const onScreen = this.requestsOnScreen ? this.requestsOnScreen() : undefined;
     W.scan('Scan an ecash token').then(text => {
       const t = String(text || '').trim();
       if (W.classify(t) !== 'token') {
@@ -679,8 +682,6 @@
       }
       // a till's tip on this screen goes with the token taken for its sale, once its entry is known (26p-till-tips.js `tillTipBind`)
       const tipDue = this._tillTipDue;
-      // the requests this screen shows, named before it closes: a change note is followed only for one of them (backlog 492)
-      const onScreen = this.requestsOnScreen();
       /* A keeper's till takes a token as a scan anywhere in it does (26m-till.js `tillAccept`): at another of its mints there
        * (`tillTakeAway`), and at a mint it does not take, refused. It went the way of a paste, which offered a new mint the
        * till then closed, and the payment was dropped (red team 2026-11-22, POS-H3). */

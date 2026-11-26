@@ -166,8 +166,8 @@ function lifted() {
       ok(/_requestsOnScreen = \(\) => this\.requestsOnScreen\(\)/.test(appSrc), '492 the app hands the wallet its hook');
       const scanAt = appSrc.indexOf('\n  scanTokenToReceive() {');
       const scanSrc = appSrc.slice(scanAt, appSrc.indexOf('\n  }\n', scanAt));
-      ok(/const onScreen = this\.requestsOnScreen\(\);[\s\S]*this\.closeReceive\(\);[\s\S]*W\.receiveToken\(t, \{ now: true, onScreen \}\)/.test(scanSrc),
-        '492 the receive screen\u2019s SCAN names its requests before it closes, and hands them to receiveToken');
+      ok(/const onScreen = this\.requestsOnScreen \? this\.requestsOnScreen\(\) : undefined;\s*W\.scan\([\s\S]*this\.closeReceive\(\);[\s\S]*W\.receiveToken\(t, \{ now: true, onScreen \}\)/.test(scanSrc),
+        '492 the receive screen\u2019s SCAN names its requests as it is pressed, before the camera and the close, and hands them to receiveToken');
       ok(/changeAskOpen\(noted\.asked, intoMint, opts && Array\.isArray\(opts\.onScreen\) \? opts\.onScreen : undefined\)/.test(wallet('19-bill-split.js')),
         '492 receiveToken passes them to changeAskOpen');
     }
