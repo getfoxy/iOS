@@ -110,14 +110,40 @@ final class TapRadioTests: XCTestCase {
         let payer = try XCTUnwrap(s.components(separatedBy: "final class TapPayer:").dropFirst().first?
             .components(separatedBy: "final class SimTapPayer").first)
         let send = try part(payer, from: "func send(_ body: String, then: @escaping (Handover) -> Void) {", to: "if let size { write(size")
-        XCTAssertTrue(send.contains("TapRadio.sendWait(bytes:"))
-        XCTAssertTrue(send.contains("!self.waitingOnPerson") && send.contains("self.againTimer == nil"))
+        XCTAssertTrue(send.contains("TapRadio.sendWait(bytes:") && send.contains("sendAway = Self.away"))
+        let clock = try part(payer, from: "private func armSendClock(", to: "/// Hand the payment")
+        XCTAssertTrue(clock.contains("TapRadio.lateSend(") && clock.contains("askingAgain: self.againTimer != nil"))
+        // a clock that says lost looks again: `target` cleared there left the payer listening to nobody (L1)
+        XCTAssertTrue(clock.contains("self.retry(") && !clock.contains("self.target = nil"))
+        let web = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        XCTAssertTrue(web.contains("TapPayer.appWentAway()"), "Foxy put away is not told to the payment's clock")
         let finish = try part(payer, from: "private func finishSend(_ how: Handover) {", to: "tell?(how)")
         XCTAssertTrue(finish.contains("sendTimer?.invalidate()"))
         let asking = try part(payer, from: "waitingOnPerson = true", to: "onStage(.asking)")
         XCTAssertTrue(asking.contains("sendTimer?.invalidate()"))
         let pump = try part(payer, from: "private func pumpWrites(to p: CBPeripheral) {", to: "guard let piece")
         XCTAssertTrue(pump.contains("finishSend(.lost("), "a payment with no door to write to waits for ever")
+    }
+
+    /// Review of b4/radio M1: Foxy away for longer than the payment's clock. The receiver answered while iOS held Foxy, and
+    /// the clock, overdue, fires the moment Foxy is back, before the ask-again (0.4 s later) can ask: it said the payment was
+    /// lost, let the link go, and the ask-again found nothing to ask over. Now it gives the ask-again its room first.
+    func testAClockOverdueAfterFoxyWasAwayWaitsForTheAskAgain() {
+        // sent at away-count 3; put away (4); back after 40 s, more than sendWait's 35 s: the clock fires at once
+        XCTAssertGreaterThan(40, TapRadio.sendWait(bytes: 4096) - 0)
+        let first = TapRadio.lateSend(sending: true, person: false, askingAgain: false, awayAtSend: 3, awayNow: 4, alreadyGaveTime: false)
+        XCTAssertEqual(first, .giveAskAgainTime(TapRadio.askAgainRoom), "an overdue clock said lost before the ask-again could ask")
+        XCTAssertGreaterThan(TapRadio.askAgainRoom, 0.4 + 6, "less room than the ask-again's own wait")
+        // 0.4 s later the ask-again goes out: its own six seconds decide, and the clock coming round again says nothing
+        XCTAssertEqual(TapRadio.lateSend(sending: true, person: false, askingAgain: true, awayAtSend: 3, awayNow: 4, alreadyGaveTime: true), .nothing)
+        // the receiver answers within them: the send is over
+        XCTAssertEqual(TapRadio.lateSend(sending: false, person: false, askingAgain: false, awayAtSend: 3, awayNow: 4, alreadyGaveTime: true), .nothing)
+        // no ask-again could go (the link went while away): lost once its room is up, not for ever
+        XCTAssertEqual(TapRadio.lateSend(sending: true, person: false, askingAgain: false, awayAtSend: 3, awayNow: 4, alreadyGaveTime: true), .lost)
+        // never away: a receiver that does not answer is lost when the clock comes due, as before
+        XCTAssertEqual(TapRadio.lateSend(sending: true, person: false, askingAgain: false, awayAtSend: 4, awayNow: 4, alreadyGaveTime: false), .lost)
+        // a person being asked (M9) has their own clock
+        XCTAssertEqual(TapRadio.lateSend(sending: true, person: true, askingAgain: false, awayAtSend: 3, awayNow: 4, alreadyGaveTime: false), .nothing)
     }
 
     /// A receiver serving no model (no 180A or 2A24) is not waited on for a second and a half before the card goes up.

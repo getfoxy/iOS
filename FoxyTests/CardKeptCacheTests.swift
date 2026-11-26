@@ -89,6 +89,18 @@ final class CardKeptCacheTests: XCTestCase {
         XCTAssertEqual(SeedStore.readList(key: pegs, of: String.self), ["a"])
     }
 
+    /// Foxy put away forgets them too (SeedVault.putAway): a refusal after the return is heard (review of b4/radio M3).
+    func testFoxyPutAwayForgetsEveryList() {
+        keychain.items[pegs] = Data("[\"a\"]".utf8)
+        _ = SeedStore.readList(key: pegs, of: String.self)
+        XCTAssertTrue(SeedStore.listKept(pegs))
+        SeedVault.putAway()
+        SeedVault.endLeaving()
+        XCTAssertFalse(SeedStore.listKept(pegs), "put away with the card lists in memory")
+        keychain.failReads = true
+        XCTAssertNil(SeedStore.readList(key: pegs, of: String.self), "a refusal after the return was answered from memory")
+    }
+
     func testASeedChangeOrAnInstallationForgottenForgetsEveryList() {
         keychain.items[pegs] = Data("[\"a\"]".utf8)
         _ = SeedStore.readList(key: pegs, of: String.self)

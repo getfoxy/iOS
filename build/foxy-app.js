@@ -25107,14 +25107,21 @@ class Component extends DCLogic {
       const offer = this.tapOfferOf(got.payload);
       /* An offer refused here lets its link go too: the native payer stayed linked to that phone, and a listen started under it
        * heard nobody again (REL-CONN-44). Listening again after a moment, so the same offer is not heard again at once. */
-      const letLinkGo = () => {
+      /* A phone nearby that keeps offering what cannot be paid is not heard again every second and a half, toast and all: the
+       * wait doubles with each refusal in a row, to a minute, and the refusal is said once a minute at most (review of b4/radio
+       * L4). Two minutes with no refusal starts it afresh. */
+      const letLinkGo = (words) => {
         if (W.tapPayStop) W.tapPayStop();
-        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, Date.now() + 1500);
+        const now = Date.now();
+        const r = this._tapRefused = (this._tapRefused && now - this._tapRefused.at < 120000) ? this._tapRefused : { n: 0, at: 0, said: 0 };
+        r.n += 1;
+        r.at = now;
+        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, now + this.tapRefusedWait(r.n));
+        if (now - r.said >= 60000) { r.said = now; this.toast(words, true); }
       };
       if (!offer) {
-        this.toast('That phone sent something Foxy could not read.', true);
         this.back();
-        letLinkGo();
+        letLinkGo('That phone sent something Foxy could not read.');
         this.tapGaveNothing('their offer could not be read');
         return;
       }
@@ -25122,8 +25129,7 @@ class Component extends DCLogic {
       if (offer.notSats) {
         console.log('[foxy] tap: their request cannot be paid from here; not paid');
         this.hideConnecting();
-        this.toast(offer.notSats, true);
-        letLinkGo();
+        letLinkGo(offer.notSats);
         this.tapGaveNothing('their request is in a unit this phone cannot pay');
         return;
       }
@@ -25298,6 +25304,11 @@ class Component extends DCLogic {
         if (!this._tapPaying) this.syncTap();
       }, this._tapReArm);
     });
+  }
+
+  /* How long the payer stays deaf after the `n`th refused offer in a row: a second and a half, doubled each time, a minute at most. */
+  tapRefusedWait(n) {
+    return Math.min(1500 * Math.pow(2, Math.max(0, (Number(n) || 1) - 1)), 60000);
   }
 
   /* Why a request read off a tap cannot be paid by one, or '' when it can.

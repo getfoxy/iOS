@@ -107,43 +107,50 @@ extension FoxyBridge {
             return
         }
         DispatchQueue.main.async {
-            guard let link = self.cardLink else {
+            guard let held = self.cardLink else {
                 self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                 return
             }
-            guard CardGate.allows(apdu, selected: self.cardSelected) else {
-                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
-                return
-            }
-            let choosing = CardGate.read(apdu) == .select
-            // not chosen while the choosing is out: its answer decides (AND-H11, REL-CONN-42)
-            if choosing { self.cardSelected = false }
-            let tap = self.cardTap
-            link.send(apdu) { [weak self, weak link] answer, why in
-                guard let self else { return }
-                // an answer from before the card was looked for again is not this card's
-                let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
-                guard let answer else {
-                    /* a SELECT whose answer was lost: the card may have been chosen again and dropped its owner's grant, so this phone
-                     * keeps nothing of the grant or its limits either, and takes the card as not chosen (red team 2026-11-23) */
-                    if choosing, current {
-                        self.cardSelected = false
-                        self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)
-                    }
-                    // any command's answer lost: the card may have gone, and is chosen again before anything else (AND-H11)
-                    if current { self.cardSelected = false }
-                    self.resolve(id: id, text: nil, error: (why ?? .lost).words)
+            // nothing goes to the card beside a batch out on it: this waits for the batch's answer (review of b4/radio M2)
+            held.whenIdle {
+                guard let link = self.cardLink, link === held else {
+                    self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
-                // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
-                if choosing, current {
-                    self.cardSelected = CardGate.chosen(answer)
-                    // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
-                    self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
+                guard CardGate.allows(apdu, selected: self.cardSelected) else {
+                    self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
+                    return
                 }
-                // what the card said of its limits and its record, for what the owner key will sign unasked
-                if current { self.cardSaw(apdu, answer) }
-                self.resolve(id: id, text: CardGate.hex(answer), error: nil)
+                let choosing = CardGate.read(apdu) == .select
+                // not chosen while the choosing is out: its answer decides (AND-H11, REL-CONN-42)
+                if choosing { self.cardSelected = false }
+                let tap = self.cardTap
+                link.send(apdu) { [weak self, weak link] answer, why in
+                    guard let self else { return }
+                    // an answer from before the card was looked for again is not this card's
+                    let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
+                    guard let answer else {
+                        /* a SELECT whose answer was lost: the card may have been chosen again and dropped its owner's grant, so this phone
+                         * keeps nothing of the grant or its limits either, and takes the card as not chosen (red team 2026-11-23) */
+                        if choosing, current {
+                            self.cardSelected = false
+                            self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: false)
+                        }
+                        // any command's answer lost: the card may have gone, and is chosen again before anything else (AND-H11)
+                        if current { self.cardSelected = false }
+                        self.resolve(id: id, text: nil, error: (why ?? .lost).words)
+                        return
+                    }
+                    // chosen, or chosen again and refused, or a card whose software this phone does not read: what the card last said
+                    if choosing, current {
+                        self.cardSelected = CardGate.chosen(answer)
+                        // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
+                        self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
+                    }
+                    // what the card said of its limits and its record, for what the owner key will sign unasked
+                    if current { self.cardSaw(apdu, answer) }
+                    self.resolve(id: id, text: CardGate.hex(answer), error: nil)
+                }
             }
         }
     }
@@ -178,30 +185,37 @@ extension FoxyBridge {
         // every entry a string, or none is sent: a list with something else in it is not counted short and sent in part
         let hexes = raw.compactMap { $0 as? String }
         DispatchQueue.main.async {
-            guard let link = self.cardLink else {
+            guard let held = self.cardLink else {
                 self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                 return
             }
-            // each one what `cardSend` would carry (CardGate.allows), and a load (CardGate.batch)
-            guard hexes.count == raw.count, let apdus = CardGate.batch(hexes, selected: self.cardSelected), apdus.count == raw.count,
-                  apdus.allSatisfy({ CardGate.allows($0, selected: self.cardSelected) }) else {
-                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
-                return
-            }
-            let tap = self.cardTap
-            /* The whole batch on the reader's own queue, back to back, each command asked of CardGate just before it goes and none
-             * once the card is looked for again; one trip back here at the end (PERF-CARD-08). The answers are read here in
-             * order, as each would have been one at a time, before the page hears any of them. */
-            link.sendBatch(apdus, selected: self.cardSelected) { [weak self, weak link] answers, lost in
-                guard let self else { return }
-                let current = link.map { self.cardBatchGoesOn($0, tap: tap) } == true
-                if current { zip(apdus, answers).forEach { self.cardSaw($0, $1) } }
-                if answers.isEmpty, lost {
+            // nothing goes to the card beside a batch out on it: this waits for the batch's answer (review of b4/radio M2)
+            held.whenIdle {
+                guard let link = self.cardLink, link === held else {
                     self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
-                if lost, !current { print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with") }
-                self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: lost), error: nil)
+                // each one what `cardSend` would carry (CardGate.allows), and a load (CardGate.batch)
+                guard hexes.count == raw.count, let apdus = CardGate.batch(hexes, selected: self.cardSelected), apdus.count == raw.count,
+                      apdus.allSatisfy({ CardGate.allows($0, selected: self.cardSelected) }) else {
+                    self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
+                    return
+                }
+                let tap = self.cardTap
+                /* The whole batch on the reader's own queue, back to back, each command asked of CardGate just before it goes and none
+                 * once the card is looked for again; one trip back here at the end (PERF-CARD-08). The answers are read here in
+                 * order, as each would have been one at a time, before the page hears any of them. */
+                link.sendBatch(apdus, selected: self.cardSelected) { [weak self, weak link] answers, lost in
+                    guard let self else { return }
+                    let current = link.map { self.cardBatchGoesOn($0, tap: tap) } == true
+                    if current { zip(apdus, answers).forEach { self.cardSaw($0, $1) } }
+                    if answers.isEmpty, lost {
+                        self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
+                        return
+                    }
+                    if lost, !current { print("[foxy] card: a batch stopped after \(answers.count) of \(apdus.count): the card is not the one it began with") }
+                    self.resolve(id: id, text: CardGate.batchAnswer(answers, lost: lost), error: nil)
+                }
             }
         }
     }

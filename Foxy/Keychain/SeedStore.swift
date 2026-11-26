@@ -641,6 +641,8 @@ enum SeedVault {
         nativeSeed = nil
         nativeSeedEpoch += 1
         SeedCandidates.shared.forgetAll()
+        // and the card lists kept in memory: read from the keychain again on the return (review of b4/radio M3)
+        SeedStore.forgetLists()
     }
 
     /// The work of leaving is over, or Foxy is back in front.

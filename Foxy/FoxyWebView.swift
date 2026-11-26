@@ -314,6 +314,12 @@ final class WebHostController: UIViewController {
             object: nil
         )
 
+        /* The phone locking: the card lists kept in memory are forgotten, so a keychain that refuses them while locked is
+         * heard as before and nothing is signed from memory (SeedStore.cachedLists, CRD-H4; review of b4/radio M3). */
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil, queue: .main
+        ) { _ in SeedStore.forgetLists() }
+
         // Cover the screen whenever Foxy stops being the active app, before
         // iOS takes the app-switcher snapshot.
         // only a real return from the background, not a prompt or Control Center
@@ -1488,6 +1494,8 @@ final class WebHostController: UIViewController {
         backgroundedMono = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
         // a card's address that comes with the return waits until the page has been told Foxy is back (CardTapDelivery)
         CardTapDelivery.shared.wentToBackground()
+        // a tap payment's clock that comes due on the return waits for the ask-again (TapPayer, review of b4/radio M1)
+        TapPayer.appWentAway()
         coverScreen()
         /* Typed words and the unlock do not sit in memory while Foxy is away,
          * and the seed stays only for the work of being put away (the top-up

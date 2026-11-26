@@ -164,6 +164,40 @@ final class CardLinkRulesTests: XCTestCase {
         XCTAssertEqual(sent, 1, "a command the gate refused went")
     }
 
+    /// Review of b4/radio M2: nothing goes beside a batch. What comes while one is out waits, and runs in order once it is
+    /// answered, as Android's one card thread runs it; a SELECT sent mid-batch reached the card in the middle of it.
+    func testNothingGoesBesideABatch() {
+        let turn = CardBatchTurn()
+        var ran = [String]()
+        turn.whenIdle { ran.append("before") }
+        XCTAssertEqual(ran, ["before"], "nothing out: it runs at once")
+        turn.begin()
+        turn.whenIdle { ran.append("select") }
+        turn.whenIdle { ran.append("verify") }
+        XCTAssertEqual(ran, ["before"], "a command went beside the batch")
+        turn.end()
+        XCTAssertEqual(ran, ["before", "select", "verify"], "what waited did not run in order once the batch was answered")
+        // one that sends a batch of its own holds the rest behind it
+        turn.begin()
+        turn.whenIdle { ran.append("many"); turn.begin() }
+        turn.whenIdle { ran.append("after") }
+        turn.end()
+        XCTAssertEqual(ran.suffix(1), ["many"])
+        turn.end()
+        XCTAssertEqual(ran.suffix(2), ["many", "after"])
+    }
+
+    func testTheBridgeWaitsForABatchBeforeAnythingElse() throws {
+        let s = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")
+        for sig in ["func handleCardSend(id: String, body: [String: Any]) {", "func handleCardSendMany(id: String, body: [String: Any]) {"] {
+            let b = try part(s, from: sig, to: "    func handle")
+            XCTAssertTrue(b.contains("held.whenIdle {") && b.contains("link === held"), "\(sig) goes beside a batch")
+        }
+        let link = try file("Foxy/Flashcard/CardLink.swift")
+        XCTAssertEqual(link.components(separatedBy: "turn.begin()").count - 1, 2, "a link's batch is not marked out")
+        XCTAssertEqual(link.components(separatedBy: "done(answers, lost); turn.end()").count - 1, 2, "a batch's end runs nothing that waited")
+    }
+
     /// The bridge sends a batch through the link's own run, and reads every answer in order before the page hears any.
     func testTheBridgeSendsTheBatchInOneRunAndReadsTheAnswersInOrder() throws {
         let s = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")

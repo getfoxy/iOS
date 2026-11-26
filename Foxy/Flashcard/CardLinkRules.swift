@@ -64,6 +64,29 @@ final class CardOnce<T> {
     var settled: Bool { lock.lock(); defer { lock.unlock() }; return tell == nil }
 }
 
+/// One batch at a time on a link, and nothing else sent while it is out (review of b4/radio M2): a SELECT sent beside a
+/// batch reached the card in the middle of it, the rest went to the applet chosen afresh, and answers from before the
+/// choosing were read as the card's after it. What comes meanwhile waits and runs, in order, once the batch is answered,
+/// as Android's single card thread runs it. Main queue.
+final class CardBatchTurn {
+    private(set) var out = false
+    private var waiting: [() -> Void] = []
+
+    /// Runs `run` now, or once the batch out is over.
+    func whenIdle(_ run: @escaping () -> Void) {
+        if out { waiting.append(run) } else { run() }
+    }
+
+    /// A batch goes out.
+    func begin() { out = true }
+
+    /// The batch is answered: what waited runs, in order, until one of them sends a batch of its own.
+    func end() {
+        out = false
+        while !out, !waiting.isEmpty { waiting.removeFirst()() }
+    }
+}
+
 enum CardLinkRules {
     /// How long one command may take before it is taken as lost: as long as Android's (NfcCardLink TRANSCEIVE_MS). The
     /// card's longest command, a set-up's, is under two seconds; iOS gave none, and a command the reader never answered held

@@ -44,7 +44,9 @@ enum CardLinkError: Error, Equatable {
         case .cancelled: return "the session was cancelled"
         case .timedOut: return "the session timed out"
         case .lost: return "the tag was lost"
-        case .interrupted, .superseded: return "the session was interrupted"
+        case .interrupted: return "the session was interrupted"
+        // its own words: the page keeps its sheet up for the look that took this one's place (review of b4/radio L3)
+        case .superseded: return "a newer look for the card took this one's place"
         }
     }
 }
@@ -167,7 +169,7 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
             done(nil, .lost)
             return
         }
-        transmit(apdu, to: card) { answer in
+        transmit(apdu, to: card, timing: timed != nil) { answer in
             // the answer back on the main queue, where the bridge reads it
             DispatchQueue.main.async { done(answer, answer == nil ? .lost : nil) }
         }
@@ -176,9 +178,10 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
     /* One command to `card`, its answer told once on the reader's queue: the card's, or nil where the card left, the reader
      * did not answer in `CardLinkRules.commandWait`, or the session ended under it (REL-CONN-42). The measure and the lost
      * line go to the main queue. */
-    private func transmit(_ apdu: Data, to card: NFCISO7816Tag, done: @escaping (Data?) -> Void) {
+    /// `timing`: whether this build times commands, read on the main queue by the caller (`timed` is the main queue's).
+    private func transmit(_ apdu: Data, to card: NFCISO7816Tag, timing: Bool, done: @escaping (Data?) -> Void) {
         guard let command = NFCISO7816APDU(data: apdu) else { done(nil); return }
-        let began = timed == nil ? 0 : DispatchTime.now().uptimeNanoseconds
+        let began = timing ? DispatchTime.now().uptimeNanoseconds : 0
         let once = CardOnce<(Data?, CardLinkError?)> { [weak self] answer, _ in
             let took = began == 0 ? 0 : Double(DispatchTime.now().uptimeNanoseconds &- began) / 1e9
             DispatchQueue.main.async {
@@ -217,14 +220,21 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         guard let card, session != nil else { done([], true); return }
         let look = self.look
         let token = look.now
+        let timing = timed != nil
+        let turn = self.turn
+        turn.begin()
         Self.queue.async { [weak self] in
             CardLinkRules.runBatch(apdus, allows: { CardGate.allows($0, selected: selected) }, still: { look.still(token) },
                                    transmit: { apdu, answered in
                 guard let self else { answered(nil); return }
-                self.transmit(apdu, to: card, done: answered)
-            }, done: { answers, lost in DispatchQueue.main.async { done(answers, lost) } })
+                self.transmit(apdu, to: card, timing: timing, done: answered)
+            }, done: { answers, lost in DispatchQueue.main.async { done(answers, lost); turn.end() } })
         }
     }
+
+    /// One batch at a time, and no command beside it (`CardBatchTurn`, review of b4/radio M2).
+    private let turn = CardBatchTurn()
+    func whenIdle(_ run: @escaping () -> Void) { turn.whenIdle(run) }
 
     /// Every answer still owed for a command out to the card, said lost: the session has ended under it (REL-CONN-42).
     private func settlePending() {
@@ -592,13 +602,19 @@ final class SimCardLink {
     /// As the phone's (`NFCCardLink.sendBatch`): the commands back to back, here over the Mac's socket on the main queue.
     func sendBatch(_ apdus: [Data], selected: Bool, done: @escaping ([Data], Bool) -> Void) {
         let token = look
+        let turn = self.turn
+        turn.begin()
         CardLinkRules.runBatch(apdus, allows: { CardGate.allows($0, selected: selected) },
                                still: { [weak self] in self.map { !$0.ended && $0.look == token } ?? false },
                                transmit: { [weak self] apdu, answered in
             guard let self else { answered(nil); return }
             self.send(apdu) { answer, _ in answered(answer) }
-        }, done: done)
+        }, done: { answers, lost in done(answers, lost); turn.end() })
     }
+
+    /// As the phone's: one batch at a time, and no command beside it.
+    private let turn = CardBatchTurn()
+    func whenIdle(_ run: @escaping () -> Void) { turn.whenIdle(run) }
 
     func say(_ text: String) {
         guard !text.isEmpty else { return }

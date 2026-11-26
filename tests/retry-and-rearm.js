@@ -97,11 +97,19 @@ check('a long listen resets the backoff', /lasted\s*>=\s*\d+/.test(ended),
 const offered = startPay.slice(startPay.indexOf('const offer = this.tapOfferOf('), startPay.indexOf('search ended'));
 const unread = offered.slice(offered.indexOf('if (!offer) {'), offered.indexOf('if (offer.notSats) {'));
 const notSats = offered.slice(offered.indexOf('if (offer.notSats) {'), offered.indexOf('const paidAt'));
-check('an offer that could not be read lets its link go', /letLinkGo\(\)/.test(unread));
-check('an offer in a unit this phone cannot pay lets its link go', /letLinkGo\(\)/.test(notSats));
+check('an offer that could not be read lets its link go', /letLinkGo\(/.test(unread));
+check('an offer in a unit this phone cannot pay lets its link go', /letLinkGo\(offer\.notSats\)/.test(notSats));
 check('letting it go stops the payer and listens again after a moment',
   /W\.tapPayStop\(\)/.test(offered.slice(offered.indexOf('const letLinkGo'), offered.indexOf('if (!offer) {')))
-  && /_tapQuietUntil[^;]*1500/.test(offered));
+  && /_tapQuietUntil[^;]*tapRefusedWait/.test(offered));
+/* and a phone nearby that keeps offering what cannot be paid is not heard every second and a half, nor toasted each time (L4) */
+{
+  const waitSrc = body(app, 'tapRefusedWait(n) {', 'tapRefusedWait');
+  const wait = new Function('n', waitSrc.slice(waitSrc.indexOf('{') + 1, waitSrc.lastIndexOf('}')));
+  check('the wait after a refusal doubles in a row, to a minute', wait(1) === 1500 && wait(2) === 3000 && wait(5) === 24000 && wait(9) === 60000,
+    [1, 2, 5, 9].map(wait).join(', '));
+  check('a refusal is toasted once a minute at most', /if \(now - r\.said >= 60000\) \{ r\.said = now; this\.toast\(words, true\); \}/.test(offered));
+}
 check('an offer taken has its fifteen seconds on a clock of their own', /_tapGotT = setTimeout\([\s\S]{0,80}syncTap\(\)/.test(offered));
 check('the person\'s own CANCEL does not double the wait before the next listen',
   /_tapUserCancelled = true/.test(app) && /if \(this\._tapUserCancelled\) \{ this\._tapUserCancelled = false; this\._tapReArm = 1000; \}/.test(ended));

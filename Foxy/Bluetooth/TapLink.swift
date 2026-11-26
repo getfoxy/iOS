@@ -56,6 +56,28 @@ enum TapRadio {
         35 + (Double(max(0, bytes)) / 2000).rounded(.up)
     }
 
+    /// What the payer's clock on a payment's answer does when it fires (`sendWait`, review of b4/radio M1).
+    enum LateSend: Equatable {
+        /// Nothing: the send is over, a person is being asked (M9), or the ask-again's own six seconds run (M12).
+        case nothing
+        /// Foxy was away since the send began: iOS kept back whatever the receiver said meanwhile, and a clock overdue
+        /// on the return fired before the ask-again could ask. It waits this long more for the ask-again to take over.
+        case giveAskAgainTime(TimeInterval)
+        /// No answer and nothing to wait for: lost.
+        case lost
+    }
+
+    /// The clock's step: `awayAtSend` and `awayNow` count the times Foxy was put away (`TapPayer.appWentAway`).
+    static func lateSend(sending: Bool, person: Bool, askingAgain: Bool, awayAtSend: Int, awayNow: Int,
+                         alreadyGaveTime: Bool) -> LateSend {
+        guard sending, !person, !askingAgain else { return .nothing }
+        if awayNow != awayAtSend, !alreadyGaveTime { return .giveAskAgainTime(askAgainRoom) }
+        return .lost
+    }
+
+    /// Room for the return's ask-again: it runs 0.4 s after Foxy is back and waits six seconds itself.
+    static let askAgainRoom: TimeInterval = 7
+
     /// The pieces still to go once a central has gone: its own are dropped, the others' kept in order (REL-CONN-39).
     static func pruned<C>(_ queued: [(C, Data)], gone: (C) -> Bool) -> [(C, Data)] {
         queued.filter { !gone($0.0) }
@@ -2269,6 +2291,34 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var sendDone: ((Handover) -> Void)?
     /// The payer's clock on a payment's answer (`TapRadio.sendWait`).
     private var sendTimer: Timer?
+    /// How many times Foxy has been put away, and that count when the payment in hand was sent (`TapRadio.lateSend`).
+    private static var away = 0
+    private var sendAway = 0
+
+    /// Foxy was put away (FoxyWebView): a payment's clock that comes due on the return waits for the ask-again (M12)
+    /// before it says the payment was lost (review of b4/radio M1).
+    static func appWentAway() { away += 1 }
+
+    private func armSendClock(_ seconds: TimeInterval, gaveTime: Bool) {
+        sendTimer?.invalidate()
+        sendTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.sendTimer = nil
+            switch TapRadio.lateSend(sending: self.sendDone != nil, person: self.waitingOnPerson, askingAgain: self.againTimer != nil,
+                                     awayAtSend: self.sendAway, awayNow: Self.away, alreadyGaveTime: gaveTime) {
+            case .nothing: return
+            case .giveAskAgainTime(let more):
+                print("[tap] pay: Foxy was away while the payment waited for its answer; the ask-again decides")
+                self.armSendClock(more, gaveTime: true)
+            case .lost:
+                print("[tap] pay: no answer to the payment in time; letting the link go")
+                self.linked = false
+                self.finishSend(.lost("That phone did not answer in time."))
+                // and looked for again: `target` cleared here left the disconnect with nobody to answer, and the payer idle
+                self.retry("no answer to the payment")
+            }
+        }
+    }
 
     /// Hand the payment to the receiver. The link is still up — this phone
     /// stays subscribed until the payment is over — so there is nothing to
@@ -2306,15 +2356,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         paymentSent = true
         /* The payer's own clock on the answer: nothing here gave up on a write iOS never confirmed, nor on an M6 that never
          * came. An asking (M9) hands it to the person's clock (REL-CONN-57). */
-        sendTimer?.invalidate()
-        sendTimer = Timer.scheduledTimer(withTimeInterval: TapRadio.sendWait(bytes: body.utf8.count), repeats: false) { [weak self] _ in
-            guard let self, self.sendDone != nil, !self.waitingOnPerson, self.againTimer == nil else { return }
-            print("[tap] pay: no answer to the payment in time; letting the link go")
-            self.linked = false
-            self.finishSend(.lost("That phone did not answer in time."))
-            if let t = self.target { self.manager?.cancelPeripheralConnection(t) }
-            self.target = nil
-        }
+        sendAway = Self.away
+        armSendClock(TapRadio.sendWait(bytes: body.utf8.count), gaveTime: false)
         if let size { write(size, to: p) }
         frames.forEach { write($0, to: p) }
         sendPieces = outgoing.count
