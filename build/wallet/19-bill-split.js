@@ -577,7 +577,7 @@
      * amount the note names — or more, which leaves this phone no less than it asked — and, for
      * a till's sale asked at a price that may be old, within the till's 2% under it
      * (08d-till.js `tillNearPrice`). */
-    changeAskOpen: function (asked, mint) {
+    changeAskOpen: function (asked, mint, onScreen) {
       var want = Math.round(Number(asked) || 0);
       var at = canonicalMint(String(mint || ''));
       if (!(want > 0) || !at) return '';
@@ -601,6 +601,17 @@
         return id === newest || (typeof top.twin === 'string' && top.twin === id) || (typeof o.twin === 'string' && o.twin === newest)
           || (!!group && groupOf(o) === group);
       };
+      /* And on screen, where the app can say what its screen shows (`_requestsOnScreen`, 12-receive.js `requestsOnScreen`): the
+       * newest request, or one of its group, must be one of them. A stale one alone, its screen closed and nothing newer made,
+       * still answered (review of b32/wallet, F4 residual; backlog 492). `onScreen`: what the receive screen's SCAN saw as it
+       * scanned, before it closed (`receiveToken`'s opts), over what the hook says now. An app that cannot say answers none; a
+       * page with no app hook (a browser, a test) is as before. */
+      var hook = typeof FoxyWallet !== 'undefined' && FoxyWallet && typeof FoxyWallet._requestsOnScreen === 'function' ? FoxyWallet._requestsOnScreen : null;
+      if (Array.isArray(onScreen) || hook) {
+        var shown = Array.isArray(onScreen) ? onScreen : null;
+        if (!shown) { try { shown = hook(); } catch (eS) { shown = null; } }
+        if (!Array.isArray(shown) || !shown.some(function (id) { return typeof id === 'string' && Object.prototype.hasOwnProperty.call(openRequests, id) && inGroup(id); })) return '';
+      }
       for (var i = 0; i < live.length; i++) {
         var o = openRequests[live[i]];
         if (!inGroup(live[i]) || recordUnit(o) !== 'sat') continue;
@@ -1389,7 +1400,7 @@
         if (noted && got > noted.asked) {
           var homeHere = !(opts && (opts.away || opts.visit)) && !!intoMint
             && canonicalMint(String(intoMint)) === canonicalMint(String(mintUrl || ''));
-          askedBy = homeHere ? FoxyWallet.changeAskOpen(noted.asked, intoMint) : '';
+          askedBy = homeHere ? FoxyWallet.changeAskOpen(noted.asked, intoMint, opts && Array.isArray(opts.onScreen) ? opts.onScreen : undefined) : '';
           if (!askedBy) {
             console.warn('[foxy] a scanned token asked for ' + (got - noted.asked) + ' sats of change for '
               + noted.asked + ', which is no request open here: none is made, and all ' + got + ' is kept');

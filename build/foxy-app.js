@@ -2761,6 +2761,8 @@ class Component extends DCLogic {
 
   bootWalletNow() {
     const W = window.FoxyWallet;
+    // which requests the receive screen shows, for a scanned token's change note (12-receive.js `requestsOnScreen`, backlog 492)
+    W._requestsOnScreen = () => this.requestsOnScreen();
     this.buildStampCheck();
     const saved = W.saved();
     const G = window.FoxyGate;
@@ -4187,6 +4189,8 @@ class Component extends DCLogic {
       }
       // a till's tip on this screen goes with the token taken for its sale, once its entry is known (26p-till-tips.js `tillTipBind`)
       const tipDue = this._tillTipDue;
+      // the requests this screen shows, named before it closes: a change note is followed only for one of them (backlog 492)
+      const onScreen = this.requestsOnScreen();
       /* A keeper's till takes a token as a scan anywhere in it does (26m-till.js `tillAccept`): at another of its mints there
        * (`tillTakeAway`), and at a mint it does not take, refused. It went the way of a paste, which offered a new mint the
        * till then closed, and the payment was dropped (red team 2026-11-22, POS-H3). */
@@ -4200,7 +4204,7 @@ class Component extends DCLogic {
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
       if (this.tokenSwitchRefused(t)) { this.hideMelt(); return; }
       this._preSettle = this.balNow();
-      return W.receiveToken(t, { now: true }).then(r => {
+      return W.receiveToken(t, { now: true, onScreen }).then(r => {
         this.hideMelt();
         if (tipDue && r && r.hash && !this._tillTipDue) { tipDue.hashes.push(String(r.hash)); this._tillTipDue = tipDue; }
         if (r.switched) this.walletReady({ name: r.host });
@@ -11150,6 +11154,23 @@ class Component extends DCLogic {
     const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
     return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
+  }
+
+  /* The requests this screen shows: the ids of those it holds (`_creqs`, emptied as the receive screen closes, `syncInbox`), none
+   * for one still being made. The wallet makes change for a scanned token's note only for one of them (19-bill-split.js
+   * `changeAskOpen`, backlog 492): a stale request, its screen closed, answered with nothing newer open. */
+  requestsOnScreen() {
+    const W = window.FoxyWallet;
+    const all = this._creqs || {};
+    const ids = [];
+    Object.keys(all).forEach((k) => {
+      const t = all[k] && all[k].text;
+      if (!t || !W || !W.decodeRequest) return;
+      let r = null;
+      try { r = W.decodeRequest(t); } catch (e) { r = null; }
+      if (r && typeof r.id === 'string' && r.id && ids.indexOf(r.id) < 0) ids.push(r.id);
+    });
+    return ids;
   }
 
   /* A request is for one payment, so one that has been answered is let go.

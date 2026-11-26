@@ -21,7 +21,9 @@
  *   F1  a sale made before END and first read inside the code's listen week passes its tip; after that week, none
  *   F3  ANY WALLET rows are spared only while their listen lives, and spared rows do not count toward the 500: a year of
  *       them never pushes out a change row a minute old (P4)
- *   F4  change is answered only by the request made last over every unit and mint (P3)
+ *   F4  change is answered only by the request made last over every unit and mint (P3); and, where the app says which
+ *       requests its screen shows (`_requestsOnScreen`, 12-receive.js `requestsOnScreen`), only when that one is on screen:
+ *       a stale request alone, its screen closed, makes none (backlog 492)
  *   F5  a tip job whose payment is still 'making' in the outbox stays 'sending' (P2)
  *   F7  a waiting row set aside (`row.aside`, b31/crit-fixes) is never handed on offline
  */
@@ -129,6 +131,46 @@ function lifted() {
     openRequests.tSat = { amount: 2000, unit: 'sat', mint: M, at: Date.now() - 11e3, purpose: 'receive', twin: 'tUsd' };
     openRequests.tUsd = { amount: 150, unit: 'usd', mint: M, at: Date.now() - 10e3, purpose: 'receive', twin: 'tSat' };
     ok(f(2000, M) === 'tSat', 'F4 the sat twin of the request on screen still answers');
+    // backlog 492: the app says what its screen shows
+    globalThis.FoxyWallet = { _requestsOnScreen: () => ['tUsd'] };
+    ok(f(2000, M) === 'tSat', '492 the screen shows the dollar request: its sat twin answers');
+    Object.keys(openRequests).forEach((k) => delete openRequests[k]);
+    openRequests.stale = { amount: 100, unit: 'sat', mint: M, at: Date.now() - 20 * 60e3, purpose: 'receive' };
+    globalThis.FoxyWallet = { _requestsOnScreen: () => [] };
+    ok(f(100, M) === '', '492 a stale request alone, with no request on screen: no change made', f(100, M));
+    globalThis.FoxyWallet = { _requestsOnScreen: () => ['other'] };
+    ok(f(100, M) === '', '492 a stale request alone, another on screen: no change made', f(100, M));
+    globalThis.FoxyWallet = { _requestsOnScreen: () => ['stale'] };
+    ok(f(100, M) === 'stale', '492 the same request on screen: it answers');
+    // what the receive screen's SCAN saw as it scanned, before it closed (`receiveToken`'s `onScreen`): over what the hook says now
+    globalThis.FoxyWallet = { _requestsOnScreen: () => [] };
+    ok(f(100, M, ['stale']) === 'stale', '492 scanned on the screen that showed it (the screen closed since): it answers');
+    ok(f(100, M, []) === '', '492 scanned with no request on screen: no change made');
+    globalThis.FoxyWallet = { _requestsOnScreen: () => { throw new Error('no screen'); } };
+    ok(f(100, M) === '', '492 an app that cannot say: no change made', f(100, M));
+    delete globalThis.FoxyWallet;
+    ok(f(100, M) === 'stale', '492 a page with no app hook (a browser, a test): as before');
+    // and the app's side: the ids of the requests its receive screen holds (`_creqs`), none for one still being made
+    const appSrc = read('build/foxy-app.js');
+    const at = appSrc.indexOf('\n  requestsOnScreen() {');
+    ok(at >= 0, '492 the app has requestsOnScreen');
+    if (at >= 0) {
+      let k = appSrc.indexOf('{', at), d = 0;
+      for (; k < appSrc.length; k++) { if (appSrc[k] === '{') d++; else if (appSrc[k] === '}') { d--; if (!d) break; } }
+      const m = new Function('window', 'return ({' + appSrc.slice(at + 3, k + 1) + '}).requestsOnScreen;')({
+        FoxyWallet: { decodeRequest: (t) => (t === 'bad' ? null : { id: 'id-' + t }) },
+      });
+      const shown = m.call({ _creqs: { a: { text: 'x' }, b: { making: true }, c: { text: 'y' }, d: { text: 'bad' } } });
+      ok(JSON.stringify(shown) === '["id-x","id-y"]', '492 the app names the requests on its screen', JSON.stringify(shown));
+      ok(JSON.stringify(m.call({})) === '[]', '492 and none with no receive screen');
+      ok(/_requestsOnScreen = \(\) => this\.requestsOnScreen\(\)/.test(appSrc), '492 the app hands the wallet its hook');
+      const scanAt = appSrc.indexOf('\n  scanTokenToReceive() {');
+      const scanSrc = appSrc.slice(scanAt, appSrc.indexOf('\n  }\n', scanAt));
+      ok(/const onScreen = this\.requestsOnScreen\(\);[\s\S]*this\.closeReceive\(\);[\s\S]*W\.receiveToken\(t, \{ now: true, onScreen \}\)/.test(scanSrc),
+        '492 the receive screen\u2019s SCAN names its requests before it closes, and hands them to receiveToken');
+      ok(/changeAskOpen\(noted\.asked, intoMint, opts && Array\.isArray\(opts\.onScreen\) \? opts\.onScreen : undefined\)/.test(wallet('19-bill-split.js')),
+        '492 receiveToken passes them to changeAskOpen');
+    }
   }
   // ---- HIGH-09 ----
   {

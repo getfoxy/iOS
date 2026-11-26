@@ -412,6 +412,23 @@
     return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
   }
 
+  /* The requests this screen shows: the ids of those it holds (`_creqs`, emptied as the receive screen closes, `syncInbox`), none
+   * for one still being made. The wallet makes change for a scanned token's note only for one of them (19-bill-split.js
+   * `changeAskOpen`, backlog 492): a stale request, its screen closed, answered with nothing newer open. */
+  requestsOnScreen() {
+    const W = window.FoxyWallet;
+    const all = this._creqs || {};
+    const ids = [];
+    Object.keys(all).forEach((k) => {
+      const t = all[k] && all[k].text;
+      if (!t || !W || !W.decodeRequest) return;
+      let r = null;
+      try { r = W.decodeRequest(t); } catch (e) { r = null; }
+      if (r && typeof r.id === 'string' && r.id && ids.indexOf(r.id) < 0) ids.push(r.id);
+    });
+    return ids;
+  }
+
   /* A request is for one payment, so one that has been answered is let go.
    *
    * They are kept per amount so a code does not change with every render, and
