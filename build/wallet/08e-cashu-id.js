@@ -2781,7 +2781,9 @@
     var due = cidOutboxRows().filter(function (r) { return cidDue(r, now); });
     var run = due.reduce(function (chain, r) {
       return chain.then(function () {
-        if (!routeOpen()) { cidOutboxAmend(r.id, { tries: (Number(r.tries) || 0) + 1 }); return null; }
+        /* No route: not a try. Each counted as one, and a phone offline for half an hour spent the thirty quick ones and
+         * waited a quarter of an hour once it was back; the route's return sends it (`cidOnRoute`, neon audit REL-CONN-36). */
+        if (!routeOpen()) return null;
         // to one of the sixteen keys of today (UTC), never to the delivery key itself
         var day = cidDay();
         return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r)).then(function () {
@@ -2815,12 +2817,22 @@
     return run;
   }
 
+  /* `ms` a quarter longer or shorter at random: every phone's outbox asked the relays on the minute (REL-CONN-36). */
+  function cidJitter(ms) {
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(ms * (0.75 + (b[0] / 255) * 0.5));
+  }
+
   function cidRetryArm() {
     if (cidRetryTimer) { clearTimeout(cidRetryTimer); cidRetryTimer = null; }
+    // no route: nothing waits on a clock; the route's return sends what waits (`cidOnRoute`, REL-CONN-36)
+    if (!routeOpen()) return;
     var left = cidOutboxRows().filter(function (r) { return r.state === 'out' && !r.sentAt && Number(r.lockUntil) * 1000 > Date.now(); });
     if (!left.length) return;
     var ms = cidRetryMs();
     if (left.every(function (r) { return Number(r.tries) >= CID_TRIES_FAST; })) ms *= CID_RETRY_SLOW;
+    ms = cidJitter(ms);
     cidRetryTimer = setTimeout(function () {
       cidRetryTimer = null;
       cidDeliverAll().then(null, function () {});
@@ -3061,7 +3073,7 @@
         }, function (e) {
           // tried again on the first wrap's schedule (`cidRetryArm`): once a minute, a quarter of an hour after thirty tries
           var tries = (Math.floor(Number(r.aheadTries)) || 0) + 1;
-          cidOutboxAmend(r.id, { aheadAt: Date.now() + cidRetryMs() * (tries >= CID_TRIES_FAST ? CID_RETRY_SLOW : 1), aheadTries: tries });
+          cidOutboxAmend(r.id, { aheadAt: Date.now() + cidJitter(cidRetryMs() * (tries >= CID_TRIES_FAST ? CID_RETRY_SLOW : 1)), aheadTries: tries });
           console.warn('[foxy] ecash id: a payment’s second wrap was not sent yet:', (e && e.message) || e);
         });
       });

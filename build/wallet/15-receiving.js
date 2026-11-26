@@ -215,6 +215,14 @@
       var unsub = null;
       var socketWorks = false;
       var claimFails = 0;
+      // the slow claims after the three fast ones (REL-CONN-36): how many, and how long each waits
+      var CLAIM_SLOW_TRIES = 5;
+      function claimSlowWait() {
+        var base = Number(o.claimSlowMs) > 0 ? Number(o.claimSlowMs) : 60000;
+        var b = new Uint8Array(1);
+        try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (x) { b[0] = 128; }
+        return Math.round(base + (b[0] / 255) * base / 2);
+      }
 
       /* No socket. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
        * WebSocket from the page cannot be routed through the native side: it
@@ -281,12 +289,20 @@
            * open, reserving counters each time. */
           claimFails += 1;
           tell(o.onError, e);
-          if (claimFails >= 3) {
-            console.warn('[foxy] claim: three tries failed; leaving it for the next sweep');
+          /* Past three fast tries, a slow one every minute or so (60 to 90 s at random) while the watch lasts, five at most:
+           * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
+           * REL-CONN-36). The next sweep still takes it if these do not. */
+          if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
           done = false;
           relist();
+          if (claimFails >= 3) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; trying again in a minute or so');
+            again(claimSlowWait());
+            return;
+          }
           again(4000 * Math.pow(3, claimFails));
         });
       }

@@ -797,6 +797,16 @@ async function run() {
   ok(paidLate.sent === false, 'with no relay answering it is not marked sent');
   const rowLate = () => B.store('foxy.cid.outbox', []).find((r) => r.id === paidLate.row) || {};
   ok(!rowLate().sentAt && rowLate().tries >= 1, 'it waits in the outbox with a try counted', JSON.stringify({ tries: rowLate().tries }));
+  {
+    // REL-CONN-36: with no route a send is no try (thirty quick ones went in half an hour offline), and nothing waits on a clock
+    const t0 = rowLate().tries;
+    B.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
+    await B.W.cashuIdDeliver();
+    await wait(150);
+    await B.W.cashuIdDeliver();
+    ok(rowLate().tries === t0 && !rowLate().sentAt, 'REL-CONN-36: offline, a send is not counted as a try', JSON.stringify({ was: t0, now: rowLate().tries }));
+    B.W._privacy({ tor: 'up', progress: 100, everUp: true });
+  }
   relayDown = false;
   ok(await until(() => rowLate().sentAt > 0, 3000), 'and goes once a relay takes it');
   ok(relay.length === 1, 'once');
