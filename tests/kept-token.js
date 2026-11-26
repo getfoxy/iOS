@@ -202,7 +202,8 @@ ok(/var owed = Math\.max\(0, paid - asked - \(Number\(p\.inFee\) \|\| 0\)\);\n  
      && /FoxyWallet\.sendToken\(back, \{ unit: u, lockTo: p\.changeTo, purpose: 'change',\n\s+forHash: 'req-' \+ p\.id, owed: owed \}\)/.test(req)
      && /settleChangeMade\('req-' \+ p\.id, owed, \{ sats: amountOfRecord\(made\), fee: made\.fee, back: back \}\);/.test(req),
      'change over the link is what was paid over less its cost, and is settled against what was paid over');
-  ok(/var back = changeFromPile\(wallet, owed\);\n      if \(!\(back > 0\)\) return Promise\.resolve\(null\);/.test(split)
+  // (none at all when that leaves nothing, and the entry then says it was kept: neon HIGH-08)
+  ok(/var back = changeFromPile\(wallet, owed\);\n      if \(!\(back > 0\)\) \{\n[\s\S]{0,300}?FoxyWallet\.changeSettled\(hash, 0\)[\s\S]{0,120}?return Promise\.resolve\(null\);/.test(split)
      && /if \(hash\) settleChangeMade\(hash, owed, \{ sats: made\.sats, fee: made\.fee, back: back \}\);/.test(split),
      'and so is change for a scanned token');
   ok(/if \(Number\(split\.over\) > 0 && !\(changeFor\(w, Number\(split\.over\)\) > 0\)\) \{\n\s+dust = Number\(split\.over\);\n\s+split\.over = 0;/.test(split),

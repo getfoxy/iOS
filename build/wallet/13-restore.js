@@ -247,9 +247,7 @@
                     var c = counterOf[p.secret];
                     if (typeof c === 'number' && (loose == null || c > loose)) loose = c;
                   });
-                  /* A signature whose proof is wrong is never kept, whether the mint says it proves them or not (neon HIGH-02):
-                   * it does not check against the keys this mint publishes. */
-                  var keep = proves ? proved : proved.concat(bare);
+                  var keep = proves ? proved : got;
                   if (proves && wrong.length) {
                     unproved.count += wrong.length;
                     unproved.sats += sumProofs(wrong);

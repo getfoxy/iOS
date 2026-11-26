@@ -270,7 +270,8 @@ async function run() {
   const big = jobs(K).find((j) => j.sale === 'sale-big') || {};
   ok(fBig.jobs === 1 && big.state === 'due' && big.tries >= 2 && !!big.why, 'a payment that fails is tried again a minute later (here 40 ms), its tries counted', JSON.stringify({ tries: big.tries, why: big.why }));
   await K.W.claim((await K.W.invoice(1000, '')).hash);
-  await until(() => (jobs(K).find((j) => j.sale === 'sale-big') || {}).state !== 'due', 4000);
+  // (a job is 'sending' while its payment is under way, neon HIGH-09)
+  await until(() => ['due', 'sending'].indexOf((jobs(K).find((j) => j.sale === 'sale-big') || {}).state) < 0, 4000);
   ok((jobs(K).find((j) => j.sale === 'sale-big') || {}).state === 'sent', 'and goes once the balance covers it');
   // ten failures give up: the money stays and the sale's row says so
   const sale5 = await K.W.invoice(300, ''); await K.W.claim(sale5.hash);
