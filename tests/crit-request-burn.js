@@ -18,12 +18,15 @@
  *              counters (it was 195 per request seen: about six passed RESTORE_GAP); a real payment with no DLEQ to a fresh
  *              request is then 422 with no swap, one with its DLEQ lands, and that landing opens the wallet to unproved
  *              ecash again (backlog 494 a)
+ *   6  twin    a forged post to a request with a twin that reuses a secret its mint already calls spent (the poster's own
+ *              spent ecash, not this phone's): the twin is open again, so a real payment to it lands, and so does one to
+ *              the request itself (it was: twin closed, "already been paid in the other currency"; review round 1)
  *
  * FOXY_WALLET_JS runs it against another joined wallet (on 3da74d45, 1, 2 and 4 fail; 3 holds what must not break). */
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['burn', 'curve', 'real', 'proved', 'wallet'];
+const SCENARIOS = ['burn', 'curve', 'real', 'proved', 'wallet', 'twin'];
 const LIMIT_MS = 120000;
 
 if (!process.argv[2]) {
@@ -159,6 +162,37 @@ const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'bigin
     const r3 = await post(rx, fresh(), await realOf(false), 'bare2');
     ok(r3.said.length === 1 && /^200/.test(r3.said[0]), '5  after a request payment landed, one with no DLEQ is taken again: 200', JSON.stringify(r3.said));
     ok(Number(await rx.W.balanceSats()) >= 238, '5  both in the balance', String(await rx.W.balanceSats()));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'twin') {
+    const payer = page(OTHER_WORDS);
+    await payer.W.connect(MINT, { remember: true });
+    await payer.W.claim((await payer.W.invoice(900, '')).hash);
+    // the poster's own ecash, spent at the mint by the poster
+    const own = await payer.W.sendToken(128, { unit: 'sat' });
+    const spentPiece = plain(payer.W.tokenInfo(own.token).proofs)[0];
+    await payer.W.receiveToken(own.token);
+    const twinText = rx.W.paymentRequest(120, { purpose: 'receive' });
+    const twin = rx.W.decodeRequest(twinText) || {};
+    const req = rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive', twin: twinText })) || {};
+    const r0 = await post(rx, req.id, [{ id: spentPiece.id, amount: spentPiece.amount, secret: spentPiece.secret, C: forged(rx, ks, true).C }], 'spent');
+    ok(r0.said.length === 1 && /^(409|422) /.test(r0.said[0]), '6  the forged post reusing a spent secret is refused', JSON.stringify(r0.said));
+    const openNow = JSON.parse(rx.storage.getItem('foxy.req.open') || '{}');
+    ok(!!openNow[twin.id] && !openNow[twin.id].twinPaid, '6  the twin is open again', JSON.stringify(openNow[twin.id]));
+    const lockRow = JSON.parse(rx.storage.getItem('foxy.req.lockkeys') || '{}')[req.id];
+    ok(!!lockRow && !lockRow.taken, '6  the request keeps its lock row, not marked taken', JSON.stringify(lockRow));
+    const real = async (to) => plain(rx.W.tokenInfo((await payer.W.sendToken(120, { unit: 'sat', lockTo: to.lockTo })).token).proofs);
+    const r1 = await post(rx, twin.id, await real(twin), 'twin');
+    ok(r1.said.length === 1 && /^200/.test(r1.said[0]), '6  a real payment to the twin: answered 200', JSON.stringify(r1.said));
+    // and the request itself, on another phone that saw the same forgery (a request and its twin are one sale: one of them)
+    const rq = page();
+    await rq.W.connect(MINT, { remember: true });
+    await rq.W.primeLocks();
+    const req2 = rq.W.decodeRequest(rq.W.paymentRequest(120, { purpose: 'receive', twin: rq.W.paymentRequest(120, { purpose: 'receive' }) })) || {};
+    await post(rq, req2.id, [{ id: spentPiece.id, amount: spentPiece.amount, secret: spentPiece.secret, C: forged(rq, ks, true).C }], 'spent2');
+    const r2 = await post(rq, req2.id, await real(req2), 'self');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '6  a real payment to the request itself: answered 200', JSON.stringify(r2.said));
     process.exit(failed ? 1 : 0);
   }
 

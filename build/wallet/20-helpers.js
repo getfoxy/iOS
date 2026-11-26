@@ -2548,7 +2548,14 @@
           var proved = false;
           try { proved = mintSigned(dw, p.proofs); } catch (xP) { proved = false; }
           var unverified = !spent && notIssued(e) && proved;
-          if (spent) { dropUnclaimed(p.id); dropLockKey(p.id); }
+          /* Spent, and not by this phone (`takenAnyBefore`): a stranger's spent secret under a made-up signature, which
+           * took nothing here. Its request and twin are open again, as for any refusal with nothing taken; left closed,
+           * a real payment to the twin was told it was paid in the other currency (review of b31/crit-fixes, round 1). */
+          var spentElsewhere = false;
+          try { spentElsewhere = spent && !(e && e.foxyMine) && !takenAnyBefore(p.proofs); } catch (xS) { spentElsewhere = false; }
+          if (spent) dropUnclaimed(p.id);
+          if (spent && !spentElsewhere) dropLockKey(p.id);
+          if (spentElsewhere) reopenTaken(p.id, wasTaken, twinClosed, false);
           /* What the payer is told has to be what this phone then does.
            *
            * Plain ecash that could not be swapped in was answered 422 — "they

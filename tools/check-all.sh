@@ -580,6 +580,7 @@ check "amount no mint issues" 1 node tests/crit-amount-loop.js
 check "unclaimed row that cannot be claimed" 1 node tests/crit-unclaimed-poison.js
 check "a cut-off claim never sets money aside" 1 node tests/crit-aside-retry.js
 check "one request cannot burn counters for ever" 1 node tests/crit-request-burn.js
+check "a card swap within the mint's array cap" 1 node tests/card-swap-array-cap.js
 check "ecash id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js
 check "ecash id, written first" 1 node tests/cashu-id-making.js
 # several IDs, a fresh one at every visit: the counter, the classes a listen asks, a restore a thousand deep, the list and its copy
