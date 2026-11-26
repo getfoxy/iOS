@@ -77,6 +77,10 @@ final class CounterStore {
         case tooManyKeysets
         /// countersImport a second time on this install.
         case alreadyImported
+        /// A lock-key reservation past what a restore walks (P2PK.lastScanned): a key there would be one the words never find again.
+        case pastLockKeys
+        /// More lock keys asked for than the pace gives (`P2PK.pace`): a burst of 256, one every 10 s, 2,000 a launch.
+        case tooManyLockKeys
 
         var message: String {
             switch self {
@@ -87,6 +91,8 @@ final class CounterStore {
             case .tooFarAhead: return "too far ahead"
             case .tooManyKeysets: return "too many keysets"
             case .alreadyImported: return "counters were already imported"
+            case .pastLockKeys: return "past the lock keys a restore walks"
+            case .tooManyLockKeys: return "too many lock keys asked for; try again later"
             }
         }
     }
@@ -940,15 +946,50 @@ final class CounterStore {
     /// killed mid-request.
     ///
     /// A count of 0 only reads `next`, and reads no seed.
+    ///
+    /// At most `P2PK.mostReserved` in one call, and never past `P2PK.lastScanned`: a key past the walk's end is one a restore from
+    /// the words never finds, so money locked to it is lost with the phone, and a script calling this over and over (313 calls of 64)
+    /// put every later request there. Refused out loud instead (neon audit 2026-11-25, FOXY-HIGH-19).
     func p2pkReserve(count: Int) throws -> UInt64 {
         try locked {
             let start = try loadP2PK()
             guard count > 0 else { return start }
-            guard P2PK.indicesFit(start: start, count: count) else { throw Failure.outOfRange }
+            guard count <= P2PK.mostReserved, P2PK.indicesFit(start: start, count: count) else { throw Failure.outOfRange }
+            guard start + UInt64(count) <= P2PK.lastScanned else { throw Failure.pastLockKeys }
+            // and at a pace a person's requests never meet: 313 calls in a row walked the index to its end for good (R4); refused
+            // before anything moves
+            var was = reservePace
+            // the later day of the file's and the memory's, and on the same day the larger count; a day still to come (a clock set
+            // forward once) is carried into today once and never kept as that day (P2PK.carriedDay, review R4, as Android)
+            if let kept = loadReserveDay(), kept.day >= was.day { was.used = kept.day > was.day ? kept.used : max(kept.used, was.used); was.day = kept.day }
+            was = P2PK.carriedDay(was, at: Int64(now().timeIntervalSince1970))
+            let (pace, may) = P2PK.pace(was, taking: count, at: Int64(now().timeIntervalSince1970))
+            reservePace = pace
+            guard may else { throw Failure.tooManyLockKeys }
             try saveP2PK(start + UInt64(count))
+            // the day's count after the index (which makes the folder where none is yet); in memory too, where the file is not written
+            try? saveReserveDay(day: pace.day, used: pace.used)
             return start
         }
     }
+
+    /// What `p2pkReserve`'s pace still gives: the burst in memory, the day's count on disk (`loadReserveDay`).
+    private var reservePace = P2PK.ReservePace()
+
+    /// `foxy-lock-key-day.json`: the UTC day and how many lock keys it reserved (P2PK.mostReservedPerDay), so that opening Foxy again
+    /// does not reset it. Not seed-bound and not money: kept when the seed changes. One that cannot be read counts from the memory's.
+    private struct ReserveDay: Codable { var day: Int64; var used: Int }
+    private var reserveDayURL: URL { directory.appendingPathComponent("foxy-lock-key-day.json") }
+    private func loadReserveDay() -> ReserveDay? {
+        guard let data = try? Data(contentsOf: reserveDayURL) else { return nil }
+        return try? JSONDecoder().decode(ReserveDay.self, from: data)
+    }
+    private func saveReserveDay(day: Int64, used: Int) throws {
+        try JSONEncoder().encode(ReserveDay(day: day, used: used)).write(to: reserveDayURL, options: .atomic)
+    }
+
+    /// The highest index p2pkConfirm moves `next` past: room is left for one reservation below `P2PK.lastScanned`.
+    static let p2pkConfirmLast: UInt64 = P2PK.lastScanned - UInt64(P2PK.mostReserved)
 
     /// p2pkPubkeys handed out `..< end`.
     func noteP2PKServed(end: UInt64) {
@@ -963,10 +1004,13 @@ final class CounterStore {
     /// A scan's index whose key is asked for (p2pkKey): `next` moved past it, so the window still reaches it after a
     /// relaunch and a new request never reuses it (STR-H5). Only inside what a scan served this session, so a page
     /// cannot move it further than it walked. Never lowered; true when the file now reaches past `index`.
+    /// Never to within `P2PK.mostReserved` of `P2PK.lastScanned` (`p2pkConfirmLast`): one scan to the walk's end and its last key
+    /// moved `next` to 20,000, and every later request's lock key past what a restore walks (neon audit 2026-11-25, FOXY-HIGH-19).
+    /// A restore's legitimate jump to a key it found below that still moves it, however far.
     @discardableResult
     func p2pkConfirm(_ index: UInt64) throws -> Bool {
         try locked {
-            guard index < p2pkServedEnd, index < P2PK.lastScanned else { return false }
+            guard index < p2pkServedEnd, index < Self.p2pkConfirmLast else { return false }
             let next = try loadP2PK()
             guard index >= next else { return true }
             try saveP2PK(index + 1)

@@ -41,8 +41,10 @@ const OWN = '04' + '77'.repeat(64);
 const limit = (day, tap, noPin, rate) => u32(day) + u32(tap) + u32(noPin) + '07' + u32(rate);
 
 /* A card of 2.3 read by its owner's phone in the model, as p1 read it: its key, the owner's grant, GET_INFO (59 bytes) with its figures
- * and rate, and its record (a dollar card at https://m.test). */
-function ownerRead(g, key, lim, rate) {
+ * and rate, and its record (a dollar card at https://m.test). The key taken as proved in the tap (AUTH over the phone's nonce, as the
+ * page's full read asks it; these keys have no secret here): only a proved card's rate, figures and record are kept (FOXY-HIGH-16).
+ * `unproved`: a read that asked no proof. */
+function ownerRead(g, key, lim, rate, unproved) {
   const info = Buffer.alloc(59);
   info[16] = 1;
   info.writeUInt32BE(lim.day, 12); info.writeUInt32BE(lim.tap, 30); info.writeUInt32BE(lim.noPin, 34); info.writeUInt32BE(rate, 44);
@@ -50,6 +52,7 @@ function ownerRead(g, key, lim, rate) {
   const rec = Buffer.alloc(109 + mint.length);
   rec[1] = 1; rec[2] = 1; rec[77] = 7; rec[87] = 0; rec[105] = mint.length; mint.copy(rec, 106);
   g.saw('b0100000', key + '9000');
+  if (!unproved) g.seen.proved = true;
   g.saw('b0450000', '6200');
   g.saw('b0010400', info.toString('hex') + '9000');
   g.saw('b0160000', rec.toString('hex') + '9000');
@@ -243,7 +246,9 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     ok(g.agreedOf(card.key) === 0, 'E  its next owner’s read does not take the 1,086 it holds as agreed (the pegs are full)', String(g.agreedOf(card.key)));
     ok(card.state.rate === 1086 && c.rateAsk === 1052 && g.declined.length === 1, 'E  1,052 unasked is declined (the row would allow it) and the owner is asked',
        JSON.stringify({ rate: card.state.rate, ask: c.rateAsk, declined: g.declined.length }));
-    ok(g.seedsAgreed('02' + '44'.repeat(32), 1000) === false && cardGate().seedsAgreed('02' + '44'.repeat(32), 1000) === true,
+    const roomy = cardGate();
+    roomy.seen.proved = true;
+    ok(g.seedsAgreed('02' + '44'.repeat(32), 1000) === false && roomy.seedsAgreed('02' + '44'.repeat(32), 1000) === true,
        'E  with room, a card’s first owner’s read still takes its rate as agreed (an older card)');
   }
 
@@ -283,9 +288,13 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
     const info = Buffer.alloc(59); info[16] = 1; info.writeUInt32BE(5000, 12); info.writeUInt32BE(500, 30); info.writeUInt32BE(200, 34); info.writeUInt32BE(1000, 44);
     o.saw('b0450000', '6200');
     o.saw('b0010400', info.toString('hex') + '9000');
-    o.saw('b0100000', KEY + '9000');
+    // (its key a real one, proved after it as the page's full read does: the rate said before the proof is taken at the proof)
+    const real = cardAuthFor(0x11n);
+    o.saw('b0100000', real.key + '9000');
+    const proof = cardAuthFor(0x11n, undefined, o.nonce());
+    o.saw(proof.apdu, proof.answer);
     o.end();
-    ok(o.agreedOf(KEY) === 1000, 'G  the rate read before the key is taken as agreed all the same', String(o.agreedOf(KEY)));
+    ok(o.agreedOf(real.key) === 1000, 'G  the rate read before the key is taken as agreed all the same', String(o.agreedOf(real.key)));
     // and a read after a rate was signed in the tap is not
     const q = cardGate();
     q.begin(); ownerRead(q, KEY, lim, 0);
@@ -364,8 +373,11 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
       ok(r2.seen.proved === false, 'H  B3-H7: a recorded proof replayed in a later tap, over that tap\u2019s new nonce, proves nothing');
       r2.end();
     }
-    ok(cardGate().seedsAgreed('02' + '44'.repeat(32), 99) === false && cardGate().seedsAgreed('02' + '44'.repeat(32), 20001) === false
-       && cardGate().seedsAgreed('02' + '44'.repeat(32), 100) === true && cardGate().seedsAgreed('02' + '44'.repeat(32), 20000) === true,
+    // (each over a card that proved its key in the tap: an unproved one's rate is never taken, FOXY-HIGH-16)
+    const provedGate = () => { const x = cardGate(); x.seen.proved = true; return x; };
+    ok(provedGate().seedsAgreed('02' + '44'.repeat(32), 99) === false && provedGate().seedsAgreed('02' + '44'.repeat(32), 20001) === false
+       && provedGate().seedsAgreed('02' + '44'.repeat(32), 100) === true && provedGate().seedsAgreed('02' + '44'.repeat(32), 20000) === true
+       && cardGate().seedsAgreed('02' + '44'.repeat(32), 1000) === false,
        'H  B3-H7: a rate said outside 100 to 20,000 is not taken as agreed');
     g.pegs.forEach((p) => { if (p.card === real.key) p.card = KEY; });
     g.setUp.push(KEY);
@@ -476,14 +488,15 @@ const visit = (H, card, tap, price, more) => { card.tap(); return tap(() => H.W.
          && !warned.some((w) => /no nonce from the phone/.test(w)),
          'I  B3-H7: a set-up through the phone\u2019s session, its AUTH over the phone\u2019s nonce: noted and pegged at the claim', JSON.stringify({ set: a.set, peg: pa }));
       const b = await setUpVia(true);
-      // nothing of the keeper's pegged at the claim (no set figures); the read after the set-up, in the same sheet, takes the card's own
+      /* nothing of the keeper's pegged at the claim (no set figures); and since FOXY-HIGH-16 nothing taken at the read after it either: a
+       * card that never proved its key over the phone's nonce has none of its own answers kept as the keeper's */
       const pb = b.g.pegs.find((p) => p.card === b.card.key);
-      ok(b.set === true && b.card.state.owner && b.g.setUp.includes(b.card.key) && pb && Object.keys(pb.figures).length === 0,
+      ok(b.set === true && b.card.state.owner && b.g.setUp.includes(b.card.key) && (!pb || Object.keys(pb.figures || {}).length === 0),
          'I  B3-H7: a phone with no nonce step: the set-up still completes and the card is noted as set up, no figures pegged at the claim',
          JSON.stringify({ set: b.set, peg: pb }));
       ok(warned.some((w) => /no nonce from the phone; this proof is the page/.test(w)), 'I  B3-H7: and the page says its proof is its own', JSON.stringify(warned));
-      ok(pb && pb.rate === 1000 && pb.held && pb.held.tap === 500 && pb.held.noPin === 200,
-         'I  B3-H7: its figures and rate are taken later, at the owner\u2019s read after the set-up, as the card said them', JSON.stringify(pb));
+      ok(!pb || (!(pb.rate > 0) && !pb.held),
+         'I  FOXY-HIGH-16: nor are its figures and rate taken later from its unproved reads: a limit written for it asks the keeper', JSON.stringify(pb));
     } finally {
       console.warn = warn;
     }
@@ -548,7 +561,8 @@ function vectors() {
               const g = cardGate();
               out.yeses[yi].forEach((b) => g.approve(b));
               g.begin();
-              Object.assign(g.seen, seen, { limits: Object.assign({}, seen.limits), granted: true });
+              // (a card that proved its key in this tap, as the replay holds it: NUT13Tests, FOXY-HIGH-16)
+              Object.assign(g.seen, seen, { limits: Object.assign({}, seen.limits), granted: true, proved: true });
               g.pegs = out.pegs[pegIdx].map((p) => Object.assign({ card: p.card, figures: Object.assign({}, p.figures || {}) }, p.held ? { held: Object.assign({}, p.held) } : {},
                                                                  p.rate ? { rate: p.rate } : {}));
               g.lifts = out.lifts[liftIdx].map((l) => ({ card: l.card, from: Object.assign({}, l.from) }));
@@ -566,6 +580,8 @@ function vectors() {
     g.pegs = [];
     for (let n = 0; n < filler; n++) g.pegs.push({ card: '02' + ('0000' + n.toString(16)).slice(-4) + '33'.repeat(30), figures: {}, rate: 1 });
     if (agreed) g.pegs.push({ card: key, figures: {}, rate: agreed });
+    // (a card that proved its key in this tap, as the replay holds it: FOXY-HIGH-16)
+    g.seen.proved = true;
     out.seeds.push([filler, agreed, rate, g.seedsAgreed(key, rate)]);
   }
   /* what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do (CardOwner.pegsAtSetUp then pegsAtClaim, dropsAtReset), as the model's own `saw` does them:

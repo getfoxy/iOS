@@ -652,6 +652,8 @@ extension FoxyBridge {
             lifts = l
             pegs = p
         }
+        // a record with nobody asked is held to the mint and unit kept for the card (FOXY-HIGH-16); none read, none held, and it asks
+        if request.label == .setCard { pegs = CardPegs.stored() ?? [] }
         let open = cardApprovals.indices.filter { inSession(cardApprovals[$0]) }
         let way = CardOwner.way(request, seen: cardSeen, yeses: open.map { cardApprovals[$0].approval }, lifts: lifts, pegs: pegs)
         if way == .lift, let limits = cardSeen.limits {
@@ -706,6 +708,9 @@ extension FoxyBridge {
         }
         // what the card holds once it takes this, for what is asked after it in the tap
         cardSeen = CardOwner.seen(after: request, cardSeen)
+        // and what the peg keeps once the card answers 9000 to it (cardSaw, FOXY-HIGH-16)
+        if request.label == .setCard { cardSeen.recordSigned = request.value }
+        if request.label == .setLimit { cardSeen.limitSigned = request.value }
         // a reset signed: only now may a RESET_CARD answered 9000 let the phone forget this card (CardOwner.dropsAtReset)
         // (a whole reset only: a give-up with a value leaves the card set up, CRD-H1)
         if CardOwner.signsWholeReset(request) { cardSeen.resetSigned = request.key }
@@ -791,6 +796,8 @@ extension FoxyBridge {
         cardSession += 1
         cardSessionOpen = true
         cardSeen = CardOwner.Seen()
+        cardWrongPins = 0
+        cardPinsPending = 0
         dropSpentCardApprovals(now: Date().timeIntervalSince1970)
         for i in cardApprovals.indices where cardApprovals[i].session == nil { cardApprovals[i].session = cardSession }
     }
@@ -846,7 +853,13 @@ extension FoxyBridge {
         case 0x15:
             if let key = cardSeen.key, let nonce = cardSeen.authNonce {
                 cardSeen.authNonce = nil
-                if CardOwner.authProved(command: c, answer: body, key: key, nonce: nonce) { cardSeen.proved = true }
+                if CardOwner.authProved(command: c, answer: body, key: key, nonce: nonce) {
+                    cardSeen.proved = true
+                    // what it said before its proof, kept now that it is proved (only a proved card's are, FOXY-HIGH-16)
+                    adoptRate(key)
+                    adoptFigures(key)
+                    adoptRecord(key)
+                }
             }
         /* the card took an owner (SET_OWNER P1 = 0, the claim): its key is kept as one that has, for good. Not the c seal sent
          * just before it as SET_OWNER P1 = 1: a card pulled away after that 9000 had no owner, and was listed as one that had
@@ -866,6 +879,11 @@ extension FoxyBridge {
                     if [4, 8, 12, 13, 17, 18].contains(value.count), !CardPegs.keep(card: key, CardOwner.figures(value)) {
                         print("[foxy] card: the holder's numbers could not be pegged on the phone")
                     }
+                    // with the budget and switch they carry (FOXY-HIGH-16)
+                    if CardOwner.budgetOf(value) != nil || CardOwner.windowOf(value) != nil,
+                       !CardPegs.keep(card: key, record: nil, budget: CardOwner.budgetOf(value), window: CardOwner.windowOf(value)) {
+                        print("[foxy] card: the budget written at its set-up could not be kept on the phone")
+                    }
                     // and the rate written with them, the rate agreed at its set-up (CardOwner.rateHeld)
                     if let rate = CardOwner.rateOf(value), rate > 0, !CardPegs.keep(card: key, rate: rate) {
                         print("[foxy] card: the rate written at its set-up could not be kept on the phone")
@@ -880,6 +898,8 @@ extension FoxyBridge {
                 // its rollover budget (00 is the default, 7) and its no-PIN window's switch, which a limit written unasked carries as they are
                 cardSeen.budget = body[77] == 0 ? 7 : body[77]
                 cardSeen.window = body[87]
+                // kept where none is, for a card that proved its key in this tap (FOXY-HIGH-16)
+                if let key = cardSeen.key { adoptRecord(key) }
             }
         /* the holder's numbers written at a card's first set-up (SET_LIMIT_PIN, under the PIN, before this phone claims it): the figures
          * the keeper chose, pegged at those sats for the re-peg at a later price (CardOwner.repegged), once the card takes this phone as
@@ -905,6 +925,27 @@ extension FoxyBridge {
                 CardMoves.done(card: key)
                 cardSeen.moveSigned = nil
             }
+            /* the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16), only from a card that
+             * proved its key in this tap (a device's 9000 settles nothing, R3) */
+            // (the signed record let go at this 9000 either way, as on Android: a later AUTH in the tap settles nothing of it, R6)
+            let signedRecord = cardSeen.recordSigned
+            cardSeen.recordSigned = nil
+            if let key = cardSeen.key, cardSeen.proved, let value = signedRecord, let record = CardOwner.recordMint(value) {
+                cardSeen.unit = record.unit; cardSeen.mint = record.mint
+                if !CardPegs.keep(card: key, record: record, budget: nil, window: nil) {
+                    print("[foxy] card: the record it took could not be kept on the phone")
+                }
+            }
+        // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16), by a proved card (R3)
+        case 0x34:
+            let signedLimit = cardSeen.limitSigned
+            cardSeen.limitSigned = nil
+            if let key = cardSeen.key, cardSeen.proved, let value = signedLimit {
+                let budget = CardOwner.budgetOf(value), window = CardOwner.windowOf(value)
+                if budget != nil || window != nil, !CardPegs.keep(card: key, record: nil, budget: budget, window: window) {
+                    print("[foxy] card: the budget it took could not be kept on the phone")
+                }
+            }
         default: break
         }
     }
@@ -923,6 +964,12 @@ extension FoxyBridge {
      * at this first owner's read, whichever of its key and its rate the tap read first, so that every rate signed after it is held within
      * 10% of it (CardOwner.rateAgreed). Not once a rate was signed in the tap, and never once the pegs kept are full, when a card missing
      * from them may have been pushed out (CardOwner.seedsAgreed). */
+    /// A card that proved its key in this tap: its record (unit and mint), budget and switch kept where none are (CardOwner.recordAdopted).
+    func adoptRecord(_ key: [UInt8]) {
+        guard let pegs = CardPegs.stored(), let peg = CardOwner.recordAdopted(card: key, seen: cardSeen, pegs: pegs) else { return }
+        if !CardPegs.keep(peg) { print("[foxy] card: its record could not be kept on the phone as the keeper's") }
+    }
+
     func adoptRate(_ key: [UInt8]) {
         guard let pegs = CardPegs.stored() else { return }
         guard let said = cardSeen.said, CardOwner.seedsAgreed(card: key, seen: cardSeen, pegs: pegs) else { return }
@@ -1294,6 +1341,19 @@ enum CardPegs {
         guard rate > 0 else { return false }
         guard let list = stored() else { return false }
         let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).with(rate: rate)
+        return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
+    }
+
+    /// Whether the card's peg now holds the record and the settings given (where given): written, and read back (FOXY-HIGH-16).
+    static func keep(card: [UInt8], record: (unit: UInt8, mint: [UInt8])?, budget: UInt8?, window: UInt8?) -> Bool {
+        guard let list = stored() else { return false }
+        let peg = (list.first(where: { $0.card == card }) ?? CardOwner.Peg(card: card)).settled(record: record, budget: budget, window: window)
+        return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
+    }
+
+    /// Whether `peg` is now the card's peg: written, and read back.
+    static func keep(_ peg: CardOwner.Peg) -> Bool {
+        guard let list = stored() else { return false }
         return save(CardOwner.keepPeg(list, peg)) && kept().contains(peg)
     }
 

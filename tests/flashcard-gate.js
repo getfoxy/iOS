@@ -13,7 +13,7 @@
 const fs = require('fs');
 const path = require('path');
 const { funded, newCard, MINT, MINT2 } = require('./flashcard-kit');
-const { cardGate } = require('./harness');
+const { cardGate, cardAuthFor } = require('./harness');
 const { appOn, until, pad, settle, keyIn } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -248,7 +248,9 @@ const flows = [];
       if (n >= 51) b.writeUInt32BE(o && o.rate !== undefined ? o.rate : R, 44);
       g.saw('b001' + (n === 30 ? '00' : '04') + '0000', b.toString('hex') + '9000');
     };
-    const sawKey = () => g.saw('b010000000', key + '9000');
+    /* its key, and its proof (AUTH, the generator's secret 1) over this tap's nonce from the phone, as the page's full read asks it: only a
+     * card that proved its key has its rate, figures and record kept as the keeper's (CardOwner.trusted, FOXY-HIGH-16) */
+    const sawKey = () => { g.saw('b010000000', key + '9000'); const a = cardAuthFor(1n, undefined, g.nonce()); g.saw(a.apdu, a.answer); };
     const grant = () => g.saw('b0450000033001009000'.slice(0, 16), '9000');
     // SET_LIMIT's value: the figures given, and with all four the card's budget (7) before the rate, as 2.3 takes them (17 bytes)
     const sign = (want, why, ...fig) => {
@@ -346,6 +348,20 @@ const flows = [];
     sign(false, 'J: 5,000 sats said yes to, $50 written to a dollar card', 0, 5000, 500);
     sign(false, 'J: the same number with the rate, which the card counts in cents', 0, 5000, 500, R);
     g.end();
+    /* the same key read as a bitcoin card: its record is kept as the dollar card's it proved itself in above, so its unit is that one,
+     * whatever a later read says (Peg.unit, FOXY-HIGH-16); the record changes only by a SET_CARD this phone signed and the card took */
+    g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'sat' });
+    g.begin(); sawKey(); info(59, 0, 1000, 500, { unit: 0 });
+    sign(false, 'K: 5,000 sats on a card kept as a dollar card, which now says bitcoin', 0, 5000, 500);
+    g.end();
+    /* a bitcoin card with nothing kept of its record yet: its own, as it proved itself in this tap (the card reset under this phone's
+     * signature first, which lets go of all the phone kept for its key) */
+    g.approve({ label: 'reset', value: '' });
+    g.begin(); sawKey();
+    ok(g.allows({ key, label: 'reset', nonce: '07'.repeat(16), value: '' }), 'the reset the yes was for');
+    g.saw('b0510000', '9000');
+    g.end();
+    ok(!g.pegs.some((x) => x.card === key), 'and nothing is kept for its key after it', JSON.stringify(g.pegs));
     g.approve({ label: 'set-limit', figures: ['tap'], numbers: { tap: 5000 }, unit: 'sat' });
     g.begin(); sawKey(); info(59, 0, 1000, 500, { unit: 0 });
     sign(true, 'the 5,000 sats the yes was for, on a bitcoin card', 0, 5000, 500);

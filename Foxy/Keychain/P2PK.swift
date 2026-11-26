@@ -87,6 +87,54 @@ enum P2PK {
     /// reason.
     static let lastScanned: UInt64 = 20_000
 
+    /// The pace lock keys are reserved at (`CounterStore.p2pkReserve`, review of the neon fixes R4, as Android's CounterStore): at most
+    /// `reserveBurst` at once, one more every `reserveRefill` seconds after that, and at most `mostReservedPerDay` in one UTC day, that
+    /// count kept on disk so that opening Foxy again does not reset it. A
+    /// request takes one key from a pool of eight (07-request-delivery.js, LOCK_POOL_WANT), so a person never meets it; a script in the
+    /// page reserving 64 at a time walked the index to `lastScanned` in 313 calls and blocked every later reservation for good. A
+    /// restore (p2pkPubkeys, p2pkConfirm) is never held to it.
+    static let reserveBurst = 256
+    static let reserveRefill: Int64 = 10
+    static let mostReservedPerDay = 2_000
+
+    /// What the pace still gives: keys in the bucket and when it was last filled (seconds since 1970), in memory; and the UTC day
+    /// (days since 1970) with how many that day reserved, kept on disk (`CounterStore`, foxy-lock-key-day.json).
+    struct ReservePace: Equatable {
+        var bucket: Int64 = 0
+        var at: Int64?
+        var day: Int64 = 0
+        var used = 0
+    }
+
+    /// A day after today's (a clock that was set forward once) carried into today: its count stands for today, and the next real day
+    /// starts again. Never kept as the later day, which made every real day until it add to one count (review of b32/ios-native R4).
+    static func carriedDay(_ was: ReservePace, at now: Int64) -> ReservePace {
+        let today = now >= 0 ? now / 86_400 : -1
+        var p = was
+        if p.day > today { p.day = today }
+        return p
+    }
+
+    /// The pace refilled to `now`, and whether `count` more may be reserved then (taken from it where they may). A clock that went
+    /// back refills nothing; one that moved on keeps the part of `reserveRefill` not yet earned.
+    static func pace(_ was: ReservePace, taking count: Int, at now: Int64) -> (ReservePace, Bool) {
+        var p = was
+        if let at = p.at {
+            if now > at { p.bucket = min(Int64(reserveBurst), p.bucket + (now - at) / reserveRefill) }
+            p.at = now < at ? now : at + ((now - at) / reserveRefill) * reserveRefill
+        } else {
+            p.bucket = Int64(reserveBurst)
+            p.at = now
+        }
+        // a new UTC day starts the day's count again; a clock set back to an earlier day keeps the later day's
+        let today = now >= 0 ? now / 86_400 : -1
+        if today > p.day { p.day = today; p.used = 0 }
+        guard p.used + count <= mostReservedPerDay, p.bucket >= Int64(count) else { return (p, false) }
+        p.bucket -= Int64(count)
+        p.used += count
+        return (p, true)
+    }
+
     /// How far past the last reserved index a private key may still be asked
     /// for: `RestoreWindow.beyond`, the same 1000 the restore window uses, so
     /// the two cannot drift apart.

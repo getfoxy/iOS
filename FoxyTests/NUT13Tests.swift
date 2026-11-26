@@ -855,7 +855,7 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         var dollars = CardOwner.Seen()
         dollars.unit = 0x01
@@ -878,7 +878,7 @@ final class NUT13Tests: XCTestCase {
         func request(_ label: CardOwner.Label, _ value: [UInt8]) -> CardOwner.SignRequest {
             CardOwner.SignRequest(key: key, label: label, nonce: nonce, value: value)
         }
-        var seen = CardOwner.Seen()
+        var seen = CardOwner.Seen(); seen.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
         XCTAssertFalse(CardOwner.signsUnasked(request(.setLimit, u32(1) + u32(2) + u32(3) + [7] + u32(4)), seen: seen), "the card said nothing")
         seen.limits = [.day: 1, .tap: 2, .noPin: 3]
         seen.rate = 95_000
@@ -902,7 +902,7 @@ final class NUT13Tests: XCTestCase {
         record += [UInt8](repeating: 0, count: 65)
         record.append(UInt8(mint.count))
         record += mint
-        var at = CardOwner.Seen()
+        var at = CardOwner.Seen(); at.proved = true; at.key = key  // a card that proved its key in this tap (FOXY-HIGH-16)
         XCTAssertFalse(CardOwner.signsUnasked(request(.setCard, record), seen: at))
         at.unit = 0x00
         at.mint = mint
@@ -1078,7 +1078,7 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 1000, .tap: 200, .noPin: 50]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         let lift = kept[1]
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(0)), lift, seen: seen), "a card before 1.23: the day's and the one payment's")
@@ -1123,7 +1123,7 @@ final class NUT13Tests: XCTestCase {
         var lifted = CardOwner.Seen()
         lifted.limits = [.day: 0, .tap: 0, .noPin: 50]
         lifted.rate = 95_000
-        lifted.budget = 7
+        lifted.budget = 7; lifted.proved = true  // its settings as a card that proved its key said them (R3)
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200)), kept, seen: lifted), 1)
         XCTAssertEqual(CardOwner.putsBack(request(u32(1000) + u32(200) + u32(50) + [7] + u32(96_000)), kept, seen: lifted,
                                           pegs: [CardOwner.Peg(card: key).with(rate: 95_000)]), 1, "with a rate within 10% of the one agreed")
@@ -1174,7 +1174,7 @@ final class NUT13Tests: XCTestCase {
         var seen = CardOwner.Seen()
         seen.limits = [.day: 0, .tap: 200, .noPin: 50]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         let some = try approval(["label": "set-limit", "figures": ["tap"], "numbers": ["tap": 500], "unit": "usd"])
         XCTAssertTrue(CardOwner.matches(request(u32(0) + u32(500) + u32(50) + [7] + u32(97_000)), some, seen: seen, pegs: [CardOwner.Peg(card: key).with(rate: 97_000)]), "the limit chosen")
@@ -1215,7 +1215,7 @@ final class NUT13Tests: XCTestCase {
         seen.unit = 0x01
         seen.limits = [.day: 2_000, .tap: 1_000, .noPin: 500]
         seen.rate = 97_000
-        seen.budget = 7
+        seen.budget = 7; seen.proved = true  // its settings as a card that proved its key said them (R3)
         if seen.unit == nil { seen.unit = 0x01 }
         let yes = try XCTUnwrap(CardOwner.approval(["label": "set-limit", "figures": ["noPin"], "numbers": ["noPin": 1_000], "unit": "usd",
                                                     "card": NUT13.hex(key)], at: 0))
@@ -1278,7 +1278,7 @@ final class NUT13Tests: XCTestCase {
         // the agreed rate, with the card's figures kept as the keeper's (AND-H10)
         let agreed = [CardOwner.Peg(card: key, day: 1, tap: 2, noPin: 3, rate: 1000)]
         let own = u32(1) + u32(2) + u32(3)
-        var seen = CardOwner.Seen()
+        var seen = CardOwner.Seen(); seen.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
         seen.limits = [.day: 1, .tap: 2, .noPin: 3]
         XCTAssertFalse(CardOwner.signsUnasked(request(own + [7] + u32(1000)), seen: seen, pegs: agreed), "the card said no rate in this tap")
         seen.rate = 0
@@ -1456,7 +1456,7 @@ final class NUT13Tests: XCTestCase {
             CardOwner.SignRequest(key: key, label: .setLimit, nonce: [UInt8](repeating: 7, count: 16), value: value)
         }
         let own = u32(0) + u32(500) + u32(200)
-        var seen = CardOwner.Seen()
+        var seen = CardOwner.Seen(); seen.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
         seen.key = key
         seen.unit = 0x01
         seen.limits = [.day: 0, .tap: 500, .noPin: 200]
@@ -1509,7 +1509,7 @@ final class NUT13Tests: XCTestCase {
     func testAnAgreedRatePushedOutIsNotTakenBackFromTheCard() {
         let key = bytes("0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798")
         func card(_ n: Int) -> [UInt8] { [0x02, UInt8(n >> 8), UInt8(n & 0xff)] + [UInt8](repeating: 0x33, count: 30) }
-        func saying(_ r: UInt32?, signed: Bool = false) -> CardOwner.Seen { var s = CardOwner.Seen(); s.said = r; s.rate = r; s.rateSigned = signed; return s }
+        func saying(_ r: UInt32?, signed: Bool = false) -> CardOwner.Seen { var s = CardOwner.Seen(); s.proved = true; s.said = r; s.rate = r; s.rateSigned = signed; return s }
         XCTAssertEqual(CardOwner.mostPegs, 512)
         XCTAssertTrue(CardOwner.seedsAgreed(card: key, seen: saying(1100), pegs: []), "a card kept before agreed rates were: its own, at its first owner's read")
         XCTAssertFalse(CardOwner.seedsAgreed(card: key, seen: saying(0), pegs: []), "a card with none: nothing")
@@ -1576,7 +1576,7 @@ final class NUT13Tests: XCTestCase {
     }
 
     private func ownedCard(_ key: [UInt8], rate: UInt32) -> CardOwner.Seen {
-        var s = CardOwner.Seen()
+        var s = CardOwner.Seen(); s.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
         s.key = key
         s.limits = [.day: 100_000, .tap: 20_000, .noPin: 5_000]
         s.unit = 0x00
@@ -1694,7 +1694,7 @@ final class NUT13Tests: XCTestCase {
         let key = try XCTUnwrap((all["key"] as? String).flatMap { CardOwner.key(from: $0) })
         let shapes = try XCTUnwrap(all["shapes"] as? [String])
         let seens: [CardOwner.Seen] = try XCTUnwrap(all["seens"] as? [[String: Any]]).map { s in
-            var seen = CardOwner.Seen()
+            var seen = CardOwner.Seen(); seen.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
             seen.key = (s["key"] as? String).flatMap { CardOwner.key(from: $0) }
             seen.limits = figures(s["limits"])
             seen.rate = u(s["rate"])
@@ -1760,14 +1760,14 @@ final class NUT13Tests: XCTestCase {
             let filler = (s[0] as? NSNumber)?.intValue ?? 0, agreed = u(s[1]) ?? 0, rate = u(s[2]) ?? 0, want = s[3] as? Bool
             var list = (0..<filler).map { n in CardOwner.Peg(card: [0x02, UInt8(n >> 8), UInt8(n & 0xff)] + [UInt8](repeating: 0x33, count: 30)).with(rate: 1) }
             if agreed > 0 { list.append(CardOwner.Peg(card: key).with(rate: agreed)) }
-            var seen = CardOwner.Seen()
+            var seen = CardOwner.Seen(); seen.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
             seen.said = rate
             XCTAssertEqual(CardOwner.seedsAgreed(card: key, seen: seen, pegs: list), want, "\(s)")
         }
         // what a SET_LIMIT_PIN and a RESET_CARD answered 9000 do, as the model's own `saw` does them
         let other = [UInt8]([0x03] + [UInt8](repeating: 0x22, count: 32))
         for s in try XCTUnwrap(all["saws"] as? [[Any]]) {
-            var seen = CardOwner.Seen()
+            var seen = CardOwner.Seen(); seen.proved = true  // a card that proved its key in this tap (FOXY-HIGH-16)
             seen.key = key
             seen.unowned = s[0] as? Bool ?? false
             seen.setUpBefore = s[1] as? Bool ?? false

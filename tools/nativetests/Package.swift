@@ -237,6 +237,11 @@ let package = Package(
                 "LowsaOnionTests.swift",
                 "LowsaTapTests.swift",
                 "LowsaSourceTests.swift",
+                "NeonCardOwnerTests.swift",
+                "NeonCardTapTests.swift",
+                "NeonNostrTests.swift",
+                "NeonDeliveryTests.swift",
+                "NeonSourceTests.swift",
             ]
         ),
     ]

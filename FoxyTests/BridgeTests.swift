@@ -1,5 +1,6 @@
 import XCTest
 import WebKit
+import CryptoKit
 @testable import Foxy
 
 /// The page-to-native boundary: which messages run what, and the checks on what
@@ -19,7 +20,7 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 100, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 101, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
         // the near-invisible paste control is gone (the keeper, 2026-11-24): every PASTE is `clipboard`, behind iOS's Allow Paste
         XCTAssertNil(FoxyBridge.handlers["pasteStart"])
@@ -318,8 +319,24 @@ final class CardApprovalTests: XCTestCase {
         // window's switch, which a limit written with nobody asked carries as they are; the unit is left to the test's own record
         if bridge.cardSeen.budget == nil { bridge.cardSeen.budget = 7; bridge.cardSeen.window = 0 }
     }
-    private func sawKey(_ bridge: FoxyBridge, _ k: [UInt8]? = nil) {
+    /// The card's key (GET_KEY), and for `key` (the generator, secret 1) its proof (AUTH) over this tap's nonce from the phone, as the
+    /// page's full read asks it: only a card that proved its key has its rate, figures and record kept as the keeper's (FOXY-HIGH-16).
+    /// `proving: false` is a read that asks no proof (a till's, a change tap's).
+    private func sawKey(_ bridge: FoxyBridge, _ k: [UInt8]? = nil, proving: Bool = true) {
         bridge.cardSaw(Data([0xB0, 0x10, 0x00, 0x00, 0x00]), Data((k ?? key) + [0x90, 0x00]))
+        if proving, (k ?? key) == key { sawProof(bridge) }
+    }
+    /// An AUTH by the card of secret 1 (`key`) over a nonce handed out for this tap, as cardAuthNonce does.
+    private func sawProof(_ bridge: FoxyBridge) {
+        let mine = [UInt8](repeating: 0xA5, count: 16), theirs = [UInt8](repeating: 0x5A, count: 16)
+        let tag = [UInt8](SHA256.hash(data: CardOwner.authLabel))
+        let digest = [UInt8](SHA256.hash(data: tag + tag + mine + theirs + key))
+        guard let sig = try? NUT13.withContext({ try NUT13.schnorr(digest: digest, key: [UInt8](repeating: 0, count: 31) + [1], $0) }) else {
+            return XCTFail("no AUTH signature")
+        }
+        bridge.cardSeen.authNonce = mine
+        bridge.cardSaw(Data([0xB0, 0x15, 0, 0, 16] + mine + [0x50]), Data(theirs + sig + [0x90, 0x00]))
+        XCTAssertTrue(bridge.cardSeen.proved, "the card proved its key")
     }
     /// The card's record (GET_CARD) as the phone carries it: `unit` 0 bitcoin, 1 dollars, which says what a limit's numbers are in.
     private func sawRecord(_ bridge: FoxyBridge, unit: UInt8) {
@@ -610,8 +627,16 @@ final class CardApprovalTests: XCTestCase {
         XCTAssertEqual(CardMoves.kept().count, 1)
         bridge.cardSaw(Data([0xB0, 0x32, 0x00, 0x00, 0x01, 0x00]), Data([0x90, 0x00]))
         XCTAssertTrue(CardMoves.kept().isEmpty, "the card took it: done with")
-        XCTAssertFalse(bridge.cardOwnerAllows(write), "and nothing after that")
+        /* the record it took is its own now (kept in its peg, FOXY-HIGH-16): the same mint and unit sign with nobody asked, as at
+         * the next tap's read; another mint asks again (the move is used up) */
+        XCTAssertTrue(bridge.cardOwnerAllows(write), "its own record, written again")
+        let other = Array("https://other.example.com".utf8)
+        var elsewhere = Array(record.prefix(99))
+        elsewhere.append(UInt8(other.count)); elsewhere += other
+        XCTAssertFalse(bridge.cardOwnerAllows(CardOwner.SignRequest(key: key, label: .setCard, nonce: [UInt8](repeating: 7, count: 16), value: elsewhere)),
+                       "and no other mint after that")
         bridge.cardSessionEnded()
+        SeedStore.deleteIfPresent(key: CardPegs.key)
     }
 
     /// A withdraw from a card with a per-second limit alone: a card of 1.25 with no daily limit (a quick card: the limit on one

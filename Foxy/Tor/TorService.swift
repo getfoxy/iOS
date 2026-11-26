@@ -2043,6 +2043,11 @@ enum TorService {
         step("Tor's connections started again (network off and on)")
         forgetSocksPort()                         // switching the network closes the listener
         stallReset()
+        /* Switching the network closes every circuit: the one noted as up is not any more, and the directory info is asked again
+         * once the network is back. Left as they were, a circuit noted up stopped the asking for one (askForCircuit) and nothing
+         * re-armed the deadline, so a nudge that reached nothing waited on nothing (REL-CONN-18). */
+        circuitUp = false
+        dirInfo = true
         setConf(ctrl, ["DisableNetwork=1"]) { _, _ in
             // Foxy went to the background, or a set-up began, while this was on
             // its way: the network stays as that left it. Switching it back on here
@@ -2052,7 +2057,13 @@ enum TorService {
                 guard gen == setUpGen, !parked else { return }
                 if !ok { print("[foxy] tor: could not switch the network back on") }
                 stallReset()                      // the stall clock from here, once data arrives again
+                getInfo(ctrl, ["status/enough-dir-info"]) { values in dirInfoChanged(values.first != "0") }
                 readSocksPort()
+                // not connected yet: the deadline again from here (its extensions kept), and a circuit asked for
+                if !ready {
+                    armDeadline(extending: true)
+                    askForCircuit(gen)
+                }
             }
         }
     }

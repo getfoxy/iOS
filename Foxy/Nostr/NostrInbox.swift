@@ -567,7 +567,13 @@ final class NostrInbox {
         closed ? nil : Bech32.nprofile(pubkey: pubkey, relays: Array(Self.relays.prefix(Self.mostRelays)))
     }
 
-    var isOpen: Bool { !closed && !sockets.isEmpty }
+    /// Whether a relay is listening: one whose first REQ went (`live`). A socket still in its circuit and handshake is not: an
+    /// inbox open "once a socket was made" had its nprofile handed out before any relay listened, and if every relay then failed,
+    /// a payer's gift wrap went to a key nobody held any more (neon audit 2026-11-25, FOXY-HIGH-21, REL-CONN-26).
+    var isOpen: Bool { !closed && !live.isEmpty }
+
+    /// The relays, by place, whose first REQ went and that are not let go since.
+    private var live: Set<Int> = []
 
     /// Open a socket to each relay and ask it for gift wraps addressed to this
     /// key; or, for the Ecash ID's (`oneRelay`), to one relay picked at random,
@@ -724,6 +730,7 @@ final class NostrInbox {
         }
         sockets.append(socket)
         relaySockets[place] = socket
+        live.remove(place)
         relayAddresses[place] = relay.absoluteString
         for index in asks.indices { paging[PageKey(relay: place, ask: index)] = Paging() }
         let first = min(asks.count, mostOpen)
@@ -750,6 +757,7 @@ final class NostrInbox {
                     return
                 }
                 for text in texts.dropFirst() { socket.sendText(text) { _ in } }
+                if self.relaySockets[place] === socket { self.live.insert(place) }
                 if self.oneRelay, self.answer != nil, self.relaySockets[place] === socket {
                     self.armDeadline(place)
                     self.armOverall(place)
@@ -784,7 +792,7 @@ final class NostrInbox {
     private func drop(_ socket: NostrRelaySocket, relay: Int) {
         socket.end()
         sockets.removeAll { $0 === socket }
-        if relaySockets[relay] === socket { relaySockets[relay] = nil }
+        if relaySockets[relay] === socket { relaySockets[relay] = nil; live.remove(relay) }
         for key in paging.keys where key.relay == relay { paging[key] = nil }
         idsBy[relay] = nil
         if !oneRelay { settled.insert(relay); endedCheck() }
@@ -1218,6 +1226,7 @@ final class NostrInbox {
         for socket in sockets { socket.end() }
         sockets.removeAll()
         relaySockets.removeAll()
+        live.removeAll()
         sendAsk = nil
         /* an open still waiting is answered no, once, and on the next turn, when its caller has let go of this inbox: a
          * second open while the first one's relays were still being asked left the first call unanswered (red team
@@ -1281,5 +1290,29 @@ final class URLSessionRelaySocket: NostrRelaySocket {
     func end() {
         task.cancel(with: .goingAway, reason: nil)
         session.invalidateAndCancel()
+    }
+}
+
+/// The callers waiting on one inbox open (`openNostrInbox`): owned by that open, so a slot replaced by a later open never takes them
+/// with it, and answered once, when that open lands (review of b32/ios-native, R5). Main queue.
+final class NostrOpenWaiters {
+    private var list: [(String?) -> Void]
+    init(_ first: @escaping (String?) -> Void) { list = [first] }
+    func add(_ one: @escaping (String?) -> Void) { list.append(one) }
+    /// Every caller, once: a second take is empty.
+    func take() -> [(String?) -> Void] { defer { list = [] }; return list }
+}
+
+/// The Nostr inboxes a Receive screen has finished with that still listen for their hold (FoxyBridge+Delivery.swift,
+/// `handleInboxClose`, REL-CONN-27): at most `most`, the oldest closed first, so a page that opens and closes over and over holds
+/// no more than a few relays' sockets.
+enum NostrRetiring {
+    static let most = 3
+
+    /// `list` with `item` last, and the oldest beyond `most` handed to `closing` and left out.
+    static func adding<T: AnyObject>(_ item: T, to list: [T], closing: (T) -> Void) -> [T] {
+        var out = list.filter { $0 !== item } + [item]
+        while out.count > most { closing(out.removeFirst()) }
+        return out
     }
 }

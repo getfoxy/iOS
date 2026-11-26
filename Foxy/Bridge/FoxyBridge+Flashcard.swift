@@ -113,10 +113,30 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
                 return
             }
+            // a claim gives the card this phone's own owner key for it, checked before it is sent (FOXY-HIGH-18)
+            guard CardOwner.claimSendable([UInt8](apdu), key: self.cardSeen.key, ours: self.cardOwnerKeys) else {
+                print("[foxy] card: a claim for an owner key that is not this phone's for the card held: not sent")
+                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
+                return
+            }
+            // and no more wrong PINs in one session than a person types (CardGate.mostWrongPins, FOXY-HIGH-18)
+            guard CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins, pending: self.cardPinsPending) else {
+                print("[foxy] card: \(self.cardWrongPins) wrong PINs and \(self.cardPinsPending) waiting in this session: no more PIN checks sent")
+                self.resolve(id: id, text: nil, error: "Too many wrong PINs. Try again later.")
+                return
+            }
+            let pinCheck = CardGate.checksPin(apdu)
+            let session = self.cardSession
+            // out until its answer comes: counted against the cap meanwhile (R2)
+            if pinCheck { self.cardPinsPending += 1 }
             let choosing = CardGate.read(apdu) == .select
             let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
                 guard let self else { return }
+                /* answered: no longer out. A check with no answer (the card looked for again, the field lost) stays counted for the
+                 * session, as on Android: the card may have taken and counted that try, and `cardAgain` would otherwise let a page
+                 * burn tries past the cap (review of b32/ios-native, R3); the next session starts at none */
+                if pinCheck, answer != nil, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }
                 // an answer from before the card was looked for again is not this card's
                 let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 guard let answer else {
@@ -135,6 +155,8 @@ extension FoxyBridge {
                     // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
                     self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
                 }
+                // a wrong PIN counted for the session it was sent in, card looked for again or not
+                if pinCheck, self.cardSession == session, CardGate.wrongPin(answer) { self.cardWrongPins += 1 }
                 // what the card said of its limits and its record, for what the owner key will sign unasked
                 if current { self.cardSaw(apdu, answer) }
                 self.resolve(id: id, text: CardGate.hex(answer), error: nil)
@@ -159,6 +181,21 @@ extension FoxyBridge {
             }
             self.cardSeen.authNonce = nonce
             self.resolve(id: id, text: CardGate.hex(Data(nonce)), error: nil)
+        }
+    }
+
+    /// {key} → {"needs": true|false}: whether a read of this card that asks no proof of its key should ask it after all
+    /// (CardOwner.needsProof): read only, from what the phone keeps for the card and what this tap proved; nothing is changed. The page
+    /// asks it in a withdrawal's read, which leaves AUTH out to save its second, so that a card set up before its record was kept proves
+    /// its key once rather than having its lift refused (review of b32/ios-native, R2).
+    func handleCardOwnerNeedsProof(id: String, body: [String: Any]) {
+        guard let hex = body["key"] as? String, hex.count == 66, let key = CardOwner.key(from: hex) else {
+            resolve(id: id, text: nil, error: "bad request")
+            return
+        }
+        DispatchQueue.main.async {
+            let needs = CardOwner.needsProof(card: key, seen: self.cardSeen, pegs: CardPegs.stored())
+            self.resolve(id: id, text: needs ? #"{"needs":true}"# : #"{"needs":false}"#, error: nil)
         }
     }
 

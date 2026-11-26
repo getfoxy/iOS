@@ -726,6 +726,10 @@ enum CardOwner {
         /// The sixteen random bytes this phone handed the page for this tap's AUTH (cardAuthNonce), used once: an AUTH proves the
         /// card's key only over these, never over bytes the page chose (external audit 2026-11-23, B3-H7).
         var authNonce: [UInt8]?
+        /// A record (SET_CARD) and a limit (SET_LIMIT) this phone signed in this tap, held until the card answers 9000 to it: then the
+        /// unit and mint, or the budget and switch, it carries are what the peg keeps for the card (FOXY-HIGH-16).
+        var recordSigned: [UInt8]?
+        var limitSigned: [UInt8]?
     }
 
     /// What this phone keeps of a card after a SELECT of its applet (NFC-H1). A card chosen again drops its owner's grant
@@ -827,12 +831,50 @@ enum CardOwner {
     /// The no-PIN window's switch a limit of 18 bytes carries (byte 17); nil for a shorter one.
     static func windowOf(_ value: [UInt8]) -> UInt8? { value.count == 18 ? value[17] : nil }
 
-    /// Whether the budget and the switch a limit carries are the card's own, as it said them in this tap: a limit that carries none
-    /// leaves them as they are. One the card did not say holds nothing.
-    static func settingsKept(_ request: SignRequest, seen: Seen) -> Bool {
-        if let budget = budgetOf(request.value), budget != seen.budget { return false }
-        if let window = windowOf(request.value), window != seen.window { return false }
+    /// Whether the budget and the switch a limit carries are the card's own: as kept for it (`Peg.budget`, `Peg.window`), or, where
+    /// none is kept, as it said them in this tap. A limit that carries none leaves them as they are. One neither kept nor said holds
+    /// nothing.
+    /// The tap's own budget and switch count only from a card that proved its key in it (`trusted`), on every path, the keeper's yes
+    /// and a lift among them: an unproved device's answer never stands in for what is kept (review of FOXY-HIGH-16, R3).
+    static func settingsKept(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
+        let seen = trusted(seen)
+        let peg = pegs.first(where: { $0.card == request.key })
+        if let budget = budgetOf(request.value), budget != (peg?.budget ?? seen.budget) { return false }
+        if let window = windowOf(request.value), window != (peg?.window ?? seen.window) { return false }
         return true
+    }
+
+    /// What a tap's own answers stand for when nobody is asked: all of them where the card proved its key in this tap (AUTH over
+    /// this tap's native nonce), and where it did not, nothing of its record (GET_CARD's unit, mint, budget and switch). An unproved
+    /// device's record is never what a signature with nobody asked is held to; the peg kept for the card is (neon audit
+    /// 2026-11-25, FOXY-HIGH-16).
+    static func trusted(_ seen: Seen) -> Seen {
+        guard !seen.proved else { return seen }
+        var out = seen
+        out.unit = nil; out.mint = nil; out.budget = nil; out.window = nil
+        return out
+    }
+
+    /// The card's unit and mint as kept for it (`Peg.unit`, `Peg.mint`, pinned together), or, where none is kept, as it said them
+    /// in this tap (`seen`, which for a signature with nobody asked is `trusted`).
+    static func recordHeld(_ card: [UInt8], seen: Seen, pegs: [Peg]) -> (unit: UInt8, mint: [UInt8])? {
+        if let peg = pegs.first(where: { $0.card == card }), let unit = peg.unit, let mint = peg.mint { return (unit, mint) }
+        guard seen.key == card, let unit = seen.unit, let mint = seen.mint else { return nil }
+        return (unit, mint)
+    }
+
+    /// The peg for a card that proved its key in this tap, with its record (unit and mint together), its rollover budget and its
+    /// no-PIN switch kept where the peg had none of them yet: what a later signature with nobody asked is held to, whatever a later
+    /// tap's record says (FOXY-HIGH-16). Nil where nothing is added, the card did not prove its key, or the pegs kept are full.
+    static func recordAdopted(card: [UInt8], seen: Seen, pegs: [Peg]) -> Peg? {
+        guard seen.proved, seen.owned, seen.key == card else { return nil }
+        let was = pegs.first(where: { $0.card == card })
+        guard was != nil || pegs.count < mostPegs else { return nil }
+        var peg = was ?? Peg(card: card)
+        if peg.unit == nil || peg.mint == nil, let unit = seen.unit, let mint = seen.mint { peg.unit = unit; peg.mint = mint }
+        if peg.budget == nil, let budget = seen.budget { peg.budget = budget }
+        if peg.window == nil, let window = seen.window { peg.window = window }
+        return peg == (was ?? Peg(card: card)) ? nil : peg
     }
 
     /// The rate the keeper last agreed to for `card` (`Peg.rate`), 0 for none kept.
@@ -892,7 +934,7 @@ enum CardOwner {
     static func isLift(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
         guard request.label == .setLimit, let limits = seen.limits,
               (limits[.day] ?? 0) > 0 || (limits[.tap] ?? 0) > 0, rateHeld(request, seen: seen, pegs: pegs),
-              settingsKept(request, seen: seen) else { return false }
+              settingsKept(request, seen: seen, pegs: pegs) else { return false }
         let asked = figures(request.value)
         guard asked.keys.allSatisfy({ limits[$0] != nil }), asked[.day] == 0 else { return false }
         if limits[.tap] != nil, asked[.tap] != 0 { return false }
@@ -950,7 +992,7 @@ enum CardOwner {
     /// asked again at the next tap.
     static func putsBack(_ request: SignRequest, _ kept: [Lift], seen: Seen, pegs: [Peg] = []) -> Int? {
         guard request.label == .setLimit, let limits = seen.limits, rateHeld(request, seen: seen, pegs: pegs),
-              settingsKept(request, seen: seen) else { return nil }
+              settingsKept(request, seen: seen, pegs: pegs) else { return nil }
         let asked = figures(request.value)
         return kept.firstIndex { lift in
             lift.card == request.key
@@ -1027,13 +1069,14 @@ enum CardOwner {
             if let rate = rateOf(request.value), rate != approval.rate, !rateHeld(request, seen: seen, pegs: pegs) { return false }
             // the rate alone: that rate, every figure the card's own
             if approval.figures == nil {
-                guard let rate = approval.rate, rateOf(request.value) == rate, settingsKept(request, seen: seen),
+                guard let rate = approval.rate, rateOf(request.value) == rate, settingsKept(request, seen: seen, pegs: pegs),
                       let others = held(request.key, seen: seen, kept: kept) else { return false }
                 return figures(request.value).allSatisfy { others[$0.key] == $0.value }
             }
             guard let numbers = approval.numbers, let cents = approval.cents else { return false }
             // the numbers in what the card counts: its record's unit, as it said it in this tap (1, dollars: cents); its budget and switch its own
-            guard let unit = seen.unit, (unit == 0x01) == cents, settingsKept(request, seen: seen) else { return false }
+            guard let unit = recordHeld(request.key, seen: seen, pegs: pegs)?.unit ?? seen.unit, (unit == 0x01) == cents,
+                  settingsKept(request, seen: seen, pegs: pegs) else { return false }
             let set = Set(approval.figures ?? [])
             let asked = figures(request.value)
             // every figure named is in the value, at the number the keeper was shown
@@ -1150,6 +1193,16 @@ enum CardOwner {
         return given == ours
     }
 
+    /// Whether a command may go to the card at all, as far as its owner key goes: a claim (SET_OWNER P1 = 0) only where it gives the
+    /// card held (`key`, as it gave it in this tap) the owner key this phone derived for it (`ours`, cardOwnerKey's answers noted by
+    /// the bridge). Checked before it is sent: after the card answered, a blank card being set up was already some other key's
+    /// (neon audit 2026-11-25, FOXY-HIGH-18). Every other command passes here.
+    static func claimSendable(_ c: [UInt8], key: [UInt8]?, ours: [[UInt8]: [UInt8]]) -> Bool {
+        guard c.count >= 3, c[1] == 0x43, c[2] == 0x00 else { return true }
+        guard let key else { return false }
+        return claimIsOurs(c, ours: ours[key])
+    }
+
     /// The owner key in cardOwnerKey's answer ({"pub": 130 hex, from 04}), or nil.
     static func ownerKeyAnswered(_ text: String?) -> [UInt8]? {
         guard let data = text?.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -1204,6 +1257,24 @@ enum CardOwner {
         /// stand, which a limit with nobody asked writes exactly, never re-pegged (red team 2026-11-23 AND-H10). Nil in a peg kept
         /// before this was. A figure in `figures` is the keeper's set one, and wins.
         var held: [String: UInt32]?
+        /// The card's unit and mint, kept together (FOXY-HIGH-16): from a record this phone signed that the card took, or from the
+        /// first owner's read here in which the card proved its key (`recordAdopted`). A record written with nobody asked is held to
+        /// these, never to what a tap's record answer says. Nil in a peg kept before this was.
+        var unit: UInt8?
+        var mint: [UInt8]?
+        /// The card's rollover budget and its no-PIN window's switch, kept the same way: from a limit this phone signed that carried
+        /// them and the card took, from the holder's numbers at its set-up, or from a proved read (`recordAdopted`).
+        var budget: UInt8?
+        var window: UInt8?
+
+        /// This peg with the record (unit and mint) and the settings a value carries, where it carries them.
+        func settled(record: (unit: UInt8, mint: [UInt8])?, budget: UInt8?, window: UInt8?) -> Peg {
+            var out = self
+            if let record { out.unit = record.unit; out.mint = record.mint }
+            if let budget { out.budget = budget }
+            if let window { out.window = window }
+            return out
+        }
 
         var heldFigures: [Figure: UInt32] {
             var out: [Figure: UInt32] = [:]
@@ -1267,6 +1338,8 @@ enum CardOwner {
     static func seedsAgreed(card: [UInt8], seen: Seen, pegs: [Peg]) -> Bool {
         // a rate no keeper could agree to here (`rateLowest...rateHighest`) is not taken as agreed (external audit 2026-11-23, B3-H7)
         guard let said = seen.said, (rateLowest...rateHighest).contains(said), !seen.rateSigned else { return false }
+        // and only from a card that proved its key in this tap (FOXY-HIGH-16)
+        guard seen.proved else { return false }
         return agreedRate(card, pegs: pegs) == 0 && pegs.count < mostPegs
     }
 
@@ -1280,11 +1353,13 @@ enum CardOwner {
         guard let limits = seen.limits else { return false }
         let peg = pegs.first(where: { $0.card == request.key })
         let set = peg?.figures ?? [:], held = peg?.heldFigures ?? [:]
+        // a bitcoin card as kept for it, or as it said in this tap where none is kept (FOXY-HIGH-16)
+        let unit = peg?.unit ?? seen.unit
         return figures(request.value).allSatisfy { figure, n in
             // a figure kept at 0 is written 0 again only to a card that says it holds 0 (red team 2026-11-22 H3)
             if let was = set[figure] {
                 if n == was { return was != 0 || limits[figure] == 0 }
-                guard seen.unit == 0x00, was != 0 else { return false }
+                guard unit == 0x00, was != 0 else { return false }
                 return UInt64(n) * 2 >= UInt64(was) && UInt64(n) <= UInt64(was) * 2
             }
             guard let was = held[figure] else { return false }
@@ -1302,7 +1377,8 @@ enum CardOwner {
     /// read (`seedsAgreed`): only a card that said it has an owner, under the grant, with no lift kept for it (its figures are lifted
     /// then, not the keeper's), before anything was signed in the tap, and only while the pegs kept have room. Nil for none.
     static func figuresAdopted(card: [UInt8], seen: Seen, pegs: [Peg], lifted: Bool) -> [Figure: UInt32]? {
-        guard seen.owned, seen.granted, !lifted, !seen.rateSigned, seen.key == card, let limits = seen.limits else { return nil }
+        // only from a card that proved its key in this tap: an unproved device's figures are never kept as the keeper's (FOXY-HIGH-16)
+        guard seen.proved, seen.owned, seen.granted, !lifted, !seen.rateSigned, seen.key == card, let limits = seen.limits else { return nil }
         let peg = pegs.first(where: { $0.card == card })
         guard peg != nil || pegs.count < mostPegs else { return nil }
         let have = (peg?.figures ?? [:]).merging(peg?.heldFigures ?? [:]) { set, _ in set }
@@ -1311,6 +1387,31 @@ enum CardOwner {
          * as one with no figures, so a routine update to it asks (review of 2026-11-23, AND-H10, and its follow-up, 1). */
         let missing = limits.filter { have[$0.key] == nil && $0.value != 0 && $0.value <= mostFigure }
         return missing.isEmpty ? nil : missing
+    }
+
+    /// Whether a read of `card` that asks no proof of its key (a withdrawal's, `noAuth`) should ask it after all: true where nothing
+    /// the owner key signs with that card is held to yet (the peg kept for it has no unit, mint, budget or switch: a card set up before
+    /// they were kept) and the card has not proved its key in this tap. Without a proof the phone believes none of the tap's own (`trusted`),
+    /// so a lift or a put-back carrying them would be refused after the PIN; one AUTH keeps them for good (`recordAdopted`). A keychain
+    /// that would not answer (`pegs` nil) says yes: the proof costs a second, a refusal a dead end. Speed only: every rule still holds
+    /// (review of b32/ios-native, R2).
+    static func needsProof(card: [UInt8], seen: Seen, pegs: [Peg]?) -> Bool {
+        if seen.proved, seen.key == card { return false }
+        guard let pegs else { return true }
+        guard let peg = pegs.first(where: { $0.card == card }) else { return true }
+        return peg.unit == nil || peg.mint == nil || peg.budget == nil || peg.window == nil
+    }
+
+    /// How far a REFRESH header's time may be from this phone's clock for it to sign with nobody asked: the page's own window
+    /// (build/wallet/08a-flashcard.js, CARD_REFRESH_FRESH, 3 h).
+    static let refreshFresh: TimeInterval = 3 * 3600
+
+    /// Whether a REFRESH value (a block header, 80 bytes, or the header and 01) carries a time (bytes 68 to 71, little-endian) within
+    /// `refreshFresh` of `now`.
+    static func headerFresh(_ value: [UInt8], now: Date) -> Bool {
+        guard value.count == 80 || value.count == 81 else { return false }
+        let time = value[68..<72].reversed().reduce(UInt32(0)) { $0 << 8 | UInt32($1) }
+        return abs(now.timeIntervalSince1970 - TimeInterval(time)) <= refreshFresh
     }
 
     /// What signs with nobody asked, because it changes nothing the keeper chose:
@@ -1323,11 +1424,12 @@ enum CardOwner {
     ///    price, and cannot be walked away from that one); a card that said none (0) is
     ///    not given its first this way;
     ///  - REFRESH, for the card held, which said in this tap that it has an owner: a
-    ///    block header is the time and moves nothing the keeper chose;
+    ///    block header is the time and moves nothing the keeper chose, where its time
+    ///    is within `refreshFresh` of this phone's clock (`headerFresh`);
     ///  - a record at the card's own mint and unit, said in this tap: only the key
     ///    its money goes back to changes, and that is checked to be this phone's
     ///    (a card claimed, or its backup moved to this phone's key).
-    static func signsUnasked(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
+    static func signsUnasked(_ request: SignRequest, seen: Seen, pegs: [Peg] = [], now: Date = Date()) -> Bool {
         switch request.label {
         case .setLimit:
             /* Never because the card said in this tap that it has no owner: that is its own answer, which nothing proves, and a phone
@@ -1335,13 +1437,20 @@ enum CardOwner {
              * saying "no owner" was signed any limit at all. A card of 2.3 takes its first numbers under its PIN at its set-up
              * (SET_LIMIT_PIN, before the claim), and a limit the owner key signs is only ever for a card that has an owner: held to the
              * same rules as every other. */
-            guard rateOf(request.value) != nil, rateHeld(request, seen: seen, pegs: pegs), settingsKept(request, seen: seen) else { return false }
-            return repegged(request, seen: seen, pegs: pegs)
+            // the card's record as kept for it, or said in a tap it proved its key in; never an unproved device's (FOXY-HIGH-16)
+            let said = trusted(seen)
+            guard rateOf(request.value) != nil, rateHeld(request, seen: seen, pegs: pegs), settingsKept(request, seen: said, pegs: pegs) else { return false }
+            return repegged(request, seen: said, pegs: pegs)
         case .refresh:
-            return seen.owned && seen.key == request.key
+            /* Only a header whose time is within `refreshFresh` of this phone's clock, in either form: the page refreshes only with a
+             * header it fetched within that window (08a-flashcard.js, CARD_REFRESH_FRESH), and the card checks nothing but its proof of
+             * work, so a real header from days back, signed unasked, rewound the card's day and its rollover budget (neon audit
+             * 2026-11-25, FOXY-HIGH-17). The back form (81 bytes) is held to the same check. */
+            return seen.owned && seen.key == request.key && headerFresh(request.value, now: now)
         case .setCard:
-            guard let record = recordMint(request.value), let unit = seen.unit, let mint = seen.mint else { return false }
-            return record.unit == unit && record.mint == mint
+            // at the mint and unit kept for the card (Peg), or said in a tap it proved its key in (FOXY-HIGH-16)
+            guard let record = recordMint(request.value), let held = recordHeld(request.key, seen: trusted(seen), pegs: pegs) else { return false }
+            return record.unit == held.unit && record.mint == held.mint
         default:
             return false
         }
@@ -1357,14 +1466,14 @@ enum CardOwner {
         case yes(Int)
     }
 
-    static func way(_ request: SignRequest, seen: Seen, yeses: [Approval], lifts: [Lift], pegs: [Peg]) -> Way? {
+    static func way(_ request: SignRequest, seen: Seen, yeses: [Approval], lifts: [Lift], pegs: [Peg], now: Date = Date()) -> Way? {
         // the card held gave its key in this tap (GET_KEY), and what is signed is for it
         guard let key = seen.key, key == request.key else { return nil }
         if request.label == .setLimit, seen.limits != nil, yeses.contains(where: { $0.lift == true && matches(request, $0, seen: seen, pegs: pegs) }),
            mayLift(request.key, seen: seen, kept: lifts) {
             return .lift
         }
-        if signsUnasked(request, seen: seen, pegs: pegs) { return .unasked }
+        if signsUnasked(request, seen: seen, pegs: pegs, now: now) { return .unasked }
         if let i = putsBack(request, lifts, seen: seen, pegs: pegs) { return .putBack(i) }
         if let i = yeses.firstIndex(where: { $0.lift != true && matches(request, $0, seen: seen, kept: lifts, pegs: pegs) }) { return .yes(i) }
         return nil

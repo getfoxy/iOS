@@ -1855,9 +1855,11 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     /// The subscribe landed, so the receiver can hear us now — and the payer
     /// speaks first. This is where M1 goes out.
     func peripheral(_ p: CBPeripheral, didUpdateNotificationStateFor ch: CBCharacteristic, error: Error?) {
-        guard let s = service, ch.uuid == CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)),
-              ch.isNotifying, !spoke, let made = session else { return }
+        guard p === target, let s = service, ch.uuid == CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)), !spoke else { return }
+        /* the failure first: a subscribe that failed is not notifying, and the guard on it below dropped the failure, so the tap
+         * sat out its eight seconds instead of trying again at once (REL-CONN-38) */
         if let error { retry("subscribing failed: \(error.localizedDescription)"); return }
+        guard ch.isNotifying, let made = session else { return }
         spoke = true
         stamp("subscribed")
         if case .send(let first) = made.begin() { write(first, to: p) }
@@ -1894,7 +1896,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             }
             return
         }
-        guard let s = service, ch.uuid == CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)),
+        // only the phone this one is linked to: a piece from any other is not this payment's (REL-CONN-37)
+        guard p === target, let s = service, ch.uuid == CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)),
               let piece = ch.value, let made = session else { return }
         if !stamps.contains(where: { $0.hasPrefix("receiver spoke") }) {
             stamp("receiver spoke")

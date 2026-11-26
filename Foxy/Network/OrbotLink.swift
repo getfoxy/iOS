@@ -48,6 +48,8 @@ enum OrbotLink {
     private static var unconfirmedKey: String?
     /// Polls in a row that got no answer at all. See refresh().
     private static var silentPolls = 0
+    /// How soon a silent poll is asked again when no VPN is up (REL-CONN-20).
+    static let quickProbe: TimeInterval = 2
     /// Whether the "nothing answers" line has been printed this run.
     private static var saidSilent = false
     private static var awaitingSince: Date?
@@ -160,6 +162,11 @@ enum OrbotLink {
                 silentPolls += 1
                 if silentPolls < 3, state != .absent {
                     print("[foxy] orbot: no answer on its port (\(silentPolls) of 3), keeping", name)
+                    /* With no VPN up, Orbot is not running, and the bypass kept is a port nobody holds: Tor reached nothing for
+                     * the 30 to 45 seconds the next two polls took. Asked again in two seconds instead (REL-CONN-20). */
+                    if !vpnActive() {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + quickProbe) { refresh() }
+                    }
                     done?()
                     return
                 }
