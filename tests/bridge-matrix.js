@@ -40,6 +40,8 @@ const TILL = read('Foxy/Bridge/FoxyBridge+Till.swift');
 const CASHUID = read('Foxy/Bridge/FoxyBridge+CashuID.swift');
 const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
 const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
+// a mint quote's NUT-17 socket, off until REL-CONN-01/02 (FoxyBridge+MintPush.swift, PERF-APP-06)
+const MINTPUSH = read('Foxy/Bridge/FoxyBridge+MintPush.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
 /* The tokens the table may use, and the Swift each one means. A token with no
@@ -134,7 +136,7 @@ for (const m of BRIDGE.matchAll(/"([A-Za-z][A-Za-z0-9]*)": FoxyBridge\.([A-Za-z]
 
 /* A Swift function body, by brace matching from its declaration. */
 function body(name) {
-  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL]) {
+  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL, MINTPUSH]) {
     const at = source.search(new RegExp('\\n {4}(?:private )?(?:static )?func ' + name + '\\('));
     if (at < 0) continue;
     let depth = 0;

@@ -1808,6 +1808,40 @@
     return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
   }
 
+  /* Every request handed to the phone for a mint (`nativeRequest`), counted, so a sweep can tell whether it asked anything. */
+  var mintAsksLeft = 0;
+  /* An invoice's watch (`watch`, PERF-APP-06): asked every second for its first fifteen seconds, and a question that has
+   * said nothing asked again beside it on another circuit after 4.5 seconds at least. */
+  var POLL_EARLY_MS = 15000;
+  var POLL_HEDGE_LEAST_MS = 4500;
+
+  /* Whether a mint says it pushes a mint quote's state over NUT-17 (`watch`'s `pushStart`): bolt11 mint quotes, in its info. */
+  function mintPushes(w) {
+    try {
+      var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
+      var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
+      return list.some(function (e) {
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0;
+      });
+    } catch (e) { return false; }
+  }
+
+  /* `step`, then a pause only if a request to a mint left while it ran (PERF-APP-06).
+   *
+   * The pause is there so that requests to a mint from one wallet do not arrive in the same second (MINT-PRIVACY.md N4). A
+   * sweep that found nothing to ask sent nothing, and the 1.5 to 5 seconds after it hid nothing: on a wallet with nothing
+   * outstanding a connect waited up to fifteen seconds before what comes after the sweeps (`claimUnclaimed`, the till's and
+   * the Ecash ID's catch-up). A step that asked anything is still followed by the pause, as before; a request from
+   * anything else in the same moment counts as well, which keeps a pause rather than dropping one. */
+  function sweepStep(step) {
+    return function () {
+      var at = mintAsksLeft;
+      return Promise.resolve().then(step).then(function (v) {
+        return mintAsksLeft === at ? v : sweepPause().then(function () { return v; });
+      });
+    };
+  }
+
   /* `chain`, then a pause when there is one to take: no pause adds no step. */
   function afterPause(chain) {
     var range = FoxyWallet._sweepPause || (bridged() ? [1500, 5000] : [0, 0]);

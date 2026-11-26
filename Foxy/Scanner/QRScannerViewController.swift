@@ -24,8 +24,11 @@ final class QRScannerViewController: UIViewController {
     private let sessionQueue = DispatchQueue(label: "foxy.scanner.session", qos: .userInitiated)
     private var preview: AVCaptureVideoPreviewLayer?
     private var finished = false
-    /// A token shown as an animated QR code (cashu.me) arrives a frame at a time.
+    /// A token shown as an animated QR code (cashu.me) arrives a frame at a time. Read on `decodeQueue` alone.
     private let animated = AnimatedQRReader()
+    /// Where the camera's codes are handed in and an animated one put together (PERF-APP-09): its checks and its
+    /// fountain decoding ran on the main queue, beside the camera's preview. Only what the screen shows goes to main.
+    private let decodeQueue = DispatchQueue(label: "foxy.scanner.decode", qos: .userInitiated)
     private let label = UILabel()
 
     init(prompt: String, done: @escaping (Result<String, Error>) -> Void) {
@@ -59,44 +62,58 @@ final class QRScannerViewController: UIViewController {
     private func configure() {
         // cancelled, or gone to the background, while the camera's permission was asked: no session is set up for it
         guard !finished else { return }
-        guard let device = ScanCamera.pick(),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else {
-            finish(.failure(ScanError.noCamera))
-            return
-        }
-        session.addInput(input)
-        focusClose(device)
-
-        /* As many pixels as the phone will give, because a dense code is the
-         * hard case.
-         *
-         * Nothing set a preset, so the session ran at whatever it defaults to.
-         * A Cashu request is 61 modules across; at the default that is a few
-         * pixels per module once the code is anywhere but pressed against the
-         * lens, and below about three the decoder simply never locks on. */
-        for preset in [AVCaptureSession.Preset.hd4K3840x2160, .hd1920x1080] where session.canSetSessionPreset(preset) {
-            session.sessionPreset = preset
-            break
-        }
-
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else {
-            finish(.failure(ScanError.noCamera))
-            return
-        }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(self, queue: .main)
-        output.metadataObjectTypes = [.qr]
-
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
         view.layer.insertSublayer(layer, at: 0)
         preview = layer
 
-        // starting the session blocks, so keep it off the main thread
-        sessionQueue.async { self.session.startRunning() }
+        /* The session set up as one change and started, on its own queue (PERF-APP-09): each of these was a separate
+         * commit to the camera, made on the main queue, before the start went to `sessionQueue`. A stop (`finish`) asked
+         * meanwhile still runs after all of it, on the same queue. */
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            guard let device = ScanCamera.pick(),
+                  let input = try? AVCaptureDeviceInput(device: device) else {
+                DispatchQueue.main.async { self.finish(.failure(ScanError.noCamera)) }
+                return
+            }
+            self.session.beginConfiguration()
+            guard self.session.canAddInput(input) else {
+                self.session.commitConfiguration()
+                DispatchQueue.main.async { self.finish(.failure(ScanError.noCamera)) }
+                return
+            }
+            self.session.addInput(input)
+            self.focusClose(device)
+
+            /* As many pixels as the phone will give, because a dense code is the
+             * hard case.
+             *
+             * Nothing set a preset, so the session ran at whatever it defaults to.
+             * A Cashu request is 61 modules across; at the default that is a few
+             * pixels per module once the code is anywhere but pressed against the
+             * lens, and below about three the decoder simply never locks on.
+             * (4K stays until 1080p is measured at close range on a Pro's lens: PERF-APP-09, DEVICE-TESTS.) */
+            for preset in [AVCaptureSession.Preset.hd4K3840x2160, .hd1920x1080] where self.session.canSetSessionPreset(preset) {
+                self.session.sessionPreset = preset
+                break
+            }
+
+            let output = AVCaptureMetadataOutput()
+            guard self.session.canAddOutput(output) else {
+                self.session.commitConfiguration()
+                DispatchQueue.main.async { self.finish(.failure(ScanError.noCamera)) }
+                return
+            }
+            self.session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: self.decodeQueue)
+            output.metadataObjectTypes = [.qr]
+            self.session.commitConfiguration()
+
+            // starting the session blocks, so it is kept off the main thread
+            self.session.startRunning()
+        }
     }
 
     /* Focus on something close, which is where the codes are.
@@ -199,21 +216,26 @@ extension QRScannerViewController: AVCaptureMetadataOutputObjectsDelegate {
     func metadataOutput(_ output: AVCaptureMetadataOutput,
                         didOutput objects: [AVMetadataObject],
                         from connection: AVCaptureConnection) {
+        // on `decodeQueue`: the reading here, what the screen shows on main
         guard let object = objects.first as? AVMetadataMachineReadableCodeObject,
               let text = object.stringValue else { return }
-        switch animated.receive(text) {
-        case .notAnimated:
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            finish(.success(text))
-        case .done(let whole):
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            finish(.success(whole))
-        case .progress(let share):
-            // the camera stays open until every frame needed is in
-            label.font = .systemFont(ofSize: 34, weight: .heavy)
-            label.text = FoxyLang.t("SCANNING \(Int((share * 100).rounded(.down)))%\nKeep the camera on the code")
-        case .rejected:
-            label.text = FoxyLang.t("That animated code could not be read. Hold the camera on it to try again.")
+        let outcome = animated.receive(text)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, !self.finished else { return }
+            switch outcome {
+            case .notAnimated:
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                self.finish(.success(text))
+            case .done(let whole):
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                self.finish(.success(whole))
+            case .progress(let share):
+                // the camera stays open until every frame needed is in
+                self.label.font = .systemFont(ofSize: 34, weight: .heavy)
+                self.label.text = FoxyLang.t("SCANNING \(Int((share * 100).rounded(.down)))%\nKeep the camera on the code")
+            case .rejected:
+                self.label.text = FoxyLang.t("That animated code could not be read. Hold the camera on it to try again.")
+            }
         }
     }
 }

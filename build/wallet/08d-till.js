@@ -1096,7 +1096,8 @@
       }
       return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
     }
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return refuse('the mint’s signature on it does not check out');
+    var kAudit = dleqAudit(kw, proofs);
+    if (kAudit.invalid || !mintSigned(kw, proofs, kAudit)) return refuse('the mint’s signature on it does not check out');
     key = '';
     var seen = tillSeenList();
     if (proofs.some(function (pr) { return seen.indexOf(pr.secret) >= 0; })) {
@@ -1868,10 +1869,11 @@
     if (repeatedProof(list)) return Promise.resolve('That payment names the same ecash more than once.');
     var notOurs = tillLockWhy(list, lock);
     if (notOurs) return Promise.resolve(notOurs);
-    if (dleqAudit(dw, list).invalid) {
+    var audit = dleqAudit(dw, list);
+    if (audit.invalid) {
       return Promise.resolve('That ecash’s signatures do not match the keys this mint publishes, so it was not taken.');
     }
-    if (!mintSigned(dw, list)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
+    if (!mintSigned(dw, list, audit)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;

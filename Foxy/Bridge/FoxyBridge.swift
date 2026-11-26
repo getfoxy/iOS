@@ -525,6 +525,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "torRebuild": FoxyBridge.handleTorRebuild,
         "unprotected": FoxyBridge.handleUnprotected,
         "mintRequest": FoxyBridge.handleMintRequest,
+        // a mint quote's state pushed over NUT-17 on the quote's own circuit, off until REL-CONN-01/02 (FoxyBridge+MintPush.swift)
+        "mintQuoteSubscribe": FoxyBridge.handleMintQuoteSubscribe,
+        "mintQuoteUnsubscribe": FoxyBridge.handleMintQuoteUnsubscribe,
         "hostsKnown": FoxyBridge.handleHostsKnown,
         "isDebug": FoxyBridge.handleIsDebug,
         "previewStart": FoxyBridge.startPreview,

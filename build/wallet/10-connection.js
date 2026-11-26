@@ -13,6 +13,14 @@
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
     defaultMint: 'https://forge.flashapp.me',
 
+    /* An invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`, PERF-APP-06). OFF:
+     * it must not go out before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are merged, and the
+     * phone refuses it while its own switch (MintPush.enabled) is off too. */
+    MINT_PUSH: false,
+
+    /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
+    RESTORE_AHEAD: 3,
+
     /* The mint hosts whose requests carry a test mark (`requestMarkFor`).
      * Empty: only tests, and a debug build launched with -FoxyRequestIdHosts
      * (FoxyWebView), fill it. */

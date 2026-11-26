@@ -469,6 +469,7 @@ check "tap progress bar" 1 node tests/tap-progress.js
 check "tap animations pacing" 1 node tests/tap-anim-pacing.js
 check "switch guard"   1 node tests/switch-guard.js
 check "transfer quote"  1 node tests/transfer-quote.js
+check "pay speed (build 4)" 1 node tests/pay-speed.js
 check "transfer dollars" 1 node tests/transfer-dollars.js
 check "on-chain flow"  1 node tests/onchain-flow.js
 check "on-chain faults"  1 node tests/onchain-faults.js

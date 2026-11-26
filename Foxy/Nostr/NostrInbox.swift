@@ -504,19 +504,22 @@ final class NostrInbox {
         defer { NUT13.wipe(&material) }
         var n = 0
         while keys.count < Self.askKeys {
-            // (made straight into `pad`: a copy held beside it kept the bytes the wipe below missed, red team M9.3)
-            guard var pad = stable ? Self.stablePad(material, n) : (try? NostrCrypto.newKey()) else {
-                n += 1
-                if stable, n < Self.askKeys * 4 { continue }
-                return fail()
+            /* The filler's public key, its secret wiped where it was made: a stable one's key is the one worked out in
+             * `stablePadKey`'s own check, not worked out a second time here (PERF-APP-05: it cost a multiplication on the
+             * curve per filler, forty-seven a REQ). A fresh one is made straight into `pad` (a copy held beside it kept
+             * the bytes the wipe below missed, red team M9.3). */
+            var made: [UInt8]? = nil
+            if stable {
+                made = Self.stablePadKey(material, n)
+            } else if var pad = try? NostrCrypto.newKey() {
+                made = try? NostrCrypto.publicKey(of: pad)
+                NUT13.wipe(&pad)
             }
             n += 1
-            guard let p = try? NostrCrypto.publicKey(of: pad) else {
-                NUT13.wipe(&pad)
+            guard let p = made else {
                 if stable, n < Self.askKeys * 4 { continue }
                 return fail()
             }
-            NUT13.wipe(&pad)
             keys.append(p)
         }
         if stable { keys.sort { NostrEvent.hex($0) < NostrEvent.hex($1) } } else { keys.shuffle() }
@@ -559,6 +562,19 @@ final class NostrInbox {
         if (try? NostrCrypto.publicKey(of: secret)) != nil { return secret }
         NUT13.wipe(&secret)
         return nil
+    }
+
+    /// The `n`th stable filler's x-only public key (`stablePad`'s secret, the same key), its secret wiped before this
+    /// returns: the key its check worked out is the one kept, so a filler costs one multiplication on the curve, not two
+    /// (PERF-APP-05), and its secret never leaves here (FOXY-LOW-37). Nil for the rare hash that is not a key.
+    static func stablePadKey(_ material: [UInt8], _ n: Int) -> [UInt8]? {
+        var data = Data("foxy-inbox-pad-v2".utf8)
+        data.append(contentsOf: material)
+        withUnsafeBytes(of: UInt32(n).bigEndian) { data.append(contentsOf: $0) }
+        var secret = [UInt8](SHA256.hash(data: data))
+        data.resetBytes(in: 0..<data.count)
+        defer { NUT13.wipe(&secret) }
+        return try? NostrCrypto.publicKey(of: secret)
     }
 
     /// A subscription's name: 16 hex characters, fresh for each REQ and unrelated to any key.
@@ -1092,10 +1108,10 @@ final class NostrInbox {
                 return
             }
             /* The next line is asked for only once this one is handled (red team 2026-11-24 RT-X2c): with the main queue busy,
-             * at most one line per socket waits for it, not every line the relay can stream in meanwhile. */
+             * at most one line per socket waits for it, not every line the relay can stream in meanwhile. A wrap is opened
+             * off main, and the next line asked for once it is handed on (`took`'s `then`). */
             DispatchQueue.main.async {
-                self.took(text, relay: relay)
-                self.listen(on: socket, relay: relay)
+                self.took(text, relay: relay) { self.listen(on: socket, relay: relay) }
             }
         }
     }
@@ -1159,8 +1175,15 @@ final class NostrInbox {
     /// for the next page (`pageEnded`); a CLOSED for one moves the Ecash ID's
     /// inbox to another relay; everything else (NOTICE, AUTH) is ignored.
     /// `relay`: the relay's place in `open`'s list, -1 where no page is followed.
-    func took(_ text: String, relay: Int = -1) {
+    ///
+    /// `then`, where given (a relay's own socket, `listen`): called once the line is handled, and a wrap to open is opened
+    /// off the main queue (`opening`, PERF-APP-05: two signature checks, two shared secrets and two decryptions a wrap, on
+    /// the main queue a hundred milliseconds and more for a page of them), then handed on, back on main. Without it (the
+    /// tests' own calls) a wrap is opened here and handed on before this returns, as before.
+    func took(_ text: String, relay: Int = -1, then: (() -> Void)? = nil) {
         dispatchPrecondition(condition: .onQueue(.main))
+        var handedOff = false
+        defer { if !handedOff { then?() } }
         guard !closed else { return }
         let counted = Self.isEventLine(text)
         if counted, !withinEventAllowance(text, relay: relay) { return }
@@ -1274,10 +1297,10 @@ final class NostrInbox {
             }
             return
         }
+        // (read from the line's own parse: written out and read again, each EVENT was read twice, PERF-APP-05)
         guard parts.count >= 3, (parts[0] as? String) == "EVENT",
               let object = parts[2] as? [String: Any],
-              let json = try? JSONSerialization.data(withJSONObject: object),
-              let wrap = NostrEvent.parse(String(decoding: json, as: UTF8.self)) else { return }
+              let wrap = NostrEvent.parse(object: object) else { return }
         // a real wrap streaming in is the relay answering: the deadline starts again (any EVENT line did, so junk held the
         // read open: Android review of round 2, LOW 1); the overall clock does not (`relayOverall`)
         let real = Self.movesTheDeadline(wrap)
@@ -1328,8 +1351,35 @@ final class NostrInbox {
         // the key the wrap names; an inbox of one key tries that key whatever it names
         let named = wrap.tags.first { $0.count >= 2 && $0[0] == "p" }?[1].lowercased()
         let key = named.flatMap({ secrets[$0] != nil ? $0 : nil }) ?? (secrets.count == 1 ? secrets.keys.first : nil)
-        guard let key, let secret = secrets[key],
-              let rumor = NostrEvent.unwrap(wrap, to: secret) else {
+        guard let key, let secret = secrets[key] else { return }
+        if let then {
+            /* Opened on `opening`, with a copy of the key's secret wiped there once used; then, on main, handed on only if
+             * the inbox is still open, the key not let go meanwhile (`forget`), and no relay's copy of the same wrap opened
+             * first. The relay's next line is read only after this one is handed on (`then`), so one wrap at a time is
+             * waiting per socket, as before (red team RT-X2c). */
+            handedOff = true
+            var copy = secret
+            Self.opening.async { [weak self] in
+                let rumor = NostrEvent.unwrap(wrap, to: copy)
+                NUT13.wipe(&copy)
+                DispatchQueue.main.async {
+                    defer { then() }
+                    guard let self, !self.closed, self.secrets[key] != nil, !self.seen.contains(wrap.id) else { return }
+                    self.opened(rumor, wrap: wrap, key: key, named: named)
+                }
+            }
+            return
+        }
+        opened(NostrEvent.unwrap(wrap, to: secret), wrap: wrap, key: key, named: named)
+    }
+
+    /// Where a relay's wraps are opened (`took`'s `then`): one queue for every inbox, one wrap after another.
+    static let opening = DispatchQueue(label: "foxy.nostr.opening", qos: .userInitiated)
+
+    /// A wrap opened (`rumor`, nil where it did not open or check out): remembered, and its payment handed on. On main.
+    private func opened(_ rumor: NostrEvent.Event?, wrap: NostrEvent.Event, key: String, named: String?) {
+        dispatchPrecondition(condition: .onQueue(.main))
+        guard let rumor else {
             #if DEBUG
             print("[foxy] \(label): a wrap did not open, or did not check out")
             #endif

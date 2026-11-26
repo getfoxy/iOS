@@ -229,6 +229,7 @@ let package = Package(
                 "BackgroundCloseTests.swift",
                 "ParsersTests.swift",
                 "AnimatedQRTests.swift",
+                "MintPushTests.swift",
                 "NameFieldRulesTests.swift",
                 "RedTeamLowsSourceTests.swift",
                 "CardClaimPegTests.swift",

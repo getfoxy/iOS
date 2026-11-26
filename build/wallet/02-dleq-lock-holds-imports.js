@@ -110,6 +110,23 @@
     });
   }
 
+  /* Verdicts already reached, by everything a verdict is made of (PERF-APP-12): the amount, the mint's key for it, the
+   * secret, C and the DLEQ's e, s and r, exactly as `hasValidDleq` reads them. The same piece checked by the till or the
+   * Ecash ID and then by the receive that takes it, or by a restore's walk and its row, is worked out once. Only a
+   * verdict from a key in hand is kept; held in memory, never written, the oldest going past DLEQ_SEEN_MAX. */
+  var DLEQ_SEEN_MAX = 2048;
+  var dleqVerdicts = new Map();
+  function dleqVerdictKey(p, ks) {
+    var d = p.dleq, k = ks && ks.keys ? ks.keys[String(p.amount)] : null;
+    if (typeof k !== 'string' || !d || typeof d.e !== 'string' || typeof d.s !== 'string' || typeof d.r !== 'string'
+        || typeof p.secret !== 'string' || typeof p.C !== 'string') return '';
+    /* (JSON, so no field's text can run into the next: a secret holding a separator makes another key, never this one;
+     * kept as its SHA-256, so a stranger's pieces with long secrets cannot fill the page's memory with them, and no
+     * secret is held here: review of b4/pay, L3) */
+    var text = JSON.stringify([String(p.amount), k, p.secret, p.C, d.e, d.s, d.r]);
+    return hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode(text))));
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {
@@ -121,8 +138,16 @@
       if (!p.dleq) { r.missing++; return; }
       var ks = keysetFor(w, p.id);
       if (!ks) { r.unknown++; return; }
-      var ok = false;
-      try { ok = CT.hasValidDleq(p, ks, { require: true }); } catch (e) { ok = false; }
+      var key = dleqVerdictKey(p, ks);
+      var ok = key ? dleqVerdicts.get(key) : undefined;
+      if (typeof ok !== 'boolean') {
+        ok = false;
+        try { ok = CT.hasValidDleq(p, ks, { require: true }) === true; } catch (e) { ok = false; }
+        if (key) {
+          dleqVerdicts.set(key, ok);
+          if (dleqVerdicts.size > DLEQ_SEEN_MAX) dleqVerdicts.delete(dleqVerdicts.keys().next().value);
+        }
+      }
       if (ok) r.valid++; else { r.invalid++; if (bad) bad.push(p.secret); }
     });
     return r;
@@ -138,10 +163,11 @@
    * against a keyset this wallet holds; one missing, or from a keyset not
    * loaded, and the answer is no (audit N1: 5,000 forged sats
    * were announced as paid). */
-  function mintSigned(w, list) {
+  /* `audit`: this list's `dleqAudit` by these keys, where the caller has just made it (one check a piece: PERF-APP-12). */
+  function mintSigned(w, list, audit) {
     var l = list || [];
     if (!w || !l.length) return false;
-    return dleqAudit(w, l).valid === l.length;
+    return (audit || dleqAudit(w, l)).valid === l.length;
   }
 
   /* Stored proofs whose DLEQ does not verify, said once per call: the console,

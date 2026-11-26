@@ -102,6 +102,8 @@
               console.log('[foxy] move pass', pass, ': asking', amount,
                           'melt says amount', satsOf(xq.amount),
                           'reserve', satsOf(xq.fee_reserve), 'owed', owed);
+              // what this mint really holds back, for the next move from it (as `sweepQuote` keeps it: PERF-APP-14)
+              rememberReserve(hostOf(from), spendable, owed - amount);
               if (owed <= spendable) {
                 return {
                   from: from, to: to,
@@ -119,7 +121,15 @@
             });
           });
         }
-        return attempt(spendable, 1);
+        /* One ask, where this mint's reserve is already known (`reserveSeen`, as `sweepQuote` asks): asked for all of
+         * `spendable`, any reserve at all made the first invoice too big, and a second invoice and quote were asked
+         * every time. A guess too small costs that pass, as before; a reserve gone up is caught by the same loop. */
+        var guess = reserveSeen(hostOf(from), spendable);
+        var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;
+        if (first !== spendable) {
+          console.log('[foxy] move: ' + hostOf(from) + ' held back ' + guess + ' last time, so asking ' + first + ' straight off');
+        }
+        return attempt(first, 1);
       });
     },
 
@@ -213,8 +223,9 @@
               });
           }
           /* One ask, where this mint's reserve is already known. A guess that
-           * is too small costs the pass it always cost; too large is not
-           * possible — it is what the mint itself asked for last time, and a
+           * is too small costs the pass it always cost. One too large would
+           * leave money behind as fee, so the guess is never more than the
+           * reserve last seen, scaled down to this amount (`reserveSeen`); a
            * reserve that has since gone up is caught by the same loop. */
           var guess = reserveSeen(hostOf(from), gross);
           var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;

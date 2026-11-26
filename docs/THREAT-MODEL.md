@@ -53,7 +53,7 @@ The bridge exposes exactly these actions:
 
 - `scan`, `log`, `covered`, `fieldLog`, `fieldLogClear`
 - beta reports, in a beta build only (BETA-REPORTS.md): `betaStep`, one step for the queue, checked field by field against fixed lists, and `betaReports`, the switch, the notice, DELETE and what is waiting
-- `price`, `candles`, `mintRequest`
+- `price`, `candles`, `mintRequest`, `mintQuoteSubscribe`, `mintQuoteUnsubscribe`
 - `clipboard`, `copy`, `biometric`
 - the seed and its counters, in every build: `seedStatus`, `seedCreate`, `seedMigrate`, `countersImport`, `counterReserve`, `counterReserveAt`, `counterAdvance`, `counterSnapshot`, `restoreSecrets`, `seedShow`, `seedEnter`, `seedAdopt`, `seedCandidateForget`, `seedWipe`, `seedProtection`, `seedProtect`
 - the keys a payment request locks ecash to, derived from the seed at NUT-13's P2PK path: `p2pkReserve`, `p2pkPubkeys`, `p2pkKey`
@@ -103,6 +103,8 @@ answer for a third of them.
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one ; also ASK FOXY's two requests, to `https://getfoxy.io/api/chat/challenge` and `/api/chat/ask` (`build/app/26x-help-chat.js`): the page sends only the question (and `from`, and a solved puzzle), on a circuit of that question's own, never while `routeOpen()` is false; with `foxyKeepCircuit` the wallet never asks a 429 again, and the chat asks once more, on the same circuit, only after checking again that the question is still wanted and `routeOpen()` |
+| `mintQuoteSubscribe` | route | (PERF-APP-06; the page sends a mint url, a quote id and the quote's circuit) refused before anything opens while `MintPush.enabled` is off, which it is until REL-CONN-01/02 are merged (PERF-APP-06); on: `wss` to the mint's own host at `/v1/ws` over Tor alone (`Route.startSocket`), a host already approved (never asked about), a quote id of letters, digits, `-` and `_`, on the quote's own circuit; at most four at once, fifteen minutes each, 16 KB a frame; only `FoxyWallet._quotePushed(quote, state)` reaches the page, and the page only asks the mint over HTTP on it |
+| `mintQuoteUnsubscribe` | — | closes the quote's socket, if one is open; nothing else |
 | `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (ten or more list words within any 40, counting four-letter prefixes and words one letter off, `SeedPhraseShape`), reads as a clipboard with nothing on it |
 | `copy` | expiry | a sensitive copy is device-only and expires after 120 s; an empty string copies nothing |
 | `biometric` | reasons | one of three fixed reasons; the page cannot write its own |

@@ -74,7 +74,7 @@ function mints(reserve, o) {
       const amount = Number(/^lnbc(\d+)n/.exec(request)[1]) / 10;
       asked.melt.push({ mint: this.mintUrl, amount: amount });
       return Promise.resolve({ quote: 'm' + asked.melt.length, amount: amount,
-        fee_reserve: reserve, request: request, state: 'UNPAID' });
+        fee_reserve: typeof reserve === 'function' ? reserve(amount) : reserve, request: request, state: 'UNPAID' });
     }
   }
   return { asked, cashu: { Wallet, Mint: Wallet, getDecodedToken: t => t, getEncodedToken: t => t } };
@@ -284,6 +284,32 @@ async function run() {
       JSON.stringify({ moving: plan.moving, reserve: plan.meltQuote.fee_reserve }));
     check('an invoice too big for the fee beside it is asked again, smaller',
       sw.asked.mint.length === 2 && sw.asked.mint[1].amount < sw.asked.mint[0].amount, JSON.stringify(sw.asked.mint));
+
+    /* PERF-APP-14: the reserve this mint held back is kept, as a sweep keeps it, and the next move from it asks once:
+     * one invoice and one melt quote, not two of each. */
+    const askedBefore = { mint: sw.asked.mint.length, melt: sw.asked.melt.length };
+    const again = await V.moveQuote(TO);
+    check('a second move from the same mint asks for one invoice and one melt quote (its reserve seen before)',
+      sw.asked.mint.length - askedBefore.mint === 1 && sw.asked.melt.length - askedBefore.melt === 1,
+      JSON.stringify({ mint: sw.asked.mint.slice(askedBefore.mint), melt: sw.asked.melt.slice(askedBefore.melt) }));
+    check('and its plan is the same as the first one settled on',
+      again.moving === plan.moving && again.feeSats === plan.feeSats && again.moving + again.meltQuote.fee_reserve <= again.balance,
+      JSON.stringify({ first: plan.moving, again: again.moving }));
+
+    /* Review of b4/pay, M2: a mint whose reserve is a share of the amount (1%, at least 2). A reserve seen on a move of
+     * about 10,000 is not taken whole for a move of about 1,100 in the same band: scaled down, so nearly all of it moves. */
+    const pct = mints((amount) => Math.max(2, Math.ceil(amount / 100)));
+    const cp = load({ cashu: pct.cashu });
+    cp.storage.setItem('foxy.cashu.proofs.' + FROM, JSON.stringify([8192, 1024, 512, 256, 16].map(a => proof(a))));
+    await cp.W.connect(FROM, { remember: true });
+    await cp.W.moveQuote(TO);
+    cp.storage.setItem('foxy.cashu.proofs.' + FROM, JSON.stringify([1024, 64, 32].map(a => proof(a))));
+    await cp.W.connect(FROM, { remember: true });
+    const askedPct = pct.asked.mint.length;
+    const small = await cp.W.moveQuote(TO);
+    check('a reserve seen on a large move is scaled down for a smaller one in its band, so little is left behind (M2)',
+      small.feeSats < 40 && small.moving + small.meltQuote.fee_reserve <= small.balance && pct.asked.mint.length - askedPct === 1,
+      JSON.stringify({ balance: small.balance, moving: small.moving, fee: small.feeSats, invoices: pct.asked.mint.length - askedPct }));
 
     // nothing at the mint it leaves: no invoice, no fee, only a change of address
     const bare = mints(10);

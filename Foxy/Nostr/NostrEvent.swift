@@ -115,8 +115,13 @@ enum NostrEvent {
     /// writer above is careful about is applied to the read side too.
     static func parse(_ text: String) -> Event? {
         guard let data = text.data(using: .utf8),
-              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let id = o["id"] as? String, let pubkey = o["pubkey"] as? String,
+              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return parse(object: o)
+    }
+
+    /// The same, from the object JSONSerialization already read (a relay's EVENT line, read once: PERF-APP-05).
+    static func parse(object o: [String: Any]) -> Event? {
+        guard let id = o["id"] as? String, let pubkey = o["pubkey"] as? String,
               let kind = (o["kind"] as? NSNumber)?.intValue,
               let createdAt = (o["created_at"] as? NSNumber)?.intValue,
               let content = o["content"] as? String else { return nil }

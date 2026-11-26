@@ -573,12 +573,15 @@
          * answer was lost after the mint made it. One after another, each after
          * a pause, not all in the second the wallet connects (sweepPause). */
         // this mint's invoices; the other mints' are walked once all of this is done (below)
-        FoxyWallet.sweepQuotes({ awayLater: true })
-          .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-          .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
-          // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
-          .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
-          .then(sweepPause).then(function () { return FoxyWallet.claimUnclaimed(); })
+        // (each step paused after only when it asked a mint something: `sweepStep`)
+        sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+          .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+          .then(sweepStep(function () {
+            return FoxyWallet.recoverSwaps()
+              // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
+              .then(function () { return tidySentTokens().then(null, function () { return 0; }); });
+          }))
+          .then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
           .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)

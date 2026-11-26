@@ -166,6 +166,14 @@
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
       var mine = {
+        /* The phone's socket said this quote's state (`_quotePushed`): it works, so the poll slows, and a paid one is
+         * asked about now, over HTTP, before anything is claimed. */
+        pushed: function (state) {
+          if (done || halted) return false;
+          socketWorks = true;
+          if (state === 'PAID' || state === 'ISSUED') return mine.kick(20000);
+          return true;
+        },
         kick: function (ms, ko) {
           if (done || halted) return false;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
@@ -196,6 +204,11 @@
         if (mintBusy(askedMint())) return 5000;
         if (Date.now() < fastUntil) return 1000;
         var age = Date.now() - started;
+        /* The first seconds, while the person shows the code to a payer who is paying it (PERF-APP-06): asked every second,
+         * then every two. Only for a watch that says so (`o.early`: the receive screen's own invoice); a split bill's
+         * shares, watched ten at a time and again every 25 minutes, ask as before (review of b4/pay, L1). The mint's
+         * "too many" above still paces it; `o.pollMs` a suite's own. */
+        if (o.early && age < POLL_EARLY_MS) return 1000;
         /* A usd quote lives a minute, and a mint with no socket for mint
          * quotes (Forge) tells nobody when it is paid: asked every two
          * seconds for its whole life, so the claim comes while it can. */
@@ -206,7 +219,8 @@
         // old code slowed polling to 8s on that false signal, which is what
         // made a receive take 20 seconds to confirm.
         if (socketWorks) return age < 120000 ? 8000 : 30000;
-        return age < 120000 ? 2000 : age < 900000 ? 10000 : 30000;
+        // two seconds to two minutes, five to five, ten to fifteen, then thirty (five was ten from two minutes on)
+        return age < 120000 ? 2000 : age < 300000 ? 5000 : age < 900000 ? 10000 : 30000;
       }
 
       /* Instant path: the mint pushes the state change down an open socket.
@@ -224,11 +238,31 @@
         return Math.round(base + (b[0] / 255) * base / 2);
       }
 
-      /* No socket. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
+      /* No socket from the page. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
        * WebSocket from the page cannot be routed through the native side: it
        * resolves and connects in the clear whatever this app believes about
        * Tor. That socket is what leaked mint.macadamia.cash in capture 4.
-       * Polling below does the same job a few seconds slower. */
+       * Polling below does the same job a few seconds slower.
+       *
+       * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
+       * to a mint that says it takes NUT-17 for mint quotes. OFF (`MINT_PUSH`) until the relay sockets' keepalives
+       * (REL-CONN-01/02, b4/connections) are in: without them iOS ends such a socket at sixty seconds and Android's
+       * labels crowd the mint's pool. What it says is never taken as paid: it only asks now (`kick`), and the mint is
+       * asked over HTTP before anything is claimed. Polling goes on beside it, slower once it has said something. */
+      function pushStart() {
+        if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
+        var at = askedMint();
+        var view = awayFor() ? awayW : wallet;
+        if (!at || !view || !mintPushes(view)) return;
+        var circuit = circuitFor('quote:' + quoteId);
+        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: String(at), quote: quoteId, circuit: circuit }, 15000)).then(function () {
+          if (halted || done) { pushStop(); return; }
+          unsub = pushStop;
+        }, function () {});
+      }
+      function pushStop() {
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { quote: quoteId }, 15000)).then(null, function () {});
+      }
 
       /* The next pass, from wherever this one ended.
        *
@@ -397,12 +431,14 @@
         });
       }
 
-      /* `first()`, and `second()` beside it when the first has said nothing in eight seconds (`_pollHedgeMs` for a suite):
+      /* `first()`, and `second()` beside it when the first has said nothing in 4.5 seconds (`_pollHedgeMs` for a suite), or
+       * twice this mint's middle answer time where that is longer (`askAgainWait`), so a slow mint is not asked twice as
+       * often; it was a flat eight seconds, a third of them waited on a circuit that went nowhere (PERF-APP-06):
        * whichever answers first is the answer. The invoice poll's question over a circuit that went nowhere sat there until
        * the phone gave up on it, sixty seconds, while the payer waited to see it paid. Not while the mint is saying "too
        * many", nor with no route, nor once the watch has stopped; a first that fails before then is the failure it was. */
       function hedge(first, second) {
-        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : 8000;
+        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : askAgainWait(askedMint(), POLL_HEDGE_LEAST_MS);
         return new Promise(function (ok, no) {
           var settled = false, out = 1, clock = null;
           var end = function () { settled = true; if (clock) { clearTimeout(clock); clock = null; } if (hedgeStop === letGo) hedgeStop = null; };
@@ -425,7 +461,16 @@
       }
 
       poll();
+      pushStart();
       return function () { halted = true; stop(); };
+    },
+
+    /* The phone's NUT-17 socket for a quote said its state (`mintQuoteSubscribe`, PERF-APP-06): handed to that quote's watch,
+     * which only asks now. Nothing else reads it. */
+    _quotePushed: function (quote, state) {
+      var w = FoxyWallet._watches && typeof quote === 'string' ? FoxyWallet._watches[quote] : null;
+      if (!w || typeof w.pushed !== 'function') return false;
+      return w.pushed(String(state || ''));
     },
 
     /* Turn a paid quote into proofs on this device. */

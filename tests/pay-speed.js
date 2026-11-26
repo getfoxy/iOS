@@ -1,0 +1,249 @@
+'use strict';
+/* pay-speed.js — build 4's payment-speed items, each held to what it must not change.
+ *
+ *     node tests/pay-speed.js
+ *
+ * PERF-APP-12: a piece's DLEQ is worked out once (`dleqAudit` keeps its verdicts by everything a verdict is made of), and
+ * a piece that differs in any of those, or whose fields only run into each other, is worked out again.
+ * PERF-APP-06: a sweep that asked no mint anything is followed by no pause.
+ * More cases are added below as the items land. The wallet's functions are lifted from build/wallet with their world
+ * stubbed, as lowsa-till.js does.
+ */
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+// PAY_SPEED_AT=<commit>: the sources as they were at that commit, to see a case fail before its fix
+const read = (rel) => (process.env.PAY_SPEED_AT
+  ? require('child_process').execFileSync('git', ['show', process.env.PAY_SPEED_AT + ':' + rel], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 })
+  : fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+function fnSrc(text, name) {
+  const m = new RegExp('^([ \\t]*)function ' + name + '\\s*\\(', 'm').exec(text);
+  if (!m) throw new Error('no function ' + name);
+  const end = text.indexOf('\n' + m[1] + '}', m.index);
+  if (end < 0) throw new Error('no end of ' + name);
+  return text.slice(m.index, end + m[1].length + 2);
+}
+/* The functions `names` of `text`, the `var` lines `vars` before them, with `deps` in scope. */
+function lift(text, names, deps, vars) {
+  const d = deps || {};
+  const pre = (vars || []).map((v) => {
+    const m = new RegExp('^  var ' + v + ' = .*;$', 'm').exec(text);
+    if (!m) throw new Error('no var ' + v);
+    return m[0];
+  }).join('\n');
+  const body = pre + '\n' + names.map((n) => fnSrc(text, n)).join('\n') + '\nreturn {' + names.join(',') + '};';
+  return new Function(...Object.keys(d), body)(...Object.values(d));
+}
+const wallet = (f) => read('build/wallet/' + f);
+const cases = [];
+
+/* ---- PERF-APP-12: one DLEQ verdict a piece ------------------------------------------------------------------------ */
+{
+  const calls = [];
+  // a stand-in for cashu-ts's verdict: valid only for the one piece the "mint" signed, read field by field
+  const SIGNED = { amount: 8, secret: 'a|b', C: '02' + 'c'.repeat(64), dleq: { e: 'e1', s: 's1', r: 'r1' } };
+  const KEYS = { id: '00aa', keys: { 8: '02' + 'k'.repeat(64), 16: '02' + 'j'.repeat(64) } };
+  const CashuTS = {
+    hasValidDleq: (p, ks) => {
+      calls.push(p.secret);
+      return p.amount === SIGNED.amount && ks.keys[String(p.amount)] === KEYS.keys[8] && p.secret === SIGNED.secret
+        && p.C === SIGNED.C && p.dleq.e === SIGNED.dleq.e && p.dleq.s === SIGNED.dleq.s && p.dleq.r === SIGNED.dleq.r;
+    },
+  };
+  const nodeCrypto = require('crypto');
+  const deps = { window: { CashuTS }, keysetFor: (w, id) => (id === KEYS.id ? KEYS : null), TextEncoder,
+    sha256: (bytes) => Array.from(nodeCrypto.createHash('sha256').update(Buffer.from(bytes)).digest()),
+    hexOf: (bytes) => Buffer.from(Array.from(bytes)).toString('hex') };
+  const D = lift(wallet('02-dleq-lock-holds-imports.js'), ['dleqVerdictKey', 'dleqAudit', 'mintSigned'], deps,
+    ['DLEQ_SEEN_MAX', 'dleqVerdicts']);
+  const piece = (o) => Object.assign({ id: KEYS.id, amount: SIGNED.amount, secret: SIGNED.secret, C: SIGNED.C, dleq: Object.assign({}, SIGNED.dleq) }, o);
+  const w = {};
+
+  const a1 = D.dleqAudit(w, [piece()]);
+  const s1 = D.mintSigned(w, [piece()]);
+  ok(a1.valid === 1 && s1 === true && calls.length === 1, 'PERF-APP-12 the same piece audited, then asked mintSigned, is worked out once', JSON.stringify({ a1, s1, calls }));
+  const before = calls.length;
+  const a2 = D.dleqAudit(w, [piece()], []);
+  ok(a2.valid === 1 && calls.length === before, 'PERF-APP-12 and a copy of it (a token decoded again) is not worked out again', String(calls.length - before));
+
+  // every field a verdict reads makes another verdict: none answers from the signed piece's
+  const changed = [
+    ['amount', piece({ amount: 16 })],
+    ['secret', piece({ secret: 'a|c' })],
+    ['C', piece({ C: '03' + 'c'.repeat(64) })],
+    ['e', piece({ dleq: Object.assign({}, SIGNED.dleq, { e: 'e2' }) })],
+    ['s', piece({ dleq: Object.assign({}, SIGNED.dleq, { s: 's2' }) })],
+    ['r', piece({ dleq: Object.assign({}, SIGNED.dleq, { r: 'r2' }) })],
+    /* The fields run into each other: with the verdict's key joined by '|', the secret 'a' with C 'b|…' read as the
+     * signed piece's 'a|b' and C, and a piece nobody signed was taken as signed. */
+    ['the secret and C run together', piece({ secret: 'a', C: 'b|' + SIGNED.C })],
+    ['C and e run together', piece({ C: SIGNED.C + '|e1', dleq: { e: '', s: 's1', r: 'r1' } })],
+  ];
+  for (const [what, p] of changed) {
+    const n = calls.length;
+    const r = D.dleqAudit(w, [p]);
+    ok(r.invalid === 1 && r.valid === 0 && calls.length === n + 1, 'PERF-APP-12 a piece that differs in ' + what + ' is worked out on its own, and fails', JSON.stringify({ r, asked: calls.length - n }));
+  }
+  // a missing r, or keys not in hand, is never kept: asked every time, as before
+  const noR = piece({ dleq: { e: 'e1', s: 's1' } });
+  const n0 = calls.length;
+  D.dleqAudit(w, [noR]); D.dleqAudit(w, [noR]);
+  ok(calls.length === n0 + 2, 'PERF-APP-12 a DLEQ with no r is asked about each time, never kept', String(calls.length - n0));
+  const unknown = D.dleqAudit(w, [piece({ id: '00bb' })]);
+  ok(unknown.unknown === 1 && unknown.valid === 0, 'PERF-APP-12 a keyset with no keys in hand is unknown, as before', JSON.stringify(unknown));
+  ok(D.mintSigned(w, [piece(), piece({ secret: 'x' })], D.dleqAudit(w, [piece(), piece({ secret: 'x' })])) === false,
+    'PERF-APP-12 mintSigned given the audit says no when one piece fails');
+  ok(D.mintSigned(w, [], { valid: 0 }) === false && D.mintSigned(null, [piece()], { valid: 1 }) === false,
+    'PERF-APP-12 and no list, or no wallet, is never signed, whatever audit is passed');
+  // review L3: the memo keeps a SHA-256 of a piece's fields, never the secret, whatever its length
+  const longKey = D.dleqVerdictKey(piece({ secret: 'x'.repeat(100000) }), KEYS);
+  ok(/^[0-9a-f]{64}$/.test(longKey) && longKey.indexOf('a|b') < 0, 'PERF-APP-12 a verdict is kept under a 64-hex hash, not the piece\'s secret', String(longKey).slice(0, 80));
+  // the memory stays bounded
+  for (let i = 0; i < 2100; i++) D.dleqAudit(w, [piece({ secret: 'x' + i })]);
+  const m = calls.length;
+  D.dleqAudit(w, [piece()]);
+  ok(calls.length === m + 1, 'PERF-APP-12 past DLEQ_SEEN_MAX verdicts the oldest go (the signed piece is worked out again)', String(calls.length - m));
+}
+
+/* ---- PERF-APP-06: no pause after a sweep that asked nothing ------------------------------------------------------- */
+{
+  const text = wallet('03-seed-counters-logs.js');
+  const world = { pauses: 0, asks: 0 };
+  const S = new Function('world', 'var mintAsksLeft = 0;\n'
+    + 'function sweepPause() { world.pauses++; return Promise.resolve(); }\n'
+    + fnSrc(text, 'sweepStep') + '\nreturn { sweepStep: sweepStep, ask: function () { mintAsksLeft++; } };')(world);
+  cases.push(async () => {
+    world.pauses = 0;
+    const v = await S.sweepStep(() => 'nothing to ask')();
+    ok(v === 'nothing to ask' && world.pauses === 0, 'PERF-APP-06 a sweep that asked no mint anything is followed by no pause', JSON.stringify(world));
+    await S.sweepStep(() => { S.ask(); return 1; })();
+    ok(world.pauses === 1, 'PERF-APP-06 a sweep that asked a mint is followed by the pause, as before', JSON.stringify(world));
+    await S.sweepStep(() => new Promise((r) => setTimeout(() => { S.ask(); r(); }, 5)))();
+    ok(world.pauses === 2, 'PERF-APP-06 and one that asked late in its run, too', JSON.stringify(world));
+    let threw = '';
+    try { await S.sweepStep(() => { S.ask(); throw new Error('mint down'); })(); } catch (e) { threw = e.message; }
+    ok(threw === 'mint down' && world.pauses === 2, 'PERF-APP-06 a sweep that fails ends the chain as before (no pause, the error passed on)', threw);
+  });
+  // the connect's and the return's chains go through it, and the pause is never taken bare between two sweeps
+  const routing = wallet('11-routing.js'), capture = wallet('23-screen-capture.js');
+  ok(/sweepStep\(function \(\) \{ return FoxyWallet\.sweepQuotes\(\{ awayLater: true \}\); \}\)\(\)/.test(routing)
+    && /sweepStep\(function \(\) \{ return FoxyWallet\.sweepQuotes\(\{ awayLater: true \}\); \}\)\(\)/.test(capture),
+    'PERF-APP-06 the connect and the return sweep through sweepStep');
+  ok(!/\.then\(sweepPause\)/.test(routing) && !/\.then\(sweepPause\)/.test(capture), 'PERF-APP-06 and neither takes the pause unasked');
+  const lock = wallet('22-screen-lock.js');
+  ok(/var ask = function \(circuit\) \{ sentAt = Date\.now\(\); mintAsksLeft\+\+;/.test(lock), 'PERF-APP-06 every request to a mint is counted where it leaves (nativeRequest)');
+}
+
+/* ---- PERF-APP-06: the watch's first seconds, its hedge, and which mints push ------------------------------------------ */
+{
+  const text = wallet('03-seed-counters-logs.js');
+  const W6 = lift(text, ['mintPushes'], {}, ['POLL_EARLY_MS', 'POLL_HEDGE_LEAST_MS']);
+  const C6 = new Function(['POLL_EARLY_MS', 'POLL_HEDGE_LEAST_MS'].map((v) => new RegExp('^  var ' + v + ' = .*;$', 'm').exec(text)[0]).join('\n')
+    + '\nreturn { POLL_EARLY_MS: POLL_EARLY_MS, POLL_HEDGE_LEAST_MS: POLL_HEDGE_LEAST_MS };')();
+  ok(C6.POLL_EARLY_MS === 15000 && C6.POLL_HEDGE_LEAST_MS === 4500, 'PERF-APP-06 an invoice is asked about every second for 15 s, and asked again beside after 4.5 s at least', JSON.stringify(C6));
+  const info = (n17) => ({ getMintInfo: () => ({ isSupported: (n) => (n === 17 ? n17 : { supported: false }) }) });
+  ok(W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] })) === true
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote'] }] })) === false
+    && W6.mintPushes(info({ supported: false })) === false && W6.mintPushes(null) === false
+    && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false,
+    'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17 is asked for a socket');
+  const recv = wallet('15-receiving.js');
+  ok(/if \(o\.early && age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
+    && /if \(mintBusy\(askedMint\(\)\)\) return 5000;\n\s+if \(Date\.now\(\) < fastUntil\) return 1000;\n\s+var age/.test(recv),
+    'PERF-APP-06 the early second is asked after the mint\'s "too many" pacing, never before it');
+  const receive = read('build/app/12-receive.js'), split = read('build/app/17-split-bill-and-copy.js');
+  ok((receive.match(/early: true,/g) || []).length === 2 && !/early:/.test(split),
+    'review L1: only the receive screen\'s own invoices ask every second at first; a split bill\'s shares do not');
+}
+
+/* ---- PERF-APP-06: the phone's NUT-17 socket, off until REL-CONN-01/02; what it says is only a reason to ask ---------- */
+{
+  const { loadReal, fakeMint, nativePhone } = require('./harness');
+  const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+  const MINT = 'https://m.test';
+  function page(o) {
+    const phone = nativePhone({ words: WORDS });
+    let mint = null;
+    const asked = [], quoteGets = [];
+    const answer = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
+    const ctx = loadReal({
+      bridge: (w, m) => {
+        if (m.action === 'mintRequest') {
+          if (/\/v1\/mint\/quote\/bolt11\/./.test(new URL(m.url).pathname)) quoteGets.push(m.url);
+          return answer(w, m.id, mint.handle(m));
+        }
+        if (m.action === 'mintQuoteSubscribe' || m.action === 'mintQuoteUnsubscribe') { asked.push(m); return answer(w, m.id, 'ok'); }
+        const got = phone.answer(w, m);
+        if (!got) return answer(w, m.id, null, 'not in this test');
+        return Promise.resolve(got).then((r) => answer(w, m.id, r[0], r[1]));
+      },
+      before: (w) => { phone.attach(w); mint = fakeMint(w, { quotesUnpaid: true, nut17: o.nut17 }); },
+    });
+    return Object.assign(ctx, { asked, quoteGets, mint: () => mint });
+  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    await W.seedReady(); await W.connect(MINT);
+    ok(W.MINT_PUSH === false, 'PERF-APP-06 the phone\'s NUT-17 socket is off by default (until REL-CONN-01/02 are merged)');
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
+    await wait(50);
+    ok(!P.asked.some((m) => m.action === 'mintQuoteSubscribe'), 'PERF-APP-06 and off, a watch at a mint that says NUT-17 never asks the phone for one',
+      JSON.stringify(P.asked.map((m) => m.action)));
+    stop();
+  });
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    let paid = 0;
+    const stop = W.watch(inv.hash, () => { paid += 1; }, { pollMs: 60000 });
+    await wait(50);
+    const sub = P.asked.find((m) => m.action === 'mintQuoteSubscribe');
+    ok(!!sub && sub.quote === inv.hash && sub.url === MINT && typeof sub.circuit === 'string' && sub.circuit.length > 0,
+      'PERF-APP-06 switched on, the watch asks the phone for the quote\'s socket, to its mint, on the quote\'s own circuit', JSON.stringify(sub));
+    // the socket says PAID, the mint (over HTTP) does not: asked, never claimed
+    const gets = P.quoteGets.length;
+    ok(W._quotePushed(inv.hash, 'PAID') === true, 'PERF-APP-06 a pushed state reaches the quote\'s watch');
+    await wait(300);
+    ok(P.quoteGets.length > gets && paid === 0, 'PERF-APP-06 a pushed PAID is a reason to ask the mint now, never taken as paid',
+      JSON.stringify({ asked: P.quoteGets.length - gets, paid }));
+    // now the mint has been paid, and says so
+    P.mint().payQuote(inv.hash);
+    W._quotePushed(inv.hash, 'PAID');
+    await wait(1500);
+    ok(paid === 1, 'PERF-APP-06 and once the mint says PAID itself, it is claimed', String(paid));
+    ok(W._quotePushed('nosuchquote', 'PAID') === false, 'PERF-APP-06 a push for no quote watched does nothing');
+    stop();
+    await wait(50);
+    ok(P.asked.some((m) => m.action === 'mintQuoteUnsubscribe' && m.quote === inv.hash), 'PERF-APP-06 and the socket is let go with the watch',
+      JSON.stringify(P.asked.map((m) => m.action)));
+  });
+  cases.push(async () => {
+    const P = page({ nut17: false });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
+    await wait(50);
+    ok(!P.asked.some((m) => m.action === 'mintQuoteSubscribe'), 'PERF-APP-06 a mint that does not say NUT-17 for mint quotes is never asked for a socket');
+    stop();
+  });
+}
+
+(async () => {
+  for (const c of cases) await c();
+  console.log('\n' + passed + ' passed, ' + failed + ' failed');
+  process.exit(failed ? 1 : 0);
+})();

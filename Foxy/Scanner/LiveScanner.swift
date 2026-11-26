@@ -35,8 +35,11 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
     private var sawAnything = false
     private var watching = false
     /// A token shown as an animated QR code (cashu.me) arrives a frame at a time;
-    /// the page is handed the whole token, as if it had been one code.
+    /// the page is handed the whole token, as if it had been one code. Read and reset on `decode` alone.
     private let animated = AnimatedQRReader()
+    /// Where the camera's codes are handed in and an animated one put together (PERF-APP-09): its checks and its fountain
+    /// decoding ran on the main queue. What the pane shows, and the code handed to the page, go to main.
+    private let decode = DispatchQueue(label: "foxy.scanner.decode", qos: .userInitiated)
     private let progress = UILabel()
     /// The same number as a bar, because a percentage in small type at the
     /// bottom of the pane was not seen at all.
@@ -82,7 +85,7 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         progress.frame = CGRect(x: 12, y: 10, width: w - 24, height: h - 44)
         bar.frame = CGRect(x: 22, y: h - 28, width: w - 44, height: 10)
         container.bringSubviewToFront(shade)
-        animated.reset()
+        decode.async { [animated] in animated.reset() }
         shade.isHidden = true
 
         guard AVCaptureDevice.authorizationStatus(for: .video) != .denied else {
@@ -148,7 +151,7 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
         // itself is inert while hidden.
         let wasUp = !container.isHidden
         container.isHidden = true
-        animated.reset()
+        decode.async { [animated] in animated.reset() }
         shade.isHidden = true
         wanted = false
         if wasUp {
@@ -163,28 +166,10 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
 
     private func configure() {
         guard let device = ScanCamera.pick(),
-              let input = try? AVCaptureDeviceInput(device: device),
-              session.canAddInput(input) else { print("[scan] no camera could be opened"); return }
-        session.addInput(input)
-        // set up once the camera is in: a first set-up that found none is tried again at the next pane (red team 2026-11-23)
+              let input = try? AVCaptureDeviceInput(device: device) else { print("[scan] no camera could be opened"); return }
+        /* Set up once there is a camera: a first set-up that found none, or whose input the session would not take (below,
+         * on `work`), is tried again at the next pane (red team 2026-11-23). */
         configured = true
-        focusClose(device)
-        /* As many pixels as the phone will give, as the full-screen scanner
-         * takes (QRScannerViewController). That one was given a preset and a
-         * close focus first and this one, which is the scanner the send
-         * screen actually uses, was not. */
-        for preset in [AVCaptureSession.Preset.hd4K3840x2160, .hd1920x1080] where session.canSetSessionPreset(preset) {
-            session.sessionPreset = preset
-            break
-        }
-        print("[scan] camera set up: \(session.sessionPreset.rawValue), \(device.deviceType.rawValue), "
-              + "closest focus \(device.minimumFocusDistance)mm, zoom \(String(format: "%.2f", Double(device.videoZoomFactor)))")
-
-        let output = AVCaptureMetadataOutput()
-        guard session.canAddOutput(output) else { print("[scan] the camera would not take a code reader"); return }
-        session.addOutput(output)
-        output.setMetadataObjectsDelegate(self, queue: .main)
-        output.metadataObjectTypes = [.qr]
 
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
@@ -196,6 +181,41 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
          * why it only happened sometimes. */
         container.layer.insertSublayer(layer, at: 0)
         preview = layer
+
+        /* The session set up as one change, on `work` before the start `show` queues after this (PERF-APP-09): each of
+         * these was a separate commit to the camera, made on the main queue. */
+        work.async { [weak self] in
+            guard let self else { return }
+            self.session.beginConfiguration()
+            defer { self.session.commitConfiguration() }
+            guard self.session.canAddInput(input) else {
+                print("[scan] no camera could be opened")
+                // not set up after all: the next pane tries again, with a preview of its own (red team 2026-11-23)
+                DispatchQueue.main.async {
+                    if self.preview === layer { layer.removeFromSuperlayer(); self.preview = nil }
+                    self.configured = false
+                }
+                return
+            }
+            self.session.addInput(input)
+            self.focusClose(device)
+            /* As many pixels as the phone will give, as the full-screen scanner
+             * takes (QRScannerViewController). That one was given a preset and a
+             * close focus first and this one, which is the scanner the send
+             * screen actually uses, was not. (4K stays until 1080p is measured at close range: PERF-APP-09.) */
+            for preset in [AVCaptureSession.Preset.hd4K3840x2160, .hd1920x1080] where self.session.canSetSessionPreset(preset) {
+                self.session.sessionPreset = preset
+                break
+            }
+            print("[scan] camera set up: \(self.session.sessionPreset.rawValue), \(device.deviceType.rawValue), "
+                  + "closest focus \(device.minimumFocusDistance)mm, zoom \(String(format: "%.2f", Double(device.videoZoomFactor)))")
+
+            let output = AVCaptureMetadataOutput()
+            guard self.session.canAddOutput(output) else { print("[scan] the camera would not take a code reader"); return }
+            self.session.addOutput(output)
+            output.setMetadataObjectsDelegate(self, queue: self.decode)
+            output.metadataObjectTypes = [.qr]
+        }
     }
 
     /* Close focus, as the full-screen scanner does it and for its reasons: a
@@ -244,15 +264,25 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
     func metadataOutput(_ output: AVCaptureMetadataOutput,
                         didOutput objects: [AVMetadataObject],
                         from connection: AVCaptureConnection) {
+        // on `decode`: the reading here, the rest on main
         guard let object = objects.first as? AVMetadataMachineReadableCodeObject,
-              var text = object.stringValue, !text.isEmpty else { return }
+              let read = object.stringValue, !read.isEmpty else { return }
+        let outcome = animated.receive(read)
+        DispatchQueue.main.async { [weak self] in self?.took(read, outcome) }
+    }
+
+    /// A code the camera read, and what the animated reader made of it: on main.
+    private func took(_ read: String, _ outcome: AnimatedQRReader.Step) {
+        // read just before the pane went down: dropped, not handed to the page behind it (review of b4/pay, L2)
+        guard wanted, !container.isHidden else { return }
+        var text = read
         if !sawAnything {
             sawAnything = true
             // its length and nothing of what it says
             print("[scan] first code read \(Int(Date().timeIntervalSince(shownAt) * 1000))ms after the pane went up, "
                   + "\(text.count) chars")
         }
-        switch animated.receive(text) {
+        switch outcome {
         case .notAnimated:
             break
         case .done(let whole):

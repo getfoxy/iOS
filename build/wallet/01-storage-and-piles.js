@@ -203,18 +203,26 @@
     return String(Math.floor(Math.log(n) / Math.log(10)));   // 0-9, 10-99, 100-999 …
   }
 
+  /* The reserve this mint held back last time for an amount of this size, as a guess for `sats`: never more than that
+   * reserve, and scaled down to `sats` by the amount it was for. Kept as a sat figure for a whole power-of-ten band, a
+   * reserve seen at 9,900 was taken whole at 1,100, and a move left about 8% at the old mint, counted as fee (review of
+   * b4/pay, M2). A mint whose reserve is a share of the amount is guessed right; a fixed floor is guessed low, which costs
+   * the second ask it always cost. A figure kept before the amount was (a bare number) is no guess. */
   function reserveSeen(host, sats) {
     var all = load(K.reserves, {});
     var seen = all && all[host + '|' + reserveBand(sats)];
-    return (typeof seen === 'number' && isFinite(seen) && seen >= 0) ? seen : null;
+    if (!seen || typeof seen !== 'object') return null;
+    var r = Number(seen.r), at = Number(seen.at), n = Number(sats);
+    if (!(isFinite(r) && r >= 0 && isFinite(at) && at > 0 && isFinite(n) && n > 0)) return null;
+    return Math.min(r, Math.ceil(r * n / at));
   }
 
   function rememberReserve(host, sats, reserve) {
-    var n = Math.round(Number(reserve));
-    if (!isFinite(n) || n < 0 || n > 1e9) return;
+    var n = Math.round(Number(reserve)), at = Math.round(Number(sats));
+    if (!isFinite(n) || n < 0 || n > 1e9 || !isFinite(at) || at <= 0) return;
     var all = load(K.reserves, {});
     if (!all || typeof all !== 'object') all = {};
-    all[host + '|' + reserveBand(sats)] = n;
+    all[host + '|' + reserveBand(sats)] = { r: n, at: at };
     save(K.reserves, all);
   }
 
