@@ -81,23 +81,44 @@ extension FoxyBridge {
     /// The Nostr key this request is also paid to, or nil when no relay would
     /// listen. A fresh key every time: see NostrInbox.
     private func openNostrInbox(_ done: @escaping (String?) -> Void) {
+        // open: a relay listens on it (NostrInbox.isOpen)
         if let open = nostrInbox, open.isOpen, let nprofile = open.nprofile { done(nprofile); return }
+        /* still opening: this call waits for that open's answer, rather than being handed a key no relay listens on yet, or closing
+         * it and leaving the first call's request naming a key that is gone (FOXY-HIGH-21, REL-CONN-26) */
+        if let opening = nostrInboxOpening, opening.inbox === nostrInbox {
+            nostrInboxOpening?.waiters.append(done)
+            return
+        }
         nostrInbox?.close()
+        nostrInboxOpening = nil
         guard let made = NostrInbox(onPayment: { [weak self] payment in
             self?.nostrPaymentArrived(payment)
         }) else { done(nil); return }
         nostrInbox = made
+        nostrInboxOpening = (made, [done])
         made.open { [weak self] ok in
-            guard let self, self.nostrInbox === made else { made.close(); done(nil); return }
-            guard ok, let nprofile = made.nprofile else {
+            guard let self else { made.close(); done(nil); return }
+            // every caller that waited on this open
+            var waiters: [(String?) -> Void] = []
+            if let opening = self.nostrInboxOpening, opening.inbox === made {
+                waiters = opening.waiters
+                self.nostrInboxOpening = nil
+            }
+            // closed or replaced while it opened: a retiring one goes on listening for its hold (REL-CONN-27), any other is let go
+            guard self.nostrInbox === made else {
+                if !self.retiringNostrInboxes.contains(where: { $0 === made }) { made.close() }
+                waiters.forEach { $0(nil) }
+                return
+            }
+            guard ok, made.isOpen, let nprofile = made.nprofile else {
                 self.nostrInbox = nil
                 made.close()
                 print("[foxy] nostr inbox: no relay would listen; the request goes without it")
-                done(nil)
+                waiters.forEach { $0(nil) }
                 return
             }
             print("[foxy] nostr inbox open, a key made for this request only")
-            done(nprofile)
+            waiters.forEach { $0(nprofile) }
         }
     }
 
@@ -166,6 +187,9 @@ extension FoxyBridge {
         spareInbox = nil
         nostrInbox?.close()
         nostrInbox = nil
+        // and the Nostr keys still listening for a payment on the wire: nothing of this phone's survives backgrounding (REL-CONN-27)
+        retiringNostrInboxes.forEach { $0.close() }
+        retiringNostrInboxes.removeAll()
         // the till's too; the page opens them again on its wake (`tillListen`)
         closeTillInboxes()
         // and the Ecash ID's; the page opens it again on its wake (`cashuIdListen`)
@@ -233,8 +257,20 @@ extension FoxyBridge {
             inbox?.close()
         }
         inbox = nil
-        // the key dies with the request it was made for (NostrInbox)
-        nostrInbox?.close()
+        /* The key dies with the request it was made for (NostrInbox), after the same hold as the onion's: a payer on another wallet
+         * may have sent to it a moment ago, and a relay keeps the wrap, but a key closed at once is one nothing here opens it with
+         * again (REL-CONN-27). At most `NostrRetiring.most` listen on, the oldest closed first; all go when Foxy is put away. */
+        if let going = nostrInbox, hold > 0 {
+            retiringNostrInboxes = NostrRetiring.adding(going, to: retiringNostrInboxes) { $0.close() }
+            print("[foxy] nostr inbox kept listening for \(Int(hold))s: a payment may be on its way")
+            DispatchQueue.main.asyncAfter(deadline: .now() + hold) { [weak self] in
+                guard let self else { going.close(); return }
+                self.retiringNostrInboxes.removeAll { $0 === going }
+                going.close()
+            }
+        } else {
+            nostrInbox?.close()
+        }
         nostrInbox = nil
         resolve(id: id, text: "ok", error: nil)
         // the next receive should not wait for Tor to publish either
@@ -423,6 +459,8 @@ extension FoxyBridge {
     /// The post itself, once the website is one Foxy may contact (`handleHttpsPost`).
     private func postPayment(id: String, request: URLRequest, url: URL, host: String) {
         let began = Date()
+        // the task, for how much of the payment left before a failure (DeliveryRules.postMaybeSent)
+        let sending = Locked<URLSessionDataTask?>(nil)
         /* Never redirected (`redirects: false`). A 301, 302 or 303 turns this
          * POST into a GET with no body, and the 200 that GET got used to read
          * as the payment taken, while the handler that had the proofs had
@@ -439,8 +477,8 @@ extension FoxyBridge {
                 let ns = error as NSError
                 print("[foxy] net: POST \(LogRedaction.host(host)) · \(ms) ms · \(NetDiary.failure(ns))")
                 // sent, perhaps, and the answer never came: the token's own claim watch decides
-                let maybeSent = ns.domain == NSURLErrorDomain
-                    && (ns.code == NSURLErrorTimedOut || ns.code == NSURLErrorNetworkConnectionLost)
+                // only where the payment's bytes left the phone (REL-CONN-35)
+                let maybeSent = DeliveryRules.postMaybeSent(domain: ns.domain, code: ns.code, bodyBytesSent: sending.value?.countOfBytesSent ?? 0)
                 self?.resolve(id: id, text: nil, error: maybeSent
                     ? "The payment may have reached them; Foxy is checking."
                     : "Their address could not be reached over Tor.")
@@ -459,6 +497,7 @@ extension FoxyBridge {
             print("[foxy] net: POST \(LogRedaction.host(host)) · \(ms) ms · \(code)")
             self?.resolve(id: id, text: "\(code)\n" + answer, error: nil)
         }
+        sending.value = task
         // no route, or Foxy being put away: nothing left
         if task == nil { resolve(id: id, text: nil, error: Route.refusal) }
     }

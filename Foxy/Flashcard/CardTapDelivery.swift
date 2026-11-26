@@ -92,6 +92,9 @@ final class CardTapDelivery {
     /// When the tap that has not been told yet arrived, or nil.
     private(set) var since: Date?
     private var asking = false
+    /// Which page a question went to: a page gone takes its unanswered questions with it (`pageGone`), and an answer from it
+    /// that comes later moves nothing (REL-CONN-13).
+    private var generation = 0
     private var loaded = false
     private var covered = true
     private var returning = false
@@ -197,8 +200,12 @@ final class CardTapDelivery {
     }
 
     /// The page is gone (its process ended) and is being loaded again.
+    /// A question still out to it never answers: asked again of the next page, not waited on for good (REL-CONN-13).
     func pageGone() {
         loaded = false
+        asking = false
+        askingArrival = false
+        generation += 1
     }
 
     /// The launch image or the app-switcher cover went up or came down.
@@ -234,8 +241,9 @@ final class CardTapDelivery {
         }
         guard ready, !askingArrival, let askArrival else { return }
         askingArrival = true
+        let asked = generation
         askArrival(found) { [weak self] answer in
-            guard let self else { return }
+            guard let self, self.generation == asked else { return }
             self.askingArrival = false
             // another arrived while the page was asked: that one is asked about now
             guard self.arrival == found else { self.attemptArrival(); return }
@@ -273,8 +281,9 @@ final class CardTapDelivery {
             if case .tagged = CardTag.shape(of: url), let ownedKeys {
                 // which cards are this phone's now is the page's to say: asked, then this is tried again
                 asking = true
+                let asked = generation
                 ownedKeys { [weak self] answer in
-                    guard let self else { return }
+                    guard let self, self.generation == asked else { return }
                     self.asking = false
                     guard self.since != nil else { return }
                     // another address came while the page was asked: that one is read instead
@@ -299,8 +308,9 @@ final class CardTapDelivery {
             route = CardTag.route(url, mine: { CardTag.Mine(owned: [], unsure: true) })
         }
         asking = true
+        let asked = generation
         tell { [weak self] taken in
-            guard let self else { return }
+            guard let self, self.generation == asked else { return }
             self.asking = false
             guard self.since != nil else { return }
             if taken {

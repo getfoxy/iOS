@@ -14,6 +14,19 @@ import Foundation
 /// their sizes, not to Foxy's shape). The relay rule (only relays Foxy ships or the person allowed) is built and switched off
 /// (`gateRelays`) until the keeper decides.
 enum DeliveryRules {
+    /// The failures of an https payment post that may come after the website took it: the wait ran out, the connection went, the
+    /// answer was empty or could not be read. Each counts only where bytes of the payment left the phone (REL-CONN-35).
+    static let postMaybeSentCodes: Set<Int> = [
+        NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorZeroByteResource, NSURLErrorCannotParseResponse,
+    ]
+
+    /// Whether a failed https payment post may have reached the website, so the page waits on the token's claim watch rather than
+    /// taking it back: one of `postMaybeSentCodes`, and only where the post's body bytes left (`bodyBytesSent` > 0). A post that
+    /// failed before its body went (Tor's circuit, the handshake, the website's name) reached nobody (REL-CONN-35).
+    static func postMaybeSent(domain: String, code: Int, bodyBytesSent: Int64) -> Bool {
+        domain == NSURLErrorDomain && postMaybeSentCodes.contains(code) && bodyBytesSent > 0
+    }
+
     /// The largest payment one Foxy's onion inbox takes (OnionInbox.largestPayment, 256 KiB). A sender never refuses what a
     /// receiver would take; the receiver's own rule (build/wallet/07-request-delivery.js, at most 500 proofs) puts a real payment
     /// far below it.

@@ -122,7 +122,7 @@ final class CardClaimPegTests: XCTestCase {
     func testB3H7_aRateSaidOutOfBoundsIsNotAdopted() {
         let key: [UInt8] = [0x02] + [UInt8](repeating: 0x5C, count: 32)
         var s = CardOwner.Seen()
-        s.key = key; s.owned = true; s.granted = true
+        s.key = key; s.owned = true; s.granted = true; s.proved = true
         for (rate, ok) in [(1_000, true), (CardOwner.rateLowest, true), (CardOwner.rateHighest, true),
                            (CardOwner.rateLowest - 1, false), (CardOwner.rateHighest + 1, false), (1, false), (0xFFFF_FFFF, false)] as [(UInt32, Bool)] {
             s.said = rate
@@ -285,7 +285,7 @@ final class CardClaimPegTests: XCTestCase {
         let pegs = [CardOwner.Peg(card: key).with(CardOwner.figures(limit(100_000, 5_000, 2_000, 1_000))).with(rate: 1_000)]
         for unit: UInt8 in [0x00, 0x01] {
             var s = CardOwner.Seen()
-            s.key = key; s.owned = true; s.granted = true; s.unit = unit
+            s.key = key; s.owned = true; s.granted = true; s.unit = unit; s.proved = true
             s.rate = 1_000; s.said = 1_000; s.budget = 7; s.window = 1
             s.limits = [.day: 0, .tap: 0, .noPin: 0]
             XCTAssertFalse(CardOwner.signsUnasked(req(limit(0, 0, 0, 1_020)), seen: s, pegs: pegs), "unit \(unit): the relay's zeros")
@@ -300,7 +300,7 @@ final class CardClaimPegTests: XCTestCase {
         let held = [CardOwner.Peg(card: key).with(rate: 1_000).holding([.day: 100_000, .tap: 5_000, .noPin: 2_000])]
         for unit: UInt8 in [0x00, 0x01] {
             var s = CardOwner.Seen()
-            s.key = key; s.owned = true; s.granted = true; s.unit = unit
+            s.key = key; s.owned = true; s.granted = true; s.unit = unit; s.proved = true
             s.rate = 1_000; s.said = 1_000; s.budget = 7; s.window = 1
             s.limits = [.day: 0, .tap: 0, .noPin: 0]
             XCTAssertFalse(CardOwner.signsUnasked(req(limit(0, 0, 0, 1_020)), seen: s, pegs: held), "unit \(unit), held: the relay's zeros")
@@ -322,7 +322,7 @@ final class CardClaimPegTests: XCTestCase {
     func testAND_H10_theFirstOwnersReadKeepsTheCardsFigures() {
         let key: [UInt8] = [0x03] + [UInt8](repeating: 0x44, count: 32)
         var s = CardOwner.Seen()
-        s.key = key; s.owned = true; s.granted = true
+        s.key = key; s.owned = true; s.granted = true; s.proved = true
         s.limits = [.day: 9, .tap: 8, .noPin: 7]
         XCTAssertEqual(CardOwner.figuresAdopted(card: key, seen: s, pegs: [], lifted: false), [.day: 9, .tap: 8, .noPin: 7])
         let some = [CardOwner.Peg(card: key, day: 1, tap: nil, noPin: nil, rate: 1_000)]

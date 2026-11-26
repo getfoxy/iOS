@@ -77,6 +77,8 @@ final class CounterStore {
         case tooManyKeysets
         /// countersImport a second time on this install.
         case alreadyImported
+        /// A lock-key reservation past what a restore walks (P2PK.lastScanned): a key there would be one the words never find again.
+        case pastLockKeys
 
         var message: String {
             switch self {
@@ -87,6 +89,7 @@ final class CounterStore {
             case .tooFarAhead: return "too far ahead"
             case .tooManyKeysets: return "too many keysets"
             case .alreadyImported: return "counters were already imported"
+            case .pastLockKeys: return "past the lock keys a restore walks"
             }
         }
     }
@@ -940,15 +943,23 @@ final class CounterStore {
     /// killed mid-request.
     ///
     /// A count of 0 only reads `next`, and reads no seed.
+    ///
+    /// At most `P2PK.mostReserved` in one call, and never past `P2PK.lastScanned`: a key past the walk's end is one a restore from
+    /// the words never finds, so money locked to it is lost with the phone, and a script calling this over and over (313 calls of 64)
+    /// put every later request there. Refused out loud instead (neon audit 2026-11-25, FOXY-HIGH-19).
     func p2pkReserve(count: Int) throws -> UInt64 {
         try locked {
             let start = try loadP2PK()
             guard count > 0 else { return start }
-            guard P2PK.indicesFit(start: start, count: count) else { throw Failure.outOfRange }
+            guard count <= P2PK.mostReserved, P2PK.indicesFit(start: start, count: count) else { throw Failure.outOfRange }
+            guard start + UInt64(count) <= P2PK.lastScanned else { throw Failure.pastLockKeys }
             try saveP2PK(start + UInt64(count))
             return start
         }
     }
+
+    /// The highest index p2pkConfirm moves `next` past: room is left for one reservation below `P2PK.lastScanned`.
+    static let p2pkConfirmLast: UInt64 = P2PK.lastScanned - UInt64(P2PK.mostReserved)
 
     /// p2pkPubkeys handed out `..< end`.
     func noteP2PKServed(end: UInt64) {
@@ -963,10 +974,13 @@ final class CounterStore {
     /// A scan's index whose key is asked for (p2pkKey): `next` moved past it, so the window still reaches it after a
     /// relaunch and a new request never reuses it (STR-H5). Only inside what a scan served this session, so a page
     /// cannot move it further than it walked. Never lowered; true when the file now reaches past `index`.
+    /// Never to within `P2PK.mostReserved` of `P2PK.lastScanned` (`p2pkConfirmLast`): one scan to the walk's end and its last key
+    /// moved `next` to 20,000, and every later request's lock key past what a restore walks (neon audit 2026-11-25, FOXY-HIGH-19).
+    /// A restore's legitimate jump to a key it found below that still moves it, however far.
     @discardableResult
     func p2pkConfirm(_ index: UInt64) throws -> Bool {
         try locked {
-            guard index < p2pkServedEnd, index < P2PK.lastScanned else { return false }
+            guard index < p2pkServedEnd, index < Self.p2pkConfirmLast else { return false }
             let next = try loadP2PK()
             guard index >= next else { return true }
             try saveP2PK(index + 1)

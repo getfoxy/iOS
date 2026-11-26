@@ -163,6 +163,23 @@ enum CardGate {
         (1...8).contains(n) ? n : nil
     }
 
+    /// The most wrong PINs (VERIFY_PIN answered 63CX) one card session carries; the next VERIFY_PIN is not sent. The page's own most
+    /// in a tap is three (a factory card's PIN forgotten after three, 08a-flashcard.js CARD_FORGOTTEN_TRIES), and a person typing it
+    /// again once or twice more is room enough; a script in the page burning a card's tries, or its waits, stops here (neon audit
+    /// 2026-11-25, FOXY-HIGH-18).
+    static let mostWrongPins = 5
+
+    /// Whether a command is VERIFY_PIN to this app's applet.
+    static func checksPin(_ apdu: Data) -> Bool { read(apdu) == .applet(0x40) }
+
+    /// Whether an answer is a wrong PIN: 63CX.
+    static func wrongPin(_ answer: Data) -> Bool {
+        answer.count >= 2 && answer[answer.endIndex - 2] == 0x63 && answer[answer.endIndex - 1] & 0xF0 == 0xC0
+    }
+
+    /// Whether a VERIFY_PIN may go, with `wrong` wrong PINs already answered in this session. Any other command may.
+    static func pinCheckAllowed(_ apdu: Data, wrong: Int) -> Bool { !checksPin(apdu) || wrong < mostWrongPins }
+
     /// The most commands one batch carries (`cardSendMany`): a few seconds of a card's work at the most, so that the
     /// sheet's line is told how far it has got between batches.
     static let batchMost = 16

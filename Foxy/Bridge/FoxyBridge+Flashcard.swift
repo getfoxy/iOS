@@ -113,6 +113,20 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
                 return
             }
+            // a claim gives the card this phone's own owner key for it, checked before it is sent (FOXY-HIGH-18)
+            guard CardOwner.claimSendable([UInt8](apdu), key: self.cardSeen.key, ours: self.cardOwnerKeys) else {
+                print("[foxy] card: a claim for an owner key that is not this phone's for the card held: not sent")
+                self.resolve(id: id, text: nil, error: "That is not a command Foxy sends to a card.")
+                return
+            }
+            // and no more wrong PINs in one session than a person types (CardGate.mostWrongPins, FOXY-HIGH-18)
+            guard CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins) else {
+                print("[foxy] card: \(self.cardWrongPins) wrong PINs in this session: no more PIN checks sent")
+                self.resolve(id: id, text: nil, error: "Too many wrong PINs. Try again later.")
+                return
+            }
+            let pinCheck = CardGate.checksPin(apdu)
+            let session = self.cardSession
             let choosing = CardGate.read(apdu) == .select
             let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
@@ -135,6 +149,8 @@ extension FoxyBridge {
                     // chosen again: the card has dropped its owner's grant, and so does what this phone keeps of it (NFC-H1)
                     self.cardSeen = CardOwner.seenAfterSelect(self.cardSeen, chosen: self.cardSelected)
                 }
+                // a wrong PIN counted for the session it was sent in, card looked for again or not
+                if pinCheck, self.cardSession == session, CardGate.wrongPin(answer) { self.cardWrongPins += 1 }
                 // what the card said of its limits and its record, for what the owner key will sign unasked
                 if current { self.cardSaw(apdu, answer) }
                 self.resolve(id: id, text: CardGate.hex(answer), error: nil)

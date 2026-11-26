@@ -502,22 +502,36 @@ final class WebHostController: UIViewController {
         #endif
         // The page is not loaded until the block is in place. If it cannot be
         // built, Foxy does not start rather than starting without it.
-        WKContentRuleListStore.default().compileContentRuleList(
-            forIdentifier: "foxy-no-network",
-            encodedContentRuleList: Self.noNetworkRules
-        ) { [weak self] list, error in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                guard let list else {
-                    print("[foxy] could not build the web view's network block:", error.map { "\($0)" } ?? "?")
-                    self.hideSplash()
-                    self.showFatal("Foxy could not start safely.\n\nThe block that keeps this screen off the network could not be built. Close Foxy and open it again.")
-                    return
-                }
-                self.webView.configuration.userContentController.add(list)
-                self.openStore()
+        /* The list compiled at an earlier launch is looked up first, by a name that carries the rules' own hash, so a list compiled
+         * from other rules is never the one used; compiled only where none is kept (PERF-APP-16: tens of milliseconds of every
+         * launch, before the page could start). */
+        let store = WKContentRuleListStore.default()
+        let name = Self.noNetworkRulesName
+        store?.lookUpContentRuleList(forIdentifier: name) { [weak self] kept, _ in
+            if let kept {
+                DispatchQueue.main.async { self?.blockInPlace(kept, error: nil) }
+                return
+            }
+            store?.compileContentRuleList(forIdentifier: name, encodedContentRuleList: Self.noNetworkRules) { list, error in
+                DispatchQueue.main.async { self?.blockInPlace(list, error: error) }
             }
         }
+    }
+
+    /// The name the network block is kept under: the rules' SHA-256, so other rules are never taken for these.
+    static let noNetworkRulesName = "foxy-no-network-" + SHA256.hash(data: Data(noNetworkRules.utf8)).prefix(8)
+        .map { String(format: "%02x", $0) }.joined()
+
+    /// The network block, looked up or compiled (`load`): in place, then the store; or Foxy does not start.
+    private func blockInPlace(_ list: WKContentRuleList?, error: Error?) {
+        guard let list else {
+            print("[foxy] could not build the web view's network block:", error.map { "\($0)" } ?? "?")
+            hideSplash()
+            showFatal("Foxy could not start safely.\n\nThe block that keeps this screen off the network could not be built. Close Foxy and open it again.")
+            return
+        }
+        webView.configuration.userContentController.add(list)
+        openStore()
     }
 
     /// The page, once its store has been checked (openStore).

@@ -76,6 +76,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// The Nostr key the same request is also paid to, for the wallets that
     /// cannot reach an onion (NostrInbox). Made and thrown away with it.
     var nostrInbox: NostrInbox?
+    /// The inbox `nostrInbox` is opening, and every caller waiting for its answer: a second inboxOpen while one is opening waits
+    /// for it, and is never handed an nprofile no relay listens on (FOXY-HIGH-21, REL-CONN-26).
+    var nostrInboxOpening: (inbox: NostrInbox, waiters: [(String?) -> Void])?
+    /// Nostr keys the screen has finished with that still listen, for the same hold as the onion's (`retiringInboxes`): a payer
+    /// on another wallet may be sending to one (REL-CONN-27). At most `NostrRetiring.most`, the oldest closed first.
+    var retiringNostrInboxes: [NostrInbox] = []
     /// The till's inboxes, by cashier code id: one Nostr key per code, kept in
     /// the Keychain for the code's three days (FoxyBridge+Till.swift).
     var tillInboxes = TillInboxes()
@@ -278,6 +284,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// only where it gave the card that key (CardOwner.claimIsOurs, B3-H7).
     var cardOwnerKeys: [[UInt8]: [UInt8]] = [:]
     var cardOwnerKeysOrder: [[UInt8]] = []
+    /// The wrong PINs (VERIFY_PIN answered 63CX) in this card session: no more than CardGate.mostWrongPins are sent (FOXY-HIGH-18).
+    var cardWrongPins = 0
 
     /// A yes or no to deleting or replacing the seed, from an alert iOS draws,
     /// in the one queue every native question waits in (NativePrompts). No,
@@ -1392,6 +1400,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // open or the background (red team 2026-11-22 NOSTR-L1): the next page opens its own (`inboxOpen`, `tillListen`)
         nostrInbox?.close()
         nostrInbox = nil
+        retiringNostrInboxes.forEach { $0.close() }
+        retiringNostrInboxes.removeAll()
         closeTillInboxes()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()

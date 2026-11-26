@@ -301,8 +301,9 @@ final class CounterStoreTests: XCTestCase {
         XCTAssertEqual(try fresh.p2pkNext(), 0x7FFF_FFFE)
         XCTAssertThrowsError(try fresh.p2pkReserve(count: 3)) { XCTAssertEqual($0 as? CounterStore.Failure, .outOfRange) }
         XCTAssertEqual(try fresh.p2pkNext(), 0x7FFF_FFFE, "a refused reserve moves nothing")
-        XCTAssertEqual(try fresh.p2pkReserve(count: 2), 0x7FFF_FFFE)
-        XCTAssertEqual(try fresh.p2pkNext(), 1 << 31)
+        // inside the last normal child, but far past what a restore walks: refused out loud (neon audit 2026-11-25, FOXY-HIGH-19)
+        XCTAssertThrowsError(try fresh.p2pkReserve(count: 2)) { XCTAssertEqual($0 as? CounterStore.Failure, .pastLockKeys) }
+        XCTAssertEqual(try fresh.p2pkNext(), 0x7FFF_FFFE)
         XCTAssertThrowsError(try fresh.p2pkReserve(count: 1))
     }
 
