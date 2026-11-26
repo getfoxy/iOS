@@ -11,6 +11,8 @@
  *      of the mint's largest, and still cut an ordinary one as before
  *   3  a forged ANY WALLET delivery to the Ecash ID, signed by the attacker (2^32) or locked to a key of this phone's own
  *      request (2^33): refused at once, no mint asked anything, no counter reserved, its pieces noted as seen
+ *   5  a card's sends and drop-offs (08j-card-delivery.js `cdSplit`, `cdDropShape`): an amount with no end is refused, not doubled for
+ *      ever, and a piece of 2^33 + 2^32 or 2^32 + 2^31 is not taken for a power of two (the test was `a & (a - 1)`, 32 bits)
  *   4  a power of two the keyset has no key for (65536, the stand-in mint's largest is 32768), five times: refused each time,
  *      no checkstate, no swap, no counter moves (the counter burn)
  *
@@ -21,7 +23,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['shape', 'cut', 'forged', 'burn'];
+const SCENARIOS = ['shape', 'cut', 'card', 'forged', 'burn'];
 const LIMIT_MS = 45000;
 
 if (!process.argv[2]) {
@@ -84,6 +86,32 @@ if (scenario === 'shape') {
   done();
 }
 
+if (scenario === 'card') {
+  const text = fs.readFileSync(WALLET, 'utf8');
+  const parts = ['cdSplit', 'cdDropShape'].map((n) => sourceOf(text, n));
+  ok(!!parts[0] && !!parts[1], '5  cdSplit and cdDropShape found in the joined wallet');
+  let pieces = [];
+  const F = new Function('satsOf', 'FoxyWallet', 'cardError',
+    'var CD_PIECES_MOST = 16; var CD_DROP_PIECE_FLOOR = 64;\n' + parts[0] + '\n' + parts[1] + '\nreturn { cdSplit: cdSplit, cdDropShape: cdDropShape };')(
+    (v) => Number(v) || 0,
+    { tokenInfo: () => ({ proofs: pieces.map((a) => ({ amount: a })) }) },
+    (code, msg) => { const e = new Error(msg); e.code = code; return e; });
+  let threw = '';
+  try { F.cdSplit(Infinity, 0); } catch (e) { threw = e.code + ' ' + e.message; }
+  ok(/^bad-amount/.test(threw), '5  cdSplit refuses an amount with no end', threw);
+  threw = '';
+  try { F.cdSplit(2 ** 60, 0); } catch (e) { threw = e.code + ' ' + e.message; }
+  ok(/^bad-amount/.test(threw), '5  cdSplit refuses an amount past a safe whole number', threw);
+  ok(JSON.stringify(F.cdSplit(100, 0)) === JSON.stringify([64, 32, 4]), '5  cdSplit cuts an ordinary amount as before');
+  for (const big of [2 ** 33 + 2 ** 32, 2 ** 32 + 2 ** 31]) {
+    pieces = [big];
+    ok(/not powers of two/.test(F.cdDropShape('t', 0)), '5  cdDropShape: a piece of ' + big + ' is not taken for a power of two', F.cdDropShape('t', 0));
+  }
+  pieces = [64, 32, 4];
+  ok(F.cdDropShape('t', 0) === '', '5  cdDropShape: pieces as Foxy makes them still pass', F.cdDropShape('t', 0));
+  done();
+}
+
 const H = require('./harness');
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS, p2pkParent, p2pkAt, schnorrSign } = H;
 const MINT = 'https://m.test';
@@ -124,6 +152,9 @@ function forged(ks, amount, lockPub, atk, signed) {
     ok(/not one a mint issues/.test(refused(() => W.cardLadder(Infinity, 64, 32768, null, true))), '2  cardLadder refuses an amount with no end');
     ok(/not one a mint issues/.test(refused(() => W.cardLadder(2 ** 33, 64, 32768, null, true))), '2  cardLadder refuses 2^33 under a largest piece of 32768 (262,144 pieces)');
     ok(/not one a mint issues/.test(refused(() => W.cardDeepLadder(Infinity, 64, 32768, null, 4, false, false))), '2  cardDeepLadder refuses an amount with no end');
+    ok(/not one a mint issues/.test(refused(() => W.cardLadder(Infinity, 64, 32768, null, false))), '2  cardLadder with its drawer refuses an amount with no end');
+    ok(/not one a mint issues/.test(refused(() => W.cardStockCut('sat', Infinity, 64, 32768, null, 4, false, false))), '2  cardStockCut refuses an amount with no end');
+    ok(/not one a mint issues/.test(refused(() => W.cardStockCut('sat', 2 ** 60, 64, 32768, null, 4, true, false))), '2  cardStockCut refuses an amount past a safe whole number');
     const plain = W.cardLadder(1000, 64, 32768, null, true);
     ok(plain && JSON.stringify(plain.denominations) === JSON.stringify([512, 256, 128, 64, 32, 8]), '2  an ordinary amount is cut as before', JSON.stringify(plain));
     done();

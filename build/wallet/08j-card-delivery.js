@@ -268,6 +268,8 @@
   function cdSplit(amount, most) {
     var want = Math.round(Number(amount));
     if (!(want > 0)) throw cardError('bad-amount', 'Ask for an amount above zero.');
+    // a whole number a mint could issue: one with no end doubled `top` for ever (neon CRIT-01)
+    if (!Number.isSafeInteger(want)) throw cardError('bad-amount', 'That amount is more than a mint issues.');
     var top = 1;
     var cap = Number(most) > 0 ? Math.round(Number(most)) : 0;
     while (top * 2 <= want && (!cap || top * 2 <= cap)) top *= 2;
@@ -1600,7 +1602,9 @@
     var info = null;
     try { info = FoxyWallet.tokenInfo(token); } catch (e) { info = null; }
     var amounts = ((info && info.proofs) || []).map(function (p) { return Math.round(satsOf(p.amount)); }).sort(function (a, b) { return b - a; });
-    if (!amounts.length || amounts.some(function (a) { return !(a > 0) || (a & (a - 1)) !== 0; })) return 'pieces that are not powers of two';
+    /* (by halving, not `a & (a - 1)`: that is 32 bits, and 2^33 or 2^32 + 2^31 passed it as a power of two, neon CRIT-01) */
+    var isPow2 = function (a) { if (!(Number.isSafeInteger(a) && a > 0)) return false; while (a % 2 === 0) a /= 2; return a === 1; };
+    if (!amounts.length || amounts.some(function (a) { return !isPow2(a); })) return 'pieces that are not powers of two';
     var sum = amounts.reduce(function (n, a) { return n + a; }, 0);
     var top = 1;
     while (top * 2 <= sum) top *= 2;
