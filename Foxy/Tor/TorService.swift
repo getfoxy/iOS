@@ -722,6 +722,7 @@ enum TorService {
         returnProbe = nil
         setUpGen += 1
         let gen = setUpGen
+        if !continuing { authRefusals = 0 }      // a new set-up, a new count (review L3)
         if !continuing || setUpBegan == nil {
             setUpBegan = Date()
             setUpOnReturn = returning
@@ -1467,7 +1468,14 @@ enum TorService {
                         /* Tried again on a cookie read afresh, after a moment: Tor writes a new one when it reloads (the
                          * listener's recovery), and a link that raced it was refused once and said CANNOT CONNECT (REL-CONN-05). */
                         closeLink(ctrl)
-                        if TorReturn.retriesRefusedAuth(refusedSoFar: authRefusals), !parked {
+                        /* Put away: no CANNOT CONNECT for a refusal in the background; the return's set-up asks for a
+                         * link afresh, as a timeout while parked does (review L3). */
+                        if parked {
+                            authRefusals = 0
+                            print("[foxy] tor: control authentication refused while Foxy is put away; a new link on the return")
+                            return
+                        }
+                        if TorReturn.retriesRefusedAuth(refusedSoFar: authRefusals) {
                             authRefusals += 1
                             print("[foxy] tor: control authentication refused; reading the cookie again (\(authRefusals) of \(TorReturn.authRefusalRetries))")
                             DispatchQueue.main.asyncAfter(deadline: .now() + TorReturn.authRefusalWait) { connectControl() }
@@ -1785,6 +1793,7 @@ enum TorService {
     }
 
     private static func fail() {
+        authRefusals = 0                          // every way out of a session starts the count over (review L3)
         deadline?.cancel()
         deadline = nil
         guard !ready, !failed else { return }
@@ -1905,15 +1914,15 @@ enum TorService {
     ///
     /// Everything it touches is the main queue's, so it goes there first: `blackout` was written here on the path
     /// monitor's queue while the main queue read and wrote it, a data race (FOXY-LOW-25, REL-CONN-08).
-    static func networkWent(_ have: Bool, handoff: Bool = false) {
-        DispatchQueue.main.async { networkChanged(have, handoff: handoff) }
+    static func networkWent(_ have: Bool, handoff: Bool = false, kindChanged: Bool = true) {
+        DispatchQueue.main.async { networkChanged(have, handoff: handoff, kindChanged: kindChanged) }
     }
 
     /// Whether a request that moves money is out now (the bridge's `moneyInFlight`); set by the bridge. A move
     /// between networks waits for it (`networkMoved`). Main queue.
     static var moneyOut: () -> Bool = { false }
 
-    private static func networkChanged(_ have: Bool, handoff: Bool) {
+    private static func networkChanged(_ have: Bool, handoff: Bool, kindChanged: Bool) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard have else {
             blackout = true
@@ -1926,11 +1935,13 @@ enum TorService {
             return
         }
         networkCameBack()
-        if handoff { networkMoved() }
+        if handoff { networkMoved(kindChanged: kindChanged) }
     }
 
     /// Moves with every move between networks: a later one replaces one still settling.
     private static var handoffGen = 0
+    /// When a move last restarted Tor's connections, for `TorReturn.handoffCoolDown` (review M2).
+    private static var handoffRestartAt: Date?
 
     /* The phone moved from one network to another with Tor up (REL-CONN-08).
      *
@@ -1941,27 +1952,33 @@ enum TorService {
      * and on (`nudge`), which closes every connection it has and makes new ones from the new network. Not SIGNAL NEWNYM:
      * new circuits would be built over the same half-open guard connections. Never with money out
      * (`TorReturn.onHandoff`): it waits for that, a second at a time. */
-    private static func networkMoved() {
+    private static func networkMoved(kindChanged: Bool) {
         handoffGen += 1
         let hg = handoffGen
         let began = Date()
-        DispatchQueue.main.asyncAfter(deadline: .now() + TorReturn.handoffSettle) { handoffSettled(hg, began: began, first: true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + TorReturn.handoffSettle) {
+            handoffSettled(hg, began: began, first: true, kindChanged: kindChanged)
+        }
     }
 
-    private static func handoffSettled(_ hg: Int, began: Date, first: Bool) {
+    private static func handoffSettled(_ hg: Int, began: Date, first: Bool, kindChanged: Bool) {
         guard hg == handoffGen else { return }
         if first { Route.letJobsGo() }            // the next request opens a new stream; none out is cut
         let waited = Date().timeIntervalSince(began)
-        switch TorReturn.onHandoff(ready: ready, parked: parked, hasLink: controller != nil, moneyOut: moneyOut(), waited: waited) {
+        switch TorReturn.onHandoff(ready: ready, parked: parked, hasLink: controller != nil, moneyOut: moneyOut(), waited: waited,
+                                   kindChanged: kindChanged, sinceLastRestart: handoffRestartAt.map { Date().timeIntervalSince($0) }) {
         case .nothing:
-            if waited >= TorReturn.handoffMoneyWait {
+            if first, !kindChanged, let at = handoffRestartAt, Date().timeIntervalSince(at) < TorReturn.handoffCoolDown {
+                print("[foxy] tor: the network changed again within \(Int(TorReturn.handoffCoolDown))s of the last restart; left as it is")
+            } else if waited >= TorReturn.handoffMoneyWait {
                 print("[foxy] tor: the phone moved to another network; money was out for \(Int(waited))s, so Tor's connections are left as they are")
             }
         case .wait:
             if first { print("[foxy] tor: the phone moved to another network; waiting for the money out before Tor's connections start again") }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handoffSettled(hg, began: began, first: false) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handoffSettled(hg, began: began, first: false, kindChanged: kindChanged) }
         case .restart:
             print("[foxy] tor: the phone moved to another network (\(Route.network)); starting Tor's connections again on it")
+            handoffRestartAt = Date()
             nudge()
         }
     }
@@ -2065,6 +2082,9 @@ enum TorService {
         // throw it away and start over.
         if circuitUp && !dirInfo {
             print("[foxy] tor: \(transport.rawValue) has a circuit and is fetching directory info, giving it longer")
+            /* and asked again: Tor says ENOUGH_DIR_INFO only on a change, so after the asks of `askDirInfo` went unanswered
+             * nothing else would ever set it, and this extended for good with the screen at 99% (review M3) */
+            if let ctrl = controller { askDirInfo(ctrl) }
             armDeadline(extending: true)
             return
         }
@@ -2235,6 +2255,9 @@ enum TorService {
         step("Tor's connections started again (network off and on)")
         forgetSocksPort()                         // switching the network closes the listener
         stallReset()
+        /* not known again until Tor says "1" on the network as it comes back (askDirInfo): never assumed here, and a
+         * timeout never read as enough (REL-CONN-53; review M1, the merge with REL-CONN-18's nudge) */
+        dirInfo = false
         setConf(ctrl, ["DisableNetwork=1"]) { _, _ in
             // Foxy went to the background, or a set-up began, while this was on
             // its way: the network stays as that left it. Switching it back on here
@@ -2244,6 +2267,7 @@ enum TorService {
                 guard gen == setUpGen, !parked else { return }
                 if !ok { print("[foxy] tor: could not switch the network back on") }
                 stallReset()                      // the stall clock from here, once data arrives again
+                askDirInfo(ctrl)
                 readSocksPort()
             }
         }

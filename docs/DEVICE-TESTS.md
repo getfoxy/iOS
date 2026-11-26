@@ -604,6 +604,18 @@ says the connection is secure.
 2. **Wi-Fi off with nothing out.** Home screen, no payment. Wi-Fi off. **Pass:** `starting Tor's connections again
    on it` about half a second after the move, `circuit established` within 5 s, and the price refreshes when
    asked. Before this build the circuit stayed "up" and requests hung for 30 to 120 s.
+2a. **Cellular data on and off under Wi-Fi is not a move (review M2).** On Wi-Fi with Tor up, turn Cellular Data
+   off and on in Control Center three times, five seconds apart. **Pass:** no `the phone moved to another network`
+   line and no `retrying` from it; the circuit stays up and a price refresh answers at once. Then change Wi-Fi
+   twice within 30 s (two networks, or Wi-Fi off and on): one restart, then `the network changed again within 30s
+   of the last restart; left as it is`.
+2b. **Wi-Fi to cellular through a short gap (review L5).** Walk out of Wi-Fi range (or turn Wi-Fi off) so the
+   log shows `network: none` for under a second before `network: cellular`. **Pass:** `the phone moved to another
+   network (cellular)` all the same, then `circuit established`.
+2c. **A delivery out across a move (review L1, L2).** Pay a request by onion (another Foxy's Receive by Tor) and,
+   while it says it is sending, turn Wi-Fi off. **Pass:** `waiting for the money out before Tor's connections start
+   again`, the restart only once it has answered (however long, up to 100 s), and the payment ends sent or still
+   checking, never lost.
 3. **Airplane mode on and off (REL-CONN-19, -08).** Launch with `-FoxyForceTransport obfs4` so a bridge carries
    Tor. Wait for up, then airplane mode on for 30 s, off. **Pass:** `off the network while the phone has none`,
    no `obfs4` lines while off, then `the network is back` and `circuit established` through obfs4. Repeat with

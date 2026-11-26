@@ -310,7 +310,7 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertTrue(route.contains("if response is HTTPURLResponse { DispatchQueue.main.async { TorService.hostAnswered() } }"),
                       "every answer through the route is told")
         let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
-        XCTAssertTrue(bridge.contains("moneyOut: !moneyInFlight.isEmpty"), "the bridge passes a swap out")
+        XCTAssertTrue(bridge.contains("moneyOut: moneyOutOverTor"), "the bridge passes a swap or a delivery out")
     }
 
     // MARK: An .onion while Tor's link comes back

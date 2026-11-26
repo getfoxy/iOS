@@ -149,7 +149,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             self?.warmSpare()
         }
         // a move between networks waits for a swap or a restore out before Tor's connections start again (REL-CONN-08)
-        TorService.moneyOut = { [weak self] in !(self?.moneyInFlight.isEmpty ?? true) }
+        TorService.moneyOut = { [weak self] in self?.moneyOutOverTor ?? false }
         OrbotLink.onChange = { [weak self] state in
             TorService.orbotChanged(state)
             self?.pushPrivacy()
@@ -1074,7 +1074,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private func handleTorRebuild(id: String, body: [String: Any]) {
         let silent = (body["silent"] as? Int) ?? 0
 #if canImport(Tor)
-        resolve(id: id, text: TorService.silentAskings(max(0, min(silent, 1000)), moneyOut: !moneyInFlight.isEmpty), error: nil)
+        resolve(id: id, text: TorService.silentAskings(max(0, min(silent, 1000)), moneyOut: moneyOutOverTor), error: nil)
 #else
         resolve(id: id, text: "no control link", error: nil)
 #endif
@@ -1833,6 +1833,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
         }
         if Self.movesMoney(method: method, path: url.path) {
+            /* Counted here, at once, on this queue, before the request leaves: the main-queue set is written a hop later,
+             * and a move between networks decided in that hop saw no money out (review L2). */
+            outOverTor.exchange { $0.union([id]) }
             DispatchQueue.main.async { self.moneyInFlight.insert(id) }
         }
         /* A test mint's mark (NetDiary.applyMark): only when the page made one
@@ -1962,6 +1965,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         let js = "window.FoxyWallet && window.FoxyWallet._scanResult(\(literal(id)), \(literal(text)), \(literal(error)))"
         DispatchQueue.main.async {
             self.moneyInFlight.remove(id)
+            self.outOverTor.exchange { $0.subtracting([id]) }
             self.webView?.evaluateJavaScript(js)
         }
     }
@@ -1975,6 +1979,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
      * a phone showed thousands of sats fewer than it owned.
      * Main thread only. */
     var moneyInFlight: Set<String> = []
+
+    /// What Tor must not be restarted under (TorService.moneyOut: a move between networks, the second stage of
+    /// torRebuild): the requests that move money, counted the moment they leave whatever the queue, and the payment
+    /// deliveries out (onion, Nostr, https). Read from the main queue, written from any, so behind a lock (review L2).
+    let outOverTor = Locked<Set<String>>([])
+    var moneyOutOverTor: Bool { !moneyInFlight.isEmpty || !outOverTor.value.isEmpty }
     static func movesMoney(method: String, path: String) -> Bool {
         guard method == "POST" else { return false }
         if path.contains("/quote") || path.hasSuffix("/checkstate") { return false }

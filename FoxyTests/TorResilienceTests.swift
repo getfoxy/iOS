@@ -172,8 +172,12 @@ final class TorResilienceTests: XCTestCase {
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: false, moneyOut: false, waited: 0.5), .nothing)
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 0.5), .wait, "money is not cut")
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 19), .wait)
-        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 20), .nothing,
-                       "and never cut: after the wait it is left to the askings' own recovery")
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 60), .wait,
+                       "past 20 s: still waiting while the money request may still answer (review L1)")
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 99), .wait)
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 100), .nothing,
+                       "and never cut: past the longest money request it is left to the askings' own recovery")
+        XCTAssertGreaterThanOrEqual(TorReturn.handoffMoneyWait, 100, "no shorter than a melt's own bridge timeout")
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 12), .restart,
                        "the money back in: now")
         XCTAssertEqual(TorReturn.handoffSettle, 0.5)
@@ -182,20 +186,20 @@ final class TorResilienceTests: XCTestCase {
     /// The path monitor tells Tor of a move, Tor acts on the main queue only, with the network off and on, never NEWNYM.
     func testAMoveIsWiredFromThePathToTor() throws {
         let route = try source("Foxy/Network/Route.swift")
-        XCTAssertTrue(route.contains("let moved = TorReturn.isHandoff(wasKind: was, nowKind: now, wasPrint: wasPrint, nowPrint: fingerprint)"))
+        XCTAssertTrue(route.contains("var moved = TorReturn.isHandoff(wasKind: was, nowKind: now, wasPrint: wasPrint, nowPrint: fingerprint)"))
         XCTAssertTrue(route.contains("guard was != now || moved else { return }"))
-        XCTAssertTrue(route.contains("TorService.networkWent(now != \"none\", handoff: moved)"))
+        XCTAssertTrue(route.contains("TorService.networkWent(now != \"none\", handoff: moved, kindChanged: kindChanged)"))
         XCTAssertTrue(route.contains("path.gateways"), "another Wi-Fi is told apart by its gateway")
         let tor = try source("Foxy/Tor/TorService.swift")
         let went = body(tor, "    static func networkWent(")
-        XCTAssertTrue(went.contains("DispatchQueue.main.async { networkChanged(have, handoff: handoff) }"))
+        XCTAssertTrue(went.contains("DispatchQueue.main.async { networkChanged(have, handoff: handoff, kindChanged: kindChanged) }"))
         XCTAssertFalse(went.contains("blackout"), "blackout written on the path monitor's queue (FOXY-LOW-25)")
         let settled = body(tor, "    private static func handoffSettled(")
         XCTAssertTrue(settled.contains("TorReturn.onHandoff(") && settled.contains("moneyOut()") && settled.contains("nudge()"))
         XCTAssertTrue(settled.contains("Route.letJobsGo()"), "the jobs' kept connections are let go, none cut")
         XCTAssertFalse(settled.contains("NEWNYM"), "new circuits ride the same half-open guard connections")
         let bridge = try source("Foxy/Bridge/FoxyBridge.swift")
-        XCTAssertTrue(bridge.contains("TorService.moneyOut = { [weak self] in !(self?.moneyInFlight.isEmpty ?? true) }"))
+        XCTAssertTrue(bridge.contains("TorService.moneyOut = { [weak self] in self?.moneyOutOverTor ?? false }"))
     }
 
     // MARK: REL-CONN-19: no transport left running
@@ -249,5 +253,109 @@ final class TorResilienceTests: XCTestCase {
             return XCTFail("launch no longer looks at the journal")
         }
         XCTAssertLessThan(heal.lowerBound, start.lowerBound)
+    }
+
+    // MARK: Review fixes (2026-11-26)
+
+    /// M2: only the interface in use (and a VPN's tunnels) identify the network, so cellular coming and going under
+    /// Wi-Fi is not a move; another Wi-Fi's gateway, or a VPN, still is.
+    func testCellularComingAndGoingUnderWiFiIsNotAMove() {
+        let wifi = TorReturn.PathInterface(name: "en0", kind: "wifi", tunnel: false)
+        let cell = TorReturn.PathInterface(name: "pdp_ip0", kind: "cellular", tunnel: false)
+        let vpn = TorReturn.PathInterface(name: "utun4", kind: "other", tunnel: true)
+        let onWifi = TorReturn.pathFingerprint(kind: "wifi", interfaces: [wifi], gateways: ["192.168.1.1:0"])
+        let cellToo = TorReturn.pathFingerprint(kind: "wifi", interfaces: [wifi, cell], gateways: ["192.168.1.1:0"])
+        XCTAssertEqual(onWifi, cellToo, "cellular data on or off under Wi-Fi")
+        XCTAssertFalse(TorReturn.isHandoff(wasKind: "wifi", nowKind: "wifi", wasPrint: onWifi, nowPrint: cellToo))
+        let gatewaysReordered = TorReturn.pathFingerprint(kind: "wifi", interfaces: [wifi, cell], gateways: ["fe80::1", "192.168.1.1:0"])
+        XCTAssertEqual(gatewaysReordered, TorReturn.pathFingerprint(kind: "wifi", interfaces: [wifi], gateways: ["192.168.1.1:0", "fe80::1"]))
+        let otherWifi = TorReturn.pathFingerprint(kind: "wifi", interfaces: [wifi], gateways: ["10.0.0.1:0"])
+        XCTAssertTrue(TorReturn.isHandoff(wasKind: "wifi", nowKind: "wifi", wasPrint: onWifi, nowPrint: otherWifi), "another Wi-Fi")
+        let withVpn = TorReturn.pathFingerprint(kind: "wifi", interfaces: [vpn, wifi, cell], gateways: ["192.168.1.1:0"])
+        XCTAssertTrue(TorReturn.isHandoff(wasKind: "wifi", nowKind: "wifi", wasPrint: onWifi, nowPrint: withVpn), "a VPN on")
+        let route = (try? source("Foxy/Network/Route.swift")) ?? ""
+        XCTAssertTrue(route.contains("TorReturn.pathFingerprint("), "Route builds the fingerprint by the rule")
+        XCTAssertFalse(route.contains("path.availableInterfaces.map { $0.name }.joined"), "every available interface again")
+    }
+
+    /// M2: a second restart for a move of the same kind waits 30 s; a change of kind does not.
+    func testMovesOfTheSameKindRestartAtMostEveryThirtySeconds() throws {
+        XCTAssertEqual(TorReturn.handoffCoolDown, 30)
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 30), .restart)
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: true, sinceLastRestart: 10), .restart, "Wi-Fi to cellular whatever the time")
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: nil), .restart)
+        let tor = try source("Foxy/Tor/TorService.swift")
+        let settled = body(tor, "    private static func handoffSettled(")
+        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt") && settled.contains("handoffRestartAt = Date()"))
+    }
+
+    /// L5: Wi-Fi to none to cellular inside 1.5 s is a move; a longer gap is the network coming back.
+    func testAMoveThroughAShortGapIsAMove() throws {
+        XCTAssertTrue(TorReturn.isHandoffAcrossGap(lastKind: "wifi", lastPrint: "wifi|en0|g", nowKind: "cellular",
+                                                   nowPrint: "cellular|pdp_ip0|", gap: 0.8))
+        XCTAssertFalse(TorReturn.isHandoffAcrossGap(lastKind: "wifi", lastPrint: "wifi|en0|g", nowKind: "cellular",
+                                                    nowPrint: "cellular|pdp_ip0|", gap: 1.5), "past the gap Tor went off the network")
+        XCTAssertFalse(TorReturn.isHandoffAcrossGap(lastKind: "wifi", lastPrint: "wifi|en0|g", nowKind: "wifi",
+                                                    nowPrint: "wifi|en0|g", gap: 0.3), "the same network back")
+        XCTAssertFalse(TorReturn.isHandoffAcrossGap(lastKind: "", lastPrint: "", nowKind: "wifi", nowPrint: "wifi|en0|g", gap: 0.3))
+        let route = try source("Foxy/Network/Route.swift")
+        XCTAssertTrue(route.contains("TorReturn.isHandoffAcrossGap(lastKind: lastKind"))
+    }
+
+    /// M3: a circuit up and no directory info asks for it again whenever the deadline extends, so it cannot stay false.
+    func testTheDeadlineAsksForDirectoryInfoAgain() throws {
+        let tor = try source("Foxy/Tor/TorService.swift")
+        let expired = body(tor, "    private static func deadlineExpired() {")
+        guard let branch = expired.range(of: "if circuitUp && !dirInfo {"),
+              let ask = expired.range(of: "askDirInfo(ctrl)", range: branch.upperBound..<expired.endIndex) else {
+            return XCTFail("deadlineExpired no longer asks for directory info again")
+        }
+        XCTAssertLessThan(expired.distance(from: branch.upperBound, to: ask.lowerBound), 600, "inside that branch")
+    }
+
+    /// M1: Tor's network off and on forgets the directory info and asks for it ("1" only). Pinned here so the merge with
+    /// b32/ios-native's nudge (which had `dirInfo = true` and `!= "0"`) cannot put them back unnoticed.
+    func testANudgeForgetsDirectoryInfoAndAsksAgain() throws {
+        let tor = try source("Foxy/Tor/TorService.swift")
+        let nudge = body(tor, "    private static func nudge() {")
+        XCTAssertTrue(nudge.contains("dirInfo = false"))
+        XCTAssertTrue(nudge.contains("askDirInfo(ctrl)"))
+        XCTAssertFalse(nudge.contains("dirInfo = true"))
+        XCTAssertFalse(nudge.contains("!= \"0\""))
+    }
+
+    /// L3: the refusal count starts over on every way out, and a refusal while put away is not CANNOT CONNECT.
+    func testARefusalWhileParkedIsQuietAndTheCountStartsOver() throws {
+        let tor = try source("Foxy/Tor/TorService.swift")
+        XCTAssertTrue(body(tor, "    private static func fail() {").contains("authRefusals = 0"))
+        XCTAssertTrue(body(tor, "    static func setUp(_ reason: String").contains("if !continuing { authRefusals = 0 }"))
+        let connect = body(tor, "    private static func connectControl() {")
+        guard let parked = connect.range(of: "control authentication refused while Foxy is put away"),
+              let failAt = connect.range(of: "print(\"[foxy] tor: control authentication refused\")") else {
+            return XCTFail("a refusal while parked is not handled")
+        }
+        XCTAssertLessThan(parked.lowerBound, failAt.lowerBound, "parked is answered before fail()")
+    }
+
+    /// L2: deliveries count as money out, and a money request is counted before it leaves, not a main-queue hop later.
+    func testDeliveriesAndMoneyAreCountedBeforeTheyLeave() throws {
+        let bridge = try source("Foxy/Bridge/FoxyBridge.swift")
+        guard let sync = bridge.range(of: "outOverTor.exchange { $0.union([id]) }"),
+              let hop = bridge.range(of: "DispatchQueue.main.async { self.moneyInFlight.insert(id) }") else {
+            return XCTFail("a money request is not counted at once")
+        }
+        XCTAssertLessThan(sync.lowerBound, hop.lowerBound)
+        XCTAssertTrue(bridge.contains("self.outOverTor.exchange { $0.subtracting([id]) }"), "let go of on its answer")
+        let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
+        for head in ["func handleNostrSend(id: String, body: [String: Any]) {\n        outOverTor.exchange",
+                     "func handleOnionPost(id: String, body: [String: Any]) {\n        outOverTor.exchange",
+                     "func handleHttpsPost(id: String, body: [String: Any]) {\n        outOverTor.exchange"] {
+            XCTAssertTrue(delivery.contains(head), head)
+        }
     }
 }

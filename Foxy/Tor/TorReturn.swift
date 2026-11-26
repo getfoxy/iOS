@@ -577,14 +577,47 @@ enum TorReturn {
         return wasKind != nowKind || wasPrint != nowPrint
     }
 
+    /// A gap of no network this short between two networks is a move too (review L5): Wi-Fi to none to cellular
+    /// inside it never took Tor off the network (`networkWentAway` waits as long), so the network coming back found
+    /// nothing to set up, and Tor's guard connections stayed on the old network. `last*` is the network before the gap.
+    static let handoffGap: TimeInterval = 1.5
+
+    static func isHandoffAcrossGap(lastKind: String, lastPrint: String, nowKind: String, nowPrint: String,
+                                   gap: TimeInterval) -> Bool {
+        gap >= 0 && gap < handoffGap && isHandoff(wasKind: lastKind, nowKind: nowKind, wasPrint: lastPrint, nowPrint: nowPrint)
+    }
+
+    /// One interface of the path, as the fingerprint reads it: its name, its kind (wifi, cellular, wired, other) and
+    /// whether it is a VPN's tunnel.
+    struct PathInterface: Equatable {
+        let name: String
+        let kind: String
+        let tunnel: Bool
+    }
+
+    /// Which network the phone is on, beyond its kind (review M2): the interfaces of the kind in use, the tunnels when a
+    /// VPN is up, and the gateways. Not every interface the path may use: on Wi-Fi with cellular data on, iOS lists the
+    /// cellular interface too, and cellular dropping in and out in a lift, with the phone on Wi-Fi throughout, read as a
+    /// move each time. Kept in memory, never logged.
+    static func pathFingerprint(kind: String, interfaces: [PathInterface], gateways: [String]) -> String {
+        let used = interfaces.filter { $0.tunnel || $0.kind == kind }.map(\.name)
+        return kind + "|" + used.joined(separator: ",") + "|" + gateways.sorted().joined(separator: ",")
+    }
+
     /// A move is acted on once it has held this long, so the two or three
     /// path changes a move between networks makes (IPv4, then IPv6, then the
     /// VPN on top) are one.
     static let handoffSettle: TimeInterval = 0.5
 
-    /// While a request that moves money is out, the move waits for it this
-    /// long at most, looking again every second.
-    static let handoffMoneyWait: TimeInterval = 20
+    /// While a request that moves money is out, the move waits for it, looking again every second, for as long as
+    /// the longest money request may itself take (a melt: 90 s, its bridge 100 s), not less (review L1): given up at
+    /// 20 s, recovery fell to new circuits, which ride the same half-open guard connections.
+    static let handoffMoneyWait: TimeInterval = 100
+
+    /// Two restarts for moves between networks of the same kind are at least this far apart (review M2): a network
+    /// that keeps changing must not restart Tor on every change, each one cutting every circuit and counting
+    /// reconnections against the guards. A change of kind (Wi-Fi to cellular) is acted on whatever the time.
+    static let handoffCoolDown: TimeInterval = 30
 
     enum OnHandoff: Equatable {
         /// nothing to do: Tor is not up, is parked, or has no control link; or money kept it waiting too long
@@ -604,8 +637,10 @@ enum TorReturn {
     /// out: the request is not cut, and the move waits for it up to
     /// `handoffMoneyWait`; after that it is left to the askings' own recovery
     /// (`Rebuild`, `Restart`), which also waits for money.
-    static func onHandoff(ready: Bool, parked: Bool, hasLink: Bool, moneyOut: Bool, waited: TimeInterval) -> OnHandoff {
+    static func onHandoff(ready: Bool, parked: Bool, hasLink: Bool, moneyOut: Bool, waited: TimeInterval,
+                          kindChanged: Bool = true, sinceLastRestart: TimeInterval? = nil) -> OnHandoff {
         guard ready, !parked, hasLink else { return .nothing }
+        if !kindChanged, let since = sinceLastRestart, since < handoffCoolDown { return .nothing }
         guard moneyOut else { return .restart }
         return waited < handoffMoneyWait ? .wait : .nothing
     }
