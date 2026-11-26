@@ -238,6 +238,7 @@ let package = Package(
                 "FrontAgainTests.swift",
                 "JobPoolTests.swift",
                 "LowsaNostrTests.swift",
+                "RelayOpenTests.swift",
                 "LowsaOnionTests.swift",
                 "LowsaTapTests.swift",
                 "LowsaSourceTests.swift",
