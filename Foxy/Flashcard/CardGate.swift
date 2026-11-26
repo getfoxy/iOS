@@ -177,8 +177,10 @@ enum CardGate {
         answer.count >= 2 && answer[answer.endIndex - 2] == 0x63 && answer[answer.endIndex - 1] & 0xF0 == 0xC0
     }
 
-    /// Whether a VERIFY_PIN may go, with `wrong` wrong PINs already answered in this session. Any other command may.
-    static func pinCheckAllowed(_ apdu: Data, wrong: Int) -> Bool { !checksPin(apdu) || wrong < mostWrongPins }
+    /// Whether a VERIFY_PIN may go, with `wrong` wrong PINs already answered in this session and `pending` sent and not answered yet:
+    /// each one out counts as wrong until its answer says otherwise, so PIN checks sent together cannot pass the cap before their
+    /// answers are counted (review of FOXY-HIGH-18, R2). Any other command may.
+    static func pinCheckAllowed(_ apdu: Data, wrong: Int, pending: Int = 0) -> Bool { !checksPin(apdu) || wrong + pending < mostWrongPins }
 
     /// The most commands one batch carries (`cardSendMany`): a few seconds of a card's work at the most, so that the
     /// sheet's line is told how far it has got between batches.

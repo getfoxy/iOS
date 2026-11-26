@@ -120,17 +120,20 @@ extension FoxyBridge {
                 return
             }
             // and no more wrong PINs in one session than a person types (CardGate.mostWrongPins, FOXY-HIGH-18)
-            guard CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins) else {
-                print("[foxy] card: \(self.cardWrongPins) wrong PINs in this session: no more PIN checks sent")
+            guard CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins, pending: self.cardPinsPending) else {
+                print("[foxy] card: \(self.cardWrongPins) wrong PINs and \(self.cardPinsPending) waiting in this session: no more PIN checks sent")
                 self.resolve(id: id, text: nil, error: "Too many wrong PINs. Try again later.")
                 return
             }
             let pinCheck = CardGate.checksPin(apdu)
             let session = self.cardSession
+            // out until its answer comes: counted against the cap meanwhile (R2)
+            if pinCheck { self.cardPinsPending += 1 }
             let choosing = CardGate.read(apdu) == .select
             let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
                 guard let self else { return }
+                if pinCheck, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }
                 // an answer from before the card was looked for again is not this card's
                 let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 guard let answer else {

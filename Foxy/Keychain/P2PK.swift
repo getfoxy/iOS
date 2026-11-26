@@ -87,6 +87,28 @@ enum P2PK {
     /// reason.
     static let lastScanned: UInt64 = 20_000
 
+    /// The most lock-key indices reserved in one hour (`CounterStore.p2pkReserve`). A request takes one key from a pool of eight
+    /// (07-request-delivery.js, LOCK_POOL_WANT), so a person's requests use a few an hour; a script in the page reserving 64 at a time
+    /// in a loop walked the index to `lastScanned` in 313 calls and blocked every later reservation for good. At this rate that takes
+    /// about 78 hours of it (review of FOXY-HIGH-19, R4).
+    static let reservesPerHour = 256
+
+    /// When the current hour of reservations began (seconds since 1970) and how many indices it has reserved.
+    struct ReserveWindow: Codable, Equatable {
+        var start: TimeInterval
+        var used: Int
+    }
+
+    /// The window once `count` more are reserved at `now`, or nil where that passes `reservesPerHour`. An hour gone (or a clock
+    /// moved back) starts a new one.
+    static func reserveWindow(_ was: ReserveWindow?, adding count: Int, at now: TimeInterval) -> ReserveWindow? {
+        var w = was ?? ReserveWindow(start: now, used: 0)
+        if now - w.start >= 3600 || now < w.start { w = ReserveWindow(start: now, used: 0) }
+        guard w.used + count <= reservesPerHour else { return nil }
+        w.used += count
+        return w
+    }
+
     /// How far past the last reserved index a private key may still be asked
     /// for: `RestoreWindow.beyond`, the same 1000 the restore window uses, so
     /// the two cannot drift apart.

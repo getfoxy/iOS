@@ -1532,8 +1532,9 @@ function cardGate() {
   /* (as kept for the card in its peg, `Peg.budget` and `Peg.window`, or where none is kept as said in this tap: CardOwner.settingsKept,
    * FOXY-HIGH-16) */
   const pegOf = (key) => g.pegs.find((x) => x.card === key) || null;
+  // (the tap's own only from a card that proved its key in it, on every path: R3)
   const settingsKept = (v, key, s) => {
-    const seen = s || g.seen, peg = pegOf(key) || {};
+    const seen = trusted(s || g.seen), peg = pegOf(key) || {};
     const budget = peg.budget != null ? peg.budget : seen.budget, window = peg.window != null ? peg.window : seen.window;
     return (v.length < 13 || v[12] === budget) && (v.length !== 18 || v[17] === window);
   };
@@ -1816,9 +1817,10 @@ function cardGate() {
     else if (c[1] === 0x32) {
       if (g.seen.moveSigned) { const k = g.seen.moveSigned; g.moves = g.moves.filter((x) => x.card !== k); g.seen.moveSigned = null; }
       // the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16)
-      const r = g.seen.key && g.seen.recordSigned ? recordMint(g.seen.recordSigned) : null;
+      // (only from a card that proved its key in this tap: R3)
+      const r = g.seen.key && g.seen.proved && g.seen.recordSigned ? recordMint(g.seen.recordSigned) : null;
       if (r) { g.seen.recordSigned = null; g.seen.unit = r.unit; g.seen.mint = r.mint; settlePeg(g.seen.key, r); }
-    } else if (c[1] === 0x34 && g.seen.key && g.seen.limitSigned) {
+    } else if (c[1] === 0x34 && g.seen.key && g.seen.proved && g.seen.limitSigned) {
       // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16)
       const v = g.seen.limitSigned;
       g.seen.limitSigned = null;

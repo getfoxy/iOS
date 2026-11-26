@@ -834,7 +834,10 @@ enum CardOwner {
     /// Whether the budget and the switch a limit carries are the card's own: as kept for it (`Peg.budget`, `Peg.window`), or, where
     /// none is kept, as it said them in this tap. A limit that carries none leaves them as they are. One neither kept nor said holds
     /// nothing.
+    /// The tap's own budget and switch count only from a card that proved its key in it (`trusted`), on every path, the keeper's yes
+    /// and a lift among them: an unproved device's answer never stands in for what is kept (review of FOXY-HIGH-16, R3).
     static func settingsKept(_ request: SignRequest, seen: Seen, pegs: [Peg] = []) -> Bool {
+        let seen = trusted(seen)
         let peg = pegs.first(where: { $0.card == request.key })
         if let budget = budgetOf(request.value), budget != (peg?.budget ?? seen.budget) { return false }
         if let window = windowOf(request.value), window != (peg?.window ?? seen.window) { return false }

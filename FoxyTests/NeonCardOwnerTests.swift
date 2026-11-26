@@ -50,11 +50,32 @@ final class NeonCardOwnerTests: XCTestCase {
 
     // MARK: FOXY-HIGH-19: the lock-key index never past the walk's end
 
-    private func store() throws -> CounterStore {
+    private func store(now: @escaping () -> Date = Date.init) throws -> CounterStore {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("neon-fix-p2pk-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
-        return CounterStore(directory: folder)
+        return CounterStore(directory: folder, now: now)
+    }
+
+    /// R4 (review of FOXY-HIGH-19): at most `P2PK.reservesPerHour` indices in an hour, kept on disk across a relaunch; the next hour
+    /// takes more. 313 calls in a row no longer reach the walk's end.
+    func testReservationsAreCappedPerHourAcrossARelaunch() throws {
+        var clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("neon-fix-p2pk-rate-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        let s = CounterStore(directory: folder, now: { clock })
+        for n in 0..<(P2PK.reservesPerHour / 64) { XCTAssertEqual(try s.p2pkReserve(count: 64), UInt64(n * 64)) }
+        XCTAssertThrowsError(try s.p2pkReserve(count: 1)) { XCTAssertEqual($0 as? CounterStore.Failure, .reservingTooFast) }
+        XCTAssertEqual(try s.p2pkNext(), UInt64(P2PK.reservesPerHour), "a refusal moves nothing")
+        // Foxy opened again within the hour: still refused
+        let again = CounterStore(directory: folder, now: { clock })
+        XCTAssertThrowsError(try again.p2pkReserve(count: 1))
+        clock = clock.addingTimeInterval(3600)
+        XCTAssertEqual(try again.p2pkReserve(count: 8), UInt64(P2PK.reservesPerHour), "the next hour")
+        XCTAssertNil(P2PK.reserveWindow(.init(start: 0, used: 250), adding: 7, at: 10))
+        XCTAssertEqual(P2PK.reserveWindow(.init(start: 0, used: 250), adding: 6, at: 10), .init(start: 0, used: 256))
+        XCTAssertEqual(P2PK.reserveWindow(.init(start: 100, used: 256), adding: 1, at: 50), .init(start: 50, used: 1), "a clock moved back")
     }
 
     func testOneScanToTheWalksEndDoesNotMoveTheIndexThere() throws {
@@ -74,7 +95,9 @@ final class NeonCardOwnerTests: XCTestCase {
     }
 
     func testReservationsStopAtTheWalksEndOutLoud() throws {
-        let s = try store()
+        // an hour between calls, so the hourly cap is not what stops them (testReservationsAreCappedPerHourAcrossARelaunch)
+        var clock = Date(timeIntervalSince1970: 2_000_000_000)
+        let s = try store(now: { clock.addTimeInterval(3600); return clock })
         var refused: Error?
         var calls = 0
         while calls < 400 {
@@ -231,5 +254,13 @@ final class NeonCardOwnerTests: XCTestCase {
         XCTAssertFalse(CardOwner.signsUnasked(limit(50_000, budget: 7, window: 0), seen: unproved, pegs: [noSettings]))
         unproved.proved = true
         XCTAssertTrue(CardOwner.signsUnasked(limit(50_000, budget: 7, window: 0), seen: unproved, pegs: [noSettings]))
+        /* R3: the keeper's-yes and lift paths judge the budget and switch by proved answers too: an unproved tap's own are not the
+         * card's where nothing is kept, and a kept one wins over a proved tap's */
+        unproved.proved = false
+        XCTAssertFalse(CardOwner.settingsKept(limit(0, budget: 7, window: 0), seen: unproved, pegs: [noSettings]))
+        XCTAssertTrue(CardOwner.settingsKept(limit(0, budget: 7, window: 0), seen: unproved, pegs: [pinned]), "the kept ones, proved or not")
+        unproved.proved = true
+        XCTAssertTrue(CardOwner.settingsKept(limit(0, budget: 7, window: 0), seen: unproved, pegs: [noSettings]))
+        XCTAssertFalse(CardOwner.settingsKept(limit(0, budget: 30, window: 1), seen: seen, pegs: [pinned]))
     }
 }

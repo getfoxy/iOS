@@ -797,6 +797,7 @@ extension FoxyBridge {
         cardSessionOpen = true
         cardSeen = CardOwner.Seen()
         cardWrongPins = 0
+        cardPinsPending = 0
         dropSpentCardApprovals(now: Date().timeIntervalSince1970)
         for i in cardApprovals.indices where cardApprovals[i].session == nil { cardApprovals[i].session = cardSession }
     }
@@ -924,17 +925,18 @@ extension FoxyBridge {
                 CardMoves.done(card: key)
                 cardSeen.moveSigned = nil
             }
-            // the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16)
-            if let key = cardSeen.key, let value = cardSeen.recordSigned, let record = CardOwner.recordMint(value) {
+            /* the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16), only from a card that
+             * proved its key in this tap (a device's 9000 settles nothing, R3) */
+            if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.recordSigned, let record = CardOwner.recordMint(value) {
                 cardSeen.recordSigned = nil
                 cardSeen.unit = record.unit; cardSeen.mint = record.mint
                 if !CardPegs.keep(card: key, record: record, budget: nil, window: nil) {
                     print("[foxy] card: the record it took could not be kept on the phone")
                 }
             }
-        // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16)
+        // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16), by a proved card (R3)
         case 0x34:
-            if let key = cardSeen.key, let value = cardSeen.limitSigned {
+            if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.limitSigned {
                 cardSeen.limitSigned = nil
                 let budget = CardOwner.budgetOf(value), window = CardOwner.windowOf(value)
                 if budget != nil || window != nil, !CardPegs.keep(card: key, record: nil, budget: budget, window: window) {

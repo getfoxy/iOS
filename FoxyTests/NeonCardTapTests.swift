@@ -27,6 +27,11 @@ final class NeonCardTapTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(CardGate.mostWrongPins, 3)
         XCTAssertFalse(CardGate.pinCheckAllowed(verify, wrong: CardGate.mostWrongPins))
         XCTAssertTrue(CardGate.pinCheckAllowed(other, wrong: 99), "only the PIN check is held back")
+        // R2: checks sent together count as wrong until answered, so five out at once is the most, whatever their answers
+        XCTAssertFalse(CardGate.pinCheckAllowed(verify, wrong: 0, pending: CardGate.mostWrongPins))
+        XCTAssertFalse(CardGate.pinCheckAllowed(verify, wrong: 2, pending: CardGate.mostWrongPins - 2))
+        XCTAssertTrue(CardGate.pinCheckAllowed(verify, wrong: 2, pending: CardGate.mostWrongPins - 3))
+        XCTAssertTrue(CardGate.pinCheckAllowed(other, wrong: 0, pending: 99))
     }
 
     // MARK: REL-CONN-13: a page gone takes its question with it

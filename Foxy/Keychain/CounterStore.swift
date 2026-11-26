@@ -79,6 +79,8 @@ final class CounterStore {
         case alreadyImported
         /// A lock-key reservation past what a restore walks (P2PK.lastScanned): a key there would be one the words never find again.
         case pastLockKeys
+        /// More lock keys reserved in the last hour than a person's requests use (`P2PK.reservesPerHour`).
+        case reservingTooFast
 
         var message: String {
             switch self {
@@ -90,6 +92,7 @@ final class CounterStore {
             case .tooManyKeysets: return "too many keysets"
             case .alreadyImported: return "counters were already imported"
             case .pastLockKeys: return "past the lock keys a restore walks"
+            case .reservingTooFast: return "too many lock keys asked for in an hour"
             }
         }
     }
@@ -953,9 +956,25 @@ final class CounterStore {
             guard count > 0 else { return start }
             guard count <= P2PK.mostReserved, P2PK.indicesFit(start: start, count: count) else { throw Failure.outOfRange }
             guard start + UInt64(count) <= P2PK.lastScanned else { throw Failure.pastLockKeys }
+            // and no faster than a person's requests use them: 313 calls in a row walked the index to its end for good (R4)
+            let window = P2PK.reserveWindow(loadReserveWindow(), adding: count, at: now().timeIntervalSince1970)
+            guard let window else { throw Failure.reservingTooFast }
             try saveP2PK(start + UInt64(count))
+            saveReserveWindow(window)
             return start
         }
+    }
+
+    /// `foxy-p2pk-window.json`: when the current hour of reservations began, and how many indices it reserved (`P2PK.reserveWindow`).
+    /// Kept on disk so that a page loaded again, or Foxy opened again, does not start a fresh hour. Not money: one that cannot be read
+    /// starts a fresh hour.
+    private var reserveWindowURL: URL { directory.appendingPathComponent("foxy-p2pk-window.json") }
+    private func loadReserveWindow() -> P2PK.ReserveWindow? {
+        guard let data = try? Data(contentsOf: reserveWindowURL) else { return nil }
+        return try? JSONDecoder().decode(P2PK.ReserveWindow.self, from: data)
+    }
+    private func saveReserveWindow(_ w: P2PK.ReserveWindow) {
+        if let data = try? JSONEncoder().encode(w) { try? data.write(to: reserveWindowURL, options: .atomic) }
     }
 
     /// The highest index p2pkConfirm moves `next` past: room is left for one reservation below `P2PK.lastScanned`.

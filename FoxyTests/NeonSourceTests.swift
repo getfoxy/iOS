@@ -28,11 +28,14 @@ final class NeonSourceTests: XCTestCase {
         let send = try body("func handleCardSend(", in: try source("Foxy/Bridge/FoxyBridge+Flashcard.swift"))
         try order(send, "CardOwner.claimSendable([UInt8](apdu), key: self.cardSeen.key, ours: self.cardOwnerKeys)",
                   before: "link.send(apdu)", "the claim's key is checked before the claim is sent")
-        try order(send, "CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins)", before: "link.send(apdu)",
-                  "the PIN tries are counted before a PIN check is sent")
+        try order(send, "CardGate.pinCheckAllowed(apdu, wrong: self.cardWrongPins, pending: self.cardPinsPending)", before: "link.send(apdu)",
+                  "the PIN tries, and those still out, are counted before a PIN check is sent")
+        // R2: a PIN check counts as out from when it is sent until its answer, in the session it was sent in
+        try order(send, "if pinCheck { self.cardPinsPending += 1 }", before: "link.send(apdu)", "counted out before it is sent")
+        XCTAssertTrue(send.contains("if pinCheck, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }"))
         XCTAssertTrue(send.contains("if pinCheck, self.cardSession == session, CardGate.wrongPin(answer) { self.cardWrongPins += 1 }"))
         let began = try body("func cardSessionBegan()", in: try source("Foxy/Bridge/NativeSeedBridge.swift"))
-        XCTAssertTrue(began.contains("cardWrongPins = 0"), "each session counts its own")
+        XCTAssertTrue(began.contains("cardWrongPins = 0") && began.contains("cardPinsPending = 0"), "each session counts its own")
     }
 
     // FOXY-HIGH-16
@@ -48,6 +51,9 @@ final class NeonSourceTests: XCTestCase {
         XCTAssertTrue(saw.contains("let value = cardSeen.recordSigned, let record = CardOwner.recordMint(value)"),
                       "a record this phone signed, taken, is the one kept")
         XCTAssertTrue(saw.contains("case 0x34:") && saw.contains("let value = cardSeen.limitSigned"))
+        // R3: only a card that proved its key in the tap settles the record or the settings it took
+        XCTAssertTrue(saw.contains("if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.recordSigned"))
+        XCTAssertTrue(saw.contains("if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.limitSigned"))
         let allows = try body("func cardOwnerAllows(", in: text)
         XCTAssertTrue(allows.contains("if request.label == .setCard { pegs = CardPegs.stored() ?? [] }"),
                       "a record unasked is held to the pegs")

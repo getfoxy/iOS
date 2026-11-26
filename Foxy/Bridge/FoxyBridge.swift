@@ -286,6 +286,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var cardOwnerKeysOrder: [[UInt8]] = []
     /// The wrong PINs (VERIFY_PIN answered 63CX) in this card session: no more than CardGate.mostWrongPins are sent (FOXY-HIGH-18).
     var cardWrongPins = 0
+    /// The VERIFY_PINs sent in this card session whose answers have not come: counted against CardGate.mostWrongPins (R2).
+    var cardPinsPending = 0
 
     /// A yes or no to deleting or replacing the seed, from an alert iOS draws,
     /// in the one queue every native question waits in (NativePrompts). No,
