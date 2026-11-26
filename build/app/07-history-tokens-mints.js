@@ -1360,6 +1360,7 @@
       shown.catch(() => {});
       this.crossMintCard(shown, want, mine).then(yes => {
         if (!yes) { console.log('[foxy] request: the move to ' + want + ' was not accepted'); return null; }
+        if (W.onionWarm) W.onionWarm(req, 'the crossing accepted');
         const had = this._crossCameFrom;
         return quoting.then(plan => this.crossMove(plan, want, mine)).then(() => {
           console.log('[foxy] request: the sats are at ' + want + '; paying it now');
@@ -1405,6 +1406,8 @@
     }
     if (chosen && this.crossMove) {
       console.log('[foxy] request: paying it from ' + chosen.from + ', moving the sats to ' + want + ' first');
+      // the way to their onion, opened now beside the crossing's melt and claim: PAY was pressed (`onionWarm`)
+      if (W.onionWarm) W.onionWarm(req, 'PAY, a crossing first');
       /* Busy for the life of the move, as the crossing screen is (`crossBusy`): nothing said a crossing was out, so a
        * trip home owed was made in the middle of it (`homeWaitsFor`). */
       this.setState({ crossBusy: true });

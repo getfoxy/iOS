@@ -2707,6 +2707,10 @@
         console.warn('[foxy] the payment was not made:', lack.why);
         return Promise.reject(new Error(lack.why));
       }
+      /* The way to their phone's onion, opened now, beside the mint's work (`onionWarm`): PAY was pressed, and the token
+       * is about to be made. Let go with nothing sent if the payment is not made (below). */
+      onionWarm(req, 'PAY');
+      var delivering = false;
       step('making');
       /* A key for the change, before anything is paid.
        *
@@ -2826,6 +2830,7 @@
          * is what tells it the difference was meant. */
         if (toFoxy && Number(made.over) > 0 && opts && opts.overpayOk) payment.overpaid = true;
         var body = serialiseBody(payment);
+        delivering = true;
         step('delivering');
         /* Over Bluetooth when this request came over Bluetooth.
          *
@@ -2951,8 +2956,18 @@
           throw carryToken(e, made);
         });
       });
+      }).then(null, function (e) {
+        // not made, or stopped before it went: the way opened to their phone carries nothing, and is let go
+        if (!delivering) onionCool('the payment was not made');
+        throw e;
       });
     },
+
+    /* The way to a request's onion, opened the moment PAY is pressed where the payment starts with work at a mint first
+     * (a crossing, a swap: 07-history-tokens-mints.js `makeTokenForRequest`), and let go, nothing sent, where that work
+     * failed or was stopped (`onionWarm`, `onionCool`, 07-request-delivery.js). */
+    onionWarm: function (req, why) { return !!onionWarm(req, why); },
+    onionCool: function (why) { onionCool(why); },
 
     /* One of this phone's own tokens, taken back, whatever it is made of.
      *

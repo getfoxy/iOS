@@ -251,6 +251,7 @@ let package = Package(
                 "NeonSourceTests.swift",
                 "FoxyLangTests.swift",
                 "B4ConnOnionTests.swift",
+                "OnionWarmTests.swift",
                 "B4ConnSourceTests.swift",
                 "B4ConnNostrTests.swift",
                 "B4ConnTorTests.swift",

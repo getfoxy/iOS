@@ -92,19 +92,89 @@ enum OnionPost {
     /// POST `body` to `url`. `done` on the main queue with the HTTP status and body. `timeout` bounds reaching their
     /// phone and sending the payment; `answerTimeout`, where given, the answer once it went (`answerPatience` for a
     /// payment: a timeout or a break after that is `answerLost`). Without one, `timeout` bounds the whole exchange.
+    ///
+    /// `warm`: the way to the same address opened ahead of the payment (`open`, the moment PAY was pressed). The payment
+    /// goes on it where it is still good; where it is not (it failed, their phone let it go, it waited too long) the
+    /// payment goes on a new stream with the same circuit name, which finds the rendezvous with their phone already made.
+    /// Either way everything below is as it was: the timeouts, the failures and what they mean.
     static func send(_ url: URL, body: Data, circuit: String, timeout: TimeInterval = 120, answerTimeout: TimeInterval? = nil,
+                     warm: Warm? = nil,
                      done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) {
         guard url.scheme == "http", let name = url.host, OnionAddress.isHost(name),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+            warm?.drop("the payment's address is not an onion")
             done(.failure(.notOnion)); return
         }
         let host = name.lowercased()
-        guard let target = requestTarget(url) else { done(.failure(.notOnion)); return }
+        guard let target = requestTarget(url) else { warm?.drop("no path"); done(.failure(.notOnion)); return }
         let head = "POST \(target) HTTP/1.1\r\nHost: \(host)\r\n"
             + "Content-Type: application/json\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-        guard let port = portOf(url) else { done(.failure(.notOnion)); return }
-        _ = connect(host: host, port: port, request: Data(head.utf8) + body,
-                    circuit: circuit, timeout: timeout, answerTimeout: answerTimeout, done: done)
+        guard let port = portOf(url) else { warm?.drop("no port"); done(.failure(.notOnion)); return }
+        let request = Data(head.utf8) + body
+        var label = circuit
+        if let warm {
+            if warm.host == host, warm.port == port {
+                if warm.take(request, timeout: timeout, answerTimeout: answerTimeout, done: done) { return }
+                // not good any more: a new stream on its circuit, where Tor has the rendezvous with their phone already
+                label = warm.circuit
+            } else {
+                // opened to another address than the payment's: let go with nothing sent, and the payment goes as ever
+                warm.drop("it was opened to another address")
+            }
+        }
+        _ = connect(host: host, port: port, request: request,
+                    circuit: label, timeout: timeout, answerTimeout: answerTimeout, done: done)
+    }
+
+    /// How long a way opened ahead may have been connected and still carry the payment: their inbox lets a connection
+    /// that sends nothing go after five seconds (OnionInbox.headPatience), so one older than this is not used, and the
+    /// payment takes a new stream on its circuit instead (no new rendezvous: about one round trip).
+    static let warmFresh: TimeInterval = 3
+    /// How long a way opened ahead is kept for a payment that has not come to it: then it is let go, nothing sent.
+    static let warmLife: TimeInterval = 90
+
+    /// The way to an onion opened ahead of its payment (`open`): Tor's SOCKS CONNECT done, or under way, and nothing
+    /// sent. Handed to `send` once (`take`), or let go with nothing sent (`drop`).
+    final class Warm {
+        let host: String
+        let port: UInt16
+        /// The circuit name it was opened under: a payment that cannot use it goes on a new stream under the same name.
+        let circuit: String
+        fileprivate let exchange: Exchange
+        fileprivate init(host: String, port: UInt16, circuit: String, exchange: Exchange) {
+            self.host = host
+            self.port = port
+            self.circuit = circuit
+            self.exchange = exchange
+        }
+        /// The payment, on this connection where it is still good: true where it went to it (connected, or sent the
+        /// moment it connects), false where it is no good and was let go, nothing sent.
+        func take(_ request: Data, timeout: TimeInterval, answerTimeout: TimeInterval?,
+                  done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) -> Bool {
+            exchange.queue.sync { exchange.attach(request, timeout: timeout, answerTimeout: answerTimeout, done: done) }
+        }
+        /// Let go with nothing sent: the payment failed or was stopped before it was made.
+        func drop(_ why: String) {
+            exchange.queue.async { self.exchange.endIdle(.broken, why) }
+        }
+        /// Whether it has ended (failed, let go, or handed on): a test reads it.
+        var ended: Bool { exchange.queue.sync { exchange.idleEnded } }
+    }
+
+    /// Open the way to `url` ahead of its payment: Tor's SOCKS CONNECT to the onion, and nothing else. `opened` on the
+    /// main queue once Tor has answered (nil: connected) or the attempt ended. Only an onion host, only through Tor, as
+    /// `send`. Nil where nothing was opened (`opened` has been told why).
+    static func open(_ url: URL, circuit: String, timeout: TimeInterval = 35, life: TimeInterval = warmLife,
+                     opened: @escaping (Failure?) -> Void) -> Warm? {
+        guard url.scheme == "http", let name = url.host, OnionAddress.isHost(name),
+              url.user == nil, url.password == nil, url.query == nil, url.fragment == nil,
+              requestTarget(url) != nil, let port = portOf(url) else {
+            opened(.notOnion); return nil
+        }
+        let host = name.lowercased()
+        guard let exchange = connect(host: host, port: port, request: nil, circuit: circuit, timeout: timeout,
+                                     life: life, done: nil, opened: opened) else { return nil }
+        return Warm(host: host, port: port, circuit: circuit, exchange: exchange)
     }
 
     /// GET `url`, for a reader rather than a payer: the price feed's onion.
@@ -130,8 +200,9 @@ enum OnionPost {
         let head = "GET \(target) HTTP/1.1\r\nHost: \(host)\r\n"
             + "Accept: application/json\r\nConnection: close\r\n\r\n"
         guard let port = portOf(url) else { done(.failure(.notOnion)); return {} }
-        return connect(host: host, port: port, request: Data(head.utf8),
-                       circuit: circuit, timeout: timeout, done: done)
+        let exchange = connect(host: host, port: port, request: Data(head.utf8),
+                               circuit: circuit, timeout: timeout, done: done)
+        return { exchange?.queue.async { exchange?.drop() } }
     }
 
     /// The path as it goes on the request line: percent-encoded as the URL
@@ -155,30 +226,53 @@ enum OnionPost {
         return port
     }
 
-    /// One exchange: SOCKS5 to Tor's port, then `request`, then one answer.
-    /// The returned closure drops it without an answer.
-    private static func connect(host: String, port: UInt16, request: Data, circuit: String,
-                                timeout: TimeInterval, answerTimeout: TimeInterval? = nil,
-                                done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) -> () -> Void {
+    /// When the oldest exchange still waiting for Tor to reach an onion began, nil for none: Tor's own onion lines are
+    /// said against it (TorService.onionEvent).
+    static var reachingSince: Date? {
+        reachLock.lock(); defer { reachLock.unlock() }
+        return reaching.values.min()
+    }
+    private static let reachLock = NSLock()
+    private static var reaching: [ObjectIdentifier: Date] = [:]
+    fileprivate static func reachingBegan(_ key: ObjectIdentifier) { reachLock.lock(); reaching[key] = Date(); reachLock.unlock() }
+    fileprivate static func reachingEnded(_ key: ObjectIdentifier) { reachLock.lock(); reaching[key] = nil; reachLock.unlock() }
+
+    #if !canImport(Tor)
+    /// A build without Tor (tools/nativetests): the port a test's stand-in for Tor's SOCKS listens on, 0 for none, when
+    /// nothing is sent. Not in the app, which has Tor.
+    static var testSocksPort: UInt16 = 0
+    #endif
+
+    /// One exchange: SOCKS5 to Tor's port, then `request`, then one answer. With no request (`open`) it stops once
+    /// connected and waits for one (`Exchange.attach`), at most `life`; `opened` hears how the connect went.
+    private static func connect(host: String, port: UInt16, request: Data?, circuit: String,
+                                timeout: TimeInterval, answerTimeout: TimeInterval? = nil, life: TimeInterval = warmLife,
+                                done: ((Result<(status: Int, body: String), Failure>) -> Void)?,
+                                opened: ((Failure?) -> Void)? = nil) -> Exchange? {
+        let refuse = { (f: Failure) in
+            if let done { done(.failure(f)) } else { opened?(f) }
+        }
         #if canImport(Tor)
         guard TorService.isRunning, TorService.socksPort > 0,
               let socks = NWEndpoint.Port(rawValue: TorService.socksPort) else {
-            done(.failure(.noTor)); return {}
+            refuse(.noTor); return nil
         }
         #else
-        // (a build without Tor, as tools/nativetests is: nothing is sent)
-        guard let socks = NWEndpoint.Port(rawValue: 0), false else { done(.failure(.noTor)); return {} }
+        // (a build without Tor, as tools/nativetests is: nothing is sent, unless a test stands in for Tor's port)
+        guard testSocksPort > 0, let socks = NWEndpoint.Port(rawValue: testSocksPort) else { refuse(.noTor); return nil }
         #endif
         let conn = NWConnection(host: "127.0.0.1", port: socks, using: .tcp)
         let queue = DispatchQueue(label: "foxy.onion.http")
-        let exchange = Exchange(conn: conn, queue: queue, answerTimeout: answerTimeout, done: done)
+        let exchange = Exchange(conn: conn, queue: queue, request: request, answerTimeout: answerTimeout, life: life,
+                                tag: String(circuit.prefix(6)), done: done, opened: opened)
 
         conn.stateUpdateHandler = { state in
             switch state {
             case .ready:
                 exchange.ready = true
+                exchange.note(request == nil ? "Tor's port is open (the way opened ahead of the payment)" : "Tor's port is open")
                 exchange.socks(host: host, port: port, circuit: circuit) {
-                    exchange.http(request)
+                    exchange.connectedNow()
                 }
             case .failed:
                 exchange.finish(.failure(.noTor))
@@ -197,7 +291,7 @@ enum OnionPost {
         exchange.clock = clock
         conn.start(queue: queue)
         queue.asyncAfter(deadline: .now() + timeout, execute: clock)
-        return { queue.async { exchange.drop() } }
+        return exchange
     }
 
     /// How long a connection to Tor's port may wait (`.waiting`) before it is no Tor.
@@ -215,36 +309,102 @@ enum OnionPost {
         }
     }
 
+    /// Tor's SOCKS5 reply code in a few words, for the log (with `ExtendedErrors`, TorService.launch).
+    static func replyWords(_ code: UInt8) -> String {
+        switch code {
+        case 0x00: return "connected"
+        case 0x01: return "general failure"
+        case 0x04: return "host unreachable"
+        case 0x06: return "TTL expired (Tor's timeout)"
+        case 0xF0: return "descriptor not found"
+        case 0xF1: return "descriptor not readable"
+        case 0xF2: return "introduction failed"
+        case 0xF3: return "rendezvous failed"
+        case 0xF4: return "needs a key"
+        case 0xF5: return "wrong key"
+        case 0xF6: return "not an address"
+        case 0xF7: return "introduction timed out"
+        default: return "code \(code)"
+        }
+    }
+
     /// One connection's steps, on its queue.
-    private final class Exchange {
+    fileprivate final class Exchange {
         let conn: NWConnection
         let queue: DispatchQueue
         private var done: ((Result<(status: Int, body: String), Failure>) -> Void)?
-        /// The attempt's clock, cancelled once it ends: reaching their phone and sending, then the answer's.
+        /// The attempt's clock, cancelled once it ends: reaching their phone and sending, then the answer's. For a way
+        /// opened ahead and connected, how long it waits for its payment (`life`).
         var clock: DispatchWorkItem?
         /// The answer's clock once the request went; nil: `clock` bounds the whole exchange.
-        let answerTimeout: TimeInterval?
+        private(set) var answerTimeout: TimeInterval?
         /// The connection to Tor's port is up.
         var ready = false
         /// Every byte of the request went.
         private var sent = false
+        /// The request started going: from here a read is the answer's, not a watch on an idle connection.
+        private var sending = false
+        /// What goes once connected: nil for a way opened ahead, until its payment is handed to it (`attach`).
+        private var request: Data?
+        /// The way opened ahead: told once how Tor answered its CONNECT.
+        private var opened: ((Failure?) -> Void)?
+        private let life: TimeInterval
+        /// When Tor said connected.
+        private var connectedAt: Date?
+        /// A way opened ahead that ended before a payment was handed to it, and why; or was handed on.
+        private var ended: Failure?
+        private var taken = false
+        /// A read is waiting on an idle connection, to hear it close (`watchIdle`).
+        private var watching = false
+        private let began = Date()
+        /// The first six of the circuit's name, which ties the lines of one exchange together, and nothing else.
+        let tag: String
 
-        init(conn: NWConnection, queue: DispatchQueue, answerTimeout: TimeInterval?,
-             done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) {
+        init(conn: NWConnection, queue: DispatchQueue, request: Data?, answerTimeout: TimeInterval?, life: TimeInterval,
+             tag: String, done: ((Result<(status: Int, body: String), Failure>) -> Void)?, opened: ((Failure?) -> Void)?) {
             self.conn = conn
             self.queue = queue
+            self.request = request
             self.answerTimeout = answerTimeout
+            self.life = life
+            self.tag = tag
             self.done = done
+            self.opened = opened
+            OnionPost.reachingBegan(ObjectIdentifier(self))
+        }
+
+        /// Ended without a payment, or handed one: a way opened ahead that cannot be handed another.
+        var idleEnded: Bool { ended != nil || taken }
+
+        private var ms: Int { Int((Date().timeIntervalSince(began) * 1000).rounded()) }
+
+        /// One line of this exchange's diary, with the milliseconds since it began: where an onion delivery's seconds go.
+        func note(_ what: String) {
+            #if DEBUG
+            print("[foxy] onion http \(tag): +\(ms) ms \(what)")
+            #endif
         }
 
         func finish(_ result: Result<(status: Int, body: String), Failure>) {
-            guard let done else { return }
+            guard let done else {
+                // a way opened ahead, with no payment handed to it yet: it ends here, nothing sent
+                if case .failure(let f) = result { endIdle(f, "it ended before its payment came: \(f)") }
+                return
+            }
             self.done = nil
+            OnionPost.reachingEnded(ObjectIdentifier(self))
             var result = result
             if case .failure(let f) = result { result = .failure(OnionPost.failure(f, sent: sent, paying: answerTimeout != nil)) }
+            switch result {
+            case .success(let a): note("answered \(a.status)")
+            case .failure(let f): note("failed: \(f)" + (sent ? " (the payment had gone)" : " (nothing of the payment went)"))
+            }
             clock?.cancel()
             clock = nil
             conn.cancel()
+            let told = opened
+            opened = nil
+            if case .failure(let f) = result, let told { DispatchQueue.main.async { told(f) } }
             DispatchQueue.main.async { done(result) }
         }
 
@@ -252,9 +412,102 @@ enum OnionPost {
         func drop() {
             guard done != nil else { return }
             done = nil
+            OnionPost.reachingEnded(ObjectIdentifier(self))
             clock?.cancel()
             clock = nil
             conn.cancel()
+        }
+
+        /// A way opened ahead, let go with nothing sent: `why` for the log. Nothing once its payment was handed to it.
+        func endIdle(_ failure: Failure, _ why: String) {
+            guard done == nil, request == nil, ended == nil, !taken else { return }
+            ended = failure
+            OnionPost.reachingEnded(ObjectIdentifier(self))
+            clock?.cancel()
+            clock = nil
+            conn.cancel()
+            note("the way opened ahead is let go, nothing sent: \(why)")
+            if let told = opened {
+                opened = nil
+                DispatchQueue.main.async { told(failure) }
+            }
+        }
+
+        /// Tor said connected: the request goes, or for a way opened ahead, it waits for one.
+        func connectedNow() {
+            OnionPost.reachingEnded(ObjectIdentifier(self))
+            connectedAt = Date()
+            note("connected to their phone")
+            if let told = opened {
+                opened = nil
+                DispatchQueue.main.async { told(nil) }
+            }
+            if let request {
+                http(request)
+                return
+            }
+            // waiting for its payment: no longer than `life`, and listening for their side letting it go
+            clock?.cancel()
+            let wait = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.endIdle(.timedOut, "no payment came to it in \(Int(self.life)) s")
+            }
+            clock = wait
+            queue.asyncAfter(deadline: .now() + life, execute: wait)
+            watchIdle()
+        }
+
+        /// A read on the idle connection. Their side says nothing before a request comes, so anything that ends this read
+        /// first is the connection going (their inbox letting go of a connection that sent no request in its five seconds,
+        /// OnionInbox.headPatience): it is let go, nothing sent, and a payment handed to it after takes a new stream. Once a
+        /// payment is going on it, what this read brings is the answer's first part.
+        private func watchIdle() {
+            watching = true
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
+                self.watching = false
+                if !self.sending {
+                    self.note("their side ended the connection opened ahead (" + (data.map { "\($0.count) bytes" } ?? "no bytes")
+                              + (complete ? ", closed" : "") + (error.map { ", \($0)" } ?? "") + ")")
+                    if self.done == nil { self.endIdle(.broken, "their side let it go") } else { self.finish(.failure(.broken)) }
+                    return
+                }
+                var buffer = Data()
+                if let data { buffer.append(data) }
+                self.step(buffer, closed: complete, error: error)
+            }
+        }
+
+        /// The payment, handed to a way opened ahead: sent now where it is connected and still good, or the moment it
+        /// connects. False where it is no good any more (it failed, their side let it go, or it has waited longer than
+        /// their inbox waits for a request), when it is let go, nothing sent, and the payment takes a new stream.
+        func attach(_ request: Data, timeout: TimeInterval, answerTimeout: TimeInterval?,
+                    done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) -> Bool {
+            guard !taken, self.request == nil else { return false }
+            if let ended {
+                note("the payment came; the way opened ahead had ended (\(ended)), so a new stream on its circuit")
+                return false
+            }
+            if let at = connectedAt, Date().timeIntervalSince(at) > OnionPost.warmFresh {
+                let age = Int((Date().timeIntervalSince(at) * 1000).rounded())
+                endIdle(.broken, "connected \(age) ms ago, longer than their phone waits for a request; a new stream on its circuit")
+                return false
+            }
+            taken = true
+            self.request = request
+            self.done = done
+            self.answerTimeout = answerTimeout
+            // reaching their phone and sending it: the payment's own budget, from now, as for a payment with no way ahead
+            clock?.cancel()
+            let reach = DispatchWorkItem { [weak self] in self?.finish(.failure(.timedOut)) }
+            clock = reach
+            queue.asyncAfter(deadline: .now() + timeout, execute: reach)
+            if let at = connectedAt {
+                note("the payment is handed the way opened ahead, connected \(Int((Date().timeIntervalSince(at) * 1000).rounded())) ms ago")
+                http(request)
+            } else {
+                note("the payment is handed the way opened ahead, still connecting")
+            }
+            return true
         }
 
         /// Exactly `count` bytes, or the exchange fails.
@@ -268,9 +521,9 @@ enum OnionPost {
                      * either way, and a price walk that Kraken won left
                      * "connect read -1 of 4, closed" in the log looking for
                      * all the world like the onion source had failed. */
-                    if self.done != nil {
-                        print("[foxy] onion http: \(step) read \(data?.count ?? -1) of \(count)"
-                              + (error.map { ", \($0)" } ?? "") + (done ? ", closed" : ""))
+                    if self.done != nil || (self.ended == nil && !self.taken) {
+                        self.note("\(step) read \(data?.count ?? -1) of \(count)"
+                                  + (error.map { ", \($0)" } ?? "") + (done ? ", closed" : ""))
                     }
                     #endif
                     self.finish(.failure(.broken))
@@ -283,9 +536,7 @@ enum OnionPost {
         private func write(_ bytes: [UInt8], _ step: String, _ next: @escaping () -> Void) {
             conn.send(content: Data(bytes), completion: .contentProcessed { error in
                 if let error {
-                    #if DEBUG
-                    print("[foxy] onion http: \(step) write failed, \(error)")
-                    #endif
+                    self.note("\(step) write failed, \(error)")
                     self.finish(.failure(.broken))
                 } else {
                     next()
@@ -302,9 +553,7 @@ enum OnionPost {
             write([5, 1, 2], "greeting") {
                 self.read(2, "greeting") { r in
                     guard r == [5, 2] else {
-                        #if DEBUG
-                        print("[foxy] onion http: Tor answered the greeting with \(r)")
-                        #endif
+                        self.note("Tor answered the greeting with \(r)")
                         self.finish(.failure(.refusedBySocks))
                         return
                     }
@@ -312,8 +561,10 @@ enum OnionPost {
                         self.read(2, "login") { r in
                             guard r.count == 2, r[1] == 0 else { self.finish(.failure(.refusedBySocks)); return }
                             self.write([5, 1, 0, 3, UInt8(name.count)] + name + [UInt8(port >> 8), UInt8(port & 0xFF)], "connect") {
+                                self.note("CONNECT sent: Tor finds their address, introduces itself and meets their phone")
                                 self.read(4, "connect") { r in
                                     guard r[0] == 5 else { self.finish(.failure(.refusedBySocks)); return }
+                                    self.note("Tor answered CONNECT: 0x" + String(format: "%02X", r[1]) + " " + OnionPost.replyWords(r[1]))
                                     guard r[1] == 0 else { self.finish(.failure(.unreachable(r[1]))); return }
                                     let rest: Int
                                     switch r[3] {
@@ -334,18 +585,18 @@ enum OnionPost {
         }
 
         func http(_ request: Data) {
+            sending = true
             #if DEBUG
             print("[foxy] onion http: connected, sending \(request.count) bytes")
             #endif
             conn.send(content: request, completion: .contentProcessed { error in
                 if let error {
-                    #if DEBUG
-                    print("[foxy] onion http: the request would not send, \(error)")
-                    #endif
+                    self.note("the request would not send, \(error)")
                     self.finish(.failure(.broken))
                     return
                 }
                 self.sent = true
+                self.note("sent \(request.count) bytes; waiting for their answer")
                 // the payment went: from here the answer's own clock, not the one for reaching their phone
                 if let answer = self.answerTimeout {
                     self.clock?.cancel()
@@ -353,7 +604,8 @@ enum OnionPost {
                     self.clock = work
                     self.queue.asyncAfter(deadline: .now() + answer, execute: work)
                 }
-                self.collect(Data())
+                // a read already waiting on the connection opened ahead (`watchIdle`) brings the answer's first part
+                if !self.watching { self.collect(Data()) }
             })
         }
 
@@ -361,17 +613,21 @@ enum OnionPost {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, complete, error in
                 var buffer = buffer
                 if let data { buffer.append(data) }
-                switch OnionPost.readStep(buffer, closed: complete, failed: error != nil) {
-                case .more:
-                    self.collect(buffer)
-                case .done(let status, let body):
-                    self.finish(.success((status, body)))
-                case .broken:
-                    #if DEBUG
-                    print("[foxy] onion http: the answer broke off after \(buffer.count) bytes" + (error.map { ", \($0)" } ?? ", closed"))
-                    #endif
-                    self.finish(.failure(.broken))
-                }
+                self.step(buffer, closed: complete, error: error)
+            }
+        }
+
+        private func step(_ buffer: Data, closed: Bool, error: NWError?) {
+            switch OnionPost.readStep(buffer, closed: closed, failed: error != nil) {
+            case .more:
+                collect(buffer)
+            case .done(let status, let body):
+                finish(.success((status, body)))
+            case .broken:
+                #if DEBUG
+                print("[foxy] onion http: the answer broke off after \(buffer.count) bytes" + (error.map { ", \($0)" } ?? ", closed"))
+                #endif
+                finish(.failure(.broken))
             }
         }
     }

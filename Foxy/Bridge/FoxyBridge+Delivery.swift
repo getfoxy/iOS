@@ -184,6 +184,8 @@ extension FoxyBridge {
     /// request left on screen across a background cannot go on naming an
     /// address that is gone (nothing closed it and nothing reopened it).
     func closeInboxForBackground() {
+        // and the ways to other phones opened ahead of a payment: nothing sent on them, nothing of them kept
+        dropWarmOnions()
         // the spare as well: no address of this phone's outlives the foreground
         spareInbox?.close()
         spareInbox = nil
@@ -402,8 +404,10 @@ extension FoxyBridge {
          * (neon audit REL-CONN-29). */
         let seconds = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         let ceiling = seconds > 0 ? min(max(seconds / 1000, 3), 120) : 120
+        // the way to their phone opened at PAY (`onionOpen`), handed over once: where it is no longer good, a new stream on its circuit
+        let warm = (body["warm"] as? String).flatMap { warmOnions.removeValue(forKey: $0) }
         OnionPost.send(url, body: sent, circuit: MintCircuit.label(body["circuit"]),
-                       timeout: ceiling, answerTimeout: OnionPost.answerPatience) { [weak self] result in
+                       timeout: ceiling, answerTimeout: OnionPost.answerPatience, warm: warm) { [weak self] result in
             switch result {
             case .success(let answer):
                 self?.resolve(id: id, text: "\(answer.status)\n" + answer.body, error: nil)
@@ -412,6 +416,56 @@ extension FoxyBridge {
                 self?.resolve(id: id, text: nil, error: failure.text)
             }
         }
+    }
+
+    /// {url, warm}: the way to the receiver's onion opened the moment PAY is pressed, beside the mint's work, so that the
+    /// payment finds Tor's rendezvous with their phone made, where it waited for it after the token was made (6 to 10 s on
+    /// two phones, 2026-11-26). Only the CONNECT: nothing of the payment goes, and the receiver's phone sees a connection
+    /// that sends nothing until it does. Handed to the payment by its name (`onionPost`'s `warm`), or let go with nothing
+    /// sent (`onionDrop`, a payment that failed or was stopped first), and let go by itself after `OnionPost.warmLife`.
+    /// Answers "connected" or why not, for the log; the payment goes either way, as it always did. Tor only, an onion only.
+    func handleOnionOpen(id: String, body: [String: Any]) {
+        guard let text = body["url"] as? String, text.count <= 512, let url = URL(string: text) else {
+            resolve(id: id, text: nil, error: OnionPost.Failure.notOnion.text)
+            return
+        }
+        guard let name = body["warm"] as? String, (8...64).contains(name.count),
+              name.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }) else {
+            resolve(id: id, text: nil, error: "That way has no name.")
+            return
+        }
+        // one at a time per name, and only a few at all: a page that asked for more lets the oldest go first
+        warmOnions.removeValue(forKey: name)?.drop("opened again under its name")
+        if warmOnions.count >= 2, let oldest = warmOnions.keys.sorted().first { warmOnions.removeValue(forKey: oldest)?.drop("too many opened ahead") }
+        let began = Date()
+        let made = OnionPost.open(url, circuit: MintCircuit.label(nil), timeout: 35) { [weak self] failure in
+            let ms = Int((Date().timeIntervalSince(began) * 1000).rounded())
+            if let failure {
+                print("[foxy] onion open ahead: not connected after \(ms) ms (\(failure.diaryText))")
+                self?.resolve(id: id, text: nil, error: failure.text)
+            } else {
+                print("[foxy] onion open ahead: connected to their phone in \(ms) ms, waiting for the payment")
+                self?.resolve(id: id, text: "connected", error: nil)
+            }
+        }
+        guard let made else { return }
+        warmOnions[name] = made
+        // let go by itself, nothing sent, if no payment comes for it (its own clock ends the connection; this the entry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + OnionPost.warmLife + 5) { [weak self] in
+            if let w = self?.warmOnions[name], w === made { self?.warmOnions.removeValue(forKey: name)?.drop("no payment came for it") }
+        }
+    }
+
+    /// {warm}: a way opened ahead let go with nothing sent: the payment failed, or was stopped, before it was made.
+    func handleOnionDrop(id: String, body: [String: Any]) {
+        if let name = body["warm"] as? String, let w = warmOnions.removeValue(forKey: name) { w.drop("the payment did not come to it") }
+        resolve(id: id, text: "ok", error: nil)
+    }
+
+    /// Foxy leaving the foreground lets every way opened ahead go, nothing sent, as it ends the addresses.
+    func dropWarmOnions() {
+        warmOnions.values.forEach { $0.drop("Foxy is leaving the foreground") }
+        warmOnions.removeAll()
     }
 
     /// {url, body}: a payment posted to the web address a request names (a

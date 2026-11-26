@@ -3211,6 +3211,8 @@
    * quote never left it, and a failed move may have. */
   crossFailed(e, mine) {
     const W = window.FoxyWallet;
+    // a way opened to the receiver's onion at PAY carries nothing now: let go, nothing sent (`onionWarm`)
+    if (W.onionCool) W.onionCool('the crossing did not go');
     this._quiet = false;
     this.hideMelt();
     if (this.hideStage) this.hideStage('crossMove');

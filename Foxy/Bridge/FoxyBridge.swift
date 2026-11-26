@@ -57,6 +57,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var inbox: OnionInbox?
     /// An address opened ahead of time and given to nobody yet. See warmSpare().
     var spareInbox: OnionInbox?
+    /// The ways to a receiver's onion opened the moment PAY was pressed, by the page's name for each, waiting for their
+    /// payment (`onionOpen`, FoxyBridge+Delivery.swift). Main queue only.
+    var warmOnions: [String: OnionPost.Warm] = [:]
     /// Addresses the screen has finished with that are still answering, because
     /// a payment may be crossing to one of them. See handleInboxClose(hold:).
     var retiringInboxes: [OnionInbox] = []
@@ -548,6 +551,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "inboxClose": FoxyBridge.handleInboxClose,
         "inboxAnswer": FoxyBridge.handleInboxAnswer,
         "onionPost": FoxyBridge.handleOnionPost,
+        // the way to that onion opened at PAY, beside the mint's work, and let go with nothing sent (FoxyBridge+Delivery.swift)
+        "onionOpen": FoxyBridge.handleOnionOpen,
+        "onionDrop": FoxyBridge.handleOnionDrop,
         "httpsPost": FoxyBridge.handleHttpsPost,
         "nostrSend": FoxyBridge.handleNostrSend,
         // The till: the keys a cashier's phone delivers to, and listening on them (FoxyBridge+Till.swift)

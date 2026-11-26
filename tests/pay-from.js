@@ -80,7 +80,7 @@ const INV = 'lnbc20u1pexample';
 function phone(o) {
   const opts = o || {};
   const log = { connects: [], pays: [], toasts: [], cards: [], moves: [], quotes: [], transfers: [], ocQuotes: 0, sends: 0, crossCards: 0,
-    tapThere: 0, tapCross: [], gaveUp: 0, payRequests: [], swapQuotes: [], swapRuns: [], melts: [] };
+    tapThere: 0, tapCross: [], gaveUp: 0, payRequests: [], swapQuotes: [], swapRuns: [], melts: [], warms: [], cools: [] };
   const waiting = {};
   const answer = (key, make) => {
     const a = (opts.quotes || {})[key];
@@ -142,6 +142,9 @@ function phone(o) {
     payRequest: (req) => { log.payRequests.push({ at: W.mintUrl, sats: req.sats, unit: req.unit, amount: req.amount,
       held: (opts.piles || []).filter((p) => p.mint === W.mintUrl).map((p) => p.unit + ' ' + p.amount).join(', ') }); return Promise.resolve({ hash: 'h2', confirmed: true }); },
     pendingMelts: () => [],
+    // the way to a request's onion opened at PAY, and let go (07-request-delivery.js `onionWarm`, `onionCool`)
+    onionWarm: (req, why) => { log.warms.push({ why, movesBefore: log.moves.length, kind: req && req.delivery && req.delivery.kind }); return true; },
+    onionCool: (why) => { log.cools.push(String(why)); },
     tag: () => {},
     tapQuote: (t) => { if (/gaveUp/.test(t)) log.gaveUp++; return Promise.resolve(); },
     reason: (e) => String((e && e.message) || e),
@@ -316,6 +319,33 @@ async function run() {
     ok('one source: no screen', b.pfRequest(Object.assign({}, req)) === false && !b.state.payFromFlow);
     const c = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }] });
     ok('a request in dollars: dollars do not cross, no screen', c.pfRequest(Object.assign({}, req, { unit: 'usd', amount: 500 })) === false);
+  }
+  console.log('5b. a Cashu request to an onion: the way opened at PAY');
+  {
+    const ONION = { kind: 'onion', target: 'http://' + 'a'.repeat(55) + 'd.onion/x' };
+    const req = { id: 'r1o', mints: [HOME], sats: 1000, unit: 'sat', transports: ['post'], delivery: ONION };
+    const a = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 } });
+    a.setState({ screen: 'reqOffer', stack: ['home'], req: req });
+    a.pfRequest(req);
+    await wait(5);
+    a.pfTap(a.pfKey(AWAY, 'sat'));
+    a.pfNext();
+    ok('nothing is opened to their phone before PAY', a.log.warms.length === 0, JSON.stringify(a.log.warms));
+    a.makeTokenForRequest();
+    await wait(20);
+    ok('PAY with a crossing: the way to their onion is opened before the crossing starts, once',
+      a.log.warms.length === 1 && a.log.warms[0].movesBefore === 0 && a.log.moves.length === 1, JSON.stringify(a.log.warms));
+    const fail = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 } });
+    fail.crossMove = function () { return Promise.reject(new Error('the melt failed (test)')); };
+    fail.crossFailed = new Function('return {' + method('crossFailed(e, mine) {') + '}')().crossFailed;
+    fail.setState({ screen: 'reqOffer', stack: ['home'], req: Object.assign({}, req) });
+    fail.pfRequest(fail.state.req);
+    await wait(5);
+    fail.pfTap(fail.pfKey(AWAY, 'sat'));
+    fail.pfNext();
+    fail.makeTokenForRequest();
+    await wait(20);
+    ok('a crossing that fails lets the way go, nothing sent', fail.log.warms.length === 1 && fail.log.cools.length === 1, JSON.stringify(fail.log.cools));
   }
   console.log('6. a request’s NOT ENOUGH, judged at the mint it is paid from');
   {

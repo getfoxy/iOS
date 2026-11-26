@@ -4821,6 +4821,7 @@ class Component extends DCLogic {
       shown.catch(() => {});
       this.crossMintCard(shown, want, mine).then(yes => {
         if (!yes) { console.log('[foxy] request: the move to ' + want + ' was not accepted'); return null; }
+        if (W.onionWarm) W.onionWarm(req, 'the crossing accepted');
         const had = this._crossCameFrom;
         return quoting.then(plan => this.crossMove(plan, want, mine)).then(() => {
           console.log('[foxy] request: the sats are at ' + want + '; paying it now');
@@ -4866,6 +4867,8 @@ class Component extends DCLogic {
     }
     if (chosen && this.crossMove) {
       console.log('[foxy] request: paying it from ' + chosen.from + ', moving the sats to ' + want + ' first');
+      // the way to their onion, opened now beside the crossing's melt and claim: PAY was pressed (`onionWarm`)
+      if (W.onionWarm) W.onionWarm(req, 'PAY, a crossing first');
       /* Busy for the life of the move, as the crossing screen is (`crossBusy`): nothing said a crossing was out, so a
        * trip home owed was made in the middle of it (`homeWaitsFor`). */
       this.setState({ crossBusy: true });
@@ -26840,6 +26843,8 @@ class Component extends DCLogic {
    * quote never left it, and a failed move may have. */
   crossFailed(e, mine) {
     const W = window.FoxyWallet;
+    // a way opened to the receiver's onion at PAY carries nothing now: let go, nothing sent (`onionWarm`)
+    if (W.onionCool) W.onionCool('the crossing did not go');
     this._quiet = false;
     this.hideMelt();
     if (this.hideStage) this.hideStage('crossMove');
