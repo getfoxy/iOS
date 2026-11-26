@@ -54,23 +54,40 @@
     const load = src => new Promise((ok, no) => {
       if (document.querySelector('script[src="' + src + '"]')) return ok();
       const el = document.createElement('script');
+      /* Every one asked for at once and run in the order asked (PERF-APP-02): a script made here with async off is
+       * fetched beside the others and run after the one before it. They were asked for one after another, each only
+       * once the one before had run, the 3.9 MB wallet last. */
+      el.async = false;
       el.src = src; el.onload = ok; el.onerror = () => no(new Error(src + ' did not load'));
       document.head.appendChild(el);
     });
-    load('qrcode.js')
+    const loads = {};
+    ['qrcode.js',
       // only present on the ecash build; the LNbits build has no such file and
       // must not fail because of it
-      .then(() => load('cashu-ts.js').catch(() => {}))
+      'cashu-ts.js',
       // no bip39.js: the words are made, shown and checked on the phone, never in this page
-      .then(() => load('foxy-send-progress.js').catch(() => {}))
+      'foxy-send-progress.js',
       // and its receiving counterpart: "verifying ecash" (FoxyReceiving)
-      .then(() => load('foxy-receive-progress.js').catch(() => {}))
+      'foxy-receive-progress.js',
       // and the one for a token from a mint you do not use (FoxyMoving)
-      .then(() => load('foxy-move-progress.js').catch(() => {}))
+      'foxy-move-progress.js',
       // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
-      .then(() => load('foxy-legal.js').catch(() => {}))
-      .then(() => load('foxy-tor-gate.js').catch(() => {}))
-      .then(() => load('foxy-wallet.js'))
+      'foxy-legal.js',
+      'foxy-tor-gate.js',
+      'foxy-wallet.js'].forEach((src) => {
+      loads[src] = load(src);
+      // answered in turn below; a refusal met before its turn is not an unhandled one meanwhile
+      loads[src].catch(() => {});
+    });
+    loads['qrcode.js']
+      .then(() => loads['cashu-ts.js'].catch(() => {}))
+      .then(() => loads['foxy-send-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-receive-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-move-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-legal.js'].catch(() => {}))
+      .then(() => loads['foxy-tor-gate.js'].catch(() => {}))
+      .then(() => loads['foxy-wallet.js'])
       /* The seed comes in here, and nowhere earlier.
        *
        * bootWallet is what loads foxy-wallet.js, so nothing before this line

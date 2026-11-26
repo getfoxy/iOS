@@ -84,6 +84,20 @@
 
   const kebabToCamel = (s) => s.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 
+  /* A style text's object, made once for each text (PERF-APP-08): most styles are the same text every render, and were
+   * split and camel-cased again every time. React reads a style object and never changes it, so one object serves every
+   * element with that text. Emptied when it grows past what a page uses. */
+  const cssMade = new Map();
+  function cssObject(css) {
+    let out = cssMade.get(css);
+    if (out === undefined) {
+      if (cssMade.size > 4000) cssMade.clear();
+      out = cssToObject(css);
+      cssMade.set(css, out);
+    }
+    return out;
+  }
+
   function cssToObject(css) {
     const out = {};
     for (const decl of css.split(';')) {
@@ -285,7 +299,12 @@
         list = [];
       }
       return h(React.Fragment, { key }, list.map((item, i) => {
-        const sub = { ...vals, [as]: item, $index: i };
+        /* The row's names over the screen's, by the prototype: a copy of every value the screen has (several hundred)
+         * for each row of a list was most of a long list's render (PERF-APP-08). Names are read as `vals[name]`
+         * (compileExpr), which finds both. */
+        const sub = Object.create(vals);
+        sub[as] = item;
+        sub.$index = i;
         return h(React.Fragment, { key: i }, kids.map((b, j) => b(sub, j)));
       }));
     };
@@ -307,7 +326,7 @@
       const props = { key: key + keySuffix };
       for (const [k, get] of getters) {
         let v = get(vals);
-        if (k === 'style' && typeof v === 'string') v = cssToObject(v);
+        if (k === 'style' && typeof v === 'string') v = cssObject(v);
         if ((k === 'value' || k === 'checked') && v === undefined) v = k === 'checked' ? false : '';
         props[k] = v;
       }

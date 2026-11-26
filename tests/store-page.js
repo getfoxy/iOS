@@ -145,6 +145,25 @@ function contract(S, L) {
     });
   }
 
+  await test('the store\'s reserve is counted and spent in the page but never sent to the file, and a row an earlier build left is taken out (PERF-APP-03)', async () => {
+    const R = 'foxy.store.reserve';
+    const { S, posted, native } = page({ file: [[R, 'r'.repeat(4096)], ['keep', '1']] });
+    if (S.getItem(R) !== null) return 'the file\'s reserve row reached the page';
+    if (S.getItem('keep') !== '1') return 'the other row was lost';
+    const before = S.bytes();
+    S.setItem(R, 'r'.repeat(8192));
+    if (S.bytes() !== before + R.length + 8192) return 'the reserve is not counted against the wall: ' + (S.bytes() - before);
+    if (S.getItem(R).length !== 8192) return 'the reserve cannot be read back';
+    S.setItem(R, 'r'.repeat(1024));
+    S.setItem('after', '2');
+    await native.settle(); await turns(3);
+    native.check();
+    const ops = posted.filter((m) => m.action === 'storePut').map((m) => m.ops).flat();
+    if (ops.some((o) => o[0] === R && o[1] !== null)) return 'the reserve was sent: ' + JSON.stringify(ops.map((o) => [o[0], o[1] && o[1].length]));
+    if (!ops.some((o) => o[0] === R && o[1] === null)) return 'the earlier build\'s row was not taken out';
+    return native.file.has(R) ? 'the file still holds the reserve' : (native.file.get('after') === '2' ? null : 'the write after it was lost');
+  });
+
   await test('a gated post sends the open batch first and stamps w, wg and dl; the cut falls exactly at the send', async () => {
     const { S, posted } = page({});
     S.setItem('before', '1');

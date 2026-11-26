@@ -1,10 +1,27 @@
 
+  /* HISTORY's values while another screen is up: the way there, and the screen off. */
+  renderHistoryAway() {
+    return {
+      isHistory: false,
+      historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
+        && window.FoxyWallet.mintHost()) || 'MINT',
+      goSwitchFromHistory: () => this.goSwitchMint({ mintReturn: 'history' }),
+      histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
+      goHistory: () => this.go('history'),
+      historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
+    };
+  }
+
   /* history: the transaction list and its filters. */
   /** @param {RenderContext} c */
   renderHistory(c) {
     const { s, sc } = c;
     // the till's own list: this session's money in, and nothing to open (26m-till.js, `tillHistory`)
     if (s.till && this.tillHistory) return this.tillHistory(c);
+    /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
+     * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
+     * outside HISTORY is made here but these. */
+    if (sc !== 'history') return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not

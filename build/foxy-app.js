@@ -2438,23 +2438,40 @@ class Component extends DCLogic {
     const load = src => new Promise((ok, no) => {
       if (document.querySelector('script[src="' + src + '"]')) return ok();
       const el = document.createElement('script');
+      /* Every one asked for at once and run in the order asked (PERF-APP-02): a script made here with async off is
+       * fetched beside the others and run after the one before it. They were asked for one after another, each only
+       * once the one before had run, the 3.9 MB wallet last. */
+      el.async = false;
       el.src = src; el.onload = ok; el.onerror = () => no(new Error(src + ' did not load'));
       document.head.appendChild(el);
     });
-    load('qrcode.js')
+    const loads = {};
+    ['qrcode.js',
       // only present on the ecash build; the LNbits build has no such file and
       // must not fail because of it
-      .then(() => load('cashu-ts.js').catch(() => {}))
+      'cashu-ts.js',
       // no bip39.js: the words are made, shown and checked on the phone, never in this page
-      .then(() => load('foxy-send-progress.js').catch(() => {}))
+      'foxy-send-progress.js',
       // and its receiving counterpart: "verifying ecash" (FoxyReceiving)
-      .then(() => load('foxy-receive-progress.js').catch(() => {}))
+      'foxy-receive-progress.js',
       // and the one for a token from a mint you do not use (FoxyMoving)
-      .then(() => load('foxy-move-progress.js').catch(() => {}))
+      'foxy-move-progress.js',
       // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
-      .then(() => load('foxy-legal.js').catch(() => {}))
-      .then(() => load('foxy-tor-gate.js').catch(() => {}))
-      .then(() => load('foxy-wallet.js'))
+      'foxy-legal.js',
+      'foxy-tor-gate.js',
+      'foxy-wallet.js'].forEach((src) => {
+      loads[src] = load(src);
+      // answered in turn below; a refusal met before its turn is not an unhandled one meanwhile
+      loads[src].catch(() => {});
+    });
+    loads['qrcode.js']
+      .then(() => loads['cashu-ts.js'].catch(() => {}))
+      .then(() => loads['foxy-send-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-receive-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-move-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-legal.js'].catch(() => {}))
+      .then(() => loads['foxy-tor-gate.js'].catch(() => {}))
+      .then(() => loads['foxy-wallet.js'])
       /* The seed comes in here, and nowhere earlier.
        *
        * bootWallet is what loads foxy-wallet.js, so nothing before this line
@@ -12217,6 +12234,8 @@ class Component extends DCLogic {
   // an <img> with no dependence on the page's own rendering — SMIL runs in
   // the image itself.
   qrLoadingSrc() {
+    // the same 25 KB every time: made once (PERF-APP-08), it was built and percent-encoded again on every render
+    if (this._qrLoadingSrc) return this._qrLoadingSrc;
     // A QR stacking itself: modules fall in from above and land row by row
     // from the bottom up, the way tetris pieces settle. The pattern comes from
     // a seeded generator rather than Math.random, so it looks like a real code
@@ -12294,7 +12313,8 @@ class Component extends DCLogic {
       '<g clip-path="url(#p)">', parts.join(''), '</g>',
       '</svg>'
     ].join('');
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    this._qrLoadingSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return this._qrLoadingSrc;
   }
 
   /* Ecash reconcile set aside instead of deleting: the person sees it and
@@ -14152,6 +14172,17 @@ class Component extends DCLogic {
   }
 
   histAudit(src) {
+    /* The books of the connected wallet are walked once a render (PERF-APP-08): the history screen and the ring on home
+     * both asked, and every row was walked twice. Only within one render (`_renderPass`): the money arriving and the
+     * balance are read afresh by the next. */
+    const pass = this._renderPass;
+    if (!src && pass && pass.audit && pass.auditState === this.state) return pass.audit;
+    const out = this.histAuditWalk(src);
+    if (!src && pass) { pass.audit = out; pass.auditState = this.state; }
+    return out;
+  }
+
+  histAuditWalk(src) {
     const s = this.state;
     const at = src ? src.mint : undefined;
     const rows = s.fresh ? [] : src ? (src.history || []) : (s.history || []);
@@ -17844,6 +17875,8 @@ class Component extends DCLogic {
   /** @typedef {ReturnType<Component["renderContext"]>} RenderContext */
 
   renderVals() {
+    /* One render: what it works out once is kept for the rest of it and for nothing after (`histAudit`, PERF-APP-08). */
+    this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
@@ -18381,7 +18414,9 @@ class Component extends DCLogic {
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
     const FL_SHOWN = 1500;
-    const rows = (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
+    const count = Math.min((lines || []).length, FL_SHOWN);
+    // the rows are made only while the screen is up: every render of every screen made 1,500 of them (PERF-APP-08)
+    const rows = sc !== 'fieldLog' ? [] : (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
       // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
       time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
@@ -18425,14 +18460,14 @@ class Component extends DCLogic {
       isFieldLog: sc === 'fieldLog',
       flTitle: beta ? 'BETA REPORTS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
-        : beta ? (rows.length > 1 ? (rows.length - 1) + ' waiting, newest first' : 'Nothing waiting.')
-        : !rows.length ? (flView === 'bad' ? 'Nothing has gone wrong.'
+        : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
+        : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
           ? lines.length + ' lines; the newest ' + FL_SHOWN + ' shown, SHARE sends them all'
-          : rows.length + ' line' + (rows.length === 1 ? '' : 's') + ', newest first'),
+          : count + ' line' + (count === 1 ? '' : 's') + ', newest first'),
       flRows: rows,
-      flHasRows: rows.length > 0,
+      flHasRows: count > 0,
       /* The three ways to look, in history's ALL / RECEIVED / SENT row: the
        * same pills, the chosen one in the accent. */
       flAllBg: flView === 'all' ? 'var(--acc)' : 'transparent',
@@ -21152,12 +21187,29 @@ class Component extends DCLogic {
     };
   }
 
+  /* HISTORY's values while another screen is up: the way there, and the screen off. */
+  renderHistoryAway() {
+    return {
+      isHistory: false,
+      historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
+        && window.FoxyWallet.mintHost()) || 'MINT',
+      goSwitchFromHistory: () => this.goSwitchMint({ mintReturn: 'history' }),
+      histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
+      goHistory: () => this.go('history'),
+      historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
+    };
+  }
+
   /* history: the transaction list and its filters. */
   /** @param {RenderContext} c */
   renderHistory(c) {
     const { s, sc } = c;
     // the till's own list: this session's money in, and nothing to open (26m-till.js, `tillHistory`)
     if (s.till && this.tillHistory) return this.tillHistory(c);
+    /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
+     * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
+     * outside HISTORY is made here but these. */
+    if (sc !== 'history') return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not

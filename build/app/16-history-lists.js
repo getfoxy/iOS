@@ -547,6 +547,17 @@
   }
 
   histAudit(src) {
+    /* The books of the connected wallet are walked once a render (PERF-APP-08): the history screen and the ring on home
+     * both asked, and every row was walked twice. Only within one render (`_renderPass`): the money arriving and the
+     * balance are read afresh by the next. */
+    const pass = this._renderPass;
+    if (!src && pass && pass.audit && pass.auditState === this.state) return pass.audit;
+    const out = this.histAuditWalk(src);
+    if (!src && pass) { pass.audit = out; pass.auditState = this.state; }
+    return out;
+  }
+
+  histAuditWalk(src) {
     const s = this.state;
     const at = src ? src.mint : undefined;
     const rows = s.fresh ? [] : src ? (src.history || []) : (s.history || []);
