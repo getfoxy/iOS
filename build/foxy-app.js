@@ -25107,18 +25107,31 @@ class Component extends DCLogic {
       const offer = this.tapOfferOf(got.payload);
       /* An offer refused here lets its link go too: the native payer stayed linked to that phone, and a listen started under it
        * heard nobody again (REL-CONN-44). Listening again after a moment, so the same offer is not heard again at once. */
-      /* A phone nearby that keeps offering what cannot be paid is not heard again every second and a half, toast and all: the
-       * wait doubles with each refusal in a row, to a minute, and the refusal is said once a minute at most (review of b4/radio
-       * L4). Two minutes with no refusal starts it afresh. */
+      /* A phone nearby that keeps offering what cannot be paid is not taken up again every second and a half, toast and all:
+       * that phone's offer is let go unread, and unsaid, for a wait that doubles with each refusal of it in a row, to a minute,
+       * and a refusal is said once a minute at most (review of b4/radio L4). The wait is that offer's alone, never the payer's:
+       * the payer still listens again after a second and a half, so a neighbour's refusals leave it deaf to no other phone, the
+       * right merchant included (review of b4/radio round 2, L4). Two minutes with no refusal of it starts it afresh. */
+      const from = String(got.payload || '');
       const letLinkGo = (words) => {
         if (W.tapPayStop) W.tapPayStop();
         const now = Date.now();
-        const r = this._tapRefused = (this._tapRefused && now - this._tapRefused.at < 120000) ? this._tapRefused : { n: 0, at: 0, said: 0 };
+        const last = this._tapRefused;
+        const r = this._tapRefused = (last && last.from === from && now - last.at < 120000) ? last : { from, n: 0, at: 0, until: 0 };
         r.n += 1;
         r.at = now;
-        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, now + this.tapRefusedWait(r.n));
-        if (now - r.said >= 60000) { r.said = now; this.toast(words, true); }
+        r.until = now + this.tapRefusedWait(r.n);
+        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, now + 1500);
+        if (words && now - (this._tapRefusedSaid || 0) >= 60000) { this._tapRefusedSaid = now; this.toast(words, true); }
       };
+      const refused = this._tapRefused;
+      if (refused && refused.from === from && Date.now() < refused.until) {
+        console.log('[foxy] tap: the phone refused a moment ago is offering the same again; let go unread');
+        this.hideConnecting();
+        letLinkGo('');
+        this.tapGaveNothing('the same offer, refused a moment ago');
+        return;
+      }
       if (!offer) {
         this.back();
         letLinkGo('That phone sent something Foxy could not read.');
@@ -25159,6 +25172,7 @@ class Component extends DCLogic {
         return;
       }
       this._tapOfferNow = offer;           // what a payment that follows is paying (tapMarkPaid)
+      this._tapRefused = null;             // a phone heard and taken: no refusal's wait is held over (L4)
       this._tapGot = true;                 // do not go looking again: the link is the payment's
       this._tapKeep = true;
       this._tapGotAt = Date.now();         // and when, so a tap that goes nowhere can be let go

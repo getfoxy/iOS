@@ -536,6 +536,7 @@ check "quick code cases" 1 node tests/quick-code-cases.js
 check "cross online"   1 node tests/cross-mint-online-only.js
 check "settle quiet"   1 node tests/settle-quiet.js
 check "retry/re-arm"   1 node tests/retry-and-rearm.js
+check "tap send away"  1 node tests/tap-send-away.js
 check "onion fallback" 1 node tests/onion-fallback.js
 check "https delivery" 1 node tests/https-delivery.js
 check "ecash id"       1 node tests/cashu-id.js

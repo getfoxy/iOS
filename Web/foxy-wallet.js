@@ -5690,6 +5690,74 @@
     });
   }
 
+  /* The page's own clock on a payment handed over by tap (`tapSend`, 21-native-bridges.js): a backstop, never the one that
+   * decides (review of b4/radio, M1). The phone always answers tapSend, with the receiver's word or with the link gone, and its
+   * own clocks are the ones that know: the payment's 35 s and 1 s a 2 kB, the ask-again's room on a return (7 s) and its 6 s,
+   * and 95 s while a person there is asked (M9). This one waits all of that and a margin, and:
+   *   - Foxy away does not count. A clock overdue on the return (it fires before the phone's ask-again could ask) starts again
+   *     from the return, as `_resumed` starts it again too; and while a person is asked it waits the person's time.
+   *   - Run out, it is not "the link is gone" (which sends the same token over the request's own way): it is UNCONFIRMED, so the
+   *     payer keeps its token and watches it, and nothing is sent a second time.
+   *   - The phone's answer after it is still heard: said in the log and to the tap's listeners (`settledLate`). */
+  var TAP_SEND_MARGIN_MS = 15000;
+  var TAP_ASK_AGAIN_MS = 7000 + 6000;
+  var TAP_PERSON_MS = 95000;
+  /** @type {?{ arm: function(): void, asked: function(): void }} */
+  var tapSendOut = null;
+  var tapAwayCount = 0;
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', function () { if (document.hidden) tapAwayCount += 1; });
+  }
+  /* How long the page waits for a payment of `chars` characters when nobody is asked: the phone's send clock (35 s and a second
+   * a 2,000 bytes, TapRadio.sendWait), the ask-again's room and its own six seconds, and a margin. */
+  function tapSendBackstopMs(chars) {
+    return 35000 + Math.ceil((Number(chars) || 0) / 2000) * 1000 + TAP_ASK_AGAIN_MS + TAP_SEND_MARGIN_MS;
+  }
+  /* The phone's answer to tapSend raced with the backstop: resolves the answer as `read` makes it, or 'unconfirmed' when the
+   * backstop runs out first; rejects only as `asked` does (the link gone, a refusal). */
+  function tapSendWithBackstop(asked, chars, read) {
+    var done = false;
+    var timer = null;
+    var away = tapAwayCount;
+    var asking = false;
+    var out = {
+      arm: function () {
+        clearTimeout(timer);
+        away = tapAwayCount;
+        timer = setTimeout(fire, asking ? TAP_PERSON_MS + TAP_SEND_MARGIN_MS : tapSendBackstopMs(chars));
+      },
+      asked: function () { asking = true; out.arm(); }
+    };
+    var gaveUp = null;
+    var backstop = new Promise(function (ok) { gaveUp = ok; });
+    function fire() {
+      if (done) return;
+      // overdue because Foxy was away: the time away does not count, and the phone's own clocks go first
+      if (tapAwayCount !== away) { console.log('[foxy] tap: Foxy was away while the payment waited; its wait starts again'); out.arm(); return; }
+      gaveUp('unconfirmed');
+    }
+    tapSendOut = out;
+    out.arm();
+    var answered = asked.then(read, function (e) {
+      // the bridge's own clock is no answer from the phone either: unconfirmed, never the link gone
+      if (/tapSend did not answer/.test(String((e && e.message) || ''))) return 'unconfirmed';
+      throw e;
+    });
+    var end = function () { done = true; clearTimeout(timer); if (tapSendOut === out) tapSendOut = null; };
+    answered.then(end, end);
+    return Promise.race([answered, backstop.then(function (how) {
+      if (done) return how;
+      done = true;
+      if (tapSendOut === out) tapSendOut = null;
+      console.log('[foxy] tap: no answer from the phone in time; the payment is kept as unconfirmed and watched, not sent again');
+      answered.then(function (late) {
+        console.log('[foxy] tap: the phone answered after the page stopped waiting: ' + late);
+        FoxyWallet._tap({ side: 'pay', stage: late === 'settled' ? 'settledLate' : 'answeredLate', how: late });
+      }, function () {});
+      return how;
+    })]);
+  }
+
   /* Foxy's Bluetooth question (foxy-tor-gate.js, `askBluetooth`) answered. The app asks it before anything starts
    * Bluetooth (26d-tap.js, `bluetoothAnswered`); this is the second line, under `tapReceive` and `tapPay`, so nothing
    * that calls them can put iOS's own question up first. With no gate loaded there is nothing to ask with, and the
@@ -58284,8 +58352,10 @@
       // 40s, so the receiver's own 25s give-up always beats this to the answer —
       // and a second more for every two kilobytes, which is what the link carries:
       // a payment of many pieces is half a minute crossing before anyone can answer
+      /* (The page's clock is a backstop that cannot beat the phone's own, and Foxy away does not count toward it:
+       * `tapSendWithBackstop`, 03-seed-counters-logs.js. The bridge's own is an hour, and is unconfirmed too.) */
       var text0 = String(body || '');
-      return bridgeAsk('tapSend', { body: text0 }, 40000 + Math.ceil(text0.length / 2000) * 1000).then(function (text) {
+      return tapSendWithBackstop(bridgeAsk('tapSend', { body: text0 }, 60 * 60 * 1000), text0.length, function (text) {
         var got = null;
         try { got = JSON.parse(String(text || '')); } catch (e) {}
         if (!got || typeof got !== 'object') return 'unconfirmed';
@@ -58303,6 +58373,8 @@
         throw e;
       });
     },
+    /* Foxy back in front with a payment out by tap: its wait starts again from now (`_resumed`). */
+    _tapSendResumed: function () { if (tapSendOut) tapSendOut.arm(); },
 
     /* The receiver hands change back over the link the payment came in on.
      *
@@ -58590,6 +58662,8 @@
     _tapListeners: [],
     _tap: function (ev) {
       if (!ev || typeof ev !== 'object') return;
+      // a person there is being asked (M9): a payment out waits the person's time (`tapSendWithBackstop`)
+      if (ev.stage === 'asking' && tapSendOut) tapSendOut.asked();
       FoxyWallet._tapListeners.forEach(function (fn) {
         try { fn(ev); } catch (e) { console.warn('[foxy] tap listener:', e && e.message); }
       });
@@ -63136,6 +63210,8 @@
     _resumed: function (away) {
       // secrets from the phone that no operation used do not outlive a trip to the background
       clearNativeSecrets(false, false);
+      // a payment out by tap waits from now: the time away does not count (review of b4/radio M1)
+      FoxyWallet._tapSendResumed();
       /* Nor does the circuit kept ready: iOS closes what a suspended app had
        * open, so it is opened again now, as Foxy comes to the front, on the
        * guess that the person is about to pay or be paid. With Tor still
@@ -63795,4 +63871,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b7d5b9e692a4409280058bb3b1f3a5707cdcc8001bcbb7377a7e8fc32f9464fa';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '432376868834ea616765469d72a378898abba8d1f9bc9e0f77c3cd0234463ea1';

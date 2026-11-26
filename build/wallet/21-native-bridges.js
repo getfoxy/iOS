@@ -163,8 +163,10 @@
       // 40s, so the receiver's own 25s give-up always beats this to the answer —
       // and a second more for every two kilobytes, which is what the link carries:
       // a payment of many pieces is half a minute crossing before anyone can answer
+      /* (The page's clock is a backstop that cannot beat the phone's own, and Foxy away does not count toward it:
+       * `tapSendWithBackstop`, 03-seed-counters-logs.js. The bridge's own is an hour, and is unconfirmed too.) */
       var text0 = String(body || '');
-      return bridgeAsk('tapSend', { body: text0 }, 40000 + Math.ceil(text0.length / 2000) * 1000).then(function (text) {
+      return tapSendWithBackstop(bridgeAsk('tapSend', { body: text0 }, 60 * 60 * 1000), text0.length, function (text) {
         var got = null;
         try { got = JSON.parse(String(text || '')); } catch (e) {}
         if (!got || typeof got !== 'object') return 'unconfirmed';
@@ -182,6 +184,8 @@
         throw e;
       });
     },
+    /* Foxy back in front with a payment out by tap: its wait starts again from now (`_resumed`). */
+    _tapSendResumed: function () { if (tapSendOut) tapSendOut.arm(); },
 
     /* The receiver hands change back over the link the payment came in on.
      *
@@ -469,6 +473,8 @@
     _tapListeners: [],
     _tap: function (ev) {
       if (!ev || typeof ev !== 'object') return;
+      // a person there is being asked (M9): a payment out waits the person's time (`tapSendWithBackstop`)
+      if (ev.stage === 'asking' && tapSendOut) tapSendOut.asked();
       FoxyWallet._tapListeners.forEach(function (fn) {
         try { fn(ev); } catch (e) { console.warn('[foxy] tap listener:', e && e.message); }
       });

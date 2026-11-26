@@ -101,15 +101,22 @@ check('an offer that could not be read lets its link go', /letLinkGo\(/.test(unr
 check('an offer in a unit this phone cannot pay lets its link go', /letLinkGo\(offer\.notSats\)/.test(notSats));
 check('letting it go stops the payer and listens again after a moment',
   /W\.tapPayStop\(\)/.test(offered.slice(offered.indexOf('const letLinkGo'), offered.indexOf('if (!offer) {')))
-  && /_tapQuietUntil[^;]*tapRefusedWait/.test(offered));
-/* and a phone nearby that keeps offering what cannot be paid is not heard every second and a half, nor toasted each time (L4) */
+  && /_tapQuietUntil = Math\.max\(this\._tapQuietUntil \|\| 0, now \+ 1500\)/.test(offered));
+/* and a phone nearby that keeps offering what cannot be paid is let go unread for a wait of its own, not heard every second
+ * and a half nor toasted each time, while the payer goes on listening to every other phone (L4, and round 2's L4) */
 {
   const waitSrc = body(app, 'tapRefusedWait(n) {', 'tapRefusedWait');
   const wait = new Function('n', waitSrc.slice(waitSrc.indexOf('{') + 1, waitSrc.lastIndexOf('}')));
-  check('the wait after a refusal doubles in a row, to a minute', wait(1) === 1500 && wait(2) === 3000 && wait(5) === 24000 && wait(9) === 60000,
+  check('the wait for a refused offer doubles in a row, to a minute', wait(1) === 1500 && wait(2) === 3000 && wait(5) === 24000 && wait(9) === 60000,
     [1, 2, 5, 9].map(wait).join(', '));
-  check('a refusal is toasted once a minute at most', /if \(now - r\.said >= 60000\) \{ r\.said = now; this\.toast\(words, true\); \}/.test(offered));
+  check('the wait is the refused offer\'s own, not the payer\'s listen',
+    /r\.until = now \+ this\.tapRefusedWait\(r\.n\)/.test(offered) && !/_tapQuietUntil[^;]*tapRefusedWait/.test(offered)
+    && /refused\.from === from && Date\.now\(\) < refused\.until/.test(offered));
+  check('another offer starts the count afresh', /last && last\.from === from && now - last\.at < 120000/.test(offered));
+  check('a refusal is toasted once a minute at most', /now - \(this\._tapRefusedSaid \|\| 0\) >= 60000/.test(offered));
+  check('an offer taken clears the refusals held', /this\._tapRefused = null;/.test(offered));
 }
+
 check('an offer taken has its fifteen seconds on a clock of their own', /_tapGotT = setTimeout\([\s\S]{0,80}syncTap\(\)/.test(offered));
 check('the person\'s own CANCEL does not double the wait before the next listen',
   /_tapUserCancelled = true/.test(app) && /if \(this\._tapUserCancelled\) \{ this\._tapUserCancelled = false; this\._tapReArm = 1000; \}/.test(ended));

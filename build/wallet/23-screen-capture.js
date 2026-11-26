@@ -150,6 +150,8 @@
     _resumed: function (away) {
       // secrets from the phone that no operation used do not outlive a trip to the background
       clearNativeSecrets(false, false);
+      // a payment out by tap waits from now: the time away does not count (review of b4/radio M1)
+      FoxyWallet._tapSendResumed();
       /* Nor does the circuit kept ready: iOS closes what a suspended app had
        * open, so it is opened again now, as Foxy comes to the front, on the
        * guess that the person is about to pay or be paid. With Tor still

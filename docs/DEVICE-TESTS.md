@@ -1647,7 +1647,11 @@ money only, `sh tools/pull-device-log.sh` on both afterwards. Each step was test
 8. **A receiver that never answers.** Pay the 17 and, the moment SENDING shows on the 14, put the 17 in airplane mode.
    **Pass:** the 14 stops waiting within forty seconds (`no answer to the payment in time` or `went away`), and the payment
    falls back to the onion as before.
-9. **Android as the receiver** (the Pixel, which serves no model number to an iPhone). Hold the 14 to it. **Pass:** the 14's
+9. **Away before the answer.** Pay the 17 by tap from the 14 and, the moment SENDING shows on the 14, switch to another app
+   (or lock the 14) before the answer comes. Wait 40 s, then come back to Foxy. **Pass:** the 14 shows SENT within a few
+   seconds of coming back (`asking the receiver to say it again` in its log), never NOT PAID, and nothing goes over the
+   onion for it (no `falling back to` in the log). Repeat with two minutes away.
+10. **Android as the receiver** (the Pixel, which serves no model number to an iPhone). Hold the 14 to it. **Pass:** the 14's
    card goes up on its first reading, not a second and a half later (`theirModel` empty, no wait in the log's stamps).
 
 ### G. A card that holds ecash
