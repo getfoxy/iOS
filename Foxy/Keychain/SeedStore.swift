@@ -26,7 +26,34 @@ enum SeedStore {
     }
     static let systemCalls = Calls(update: { SecItemUpdate($0, $1) }, add: { SecItemAdd($0, nil) },
                                    delete: { SecItemDelete($0) }, copy: { SecItemCopyMatching($0, $1) })
-    static var calls = systemCalls
+    static var calls = systemCalls { didSet { forgetLists() } }
+
+    /* The card lists the owner key's rule reads at every answer a card gives (CardMoves, CardLifts, CardPegs, CardsSetUp in
+     * NativeSeedBridge.swift): six to eight keychain reads on the main queue in the middle of a tap, each a trip to another
+     * process. Kept in memory once read, by text, as the keychain answered (PERF-CARD-11). Never a seed item, and never a
+     * read the keychain refused: that one is asked again, and fails closed as before. Every write and delete of one of them,
+     * any delete by prefix or of an installation, a seed written or deleted and a new set of calls forget it first, so the
+     * read-back after a write is the keychain's own. */
+    static let cachedLists: Set<String> = ["foxy.card.moves", "foxy.card.lifts", "foxy.card.pegs", "foxy.card.setup"]
+    private static let listLock = NSLock()
+    /// By key: the text kept, or nil for an item that is not there.
+    private static var lists: [String: String?] = [:]
+
+    /// Every list kept in memory forgotten: read from the keychain again at its next read.
+    static func forgetLists() {
+        listLock.lock(); lists = [:]; listLock.unlock()
+    }
+
+    private static func forgetList(_ key: String) {
+        guard cachedLists.contains(key) else { return }
+        listLock.lock(); lists[key] = nil; listLock.unlock()
+    }
+
+    /// Whether `key` is kept in memory now (CardKeptCacheTests).
+    static func listKept(_ key: String) -> Bool {
+        listLock.lock(); defer { listLock.unlock() }
+        return lists[key] != nil
+    }
 
     /// The service every item of this app is kept under.
     static let service = "io.getfoxi.foxy"
@@ -41,6 +68,8 @@ enum SeedStore {
 
     static func save(_ value: String, key: String) -> Bool {
         guard let data = value.data(using: .utf8) else { return false }
+        forgetList(key)
+        if isSeedItem(key) { forgetLists() }
 
         var find = query(key)
         // The accessibility goes with every write, not only the first. An item
@@ -102,6 +131,23 @@ enum SeedStore {
     }
 
     static func read(key: String) -> ReadResult {
+        if cachedLists.contains(key) {
+            listLock.lock()
+            let hit = lists[key]
+            listLock.unlock()
+            if let hit { return hit.map { .found($0) } ?? .absent }
+            let result = readKeychain(key: key)
+            switch result {
+            case .found(let text): listLock.lock(); lists[key] = .some(text); listLock.unlock()
+            case .absent: listLock.lock(); lists[key] = .some(nil); listLock.unlock()
+            case .failed: break
+            }
+            return result
+        }
+        return readKeychain(key: key)
+    }
+
+    private static func readKeychain(key: String) -> ReadResult {
         var find = query(key)
         find[kSecReturnData] = true
         find[kSecMatchLimit] = kSecMatchLimitOne
@@ -131,6 +177,8 @@ enum SeedStore {
     /// a bug Minibits shipped a fix for.
     @discardableResult
     static func delete(key: String) -> Bool {
+        forgetList(key)
+        if isSeedItem(key) { forgetLists() }
         let status = calls.delete(query(key) as CFDictionary)
         if status == errSecSuccess && isSeedItem(key) { seedItemDeleted?() }
         return status == errSecSuccess || status == errSecItemNotFound
@@ -202,6 +250,8 @@ enum SeedStore {
     /// so an item behind Face ID asks for nothing.
     @discardableResult
     static func deleteIfPresent(key: String) -> Bool {
+        forgetList(key)
+        if isSeedItem(key) { forgetLists() }
         let gone = calls.delete(query(key) as CFDictionary) == errSecSuccess
         if gone && isSeedItem(key) { seedItemDeleted?() }
         return gone
@@ -241,6 +291,8 @@ enum SeedStore {
     /// installation's yet. `swept`: false when the names could not be listed or a delete was refused.
     @discardableResult
     static func forgetInstallation(named keys: [String], createdBefore: Date? = nil) -> (named: [String], swept: Bool) {
+        forgetLists()
+        defer { forgetLists() }
         let gone = keys.filter { !keptOnReinstall($0) && deleteIfPresent(key: $0) }
         guard let items = accountItems() else {
             print("[foxy] keychain: what a previous installation left could not be listed, so it stays for now")
@@ -1135,6 +1187,7 @@ enum SeedVault {
     }
 
     static func noteSeedChanged() {
+        SeedStore.forgetLists()
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: seedChanged, object: nil)
         }
