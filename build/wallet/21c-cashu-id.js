@@ -166,6 +166,10 @@
       return cidIdsHeard(String(ids || '').split(',').filter(function (x) { return /^\d{1,10}$/.test(x); }), day);
     },
 
+    /* This seed's copies read after a restore has ended at every relay, or failed there; `cut` of its REQs were cut
+     * short, and are read again (`cidCopiesHeard`, REL-CONN-56). */
+    _cashuIdCopiesHeard: function (cut) { return cidCopiesHeard(cut); },
+
     _cashuIdAnyHeard: function (ids) {
       var list = String(ids || '').split(',').filter(function (x) { return /^[0-9a-f]{8}$/.test(x); });
       cidAnyAsked(list, cidDay());

@@ -16,4 +16,14 @@ final class B4ConnSourceTests: XCTestCase {
         XCTAssertTrue(bridge.contains("self.sendMintRequest(id: id, mreq, sent: again, triesLeft: triesLeft - 1)"),
                       "the retry is sent on the circuit it was refused on")
     }
+
+    /// REL-CONN-33: the listen answers "1" only where it asked every ID the page named on the page's own day.
+    func testAShortListenIsNeverTheOne() throws {
+        let bridge = try source("Foxy/Bridge/FoxyBridge+CashuID.swift")
+        XCTAssertTrue(bridge.contains("let day = Self.cashuIdToday(body[\"today\"], now: now)"))
+        XCTAssertTrue(bridge.contains("let short = pick.dropped || !day.agreed"))
+        XCTAssertTrue(bridge.contains("waiting?(!short && Self.cashuIdHeardAll("))
+        let page = try source("build/wallet/08e-cashu-id.js")
+        XCTAssertTrue(page.contains("{ days: plan.days, any: plan.any, ids: plan.ids, today: plan.today }"), "the page sends no day")
+    }
 }

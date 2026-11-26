@@ -36496,6 +36496,8 @@
     // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
     cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
+    // and a copies read waiting to be asked again: the next listen asks it (REL-CONN-56)
+    cidCopiesStop();
   }
 
   /* What one listen asks the phone for (`cashuIdInboxOpen`): { days, any }. `days`: today (UTC) and every day since
@@ -36600,7 +36602,10 @@
     }
     var plan = cidListenPlan(null, !!(opts && opts.all));
     var gen = cidListenGen;
-    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids }, CID_LISTEN_WAIT_MS).then(function (n) {
+    /* `today` goes with it: the phone listens for this day, the one marked heard below, and answers no "1" for a day its own
+     * clock does not share or an ID it could not ask (neon audit REL-CONN-33). Each worked the day out for itself, and a
+     * clock stepping back across UTC midnight between the two marked IDs heard that the phone had not asked. */
+    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids, today: plan.today }, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
       // gone meanwhile (put away, offline): the phone closed it, and this answer marks nothing open and arms no day (`cidListenGen`)
@@ -36622,14 +36627,8 @@
     }).then(function (n) {
       // after a restore, and for a week: this seed's own copies of what it paid, read back (`cidCopyArrived`)
       if (!cidRecovering()) return n;
-      var since = Math.floor(Date.now() / 1000) - CID_SINCE_S + 300;
-      return bridgeAsk('cashuIdCopiesOpen', { since: since }, 70000).then(function (c) {
-        console.log('[foxy] ecash id: ' + ((Number(String(c).trim()) || 0) ? 'reading back this seed’s copies' : 'no relay is holding this seed’s copies yet'));
-        return n;
-      }, function (e) {
-        console.warn('[foxy] ecash id: the copies were not read back:', (e && e.message) || e);
-        return n;
-      });
+      cidCopiesTries = 0;
+      return cidCopiesOpen().then(function () { return n; });
     }).then(function (n) {
       return cidDrain().then(function () { return n; }, function () { return n; });
     });
@@ -36637,6 +36636,72 @@
     var done = function () { if (cidListenRun === run) cidListenRun = null; };
     run.then(done, done);
     return run;
+  }
+
+  /* This seed's copies read back (`cashuIdCopiesOpen`), after a restore. "1" was all the page heard, once a relay listened,
+   * before any page was read: a read cut short mid-page, or that no relay ended, was taken for done, and one that failed
+   * was not asked again until the next listen (neon audit REL-CONN-56). Now the phone says when every relay has ended the
+   * read or failed, and how many of its REQs were cut (`_cashuIdCopiesHeard`); a read that fails, is cut, or does not end
+   * within `CID_COPIES_END_MS` is asked again, a minute or two on at random and longer each time, at most
+   * `CID_COPIES_TRIES` times a listen, while the week after the restore lasts. Put away, none waits (`cidListenGone`). */
+  var CID_COPIES_END_MS = 3 * 60 * 1000;
+  var CID_COPIES_TRIES = 5;
+  var cidCopiesTries = 0;
+  var cidCopiesTimer = null;
+  var cidCopiesWait = null;
+  var cidCopiesGen = 0;
+
+  function cidCopiesStop() {
+    if (cidCopiesTimer) { clearTimeout(cidCopiesTimer); cidCopiesTimer = null; }
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    cidCopiesGen += 1;
+  }
+
+  function cidCopiesLater(why) {
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    if (!cidRecovering() || cidCopiesTries >= CID_COPIES_TRIES || cidCopiesTimer) return;
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    var base = CID_TESTS && Number(FoxyWallet._cashuIdCopiesRetryMs) > 0 ? Number(FoxyWallet._cashuIdCopiesRetryMs) : 60000;
+    var wait = Math.round((base + (b[0] / 255) * base) * Math.pow(2, Math.max(0, cidCopiesTries - 1)));
+    console.log('[foxy] ecash id: this seed’s copies ' + why + '; read again in ' + Math.round(wait / 1000) + 's');
+    var gen = cidCopiesGen;
+    cidCopiesTimer = setTimeout(function () {
+      cidCopiesTimer = null;
+      if (gen === cidCopiesGen) cidCopiesOpen();
+    }, wait);
+  }
+
+  function cidCopiesOpen() {
+    if (!cidRecovering()) return Promise.resolve(0);
+    cidCopiesTries += 1;
+    var gen = cidCopiesGen;
+    var since = Math.floor(Date.now() / 1000) - CID_SINCE_S + 300;
+    return bridgeAsk('cashuIdCopiesOpen', { since: since }, 70000).then(function (c) {
+      var ok = Number(String(c).trim()) || 0;
+      console.log('[foxy] ecash id: ' + (ok ? 'reading back this seed’s copies' : 'no relay is holding this seed’s copies yet'));
+      if (gen !== cidCopiesGen) return ok;
+      if (!ok) { cidCopiesLater('were not read'); return 0; }
+      if (cidCopiesWait) clearTimeout(cidCopiesWait);
+      cidCopiesWait = setTimeout(function () {
+        cidCopiesWait = null;
+        if (gen === cidCopiesGen) cidCopiesLater('were not read to their end');
+      }, CID_TESTS && Number(FoxyWallet._cashuIdCopiesEndMs) > 0 ? Number(FoxyWallet._cashuIdCopiesEndMs) : CID_COPIES_END_MS);
+      return ok;
+    }, function (e) {
+      console.warn('[foxy] ecash id: the copies were not read back:', (e && e.message) || e);
+      if (gen === cidCopiesGen) cidCopiesLater('were not read');
+      return 0;
+    });
+  }
+
+  /* From the bridge: every relay has ended this seed's copies read, or failed; `cut` of its REQs were cut short. */
+  function cidCopiesHeard(cut) {
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    var n = Math.max(0, Math.floor(Number(cut) || 0));
+    if (n > 0) { cidCopiesLater('were cut short at a relay'); return n; }
+    console.log('[foxy] ecash id: this seed’s copies are read to their end');
+    return 0;
   }
 
   /* ---- the payer's outbox ---- */
@@ -61332,6 +61397,10 @@
       return cidIdsHeard(String(ids || '').split(',').filter(function (x) { return /^\d{1,10}$/.test(x); }), day);
     },
 
+    /* This seed's copies read after a restore has ended at every relay, or failed there; `cut` of its REQs were cut
+     * short, and are read again (`cidCopiesHeard`, REL-CONN-56). */
+    _cashuIdCopiesHeard: function (cut) { return cidCopiesHeard(cut); },
+
     _cashuIdAnyHeard: function (ids) {
       var list = String(ids || '').split(',').filter(function (x) { return /^[0-9a-f]{8}$/.test(x); });
       cidAnyAsked(list, cidDay());
@@ -63369,4 +63438,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '019239b868fc1ba25b1f7de3363aaf37ea4166b6c3ae2a5ee9de86fc6ea0db90';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8e068ff12a6b9821162ae0ef958978b2af9d0a6639fe16edc7ab1b048ba4a602';

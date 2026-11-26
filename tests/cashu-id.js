@@ -546,7 +546,7 @@ async function run() {
     const o = A.said.open[A.said.open.length - 1] || {};
     const today = utcDay();
     ok(A.said.open.length === A2opens + 1 && Array.isArray(o.days) && o.days.length === 33 && o.days[0] === today && o.days[32] === today - 32
-      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids'
+      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids,today'
       && JSON.stringify(o.ids) === JSON.stringify([[0, today - 32]]),
       'M2 + DROP: once shown, a phone that never listened asks the keys of every day of the window (thirty to collect, two of NIP-59 backdating), and never the delivery key itself',
       JSON.stringify(o).slice(0, 200));

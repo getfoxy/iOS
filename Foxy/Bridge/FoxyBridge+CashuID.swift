@@ -152,18 +152,38 @@ extension FoxyBridge {
     /// number; the rest dropped. With none, ID 0 from the oldest of `days` (`cashuIdDays`), as a page before there were
     /// several IDs asked.
     static func cashuIdListenIds(_ value: Any?, days: Any?, today: Int) -> [CashuID.ListenID] {
+        cashuIdListenPick(value, days: days, today: today).ids
+    }
+
+    /// The same, and whether an ID the page named was left out (`dropped`): a listen that asks fewer IDs than the page
+    /// named is never its "1", which marks every one of them heard (neon audit REL-CONN-33). An oldest day one past
+    /// today, a page whose clock is a moment ahead of this one's across UTC midnight, is asked from today: it was dropped,
+    /// and every ID but 0 with it.
+    static func cashuIdListenPick(_ value: Any?, days: Any?, today: Int) -> (ids: [CashuID.ListenID], dropped: Bool) {
         var out: [CashuID.ListenID] = []
+        var dropped = false
         if let list = value as? [Any] {
             for item in list {
                 guard let pair = item as? [Any], pair.count == 2,
                       let index = exactInteger(pair[0]), index >= 0, index < Int(CashuID.indexLimit),
-                      let oldest = exactInteger(pair[1]), oldest <= today,
-                      !out.contains(where: { $0.index == UInt32(index) }) else { continue }
+                      let named = exactInteger(pair[1]), named <= today + 1,
+                      !out.contains(where: { $0.index == UInt32(index) }) else { dropped = true; continue }
+                let oldest = min(named, today)
                 out.append(CashuID.ListenID(index: UInt32(index), oldest: max(today - (cashuIdWindowDays - 1), oldest)))
             }
-            if !out.isEmpty { return out }
+            if !out.isEmpty { return (out, dropped) }
         }
-        return [CashuID.ListenID(index: 0, oldest: cashuIdDays(days, today: today).min() ?? today)]
+        return ([CashuID.ListenID(index: 0, oldest: cashuIdDays(days, today: today).min() ?? today)], dropped)
+    }
+
+    /// The day a listen is for: the page's (`today`), which it marks its IDs heard on, where it is within a day of this
+    /// phone's clock; this phone's otherwise, and then the listen is no "1" (`agreed` false). Each worked its own out, and
+    /// a clock stepping back across UTC midnight between the two marked a day heard the phone had not asked (REL-CONN-33).
+    static func cashuIdToday(_ value: Any?, now: Int) -> (today: Int, agreed: Bool) {
+        let mine = now / 86_400
+        guard value != nil else { return (mine, true) }   // a page from before it sent one
+        guard let page = exactInteger(value), abs(page - mine) <= 1 else { return (mine, false) }
+        return (page, true)
     }
 
     /// For each REQ of a listen, the IDs it holds keys of; for each ID, how many REQs it is in.
@@ -179,8 +199,13 @@ extension FoxyBridge {
     func handleCashuIdInboxOpen(id: String, body: [String: Any]) {
         closeCashuIdInbox(.delivery)
         let now = Int(Date().timeIntervalSince1970)
-        let today = now / 86_400
-        let plan = CashuID.listenAsks(ids: Self.cashuIdListenIds(body["ids"], days: body["days"], today: today), today: today)
+        let day = Self.cashuIdToday(body["today"], now: now)
+        let today = day.today
+        let pick = Self.cashuIdListenPick(body["ids"], days: body["days"], today: today)
+        // an ID the page named left out, or a day this phone's clock does not share: never the "1" that marks them all heard
+        let short = pick.dropped || !day.agreed
+        if short { print("[foxy] ecash id inbox: the listen asks less than the page named; its answer will not mark them heard") }
+        let plan = CashuID.listenAsks(ids: pick.ids, today: today)
         let any = Self.cashuIdAnyIds(body["any"])
         // an ANY WALLET request is heard for a year; its payments reach back as far as a payment waits, rounded to the day
         let lastingSince = (today - 32) * 86_400
@@ -219,7 +244,9 @@ extension FoxyBridge {
                 return (days, lasting, salt)
             })
             let anyHex = any.map { NUT13.hex($0) }
-            DispatchQueue.main.async { self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, ticket: ticket) }
+            DispatchQueue.main.async {
+                self.listenCashuIdDays(id: id, read: hand, any: anyHex, plan: plan, today: today, short: short, ticket: ticket)
+            }
         }
     }
 
@@ -228,7 +255,7 @@ extension FoxyBridge {
     /// requests' ids, handed back to the page (`_cashuIdAnyHeard`) once every relay has ended their REQs or failed.
     private func listenCashuIdDays(id: String, read hand: HandOff<Result<(days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted],
                                                                      salt: [UInt8]), Error>>,
-                                   any: [String], plan: [CashuID.ListenAsk], today: Int, ticket: UUID) {
+                                   any: [String], plan: [CashuID.ListenAsk], today: Int, short: Bool = false, ticket: UUID) {
         dispatchPrecondition(condition: .onQueue(.main))
         var wanted: (days: [NostrInbox.Wanted], lasting: [NostrInbox.Wanted], salt: [UInt8])
         // taken, not copied: once the switch is over nothing but `wanted` holds the secrets, and its wipe reaches them
@@ -305,8 +332,8 @@ extension FoxyBridge {
             if ok, inbox.relaysEnded < inbox.relaysWanted {
                 print("[foxy] ecash id inbox: \(inbox.relaysEnded) of \(inbox.relaysWanted) relays ended every REQ; the page asks again")
             }
-            waiting?(Self.cashuIdHeardAll(ok: ok, everyAskAsked: inbox.everyAskAsked, cutShort: inbox.cutShort,
-                                          relaysEnded: inbox.relaysEnded, relaysWanted: inbox.relaysWanted) ? 1 : 0)
+            waiting?(!short && Self.cashuIdHeardAll(ok: ok, everyAskAsked: inbox.everyAskAsked, cutShort: inbox.cutShort,
+                                                    relaysEnded: inbox.relaysEnded, relaysWanted: inbox.relaysWanted) ? 1 : 0)
         }
         guard let lasting else { return }
         /* Not in the same REQ, nor on the same circuit, nor at the same moment:
@@ -378,7 +405,15 @@ extension FoxyBridge {
         let answer: (Int) -> Void = { [weak self] count in self?.resolve(id: id, text: String(count), error: nil) }
         switch which {
         case .delivery: cashuIdInbox = inbox; cashuIdAnswer = answer
-        case .copies: cashuIdCopies = inbox; cashuIdCopiesAnswer = answer
+        case .copies:
+            cashuIdCopies = inbox
+            cashuIdCopiesAnswer = answer
+            /* Its "1" is a relay listening, before any page is read: the page is told too when every relay has ended the
+             * read or failed, and how many REQs were cut short, and reads again where one was (REL-CONN-56). */
+            inbox.onEnded = { [weak self, weak inbox] in
+                guard let self, let inbox, self.cashuIdCopies === inbox else { return }
+                self.evaluate("window.FoxyWallet && window.FoxyWallet._cashuIdCopiesHeard && window.FoxyWallet._cashuIdCopiesHeard(\(inbox.cutAsks.count))")
+            }
         }
         inbox.open { [weak self, weak inbox] ok in
             guard let self, let inbox else { return }
