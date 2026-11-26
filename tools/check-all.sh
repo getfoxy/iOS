@@ -497,6 +497,7 @@ check "audit: wallet (external audit)" 1 node tests/audit-wallet.js
 check "audit: wallet (outside red team 2)" 1 node tests/audit-wallet-2.js
 check "audit: card PIN over the lock (external audit)" 1 node tests/audit-card-pin.js
 check "neon audit: page fixes for build 3 (lock, till, ID, receive, melt)" 1 node tests/neon-web-b32.js
+check "a card sheet's lost answer holds no PIN through the lock" 1 node tests/card-pin-lost-scope.js
 # a rule written twice: every page call that sends a card PIN names its card (only, a flow's card, card:), and the wallet reads it
 check "every card PIN names its card" 1 node tests/pin-names-card.js
 # a PIN typed for one card never reaches another: SEND > FOXY CARD after TAP AGAIN, cardAdd, cardKeysAsk (re-review N1, N2)

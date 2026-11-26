@@ -2537,6 +2537,18 @@
     }, (u) => { this._fcFrom = { key: String(e.key || ''), unit: u, at: Date.now() }; again(); });
   }
 
+  /* The "lost" answers a sheet asked again in a pause leaves for after the lock (`fcPinsForget`), made here and not in
+   * the method that asks the sheet: an arrow made there shares its scope with the timer that reads the PIN, which kept
+   * the PIN reachable for the whole lock (backlog 496, review of b32/web R4). These take only what holds no PIN. */
+  fcLostHeld(sats, offline, share, send, usd, terms) {
+    return () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
+  }
+  fcLostRelease(forHash) {
+    return forHash === undefined
+      ? () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); }
+      : () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped', forHash); };
+  }
+
   /* The sheet again, a moment after the one the card left: iOS refuses a
    * reading session started on the heels of the last. The PIN typed for this
    * payment is used again, as it is for every tap of the one payment. And a
@@ -2545,7 +2557,7 @@
   fcResumeNow(sats, pin, offline, share, send, usd, terms) {
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause lets this go with its PIN, and NOT PAID YET's TAP CARD asks for it again: `fcPinsForget`)
-    this._fcResumeLost = () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
+    this._fcResumeLost = this.fcLostHeld(sats, offline, share, send, usd, terms);
     // (as long as the last sheet still needs, and no longer: `fcSheetWaitMs`; and only for this flow, unlocked)
     const wait = this.fcSheetWaitMs(), gen = this._fcFlowGen;
     this._fcResumeT = setTimeout(() => {
@@ -3400,7 +3412,7 @@
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit, o && o.only); this.fcStage('receive'); }
     // (the lock or a put-away in the pause: no sheet, and what waits stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
-    this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
+    this._fcReceiveLost = this.fcLostRelease();
     this._fcReceiveT = setTimeout(() => {
       this._fcReceiveT = null;
       this._fcReceiveLost = null;
@@ -4262,7 +4274,7 @@
   fcWriteAgain(o, w) {
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause: no sheet, and the rest stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
-    this._fcResumeLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
+    this._fcResumeLost = this.fcLostRelease();
     /* (and another card flow begun in the pause, `_fcFlowGen`, as the payment's next sheet and the change tap are held: this sheet is not
      * opened into a newer tap, which made two sessions overlap; outside audit M23, one road to B4-H06. The rest stays owed to the card.) */
     const gen = this._fcFlowGen;
@@ -4396,7 +4408,7 @@
       const waiting = tp.state === 'asking' && !!tp.then;
       this.fcTailPinDrop(tp);
       if (waiting && !this._fcReceiveLost) {
-        this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped', tp.hash); };
+        this._fcReceiveLost = this.fcLostRelease(tp.hash);
       }
     }
     const xl = this.state && this.state.fcXl;

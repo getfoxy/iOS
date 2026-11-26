@@ -47,7 +47,7 @@ function method(sig) {
   return SRC.slice(at + 3, i + 1);
 }
 const SIGS = ['fcTap(o, fn) {', 'fcResumeNow(sats, pin, offline, share, send, usd, terms) {', 'fcReceiveNow(sats, paid, o) {', 'fcWriteAgain(o, w) {',
-  'fcPinsForget() {', 'putAway(on) {', 'tillHoldsPaid(ev) {', 'tillQrUp() {', 'tillOwnWay(ev, row) {', 'tillRole() {', 'cidArrivingSaid(v) {',
+  'fcPinsForget() {', 'fcLostHeld(sats, offline, share, send, usd, terms) {', 'fcLostRelease(forHash) {', 'putAway(on) {', 'tillHoldsPaid(ev) {', 'tillQrUp() {', 'tillOwnWay(ev, row) {', 'tillRole() {', 'cidArrivingSaid(v) {',
   'tillLaterCard(kind, over) {', 'listenWallet() {', 'closeReceive(paidBy) {', 'componentWillUnmount() {', 'syncInbox() {',
   'inboxRetryLater() {', 'inboxOpened(url) {', 'fcSheetWaitMs() {'];
 const missing = SIGS.filter((s) => !method(s));
