@@ -10,6 +10,11 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "Foxy does not open a mint's socket yet.")
             return
         }
+        // Tor, or the open connection if the person chose it, or refused; the socket itself goes over Tor alone (`Route.startSocket`)
+        guard Route.available else {
+            resolve(id: id, text: nil, error: Route.refusal)
+            return
+        }
         guard let mint = body["url"] as? String, let url = MintPush.socketURL(mint: mint),
               let quote = body["quote"] as? String, MintPush.quoteOK(quote),
               let host = url.host, HostApprovals.isApproved(host) else {
