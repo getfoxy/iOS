@@ -1494,8 +1494,6 @@ final class WebHostController: UIViewController {
         backgroundedMono = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
         // a card's address that comes with the return waits until the page has been told Foxy is back (CardTapDelivery)
         CardTapDelivery.shared.wentToBackground()
-        // a tap payment's clock that comes due on the return waits for the ask-again (TapPayer, review of b4/radio M1)
-        TapPayer.appWentAway()
         coverScreen()
         /* Typed words and the unlock do not sit in memory while Foxy is away,
          * and the seed stays only for the work of being put away (the top-up
@@ -1503,6 +1501,8 @@ final class WebHostController: UIViewController {
         SeedVault.putAway()
         // nor does a seed screen stay up, to be found over the PIN lock on return
         SeedScreens.closeAll()
+        // a tap payment's clock that comes due on the return waits for the ask-again (TapPayer, review of b4/radio M1)
+        TapPayer.appWentAway()
         // nor a share or export sheet, the scanner, an alert or the live camera (LOCK-H2)
         bridge.closeForBackground()
         // the store's log folded and this session's door kept for the next report, inside a task that ends when it is done
