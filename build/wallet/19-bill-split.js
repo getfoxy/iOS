@@ -382,7 +382,8 @@
         var a = satsOf(pr && pr.amount);
         return !(Number.isSafeInteger(a) && a > 0);
       });
-      if (badAmount || !Number.isSafeInteger(sumProofs(proofs))) {
+      // and, where the keyset is here, an amount it has a key for (`amountsIssued`, neon CRIT-01)
+      if (badAmount || !amountsIssued(wallet, proofs) || !Number.isSafeInteger(sumProofs(proofs))) {
         console.warn('[foxy] token holds an amount no mint issues');
         return null;
       }
@@ -720,7 +721,12 @@
       // the pieces this swap gives for the amount kept are held for a card's payment out of this phone (08a-flashcard.js, `cardOutHold`)
       var holdAs = (opts && opts.holdAs && opts.holdAs.id) ? opts.holdAs : null;
       var info = FoxyWallet.tokenInfo(text);
-      if (!info) return Promise.reject(new Error('That is not a Cashu token.'));
+      if (!info) {
+        // (marked so: a waiting row of it is never ecash, and is set aside after a few walks, `claimUnclaimed`)
+        var notToken = /** @type {any} */ (new Error('That is not a Cashu token.'));
+        notToken.foxyNotEcash = true;
+        return Promise.reject(notToken);
+      }
       var tok = info;           // not null, in the callbacks below as well
       /* Each piece once. A token is worth the sum of its pieces, and one
        * repeated was counted for each time it appeared — kept offline as 128
@@ -1187,6 +1193,14 @@
             ' publishes, so it was not accepted. Nothing was taken from you.');
         }
         var incomingProofs = (incoming && incoming.proofs) || [];
+        /* By this mint's own keys, before any counter is reserved: every piece an amount its keyset signs (neon CRIT-01). */
+        if (!amountsIssued(w, incomingProofs.length ? incomingProofs : tok.proofs)) {
+          var forged = /** @type {any} */ (new Error('That token holds an amount ' + hostOf(w.mint && w.mint.mintUrl || mintUrl || '')
+            + ' does not issue, so it was not accepted. Nothing was taken from you.'));
+          forged.foxyNotEcash = true;
+          forged.noCounters = true;
+          throw forged;
+        }
         /* Spent, or being spent, is refused before any counter is reserved
          * (refuseSpent, W5). It used to swap straight away, and each refusal
          * left counters the mint never signed. A check that cannot be made

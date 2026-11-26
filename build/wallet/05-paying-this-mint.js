@@ -250,6 +250,20 @@
   var SHAPE_MOST = 60;
   var SHAPE_EACH = 6;
 
+  /* Every split of an amount into pieces is held to this before it loops: a whole number a mint could issue, and no more
+   * than SPLIT_MOST pieces of at most `top` (0: any power of two). A forged piece of 2^33 froze the page in a 32-bit split,
+   * at every launch (neon audit CRIT-01). Throws, with nothing asked of a mint. */
+  // (65,536: far past any card or swap, under 2^33 cut at 32,768, and the cut property suites ask up to 12,500 of 16)
+  var SPLIT_MOST = 65536;
+  function splitHeld(n, top) {
+    var t = Math.max(0, Number(top) || 0);
+    if (Number.isSafeInteger(n) && n >= 0 && !(t > 0 && n / t > SPLIT_MOST)) return;
+    var e = /** @type {any} */ (new Error('That amount is not one a mint issues, so it was not split into pieces.'));
+    e.noCounters = true;
+    e.foxyNotEcash = true;
+    throw e;
+  }
+
   /* What the pool is aiming for at a given denomination, or 0 for one it does not
    * keep. Read by the SEE CHANGE screen, so the target lives in one place rather
    * than being written down twice. */
@@ -316,14 +330,16 @@
     var left = Math.max(0, Math.floor(Number(amount) || 0));
     var out = [];
     if (left <= 0) return out;
+    splitHeld(left, 0);
     // sixty, or fewer where the mint takes fewer outputs in one request (max_array_length); a cap of nought is one, not none
     var room = Math.max(1, Math.min(SHAPE_MOST, (most === undefined || most === null) ? SHAPE_MOST : Number(most)));
     // every tier that is low, smallest first — not only the first large one, as a top-up swap takes them
     shortOf(have, true).forEach(function (d) {
       if (d <= left && out.length < room) { out.push(d); left -= d; }
     });
+    // by division, not `&`: that is 32 bits, and a bit from 2^32 up was never seen, so the loop never ended (neon CRIT-01)
     for (var bit = 1; left > 0; bit *= 2) {
-      if (left & bit) { out.push(bit); left -= bit; }
+      if (Math.floor(left / bit) % 2) { out.push(bit); left -= bit; }
     }
     return out;
   }
@@ -362,8 +378,9 @@
     });
     if (!denominations.length) return { why: 'the piece is too small' };
     var rest = amount - used;
+    if (!Number.isSafeInteger(rest)) return { why: 'the piece is not one a mint issues' };
     for (var bit = 1; rest > 0; bit *= 2) {
-      if (rest & bit) { denominations.push(bit); rest -= bit; }
+      if (Math.floor(rest / bit) % 2) { denominations.push(bit); rest -= bit; }
     }
     return { input: input, amount: amount, denominations: denominations };
   }

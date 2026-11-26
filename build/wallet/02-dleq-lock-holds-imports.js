@@ -93,6 +93,23 @@
     }, verdict);
   }
 
+  /* Whether every piece's amount is one its mint signs: a whole number of at least one and, where its keyset's keys are
+   * here, one of that keyset's own amounts (a mint has a key for each amount it signs and none for any other). Where they
+   * are not, no more than AMOUNT_UNKEYED_MOST, which no real piece passes. Asked before anything is kept or any counter
+   * reserved: a forged 2^33 froze the page and came back at every launch, and a size the keyset has no key for burned
+   * counters at the mint (neon audit CRIT-01, CRIT-02). `w` may be null. */
+  var AMOUNT_UNKEYED_MOST = 2147483648;
+  function amountsIssued(w, list) {
+    if (!Array.isArray(list)) return false;
+    return list.every(function (pr) {
+      var a = pr && typeof pr === 'object' ? satsOf(pr.amount) : NaN;
+      if (!(Number.isSafeInteger(a) && a > 0)) return false;
+      var ks = keysetFor(w, pr.id);
+      if (ks && ks.keys) return Object.prototype.hasOwnProperty.call(ks.keys, String(a));
+      return a <= AMOUNT_UNKEYED_MOST;
+    });
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {

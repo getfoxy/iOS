@@ -1344,6 +1344,12 @@
     got.out = o;
     var proofs = got.proofs;
     if (!proofs.length || proofs.length > CID_PROOFS_MAX) return Promise.resolve(refuse('it holds no usable proofs'));
+    /* Every piece an amount its mint signs, by the keys on file where they are (`amountsIssued`), before anything is kept,
+     * signed or asked of a mint; refused for good, by its pieces, so it is not read again (neon CRIT-01). */
+    if (!amountsIssued(kw0, proofs)) {
+      try { cidSeenAdd(proofs); key = 'cid:' + piecesFingerprint(proofs); } catch (eSeen) {}
+      return Promise.resolve(refuse('it holds an amount ' + hostOf(mint) + ' does not issue'));
+    }
     /* Paid to the ID key itself, unblinded: never signed for by itself. The receiver is asked (`cidBare`). */
     var me = String(o.me || '').toLowerCase();
     var bare = CID_HEX33.test(me) ? proofs.filter(function (pr) { return cidIsBare(pr, me); }).length : 0;
@@ -1351,7 +1357,7 @@
     if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0, loaded: loaded || false });
     /* ANY WALLET's request answered (`cidAnyRequest`): no E anywhere, every piece locked to one of this seed's lock
      * keys, taken as any locked ecash is (`cidPoolTake`). */
-    if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse });
+    if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, kw: kw0 });
     for (var i = 0; i < proofs.length; i++) {
       var no = cidProofProblem(proofs[i]);
       if (no) return Promise.resolve(refuse(no));
@@ -1467,6 +1473,7 @@
     if (!proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) {
       return 'its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets';
     }
+    if (!amountsIssued(kw, proofs)) return 'it holds an amount ' + hostOf(mint) + ' does not issue';
     if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return 'the mint’s signature on it does not check out';
     return '';
   }
@@ -2001,14 +2008,29 @@
 
   /* What was kept for later, taken now that there is a route: not a row whose
    * mint is in its backoff, which would only be kept again. */
+  /* A row read CID_TRIES_MOST times without coming to an answer (the page killed or reloaded inside it, the mint slow) is
+   * read after every other row, so it holds up none of them; it is never set aside for that, since a cut-off reading is no
+   * answer and a real payment was let go so at its payer's locktime (review R1). A delivery refused for good goes by its
+   * refusal (`cidArriveOne`). Counted before each reading; an answer clears it. */
+  var CID_TRIES_MOST = 3;
+  function cidInboxTry(key, open) {
+    var rows = cidRowsOf(K.cidInbox), row = rows.filter(function (x) { return x.key === key; })[0];
+    if (!row) return false;
+    row.tries = open ? (Number(row.tries) || 0) + 1 : 0;
+    save(K.cidInbox, rows);
+    return true;
+  }
   function cidDrain() {
     var rows = cidInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
     var took = 0;
-    return rows.reduce(function (chain, r) {
+    var cutOff = function (r) { return (Number(r.tries) || 0) >= CID_TRIES_MOST ? 1 : 0; };
+    return rows.slice().sort(function (a, b) { return cutOff(a) - cutOff(b); }).reduce(function (chain, r) {
       return chain.then(function () {
         if (r.mint && cidBackedOff(r.mint)) return null;
-        return cidArrived(r.body).then(function (got) { if (got === 'taken') took += 1; });
+        if (!cidInboxTry(r.key, true)) return null;
+        return cidArrived(r.body).then(function (got) { cidInboxTry(r.key, false); if (got === 'taken') took += 1; },
+          function () { cidInboxTry(r.key, false); });
       });
     }, Promise.resolve()).then(function () { return took; });
   }
@@ -2129,7 +2151,13 @@
     var lock = String(lockedTo(proofs[0]) || '').toLowerCase();
     if (!proofs.every(function (x) { return String(lockedTo(x) || '').toLowerCase() === lock; })) return Promise.resolve(refuse('its pieces are locked to more than one key'));
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('this phone cannot reach the mint now (the relays still hold it)'));
-    if (!cidPoolNamed(lock) && !cidWalkSpend()) return Promise.resolve(refuse('no request of this phone’s names its key, and the seed was walked five times this hour'));
+    // and by the keys of the mint itself, where the phone is on it: before the swap, so no counter is reserved for it
+    var kwHere = d.kw || (canonicalMint(mintUrl || '') === mint ? wallet : null);
+    if (!amountsIssued(kwHere, proofs)) {
+      cidSeenAdd(proofs);
+      return Promise.resolve(refuse('it holds an amount ' + hostOf(mint) + ' does not issue'));
+    }
+    if (!cidPoolNamed(lock) && !cidWalkSpend()) return Promise.resolve(refuse('no request of this phone’s names its key'));
     var hold = cidHold(proofs);
     if (!hold) return Promise.resolve('seen');
     var held = hold;

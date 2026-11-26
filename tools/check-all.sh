@@ -542,6 +542,11 @@ check "ecash id"       1 node tests/cashu-id.js
 check "ecash id, other mints" 1 node tests/cashu-id-choice.js
 check "ecash id, screens" 1 node tests/cashu-id-ui.js
 check "ecash id, any wallet" 1 node tests/cashu-id-any.js
+# an amount no mint issues: no split that never ends, no counter reserved, no row that holds up a launch, no request left marked paid (neon CRIT-01, CRIT-02, HIGH-03)
+check "amount no mint issues" 1 node tests/crit-amount-loop.js
+check "unclaimed row that cannot be claimed" 1 node tests/crit-unclaimed-poison.js
+check "a cut-off claim never sets money aside" 1 node tests/crit-aside-retry.js
+check "one request cannot burn counters for ever" 1 node tests/crit-request-burn.js
 check "ecash id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js
 check "ecash id, written first" 1 node tests/cashu-id-making.js
 # several IDs, a fresh one at every visit: the counter, the classes a listen asks, a restore a thousand deep, the list and its copy

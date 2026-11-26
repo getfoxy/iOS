@@ -4897,6 +4897,8 @@
    * (change). Largest first. */
   function cardLadder(sats, most, biggest, have, plain) {
     var n = Math.max(0, Math.floor(Number(sats) || 0));
+    // a whole number a mint could issue, before the drawer's own loops: one with no end never left them (neon CRIT-01)
+    splitHeld(n, 0);
     var cap = Math.max(1, Math.floor(Number(most) || CARD_LOAD_PIECES));
     var top = Math.max(0, Math.floor(Number(biggest) || 0));
     // what the card has: how many of each size, and in all
@@ -4908,6 +4910,7 @@
     var cut = function (amount) {
       var out = [];
       var d = 1;
+      splitHeld(amount, top);
       while (d * 2 <= amount && (!top || d * 2 <= top)) d *= 2;
       for (var rest = amount; d >= 1; d /= 2) {
         while (rest >= d) { out.push(d); rest -= d; }
@@ -4924,6 +4927,8 @@
         for (var k = held[d] || 0; k < (j < m ? deep : 1); k++) { gaps.push(d); spend += d; }
       }
       if (spend > amount) return null;
+      // more of the mint's largest than `cap` already: null as the cut would be, without asking `cut` (whose `splitHeld` throws past SPLIT_MOST)
+      if (top && Math.floor((amount - spend) / top) > cap) return null;
       var all = gaps.concat(cut(amount - spend));
       return all.length <= cap ? all : null;
     };
@@ -5171,6 +5176,7 @@
     var n = Math.max(0, Math.floor(Number(amount) || 0));
     var have = null;
     if (Array.isArray(sizes)) { have = {}; sizes.forEach(function (s) { have[Math.floor(Number(s) || 0)] = true; }); }
+    splitHeld(n, top);
     var d = 1;
     while (d * 2 <= n && (!top || d * 2 <= top)) d *= 2;
     var out = [];
@@ -5294,7 +5300,8 @@
     if (unit === 'usd') return CARD_SMALL_TOP_CENTS;
     var rate = 0;
     try { rate = Math.round(Number(cardRateNow(card)) || 0); } catch (e) { rate = 0; }
-    if (!(rate > 0)) return CARD_SMALL_TOP_SATS;
+    // (a rate with no end doubled for ever: neon CRIT-01's loop, from the price instead of a piece)
+    if (!(rate > 0) || !Number.isSafeInteger(rate)) return CARD_SMALL_TOP_SATS;
     var p = 1;
     while (p * 2 <= rate) p *= 2;
     return Math.max(1, Math.min(p, CARD_SMALL_TOP_SATS));
@@ -5329,6 +5336,7 @@
   /* `plan` (`cardFillPlan`, where given: a mint that charges for each piece gives none): a top-up fills the whole sets back first
    * (`cardSetFill`), then the small stock and the deep drawer. A first load cut in `cardLoadCut` is in whole sets (`cardFirstSets`). */
   function cardStockCut(small, sats, most, biggest, have, depth, exact, plan) {
+    splitHeld(Math.max(0, Math.floor(Number(sats) || 0)), 0);
     if (exact && cardFirstPlan && !cardFirstUnstocked) {
       var sets = cardFirstSets(cardFirstPlan.unit, sats, most, biggest, cardFirstPlan.sizes);
       if (sets) return sets;
@@ -5362,6 +5370,7 @@
    * where those pieces fit `most`. */
   function cardDeepLadder(sats, most, biggest, have, depth, sets, exact) {
     var n = Math.max(0, Math.floor(Number(sats) || 0));
+    splitHeld(n, 0);
     var deepest = Math.max(0, Math.min(CARD_DEEP, Math.floor(Number(depth) || CARD_DEEP)));
     var cap = Math.max(1, Math.floor(Number(most) || CARD_WIDE_LOAD));
     var top = Math.max(0, Math.floor(Number(biggest) || 0));
@@ -5373,6 +5382,7 @@
     var cut = function (amount) {
       var out = [];
       var d = 1;
+      splitHeld(amount, top);
       while (d * 2 <= amount && (!top || d * 2 <= top)) d *= 2;
       for (var rest = amount; d >= 1; d /= 2) {
         while (rest >= d) { out.push(d); rest -= d; }
@@ -5515,7 +5525,8 @@
     var limit = Math.floor(cardCeilBack(card, card && card.info && card.info.tapLimit));
     /* (2.3: and never a piece above the day's limit, which the card refuses at LOAD_PROOF, 6A8F: no payment could take it off) */
     var day = Math.floor(cardCeilBack(card, card && card.info && card.info.limit));
-    var pow = function (n) { var c = 1; while (c * 2 <= n) c *= 2; return c; };
+    // (no further than 2^31, far past any card's limit: a limit with no end doubled for ever)
+    var pow = function (n) { var c = 1; while (c * 2 <= n && c < 2147483648) c *= 2; return c; };
     var dayCap = day > 0 ? pow(day) : 0;
     if (!(limit > 0) || !cardIsDeep(card)) return dayCap > 0 ? (most > 0 ? Math.min(dayCap, most) : dayCap) : most;
     var cap = pow(limit);
@@ -9887,6 +9898,7 @@
    * largest key, where it is known). */
   function cardBinary(n, top) {
     var out = [], d = 1, cap = top > 0 ? top : 1e15;
+    splitHeld(Math.max(0, Math.floor(Number(n) || 0)), top);
     while (d * 2 <= n && d * 2 <= cap) d *= 2;
     for (var rest = Math.max(0, Math.floor(Number(n) || 0)); d >= 1; d /= 2) {
       while (rest >= d) { out.push(d); rest -= d; }
