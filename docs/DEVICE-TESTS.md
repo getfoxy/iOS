@@ -2685,6 +2685,28 @@ export the log. The storage line is at the foot of the menu, under the page's ha
 12. Tap a starred contact's name. **Pass:** its payment opens as before. Search for it with the search button.
     **Pass:** starred matches first, each with its star.
 
+### J2. Payment speed (build 4, 2026-11-26), needs a phone
+
+1. **Restore (PERF-APP-11).** RESTORE with words that have used two mints, one with rotated keysets. **Pass:** the
+   same balance and the same counters as build 3 gave for the same words, and the log shows up to three
+   `restore … from` batches of a keyset in flight at once; the whole restore is quicker than build 3's on the same
+   network. At a mint that answers 429, **Pass:** the rest of that keyset is asked one batch at a time.
+2. **Receive (PERF-APP-06).** Make an invoice and pay it from another wallet within ten seconds. **Pass:** PAID shows
+   within about two seconds of the payer's screen; the log shows the invoice asked about about every second (with the
+   Tor round trip) for its first fifteen seconds, and no 429 from Forge. Kill and open Foxy with nothing outstanding:
+   **Pass:** the till's and the Ecash ID's catch-up start within a second of the connect, not 4.5 to 15 s later.
+3. **NUT-17 socket (PERF-APP-06), only once REL-CONN-01/02 are merged and `MintPush.enabled` and `MINT_PUSH` are
+   turned on together in a test build.** At a mint that lists NUT-17 for bolt11 mint quotes, an invoice paid.
+   **Pass:** a capture shows no traffic but Tor's; PAID follows the mint's push within a second; the socket is gone
+   once paid and after fifteen minutes unpaid; a socket left open past sixty seconds is still read.
+4. **Scanner (PERF-APP-09).** iPhone: open SCAN and the live pane twenty times. **Pass:** no stutter as the camera
+   comes up; an animated token of 10 and 30 parts reads with the percentage climbing smoothly. Then compare the 4K and
+   1080p presets at a hand's width on a Pro's lens before any change of preset (the preset is still 4K). Android:
+   the same animated tokens. **Pass:** the 10-part one reads in under 3 s; a code at the edge of the frame and a
+   white-on-black one still read (every fourth frame is read whole).
+5. **Ecash ID inbox (PERF-APP-05).** With a week of IDs, open MY FOXY IDS on both phones. **Pass:** no freeze while
+   the inbox opens; a payment to an ID arrives once, also when two relays send it.
+
 ## Getting a log off somebody else's phone
 
 `tools/pull-device-log.sh` needs a Debug build and a cable. A person running a

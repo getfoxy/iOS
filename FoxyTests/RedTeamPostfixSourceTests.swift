@@ -150,7 +150,13 @@ final class RedTeamPostfixSourceTests: XCTestCase {
     /// cancel while the start is still under way does not leave the camera on; no session is set up once it has finished.
     func testTheScannerAlwaysStopsItsCameraOnTheStartsQueue() throws {
         let src = try source("Foxy/Scanner/QRScannerViewController.swift")
-        XCTAssertTrue(src.contains("sessionQueue.async { self.session.startRunning() }"))
+        /* PERF-APP-09: the session is set up as one change on that same queue, then started there, after the commit */
+        let set = body(src, "    private func configure() {")
+        guard let queued = set.range(of: "sessionQueue.async { [weak self] in"), let commit = set.range(of: "self.session.commitConfiguration()\n\n"),
+              let start = set.range(of: "self.session.startRunning()") else { return XCTFail(set) }
+        XCTAssertLessThan(queued.lowerBound, commit.lowerBound)
+        XCTAssertLessThan(commit.lowerBound, start.lowerBound)
+        XCTAssertTrue(set.contains("self.session.beginConfiguration()") && set.contains("output.setMetadataObjectsDelegate(self, queue: self.decodeQueue)"), set)
         let finish = body(src, "    private func finish(_ result: Result<String, Error>, animated: Bool = true) {")
         XCTAssertTrue(finish.contains("sessionQueue.async { self.session.stopRunning() }"), finish)
         XCTAssertFalse(finish.contains("if session.isRunning"))
@@ -163,10 +169,19 @@ final class RedTeamPostfixSourceTests: XCTestCase {
     func testTheLivePaneIsSetUpAgainAfterAFailureAndItsWishIsLocked() throws {
         let src = try source("Foxy/Scanner/LiveScanner.swift")
         let configure = body(src, "    private func configure() {")
-        guard let input = configure.range(of: "session.addInput(input)"), let set = configure.range(of: "configured = true") else {
+        /* PERF-APP-09: the input goes in on `work`; one the session will not take sets `configured` back, so the next pane
+         * sets up again, and the preview made for it goes */
+        guard let device = configure.range(of: "let input = try? AVCaptureDeviceInput(device: device) else"),
+              let set = configure.range(of: "configured = true"),
+              let refused = configure.range(of: "guard self.session.canAddInput(input) else {"),
+              let again = configure.range(of: "self.configured = false"),
+              let input = configure.range(of: "self.session.addInput(input)") else {
             return XCTFail(configure)
         }
-        XCTAssertLessThan(input.lowerBound, set.lowerBound)
+        XCTAssertLessThan(device.lowerBound, set.lowerBound)
+        XCTAssertLessThan(refused.lowerBound, again.lowerBound)
+        XCTAssertLessThan(again.lowerBound, input.lowerBound)
+        XCTAssertTrue(configure.contains("output.setMetadataObjectsDelegate(self, queue: self.decode)"), configure)
         XCTAssertTrue(src.contains("private let wantedLock = NSLock()") && src.contains("get { wantedLock.lock(); defer { wantedLock.unlock() }; return wantedValue }"))
     }
 

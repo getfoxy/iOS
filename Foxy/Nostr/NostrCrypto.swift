@@ -37,29 +37,34 @@ enum NostrCrypto {
                 throw Failure.platform
             }
             if let ctx = context() {
-                defer { secp256k1_context_destroy(ctx) }
                 if secp256k1_ec_seckey_verify(ctx, key) == 1 { return key }
             }
         }
         throw Failure.platform
     }
 
-    /// A context that can sign: the signing calls refuse the static one.
-    private static func context() -> OpaquePointer? {
+    /// A context that can sign: the signing calls refuse the static one. One for the process, made and randomized once
+    /// (PERF-APP-05): each call made, randomized and destroyed one of its own, its tables built every time, a few hundred
+    /// times when an inbox opens. libsecp256k1 lets any number of threads use a context at once through every call that
+    /// takes it const, which is all of them here; only `secp256k1_context_randomize` does not, and it runs once, here,
+    /// before the context is handed to anyone (Swift's static `let` is made once, under its own lock). Never destroyed.
+    private static let shared: OpaquePointer? = {
         guard let ctx = secp256k1_context_create(UInt32(SECP256K1_CONTEXT_NONE)) else { return nil }
         var seed = [UInt8](repeating: 0, count: 32)
+        defer { _ = memset_s(&seed, seed.count, 0, seed.count) }
         guard SecRandomCopyBytes(kSecRandomDefault, seed.count, &seed) == errSecSuccess,
               secp256k1_context_randomize(ctx, seed) == 1 else {
             secp256k1_context_destroy(ctx)
             return nil
         }
         return ctx
-    }
+    }()
+
+    private static func context() -> OpaquePointer? { shared }
 
     /// The 32-byte x-only public key for a private key.
     static func publicKey(of secret: [UInt8]) throws -> [UInt8] {
         guard secret.count == 32, let ctx = context() else { throw Failure.platform }
-        defer { secp256k1_context_destroy(ctx) }
         var pair = secp256k1_keypair()
         defer { wipe(&pair) }
         guard secp256k1_keypair_create(ctx, &pair, secret) == 1 else { throw Failure.badKey }
@@ -75,7 +80,6 @@ enum NostrCrypto {
     /// verify what it made.
     static func sign(digest: [UInt8], with secret: [UInt8]) throws -> [UInt8] {
         guard digest.count == 32, secret.count == 32, let ctx = context() else { throw Failure.platform }
-        defer { secp256k1_context_destroy(ctx) }
         var pair = secp256k1_keypair()
         defer { wipe(&pair) }
         guard secp256k1_keypair_create(ctx, &pair, secret) == 1 else { throw Failure.badKey }
@@ -93,7 +97,6 @@ enum NostrCrypto {
     /// where a signature is made (above), and by the tests.
     static func verify(_ signature: [UInt8], digest: [UInt8], pubkey: [UInt8]) -> Bool {
         guard signature.count == 64, digest.count == 32, pubkey.count == 32, let ctx = context() else { return false }
-        defer { secp256k1_context_destroy(ctx) }
         var xonly = secp256k1_xonly_pubkey()
         guard secp256k1_xonly_pubkey_parse(ctx, &xonly, pubkey) == 1 else { return false }
         return secp256k1_schnorrsig_verify(ctx, signature, digest, 32, &xonly) == 1
@@ -114,7 +117,6 @@ enum NostrCrypto {
     /// what `secp256k1_ecdh` gives with the hash function below.
     static func conversationKey(secret: [UInt8], peer: [UInt8]) throws -> [UInt8] {
         guard secret.count == 32, peer.count == 32, let ctx = context() else { throw Failure.platform }
-        defer { secp256k1_context_destroy(ctx) }
         // an x-only key lifted to even Y; the x of a·P does not depend on that choice
         var compressed = [UInt8](repeating: 0, count: 33)
         compressed[0] = 0x02
