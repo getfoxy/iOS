@@ -1824,6 +1824,16 @@
   "markup": "c7220d69b8b30f7b8dab2fb8dee6f6df13c26a0acbd1fc81602f4d3d83d8f6b0",
   "vals": "d7146409c9a38d5f545081b5ccde350bf366891e4d1885fd3cd94ce7e80870e3"
  },
+ "home shield: Wi-Fi needs sign-in, one balance": {
+  "file": "809-home-shield-wi-fi-needs-sign-in-one-balance.html",
+  "markup": "229742b71c4fd847b03e4355ca61f1d0285e1cf836cf21a24439d90181a57ce1",
+  "vals": "6e704e50dca5b79508974a87a5723356e203b804a7eed78974de6d875d9372a1"
+ },
+ "home shield: Wi-Fi needs sign-in, two balances": {
+  "file": "810-home-shield-wi-fi-needs-sign-in-two-balances.html",
+  "markup": "d4f83e6403e7e1e293a556dc0c23f669084ac3a577e6b34147a623a498989275",
+  "vals": "7ba7f7848cc10a8e0236ce3ebc3545032a10d23e91b665b4ced8ad66bf37be73"
+ },
  "home shield: a long mint name, one balance": {
   "file": "440-home-shield-a-long-mint-name-one-balance.html",
   "markup": "90ee57b4f853e14af301a3c0d7519e00ba625a3a583e0bb36aefe48392773b5d",
@@ -2153,6 +2163,11 @@
   "file": "435-card-the-shield-s-tap-ip-exposed-says-so-in-words.html",
   "markup": "8047c96745d7938ec618c2c3ec4aa3e77e524cca994a6fa65ee5335f08e70bae",
   "vals": "c862f84535f09279390b9842c9d8f47a29c52a8ce6bea9b0d4b272d398b32dbe"
+ },
+ "card: the pill’s tap, the Wi-Fi needs a sign-in": {
+  "file": "811-card-the-pill-s-tap-the-wi-fi-needs-a-sign-in.html",
+  "markup": "ab0c3aad9370fcef8a8da865ef29aa9f34e062366bfa22ac3360159dd774ae3e",
+  "vals": "537c5097e18a0663ff92ff3dcbb07daccf03f33a1557c82eaddf3b6d19b77796"
  },
  "card: secure Foxy, three ways": {
   "file": "210-card-secure-foxy-three-ways.html",

@@ -157,6 +157,20 @@ const ok = (c, msg) => { console.log((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fai
     ok(!/VPN DETECTED/.test(t.title()),
       'and the waiting clock says nothing afterwards'); }
 
+  /* `captive`, the route's newest field (only Android sends it: its system's captive-portal flag): the wallet's whitelist
+   * keeps it, as a boolean, and says false where it was never sent, which is every iOS push. A field the whitelist does not
+   * name is dropped between the native side and the page (as `vpn` once was). */
+  { const t = boot();
+    await t.set({ tor: 'connecting', captive: true });
+    ok(t.w.FoxyWallet.privacy().captive === true, 'captive: a push that carries it is kept by the wallet');
+    await t.set({ tor: 'connecting', captive: 'yes' });
+    ok(t.w.FoxyWallet.privacy().captive === true && typeof t.w.FoxyWallet.privacy().captive === 'boolean', 'captive: kept as a boolean');
+    await t.set({ tor: 'connecting', captive: false });
+    ok(t.w.FoxyWallet.privacy().captive === false, 'captive: a push that says false clears it');
+    const t2 = boot();
+    await t2.set({ tor: 'connecting' });
+    ok(t2.w.FoxyWallet.privacy().captive === false, 'captive: absent is false (iOS never sends it)'); }
+
   /* A cold start that stalls for ten seconds and then recovers is an ordinary
    * cold start, not a tunnel to complain about. On a phone Tor went
    * 'stuck' at 10s, was withdrawn three seconds later and reached 100%, but

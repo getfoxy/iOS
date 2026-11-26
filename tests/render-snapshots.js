@@ -1032,6 +1032,8 @@ function representative(logic) {
     ['cannot connect, Tor failed, not chosen', ROUTE({ tor: 'failed', progress: 0, everUp: false })],
     ['via a VPN', ROUTE({ tor: 'connecting', progress: 0, unprotected: true, vpn: true })],
     ['IP exposed', ROUTE({ tor: 'connecting', progress: 0, unprotected: true })],
+    // Android only: its system says the Wi-Fi wants a sign-in, and the pill says SIGN IN TO WI-FI until Tor is up
+    ['Wi-Fi needs sign-in', ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true, captive: true })],
   ];
   for (const [name, route] of SHIELDS) {
     add('home shield: ' + name + ', one balance', at('home', { series: SERIES, range: '1D' }, { wallet: route }));
@@ -1237,6 +1239,10 @@ function cards() {
   // the same card from the shield's tap, which carries the words the shield no longer says: here, that the IP address is exposed
   add('card: the shield\u2019s tap, IP exposed, says so in words', (a) => a.renderVals().torBanner(), { wallet: { privacy: () => ({
     tor: 'connecting', progress: 0, everUp: false, unprotected: true, offline: false, network: 'wifi', orbot: 'none', vpn: false, orbotKey: false }) } });
+  // the same, from the pill that says SIGN IN TO WI-FI (Android's captive-portal flag)
+  add('card: the pill\u2019s tap, the Wi-Fi needs a sign-in', (a) => a.routePillVals(a.renderVals()).deltaTap(), { wallet: { privacy: () => ({
+    tor: 'connecting', progress: 0, everUp: false, unprotected: false, offline: true, network: 'wifi', orbot: 'none', vpn: false, orbotKey: false,
+    captive: true }) } });
   add('card: secure Foxy, three ways', (a) => a.blockedCard('secureFoxy', {
     tone: 'ask', title: 'SECURE FOXY',
     reason: 'You have bitcoin in Foxy now. What should stand in front of it?',
