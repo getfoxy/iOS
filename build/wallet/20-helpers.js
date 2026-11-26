@@ -1572,6 +1572,8 @@
           if (walkOvertaken()) return null;
           var one = all[id];
           if (!one || typeof one.token !== 'string') { dropUnclaimed(id); return null; }
+          // set aside: claimed by no walk (`claimTryBegin`, neon CRIT-02)
+          if (one.aside) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
@@ -1630,13 +1632,15 @@
           // (posted anyway, the mint would call it spent and the walk would find that this phone's own: this spares the asking)
           if (one.cardKept && cardKeptPost(id) === 'drop') { dropUnclaimed(id); return null; }
           arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
+          // counted before it is begun, so a claim that never comes back still counts (`claimTryBegin`)
+          if (!claimTryBegin(id)) { arrivingLetGo(id); return null; }
           walkCalling = true;
           var now = spareFree && !!startedAt && (!where || where === startedAt);
           if (now) spareFree = false;
           try { claim = FoxyWallet.receiveToken(claimText, { hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }); }
-          catch (eSync) { arrivingLetGo(id); throw eSync; }
+          catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
-          claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); throw e; });
+          claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); claimTryEnd(id, e); throw e; });
           /* The row's unit, and its token's: a dollar row is claimed by the
            * dollar wallet into the dollar pile (`receiveToken` goes by the
            * token's unit), and every figure said of it is in cents. */
@@ -2234,10 +2238,12 @@
         /* And the request's lock is marked taken, as a scan marks it: other
          * ecash scanned for the same request is then told it has been paid.
          * A refusal to write is only logged; the payment itself is down. */
+        // (what was on the row before, so a claim refused with nothing taken can take both marks off again: `reopenTaken`)
+        var wasTaken = lockTaken(p.id);
         try { markLockTaken(p.id, p.id); } catch (eMark) { console.warn('[foxy] could not mark a request\u2019s lock taken:', eMark && eMark.message); }
         /* And its other half in the other currency closed, now this one is written down: a claim that waits for a route is
          * still this payment, and the twin must not be paid beside it in the meantime (`closeTwin`). */
-        closeTwin(p.id);
+        var twinClosed = closeTwin(p.id);
         // a payment to be brought home: its job learns which request it answered, and the payer's key
         carryArrived(p);
 
@@ -2508,7 +2514,8 @@
           var unsure = unverified || (!spent
             && loadSwaps().some(function (r) { return r && r.into === into; }));
           if (unverified) unclaimedNotVerified(p.id, null, e);
-          if (!spent && !unsure) dropUnclaimed(p.id);
+          // nothing taken and nothing kept: the request and its twin are open again, as they were (neon HIGH-03)
+          if (!spent && !unsure) { dropUnclaimed(p.id); reopenTaken(p.id, wasTaken, twinClosed); }
           /* And its record: gone is for `convertGone` to read, nothing taken
            * leaves nothing to swap, and unsure stays owed for the claim that
            * finds out. */

@@ -4894,6 +4894,7 @@
     var cut = function (amount) {
       var out = [];
       var d = 1;
+      splitHeld(amount, top);
       while (d * 2 <= amount && (!top || d * 2 <= top)) d *= 2;
       for (var rest = amount; d >= 1; d /= 2) {
         while (rest >= d) { out.push(d); rest -= d; }
@@ -5157,6 +5158,7 @@
     var n = Math.max(0, Math.floor(Number(amount) || 0));
     var have = null;
     if (Array.isArray(sizes)) { have = {}; sizes.forEach(function (s) { have[Math.floor(Number(s) || 0)] = true; }); }
+    splitHeld(n, top);
     var d = 1;
     while (d * 2 <= n && (!top || d * 2 <= top)) d *= 2;
     var out = [];
@@ -5359,6 +5361,7 @@
     var cut = function (amount) {
       var out = [];
       var d = 1;
+      splitHeld(amount, top);
       while (d * 2 <= amount && (!top || d * 2 <= top)) d *= 2;
       for (var rest = amount; d >= 1; d /= 2) {
         while (rest >= d) { out.push(d); rest -= d; }
@@ -9828,6 +9831,7 @@
    * largest key, where it is known). */
   function cardBinary(n, top) {
     var out = [], d = 1, cap = top > 0 ? top : 1e15;
+    splitHeld(Math.max(0, Math.floor(Number(n) || 0)), top);
     while (d * 2 <= n && d * 2 <= cap) d *= 2;
     for (var rest = Math.max(0, Math.floor(Number(n) || 0)); d >= 1; d /= 2) {
       while (rest >= d) { out.push(d); rest -= d; }

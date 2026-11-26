@@ -82,11 +82,28 @@
   function closeTwin(id) {
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
     var t = open && typeof open.twin === 'string' ? open.twin : '';
-    if (!t || !Object.prototype.hasOwnProperty.call(openRequests, t) || openRequests[t].twinPaid) return;
+    if (!t || !Object.prototype.hasOwnProperty.call(openRequests, t) || openRequests[t].twinPaid) return false;
     openRequests[t].twinPaid = id;
     saveOpenRequests();
     console.log('[foxy] a request was paid, so its other half in the other currency is closed');
     try { if (lockKeys()[t]) markLockTaken(t, 'twin:' + id); } catch (e) { /* the open request's mark refuses it all the same */ }
+    return true;
+  }
+
+  /* Undone, for a payment to `id` that was refused after all with nothing taken and nothing kept: the mark this payment put
+   * on the request's lock row (`markLockTaken`, where `wasTaken` says there was none before it) and, where `closed`, its
+   * twin's closing (`closeTwin`). Left, the next real payment to either was answered "already paid" (neon HIGH-03). */
+  function reopenTaken(id, wasTaken, closed) {
+    var all = lockKeys(), changed = false;
+    if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
+    var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    var t = open && typeof open.twin === 'string' ? open.twin : '';
+    if (closed && t && Object.prototype.hasOwnProperty.call(openRequests, t) && openRequests[t].twinPaid === id) {
+      delete openRequests[t].twinPaid;
+      saveOpenRequests();
+      if (all[t] && all[t].taken === 'twin:' + id) { delete all[t].taken; changed = true; }
+    }
+    if (changed && !save(LOCK_KEYS, all)) console.warn('[foxy] a refused payment’s mark on its request could not be taken off');
   }
 
   /* Requests closed by what they were for, not by a payment to them: a share of a bill paid by another road (its
@@ -637,6 +654,41 @@
     return Promise.resolve(null);
   }
 
+  /* A waiting row that can hold up every connect: its claim began and never came to an answer CLAIM_TRIES_MOST times
+   * (the page froze or was closed inside it), or this wallet refused it as no mint's ecash that many times. One forged
+   * row froze `connect` at every launch (neon audit CRIT-02). Such a row is set aside (`unclaimedAside`): never claimed by
+   * a walk again, out of the balance and of the seed's hold, its entry said as not landed, and kept where it is, marked,
+   * for the keeper to see, since a row whose claim hung may be real money. `claimTryBegin` before each claim, written
+   * first, so a freeze still counts; `claimTryEnd` after it, either way. */
+  var CLAIM_TRIES_MOST = 3;
+  function claimTryBegin(id) {
+    var all = unclaimed(), row = all[id];
+    if (!row || row.aside) return false;
+    var t = row.tries && typeof row.tries === 'object' ? row.tries : {};
+    if ((Number(t.open) || 0) >= CLAIM_TRIES_MOST) { unclaimedAside(id, 'its claim was begun ' + t.open + ' times and never finished'); return false; }
+    row.tries = { open: (Number(t.open) || 0) + 1, bad: Number(t.bad) || 0 };
+    save(UNCLAIMED, all);
+    return true;
+  }
+  function claimTryEnd(id, e) {
+    var all = unclaimed(), row = all[id];
+    if (!row) return;
+    var bad = (Number(row.tries && row.tries.bad) || 0) + (e && e.foxyNotEcash ? 1 : 0);
+    row.tries = { open: 0, bad: bad };
+    save(UNCLAIMED, all);
+    if (bad >= CLAIM_TRIES_MOST) unclaimedAside(id, 'refused ' + bad + ' times as ecash no mint issues (' + String((e && e.message) || e).slice(0, 80) + ')');
+  }
+  function unclaimedAside(id, why) {
+    var all = unclaimed(), row = all[id];
+    if (!row || row.aside) return;
+    row.aside = { at: Date.now(), why: String(why || '').slice(0, 200) };
+    row.stranded = true;
+    if (!save(UNCLAIMED, all)) console.warn('[foxy] a waiting payment could not be marked as set aside; it is asked again');
+    try { amendTx('req-' + id, { state: 'failed', settled: false, setAside: true }); } catch (x) {}
+    console.warn('[foxy] a waiting payment is set aside, not claimed again and not counted: ' + row.aside.why
+      + '; it is kept on the list (foxy.req.unclaimed, ' + id + ')');
+  }
+
   /* Whether a payment is still waiting on this wallet. `unclaimedSats` counts a
    * stranded one — it is on the books either way, and the person can see it —
    * but `settling()` does not hold the seed for it. */
@@ -850,7 +902,7 @@
     var here = at ? canonicalMint(String(at)) : '';
     for (var i = 0; i < ids.length; i++) {
       var row = all[ids[i]];
-      if (!row || recordUnit(row) !== want) continue;
+      if (!row || row.aside || recordUnit(row) !== want) continue;
       // a payment being swapped in is counted as arriving (`arrivingIn`), or is in the pile already: not here as well
       if (arrivingNow && arrivingNow[ids[i]]) continue;
       // swapped in by this phone already, with its strike-off refused before a relaunch: the pile counts it
@@ -3184,6 +3236,8 @@
       }
       amount += one;
     }
+    // each an amount its keyset signs, before anything is kept: a forged 2^33 was kept and froze every launch (neon CRIT-02)
+    if (!amountsIssued(kw, proofs) || !Number.isSafeInteger(amount)) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
     /* Each piece as the mint made it and nothing else: { id, amount, secret, C, dleq }. A key for a blinded lock (`p2pk_e`,
      * an Ecash ID's alone) or a witness the payer filled in made pieces locked to this phone that this phone could not sign
      * for, shown paid all the same (red team 2026-11-22, TAP-H7). */

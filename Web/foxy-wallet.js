@@ -3157,6 +3157,23 @@
     } catch (e) { return null; }
   }
 
+  /* Whether every piece's amount is one its mint signs: a whole number of at least one and, where its keyset's keys are
+   * here, one of that keyset's own amounts (a mint has a key for each amount it signs and none for any other). Where they
+   * are not, no more than AMOUNT_UNKEYED_MOST, which no real piece passes. Asked before anything is kept or any counter
+   * reserved: a forged 2^33 froze the page and came back at every launch, and a size the keyset has no key for burned
+   * counters at the mint (neon audit CRIT-01, CRIT-02). `w` may be null. */
+  var AMOUNT_UNKEYED_MOST = 2147483648;
+  function amountsIssued(w, list) {
+    if (!Array.isArray(list)) return false;
+    return list.every(function (pr) {
+      var a = pr && typeof pr === 'object' ? satsOf(pr.amount) : NaN;
+      if (!(Number.isSafeInteger(a) && a > 0)) return false;
+      var ks = keysetFor(w, pr.id);
+      if (ks && ks.keys) return Object.prototype.hasOwnProperty.call(ks.keys, String(a));
+      return a <= AMOUNT_UNKEYED_MOST;
+    });
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {
@@ -10122,6 +10139,19 @@
   var SHAPE_MOST = 60;
   var SHAPE_EACH = 6;
 
+  /* Every split of an amount into pieces is held to this before it loops: a whole number a mint could issue, and no more
+   * than SPLIT_MOST pieces of at most `top` (0: any power of two). A forged piece of 2^33 froze the page in a 32-bit split,
+   * at every launch (neon audit CRIT-01). Throws, with nothing asked of a mint. */
+  var SPLIT_MOST = 4096;
+  function splitHeld(n, top) {
+    var t = Math.max(0, Number(top) || 0);
+    if (Number.isSafeInteger(n) && n >= 0 && !(t > 0 && n / t > SPLIT_MOST)) return;
+    var e = /** @type {any} */ (new Error('That amount is not one a mint issues, so it was not split into pieces.'));
+    e.noCounters = true;
+    e.foxyNotEcash = true;
+    throw e;
+  }
+
   /* What the pool is aiming for at a given denomination, or 0 for one it does not
    * keep. Read by the SEE CHANGE screen, so the target lives in one place rather
    * than being written down twice. */
@@ -10188,14 +10218,16 @@
     var left = Math.max(0, Math.floor(Number(amount) || 0));
     var out = [];
     if (left <= 0) return out;
+    splitHeld(left, 0);
     // sixty, or fewer where the mint takes fewer outputs in one request (max_array_length); a cap of nought is one, not none
     var room = Math.max(1, Math.min(SHAPE_MOST, (most === undefined || most === null) ? SHAPE_MOST : Number(most)));
     // every tier that is low, smallest first — not only the first large one, as a top-up swap takes them
     shortOf(have, true).forEach(function (d) {
       if (d <= left && out.length < room) { out.push(d); left -= d; }
     });
+    // by division, not `&`: that is 32 bits, and a bit from 2^32 up was never seen, so the loop never ended (neon CRIT-01)
     for (var bit = 1; left > 0; bit *= 2) {
-      if (left & bit) { out.push(bit); left -= bit; }
+      if (Math.floor(left / bit) % 2) { out.push(bit); left -= bit; }
     }
     return out;
   }
@@ -10234,8 +10266,9 @@
     });
     if (!denominations.length) return { why: 'the piece is too small' };
     var rest = amount - used;
+    if (!Number.isSafeInteger(rest)) return { why: 'the piece is not one a mint issues' };
     for (var bit = 1; rest > 0; bit *= 2) {
-      if (rest & bit) { denominations.push(bit); rest -= bit; }
+      if (Math.floor(rest / bit) % 2) { denominations.push(bit); rest -= bit; }
     }
     return { input: input, amount: amount, denominations: denominations };
   }
@@ -10929,11 +10962,28 @@
   function closeTwin(id) {
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
     var t = open && typeof open.twin === 'string' ? open.twin : '';
-    if (!t || !Object.prototype.hasOwnProperty.call(openRequests, t) || openRequests[t].twinPaid) return;
+    if (!t || !Object.prototype.hasOwnProperty.call(openRequests, t) || openRequests[t].twinPaid) return false;
     openRequests[t].twinPaid = id;
     saveOpenRequests();
     console.log('[foxy] a request was paid, so its other half in the other currency is closed');
     try { if (lockKeys()[t]) markLockTaken(t, 'twin:' + id); } catch (e) { /* the open request's mark refuses it all the same */ }
+    return true;
+  }
+
+  /* Undone, for a payment to `id` that was refused after all with nothing taken and nothing kept: the mark this payment put
+   * on the request's lock row (`markLockTaken`, where `wasTaken` says there was none before it) and, where `closed`, its
+   * twin's closing (`closeTwin`). Left, the next real payment to either was answered "already paid" (neon HIGH-03). */
+  function reopenTaken(id, wasTaken, closed) {
+    var all = lockKeys(), changed = false;
+    if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
+    var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
+    var t = open && typeof open.twin === 'string' ? open.twin : '';
+    if (closed && t && Object.prototype.hasOwnProperty.call(openRequests, t) && openRequests[t].twinPaid === id) {
+      delete openRequests[t].twinPaid;
+      saveOpenRequests();
+      if (all[t] && all[t].taken === 'twin:' + id) { delete all[t].taken; changed = true; }
+    }
+    if (changed && !save(LOCK_KEYS, all)) console.warn('[foxy] a refused payment’s mark on its request could not be taken off');
   }
 
   /* Requests closed by what they were for, not by a payment to them: a share of a bill paid by another road (its
@@ -11484,6 +11534,41 @@
     return Promise.resolve(null);
   }
 
+  /* A waiting row that can hold up every connect: its claim began and never came to an answer CLAIM_TRIES_MOST times
+   * (the page froze or was closed inside it), or this wallet refused it as no mint's ecash that many times. One forged
+   * row froze `connect` at every launch (neon audit CRIT-02). Such a row is set aside (`unclaimedAside`): never claimed by
+   * a walk again, out of the balance and of the seed's hold, its entry said as not landed, and kept where it is, marked,
+   * for the keeper to see, since a row whose claim hung may be real money. `claimTryBegin` before each claim, written
+   * first, so a freeze still counts; `claimTryEnd` after it, either way. */
+  var CLAIM_TRIES_MOST = 3;
+  function claimTryBegin(id) {
+    var all = unclaimed(), row = all[id];
+    if (!row || row.aside) return false;
+    var t = row.tries && typeof row.tries === 'object' ? row.tries : {};
+    if ((Number(t.open) || 0) >= CLAIM_TRIES_MOST) { unclaimedAside(id, 'its claim was begun ' + t.open + ' times and never finished'); return false; }
+    row.tries = { open: (Number(t.open) || 0) + 1, bad: Number(t.bad) || 0 };
+    save(UNCLAIMED, all);
+    return true;
+  }
+  function claimTryEnd(id, e) {
+    var all = unclaimed(), row = all[id];
+    if (!row) return;
+    var bad = (Number(row.tries && row.tries.bad) || 0) + (e && e.foxyNotEcash ? 1 : 0);
+    row.tries = { open: 0, bad: bad };
+    save(UNCLAIMED, all);
+    if (bad >= CLAIM_TRIES_MOST) unclaimedAside(id, 'refused ' + bad + ' times as ecash no mint issues (' + String((e && e.message) || e).slice(0, 80) + ')');
+  }
+  function unclaimedAside(id, why) {
+    var all = unclaimed(), row = all[id];
+    if (!row || row.aside) return;
+    row.aside = { at: Date.now(), why: String(why || '').slice(0, 200) };
+    row.stranded = true;
+    if (!save(UNCLAIMED, all)) console.warn('[foxy] a waiting payment could not be marked as set aside; it is asked again');
+    try { amendTx('req-' + id, { state: 'failed', settled: false, setAside: true }); } catch (x) {}
+    console.warn('[foxy] a waiting payment is set aside, not claimed again and not counted: ' + row.aside.why
+      + '; it is kept on the list (foxy.req.unclaimed, ' + id + ')');
+  }
+
   /* Whether a payment is still waiting on this wallet. `unclaimedSats` counts a
    * stranded one — it is on the books either way, and the person can see it —
    * but `settling()` does not hold the seed for it. */
@@ -11697,7 +11782,7 @@
     var here = at ? canonicalMint(String(at)) : '';
     for (var i = 0; i < ids.length; i++) {
       var row = all[ids[i]];
-      if (!row || recordUnit(row) !== want) continue;
+      if (!row || row.aside || recordUnit(row) !== want) continue;
       // a payment being swapped in is counted as arriving (`arrivingIn`), or is in the pile already: not here as well
       if (arrivingNow && arrivingNow[ids[i]]) continue;
       // swapped in by this phone already, with its strike-off refused before a relaunch: the pile counts it
@@ -14031,6 +14116,8 @@
       }
       amount += one;
     }
+    // each an amount its keyset signs, before anything is kept: a forged 2^33 was kept and froze every launch (neon CRIT-02)
+    if (!amountsIssued(kw, proofs) || !Number.isSafeInteger(amount)) throw paymentRefused(422, 'That payment holds a proof Foxy cannot read.');
     /* Each piece as the mint made it and nothing else: { id, amount, secret, C, dleq }. A key for a blinded lock (`p2pk_e`,
      * an Ecash ID's alone) or a witness the payer filled in made pieces locked to this phone that this phone could not sign
      * for, shown paid all the same (red team 2026-11-22, TAP-H7). */
@@ -19380,6 +19467,7 @@
     var cut = function (amount) {
       var out = [];
       var d = 1;
+      splitHeld(amount, top);
       while (d * 2 <= amount && (!top || d * 2 <= top)) d *= 2;
       for (var rest = amount; d >= 1; d /= 2) {
         while (rest >= d) { out.push(d); rest -= d; }
@@ -19643,6 +19731,7 @@
     var n = Math.max(0, Math.floor(Number(amount) || 0));
     var have = null;
     if (Array.isArray(sizes)) { have = {}; sizes.forEach(function (s) { have[Math.floor(Number(s) || 0)] = true; }); }
+    splitHeld(n, top);
     var d = 1;
     while (d * 2 <= n && (!top || d * 2 <= top)) d *= 2;
     var out = [];
@@ -19845,6 +19934,7 @@
     var cut = function (amount) {
       var out = [];
       var d = 1;
+      splitHeld(amount, top);
       while (d * 2 <= amount && (!top || d * 2 <= top)) d *= 2;
       for (var rest = amount; d >= 1; d /= 2) {
         while (rest >= d) { out.push(d); rest -= d; }
@@ -24314,6 +24404,7 @@
    * largest key, where it is known). */
   function cardBinary(n, top) {
     var out = [], d = 1, cap = top > 0 ? top : 1e15;
+    splitHeld(Math.max(0, Math.floor(Number(n) || 0)), top);
     while (d * 2 <= n && d * 2 <= cap) d *= 2;
     for (var rest = Math.max(0, Math.floor(Number(n) || 0)); d >= 1; d /= 2) {
       while (rest >= d) { out.push(d); rest -= d; }
@@ -35086,6 +35177,12 @@
     got.out = o;
     var proofs = got.proofs;
     if (!proofs.length || proofs.length > CID_PROOFS_MAX) return Promise.resolve(refuse('it holds no usable proofs'));
+    /* Every piece an amount its mint signs, by the keys on file where they are (`amountsIssued`), before anything is kept,
+     * signed or asked of a mint; refused for good, by its pieces, so it is not read again (neon CRIT-01). */
+    if (!amountsIssued(kw0, proofs)) {
+      try { cidSeenAdd(proofs); key = 'cid:' + piecesFingerprint(proofs); } catch (eSeen) {}
+      return Promise.resolve(refuse('it holds an amount ' + hostOf(mint) + ' does not issue'));
+    }
     /* Paid to the ID key itself, unblinded: never signed for by itself. The receiver is asked (`cidBare`). */
     var me = String(o.me || '').toLowerCase();
     var bare = CID_HEX33.test(me) ? proofs.filter(function (pr) { return cidIsBare(pr, me); }).length : 0;
@@ -35093,7 +35190,7 @@
     if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0, loaded: !!loaded });
     /* ANY WALLET's request answered (`cidAnyRequest`): no E anywhere, every piece locked to one of this seed's lock
      * keys, taken as any locked ecash is (`cidPoolTake`). */
-    if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse });
+    if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, kw: kw0 });
     for (var i = 0; i < proofs.length; i++) {
       var no = cidProofProblem(proofs[i]);
       if (no) return Promise.resolve(refuse(no));
@@ -35164,6 +35261,7 @@
     if (!proofs.every(function (pr) { return keysetUnit(mint, pr.id, kw, sets) === unit; })) {
       return 'its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets';
     }
+    if (!amountsIssued(kw, proofs)) return 'it holds an amount ' + hostOf(mint) + ' does not issue';
     if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return 'the mint’s signature on it does not check out';
     return '';
   }
@@ -35681,6 +35779,24 @@
 
   /* What was kept for later, taken now that there is a route: not a row whose
    * mint is in its backoff, which would only be kept again. */
+  /* A row read CID_TRIES_MOST times without coming to an answer (the page froze or was closed inside it) is set aside:
+   * not read again by a drain, kept until its own drop date as any kept row is (neon audit CRIT-01). Counted before each
+   * reading, so a freeze still counts; an answer clears it. */
+  var CID_TRIES_MOST = 3;
+  function cidInboxTry(key, open) {
+    var rows = cidRowsOf(K.cidInbox), row = rows.filter(function (x) { return x.key === key; })[0];
+    if (!row) return false;
+    if (open && row.aside) return false;
+    if (open && (Number(row.tries) || 0) >= CID_TRIES_MOST) {
+      row.aside = Date.now();
+      save(K.cidInbox, rows);
+      console.warn('[foxy] ecash id: a kept delivery was read ' + row.tries + ' times and never came to an answer; set aside, kept until its date');
+      return false;
+    }
+    row.tries = open ? (Number(row.tries) || 0) + 1 : 0;
+    save(K.cidInbox, rows);
+    return true;
+  }
   function cidDrain() {
     var rows = cidInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
@@ -35688,7 +35804,8 @@
     return rows.reduce(function (chain, r) {
       return chain.then(function () {
         if (r.mint && cidBackedOff(r.mint)) return null;
-        return cidArrived(r.body).then(function (got) { if (got === 'taken') took += 1; });
+        if (!cidInboxTry(r.key, true)) return null;
+        return cidArrived(r.body).then(function (got) { cidInboxTry(r.key, false); if (got === 'taken') took += 1; });
       });
     }, Promise.resolve()).then(function () { return took; });
   }
@@ -35809,6 +35926,12 @@
     var lock = String(lockedTo(proofs[0]) || '').toLowerCase();
     if (!proofs.every(function (x) { return String(lockedTo(x) || '').toLowerCase() === lock; })) return Promise.resolve(refuse('its pieces are locked to more than one key'));
     if (!wallet || !routeOpen() || claimAway) return Promise.resolve(refuse('this phone cannot reach the mint now (the relays still hold it)'));
+    // and by the keys of the mint itself, where the phone is on it: before the walk and the swap, so no counter is reserved for it
+    var kwHere = d.kw || (canonicalMint(mintUrl || '') === mint ? wallet : null);
+    if (!amountsIssued(kwHere, proofs)) {
+      cidSeenAdd(proofs);
+      return Promise.resolve(refuse('it holds an amount ' + hostOf(mint) + ' does not issue'));
+    }
     if (!cidPoolNamed(lock) && !cidWalkSpend()) return Promise.resolve(refuse('no request of this phone’s names its key, and the seed was walked five times this hour'));
     var hold = cidHold(proofs);
     if (!hold) return Promise.resolve('seen');
@@ -51731,7 +51854,8 @@
         var a = satsOf(pr && pr.amount);
         return !(Number.isSafeInteger(a) && a > 0);
       });
-      if (badAmount || !Number.isSafeInteger(sumProofs(proofs))) {
+      // and, where the keyset is here, an amount it has a key for (`amountsIssued`, neon CRIT-01)
+      if (badAmount || !amountsIssued(wallet, proofs) || !Number.isSafeInteger(sumProofs(proofs))) {
         console.warn('[foxy] token holds an amount no mint issues');
         return null;
       }
@@ -52044,7 +52168,12 @@
       // the pieces this swap gives for the amount kept are held for a card's payment out of this phone (08a-flashcard.js, `cardOutHold`)
       var holdAs = (opts && opts.holdAs && opts.holdAs.id) ? opts.holdAs : null;
       var info = FoxyWallet.tokenInfo(text);
-      if (!info) return Promise.reject(new Error('That is not a Cashu token.'));
+      if (!info) {
+        // (marked so: a waiting row of it is never ecash, and is set aside after a few walks, `claimUnclaimed`)
+        var notToken = /** @type {any} */ (new Error('That is not a Cashu token.'));
+        notToken.foxyNotEcash = true;
+        return Promise.reject(notToken);
+      }
       var tok = info;           // not null, in the callbacks below as well
       /* Each piece once. A token is worth the sum of its pieces, and one
        * repeated was counted for each time it appeared — kept offline as 128
@@ -52511,6 +52640,14 @@
             ' publishes, so it was not accepted. Nothing was taken from you.');
         }
         var incomingProofs = (incoming && incoming.proofs) || [];
+        /* By this mint's own keys, before any counter is reserved: every piece an amount its keyset signs (neon CRIT-01). */
+        if (!amountsIssued(w, incomingProofs.length ? incomingProofs : tok.proofs)) {
+          var forged = /** @type {any} */ (new Error('That token holds an amount ' + hostOf(w.mint && w.mint.mintUrl || mintUrl || '')
+            + ' does not issue, so it was not accepted. Nothing was taken from you.'));
+          forged.foxyNotEcash = true;
+          forged.noCounters = true;
+          throw forged;
+        }
         /* Spent, or being spent, is refused before any counter is reserved
          * (refuseSpent, W5). It used to swap straight away, and each refusal
          * left counters the mint never signed. A check that cannot be made
@@ -55404,6 +55541,8 @@
           if (walkOvertaken()) return null;
           var one = all[id];
           if (!one || typeof one.token !== 'string') { dropUnclaimed(id); return null; }
+          // set aside: claimed by no walk (`claimTryBegin`, neon CRIT-02)
+          if (one.aside) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
@@ -55462,13 +55601,15 @@
           // (posted anyway, the mint would call it spent and the walk would find that this phone's own: this spares the asking)
           if (one.cardKept && cardKeptPost(id) === 'drop') { dropUnclaimed(id); return null; }
           arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
+          // counted before it is begun, so a claim that never comes back still counts (`claimTryBegin`)
+          if (!claimTryBegin(id)) { arrivingLetGo(id); return null; }
           walkCalling = true;
           var now = spareFree && !!startedAt && (!where || where === startedAt);
           if (now) spareFree = false;
           try { claim = FoxyWallet.receiveToken(claimText, { hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }); }
-          catch (eSync) { arrivingLetGo(id); throw eSync; }
+          catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
-          claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); throw e; });
+          claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); claimTryEnd(id, e); throw e; });
           /* The row's unit, and its token's: a dollar row is claimed by the
            * dollar wallet into the dollar pile (`receiveToken` goes by the
            * token's unit), and every figure said of it is in cents. */
@@ -56066,10 +56207,12 @@
         /* And the request's lock is marked taken, as a scan marks it: other
          * ecash scanned for the same request is then told it has been paid.
          * A refusal to write is only logged; the payment itself is down. */
+        // (what was on the row before, so a claim refused with nothing taken can take both marks off again: `reopenTaken`)
+        var wasTaken = lockTaken(p.id);
         try { markLockTaken(p.id, p.id); } catch (eMark) { console.warn('[foxy] could not mark a request\u2019s lock taken:', eMark && eMark.message); }
         /* And its other half in the other currency closed, now this one is written down: a claim that waits for a route is
          * still this payment, and the twin must not be paid beside it in the meantime (`closeTwin`). */
-        closeTwin(p.id);
+        var twinClosed = closeTwin(p.id);
         // a payment to be brought home: its job learns which request it answered, and the payer's key
         carryArrived(p);
 
@@ -56340,7 +56483,8 @@
           var unsure = unverified || (!spent
             && loadSwaps().some(function (r) { return r && r.into === into; }));
           if (unverified) unclaimedNotVerified(p.id, null, e);
-          if (!spent && !unsure) dropUnclaimed(p.id);
+          // nothing taken and nothing kept: the request and its twin are open again, as they were (neon HIGH-03)
+          if (!spent && !unsure) { dropUnclaimed(p.id); reopenTaken(p.id, wasTaken, twinClosed); }
           /* And its record: gone is for `convertGone` to read, nothing taken
            * leaves nothing to swap, and unsure stays owed for the claim that
            * finds out. */
@@ -62934,4 +63078,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '09e24ae2292cf563529bb8def4b520d3843ab6adfa156196ee11eca9ee773023';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '8cf24d770f0417502c4a2a1f48228b5516a1c8723951ca05f9c0a843305e4e65';
