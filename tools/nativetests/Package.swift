@@ -79,6 +79,8 @@
 // Foxy/Keychain's NUT13.wipe, copied there. LowsaNostrTests, LowsaOnionTests and LowsaTapTests import them here and
 // Foxy in the app; LowsaSourceTests reads the files that need the app (OrbotLink, TorService, the bridge).
 // FoxyNostr links Foxy/Nostr/Bech32.swift too (the inbox and the delivery read an nprofile with it), as FoxyParsers does.
+// It links Foxy/Network/MintPush.swift and MintPushes.swift too, as FoxyParsers links the first: the mint quote sockets are
+// relay sockets (NostrRelaySocket, URLSessionRelaySocket), and MintPushesTests hands them stand-ins.
 //
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
@@ -258,6 +260,7 @@ let package = Package(
                 "TapRadioTests.swift",
                 "CardLinkRulesTests.swift",
                 "CardKeptCacheTests.swift",
+                "MintPushesTests.swift",
             ]
         ),
     ]

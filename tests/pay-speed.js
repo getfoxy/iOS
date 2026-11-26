@@ -162,7 +162,7 @@ const cases = [];
     'review L1: only the receive screen\'s own invoices ask every second at first; a split bill\'s shares do not');
 }
 
-/* ---- PERF-APP-06: the phone's NUT-17 socket, off until REL-CONN-01/02; what it says is only a reason to ask ---------- */
+/* ---- PERF-APP-06: the phone's NUT-17 socket, off until the keeper turns it on; what it says is only a reason to ask - */
 {
   const { loadReal, fakeMint, nativePhone } = require('./harness');
   const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -192,7 +192,7 @@ const cases = [];
     const P = page({ nut17: true });
     const W = P.window.FoxyWallet;
     await W.seedReady(); await W.connect(MINT);
-    ok(W.MINT_PUSH === false, 'PERF-APP-06 the phone\'s NUT-17 socket is off by default (until REL-CONN-01/02 are merged)');
+    ok(W.MINT_PUSH === false, 'PERF-APP-06 the phone\'s NUT-17 socket is off by default (until the keeper turns it on)');
     const inv = await W.invoice(100, '');
     const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
     await wait(50);
@@ -238,6 +238,72 @@ const cases = [];
     const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
     await wait(50);
     ok(!P.asked.some((m) => m.action === 'mintQuoteSubscribe'), 'PERF-APP-06 a mint that does not say NUT-17 for mint quotes is never asked for a socket');
+    stop();
+  });
+  /* Before the switch (review of b4/pay, M3): only PAID or ISSUED proves the socket; its end (CLOSED, or any word but a
+   * state) puts the poll back to its own pace at once; a push from another mint is not this watch's; the socket is let
+   * go by mint and quote. The page's clock is moved by hand (`Date.now`), its timers are real. */
+  function clocked(P) {
+    const real = P.window.Date.now.bind(P.window.Date);
+    let ahead = 0;
+    P.window.Date.now = () => real() + ahead;
+    return (ms) => { ahead += ms; };
+  }
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, {});
+    await wait(50);
+    const w = W._watches[inv.hash];
+    ok(W._quotePushed(inv.hash, 'UNPAID', MINT) === true && w.works() === false && w.nextWait() === 2000,
+      'M3 an UNPAID push does not prove the socket: the poll keeps its two seconds', JSON.stringify({ works: w.works(), next: w.nextWait() }));
+    ok(W._quotePushed(inv.hash, 'PAID', 'https://other.test') === false && w.works() === false,
+      'M3 a push that names another mint is not this watch\'s');
+    ok(W._quotePushed(inv.hash, 'PAID', MINT) === true && w.works() === true, 'M3 a PAID push proves it');
+    stop();
+    await wait(50);
+    const un = P.asked.find((m) => m.action === 'mintQuoteUnsubscribe');
+    ok(!!un && un.quote === inv.hash && un.url === MINT, 'M3 the socket is let go by mint and quote', JSON.stringify(un));
+  });
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    const later = clocked(P);
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, {});
+    await wait(50);
+    const w = W._watches[inv.hash];
+    W._quotePushed(inv.hash, 'ISSUED', MINT);
+    // past the kick's twenty seconds: the socket has proved itself, so the watch waits eight seconds a question
+    later(30000);
+    await wait(1300);
+    ok(w.works() === true && w.nextWait() === 8000, 'M3 an ISSUED push proves it, and the poll slows to eight seconds',
+      JSON.stringify({ works: w.works(), next: w.nextWait() }));
+    const gets = P.quoteGets.length;
+    ok(W._quotePushed(inv.hash, 'CLOSED', MINT) === true && w.works() === false && w.nextWait() === 2000,
+      'M3 the socket\'s end sets it back: two seconds again', JSON.stringify({ works: w.works(), next: w.nextWait() }));
+    await wait(2600);
+    ok(P.quoteGets.length > gets, 'M3 and at once: the eight-second wait it was on is not waited out',
+      String(P.quoteGets.length - gets));
+    stop();
+  });
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, {});
+    await wait(50);
+    const w = W._watches[inv.hash];
+    W._quotePushed(inv.hash, 'PAID', MINT);
+    W._quotePushed(inv.hash, 'gone?', MINT);
+    ok(w.works() === false, 'M3 any word but a state is an end too');
     stop();
   });
 }

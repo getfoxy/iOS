@@ -14,8 +14,9 @@
     defaultMint: 'https://forge.flashapp.me',
 
     /* An invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`, PERF-APP-06). OFF:
-     * it must not go out before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are merged, and the
-     * phone refuses it while its own switch (MintPush.enabled) is off too. */
+     * the keeper turns it on together with the phone's own switch (MintPush.enabled), which refuses it while off. The
+     * socket is ready for it: on the relay sockets' session and keepalive (REL-CONN-01/02), keyed by mint and quote, its
+     * frames capped, and its end told to the watch (review of b4/pay, M3). */
     MINT_PUSH: false,
 
     /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */

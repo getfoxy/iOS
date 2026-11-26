@@ -5,10 +5,10 @@ import XCTest
 @testable import Foxy
 #endif
 
-/// PERF-APP-06: the phone's NUT-17 socket for a mint quote, its words only (Foxy/Network/MintPush.swift). Off until the relay
-/// sockets' keepalives (REL-CONN-01/02) are merged; what it reads is one quote's state on one subscription, nothing else.
+/// PERF-APP-06: the phone's NUT-17 socket for a mint quote, its words only (Foxy/Network/MintPush.swift; the sockets are
+/// MintPushesTests'). Off until the keeper turns it on; what it reads is one quote's state on one subscription, nothing else.
 final class MintPushTests: XCTestCase {
-    func testItIsOffUntilTheKeepalivesAreIn() {
+    func testItIsOffUntilTheKeeperTurnsItOn() {
         XCTAssertFalse(MintPush.enabled)
     }
 

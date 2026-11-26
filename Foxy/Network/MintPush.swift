@@ -2,15 +2,16 @@ import Foundation
 
 /// A mint quote's state pushed by its mint over NUT-17's websocket, read by the phone for the page (PERF-APP-06).
 ///
-/// OFF (`enabled`): it must not ship before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are
-/// in. Without them iOS ends such a socket at sixty seconds. While off the bridge refuses `mintQuoteSubscribe` before
-/// anything opens, and the page does not ask (its own `MINT_PUSH` is false).
+/// OFF (`enabled`), and the page's own `MINT_PUSH` too: the keeper turns both on together, after a run on a phone over
+/// Tor. The socket is ready for it: it is on the relay sockets' own session and keepalive (REL-CONN-01/02,
+/// `MintPushes`), keyed by mint and quote, capped in frames a second, and its end is told to the page. While off the
+/// bridge refuses `mintQuoteSubscribe` before anything opens, and the page does not ask.
 ///
 /// What this file holds is the socket's words, with no socket in it: the one request it sends, what of the mint's answers
 /// it reads, and the limits. What the socket says is only ever a reason for the page to ask the mint now, over HTTP
 /// (`watch`'s `pushed`); nothing is claimed on its word.
 enum MintPush {
-    /// The switch. Turned on only once REL-CONN-01/02 are merged and the socket is checked on a phone over Tor.
+    /// The switch. Turned on only by the keeper, with the page's `MINT_PUSH`, once the socket is checked on a phone over Tor.
     static let enabled = false
     /// The largest frame read from a mint; anything larger ends the socket.
     static let largestFrame = 16 * 1024
@@ -18,6 +19,9 @@ enum MintPush {
     static let mostOpen = 4
     /// How long one is kept at most: a quote's life on the receive screen.
     static let longest: TimeInterval = 15 * 60
+    /// The most frames a mint may send on one socket in any one second; one more and the socket is let go. A quote's
+    /// socket hears the subscribe's answer and a state or two: more is a mint making the phone call into the page.
+    static let mostFramesASecond = 4
 
     /// The socket's address for a mint's https address: wss, the same host and port, its path and `/v1/ws`. Nil for any
     /// other scheme, a user or password in it, a query or a fragment.

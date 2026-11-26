@@ -2865,10 +2865,12 @@ Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android Re
    within about two seconds of the payer's screen; the log shows the invoice asked about about every second (with the
    Tor round trip) for its first fifteen seconds, and no 429 from Forge. Kill and open Foxy with nothing outstanding:
    **Pass:** the till's and the Ecash ID's catch-up start within a second of the connect, not 4.5 to 15 s later.
-3. **NUT-17 socket (PERF-APP-06), only once REL-CONN-01/02 are merged and `MintPush.enabled` and `MINT_PUSH` are
-   turned on together in a test build.** At a mint that lists NUT-17 for bolt11 mint quotes, an invoice paid.
-   **Pass:** a capture shows no traffic but Tor's; PAID follows the mint's push within a second; the socket is gone
-   once paid and after fifteen minutes unpaid; a socket left open past sixty seconds is still read.
+3. **NUT-17 socket (PERF-APP-06), only once the keeper turns `MintPush.enabled` and `MINT_PUSH` on together in a test
+   build.** At a mint that lists NUT-17 for bolt11 mint quotes, an invoice paid. **Pass:** a capture shows no traffic
+   but Tor's; PAID follows the mint's push within a second; the socket is gone once paid and after fifteen minutes
+   unpaid; a socket left open past sixty seconds is still read (its pings every 22 to 28 s). Cut the network for 20 s
+   with the invoice on screen. **Pass:** the log shows the watch asking every two seconds again soon after the socket
+   ends, not every eight or thirty.
 4. **Scanner (PERF-APP-09).** iPhone: open SCAN and the live pane twenty times. **Pass:** no stutter as the camera
    comes up; an animated token of 10 and 30 parts reads with the percentage climbing smoothly. Then compare the 4K and
    1080p presets at a hand's width on a Pro's lens before any change of preset (the preset is still 4K). Android:

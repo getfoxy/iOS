@@ -44081,8 +44081,9 @@
     defaultMint: 'https://forge.flashapp.me',
 
     /* An invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`, PERF-APP-06). OFF:
-     * it must not go out before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are merged, and the
-     * phone refuses it while its own switch (MintPush.enabled) is off too. */
+     * the keeper turns it on together with the phone's own switch (MintPush.enabled), which refuses it while off. The
+     * socket is ready for it: on the relay sockets' session and keepalive (REL-CONN-01/02), keyed by mint and quote, its
+     * frames capped, and its end told to the watch (review of b4/pay, M3). */
     MINT_PUSH: false,
 
     /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
@@ -47487,14 +47488,26 @@
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
       var mine = {
-        /* The phone's socket said this quote's state (`_quotePushed`): it works, so the poll slows, and a paid one is
-         * asked about now, over HTTP, before anything is claimed. */
-        pushed: function (state) {
+        /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
+         * that names another is not this watch's). Only PAID or ISSUED proves the socket works, and slows the poll: an
+         * UNPAID is what any socket that opened says, and a socket that said only that may be one that hears nothing
+         * more (review of b4/pay, M3). A paid one is asked about now, over HTTP, before anything is claimed. Any other
+         * word is the socket's end (`CLOSED`: the mint's, the frame cap's, the keepalive's, the fifteen minutes'):
+         * the poll is back to its own pace at once, not the slow one a socket that has gone was holding it to. */
+        pushed: function (state, mint) {
           if (done || halted) return false;
-          socketWorks = true;
-          if (state === 'PAID' || state === 'ISSUED') return mine.kick(20000);
+          if (mint !== undefined && (!pushAt || canonicalMint(String(mint)) !== canonicalMint(pushAt))) return false;
+          if (state === 'PAID' || state === 'ISSUED') { socketWorks = true; return mine.kick(20000); }
+          if (state === 'UNPAID') return true;
+          var was = socketWorks;
+          socketWorks = false;
+          unsub = null;
+          if (was && timer && !asking) { clearTimeout(timer); timer = null; again(); }
           return true;
         },
+        // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
+        works: function () { return socketWorks; },
+        nextWait: function () { return nextDelay(); },
         kick: function (ms, ko) {
           if (done || halted) return false;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
@@ -47549,6 +47562,8 @@
        * landed between creating the quote and subscribing is not missed. */
       var unsub = null;
       var socketWorks = false;
+      // the mint the socket was asked for (`pushStart`): a push is read only from it
+      var pushAt = '';
       var claimFails = 0;
       // the slow claims after the three fast ones (REL-CONN-36): how many, and how long each waits
       var CLAIM_SLOW_TRIES = 5;
@@ -47566,9 +47581,9 @@
        * Polling below does the same job a few seconds slower.
        *
        * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
-       * to a mint that says it takes NUT-17 for mint quotes. OFF (`MINT_PUSH`) until the relay sockets' keepalives
-       * (REL-CONN-01/02, b4/connections) are in: without them iOS ends such a socket at sixty seconds and Android's
-       * labels crowd the mint's pool. What it says is never taken as paid: it only asks now (`kick`), and the mint is
+       * to a mint that says it takes NUT-17 for mint quotes. OFF (`MINT_PUSH`) until the keeper turns it on: the phone's
+       * socket now has the relay sockets' keepalives (REL-CONN-01/02), without which iOS ended it at sixty seconds;
+       * Android has no socket for it yet. What it says is never taken as paid: it only asks now (`kick`), and the mint is
        * asked over HTTP before anything is claimed. Polling goes on beside it, slower once it has said something. */
       function pushStart() {
         if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
@@ -47576,13 +47591,15 @@
         var view = awayFor() ? awayW : wallet;
         if (!at || !view || !mintPushes(view)) return;
         var circuit = circuitFor('quote:' + quoteId);
-        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: String(at), quote: quoteId, circuit: circuit }, 15000)).then(function () {
+        pushAt = String(at);
+        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: pushAt, quote: quoteId, circuit: circuit }, 15000)).then(function () {
           if (halted || done) { pushStop(); return; }
           unsub = pushStop;
         }, function () {});
       }
+      // the phone keys its sockets by mint and quote: the same quote id at two mints is two sockets
       function pushStop() {
-        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { quote: quoteId }, 15000)).then(null, function () {});
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: pushAt, quote: quoteId }, 15000)).then(null, function () {});
       }
 
       /* The next pass, from wherever this one ended.
@@ -47786,12 +47803,13 @@
       return function () { halted = true; stop(); };
     },
 
-    /* The phone's NUT-17 socket for a quote said its state (`mintQuoteSubscribe`, PERF-APP-06): handed to that quote's watch,
-     * which only asks now. Nothing else reads it. */
-    _quotePushed: function (quote, state) {
+    /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
+     * (`CLOSED`): handed to that quote's watch, which only asks now, and only for the mint it asked about. Nothing else
+     * reads it. */
+    _quotePushed: function (quote, state, mint) {
       var w = FoxyWallet._watches && typeof quote === 'string' ? FoxyWallet._watches[quote] : null;
       if (!w || typeof w.pushed !== 'function') return false;
-      return w.pushed(String(state || ''));
+      return w.pushed(String(state || ''), mint === undefined ? undefined : String(mint));
     },
 
     /* Turn a paid quote into proofs on this device. */
@@ -65315,4 +65333,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '75befde2f1492ebcd72309fed5c95d7f226eb5554dbf3f07cffa313d28fa8417';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'da4e50806b807e11d84402cb7f3956b9b1ceaa6a79939773d4e7c7fd419379d2';
