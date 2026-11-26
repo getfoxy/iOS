@@ -6,7 +6,7 @@
  * The real wallet's FoxyWallet.qr (build/wallet/06-animated-qr.js: qrDraw draws, qrMemo keeps at most QR_MEMO_MOST)
  * keeps the last codes it drew (by text and drawing) and lets them go when the page is
  * hidden or asked to (`qrForget`); the app makes HISTORY's list only on HISTORY (`renderHistoryAway` elsewhere, with the
- * way there), walks the books once a render (`histAudit` over `histAuditWalk`), makes the log's rows only on LOGS while
+ * way there), walks the books once a render (`histAudit`, kept for the rest of the render in `_renderPass`), makes the log's rows only on LOGS while
  * its count is said everywhere, and makes the loading code once. render-snapshots.js holds every screen's markup to
  * what it was; this holds the work. */
 process.env.TZ = 'UTC';
@@ -113,10 +113,11 @@ async function renders() {
   const flLines = [];
   for (let i = 0; i < 2000; i++) flLines.push({ at: Date.now() - i * 1000, text: '[foxy] line ' + i, bad: false });
   const base = { walletLive: true, balSats: 250000, livePrice: 64000, history, historyComplete: true, flLines, stack: [] };
+  /* A walk of the connected wallet's books (no `src`; a book of one mint, HISTORY's `histBooks`, walks its own rows) is
+   * counted by what every walk asks first: the money arriving (`arrivingBucket`), asked once a walk. */
   let walks = 0;
-  const walk = L.histAuditWalk;
-  // the connected wallet's books (no `src`): a book of one mint (HISTORY's `histBooks`) is a walk of its own rows
-  L.histAuditWalk = function (src) { if (!src) walks++; return walk.apply(this, arguments); };
+  const arriving = L.arrivingBucket;
+  L.arrivingBucket = function (unit, at) { if (unit === 'sat' && at === undefined) walks++; return arriving.apply(this, arguments); };
 
   L.setState(Object.assign({ screen: 'home' }, base)); await wait(20);
   walks = 0;
