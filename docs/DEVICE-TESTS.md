@@ -2852,6 +2852,27 @@ Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android Re
 5. **Ecash ID inbox (PERF-APP-05).** With a week of IDs, open MY FOXY IDS on both phones. **Pass:** no freeze while
    the inbox opens; a payment to an ID arrives once, also when two relays send it.
 
+### J3. Launch and screen speed (build 4, 2026-11-26) — needs a phone
+
+The page is served from the app's own Web folder (no copy at launch), its hash, the Tor seed and WebKit's folder are
+done off the main thread, and the log and the beta batch no longer run ahead of the app-switcher cover. Each launch
+writes `[foxy] launch: <step> +<ms> ms` lines from the process's start (and Instruments points of interest,
+subsystem `foxy.launch`).
+
+1. Swipe Foxy away and open it, five times, on the XS and on a recent phone. **Pass:** the LOGS screen has
+   `launch: viewDidLoad took` under 25 ms, `page hash took` and `rules and hash ready` lines, and `page covered`
+   earlier than on Build 3 (note both).
+2. A first install (delete Foxy first). **Pass:** the launch screen does not stick while the Tor seed is laid down
+   (`tor: directory seed laid down` comes after `viewDidLoad took`), and Tor connects as before.
+3. The drawer's page number. **Pass:** its twelve characters are what `python3 tools/page-hash.py` prints at the
+   commit, as before.
+4. With a payment's QR on screen, swipe up to the app switcher. **Pass:** the switcher's picture is the cover, never
+   the code (on a beta build with reports switched on too).
+5. Pay and receive with a long history (a few hundred rows). **Pass:** typing an amount on the keypad keeps up; HISTORY
+   opens as before; ADDS UP says the same as on Build 3.
+6. Android: open Foxy cold. **Pass:** Android's splash goes straight onto the sleeping fox, with no black frame
+   between; the LOGS screen has no line with a recovery phrase in it, and the first lines of the launch are there.
+
 ## Getting a log off somebody else's phone
 
 `tools/pull-device-log.sh` needs a Debug build and a cable. A person running a

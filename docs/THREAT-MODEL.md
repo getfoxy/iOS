@@ -317,12 +317,13 @@ What bounds the bridge:
   second seed change (a create, migrate, adopt or wipe) while one is waiting is
   refused. A replace waiting on its alert gives up after two minutes, as a no,
   and takes the alert down.
-- **Navigation is locked** to the staged `.html` files under
-  `Library/Caches/web/`, at `foxy-app://wallet`, and the blank page a stopped
+- **Navigation is locked** to the `.html` files of the app bundle's `Web/`
+  folder, at `foxy-app://wallet`, and the blank page a stopped
   session is left on (`WebSchemeHandler.allowsNavigation`).
 - **The page's address is a fixed name, served by the app.** `WebSchemeHandler`
-  (`Foxy/WebStore/`) answers `foxy-app://wallet/…` from the staged folder and
-  nothing above it: GET only; no port or user in the address; no `..`, no
+  (`Foxy/WebStore/`) answers `foxy-app://wallet/…` from the bundle's `Web/` folder
+  (read-only and sealed with the app's signature; build 4 stopped copying it into
+  the caches at launch) and nothing above it, each file read off the main thread: GET only; no port or user in the address; no `..`, no
   encoded slash that climbs out, no link that points out, no hidden file (the
   page hash leaves those out), no folder. Everything else is refused with no
   body. It was a file URL before, and WebKit keyed the page's storage by an
@@ -1164,7 +1165,7 @@ Details and test results: `SEED-HANDLING.md`.
 | the store's stage hint (a few digits) | `Application Support/FoxyStore/hint` | excluded | `completeUntilFirstUserAuthentication` (it holds no secret) |
 | the install marker | `Application Support/foxy.install` | **included**, on purpose (below) | `completeUntilFirstUserAuthentication` (it holds no secret) |
 | Tor's state | `Application Support/tor` | excluded | directory mode 0700 |
-| the web files | `Library/Caches/web/` | — | copied fresh from the app bundle every launch, served at `foxy-app://wallet`; hold nothing of the wallet's |
+| the web files | the app bundle's `Web/` | — | served where they are at `foxy-app://wallet` (no copy at launch since build 4; a Debug build with a local card picture stages a copy in `Library/Caches/web/`); hold nothing of the wallet's |
 
 ### A Tor bug and the seed
 

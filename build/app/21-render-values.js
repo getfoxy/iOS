@@ -14,6 +14,9 @@
   /** @typedef {ReturnType<Component["renderContext"]>} RenderContext */
 
   renderVals() {
+    /* One render: what it works out once is kept for the rest of it and for nothing after (`histAudit`, PERF-APP-08):
+     * let go when the render ends, so a call from outside one (a handler, a timer) walks the books afresh. */
+    this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
@@ -502,6 +505,7 @@
       chars: String(onchainCode || creq || this.state.invoice || '').length,
       dense: dense, animating: !!(creq && dense && frame),
     });
+    this._renderPass = null;
     return v;
   }
 
@@ -553,7 +557,9 @@
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
     const FL_SHOWN = 1500;
-    const rows = (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
+    const count = Math.min((lines || []).length, FL_SHOWN);
+    // the rows are made only while the screen is up: every render of every screen made 1,500 of them (PERF-APP-08)
+    const rows = sc !== 'fieldLog' ? [] : (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
       // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
       time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
@@ -597,14 +603,14 @@
       isFieldLog: sc === 'fieldLog',
       flTitle: beta ? 'BETA REPORTS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
-        : beta ? (rows.length > 1 ? (rows.length - 1) + ' waiting, newest first' : 'Nothing waiting.')
-        : !rows.length ? (flView === 'bad' ? 'Nothing has gone wrong.'
+        : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
+        : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
           ? lines.length + ' lines; the newest ' + FL_SHOWN + ' shown, SHARE sends them all'
-          : rows.length + ' line' + (rows.length === 1 ? '' : 's') + ', newest first'),
+          : count + ' line' + (count === 1 ? '' : 's') + ', newest first'),
       flRows: rows,
-      flHasRows: rows.length > 0,
+      flHasRows: count > 0,
       /* The three ways to look, in history's ALL / RECEIVED / SENT row: the
        * same pills, the chosen one in the accent. */
       flAllBg: flView === 'all' ? 'var(--acc)' : 'transparent',

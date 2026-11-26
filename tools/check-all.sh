@@ -572,6 +572,8 @@ check "every field above the keyboard" 1 node tests/keyboard-lift.js
 check "amountless"     1 node tests/amountless-invoice.js
 check "render parity"  1 node tests/render-parity.js
 check "render snapshots" 1 node tests/render-snapshots.js
+# what a render no longer does: codes kept, HISTORY and LOGS made on their own screens, the books walked once (PERF-APP-08)
+check "render speed" 1 node tests/render-speed.js
 check "two balances, screens" 1 node tests/two-balances-screens.js
 check "mint tiles"     1 node tests/mint-tiles.js
 check "mint names"     1 node tests/mint-names.js

@@ -47,6 +47,8 @@
   // an <img> with no dependence on the page's own rendering — SMIL runs in
   // the image itself.
   qrLoadingSrc() {
+    // the same 25 KB every time: made once (PERF-APP-08), it was built and percent-encoded again on every render
+    if (this._qrLoadingSrc) return this._qrLoadingSrc;
     // A QR stacking itself: modules fall in from above and land row by row
     // from the bottom up, the way tetris pieces settle. The pattern comes from
     // a seeded generator rather than Math.random, so it looks like a real code
@@ -124,5 +126,6 @@
       '<g clip-path="url(#p)">', parts.join(''), '</g>',
       '</svg>'
     ].join('');
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    this._qrLoadingSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return this._qrLoadingSrc;
   }

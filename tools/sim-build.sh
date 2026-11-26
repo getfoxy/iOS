@@ -41,7 +41,7 @@ xcodebuild -workspace Foxy.xcworkspace -scheme Foxy -configuration "$CONFIG" \
 APP="$DD/Build/Products/$CONFIG-iphonesimulator/Foxy.app"
 # Which page this build carries, recorded with the build.
 #
-# The app prints the same number at launch, over the files it staged, and shows
+# The app prints the same number at launch, over the files it serves, and shows
 # its first twelve characters at the foot of the menu drawer. Saying it here
 # means a build and the app it produced can be told apart from any other without
 # a phone in hand. On stderr: the last line of stdout is the app's path, and

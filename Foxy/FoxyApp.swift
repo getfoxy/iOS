@@ -38,6 +38,7 @@ final class FoxyAppDelegate: NSObject, UIApplicationDelegate {
         #if DEBUG
         DebugLog.begin()
         #endif
+        Launch.mark("app delegate")
         /* Last run's connection lines, ahead of this run's own, so a log handed
          * over after a force-quit describes the session that was killed and not
          * just the healthy one that replaced it. Read once and deleted. */

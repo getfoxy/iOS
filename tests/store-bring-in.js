@@ -67,9 +67,13 @@ function page(o) {
 const read = (ctx, k, d) => { try { const v = JSON.parse(ctx.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
 const sum = (l) => (l || []).reduce((n, p) => n + Number(p.amount), 0);
 const secrets = (l) => (l || []).map((p) => p.secret);
+/* Every key and value, by key: the order a store lists its keys in is not part of what it holds (the store's reserve,
+ * which the page keeps and the file never does since PERF-APP-03, is made again at launch after the rows it was read with). */
 function every(ctx) {
   const o = {};
-  for (let i = 0; i < ctx.storage.length; i++) { const k = ctx.storage.key(i); o[k] = ctx.storage.getItem(k); }
+  const keys = [];
+  for (let i = 0; i < ctx.storage.length; i++) keys.push(ctx.storage.key(i));
+  for (const k of keys.sort()) o[k] = ctx.storage.getItem(k);
   return o;
 }
 

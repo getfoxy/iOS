@@ -268,6 +268,8 @@ enum TorService {
         failed = false
 
         if thread == nil {
+            // the directory seed is still being laid down for a launch already asked for (launch)
+            guard !seeding else { return }
             changed()
             launch()                  // picks the transport, then starts its clock
         } else if controller == nil {
@@ -545,7 +547,11 @@ enum TorService {
      * slow thing this is meant to cure. */
     static func resumed(away given: TimeInterval, leftKnown: Bool = true) {
         dispatchPrecondition(condition: .onQueue(.main))
-        guard thread != nil else { return }
+        guard thread != nil else {
+            // back before the seed was down: Tor starts on the network as it would have (review L1)
+            if seedLaunch.cameBack() { parked = false }
+            return
+        }
         /* Tor's two listeners are asked over loopback first, off the main queue (`probeListeners`): each is a connect and
          * a wait of up to a quarter of a second, and they ran here, on the main queue, while Foxy was coming to the front,
          * which held the screen for up to half a second on every return (PERF-APP-07). The return goes on, on the main
@@ -885,6 +891,15 @@ enum TorService {
     static func backgrounded(_ done: @escaping () -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         resumeGen += 1                            // a return still asking its listeners (`resumed`) is called off
+        /* Put away before Tor has a thread, while the directory seed is laid down (launch): parked now, and Tor starts
+         * off the network when the seed is down (review L1). */
+        if thread == nil, seedLaunch.putAway() {
+            parked = true
+            setUpGen += 1
+            print("[foxy] tor: put away while the directory seed is laid down; Tor starts off the network")
+            done()
+            return
+        }
         guard thread != nil, !parked else { done(); return }
         /* Parked first, with or without a control link: put away while the link was being made again (RESTART TOR, a
          * recovery, a return whose link iOS took), the early return on no controller left `parked` false and the deadline
@@ -1183,6 +1198,11 @@ enum TorService {
         }
     }
 
+    /// The directory seed is being laid down off the main thread, and Tor starts once it is (launch); Foxy put away
+    /// meanwhile is noted there, and Tor starts parked (review L1).
+    private static var seedLaunch = TorReturn.SeedLaunch()
+    private static var seeding: Bool { seedLaunch.seeding }
+
     private static func launch() {
         let dir = dataDirectory()
         /* A journal grown past what Tor ever folds away (TorReturn.healMicrodescJournal): Tor read all of it before its control
@@ -1195,9 +1215,22 @@ enum TorService {
          * build a circuit before it holds the relays' microdescriptors, and
          * downloading all of them was 37 of the 45 seconds a first launch took
          * on a phone (TorSeed). Tor verifies every one of them
-         * against the signed consensus regardless of where they came from. */
-        TorSeed.plant(in: dir)
+         * against the signed consensus regardless of where they came from.
+         *
+         * Unpacked and written off the main thread (PERF-APP-01): about 5 MB out of LZMA on a first launch, which
+         * held the launch screen. Tor is started on the main thread once it is down, as before. */
+        seedLaunch.began()
+        DispatchQueue.global(qos: .userInitiated).async {
+            TorSeed.plant(in: dir)
+            DispatchQueue.main.async {
+                launchTor(dir: dir, away: seedLaunch.finished())
+            }
+        }
+    }
 
+    /// `away`: Foxy was put away while the seed was laid down and is still away. Tor is parked and starts off the
+    /// network (`--DisableNetwork 1`); the return (`resumed`) sets it up as from any parked Tor.
+    private static func launchTor(dir: URL, away: Bool = false) {
         let c = TorConfiguration()
         c.ignoreMissingTorrc = true
         c.cookieAuthentication = true
@@ -1263,6 +1296,11 @@ enum TorService {
         // app write (EPERM on a phone; a Mac allowed it).
         c.arguments.add("-f")
         c.arguments.add(recoveryTorrc(dir).path)
+        if away {
+            print("[foxy] tor: put away while the directory seed was laid down; Tor starts off the network until Foxy is back")
+            c.arguments.add("--DisableNetwork")
+            c.arguments.add("1")
+        }
 
         #if DEBUG
         if let forced = UserDefaults.standard.string(forKey: "FoxyForceTransport"),
@@ -1310,6 +1348,8 @@ enum TorService {
         conf = c
         t.start()
         print("[foxy] tor starting; it chooses its SOCKS port")
+        // started away: no patience runs out in the background, as `backgrounded` leaves none armed
+        if away { deadline?.cancel(); deadline = nil }
         connectControl()
     }
 

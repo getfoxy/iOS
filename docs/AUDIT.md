@@ -156,9 +156,12 @@ and on the phone, MENU → the small grey line at the foot of the drawer,
 Those twelve characters are the start of what the tool prints. If they match, the page that phone is running is the page in this
 repository at that commit.
 
-**What the number is.** `FoxyWebView.stageWebFiles` copies the app bundle's
-`Web/` folder into the app's web directory at launch — the only folder the web
-view may load from — and `FoxyWebView.manifestHash` then hashes what it staged.
+**What the number is.** The web view loads the page from the app bundle's own
+`Web/` folder (`FoxyWebView.webDirectory`) — the only folder it may load from —
+and `FoxyWebView.manifestHash` hashes that folder, off the main thread, before the
+page is loaded. (Until build 4 the folder was first copied into the app's caches
+at every launch and the copy hashed; a Debug build with a local card picture is
+still staged that way, and its number then differs from the tree's.)
 It covers every regular file under that folder, at any depth, each named by its
 path from the folder (`index.html`, `img/card-fx1.png`). One line per file,
 `<sha256 of its bytes>␠␠<path>`, sorted by path as bytes; a file whose name

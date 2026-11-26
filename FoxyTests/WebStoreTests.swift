@@ -254,12 +254,21 @@ final class WebStoreTests: XCTestCase {
         }
     }
 
+    /// The task is answered on the main thread once its file is read off it (PERF-APP-01): wait for the answer.
+    private func answered(_ task: FakeTask, within seconds: TimeInterval = 5) {
+        let until = Date().addingTimeInterval(seconds)
+        while !task.finished && task.error == nil && Date() < until {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+    }
+
     func testTheHandlerAnswersAWebKitTaskAndFailsARefusedOne() throws {
         let root = try webRoot()
         let handler = WebSchemeHandler(root: { root })
         let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
         let served = FakeTask(URLRequest(url: URL(string: "foxy-app://wallet/app.js")!))
         handler.webView(webView, start: served)
+        answered(served)
         XCTAssertEqual(served.status, 200)
         XCTAssertEqual(served.body, Data("window.ran = 1;".utf8))
         XCTAssertTrue(served.finished)
@@ -267,12 +276,70 @@ final class WebStoreTests: XCTestCase {
         post.httpMethod = "POST"
         let refused = FakeTask(post)
         handler.webView(webView, start: refused)
+        answered(refused)
         XCTAssertNotNil(refused.error)
         XCTAssertNil(refused.status, "a refused request gets no response at all")
         let above = FakeTask(URLRequest(url: URL(string: "foxy-app://wallet/%2e%2e/outside.html")!))
         handler.webView(webView, start: above)
+        answered(above)
         XCTAssertNotNil(above.error)
         XCTAssertTrue(above.body.isEmpty)
+    }
+
+    /// PERF-APP-01: the file is read off the main thread, so a task WebKit stops while it is read is never answered.
+    func testATaskStoppedWhileItsFileIsReadIsNeverAnswered() throws {
+        let root = try webRoot()
+        let handler = WebSchemeHandler(root: { root })
+        let webView = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let task = FakeTask(URLRequest(url: URL(string: "foxy-app://wallet/app.js")!))
+        handler.webView(webView, start: task)
+        XCTAssertNil(task.status, "answered on the main thread before its file was read off it")
+        handler.webView(webView, stop: task)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        XCTAssertNil(task.status, "a stopped task was answered")
+        XCTAssertFalse(task.finished)
+        XCTAssertNil(task.error)
+    }
+
+    // MARK: Every load of the page through one gate (review L2, L3)
+
+    func testALoadAskedBeforeThePageIsReadyWaitsAndOnlyTheLastGoes() {
+        var gate = PageLoadGate()
+        var ran: [String] = []
+        XCTAssertEqual(gate.ask { ran.append("launch") }, .waits)
+        XCTAssertEqual(gate.ask { ran.append("from the file again") }, .waits)
+        XCTAssertTrue(ran.isEmpty, "a page loaded before its hash and network block were in place")
+        gate.ready()
+        XCTAssertEqual(ran, ["from the file again"], "the last load asked goes once ready, and only it")
+        XCTAssertEqual(gate.ask { ran.append("after its process died") }, .now)
+        XCTAssertEqual(ran.last, "after its process died")
+    }
+
+    func testOnceTheNetworkBlockFailsNoPageAndNoStoreScreenEver() {
+        var gate = PageLoadGate()
+        var ran = 0
+        XCTAssertEqual(gate.ask { ran += 1 }, .waits)
+        gate.refuse()
+        gate.ready()
+        XCTAssertEqual(ran, 0, "a load that waited went after the block failed")
+        XCTAssertEqual(gate.ask { ran += 1 }, .refused)
+        XCTAssertEqual(ran, 0)
+        XCTAssertFalse(gate.storeScreensAllowed, "a store screen could cover the one that says why Foxy stopped")
+    }
+
+    /// The host asks the gate for every load: one `webView.load` of the page in FoxyWebView, inside `loadPage`, and
+    /// the failed block refuses the gate and lets the store's launch go; CHECKING and the store's open ask it first.
+    func testEveryLoadOfThePageGoesThroughTheGate() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        XCTAssertEqual(src.components(separatedBy: "request(WebStore.indexURL)").count - 1, 1, "a second way to load the page")
+        let lp = try XCTUnwrap(src.range(of: "private func loadPage(")), at = try XCTUnwrap(src.range(of: "request(WebStore.indexURL)"))
+        XCTAssertTrue(lp.lowerBound < at.lowerBound && src[lp.lowerBound..<at.lowerBound].contains("pageGate.ask"), "the load is not inside loadPage's gate")
+        for caller in ["loadPage(\"launch\")", "loadPage(\"from the file again\")", "loadPage(\"after its process died\")"] {
+            XCTAssertTrue(src.contains(caller), "missing: \(caller)")
+        }
+        XCTAssertTrue(src.contains("self.pageGate.refuse()\n                self.storeRun += 1\n                self.storeLaunch?.abandon()"), "a failed block does not refuse the gate and drop the store's launch")
+        XCTAssertTrue(src.contains("private func storeChecking(_ on: Bool) {\n        // never over the screen a failed network block left (review L3)\n        guard pageGate.storeScreensAllowed else { return }"), "CHECKING can cover the failure")
+        XCTAssertTrue(src.contains("guard pageGate.storeScreensAllowed else { return }\n        guard UIApplication.shared.isProtectedDataAvailable"), "the store opens after a failed block")
     }
 
     func testRangesForTheVideo() throws {
