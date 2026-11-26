@@ -201,31 +201,34 @@ const restoredTakeBack = async (H, card) => {
     ok(set === 'set up' && card.state.owner && card.state.c === c, '6  a set-up claims the card with its c from the words', set);
     ok(trace.filter((x) => x === 'native c').length === 1 && at('native c') > at('41/1') && at('native c') < at('32/0'),
        '6  native is asked for c once, as soon as the PIN key was read, and before the record is written: not while the card waits at the claim', trace.join(' '));
-    // the commands the card sees, and their order, are the same: the PIN key read again just before the seal
-    const tail = trace.slice(at('33/0')).filter((x) => x !== 'native c').slice(0, 4);
-    ok(tail.join(' ') === '33/0 44/1 43/1 43/0', '6  and the card is asked what it always was: its PIN key, the seal, the claim', tail.join(' '));
+    // the commands the card sees, and their order: the PIN key read just before the seal, then the seal and the claim; the PIN key heard
+    // at the first PIN is reused for the seal (PERF-CARD-12), so no GET_NONCE comes between
+    const tail = trace.slice(at('33/0')).filter((x) => x !== 'native c').slice(0, 3);
+    ok(tail.join(' ') === '33/0 43/1 43/0', '6  and the card is asked its PIN key, the seal, the claim (no PIN key asked again at the seal)', tail.join(' '));
 
-    // the PIN key the card gives at the seal is not the one native was given (here: its signature changed in the air): native is asked again
+    // the card cannot open the first seal (6A80, as a card whose PIN key is not the one c was made for answers): the claim's second try
+    // asks the PIN key (GET_NONCE P1 = 1) and native again, and the card ends claimed with the c from the words
     const H2 = await funded({ feePpk: 0 }, 20000);
     const card2 = newCard(H2);
     const send2 = card2.send.bind(card2);
-    let nonces = 0, bent = false;
-    card2.send = (apdu) => send2(apdu).then((r) => {
-      if (String(apdu).toLowerCase().slice(0, 8) !== 'b0440100') return r;
-      nonces += 1;
-      // the third: the seal’s own (after the first PIN’s and the PIN shown’s); 3.1 shows no PIN after the first (D235), so its second
-      if (nonces !== (CARD_V === '3.1' ? 2 : 3) || bent) return r;
-      bent = true;
-      const at2 = r.length - 4 - 2;
-      return r.slice(0, at2) + ((parseInt(r.slice(at2, at2 + 2), 16) ^ 1).toString(16).padStart(2, '0')) + r.slice(-4);
-    });
+    // noncesAfter: the PIN keys asked between the refused seal and the seal sent again
+    let refused = 0, noncesAfter = 0, sealedAgain = false;
+    card2.send = (apdu) => {
+      const a = String(apdu).toLowerCase();
+      if (a.slice(0, 8) === SEAL && refused === 0) { refused = 1; return Promise.resolve('6a80'); }
+      if (a.slice(0, 8) === SEAL) sealedAgain = true;
+      if (a.slice(0, 8) === 'b0440100' && refused && !sealedAgain) noncesAfter += 1;
+      return send2(apdu);
+    };
     let asked = 0;
     const answer2 = H2.phone.answer.bind(H2.phone);
     H2.phone.answer = (win, m) => { if (m && m.action === 'cardOwnerC' && m.pinKey) asked += 1; return answer2(win, m); };
     const set2 = await H2.W.cardSetUp(card2, { pin: '1234', recoverable: true }).then(() => 'set up', (e) => 'refused: ' + why(e));
     card2.send = send2; H2.phone.answer = answer2;
-    ok(bent && set2 === 'set up' && card2.state.c === await wordsC(H2, card2.key) && asked === 3,
-       '6  a PIN key at the seal that is not the one c was made for: native is asked again with it (and refuses a signature that is not the card’s), and the seal asked once more takes c', JSON.stringify({ set2, asked, nonces }));
+    const c2 = await wordsC(H2, card2.key);
+    ok(set2 === 'set up' && refused === 1 && sealedAgain && noncesAfter === 1 && asked === 2 && card2.state.owner && card2.state.c === c2,
+       '6  a first seal the card refuses 6A80: the second try asks the PIN key and native again, and the card ends claimed with the c from the words',
+       JSON.stringify({ set2, refused, noncesAfter, asked, owner: !!card2.state.owner }));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-owner-c-sealed check(s) failed' : 'all flashcard-owner-c-sealed checks pass'));

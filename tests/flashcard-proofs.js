@@ -188,7 +188,9 @@ async function forge(ctx, card, o) {
     for (const p of here) readBack = readBack && (await card.send('b01a' + hx(p.i) + 'ff00')) === '01' + want[p.nonce] + '9000';
     ok(readBack && !card.state.verified && !card.state.grant, 'GET_DLEQ gives each one back: 01 and the 96 bytes, to a reader that has shown no PIN and no grant');
     const wroteLine = lines.filter((l) => /\bwrote \d+ piece\(s\), /.test(l));
-    ok(wroteLine.length === 1 && new RegExp('wrote ' + made + ' piece\\(s\\), ' + made + ' with the mint.s proof \\(' + made + ' kept by the card\\), in \\d+ ms, C (whole \\(04 form\\)|compressed \\(33-byte form\\))$').test(wroteLine[0]) && !/[0-9a-f]{20}/.test(wroteLine[0]),
+    /* (a card not timed yet is sent its first piece in the 33-byte form and its second in the 04 form, and the rest in the faster
+     * (PERF-CARD-10, `cardFormPicked`): a write of both forms says how many went whole, "for N"; every piece keeps its proof either way) */
+    ok(wroteLine.length === 1 && new RegExp('wrote ' + made + ' piece\\(s\\), ' + made + ' with the mint.s proof \\(' + made + ' kept by the card\\), in \\d+ ms, C (whole \\(04 form\\)( for \\d+)?|compressed \\(33-byte form\\))$').test(wroteLine[0]) && !/[0-9a-f]{20}/.test(wroteLine[0]),
        'a write leaves one line in the log: how many pieces, how many with the proof, how many the card kept, and the milliseconds; no secret, nonce or point in it', wroteLine.join(' | '));
     const real = realOf(H, card);
     ok(real.length === made && here.every((p) => real.indexOf(p.nonce) >= 0),

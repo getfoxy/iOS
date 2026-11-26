@@ -135,7 +135,8 @@
       var h = String(hash || '');
       if (!h) return null;
       var e = (load(K.log, []) || []).filter(function (x) { return x && x.hash === h; })[0];
-      return e ? { till: !!e.till, forKeeper: !!e.forKeeper } : null;
+      // (`cid`: a payment to this phone's Ecash ID, which a keeper's till holds while a sale's QR is up, 26m-till.js `tillHoldsPaid`)
+      return e ? { till: !!e.till, forKeeper: !!e.forKeeper, cid: !!e.cid } : null;
     },
 
     /* Whether a token is locked to a sale this phone issued as a cashier (`tillIssuedAny`): shown after the till was

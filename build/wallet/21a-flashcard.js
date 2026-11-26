@@ -81,7 +81,7 @@
                // (2.3: a load in a tap that also teaches the card its mint's keys, `cardTeachKeys`)
                teachMs: CARD_TEACH_MS, loadTeaching: cardTapLoadTeaching(),
                // (the held taps: the askings the card wants and how long one takes)
-               holdAskMs: CARD_HOLD_ASKING_MS, holdAskings: Object.assign({}, (info && info.holds) || CARD_HOLD_ASKINGS),
+               holdAskMs: cardHoldAskingMs(info), holdAskings: Object.assign({}, (info && info.holds) || CARD_HOLD_ASKINGS),
                // (what the bar of a long tap is paced by, measured on a phone: 08a-flashcard.js CARD_BAR_*)
                bar: { pieceMs: CARD_BAR_PIECE_MS, teachMs: CARD_BAR_TEACH_MS, readMs: CARD_BAR_READ_MS, afterMs: CARD_BAR_AFTER_MS, setupMs: CARD_BAR_SETUP_MS } };
     },
@@ -2529,6 +2529,8 @@
     /* `over` (the sixth): the card's `info.waitOver`, the signatures for the first limit's worth over (7 to software 1.16, 10 from 1.17);
      * without it the answer is by the older rule. `more` and `floor` (the seventh and eighth): `info.waitMore` and `info.waitFloor`, the
      * card's every-payment floor (2.3). */
+    // (the seconds a wait of `signs` askings holds `card`, at its own pace: `cardWaitSeconds`, for the suites)
+    _cardWaitSeconds: function (signs, card) { return cardWaitSeconds(signs, card); },
     cardWait: function (limit, sats, made, second, costed, over, more, floor, shape) { return cardWaitSeconds(cardWaitSigns(limit, sats, made, second, costed, over, more, floor, shape)); },
     /* The receipts this phone has read from its own card: [{ n, time, sats, hash, out }], oldest first (08a-flashcard.js). */
     /* The hashes of what the card signed to let go of pieces the mint had spent (`cardLetGoNote`): its receipts with these hashes moved no money. */

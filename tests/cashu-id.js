@@ -100,6 +100,9 @@ function page(words, opts) {
   ctx.phone = phone;
   ctx.store = (k, d) => { try { const v = JSON.parse(ctx.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
   ctx.put = (k, v) => ctx.storage.setItem(k, JSON.stringify(v));
+  /* The page's hook for PAID TO YOUR ID KEY, as the app's boot listen sets it (15-paid-wake-keyboard.js listenWallet): a delivery paid to
+   * the ID key itself waits to be answered only once a page is there to ask (neon audit REL-CONN-32). */
+  if (!o.noPage && ctx.W) { ctx.cardsAsked = []; ctx.W._onCashuIdUnblinded = (v) => { ctx.cardsAsked.push(v); }; }
   return ctx;
 }
 

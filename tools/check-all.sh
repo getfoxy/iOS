@@ -455,6 +455,7 @@ check "flashcard set-up holds" 1 node tests/flashcard-setup-holds.js
 check "flashcard take back, the mint's word" 1 node tests/flashcard-takeback-word.js
 check "name card keyboard" 1 node tests/name-keyboard.js
 check "flashcard whole C (LOAD_PROOF 04 form, D212)" 1 node tests/flashcard-whole-c.js
+check "neon audit: the card speed wins on the host (PERF-CARD-10, 12, 14)" 1 node tests/neon-card-speed.js
 check "flashcard owner after a write (no second read)" 1 node tests/flashcard-owner-after.js
 check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)
@@ -477,6 +478,7 @@ check "audit: tap under the lock (external audit)" 1 node tests/audit-tap-lock.j
 check "audit: wallet (external audit)" 1 node tests/audit-wallet.js
 check "audit: wallet (outside red team 2)" 1 node tests/audit-wallet-2.js
 check "audit: card PIN over the lock (external audit)" 1 node tests/audit-card-pin.js
+check "neon audit: page fixes for build 3 (lock, till, ID, receive, melt)" 1 node tests/neon-web-b32.js
 # a rule written twice: every page call that sends a card PIN names its card (only, a flow's card, card:), and the wallet reads it
 check "every card PIN names its card" 1 node tests/pin-names-card.js
 # a PIN typed for one card never reaches another: SEND > FOXY CARD after TAP AGAIN, cardAdd, cardKeysAsk (re-review N1, N2)

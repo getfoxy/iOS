@@ -558,8 +558,13 @@
              * arrived. Otherwise UNPAID, like PENDING, stays held, and
              * sweepMelts gives it back once the hold is old enough that
              * nothing can still be in flight. */
-            var answered = mintRefused(e);
-            return withTimeout(w.checkMeltQuoteBolt11(quote.quote), 20000, 'the payment\u2019s state')
+            /* (and a refusal that is the mint's no: a 408, 425 or 429 is "not now", which may come back from a proxy or a mint that
+             * read the melt all the same, so it proves nothing about whether the melt is in, neon audit REL-CONN-24) */
+            var answered = mintRefusedOutright(e);
+            /* Asked on a circuit of its own: the one the melt went on has just failed, timed out or been cut, and a check on it
+             * failed the same way and read as no answer (neon audit REL-CONN-24). */
+            var after = onLabel(w, newCircuitLabel());
+            return withTimeout(Promise.resolve().then(function () { return after.checkMeltQuoteBolt11(quote.quote); }), 20000, 'the payment\u2019s state')
               .then(function (q) {
                 return { state: String((q && q.state) || '').toUpperCase(), change: (q && q.change) || [],
                          preimage: preimageOf(q) };
@@ -597,7 +602,7 @@
                  * the mint, so all UNSPENT after an answer means it did not take them.
                  * A melt that never answered is left held: it may not have arrived. */
                 if (r.state !== 'PENDING' || !answered) throw stillHeld();
-                return statesOf(w, split.send || []).then(function (states) {
+                return statesOf(after, split.send || []).then(function (states) {
                   if (allUnspent(states)) {
                     console.warn('[foxy] the mint left the quote PENDING but never took the ecash \u2014 giving it back');
                     throw notSent(msg);

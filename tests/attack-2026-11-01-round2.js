@@ -349,7 +349,7 @@ async function wallet() {
 
   console.log('R. a website’s refusal at a mint the phone visited, whose swap-back did not go');
   {
-    const script = { posts: [], code: 500 };
+    const script = { posts: [], code: 400 };
     // the site has the pieces; the swap Foxy makes to take them back does not reach their mint (busy, or the pieces PENDING)
     script.onPost = (c) => { c.down = (origin, p) => origin === THEIR && p === '/v1/swap'; };
     const ctx = page(script);

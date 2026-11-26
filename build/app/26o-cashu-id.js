@@ -675,6 +675,9 @@
    * as arriving and never as received. The money is not counted until the swap lands, and PAYMENT RECEIVED follows
    * then (`_onCashuIdPaid`). Three to six seconds sooner than that, which is the mint's check and swap over Tor. */
   cidArrivingSaid(v) {
+    /* Never in the till, the keeper's or a cashier's: "21 sats is arriving" over its QR reads as the sale coming in, and it is
+     * this phone's own money by a way no till takes. Its PAYMENT RECEIVED waits there too (26m-till.js `tillHoldsPaid`, neon audit FOXY-HIGH-15). */
+    if (this.state && this.state.till) { console.log('[foxy] ecash id: a payment arriving, not said over the till'); return; }
     const unit = v && v.unit === 'usd' ? 'usd' : 'sat';
     const amount = Math.max(0, Math.round(Number(v && v.amount) || 0));
     if (!amount) return;

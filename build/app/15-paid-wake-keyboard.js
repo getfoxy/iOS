@@ -261,6 +261,9 @@
     W._onCashuIdArriving = (v) => { if (this.cidArrivingSaid) this.cidArrivingSaid(v); };
     // one at a mint this phone does not use, waiting for its receiver's answer (26o-cashu-id.js)
     W._onCashuIdOffer = (v) => { if (this.loadHistory) this.loadHistory(); if (this.cidOfferCard) this.cidOfferCard(v); };
+    /* and one locked to the ID key itself, unblinded: asked, never signed for by itself. Set at boot as the others are, not only on
+     * a return (26o-cashu-id.js `cidWake`): a cold start's listen found one and nobody was asked (neon audit REL-CONN-32). */
+    W._onCashuIdUnblinded = (v) => { if (this.cidBareCard) this.cidBareCard(v); };
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     W._onCardPicked = () => { this.setState({}); };

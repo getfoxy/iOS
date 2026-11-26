@@ -312,12 +312,20 @@ async function wallet() {
       t.threw && !(t.r && t.r.confirmed) && t.threw.foxyRefused && t.threw.foxyAtRisk && t.threw.foxyAtRisk.safe === true && t.after === t.before,
       t.threw ? t.threw.message + ' ' + JSON.stringify({ refused: !!t.threw.foxyRefused, atRisk: t.threw.foxyAtRisk, before: t.before, after: t.after }) : 'read as paid');
   }
-  console.log('D. any other answer is a refusal, and the pieces come back');
+  console.log('D. any other answer is a refusal, and the pieces come back; a 5xx may have been paid');
   {
-    const t = await refusedAt({ posts: [], code: 500 });
-    ok('D 500: refused by its number, taken back at once, nothing to show',
-      t.threw && /did not take the payment \(500\)/.test(t.threw.message) && t.threw.foxyAtRisk && t.threw.foxyAtRisk.safe === true && t.after === t.before,
+    const t = await refusedAt({ posts: [], code: 400 });
+    ok('D 400: refused by its number, taken back at once, nothing to show',
+      t.threw && /did not take the payment \(400\)/.test(t.threw.message) && t.threw.foxyAtRisk && t.threw.foxyAtRisk.safe === true && t.after === t.before,
       t.threw && (t.threw.message + ' ' + JSON.stringify({ atRisk: t.threw.foxyAtRisk, before: t.before, after: t.after })));
+  }
+  {
+    // (neon audit REL-CONN-35: their server failing says nothing of whether the handler kept the proofs; the claim watch decides)
+    const t = await refusedAt({ posts: [], code: 500 });
+    ok('D 500: never read as paid, said as maybe arrived, and the token kept for its claim watch, not taken back at once',
+      t.threw && !(t.r && t.r.confirmed) && t.threw.foxyMaybeSent && !t.threw.foxyRefused && t.threw.foxyToken && t.threw.foxyToken.token
+        && /may have reached them/.test(t.threw.message),
+      t.threw ? t.threw.message + ' ' + JSON.stringify({ refused: !!t.threw.foxyRefused, maybe: !!t.threw.foxyMaybeSent }) : 'read as paid');
   }
   console.log('E. no answer in time');
   for (const err of ['httpsPost did not answer.', 'The payment may have reached them; Foxy is checking.']) {

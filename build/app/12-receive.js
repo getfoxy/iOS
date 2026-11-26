@@ -172,9 +172,13 @@
     const both = opening.then(ways => {
       this._inboxOpening = null;
       this._inboxUrl = ways;
+      // (a screen left while it was opening closes it: `syncInbox`, neon audit REL-CONN-27)
+      setTimeout(() => this.syncInbox(), 0);
       return ways;
     }, () => {
       this._inboxOpening = null;
+      // (online, the address is asked for again a few seconds on, and this request is made again naming it once it opens: `inboxRetryLater`)
+      if (!this.offlineNow()) { this._inboxFailedAt = Date.now(); this.inboxRetryLater(); }
       return null;
     });
     /* Kept so a caller that cannot make do with '' can wait for it
@@ -435,6 +439,34 @@
     if (let_go) console.log('[foxy] receive: ' + let_go + ' request(s) let go; the next is made fresh');
   }
 
+  /* The address failed to open: asked again in four to six seconds, at a random point in them, with nothing else needed to happen first.
+   * It was asked again only on a render, and a receive screen that drew nothing more kept its code with no way for a payer to reach it
+   * (neon audit REL-CONN-36). One wait at a time; `syncInbox` decides whether the screen still wants it. */
+  inboxRetryLater() {
+    clearTimeout(this._inboxRetryT);
+    const b = new Uint8Array(2);
+    try { window.crypto.getRandomValues(b); } catch (e) { b[0] = 0; b[1] = 0; }
+    const wait = 4100 + (((b[0] << 8) + b[1]) % 2000);
+    this._inboxRetryT = setTimeout(() => { this._inboxRetryT = null; this.syncInbox(); }, wait);
+  }
+
+  /* The address is open: the requests made while it was not (no way to deliver in them, `inbox` null) are made again naming it, and the
+   * screen draws the new code (`railRequest`). A request one being made is left to finish. The tap-only requests (`tap|`, `tapOnlyRequest`)
+   * and the till's twins (`twin|`, `tillTwinRequest`) never name an address, and are kept: made again, a tap offer would change its id
+   * under a payer mid-tap. */
+  inboxOpened(url) {
+    clearTimeout(this._inboxRetryT);
+    this._inboxRetryT = null;
+    this._inboxUrl = url;
+    if (!url) return;
+    const all = this._creqs || {};
+    const bare = Object.keys(all).filter((k) => all[k] && !all[k].making && !all[k].inbox && !/^(tap|twin)\|/.test(k));
+    if (!bare.length) return;
+    bare.forEach((k) => { delete all[k]; });
+    console.log('[foxy] receive: the address opened; ' + bare.length + ' request(s) made without it are made again naming it');
+    this.setState({ creqMade: Date.now() });
+  }
+
   syncInbox() {
     const W = window.FoxyWallet;
     const s = this.state;
@@ -465,8 +497,8 @@
         // (an answer from before a trip to the background is dropped: `inboxWake` moved `_inboxGen` on)
         const gen = this._inboxGen || 0;
         const mine = () => gen === (this._inboxGen || 0) && this._inboxOpening === opening;
-        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this._inboxUrl = url; },
-          () => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = Date.now(); });
+        opening.then(url => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = 0; this.inboxOpened(url); this.syncInbox(); },
+          () => { if (!mine()) return; this._inboxOpening = null; this._inboxFailedAt = Date.now(); this.inboxRetryLater(); });
       }
       return;
     }
@@ -476,6 +508,8 @@
      * phone with no route has no address, so it returned here and kept every
      * request it had made for as long as the page lived (forgetRequests). */
     if (!this._inboxUrl && !this._inboxOpening && this.forgetRequests) this.forgetRequests();
+    /* An address still opening is closed once it opens: its answer runs this again (above, and `railRequest`). It was left open on Home
+     * when the screen was left before it opened, as nothing ran this again (neon audit REL-CONN-27). */
     if (!this._inboxUrl || this._inboxOpening) return;
     // a beat before closing, so a screen change in two steps does not churn
     this._inboxLeftAt = this._inboxLeftAt || Date.now();

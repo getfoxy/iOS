@@ -2359,10 +2359,15 @@
       return cidFromName(d.got).then(function (name) {
         var refund = proofs.some(function (x) { return cidLocktimeOf(x) > 0; });
         var w = { key: key, text: d.text, name: name, mint: mint, unit: unit, amount: amount, at: Date.now(), refund: refund };
-        cidBareWaiting[key] = w;
-        if (typeof FoxyWallet._onCashuIdUnblinded === 'function') {
-          try { FoxyWallet._onCashuIdUnblinded(cidBareView(w)); } catch (x) {}
+        /* Waiting here only once somebody is asked: with no page to ask (`_onCashuIdUnblinded` not set yet, a cold start's first listen),
+         * a row taken here was never asked about on this page load, and the next listen found it waiting and asked nothing either. Left
+         * kept (`cidBareKeep`) for the next listen to ask (neon audit REL-CONN-32). */
+        if (typeof FoxyWallet._onCashuIdUnblinded !== 'function') {
+          console.log('[foxy] ecash id: a delivery paid to the ID key itself waits for a listen with a screen to ask on');
+          return 'unblinded';
         }
+        cidBareWaiting[key] = w;
+        try { FoxyWallet._onCashuIdUnblinded(cidBareView(w)); } catch (x) {}
         return 'unblinded';
       });
     }

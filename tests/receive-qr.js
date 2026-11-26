@@ -70,6 +70,8 @@ function screen(state, opts) {
     offlineNow: () => !!o.offline,
     twoUnitsOn: () => !!o.two,
     setState(patch) { Object.assign(this.state, patch); },
+    // (the address's answer runs the screen's inbox check again, which closes it where the screen has gone: 12-receive.js syncInbox, counted)
+    syncInbox() { out.synced = (out.synced || 0) + 1; },
   }, methods);
   Object.assign(out, { app, made, kept, openInbox: (url) => { if (inbox) inbox(url || ''); inbox = null; } });
   return out;
