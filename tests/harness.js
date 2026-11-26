@@ -1818,13 +1818,16 @@ function cardGate() {
       if (g.seen.moveSigned) { const k = g.seen.moveSigned; g.moves = g.moves.filter((x) => x.card !== k); g.seen.moveSigned = null; }
       // the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16)
       // (only from a card that proved its key in this tap: R3)
-      const r = g.seen.key && g.seen.proved && g.seen.recordSigned ? recordMint(g.seen.recordSigned) : null;
-      if (r) { g.seen.recordSigned = null; g.seen.unit = r.unit; g.seen.mint = r.mint; settlePeg(g.seen.key, r); }
-    } else if (c[1] === 0x34 && g.seen.key && g.seen.proved && g.seen.limitSigned) {
-      // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16)
+      // (let go at this 9000 either way: R6)
+      const signed = g.seen.recordSigned;
+      g.seen.recordSigned = null;
+      const r = g.seen.key && g.seen.proved && signed ? recordMint(signed) : null;
+      if (r) { g.seen.unit = r.unit; g.seen.mint = r.mint; settlePeg(g.seen.key, r); }
+    } else if (c[1] === 0x34) {
+      // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16), let go either way
       const v = g.seen.limitSigned;
       g.seen.limitSigned = null;
-      if (budgetOf(v) != null || windowOf(v) != null) settlePeg(g.seen.key, { budget: budgetOf(v), window: windowOf(v) });
+      if (v && g.seen.key && g.seen.proved && (budgetOf(v) != null || windowOf(v) != null)) settlePeg(g.seen.key, { budget: budgetOf(v), window: windowOf(v) });
     }
   };
   /* CardOwner.way: how the phone signs `m` ({ key, label, value }), with no side: 'lift' under a lift's yes; 'unasked'; 'putBack';

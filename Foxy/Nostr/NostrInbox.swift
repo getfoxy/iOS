@@ -1293,6 +1293,16 @@ final class URLSessionRelaySocket: NostrRelaySocket {
     }
 }
 
+/// The callers waiting on one inbox open (`openNostrInbox`): owned by that open, so a slot replaced by a later open never takes them
+/// with it, and answered once, when that open lands (review of b32/ios-native, R5). Main queue.
+final class NostrOpenWaiters {
+    private var list: [(String?) -> Void]
+    init(_ first: @escaping (String?) -> Void) { list = [first] }
+    func add(_ one: @escaping (String?) -> Void) { list.append(one) }
+    /// Every caller, once: a second take is empty.
+    func take() -> [(String?) -> Void] { defer { list = [] }; return list }
+}
+
 /// The Nostr inboxes a Receive screen has finished with that still listen for their hold (FoxyBridge+Delivery.swift,
 /// `handleInboxClose`, REL-CONN-27): at most `most`, the oldest closed first, so a page that opens and closes over and over holds
 /// no more than a few relays' sockets.

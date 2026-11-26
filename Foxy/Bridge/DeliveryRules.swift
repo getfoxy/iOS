@@ -15,9 +15,11 @@ import Foundation
 /// (`gateRelays`) until the keeper decides.
 enum DeliveryRules {
     /// The failures of an https payment post that may come after the website took it: the wait ran out, the connection went, the
-    /// answer was empty or could not be read. Each counts only where bytes of the payment left the phone (REL-CONN-35).
+    /// answer was empty or could not be read, or the post was cancelled (Foxy put away mid-post: its sessions are let go). Each counts
+    /// only where bytes of the payment left the phone (REL-CONN-35).
     static let postMaybeSentCodes: Set<Int> = [
         NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorZeroByteResource, NSURLErrorCannotParseResponse,
+        NSURLErrorCancelled,
     ]
 
     /// Whether a failed https payment post may have reached the website, so the page waits on the token's claim watch rather than

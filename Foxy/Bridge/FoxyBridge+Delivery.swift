@@ -86,24 +86,24 @@ extension FoxyBridge {
         /* still opening: this call waits for that open's answer, rather than being handed a key no relay listens on yet, or closing
          * it and leaving the first call's request naming a key that is gone (FOXY-HIGH-21, REL-CONN-26) */
         if let opening = nostrInboxOpening, opening.inbox === nostrInbox {
-            nostrInboxOpening?.waiters.append(done)
+            opening.waiters.add(done)
             return
         }
         nostrInbox?.close()
+        /* the slot is let go, never its callers: each open keeps its own (`NostrOpenWaiters`), and answers them when it lands, so an open
+         * replaced after a close never leaves its first caller unanswered (review of b32/ios-native, R5) */
         nostrInboxOpening = nil
         guard let made = NostrInbox(onPayment: { [weak self] payment in
             self?.nostrPaymentArrived(payment)
         }) else { done(nil); return }
         nostrInbox = made
-        nostrInboxOpening = (made, [done])
+        let callers = NostrOpenWaiters(done)
+        nostrInboxOpening = (made, callers)
         made.open { [weak self] ok in
-            guard let self else { made.close(); done(nil); return }
-            // every caller that waited on this open
-            var waiters: [(String?) -> Void] = []
-            if let opening = self.nostrInboxOpening, opening.inbox === made {
-                waiters = opening.waiters
-                self.nostrInboxOpening = nil
-            }
+            // every caller that waited on this open, its own list, answered once
+            let waiters = callers.take()
+            guard let self else { made.close(); waiters.forEach { $0(nil) }; return }
+            if let opening = self.nostrInboxOpening, opening.inbox === made { self.nostrInboxOpening = nil }
             // closed or replaced while it opened: a retiring one goes on listening for its hold (REL-CONN-27), any other is let go
             guard self.nostrInbox === made else {
                 if !self.retiringNostrInboxes.contains(where: { $0 === made }) { made.close() }

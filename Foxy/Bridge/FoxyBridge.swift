@@ -78,7 +78,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var nostrInbox: NostrInbox?
     /// The inbox `nostrInbox` is opening, and every caller waiting for its answer: a second inboxOpen while one is opening waits
     /// for it, and is never handed an nprofile no relay listens on (FOXY-HIGH-21, REL-CONN-26).
-    var nostrInboxOpening: (inbox: NostrInbox, waiters: [(String?) -> Void])?
+    var nostrInboxOpening: (inbox: NostrInbox, waiters: NostrOpenWaiters)?
     /// Nostr keys the screen has finished with that still listen, for the same hold as the onion's (`retiringInboxes`): a payer
     /// on another wallet may be sending to one (REL-CONN-27). At most `NostrRetiring.most`, the oldest closed first.
     var retiringNostrInboxes: [NostrInbox] = []

@@ -106,6 +106,15 @@ enum P2PK {
         var used = 0
     }
 
+    /// A day after today's (a clock that was set forward once) carried into today: its count stands for today, and the next real day
+    /// starts again. Never kept as the later day, which made every real day until it add to one count (review of b32/ios-native R4).
+    static func carriedDay(_ was: ReservePace, at now: Int64) -> ReservePace {
+        let today = now >= 0 ? now / 86_400 : -1
+        var p = was
+        if p.day > today { p.day = today }
+        return p
+    }
+
     /// The pace refilled to `now`, and whether `count` more may be reserved then (taken from it where they may). A clock that went
     /// back refills nothing; one that moved on keeps the part of `reserveRefill` not yet earned.
     static func pace(_ was: ReservePace, taking count: Int, at now: Int64) -> (ReservePace, Bool) {

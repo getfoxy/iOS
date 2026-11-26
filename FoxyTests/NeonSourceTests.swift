@@ -32,7 +32,8 @@ final class NeonSourceTests: XCTestCase {
                   "the PIN tries, and those still out, are counted before a PIN check is sent")
         // R2: a PIN check counts as out from when it is sent until its answer, in the session it was sent in
         try order(send, "if pinCheck { self.cardPinsPending += 1 }", before: "link.send(apdu)", "counted out before it is sent")
-        XCTAssertTrue(send.contains("if pinCheck, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }"))
+        // review R3: lowered only by an answer; a lost check stays counted for the session
+        XCTAssertTrue(send.contains("if pinCheck, answer != nil, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }"))
         XCTAssertTrue(send.contains("if pinCheck, self.cardSession == session, CardGate.wrongPin(answer) { self.cardWrongPins += 1 }"))
         let began = try body("func cardSessionBegan()", in: try source("Foxy/Bridge/NativeSeedBridge.swift"))
         XCTAssertTrue(began.contains("cardWrongPins = 0") && began.contains("cardPinsPending = 0"), "each session counts its own")
@@ -48,12 +49,15 @@ final class NeonSourceTests: XCTestCase {
             XCTAssertTrue(afterAuth.contains(call), "a proved card's answers are kept once it proves its key: \(call)")
         }
         XCTAssertTrue(saw.contains("if let key = cardSeen.key { adoptRecord(key) }"), "and at its record, where it proved first")
-        XCTAssertTrue(saw.contains("let value = cardSeen.recordSigned, let record = CardOwner.recordMint(value)"),
+        XCTAssertTrue(saw.contains("let value = signedRecord, let record = CardOwner.recordMint(value)"),
                       "a record this phone signed, taken, is the one kept")
-        XCTAssertTrue(saw.contains("case 0x34:") && saw.contains("let value = cardSeen.limitSigned"))
+        XCTAssertTrue(saw.contains("case 0x34:") && saw.contains("let signedLimit = cardSeen.limitSigned"))
         // R3: only a card that proved its key in the tap settles the record or the settings it took
-        XCTAssertTrue(saw.contains("if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.recordSigned"))
-        XCTAssertTrue(saw.contains("if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.limitSigned"))
+        XCTAssertTrue(saw.contains("if let key = cardSeen.key, cardSeen.proved, let value = signedRecord"))
+        XCTAssertTrue(saw.contains("if let key = cardSeen.key, cardSeen.proved, let value = signedLimit"))
+        // R6: let go at the 9000 either way, proved or not
+        try order(saw, "cardSeen.recordSigned = nil", before: "if let key = cardSeen.key, cardSeen.proved, let value = signedRecord", "cleared first")
+        try order(saw, "cardSeen.limitSigned = nil", before: "if let key = cardSeen.key, cardSeen.proved, let value = signedLimit", "cleared first")
         let allows = try body("func cardOwnerAllows(", in: text)
         XCTAssertTrue(allows.contains("if request.label == .setCard { pegs = CardPegs.stored() ?? [] }"),
                       "a record unasked is held to the pegs")
@@ -65,7 +69,7 @@ final class NeonSourceTests: XCTestCase {
     func testTheReceiveInboxesWaitAndRetireAndAPostIsMaybeSentOnlyWhenItLeft() throws {
         let text = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
         let open = try body("private func openNostrInbox(", in: text)
-        try order(open, "nostrInboxOpening?.waiters.append(done)", before: "nostrInbox?.close()",
+        try order(open, "opening.waiters.add(done)", before: "nostrInbox?.close()",
                   "a second open while one is opening waits for it, and closes nothing")
         XCTAssertTrue(open.contains("waiters.forEach { $0(nprofile) }"))
         XCTAssertTrue(open.contains("guard ok, made.isOpen, let nprofile = made.nprofile else {"))

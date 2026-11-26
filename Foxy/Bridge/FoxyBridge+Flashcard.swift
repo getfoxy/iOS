@@ -133,7 +133,10 @@ extension FoxyBridge {
             let tap = self.cardTap
             link.send(apdu) { [weak self, weak link] answer, why in
                 guard let self else { return }
-                if pinCheck, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }
+                /* answered: no longer out. A check with no answer (the card looked for again, the field lost) stays counted for the
+                 * session, as on Android: the card may have taken and counted that try, and `cardAgain` would otherwise let a page
+                 * burn tries past the cap (review of b32/ios-native, R3); the next session starts at none */
+                if pinCheck, answer != nil, self.cardSession == session { self.cardPinsPending = max(0, self.cardPinsPending - 1) }
                 // an answer from before the card was looked for again is not this card's
                 let current = link.map { self.cardLink === $0 } == true && self.cardTap == tap
                 guard let answer else {

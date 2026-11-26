@@ -927,8 +927,10 @@ extension FoxyBridge {
             }
             /* the record this phone signed, taken: its mint and unit are the ones kept for the card (FOXY-HIGH-16), only from a card that
              * proved its key in this tap (a device's 9000 settles nothing, R3) */
-            if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.recordSigned, let record = CardOwner.recordMint(value) {
-                cardSeen.recordSigned = nil
+            // (the signed record let go at this 9000 either way, as on Android: a later AUTH in the tap settles nothing of it, R6)
+            let signedRecord = cardSeen.recordSigned
+            cardSeen.recordSigned = nil
+            if let key = cardSeen.key, cardSeen.proved, let value = signedRecord, let record = CardOwner.recordMint(value) {
                 cardSeen.unit = record.unit; cardSeen.mint = record.mint
                 if !CardPegs.keep(card: key, record: record, budget: nil, window: nil) {
                     print("[foxy] card: the record it took could not be kept on the phone")
@@ -936,8 +938,9 @@ extension FoxyBridge {
             }
         // a limit this phone signed, taken: the budget and switch it carries are the ones kept for the card (FOXY-HIGH-16), by a proved card (R3)
         case 0x34:
-            if let key = cardSeen.key, cardSeen.proved, let value = cardSeen.limitSigned {
-                cardSeen.limitSigned = nil
+            let signedLimit = cardSeen.limitSigned
+            cardSeen.limitSigned = nil
+            if let key = cardSeen.key, cardSeen.proved, let value = signedLimit {
                 let budget = CardOwner.budgetOf(value), window = CardOwner.windowOf(value)
                 if budget != nil || window != nil, !CardPegs.keep(card: key, record: nil, budget: budget, window: window) {
                     print("[foxy] card: the budget it took could not be kept on the phone")

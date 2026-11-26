@@ -116,6 +116,30 @@ final class NeonCardOwnerTests: XCTestCase {
         XCTAssertFalse(P2PK.pace(.init(bucket: 256, at: 172_800, day: 2, used: 2_000), taking: 8, at: 86_400).1, "a clock set back a day")
     }
 
+    /// Review of b32/ios-native, R4: a clock set forward once leaves a day still to come in the day file. It is carried into today once,
+    /// never kept as that day, so the next real day starts again (as Android).
+    func testADayStillToComeIsCarriedIntoTodayOnce() throws {
+        let day: TimeInterval = 86_400
+        var t: TimeInterval = 1_000 * day + 100
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("neon-fix-p2pk-future-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        // a year ahead, once
+        t += 365 * day
+        XCTAssertEqual(try CounterStore(directory: folder, now: { Date(timeIntervalSince1970: t) }).p2pkReserve(count: 8), 0)
+        t -= 365 * day
+        // the real days after it: 256 a day (a launch's burst) for ten days, each a new launch, all given: 2,560, past one day's most
+        var given = 0
+        for _ in 0..<10 {
+            t += day
+            let s = CounterStore(directory: folder, now: { Date(timeIntervalSince1970: t) })
+            for _ in 0..<4 { _ = try s.p2pkReserve(count: 64); given += 64 }
+        }
+        XCTAssertEqual(given, 2_560, "each real day its own count, never the future day's")
+        XCTAssertEqual(P2PK.carriedDay(.init(bucket: 0, at: nil, day: 1_400, used: 1_990), at: Int64(1_000 * day)),
+                       .init(bucket: 0, at: nil, day: 1_000, used: 1_990), "carried into today")
+    }
+
     func testReservationsStopAtTheWalksEndOutLoud() throws {
         // each call a new launch an hour on, so the pace is not what stops them (testReservingOverAndOverIsHeldToAPace...)
         var clock = Date(timeIntervalSince1970: 2_000_000_000)

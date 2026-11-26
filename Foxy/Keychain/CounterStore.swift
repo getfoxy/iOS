@@ -959,8 +959,10 @@ final class CounterStore {
             // and at a pace a person's requests never meet: 313 calls in a row walked the index to its end for good (R4); refused
             // before anything moves
             var was = reservePace
-            // the later day of the file's and the memory's, and on the same day the larger count
+            // the later day of the file's and the memory's, and on the same day the larger count; a day still to come (a clock set
+            // forward once) is carried into today once and never kept as that day (P2PK.carriedDay, review R4, as Android)
             if let kept = loadReserveDay(), kept.day >= was.day { was.used = kept.day > was.day ? kept.used : max(kept.used, was.used); was.day = kept.day }
+            was = P2PK.carriedDay(was, at: Int64(now().timeIntervalSince1970))
             let (pace, may) = P2PK.pace(was, taking: count, at: Int64(now().timeIntervalSince1970))
             reservePace = pace
             guard may else { throw Failure.tooManyLockKeys }

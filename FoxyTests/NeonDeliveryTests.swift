@@ -20,5 +20,8 @@ final class NeonDeliveryTests: XCTestCase {
             XCTAssertFalse(DeliveryRules.postMaybeSent(domain: NSURLErrorDomain, code: code, bodyBytesSent: 120), "\(code)")
         }
         XCTAssertFalse(DeliveryRules.postMaybeSent(domain: "other", code: NSURLErrorTimedOut, bodyBytesSent: 120))
+        // a post cancelled when Foxy was put away: maybe sent where its bytes had left, not where none had (review of b32/ios-native)
+        XCTAssertTrue(DeliveryRules.postMaybeSent(domain: NSURLErrorDomain, code: NSURLErrorCancelled, bodyBytesSent: 120))
+        XCTAssertFalse(DeliveryRules.postMaybeSent(domain: NSURLErrorDomain, code: NSURLErrorCancelled, bodyBytesSent: 0))
     }
 }

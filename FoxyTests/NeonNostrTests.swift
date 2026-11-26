@@ -79,4 +79,18 @@ final class NeonNostrTests: XCTestCase {
         XCTAssertEqual(list.map(\.n), [3, 4, 5])
         XCTAssertEqual(closed, [1, 2])
     }
+
+    /// Review of b32/ios-native, R5: an open's callers are its own. The slot replaced by a later open (after a close) no longer takes
+    /// them with it: the first open answers its own first caller when it lands, once.
+    func testAnOpensCallersAreItsOwnAndAnsweredOnce() {
+        var heard: [String] = []
+        let first = NostrOpenWaiters { heard.append("A:\($0 ?? "nil")") }
+        first.add { heard.append("A2:\($0 ?? "nil")") }
+        // a later open, after a close, has a list of its own
+        let second = NostrOpenWaiters { heard.append("B:\($0 ?? "nil")") }
+        second.take().forEach { $0("nprofile1b") }
+        first.take().forEach { $0(nil) }
+        XCTAssertEqual(heard, ["B:nprofile1b", "A:nil", "A2:nil"], "the first open's callers are answered by it, replaced or not")
+        XCTAssertTrue(first.take().isEmpty, "and only once")
+    }
 }
