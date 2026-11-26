@@ -408,12 +408,14 @@
     var info = cardInfoRead(hex);
     // 3.1 and on (D228): the per second limit made true, and the held taps of a card with no owner shorter (D229)
     var v = String(info.version).split('.');
-    // (a later minor, 3.2 and on: 3.1's waits, the safest known, and VERIFY_PIN sent as before: nothing is taken for granted of it)
+    // (a later minor, 3.2 and on: 3.1's waits, the safest known)
     if (Number(v[0]) === 3 && Number(v[1]) >= 1) {
       info.waitOver = CARD_WAIT_STEP_31; info.waitMore = CARD_WAIT_STEP_31; info.waitSecond = CARD_WAIT_SECOND_31; info.waitHalf = true;
       info.holds = CARD_HOLD_ASKINGS_31;
-      // (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it)
-      info.firstPinGiven = Number(v[1]) === 1;
+      /* (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it.
+       * Every minor from 3.1 on: a later minor adds and takes nothing away (D205), and 3.2 keeps it. It was 3.1 only, so a 3.2 card
+       * was sent a VERIFY_PIN it did not need after its first SET_PIN.) */
+      info.firstPinGiven = Number(v[1]) >= 1;
     }
     return info;
   }
