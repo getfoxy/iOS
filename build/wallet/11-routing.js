@@ -29,6 +29,11 @@
          * everywhere else first. */
         vpn: !!next.vpn,
         orbotKey: !!next.orbotKey,
+        /* The Wi-Fi it is on wants a sign-in (a hotel's, a cafe's) and the network is not yet reaching anything. Only the
+         * Android side ever sends true (its system's own captive-portal flag); iOS asks the system itself and shows its
+         * own sheet, so for iOS it is always false. Absent is false, and nothing else changes. Said in the price pill
+         * (26x-help-chat.js `routePillVals`) while the app is not connected. */
+        captive: !!next.captive,
         /* wifi, cellular, wired, other, none, or unknown before the system has
          * answered. 'none' is the one that matters: there is no interface, so Tor
          * cannot connect through anything and nothing should pretend it might. */
@@ -121,7 +126,7 @@
       return { tor: privacy.tor, progress: privacy.progress, everUp: privacy.everUp,
                unprotected: privacy.unprotected, transport: privacy.transport,
                orbot: privacy.orbot, firstSetup: privacy.firstSetup,
-               vpn: privacy.vpn, orbotKey: privacy.orbotKey, offline: privacy.offline,
+               vpn: privacy.vpn, orbotKey: privacy.orbotKey, captive: !!privacy.captive, offline: privacy.offline,
                offlineChosen: !!privacy.offlineChosen, network: privacy.network };
     },
 

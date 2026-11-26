@@ -46613,13 +46613,36 @@ class Component extends DCLogic {
    *   mintDown (a mint not answering)           MINT NOT ANSWERING, the app's own words for it (11-mint-risk.js)
    *   offline, cannot                           OFFLINE, in the banner's amber ink
    *   exposed                                   IP ADDRESS EXPOSED, the banner's own words, in the app's red
+   *   securing, offline, cannot, on a Wi-Fi       SIGN IN TO WI-FI, in the same amber (the route's `captive`, which only Android
+   *                                              sends: its system says the Wi-Fi wants a sign-in), until the app is connected
    *
    * Money pending with the mint is never hidden by it: the state and the held amount share the pill
    * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
    * card, or offline the way back (RETRY). */
+  /* Does the Wi-Fi want a sign-in, with the app not connected yet? The route's `captive` (the platform's own flag, sent only by
+   * Android) over a state in which no route is open: connecting, offline or Tor stopped. Once Tor is up, or with a mint being
+   * switched to, the Wi-Fi has plainly let traffic through and the words would be stale. */
+  captiveNow() {
+    const W = window.FoxyWallet;
+    const p = (W && W.privacy) ? W.privacy() : null;
+    if (!p || !p.captive) return false;
+    const st = this.shieldVals().shieldState;
+    return st === 'securing' || st === 'offline' || st === 'cannot';
+  }
+
+  captiveCard() {
+    this.blockedCard('torConnection', {
+      tone: 'warn',
+      title: 'SIGN IN TO WI-FI',
+      reason: 'This Wi-Fi may need you to sign in. Open your browser.',
+      chip: 'SIGN IN TO WI-FI',
+    });
+  }
+
   routePillVals(v) {
     const st = this.shieldVals().shieldState;
-    const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
+    const word = this.captiveNow() ? 'SIGN IN TO WI-FI'
+      : (st === 'securing' || st === 'mint') ? 'CONNECTING'
       : st === 'mintDown' ? 'MINT NOT ANSWERING'
       : (st === 'offline' || st === 'cannot') ? 'OFFLINE'
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
@@ -46629,9 +46652,11 @@ class Component extends DCLogic {
       routeState: st,
       deltaShown: true,
       deltaText: held ? word + ' \u00b7 ' + held.replace(/ with the mint$/i, '').toUpperCase() : word,
-      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
+      deltaInk: (word === 'OFFLINE' || word === 'SIGN IN TO WI-FI') ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
         : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
-      deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
+      // the sign-in word's tap opens its own card: the shield's would try Tor again, which cannot work until the person has signed in
+      deltaTap: word === 'SIGN IN TO WI-FI' ? () => this.captiveCard()
+        : () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
   }
 
