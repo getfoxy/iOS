@@ -99,12 +99,20 @@ final class TorResilienceTests: XCTestCase {
         XCTAssertFalse(resumed.contains("socksListenerAnswers()"), "a probe on the main queue")
         XCTAssertFalse(resumed.contains("controlListenerAnswers()"), "a probe on the main queue")
         guard let gen = resumed.range(of: "resumeGen += 1"), let probe = resumed.range(of: "probeListeners { listenerUp, controlUp in"),
-              let guardGen = resumed.range(of: "guard rg == resumeGen"), let unpark = resumed.range(of: "parked = false") else {
+              let guardGen = resumed.range(of: "guard rg == resumeGen"),
+              let unpark = resumed.range(of: "parked = false", range: guardGen.upperBound..<resumed.endIndex) else {
             return XCTFail("resumed no longer probes off the main queue")
         }
         XCTAssertLessThan(gen.lowerBound, probe.lowerBound)
         XCTAssertLessThan(probe.lowerBound, guardGen.lowerBound)
         XCTAssertLessThan(guardGen.lowerBound, unpark.lowerBound, "parked until the probes answer")
+        /* Before the probes, Tor is unparked only by a return before the directory seed is down, when Tor has no thread to
+         * probe (b4/launch's review L1, `seedLaunch.cameBack()` in the `thread != nil` guard): nothing else (the build-3
+         * trunk's merge of b4/launch). */
+        let early = String(resumed[..<probe.lowerBound])
+        XCTAssertEqual(early.components(separatedBy: "parked = false").count,
+                       early.components(separatedBy: "if seedLaunch.cameBack() { parked = false }").count,
+                       "parked until the probes answer, but for a return before the seed is down")
         let probes = body(src, "    private static func probeListeners(")
         XCTAssertTrue(probes.contains("DispatchQueue.global(") && probes.contains("concurrentPerform(iterations: 2)")
                       && probes.contains("DispatchQueue.main.async { done("))
@@ -249,10 +257,15 @@ final class TorResilienceTests: XCTestCase {
     func testTheJournalIsLookedAtBeforeTorStarts() throws {
         let src = try source("Foxy/Tor/TorService.swift")
         let launch = body(src, "    private static func launch() {")
-        guard let heal = launch.range(of: "TorReturn.healMicrodescJournal(in: dir)"), let start = launch.range(of: "t.start()") else {
+        /* Tor itself starts in launchTor, once the directory seed is down (b4/launch, PERF-APP-01): the journal is looked at
+         * in launch, before the seed and before launchTor is reached (the build-3 trunk's merge of b4/launch). */
+        guard let heal = launch.range(of: "TorReturn.healMicrodescJournal(in: dir)"), let seed = launch.range(of: "seedLaunch.began()"),
+              let start = launch.range(of: "launchTor(dir: dir") else {
             return XCTFail("launch no longer looks at the journal")
         }
+        XCTAssertLessThan(heal.lowerBound, seed.lowerBound)
         XCTAssertLessThan(heal.lowerBound, start.lowerBound)
+        XCTAssertTrue(body(src, "    private static func launchTor(dir: URL").contains("t.start()"), "Tor starts in launchTor")
     }
 
     // MARK: Review fixes (2026-11-26)
