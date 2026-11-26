@@ -272,6 +272,8 @@ final class LiveScanner: NSObject, AVCaptureMetadataOutputObjectsDelegate {
 
     /// A code the camera read, and what the animated reader made of it: on main.
     private func took(_ read: String, _ outcome: AnimatedQRReader.Step) {
+        // read just before the pane went down: dropped, not handed to the page behind it (review of b4/pay, L2)
+        guard wanted, !container.isHidden else { return }
         var text = read
         if !sawAnything {
             sawAnything = true

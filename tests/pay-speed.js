@@ -56,7 +56,10 @@ const cases = [];
         && p.C === SIGNED.C && p.dleq.e === SIGNED.dleq.e && p.dleq.s === SIGNED.dleq.s && p.dleq.r === SIGNED.dleq.r;
     },
   };
-  const deps = { window: { CashuTS }, keysetFor: (w, id) => (id === KEYS.id ? KEYS : null) };
+  const nodeCrypto = require('crypto');
+  const deps = { window: { CashuTS }, keysetFor: (w, id) => (id === KEYS.id ? KEYS : null), TextEncoder,
+    sha256: (bytes) => Array.from(nodeCrypto.createHash('sha256').update(Buffer.from(bytes)).digest()),
+    hexOf: (bytes) => Buffer.from(Array.from(bytes)).toString('hex') };
   const D = lift(wallet('02-dleq-lock-holds-imports.js'), ['dleqVerdictKey', 'dleqAudit', 'mintSigned'], deps,
     ['DLEQ_SEEN_MAX', 'dleqVerdicts']);
   const piece = (o) => Object.assign({ id: KEYS.id, amount: SIGNED.amount, secret: SIGNED.secret, C: SIGNED.C, dleq: Object.assign({}, SIGNED.dleq) }, o);
@@ -98,6 +101,9 @@ const cases = [];
     'PERF-APP-12 mintSigned given the audit says no when one piece fails');
   ok(D.mintSigned(w, [], { valid: 0 }) === false && D.mintSigned(null, [piece()], { valid: 1 }) === false,
     'PERF-APP-12 and no list, or no wallet, is never signed, whatever audit is passed');
+  // review L3: the memo keeps a SHA-256 of a piece's fields, never the secret, whatever its length
+  const longKey = D.dleqVerdictKey(piece({ secret: 'x'.repeat(100000) }), KEYS);
+  ok(/^[0-9a-f]{64}$/.test(longKey) && longKey.indexOf('a|b') < 0, 'PERF-APP-12 a verdict is kept under a 64-hex hash, not the piece\'s secret', String(longKey).slice(0, 80));
   // the memory stays bounded
   for (let i = 0; i < 2100; i++) D.dleqAudit(w, [piece({ secret: 'x' + i })]);
   const m = calls.length;
@@ -148,9 +154,12 @@ const cases = [];
     && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false,
     'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17 is asked for a socket');
   const recv = wallet('15-receiving.js');
-  ok(/if \(age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
+  ok(/if \(o\.early && age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
     && /if \(mintBusy\(askedMint\(\)\)\) return 5000;\n\s+if \(Date\.now\(\) < fastUntil\) return 1000;\n\s+var age/.test(recv),
     'PERF-APP-06 the early second is asked after the mint\'s "too many" pacing, never before it');
+  const receive = read('build/app/12-receive.js'), split = read('build/app/17-split-bill-and-copy.js');
+  ok((receive.match(/early: true,/g) || []).length === 2 && !/early:/.test(split),
+    'review L1: only the receive screen\'s own invoices ask every second at first; a split bill\'s shares do not');
 }
 
 /* ---- PERF-APP-06: the phone's NUT-17 socket, off until REL-CONN-01/02; what it says is only a reason to ask ---------- */

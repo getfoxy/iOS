@@ -223,8 +223,9 @@
               });
           }
           /* One ask, where this mint's reserve is already known. A guess that
-           * is too small costs the pass it always cost; too large is not
-           * possible — it is what the mint itself asked for last time, and a
+           * is too small costs the pass it always cost. One too large would
+           * leave money behind as fee, so the guess is never more than the
+           * reserve last seen, scaled down to this amount (`reserveSeen`); a
            * reserve that has since gone up is caught by the same loop. */
           var guess = reserveSeen(hostOf(from), gross);
           var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;

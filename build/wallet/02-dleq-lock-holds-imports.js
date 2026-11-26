@@ -103,8 +103,11 @@
     var d = p.dleq, k = ks && ks.keys ? ks.keys[String(p.amount)] : null;
     if (typeof k !== 'string' || !d || typeof d.e !== 'string' || typeof d.s !== 'string' || typeof d.r !== 'string'
         || typeof p.secret !== 'string' || typeof p.C !== 'string') return '';
-    // (JSON, so no field's text can run into the next: a secret holding a separator makes another key, never this one)
-    return JSON.stringify([String(p.amount), k, p.secret, p.C, d.e, d.s, d.r]);
+    /* (JSON, so no field's text can run into the next: a secret holding a separator makes another key, never this one;
+     * kept as its SHA-256, so a stranger's pieces with long secrets cannot fill the page's memory with them, and no
+     * secret is held here: review of b4/pay, L3) */
+    var text = JSON.stringify([String(p.amount), k, p.secret, p.C, d.e, d.s, d.r]);
+    return hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode(text))));
   }
 
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails

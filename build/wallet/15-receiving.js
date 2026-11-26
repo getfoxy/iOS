@@ -205,8 +205,10 @@
         if (Date.now() < fastUntil) return 1000;
         var age = Date.now() - started;
         /* The first seconds, while the person shows the code to a payer who is paying it (PERF-APP-06): asked every second,
-         * then every two. The mint's "too many" above still paces it; `o.pollMs` a suite's own. */
-        if (age < POLL_EARLY_MS) return 1000;
+         * then every two. Only for a watch that says so (`o.early`: the receive screen's own invoice); a split bill's
+         * shares, watched ten at a time and again every 25 minutes, ask as before (review of b4/pay, L1). The mint's
+         * "too many" above still paces it; `o.pollMs` a suite's own. */
+        if (o.early && age < POLL_EARLY_MS) return 1000;
         /* A usd quote lives a minute, and a mint with no socket for mint
          * quotes (Forge) tells nobody when it is paid: asked every two
          * seconds for its whole life, so the claim comes while it can. */

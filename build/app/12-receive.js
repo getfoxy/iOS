@@ -964,6 +964,8 @@
         this.refreshBalance();
       }, {
         timeoutMs: inv.expiresIn * 1000,
+        // asked every second while the code is first shown (PERF-APP-06)
+        early: true,
         onExpired: () => { this._watching = false; this.setState({ invoiceErr: 'This invoice expired.' }); },
       });
     }).catch(e => {
@@ -1099,6 +1101,8 @@
     }, {
       // past its minute, the sweep has it; a new code is asked for on the screen
       timeoutMs: (life + 15) * 1000,
+      // asked every second while the code is first shown (PERF-APP-06)
+      early: true,
       onExpired: () => { if (this.state.invoiceHash === hash) this._watching = false; },
     });
     clearInterval(this._recvClockT);
