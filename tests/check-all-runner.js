@@ -232,5 +232,26 @@ for (const bad of ['0', '-1', 'abc', '2x']) {
   fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
-process.exit(failed ? 1 : 0);
+// L2b (last, as it waits on timers the spawnSync runs above would hold up): the card runner says every beat that a long suite is still running, so a suite longer than the silence limit is not read as hung
+const beatDone = new Promise((finish) => {
+  const { runSuite } = require('./flashcard-30-runs.js');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxy-runner-beat-'));
+  const f = path.join(dir, 'slow-suite.js');
+  fs.writeFileSync(f, "setTimeout(() => { console.log('slow done'); process.exit(3); }, 1300);\n");
+  const said = [];
+  runSuite(f, process.env, 300, (l) => said.push(l)).then((r) => {
+    const beats = said.filter((l) => /slow-suite still running \(\d+ s\)/.test(l)).length;
+    ok(beats >= 3 && r.status === 3 && /slow done/.test(r.stdout), 'the card runner says a suite is still running every beat while it runs, and keeps its exit and output', beats + ' beats, exit ' + r.status + '\n' + said.join('\n'));
+    const n = said.length;
+    setTimeout(() => {
+      ok(said.length === n, 'and says nothing more once the suite has ended', said.slice(n).join('\n'));
+      fs.rmSync(dir, { recursive: true, force: true });
+      finish();
+    }, 700);
+  });
+});
+
+beatDone.then(() => {
+  console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
+  process.exit(failed ? 1 : 0);
+});

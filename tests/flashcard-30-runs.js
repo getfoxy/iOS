@@ -8,7 +8,7 @@
  * card (where a test names no version), and the suite must pass as it does for 2.3. A suite whose behaviour 3.0 does not have, or
  * whose checks are of 2.3's own bytes, is in NOT_RUN with the reason. A failure prints its FAIL lines, every THREW line (with the
  * lines after it) and the suite's last 8 lines, so it always says why. */
-const { spawnSync } = require('child_process');
+const { spawn } = require('child_process');
 const path = require('path');
 
 const RUN = [
@@ -38,6 +38,7 @@ const NOT_RUN = {
 /* flashcard-31-runs.js runs this same list with VERSION='3.1' */
 const VERSION = process.env.FOXY_RUNS_VERSION || '3.0';
 const only = process.argv.slice(2);
+const BEAT_MS = Math.max(1, Number(process.env.FOXY_RUNS_BEAT_S) || 60) * 1000;
 /* FOXY_RUNS_PART=k/n (check-all keeping going runs the list as four stages side by side): the k-th of n parts, the suites dealt
  * longest first to the part with least so far, by the seconds each took on a 3.1 card (2026-11-24; any other suite counts 40).
  * The weights only balance the parts: every suite is in exactly one part, which is checked here before anything runs. */
@@ -53,11 +54,31 @@ function parts(n) {
   return out.map((p) => p.sort((x, y) => x.i - y.i).map((x) => x.name));
 }
 /* the list and its parts, for tools/affected-suites.js (each suite's file maps to the check-all stage, the part, that runs it) */
-module.exports = { RUN, NOT_RUN, parts };
+module.exports = { RUN, NOT_RUN, parts, runSuite };
 // run when started, or by flashcard-31-runs.js (which requires this file to run it); never when only read for the list
-if (require.main === module || (require.main && /flashcard-3\d-runs\.js$/.test(require.main.filename))) main();
+if (require.main === module || (require.main && /flashcard-3\d-runs\.js$/.test(require.main.filename))) main().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });
 
-function main() {
+/* One suite, run beside this process (not spawnSync): while it runs, a line every `beatMs` (FOXY_RUNS_BEAT_S, default 60 s) says it
+ * is still at work, so check-all's silence watch (FOXY_STAGE_SILENT, 900 s) never takes a long suite for hung: hostile-mint alone
+ * takes 822-851 s on a 3.1 card, and went over under check-all's load (re-review round 4). Ends with its exit, signal and output. */
+function runSuite(file, env, beatMs, say) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const out = [], err = [];
+    const child = spawn(process.execPath, [file], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.on('data', (d) => out.push(d));
+    child.stderr.on('data', (d) => err.push(d));
+    const beat = setInterval(() => say('      ... ' + path.basename(file, '.js') + ' still running (' + Math.round((Date.now() - t0) / 1000) + ' s)'), beatMs);
+    const done = (status, signal) => {
+      clearInterval(beat);
+      resolve({ status, signal, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') });
+    };
+    child.on('error', (e) => { err.push(Buffer.from(String(e && e.stack || e))); done(null, null); });
+    child.on('close', (code, signal) => done(code, signal));
+  });
+}
+
+async function main() {
   const PART = /^(\d+)\/(\d+)$/.exec(process.env.FOXY_RUNS_PART || '');
   if (process.env.FOXY_RUNS_PART && !(PART && +PART[1] >= 1 && +PART[1] <= +PART[2])) { console.log('FAIL FOXY_RUNS_PART must be k/n, 1 <= k <= n: ' + process.env.FOXY_RUNS_PART); process.exit(2); }
   let list = only.length ? RUN.filter((n) => only.indexOf(n) >= 0) : RUN;
@@ -70,11 +91,11 @@ function main() {
   let bad = 0;
   const began = Date.now();
   for (const name of list) {
-    /* said as each suite starts: a suite prints nothing until it ends (spawnSync), and hostile-mint alone takes 811 s of
-     * check-all's 900 s of silence (FOXY_STAGE_SILENT); the stage's log grows with this line, so a long suite is not taken for hung */
+    /* said as each suite starts, and every minute while it runs (`runSuite`): a suite's own lines are printed only when it ends, and
+     * the stage's log must grow within check-all's 900 s of silence (FOXY_STAGE_SILENT) */
     console.log('start ' + name);
     const t0 = Date.now();
-    const r = spawnSync(process.execPath, [path.join(__dirname, name + '.js')], { env: Object.assign({}, process.env, { FOXY_CARD_VERSION: VERSION }), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    const r = await runSuite(path.join(__dirname, name + '.js'), Object.assign({}, process.env, { FOXY_CARD_VERSION: VERSION }), BEAT_MS, (l) => console.log(l));
     const secs = Math.round((Date.now() - t0) / 1000);
     if (r.status === 0) { console.log('ok    ' + name + ' on a ' + VERSION + ' card (' + secs + ' s)'); continue; }
     bad += 1;
