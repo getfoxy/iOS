@@ -329,9 +329,10 @@ extension FoxyBridge {
             return
         }
         /* The relays: every one the request names, nothing asked (keeper, 2026-11-26), as NostrDelivery.relays keeps them: wss
-         * public names only, at most three Foxy does not ship, each over Tor on its own circuit. None named: Foxy's own. */
+         * public names and v3 onions only, at most three hosts Foxy does not ship, each over Tor on its own circuit. None
+         * named: Foxy's own. */
         let go: ([String]) -> Void = { [weak self] relays in
-            // named, but none Foxy will open a socket to (ws://, an IP, a LAN name, an .onion): nothing is sent
+            // named, but none Foxy will open a socket to (ws://, an IP, a LAN name, a malformed .onion): nothing is sent
             guard relays.isEmpty || !NostrDelivery.relays(relays).isEmpty else {
                 self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
                 return
