@@ -1121,7 +1121,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       'M1 (U2): two short payments at once: one card each, in turn, each answered for itself', JSON.stringify({ firstShown, secondShown, A: a.result, B: b.result }));
     shutCard();
     // U3: another card up when the question comes: SHORT PAYMENT goes first, and the other card comes back after
-    A.blockedCard('rtOther', { title: 'SOMETHING ELSE', reason: 'another card' }); await settle();
+    // (a kind the till shows: since FOXY-HIGH-15 any other is kept for after the till, 11-cards.js `tillLaterCard`)
+    A.blockedCard('tillOther', { title: 'SOMETHING ELSE', reason: 'another card' }); await settle();
     const q = walletAsk(3000);
     A.requestPaidHere({ stage: 'ask', till: true, purpose: 'till', id: 'rQ', words, decide: q.decide }); await settle();
     const jumped = /SHORT PAYMENT/.test(card()) && !/SOMETHING ELSE/.test(card());
