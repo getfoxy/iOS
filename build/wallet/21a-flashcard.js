@@ -2686,6 +2686,17 @@
             return h;
           });
         },
+        /* Whether a read of the card `key` that asks no proof of its key should ask it after all (`cardOwnerNeedsProof`,
+         * FoxyBridge+Flashcard.swift): yes where the phone keeps nothing yet that a lift or a put-back is held to. Resolves true or false;
+         * a phone with no such step, or no answer, is false, as before. */
+        needsProof: function (key) {
+          if (link.released) return Promise.resolve(false);
+          return bridgeAsk('cardOwnerNeedsProof', { key: String(key || '') }, 5000).then(function (text) {
+            var j = null;
+            try { j = JSON.parse(String(text)); } catch (e) {}
+            return !!(j && j.needs === true);
+          }, function () { return false; });
+        },
         say: function (line) {
           if (link.released) return Promise.resolve();
           return bridgeAsk('cardSay', { text: String(line || '') }, 5000).then(null, function () {});

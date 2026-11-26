@@ -3371,6 +3371,31 @@
      * both from the first (`link.one`, which a sheet of the phone has and
      * nothing else does, and which a re-tap empties: a card that has left the
      * field has not been told this time it is powered up). */
+    /* The card proves it holds its key (AUTH), over the phone's sixteen bytes for this tap (`cardAuthNonce`). */
+    var cardProveKey = function () {
+        /* Proved once in this sheet, a key is not proved again in it (`link.one`,
+         * which a session of the phone's sheet has and nothing else does). The
+         * proof is the card's slowest answer, most of a second and often two,
+         * and a tap that writes used to ask for it before the write and again
+         * after: the same card, in the same session, with the same key. A card
+         * that has signed a payment here has proved it too (`cardProvedHere`).
+         * (Looked at above, before this read's own leave to skip the proof.) */
+        return cardAuthNonce(link).then(function (nonce) {
+          card._nonce = nonce;
+          return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card');
+        }).then(function (a) {
+          if (!cardHexOk(a, 80)) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
+          var tag = sha256(cardAscii(CARD_AUTH_LABEL));
+          var said = tag.concat(tag, Array.prototype.slice.call(bytesOfHex(card._nonce)),
+                                Array.prototype.slice.call(bytesOfHex(a.slice(0, 32))), Array.prototype.slice.call(bytesOfHex(card.key)));
+          var good = false;
+          try { good = window.CashuTS.schnorrVerifyDigest(a.slice(32), new Uint8Array(sha256(said)), card.key) === true; } catch (e) { good = false; }
+          delete card._nonce;
+          if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
+          card.proved = true;
+          cardProvedHere(link, card.key);
+        });
+    };
     var one = (link && link.one) || null;
     var chosenMajor = 0;
     return t.ask('00a40400' + cardByte(CARD_AID.length / 2) + CARD_AID + '00').then(function (r) {
@@ -3411,31 +3436,22 @@
       if (one) one.key = d;
       mark('key');
       if (link && link.one && link.one.proved === card.key) { card.proved = true; return null; }
-      if (o.noAuth) return null;
-      /* Proved once in this sheet, a key is not proved again in it (`link.one`,
-       * which a session of the phone's sheet has and nothing else does). The
-       * proof is the card's slowest answer, most of a second and often two,
-       * and a tap that writes used to ask for it before the write and again
-       * after: the same card, in the same session, with the same key. A card
-       * that has signed a payment here has proved it too (`cardProvedHere`).
-       * (Looked at above, before this read's own leave to skip the proof.) */
-      return cardAuthNonce(link).then(function (nonce) {
-        card._nonce = nonce;
-        return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card');
-      }).then(function (a) {
-        if (!cardHexOk(a, 80)) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
-        var tag = sha256(cardAscii(CARD_AUTH_LABEL));
-        var said = tag.concat(tag, Array.prototype.slice.call(bytesOfHex(card._nonce)),
-                              Array.prototype.slice.call(bytesOfHex(a.slice(0, 32))), Array.prototype.slice.call(bytesOfHex(card.key)));
-        var good = false;
-        try { good = window.CashuTS.schnorrVerifyDigest(a.slice(32), new Uint8Array(sha256(said)), card.key) === true; } catch (e) { good = false; }
-        delete card._nonce;
-        if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
-        card.proved = true;
-        cardProvedHere(link, card.key);
-      });
+      /* A read with no proof, of a card its owner's phone reads as its own (a withdrawal's, `mine`): proved after all where the phone
+       * keeps nothing yet that a lift or a put-back is held to (`link.needsProof`, cardOwnerNeedsProof). A card set up before that was
+       * kept had its withdrawal's lift refused after the PIN, every time, until some other read proved it; now that one withdrawal
+       * proves it, once (about a second), and never again (review of b32/ios-native, R2). */
+      if (o.noAuth) {
+        if (!o.mine || !link || typeof link.needsProof !== 'function') return null;
+        return Promise.resolve(link.needsProof(card.key)).then(function (needs) {
+          if (!needs) return null;
+          card._proving = true;
+          return cardProveKey();
+        });
+      }
+      return cardProveKey();
     }).then(function () {
-      if (!o.noAuth) mark('proof');
+      if (!o.noAuth || card._proving) mark('proof');
+      delete card._proving;
       return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
     }).then(function (d) {
       card.record = cardRecordOf(d);

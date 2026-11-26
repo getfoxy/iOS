@@ -277,6 +277,24 @@ final class NeonCardOwnerTests: XCTestCase {
     }
 
     /// A limit's budget and switch, and the re-peg's unit, are the peg's where kept.
+    /// Review of b32/ios-native, R2: cardOwnerNeedsProof. A read that asks no proof asks it after all where the phone keeps none of the
+    /// card's record, budget or switch (a card set up before they were kept), and not once it proved its key in this tap or all are kept.
+    func testAReadAsksTheProofOnlyWhereNothingIsKept() {
+        let full = CardOwner.Peg(card: key).with(rate: 1_000).settled(record: (0x01, Array("https://m".utf8)), budget: 7, window: 1)
+        let old = CardOwner.Peg(card: key).with([.day: 0, .tap: 500, .noPin: 200]).with(rate: 1_000)
+        var seen = CardOwner.Seen(); seen.key = key
+        XCTAssertTrue(CardOwner.needsProof(card: key, seen: seen, pegs: [old]), "a peg kept before this build")
+        XCTAssertTrue(CardOwner.needsProof(card: key, seen: seen, pegs: []), "none kept")
+        XCTAssertTrue(CardOwner.needsProof(card: key, seen: seen, pegs: nil), "a keychain that would not answer")
+        XCTAssertTrue(CardOwner.needsProof(card: key, seen: seen, pegs: [CardOwner.Peg(card: key).settled(record: nil, budget: 7, window: 1)]),
+                      "a budget without the record")
+        XCTAssertFalse(CardOwner.needsProof(card: key, seen: seen, pegs: [full]), "all kept: no second spent")
+        seen.proved = true
+        XCTAssertFalse(CardOwner.needsProof(card: key, seen: seen, pegs: [old]), "proved in this tap")
+        var other = seen; other.key = [0x03] + [UInt8](repeating: 0x44, count: 32)
+        XCTAssertTrue(CardOwner.needsProof(card: key, seen: other, pegs: [old]), "another card's proof is not this one's")
+    }
+
     func testTheBudgetSwitchAndUnitOfALimitAreThePegs() {
         let pinned = CardOwner.Peg(card: key).with([.day: 50_000, .tap: 10_000, .noPin: 5_000]).with(rate: 1_000)
             .settled(record: (0x01, Array("https://m".utf8)), budget: 7, window: 0)

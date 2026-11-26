@@ -39,6 +39,16 @@ final class NeonSourceTests: XCTestCase {
         XCTAssertTrue(began.contains("cardWrongPins = 0") && began.contains("cardPinsPending = 0"), "each session counts its own")
     }
 
+    // review of b32/ios-native R2: cardOwnerNeedsProof is in the action table, read only, on the main queue, and the page asks it
+    func testTheNeedsProofActionIsReadOnlyAndAsked() throws {
+        XCTAssertTrue(try source("Foxy/Bridge/FoxyBridge.swift").contains(#""cardOwnerNeedsProof": FoxyBridge.handleCardOwnerNeedsProof,"#))
+        let handler = try body("func handleCardOwnerNeedsProof(", in: try source("Foxy/Bridge/FoxyBridge+Flashcard.swift"))
+        XCTAssertTrue(handler.contains("CardOwner.needsProof(card: key, seen: self.cardSeen, pegs: CardPegs.stored())"))
+        XCTAssertFalse(handler.contains("CardPegs.keep") || handler.contains("cardSeen ="), "it changes nothing")
+        let page = try source("build/wallet/08a-flashcard.js")
+        XCTAssertTrue(page.contains("return Promise.resolve(link.needsProof(card.key)).then(function (needs) {"))
+    }
+
     // FOXY-HIGH-16
     func testTheBridgeKeepsTheRecordOnlyFromAProvedCardOrWhatItSigned() throws {
         let text = try source("Foxy/Bridge/NativeSeedBridge.swift")

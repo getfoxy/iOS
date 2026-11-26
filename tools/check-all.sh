@@ -240,6 +240,8 @@ check "flashcard: the pickup order, no mint asked while a card is held" 1 node t
 check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.1)" 1 node tests/flashcard-two-tap.js
 # a card payment cut at every write the till makes, and Foxy launched again on what was saved (about two minutes; 3.0 in the next line's runs)
 check "flashcard suites on a 3.1 card" 1 node tests/flashcard-31-runs.js
+# a card set up before the phone kept its record proves its key once at its withdrawal (cardOwnerNeedsProof), and never again (3.1)
+check "flashcard: an old card's withdrawal proves it once" 1 node tests/flashcard-old-card-lift.js
 check "my cards" 1 node tests/my-cards.js
 check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
 check "not on the card yet keeps the flow's PIN while it is up" 1 node tests/flashcard-not-yet-pin.js

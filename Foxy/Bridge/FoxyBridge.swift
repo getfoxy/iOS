@@ -592,6 +592,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardTimes": FoxyBridge.handleCardTimes,
         // sixteen random bytes for the card's proof of its key (AUTH) in this tap, made here and not by the page (B3-H7)
         "cardAuthNonce": FoxyBridge.handleCardAuthNonce,
+        // whether a withdrawal's read should prove the card's key after all: read only (CardOwner.needsProof, review R2)
+        "cardOwnerNeedsProof": FoxyBridge.handleCardOwnerNeedsProof,
         // A card's owner key stays in native code: the page gets its public half and signatures for a
         // fixed list of labels (NativeSeedBridge.swift)
         "cardOwnerKey": FoxyBridge.handleCardOwnerKey,

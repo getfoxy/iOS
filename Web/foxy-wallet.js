@@ -17857,6 +17857,31 @@
      * both from the first (`link.one`, which a sheet of the phone has and
      * nothing else does, and which a re-tap empties: a card that has left the
      * field has not been told this time it is powered up). */
+    /* The card proves it holds its key (AUTH), over the phone's sixteen bytes for this tap (`cardAuthNonce`). */
+    var cardProveKey = function () {
+        /* Proved once in this sheet, a key is not proved again in it (`link.one`,
+         * which a session of the phone's sheet has and nothing else does). The
+         * proof is the card's slowest answer, most of a second and often two,
+         * and a tap that writes used to ask for it before the write and again
+         * after: the same card, in the same session, with the same key. A card
+         * that has signed a payment here has proved it too (`cardProvedHere`).
+         * (Looked at above, before this read's own leave to skip the proof.) */
+        return cardAuthNonce(link).then(function (nonce) {
+          card._nonce = nonce;
+          return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card');
+        }).then(function (a) {
+          if (!cardHexOk(a, 80)) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
+          var tag = sha256(cardAscii(CARD_AUTH_LABEL));
+          var said = tag.concat(tag, Array.prototype.slice.call(bytesOfHex(card._nonce)),
+                                Array.prototype.slice.call(bytesOfHex(a.slice(0, 32))), Array.prototype.slice.call(bytesOfHex(card.key)));
+          var good = false;
+          try { good = window.CashuTS.schnorrVerifyDigest(a.slice(32), new Uint8Array(sha256(said)), card.key) === true; } catch (e) { good = false; }
+          delete card._nonce;
+          if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
+          card.proved = true;
+          cardProvedHere(link, card.key);
+        });
+    };
     var one = (link && link.one) || null;
     var chosenMajor = 0;
     return t.ask('00a40400' + cardByte(CARD_AID.length / 2) + CARD_AID + '00').then(function (r) {
@@ -17897,31 +17922,22 @@
       if (one) one.key = d;
       mark('key');
       if (link && link.one && link.one.proved === card.key) { card.proved = true; return null; }
-      if (o.noAuth) return null;
-      /* Proved once in this sheet, a key is not proved again in it (`link.one`,
-       * which a session of the phone's sheet has and nothing else does). The
-       * proof is the card's slowest answer, most of a second and often two,
-       * and a tap that writes used to ask for it before the write and again
-       * after: the same card, in the same session, with the same key. A card
-       * that has signed a payment here has proved it too (`cardProvedHere`).
-       * (Looked at above, before this read's own leave to skip the proof.) */
-      return cardAuthNonce(link).then(function (nonce) {
-        card._nonce = nonce;
-        return t.want(cardCommand(CARD_INS.auth, 0, card._nonce, 80), 'to prove it is the card');
-      }).then(function (a) {
-        if (!cardHexOk(a, 80)) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
-        var tag = sha256(cardAscii(CARD_AUTH_LABEL));
-        var said = tag.concat(tag, Array.prototype.slice.call(bytesOfHex(card._nonce)),
-                              Array.prototype.slice.call(bytesOfHex(a.slice(0, 32))), Array.prototype.slice.call(bytesOfHex(card.key)));
-        var good = false;
-        try { good = window.CashuTS.schnorrVerifyDigest(a.slice(32), new Uint8Array(sha256(said)), card.key) === true; } catch (e) { good = false; }
-        delete card._nonce;
-        if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
-        card.proved = true;
-        cardProvedHere(link, card.key);
-      });
+      /* A read with no proof, of a card its owner's phone reads as its own (a withdrawal's, `mine`): proved after all where the phone
+       * keeps nothing yet that a lift or a put-back is held to (`link.needsProof`, cardOwnerNeedsProof). A card set up before that was
+       * kept had its withdrawal's lift refused after the PIN, every time, until some other read proved it; now that one withdrawal
+       * proves it, once (about a second), and never again (review of b32/ios-native, R2). */
+      if (o.noAuth) {
+        if (!o.mine || !link || typeof link.needsProof !== 'function') return null;
+        return Promise.resolve(link.needsProof(card.key)).then(function (needs) {
+          if (!needs) return null;
+          card._proving = true;
+          return cardProveKey();
+        });
+      }
+      return cardProveKey();
     }).then(function () {
-      if (!o.noAuth) mark('proof');
+      if (!o.noAuth || card._proving) mark('proof');
+      delete card._proving;
       return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
     }).then(function (d) {
       card.record = cardRecordOf(d);
@@ -60446,6 +60462,17 @@
             return h;
           });
         },
+        /* Whether a read of the card `key` that asks no proof of its key should ask it after all (`cardOwnerNeedsProof`,
+         * FoxyBridge+Flashcard.swift): yes where the phone keeps nothing yet that a lift or a put-back is held to. Resolves true or false;
+         * a phone with no such step, or no answer, is false, as before. */
+        needsProof: function (key) {
+          if (link.released) return Promise.resolve(false);
+          return bridgeAsk('cardOwnerNeedsProof', { key: String(key || '') }, 5000).then(function (text) {
+            var j = null;
+            try { j = JSON.parse(String(text)); } catch (e) {}
+            return !!(j && j.needs === true);
+          }, function () { return false; });
+        },
         say: function (line) {
           if (link.released) return Promise.resolve();
           return bridgeAsk('cardSay', { text: String(line || '') }, 5000).then(null, function () {});
@@ -62934,4 +62961,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '09e24ae2292cf563529bb8def4b520d3843ab6adfa156196ee11eca9ee773023';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '99d33b6577a4be70406ff43730d0a67417938bc5a6e2ed00bbb9fe6169166e00';

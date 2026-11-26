@@ -1389,6 +1389,19 @@ enum CardOwner {
         return missing.isEmpty ? nil : missing
     }
 
+    /// Whether a read of `card` that asks no proof of its key (a withdrawal's, `noAuth`) should ask it after all: true where nothing
+    /// the owner key signs with that card is held to yet (the peg kept for it has no unit, mint, budget or switch: a card set up before
+    /// they were kept) and the card has not proved its key in this tap. Without a proof the phone believes none of the tap's own (`trusted`),
+    /// so a lift or a put-back carrying them would be refused after the PIN; one AUTH keeps them for good (`recordAdopted`). A keychain
+    /// that would not answer (`pegs` nil) says yes: the proof costs a second, a refusal a dead end. Speed only: every rule still holds
+    /// (review of b32/ios-native, R2).
+    static func needsProof(card: [UInt8], seen: Seen, pegs: [Peg]?) -> Bool {
+        if seen.proved, seen.key == card { return false }
+        guard let pegs else { return true }
+        guard let peg = pegs.first(where: { $0.card == card }) else { return true }
+        return peg.unit == nil || peg.mint == nil || peg.budget == nil || peg.window == nil
+    }
+
     /// How far a REFRESH header's time may be from this phone's clock for it to sign with nobody asked: the page's own window
     /// (build/wallet/08a-flashcard.js, CARD_REFRESH_FRESH, 3 h).
     static let refreshFresh: TimeInterval = 3 * 3600

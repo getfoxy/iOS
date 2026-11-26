@@ -134,6 +134,13 @@ function page(o) {
         const n = phone.gate ? phone.gate.nonce() : require('crypto').randomBytes(16).toString('hex');
         return n ? reply(w, m.id, n) : reply(w, m.id, null, 'the tag was lost');
       }
+      /* Whether a read that asks no proof should ask it (FoxyBridge+Flashcard.swift, handleCardOwnerNeedsProof): the keeper's model
+       * answers (`phone.gate.needsProof`). `ctx.noNeedsProof`: a phone with no such step. */
+      if (m.action === 'cardOwnerNeedsProof') {
+        if (ctx.noNeedsProof) return reply(w, m.id, null, 'Unknown action: cardOwnerNeedsProof');
+        const needs = phone.gate ? phone.gate.needsProof(m.key) : false;
+        return reply(w, m.id, JSON.stringify({ needs }));
+      }
       if (m.action === 'cardSend') {
         // the sheet has ended: the phone has no session to carry a command (Foxy/Bridge/FoxyBridge+Flashcard.swift)
         if (ctx.ended) { ctx.refusedAfterEnd += 1; return reply(w, m.id, null, 'the tag was lost'); }

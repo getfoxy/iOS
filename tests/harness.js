@@ -1904,6 +1904,14 @@ function cardGate() {
     }
     return yes;
   };
+  /* cardOwnerNeedsProof (CardOwner.needsProof): whether a read that asks no proof should ask it, where nothing is kept for the card's unit,
+   * mint, budget or switch and it has not proved its key in this tap (review of b32/ios-native, R2) */
+  g.needsProof = (key) => {
+    key = String(key || '').toLowerCase();
+    if (g.seen.proved && g.seen.key === key) return false;
+    const peg = pegOf(key);
+    return !peg || peg.unit == null || peg.mint == null || peg.budget == null || peg.window == null;
+  };
   g.agreedOf = agreedOf;
   g.seedsAgreed = seedsAgreed;
   g.keepSetUp = keepSetUp;

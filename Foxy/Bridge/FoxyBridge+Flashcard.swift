@@ -184,6 +184,21 @@ extension FoxyBridge {
         }
     }
 
+    /// {key} → {"needs": true|false}: whether a read of this card that asks no proof of its key should ask it after all
+    /// (CardOwner.needsProof): read only, from what the phone keeps for the card and what this tap proved; nothing is changed. The page
+    /// asks it in a withdrawal's read, which leaves AUTH out to save its second, so that a card set up before its record was kept proves
+    /// its key once rather than having its lift refused (review of b32/ios-native, R2).
+    func handleCardOwnerNeedsProof(id: String, body: [String: Any]) {
+        guard let hex = body["key"] as? String, hex.count == 66, let key = CardOwner.key(from: hex) else {
+            resolve(id: id, text: nil, error: "bad request")
+            return
+        }
+        DispatchQueue.main.async {
+            let needs = CardOwner.needsProof(card: key, seen: self.cardSeen, pegs: CardPegs.stored())
+            self.resolve(id: id, text: needs ? #"{"needs":true}"# : #"{"needs":false}"#, error: nil)
+        }
+    }
+
     /// {apdus}: several commands for the card, sent back to back with no trip to the page between them, as hex. Answers
     /// each reply as hex, in order, joined by commas; it stops after the first reply that is not 9000 (that reply is the
     /// last), and ends with `lost` where the card left part way. Refused, with nothing sent, where any one is not a
