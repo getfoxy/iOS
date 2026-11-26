@@ -964,8 +964,16 @@
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsOtherWords: 0,
     }));
+    /* And how many cashier's payments wait on this phone for the words their code was made under: they hold nothing, and
+     * the screen says they wait (98a-replace-write-off.js `replaceOtherWords`). */
+    const W = window.FoxyWallet;
+    if (W && W.replaceOtherWords) {
+      Promise.resolve().then(() => W.replaceOtherWords()).then(null, () => 0).then((n) => {
+        if (this.state.screen === 'rsConfirm' && this.state.rsPick === row) this.setState({ rsOtherWords: Number(n) || 0 });
+      });
+    }
   }
 
   /* THIS MONEY IS LOST. REPLACE ANYWAY: the cashier's payments the screen named, at mints gone for good, written off as the

@@ -6035,9 +6035,11 @@ const eq = (got, want, what) =>
         ['foxy.till.inbox', [{ key: 'k1', pass: 'aaaaaaaaaaaaaaaa', body: '{}', at: 1 }]],
         ['foxy.cid.inbox', [{ key: 'c1', body: '{}', at: 1, mint: NS_MINT, drop: Date.now() + 86400000 }]],
       ];
-      // the cashier code the kept till row is of, its window open
+      /* the cashier code the kept till row is of, its week after its end over: a code that can still be paid by refuses
+       * Replace on its own (review 2 of b32/replace-override, P1; tests/replace-write-off.js), and a row kept checked holds
+       * it whatever its code's date */
       B.storage.setItem('foxy.till.passes', JSON.stringify([{ id: 'aaaaaaaaaaaaaaaa', lock: '02' + 'ab'.repeat(32),
-        to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) + 3600, mint: NS_MINT }]));
+        to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) - 9 * 86400, mint: NS_MINT }]));
       const adopts = () => B.phone.asks.filter(a => a.action === 'seedAdopt').length;
       for (const [key, value] of holds) {
         B.storage.setItem(key, JSON.stringify(value));

@@ -14,7 +14,11 @@
    *     first that long ago, and no answer since (98-mint-health.js clears the record on any answer, a refusal as well, and
    *     counts a failure only while Tor is shown carrying other traffic);
    *   - and asked again now, it still does not answer while Tor carries other traffic (`writeOffProbe`): asked afresh at
-   *     the person's yes, never an answer from the offer reused (review R3).
+   *     the person's yes, never an answer from the offer reused (review R3);
+   *   - every row's and take's code is locked to the words in use, as the phone says (08d-till.js `tillWordsKnown`). A
+   *     code outlives a Seed Replace, so a payment by it can be locked to older words: those are not these words' money,
+   *     never hold Replace and are never offered; they wait in the inbox for their words (review 2, N1 and P1);
+   *   - and no cashier code of this phone's can still be paid by (`tillCodesListening`): Replace is refused until then.
    *
    * Two weeks, not one: a hold let go at the week is how a payment at a mint down for ten days was lost to new words
    * before (`tillInboxHolding`, outside red team 2, RT-JS4), and a mint's maintenance or a host's outage is days, not
@@ -25,21 +29,24 @@
    * (review R1: a page killed while the phone's Replace alert was up, or a seedAdopt outcome the page cannot read, left
    * rows out of the inbox and written off with the old words still the phone's, and nothing put them back):
    *   1. at the yes, a record goes into `foxy.replace.writtenoff` (`replacing`): every row and take whole, the cashier codes
-   *      and their lock rows, and a fingerprint of the words in use (`writeOffSeedPrint`: a hash of a public key the phone
-   *      derives, never the words). The rows and takes stay where they are while the phone asks;
+   *      and their lock rows ({ i, pub }: which words open each row is asked of the phone by them, never kept as words).
+   *      The rows and takes stay where they are while the phone asks;
    *   2. the phone's answer known to have replaced the words: the mints asked once more (R3, an answer noted on the record),
    *      then the rows leave the inbox and the takes the swaps' records, history has a FAILED row for each payment whose
    *      pieces the mint's keys checked (outside the sums, as any failed row is), and the record is `written off`;
    *   3. any other outcome, and at every boot, before every offer and before every drain of the inbox
-   *      (`writeOffReconcile`): the phone's words now against the record's. The same words: whatever of the record is not
-   *      where it was goes back, with its code and lock row where a prune let them go, and the record goes. Other words:
-   *      step 2. Not known (the phone not answering): nothing moves, and the inbox's drain leaves those rows alone.
+   *      (`writeOffReconcile`): the phone asked whether its words open each row's and take's lock (`tillWordsLook`). They
+   *      do (the words it was written under are the phone's): whatever of the record is not
+   *      where it was goes back, with its code and lock row where a prune let them go, and the record goes. They do not:
+   *      step 2. Not known (the phone not answering): nothing moves, and the inbox's drain leaves those rows alone. A
+   *      record's rows are all of one set of words (only the words in use's are offered), so they agree; any that do not
+   *      leave the record as it is.
    * Each step writes the inbox and the swaps before the record, so a kill between leaves a row in both places, never in
    * neither, and the next look settles it (`writeOffPutBack`, `writeOffFinish`). A row the till has taken (its pieces in
    * the till's seen list), or a take a recovery found (its entry in history), is in the balance: never put back, never
    * kept as written off.
    *
-   * After a Replace, a written-off record waits for the words it was written under. Those words put back on this phone (a
+   * After a Replace, a written-off record waits for the words its rows are locked to. Those words put back on this phone (a
    * Replace back to them) bring it home: its rows to the inbox and its takes to the swaps' records, taken and recovered once
    * the mint answers. The record is on this phone only: ERASE deletes it with every other foxy.* key (10-connection.js).
    *
@@ -51,7 +58,6 @@
   var WRITE_OFF_PROBED_FOR_MS = 5 * 60000;   // the offer's "still silent" is good this long, for the offer alone
   // the written-off store's limit, in characters of its JSON: twice the till inbox's (TILL_INBOX_BYTES)
   var WRITTEN_OFF_BYTES_MAX = 2 * 1024 * 1024;
-  var WRITE_OFF_SEED_TAG = 'foxy-writeoff-seed-v1';
   var writeOffProbed = /** @type {Object<string, number>} */ ({});
   // a Replace with a write-off in flight in this page: nothing reconciles under it
   var writeOffBusy = 0;
@@ -71,6 +77,9 @@
     return !!r && !(r.locked && r.locked.length) && r.kind === 'receive' && !!r.till && typeof r.till === 'object';
   }
 
+  // an unanswered take that holds Replace: not one of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`)
+  function writeOffTakeHolds(s) { return tillWordsKnown(String((s && s.till && s.till.pass) || '')) !== false; }
+
   // a record's row was taken by the till: its pieces are in the till's seen list (`tillArriveOne`)
   function writeOffTaken(x, seen) {
     return tillBodySecrets(x && x.row && x.row.body).some(function (s) { return seen.indexOf(s) >= 0; });
@@ -78,17 +87,30 @@
   // a record's take was found by a recovery: its entry is in history (`recoverSwaps`)
   function writeOffSwapFound(s) { return !!s && txSeen(swapEntryHash(s)); }
 
-  /* Which words are in use, as a fingerprint: SHA-256 over a tag and the phone's public lock key at index 0
-   * (`p2pkPubkeys`, which moves nothing), 16 bytes in hex. Never the words, never a private key. Asked of the phone each
-   * time and never kept here: the phone can change its words after this page stopped waiting (seedAdopt past PERSON_MS). */
-  function writeOffSeedPrint() {
-    return nativeJson('p2pkPubkeys', { start: 0, count: 1 }, WRITE_OFF_PROBE_MS).then(function (j) {
-      var pub = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
-      if (!/^0[23][0-9a-f]{64}$/.test(pub)) throw new Error('the phone gave no key to know its words by');
-      var bytes = Array.prototype.slice.call(new TextEncoder().encode(WRITE_OFF_SEED_TAG))
-        .concat(Array.prototype.slice.call(bytesOfHex(pub)));
-      return hexOf(sha256(bytes)).slice(0, 32);
-    });
+  /* The codes a record's rows and takes are by: each one's lock row says which words open it. A record still `replacing`
+   * names its codes by what the person agreed to as well (`keys`: a row's key starts with its code's id). */
+  function writeOffPassesOf(rec) {
+    var ids = /** @type {string[]} */ ([]);
+    var add = function (id) { var v = String(id || ''); if (v && ids.indexOf(v) < 0) ids.push(v); };
+    rec.rows.forEach(function (x) { add(x && x.row && x.row.pass); });
+    writeOffSwapsOf(rec).forEach(function (s) { add(s && s.till && s.till.pass); });
+    if (rec.state === 'replacing' && Array.isArray(rec.keys)) {
+      rec.keys.forEach(function (k) { var t = String(k); if (t.indexOf('swap:') !== 0 && t.indexOf(':') > 0) add(t.slice(0, t.indexOf(':'))); });
+    }
+    return ids;
+  }
+
+  /* Whether the words in use open a record's rows and takes, by what the phone said of each code's lock (`by`): true,
+   * false, or null where it did not say for one, or (never made so) its codes disagree. */
+  function writeOffWordsOf(rec, by) {
+    var said = writeOffPassesOf(rec).map(function (id) { return by[id]; });
+    if (!said.length) return null;
+    if (said.every(function (x) { return x === true; })) return true;
+    if (said.every(function (x) { return x === false; })) return false;
+    if (said.every(function (x) { return x === true || x === false; })) {
+      console.error('[foxy] replace: a written-off record holds rows of two sets of words; it stays as it is');
+    }
+    return null;
   }
 
   /* What holds Replace that a write-off can take: the rows, each with its mint and money as its body says (`unchecked`:
@@ -108,7 +130,7 @@
         n: j && typeof j.n === 'string' ? j.n : '',
       };
     });
-    var swaps = loadSwaps().filter(tillTakeSwap).map(function (s) {
+    var swaps = loadSwaps().filter(function (s) { return tillTakeSwap(s) && writeOffTakeHolds(s); }).map(function (s) {
       var mint = canonicalMint(String(s.mint || ''));
       var same = rows.some(function (x) { return x.mint === mint && String(x.row.pass) === String(s.till.pass) && !!x.n && x.n === s.till.n; });
       return { swap: s, mint: mint, unit: unitOf(s.unit) || 'sat',
@@ -165,9 +187,11 @@
    * its own only where no row is the same sale. `fresh`: every mint asked afresh (R3). The phone's words are looked at
    * first (`writeOffReconcile`). */
   function writeOffPlan(fresh) {
-    return writeOffReconcile().then(function () {
+    return writeOffReconcile().then(tillWordsLookHeld).then(function () {
       // a record no look could settle yet (the phone not saying which words it has): nothing more until it is
       if (writtenOffList().some(function (r) { return r.state === 'replacing'; })) return null;
+      // a cashier code that can still be paid by refuses Replace before anything is written off (`refuseWhileSettling`)
+      if (tillCodesListening()) return null;
       var h = settlingHolds();
       if (h.other || !(h.till > 0 || h.tillSwaps > 0)) return null;
       var held = writeOffHeld();
@@ -175,6 +199,11 @@
       if (held.rows.length !== h.till || held.swaps.length !== h.tillSwaps) return null;
       if (held.rows.some(function (x) { return !x.mint || !(x.amount > 0) || !writeOffSilentSince(x.mint, now); })
         || held.swaps.some(function (x) { return !x.mint || !writeOffSilentSince(x.mint, now); })) {
+        return null;
+      }
+      // each of them locked to the words in use, as the phone says (N1): none not known, none of other words (those hold nothing)
+      if (held.rows.some(function (x) { return tillWordsKnown(x.row.pass) !== true; })
+        || held.swaps.some(function (x) { return tillWordsKnown(String(x.swap.till.pass || '')) !== true; })) {
         return null;
       }
       if (!writeOffRoomFor(held)) {
@@ -221,10 +250,10 @@
     var want = (Array.isArray(keys) ? keys : []).map(String).sort().join('\n');
     return writeOffPlan(true).then(function (plan) {
       if (!plan || !want || plan.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
-      return writeOffSeedPrint().then(function (seed) {
+      return tillWordsLookHeld().then(function () {
         // made again after the phone answered: nothing new holds the seed, and it is what the person saw
         var held = writeOffHeld();
-        if (settlingHolds().other || held.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
+        if (settlingHolds().other || tillCodesListening() || held.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
         if (writtenOffList().some(function (r) { return r.state === 'replacing'; })) throw writeOffRefusal();
         var now = Date.now();
         var raw = new Uint8Array(4);
@@ -237,13 +266,14 @@
         var passes = /** @type {any[]} */ ([]), locks = /** @type {Object<string, any>} */ ({}), all = lockKeys();
         held.rows.map(function (x) { return String(x.row.pass || ''); })
           .concat(held.swaps.map(function (x) { return String(x.swap.till.pass || ''); })).forEach(function (id) {
+            // each code's lock row, by which the phone says whose words its rows are (`writeOffWordsOf`), even where the code is gone
+            if (all['till-' + id]) locks['till-' + id] = all['till-' + id];
             var p = tillPassById(id);
             if (!p || passes.some(function (q) { return q.id === p.id; })) return;
             passes.push(p);
-            if (all['till-' + p.id]) locks['till-' + p.id] = all['till-' + p.id];
           });
         var rec = {
-          id: 'wo-' + now + '-' + hexOf(raw), at: now, state: 'replacing', seed: seed, keys: held.keys,
+          id: 'wo-' + now + '-' + hexOf(raw), at: now, state: 'replacing', keys: held.keys,
           // what an earlier record keeps already is not kept twice (R7)
           rows: held.rows.filter(function (x) { return !kept[String(x.row.key)]; }).map(function (x) {
             return { kind: 'till', key: String(x.row.key), mint: x.mint, unit: x.unit, amount: x.amount, unchecked: x.unchecked,
@@ -396,16 +426,30 @@
     var replacing = writtenOffList().some(function (r) { return r.state === 'replacing'; });
     if (!replacing && writeOffLookedAt === secretEpoch) return Promise.resolve(0);
     var epoch = secretEpoch;
-    var run = writeOffSeedPrint().then(function (now) {
-      if (writeOffBusy) return 0;
-      var n = 0;
+    // every record's codes, their lock rows from the record where a prune let the code go
+    var run = Promise.resolve().then(function () {
+      var ids = /** @type {string[]} */ ([]), locks = /** @type {Object<string, any>} */ ({});
       writtenOffList().forEach(function (rec) {
-        if (typeof rec.seed !== 'string' || !rec.seed) return;
+        writeOffPassesOf(rec).forEach(function (id) {
+          ids.push(id);
+          if (rec.locks && rec.locks['till-' + id]) locks['till-' + id] = rec.locks['till-' + id];
+        });
+      });
+      return tillWordsLook(ids, locks);
+    }).then(function (by) {
+      if (writeOffBusy) return 0;
+      var n = 0, open = 0;
+      writtenOffList().forEach(function (rec) {
+        var pending = rec.state === 'replacing' || (rec.state === 'written off' && (rec.rows.length || writeOffSwapsOf(rec).length));
+        if (!pending) return;
+        var mine = writeOffWordsOf(rec, by);
+        // the phone not saying (nothing moves), or a record kept for other words (it waits for them)
+        if (mine === null) { open += 1; return; }
         try {
           if (rec.state === 'replacing') {
-            if (rec.seed === now) writeOffPutBack(rec); else writeOffFinish(rec.id, []);
+            if (mine) writeOffPutBack(rec); else writeOffFinish(rec.id, []);
             n += 1;
-          } else if (rec.state === 'written off' && rec.seed === now && (rec.rows.length || writeOffSwapsOf(rec).length)) {
+          } else if (mine) {
             writeOffPutBack(rec);
             n += 1;
           }
@@ -414,11 +458,9 @@
           console.error('[foxy] replace: a written-off record could not be settled now; it stays for the next look:', (e && e.message) || e);
         }
       });
-      if (epoch === secretEpoch && !writtenOffList().some(function (r) { return r.state === 'replacing'; })) writeOffLookedAt = epoch;
+      // looked at for this seed only when the phone said of every record still waiting
+      if (!open && epoch === secretEpoch && !writtenOffList().some(function (r) { return r.state === 'replacing'; })) writeOffLookedAt = epoch;
       return n;
-    }, function (e) {
-      console.warn('[foxy] replace: which words this phone has is not known; written-off payments stay as they are:', (e && e.message) || e);
-      return 0;
     });
     writeOffReconciling = run;
     var clear = function () { if (writeOffReconciling === run) writeOffReconciling = null; };
@@ -491,6 +533,11 @@
       console.warn('[foxy] replace: whether anything can be written off is not known:', e && e.message);
       return null;
     });
+  };
+  /* How many cashier's payments wait on this phone for the words their code was made under (08d-till.js
+   * `tillOtherWordsRows`): the Replace screen says so. */
+  FoxyWallet.replaceOtherWords = function () {
+    return tillWordsLookHeld().then(function () { return tillOtherWordsRows().length; }, function () { return 0; });
   };
   /* What was written off at Replaces before, newest last (kept until the words it was written under bring it home). */
   FoxyWallet.writtenOff = function () { return writtenOffList(); };

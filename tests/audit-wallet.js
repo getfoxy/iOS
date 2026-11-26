@@ -160,7 +160,7 @@ test('TILLW unchecked', () => {
   const pass = { id: 'p1', exp: Math.floor(Date.now() / 1000) + 3600 };
   const ended = { id: 'p2', exp: Math.floor(Date.now() / 1000) - 3600 };
   const rows = [{ pass: 'p1', body: '{}', unchecked: true }, { pass: 'p1', body: '{"y":1}', unchecked: true }];
-  const T = liftAuto(wallet('08d-till.js'), ['tillInboxWaiting', 'tillInboxHolding'], {
+  const T = liftAuto(wallet('08d-till.js'), ['tillInboxWaiting', 'tillInboxHolding', 'tillListening'], {
     TILL_LISTEN_AFTER_MS: 0, TILL_INBOX_UNCHECKED_MAX: 10, tillInboxRows: () => rows,
     tillPassById: (id) => (id === 'p1' ? pass : id === 'p2' ? ended : null),
   });

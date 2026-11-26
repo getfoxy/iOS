@@ -1254,8 +1254,11 @@
      * `till`, `tillTakeSwap`): only they can be written off at a mint gone for good (98a-replace-write-off.js). Every try to
      * take a kept row while its mint was silent left such a record, and with it counted among the rest nothing was ever
      * offered on a phone that had a route meanwhile. */
-    var tillSwaps = swaps.filter(tillTakeSwap).length;
-    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > tillSwaps || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    var takes = swaps.filter(tillTakeSwap);
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > takes.length || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    /* Not a take of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`), as not its row: these
+     * words cannot finish it, and only those words back on this phone can (review 2 of b32/replace-override, P1). */
+    var tillSwaps = takes.filter(writeOffTakeHolds).length;
     return { other: other, till: tillInboxWaiting(), tillSwaps: tillSwaps };
   }
 
@@ -1264,10 +1267,19 @@
     return h.other || h.till > 0 || h.tillSwaps > 0;
   }
 
+  /* And while one of this phone's cashier codes can still be paid by (08d-till.js `tillCodesListening`): a payment by it
+   * is locked to the words in use, and after a Replace it would come to words that cannot take it (review 2 of
+   * b32/replace-override, P1). Refused as that, never as settling: nothing can be written off past it. Whose words each
+   * kept payment is locked to is asked of the phone first (`tillWordsLookHeld`). */
   function refuseWhileSettling(candidate) {
-    if (!settling()) return Promise.resolve();
-    var refused = /** @type {any} */ (new Error(SETTLING));
-    refused.foxySettling = true;
+    return tillWordsLookHeld().then(null, function () {}).then(function () { return refuseNowWhileSettling(candidate); });
+  }
+
+  function refuseNowWhileSettling(candidate) {
+    var codes = tillCodesListening();
+    if (!codes && !settling()) return Promise.resolve();
+    var refused = /** @type {any} */ (new Error(codes ? replaceCodesWhy(codes) : SETTLING));
+    if (codes) refused.foxyTillCodes = true; else refused.foxySettling = true;
     var id = candidateKeysets[candidate];
     if (!id) return Promise.reject(refused);
     return Promise.all([

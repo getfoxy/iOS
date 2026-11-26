@@ -124,9 +124,18 @@ const woLog = (P, key) => read(P, 'foxy.cashu.log', []).filter((t) => t && t.wri
  * `till`, for the same sale). */
 const SALE_N = '5a'.repeat(16);
 const TAKE = 'receive-1-dead';
+/* The code ran out nine days ago, so it can no longer be paid by (a code that can refuses Replace: review 2, P1). Its lock
+ * row is this phone's words' key at index 7, as the phone derives it. */
+function lockRowOf(P, i) {
+  const got = P.phone.answer(P.window, { action: 'p2pkPubkeys', start: i, count: 1, id: 'lock-row' });
+  return { i, pub: JSON.parse(got[0]).pubkeys[0], at: Date.now() };
+}
 function holdAtDead(P, days, amount, extra, take) {
   P.storage.setItem('foxy.till.passes', JSON.stringify([{ id: PASS, lock: '02' + 'ab'.repeat(32),
-    to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) + 3600, mint: DEAD }]));
+    to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor((Date.now() - 9 * DAY) / 1000), mint: DEAD }]));
+  const locks = read(P, 'foxy.req.lockkeys', {});
+  locks['till-' + PASS] = lockRowOf(P, 7);
+  P.storage.setItem('foxy.req.lockkeys', JSON.stringify(locks));
   const body = JSON.stringify(Object.assign({ mint: DEAD, unit: 'sat', proofs: [{ id: '00ad268c4d1f5826', amount: amount || 2100, secret: 's1', C: '02' + 'cd'.repeat(32) }] },
     take ? { n: SALE_N } : {}));
   const rows = [{ key: KEY, pass: PASS, body: body, at: Date.now() - days * DAY }].concat(extra || []);
@@ -223,9 +232,9 @@ function onePlace(R, key, oldWords, label) {
     const no = await threw(() => P.W.adoptScan(P.rows, { candidate: P.other, overwrite: true, writeOff: plan.keys }));
     ok(!!no && P.phone.keychain.words === WORDS, 'a No on the phone\'s Replace alert replaces nothing', no && no.message);
     ok(!!atAlert && atAlert.inbox.length === 1 && atAlert.wo.length === 1 && atAlert.wo[0].state === 'replacing'
-      && /^[0-9a-f]{32}$/.test(atAlert.wo[0].seed) && atAlert.wo[0].rows.length === 1,
-      'while the phone asks, the row stays in the inbox, and the record of it says which words it was made under (a fingerprint)',
-      JSON.stringify(atAlert && { inbox: atAlert.inbox, state: atAlert.wo[0] && atAlert.wo[0].state, seed: atAlert.wo[0] && atAlert.wo[0].seed }));
+      && !!atAlert.wo[0].locks && !!atAlert.wo[0].locks['till-' + PASS] && atAlert.wo[0].locks['till-' + PASS].i === 7 && atAlert.wo[0].rows.length === 1,
+      'while the phone asks, the row stays in the inbox, and the record keeps its code\u2019s lock row, by which the phone says whose words it is (N1)',
+      JSON.stringify(atAlert && { inbox: atAlert.inbox, state: atAlert.wo[0] && atAlert.wo[0].state, locks: atAlert.wo[0] && atAlert.wo[0].locks }));
     ok(atAlert && JSON.stringify(atAlert.wo).indexOf('abandon') < 0, 'the record holds no word of the seed');
     ok(inboxKeys(P).length === 1 && P.W.writtenOff().length === 0,
       'after the No the row is in the inbox, with no record of a write-off', inboxKeys(P).length + ' / ' + JSON.stringify(P.W.writtenOff()));
@@ -381,13 +390,15 @@ function onePlace(R, key, oldWords, label) {
     const odd = { key: PASS + ':fp2', pass: PASS, unchecked: true, at: Date.now() - 15 * DAY,
       body: JSON.stringify({ mint: DEAD, unit: 'sat', proofs: [{ id: '00ad268c4d1f5826', amount: 999999, secret: 's2', C: '02' + 'ef'.repeat(32) }] }) };
     holdAtDead(P, 15, 2100, [odd]);
+    /* An unchecked row holds Replace only while its code can be paid by (`tillInboxHolding`), and such a code refuses Replace
+     * itself (P1): past it, the row holds nothing and is neither offered nor counted. */
     const plan = await P.W.replaceWriteOffPlan();
-    ok(!!plan && plan.mints.length === 1 && plan.mints[0].amount === 2100 && plan.mints[0].count === 1 && plan.mints[0].unchecked === 1 && plan.keys.length === 2,
-      'a payment Foxy could not check is counted apart, and its amount is in no total', JSON.stringify(plan && plan.mints));
+    ok(!!plan && plan.mints.length === 1 && plan.mints[0].amount === 2100 && plan.mints[0].count === 1 && plan.mints[0].unchecked === 0 && plan.keys.length === 1,
+      'a payment Foxy could not check, its code past its week: it holds nothing, and is neither offered nor counted', JSON.stringify(plan && plan.mints));
     await P.W.adoptScan(P.rows, { candidate: P.other, overwrite: true, writeOff: plan.keys });
     const rows = woRows(P);
-    ok(rows.length === 2 && rows.filter((x) => x.unchecked).length === 1 && woLog(P).length === 1 && woLog(P)[0].sats === 2100,
-      'both are kept written off; history has the checked one alone', JSON.stringify(rows.map((x) => [x.key, x.unchecked])) + ' / ' + woLog(P).length);
+    ok(rows.length === 1 && !rows[0].unchecked && woLog(P).length === 1 && woLog(P)[0].sats === 2100 && inboxKeys(P).indexOf(PASS + ':fp2') >= 0,
+      'the checked one is written off, history has it alone; the unchecked one stays where it was', JSON.stringify(rows.map((x) => [x.key, x.unchecked])) + ' / ' + woLog(P).length);
   }
   {
     // a try to take it the mint never answered (every drain with a route leaves one): the same money, written off with its row
@@ -498,6 +509,10 @@ function onePlace(R, key, oldWords, label) {
     K.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
     ok((await K.W._tillArrived(pass.id, body)) === 'kept', '(set-up) a real cashier payment, no route when it came: kept, checked');
     ok(read(K, 'foxy.till.inbox', []).length === 1 && !read(K, 'foxy.till.inbox', [])[0].unchecked, '(set-up) in the inbox, checked');
+    // the code runs out and its week after goes by (a code that can still be paid by refuses Replace: P1)
+    const passes0 = read(K, 'foxy.till.passes', []);
+    passes0.forEach((p) => { p.exp = Math.floor((Date.now() - 9 * DAY) / 1000); });
+    K.storage.setItem('foxy.till.passes', JSON.stringify(passes0));
     // TILLM goes silent, and the keeper is back on its own mint with a route
     K.dead.down = true;
     torUp(K.W);
@@ -570,6 +585,100 @@ function onePlace(R, key, oldWords, label) {
     ok(K.W.balanceAt(TILLM) === 21, 'and once only', String(K.W.balanceAt(TILLM)));
   }
 
+  /* ---- review 2: N1 and P1, a cashier code older than the words ----------------------------------------------------
+   * A code made on WORDS outlives a Replace to OTHER (an older build let it, the code open). Its payments are WORDS' money:
+   * OTHER cannot take them. They must not hold Replace, must not be offered as OTHER's to lose, must be kept and not tried,
+   * and must be taken in once WORDS are this phone's again. */
+  const setExp = (K, ms) => {
+    const ps = read(K, 'foxy.till.passes', []);
+    ps.forEach((p) => { p.exp = Math.floor(ms / 1000); });
+    K.storage.setItem('foxy.till.passes', JSON.stringify(ps));
+  };
+  async function tillOn(words) {
+    const real = {};
+    const K = page({ words, real });
+    await K.W.seedReady();
+    await K.W.connect(TILLM, { remember: true });
+    ok((await K.W.primeLocks()) > 0, '(set-up) the keeper derived lock keys');
+    const made = await K.W.tillPassMake();
+    return { K, real, pass: K.W.tillDecode(made.text), made };
+  }
+  async function replaceTo(K, words, mint) {
+    // one candidate for each set of words, as a phone keeps only so many
+    K.cands = K.cands || {};
+    K.phone.hooks.enter = () => words;
+    const cand = K.cands[words] || (K.cands[words] = await K.W.enterSeedNative());
+    const rows = await K.W.scanSeed({ candidate: cand }, [mint]);
+    return threw(() => K.W.adoptScan(rows, { candidate: cand, overwrite: true }));
+  }
+  async function payTill(real, pass, sats) {
+    const Pay = page({ words: PAYER, real });
+    noBooks(Pay, 'the payer only pays');
+    await Pay.W.seedReady();
+    await Pay.W.connect(TILLM, { remember: true });
+    await Pay.W.claim((await Pay.W.invoice(300, '')).hash);
+    const n = crypto.randomBytes(16).toString('hex');
+    const sent = await Pay.W.sendToken(sats, { unit: 'sat', lockTo: tillSaleKey(pass.lock, n) });
+    const proofs = JSON.parse(JSON.stringify(Pay.W.tokenInfo(sent.token).proofs, (k, v) => (typeof v === 'bigint' ? Number(v)
+      : (v && typeof v === 'object' && typeof v.toNumber === 'function' && !Array.isArray(v) ? v.toNumber() : v))));
+    return JSON.stringify({ id: 'till:' + pass.id + ':1', mint: TILLM, unit: 'sat', proofs, n });
+  }
+  {
+    const { K, real, pass } = await tillOn(WORDS);
+    const exp = read(K, 'foxy.till.passes', [])[0].exp * 1000;
+    setExp(K, Date.now() - 9 * DAY);
+    const e1 = await replaceTo(K, OTHER, TILLM);
+    setExp(K, exp);
+    ok(!e1 && K.phone.keychain.words === OTHER && read(K, 'foxy.till.passes', []).length === 1,
+      '(set-up) WORDS replaced by OTHER with the code still listening, as an older build allowed', e1 && e1.message);
+    const body = await payTill(real, pass, 21);
+    torUp(K.W);
+    await K.W.connect(TILLM, { remember: true });
+    const got = await K.W._tillArrived(pass.id, body);
+    const inbox = read(K, 'foxy.till.inbox', []);
+    ok(got === 'kept' && inbox.length === 1 && inbox[0].otherWords === true && !read(K, 'foxy.cashu.swaps', []).some((s) => s.till)
+      && K.W.balanceAt(TILLM) === 0,
+      'P1.3: a payment by a code made on other words, the mint answering: kept, marked as waiting for other words, not tried',
+      got + ' / ' + JSON.stringify(inbox.map((r) => r.otherWords)) + ' / swaps ' + read(K, 'foxy.cashu.swaps', []).length);
+    await K.W.tillListen(); await wait(100);
+    ok(read(K, 'foxy.till.inbox', []).length === 1 && !read(K, 'foxy.cashu.swaps', []).some((s) => s.till) && K.W.balanceAt(TILLM) === 0,
+      'P1.3: and a drain leaves it alone, with no take begun', JSON.stringify(read(K, 'foxy.cashu.swaps', [])).slice(0, 120));
+    // the code's week goes by, and TILLM falls silent for fifteen days
+    setExp(K, Date.now() - 9 * DAY);
+    K.dead.down = true;
+    silent(K, TILLM, 15);
+    torUp(K.W);
+    ok(await K.W.replaceWriteOffPlan() === null,
+      'N1: under OTHER, a payment locked to WORDS is not offered as OTHER’s to write off (keeping OTHER would never take it in)');
+    ok((K.W.replaceOtherWords ? await K.W.replaceOtherWords() : -1) === 1, 'P1.1: the Replace screen is told one payment waits for the words its code was made with');
+    const e2 = await replaceTo(K, WORDS, TILLM);
+    ok(!e2 && K.phone.keychain.words === WORDS, 'P1.1: it holds no Replace: Replace back to WORDS, the words that can take it, goes through', e2 && e2.message);
+    ok(read(K, 'foxy.till.inbox', []).length === 1 && K.W.writtenOff().length === 0, 'and the payment is still in the inbox, nothing written off');
+    K.dead.down = false;
+    torUp(K.W);
+    await K.W.connect(MINT, { remember: true });
+    await K.W.tillListen(); await wait(150);
+    ok(K.W.balanceAt(TILLM) === 21 && read(K, 'foxy.till.inbox', []).length === 0,
+      'N1, P1.1: on WORDS, the mint answering, Foxy takes the 21 sats in', K.W.balanceAt(TILLM) + ' at tillm, inbox ' + read(K, 'foxy.till.inbox', []).length);
+    ok((K.W.replaceOtherWords ? await K.W.replaceOtherWords() : -1) === 0, 'and nothing waits for other words now');
+    await K.W.tillListen(); await wait(50);
+    ok(K.W.balanceAt(TILLM) === 21, 'and once only', String(K.W.balanceAt(TILLM)));
+  }
+  {
+    // P1.2: Replace refused while a cashier code of this phone's can still be paid by, in use or ended inside its week
+    const { K, pass } = await tillOn(WORDS);
+    const e1 = await replaceTo(K, OTHER, TILLM);
+    ok(!!e1 && e1.foxyTillCodes === true && !e1.foxySettling && /^Cashier codes can still take payments, and those only open with your current words\. Replace works in \d+ (days|hours)\. See POINT OF SALE > CASHIER CODES\.$/.test(e1.message)
+      && K.phone.keychain.words === WORDS,
+      'P1.2: a code in use refuses Replace, says why, when and where, and offers no write-off', e1 && e1.message);
+    ok(K.W.tillPassEnd(pass.id) === true, '(set-up) the code ended');
+    const e2 = await replaceTo(K, OTHER, TILLM);
+    ok(!!e2 && e2.foxyTillCodes === true && /^An ended cashier code can still take late payments/.test(e2.message) && K.phone.keychain.words === WORDS,
+      'P1.2: an ended code inside its week still refuses Replace', e2 && e2.message);
+    setExp(K, Date.now() - 9 * DAY);
+    const e3 = await replaceTo(K, OTHER, TILLM);
+    ok(!e3 && K.phone.keychain.words === OTHER, 'P1.2: its week over, Replace goes through', e3 && e3.message);
+  }
   {
     /* The Replace screen (06-wallet-boot-and-restore.js), against a stand-in wallet: REPLACE AND RESTORE refused as settling asks
      * for the plan and shows it; THIS MONEY IS LOST. REPLACE ANYWAY sends the plan's keys, and nothing is sent without that tap. */
@@ -618,6 +727,15 @@ function onePlace(R, key, oldWords, label) {
     app.adoptRestoreMint();
     await settle();
     ok(app.state.rsWriteOff === null && app.state.rsPickErr === SETTLING, 'nothing offered: the screen says it is still settling', app.state.rsPickErr);
+    // P1.1: the payments that wait for other words, counted for the screen as it opens
+    W.replaceOtherWords = () => Promise.resolve(2);
+    app.pickRestoreMint = methodOf('pickRestoreMint');
+    app.state.stack = [];
+    app.state.screen = 'importSeed';
+    app.pickRestoreMint(row);
+    await settle();
+    ok(app.state.screen === 'rsConfirm' && app.state.rsOtherWords === 2,
+      'P1.1: the confirm screen is told how many payments wait for other words', JSON.stringify({ n: app.state.rsOtherWords }));
     // R4: left while the mint is asked: the buttons are let go, and nothing is offered
     let answerPlan = null;
     W.replaceWriteOffPlan = () => new Promise((r) => { answerPlan = r; });
