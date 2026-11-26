@@ -983,7 +983,8 @@
         var got = sz.got;
         // the rate the person gets, before the fee, kept as the mint's latest
         var usdPerBtc = FoxyWallet._swapNote(at, f, t, got);
-        var market = Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null;
+        // (null with no market price yet: read as a number below, `!(market > 0)`)
+        var market = /** @type {number} */ (Number(FoxyWallet._rate) > 0 ? Number(FoxyWallet._rate) : null);
         // how far the mint's rate is from the market, against the person: buying bitcoin dear, or selling it cheap
         var spread = market && usdPerBtc > 0
           ? Math.round(((f === 'usd' ? usdPerBtc - market : market - usdPerBtc) / market) * 10000) / 10000
@@ -1000,7 +1001,7 @@
           rate: { usdPerBtc: usdPerBtc, by: hostOf(at) },
           /* (with no market price yet, or no rate from the mint, the spread is not known: warned, so an automatic conversion
            * waits rather than running at any rate, neon MED-08) */
-          market: market, spread: spread, spreadWarn: !(Number(market) > 0) || !(usdPerBtc > 0) || spread > 0.02,
+          market: market, spread: spread, spreadWarn: !(market > 0) || !(usdPerBtc > 0) || spread > 0.02,
           expiresAt: Math.min.apply(null, ends),
           state: 'quoted',
         });
