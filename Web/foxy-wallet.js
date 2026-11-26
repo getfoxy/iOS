@@ -4845,44 +4845,94 @@
    * proof rebuilt from it. */
   var lockedWatcher = null;
 
-  function watchLockedOutputs(fn) {
+  /* `w`: the wallet (or its view) the locked send goes by. The watch opens that wallet's money calls alone while it is up (`recordIsOpen`;
+   * re-review R3, 2026-11-24). (One slot for one locked send at a time: two at once is R4 of that review, on the keeper's backlog.) */
+  var lockedFor = null;
+  function watchLockedOutputs(fn, w) {
     lockedWatcher = typeof fn === 'function' ? fn : null;
-    return function () { lockedWatcher = null; };
+    lockedFor = lockedWatcher ? (w || null) : null;
+    return function () { lockedWatcher = null; lockedFor = null; };
   }
 
   /* No request that makes money at a mint leaves without its record (the rule tests/money-record-first.js reads in the source,
-   * held here at run time since 2026-11-24, re-review N6). A record is open on a wallet while a watch on its reserved outputs is
-   * (`watchReserved`: a melt's hold, and every `outputsRecorder` attempt, which every `swapGuard` run is), or while a locked
-   * send's outputs are watched (`watchLockedOutputs`). Every wallet `newWallet` makes has its money calls held to it
-   * (`moneyGuarded`): one called with no record open is refused before anything is sent (`unsent`, `noRecord`). */
+   * held here at run time since 2026-11-24, re-review N6, R1, R3, R5). A record is open on the wallet object it was set up for, the
+   * job's own view of it or the wallet itself, while a watch on its reserved outputs is (`watchReserved`: a melt's hold, and every
+   * `outputsRecorder` attempt, which every `swapGuard` run is), or while a locked send's outputs are watched on it
+   * (`watchLockedOutputs`). A record left open longer than RECORD_HOLD_MOST_MS (a melt that never answers) opens nothing after that.
+   * Every wallet `newWallet` makes has its money calls held to it (`moneyGuarded`): one called with no record open on the object it
+   * is called on is refused before anything is sent (`unsent`, `noRecord`); and its Mint's own requests (swap, melt, mint,
+   * mintBatch) with none open on any view of that wallet. */
   var MONEY_CALLS = /^(send|receive|swap|meltProofs\w*|mintProofs\w*|completeSwap|completeMelt|completeMint|completeBatchMint|mintBatch\w*)$/;
+  var MINT_CALLS = ['swap', 'melt', 'mint', 'mintBatch'];
+  var RECORD_HOLD_MOST_MS = 10 * 60 * 1000;
+  var recordsOn = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  var baseOf = function (w) { try { return (w && w.foxyBase) || w; } catch (e) { return w; } };
+  var openList = function (k) {
+    if (!recordsOn || !k || (typeof k !== 'object' && typeof k !== 'function')) return null;
+    var l = recordsOn.get(k);
+    if (!l) { l = []; recordsOn.set(k, l); }
+    return l;
+  };
   function recordOpen(w) {
+    var entry = { at: Date.now() };
+    var lists = [openList(w), baseOf(w) !== w ? openList(baseOf(w)) : null].filter(Boolean);
+    // (the wallet itself counts every record of its views as well, for its Mint's requests: `mintOpen`)
+    lists.forEach(function (l, i) { l.push(i === 0 ? entry : { at: entry.at, view: true }); });
+    var mine = lists.map(function (l) { return l[l.length - 1]; });
     var done = false;
-    try { if (w) w.foxyRecords = (Number(w.foxyRecords) || 0) + 1; } catch (e) {}
     return function () {
       if (done) return;
       done = true;
-      try { if (w) w.foxyRecords = Math.max(0, (Number(w.foxyRecords) || 0) - 1); } catch (e) {}
+      lists.forEach(function (l, i) { var at = l.indexOf(mine[i]); if (at >= 0) l.splice(at, 1); });
     };
   }
-  function recordIsOpen(w) { return !!lockedWatcher || !!(w && Number(w.foxyRecords) > 0); }
+  var live = function (l, viewsToo) {
+    var now = Date.now();
+    return !!l && l.some(function (e) { return (viewsToo || !e.view) && now - e.at < RECORD_HOLD_MOST_MS; });
+  };
+  function recordIsOpen(w) {
+    if (lockedWatcher && lockedFor && (lockedFor === w || baseOf(lockedFor) === baseOf(w))) return true;
+    return !!recordsOn && live(recordsOn.get(w), false);
+  }
+  function mintOpen(base) {
+    if (lockedWatcher && lockedFor && baseOf(lockedFor) === base) return true;
+    return !!recordsOn && live(recordsOn.get(base), true);
+  }
+  function noRecord(name) {
+    var e = /** @type {any} */ (new Error('A request to the mint was stopped before it left: what it would make was not written down first. Nothing was sent.'));
+    e.unsent = true; e.noRecord = true; e.definite = true; e.call = name;
+    console.error('[foxy] money call with no record open, refused:', name);
+    return Promise.reject(e);
+  }
   function moneyGuarded(w) {
     var seen = {};
     for (var p = w; p && p !== Object.prototype; p = Object.getPrototypeOf(p)) {
       Object.getOwnPropertyNames(p).forEach(function (name) {
-        if (seen[name] || !MONEY_CALLS.test(name)) return;
+        if (seen[name] || !MONEY_CALLS.test(name) || typeof w[name] !== 'function') return;
         seen[name] = true;
         var orig = w[name];
-        if (typeof orig !== 'function') return;
         try {
           w[name] = function () {
-            if (!recordIsOpen(this)) {
-              var e = /** @type {any} */ (new Error('A request to the mint was stopped before it left: what it would make was not written down first. Nothing was sent.'));
-              e.unsent = true; e.noRecord = true; e.definite = true; e.call = name;
-              console.error('[foxy] money call with no record open, refused:', name);
-              return Promise.reject(e);
-            }
-            return orig.apply(this, arguments);
+            if (!recordIsOpen(this)) return noRecord(name);
+            // the method as it is now, not as it was when the wallet was made (a test's patch of the class reaches it: re-review R1)
+            var impl = Object.getPrototypeOf(w)[name];
+            return (typeof impl === 'function' ? impl : orig).apply(this, arguments);
+          };
+        } catch (x) {}
+      });
+    }
+    // and its Mint's own requests, which any view of this wallet makes through it (re-review R5)
+    var m = null;
+    try { m = w.mint; } catch (e) { m = null; }
+    if (m && typeof m === 'object') {
+      MINT_CALLS.forEach(function (name) {
+        if (typeof m[name] !== 'function') return;
+        var origM = m[name];
+        try {
+          m[name] = function () {
+            if (!mintOpen(w)) return noRecord('mint.' + name);
+            var implM = Object.getPrototypeOf(m)[name];
+            return (typeof implM === 'function' ? implM : origM).apply(this, arguments);
           };
         } catch (x) {}
       });
@@ -9861,7 +9911,7 @@
               rec.locked = (rec.locked || []).concat(made.map(lockedRow).filter(Boolean));
               // thrown through to cashu-ts, which is making these outputs for the request: it is not sent
               writeBefore();
-            });
+            }, w);
           }
           var release = function () { if (stop) { stop(); stop = null; } };
           releases.push(release);
@@ -33217,7 +33267,7 @@
       var rows = made.map(lockedRow);
       if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
       tillQuoteNote(quoteId, rows);
-    });
+    }, w);
     var asked;
     try {
       asked = Promise.resolve(w.mintProofsBolt11(mintAmountOf(entry, entry.amount),
@@ -33296,7 +33346,7 @@
         var rows = made.map(lockedRow);
         if (rows.some(function (r) { return !r; })) throw new Error('a till output could not be written down');
         tillQuoteNote(quoteId, rows, 'tillRelocked');
-      });
+      }, w);
       var asked;
       try {
         asked = Promise.resolve(w.send(want, fresh, { includeFees: false }, { send: { type: 'p2pk', options: { pubkey: pub } } }));
@@ -63049,4 +63099,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '17c8ffb71352c62dd8a7066865bf5d2ad2ff214b941102a06b27e148b211fee0';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd6739d253ec448e1fd37d758225e37a4e95b21efd9fdf5f6320eed59a704a3de';

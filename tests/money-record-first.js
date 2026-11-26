@@ -246,10 +246,55 @@ for (const [what, file, from, to] of cases) {
   const wrongWallet = await outcome('send');
   stopOther();
   ok(wrongWallet === 'refused', 'a watch on another wallet opens nothing for this one');
-  const stopLocked = g.watchLockedOutputs(() => {});
+  const stopLocked = g.watchLockedOutputs(() => {}, w);
   const locked = await outcome('send');
+  const lockedOther = await Promise.resolve().then(() => other.send(1, [])).then(() => 'went', (e) => (e && e.noRecord ? 'refused' : 'went'));
   stopLocked();
-  ok(locked === 'went' && (await outcome('send')) === 'refused', 'a locked send\u2019s watch opens it while it is up, and no longer');
+  ok(locked === 'went' && lockedOther === 'refused' && (await outcome('send')) === 'refused', 'a locked send\u2019s watch opens its own wallet while it is up, no other, and no longer (re-review R3)', [locked, lockedOther].join(' '));
+  // (R1) the call finds the method as it is now: a patch of the class after the wallet was made is reached
+  {
+    const proto = Object.getPrototypeOf(w);
+    const real = proto.send;
+    let reached = 0;
+    proto.send = function () { reached += 1; return Promise.resolve({ keep: [], send: [] }); };
+    const stop2 = g.watchReserved(w, () => {});
+    await w.send(1, []).catch(() => null);
+    stop2();
+    proto.send = real;
+    ok(reached === 1, 'a patch of the wallet class made after the wallet reaches its guarded call (re-review R1)', String(reached));
+  }
+  // (R3) a record opens the object it was set up for: a job's view opens that view, not the wallet's other views
+  {
+    const v1 = new Proxy(w, {}), v2 = new Proxy(w, {});
+    const stop3 = g.watchReserved(v1, () => {});
+    const viaV1 = await Promise.resolve().then(() => v1.send(1, [])).then(() => 'went', (e) => (e && e.noRecord ? 'refused' : 'went'));
+    const viaV2 = await Promise.resolve().then(() => v2.send(1, [])).then(() => 'went', (e) => (e && e.noRecord ? 'refused' : 'went'));
+    stop3();
+    ok(viaV1 === 'went' && viaV2 === 'refused', 'a watch on one view opens that view alone, not another view of the same wallet', viaV1 + ' ' + viaV2);
+  }
+  // (R3) a record left open past its time (a melt that never answers) opens nothing after it
+  {
+    const now0 = Date.now;
+    const stop4 = g.watchReserved(w, () => {});
+    ctx.window.Date.now = () => now0() + 11 * 60 * 1000;
+    const late = await outcome('send');
+    ctx.window.Date.now = now0;
+    stop4();
+    ok(late === 'refused', 'a record open longer than ten minutes opens nothing (re-review R3)', late);
+  }
+  // (R5) the Mint's own requests: refused with no record open on any view of its wallet
+  {
+    const m = w.mint;
+    const mNames = ['swap', 'melt', 'mint', 'mintBatch'].filter((n) => m && typeof m[n] === 'function');
+    const mOut = (n) => Promise.resolve().then(() => m[n]({ inputs: [], outputs: [] }, {})).then(() => 'went', (e) => (e && e.noRecord ? 'refused' : 'went'));
+    const shut = await Promise.all(mNames.map(mOut));
+    // (a job's view as the wallet makes them, `onLabel`: it names the wallet it is a view of, `foxyBase`)
+    const stop5 = g.watchReserved(new Proxy(w, { get: (t, k) => (k === 'foxyBase' ? t : Reflect.get(t, k)) }), () => {});
+    const opened = await Promise.all(mNames.map(mOut));
+    stop5();
+    ok(mNames.length >= 3 && shut.every((x) => x === 'refused') && opened.every((x) => x === 'went'),
+      'the Mint\u2019s swap, melt and mint are refused with no record open, and go with one open on a view of its wallet (re-review R5)', mNames.map((n, i) => n + '=' + shut[i] + '/' + opened[i]).join(' '));
+  }
 })().catch((e) => { failed += 1; console.log('THREW ' + (e && e.stack || e)); }).then(() => {
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);

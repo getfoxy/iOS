@@ -1214,6 +1214,8 @@
       // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)
       // (TRY AGAIN only where another tap may read what this one could not: `e.retry`)
       'unproved': () => Object.assign({ tone: 'warn', title: opt.taken ? 'NOT PAID' : 'THAT DID NOT WORK', reason: said }, (e && e.retry) ? again : {}),
+      // the card's keys for a load not known after all, nothing made: TRY AGAIN asks the PIN again for the same card (`fcSendLoad`)
+      'keys-needed': () => Object.assign({ tone: 'warn', title: 'THAT DID NOT WORK', reason: said }, again),
       /* A till, and the card's day has too little left for this payment: said
        * before the PIN was sent, in the amounts a person reads, with when the
        * day turns. */
@@ -7553,7 +7555,8 @@
       }
       /* nothing made. The card's keys for the load were not known after all (`keys-needed`): back to a tap that asks them, the PIN asked
        * again; otherwise the pieces made again with no card held, and then the write's tap */
-      if (e && e.card === 'keys-needed') { pin = ''; this.fcFailed(e, { again: () => this.fcSendAsk(sats, unit, alt) }); return; }
+      // (to this card: the PIN typed again is for the card read first, `pinFor`, re-review R2)
+      if (e && e.card === 'keys-needed') { pin = ''; this.fcFailed(e, { again: () => this.fcSendAsk(sats, unit, alt, card.key) }); return; }
       /* (the PIN is not held by the screen that says so: TRY AGAIN asks it again, so it lives only until this flow's screen closes) */
       const again = () => {
         if (!(card.info && card.info.pinSet)) { this.fcSendLoad(card, sats, unit, alt, '', o); return; }

@@ -138,6 +138,35 @@ const verifies = (c) => c.sent.filter((a) => /^b040/i.test(a)).length;
     await settle();
   }
 
+  /* ---- 6: the card's keys not known after all (keys-needed, nothing made): TRY AGAIN asks the PIN for the same card, and it goes on --- */
+  {
+    const app = appOn(H);
+    await app.refreshBalance();
+    const prep0 = app.fcSendPrepare;
+    let once = true;
+    app.fcSendPrepare = function () {
+      if (once) { once = false; return Promise.reject(Object.assign(new Error('The card\u2019s keys are needed.'), { card: 'keys-needed' })); }
+      return prep0.apply(this, arguments);
+    };
+    const before = A.balance();
+    H.nfc = A;
+    A.tap();
+    app.setState({ screen: 'home', stack: [], fc: null });
+    app.fcSendCard();
+    keyIn(app, 200);
+    await until('the PIN pad for A', () => !!pad(app));
+    pad(app).type('1234');
+    await until('the keys-needed card', () => !!card(app) && card(app).has('TRY AGAIN'));
+    card(app).press('TRY AGAIN');
+    await until('the PIN pad again', () => !!pad(app));
+    pad(app).type('1234');
+    await until('the money on A, or a refusal', () => A.balance() > before || (!!card(app) && /DIFFERENT CARD/.test(card(app).title)), 60000);
+    await settle();
+    ok(A.balance() - before === 200 && !(card(app) && /DIFFERENT CARD/.test(card(app).title)),
+      'keys-needed, then TRY AGAIN: the PIN asked again is for the same card, which is not refused as another, and the money goes on (re-review R2)', String(A.balance() - before) + ' ' + (card(app) ? card(app).title : ''));
+    app.fcSendPrepare = prep0;
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });
