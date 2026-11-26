@@ -161,6 +161,8 @@ final class OnionInbox {
                      * here leaves the receive screen waiting for ever. */
                     print("[foxy] onion inbox listener waiting —", self.note, "\(why)")
                     report(nil)
+                    // and let go: a listener left waiting was never closed, and an address Tor made for it later stayed (REL-CONN-31)
+                    self.close()
                 default:
                     break
                 }

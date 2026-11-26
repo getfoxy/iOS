@@ -1373,6 +1373,8 @@ enum TorService {
                     noteLife()
                     step("control link connected")
                     observe(ctrl)
+                    // the onion addresses' ends that did not reach Tor on the last link, and any it still lists unheld
+                    tidyOnions(ctrl)
                     getInfo(ctrl, ["status/enough-dir-info"]) { values in dirInfoChanged(values.first != "0") }
                     /* Where Tor has got to, asked rather than waited for. It
                      * bootstraps from the moment its thread starts and reports
@@ -2220,7 +2222,7 @@ enum TorService {
     /// queue, and passes each on to the other observers. SETEVENTS uses it
     /// (`watchCircuits`), so the one command sender here is still this one.
     private static func control(_ ctrl: TorController, _ command: String, _ args: [String],
-                                timeout: TimeInterval = 10,
+                                timeout: TimeInterval = 10, lateFor: TimeInterval? = nil,
                                 claims: @escaping (_ codes: [Int], _ lines: [String]) -> Bool,
                                 events: ((_ line: String) -> Void)? = nil,
                                 late: ((_ codes: [Int], _ lines: [String]) -> Void)? = nil,
@@ -2230,7 +2232,7 @@ enum TorService {
         /* A command that left something behind (`late`) is still listened for after its deadline, for as long again: a
          * reply that is not its own (another command's, answered in between) no longer ends the wait, so a late ADD_ONION
          * answer is still seen and its onion removed. */
-        let lateUntil = Date().addingTimeInterval(2 * timeout)
+        let lateUntil = Date().addingTimeInterval(lateFor ?? 2 * timeout)
         ctrl.sendCommand(command, arguments: args, data: nil) { codes, lines, stop in
             let c = codes.map { $0.intValue }
             if c.first == 650 {                                 // an event, not a reply
@@ -2306,8 +2308,13 @@ enum TorService {
     /// `done` gets the 56-character service id without ".onion", or nil.
     static func addOnion(localPort: UInt16, done: @escaping (String?) -> Void) {
         guard ready, let ctrl = controller, localPort > 0 else { done(nil); return }
+        // ends that did not reach Tor before, sent now that the link is up (REL-CONN-31)
+        if !onions.pending.isEmpty { tidyOnions(ctrl) }
+        onions.addAsked()
+        /* A late answer is listened for a minute, not twenty seconds: one past that was never seen, and its address stayed
+         * up for as long as Tor ran (REL-CONN-31). Tor's own list catches any later still (`tidyOnions`). */
         control(ctrl, "ADD_ONION", ["NEW:ED25519-V3", "Flags=DiscardPK,Detach",
-                                    "Port=80,127.0.0.1:\(localPort)"], claims: { c, l in
+                                    "Port=80,127.0.0.1:\(localPort)"], lateFor: 60, claims: { c, l in
             (c.first == 250 && l.first?.hasPrefix("ServiceID=") == true) || (c.count == 1 && c[0] >= 500)
         }, late: { c, l in
             /* Past the ten seconds `done` was answered nil in, Tor made the address after all: Detach keeps it up with
@@ -2320,21 +2327,55 @@ enum TorService {
         }, done: { c, l in
             guard c.first == 250, let line = l.first, line.hasPrefix("ServiceID=") else {
                 print("[foxy] tor: no onion address: \(c.isEmpty ? "no answer" : (l.first ?? ""))")
+                onions.addAnswered(nil)
                 done(nil)
                 return
             }
             let id = String(line.dropFirst("ServiceID=".count))
-            done(OnionAddress.isServiceID(id) ? id : nil)
+            let made = OnionAddress.isServiceID(id) ? id : nil
+            onions.addAnswered(made)
+            done(made)
         })
     }
 
-    /// End an address `addOnion` made. Quietly nothing when Tor is gone, which
-    /// takes the address with it.
+    /// The addresses made and not ended, and the ends Tor did not take (REL-CONN-31). Main queue.
+    private static var onions = OnionLedger()
+
+    /// End an address `addOnion` made. An end that cannot reach Tor now (no control link, or no answer) is sent again
+    /// on the next link (`tidyOnions`): it was dropped, and a detached address stayed up for as long as Tor ran
+    /// (neon audit REL-CONN-31).
     static func removeOnion(_ serviceID: String) {
-        guard OnionAddress.isServiceID(serviceID), let ctrl = controller else { return }
+        guard OnionAddress.isServiceID(serviceID) else { return }
+        onions.ending(serviceID)
+        guard let ctrl = controller else { onions.endNotTaken(serviceID); return }
+        sendDelOnion(ctrl, serviceID)
+    }
+
+    private static func sendDelOnion(_ ctrl: TorController, _ serviceID: String) {
         control(ctrl, "DEL_ONION", [serviceID], claims: { c, l in
             c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
-        }, done: { _, _ in })
+        }, done: { c, _ in
+            // no answer: sent again on the next link; any answer (an OK, or no such address) is the end
+            if c.isEmpty { onions.endNotTaken(serviceID) } else { onions.ended(serviceID) }
+        })
+    }
+
+    /// On a link that is up: every end waiting is sent, and Tor's own list of detached addresses is held up against
+    /// the ones this app holds, any other ended (REL-CONN-31). Tor's list is not read while an address is being made.
+    private static func tidyOnions(_ ctrl: TorController) {
+        guard onions.adding == 0 else {
+            for id in onions.toEnd(detached: nil) { sendDelOnion(ctrl, id) }
+            return
+        }
+        control(ctrl, "GETINFO", ["onions/detached"], timeout: 5, claims: { c, l in
+            l.first?.hasPrefix("onions/detached=") == true || (c.count == 1 && c[0] >= 500)
+        }, done: { c, l in
+            guard controller === ctrl else { return }
+            let listed = c.first == 250 ? OnionLedger.detachedIDs(l) : nil
+            let ends = onions.toEnd(detached: listed)
+            if !ends.isEmpty { print("[foxy] tor: \(ends.count) onion address(es) left up are ended") }
+            for id in ends { sendDelOnion(ctrl, id) }
+        })
     }
 
     /// A session that goes through Tor, or nowhere.
