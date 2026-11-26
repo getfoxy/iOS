@@ -10,7 +10,10 @@
  *
  * Now the page's clock is a backstop: Foxy away does not count toward it, it waits longer than every clock of the phone's,
  * and run out it is UNCONFIRMED (the token kept and watched), never the link gone. The real wallet, with the page's clock
- * run by hand and the phone held back as long as the test likes. */
+ * run by hand and the phone held back as long as the test likes.
+ *
+ * Runs: tapSendWithBackstop, tapSendBackstopMs, tapSendOut, tapAwayCount, _tapSendResumed (from `_resumed`), and the
+ * TAP_SEND_MARGIN_MS, TAP_ASK_AGAIN_MS and TAP_PERSON_MS it waits by (03-seed-counters-logs.js, 21-native-bridges.js). */
 const { loadReal } = require('./harness');
 
 let failed = 0;
