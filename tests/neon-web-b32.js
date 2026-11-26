@@ -17,7 +17,10 @@
  *   P01  PERF-CARD-01: the next sheet of a card flow waits only as long as the last sheet needs: none on Android, none once an iPhone's
  *        sheet is known gone, else what is left of 1.3 s from the card's release; and only for the same flow, unlocked
  *   C24  REL-CONN-24: a melt answered 408, 425 or 429 is no proof the mint read it: an UNPAID quote then keeps the ecash held;
- *        and the quote is asked about on a circuit of its own, not the one that just failed
+ *        and the quote is asked about on a circuit of its own, not the one that just failed (16-sending.js, `pay`)
+ *
+ * What these run: 26f-flashcard.js's fcTap, fcPinsForget and the sheets' lost answers (_fcResumeLost, _fcReceiveLost); and
+ * (tests/https-delivery.js) 07-request-delivery.js's deliverOverHttps.
  */
 const fs = require('fs');
 const path = require('path');

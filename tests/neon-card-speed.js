@@ -8,6 +8,12 @@
  *        using the one the PIN was sealed to; the change proved in a tap comes off its row in one write
  *   P14  PERF-CARD-14: a 3.1 card's asking is 0.50 s for the seconds a wait holds it (the 40 s cap as it was), its held asking 500 ms,
  *        and its pieces' floor 115 ms; a 3.0 card's are as they were
+ *   P10  (tests/flashcard-whole-c.js) PERF-CARD-10: the two forms timed on a card, the faster kept
+ *
+ * What these run, in 08a-flashcard.js: cardSignGroup, cardOwnerCSeal, cardOwnerCSend, cardLoadChange, cardTakeOnce, cardWaitSeconds,
+ * cardWaitUnitsMost, cardSignSeconds, CARD_SIGN_SECONDS_31, cardHoldAskingMs, CARD_HOLD_ASKING_MS_31, cardInfoIs31, cardIs31,
+ * cardPieceMeasured, cardProvedMs, CARD_PIECE_LEAST_31; and through flashcard-whole-c.js cardWholeC, cardFormPick, cardProvedApdu,
+ * sendProved, CARD_FORM_PROBE, CARD_FORM_EDGE_MS.
  */
 const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
 

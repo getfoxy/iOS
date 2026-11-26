@@ -10,7 +10,10 @@
  *   the page: a 3.0 card is sent every piece with the mint's proof in the 04 form (P2 0B), the pieces on it the ones the mint signed,
  *     their proofs kept; pieces sent plain stay in the 33-byte form; a 2.3 card is never sent bit 3; a chip that answers 6B00 is sent the
  *     33-byte form for the rest of that write, everything still goes on once, and its next write goes straight to the 33-byte form;
- *     the write's log line says which form was used.
+ *     the write's log line says which form was used;
+ *   PERF-CARD-10 (neon audit): on a long load to a card not timed yet, the first piece in the 33-byte form and the second in the 04 form,
+ *     each timed (`sendProved`, `cardProvedApdu`, CARD_FORM_PROBE, CARD_FORM_EDGE_MS), and the faster kept by the card's key
+ *     (`cardFormPick`, `cardWholeC`).
  */
 const crypto = require('crypto');
 const { funded, newCard } = require('./flashcard-kit');

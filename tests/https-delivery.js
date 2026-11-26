@@ -20,7 +20,8 @@
  *   3. the offer screen says THEIR WEBSITE, OVER TOR, or THEIR WEBSITE when
  *      Tor does not carry it, and PAY.
  *
- * The wallet runs for real against a fake mint, as onion-fallback.js does.
+ * The wallet runs for real against a fake mint, as onion-fallback.js does. A 5xx is "may have reached them" (`deliverOverHttps`,
+ * neon audit REL-CONN-35).
  */
 const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
 const fs = require('fs');
