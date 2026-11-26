@@ -237,17 +237,22 @@ const STATES = [
       ['Tor given up', ROUTE({ tor: 'failed', progress: 0, offline: true, captive: true }), 'SIGN IN TO WI-FI'],
       // connected: a Wi-Fi that has let Tor through needs no words, however the flag stands
       ['Tor up', ROUTE({ captive: true }), ''],
+      // Tor up while its circuits are rebuilt (a stale flag, Android has not cleared it yet): never the sign-in words
+      ['Tor up, circuits rebuilding', ROUTE({ captive: true, offline: false }), ''],
+      ['Tor up, kept offline', ROUTE({ captive: true, offline: true }), ''],
       // a field that is absent, or false, changes nothing
       ['absent, connecting', ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true }), 'CONNECTING'],
       ['false, connecting', ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true, captive: false }), 'CONNECTING'],
     ]) {
       route = r;
+      rebuilding = /rebuilding/.test(name);
       await home(false);
       const pill = pillEl();
       const got = pill ? pill.textContent.trim() : '';
       if (word === '') ok(got.indexOf('SIGN IN') < 0, 'captive, ' + name + ': the price pill does not say it', got);
       else ok(got === word, 'captive, ' + name + ': the price pill says ' + word, got);
     }
+    rebuilding = false;
     route = ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true, captive: true });
     await home(false);
     ok(V().deltaInk === '#E6D8A8', 'captive: the same amber as OFFLINE', JSON.stringify(V().deltaInk));

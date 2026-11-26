@@ -358,7 +358,8 @@
   captiveNow() {
     const W = window.FoxyWallet;
     const p = (W && W.privacy) ? W.privacy() : null;
-    if (!p || !p.captive) return false;
+    // Tor up (circuits being rebuilt, or kept offline) means traffic is flowing: a flag Android has not cleared yet is stale
+    if (!p || !p.captive || p.tor === 'up') return false;
     const st = this.shieldVals().shieldState;
     return st === 'securing' || st === 'offline' || st === 'cannot';
   }
