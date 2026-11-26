@@ -25,7 +25,7 @@ const ok = (good, name, detail) => {
 
 const src = (f) => fs.readFileSync(path.join(ROOT, 'build/app', f), 'utf8');
 const calls = [];
-const win = { FoxyWallet: { mintUrl: 'https://m.test', stopPreview() {}, stopPasteButton() {},
+const win = { FoxyWallet: { mintUrl: 'https://m.test', stopPreview() {},
   tillTipTaken: (o) => { calls.push(o); return Promise.resolve({ jobs: 1 }); } } };
 global.window = win;
 const A = new Function('window', 'return class A {' + src('04-receive-dismissals.js') + src('26p-till-tips.js') + '}')(win);

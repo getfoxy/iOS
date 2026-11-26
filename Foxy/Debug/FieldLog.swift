@@ -87,12 +87,11 @@ enum FieldLog {
                                        // and what became of money that arrived
                                        "[foxy] pay steps:", "[foxy] a request was paid",
                                        "[foxy] a payment for a request",
-                                       /* Which screen was up, and where a native view was laid over
-                                        * it. A dead button in the middle of the split's NEXT and a
-                                        * live one at its left edge was the paste control parked on
-                                        * a screen that had moved on, and the diary could not say so
-                                        * because it kept neither line. */
-                                       "[foxy] screen ", "[foxy] paste control",
+                                       /* Which screen was up. A dead button in the middle of the
+                                        * split's NEXT was a native view parked on a screen that had
+                                        * moved on, and the diary could not say so because it kept
+                                        * no such line. */
+                                       "[foxy] screen ",
                                        // and the banner: a report without a build number is a guess
                                        "[foxy] Foxy ",
                                        // and which page ran: every test build says the same build number

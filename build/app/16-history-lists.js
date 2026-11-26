@@ -470,11 +470,15 @@
   histFindPaste() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) return;
+    // one read at a time, its answer only on this screen and visit (09-melt-paste-switch.js `pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
+      if (!this.pasteDone(ticket)) return;
       const t = String(text || '').trim();
       if (!t) { this.toast('Nothing on the clipboard.', true); return; }
       this.histFindSet(t);
-    }).catch(() => this.toast('Could not read the clipboard.', true));
+    }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
   /* The books of every mint in HISTORY's list: one for each mint and currency it has rows in, each worked out as that mint's

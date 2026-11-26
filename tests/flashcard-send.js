@@ -77,8 +77,6 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
   const camera = [];
   H.W.startPreview = (el) => { camera.push(el); return true; };
   H.W.stopPreview = () => {};
-  H.W.startPasteButton = () => false;
-  H.W.stopPasteButton = () => {};
   const pane = H.window.document.createElement('div');
   pane.setAttribute('data-qr-vignette', '1');
   H.window.document.body.appendChild(pane);

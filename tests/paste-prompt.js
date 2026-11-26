@@ -1,0 +1,342 @@
+'use strict';
+/* paste-prompt.js — every PASTE reads the clipboard through the phone, where iOS asks "Allow Paste" (the keeper, 2026-11-24).
+ *
+ *     node tests/paste-prompt.js
+ *
+ * Foxy laid a near-invisible system paste control of its own over the page's PASTE so a paste took no prompt. Two red teams
+ * and a WebKit-tested validation showed no check run in the page can keep such a control honest, and it broke after Face ID.
+ * It is gone: home's PASTE, SEND's, BANK ACCOUNT's and the card's read through `FoxyWallet.clipboard` (the bridge's
+ * `clipboard`, FoxyBridge.readClipboard), where iOS asks every time and a seed phrase on the clipboard is answered as nothing
+ * (SeedPasteboard.forPage). Before this, home's, SEND's, BANK ACCOUNT's and the card's PASTE read with the web view's own
+ * navigator.clipboard, which never passed through that filter.
+ *
+ *   1. the wallet: no paste-control door is left, `clipboard` posts the phone's read, and a slow ALLOW is waited for;
+ *   2. the screens (lifted from build/foxy-app.js): each PASTE asks the phone once, never the web view's clipboard, hands
+ *      on what it read, and says so when the answer is empty (a seed phrase, a refused prompt, nothing copied);
+ *   3. the sources: no page posts pasteStart or pasteStop, the phone has no such actions, PasteHost.swift is gone,
+ *      and the phone's read keeps its seed filter. */
+const fs = require('fs');
+const path = require('path');
+const { load } = require('./harness');
+
+const ROOT = path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (good) passed += 1; else failed += 1;
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const app = read('build/foxy-app.js');
+function method(sig) {
+  const at = app.indexOf('\n  ' + sig);
+  if (at < 0) throw new Error('missing ' + sig);
+  let i = app.indexOf('{', at + 3 + sig.length - 1), depth = 0;
+  for (; i < app.length; i++) { if (app[i] === '{') depth++; else if (app[i] === '}') { depth--; if (depth === 0) break; } }
+  return app.slice(at + 3, i + 1);
+}
+
+const WORDS = 'abandon ability able about above absent absorb abstract absurd abuse access accident';
+
+async function run() {
+  console.log('1. the wallet');
+  {
+    const posted = [];
+    let answerAfter = 0, answer = 'lnbc1pfromtheclipboard';
+    const { W, window: w } = load({ bridge: (win, m) => {
+      posted.push(m.action);
+      if (m.action !== 'clipboard') return;
+      setTimeout(() => win.FoxyWallet._scanResult(m.id, answer, null), answerAfter);
+    } });
+    ok(['startPasteButton', 'stopPasteButton', '_pasted', '_pasteAgain', '_onPaste', '_onPasteAgain'].every((k) => W[k] === undefined),
+      'no door of the paste control is left in the wallet');
+    ok(W.CLIPBOARD_WAIT_MS >= 30000, 'a PASTE waits for the person to answer iOS’s prompt, not four seconds', String(W.CLIPBOARD_WAIT_MS));
+    const got = await W.clipboard();
+    ok(got === 'lnbc1pfromtheclipboard' && posted.filter((a) => /clip|paste/i.test(a)).join() === 'clipboard', 'clipboard() asks the phone (its read, iOS’s prompt) and hands back its text', posted.join());
+    // ALLOW pressed after five seconds: four used to be the limit, and the paste came back empty
+    answerAfter = 4500; answer = 'cashuBslowallow';
+    const slow = await W.clipboard();
+    ok(slow === 'cashuBslowallow', 'an ALLOW pressed after four and a half seconds still pastes', JSON.stringify(slow));
+    ok(!w.document.querySelector('[data-foxy-paste]'), '(no page element is marked for a control)');
+  }
+
+  console.log('\n2. the screens');
+  const make = (clip, o) => {
+    const opt = o || {};
+    const said = { posts: [], webReads: 0, toasts: [], accepted: [], bank: [], card: [], answer: [] };
+    const win = {
+      // `opt.later`: the phone answers when the test says (`said.answer.shift()(text)`), as it does once ALLOW is tapped
+      FoxyWallet: { clipboard: () => { said.posts.push('clipboard'); return opt.later ? new Promise((r) => said.answer.push(r)) : Promise.resolve(clip); } },
+      webkit: opt.browser ? undefined : { messageHandlers: { foxy: { postMessage: (m) => said.posts.push(m.action) } } },
+    };
+    // the web view's own clipboard, which never passes the phone's seed filter: it holds recovery words here
+    const nav = { clipboard: { readText: () => { said.webReads += 1; return Promise.resolve(opt.webText !== undefined ? opt.webText : WORDS); } } };
+    const Cls = new Function('window', 'navigator', 'return class {\n' + ['pasteRead(then, hint) {', 'pasteTicket() {', 'pasteDone(ticket) {', 'bankPaste() {', 'fcOutPaste() {'].map(method).join('\n') + '\n};')(win, nav);
+    const a = new Cls();
+    Object.assign(a, {
+      said,
+      state: { screen: opt.screen || 'home' },
+      toast(m) { said.toasts.push(m); },
+      acceptTarget(t) { said.accepted.push(t); return true; },
+      bankPasted(t) { said.bank.push(t); },
+      fcOutOpen(t) { said.card.push(t); },
+    });
+    return a;
+  };
+  {
+    // home's PASTE and SEND's: the one handler both use
+    const pick = /pickPaste: \(\) => this\.pasteRead\(\(t\) => this\.acceptTarget\(t\), 'Use scan\.'\)/.test(app);
+    ok(pick, 'home’s and SEND’s PASTE (`pickPaste`) read through `pasteRead` into acceptTarget');
+    const a = make('lnbc1pinvoice');
+    a.pasteRead((t) => a.acceptTarget(t), 'Use scan.');
+    await wait(0);
+    ok(a.said.posts.join() === 'clipboard' && a.said.accepted.join() === 'lnbc1pinvoice' && a.said.webReads === 0,
+      'PASTE asks the phone once, and what it read is taken; the web view’s clipboard is never read', JSON.stringify(a.said));
+    ok(a.said.posts.indexOf('pasteStart') < 0 && a.said.posts.indexOf('pasteStop') < 0, 'and no control is asked for');
+  }
+  {
+    // the phone answers '' for a seed phrase (SeedPasteboard.forPage), a refused prompt and an empty clipboard alike
+    const a = make('');
+    a.pasteRead((t) => a.acceptTarget(t), 'Use scan.');
+    await wait(0);
+    ok(!a.said.accepted.length && a.said.toasts.join() === 'Nothing on the clipboard.' && a.said.webReads === 0,
+      'a seed phrase on the clipboard (answered as nothing) reaches no screen, and the web view’s copy of it is not read either',
+      JSON.stringify(a.said));
+  }
+  {
+    const a = make('$alice');
+    a.bankPaste();
+    await wait(0);
+    ok(a.said.posts.join() === 'clipboard' && a.said.bank.join() === '$alice' && a.said.webReads === 0, 'BANK ACCOUNT’s PASTE reads through the phone', JSON.stringify(a.said));
+    const b = make('');
+    b.bankPaste();
+    await wait(0);
+    ok(!b.said.bank.length && b.said.webReads === 0, 'and nothing is handed to it on an empty answer', JSON.stringify(b.said));
+  }
+  {
+    const a = make('  lnbc1pcard  ');
+    a.fcOutPaste();
+    await wait(0);
+    ok(a.said.posts.join() === 'clipboard' && a.said.card.join() === 'lnbc1pcard' && a.said.webReads === 0, 'the card’s PASTE reads through the phone', JSON.stringify(a.said));
+    const b = make('');
+    b.fcOutPaste();
+    await wait(0);
+    ok(!b.said.card.length && b.said.webReads === 0, 'and pays nothing on an empty answer', JSON.stringify(b.said));
+  }
+  {
+    // a browser with no phone behind it (a preview): its own clipboard, as before; there is no phone to filter anything
+    const a = make('unused', { browser: true, webText: 'lnbc1pbrowser' });
+    a.pasteRead((t) => a.acceptTarget(t));
+    await wait(0);
+    ok(a.said.webReads === 1 && a.said.accepted.join() === 'lnbc1pbrowser' && !a.said.posts.length, 'with no phone (a browser), the browser’s own clipboard', JSON.stringify(a.said));
+  }
+
+  {
+    // F3: a second tap while the first read is out does nothing; the next tap after its answer reads again
+    const a = make('', { later: true });
+    a.pasteRead((t) => a.acceptTarget(t));
+    a.pasteRead((t) => a.acceptTarget(t));
+    ok(a.said.posts.length === 1, 'two quick taps on PASTE: one read, one Allow Paste', JSON.stringify(a.said.posts));
+    a.said.answer.shift()('lnbc1ponce');
+    await wait(0);
+    ok(a.said.accepted.join() === 'lnbc1ponce', 'and its answer is taken once', JSON.stringify(a.said.accepted));
+    a.pasteRead((t) => a.acceptTarget(t));
+    ok(a.said.posts.length === 2, 'the next tap, after the answer, reads again');
+    a.said.answer.shift()('');
+    await wait(0);
+  }
+  {
+    // F4: an answer that comes back to another screen, another visit to the same screen, or across the lock, is dropped
+    const cases = [
+      ['another screen', (a) => { a.state.screen = 'paid'; }],
+      ['the same screen on another visit', (a) => { a._screenVisit = (a._screenVisit || 0) + 1; }],
+      ['across the lock', (a) => { a._lockGen = (a._lockGen || 0) + 1; }],
+      ['under the lock', (a) => { a._pinLocked = true; }],
+    ];
+    for (const [what, move] of cases) {
+      const a = make('', { later: true });
+      a.pasteRead((t) => a.acceptTarget(t));
+      move(a);
+      a.said.answer.shift()('lnbc1plate');
+      await wait(0);
+      ok(!a.said.accepted.length && !a.said.toasts.length, 'a late answer to ' + what + ' is dropped', JSON.stringify(a.said));
+      a._pinLocked = false;
+      a.pasteRead((t) => a.acceptTarget(t));
+      ok(a.said.posts.length === 2, '(and the next PASTE reads)');
+    }
+    const b = make('', { later: true, screen: 'bankAsk' });
+    b.bankPaste();
+    b.state.screen = 'home';
+    b.said.answer.shift()('$alice');
+    await wait(0);
+    ok(!b.said.bank.length, 'BANK ACCOUNT’s answer, late on home, is not handed to bankPasted (nothing saved)', JSON.stringify(b.said));
+    const c = make('', { later: true, screen: 'home' });
+    c.pasteRead((t) => c.acceptTarget(t));
+    c.said.answer.shift()('lnbc1pstill');
+    await wait(0);
+    ok(c.said.accepted.join() === 'lnbc1pstill', 'on the same screen and visit, it is taken');
+    // every other PASTE takes a ticket too, and each visit to a screen is counted
+    ok(['histFindPaste() {', 'cidClipboardAdd() {', 'pasteEcashToken() {'].every((sig) => /const ticket = this\.pasteTicket\(\);\s*if \(!ticket\) return;/.test(method(sig))
+      && /if \(!this\.pasteDone\(ticket\)\)/.test(method(sig))),
+      'history’s PASTE, PASTE AN ECASH ID and the token paste on SET AMOUNT read one at a time and only for their own visit');
+    ok(/prevState\.screen !== this\.state\.screen\) \{\s*\/\/[^\n]*\n\s*this\._screenVisit = \(this\._screenVisit \|\| 0\) \+ 1;/.test(method('componentDidUpdate(prevProps, prevState) {')),
+      'each change of screen is a new visit');
+  }
+
+  console.log('\n3. WebKit’s own clipboard, closed to the page (PagePasteGuard.swift), with the list the phone checks against');
+  {
+    const { JSDOM } = require('jsdom');
+    const list = read('Foxy/Keychain/bip39-english.txt').trim().split('\n');
+    const swift = read('Foxy/Keychain/PagePasteGuard.swift');
+    const m = swift.match(/return """\n([\s\S]*?)\n\s*"""/);
+    const shapeSrc = read('Foxy/Keychain/SeedPhraseShape.swift');
+    const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = (\\d+)').exec(shapeSrc) || [])[1]))[0];
+    const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
+      .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
+      .replace(/\\\\/g, '\\');
+    const pageWith = (wl) => {
+      const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
+      const w = dom.window;
+      // what WebKit offers a secure page: a Clipboard with read and readText, and execCommand
+      w.eval('window.Clipboard = function Clipboard() {}; Clipboard.prototype.readText = function () { return Promise.resolve("' + WORDS + '"); };'
+        + 'Clipboard.prototype.read = Clipboard.prototype.readText; Object.defineProperty(navigator, "clipboard", { value: new Clipboard() });'
+        + 'Document.prototype.execCommand = function (c) { return "ran " + c; };');
+      w.eval(guardJs(wl));
+      return w;
+    };
+    const w = pageWith(list);
+    const readText = await w.navigator.clipboard.readText().then(() => 'read', (e) => e.message);
+    ok(readText === 'Foxy reads the clipboard through the phone.', 'navigator.clipboard.readText refuses', readText);
+    const read2 = await w.navigator.clipboard.read().then(() => 'read', (e) => e.message);
+    ok(read2 === 'Foxy reads the clipboard through the phone.', 'and read() too');
+    let back = true;
+    try { w.eval('Object.defineProperty(Clipboard.prototype, "readText", { value: function () { return 1; } })'); } catch (e) { back = false; }
+    ok(!back, 'and cannot be put back');
+    ok(w.document.execCommand('paste') === false && w.document.execCommand('copy') === 'ran copy', "execCommand('paste') does nothing; copy still runs");
+    const paste = (win, text) => {
+      const heard = [];
+      win.document.addEventListener('paste', (e) => heard.push(e.clipboardData.getData('text/plain')));
+      const e = new win.Event('paste', { bubbles: true, cancelable: true });
+      e.clipboardData = { getData: () => text };
+      const went = win.document.getElementById('f').dispatchEvent(e);
+      return { heard: heard.length, went };
+    };
+    const seed = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
+    const phrases = {
+      'a phrase': seed.join(' '),
+      'two columns copied row by row': [0, 1, 2, 3, 4, 5].map((i) => (i + 1) + '. ' + seed[i] + '    ' + (i + 7) + '. ' + seed[i + 6]).join('\n'),
+      '"Word 1:" labels': seed.map((x, i) => 'Word ' + (i + 1) + ': ' + x).join('\n'),
+      '"1st" labels': seed.map((x, i) => (i + 1) + (['st', 'nd', 'rd'][i] || 'th') + ' ' + x).join(' '),
+      'eleven words': seed.slice(1).join(' '),
+      'ten of the twelve words': seed.slice(0, 10).join(' '),
+      'two words typed wrong': seed.slice(0, 10).concat(['xqzv', 'qqqq']).join(' '),
+      'three words with their first letter wrong': seed.map((x, i) => (i < 3 ? 'x' + x.slice(1) : x)).join(' '),
+      'two columns inside a longer note, under a heading': 'Foxy backup, written down Tuesday, kept inside the drawer\nPlease never share this with anyone at all\n'
+        + [0, 1, 2, 3, 4, 5].map((i) => (i + 1) + '. ' + seed[i] + '    ' + (i + 7) + '. ' + seed[i + 6]).join('\n')
+        + '\nAlso the wifi password is on the fridge door, and the gym locker code is 4411',
+      'a word typed wrong': seed.map((x, i) => (i === 3 ? 'zzzzz' : x)).join(' '),
+      'four-letter prefixes': seed.map((x) => x.slice(0, 4)).join(' '),
+      'a phrase split by other words': seed.slice(0, 6).join(' ') + ' and then ' + seed.slice(6).join(' '),
+    };
+    for (const [what, text] of Object.entries(phrases)) {
+      const r = paste(pageWith(list), text);
+      ok(r.heard === 0 && r.went === false, 'a long-press paste of ' + what + ' into a page field is stopped before the page hears it', JSON.stringify(r));
+    }
+    const fine = {
+      'a token': 'cashuBo2FteCJodHRwczovL3Rlc3RudXQuY2FzaHUuc3BhY2VhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEQYXN4QDEzYjM',
+      'an invoice': 'lnbc10u1pjzq2jhpp5r2fz5w0kx6gl9x3dj8zqvm4f6mq0g2y0q2e8yq8a0s6rd9zv9lqsdqqcqzzsxqyz5vqsp5',
+      'an address': 'bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq',
+      'a username': 'alice@strike.me',
+      'nine words': seed.slice(0, 9).join(' '),
+      'a note': 'Hi Sam, thanks for dinner last night. Can you send me the photos from the beach when you get a chance? Also remind me '
+        + 'about the concert ticket for Friday, I think we need to buy them before the price goes up again next week.',
+    };
+    for (const [what, text] of Object.entries(fine)) {
+      const r = paste(pageWith(list), text);
+      ok(r.heard === 1 && r.went === true, 'a paste of ' + what + ' goes through', JSON.stringify(r));
+    }
+    // R2-3: a drop, the input a paste or drop makes, and rich text only
+    const send = (win, e) => {
+      const heard = [];
+      ['paste', 'drop', 'beforeinput'].forEach((t) => win.document.addEventListener(t, () => heard.push(t)));
+      const went = win.document.getElementById('f').dispatchEvent(e);
+      return { heard: heard.length, went };
+    };
+    const ev = (win, type, extra) => Object.assign(new win.Event(type, { bubbles: true, cancelable: true }), extra);
+    const dt = (map) => ({ getData: (t) => map[t] || '' });
+    const phrase = seed.join(' ');
+    const html = '<ol>' + seed.map((x) => '<li><b>' + x + '</b></li>').join('') + '</ol>';
+    let w2 = pageWith(list);
+    let r = send(w2, ev(w2, 'drop', { dataTransfer: dt({ 'text/plain': phrase }) }));
+    ok(r.heard === 0 && !r.went, 'a dropped phrase is stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'beforeinput', { inputType: 'insertFromPaste', dataTransfer: dt({ 'text/plain': phrase }) }));
+    ok(r.heard === 0 && !r.went, 'the input a pasted phrase makes is stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'beforeinput', { inputType: 'insertFromDrop', data: phrase }));
+    ok(r.heard === 0 && !r.went, 'the input a dropped phrase makes is stopped (by its data)', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'paste', { clipboardData: dt({ 'text/html': html }) }));
+    ok(r.heard === 0 && !r.went, 'a phrase on the clipboard as rich text only is stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'beforeinput', { inputType: 'insertText', data: phrase }));
+    ok(r.heard === 1 && r.went, 'typing is never stopped', JSON.stringify(r));
+    w2 = pageWith(list);
+    r = send(w2, ev(w2, 'drop', { dataTransfer: dt({ 'text/plain': 'alice@strike.me', 'text/html': '<b>alice@strike.me</b>' }) }));
+    ok(r.heard === 1 && r.went, 'another drop goes through', JSON.stringify(r));
+    // the false-refusal sweep: every payment string in the suites, and random token- and invoice-shaped strings
+    {
+      const looks = (text) => { const ww = pageWith(list); return paste(ww, text).heard === 0; };
+      const seen = new Set();
+      const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).forEach((e) => {
+        const p = path.join(d, e.name);
+        if (e.isDirectory()) { if (!/snapshots|node_modules/.test(e.name)) walk(p); return; }
+        if (!/\.(json|js|txt)$/.test(e.name)) return;
+        for (const mm of fs.readFileSync(p, 'utf8').matchAll(/(?:cashu[AB]|creqA|lnbc|lntb|lnurl|LNURL|ecashid1|foxyid1|bc1)[A-Za-z0-9_\-+\/=]{20,}/g)) seen.add(mm[0]);
+      });
+      walk(path.join(ROOT, 'tests', 'fixtures'));
+      const refusedReal = [...seen].filter(looks);
+      ok(seen.size >= 20 && !refusedReal.length, 'none of ' + seen.size + ' payment strings in the fixtures is refused', refusedReal.slice(0, 3).join(' | '));
+      let x = 0x2545F491;
+      const next = (n) => { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; return (x >>> 0) % n; };
+      const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_', b32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+      const rnd = (a, n) => Array.from({ length: n }, () => a[next(a.length)]).join('');
+      let refusedRandom = 0;
+      for (let i = 0; i < 200; i++) {
+        if (looks('cashuB' + rnd(b64, 200 + next(4000)))) refusedRandom += 1;
+        if (looks('lnbc' + rnd(b32, 200 + next(1300)))) refusedRandom += 1;
+      }
+      ok(refusedRandom === 0, 'none of 200 random token-shaped and 200 invoice-shaped strings is refused', String(refusedRandom));
+    }
+    const none = paste(pageWith([]), 'alice@strike.me');
+    ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');
+    ok(/source: PagePasteGuard\.script\(wordlist: BIP39\.english\),\s*injectionTime: \.atDocumentStart,\s*forMainFrameOnly: false\)/.test(read('Foxy/FoxyWebView.swift')),
+      'the phone injects it at document start, in every frame');
+  }
+
+  console.log('\n4. the sources');
+  {
+    const page = ['build/foxy-app.js', 'Web/foxy-wallet.js', 'build/markup.html'].map(read).join('\n');
+    ok(!/pasteStart|pasteStop|startPasteButton|stopPasteButton|data-foxy-paste/.test(page), 'no page source asks for a paste control or marks a button for one');
+    ok(!/clipboard\.readText/.test(app.replace(/\n  pasteRead\(then, hint\) \{[\s\S]*?\n  \}\n/, '')),
+      'the web view’s clipboard is read nowhere else in the app (only `pasteRead`, with no phone)');
+    const bridge = read('Foxy/Bridge/FoxyBridge.swift');
+    ok(!/"pasteStart"|"pasteStop"|PasteHost|PasteAffordance|_pasteAgain/.test(bridge), 'the phone has no pasteStart or pasteStop, and no control');
+    ok(!fs.existsSync(path.join(ROOT, 'Foxy/Bridge/PasteHost.swift')), 'PasteHost.swift is gone');
+    ok(/"clipboard": FoxyBridge\.handleClipboard/.test(bridge) && /private func handleClipboard\(id: String, body: \[String: Any\]\) \{[\s\S]{0,600}?ClipboardAsk\.refusal\([\s\S]{0,900}?readClipboard\(id: id\)/.test(bridge),
+      'the page’s `clipboard` is the phone’s read, asked only as ClipboardAsk allows (in front, one at a time, quiet after an empty one)');
+    const rc = bridge.slice(bridge.indexOf('private func readClipboard('));
+    ok(/let text = SeedPasteboard\.forPage\(UIPasteboard\.general\.string \?\? "", from: "clipboard"\)\s*\n[\s\S]*?resolve\(id: id, text: text, error: nil\)/.test(rc.slice(0, 1400)),
+      'and that read passes the seed filter before the page has it (SeedPasteboard.forPage)');
+    ok(/Self\.clipboardPromptUp = true\s*\n\s*Self\.clipboardQueue\.async \{[\s\S]{0,300}?let text = SeedPasteboard\.forPage\(UIPasteboard\.general\.string[\s\S]{0,200}?DispatchQueue\.main\.async \{\s*Self\.clipboardPromptUp = false/.test(rc.slice(0, 1600))
+       && /static var pastePromptExpected: Bool \{ clipboardPromptUp \|\| Date\(\) < pastePromptUntil \}/.test(bridge),
+      'F5: the read is made off the main queue, the prompt flagged as Foxy’s own while it is out, and answered back on main');
+    const gate = read('Foxy/WebStore/StoreGate.swift'), store = read('Web/foxy-store.js');
+    ok(!/pasteStart|pasteStop/.test(gate) && !/pasteStart|pasteStop/.test(store), 'nor are they in the store gate’s free list, on either side');
+  }
+
+  console.log('\n' + (failed ? failed + ' of ' + (passed + failed) + ' FAILED' : 'all ' + passed + ' paste-prompt checks pass'));
+  process.exit(failed ? 1 : 0);
+}
+run().catch((e) => { console.error(e); process.exit(1); });

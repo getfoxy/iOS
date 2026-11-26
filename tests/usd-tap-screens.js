@@ -275,8 +275,6 @@ function phone(role, o) {
     // the camera the send screens open and close
     startPreview: () => Promise.resolve('ok'),
     stopPreview: () => Promise.resolve('ok'),
-    startPasteButton() {},
-    stopPasteButton() {},
     notify() {},
     // a spy: a dollar request must never be priced in sats
     quoteFor: () => { rec.priceAsks += 1; return null; },

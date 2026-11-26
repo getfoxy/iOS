@@ -1,0 +1,92 @@
+import XCTest
+@testable import Foxy
+
+/// The loose check of clipboard text for a written-down recovery phrase (SeedPhraseShape, review of b31/paste-prompt F2):
+/// every way the reviewer found a phrase passing the exact check is refused, and what a person really pastes (a token, an
+/// invoice, an address, an Ecash ID, a payment request, an ordinary note) still passes. Runs in FoxyTests and tools/nativetests.
+final class SeedPhraseShapeTests: XCTestCase {
+    private func list() throws -> [String] {
+        #if SWIFT_PACKAGE
+        return try XCTUnwrap(BIP39.wordlist(try Data(contentsOf: repoRoot().appendingPathComponent("Foxy/Keychain/bip39-english.txt"))))
+        #else
+        return try XCTUnwrap(BIP39.english)
+        #endif
+    }
+
+    private let seed = "legal winner thank year wave sausage worth useful legal winner thank yellow".split(separator: " ").map(String.init)
+    private let other = "abandon ability able about above absent absorb abstract absurd abuse access accident".split(separator: " ").map(String.init)
+
+    func testTheWaysAPhraseIsWrittenDownAreRefused() throws {
+        let wl = try list()
+        let looks = { (t: String) in SeedPhraseShape.looksLikeOne(t, wordlist: wl) }
+        for w in [seed, other] {
+            let cols = (0..<6).map { "\($0 + 1). \(w[$0])    \($0 + 7). \(w[$0 + 6])" }.joined(separator: "\n")
+            XCTAssertTrue(looks(w.joined(separator: " ")), "plain")
+            XCTAssertTrue(looks(cols), "two columns copied row by row")
+            XCTAssertTrue(looks(w.enumerated().map { "Word \($0.offset + 1): \($0.element)" }.joined(separator: "\n")), "Word 1: labels")
+            let ord = ["st", "nd", "rd"]
+            XCTAssertTrue(looks(w.enumerated().map { "\($0.offset + 1)\($0.offset < 3 ? ord[$0.offset] : "th") \($0.element)" }.joined(separator: " ")),
+                          "1st, 2nd …")
+            XCTAssertTrue(looks(w.dropFirst().joined(separator: " ")), "eleven words")
+            XCTAssertTrue(looks(w.prefix(10).joined(separator: " ")), "ten of the twelve words")
+            XCTAssertTrue(looks((Array(w.prefix(10)) + ["xqzv", "qqqq"]).joined(separator: " ")), "two words typed wrong altogether")
+            XCTAssertTrue(looks(w.enumerated().map { $0.offset < 3 ? "x" + $0.element.dropFirst() : $0.element }.joined(separator: " ")),
+                          "three words with their first letter wrong (one letter off)")
+            XCTAssertTrue(looks("Foxy backup, written down Tuesday, kept inside the drawer\nPlease never share this with anyone at all\n"
+                                + cols + "\nAlso the wifi password is on the fridge door, and the gym locker code is 4411"),
+                          "two columns inside a longer note, under a heading")
+            XCTAssertTrue(looks("Wifi: hunter2 router upstairs\nGym locker code 4411\n"
+                                + w.enumerated().map { "Word \($0.offset + 1): \($0.element)" }.joined(separator: "\n")),
+                          "labels inside a notes file with other entries")
+            var typo = w; typo[3] = String(typo[3].prefix(4)) + "qz"
+            XCTAssertTrue(looks(typo.joined(separator: " ")), "a word typed wrong after its fourth letter")
+            var wrong = w; wrong[3] = "zzzzz"
+            XCTAssertTrue(looks(wrong.joined(separator: " ")), "a word typed wrong altogether")
+            XCTAssertTrue(looks(w.map { String($0.prefix(4)) }.joined(separator: " ")), "four-letter prefixes, as on a metal plate")
+            XCTAssertTrue(looks(w.prefix(6).joined(separator: " ") + " and then " + w.dropFirst(6).joined(separator: " ")),
+                          "split by other words")
+            XCTAssertTrue(looks("My backup — keep safe!\n" + w.joined(separator: ", ") + "\n(paper copy in the drawer)"), "inside a note")
+            XCTAssertTrue(looks(w.joined(separator: " ").uppercased()), "capitals")
+            XCTAssertFalse(looks(w.prefix(9).joined(separator: " ")), "nine words are not taken for one")
+        }
+    }
+
+    func testWhatAPersonReallyPastesStillPasses() throws {
+        let wl = try list()
+        let looks = { (t: String) in SeedPhraseShape.looksLikeOne(t, wordlist: wl) }
+        let fine = [
+            "cashuBo2FteCJodHRwczovL3Rlc3RudXQuY2FzaHUuc3BhY2VhdWNzYXRhdIGiYWlIAJofKTJT5B5hcIOkYWEQYXN4QDEzYjM",
+            "cashuAeyJ0b2tlbiI6W3sibWludCI6Imh0dHBzOi8vbWludC5taW5pYml0cy5jYXNoL0JpdGNvaW4iLCJwcm9vZnMiOlt7ImlkIjoiMDA1MDA1NTBmMDQ5NGQ1ZCIsImFtb3VudCI6MiwiYyI6IjAyYmM5MDk3OTk3ZDgxYWZiMmNjNzM0NmI1ZTQzNDVhOTM0NmJkMmE1MDZlYjc5NThhZGIifV19XX0",
+            "lnbc10u1pjzq2jhpp5r2fz5w0kx6gl9x3dj8zqvm4f6mq0g2y0q2e8yq8a0s6rd9zv9lqsdqqcqzzsxqyz5vqsp5",
+            "lightning:LNBC2500N1PJ9XQZZPP5QQQSYQCYQ5RQWZQFQQQSYQCYQ5RQWZQFQQQSYQCYQ5RQWZQFQYPQDQ5XYSXXATSYP3K7ENXV4JSXQZPU",
+            "bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq",
+            "bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297",
+            "alice@strike.me", "$alice",
+            "LNURL1DP68GURN8GHJ7UM9WFMXJCM99E3K7MF0V9CXJ0M385EKVCENXC6R2C35XVUKXEFCV5MKVV34X5EKZD3EV56NYD3HXQURZEPEXEJXXEPNXSCRVWFNV9NXZCN9XQ6XYEFHVGCXXCMYXYMNSERXFQ5FNS",
+            "creqApWF0YWNhYQBhdWNzYXRhbYF4Imh0dHBzOi8vbm9mZWVzLnRlc3RudXQuY2FzaHUuc3BhY2U",
+            "ecashid1qvqsyqjqgpzq5v8x7g9wch0ehq4a9x0m7dz2y0z5w4lr8u8kx0c3l7n2q4k9f3z2s9yq",
+            "Hi Sam, thanks for dinner last night. Can you send me the photos from the beach when you get a chance? Also remind me "
+                + "about the concert ticket for Friday, I think we need to buy them before the price goes up again next week.",
+            "Remember to call mom about the trip, then water the garden, feed the cat, and check the mail before the bank closes.",
+            "Meeting moved to Tuesday afternoon. Bring the budget sheet, the project plan and the client list. Parking is behind the "
+                + "office building near the main gate.",
+            "Coffee with Ana at 3", "",
+        ]
+        for t in fine { XCTAssertFalse(looks(t), t) }
+        // and random token-shaped and invoice-shaped strings, from a fixed seed
+        var x: UInt64 = 0x9E3779B97F4A7C15
+        func next(_ n: Int) -> Int { x ^= x << 13; x ^= x >> 7; x ^= x << 17; return Int(x % UInt64(n)) }
+        let b64 = Array("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"), b32 = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
+        var refused = 0
+        for _ in 0..<300 {
+            if looks("cashuB" + String((0..<(200 + next(4000))).map { _ in b64[next(b64.count)] })) { refused += 1 }
+            if looks("lnbc" + String((0..<(200 + next(1300))).map { _ in b32[next(b32.count)] })) { refused += 1 }
+        }
+        XCTAssertEqual(refused, 0, "random tokens and invoices")
+    }
+
+    func testItReadsWordsAsTheRestoreScreenDoes() {
+        XCTAssertEqual(SeedPhraseShape.parts("1. Abandon\n2.ABILITY, ﬁx"), ["abandon", "ability", "fix"])
+        XCTAssertFalse(SeedPhraseShape.looksLikeOne(other.joined(separator: " "), wordlist: ["abandon"]), "no list, no answer")
+    }
+}

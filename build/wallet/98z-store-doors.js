@@ -37,8 +37,6 @@
     _onNameDone: 'RETURN on NAME CARD’s field of the phone’s own: the screen’s NEXT, which a person presses',
     _onNameGone: 'NAME CARD’s field of the phone’s own was taken down as Foxy went',
     _onNameTyped: 'a card’s name being typed in the phone’s own field: kept on this phone only',
-    _onPaste: 'text the paste button read',
-    _onPasteAgain: 'Foxy back in front after the paste button was refused for not being in front: the page measures again',
     _onPreviewRefused: 'the camera could not be placed',
     _onPrivacy: 'the route changed',
     _onResume: 'the app came back',
@@ -50,7 +48,7 @@
   };
   /* Public calls whose function argument is told about money (a payment's stages, PAID) and so waits as a hook does,
    * by argument position. The other callbacks (a fee asked of two mints, a restore's progress, a lightning address
-   * looked up, the camera and paste controls, a card session's own steps) say nothing payable or paid. */
+   * looked up, the camera and the name field, a card session's own steps) say nothing payable or paid. */
   var STORE_WAIT_CALLBACKS = {
     onRequestPaid: 0, watch: 1, payRequest: 1, pay: 1, payLnurl: 3, payAddress: 3, moveRun: 1, carryHome: 2,
     swapRun: 1, swapUnits: 4, convertOne: 0, onchainPay: 2, cardLoadAcross: 2,

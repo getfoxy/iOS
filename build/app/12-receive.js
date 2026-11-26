@@ -1190,9 +1190,6 @@
     this.openReceive();
   }
 
-  // A page loaded from a file is not a secure context, so navigator.clipboard
-  // is usually missing in the web view. The old execCommand path still works,
-  // and it has to run inside the tap that triggered it.
   /* ---- sending ---- */
 
   /* What an invoice is told when there is no connection and none coming and
@@ -1210,7 +1207,7 @@
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
-    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or a paste handed over then
      * would be paid or taken under the lock, out of sight. */
     if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');

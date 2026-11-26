@@ -55,51 +55,9 @@
       FoxyWallet._onLive(String(text || ''));
     },
 
-    /* `o.onRefused(why)`: the phone would not lay its control there (Foxy not in front, the button not seen yet as a fade
-     * lands): the page clears its note that the control is on and asks again (REVIEW-b4-paste F1). A refusal of an older ask,
-     * or after a stop, is not the screen's. `o.onAgain()`: Foxy is in front again after a refusal for not being so. */
-    startPasteButton: function (el, onText, o) {
-      var opts = o || {};
-      var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
-      if (!mh || !el) return false;
-      var r = el.getBoundingClientRect();
-      if (r.width < 30 || r.height < 20) return false;
-      var turn = (FoxyWallet._pasteTurn || 0) + 1;
-      FoxyWallet._pasteTurn = turn;
-      FoxyWallet._onPaste = onText || null;
-      FoxyWallet._onPasteAgain = opts.onAgain || null;
-      bridgeAsk('pasteStart', {
-        x: Math.round(r.left), y: Math.round(r.top),
-        w: Math.round(r.width), h: Math.round(r.height),
-      }, 5000).then(null, function (e) {
-        if (FoxyWallet._pasteTurn !== turn) return;
-        if (opts.onRefused) opts.onRefused(String((e && e.message) || ''));
-      });
-      return true;
-    },
-
-    stopPasteButton: function () {
-      var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
-      FoxyWallet._pasteTurn = (FoxyWallet._pasteTurn || 0) + 1;
-      FoxyWallet._onPaste = null;
-      FoxyWallet._onPasteAgain = null;
-      if (mh) FoxyStore.post({ action: 'pasteStop', id: 'b' + Date.now() });
-    },
-
-    // which paste ask is the latest: a refusal of an older one is not this screen's
-    _pasteTurn: 0,
-    /** @type {?function(): void} */
-    _onPasteAgain: null,
-    // the phone: Foxy is in front again after a paste control refused for not being so
-    _pasteAgain: function () {
-      if (FoxyWallet._onPasteAgain) FoxyWallet._onPasteAgain();
-    },
-
-    /** @type {?function(string): void} */
-    _onPaste: null,
-    _pasted: function (text) {
-      if (FoxyWallet._onPaste) FoxyWallet._onPaste(String(text || ''));
-    },
+    /* PASTE has no control of the phone's own over it any more: every PASTE reads the clipboard through `clipboard` (the
+     * phone's read, where iOS asks "Allow Paste" each time and a seed phrase never reaches the page). The keeper's choice,
+     * 2026-11-24: no check run in the page could keep a near-invisible system button honest. */
 
     /* ---- NAME CARD's field, typed into with the phone's own keyboard ---------------------------------------------------------
      *

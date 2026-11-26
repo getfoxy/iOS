@@ -2063,7 +2063,7 @@ class Component extends DCLogic {
     this.stopReceive();
     clearTimeout(this._slideWait);
     if (this._unlisten) this._unlisten();
-    if (window.FoxyWallet) { window.FoxyWallet.stopPreview(); window.FoxyWallet.stopPasteButton(); }
+    if (window.FoxyWallet) window.FoxyWallet.stopPreview();
     clearTimeout(this._sendA); clearTimeout(this._sendB); clearInterval(this._eta);
     // home, or in the till its SET AMOUNT, for the next customer (26m-till.js, `homeState`)
     this.setState(Object.assign({ noteOpen: false }, (this.homeState ? this.homeState() : { screen: 'home', stack: [] })));
@@ -7010,6 +7010,52 @@ class Component extends DCLogic {
     return true;
   }
 
+  /* Home's PASTE, SEND's and BANK ACCOUNT's: the clipboard read through the phone (`FoxyWallet.clipboard`), where iOS asks
+   * "Allow Paste" each time and a seed phrase on the clipboard is answered as nothing (SeedPasteboard.forPage). The keeper's
+   * choice, 2026-11-24: no near-invisible control of the phone's own over the button any more, since no check run in the
+   * page could keep one honest. A browser with no phone behind it reads with its own clipboard, as it always did. */
+  pasteRead(then, hint) {
+    const W = window.FoxyWallet;
+    const phone = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy);
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
+    if (phone && W && W.clipboard) {
+      const done = (text) => {
+        if (!this.pasteDone(ticket)) return;
+        if (!String(text || '').trim()) { this.toast('Nothing on the clipboard.', true); return; }
+        then(String(text));
+      };
+      Promise.resolve(W.clipboard()).then(done, () => done(''));
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then((t) => { if (this.pasteDone(ticket)) then(t); })
+        .catch(() => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.' + (hint ? ' ' + hint : ''), true); });
+      return;
+    }
+    this.pasteDone(ticket);
+    this.toast('Paste is not available here.' + (hint ? ' ' + hint : ''), true);
+  }
+
+  /* One PASTE at a time, and its answer only where it was asked (review of b31/paste-prompt, F3 and F4). iOS's Allow Paste
+   * can be up for a while (the page waits a minute for it), and the page can change screens under it by itself: a payment
+   * that arrived, a till delivery, a card flow, the lock on a return. A second tap while a read is out does nothing (it was a
+   * second prompt, and an invoice taken twice stacked two SEND screens); an answer that comes back to another screen, or to
+   * the same screen on another visit, or across the lock, is dropped. `pasteTicket` is taken at the press (null: one is
+   * out), `pasteDone` at the answer: whether it may still be used. */
+  pasteTicket() {
+    if (this._pasteBusy) { console.log('[foxy] paste: a read is still out; this tap waits for it'); return null; }
+    this._pasteBusy = true;
+    return { screen: this.state.screen, visit: this._screenVisit || 0, lock: this._lockGen || 0 };
+  }
+  pasteDone(ticket) {
+    this._pasteBusy = false;
+    const same = !!ticket && ticket.screen === this.state.screen && ticket.visit === (this._screenVisit || 0)
+      && ticket.lock === (this._lockGen || 0) && !this._pinLocked;
+    if (!same) console.log('[foxy] paste: the screen changed while the clipboard was read; its answer is dropped');
+    return same;
+  }
+
   pasteEcashToken() {
     const W = window.FoxyWallet;
     // one at a time, and only from the screen that offers it — a share sheet
@@ -7026,9 +7072,13 @@ class Component extends DCLogic {
       return;
     }
     if (!W || !W.clipboard) return;
-    this.takingToken(() => {
+    // one read at a time (`takingToken` too), its answer only on this screen and visit (`pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
+    const taking = this.takingToken(() => {
     this.showMelt('Reading the clipboard\u2026');
     return W.clipboard().then(text => {
+      if (!this.pasteDone(ticket)) { this.hideMelt(); return; }
       const t = String(text || '').trim();
       console.log('[foxy] clipboard:', t.length, 'chars, starts',
                   JSON.stringify(t.slice(0, 24)), '| classify', W.classify(t));
@@ -7057,8 +7107,10 @@ class Component extends DCLogic {
         this.noteReceived();
         // no banner: the pill counting up is the confirmation, and a switched mint is not announced.
       });
-    }).catch(e => { this.hideMelt(); this.claimFailed(e, null); });
+    }).catch(e => { this._pasteBusy = false; this.hideMelt(); this.claimFailed(e, null); });
     });
+    // a token already being taken: this press read nothing, and the next may
+    if (taking === false) this._pasteBusy = false;
   }
 
   /* What is filed under a mint, read straight from storage. No network: the
@@ -7667,8 +7719,8 @@ class Component extends DCLogic {
       this.pinUnlocked().then(() => this.tillResume()).catch(() => {});
     }
     // NOT checking the clipboard on launch: reading it makes iOS put up its
-    // "allow paste?" prompt every time the app opens. The paste button uses
-    // UIPasteControl, which needs no prompt, so paste stays one tap away.
+    // "Allow Paste" prompt every time the app opens. It is asked only when the
+    // person presses PASTE (`FoxyWallet.clipboard`).
     return balance;
   }
 
@@ -8929,7 +8981,7 @@ class Component extends DCLogic {
       if (gen !== this._lockGen || !this._pinLocked) return;
       this._pinLocked = false;
       this.pinDismiss();
-      // what was under the lock is in reach again, the scan screen's camera and Apple's paste control with it
+      // what was under the lock is in reach again, the scan screen's camera with it
       this.lockInert(false);
       if (this.syncPreview) this.syncPreview();
       if (this._unlockDone) { this._unlockDone(); this._unlockDone = null; }
@@ -8992,7 +9044,7 @@ class Component extends DCLogic {
       });
     };
     ask();
-    // and nothing under it is in reach while it is up: no live camera over it, no paste control (`syncPreview`)
+    // and nothing under it is in reach while it is up: no live camera over it (`syncPreview`)
     this.lockInert(true);
     if (this.syncPreview) this.syncPreview();
     tryFace(true);
@@ -11671,9 +11723,6 @@ class Component extends DCLogic {
     this.openReceive();
   }
 
-  // A page loaded from a file is not a secure context, so navigator.clipboard
-  // is usually missing in the web view. The old execCommand path still works,
-  // and it has to run inside the tap that triggered it.
   /* ---- sending ---- */
 
   /* What an invoice is told when there is no connection and none coming and
@@ -11691,7 +11740,7 @@ class Component extends DCLogic {
   // anything payable: a bolt11 invoice, a lightning address, or an lnurl code
   acceptTarget(text) {
     const W = window.FoxyWallet;
-    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or the paste control handed over then
+    /* Nothing read while FOXY IS LOCKED is acted on (QR-H1): a code the camera or a paste handed over then
      * would be paid or taken under the lock, out of sight. */
     if (this._pinLocked) { console.log('[foxy] scan: a code read while locked; ignored'); return false; }
     const t = String(text || '').trim().replace(/^lightning:/i, '');
@@ -12884,19 +12933,11 @@ class Component extends DCLogic {
   }
 
   // called when a confirmation is dismissed
-  /* How long home waits before Apple's paste control is laid over its PASTE
-   * button again, once a payment confirmation has been dismissed.
-   *
-   * The control is a native view placed on top of the page, and it hands the
-   * clipboard straight to acceptTarget — which for a Lightning invoice opens
-   * the send flow. A confirmation is dismissed with a tap low on the screen,
-   * which is where that control lands; a person dismissed a receive and found
-   * an invoice from their clipboard already being sent. Nothing
-   * was pasted by the app: the tap that closed one screen arrived on a button
-   * that had not been there when their finger went down.
-   *
-   * So home settles first. The page's own PASTE is untouched and still one tap
-   * — this is only the native control, and only for a moment. */
+  /* How long home waits, once a payment confirmation has been dismissed, before a native view is laid over the page again:
+   * the scan screen's camera and NAME CARD's field (`syncPreview`). A confirmation is dismissed with a tap low on the screen,
+   * and a native view laid at once could take a tap that was not meant for it. (The name is the paste control's, which this
+   * wait was first for: a dismissal's tap landed on it and sent an invoice from the clipboard. The control is gone, the
+   * keeper 2026-11-24: every PASTE asks iOS's "Allow Paste".) */
   PASTE_SETTLE_MS = 700;
 
   paidDismissed() {
@@ -13469,45 +13510,8 @@ class Component extends DCLogic {
   }
 
   // the send screen's QR pane holds a live camera, not a picture of one
-  /* Whether the page's own PASTE is what is on top across its whole face:
-   * the middle and four points near the corners. Anything else there — a
-   * card, a loader, a drawer, another screen — and Apple's control stays off. */
-  pasteUncovered(el, box) {
-    if (typeof document === 'undefined' || !document.elementFromPoint) return true;
-    const at = [[.5, .5], [.1, .2], [.9, .2], [.1, .8], [.9, .8]];
-    return at.every(([fx, fy]) => {
-      const top = document.elementFromPoint(box.left + box.width * fx, box.top + box.height * fy);
-      return !!top && (top === el || el.contains(top));
-    });
-  }
-
-  /* The phone would not lay Apple's paste control here (REVIEW-b4-paste F1): Foxy not in front (Face ID's answer can come
-   * back before Foxy is active again), or the button not yet seen whole as a fade lands. Without this the page kept its note
-   * that the control was on, and asked again only when the button moved: no one-tap paste for the rest of the visit. Now it
-   * forgets the control and asks again a few times a place; the phone also says when Foxy is in front again (`onAgain`),
-   * and the count starts over. */
-  pasteRefused(why) {
-    console.warn('[foxy] paste: the phone kept its paste control off (' + why + ')');
-    this._pasteOn = false;
-    this._pasteKey = '';
-    /* tries spent: this place is not asked for again by renders (each ask is a full check of the page by the phone), only
-     * once the button moves or Foxy is back in front (REVIEW-b4-paste R2-1) */
-    if ((this._pasteTries || 0) >= this.PASTE_TRIES) { this._pasteGaveUp = this._pasteTriedKey || ''; return; }
-    this._pasteTries = (this._pasteTries || 0) + 1;
-    this.pasteAskAgain(this.PASTE_AGAIN_MS);
-  }
-  pasteAskAgain(ms) {
-    clearTimeout(this._pasteWait);
-    // asked afresh, measured where the button is then
-    this._pasteKey = '';
-    this._pasteWait = setTimeout(() => this.syncPreview(), ms);
-  }
-  PASTE_TRIES = 5;
-  PASTE_AGAIN_MS = 300;
-
   syncPreview() {
-    /* NAME CARD's field, the phone's own laid over the page's (26j-card-wheel.js `syncNameField`): asked with the camera and the paste
-     * control, by everything that draws over the page or takes something off it (the lock, a card, a stage, the gate). */
+    /* NAME CARD's field, the phone's own laid over the page's (26j-card-wheel.js `syncNameField`): asked with the camera, by everything that draws over the page or takes something off it (the lock, a card, a stage, the gate). */
     if (this.syncNameField) this.syncNameField();
     const W = window.FoxyWallet;
     if (!W || !W.startPreview) return;
@@ -13522,41 +13526,27 @@ class Component extends DCLogic {
     /* Nor under the gate. Back from the background on a scan screen, the
      * camera sat live across SECURING YOUR CONNECTION: the gate is drawn on
      * the page and the pane is above it. */
+    /* PASTE has no native control over it any more (the keeper, 2026-11-24): every PASTE reads the clipboard through the
+     * phone (`FoxyWallet.clipboard`), where iOS asks "Allow Paste" each time, so only the camera is laid here. */
     const R = window.FoxyReceiving, M = window.FoxyMoving, G = window.FoxyGate;
     const gated = !!(G && G.visible && G.visible());
     /* Nor under FOXY IS LOCKED (QR-H1, LOCK-H3). Back from the background on a scan screen, the pane came back above the
-     * lock, live, and what it read went to `acceptTarget` under it; Apple's paste control sat over home's PASTE above the
-     * lock pad the same way. The camera starts once the lock is down. */
+     * lock, live, and what it read went to `acceptTarget` under it. The camera starts once the lock is down. */
     const covered = gated || !!this._pinLocked || !!this._takingToken
       || !!(R && R.visible && R.visible()) || !!(M && M.visible && M.visible())
       || !!(typeof document !== 'undefined' && document.getElementById('foxy-stage'));
     // (an invoice is no longer checked against the mint's node before the confirmation, so nothing holds the camera for that any more)
     const wants = (sc === 'sendHow' || sc === 'sendScan') && !this._blockedEl && !covered;
-    /* Apple's paste button also sits over home's PASTE, so a token or an
-     * invoice on the clipboard is one tap from home. */
-    /* Nor under a screen drawn over the page. Apple's paste control is a
-     * native view above the web view: with YOUR MONEY IS SAFE, YOU OWE THE
-     * PAYER CHANGE or CONNECTING TO INVOICE up over home, it sat invisibly
-     * across the right half of their button and ate the taps (in one
-     * measurement the control sat at 193,663, 159x82, and the button at
-     * 674–734). */
-    const overlaid = covered || !!(typeof document !== 'undefined'
-      && (document.getElementById('foxy-connecting') || document.getElementById('foxy-stage')));
-    /* And BANK ACCOUNT's PASTE (26q-bank.js), a username or River's invoice, which its own screen reads (`bankPasted`). */
-    const wantsPaste = wants || (sc === 'home' && !this._blockedEl && !this.state.open0 && !overlaid)
-      || (sc === 'bankAsk' && !this._blockedEl && !overlaid);
-
     // A screen mid-slide is translated across the viewport, so measuring it now
-    // would put the camera and the paste button wherever the animation happens
-    // to be. Wait for it to land, then measure.
+    // would put the camera wherever the animation happens to be. Wait for it
+    // to land, then measure.
     const left = (this._slideUntil || 0) - Date.now();
-    if ((wants || wantsPaste) && left > 0) {
+    if (wants && left > 0) {
       clearTimeout(this._slideWait);
       this._slideWait = setTimeout(() => this.syncPreview(), left + 20);
       return;
     }
 
-    if (!wantsPaste && this._pasteOn) { this._pasteOn = false; W.stopPasteButton(); }
     if (!wants) {
       if (this._previewOn) { this._previewOn = false; W.stopPreview(); }
       /* A scan screen with no camera on it, and why. Once per reason. */
@@ -13573,42 +13563,6 @@ class Component extends DCLogic {
       this._noCameraWhy = '';
     }
 
-    // Apple's paste button, laid over the page's own, so one tap is enough
-    let pasteEl = wantsPaste ? document.querySelector('[data-foxy-paste="1"]') : null;
-    /* A button measured mid-slide is off the screen, and the phone refuses to
-     * put Apple's control there — the page's own paste then answers the tap,
-     * and iOS asks again with its own bubble (seen in a phone log: refused at
-     * x -288). Measured again in a moment instead. */
-    const box = pasteEl && pasteEl.getBoundingClientRect();
-    /* And only where the page's PASTE is the thing a finger would land on.
-     *
-     * The list of overlays above is a list, and every screen drawn over home
-     * since it was written had to remember to be on it. GET DOLLARS was not:
-     * Apple's control sat over the right half of its CLOSE and answered the
-     * tap with a paste prompt. So were the Tor
-     * gate's CONTINUE UNPROTECTED, the melt overlay and the PIN pad. Asking
-     * the page what is actually on top at the button covers all of them and
-     * whatever comes next. */
-    if (pasteEl && box && !this.pasteUncovered(pasteEl, box)) {
-      if (this._pasteOn) { this._pasteOn = false; W.stopPasteButton(); }
-      pasteEl = null;
-    }
-    if (box && (box.left < 0 || box.width < 30)) {
-      clearTimeout(this._slideWait);
-      this._slideWait = setTimeout(() => this.syncPreview(), 120);
-      pasteEl = null;
-    }
-    const pasteKey = pasteEl ? sc + ':' + Math.round(box.top) + ':' + Math.round(box.left) : '';
-    // a new place, a new screen: the asks again after a refusal start over
-    if (pasteKey && pasteKey !== this._pasteTriedKey) { this._pasteTriedKey = pasteKey; this._pasteTries = 0; this._pasteGaveUp = ''; }
-    if (pasteEl && (!this._pasteOn || this._pasteKey !== pasteKey) && !(pasteKey && pasteKey === this._pasteGaveUp)) {
-      if (this._pasteOn) W.stopPasteButton();
-      this._pasteKey = pasteKey;
-      this._pasteOn = W.startPasteButton(pasteEl, text => (this.state.screen === 'bankAsk' ? this.bankPasted(text) : this.acceptTarget(text)), {
-        onRefused: (why) => this.pasteRefused(why),
-        onAgain: () => { this._pasteTries = 0; this._pasteGaveUp = ''; this.pasteAskAgain(0); },
-      });
-    }
     if (!wants) return;
 
     // the pane is laid out by the template, so measure it rather than guess
@@ -14119,11 +14073,15 @@ class Component extends DCLogic {
   histFindPaste() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) return;
+    // one read at a time, its answer only on this screen and visit (09-melt-paste-switch.js `pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
+      if (!this.pasteDone(ticket)) return;
       const t = String(text || '').trim();
       if (!t) { this.toast('Nothing on the clipboard.', true); return; }
       this.histFindSet(t);
-    }).catch(() => this.toast('Could not read the clipboard.', true));
+    }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
   /* The books of every mint in HISTORY's list: one for each mint and currency it has rows in, each worked out as that mint's
@@ -15609,7 +15567,7 @@ class Component extends DCLogic {
     this.pushToNative();
     this.syncHaptics();
     /* Anything put over the page, or taken off it, is a reason to ask again
-     * whether Apple's paste control may sit where it sits (syncPreview). The
+     * whether the camera may sit where it sits (syncPreview). The
      * screens drawn straight onto the body do not go through a render. */
     try {
       const Watch = /** @type {any} */ (window).MutationObserver;
@@ -16770,6 +16728,8 @@ class Component extends DCLogic {
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // every screen the person is actually shown, in order
     if (prevState && prevState.screen !== this.state.screen) {
+      // each visit to a screen its own: a paste asked on one visit is not answered on the next (09-melt-paste-switch.js `pasteDone`)
+      this._screenVisit = (this._screenVisit || 0) + 1;
       this.noteScreen(prevState);
       // landing on a token's own screen: ask the mint about it at once
       if (this.state.screen === 'tokenOut') this.tokenWatchNow();
@@ -17945,8 +17905,8 @@ class Component extends DCLogic {
      * screen as the menu's row. Opened from home, not the menu, so nothing is armed: DONE goes back to home. */
     v.cidHomeGo = () => this.cidShow();
     /* SCAN and PASTE are the two ways money arrives at a phone, so they are on
-     * home rather than a screen in. PASTE carries the marker
-     * Apple's paste control is laid over (15-paid-wake-keyboard.js).
+     * home rather than a screen in. PASTE reads the clipboard through the
+     * phone, which asks iOS's "Allow Paste" each time (`pickPaste`).
      *
      * There is no TAP here. There was, for a day, when the
      * payer was the phone on the air and a button was the only honest way to
@@ -17964,9 +17924,9 @@ class Component extends DCLogic {
     v.homeButtons = [
       // the fur turned around on SCAN; its icon and label are turned back
       { label: 'SCAN', path: MENU_ICON.scan, tap: v.goScan, spin: 'rotate(180deg)' },
-      { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste, pasteHere: '1' },
+      { label: 'PASTE', path: MENU_ICON.paste, tap: v.pickPaste },
       { label: 'CARD', path: MENU_ICON.card, tap: () => this.cardButton() },
-    ].map(b => Object.assign({ pasteHere: '', spin: 'none' }, b));
+    ].map(b => Object.assign({ spin: 'none' }, b));
     // the same row at a mint with two balances, one pill or two
     const twoHere = this.twoUnitsOn();
     v.homeButtonsTwo = !twoHere ? [] : v.homeButtons.map(b => Object.assign({ dim: '1' }, b));
@@ -19999,15 +19959,8 @@ class Component extends DCLogic {
           asset: 'DOLLARS', recipientKind: 'email', unit: 'USD', amount: '',
         }));
       },
-      pickPaste: () => {
-        if (navigator.clipboard && navigator.clipboard.readText) {
-          navigator.clipboard.readText()
-            .then(t => this.acceptTarget(t))
-            .catch(() => this.toast('Could not read the clipboard. Try scan.', true));
-          return;
-        }
-        this.toast('Paste is not available here. Use scan.', true);
-      },
+      // through the phone, iOS's "Allow Paste" each time (09-melt-paste-switch.js `pasteRead`)
+      pickPaste: () => this.pasteRead((t) => this.acceptTarget(t), 'Use scan.'),
       camOn: !!s.camOk, camOff: !s.camOk,
       scanHint: !s.camOk ? 'CAMERA IS OFF' : (s.scanWhy || 'HOLD STEADY'),
       /* The viewfinder is not a button.
@@ -35877,17 +35830,14 @@ class Component extends DCLogic {
   }
 
   /* PASTE, in the row at the bottom of the card's screen: what the clipboard holds, paid from the card as SEND pays what its
-   * camera reads (`fcOutOpen`, card mode). The clipboard is read at the press, before any tap of the card. */
+   * camera reads (`fcOutOpen`, card mode). The clipboard is read at the press, before any tap of the card: through the phone,
+   * iOS's "Allow Paste" each time (09-melt-paste-switch.js `pasteRead`). */
   fcOutPaste() {
-    const clip = typeof navigator !== 'undefined' && navigator.clipboard;
-    if (!clip || !clip.readText) { this.toast('Paste is not available here. Use scan.', true); return; }
-    clip.readText()
-      .then((t) => {
-        const text = String(t || '').trim();
-        if (!text) { this.toast('There is nothing to paste.', true); return; }
-        this.fcOutOpen(text);
-      })
-      .catch(() => this.toast('Could not read the clipboard. Try scan.', true));
+    this.pasteRead((t) => {
+      const text = String(t || '').trim();
+      if (!text) { this.toast('There is nothing to paste.', true); return; }
+      this.fcOutOpen(text);
+    }, 'Use scan.');
   }
 
   /* A card of software 1.23 that holds both, paying from SEND: which pays, asked on the confirmation once what is paid is known (the
@@ -43171,7 +43121,11 @@ class Component extends DCLogic {
   cidClipboardAdd() {
     const W = window.FoxyWallet;
     if (!W || !W.clipboard) { this.cidPasteAsk(); return; }
+    // one read at a time, its answer only on this screen and visit (09-melt-paste-switch.js `pasteTicket`)
+    const ticket = this.pasteTicket();
+    if (!ticket) return;
     Promise.resolve(W.clipboard()).then((text) => {
+      if (!this.pasteDone(ticket)) return;
       const m = /(?:ecash|foxy)id1[A-Za-z0-9_-]+/.exec(String(text || ''));
       if (!m) {
         this.blockedCard('cidBad', {
@@ -43182,7 +43136,7 @@ class Component extends DCLogic {
         return;
       }
       this.cidAddAsk(m[0]);
-    }).catch(() => this.toast('Could not read the clipboard.', true));
+    }, () => { if (this.pasteDone(ticket)) this.toast('Could not read the clipboard.', true); });
   }
 
   cidScanAsk() {
@@ -44371,7 +44325,7 @@ class Component extends DCLogic {
     });
   }
 
-  /* PASTE, by Apple's button over it (`syncPreview`) or the page's own: a username into the field, checked at once; for
+  /* PASTE, read through the phone (`bankPaste`): a username into the field, checked at once; for
    * River or Cash App, the invoice, on to where any pasted invoice goes. */
   bankPasted(text) {
     const W = window.FoxyWallet;
@@ -44394,11 +44348,8 @@ class Component extends DCLogic {
   }
 
   bankPaste() {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.readText) {
-      navigator.clipboard.readText().then((t) => this.bankPasted(t)).catch(() => this.toast('Could not read the clipboard.', true));
-      return;
-    }
-    this.toast('Paste is not available here.', true);
+    // through the phone, iOS's "Allow Paste" each time (09-melt-paste-switch.js `pasteRead`)
+    this.pasteRead((t) => this.bankPasted(t));
   }
 
   /* SET AMOUNT for the address chosen, dollars first, as a Lightning address any other way is paid (`acceptTarget`). */
@@ -45949,8 +45900,8 @@ class Component extends DCLogic {
    *
    * The texts the opening screen asks the person to agree to (foxy-tor-gate.js, `showWarning`), to be read again
    * later. Kept in the app, so they open with no connection and send nothing anywhere. The screen is foxy-legal.js's
-   * own, drawn over home; the back button closes it. Apple's paste control over home's PASTE is asked again when it
-   * opens and closes (`syncPreview` looks at what is on top of the button). */
+   * own, drawn over home; the back button closes it. The native views over the page are asked again when it opens
+   * and closes (`syncPreview`). */
   legalShow(which) {
     const L = window.FoxyLegal;
     if (!L || !L.show || !L.show(which, () => { if (this.syncPreview) this.syncPreview(); })) {

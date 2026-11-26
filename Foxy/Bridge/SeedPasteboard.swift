@@ -91,9 +91,12 @@ enum SeedPasteboard {
     /// Whether `text` holds a BIP-39 phrase: 12, 15, 18, 21 or 24 words in a row
     /// that are on the list and have a right checksum, read as the restore screen
     /// reads words (lower case, split at anything not a letter), so a numbered
-    /// list or a phrase inside a note counts.
+    /// list or a phrase inside a note counts. Or anything that looks like one written down, loosely (SeedPhraseShape: ten
+    /// or more list words within any 40, prefixes and words one letter off counted, in columns, under labels, mistyped or
+    /// interrupted).
     static func holdsSeedPhrase(_ text: String, wordlist: [String]) -> Bool {
         guard wordlist.count == 2048 else { return false }
+        if SeedPhraseShape.looksLikeOne(text, wordlist: wordlist) { return true }
         var run: [String] = []
         func runHoldsOne() -> Bool {
             for length in [12, 15, 18, 21, 24] where run.count >= length {

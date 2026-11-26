@@ -59,7 +59,7 @@ The bridge exposes exactly these actions:
 - the keys a payment request locks ecash to, derived from the seed at NUT-13's P2PK path: `p2pkReserve`, `p2pkPubkeys`, `p2pkKey`
 - `orbotAccess`, `orbotRefresh`, `privacy`, `captured`, `torRetry`, `torRebuild`, `unprotected`, `isDebug`
 - `hostsKnown` (once, the first time a version with host approvals runs)
-- `previewStart`, `previewStop`, `pasteStart`, `pasteStop`, `nameFieldStart`, `nameFieldStop`, `notify`, `reminder`, `share`, `exportText`, `openSettings`, `openCompany`
+- `previewStart`, `previewStop`, `nameFieldStart`, `nameFieldStop`, `notify`, `reminder`, `share`, `exportText`, `openSettings`, `openCompany`
 - payment requests paid straight to whoever asked: `inboxOpen`, `inboxClose`, `inboxAnswer`, `onionPost`, `httpsPost`, `nostrSend`
 - the till's lock: the keeper opens the till, closes it and shows its cashier codes behind the lock the phone already has (Face ID where FACE ID LOCK is on, else the PIN). A lock is set there (SET A LOCK FIRST, CREATE PIN or USE FACE ID) only in front of opening it, and that lock answers SECURE FOXY, which never comes up over a till; a new PIN asks the lock already on first (the PIN, or the face where FACE ID LOCK is on), wherever it is chosen; a SECURE FOXY already waiting behind another card when the till opens is dropped, never shown over it. While a till is up whoever holds the phone may be the cashier, so a till that has lost its lock is closed, and its codes shown, only past the phone's own passcode or face (`biometric`, the passcode allowed), never a PIN made on the spot; a phone with neither cannot close it from the page, and a keeper's till does not come back after Foxy is closed
 - the till (point of sale): a Nostr key made per cashier code and kept in the Keychain, and the inboxes that listen on those keys for the cashier's deliveries: `tillKeyMake`, `tillKeyDrop`, `tillInboxOpen`, `tillInboxClose`. One code per cashier, never handed out twice. A code's lock key is one of the seed's (`p2pkReserve`), but each request or invoice a cashier makes is locked to that key moved by a nonce of its own (MONEY.md §19), so a payer's copy of what it paid one till with is refused at any other request or till; the keeper adds the move to the key `p2pkKey` hands the page, in the page, as for any lock. A delivery's tip is passed on as it says, but never beyond what arrived, never more than the sale itself or $5.00 (5,000 sats) where that is more, never by a code the keeper has ended, and only from a sale the keeper's own history took in; the keeper's row shows the sale and the tip as two figures, which is how a large tip is caught: after the fact, once it has been passed on, not before. Tips waiting to be sent are not tied to the seed: after the keeper changes seeds, the new seed's balance pays them, which is money the keeper owes anyway. Old codes (version 1) on tills still on the old build keep the old replay open until they end; a keeper makes new codes after updating. What stays trusted: how much of a sale its cashier says was tip (the keeper sees it on the row); the cashier's phone says PAID on its own check of the ecash (locked to the request's key, signed by the mint, unspent at that moment); a code anybody has seen still lets them send the keeper ecash, which costs them real money; and a keeper's QUICK CODE for a till sale is its cashier's word (the payment hash the delivery says, or that the pieces are the payer's), so a dishonest cashier can choose it: it names the sale and is never shown as the sale's PAYMENT HASH
@@ -103,7 +103,7 @@ answer for a third of them.
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one |
-| `clipboard` | — | what it answers passes the seed-phrase filter first: a phrase reads as a clipboard with nothing on it |
+| `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (ten or more list words within any 40, counting four-letter prefixes and words one letter off, `SeedPhraseShape`), reads as a clipboard with nothing on it |
 | `copy` | expiry | a sensitive copy is device-only and expires after 120 s; an empty string copies nothing |
 | `biometric` | reasons | one of three fixed reasons; the page cannot write its own |
 | `seedStatus` | seed queue | reads whether a seed exists |
@@ -136,9 +136,7 @@ answer for a third of them.
 | `hostsKnown` | once | the first run only, never again once the marker is stored; the page's list is filtered and kept apart from the hosts the person allowed |
 | `previewStart` | presenter | a finite rectangle inside the web view |
 | `previewStop` | — | stops the preview |
-| `pasteStart` | presenter + rect limits + paste button | wider than 30 and taller than 20, at most 90% of the width and half the height, inside the view and below its top third; and over one of the page's own paste buttons: a script run in a content world of the bridge's own, which the page's scripts cannot change, must find at the middle of the rectangle an element marked `data-foxy-paste="1"`, shown, labelled PASTE, whose box is the rectangle within two points. Anything else is refused, so the invisible system button cannot be parked over a confirm button |
-| `pasteStop` | — | removes the control |
-| `nameFieldStart` | presenter + rect limits + name field | NAME CARD's field, the phone's own text field laid over the page's so its keyboard comes up with no touch (a web view raises one only inside a touch). The field wider than 30 and taller than 10, inside its box within two points; the box no taller than 160, inside the view. And over the page's own name field: a script run in a content world of the bridge's own, which the page's scripts cannot change, must find at the middle of the field a text input marked `data-foxy-name="1"`, shown, inside a box marked `data-foxy-name-box="1"`, each where the page said within two points; how it is drawn (font, colours, placeholder) is read there too. Refused while Foxy is in the background, and taken down as Foxy goes there (`closeForBackground`) and when the page goes. Never while a native screen is presented over the page: refused before the check and after it, never focused under one (a seed screen is a page sheet, under which a field could otherwise take the recovery words' keyboard), and taken down, the page told, as a seed screen, an alert, the share or export sheet or the scanner comes up. An answer from the check that comes back after a stop or a close lays nothing. What is typed is handed to the page as the page's own field would hand it, cut to the page's number of characters held to 1 to 24 (a card's name, whatever the page asks), one line; a paste goes through the same seed-phrase check as the paste control's; RETURN is the screen's NEXT; the letter spacing and padding read from the page are held to a field's. Nothing typed is kept or logged |
+| `nameFieldStart` | presenter + rect limits + name field | NAME CARD's field, the phone's own text field laid over the page's so its keyboard comes up with no touch (a web view raises one only inside a touch). The field wider than 30 and taller than 10, inside its box within two points; the box no taller than 160, inside the view. And over the page's own name field: a script run in a content world of the bridge's own, which the page's scripts cannot change, must find at the middle of the field a text input marked `data-foxy-name="1"`, shown, inside a box marked `data-foxy-name-box="1"`, each where the page said within two points; how it is drawn (font, colours, placeholder) is read there too. Refused while Foxy is in the background, and taken down as Foxy goes there (`closeForBackground`) and when the page goes. Never while a native screen is presented over the page: refused before the check and after it, never focused under one (a seed screen is a page sheet, under which a field could otherwise take the recovery words' keyboard), and taken down, the page told, as a seed screen, an alert, the share or export sheet or the scanner comes up. An answer from the check that comes back after a stop or a close lays nothing. What is typed is handed to the page as the page's own field would hand it, cut to the page's number of characters held to 1 to 24 (a card's name, whatever the page asks), one line; a paste goes through the same seed-phrase check as the `clipboard` read's; RETURN is the screen's NEXT; the letter spacing and padding read from the page are held to a field's. Nothing typed is kept or logged |
 | `nameFieldStop` | — | takes the field and its keyboard away |
 | `notify` | kinds + throttle | two texts only, "Payment sent" and "Payment received", no amounts, one every 3 s at most |
 | `reminder` | fixed days | `{ days: 15 }` turns on one local notification fifteen days after Foxy was last in front, `{ cancel: true }` turns it off; any other number of days is refused. `ask: false` never shows iOS's permission question. The notification's words are Foxy's, "You have not opened Foxy in 15 days. A payment may be waiting for you.", and the page supplies none. Made on the phone, sent by nobody; no push and no server |
@@ -213,8 +211,6 @@ Free at the store's door. Once the wallet runs on the native store (it does not 
 | `log` | a line for the console and the LOGS screen |
 | `p2pkPubkeys` | reads public lock keys |
 | `p2pkReserve` | advances the native lock-key index, durable before it answers |
-| `pasteStart` | lays the system paste button over the page's |
-| `pasteStop` | takes the paste button away |
 | `nameFieldStart` | lays NAME CARD's field of the phone's own over the page's |
 | `nameFieldStop` | takes NAME CARD's field away |
 | `previewStart` | shows the camera inside the page |
@@ -398,17 +394,24 @@ What bounds the bridge:
   shorten it for a phone test. It is made on the phone; there is no push and no
   server. The page asks only with an Ecash ID in use: the reminder is on at once
   where notifications are already allowed, and otherwise asked once.
-- **The system paste control** is placed only in a rectangle that is inside
-  the web view, no more than 90% of its width and 50% of its height, and in
-  its lower two-thirds. That keeps it from being parked over a confirm button.
-  It is drawn at 2% opacity over the page's own paste button, so the designed
-  button shows and Apple's control takes the tap. A visible system button was
-  tried after the review and taken out; the rectangle checks are what stop it
-  being moved elsewhere.
-  A tap the control takes and does nothing with
-  reads the pasteboard directly after 1.5 s, text only and never a seed
-  phrase, and only while Foxy is still the active app, so an "Allow Paste"
-  alert that is up is left to answer.
+- **PASTE asks iOS every time.** Every PASTE in the page (home, SEND, BANK
+  ACCOUNT, the card's, PASTE AN ECASH ID, history's, an ecash token on SET
+  AMOUNT) reads through `clipboard`, the phone's own read of the pasteboard,
+  so iOS shows its "Allow Paste" prompt and the person's ALLOW is the consent.
+  The read answers a clipboard holding a seed phrase as an empty one
+  (`SeedPasteboard.forPage`; loosely too, `SeedPhraseShape`: ten or more list
+  words within any 40 (a list word, its four-letter prefix, or one letter off one), in columns, under labels, mistyped
+  or interrupted), and the page waits up to a minute for the answer. One PASTE
+  is read at a time, and its answer is dropped if the screen changed under it.
+  WebKit's own ways into the clipboard are closed to the page by a script run
+  before any of the page's, in every frame (`PagePasteGuard`):
+  `navigator.clipboard.read`/`readText` refuse and cannot be put back,
+  `execCommand('paste')` does nothing, and a paste into one of the page's text
+  fields that looks like a phrase is stopped before the page hears of it.
+  Foxy's near-invisible system paste control laid over the page's button, with
+  its placement checks run in a content world of the bridge's own, was removed
+  (the keeper, 2026-11-24): two red teams and a validation in WebKit found ways
+  past every check a page script can be measured by, and it broke after Face ID.
 - **Sensitive copies** (tokens and the like) go to the pasteboard device-only,
   with a 120-second expiry.
 - **`mintRequest`** accepts only `https`, or `http` to an `.onion` host, and
@@ -1599,9 +1602,20 @@ Better to list these than to have them written up as discoveries.
     connected mint. A host's subdomains are approved with it, and the alert
     says so; a host carried over from the page approves only itself. After a
     Don't Allow, no alert appears for 30 seconds.
-15. **The system paste control sits at 2% opacity** over Foxy's own paste
-    button, by decision. A page script could place it over another
-    control and take the clipboard on the next tap there without iOS asking.
+15. **PASTE asks iOS each time.** Foxy's own near-invisible paste control
+    is gone (2026-11-24), so a paste is one tap and iOS's "Allow Paste"
+    prompt, unless the person sets Paste from Other Apps to Allow in
+    Settings > Foxy. A script in the page can still read the clipboard
+    through `clipboard`, only past that prompt, with Foxy in front, and never
+    anything that looks like a phrase. It can also read what the person pastes
+    by long-press Paste into one of the page's text fields: WebKit hands that
+    to the page with no prompt; a phrase is stopped there (`PagePasteGuard`),
+    anything else goes through, as a paste into any web page does. And a frame
+    the page makes and reaches into before WebKit injects its scripts
+    (about:blank) is not covered by that guard: a script there could call
+    `navigator.clipboard.readText()` inside a tap, and the person's tap on
+    WebKit's own Paste bubble would hand it the clipboard with no filter. The
+    page makes no such frame; a script that can is already in the page.
 16. **A PIN that is also the phone's passcode** unlocks more than Foxy: the
     PIN hash is in the web store and quick to try offline, and the passcode
     reads the seed item.
@@ -1779,7 +1793,7 @@ last four findings differently from the report and dropped the sub-points of
 | 12 | a failed first storage write loses the new seed | closed; the seed is made and stored by Swift, and one the keychain has not confirmed is never used to connect |
 | 13 | fork residue: the More screen rows, the demo QR, the domain chips, the notification title, the dead sheets | closed. The rows, chips and title went first. Still shipping after that: a "Sign in on another device" sheet whose QR image encoded a company's web address, ten more sheets nothing opened (card read and delete, sign-out, POS exit keypad, PIN, support, delete, ways to receive, higher limits, add bitcoin) with the GET HIGHER LIMITS button, and `renderUnbound`, the fiat prototype's values no markup bound. All removed. A second pass took the confirm-delete sheet (nothing set `askWhat`), POS mode and its test, and 26 methods the prototype left behind — sign-up, the card and bank flows, the map, the layout editor. A third pass took the fiat swap, cash-only mode, and seven screens the app still named but nothing drew |
 | 14 | imported backups fake a balance; one mint under two spellings splits the money | closed; imports are de-duplicated and mint-checked, and mint URLs are canonicalised |
-| 15 | an invisible paste button can be parked over anything | partly open by decision: kept invisible, placement limited to under 90 % of the width, under half the height and the lower two-thirds; seed phrases are never handed to the page through it |
+| 15 | an invisible paste button can be parked over anything | closed 2026-11-24: the control was removed; every PASTE reads through `clipboard`, behind iOS's Allow Paste prompt, and seed phrases are never handed to the page |
 | 16 | notifications can be faked, amounts show on the lock screen, the log guard is bypassed | closed; two fixed texts, no amounts, rate-limited; the page's console is silenced in Release and native logging never reaches the system log. Release keeps the field log in memory and a redacted connection diary on disk (Logs, §4) |
 | 17 | a payment request moves the wallet to a strange mint | closed; a card naming the mint in full before connecting, and every switch path refuses while money is moving — including the transfer between mints, which connects to the destination to quote and did not wait until that was fixed |
 | 18 | the embedded runtime's remote-code loader | closed; the runtime was replaced by an in-repo renderer |

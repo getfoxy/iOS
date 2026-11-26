@@ -62427,6 +62427,11 @@
       });
     },
 
+    /* How long a PASTE waits for the phone's answer. Every PASTE reads here, and iOS asks "Allow Paste" first (the keeper,
+     * 2026-11-24): the phone answers once the person has, so the wait is the person's, not the bridge's. Four seconds read a
+     * slow ALLOW as an empty clipboard. */
+    CLIPBOARD_WAIT_MS: 60000,
+
     clipboard: function () {
       return new Promise(function (ok) {
         var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
@@ -62440,12 +62445,12 @@
           ok(text || '');
         };
         FoxyWallet._scans[id] = { ok: done, no: function () { done(''); } };
-        FoxyStore.post({ action: 'clipboard', id: id }, { timeoutMs: 4000 });
+        FoxyStore.post({ action: 'clipboard', id: id }, { timeoutMs: FoxyWallet.CLIPBOARD_WAIT_MS });
         /* The one bridge call that had no deadline. Every other one arms a
          * timer that settles the promise and forgets the id — an answer that
          * never comes left this promise pending for the life of the page, and
          * the paste waiting on it with it. */
-        setTimeout(function () { done(''); }, 4000);
+        setTimeout(function () { done(''); }, FoxyWallet.CLIPBOARD_WAIT_MS);
       });
     },
 
@@ -62526,51 +62531,9 @@
       FoxyWallet._onLive(String(text || ''));
     },
 
-    /* `o.onRefused(why)`: the phone would not lay its control there (Foxy not in front, the button not seen yet as a fade
-     * lands): the page clears its note that the control is on and asks again (REVIEW-b4-paste F1). A refusal of an older ask,
-     * or after a stop, is not the screen's. `o.onAgain()`: Foxy is in front again after a refusal for not being so. */
-    startPasteButton: function (el, onText, o) {
-      var opts = o || {};
-      var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
-      if (!mh || !el) return false;
-      var r = el.getBoundingClientRect();
-      if (r.width < 30 || r.height < 20) return false;
-      var turn = (FoxyWallet._pasteTurn || 0) + 1;
-      FoxyWallet._pasteTurn = turn;
-      FoxyWallet._onPaste = onText || null;
-      FoxyWallet._onPasteAgain = opts.onAgain || null;
-      bridgeAsk('pasteStart', {
-        x: Math.round(r.left), y: Math.round(r.top),
-        w: Math.round(r.width), h: Math.round(r.height),
-      }, 5000).then(null, function (e) {
-        if (FoxyWallet._pasteTurn !== turn) return;
-        if (opts.onRefused) opts.onRefused(String((e && e.message) || ''));
-      });
-      return true;
-    },
-
-    stopPasteButton: function () {
-      var mh = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.foxy;
-      FoxyWallet._pasteTurn = (FoxyWallet._pasteTurn || 0) + 1;
-      FoxyWallet._onPaste = null;
-      FoxyWallet._onPasteAgain = null;
-      if (mh) FoxyStore.post({ action: 'pasteStop', id: 'b' + Date.now() });
-    },
-
-    // which paste ask is the latest: a refusal of an older one is not this screen's
-    _pasteTurn: 0,
-    /** @type {?function(): void} */
-    _onPasteAgain: null,
-    // the phone: Foxy is in front again after a paste control refused for not being so
-    _pasteAgain: function () {
-      if (FoxyWallet._onPasteAgain) FoxyWallet._onPasteAgain();
-    },
-
-    /** @type {?function(string): void} */
-    _onPaste: null,
-    _pasted: function (text) {
-      if (FoxyWallet._onPaste) FoxyWallet._onPaste(String(text || ''));
-    },
+    /* PASTE has no control of the phone's own over it any more: every PASTE reads the clipboard through `clipboard` (the
+     * phone's read, where iOS asks "Allow Paste" each time and a seed phrase never reaches the page). The keeper's choice,
+     * 2026-11-24: no check run in the page could keep a near-invisible system button honest. */
 
     /* ---- NAME CARD's field, typed into with the phone's own keyboard ---------------------------------------------------------
      *
@@ -62891,8 +62854,6 @@
     _onNameDone: 'RETURN on NAME CARD’s field of the phone’s own: the screen’s NEXT, which a person presses',
     _onNameGone: 'NAME CARD’s field of the phone’s own was taken down as Foxy went',
     _onNameTyped: 'a card’s name being typed in the phone’s own field: kept on this phone only',
-    _onPaste: 'text the paste button read',
-    _onPasteAgain: 'Foxy back in front after the paste button was refused for not being in front: the page measures again',
     _onPreviewRefused: 'the camera could not be placed',
     _onPrivacy: 'the route changed',
     _onResume: 'the app came back',
@@ -62904,7 +62865,7 @@
   };
   /* Public calls whose function argument is told about money (a payment's stages, PAID) and so waits as a hook does,
    * by argument position. The other callbacks (a fee asked of two mints, a restore's progress, a lightning address
-   * looked up, the camera and paste controls, a card session's own steps) say nothing payable or paid. */
+   * looked up, the camera and the name field, a card session's own steps) say nothing payable or paid. */
   var STORE_WAIT_CALLBACKS = {
     onRequestPaid: 0, watch: 1, payRequest: 1, pay: 1, payLnurl: 3, payAddress: 3, moveRun: 1, carryHome: 2,
     swapRun: 1, swapUnits: 4, convertOne: 0, onchainPay: 2, cardLoadAcross: 2,
@@ -63320,4 +63281,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '14e48624fff8ca909089cb8a866df2ae9e99aa1b60109a72698c0136694b1cf1';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2096778a382b4b70b4b9161e2230b719a6619be40458fc05c78ab8078591a9aa';

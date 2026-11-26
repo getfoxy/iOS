@@ -161,7 +161,7 @@ final class NameFieldHost: UIView, UITextFieldDelegate {
     }
 }
 
-/// The field itself: a paste goes through the same check as the paste control's (SeedPasteboard.forPage), so recovery words on
+/// The field itself: a paste goes through the same check as PASTE's clipboard read (SeedPasteboard.forPage), so recovery words on
 /// the pasteboard never reach the page through it.
 ///
 /// And nothing reaches the field or leaves it by another way (external audit 2026-11-23): no drop (it would pass by that check),

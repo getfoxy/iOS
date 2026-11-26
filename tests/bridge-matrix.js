@@ -62,8 +62,8 @@ const TOKENS = {
   // the reminder after fifteen days away: only the fixed number of days is taken, and the words are the phone's own (Reminder.swift)
   'fixed days': /Reminder\.parse\(/,
   'rect limits': /let sane =/,
-  // and over one of the page's own paste buttons, asked in a content world the page's scripts cannot change
-  'paste button': /PasteAffordance\.check\(/,
+  // the bridge's clipboard read: in front, one at a time, quiet after an empty one (PagePasteGuard.swift `ClipboardAsk`)
+  'clipboard ask': /ClipboardAsk\.refusal\(/,
   // NAME CARD's field: over the page's own name field, asked in a content world the page's scripts cannot change (NameFieldRules.swift)
   'name field': /NameFieldRules\.look\(/,
   // payment requests paid over Tor (FoxyBridge+Delivery.swift)
@@ -282,7 +282,7 @@ if (!frame || !/isMainFrame && originProtocol == WebStore\.scheme && originHost 
 /*
  * The page stamps every gated message with `w` (its last batch of writes) and
  * `dl` (its deadline) for the native store's gate (Web/foxy-store.js, StoreGate).
- * previewStart and pasteStart carry a rectangle whose width is `w`; they are free
+ * previewStart and nameFieldStart carry a rectangle whose width is `w`; they are free
  * actions, so they are never stamped. A gated action reading `w` or `dl` of its
  * own would have it written over: fail here first.
  */

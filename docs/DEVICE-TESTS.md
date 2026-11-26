@@ -812,15 +812,44 @@ payer's scan read a request for **no** amount, which their wallet offered as
 
 #### 21f. Paste
 
-The control used to be destroyed and rebuilt on every render, so the first tap
-landed on a control that no longer existed.
+Every PASTE asks iOS first (the keeper, 2026-11-24): there is no paste control
+of Foxy's own over the button any more.
 
-1. Copy a token in another app, open Foxy, tap PASTE **once**. **Pass:** it
-   works on the first tap.
-2. Tap PASTE twice quickly. **Pass:** the token is taken once.
-3. Paste while a card or confirmation is on screen.
-4. Receive a Lightning payment, dismiss the confirmation. **Pass:** nothing is
-   pasted by the dismissal (the 700ms settle).
+1. Copy a token in another app, open Foxy, tap home's PASTE **once**. **Pass:**
+   iOS asks to allow the paste; ALLOW takes the token. DON'T ALLOW says
+   `Nothing on the clipboard.`
+2. Tap PASTE, wait ten seconds, then ALLOW. **Pass:** the token is still taken.
+3. The same with SEND's PASTE, BANK ACCOUNT's PASTE (River) and the card's
+   PASTE. **Pass:** iOS asks each time; what was copied is taken.
+4. Unlock with Face ID, then tap PASTE at once. **Pass:** iOS asks; the paste
+   works.
+5. Receive a Lightning payment, dismiss the confirmation. **Pass:** nothing is
+   pasted by the dismissal.
+6. Copy an invoice. Tap PASTE twice quickly. **Pass:** iOS asks once; one SEND
+   screen, not two (Console: `paste: a read is still out`).
+7. Copy a token. Tap PASTE and leave the prompt up; have the other phone pay
+   this one so PAID comes up under it, then ALLOW. **Pass:** nothing is pasted
+   onto PAID (Console: `its answer is dropped`).
+8. A payment under the prompt. The read is made off the main queue (it
+   waits for the person's answer, and on the main queue every other answer
+   the phone owes the page waited with it): start a payment that takes a
+   while (a melt to a slow invoice), tap PASTE at once, wait 25 seconds, then
+   ALLOW. **Pass:** the payment ends as it would have (PAID, or its real
+   failure), never "did not answer" because of the wait; history and the
+   balance agree. Run it from Xcode with the Main Thread Checker on (a Debug
+   run): iOS's Allow Paste prompt must still come up, the paste must work, and
+   the checker must say nothing about UIPasteboard. If the prompt does not
+   come up or the checker complains, the read goes back to the main queue.
+9. Tap PASTE and, with the prompt up, go to the home screen; come back.
+   **Pass:** the app-switcher picture is covered, Foxy is as it was, and a
+   second PASTE asks again.
+10. Tap PASTE, ALLOW, then lock the phone at once and unlock with Face ID.
+    **Pass:** FOXY IS LOCKED covers the page; nothing pasted shows behind it.
+11. Copy a written-down phrase in Notes as two columns (`1. word   7. word` on
+    each line) under a heading line, and again as `Word 1: …` lines. Tap
+    PASTE, then long-press Paste into HISTORY's search, then drag the text
+    from Notes (Split View on an iPad) into the search field. **Pass:**
+    `Nothing on the clipboard.`, and the search field takes nothing.
 
 #### 21g. Ecash in and out
 
@@ -984,16 +1013,16 @@ Foxy in front throughout steps 1 to 3.
 2. Back out. In the page, open RESTORE again, and paste again.
 3. Go to Notes, copy the other test wallet's twelve words, come back to Foxy,
    open RESTORE and paste into cell 1. Back out.
-4. Copy the twelve words in Notes again. In Foxy, tap the page's paste button
-   where an ecash token is pasted.
-5. Copy an ecash token in Notes and tap that paste button again.
+4. Copy the twelve words in Notes again. In Foxy, tap home's PASTE and allow
+   the paste.
+5. Copy an ecash token in Notes and tap PASTE again.
 
 **Pass:** steps 1 and 2 leave the cells empty and say in red "These words were
 copied inside Foxy. Type or paste words you wrote down yourself.", with Console
 `a paste of text Foxy copied was refused on the restore screen`; typing in the
 cells still works. Step 3's words spread across the cells. Step 4 pastes
-nothing into the page and Console shows `paste control: the clipboard held a
-seed phrase; the page was not given it`. Step 5 pastes the token as before.
+nothing into the page (`Nothing on the clipboard.`) and Console shows
+`clipboard: the clipboard held a seed phrase; the page was not given it`. Step 5 pastes the token as before.
 Delete the twelve words from Notes.
 
 #### 9. Screen recording and screenshots

@@ -206,19 +206,11 @@
   }
 
   // called when a confirmation is dismissed
-  /* How long home waits before Apple's paste control is laid over its PASTE
-   * button again, once a payment confirmation has been dismissed.
-   *
-   * The control is a native view placed on top of the page, and it hands the
-   * clipboard straight to acceptTarget — which for a Lightning invoice opens
-   * the send flow. A confirmation is dismissed with a tap low on the screen,
-   * which is where that control lands; a person dismissed a receive and found
-   * an invoice from their clipboard already being sent. Nothing
-   * was pasted by the app: the tap that closed one screen arrived on a button
-   * that had not been there when their finger went down.
-   *
-   * So home settles first. The page's own PASTE is untouched and still one tap
-   * — this is only the native control, and only for a moment. */
+  /* How long home waits, once a payment confirmation has been dismissed, before a native view is laid over the page again:
+   * the scan screen's camera and NAME CARD's field (`syncPreview`). A confirmation is dismissed with a tap low on the screen,
+   * and a native view laid at once could take a tap that was not meant for it. (The name is the paste control's, which this
+   * wait was first for: a dismissal's tap landed on it and sent an invoice from the clipboard. The control is gone, the
+   * keeper 2026-11-24: every PASTE asks iOS's "Allow Paste".) */
   PASTE_SETTLE_MS = 700;
 
   paidDismissed() {
@@ -791,45 +783,8 @@
   }
 
   // the send screen's QR pane holds a live camera, not a picture of one
-  /* Whether the page's own PASTE is what is on top across its whole face:
-   * the middle and four points near the corners. Anything else there — a
-   * card, a loader, a drawer, another screen — and Apple's control stays off. */
-  pasteUncovered(el, box) {
-    if (typeof document === 'undefined' || !document.elementFromPoint) return true;
-    const at = [[.5, .5], [.1, .2], [.9, .2], [.1, .8], [.9, .8]];
-    return at.every(([fx, fy]) => {
-      const top = document.elementFromPoint(box.left + box.width * fx, box.top + box.height * fy);
-      return !!top && (top === el || el.contains(top));
-    });
-  }
-
-  /* The phone would not lay Apple's paste control here (REVIEW-b4-paste F1): Foxy not in front (Face ID's answer can come
-   * back before Foxy is active again), or the button not yet seen whole as a fade lands. Without this the page kept its note
-   * that the control was on, and asked again only when the button moved: no one-tap paste for the rest of the visit. Now it
-   * forgets the control and asks again a few times a place; the phone also says when Foxy is in front again (`onAgain`),
-   * and the count starts over. */
-  pasteRefused(why) {
-    console.warn('[foxy] paste: the phone kept its paste control off (' + why + ')');
-    this._pasteOn = false;
-    this._pasteKey = '';
-    /* tries spent: this place is not asked for again by renders (each ask is a full check of the page by the phone), only
-     * once the button moves or Foxy is back in front (REVIEW-b4-paste R2-1) */
-    if ((this._pasteTries || 0) >= this.PASTE_TRIES) { this._pasteGaveUp = this._pasteTriedKey || ''; return; }
-    this._pasteTries = (this._pasteTries || 0) + 1;
-    this.pasteAskAgain(this.PASTE_AGAIN_MS);
-  }
-  pasteAskAgain(ms) {
-    clearTimeout(this._pasteWait);
-    // asked afresh, measured where the button is then
-    this._pasteKey = '';
-    this._pasteWait = setTimeout(() => this.syncPreview(), ms);
-  }
-  PASTE_TRIES = 5;
-  PASTE_AGAIN_MS = 300;
-
   syncPreview() {
-    /* NAME CARD's field, the phone's own laid over the page's (26j-card-wheel.js `syncNameField`): asked with the camera and the paste
-     * control, by everything that draws over the page or takes something off it (the lock, a card, a stage, the gate). */
+    /* NAME CARD's field, the phone's own laid over the page's (26j-card-wheel.js `syncNameField`): asked with the camera, by everything that draws over the page or takes something off it (the lock, a card, a stage, the gate). */
     if (this.syncNameField) this.syncNameField();
     const W = window.FoxyWallet;
     if (!W || !W.startPreview) return;
@@ -844,41 +799,27 @@
     /* Nor under the gate. Back from the background on a scan screen, the
      * camera sat live across SECURING YOUR CONNECTION: the gate is drawn on
      * the page and the pane is above it. */
+    /* PASTE has no native control over it any more (the keeper, 2026-11-24): every PASTE reads the clipboard through the
+     * phone (`FoxyWallet.clipboard`), where iOS asks "Allow Paste" each time, so only the camera is laid here. */
     const R = window.FoxyReceiving, M = window.FoxyMoving, G = window.FoxyGate;
     const gated = !!(G && G.visible && G.visible());
     /* Nor under FOXY IS LOCKED (QR-H1, LOCK-H3). Back from the background on a scan screen, the pane came back above the
-     * lock, live, and what it read went to `acceptTarget` under it; Apple's paste control sat over home's PASTE above the
-     * lock pad the same way. The camera starts once the lock is down. */
+     * lock, live, and what it read went to `acceptTarget` under it. The camera starts once the lock is down. */
     const covered = gated || !!this._pinLocked || !!this._takingToken
       || !!(R && R.visible && R.visible()) || !!(M && M.visible && M.visible())
       || !!(typeof document !== 'undefined' && document.getElementById('foxy-stage'));
     // (an invoice is no longer checked against the mint's node before the confirmation, so nothing holds the camera for that any more)
     const wants = (sc === 'sendHow' || sc === 'sendScan') && !this._blockedEl && !covered;
-    /* Apple's paste button also sits over home's PASTE, so a token or an
-     * invoice on the clipboard is one tap from home. */
-    /* Nor under a screen drawn over the page. Apple's paste control is a
-     * native view above the web view: with YOUR MONEY IS SAFE, YOU OWE THE
-     * PAYER CHANGE or CONNECTING TO INVOICE up over home, it sat invisibly
-     * across the right half of their button and ate the taps (in one
-     * measurement the control sat at 193,663, 159x82, and the button at
-     * 674–734). */
-    const overlaid = covered || !!(typeof document !== 'undefined'
-      && (document.getElementById('foxy-connecting') || document.getElementById('foxy-stage')));
-    /* And BANK ACCOUNT's PASTE (26q-bank.js), a username or River's invoice, which its own screen reads (`bankPasted`). */
-    const wantsPaste = wants || (sc === 'home' && !this._blockedEl && !this.state.open0 && !overlaid)
-      || (sc === 'bankAsk' && !this._blockedEl && !overlaid);
-
     // A screen mid-slide is translated across the viewport, so measuring it now
-    // would put the camera and the paste button wherever the animation happens
-    // to be. Wait for it to land, then measure.
+    // would put the camera wherever the animation happens to be. Wait for it
+    // to land, then measure.
     const left = (this._slideUntil || 0) - Date.now();
-    if ((wants || wantsPaste) && left > 0) {
+    if (wants && left > 0) {
       clearTimeout(this._slideWait);
       this._slideWait = setTimeout(() => this.syncPreview(), left + 20);
       return;
     }
 
-    if (!wantsPaste && this._pasteOn) { this._pasteOn = false; W.stopPasteButton(); }
     if (!wants) {
       if (this._previewOn) { this._previewOn = false; W.stopPreview(); }
       /* A scan screen with no camera on it, and why. Once per reason. */
@@ -895,42 +836,6 @@
       this._noCameraWhy = '';
     }
 
-    // Apple's paste button, laid over the page's own, so one tap is enough
-    let pasteEl = wantsPaste ? document.querySelector('[data-foxy-paste="1"]') : null;
-    /* A button measured mid-slide is off the screen, and the phone refuses to
-     * put Apple's control there — the page's own paste then answers the tap,
-     * and iOS asks again with its own bubble (seen in a phone log: refused at
-     * x -288). Measured again in a moment instead. */
-    const box = pasteEl && pasteEl.getBoundingClientRect();
-    /* And only where the page's PASTE is the thing a finger would land on.
-     *
-     * The list of overlays above is a list, and every screen drawn over home
-     * since it was written had to remember to be on it. GET DOLLARS was not:
-     * Apple's control sat over the right half of its CLOSE and answered the
-     * tap with a paste prompt. So were the Tor
-     * gate's CONTINUE UNPROTECTED, the melt overlay and the PIN pad. Asking
-     * the page what is actually on top at the button covers all of them and
-     * whatever comes next. */
-    if (pasteEl && box && !this.pasteUncovered(pasteEl, box)) {
-      if (this._pasteOn) { this._pasteOn = false; W.stopPasteButton(); }
-      pasteEl = null;
-    }
-    if (box && (box.left < 0 || box.width < 30)) {
-      clearTimeout(this._slideWait);
-      this._slideWait = setTimeout(() => this.syncPreview(), 120);
-      pasteEl = null;
-    }
-    const pasteKey = pasteEl ? sc + ':' + Math.round(box.top) + ':' + Math.round(box.left) : '';
-    // a new place, a new screen: the asks again after a refusal start over
-    if (pasteKey && pasteKey !== this._pasteTriedKey) { this._pasteTriedKey = pasteKey; this._pasteTries = 0; this._pasteGaveUp = ''; }
-    if (pasteEl && (!this._pasteOn || this._pasteKey !== pasteKey) && !(pasteKey && pasteKey === this._pasteGaveUp)) {
-      if (this._pasteOn) W.stopPasteButton();
-      this._pasteKey = pasteKey;
-      this._pasteOn = W.startPasteButton(pasteEl, text => (this.state.screen === 'bankAsk' ? this.bankPasted(text) : this.acceptTarget(text)), {
-        onRefused: (why) => this.pasteRefused(why),
-        onAgain: () => { this._pasteTries = 0; this._pasteGaveUp = ''; this.pasteAskAgain(0); },
-      });
-    }
     if (!wants) return;
 
     // the pane is laid out by the template, so measure it rather than guess

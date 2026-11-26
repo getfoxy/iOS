@@ -161,10 +161,6 @@ under each card on the shop's site.
 - **A copied token is not cleared when Foxy goes to the background.** People copy a token in Foxy to paste it into another app, so a
   copy stays on the clipboard for its full 120 seconds — device-only, never
   synced by Universal Clipboard — and then expires.
-- **The system paste control stays invisible over the designed button.** A
-  security review suggested drawing Apple's paste
-  button visibly; on device it covered Foxy's own button in system yellow. It
-  stays at 2% opacity, placed only where the rectangle checks allow.
 - **Lockdown Mode is not turned on for the web view.**
   `WKWebpagePreferences.isLockdownModeEnabled` would disable WebKit's JIT, which
   is where a large share of browser exploits live. It also disables `src: url()`

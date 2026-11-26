@@ -4,8 +4,8 @@
  *     node tests/lowsa-swift-static.js
  *
  * These files need the app (UIKit screens, the web view), so the Swift package cannot run them. What can be held from
- * here is held from here: the paste button check's own script, run against a page made of plain objects, and the shape
- * of the few lines each fix is.
+ * here is held from here: the shape of the few lines each fix is. (The paste button check's own script went with the paste
+ * control, the keeper 2026-11-24: tests/paste-prompt.js.)
  */
 const fs = require('fs');
 const path = require('path');
@@ -15,39 +15,6 @@ const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 let failed = 0;
 const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if (!good) failed += 1; };
 
-// ---- P2-M9: the paste button check takes only the words a button shows --------------------------------------------
-{
-  const src = read('Foxy/Bridge/PasteHost.swift');
-  const m = src.match(/static func script\(for rect: CGRect\) -> String \{[\s\S]*?return """\n([\s\S]*?)\n\s*"""/);
-  ok(!!m, 'P2-M9: the paste check\'s script is found');
-  const script = m ? m[1].replace(/\\\(x\)/g, '10').replace(/\\\(y\)/g, '10').replace(/\\\(mark\)/g, 'data-foxy-paste')
-    .replace(/\\\(registered\)/g, '1').replace(/\\\(word\)/g, 'PASTE').replace(/\\\\/g, '\\') : '';
-  const run = (button) => {
-    const document = { elementFromPoint: () => ({ closest: () => button }) };
-    const window = { getComputedStyle: () => ({ visibility: 'visible', display: 'flex', opacity: '1' }) };
-    // eslint-disable-next-line no-new-func
-    return new Function('document', 'window', 'return ' + script.trim())(document, window);
-  };
-  const button = (label, text) => ({
-    getAttribute: (k) => (k === 'aria-label' ? label : null), innerText: text,
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: 20, height: 20 }),
-  });
-  ok(run(button('PASTE', 'CONFIRM')).word === false, 'P2-M9: a button named PASTE for a screen reader but showing CONFIRM is no paste button');
-  ok(run(button('PASTE', '')).word === false, 'P2-M9: nor one that shows nothing');
-  ok(run(button(null, 'PASTE')).word === true, 'P2-M9: the send screen\'s PASTE is one');
-  ok(run(button('PASTE', '\n  PASTE \n')).word === true, 'P2-M9: the home screen\'s PASTE, its label and its words, is one');
-  ok(run(button(null, 'PASTE AND SEND')).word === false, 'P2-M9: a button that shows more than PASTE is not');
-  // and every button the markup marks shows PASTE
-  const markup = read('build/markup.html');
-  const firstWords = [];
-  for (let at = markup.indexOf('data-foxy-paste="1"'); at >= 0; at = markup.indexOf('data-foxy-paste="1"', at + 1)) {
-    firstWords.push(markup.slice(at, at + 3000).replace(/^[^>]*>/, '').replace(/<[^>]*>/g, ' ').trim().split(/\s+/)[0]);
-  }
-  ok(firstWords.length >= 2 && firstWords.every((w) => w === 'PASTE'), 'P2-M9: every button the markup marks shows the word PASTE: ' + firstWords.join(', '));
-  ok(/label: 'PASTE', path: MENU_ICON\.paste, tap: v\.pickPaste, pasteHere: '1'/.test(read('build/app/21-render-values.js')),
-    'P2-M9: the home screen\'s paste button shows PASTE as its label');
-}
-
 // ---- STR-M5: a phrase pasted is cleared from the pasteboard by the words pasted, not the cells filled -----------------
 {
   const src = read('Foxy/Bridge/SeedScreens.swift');
@@ -55,17 +22,13 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
   ok(!/let filled = min\(typed, SeedEntry\.cells - index\)/.test(src), 'STR-M5: never the cells a paste into the last cell filled');
 }
 
-// ---- STR-L3: the app-switcher cover is never skipped over a seed screen, and a dead paste touch closes its window ----
+// ---- STR-L3: the app-switcher cover is never skipped over a seed screen (the paste control's own half went with it, the
+// keeper 2026-11-24: tests/paste-prompt.js) -------------------------------------------------------------------------------
 {
   const host = read('Foxy/FoxyWebView.swift');
   const resign = (host.match(/@objc private func resigningActive\(\) \{([\s\S]*?)\n    \}\n/) || [])[1] || '';
   ok(/FoxyBridge\.pastePromptExpected, !Self\.seedScreenUp\(from: self\)/.test(resign), 'STR-L3: the paste window skips the cover only with no seed screen up');
   ok(/if c is SeedScreenController \{ return true \}/.test(host), 'STR-L3: a seed screen is any SeedScreenController presented');
-  const paste = read('Foxy/Bridge/PasteHost.swift');
-  const touched = (paste.match(/private func touched\(\) \{([\s\S]*?)\n    \}\n/) || [])[1] || '';
-  ok(/guard self\.window != nil else \{ cut\(\); return \}/.test(touched), 'STR-L3: a control gone cuts the window');
-  ok(/guard UIPasteboard\.general\.hasStrings else \{\s*cut\(\)/.test(touched), 'STR-L3: an empty pasteboard cuts the window');
-  ok(/FoxyBridge\.pastePromptUntil = min\(FoxyBridge\.pastePromptUntil, Date\(\)\)/.test(touched), 'STR-L3: the cut ends the window now');
 }
 
 // ---- M5 part 3: the card sheet's link lets go of the cover when Foxy ends it; a sheet that never opened ends its session --

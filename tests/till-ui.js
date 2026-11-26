@@ -204,7 +204,7 @@ function stubWallet(o) {
     clearLastToken() {},
     pendingMelts: () => [],
     splitPending: () => null,
-    stopPreview() {}, stopPasteButton() {},
+    stopPreview() {},
     scan() { calls.scans += 1; return Promise.resolve(opt.scanned || ''); },
     // tap to pay: the payer's listen counts as a payment it would make
     tapReceive: () => Promise.resolve(),

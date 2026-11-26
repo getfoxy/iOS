@@ -270,8 +270,8 @@ async function run() {
     ok(vals(a).bkBg === 'var(--acc)', 'typed, it lights');
     const markup = fs.readFileSync(path.join(ROOT, 'build', 'markup.html'), 'utf8');
     const block = markup.slice(markup.indexOf('{{ isBankAsk }}'), markup.indexOf('</sc-if>\n\n<!-- NAME CARD'));
-    ok(/data-foxy-paste="1"[^>]*>PASTE<\/div>/.test(block) && /\{\{ bkDomain \}\}/.test(block) && /autocapitalize="off"/.test(block),
-       'and PASTE is the app’s paste button (Apple’s laid over it), the domain after the field, no capitals forced');
+    ok(/sc-camel-on-click="\{\{ bkPaste \}\}"[^>]*>PASTE<\/div>/.test(block) && /\{\{ bkDomain \}\}/.test(block) && /autocapitalize="off"/.test(block),
+       'and PASTE is the app’s paste button (read through the phone, iOS’s Allow Paste), the domain after the field, no capitals forced');
   }
   {
     // the lookup: found
@@ -447,10 +447,9 @@ async function run() {
     ok(remembered.join() === 'bob@example.com', 'and an exchange’s address is not put in the contacts', remembered.join());
   }
   {
-    // the paste button over the page, and the screen kinds
-    const sp = method('syncPreview() {');
-    ok(/sc === 'bankAsk' && !this\._blockedEl && !overlaid/.test(sp) && /this\.state\.screen === 'bankAsk' \? this\.bankPasted\(text\) : this\.acceptTarget\(text\)/.test(sp),
-       'Apple’s paste button sits over BANK ACCOUNT’s PASTE too, and hands what it read to that screen');
+    // PASTE reads through the phone (iOS’s Allow Paste, the keeper 2026-11-24) and hands what it read to this screen (tests/paste-prompt.js)
+    ok(/this\.pasteRead\(\(t\) => this\.bankPasted\(t\)\)/.test(method('bankPaste() {')),
+       'BANK ACCOUNT’s PASTE reads the clipboard through the phone, into that screen');
     const md = fs.readFileSync(path.join(ROOT, 'docs', 'STORAGE.md'), 'utf8');
     ok(/\| `foxy\.bank` \|/.test(md), 'foxy.bank is in STORAGE.md');
   }

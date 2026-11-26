@@ -38,11 +38,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// is not presented (red team 2026-11-23 F8). Main queue only.
     private var backgroundGen = 0
 
-    /// The system paste button, laid over the page's own paste button.
-    private var pasteHost: PasteHost?
-    /// Counted up when the paste button is taken away for the background (`closeForBackground`): a check that was asked for
-    /// before it places nothing after it. Main queue only.
-    private var pasteGen = 0
     /// NAME CARD's field, the phone's own laid over the page's (NameFieldHost.swift), where the page's box was when it was laid,
     /// and the watch on the page's scrolling that keeps it there. Main queue only.
     private var nameHost: NameFieldHost?
@@ -51,11 +46,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private var nameScroll: NSKeyValueObservation?
     /// Raised by every stop and close: a check of the page that answers after one lays nothing (review 2026-11-23).
     private var nameTurn = NameFieldRules.Turn()
-    /// A paste control or NAME CARD field refused because Foxy was not in front: the page is asked to lay it again once Foxy is
-    /// (`_pasteAgain`, `_nameAgain`), measuring afresh, so nothing is laid at a place the page has left (REVIEW-b4-paste F1, F3).
-    private lazy var pasteAgain = FrontAgain(name: UIApplication.didBecomeActiveNotification) { [weak self] in
-        self?.evaluate("window.FoxyWallet && window.FoxyWallet._pasteAgain && window.FoxyWallet._pasteAgain()")
-    }
+    /// A NAME CARD field refused because Foxy was not in front: the page is asked to lay it again once Foxy is (`_nameAgain`),
+    /// measuring afresh, so nothing is laid at a place the page has left (REVIEW-b4-paste F3).
     private lazy var nameAgain = FrontAgain(name: UIApplication.didBecomeActiveNotification) { [weak self] in
         self?.evaluate("window.FoxyWallet && window.FoxyWallet._nameAgain && window.FoxyWallet._nameAgain()")
     }
@@ -105,8 +97,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// Whether a shake presses TAP right now: on only while the receive invoice
     /// screen is up with something to offer (TAP-TO-PAY.md).
     var shakeArmed = false
-    /// Where the paste control was last said to be, so the log says it once.
-    var pasteLogged = CGRect.null
     /// The phone is top-down. Kept so a receiver armed later starts out knowing.
     var tapTurned = false
     var tapPayId: String?
@@ -527,8 +517,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "isDebug": FoxyBridge.handleIsDebug,
         "previewStart": FoxyBridge.startPreview,
         "previewStop": FoxyBridge.handlePreviewStop,
-        "pasteStart": FoxyBridge.startPasteControl,
-        "pasteStop": FoxyBridge.handlePasteStop,
         // NAME CARD's field, the phone's own over the page's, with its keyboard up and no tap (NameFieldHost.swift)
         "nameFieldStart": FoxyBridge.startNameField,
         "nameFieldStop": FoxyBridge.handleNameFieldStop,
@@ -932,6 +920,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func handleClipboard(id: String, body: [String: Any]) {
+        // in front, nothing of Foxy's over the page, one at a time, quiet after an empty read (ClipboardAsk, review F6)
+        if let why = ClipboardAsk.refusal(active: UIApplication.shared.applicationState == .active,
+                                          nativeScreenUp: presenter?.presentedViewController != nil,
+                                          reading: clipboardReading, quietUntil: clipboardQuietUntil, now: Date()) {
+            print("[foxy] clipboard: not read, \(why)")
+            resolve(id: id, text: "", error: nil)
+            return
+        }
         readClipboard(id: id)
     }
 
@@ -1211,48 +1207,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         resolve(id: id, text: "", error: nil)
     }
 
-    /// Take the control away — unless a paste is on its way through it.
-    ///
-    /// The page stops the control whenever the screen changes, and it changes
-    /// under a paste: iOS's own prompt takes focus, which the page sees. A
-    /// control removed then is a paste dropped, so this waits (startPasteControl).
-    private func handlePasteStop(id: String, body: [String: Any]) {
-        // the page no longer wants it: a refusal waiting for Foxy to be in front is not asked again
-        pasteAgain.drop()
-        if let host = pasteHost, Self.pastePromptExpected {
-            /* Kept, but not in the way.
-             *
-             * This used to return here and leave the control sitting on the
-             * page. The window it is protecting is thirty seconds long and is
-             * armed by any touch inside the control's rectangle — PasteHost's
-             * hitTest — so a tap on PASTE and then a walk into another screen
-             * left an invisible system button parked over whatever landed
-             * under that rectangle. The split's NEXT button was found
-             * dead in the middle and live at its left edge, which is the shape
-             * of the rectangle, not of the button.
-             *
-             * The page has said that screen is gone, so the control stops
-             * taking touches at once and the page has its taps back. The view
-             * stays a moment longer because a paste already on its way arrives
-             * through the responder chain, not through a hit test, and then it
-             * goes. */
-            host.isUserInteractionEnabled = false
-            let until = Self.pastePromptUntil
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, until.timeIntervalSinceNow) + 0.25) {
-                [weak self] in
-                guard let self, self.pasteHost === host else { return }
-                host.removeFromSuperview()
-                self.pasteHost = nil
-            }
-            print("[foxy] paste control let go of the page; it stops taking touches now")
-            resolve(id: id, text: "", error: nil)
-            return
-        }
-        pasteHost?.removeFromSuperview()
-        pasteHost = nil
-        resolve(id: id, text: "", error: nil)
-    }
-
     private func handleShare(id: String, body: [String: Any]) {
         presentShare(id: id, text: body["text"] as? String ?? "")
     }
@@ -1344,12 +1298,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
            shown is UIActivityViewController || shown is UIAlertController {
             presenter.dismiss(animated: false)
         }
-        /* and the paste button over the page, which a tap under FOXY IS LOCKED would have handed the clipboard to the page
-         * through; a check in flight places none (red team 2026-11-23, LOCK-H2/H3b). The page asks for it again on its next
-         * render once the lock is down. */
-        pasteGen += 1
-        pasteHost?.removeFromSuperview()
-        pasteHost = nil
     }
 
     /// Show the camera inside a rectangle the page measured for us.
@@ -1361,14 +1309,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private static let scannerPrompts: Set<String> = ["Scan an ecash token", "Scan the mint address"]
 
     /// The page is gone (its process ended, or it is loading again): no camera
-    /// preview or paste control of its stays over whatever comes next (I7).
+    /// preview of its stays over whatever comes next (I7).
     func pageGone() {
         // the next page has not been given the route yet (`tellPageTheRoute`)
         routePage += 1
         routeTold = false
         live?.stop()
-        pasteHost?.removeFromSuperview()
-        pasteHost = nil
         closeNameField(tellPage: false)
         // and no seed kept for its secrets, and no typed words (SeedVault drops them)
         SeedVault.forgetNativeSeed()
@@ -1376,9 +1322,6 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         SeedScreens.closeAll()
         // and no owner key noted for a card (red team 2026-11-24)
         forgetCardOwnerKeys()
-        // and a paste check of the gone page's that answers after this places no control over the next page (external audit 2026-11-23)
-        pasteGen += 1
-        pasteAgain.drop()
         nameAgain.drop()
         // and nothing advertised or searched for on behalf of a page that is gone
         stopTap()
@@ -1462,132 +1405,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         return String(arr.dropFirst().dropLast())
     }
 
-    /// Put a real UIPasteControl over the page's paste button.
-    ///
-    /// This is the only way to read the clipboard without iOS showing its
-    /// "allow paste" alert: the user taps Apple's own button, which counts as
-    /// consent. The trade-off is that it must look like Apple's button, so the
-    /// page's own paste button ends up hidden underneath it. That is a deliberate
-    /// decision: the designed button stays, the system control
-    /// sits over it nearly invisible, and the checks below keep it from being
-    /// parked anywhere but over one of the page's paste buttons.
-    private func startPasteControl(id: String, body: [String: Any]) {
-        guard let presenter, let webView else {
-            resolve(id: id, text: "", error: "Nothing to attach the button to.")
-            return
-        }
-        /* Only with Foxy in front (external audit 2026-11-23): not in the background, nor under Control Center, an iOS sheet or
-         * iOS's own paste prompt. A control already laid is left as it is: a paste on its way arrives through it. */
-        guard UIApplication.shared.applicationState == .active else {
-            print("[foxy] paste control refused: Foxy is not in front; asked for again once it is")
-            pasteAgain.hold()
-            resolve(id: id, text: "", error: "Foxy is not in front.")
-            return
-        }
-        let rect = CGRect(
-            x: body["x"] as? Double ?? 0,
-            y: body["y"] as? Double ?? 0,
-            width: body["w"] as? Double ?? 0,
-            height: body["h"] as? Double ?? 0
-        )
-        // The control is a system paste button rendered nearly invisible at a
-        // rectangle the page chooses. Without a sanity check, anything that
-        // could run script in the page could park it over "Confirm send" and
-        // have the user's tap drop the clipboard into the page instead.
-        //
-        // So: inside the view, not more than half of it in either dimension,
-        // and in the lower two-thirds — where this app's paste affordances
-        // are. Anything else is refused rather than placed.
-        let bounds = webView.bounds
-        let sane = rect.width > 30 && rect.height > 20
-            && rect.width <= bounds.width * 0.9
-            && rect.height <= bounds.height * 0.5
-            && bounds.contains(rect)
-            && rect.minY >= bounds.height * 0.33
-        guard sane else {
-            print("[foxy] paste control refused at \(rect) in \(bounds)")
-            resolve(id: id, text: "", error: "That is not a place a paste button goes.")
-            return
-        }
-        /* And only over one of the page's own paste buttons (PasteAffordance):
-         * what is drawn there, asked in a world the page's scripts cannot
-         * touch. The lower two-thirds held the confirm buttons too, and a
-         * rectangle there was all that was checked. */
-        let gen = pasteGen
-        PasteAffordance.check(rect, in: webView) { [weak self] isPaste, why in
-            guard let self else { return }
-            // Foxy went to the background while this was checked: nothing is placed under the lock
-            guard gen == self.pasteGen else {
-                self.resolve(id: id, text: "", error: "That is not a place a paste button goes.")
-                return
-            }
-            guard isPaste else {
-                print("[foxy] paste control refused at \(rect): \(why)")
-                // a control already over that place that is no longer a paste button goes too
-                if let host = self.pasteHost, host.frame == rect, !Self.pastePromptExpected {
-                    host.removeFromSuperview()
-                    self.pasteHost = nil
-                }
-                self.resolve(id: id, text: "", error: "That is not a place a paste button goes.")
-                return
-            }
-            self.placePasteControl(id: id, rect: rect, on: presenter, over: webView)
-        }
-    }
-
-    /// The control at `rect`, which the checks above have passed.
-    private func placePasteControl(id: String, rect: CGRect, on presenter: UIViewController, over webView: WKWebView) {
-
-        /* A control already sitting at this rectangle is left alone.
-         *
-         * Every one of these used to tear the control down and build another,
-         * and the page asks on any render — a balance counting up, the snow
-         * moving, a card closing. So the button under the person's finger was
-         * being replaced while they were using it, and the paste it was
-         * waiting for went nowhere: four taps to paste one token on a
-         * phone, and only the last one landed.
-         *
-         * Rebuilding is also the one thing that must not happen while iOS has
-         * a paste prompt up, so a rectangle that really has moved waits for
-         * that to finish rather than cancelling it. */
-        if let host = pasteHost, host.superview != nil {
-            if host.frame == rect {
-                // a control the page let go of and has now asked for again,
-                // still within its prompt window: it takes touches once more
-                host.isUserInteractionEnabled = true
-                resolve(id: id, text: "ok", error: nil)
-                return
-            }
-            if Self.pastePromptExpected {
-                print("[foxy] paste control left where it is: a paste is in flight")
-                resolve(id: id, text: "ok", error: nil)
-                return
-            }
-        }
-
-        pasteHost?.removeFromSuperview()
-        let host = PasteHost(onText: { [weak self] text in
-            // never a seed phrase: the page hears an empty paste
-            let given = SeedPasteboard.forPage(text, from: "paste control")
-            self?.evaluate("window.FoxyWallet && window.FoxyWallet._pasted(\(Self.literalStatic(given)))")
-        })
-        host.frame = rect
-        host.build(cornerRadius: min(rect.height / 2, 27))
-        presenter.view.insertSubview(host, aboveSubview: webView)
-        pasteHost = host
-        // once per place: it is put back at the same spot on every render
-        if rect != pasteLogged {
-            pasteLogged = rect
-            print("[foxy] paste control placed at \(rect)")
-        }
-        resolve(id: id, text: "ok", error: nil)
-    }
-
     /// NAME CARD's field: the phone's own, laid over the page's and drawn as it is, its keyboard up at once (NameFieldRules.swift
     /// says why). Laid again, keeping what is typed and the keyboard, wherever the page measures its field anew.
     ///
     /// Only over the page's own name field: the rectangles are held to a field's box inside the web view, and what is drawn at the
-    /// middle of the field is asked of the page in a world its scripts cannot change, as for the paste control. Not while Foxy is in
+    /// middle of the field is asked of the page in a world its scripts cannot change. Not while Foxy is in
     /// the background, where it would be found above FOXY IS LOCKED on the way back. A field already up that is refused goes.
     private func startNameField(id: String, body: [String: Any]) {
         guard let presenter, let webView else {
@@ -1887,26 +1709,58 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
 
     /// Read the pasteboard, but only when there is text to read.
     ///
+    /// Every PASTE in the page comes here (`FoxyWallet.clipboard`), and iOS's own "Allow Paste" prompt is the person's yes,
+    /// each time (the keeper, 2026-11-24). Foxy's near-invisible system paste control over the page's button was removed: no
+    /// check the page's scripts could fool keeps it honest.
+    ///
     /// `hasStrings` is free — it does not prompt. The read itself does, on
     /// iOS 16 and later, and that alert is the system's: an app cannot opt out
     /// of it. Checking first at least means no prompt on an empty clipboard.
+    ///
+    /// Guarded (ClipboardAsk, review F6): only with Foxy in front and no native screen over the page, one read at a time, and
+    /// quiet for two seconds after an empty one, so a script cannot put Allow Paste up again and again.
+    ///
+    /// Off the main queue (review F5): on iOS 16 and later the read returns only once the person has answered Allow Paste,
+    /// and on the main queue it held up every other answer the bridge owes the page (a payment's mint replies, Tor, a tap)
+    /// for as long as the alert was up. So, on main: the checks, `hasStrings`, and the flag that tells the app switcher the
+    /// prompt is Foxy's own (`pastePromptExpected`, for as long as the read is out, however long the person takes); on a
+    /// private serial queue: the read and the seed filter (UIPasteboard is not one of UIKit's main-actor classes, and
+    /// `SeedPasteboard.forPage` reads only the wordlist, a `static let`); back on main: the flag down, the quiet time, the answer.
+    /// A phone run checks it (DEVICE-TESTS §21f step 8): the prompt still comes up and the Main Thread Checker stays quiet.
     private func readClipboard(id: String) {
         guard UIPasteboard.general.hasStrings else {
             resolve(id: id, text: "", error: nil)
             return
         }
+        clipboardReading = true
         // iOS's "Allow Paste" takes focus from Foxy: that is not leaving it (WebHostController.resigningActive)
-        Self.pastePromptUntil = Date().addingTimeInterval(30)
-        // never a seed phrase: answered as a clipboard with nothing usable on it
-        let text = SeedPasteboard.forPage(UIPasteboard.general.string ?? "", from: "clipboard")
-        Self.pastePromptUntil = Date().addingTimeInterval(2)
-        resolve(id: id, text: text, error: nil)
+        Self.clipboardPromptUp = true
+        Self.clipboardQueue.async { [weak self] in
+            // never a seed phrase: answered as a clipboard with nothing usable on it
+            let text = SeedPasteboard.forPage(UIPasteboard.general.string ?? "", from: "clipboard")
+            DispatchQueue.main.async {
+                Self.clipboardPromptUp = false
+                Self.pastePromptUntil = Date().addingTimeInterval(2)
+                guard let self else { return }
+                self.clipboardReading = false
+                if text.isEmpty { self.clipboardQuietUntil = Date().addingTimeInterval(ClipboardAsk.quiet) }
+                self.resolve(id: id, text: text, error: nil)
+            }
+        }
     }
 
-    /// Until when a loss of focus is iOS's paste prompt, which Foxy asked for.
-    /// Main thread only.
+    /// Where the clipboard is read, one read at a time, off the main queue.
+    private static let clipboardQueue = DispatchQueue(label: "foxy.clipboard-read")
+
+    /// A clipboard read under way, and until when an ask is answered "" without asking (ClipboardAsk). Main queue only.
+    private var clipboardReading = false
+    private var clipboardQuietUntil = Date.distantPast
+
+    /// Until when a loss of focus is iOS's paste prompt, which Foxy asked for, and whether a read (and so the prompt) is out
+    /// now. Main thread only.
     static var pastePromptUntil = Date.distantPast
-    static var pastePromptExpected: Bool { Date() < pastePromptUntil }
+    static var clipboardPromptUp = false
+    static var pastePromptExpected: Bool { clipboardPromptUp || Date() < pastePromptUntil }
 
     /// What the person is told when a mint request fails.
     ///

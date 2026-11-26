@@ -9,7 +9,7 @@ import CoreGraphics
 /// NAME CARD comes up after the touch has ended, so the page's field took the focus and no keyboard came. A UITextField's
 /// `becomeFirstResponder()` raises it with no touch, with public API only.
 ///
-/// Where: the page says, as it does for the paste control (PasteAffordance), and the phone checks what is drawn there, in a world
+/// Where: the page says, and the phone checks what is drawn there, in a world
 /// of its own (WKContentWorld.defaultClient) the page's scripts cannot change: the element at the middle of the field asked for
 /// must be the page's name field (`data-foxy-name="1"`, a text input, shown), inside its box (`data-foxy-name-box="1"`), each
 /// where the page said within two points. How it is drawn is read there too, from the page's own styles, so the field the phone
@@ -101,7 +101,7 @@ enum NameFieldRules {
 
     /// What the check runs in the page, for the rectangles asked for.
     ///
-    /// Shown is read as the paste control's is (PasteAffordance.script, B3-H12): the opacity of the field and of every element
+    /// Shown is read as the removed paste control's was (B3-H12): the opacity of the field and of every element
     /// above it to the root, multiplied (a filter's opacity() too), is 0.5 or more, it is `visible`, nothing on the way clips or
     /// masks it, and the field is what is on top at its middle and at four corners set in by a quarter of its shorter side, asked
     /// with every element taking touches for the moment (inline and important, each style attribute put back exactly). Its
@@ -273,8 +273,8 @@ enum NameFieldRules {
 }
 
 /// A request refused because Foxy was not in front (Control Center, Face ID, an iOS sheet), asked for again once it is: NAME
-/// CARD's field and the paste control are laid only with Foxy active, and without this a refusal in that moment left the screen
-/// without them for the rest of the visit (REVIEW-b4-paste F1, F3). `hold` after such a refusal; the first `name` posted after
+/// CARD's field is laid only with Foxy active, and without this a refusal in that moment left the screen without it for the
+/// rest of the visit (REVIEW-b4-paste F3). `hold` after such a refusal; the first `name` posted after
 /// it runs `ask` once; `drop` when the page no longer wants it (a stop, the page gone). Main queue only. Foundation only, so it
 /// is tested on a Mac (tools/nativetests), with a name of the test's own for UIApplication.didBecomeActiveNotification.
 final class FrontAgain {

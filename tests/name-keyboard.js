@@ -68,7 +68,7 @@ function app(ctx) {
 }
 
 (async () => {
-  // the source: the screen's field is marked for the phone, and the phone is asked with the camera and the paste control
+  // the source: the screen's field is marked for the phone, and the phone is asked with the camera
   {
     const markup = read('build/markup.html');
     const at = markup.indexOf('<sc-if value="{{ isFcName }}">');

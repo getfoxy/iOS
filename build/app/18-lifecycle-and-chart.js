@@ -10,7 +10,7 @@
     this.pushToNative();
     this.syncHaptics();
     /* Anything put over the page, or taken off it, is a reason to ask again
-     * whether Apple's paste control may sit where it sits (syncPreview). The
+     * whether the camera may sit where it sits (syncPreview). The
      * screens drawn straight onto the body do not go through a render. */
     try {
       const Watch = /** @type {any} */ (window).MutationObserver;

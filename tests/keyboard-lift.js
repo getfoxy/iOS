@@ -136,7 +136,7 @@ function stubWallet() {
     primeLocks: () => Promise.resolve(1), openInbox: () => Promise.reject(new Error('no inbox here')), closeInbox() {},
     watch: () => () => {}, warm: () => Promise.resolve(true), defaultRail: () => 'LIGHTNING',
     lastToken: () => ({}), clearLastToken() {}, pendingMelts: () => [], splitPending: () => null,
-    stopPreview() {}, stopPasteButton() {}, notify() {},
+    stopPreview() {}, notify() {},
     share(text) { calls.shares.push(String(text)); return true; },
     // ---- the Ecash ID's contract (build/wallet/21c-cashu-id.js) ----
     cashuIdMine: () => Promise.resolve({ text: ID_MINE, id: REAL.cashuIdDecode(ID_MINE).id, nostr: REAL.cashuIdDecode(ID_MINE).nostr }),

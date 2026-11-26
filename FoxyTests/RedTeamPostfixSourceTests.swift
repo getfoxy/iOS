@@ -117,17 +117,13 @@ final class RedTeamPostfixSourceTests: XCTestCase {
         } else { XCTFail("no check or write") }
     }
 
-    /// LOCK-H2/H3b: going to the background takes the paste button away, and a check in flight places none.
+    /// LOCK-H2/H3b: going to the background took the paste button away. There is none to take now (the keeper, 2026-11-24):
+    /// nothing of a paste control is left for the background to close.
     func testThePasteButtonGoesWithTheBackgroundAndALateCheckPlacesNone() throws {
         let src = try source("Foxy/Bridge/FoxyBridge.swift")
         let close = body(src, "    func closeForBackground() {")
-        XCTAssertTrue(close.contains("pasteGen += 1") && close.contains("pasteHost?.removeFromSuperview()") && close.contains("pasteHost = nil"))
-        let start = body(src, "    private func startPasteControl(id: String, body: [String: Any]) {")
-        guard let gen = start.range(of: "let gen = pasteGen\n        PasteAffordance.check("),
-              let check = start.range(of: "guard gen == self.pasteGen else {"),
-              let place = start.range(of: "self.placePasteControl(") else { return XCTFail(String(start.suffix(800))) }
-        XCTAssertLessThan(gen.lowerBound, check.lowerBound)
-        XCTAssertLessThan(check.lowerBound, place.lowerBound)
+        XCTAssertFalse(close.isEmpty)
+        XCTAssertFalse(src.contains("pasteHost") || src.contains("pasteGen") || src.contains("startPasteControl"))
     }
 
     // MARK: Inboxes
