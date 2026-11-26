@@ -134,6 +134,25 @@ const cases = [];
   ok(/var ask = function \(circuit\) \{ sentAt = Date\.now\(\); mintAsksLeft\+\+;/.test(lock), 'PERF-APP-06 every request to a mint is counted where it leaves (nativeRequest)');
 }
 
+/* ---- PERF-APP-06: the watch's first seconds, its hedge, and which mints push ------------------------------------------ */
+{
+  const text = wallet('03-seed-counters-logs.js');
+  const W6 = lift(text, ['mintPushes'], {}, ['POLL_EARLY_MS', 'POLL_HEDGE_LEAST_MS']);
+  const C6 = new Function(['POLL_EARLY_MS', 'POLL_HEDGE_LEAST_MS'].map((v) => new RegExp('^  var ' + v + ' = .*;$', 'm').exec(text)[0]).join('\n')
+    + '\nreturn { POLL_EARLY_MS: POLL_EARLY_MS, POLL_HEDGE_LEAST_MS: POLL_HEDGE_LEAST_MS };')();
+  ok(C6.POLL_EARLY_MS === 15000 && C6.POLL_HEDGE_LEAST_MS === 4500, 'PERF-APP-06 an invoice is asked about every second for 15 s, and asked again beside after 4.5 s at least', JSON.stringify(C6));
+  const info = (n17) => ({ getMintInfo: () => ({ isSupported: (n) => (n === 17 ? n17 : { supported: false }) }) });
+  ok(W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] })) === true
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote'] }] })) === false
+    && W6.mintPushes(info({ supported: false })) === false && W6.mintPushes(null) === false
+    && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false,
+    'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17 is asked for a socket');
+  const recv = wallet('15-receiving.js');
+  ok(/if \(age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
+    && /if \(mintBusy\(askedMint\(\)\)\) return 5000;\n\s+if \(Date\.now\(\) < fastUntil\) return 1000;\n\s+var age/.test(recv),
+    'PERF-APP-06 the early second is asked after the mint\'s "too many" pacing, never before it');
+}
+
 /* ---- PERF-APP-06: the phone's NUT-17 socket, off until REL-CONN-01/02; what it says is only a reason to ask ---------- */
 {
   const { loadReal, fakeMint, nativePhone } = require('./harness');
