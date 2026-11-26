@@ -906,8 +906,10 @@ of Foxy's own over the button any more.
 2. Tap PASTE, wait ten seconds, then ALLOW. **Pass:** the token is still taken.
 3. The same with SEND's PASTE, BANK ACCOUNT's PASTE (River) and the card's
    PASTE. **Pass:** iOS asks each time; what was copied is taken.
-4. Unlock with Face ID, then tap PASTE at once. **Pass:** iOS asks; the paste
-   works.
+4. Come back to Foxy through Face ID and tap PASTE at once. **Pass:** Allow
+   Paste shows at the first tap, never `Nothing on the clipboard.`; the paste
+   works (Console, when the tap beat iOS: `clipboard: waiting for Foxy to be
+   in front`, then `the read goes ahead`).
 5. Receive a Lightning payment, dismiss the confirmation. **Pass:** nothing is
    pasted by the dismissal.
 6. Copy an invoice. Tap PASTE twice quickly. **Pass:** iOS asks once; one SEND
