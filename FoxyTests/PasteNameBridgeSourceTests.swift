@@ -69,4 +69,32 @@ final class PasteNameBridgeSourceTests: XCTestCase {
         let gone = body(src, "    func pageGone() {")
         XCTAssertTrue(gone.contains("nameAgain.drop()"))
     }
+
+    /// The keeper's phone, 2026-11-26: a PASTE asked a moment before Foxy is active again waits for it (ClipboardAsk.onAsk,
+    /// FrontAgain on didBecomeActive), runs the whole guard again in front (ClipboardAsk.onFront) before the read, and is
+    /// answered empty if its time runs out, Foxy goes to the background or the page goes. The lock's Face ID is counted.
+    func testAClipboardAskNotYetInFrontWaitsAndIsAskedAgainInFront() throws {
+        let src = try source("Foxy/Bridge/FoxyBridge.swift")
+        let ask = body(src, "    private func handleClipboard(id: String, body: [String: Any]) {")
+        XCTAssertTrue(ask.contains("switch ClipboardAsk.onAsk("), ask)
+        XCTAssertTrue(ask.contains("case .wait:\n            holdClipboard(id: id)"), ask)
+        XCTAssertTrue(src.contains("private lazy var clipboardFront = FrontAgain(name: UIApplication.didBecomeActiveNotification)"))
+        let hold = body(src, "    private func holdClipboard(id: String) {")
+        XCTAssertTrue(hold.contains("clipboardFront.hold()") && hold.contains("asyncAfter(deadline: .now() + ClipboardAsk.frontWait)"), hold)
+        XCTAssertTrue(hold.contains("self.clipboardWaiting?.turn == turn"), "a later hold is not ended by an earlier time-out")
+        let inFront = body(src, "    private func clipboardInFront() {")
+        guard let check = inFront.range(of: "ClipboardAsk.onFront("), let read = inFront.range(of: "readClipboard(id: held.id)") else {
+            return XCTFail(inFront)
+        }
+        XCTAssertLessThan(check.lowerBound, read.lowerBound, "the guard again before the read")
+        XCTAssertTrue(inFront.contains("ClipboardAsk.refusal(active: true"), inFront)
+        XCTAssertTrue(body(src, "    func pageGone() {").contains("endClipboardWait(\"the page went\")"))
+        let away = body(src, "    func closeForBackground() {")
+        XCTAssertTrue(away.contains("endClipboardWait(\"Foxy went to the background\")") && away.contains("clipboardAway = true"), away)
+        XCTAssertTrue(src.contains("private var clipboardAway = true\n"), "nothing held before Foxy's first time in front")
+        let face = body(src, "    private func handleBiometric(id: String, body: [String: Any]) {")
+        XCTAssertTrue(face.contains("faceAsking += 1") && face.contains("self.faceLastNo = !ok"), face)
+        let rc = body(src, "    private func readClipboard(id: String) {")
+        XCTAssertTrue(rc.contains("print(\"[foxy] clipboard: nothing to read\")") && rc.contains("print(\"[foxy] clipboard: a read was made\")"), rc)
+    }
 }

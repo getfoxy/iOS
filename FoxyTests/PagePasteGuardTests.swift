@@ -154,4 +154,78 @@ final class PagePasteGuardTests: XCTestCase {
         XCTAssertNil(ask(true, false, false, now.addingTimeInterval(-0.01)), "and asked again once the quiet is over")
         XCTAssertEqual(ClipboardAsk.quiet, 2)
     }
+
+    /* The keeper's phone, build 3, 2026-11-26: back through Face ID, PASTE tapped at once, a moment before iOS reports Foxy
+     * active, was answered "Nothing on the clipboard." An ask whose one reason to refuse is "not in front" now waits for
+     * Foxy to be, three seconds at most, and the whole guard is asked again then (ClipboardAsk.onAsk, onFront). */
+
+    private func ask(active: Bool, others: String? = nil, waiting: Bool = false, background: Bool = false,
+                     away: Bool = false, face: Bool = false) -> ClipboardAsk.Step {
+        ClipboardAsk.onAsk(active: active, others: others, waiting: waiting, background: background, awaySinceFront: away,
+                           faceAsking: face)
+    }
+
+    private func front(at held: Date, after: TimeInterval, active: Bool = true, others: String? = nil, away: Bool = false,
+                       face: Bool = false, refused: Bool = false) -> ClipboardAsk.Step {
+        ClipboardAsk.onFront(active: active, others: others, heldAt: held, now: held.addingTimeInterval(after),
+                             awaySinceFront: away, faceAsking: face, faceRefusedSince: refused)
+    }
+
+    /// Not active, then active within the time: the ask waits, and is read once Foxy is in front.
+    func testAnAskWhileNotYetInFrontWaitsAndIsReadOnceFoxyIs() {
+        XCTAssertEqual(ask(active: false), .wait)
+        let held = Date()
+        XCTAssertEqual(front(at: held, after: 0.4), .read)
+        XCTAssertEqual(front(at: held, after: ClipboardAsk.frontWait), .read, "up to the end of the wait")
+        XCTAssertEqual(ClipboardAsk.frontWait, 3)
+        // in front already: read at once, as before
+        XCTAssertEqual(ask(active: true), .read)
+    }
+
+    /// Not active past the time: answered empty, as today.
+    func testAnAskStillNotInFrontPastTheWaitIsAnsweredEmpty() {
+        let held = Date()
+        XCTAssertEqual(front(at: held, after: ClipboardAsk.frontWait + 0.01), .empty("Foxy did not come to the front in time"))
+        XCTAssertEqual(front(at: held, after: -1), .empty("Foxy did not come to the front in time"), "a clock gone backwards")
+        XCTAssertEqual(front(at: held, after: 1, active: false), .empty("Foxy is not in front"))
+    }
+
+    /// A second ask while one waits is answered empty at once; the first is still the one held, and is read once.
+    func testASecondAskWhileOneWaitsIsAnsweredEmptyAtOnce() {
+        XCTAssertEqual(ask(active: false), .wait)
+        XCTAssertEqual(ask(active: false, waiting: true), .empty("a read is already waiting for Foxy to be in front"))
+        XCTAssertEqual(ask(active: true, waiting: true), .empty("a read is already waiting for Foxy to be in front"),
+                       "even in front: one at a time")
+        XCTAssertEqual(front(at: Date(), after: 0.2), .read)
+    }
+
+    /// Every other reason is answered as today, in front or not, and is asked again as Foxy comes to the front.
+    func testTheOtherReasonsAreAnsweredAsTodayAndAskedAgainInFront() {
+        for why in ["a screen of Foxy's own is over the page", "a read is already out", "the last read came back empty a moment ago"] {
+            XCTAssertEqual(ask(active: true, others: why), .empty(why))
+            XCTAssertEqual(ask(active: false, others: why), .empty(why), "not held: " + why)
+            XCTAssertEqual(front(at: Date(), after: 0.5, others: why), .empty(why), "nor read in front: " + why)
+        }
+        // what `others` is: the guard's every reason but being in front
+        let now = Date()
+        XCTAssertEqual(ClipboardAsk.refusal(active: true, nativeScreenUp: true, reading: false, quietUntil: .distantPast, now: now),
+                       "a screen of Foxy's own is over the page")
+        XCTAssertEqual(ClipboardAsk.refusal(active: true, nativeScreenUp: false, reading: true, quietUntil: .distantPast, now: now),
+                       "a read is already out")
+        XCTAssertEqual(ClipboardAsk.refusal(active: true, nativeScreenUp: false, reading: false,
+                                            quietUntil: now.addingTimeInterval(1), now: now),
+                       "the last read came back empty a moment ago")
+    }
+
+    /// Foxy's lock: a Face ID prompt of Foxy's still out, or one answered no, at the front is answered empty; and an ask
+    /// while one is out, or after a trip to the background (the page's lock goes up on that return), is not held at all.
+    func testUnderTheLockOrAfterTheBackgroundNothingIsRead() {
+        let held = Date()
+        XCTAssertEqual(front(at: held, after: 0.5, face: true), .empty("Foxy's lock is still up"))
+        XCTAssertEqual(front(at: held, after: 0.5, refused: true), .empty("Foxy's lock is still up"))
+        XCTAssertEqual(front(at: held, after: 0.5, away: true), .empty("Foxy went to the background"))
+        XCTAssertEqual(ask(active: false, face: true), .empty("Foxy is not in front"))
+        XCTAssertEqual(ask(active: false, background: true), .empty("Foxy is not in front"))
+        XCTAssertEqual(ask(active: false, away: true), .empty("Foxy is not in front"))
+    }
 }

@@ -127,4 +127,58 @@ enum ClipboardAsk {
         if now < quietUntil { return "the last read came back empty a moment ago" }
         return nil
     }
+
+    /* Not yet in front (the keeper's phone, build 3, 2026-11-26). Coming back through Face ID, the page has its yes and takes
+     * the lock down a moment before iOS reports Foxy active again, so a PASTE tapped at once was refused as "not in front",
+     * answered as an empty clipboard ("Nothing on the clipboard.") and only a second tap asked. Now an ask whose one reason
+     * to refuse is "not in front" waits for Foxy to be (UIApplication.didBecomeActiveNotification), `frontWait` at most, and
+     * then the whole guard is asked again before any read. Only a focus taken and given back waits: a return from the
+     * background is answered at once, as before, because the page puts its lock up after that return and a read waiting
+     * through it would be made before the lock went up. */
+
+    /// How long an ask made while Foxy is not yet in front waits for it. Three seconds: Face ID's sheet goes and Foxy is
+    /// active again well inside one (the keeper's log: the tap 1.7 s into the sheet, the second tap a second later found
+    /// Foxy active), so three leaves room for a slow phone; any longer and Allow Paste could come up out of nowhere, long
+    /// after the press it answers.
+    static let frontWait: TimeInterval = 3
+
+    /// What becomes of an ask.
+    enum Step: Equatable {
+        /// read now (`hasStrings` first)
+        case read
+        /// hold it until Foxy is in front (`onFront`), `frontWait` at most
+        case wait
+        /// answered as an empty clipboard, and why (for the log)
+        case empty(String)
+    }
+
+    static let notInFront = "Foxy is not in front"
+
+    /// An ask as it comes. `others` is `refusal(active: true, …)`: every reason but being in front. `waiting`: a read is
+    /// already held for Foxy to be in front (at most one; a second is answered at once and changes nothing of the first).
+    /// `background`: Foxy is in the background now; `awaySinceFront`: it has been there since it was last in front (the
+    /// page's lock goes up on that return). `faceAsking`: a Face ID prompt of Foxy's is out (the lock's own, most often).
+    static func onAsk(active: Bool, others: String?, waiting: Bool, background: Bool, awaySinceFront: Bool,
+                      faceAsking: Bool) -> Step {
+        if waiting { return .empty("a read is already waiting for Foxy to be in front") }
+        if let others { return .empty(others) }
+        if active { return .read }
+        if background || awaySinceFront || faceAsking { return .empty(notInFront) }
+        return .wait
+    }
+
+    /// A held ask, as Foxy comes to the front (or its time runs out). The whole guard again: in front, no native screen over
+    /// the page, no read out, not in the quiet time (`others`), still in time, and not under Foxy's lock as far as the phone
+    /// can tell: no trip to the background since it was held, no Face ID prompt of Foxy's out, and none answered other than
+    /// yes since the ask was held (`faceRefusedSince`: the lock is still up).
+    static func onFront(active: Bool, others: String?, heldAt: Date, now: Date, awaySinceFront: Bool, faceAsking: Bool,
+                        faceRefusedSince: Bool) -> Step {
+        let waited = now.timeIntervalSince(heldAt)
+        if waited < 0 || waited > frontWait { return .empty("Foxy did not come to the front in time") }
+        if !active { return .empty(notInFront) }
+        if awaySinceFront { return .empty("Foxy went to the background") }
+        if faceAsking || faceRefusedSince { return .empty("Foxy's lock is still up") }
+        if let others { return .empty(others) }
+        return .read
+    }
 }
