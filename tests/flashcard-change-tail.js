@@ -43,6 +43,12 @@ const withRelays = (words, holder) => {
   };
   return phone;
 };
+// (read and pressed with nothing up as nothing: on the commit before this fix the card never comes, and every check after says so)
+const NONE = { all: '', reason: '', title: '', sub: '', cta: '', press() {}, type() {}, back() {} };
+let till = null;
+const up = () => card(till) || NONE;
+const press = (label) => up().press(label);
+const padUp = () => pad(till) || NONE;
 const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).type === 'foxy-card-handoff'; } catch (x) { return false; } }).length;
 
 (async () => {
@@ -50,7 +56,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   const holder = {};
   const R = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS, holder) }, 0);
   holder.ctx = R;
-  const till = appOn(R, { screen: 'confirm' });
+  till = appOn(R, { screen: 'confirm' });
   till.satUsd = () => 0;
   const released = [];
   till.releaseHeldConfirm = (why) => { released.push(why); till._holdConfirmUntil = 0; till._holdConfirmFor = ''; };
@@ -99,8 +105,8 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   ok(lostLook === 0 && again === 0, '1  never the card-moved-away look, and no TAP AGAIN asked', JSON.stringify({ lostLook, again }));
   ok(released.length === 1, '1  PAID went up once the card’s own change was back (it does not wait for the tail)', JSON.stringify(released));
   const back1 = 4160 - 100 - tail1 - 64;
-  ok(card(till).all === TITLE + ' | ₿' + back1.toLocaleString('en-US') + ' of the change is already back on the card. The other ₿' + tail1 + ' goes on with the card’s PIN. | The change is kept for that card and no other. | ENTER PIN | LATER',
-     '1  REST OF THE CHANGE NEEDS THE PIN: what is back, what is still to go on, ENTER PIN and LATER', card(till).all);
+  ok(up().all === TITLE + ' | ₿' + back1.toLocaleString('en-US') + ' of the change is already back on the card. The other ₿' + tail1 + ' goes on with the card’s PIN. | The change is kept for that card and no other. | ENTER PIN | LATER',
+     '1  REST OF THE CHANGE NEEDS THE PIN: what is back, what is still to go on, ENTER PIN and LATER', up().all);
   ok(handOffs() === 0 && owedTo(c1).every((r) => !r.elsewhere), '1  nothing dropped off while the question is up', JSON.stringify({ posts: handOffs(), rows: owedTo(c1).map((r) => r.elsewhere) }));
   ok(!till.cardFlowBusy() && !till.cardFlowHolds({ hash: 'another-payment' }), '1  the question does not hold other payments’ confirmations (not a card flow that is busy)');
   // and the hold outlasts the tap: a while after, still nothing dropped off
@@ -110,13 +116,13 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
 
   /* ---- 2: ENTER PIN, the pad, one tap, no mint asked between --------------------------------------------------------------- */
   R.sheet.length = 0;
-  card(till).press('ENTER PIN');
+  press('ENTER PIN');
   await until('the PIN pad', () => !!pad(till));
-  ok(pad(till).title === 'CARD PIN', '2  ENTER PIN is the card’s PIN pad', pad(till).title);
+  ok(padUp().title === 'CARD PIN', '2  ENTER PIN is the card’s PIN pad', padUp().title);
   ok(till.cardFlowBusy(), '2  while the pad is up, the card flow is busy, as every card PIN pad is');
   const t2 = R.trace.length;
   c1.tap();
-  pad(till).type('1234');
+  padUp().type('1234');
   await until('the tail on the card', () => owedTo(c1).length === 0 && !(till._fcTaps > 0), 20000);
   await settle();
   const tr2 = R.trace.slice(t2);
@@ -130,17 +136,17 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   const c3 = await aCard(5000);
   await pay(c3, 300);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
-  card(till).press('ENTER PIN');
+  press('ENTER PIN');
   await until('the PIN pad', () => !!pad(till));
   R.nfc = null;
-  pad(till).type('1234');
+  padUp().type('1234');
   await until('the sheet over', () => !(till._fcTaps > 0) && !!card(till) && card(till).title === 'CHANGE NOT ON THE CARD YET', 20000);
   await settle();
-  ok(card(till).all === 'CHANGE NOT ON THE CARD YET | The change is ready for this card. Tap the card to put it on. | TRY AGAIN | LATER',
-     '3  the PIN tap’s sheet cancelled: CHANGE NOT ON THE CARD YET, TRY AGAIN or LATER, as a change tap’s', card(till).all);
+  ok(up().all === 'CHANGE NOT ON THE CARD YET | The change is ready for this card. Tap the card to put it on. | TRY AGAIN | LATER',
+     '3  the PIN tap’s sheet cancelled: CHANGE NOT ON THE CARD YET, TRY AGAIN or LATER, as a change tap’s', up().all);
   ok(handOffs() === 0 && owedTo(c3).length > 0 && owedTo(c3).every((r) => !r.elsewhere), '3  and still nothing dropped off while it is up');
   const posts3 = handOffs();
-  card(till).press('LATER');
+  press('LATER');
   await until('the drop-off', () => handOffs() > posts3, 5000);
   ok(handOffs() > posts3 && owedTo(c3).every((r) => r.elsewhere), '3  its LATER drops the tail off at once');
 
@@ -152,7 +158,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   await settle();
   const tail4 = owedSum(c4);
   ok(handOffs() === posts4, '4  (nothing dropped off before LATER)');
-  card(till).press('LATER');
+  press('LATER');
   await until('the drop-off', () => handOffs() > posts4, 5000);
   await settle();
   ok(handOffs() > posts4 && owedTo(c4).every((r) => r.elsewhere), '4  LATER: the tail is dropped off for the card at once', String(handOffs() - posts4));
@@ -178,11 +184,11 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   await pay(c6, 100);
   await until('the PIN pad', () => !!pad(till), 20000);
   R.sheet.length = 0;
-  pad(till).type('1234');
+  padUp().type('1234');
   await until('the change on', () => c6.balance() === 4160 - 100 && !(till._fcTaps > 0), 20000);
   await settle();
   ok(!card(till) && owedTo(c6).length === 0 && begins() === 2 && released.length >= 1 && lostLook === 0 && again === 0,
-     '6  paid with the PIN: the tail goes on in the change tap with that PIN, and nothing is asked', JSON.stringify({ up: card(till) && card(till).all, sheet: R.sheet, owed: owedSum(c6) }));
+     '6  paid with the PIN: the tail goes on in the change tap with that PIN, and nothing is asked', JSON.stringify({ up: card(till) && up().all, sheet: R.sheet, owed: owedSum(c6) }));
 
   /* ---- 7: a card that really leaves part way through its change ----------------------------------------------------------- */
   const c7 = await aCard(5000);
@@ -199,7 +205,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   c7.send = send7;
   ok(left7 && agains() === 1 && released.length === 1,
      '7  the card left part way: the same sheet asked for it again, as before, and then the question', JSON.stringify(R.sheet));
-  card(till).press('LATER');
+  press('LATER');
   await settle();
 
   /* ---- 8: the PIN pad backed out of is LATER ------------------------------------------------------------------------------- */
@@ -207,9 +213,9 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   const posts8 = handOffs();
   await pay(c8, 100);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
-  card(till).press('ENTER PIN');
+  press('ENTER PIN');
   await until('the PIN pad', () => !!pad(till));
-  pad(till).back();
+  padUp().back();
   await until('the drop-off', () => handOffs() > posts8, 5000);
   ok(!pad(till) && !card(till) && handOffs() > posts8 && till.toasts.some((t) => /is kept for that card/.test(t)), '8  the PIN pad backed out of: as LATER');
 
@@ -217,14 +223,14 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   {
     const owed0 = till.fcOwed;
     till.fcOwed = () => [{ key: 'usd-card', unit: 'usd', amount: 37 }];
-    till.fcChangeTail(1200, 'usd', 'usd-card');
+    if (till.fcChangeTail) till.fcChangeTail(1200, 'usd', 'usd-card');
     await settle();
-    ok(!!card(till) && card(till).reason === '$ 12.00 of the change is already back on the card. The other $ 0.37 goes on with the card’s PIN.',
-       '9  a dollar card: what is back and what is still to go on, in dollars and cents', card(till) && card(till).reason);
-    card(till).press('ENTER PIN');
+    ok(!!card(till) && up().reason === '$ 12.00 of the change is already back on the card. The other $ 0.37 goes on with the card’s PIN.',
+       '9  a dollar card: what is back and what is still to go on, in dollars and cents', card(till) && up().reason);
+    press('ENTER PIN');
     await until('the PIN pad', () => !!pad(till));
-    ok(pad(till).sub === 'To put $0.37 on the card.' && pad(till).cta === 'PUT $0.37 ON CARD', '9  and its PIN pad says the cents', pad(till).sub + ' | ' + pad(till).cta);
-    pad(till).back();
+    ok(padUp().sub === 'To put $0.37 on the card.' && padUp().cta === 'PUT $0.37 ON CARD', '9  and its PIN pad says the cents', padUp().sub + ' | ' + padUp().cta);
+    padUp().back();
     await settle();
     ok(till.toasts.indexOf('$ 0.37 is kept for that card. It goes on with the PIN, here or on the holder’s own phone.') >= 0, '9  LATER’s line in cents', JSON.stringify(till.toasts.slice(-1)));
     till.fcOwed = owed0;

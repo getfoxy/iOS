@@ -3422,7 +3422,7 @@
    *
    * Not a card flow that holds other payments' confirmations (`cardFlowBusy`): this payment's own is up already, and a till where
    * nobody presses it would keep the next sale's back; its PIN pad and its tap are, as every card's are. Taken down by itself, as
-   * LATER, after FC_HOLD_MS, the longest the drop-off of the tail is held for it (`fcHoldConfirm`). */
+   * LATER, when the hold begun as the card signed runs out (`fcHoldConfirm`, FC_HOLD_MS at the most), with the drop-off's hold. */
   // a write's result whose rest waits only for the card's PIN, after some of it went on
   fcPinTailOf(w) {
     return !!(w && Number(w.left) > 0 && w.why === 'pin-needed' && this.fcAmt(w) > 0);
@@ -3447,7 +3447,11 @@
       return;
     }
     console.log('[foxy] card: ' + this.fcSats(back, u) + ' of change is back on the card; ' + this.fcSats(rest, ru) + ' more waits for its PIN, asked once');
-    const ask = { key, until: Date.now() + this.FC_HOLD_MS };
+    /* (up for what is left of the hold begun as the card signed, `fcHoldConfirm`, so that the question and the drop-off's hold end
+     * together and neither outlasts FC_HOLD_MS; FC_HOLD_MS where nothing was held) */
+    const left = this._fcTailHash ? Math.max(0, (Number(this._fcTailHoldUntil) || 0) - Date.now()) : this.FC_HOLD_MS;
+    // (`hash`: the payment whose drop-off is held for it; another payment begun meanwhile holds its own, and LATER lets go only this one)
+    const ask = { key, until: Date.now() + left, hash: this._fcTailHash || '' };
     this._fcTailAsk = ask;
     clearTimeout(this._fcTailT);
     // the payment's confirmation now: the card's own change is back (F3); the drop-off of the rest still held while this is up
@@ -3457,7 +3461,7 @@
       if (this._fcTailAsk !== ask) return;
       this._fcTailAsk = null;
       clearTimeout(this._fcTailT);
-      this.fcTailLetGo('the rest of the change is left for later');
+      this.fcTailLetGo('the rest of the change is left for later', ask.hash);
       this.toast(this.fcSats(rest, ru) + ' is kept for that card. It goes on with the PIN, here or on the holder’s own phone.');
     };
     this._fcTailT = setTimeout(() => {
@@ -3465,7 +3469,7 @@
       console.log('[foxy] card: REST OF THE CHANGE NEEDS THE PIN was not answered; left for later');
       if (this.dismissCard) this.dismissCard('fc-change-pin');
       later();
-    }, this.FC_HOLD_MS);
+    }, left);
     this.blockedCard('fc-change-pin', {
       tone: 'warn', title: 'REST OF THE CHANGE NEEDS THE PIN',
       reason: this.fcSats(back, u) + ' of the change is already back on the card. The other ' + this.fcSats(rest, ru) + ' goes on with the card’s PIN.',
@@ -3811,14 +3815,16 @@
     const W = this.fcW ? this.fcW() : null;
     if (hash && W && W.cardHandOffHold) {
       this._fcTailHash = String(hash);
+      this._fcTailHoldUntil = Date.now() + this.FC_HOLD_MS;
       W.cardHandOffHold(this._fcTailHash, this.FC_HOLD_MS);
     }
   }
 
   /* The drop-off of a payment's change let go (`fcHoldConfirm`): posted at once, for the card's next tap on any Foxy phone. */
-  fcTailLetGo(why) {
-    const h = this._fcTailHash;
-    this._fcTailHash = '';
+  fcTailLetGo(why, hash) {
+    // (`hash`: that payment's only, where another payment's may be held by now; this flow's own otherwise)
+    const h = hash === undefined ? this._fcTailHash : String(hash || '');
+    if (h === this._fcTailHash) this._fcTailHash = '';
     const W = this.fcW ? this.fcW() : null;
     if (h && W && W.cardHandOffHold && W.cardHandOffHold(h, 0)) console.log('[foxy] card: the change still owed to the card is dropped off (' + (why || 'the flow is over') + ')');
   }
@@ -3826,7 +3832,8 @@
   fcReleaseConfirm(why) {
     /* The flow is over, and the drop-off of its change goes out; but not while REST OF THE CHANGE NEEDS THE PIN is up, which raises the
      * payment's confirmation and still asks for the card (`fcChangeTail`). */
-    if (!(this._fcTailAsk && Date.now() < this._fcTailAsk.until)) this.fcTailLetGo(why);
+    const asked = this._fcTailAsk;
+    if (!(asked && Date.now() < asked.until && asked.hash === this._fcTailHash)) this.fcTailLetGo(why);
     if (this.releaseHeldConfirm) { this.releaseHeldConfirm(why); return; }
     clearTimeout(this._holdConfirmT);
     this._holdConfirmUntil = 0;
