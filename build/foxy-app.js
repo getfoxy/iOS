@@ -3761,6 +3761,32 @@ class Component extends DCLogic {
    * compact mode, a frame is 69 modules and 3.1 points. */
   REQ_QR = { fragment: 150, everyMs: 200, ecc: 'Q' };
 
+  /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
+   * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False
+   * switches it off: every request is drawn exactly as before. The receive screen only; a bill's share and the text
+   * copied, shared or handed over a tap are creqA as ever. */
+  REQ_QR_STILL = true;
+
+  /* The TAP disc over that still code, in points across, its 4-point ring included (58 + 8 over every other code). At
+   * level M a disc of 66 over the 228 points the code is drawn in hides about 8% of its modules, over half the 15% M
+   * repairs; one of 54 hides about 5.5%, under half (tests/qr-readable.js does the sum for the real code). */
+  REQ_STILL_DISC = 54;
+
+  /* The still code for a request, asked once per request as `qrDense` is (null: none, or switched off). */
+  reqStill(text) {
+    const W = window.FoxyWallet;
+    const t = String(text || '');
+    if (!this.REQ_QR_STILL || !t || !W || !W.reqStillCode) return null;
+    if (this._stillOf !== t) {
+      this._stillOf = t;
+      let got = null;
+      try { got = W.reqStillCode(t); } catch (e) { got = null; }
+      this._stillWas = got;
+      console.log('[foxy] qr: the request as one still code: ' + (got ? 'creqB at level M, ' + got.modules + ' modules' : 'too long, so it is animated'));
+    }
+    return this._stillWas;
+  }
+
   /* How much of a code the badge in its middle hides, as a fraction of the
    * width of the whole box. The markup draws it at 50 points inside 240. */
   QR_BADGE = 50 / 240;
@@ -3868,7 +3894,8 @@ class Component extends DCLogic {
     const on = s.screen === 'confirm' && s.flow === 'receive' && s.recvRail === 'CASHU';
     // and a bill's share asked in Cashu, on its payer screen (`spShareRequest`, red team 2026-11-22 SPL-M7)
     const text = on ? (this.cashuRequest() || '') : (this.spShareRequest ? this.spShareRequest() : '');
-    const animate = !!(text && this.qrDense(text));
+    // (on the receive screen, not where its creqB is one still code: S3, `reqStill`)
+    const animate = !!(text && this.qrDense(text)) && !(on && this.reqStill(text));
     if (this._reqQr && (!animate || this._reqQr.text !== text)) {
       clearInterval(this._reqQr.timer);
       this._reqQr = null;
@@ -18101,7 +18128,7 @@ class Component extends DCLogic {
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
-      mintHostLabel: string, qrSrc: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
+      mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
     }} */ (this.renderValsBase());
@@ -18563,7 +18590,11 @@ class Component extends DCLogic {
      * never again. So while it animates, this shows
      * the animator's current frame, which is the same thing the token screen
      * does with `_tokQr`. */
-    const dense = !!(creq && this.qrDense(creq));
+    /* Too dense as creqA, and one still code as creqB (S3, `reqStill`): that code, with a smaller TAP disc over it. */
+    const still = (creq && this.qrDense(creq)) ? this.reqStill(creq) : null;
+    const dense = !!(creq && this.qrDense(creq)) && !still;
+    v.tapDiscW = (still ? this.REQ_STILL_DISC - 8 : 58) + 'px';
+    v.tapDiscBoxW = (still ? this.REQ_STILL_DISC : 66) + 'px';
     /* THIS request's frame, not whichever one the animator happens to hold.
      *
      * The token screen has always checked that (`_tokQr.token === tk`). This
@@ -18576,14 +18607,15 @@ class Component extends DCLogic {
     v.qrSrc = onchainCode ? window.FoxyWallet.qr(onchainCode)
       : onchainRail ? this.qrLoadingSrc()
       : (creq && dense) ? (frame || this.qrLoadingSrc())
+      : still ? still.src
       : creq ? window.FoxyWallet.qr(creq) : cashuRail ? this.qrLoadingSrc()
       : (this.state.invoice && window.FoxyWallet)
       ? window.FoxyWallet.qr(this.state.invoice)
       : this.qrLoadingSrc();
     this.noteQr(v.qrSrc, {
       rail: onchainCode ? 'on-chain' : cashuRail ? 'cashu' : 'lightning',
-      from: onchainCode ? 'address' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
-      chars: String(onchainCode || creq || this.state.invoice || '').length,
+      from: onchainCode ? 'address' : still ? 'request as creqB' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
+      chars: String(onchainCode || (still && still.text) || creq || this.state.invoice || '').length,
       dense: dense, animating: !!(creq && dense && frame),
     });
     this._renderPass = null;

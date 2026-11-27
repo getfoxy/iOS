@@ -2887,6 +2887,18 @@ Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android Re
    payment. With two balances at two mints, pay from the same mint on PAY FROM: **Pass:** no `mint/quote` or `melt
    quote` at the other mint after PAY (`no longer asked: PAY went from another balance`). Then the receiver in airplane
    mode with its Nostr inbox named: **Pass:** the payment still goes to the Nostr inbox, as before.
+7. **A request as one still code (S3).** Measured first: Foxy's usual request (its onion and its Nostr profile with three
+   relays) is too long for one code even as creqB (622 characters, 89 modules at M), so it is still animated; the still
+   code comes up when the request names its onion alone (a receive while no relay answers, about 406 characters, 73
+   modules). To make one on purpose, turn on airplane mode, wait for Tor to come back over Wi-Fi with the relays still
+   down, then RECEIVE, CASHU, 1,000 sats; the log says `qr: the request as one still code: creqB at level M, … modules`
+   and `shows … from request as creqB`, and the TAP disc is a little smaller. The 17 Pro shows it, the 14 Pro scans it
+   from PAY in SCAN, at arm's length and close; then the other way round. **Pass:** the pay screen opens each time; time
+   from pointing the camera to the pay screen, against the same request animated (`REQ_QR_STILL = false` build, or the
+   usual request): the still code should be about 1.6 s, the animated one about 3 s. Then a request with a long note
+   or two mints: **Pass:** it animates as before (`too long, so it is animated`). Pay one of each to the end. COPY and
+   SHARE on the still one paste as `creqA…`. If a still code scans badly, set `REQ_QR_STILL = false`
+   (build/app/07-history-tokens-mints.js): everything is drawn as before.
 
 ### J3. Launch and screen speed (build 4, 2026-11-26) — needs a phone
 
