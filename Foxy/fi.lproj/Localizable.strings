@@ -118,8 +118,8 @@
 "TAP TO REVEAL" = "NAPAUTA PALJASTAAKSESI";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "KUVAKAAPPAUS NÄYTTÄÄ SIEMENLAUSEESI";
 "Take Face ID off your wallet" = "Poista Face ID lompakostasi";
-"Tap behind the phone." = "Napauta puhelimen takaosaa.";
-"Tap the card again." = "Napauta korttia uudelleen.";
+"Tap behind the phone." = "Kosketa kortilla puhelimen takaosaa.";
+"Tap the card again." = "Kosketa kortilla uudelleen.";
 "Tap the twelve words back in order." = "Napauta kaksitoista sanaa oikeassa järjestyksessä.";
 "Tap to put back signatures." = "Napauta laittaaksesi allekirjoitukset takaisin.";
 "Tap to reveal" = "Napauta paljastaaksesi";
@@ -127,7 +127,7 @@
 "That code could not be read.\nHold the camera on it to try again." = "Koodia ei voitu lukea.\nYritä uudelleen pitämällä kameraa sen päällä.";
 "That didn't work. Close Foxy and open it again." = "Se ei onnistunut. Sulje Foxy ja avaa se uudelleen.";
 "The card pays that much without this phone." = "Kortti voi maksaa sen verran ilman tätä puhelinta.";
-"The card was not tapped." = "Korttia ei napautettu.";
+"The card was not tapped." = "Korttia ei kosketettu puhelimeen.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Mint ja jokainen, jolle maksat, näkee tämän puhelimen IP-osoitteen. Foxy yrittää edelleen yhdistää Toriin ja vaihtaa siihen heti yhteyden muodostuttua.";
 "The next card held to this phone." = "Seuraava tähän puhelimeen tuotava kortti.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Foxyn edellinen versio jätti tähän puhelimeen muutamia tietoja, kuten lähettämäsi tokenin tai vanhan laskun. Foxy ei saanut yhteyttä mintiisi niiden tarkistamiseksi. Mitään ei muutettu tai lähetetty.";
