@@ -267,8 +267,8 @@
        * Polling below does the same job a few seconds slower.
        *
        * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
-       * to a mint that says it takes NUT-17 for mint quotes. OFF (`MINT_PUSH`) until the keeper turns it on: the phone's
-       * socket now has the relay sockets' keepalives (REL-CONN-01/02), without which iOS ended it at sixty seconds;
+       * to a mint that says it takes NUT-17 for mint quotes. Instant pay, on or off by `MINT_PUSH` (with the phone's own
+       * switch): the phone's socket has the relay sockets' keepalives (REL-CONN-01/02), without which iOS ended it at sixty seconds;
        * Android has no socket for it yet. What it says is never taken as paid: it only asks now (`kick`), and the mint is
        * asked over HTTP before anything is claimed. Polling goes on beside it at its own pace, never slower.
        *

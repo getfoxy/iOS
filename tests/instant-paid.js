@@ -155,6 +155,22 @@ for (const [name, info17] of [['no NUT-17', null], ['NUT-17 without bolt11_mint_
   });
 }
 
+/* ---- the two mints Foxy points at, NUT-17 as each publishes it in /v1/info (read 2026-11-26), through cashu-ts's own
+ * reading of the info: Forge (Nutshell 0.22.1) lists bolt11_mint_quote for sat and not for usd; Minibits (cdk-mintd
+ * 0.18.3) for sat. A sat invoice at either asks for one socket; Forge's usd is refused by `mintPushes(view, 'usd')`. */
+const FORGE_17 = { supported: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote', 'proof_state', 'bolt11_mint_quote'] },
+  { method: 'bolt11', unit: 'usd', commands: ['bolt11_melt_quote', 'proof_state'] }] };
+const MINIBITS_17 = { supported: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote', 'bolt11_melt_quote', 'proof_state'] },
+  { method: 'onchain', unit: 'sat', commands: ['onchain_mint_quote', 'onchain_melt_quote', 'proof_state'] }] };
+for (const [name, info17] of [['Forge', FORGE_17], ['Minibits', MINIBITS_17]]) {
+  cases.push(async () => {
+    const P = await watched({ on: true, info17 });
+    ok(P.subs.length === 1 && P.subs[0].url === MINT, 'mints (' + name + ' as published): a sat invoice asks for one socket', JSON.stringify(P.subs));
+    ok(schedule(P) === OFF_SCHEDULE, 'mints (' + name + '): the poll keeps today\'s schedule beside it', schedule(P));
+    P.stop();
+  });
+}
+
 /* ---- b: cannot open, or refused ------------------------------------------------------------------------------------ */
 for (const how of ['refuse', 'never']) {
   cases.push(async () => {

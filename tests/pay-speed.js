@@ -153,7 +153,12 @@ const cases = [];
     && W6.mintPushes(info({ supported: false })) === false && W6.mintPushes(null) === false
     && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false
     && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'usd') === false
-    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'sat') === true,
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'sat') === true
+    // Forge's /v1/info as published (2026-11-26): sat mint quotes pushed, usd not
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote', 'proof_state', 'bolt11_mint_quote'] },
+      { method: 'bolt11', unit: 'usd', commands: ['bolt11_melt_quote', 'proof_state'] }] }), 'usd') === false
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote', 'proof_state', 'bolt11_mint_quote'] },
+      { method: 'bolt11', unit: 'usd', commands: ['bolt11_melt_quote', 'proof_state'] }] }), 'sat') === true,
     'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17, for the invoice\'s unit, is asked for a socket (Forge: sat only)');
   const recv = wallet('15-receiving.js');
   ok(/if \(o\.early && age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
