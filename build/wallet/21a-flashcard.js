@@ -2709,6 +2709,8 @@
     // (the caps, in a unit, and the suites' switch for the re-lock straight after settling: tests/flashcard-offline-tail.js)
     _cardTailCaps: function (unit, caps) { return caps === undefined ? cardTailCaps(unit || 'sat') : cardTailCapsLay(unit || 'sat', caps); },
     _cardTailAuto: function (on) { return cardTailAutoOn(on); },
+    // (the order of the offline candidates, { change, tail, pieces }: below 0 where the first is the better, `cardOfflineOrder`)
+    _cardOfflineOrder: function (a, b) { return cardOfflineOrder(a, b); },
     /* What is due: [{ forHash, card, sats }]. */
     cardDue: function () {
       return cardStore(CARD_DUE).map(function (d) { return Object.assign({ forHash: d.forHash, card: d.card }, cardGot(cardRowUnit(d), Math.round(Number(d.owed) || 0))); });

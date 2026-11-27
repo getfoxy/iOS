@@ -143,14 +143,23 @@
   /* With no route, no set leaving change the card makes all of itself (`cardOfflinePick`): the set whose tail is the least, within
    * `card.offlineTailMost`, then the least change, then the fewer pieces; null where none. `card.offlineTailWhy` says why none:
    * 'owed' (a tail within one payment's cap, over what is left of the card's) or 'big' (every tail over one payment's cap). */
-  function cardTailPick(w, groups, want, upper, many, card) {
+  /* The keeper's rule for every payment with no route (2026-11-27): the least change value in all, the card's own change and any tail
+   * together, so the least of the holder's money is locked up until this phone is online; then the least tail (none wins a tie); then the
+   * fewest pieces paid. `a` and `b` are { change, tail, pieces }: below 0 where `a` is the better. */
+  function cardOfflineOrder(a, b) {
+    return (a.change - b.change) || (a.tail - b.tail) || (a.pieces - b.pieces);
+  }
+  /* `below`: only sets whose change is less than this are looked for (a set the card makes all the change of already leaves that much,
+   * `cardOfflinePick`). */
+  function cardTailPick(w, groups, want, upper, many, card, below) {
+    var under = (below === undefined || below === null) ? Infinity : Number(below);
     var tailMost = Math.max(0, Math.round(Number(card && card.offlineTailMost) || 0));
     var caps = cardTailCaps(card && card.offlineTailUnit);
     var best = /** @type {any} */ (null), least = Infinity;
     groups.forEach(function (g) {
       var budget = { left: CARD_PICK_STEPS };
       var base = cardLeastChange(w, g, want, upper, many, budget);
-      if (!base) return;
+      if (!base || !(base.change < under)) return;
       var look = function (s, c) {
         var cut = cardTailCut(w, card, s, c);
         var tail = c - cut.reduce(function (n, a) { return n + a; }, 0);
@@ -160,13 +169,14 @@
         if (!(changeFor(w, tail) > 0)) return;
         if (tail < least) least = tail;
         if (tail > tailMost) return;
-        if (!best || tail < best.tail || (tail === best.tail && (c < best.change || (c === best.change && s.length < best.set.length)))) best = { set: s, change: c, tail: tail };
+        var it = { set: s, change: c, tail: tail, pieces: s.length };
+        if (!best || cardOfflineOrder(it, best) < 0) best = it;
       };
       look(base.set, base.change);
       for (var c = base.change + 1, n = 0; n < CARD_OFFLINE_TRIES; c++, n++) {
         if (upper !== null && upper !== undefined && want + c > upper) break;
-        // (a change of more than the card's share and the most a tail can be is never one)
-        if (best && c > best.change + best.tail) break;
+        // (the least change wins: once one is found, a larger change never is; nor one as large as `below`)
+        if ((best && c > best.change) || c >= under) break;
         var s = /** @type {any} */ (cardExactPick(w, g, want + c, upper, budget));
         if (s && s.length && s.length <= many && cardOverOf(w, s, want) === c) look(s, c);
         if (budget.left <= 0) break;

@@ -25906,17 +25906,17 @@
           if (e0 && e0.length && e0.length <= tiers[t0]) return e0;
         }
       }
+      /* (then, in each tier, the set the card makes all the change of, `cardOfflinePick`, and the set that leaves a tail, made here once
+       * online and owed to the card within the caps, `cardTailPick`: of the two, the least change value in all wins, the keeper's rule of
+       * 2026-11-27, and no tail wins a tie, `cardOfflineOrder`) */
       for (var t1 = 0; t1 < tiers.length; t1++) {
         var oc = cardOfflinePick(w, groups, want, upper, tiers[t1], card);
-        if (oc) return oc;
-      }
-      /* (and where none does: the set that leaves the least tail, made here once online and owed to the card, within the caps,
-       * `cardTailPick`, the keeper's 2026-11-27) */
-      if (card.offlineTailMost !== undefined) {
-        for (var t2 = 0; t2 < tiers.length; t2++) {
-          var ot = cardTailPick(w, groups, want, upper, tiers[t2], card);
-          if (ot) return ot;
+        var cO = oc ? cardOverOf(w, oc, want) : Infinity;
+        var ot = card.offlineTailMost !== undefined ? cardTailPick(w, groups, want, upper, tiers[t1], card, oc ? cO : undefined) : null;
+        if (oc && ot) {
+          return cardOfflineOrder({ change: cardOverOf(w, ot, want), tail: 1, pieces: ot.length }, { change: cO, tail: 0, pieces: oc.length }) < 0 ? ot : oc;
         }
+        if (oc || ot) return oc || ot;
       }
       return null;
     }
@@ -31269,14 +31269,23 @@
   /* With no route, no set leaving change the card makes all of itself (`cardOfflinePick`): the set whose tail is the least, within
    * `card.offlineTailMost`, then the least change, then the fewer pieces; null where none. `card.offlineTailWhy` says why none:
    * 'owed' (a tail within one payment's cap, over what is left of the card's) or 'big' (every tail over one payment's cap). */
-  function cardTailPick(w, groups, want, upper, many, card) {
+  /* The keeper's rule for every payment with no route (2026-11-27): the least change value in all, the card's own change and any tail
+   * together, so the least of the holder's money is locked up until this phone is online; then the least tail (none wins a tie); then the
+   * fewest pieces paid. `a` and `b` are { change, tail, pieces }: below 0 where `a` is the better. */
+  function cardOfflineOrder(a, b) {
+    return (a.change - b.change) || (a.tail - b.tail) || (a.pieces - b.pieces);
+  }
+  /* `below`: only sets whose change is less than this are looked for (a set the card makes all the change of already leaves that much,
+   * `cardOfflinePick`). */
+  function cardTailPick(w, groups, want, upper, many, card, below) {
+    var under = (below === undefined || below === null) ? Infinity : Number(below);
     var tailMost = Math.max(0, Math.round(Number(card && card.offlineTailMost) || 0));
     var caps = cardTailCaps(card && card.offlineTailUnit);
     var best = /** @type {any} */ (null), least = Infinity;
     groups.forEach(function (g) {
       var budget = { left: CARD_PICK_STEPS };
       var base = cardLeastChange(w, g, want, upper, many, budget);
-      if (!base) return;
+      if (!base || !(base.change < under)) return;
       var look = function (s, c) {
         var cut = cardTailCut(w, card, s, c);
         var tail = c - cut.reduce(function (n, a) { return n + a; }, 0);
@@ -31286,13 +31295,14 @@
         if (!(changeFor(w, tail) > 0)) return;
         if (tail < least) least = tail;
         if (tail > tailMost) return;
-        if (!best || tail < best.tail || (tail === best.tail && (c < best.change || (c === best.change && s.length < best.set.length)))) best = { set: s, change: c, tail: tail };
+        var it = { set: s, change: c, tail: tail, pieces: s.length };
+        if (!best || cardOfflineOrder(it, best) < 0) best = it;
       };
       look(base.set, base.change);
       for (var c = base.change + 1, n = 0; n < CARD_OFFLINE_TRIES; c++, n++) {
         if (upper !== null && upper !== undefined && want + c > upper) break;
-        // (a change of more than the card's share and the most a tail can be is never one)
-        if (best && c > best.change + best.tail) break;
+        // (the least change wins: once one is found, a larger change never is; nor one as large as `below`)
+        if ((best && c > best.change) || c >= under) break;
         var s = /** @type {any} */ (cardExactPick(w, g, want + c, upper, budget));
         if (s && s.length && s.length <= many && cardOverOf(w, s, want) === c) look(s, c);
         if (budget.left <= 0) break;
@@ -63620,6 +63630,8 @@
     // (the caps, in a unit, and the suites' switch for the re-lock straight after settling: tests/flashcard-offline-tail.js)
     _cardTailCaps: function (unit, caps) { return caps === undefined ? cardTailCaps(unit || 'sat') : cardTailCapsLay(unit || 'sat', caps); },
     _cardTailAuto: function (on) { return cardTailAutoOn(on); },
+    // (the order of the offline candidates, { change, tail, pieces }: below 0 where the first is the better, `cardOfflineOrder`)
+    _cardOfflineOrder: function (a, b) { return cardOfflineOrder(a, b); },
     /* What is due: [{ forHash, card, sats }]. */
     cardDue: function () {
       return cardStore(CARD_DUE).map(function (d) { return Object.assign({ forHash: d.forHash, card: d.card }, cardGot(cardRowUnit(d), Math.round(Number(d.owed) || 0))); });
@@ -66936,4 +66948,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '06913c858daf9bcfb8ff4fe2ab76f652c9bd589fba6df9188aa8c230f3594b89';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '6eb78cb21f50c4447db80e3f1771cc55dfccd2ba7b17e1da3188a5b0cc613729';

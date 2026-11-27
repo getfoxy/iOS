@@ -10606,17 +10606,17 @@
           if (e0 && e0.length && e0.length <= tiers[t0]) return e0;
         }
       }
+      /* (then, in each tier, the set the card makes all the change of, `cardOfflinePick`, and the set that leaves a tail, made here once
+       * online and owed to the card within the caps, `cardTailPick`: of the two, the least change value in all wins, the keeper's rule of
+       * 2026-11-27, and no tail wins a tie, `cardOfflineOrder`) */
       for (var t1 = 0; t1 < tiers.length; t1++) {
         var oc = cardOfflinePick(w, groups, want, upper, tiers[t1], card);
-        if (oc) return oc;
-      }
-      /* (and where none does: the set that leaves the least tail, made here once online and owed to the card, within the caps,
-       * `cardTailPick`, the keeper's 2026-11-27) */
-      if (card.offlineTailMost !== undefined) {
-        for (var t2 = 0; t2 < tiers.length; t2++) {
-          var ot = cardTailPick(w, groups, want, upper, tiers[t2], card);
-          if (ot) return ot;
+        var cO = oc ? cardOverOf(w, oc, want) : Infinity;
+        var ot = card.offlineTailMost !== undefined ? cardTailPick(w, groups, want, upper, tiers[t1], card, oc ? cO : undefined) : null;
+        if (oc && ot) {
+          return cardOfflineOrder({ change: cardOverOf(w, ot, want), tail: 1, pieces: ot.length }, { change: cO, tail: 0, pieces: oc.length }) < 0 ? ot : oc;
         }
+        if (oc || ot) return oc || ot;
       }
       return null;
     }

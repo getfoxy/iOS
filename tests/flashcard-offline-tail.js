@@ -21,7 +21,9 @@
  *   7  a dollar card: the tail in cents, kept, settled, made, put on; over 25 cents refused in dollars;
  *   8  a dollar card at a till that holds bitcoin (two balances): only the price is swapped into sats, never the tail;
  *   9  a card at another mint offline: still refused, as before;
- *  10  the screens: the till's card after the payment and the PIN pad's line say how much goes back to the card once the phone is online.
+ *  10  the screens: the till's card after the payment and the PIN pad's line say how much goes back to the card once the phone is online;
+ *  11  the keeper's rule for every offline payment (2026-11-27): the least change value in all wins, a tail or not: 31 with a tail of 1 over
+ *      32 the card makes all of; and a tie on change goes to the set with no tail, then the fewest pieces.
  */
 const { funded, newCard, binaryLoad, settle, history, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong, noBooks } = require('./harness');
@@ -268,6 +270,23 @@ async function goOnline(R) {
     const said = p.fcPayNoteWords(true);
     ok(/^ This phone is offline\. The card pays .*1,024 and gets .*511 back once this phone is online\. .*1 of change goes back to the card once this phone is online\.$/.test(said),
        '10 the PIN pad, for the card’s holder: the same line', said);
+  }
+
+  /* ---- 11: the least change in all wins ------------------------------------------------------------------------------------ */
+  {
+    // 2,048 + 1,024 + 1: 2,040 opens one (8 of change), so four openings are free; then 993: the 1,024 alone leaves 31 (five pieces, the
+    // card's four and a tail of 1), the 1,024 and the 1 leave 32 (one piece, all the card's). The least change, 31, wins.
+    const { R, card } = await world({ binary: 3073 });
+    const first = await payOffline(R, card, 2040);
+    const got = await payOffline(R, card, 993);
+    ok(first.kept && first.change.amount === 8 && got.kept === true && got.change && got.change.amount === 31 && got.change.tail === 1 && card.balance() === 1,
+       '11 the least change value wins: 31 with a tail of 1, not 32 the card makes all of; the 1 sat stays on the card',
+       JSON.stringify({ first: first.change || first.refused, got: got.change || got.refused, card: card.balance() }));
+    booksGood('11 least change', R);
+    const order = R.W._cardOfflineOrder;
+    ok(order({ change: 32, tail: 0, pieces: 3 }, { change: 32, tail: 1, pieces: 1 }) < 0 && order({ change: 31, tail: 1, pieces: 1 }, { change: 32, tail: 0, pieces: 1 }) < 0
+       && order({ change: 32, tail: 1, pieces: 1 }, { change: 32, tail: 1, pieces: 2 }) < 0,
+       '11 the order: least change first; on a tie of change, no tail wins (even with more pieces); then the fewest pieces');
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-offline-tail check(s) failed' : 'all flashcard-offline-tail checks pass'));
