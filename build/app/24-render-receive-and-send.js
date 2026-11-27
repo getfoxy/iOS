@@ -212,6 +212,13 @@
       tapArmedHint: s.tapRecvStage === 'connecting' ? 'CONNECTING\u2026'
         : s.tapNotYet ? String(s.tapNotYet).toUpperCase()
         : 'HOLD A PHONE HERE',
+      /* The card's X, as CONNECT TO PAY's (26e-loaders.js `ctpParts`: black, the accent's cross, in the corner): the keeper, 2026-11-27.
+       * It lifts the card and the QR is back, to be scanned instead; the phone stays on the air, as TAP pressed with the card up
+       * (26d-tap.js `tapArm`), and the waves bring the card back. */
+      hideTapCard: () => {
+        console.log('[foxy] tap: TAP HERE put away by its X; the phone stays on the air');
+        this.setState({ tapCardOff: true });
+      },
       /* The label never changes. It is TAP, the way SCAN is SCAN — a button
         * that renames itself is a button somebody has to read twice. What says this phone is on the air is the accent, which
         * it shares with the card over the QR, and the card itself. */
