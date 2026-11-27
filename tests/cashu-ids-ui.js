@@ -4,21 +4,23 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *
  *     node tests/cashu-ids-ui.js
  *
- *   1  a visit (the menu's MY ECASH ID, home's round button) asks the wallet for the next fresh ID once: the screen names
- *      it (A NEW ONE · ECASH ID 3) with NAME THIS ID and a round ? beside it, SHARE and CHECK NOW beside each other, DONE,
- *      and VIEW ALL IDS; SHARE, a redraw and a return from the background ask for none
- *   2  NAME THIS ID: NAME THIS ID?, a field, SAVE and CANCEL; SAVE names that index, and the screen then says its name
- *      (NAMED · TIP JAR) with RENAME; an empty name is refused in words; SHARE works with no name given
- *   3  CHECK NOW asks every ID and says how many, or that no relay answered
+ *   1  a visit (the menu's MY ECASH ID, home's round button) asks the wallet for its ID once (`cidScreen` draws it; the
+ *      pencil is `cidKeepAsk`; the row above an ID's own payments, "Share it, rename it", is `cidHistNotes`): the keeper's layout of
+ *      2026-11-27, X at the top left, MY ECASH ID, HISTORY at the top right, the keeper's words, the code, its name
+ *      ("Ecash ID 3") with the pencil, and SHARE; no DONE, VIEW ALL IDS, NAME THIS ID, ?, CHECK NOW or A NEW ONE; SHARE, a
+ *      redraw and a return from the background ask for none; the X closes it
+ *   2  the pencil: NAME THIS ID?, a field, SAVE and CANCEL; SAVE names that index, and the screen then says its name with
+ *      the pencil still beside it; an empty name is refused in words; SHARE works with no name given
+ *   3  no CHECK NOW: the phone listens at every open and return, and while Foxy is in front
  *   4  MY IDS: every ID made, newest first, four to a card with MORE, each its name or "Ecash ID 7" with when it was made
  *      ("Your first ID" for ID 0 from before, "Date not known" for one a restore learned of) and what it received
  *   5  a counter storage would not take: the last ID again, said; none at all: NO ECASH ID
- *   6  the ? opens the usual card with the keeper's words
+ *   6  while the ID is read: the same screen, the loading code in the QR's place, its X a CANCEL that drops the answer
  *   7  an ID tapped in MY IDS: HISTORY with only its receives, from every mint, its name at the top, the count and the
  *      total MY IDS said and nothing else (not another ID's, not one waiting, not a payment out, not the walk home of
  *      one brought home); after a rename and after a second payment they still agree; ALL PAYMENTS and back are the
- *      whole list again; the row above the payments shows its code again with RENAME and moves no counter
- *   8  VIEW ALL IDS asks the phone's lock first (the PIN, or Face ID), and shows no name before; with no lock, MY IDS
+ *      whole list again; the row above the payments shows its code again with the pencil and moves no counter
+ *   8  HISTORY (the top right) asks the phone's lock first (the PIN, or Face ID), and shows no name before; with no lock, MY IDS
  *
  * The real page in jsdom over a stand-in wallet, as tests/cashu-id-ui.js. Run `python3 tools/pack-index.py` first. */
 process.env.TZ = 'UTC';
@@ -224,6 +226,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     return W;
   };
   const pairText = (st) => (st ? st.textContent : '');
+  // the screen's round buttons, by what they are: the X, HISTORY and the pencil
+  const tap = (el) => { if (!el) return false; el.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); return true; };
+  const xBtn = (st) => (st ? st.querySelector('[data-cid-close]') : null);
+  const histBtn = (st) => (st ? st.querySelector('[data-cid-history]') : null);
+  const penBtn = (st) => (st ? st.querySelector('[data-cid-rename]') : null);
+  const nameOn = (st) => { const n = st && st.querySelector('[data-cid-name]'); return n ? n.textContent : ''; };
   // a stage's buttons in reading order, by their words
   const buttons = (st) => (st ? Array.prototype.slice.call(st.querySelectorAll('div')).filter((d) => d.children.length === 0 && /cursor:\s*pointer/.test(d.style.cssText)).map((d) => d.textContent) : []);
   const buttonEl = (st, label) => (st ? Array.prototype.slice.call(st.querySelectorAll('div')).filter((d) => d.children.length === 0 && d.textContent === label).pop() : null);
@@ -241,16 +249,17 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     V().menuItems.find((m) => m.label === 'MY ECASH IDS').tap();
     await settle();
     const st = stage();
-    ok(W.c.next === 1 && !!st && /A NEW ONE/.test(pairText(st)) && /ECASH ID 3/.test(pairText(st)), '1: the menu\'s MY ECASH IDS is a visit: the next fresh ID, named on the screen', pairText(st).slice(0, 120));
-    ok(['NAME THIS ID', '?', 'SHARE', 'CHECK NOW', 'DONE', 'VIEW ALL IDS'].every((l) => buttons(st).indexOf(l) >= 0) && buttons(st).indexOf('RENAME') < 0 && buttons(st).indexOf('KEEP') < 0,
-      '1: NAME THIS ID and its ?, SHARE and CHECK NOW, DONE and VIEW ALL IDS', buttons(st).join(','));
-    const order = buttons(st);
-    ok(order.indexOf('NAME THIS ID') < order.indexOf('SHARE') && order.indexOf('?') === order.indexOf('NAME THIS ID') + 1
-      && order.indexOf('SHARE') < order.indexOf('CHECK NOW') && order.indexOf('CHECK NOW') < order.indexOf('DONE') && order.indexOf('DONE') < order.indexOf('VIEW ALL IDS'),
-      '1: in that order, the ? beside NAME THIS ID', order.join(','));
-    const q = buttonEl(st, '?');
-    ok(!!q && q.parentNode === buttonEl(st, 'NAME THIS ID').parentNode && /border-radius:\s*30px/.test(q.style.cssText) && /width:\s*60px/.test(q.style.cssText) && q.getAttribute('role') === 'button',
-      '1: the ? is round, the height of the buttons, on NAME THIS ID\'s row', q ? q.style.cssText.slice(0, 80) : 'none');
+    ok(W.c.next === 1 && !!st && nameOn(st) === 'Ecash ID 3', '1: the menu\'s MY ECASH IDS is a visit: the wallet\'s ID, its name under the code', pairText(st).slice(0, 120));
+    ok(/MY ECASH ID/.test(pairText(st)) && /Share this with someone, and they can pay you at any time\./.test(pairText(st)),
+      '1: the title and the keeper\'s words', pairText(st).slice(0, 120));
+    const head = xBtn(st) && xBtn(st).parentNode;
+    ok(!!xBtn(st) && !!histBtn(st) && head === histBtn(st).parentNode && head.firstChild === xBtn(st) && head.lastChild === histBtn(st)
+      && xBtn(st).getAttribute('aria-label') === 'Close' && histBtn(st).getAttribute('aria-label') === 'History',
+      '1: the X at the top left, HISTORY at the top right');
+    ok(!!penBtn(st) && penBtn(st).parentNode === st.querySelector('[data-cid-name]').parentNode, '1: the pencil beside the name');
+    ok(buttons(st).join(',') === 'SHARE', '1: one worded button, SHARE', buttons(st).join(','));
+    ok(['DONE', 'VIEW ALL IDS', 'NAME THIS ID', 'RENAME', '?', 'CHECK NOW', 'A NEW ONE', 'NOT NAMED', 'NAMED'].every((l) => pairText(st).indexOf(l) < 0 || l === 'NAMED' && !/\bNAMED\b/.test(pairText(st))),
+      '1: no DONE, VIEW ALL IDS, NAME THIS ID, ?, CHECK NOW, A NEW ONE', pairText(st));
     const img = st.querySelector('[data-stage-qr]');
     ok(!!img && String(img.getAttribute('src')).indexOf(encodeURIComponent(idText(3).slice(0, 24))) >= 0, '1: the code is ID 3\'s string');
     press(st, 'SHARE');
@@ -263,64 +272,57 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     A.cidWake();
     await settle();
     ok(W.c.next === 1 && !!stage(), '1: nor a return from the background');
-    press(stage(), 'DONE');
+    tap(xBtn(stage()));
     await settle();
+    ok(!stage(), '1: the X closes it');
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    ok(W.c.next === 2 && /ECASH ID 4/.test(pairText(stage())), '1: home\'s round button is a visit too: the next one, ID 4');
+    ok(W.c.next === 2 && nameOn(stage()) === 'Ecash ID 4', '1: home\'s round button is a visit too');
   }
 
-  // ---- 2 NAME THIS ID ----
+  // ---- 2 the pencil ----
   {
     const W = several();
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    press(stage(), 'NAME THIS ID');
+    tap(penBtn(stage()));
     await settle();
     ok(/NAME THIS ID\?/.test(card()) && !!(A._blockedEl && A._blockedEl.querySelector('input')) && /SAVE/.test(card()) && /CANCEL/.test(card()),
-      '2: NAME THIS ID asks NAME THIS ID?, with a field, SAVE and CANCEL', card().slice(0, 120));
-    ok(card().indexOf('Name it as you named them in your contacts, and what you send them comes from this ID.') >= 0,
-      '2: and says how a payment to a contact comes from an ID: the ID named as the contact is', card());
+      '2: the pencil asks NAME THIS ID?, with a field, SAVE and CANCEL', card().slice(0, 120));
+    ok(card().indexOf('Name this one for who has it, or what it is for (a tip jar, a friend). Name it as you named them in your contacts, and what you send them comes from this ID.') >= 0
+      && card().indexOf('Each visit shows a new ID') < 0,
+      '2: and says how a payment to a contact comes from an ID, and no longer that each visit shows a new one', card());
     await typeIn('   ', 'SAVE');
     ok(W.c.names.length === 0 && toasts.some((t) => /name first/i.test(t)), '2: an empty name is refused in words', toasts.join(' | '));
-    press(stage(), 'NAME THIS ID');
+    tap(penBtn(stage()));
     await settle();
     await typeIn('Tip jar', 'SAVE');
     ok(JSON.stringify(W.c.names) === '[[3,"Tip jar"]]' && toasts.some((t) => t === 'Named Tip jar'), '2: SAVE names ID 3', JSON.stringify(W.c.names));
     const st = stage();
-    ok(!!st && /NAMED/.test(pairText(st)) && /TIP JAR/.test(pairText(st)) && buttons(st).indexOf('RENAME') >= 0 && buttons(st).indexOf('NAME THIS ID') < 0
-      && buttons(st).indexOf('?') >= 0 && buttons(st).indexOf('VIEW ALL IDS') >= 0 && W.c.next === 1,
-      '2: the screen then says its name, RENAME with the ? beside it, VIEW ALL IDS; no new visit', pairText(st).slice(0, 160));
-    press(st, 'RENAME');
+    ok(!!st && nameOn(st) === 'Tip jar' && !!penBtn(st) && !!histBtn(st) && W.c.next === 1,
+      '2: the screen then says its name, the pencil beside it; no new visit', pairText(st).slice(0, 160));
+    tap(penBtn(st));
     await settle();
     ok(card().indexOf('A new name replaces Tip jar. Name it as you named them in your contacts, and what you send them comes from this ID.') >= 0,
-      '2: RENAME says it too', card());
+      '2: the pencil on a named one says the name it replaces', card());
     shutCard();
     press(stage(), 'SHARE');
     await settle();
     ok(W.calls.shares.slice(-1)[0] === idText(3) && W.c.next === 1, '2: SHARE after the name shares the same ID');
   }
 
-  // ---- 3 CHECK NOW ----
+  // ---- 3 no CHECK NOW ----
   {
     const W = several();
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    toasts = [];
-    press(stage(), 'CHECK NOW');
+    ok(!/CHECK NOW/.test(pairText(stage())) && typeof A.cidCheckNow === 'undefined' && W.c.checks === 0, '3: no CHECK NOW on the screen, and nothing asks every ID by hand');
+    ok(typeof A.cidNameHelp === 'undefined' && !/\?/.test(buttons(stage()).join('')), '3: nor the round ? and its card (`cidNameHelp`)');
+    tap(xBtn(stage()));
     await settle();
-    ok(W.c.checks === 1 && toasts.indexOf('Checked 5 Ecash IDs.') >= 0, '3: CHECK NOW asks every ID and says how many', toasts.join(' | '));
-    const D = several({ deaf: true });
-    await fresh(D);
-    V().cidHomeGo();
-    await settle();
-    toasts = [];
-    press(stage(), 'CHECK NOW');
-    await settle();
-    ok(toasts.some((t) => /No relay answered/.test(t)), '3: no relay: said', toasts.join(' | '));
   }
 
   // ---- 4 MY IDS ----
@@ -341,10 +343,10 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    press(stage(), 'VIEW ALL IDS');
+    tap(histBtn(stage()));
     await settle();
-    ok(!stage() && /^MY IDS/.test(cardTitle()) && pillLabels().join('|') === 'Ecash ID 9|Stall|Ecash ID 7|Market' && /MORE/.test(card()),
-      '4: MY IDS: newest first, four to a card, MORE', pillLabels().join('|'));
+    ok(!!stage() && /^MY IDS/.test(cardTitle()) && pillLabels().join('|') === 'Ecash ID 9|Stall|Ecash ID 7|Market' && /MORE/.test(card()),
+      '4: HISTORY: MY IDS over the code, newest first, four to a card, MORE', pillLabels().join('|'));
     ok(pillNotes()[0] === '9 Nov 2026, 08:05 · Nothing received yet' && pillNotes()[2] === '7 Nov 2026, 09:00 · 2 payments · $ 2.70',
       '4: each with when it was made and what it received, written as HISTORY writes it (2,000 sats at $60,000 and $1.50)', pillNotes().join(' / '));
     press(A._blockedEl, 'MORE');
@@ -359,7 +361,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    ok(/ECASH ID 5/.test(pairText(stage())) && toasts.some((t) => /could not note a new Ecash ID/.test(t)), '5: the last ID again, and said', toasts.join(' | '));
+    ok(nameOn(stage()) === 'Ecash ID 5' && toasts.some((t) => /could not note a new Ecash ID/.test(t)), '5: the last ID again, and said', toasts.join(' | '));
     const N = several({ refuse: true });
     await fresh(N);
     V().cidHomeGo();
@@ -367,22 +369,23 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!stage() && /NO ECASH ID/.test(card()) && /could not note/.test(card()), '5: none at all: NO ECASH ID, and why', card().slice(0, 120));
   }
 
-  // ---- 6 the ? ----
+  // ---- 6 while the ID is read ----
   {
     const W = several();
+    let answer = null;
+    W.cashuIdNext = () => { W.c.next += 1; return new Promise((r) => { answer = r; }); };
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    press(stage(), '?');
+    const st = stage();
+    ok(!!st && st.getAttribute('data-stage') === 'cashuId' && /MY ECASH ID/.test(pairText(st)) && !!xBtn(st) && !nameOn(st)
+      && String(st.querySelector('[data-stage-qr]').getAttribute('src')) === A.qrLoadingSrc() && !/Reading it from your seed/.test(pairText(st)),
+      '6: while it is read: the same screen, the loading code in the QR\'s place, no name yet', pairText(st).slice(0, 100));
+    tap(xBtn(st));
     await settle();
-    const words = 'By naming this ID, you can keep track of all the payments that come from the person or group you are sharing it with.'
-      + '\n\nIf you don’t give it a name, we will just add a number to it.\n\nYou can edit the name of your Ecash IDs at any time.';
-    const reason = A._blockedEl ? Array.prototype.slice.call(A._blockedEl.querySelectorAll('div')).map((d) => d.textContent).find((t) => /^By naming/.test(t)) : '';
-    ok(cardTitle() === 'NAME THIS ID' && reason === words && /CLOSE/.test(card()) && !!stage() && W.c.names.length === 0 && W.c.next === 1,
-      '6: the ? opens the usual card with the keeper\'s words, over the code, naming nothing', JSON.stringify(reason).slice(0, 80));
-    press(A._blockedEl, 'CLOSE');
+    answer({ text: idText(3), index: 3, fresh: true, name: '' });
     await settle();
-    ok(!card() && !!stage(), '6: CLOSE leaves the code up');
+    ok(!stage() && W.calls.shares.length === 0, '6: its X is CANCEL: the answer that comes after draws nothing');
   }
 
   // ---- 7 one ID's HISTORY ----
@@ -423,15 +426,15 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(/2 payments · \$ 2\.70$/.test(said) && sum === '2.70' && v.histAuditTitle === '2 PAYMENTS RECEIVED' && /^\$ 2\.70 in all/.test(v.histAuditBody),
       '7: the count and the total MY IDS said are the rows shown here, added up', said + ' / ' + sum + ' / ' + v.histAuditBody);
     ok(items().every((t) => t.balText === ''), '7: and no running balance, which is the wallet\'s');
-    ok(v.histNotes.length === 1 && v.histNotes[0].name === 'Show this Ecash ID', '7: a row above the payments shows its code again');
+    ok(v.histNotes.length === 1 && v.histNotes[0].name === 'Show this Ecash ID' && v.histNotes[0].line2 === 'Share it, rename it', '7: a row above the payments shows its code again, to share or rename (no check now)');
     v.histNotes[0].open();
     await settle();
-    ok(JSON.stringify(W.c.at) === '[7]' && W.c.next === 0 && /NOT NAMED/.test(pairText(stage())) && buttons(stage()).indexOf('NAME THIS ID') >= 0 && buttons(stage()).indexOf('SHARE') >= 0 && buttons(stage()).indexOf('CHECK NOW') >= 0,
-      '7: its code again, NOT NAMED · ECASH ID 7, to name, share and check; no counter moves', pairText(stage()).slice(0, 100));
-    press(stage(), 'NAME THIS ID');
+    ok(JSON.stringify(W.c.at) === '[7]' && W.c.next === 0 && nameOn(stage()) === 'Ecash ID 7' && !!penBtn(stage()) && buttons(stage()).indexOf('SHARE') >= 0,
+      '7: its code again, Ecash ID 7 with the pencil and SHARE; no counter moves', pairText(stage()).slice(0, 100));
+    tap(penBtn(stage()));
     await settle();
     await typeIn('Bob', 'SAVE');
-    press(stage(), 'DONE');
+    tap(xBtn(stage()));
     await settle();
     v = V();
     ok(v.histTitle === 'BOB' && rawHashes() === 'a7,b7' && items().length === 2 && v.histAuditTitle === '2 PAYMENTS RECEIVED', '7: renamed, its HISTORY says the new name, the same two payments', v.histTitle);
@@ -476,7 +479,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(rawHashes() === 'a0' && items().length === 1, '7: a receive filed before there were several is ID 0\'s', rawHashes());
   }
 
-  // ---- 8 VIEW ALL IDS behind the lock the phone has ----
+  // ---- 8 HISTORY behind the lock the phone has ----
   {
     const LIST = [{ index: 3, name: 'Tip jar', named: true, created: Date.UTC(2026, 10, 9, 8, 5), paid: 0, shown: 1, from: '' },
       { index: 0, name: 'Ecash ID 0', named: false, created: 0, paid: 0, shown: 1, from: '' }];
@@ -490,10 +493,10 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(W);
     V().cidHomeGo();
     await settle();
-    press(stage(), 'VIEW ALL IDS');
+    tap(histBtn(stage()));
     await settle();
     ok(asked.join('|') === 'To see your Ecash IDs.' && !/MY IDS/.test(cardTitle()) && !/Tip jar/.test(card()),
-      '8: with a PIN set, VIEW ALL IDS asks it first and shows no name before', asked.join('|') + ' / ' + cardTitle());
+      '8: with a PIN set, HISTORY asks it first and shows no name before', asked.join('|') + ' / ' + cardTitle());
     passOn();
     await settle();
     ok(/^MY IDS/.test(cardTitle()) && pillLabels().join('|') === 'Tip jar|Ecash ID 0', '8: passed, MY IDS', pillLabels().join('|'));
@@ -505,7 +508,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(F);
     V().cidHomeGo();
     await settle();
-    press(stage(), 'VIEW ALL IDS');
+    tap(histBtn(stage()));
     await settle();
     ok(asked.join('|') === 'To see your Ecash IDs.' && !/MY IDS/.test(cardTitle()), '8: with FACE ID LOCK, asked first too', asked.join('|'));
     // no lock at all: MY IDS at once, nothing asked
@@ -514,7 +517,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     await fresh(N);
     V().cidHomeGo();
     await settle();
-    press(stage(), 'VIEW ALL IDS');
+    tap(histBtn(stage()));
     await settle();
     ok(asked.length === 0 && /^MY IDS/.test(cardTitle()), '8: with no lock, MY IDS at once', asked.join('|') + ' / ' + cardTitle());
     shutCard();

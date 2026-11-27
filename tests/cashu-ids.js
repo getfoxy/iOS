@@ -1,13 +1,15 @@
 'use strict';
-/* cashu-ids.js: several Ecash IDs, a fresh one at every visit (build/wallet/08e-cashu-id.js, docs/ECASH-ID.md "Several IDs").
+/* cashu-ids.js: several Ecash IDs, a new one at a visit once the last was paid (build/wallet/08e-cashu-id.js, docs/ECASH-ID.md "Several IDs").
  *
  *     node tests/cashu-ids.js
  *
  *   1  ID 0 is the one ID of every build before, byte for byte: the string ECASH-ID.md prints for the test words
  *   2  a hundred indexes give a hundred ID keys and delivery keys sharing no bytes beyond chance; the page, harness.js and
  *      tests/fixtures/cashu-id-vectors.json ("several", which FoxyTests/CashuIDTests.swift holds libsecp256k1 to) agree
- *   3  a visit moves the counter once, and the counter is on file before the phone is asked for that ID's keys; showing a
- *      listed ID again moves nothing; a visit whose write storage refuses shows no new ID
+ *   3  a visit shows the last ID again while nothing has been paid to it (no counter moves); once a payment came to it
+ *      (its row's `p`, or a receive in HISTORY naming it) a visit moves the counter once, and the counter is on file
+ *      before the phone is asked for that ID's keys; showing a listed ID again moves nothing; a visit whose write storage
+ *      refuses shows no new ID
  *   4  which IDs a listen asks, by class, with a clock: up to fifty every one; above, ID 0 and hot ones at every listen,
  *      quiet ones daily, dormant ones weekly, a restore's thousand spread over its first week; the order; the cap
  *   5  CHECK NOW asks every known ID; each ID heard is marked from the bridge, one by one
@@ -127,6 +129,28 @@ function page(words) {
   return ctx;
 }
 
+/* A visit (`cidVisit`) shows the last ID again until a payment has come to it (the keeper, 2026-11-27; `cidUnpaidLast`). Where a
+ * test needs a new ID at each visit, the last one is first marked paid as a payment heard on it marks it (`cidPaid`,
+ * its `p`): `visitNew`. A plain `cashuIdNext` is a visit as the person makes it. */
+function paidLast(ctx) {
+  const st = ctx.store('foxy.cid.ids', null);
+  if (!st || !(st.next > 0)) return;
+  const k = st.next - 1;
+  if (st.rows[k] && st.rows[k].p) return;
+  st.rows[k] = Object.assign({}, st.rows[k] || {}, { p: Date.now() });
+  ctx.put('foxy.cid.ids', st);
+  (ctx.markedPaid = ctx.markedPaid || []).push(k);
+}
+// and those marks taken off again, where a test reads which IDs were really paid
+function unmarkPaid(ctx) {
+  const st = ctx.store('foxy.cid.ids', null);
+  if (!st) return;
+  (ctx.markedPaid || []).forEach((k) => { if (st.rows[k]) delete st.rows[k].p; });
+  ctx.markedPaid = [];
+  ctx.put('foxy.cid.ids', st);
+}
+const visitNew = async (ctx) => { paidLast(ctx); return ctx.W.cashuIdNext(); };
+
 const seedOf = (words) => crypto.pbkdf2Sync(Buffer.from(words, 'utf8'), Buffer.from('mnemonic', 'utf8'), 2048, 64, 'sha512');
 const balance = async (ctx) => Number(await ctx.W.balanceSats()) || 0;
 const utcDay = (ms) => Math.floor((ms == null ? Date.now() : ms) / DAY_MS);
@@ -192,16 +216,23 @@ async function run() {
   {
     ok(DOCS.indexOf(ID0) >= 0, '1: ECASH-ID.md prints ID 0 of the test words');
     ok(A.store('foxy.cid.ids', null) === null && !A.storage.getItem('foxy.cid.shown'), '1: a phone that never showed its ID has no counter yet');
-    const v = await A.W.cashuIdNext();
+    const v = await visitNew(A);
     ok(v.index === 0 && v.fresh === true && v.text === ID0, '1: its first visit shows ID 0, byte for byte the ID every build before showed', JSON.stringify([v.index, v.text.slice(0, 24)]));
     ok((await A.W.cashuIdMine()).text === ID0 && (await A.W.cashuIdMine(0)).text === ID0, '1: and ID 0 is what `cashuIdMine` with no index reads');
-    // a phone that showed its one ID before this build: its next visit is ID 1, and ID 0 stays what its contacts hold
+    // a phone that showed its one ID before this build, never paid: its next visit shows ID 0 again, moving nothing
+    const O0 = page(PHONE_WORDS);
+    O0.put('foxy.cid.shown', Date.now() - 5 * DAY_MS);
+    const o0 = await O0.W.cashuIdNext();
+    ok(o0.index === 0 && o0.again === true && o0.text === ID0 && O0.store('foxy.cid.ids', {}).next === 1,
+      '1: a phone that showed ID 0 before this build, with nothing paid to it, shows ID 0 again', JSON.stringify([o0.index, o0.again]));
+    // and one whose ID 0 was paid: ID 1 next, ID 0 stays what its contacts hold
     const O = page(PHONE_WORDS);
     O.put('foxy.cid.shown', Date.now() - 5 * DAY_MS);
     O.put('foxy.cid.heard', utcDay() - 2);
+    O.put('foxy.cid.ids', { v: 1, next: 1, rd: 0, rows: { 0: { s: O.store('foxy.cid.shown', 0), p: Date.now() - 4 * DAY_MS } }, copyAt: 0, copiedAt: 0 });
     const o = await O.W.cashuIdNext();
     ok(o.index === 1 && o.text !== ID0 && O.store('foxy.cid.ids', {}).next === 2 && O.store('foxy.cid.ids', {}).rows[0].s === O.store('foxy.cid.shown', 0),
-      '1: a phone that showed ID 0 before this build shows ID 1 next, and ID 0 keeps when it was shown', JSON.stringify(O.store('foxy.cid.ids', {})).slice(0, 120));
+      '1: a phone whose ID 0 from before this build was paid shows ID 1 next, and ID 0 keeps when it was shown', JSON.stringify(O.store('foxy.cid.ids', {})).slice(0, 120));
     const oRows = O.store('foxy.cid.ids', {}).rows;
     ok(!oRows[0].c && oRows[1].c > 0 && oRows[1].c === oRows[1].s, '1: when an ID was made is written with the counter; ID 0 from before has none on file', JSON.stringify(oRows));
     const oList = O.W.cashuIdList();
@@ -243,10 +274,39 @@ async function run() {
 
   /* ---- 3 the counter ------------------------------------------------------------------------------------------- */
   {
+    // the keeper's rule (2026-11-27): the last ID again while nothing has been paid to it, no counter moved
+    const before = A.store('foxy.cid.ids', {});
+    const same = await A.W.cashuIdNext();
+    const after = A.store('foxy.cid.ids', {});
+    ok(same.index === 0 && same.again === true && same.fresh === true && same.text === ID0 && after.next === before.next && after.rows[0].s >= before.rows[0].s,
+      '3: nothing paid to the last ID: a visit shows it again, counted as shown, and moves no counter', JSON.stringify([same.index, same.again, after.next]));
+    const same2 = await A.W.cashuIdNext();
+    ok(same2.index === 0 && A.store('foxy.cid.ids', {}).next === before.next, '3: and again at the next visit');
+    // named (NAME THIS ID): it was given to someone, so the next visit is a new ID; the new one, unnamed, is shown again
+    // (on a page of its own, so this page's IDs and the keys it asked for stay as the checks below count them)
+    {
+      const N = page(PHONE_WORDS);
+      const n0 = await N.W.cashuIdNext();
+      N.W.cashuIdName(n0.index, 'Alice');
+      const afterName = await N.W.cashuIdNext();
+      const again1 = await N.W.cashuIdNext();
+      ok(n0.index === 0 && afterName.index === 1 && !afterName.again && afterName.name === '' && again1.index === 1 && again1.again === true
+        && N.store('foxy.cid.ids', {}).next === 2,
+        '3: a named last ID is never shown to the next person: a new one, with no name, which (unnamed, unpaid) is shown again', JSON.stringify([afterName.index, afterName.name, again1.index, again1.again]));
+    }
+    // paid (what a payment heard on it writes, `cidPaid`): the next visit is a new ID
+    paidLast(A);
     A.said.publicAsked = [];
     const v1 = await A.W.cashuIdNext();
+    ok(v1.index === 1 && !v1.again && A.store('foxy.cid.ids', {}).next === 2, '3: a payment came to it: the next visit is a new ID', JSON.stringify([v1.index, v1.again]));
+    // a receive in HISTORY that names it counts as paid too, with no `p` on its row
+    // (only for this visit: no money stands behind the row, so it is taken out again for the page's books)
+    const logWas = A.store('foxy.cashu.log', []) || [];
+    A.put('foxy.cashu.log', logWas.concat([{ dir: 'in', settled: true, state: 'success', cid: 'in', cidIx: 1, sats: 21, memo: 'From an Ecash ID', hash: 'h-ix1', at: Math.floor(Date.now() / 1000) }]));
     const v2 = await A.W.cashuIdNext();
-    const v3 = await A.W.cashuIdNext();
+    A.put('foxy.cashu.log', logWas);
+    ok(v2.index === 2, '3: a receive in HISTORY on the last ID: the next visit is a new ID too', String(v2.index));
+    const v3 = await visitNew(A);
     ok(v1.index === 1 && v2.index === 2 && v3.index === 3 && A.store('foxy.cid.ids', {}).next === 4, '3: each visit moves the counter once', JSON.stringify([v1.index, v2.index, v3.index]));
     const asked = A.said.publicAsked.filter((x) => x.index > 0);
     ok(asked.length === 3 && asked.every((x) => x.next === x.index + 1 && x.made > 0), '3: each ID\'s index, and when it was made, was on file before the phone was asked for its keys', JSON.stringify(asked));
@@ -257,6 +317,7 @@ async function run() {
     try { await A.W.cashuIdAt(9); } catch (e) { past = String(e.message); }
     ok(/not been shown/.test(past), '3: an index this phone never showed is not shown by the list', past);
     // storage refusing the counter: no new ID, the last one shown again, said in the log
+    paidLast(A);   // ID 3 paid, so this visit asks for a new one
     const w = A.window;
     const real = w.Storage.prototype.setItem;
     const logs = [];
@@ -276,7 +337,7 @@ async function run() {
     const wz = Z.window, rz = wz.Storage.prototype.setItem;
     wz.Storage.prototype.setItem = function (k, val) { if (k === 'foxy.cid.ids') throw new wz.DOMException('full', 'QuotaExceededError'); return rz.call(this, k, val); };
     let none = '';
-    try { await Z.W.cashuIdNext(); } catch (e) { none = String(e.message); }
+    try { await visitNew(Z); } catch (e) { none = String(e.message); }
     wz.Storage.prototype.setItem = rz;
     ok(/could not note a new Ecash ID/.test(none) && !Z.said.publicAsked.length, '3: with none ever written, nothing is shown and the phone is not asked', none);
   }
@@ -331,6 +392,13 @@ async function run() {
     const rank = { dormant: 0, quiet: 1, hot: 2, all: 2, zero: 3 };
     ok(order.every((c, i) => i === 0 || rank[order[i - 1]] <= rank[c]) && order[order.length - 1] === 'zero', '4: dormant first, then quiet, then hot, ID 0 last', order.join(','));
     ok(plan.ids.find((x) => x[0] === 8)[1] === today - 32, '4: a dormant ID heard forty days ago asks the whole window', JSON.stringify(plan.ids.find((x) => x[0] === 8)));
+    // above fifty, the last ID (59, shown two hundred days ago, heard yesterday, unpaid) shown again at a visit: hot, asked at every listen
+    ok(!asked.has(59), '4: before the visit, ID 59 waits its week');
+    const shownAgain = await E.W.cashuIdNext();
+    const planAgain = E.W._cashuIdListenPlan(Date.now());
+    const at59 = planAgain.ids.findIndex((x) => x[0] === 59);
+    ok(shownAgain.index === 59 && shownAgain.again === true && E.store('foxy.cid.ids', {}).next === 60 && at59 >= 0 && planAgain.classes[at59] === 'hot',
+      '4: an unpaid ID shown again with more than fifty IDs is hot: in every listen from then on', JSON.stringify([shownAgain.index, shownAgain.again, at59 >= 0 && planAgain.classes[at59]]));
     // a restore: a thousand indexes, never heard, spread over the first week, every one asked within it
     E.put('foxy.cid.heard', 0);
     const firstAsk = new Map();
@@ -388,8 +456,9 @@ async function run() {
     ok(st.next === 1000 && st.rd === utcDay() && Object.keys(st.rows).length === 0, '6: a restore listens a thousand deep: next 1,000, its day noted, no rows of the seed before', JSON.stringify(st).slice(0, 80));
     await R.W.connect(MINT, { remember: true });
     const startBal = await balance(R);
+    // (a plain visit: the last index, 999, has no row here, so it is never shown again as unpaid; the lost phone may have given it out)
     const fresh = await R.W.cashuIdNext();
-    ok(fresh.index === 1000, '6: and its next visit shows ID 1000, past every index the lost phone is likely to have shown');
+    ok(fresh.index === 1000 && !fresh.again, '6: and its next visit shows ID 1000, past every index the lost phone is likely to have shown');
     const targets = [0, 1, 49, 50, 51, 999];
     for (const k of targets) {
       const idk = await R.W.cashuIdMine(k);
@@ -443,14 +512,14 @@ async function run() {
   /* ---- 8 the list, the contact who holds an ID, and paying them as it --------------------------------------------- */
   {
     // A shows ID 4 to B, B adds it and pays it naming itself; A has B as a contact
-    const id4 = await A.W.cashuIdNext();
+    const id4 = await visitNew(A);
     ok(id4.index === 4, '8: a fresh ID for B');
     const bMine = await B.W.cashuIdMine();
     await B.W.cashuIdShown();
     await A.W.cashuIdAdd(bMine.text, 'Bob');
     await B.W.cashuIdAdd(id4.text, 'Alice');
     // B names its first ID for Alice, as she is named in B's contacts: what B pays her names it
-    await B.W.cashuIdNext();
+    await visitNew(B);
     B.W.cashuIdName(0, 'Alice');
     relay = [];
     await B.W.cashuIdPay(id4.text, 9);
@@ -504,6 +573,7 @@ async function run() {
 
   /* ---- 9 the list copy, and a restore that reads it back ------------------------------------------------------------ */
   {
+    unmarkPaid(A);
     const S = A.store('foxy.cid.ids', {});
     S.copyAt = Date.now() - 1;
     A.put('foxy.cid.ids', S);
@@ -534,6 +604,16 @@ async function run() {
       '9: the names come back on their indexes', JSON.stringify(back.map((x) => [x.index, x.name])));
     ok(R2.store('foxy.cid.ids', {}).next === list.next + 1000, '9: and the depth is a thousand past the copy\'s count', String(R2.store('foxy.cid.ids', {}).next));
     ok(back.some((x) => x.index === 0 && x.created === 0) && !(R2.store('foxy.cid.ids', {}).rows || {})[0], '9: and MY IDS holds ID 0, with no row of its own and no time on file', JSON.stringify(back.map((x) => x.index)));
+    // a row the copy brought back at `next - 1` is paid or named, never an unpaid one to show again: a visit makes a new ID
+    {
+      const st9 = R2.store('foxy.cid.ids', {});
+      const saved = JSON.stringify(st9);
+      R2.put('foxy.cid.ids', Object.assign({}, st9, { next: 5 }));
+      const r4 = (R2.store('foxy.cid.ids', {}).rows || {})[4] || {};
+      const v9 = await R2.W.cashuIdNext();
+      ok(!!r4.p && v9.index === 5 && !v9.again, '9: a list copy\'s row at the last index (ID 4, Bob at the market) is not shown again: the visit makes ID 5', JSON.stringify([r4, v9.index, v9.again]));
+      R2.put('foxy.cid.ids', JSON.parse(saved));
+    }
     const forge = (change) => JSON.stringify(Object.assign({}, list, change));
     const F = [];
     F.push(await R2.W._cashuIdCopy(forge({ next: 900000 })));
@@ -700,10 +780,10 @@ async function run() {
     await Q.W.claim((await Q.W.invoice(4000, '')).hash);
     await R.W.connect(OTHER, { remember: true });
     await R.W.claim((await R.W.invoice(3000, '')).hash);
-    const p0 = await P.W.cashuIdNext();
-    const pB = await P.W.cashuIdNext();              // given to Bob
-    const jar = await P.W.cashuIdNext();             // a tip jar, shown to anyone
-    const pC = await P.W.cashuIdNext();              // given to Carol
+    const p0 = await visitNew(P);
+    const pB = await visitNew(P);              // given to Bob
+    const jar = await visitNew(P);             // a tip jar, shown to anyone
+    const pC = await visitNew(P);              // given to Carol
     P.W.cashuIdName(jar.index, 'Tip jar');
     ok([p0, pB, jar, pC].map((x) => x.index).join(',') === '0,1,2,3', '13: the keeper has shown four IDs');
     const qMine = await Q.W.cashuIdMine();
@@ -717,7 +797,7 @@ async function run() {
     await R.W.cashuIdAdd(pC.text, 'Alice');
     await R.W.cashuIdAdd(jar.text, 'Mystery jar');
     // Bob names his first ID for the jar, as the jar is named in his contacts, so his tip names him
-    await Q.W.cashuIdNext();
+    await visitNew(Q);
     Q.W.cashuIdName(0, 'Mystery jar');
     const payOut = async (from, to, n) => { relay = []; await from.W.cashuIdPay(to.text, n); return relay[0] ? JSON.parse(relay[0].body) : {}; };
 
@@ -749,7 +829,7 @@ async function run() {
     w = await payOut(P, rMine, 3);
     ok(w.from === pC.id, '13: once the ID given to Carol is named Carol, she is paid as it', String(w.from).slice(0, 12));
     // two IDs with that name: no guess, ID 0
-    const pC2 = await P.W.cashuIdNext();
+    const pC2 = await visitNew(P);
     P.W.cashuIdName(pC2.index, 'CAROL');
     w = await payOut(P, rMine, 3);
     ok(!!w.token && !('from' in w) && !('tag' in w), '13: two IDs named Carol: no guess, paid naming no ID', String(w.from).slice(0, 12));
@@ -763,7 +843,7 @@ async function run() {
     const S3 = page(fresh());
     const s3 = await S3.W.cashuIdMine();
     await P.W.cashuIdAdd(s3.text, '');
-    const pF = await P.W.cashuIdNext();
+    const pF = await visitNew(P);
     P.W.cashuIdName(pF.index, 'Ecash ID');
     w = await payOut(P, s3, 3);
     ok(!!w.token && !('from' in w) && !('tag' in w), '13: a contact with no name of its own is paid naming no ID, even with an ID named Ecash ID', String(w.from).slice(0, 12));
@@ -798,8 +878,8 @@ async function run() {
     const clock = () => Number(K.store('foxy.cid.ids', {}).copyAt) || 0;
     const due = () => { const s = K.store('foxy.cid.ids', {}); s.copyAt = Date.now() - 1; K.put('foxy.cid.ids', s); };
     const tomorrow = (t) => t >= (utcDay() + 1) * DAY_MS && t < (utcDay() + 2) * DAY_MS;
-    const k0 = await K.W.cashuIdNext();
-    const k1 = await K.W.cashuIdNext();
+    const k0 = await visitNew(K);
+    const k1 = await visitNew(K);
     due();
     relay = [];
     await K.W.cashuIdCopies();
@@ -807,7 +887,7 @@ async function run() {
     const at = clock();
     ok(tomorrow(at), '14: and the next moment is set in the next UTC day', String(at - Date.now()));
     // a visit, a name, a first payment heard on a fresh ID, a payment out: none moves the moment
-    const k2 = await K.W.cashuIdNext();
+    const k2 = await visitNew(K);
     const moved = [];
     moved.push(clock());
     K.W.cashuIdName(k1.index, 'Shop');
@@ -855,7 +935,7 @@ async function run() {
     relay = [];
     await K.W.cashuIdCopies();
     const older = toRec().find((x) => /foxy-cashu-ids/.test(x.body));
-    const k3 = await K.W.cashuIdNext();
+    const k3 = await visitNew(K);
     K.W.cashuIdName(k1.index, 'Market stall');
     K.W.cashuIdName(k3.index, 'Club');
     await new Promise((r) => setTimeout(r, 5));
@@ -900,7 +980,7 @@ async function run() {
     const X = page(B39.generateMnemonic(B39.wordlist, 128));
     await X.W.connect(MINT, { remember: true });
     await X.W.claim((await X.W.invoice(300, '')).hash);
-    const xId = await X.W.cashuIdNext();
+    const xId = await visitNew(X);
     await X.W.cashuIdAdd(rId.text, 'Rita');
     relay = [];
     await X.W.cashuIdPay(rId.text, 5);
@@ -973,7 +1053,7 @@ async function run() {
       for (const words of sets) {
         const P = page(words);
         const m0 = await P.W.cashuIdMine(0);
-        const v = await P.W.cashuIdNext();
+        const v = await visitNew(P);
         now.push({ text: m0.text, id: m0.id, nostr: m0.nostr, first: v.index === 0 && v.text === m0.text });
       }
       ok(g.length === 3 && g.every((x, i) => x.text === now[i].text && x.id === now[i].id && x.nostr === now[i].nostr && x.text.indexOf('ecashid1') === 0),
@@ -984,7 +1064,7 @@ async function run() {
       if (g[0] && g[0].store) for (const [k, v] of Object.entries(g[0].store)) if (/^foxy\.cid\./.test(k)) U.storage.setItem(k, v);
       await U.W.connect(MINT, { remember: true });
       const u0 = await U.W.cashuIdMine();
-      const u1 = await U.W.cashuIdNext();
+      const u1 = await visitNew(U);
       ok(!!g[0] && !!g[0].store && u0.text === g[0].text && u1.index === 1 && (await U.W.cashuIdMine(0)).text === g[0].text,
         '16: updated, the ID it showed is ID 0, unchanged, and its next visit shows ID 1', JSON.stringify([u0.text === (g[0] || {}).text, u1.index]));
       // a contact who kept the old string (written foxyid1 by the builds before the rename) pays it: taken by ID 0's key
@@ -1008,7 +1088,7 @@ async function run() {
     const L = page(words);
     await L.W.connect(MINT, { remember: true });
     const shown = [];
-    for (let i = 0; i < 6; i++) shown.push(await L.W.cashuIdNext());
+    for (let i = 0; i < 6; i++) shown.push(await visitNew(L));
     L.W.cashuIdName(shown[2].index, 'Market stall');
     L.W.cashuIdName(shown[5].index, 'Band');
     const rec = L.W._cashuIdNprofile(cashuIdKeys(seedOf(words)).recovery);
@@ -1071,7 +1151,7 @@ async function run() {
     await P.W.connect(MINT, { remember: true });
     await P.W.claim((await P.W.invoice(500, '')).hash);
     const mine = [];
-    for (let i = 0; i < 6; i++) mine.push(await P.W.cashuIdNext());
+    for (let i = 0; i < 6; i++) mine.push(await visitNew(P));
     ['Tip jar', 'Work', 'Market', 'Family', 'Club', 'Stall'].forEach((n, i) => P.W.cashuIdName(mine[i].index, n));
     const Z = page(B39.generateMnemonic(B39.wordlist, 128));
     const zId = await Z.W.cashuIdMine();
@@ -1105,9 +1185,9 @@ async function run() {
     await P.W.connect(MINT, { remember: true });
     await P.W.claim((await P.W.invoice(500, '')).hash);
     const NAME = 'Quokka orchard 4417';
-    const k = await P.W.cashuIdNext();
+    const k = await visitNew(P);
     P.W.cashuIdName(k.index, NAME);
-    const named = await P.W.cashuIdNext();
+    const named = await visitNew(P);
     P.W.cashuIdName(named.index, 'Yuri');
     const Y = page(B39.generateMnemonic(B39.wordlist, 128));
     const yId = await Y.W.cashuIdMine();
@@ -1181,7 +1261,7 @@ async function run() {
     const words = B39.generateMnemonic(B39.wordlist, 128);
     const P = page(words);
     await P.W.connect(MINT, { remember: true });
-    await P.W.cashuIdNext();
+    await visitNew(P);
     await wait(300);
     const rec = P.W._cashuIdNprofile(cashuIdKeys(seedOf(words)).recovery);
     const lists = () => relay.filter((x) => x.target === rec && /foxy-cashu-ids/.test(x.body)).length;

@@ -18442,7 +18442,7 @@ class Component extends DCLogic {
       glow: 'alertGlow 10.4s ease-in-out infinite',
       ringInk: backupRing.ringInk, ringInk2: backupRing.ringInk2, ring: backupRing.ring };
     const walletRows = [
-      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE and VIEW ALL IDS. */
+      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE, and HISTORY for MY IDS. */
       { label: 'MY ECASH IDS', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
       { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing },
@@ -28147,25 +28147,6 @@ class Component extends DCLogic {
       u.addEventListener('click', () => { if (typeof o.aboveGo === 'function') o.aboveGo(); });
       wrap.appendChild(u);
     }
-    /* Buttons side by side above the main one, neither ending the screen: `o.pair`, one row ([{ label, go }, …]), or
-     * `o.pairs`, rows of them (MY ECASH ID's NAME THIS ID and its ?, then SHARE and CHECK NOW). `round`: the same button as
-     * a circle the height of the others, for a ? beside the button it explains (`aria`, what a reader hears). */
-    const rowsOf = Array.isArray(o.pairs) ? o.pairs : (Array.isArray(o.pair) && o.pair.length ? [o.pair] : []);
-    rowsOf.filter((r) => Array.isArray(r) && r.length).forEach((pair) => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:12px;margin-bottom:12px';
-      pair.forEach((p) => {
-        const u = document.createElement('div');
-        u.style.cssText = b.style.cssText + (p.round ? ';flex:0 0 60px;width:60px;border-radius:30px;font-size:22px' : ';flex:1 1 0')
-          + ';background:#13333C;color:#fff';
-        u.textContent = _tx(p.label);
-        u.setAttribute('role', 'button');
-        if (p.aria) u.setAttribute('aria-label', _tx(p.aria));
-        u.addEventListener('click', () => { if (typeof p.go === 'function') p.go(); });
-        row.appendChild(u);
-      });
-      wrap.appendChild(row);
-    });
     b.textContent = _tx(o.button || 'CANCEL');
     // found by a screen that takes its button away part-way through (26f-flashcard.js)
     b.setAttribute('data-stage-button', '1');
@@ -43637,13 +43618,13 @@ class Component extends DCLogic {
    *
    *   MY ECASH ID (the menu's MY ECASH IDS, and home's round button at the top left)
    *                                the stage screen that shows a code to be scanned (`stageScreen`), the ID string as the
-   *                                code. Every visit shows the next fresh ID from the same words (`cashuIdNext`): a row
-   *                                naming it, NAME THIS ID (RENAME once named) with a round ? beside it, SHARE and CHECK
-   *                                NOW beside each other, DONE, and VIEW ALL IDS under it.
+   *                                code. A visit shows the last ID again until a payment has come to it, then the next
+   *                                fresh one from the same words (`cashuIdNext`): X, the title and HISTORY (MY IDS) at the
+   *                                top, the keeper's words, the code, its name with a pencil that renames it, and SHARE.
    *   MY IDS ..................... every ID made on this phone, newest first, four to a card with MORE: its name, when it
    *                                was made and what it received (`cidListCard`). Tapped, HISTORY with only that ID's
    *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
-   *                                a row that shows its code again to share, rename or check (`cidShowKept`).
+   *                                a row that shows its code again to share or rename (`cidShowKept`).
    *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
    *                                yours, a mistyped one is refused ("That is not an Ecash ID.").
    *   paying one ................. CONTACTS (from SEND or the menu) → SET AMOUNT → the confirmation, which says once that the money
@@ -43659,14 +43640,14 @@ class Component extends DCLogic {
    * The payment is made at the mint this phone is on, from the balance the keypad is in (dollars first, as a send is). */
 
   /* MY ECASH ID: the code, once the phone has given its two keys. Opening it is what makes this phone listen for payments
-   * to it (`cashuIdShown`): an ID nobody was shown has nothing to listen for. */
+   * to it (`cashuIdShown`): an ID nobody was shown has nothing to listen for. The screen is up at once with the loading
+   * code in the QR's place (`qrLoadingSrc`), and its X while it reads is CANCEL. */
   cidShow() {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdMine) { this.toast('This Foxy has no Ecash ID.', true); return; }
     const run = (this._cidShowRun = (this._cidShowRun || 0) + 1);
-    this.stageScreen('cashuId', { art: '', title: 'MY ECASH ID', body: 'Reading it from your seed', dots: true, button: 'CANCEL',
-      go: () => { if (this._cidShowRun === run) this._cidShowRun = 0; } });
-    // a visit: the next fresh ID, its index written down before it is drawn (08e-cashu-id.js `cidVisit`)
+    this.cidScreen({ loading: true, close: () => { if (this._cidShowRun === run) this._cidShowRun = 0; } });
+    // a visit: the unpaid ID again, or the next fresh one, its index written down before it is drawn (08e-cashu-id.js `cidVisit`)
     let next;
     try { next = W.cashuIdNext ? W.cashuIdNext() : W.cashuIdMine(); } catch (e) { next = Promise.reject(e); }
     Promise.resolve(next).then((mine) => {
@@ -43685,48 +43666,129 @@ class Component extends DCLogic {
   }
 
   /* The screen itself, for an ID string in hand (and for tests/render-snapshots.js). `v`: { index, name, fresh } of the ID
-   * shown: a row names it (A NEW ONE · ECASH ID 7, NAMED · TIP JAR, or NOT NAMED · ECASH ID 7 for one shown again), NAME THIS
-   * ID (RENAME for a named one) with the round ? beside it, SHARE and CHECK NOW beside each other, DONE, and VIEW ALL IDS under
-   * it. The name can be given before SHARE, and SHARE needs none. Without `v`, the code alone with SHARE and DONE. */
+   * shown. The keeper's layout (2026-11-27), in the look of RECEIVE INVOICE: X at the top left (closes), the title, HISTORY
+   * at the top right (MY IDS behind the phone's lock, `cidListGate`), the line under them, the keeper's words, the code as
+   * RECEIVE INVOICE draws its own, the ID's name under it ("Ecash ID 14" with none given) with the pencil that renames it
+   * (`cidKeepAsk`), and SHARE at the bottom. Without `v`, no name row. */
   cidShowCode(text, v) {
     const W = window.FoxyWallet;
     const share = () => { if (!W || !W.share || !W.share(String(text))) this.toast('Sharing is not available here.', true); };
-    if (!v) {
-      this.stageScreen('cashuId', {
-        art: '', title: 'MY ECASH ID', qr: String(text),
-        body: 'Another Foxy scans or pastes this to add you to their contacts and pay you. Each payment is locked to a new key only you can open.',
-        above: 'SHARE', aboveGo: share, button: 'DONE',
-      });
-      return;
+    this.cidScreen({
+      text: String(text),
+      name: v ? (String(v.name || '') || 'Ecash ID ' + v.index) : '',
+      rename: v ? () => this.cidKeepAsk(text, v) : null,
+      share: share,
+    });
+  }
+
+  /* MY ECASH ID drawn: a stage (`#foxy-stage`, kind 'cashuId', so `hideStage`, `stageUp` and the menu's return work as
+   * for any stage) built from RECEIVE INVOICE's own parts, as the confirm template draws them (build/markup.html): its
+   * round header buttons, title and line, SET AMOUNT's question for the words under them, its QR frame, the NOTE button's
+   * pencil, and its big SHARE. The stage sits over the app, outside its themed box, so it takes the app's theme and
+   * accent from that box (`data-foxy-theme`, the `--*-set` colours). `o`: { text, name, rename, share } or { loading,
+   * close }. */
+  cidScreen(o) {
+    const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
+    const W = window.FoxyWallet;
+    this.hideStage();
+    const kind = 'cashuId';
+    const el = (tag, style, attrs) => {
+      const d = document.createElement(tag);
+      if (style) d.style.cssText = style;
+      Object.keys(attrs || {}).forEach((k) => d.setAttribute(k, attrs[k]));
+      return d;
+    };
+    const svg = (size, stroke, width, paths) => '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="'
+      + stroke + '" stroke-width="' + width + '" stroke-linecap="round" stroke-linejoin="round">'
+      + paths.map((d) => '<path d="' + d + '"></path>').join('') + '</svg>';
+    const press = (node, go) => {
+      node.addEventListener('click', go);
+      node.addEventListener('pointerdown', () => { node.style.opacity = '0.55'; });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach((e) => node.addEventListener(e, () => { node.style.opacity = ''; }));
+    };
+    const themed = document.querySelector('[data-foxy-theme="dark"],[data-foxy-theme="light"]');
+    const root = el('div', 'position:fixed;inset:0;z-index:2147483300;display:flex;flex-direction:column;overflow:hidden;'
+      + 'background:var(--bg);font-family:SatSymbol,Figtree,system-ui,sans-serif;animation:foxyIn .22s ease;'
+      + String((themed && themed.getAttribute('style')) || '').split(';').filter((d) => /^\s*--[a-z-]+-set\s*:/.test(d)).join(';'),
+    { id: 'foxy-stage', 'data-stage': kind, 'data-foxy-theme': (themed && themed.getAttribute('data-foxy-theme')) || 'dark' });
+    const close = () => { this.hideStage(kind); if (typeof o.close === 'function') o.close(); };
+
+    // the header: X, the title, HISTORY (RECEIVE INVOICE's round buttons; HISTORY's clock is the till's, `amtHistPath`)
+    const CHIP = 'flex:none;width:52px;height:52px;border-radius:50%;background:linear-gradient(180deg,var(--lift),var(--sink)),var(--chip);'
+      + 'border-top:1px solid var(--lift-edge);display:flex;align-items:center;justify-content:center;cursor:pointer;box-sizing:border-box;'
+      + 'box-shadow:inset 0 2px 0 var(--lift-edge),inset 0 -3px 0 var(--sink-edge),0 8px 16px rgba(0,0,0,.34)';
+    const head = el('div', 'background:var(--bg);padding:56px 22px 0;box-sizing:border-box;flex:none;display:flex;flex-direction:column');
+    const row = el('div', 'display:flex;flex-direction:row;align-items:center;justify-content:space-around;gap:12px');
+    const x = el('div', CHIP, { role: 'button', 'aria-label': _tx('Close'), 'data-cid-close': '1' });
+    x.innerHTML = svg(22, 'var(--ink)', '2.2', ['M6 6l12 12M18 6L6 18']);
+    press(x, close);
+    const title = el('div', 'flex:1;min-width:0;font-size:22px;font-weight:800;letter-spacing:-0.022em;color:var(--ink);text-align:center;'
+      + 'white-space:nowrap;line-height:1.25');
+    title.textContent = _tx('MY ECASH ID');
+    const hist = el('div', CHIP + (o.loading ? ';visibility:hidden' : ''), { role: 'button', 'aria-label': _tx('History'), 'data-cid-history': '1' });
+    hist.innerHTML = svg(22, 'var(--ink)', '2', ['M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z']);
+    // over this screen, as VIEW ALL IDS was under it: closed, the code is still here; an ID tapped, its HISTORY (`cidIdHistory`)
+    if (!o.loading) press(hist, () => this.cidListGate());
+    row.appendChild(x); row.appendChild(title); row.appendChild(hist);
+    head.appendChild(row);
+    root.appendChild(head);
+
+    // the line, the keeper's words, the code, the name and its pencil
+    const body = el('div', 'flex:1;min-height:0;display:flex;flex-direction:column;padding:0 26px');
+    body.appendChild(el('div', 'flex:none;height:1px;background:rgba(var(--ink-rgb),.1);margin:16px 0 0'));
+    const words = el('div', 'flex:none;padding:14px 0 8px;font-size:22px;font-weight:600;letter-spacing:-0.005em;color:var(--ink);text-align:center');
+    words.textContent = _tx('Share this with someone, and they can pay you at any time.');
+    body.appendChild(words);
+    const frame = el('div', 'align-self:center;width:min(330px,100%,42vh);height:min(330px,100%,42vh);flex:none;border-radius:22px;'
+      + 'background:var(--bg);padding:6px;box-sizing:border-box;margin-top:auto;position:relative;box-shadow:0 8px 22px rgba(var(--bg-rgb),.36)');
+    const img = el('img', 'width:100%;height:100%;object-fit:contain;display:block;border-radius:6px',
+      { 'data-stage-qr': '1', alt: _tx('MY ECASH ID') });
+    frame.appendChild(img);
+    body.appendChild(frame);
+    const nameRow = el('div', 'align-self:center;max-width:100%;display:flex;align-items:center;justify-content:center;gap:14px;'
+      + 'margin-top:18px;margin-bottom:auto;min-height:44px;padding-bottom:6px');
+    if (o.name) {
+      const name = el('div', 'min-width:0;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:var(--ink);white-space:nowrap;'
+        + 'overflow:hidden;text-overflow:ellipsis', { 'data-cid-name': '1' });
+      name.textContent = o.name;   // the keeper's own words, or "Ecash ID 14": never translated, as MY IDS shows it
+      nameRow.appendChild(name);
+      if (typeof o.rename === 'function') {
+        // RECEIVE INVOICE's NOTE button, the pencil on the ink circle, at the name's height
+        const pen = el('div', 'flex:none;width:44px;height:44px;border-radius:50%;background:var(--ink);display:flex;align-items:center;'
+          + 'justify-content:center;box-sizing:border-box;cursor:pointer', { role: 'button', 'aria-label': _tx('RENAME'), 'data-cid-rename': '1' });
+        pen.innerHTML = svg(20, 'var(--bg)', '1.9', ['M16.4 3.9a2.2 2.2 0 0 1 3.1 3.1L9 17.5l-4.2 1.1 1.1-4.2z']);
+        press(pen, () => o.rename());
+        nameRow.appendChild(pen);
+      }
     }
-    const named = String(v.name || '');
-    this.stageScreen('cashuId', {
-      art: '', title: 'MY ECASH ID', qr: String(text),
-      // no words under it: the buttons fill the screen, and the ? says what a name is for
-      rows: [{ label: named ? 'NAMED' : v.fresh ? 'A NEW ONE' : 'NOT NAMED', value: named ? named.toUpperCase() : 'ECASH ID ' + v.index }],
-      pairs: [
-        [{ label: named ? 'RENAME' : 'NAME THIS ID', go: () => this.cidKeepAsk(text, v) },
-          { label: '?', round: true, aria: 'What a name is for', go: () => this.cidNameHelp() }],
-        [{ label: 'SHARE', go: share }, { label: 'CHECK NOW', go: () => this.cidCheckNow() }],
-      ],
-      button: 'DONE',
-      alt: 'VIEW ALL IDS', altGo: () => this.cidListGate(),
-    });
+    body.appendChild(nameRow);
+    root.appendChild(body);
+
+    // SHARE, RECEIVE INVOICE's own (the fur, the shine)
+    // (the bottom inset said apart: a reader with no env() keeps the 26px)
+    const foot = el('div', 'flex:none;align-self:stretch;padding:7px 28px 26px;padding-bottom:calc(26px + env(safe-area-inset-bottom));box-sizing:border-box');
+    const big = el('div', 'height:60px;border-radius:30px;background-color:var(--acc);background-image:radial-gradient(120% 84% at 26% 0%,'
+      + 'rgba(255,240,220,.26),rgba(255,240,220,0) 62%),linear-gradient(168deg,rgba(247,154,60,.62),rgba(232,98,42,.72) 48%,'
+      + "rgba(194,74,27,.78)),url('foxy-fur.webp');background-repeat:no-repeat,no-repeat,no-repeat;background-size:auto,auto,150% auto;"
+      + 'background-position:center,center,50% 34%;position:relative;overflow:hidden;isolation:isolate;display:flex;align-items:center;'
+      + 'justify-content:center;font-family:SatSymbol,Sora,sans-serif;font-size:22px;font-weight:800;letter-spacing:0.02em;color:#fff;'
+      + 'cursor:pointer;box-shadow:inset 0 2px 0 rgba(255,255,255,.4),inset 0 -4px 0 rgba(0,0,0,.16),0 12px 24px rgba(var(--acc-rgb),.34)'
+      + (o.loading ? ';opacity:.4' : ''), { class: 'fxShine fxShine1', role: 'button' });
+    big.textContent = _tx('SHARE');
+    if (!o.loading) press(big, () => o.share());
+    foot.appendChild(big);
+    root.appendChild(foot);
+
+    document.body.appendChild(root);
+    if (this.syncPreview) this.syncPreview();
+    console.log('[foxy] screen: ' + kind + (o.text ? ', with a code of ' + o.text.length + ' chars' : ', reading it'));
+    const src = o.loading ? (this.qrLoadingSrc ? this.qrLoadingSrc() : '') : (W && W.qr ? W.qr(o.text) : '');
+    if (src) img.setAttribute('src', src);
   }
 
-  /* The round ?: what naming an ID does, in the app's usual card. */
-  cidNameHelp() {
-    this.blockedCard('cidNameHelp', {
-      tone: 'ask', title: 'NAME THIS ID',
-      reason: 'By naming this ID, you can keep track of all the payments that come from the person or group you are sharing it with.'
-        + '\n\nIf you don\u2019t give it a name, we will just add a number to it.'
-        + '\n\nYou can edit the name of your Ecash IDs at any time.',
-    });
-  }
-
-  /* NAME THIS ID, or RENAME: NAME THIS ID?, a field, SAVE and CANCEL, as NAME THIS CONTACT? is. Saved, the screen under the
-   * card says its name, and so does MY IDS. A payment to the contact of that name names this ID; a payment to a contact
-   * with no ID named for them names none (08e-cashu-id.js, `cidPayAs`), so the card says how to link the two. */
+  /* NAME THIS ID? (the pencil): a field, SAVE and CANCEL, as NAME THIS CONTACT? is. Saved, the screen under the card says
+   * its name, and so does MY IDS. A payment to the contact of that name names this ID; a payment to a contact with no ID
+   * named for them names none (08e-cashu-id.js, `cidPayAs`), so the card says how to link the two. */
   cidKeepAsk(text, v) {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdName) return;
@@ -43734,8 +43796,9 @@ class Component extends DCLogic {
     const link = ' Name it as you named them in your contacts, and what you send them comes from this ID.';
     this.blockedCard('cidKeep', {
       tone: 'ask', title: 'NAME THIS ID?',
+      // (a visit shows this ID again until it is paid, so it is no longer said that each visit shows a new one)
       reason: (had ? 'A new name replaces ' + had + '.'
-        : 'Each visit shows a new ID, so each person you give one to holds their own. Name this one for who has it, or what it is for (a tip jar, a friend).') + link,
+        : 'Name this one for who has it, or what it is for (a tip jar, a friend).') + link,
       field: { value: had, placeholder: 'Name', max: 40 },
       retry: 'SAVE',
       go: (name) => {
@@ -43752,18 +43815,6 @@ class Component extends DCLogic {
       },
       shut: { label: 'CANCEL' },
     });
-  }
-
-  /* CHECK NOW: every known ID's boxes asked at once (08e-cashu-id.js, `cashuIdCheckNow`). */
-  cidCheckNow() {
-    const W = window.FoxyWallet;
-    if (!W || !W.cashuIdCheckNow) return;
-    this.toast('Checking every Ecash ID\u2026');
-    Promise.resolve(W.cashuIdCheckNow()).then((r) => {
-      const n = Math.max(0, Number(r && r.ids) || 0);
-      if (r && r.got) this.toast('Checked ' + n + ' Ecash ID' + (n === 1 ? '' : 's') + '.');
-      else this.toast('No relay answered. Try again in a minute.', true);
-    }).catch(() => this.toast('No relay answered. Try again in a minute.', true));
   }
 
   // when an ID was made, as MY IDS says it: "3 Nov 2026, 14:05"; "Your first ID" for ID 0 from before; "Date not known"
@@ -43800,10 +43851,10 @@ class Component extends DCLogic {
     return n + (n === 1 ? ' payment' : ' payments') + ' \u00b7 ' + this.cidTotalText(entries);
   }
 
-  /* VIEW ALL IDS: the names of this phone's IDs and what each received are behind the lock it has (the keeper, 2026-11-13: a
+  /* HISTORY on MY ECASH ID (VIEW ALL IDS before 2026-11-27): the names of this phone's IDs and what each received are behind the lock it has (the keeper, 2026-11-13: a
    * phone taken from its owner should not read like a ledger of who paid which ID). Face ID where FACE ID LOCK is on, else
    * the PIN pad where SET PIN is on, as adding a mint asks (09-melt-paste-switch.js `mintGate`, 26m-till.js `lockAsk`). With
-   * no lock nothing is asked. Asked at every VIEW ALL IDS; MORE and an ID's own HISTORY, opened from the list, ask nothing
+   * no lock nothing is asked. Asked at every tap of it; MORE and an ID's own HISTORY, opened from the list, ask nothing
    * more. Given up, the person stays on MY ECASH ID. */
   cidListGate() {
     const W = window.FoxyWallet;
@@ -43864,11 +43915,11 @@ class Component extends DCLogic {
     return x ? String(x.name) : 'Ecash ID ' + k;
   }
 
-  /* The row above an ID's payments in its own HISTORY: its code again, to share, rename or check (`cidShowKept`), in the
+  /* The row above an ID's payments in its own HISTORY: its code again, to share or rename (`cidShowKept`), in the
    * shape of the rows above a card's payments (26f-flashcard.js `fcHistNotes`). */
   cidHistNotes(k) {
     return [{ kind: 'cid', name: 'Show this Ecash ID', initial: '#', amtText: '', amtColor: 'var(--ink)', amtSub: '', line3: '',
-      balText: '', line2: 'Share it, rename it, check now', line2Color: 'rgba(var(--ink-rgb),.5)', line2Weight: '500',
+      balText: '', line2: 'Share it, rename it', line2Color: 'rgba(var(--ink-rgb),.5)', line2Weight: '500',
       tileBg: 'rgba(var(--ink-rgb),.18)', stroke: 'rgba(var(--ink-rgb),.12)', cardEdge: '1.5px', cardSpin: 'none',
       cardBg: 'var(--surface)', open: () => this.cidShowKept(k) }];
   }
@@ -43909,8 +43960,8 @@ class Component extends DCLogic {
     });
   }
 
-  /* An ID shown again (from its HISTORY): the same screen with its name, RENAME (or NAME THIS ID) and CHECK NOW. It counts as
-   * shown; no counter moves. */
+  /* An ID shown again (from its HISTORY): the same screen with its name and the pencil. It counts as shown; no counter
+   * moves. */
   cidShowKept(index) {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdAt) return;

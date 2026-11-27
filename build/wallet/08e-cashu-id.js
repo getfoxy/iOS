@@ -349,11 +349,36 @@
 
   function cidRow(st, k) { var r = st.rows[k]; return r && typeof r === 'object' ? r : {}; }
 
-  /* A visit (MY ECASH ID opened from home or the menu): the next index, written down before it is shown, so an ID on a
-   * screen is never one this phone forgot. { index, fresh }. Storage refusing it, no new ID: the last one written is
-   * shown again, and the log says so; with none, it throws. */
+  /* The ID a visit shows again: the last one this phone made (`next - 1`, with a row saying it was made or shown here),
+   * while nothing has been paid to it (no `p`, and no receive in HISTORY names it) and it has no name. The keeper,
+   * 2026-11-27: "Don't generate a new one until a payment has been received." A named one (`n`) was given to someone:
+   * shown to the next person, their payments would be filed under that name, the two could link themselves, and the name
+   * would be on MY ECASH ID outside the lock (review of b5/ui-ecash-id, MEDIUM). -1, and only -1, when a new one is due
+   * (the caller asks `>= 0`): none made yet, the last one paid or named, or a restore that left no row for it (an index
+   * the lost phone may have given out is never shown again here). */
+  function cidUnpaidLast(st) {
+    var k = st.next - 1;
+    if (k < 0) return -1;
+    var r = cidRow(st, k);
+    if (!(r.c || r.s) || r.p || r.n) return -1;
+    var got = {};
+    try { got = cidReceived(); } catch (e) { got = {}; }
+    return (got[k] && got[k].length) ? -1 : k;
+  }
+
+  /* A visit (MY ECASH ID opened from home or the menu): the last ID again while nothing has been paid to it
+   * (`cidUnpaidLast`: it is shown again, hot for a week, no counter moves), else the next index, written down before it
+   * is shown, so an ID on a screen is never one this phone forgot. { index, fresh, again }. Storage refusing it, no new
+   * ID: the last one written is shown again, and the log says so; with none, it throws. */
   function cidVisit() {
     var st = cidIdsLoad();
+    var same = cidUnpaidLast(st);
+    if (same >= 0) {
+      cidShownAgain(same, '');
+      cidMarkInUse();
+      console.log('[foxy] ecash id: Ecash ID ' + same + ' shown again, nothing paid to it yet');
+      return { index: same, fresh: true, again: true };
+    }
     var k = st.next;
     if (k >= CID_INDEX_LIMIT) throw new Error('This phone has shown every Ecash ID its words give.');
     var nx = JSON.parse(JSON.stringify(st));

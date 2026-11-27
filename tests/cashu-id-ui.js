@@ -14,16 +14,16 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *      KEEP IT THERE, SEND IT BACK where the payer proved who it is, DECIDE LATER and the tick "Always do this for <mint>";
  *      unanswered, a row in HISTORY (At <mint> · tap to decide) that opens it again; SETTINGS > OTHER MINTS lists what was
  *      remembered and forgets it
- *   5  MY ECASH ID has SHARE and DONE and no ANY WALLET button
+ *   5  MY ECASH ID has SHARE and its X, and no ANY WALLET button
  *   6  paid to the ID key itself: PAID TO YOUR ID KEY, "<name or Someone> paid you without blinding the key. …", LEAVE IT
  *      first (quiet) and TAKE IT ANYWAY, each answered to `cashuIdUnblinded`
  *   7  home's round button at the top left has MY ECASH ID's profile drawing and opens MY ECASH ID, nothing armed to open
- *      the menu after: DONE goes home; with no ID to read, NO ECASH ID as from the menu
+ *      the menu after: its X goes home; with no ID to read, NO ECASH ID as from the menu
  *   8  no messages: no chat or INBOX screen, no unread counts, no NEW MESSAGES in CONTACTS
  *   9  empty CONTACTS: its words, PASTE AN ECASH ID (reading the clipboard, straight to the name; no ID on it is THAT WON'T
  *      WORK) and SCAN AN ECASH ID, each where the wallet can do it; no search button until there is a contact
  *  10  no FOXY CARD and no CHAT in the menu; MY ECASH ID with the profile drawing; a screen opened from the menu goes back
- *      to the menu when it is left (MY ECASH ID's DONE too), a payment that ends on PAID does not, nor one that comes in
+ *      to the menu when it is left (MY ECASH ID's X too), a payment that ends on PAID does not, nor one that comes in
  *      over home, nor a swap still going; a row that only says something (SWAP offline) leaves nothing armed
  *  11  the whole menu in the keeper's order (21-render-values.js): WALLET, MINTS, TOOLS, SETTINGS, OFFLINE LIMITS, every
  *      section open and each shutting in place, the gap above each heading the gap under MENU; BACKUP ACCOUNT at the very
@@ -177,6 +177,9 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     return true;
   };
   const stage = () => w.document.getElementById('foxy-stage');
+  // MY ECASH ID's X at the top left (the keeper, 2026-11-27: the X closes it; there is no DONE)
+  const xOf = (st) => (st ? st.querySelector('[data-cid-close]') : null);
+  const pressX = (st) => { const x = xOf(st); if (!x) return false; x.dispatchEvent(new w.MouseEvent('click', { bubbles: true })); return true; };
   const screen = () => w.document.querySelector('[data-template="list"]');
   const text = () => (screen() ? screen().textContent : '');
   // the paste card: type an ID, NEXT, NAME THIS CONTACT?; CANCEL there keeps nothing, then again and SAVE keeps it
@@ -221,13 +224,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!!st && st.getAttribute('data-stage') === 'cashuId' && /MY ECASH ID/.test(st.textContent), 'it opens the stage screen MY ECASH ID');
     const img = st && st.querySelector('[data-stage-qr]');
     ok(!!img && String(img.getAttribute('src')).indexOf(encodeURIComponent(ID_MINE.slice(0, 24))) >= 0, 'with the ID string as its QR code');
-    ok(/SHARE/.test(st.textContent) && /DONE/.test(st.textContent), 'SHARE and DONE');
+    ok(/SHARE/.test(st.textContent) && !!xOf(st) && !/DONE/.test(st.textContent), 'SHARE and the X, no DONE');
     press(st, 'SHARE');
     ok(W.calls.shares.length === 1 && W.calls.shares[0] === ID_MINE, 'SHARE hands the ID string to the share sheet');
     ok(W.calls.shown === 1, 'and showing it is what starts the listening');
-    press(st, 'DONE');
+    pressX(st);
     await settle();
-    ok(!stage(), 'DONE closes it');
+    ok(!stage(), 'the X closes it');
   }
 
   // ---- 2 adding by paste ----
@@ -480,14 +483,14 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     delete W.sendShortfall;
   }
 
-  // ---- 5 no ANY WALLET: MY ECASH ID shows its code with SHARE and DONE alone ----
+  // ---- 5 no ANY WALLET: MY ECASH ID shows its code with SHARE and its X alone ----
   {
     const W = stubWallet();
     W.cashuIdAnyRequest = () => Promise.resolve({ text: 'creqAstub', id: 'id1', pub: '02' + '1'.repeat(64), unit: 'sat', mints: [MINT] });
     await fresh(W);
     A.cidShowCode(ID_MINE);
     await settle();
-    ok(/SHARE/.test(stage().textContent) && /DONE/.test(stage().textContent), 'MY ECASH ID has SHARE and DONE', stage().textContent.slice(-60));
+    ok(/SHARE/.test(stage().textContent) && !!xOf(stage()), 'MY ECASH ID has SHARE and its X', stage().textContent.slice(-60));
     ok(!/ANY WALLET/.test(stage().textContent), 'and no ANY WALLET, even where the wallet could make that request', stage().textContent.slice(-80));
     ok(typeof A.cidAnyShow === 'undefined' && typeof A.cidAnyShowCode === 'undefined', 'the screen it opened is gone');
     A.hideStage();
@@ -543,13 +546,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     if (btn()) btn().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
     await settle();
     const st = stage();
-    ok(!!st && st.getAttribute('data-stage') === 'cashuId' && /MY ECASH ID/.test(st.textContent) && /SHARE/.test(st.textContent) && /DONE/.test(st.textContent),
-      'tapped: MY ECASH ID, its code with SHARE and DONE', st ? st.textContent.slice(0, 120) : 'no stage');
+    ok(!!st && st.getAttribute('data-stage') === 'cashuId' && /MY ECASH ID/.test(st.textContent) && /SHARE/.test(st.textContent) && !!xOf(st),
+      'tapped: MY ECASH ID, its code with SHARE and its X', st ? st.textContent.slice(0, 120) : 'no stage');
     ok(W.calls.shown === 1, 'showing it starts the listening, as from the menu');
     ok(!A.state.menuReturn && !A.state.open0, 'opened from home: nothing armed to open the menu', JSON.stringify(A.state.menuReturn));
-    if (st) press(st, 'DONE');
+    if (st) pressX(st);
     await settle(); await settle();
-    ok(!stage() && A.state.screen === 'home' && !A.state.open0, 'DONE: back to home, the menu shut', JSON.stringify([!!stage(), A.state.screen, A.state.open0]));
+    ok(!stage() && A.state.screen === 'home' && !A.state.open0, 'its X: back to home, the menu shut', JSON.stringify([!!stage(), A.state.screen, A.state.open0]));
     A.hideStage();
     // no Ecash ID read yet: the same first-time path as the menu's row (`cidShow`)
     const W2 = stubWallet();
@@ -680,12 +683,12 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     ok(!A.state.open0 && !A.state.menuReturn && A.state.hidden === true, 'HIDE BALANCE shuts the drawer and leaves nothing to return to', JSON.stringify([A.state.open0, A.state.menuReturn]));
     A.setState({ hidden: false }); await settle();
 
-    // MY ECASH ID is a stage over home: its DONE is the way back to the menu
+    // MY ECASH ID is a stage over home: its X is the way back to the menu
     A.setState({ open0: true }); await settle();
     await click('MY ECASH IDS'); await settle();
     ok(!!stage() && !A.state.open0 && A.state.screen === 'home', 'MY ECASH ID: its screen over home, the drawer shut');
-    press(stage(), 'DONE'); await settle(); await settle();
-    ok(!stage() && A.state.open0 === true && !A.state.menuReturn, 'MY ECASH ID’s DONE: the menu again', JSON.stringify([!!stage(), A.state.open0, A.state.menuReturn]));
+    pressX(stage()); await settle(); await settle();
+    ok(!stage() && A.state.open0 === true && !A.state.menuReturn, 'MY ECASH ID’s X: the menu again', JSON.stringify([!!stage(), A.state.open0, A.state.menuReturn]));
 
     // a row that only says something (SWAP offline: a toast) leaves nothing armed: RECEIVE and back does not open the drawer
     {

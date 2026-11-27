@@ -27,16 +27,19 @@
     /* One of this phone's IDs: { text, id, nostr, sig, index }, from the seed's keys; ID 0 when no index is named. */
     cashuIdMine: function (index) { return cidMine(index); },
 
-    /* A visit to MY ECASH ID (home's round button, the menu's row): the next fresh ID, its index written down before it
-     * is shown. Resolves { text, id, nostr, sig, index, fresh, name }; `fresh` false when storage would not take the new
-     * index and the last one written is shown again. Rejects with the sentence to show when there is none. Nothing else
-     * moves the counter: not a redraw, not a return from SHARE or from the background, not a listed ID reopened. */
+    /* A visit to MY ECASH ID (home's round button, the menu's row): the last ID again while nothing has been paid to it,
+     * else the next fresh ID, its index written down before it is shown (`cidVisit`). Resolves { text, id, nostr, sig,
+     * index, fresh, again, name }; `again` true for the unpaid one shown again, `fresh` false when storage would not take
+     * the new index and the last one written is shown again. Rejects with the sentence to show when there is none.
+     * Nothing else moves the counter: not a redraw, not a return from SHARE or from the background, not a listed ID
+     * reopened. */
     cashuIdNext: function () {
       var v;
       try { v = cidVisit(); } catch (e) { return Promise.reject(e); }
       return cidMine(v.index).then(function (m) {
         cidNoteKey(v.index, m.id);
-        return Object.assign({}, m, { index: v.index, fresh: v.fresh, name: '' });
+        var r = cidRow(cidIdsLoad(), v.index);
+        return Object.assign({}, m, { index: v.index, fresh: v.fresh, again: !!v.again, name: String(r.n || '') });
       });
     },
 
