@@ -159,6 +159,24 @@ async function pay(o) {
     const post = log.find((x) => x.a === 'post');
     ok(!threw && !!post, 'a phone that does not know onionOpen pays as before', threw && threw.message);
   }
+  {
+    /* N1: an inbox opens as fast as on e2866ee8. TorService.swift is not compiled off the phone, so this reads it: in
+     * addOnion nothing is asked or waited on before ADD_ONION, the onion events are asked after its answer, and what
+     * they bring never reaches circuitEvent (a first launch's link has no set-up for it to move). */
+    const fs = require('fs');
+    const path = require('path');
+    const tor = fs.readFileSync(path.join(__dirname, '..', 'Foxy', 'Tor', 'TorService.swift'), 'utf8');
+    const body = (sig) => { const i = tor.indexOf(sig); if (i < 0) return ''; const j = tor.indexOf('\n    }\n', i); return tor.slice(i, j); };
+    const add = body('static func addOnion(localPort: UInt16');
+    const askAt = add.indexOf('control(ctrl, "ADD_ONION"');
+    const before = add.slice(0, askAt);
+    ok(askAt > 0 && !/watchCircuits|watchOnions|SETEVENTS|return\s*\n\s*\}/.test(before.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '').replace(/else \{ done\(nil\); return \}/, '')),
+      'an inbox’s ADD_ONION is sent at once, with nothing asked or waited on before it (N1)');
+    ok(/done\(made\)[\s\S]*watchOnions\(ctrl\)/.test(add.slice(askAt)), 'the onion events are asked after the address is answered, waited on by nothing');
+    const watch = body('private static func watchOnions(_ ctrl: TorController)');
+    ok(!!watch && !/circuitEvent|noteLife|openLinks|askOnce/.test(watch) && /eventsAsked !== ctrl/.test(watch),
+      'and what they bring goes to the onion lines only, never to circuitEvent, and stops once a set-up asks its own');
+  }
   console.log(failed ? '\n' + failed + ' failed' : '\nall onion warm checks pass');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW', e && e.stack || e); process.exit(1); });

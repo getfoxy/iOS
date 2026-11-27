@@ -2616,14 +2616,6 @@ enum TorService {
     /// `done` gets the 56-character service id without ".onion", or nil.
     static func addOnion(localPort: UInt16, done: @escaping (String?) -> Void) {
         guard ready, let ctrl = controller, localPort > 0 else { done(nil); return }
-        /* Tor's events on this link first, where no set-up has asked for them on it (a first launch's link, which reaches
-         * the route without a set-up): without them no word that the address was published ever comes (HS_DESC, the
-         * inbox's `publishedAt`), and a simulator's receiver said "not published yet" of every spare, 20 s old. Asked
-         * alone on the link and then the address, as the set-up asks them alone (`networkOff`). */
-        if eventsAsked !== ctrl {
-            watchCircuits(ctrl) { addOnion(localPort: localPort, done: done) }
-            return
-        }
         // ends that did not reach Tor before, sent now that the link is up (REL-CONN-31)
         if !onions.pending.isEmpty { tidyOnions(ctrl) }
         onions.addAsked()
@@ -2651,6 +2643,40 @@ enum TorService {
             let made = OnionAddress.isServiceID(id) ? id : nil
             onions.addAnswered(made)
             done(made)
+            /* Tor's onion events on this link, where no set-up has asked for events on it (a first launch's link, which
+             * reaches the route without a set-up): without them no word that the address was published ever comes
+             * (HS_DESC, the inbox's `publishedAt`), and a simulator's receiver said "not published yet" of every spare.
+             * Asked after the address is answered, never before it: the inbox opens as fast as it did without them, and
+             * the upload they report comes seconds later. */
+            watchOnions(ctrl)
+        })
+    }
+
+    /// The link `watchOnions` asked onion events on (nil: none), beside `eventsAsked`, which only a set-up sets.
+    private static weak var onionEventsAsked: TorController?
+
+    /// HS_DESC and CIRC on a link no set-up has asked events on, once per link, waited on by nothing. What comes is
+    /// handed to `onionEvent` and `onionCircuit` only, never to `circuitEvent`: that one counts set-up life, relay links
+    /// and circuits to ask again, which a link with no set-up has no business moving. Once a set-up asks its own events
+    /// on the link (`watchCircuits`, which names HS_DESC too), this one hands on nothing, so nothing is said twice.
+    private static func watchOnions(_ ctrl: TorController) {
+        guard eventsAsked !== ctrl, onionEventsAsked !== ctrl, controller === ctrl else { return }
+        onionEventsAsked = ctrl
+        control(ctrl, "SETEVENTS", ["STATUS_CLIENT", "CIRC", "HS_DESC"], timeout: 5, claims: { c, l in
+            c.count == 1 && ((c[0] == 250 && l.first == "OK") || c[0] >= 500)
+        }, events: { [weak ctrl] line in
+            let desc = line.hasPrefix("HS_DESC ")
+            let circuit: TorReturn.Event? = desc ? nil : TorReturn.parse(line).flatMap { e in
+                e.kind == .circuit && (e.purpose.hasPrefix("HS_CLIENT") || e.purpose == "HS_SERVICE_REND") ? e : nil
+            }
+            guard desc || circuit != nil else { return }
+            DispatchQueue.main.async {
+                // a set-up's own events on this link say these from now on (`watchCircuits`)
+                guard let ctrl, eventsAsked !== ctrl else { return }
+                if desc { onionEvent(line) } else if let circuit { onionCircuit(circuit) }
+            }
+        }, done: { c, l in
+            if c.first != 250 { print("[foxy] tor: no onion events from Tor: \(c.isEmpty ? "no answer" : (l.first ?? ""))") }
         })
     }
 
