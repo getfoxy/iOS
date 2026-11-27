@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "KAKSI VALUUTTAA",
     "TXID": "TXID",
     "TXID Copied": "TXID kopioitu",
-    "TYPE": "TYYPPI",
+    "TYPE": "KIRJOITA",
     "Take the money off the card first.": "Ota raha ensin pois kortilta.",
     "Taken back from": "Palautettu kortilta",
     "Taken back from a lost card": "Palautettu kadonneelta kortilta",

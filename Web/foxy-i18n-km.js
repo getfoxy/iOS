@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "រូបិយប័ណ្ណពីរ",
     "TXID": "TXID",
     "TXID Copied": "បានចម្លង TXID",
-    "TYPE": "ប្រភេទ",
+    "TYPE": "វាយ",
     "Take the money off the card first.": "សូមយកប្រាក់ចេញពីកាតសិន។",
     "Taken back from": "បានយកវិញពី",
     "Taken back from a lost card": "បានយកវិញពីកាតបាត់",

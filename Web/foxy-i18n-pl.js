@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "DWIE WALUTY",
     "TXID": "TXID",
     "TXID Copied": "TXID skopiowany",
-    "TYPE": "TYP",
+    "TYPE": "WPISZ",
     "Take the money off the card first.": "Najpierw zdejmij pieniądze z karty.",
     "Taken back from": "Odzyskano z",
     "Taken back from a lost card": "Odzyskano ze zgubionej karty",

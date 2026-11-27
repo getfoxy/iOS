@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "TVÅ VALUTOR",
     "TXID": "TXID",
     "TXID Copied": "TXID kopierat",
-    "TYPE": "TYP",
+    "TYPE": "SKRIV",
     "Take the money off the card first.": "Ta pengarna av kortet först.",
     "Taken back from": "Återtaget från",
     "Taken back from a lost card": "Återtaget från ett förlorat kort",

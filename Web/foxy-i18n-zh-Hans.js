@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "两种币种",
     "TXID": "TXID",
     "TXID Copied": "TXID 已复制",
-    "TYPE": "类型",
+    "TYPE": "输入",
     "Take the money off the card first.": "请先把资金从卡片上取出。",
     "Taken back from": "收回来源",
     "Taken back from a lost card": "从丢失的卡片收回",

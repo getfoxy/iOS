@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "İKİ PARA BİRİMİ",
     "TXID": "TXID",
     "TXID Copied": "TXID Kopyalandı",
-    "TYPE": "TÜR",
+    "TYPE": "YAZ",
     "Take the money off the card first.": "Önce parayı karttan alın.",
     "Taken back from": "Geri alınan kaynak",
     "Taken back from a lost card": "Kayıp karttan geri alındı",

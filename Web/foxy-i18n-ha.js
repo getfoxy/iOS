@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "KUƊAƊE BIYU",
     "TXID": "TXID",
     "TXID Copied": "An kwafi TXID",
-    "TYPE": "NAU'I",
+    "TYPE": "RUBUTA",
     "Take the money off the card first.": "Cire kuɗin daga kan kati tukuna.",
     "Taken back from": "An karɓo daga",
     "Taken back from a lost card": "An karɓo daga ɓataccen kati",

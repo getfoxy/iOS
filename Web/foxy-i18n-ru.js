@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "ДВЕ ВАЛЮТЫ",
     "TXID": "TXID",
     "TXID Copied": "TXID скопирован",
-    "TYPE": "ТИП",
+    "TYPE": "ВВЕСТИ",
     "Take the money off the card first.": "Сначала снимите деньги с карты.",
     "Taken back from": "Возвращено с",
     "Taken back from a lost card": "Возвращено с утерянной карты",

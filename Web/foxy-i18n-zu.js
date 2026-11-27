@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "IZIMALI EZIMBILI",
     "TXID": "TXID",
     "TXID Copied": "I-TXID Ikopishiwe",
-    "TYPE": "UHLOBO",
+    "TYPE": "BHALA",
     "Take the money off the card first.": "Qala ususe imali ekhadini.",
     "Taken back from": "Kubuyiswe kusuka",
     "Taken back from a lost card": "Kubuyiswe ekhadini elilahlekile",

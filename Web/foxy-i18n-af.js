@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "TWEE GELDEENHEDE",
     "TXID": "TXID",
     "TXID Copied": "TXID gekopieer",
-    "TYPE": "TIPE",
+    "TYPE": "TIK",
     "Take the money off the card first.": "Neem eers die geld van die kaart af.",
     "Taken back from": "Teruggeneem van",
     "Taken back from a lost card": "Teruggeneem van 'n verlore kaart",

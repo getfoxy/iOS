@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "IRÚ OWÓ MÉJÌ",
     "TXID": "TXID",
     "TXID Copied": "A ṣe àdàkọ TXID",
-    "TYPE": "IRÚ",
+    "TYPE": "KỌ",
     "Take the money off the card first.": "Gba owó kúrò lórí káàdì ná.",
     "Taken back from": "A gbà padà láti",
     "Taken back from a lost card": "A gbà padà láti orí káàdì tó sọnù",

@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "DALAWANG PERA",
     "TXID": "TXID",
     "TXID Copied": "Nakopya ang TXID",
-    "TYPE": "URI",
+    "TYPE": "I-TYPE",
     "Take the money off the card first.": "Kunin muna ang pera sa card.",
     "Taken back from": "Binawi mula sa",
     "Taken back from a lost card": "Binawi mula sa nawalang card",

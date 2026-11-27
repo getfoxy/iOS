@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "दो मुद्राएँ",
     "TXID": "TXID",
     "TXID Copied": "TXID कॉपी हुआ",
-    "TYPE": "प्रकार",
+    "TYPE": "टाइप करें",
     "Take the money off the card first.": "पहले कार्ड से पैसा निकालें।",
     "Taken back from": "वापस लिया गया",
     "Taken back from a lost card": "खोए कार्ड से वापस लिया गया",

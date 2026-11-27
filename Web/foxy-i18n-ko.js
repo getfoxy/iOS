@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "2개 통화",
     "TXID": "TXID",
     "TXID Copied": "TXID 복사됨",
-    "TYPE": "유형",
+    "TYPE": "입력",
     "Take the money off the card first.": "먼저 카드에서 돈을 빼세요.",
     "Taken back from": "회수 출처",
     "Taken back from a lost card": "분실 카드에서 회수",

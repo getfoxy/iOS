@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "HAI LOẠI TIỀN",
     "TXID": "TXID",
     "TXID Copied": "Đã sao chép TXID",
-    "TYPE": "LOẠI",
+    "TYPE": "NHẬP",
     "Take the money off the card first.": "Hãy rút tiền khỏi thẻ trước.",
     "Taken back from": "Đã thu hồi từ",
     "Taken back from a lost card": "Đã thu hồi từ thẻ bị mất",
