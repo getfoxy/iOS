@@ -5829,10 +5829,16 @@
     });
   }
 
-  /* The nonces of `pieces` (of the token `token`, `cardPiecesOf`) this phone will not hand a card: a C that is no point, or a mint proof
-   * present that fails by keys this wallet holds. A proof of a keyset whose keys are not here, or none, is not held against it. */
-  function cardLoaderHeld(token, pieces) {
+  /* The nonces of `pieces` (of the token `token`, `cardPiecesOf`) this phone will not hand a card: a C that is no point, or, where `proofs`
+   * says to check them, a mint proof present that fails by keys this wallet holds. A proof of a keyset whose keys are not here, or none,
+   * is not held against it. */
+  /** @param {boolean=} proofs */
+  function cardLoaderHeld(token, pieces, proofs) {
     var out = [];
+    if (!proofs) {
+      pieces.forEach(function (piece) { if (!cardCParses(piece.C)) out.push(piece.nonce); });
+      return out;
+    }
     var byNonce = /** @type {Object<string, any>} */ ({});
     try {
       var tok = FoxyWallet.tokenInfo(token);
@@ -7296,6 +7302,9 @@
     /* And, with the PIN in this tap, money sent to the card for pickup: what a reader was asked to put on, and on its owner's phone
      * what it sent and is still open (08j-card-delivery.js `cdRowsForTap`). Rows for this tap alone, never filed here. */
     var tapRows = cdRowsForTap(card, mine);
+    // (rows of another's tokens, for the loader's proof check below: `cardLoaderHeld`)
+    var othersRows = /** @type {Object<string, boolean>} */ ({});
+    tapRows.forEach(function (r) { if (r && r.id) othersRows[String(r.id)] = true; });
     if (Array.isArray(only)) tapRows = tapRows.filter(function (r) { return only.indexOf(r.id) >= 0; });
     mine = mine.concat(tapRows);
     if (!mine.length) {
@@ -7461,9 +7470,13 @@
            * whose mint proof is here and does not hold by the mint's keys (`dleqAudit`, its verdict mostly already made at the swap), is
            * never sent. It stays owed, as a twin does, so this phone gives up its copy of a piece only once it has checked it itself.
            * A piece with no proof (a mint that gives none) is sent as before. Not the card's own change: its C is worked out here from the
-           * mint's own signature, held to the curve then (`cardLoadChange`). */
+           * mint's own signature, held to the curve then (`cardLoadChange`).
+           * The proof is checked only for a row that is not of this phone's own swap: a put-back of the card's own pieces, or a row of
+           * another's token (`othersRows`, the drop-offs for this tap). This phone's own swap had each signature's proof refused by the
+           * library as it answered, so its rows get the point test alone (about 0.07 ms a piece), and no proof is worked out while the
+           * card is held (review of b5/card-planted, fix 1: 8.6 ms a piece, 0.4 s on a 43-piece first load). */
           if (!row.blind && todo.length) {
-            var held = cardLoaderHeld(row.token, todo);
+            var held = cardLoaderHeld(row.token, todo, row.kind === 'putback' || !!othersRows[String(row.id)]);
             if (held.length) {
               console.warn('[foxy] card: ' + held.length + ' piece(s) owed to it fail this phone\u2019s own check (no point, or a mint proof that does not hold); not sent, still owed');
               todo = todo.filter(function (piece) { return held.indexOf(piece.nonce) < 0; });

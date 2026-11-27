@@ -12,8 +12,9 @@
  *     mint signed;
  *   F1 covers that form: a holder of the PIN puts a no-point piece on a 3.2 card straight through the 33-byte form; the owner's read
  *     does not file it, RESTORE LOST CARD brings the real money back and names it in no swap, and EMPTY AND RESET asks before letting it go;
- *   the loader's own check (`cardLoaderHeld`): a piece owed to the card whose C is no point, or whose mint proof fails, is never sent to
- *     it, and its row stays owed; the rest of the card's money still goes on. */
+ *   the loader's own check (`cardLoaderHeld`): a piece owed to the card whose C is no point, or (on a row not of this phone's own swap)
+ *     whose mint proof fails, is never sent to it, and its row stays owed; the rest of the card's money still goes on;
+ *   speed: a first load of this phone's own pieces works out no mint proof while the card is held (only the point test). */
 const { funded, newCard, settle, wordFirst } = require('./flashcard-kit');
 const { plant, quiet, stored, fateFor, ANSWERS, TAKEN, CARDS, noPointC } = require('./card-planted-kit');
 
@@ -47,23 +48,30 @@ async function setUp(version, sats) {
   return { H, card };
 }
 // a write made ready and then, before it is sent, its owed rows changed by `edit` (row, proof) -> proof
-async function writeWith(H, card, sats, edit) {
+// `rowAs`: fields laid over each owed row (a put-back's `kind`); `during`: { n }, counting the proof checks made while the write is on
+async function writeWith(H, card, sats, edit, rowAs, during) {
   card.tap();
   const seen = await H.W.cardLook(card, { mine: true, short: true });
   await H.W.cardPrepare(seen, sats);
-  if (edit) {
+  if (edit || rowAs) {
     const rows = rowsOwed(H).map((row) => {
       if (!row.token || row.card !== card.key) return row;
       const info = H.W.tokenInfo(row.token);
-      const proofs = info.proofs.map((p, i) => edit(p, i));
-      return Object.assign({}, row, { token: H.window.CashuTS.getEncodedToken({ mint: info.mint, proofs, unit: 'sat' }) });
+      const proofs = info.proofs.map((p, i) => (edit ? edit(p, i) : p));
+      return Object.assign({}, row, rowAs || {}, { token: H.window.CashuTS.getEncodedToken({ mint: info.mint, proofs, unit: 'sat' }) });
     });
     H.storage.setItem(OWED, JSON.stringify(rows));
   }
   card.tap();
   card.sent.length = 0;
   let refused = null;
+  // (the library's own object will not take a new property: the page is handed one that counts and passes the rest through)
+  const CT = H.window.CashuTS;
+  if (during) {
+    H.window.CashuTS = new H.window.Proxy(CT, { get: (o, k) => (k === 'hasValidDleq' ? function () { during.n += 1; return CT.hasValidDleq.apply(CT, arguments); } : o[k]) });
+  }
   try { await H.W.cardWrite(card, { pin: '1234' }); } catch (e) { refused = (e && e.card) || String(e); }
+  if (during) H.window.CashuTS = CT;
   return refused;
 }
 
@@ -135,9 +143,10 @@ async function writeWith(H, card, sats, edit) {
   }
 
   /* ---- the loader's own check --------------------------------------------------------------------------------------------- */
-  for (const [kind, edit] of [
-    ['no point', (p) => Object.assign({}, p, { C: noPointC('02') })],
-    ['a mint proof that fails', (p) => Object.assign({}, p, { dleq: Object.assign({}, p.dleq, { s: p.dleq && p.dleq.e }) })],
+  // (a mint proof is held to only on a row that is not of this phone's own swap: here a put-back of the card's own pieces)
+  for (const [kind, edit, rowAs] of [
+    ['no point', (p) => Object.assign({}, p, { C: noPointC('02') }), null],
+    ['a mint proof that fails (a put-back)', (p) => Object.assign({}, p, { dleq: Object.assign({}, p.dleq, { s: p.dleq && p.dleq.e }) }), { kind: 'putback' }],
   ]) {
     const { H, card } = await setUp('3.2', 500);
     let bad = '', badAmount = 0, all = 0;
@@ -145,13 +154,23 @@ async function writeWith(H, card, sats, edit) {
       all += Number(p.amount);
       if (i !== 0) return p;
       const q = edit(p); bad = String(q.C).toLowerCase(); badAmount = Number(p.amount); return q;
-    });
+    }, rowAs);
     const sentIt = loads(card).some((a) => a.indexOf(bad.slice(2)) >= 0);
     const onIt = placed(card).some((d) => d.substr(88, 66) === bad && kind === 'no point');
     const still = rowsOwed(H).filter((r) => r.card === card.key && r.token && H.W.tokenInfo(r.token).proofs.some((p) => String(p.C).toLowerCase() === bad));
     ok(!sentIt && !onIt && still.length === 1, 'loader: a piece owed to a 3.2 card with ' + kind + ' is never sent to it, and its row stays owed',
        JSON.stringify([refused, sentIt, onIt, still.length]));
     ok(card.balance() === 500 + all - badAmount, 'loader: the rest of that money still goes on (' + kind + ')', card.balance() + ' of ' + (500 + all) + ' less ' + badAmount);
+  }
+
+  /* ---- speed: no proof worked out while the card is held, for this phone's own pieces (review fix 1) ------------------------ */
+  {
+    const { H, card } = await setUp('3.2', 0);
+    const during = { n: 0 };
+    const refused = await writeWith(H, card, 30000, null, null, during);
+    const n = placed(card).length;
+    ok(refused === null && n > 30 && during.n === 0, 'speed: a first load of ' + n + ' of this phone’s own pieces works out no mint proof while the card is held',
+       JSON.stringify([refused, n, during.n]));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-planted-32 check(s) failed' : 'all flashcard-planted-32 checks pass'));
