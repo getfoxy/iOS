@@ -408,10 +408,16 @@
     var info = cardInfoRead(hex);
     // 3.1 and on (D228): the per second limit made true, and the held taps of a card with no owner shorter (D229)
     var v = String(info.version).split('.');
-    // (a later minor, 3.2 and on: 3.1's waits, the safest known)
     if (Number(v[0]) === 3 && Number(v[1]) >= 1) {
       info.waitOver = CARD_WAIT_STEP_31; info.waitMore = CARD_WAIT_STEP_31; info.waitSecond = CARD_WAIT_SECOND_31; info.waitHalf = true;
       info.holds = CARD_HOLD_ASKINGS_31;
+      /* 3.2 (the card program's D254, each held tap and the PIN's wait keeping its seconds on 3.2's quicker signature) and a later minor,
+       * the safest known: 3.2's held askings, and the cap on its PIN's keep-holding answers raised with them (`pinWaitMost`). A payment
+       * over its limit waits as on 3.1 (the keeper's choice: two a limit's worth, WAIT_SIGNS_MOST 508), so its counts and cap are 3.1's. */
+      if (Number(v[1]) >= 2) {
+        info.holds = CARD_HOLD_ASKINGS_32;
+        info.pinWaitMost = CARD_PIN_WAIT_MOST_32;
+      }
       /* (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it.
        * Every minor from 3.1 on: a later minor adds and takes nothing away (D205), and 3.2 keeps it. It was 3.1 only, so a 3.2 card
        * was sent a VERIFY_PIN it did not need after its first SET_PIN.) */
@@ -2131,6 +2137,9 @@
    * holding. The same VERIFY_PIN is sent again while the card answers so, up to CARD_PIN_WAIT_MOST askings in a tap; a longer wait goes on
    * at the next tap.) */
   var CARD_PIN_WAIT_MOST = 80;
+  /* (a 3.2 card's, `info.pinWaitMost`: the same seconds a tap and the same stretches, its stretch 22 askings where 3.1's is 16 (D254):
+   * 80 × 22 / 16 = 110; one stretch is at most 23 answers of 6A98, the last the one that writes it down) */
+  var CARD_PIN_WAIT_MOST_32 = 110;
   function cardVerify(t, card, pinHex) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
     if (!pinHex) return Promise.resolve();
@@ -2139,7 +2148,7 @@
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */
-      return cardHoldOn(t, apdu, null, 'its PIN', CARD_PIN_WAIT_MOST).then(null, function (e) {
+      return cardHoldOn(t, apdu, null, 'its PIN', Math.max(CARD_PIN_WAIT_MOST, Number(card && card.info && card.info.pinWaitMost) || 0)).then(null, function (e) {
         // (`wrong`: the wrong tries in a row the card counted, 63CX: three forget a factory card's PIN, `cardFactoryPin`)
         if (e && e.card === 'wrong-pin') throw cardError('wrong-pin', 'Wrong PIN. The next try waits a little longer.', { waits: true, wrong: Number(e.tries) || 0 });
         throw e;
@@ -5157,6 +5166,9 @@
   /* Software 3.1 (D229, the keeper's "a person must not hold a card longer than the protection needs"): a card with no owner's history held
    * for 3 askings (about 1.5 s), its reset by the PIN 4 more (7 in all, about 3.5 s); the claim as it was (`info.holds`). */
   var CARD_HOLD_ASKINGS_31 = { claim: 4, history: 3, reset: 7 };
+  /* Software 3.2 (D254): CLAIM_ASKINGS 5, HISTORY_ASKINGS 4 and RESET_ASKINGS 6, so the reset by the PIN 4 + 6 = 10 with the history's.
+   * Each asking is quicker, so the seconds are 3.1's: still said at CARD_HOLD_ASKING_MS_31. */
+  var CARD_HOLD_ASKINGS_32 = { claim: 5, history: 4, reset: 10 };
   function cardTapLoad() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs()) / cardProvedMs()); }
   var CARD_TAP_CHANGE = Math.floor((CARD_CHANGE_TAP_MS - CARD_PAY_OWN_MS) / CARD_PIECE_MS);
   /* and a write with the PIN that also teaches the card its mint's keys (`cardTeachKeys`): CARD_TEACH_MS for each keyset taught, one of
@@ -13655,7 +13667,8 @@
       if (held && rest > 0 && (!picked || !picked.length)) {
         var heldNow = held;
         return cardHeldRelease(heldNow, offline ? null : w).then(function (back) {
-          throw cardError('not-enough', 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + (cu === 'sat' ? rest + ' of this payment were' : moneyWords(rest, cu) + ' of this payment was') + ' still to pay.'
+          throw cardError('not-enough', (cu === 'sat' ? 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + rest + ' of this payment were still to pay.'
+              : 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + moneyWords(rest, cu) + ' of this payment was still to pay.')
             + (tornSats > 0 ? ' ' + cardSaid(tornSats, cu) + ' it signed as it was taken away never reached this phone.' : ''),
             { balance: card.balance, still: rest, held: heldWorth, torn: tornSats, letGo: back, cardUnit: cu });
         });
@@ -14161,7 +14174,8 @@
       console.warn('[foxy] card: the card signed for ' + some.length + ' of ' + picked.length + ' pieces and left; what it signed goes back to it');
       var signedHere = some.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; });
       return cardReturn(back, card, w, signedHere).then(function (made) {
-        if (made) throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid, and ' + (cu === 'sat' ? sumProofs(some) + ' sats are' : moneyWords(sumProofs(some), cu) + ' is') + ' waiting to go back on it.', { owed: sumProofs(some), made: true, cardUnit: cu });
+        if (made) throw cardError('interrupted', cu === 'sat' ? 'The card was taken away too soon. Nothing was paid, and ' + sumProofs(some) + ' sats are waiting to go back on it.'
+          : 'The card was taken away too soon. Nothing was paid, and ' + moneyWords(sumProofs(some), cu) + ' is waiting to go back on it.', { owed: sumProofs(some), made: true, cardUnit: cu });
         throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid; what it signed for will go back to it when the mint answers.', { owed: sumProofs(some), made: false, cardUnit: cu });
       }, function () {
         throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid; what it signed for will go back to it when the mint answers.', { owed: sumProofs(some), made: false, cardUnit: cu });

@@ -402,7 +402,7 @@
     var rows = tillPassRows(), now = Date.now();
     var waiting = {};
     tillInboxRows().forEach(function (r) { waiting[r.pass] = true; });
-    var keep = rows.filter(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now || waiting[r.id] === true; });
+    var keep = rows.filter(function (r) { return tillListening(r, now) || waiting[r.id] === true; });
     if (keep.length === rows.length) return rows;
     if (!save(K.tillPasses, keep)) return rows;
     rows.forEach(function (r) { if (keep.indexOf(r) < 0) tillForget(r); });
@@ -528,7 +528,7 @@
     try {
       var now = Date.now();
       tillPassRows().forEach(function (r) {
-        if (Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now) tillMintsOf(r).forEach(add);
+        if (tillListening(r, now)) tillMintsOf(r).forEach(add);
       });
     } catch (e) {}
     try { var c = tillCashierRaw(); if (c && c.pass) tillMintsOf(c.pass).forEach(add); } catch (e) {}
@@ -618,15 +618,108 @@
   // a code in use: not run out, and not ENDed (`tillPassEnd`)
   function tillLive(r, now) { return Number(r.exp) * 1000 > now && !r.endedAt; }
 
+  /* A code a cashier's payment can still come by: in use, or ended or run out and inside the week after its end
+   * (`TILL_LISTEN_AFTER_MS`; END does not shorten it, `tillPassEnd`). What `tillPrune`, `tillArriveOne` and
+   * `tillInboxHolding` go by. */
+  function tillListening(r, now) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now; }
+
+  /* This phone's codes that can still be paid by, or null: Seed Replace waits for them (03-seed-counters-logs.js
+   * `refuseWhileSettling`). A payment by one is locked to the words its code was made under, which a Replace takes away
+   * while the code goes on listening (review 2 of b32/replace-override, P1). `until`: when the last one stops. */
+  function tillCodesListening() {
+    var now = Date.now();
+    var rows = tillPassRows().filter(function (r) { return tillListening(r, now); });
+    if (!rows.length) return null;
+    return { count: rows.length, live: rows.filter(function (r) { return tillLive(r, now); }).length,
+             until: Math.max.apply(null, rows.map(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS; })) };
+  }
+
+  /* Seed Replace's refusal while a code can still be paid by (`tillCodesListening`): what to do, where, and when it can.
+   * Written by FOXY. */
+  function replaceCodesWhy(codes) {
+    var when = tillWhenWords(codes.until, Date.now());
+    return codes.live > 0
+      ? 'Cashier codes can still take payments, and those only open with your current words. Replace works ' + when + '. See POINT OF SALE > CASHIER CODES.'
+      : 'An ended cashier code can still take late payments, and those only open with your current words. Replace works ' + when + '.';
+  }
+
+  /* Whose words a code's lock is (review 2 of b32/replace-override, N1 and P1). A code's payments are locked to its
+   * lock row `till-<id>` ({ i, pub }, `takeLockKey`), derived from the words in use the day it was made. A Seed Replace
+   * leaves the code and its row as they are, so a payment by it can be another set of words' money: these words cannot
+   * take it, and holding Replace for it holds the only way back to the words that can. Asked of the phone
+   * (`p2pkPubkeys` at the row's index, which moves nothing): the key it gives is the row's, or the row is other words'.
+   * Kept for this page's seed (`secretEpoch`) only. A row with no index (none, or a key from before the derived ones) is
+   * not known, and is treated as before: it holds, it is taken as ever, and it is never offered for a write-off. */
+  var tillWordsSeen = { epoch: -1, by: /** @type {Object<string, boolean>} */ ({}) };
+
+  // a code's lock row as an index and its public key, or null; `locks`: a written-off record's copy, where a prune let it go
+  /** @param {string} passId @param {Object<string, any>=} locks */
+  function tillLockAt(passId, locks) {
+    var id = 'till-' + String(passId || '');
+    var row = (locks && locks[id]) || lockKeys()[id] || null;
+    if (!row || !Number.isInteger(row.i) || row.i < 0) return null;
+    var pub = lockPubOf(row);
+    return pub ? { i: row.i, pub: pub } : null;
+  }
+
+  // what the phone said of a code's lock at this seed: true (these words), false (other words), undefined (not asked, or no index)
+  function tillWordsKnown(passId) {
+    return tillWordsSeen.epoch === secretEpoch ? tillWordsSeen.by[String(passId || '')] : undefined;
+  }
+
+  /* The phone asked about each code not known yet at this seed. Answers what is known for them; a phone that does not
+   * answer leaves a code not known. */
+  /** @param {string[]} passIds @param {Object<string, any>=} locks */
+  function tillWordsLook(passIds, locks) {
+    var epoch = secretEpoch;
+    if (tillWordsSeen.epoch !== epoch) tillWordsSeen = { epoch: epoch, by: {} };
+    var ids = (passIds || []).map(String).filter(function (id, i, a) { return !!id && a.indexOf(id) === i; });
+    var answer = function () {
+      var out = /** @type {Object<string, boolean|undefined>} */ ({});
+      ids.forEach(function (id) { out[id] = tillWordsKnown(id); });
+      return out;
+    };
+    return ids.reduce(function (chain, id) {
+      if (tillWordsSeen.by[id] !== undefined) return chain;
+      var at = tillLockAt(id, locks);
+      if (!at) return chain;
+      var index = at.i, want = at.pub;
+      return chain.then(function () {
+        return nativeJson('p2pkPubkeys', { start: index, count: 1 }, 20000).then(function (j) {
+          var pub = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
+          if (epoch !== secretEpoch || !/^0[23][0-9a-f]{64}$/.test(pub)) return;
+          tillWordsSeen.by[id] = pub === want;
+        }, function (e) {
+          console.warn('[foxy] till: the phone did not say whose words a cashier code is locked to:', (e && e.message) || e);
+        });
+      });
+    }, Promise.resolve()).then(answer);
+  }
+
+  // every code a kept payment or an unanswered take of one names, asked about (before Seed Replace counts what holds it)
+  function tillWordsLookHeld() {
+    var ids = tillInboxRows().map(function (r) { return String(r.pass); })
+      .concat(loadSwaps().filter(tillTakeSwap).map(function (s) { return String(s.till.pass || ''); }));
+    return tillWordsLook(ids);
+  }
+
+  // kept payments that wait on this phone for the words their code was made under (the Replace screen says so)
+  function tillOtherWordsRows() {
+    return tillInboxRows().filter(function (r) { return tillWordsKnown(r.pass) === false; });
+  }
+
   /* Why no new code is made, or '': eight in use (one ENDed or run out frees a place), or forty kept within their week
    * (one a week past its end frees a place). Each says when the first place frees. */
+  // when a time comes, said: 'in 5 hours', 'in 3 days'
+  function tillWhenWords(at, now) {
+    var hours = Math.max(1, Math.ceil((at - now) / 3600000));
+    return hours < 48 ? 'in ' + hours + ' hour' + (hours === 1 ? '' : 's') : 'in ' + Math.ceil(hours / 24) + ' days';
+  }
+
   function tillFullWhy(rows) {
     var now = Date.now();
     var live = rows.filter(function (r) { return tillLive(r, now); });
-    var when = function (at) {
-      var hours = Math.max(1, Math.ceil((at - now) / 3600000));
-      return hours < 48 ? 'in ' + hours + ' hour' + (hours === 1 ? '' : 's') : 'in ' + Math.ceil(hours / 24) + ' days';
-    };
+    var when = function (at) { return tillWhenWords(at, now); };
     if (live.length >= TILL_LIVE_MAX) {
       var runs = Math.min.apply(null, live.map(function (r) { return Number(r.exp) * 1000; }));
       return 'You have ' + TILL_LIVE_MAX + ' cashier codes in use. END one you no longer need, or wait for one to run out '
@@ -743,6 +836,11 @@
   /* Kept rows still to be taken: of a cashier code of this phone's whose window is open (`tillArriveOne` takes nothing
    * after it). Locked to this seed's keys, so a seed replacement waits for them (`settling`). */
   function tillInboxWaiting() {
+    return tillInboxHolding().length;
+  }
+
+  // the rows themselves (`tillInboxWaiting`), for a Replace that writes them off (98a-replace-write-off.js)
+  function tillInboxHolding() {
     var now = Date.now();
     /* A row kept unchecked counts too: it is kept only after its sale key's lock check (`tillArriveOne`), so it is money locked to a key
      * this seed derives, kept because the mint's keys could not be read then; left out, words replaced meanwhile lost it (review of the
@@ -751,14 +849,17 @@
     var unchecked = /** @type {Object<string, number>} */ ({});
     return tillInboxRows().filter(function (r) {
       var pass = tillPassById(String(r.pass || ''));
+      /* Not a row of another set of words' (`tillWordsKnown`): these words cannot take it, and held for it, Replace back to
+       * the words that can was refused too (review 2 of b32/replace-override, P1). It stays, and is taken when they are back. */
+      if (pass && tillWordsKnown(pass.id) === false) return false;
       /* A row kept checked holds Replace whatever its code's date: `tillArriveOne` takes a kept row after the code's week as well, and
        * `tillPrune` keeps its code; let go at the week, a mint down for ten days then lost it to new words (outside red team 2, RT-JS4). */
       if (!r.unchecked) return !!pass;
-      if (!pass || Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= now) return false;
+      if (!pass || !tillListening(pass, now)) return false;
       var id = String(r.pass);
       unchecked[id] = (unchecked[id] || 0) + 1;
       return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
-    }).length;
+    });
   }
 
   function tillInboxKey(passId, j) {
@@ -780,10 +881,17 @@
    * refused (a throw), never written over a row kept before it. */
   /* `unchecked`: kept before the mint's keys could check it (no keys on file, or keysets they do not name), held to
    * TILL_INBOX_UNCHECKED_MAX by its code. */
-  function tillInboxKeep(passId, j, body, unchecked) {
+  /* `otherWords`: kept because its code is locked to other words than the phone's (`tillWordsKnown`), marked so; what
+   * decides is always the phone's answer at the time, never the mark. */
+  /** @param {string} passId @param {any} j @param {string} body @param {boolean=} unchecked @param {boolean=} otherWords */
+  function tillInboxKeep(passId, j, body, unchecked, otherWords) {
     var key = tillInboxKey(passId, j);
     var rows = tillInboxRows();
-    if (rows.some(function (r) { return r.key === key; })) return;
+    var had = rows.filter(function (r) { return r.key === key; })[0];
+    if (had) {
+      if (otherWords && !had.otherWords) { had.otherWords = true; save(K.tillInbox, rows); }
+      return;
+    }
     var mine = Object.create(null);
     (j.proofs || []).forEach(function (p) { if (p && typeof p.secret === 'string') mine[p.secret] = true; });
     if (rows.some(function (r) { return tillBodySecrets(r.body).some(function (s) { return mine[s]; }); })) return;
@@ -795,6 +903,7 @@
     if (bytes + String(body).length > TILL_INBOX_BYTES) throw new Error('the till’s inbox is full; the relays still hold this one');
     var row = /** @type {any} */ ({ key: key, pass: passId, body: body, at: Date.now() });
     if (unchecked) row.unchecked = true;
+    if (otherWords) row.otherWords = true;
     rows.push(row);
     mustSave(K.tillInbox, rows);
   }
@@ -950,8 +1059,10 @@
     };
   }
 
-  /* `loaded`: the mint's keys were asked for once already on this reading. */
-  function tillArriveOne(passId, body, loaded) {
+  /* `loaded`: the mint's keys were asked for once already on this reading. `looked`: the phone asked whose words its code's
+   * lock is (`tillWordsLook`). */
+  /** @param {string} passId @param {any} body @param {any=} loaded @param {boolean=} looked */
+  function tillArriveOne(passId, body, loaded, looked) {
     /* A refusal drops a kept copy only once the mint itself has said no
      * (`key`, below), or the mint's own keys have: a check that fails here for
      * want of something on this phone (the mint's keys, say) leaves money kept
@@ -967,7 +1078,7 @@
     if (!pass) return refuse('no cashier code of this phone’s has that id');
     var text = typeof body === 'string' ? body : (body && typeof body === 'object' ? JSON.stringify(body) : '');
     // (a delivery kept in the inbox came inside the code's week, and is taken whenever it can be: `tillPrune` keeps its code)
-    if (Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= Date.now()
+    if (!tillListening(pass, Date.now())
       && !tillInboxRows().some(function (r) { return r.pass === id && r.body === text; })) return refuse('that cashier code ended too long ago');
     if (text.length > TILL_BODY_MAX) return refuse('it is larger than any payment (' + text.length + ' characters)');
     var j = null;
@@ -1096,13 +1207,27 @@
       }
       return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
     }
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return refuse('the mint’s signature on it does not check out');
+    var kAudit = dleqAudit(kw, proofs);
+    if (kAudit.invalid || !mintSigned(kw, proofs, kAudit)) return refuse('the mint’s signature on it does not check out');
     key = '';
     var seen = tillSeenList();
     if (proofs.some(function (pr) { return seen.indexOf(pr.secret) >= 0; })) {
       console.log('[foxy] till: a payment from a cashier that was taken already, read again; nothing more taken');
       tillInboxDrop(tillInboxKey(id, j));
       return 'seen';
+    }
+    /* Locked to other words than the phone's (a code made before a Seed Replace, still listening after it): kept, marked,
+     * and not tried, since these words cannot take it. It is taken once its words are this phone's again (review 2 of
+     * b32/replace-override, P1). Not asked of the phone yet: asked, and read again. */
+    var words = tillWordsKnown(id);
+    if (words === undefined && !looked) {
+      return tillWordsLook([id]).then(function () { return tillArriveOne(passId, body, loaded, true); });
+    }
+    if (words === false) {
+      try { tillInboxKeep(id, j, text, false, true); }
+      catch (e) { return refuse('it could not be written down (' + ((e && e.message) || e) + ')'); }
+      console.warn('[foxy] till: a payment from a cashier is locked to the words this phone had when its code was made; it is kept until those words are this phone’s again');
+      return 'kept';
     }
     /* With a route, and no late claim visiting elsewhere: otherwise kept for
      * later. At the mint the phone is on, or at another of the code's, taken
@@ -1231,17 +1356,29 @@
 
   /* What was kept for later, taken now that there is a route: at whichever
    * of its code's mints it was paid, the phone staying where it is. */
+  /* A Seed Replace's written-off records looked at first (98a-replace-write-off.js `writeOffReconcile`): the words they were
+   * written under back on this phone put their rows back here, to be taken now. */
   function tillDrain() {
+    if (!writeOffPending()) return tillDrainNow();
+    return writeOffReconcile().then(tillDrainNow, tillDrainNow);
+  }
+
+  function tillDrainNow() {
     var rows = tillInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
+    // nor a row of a write-off no look could settle: it may be locked to words the phone no longer holds
+    var hold = writeOffUnsettled();
     var took = 0;
-    return rows.reduce(function (chain, r) {
-      var pass = tillPassById(r.pass);
-      if (!pass) return chain;
-      return chain.then(function () {
-        return tillArrived(r.pass, r.body).then(function (got) { if (got === 'taken') took += 1; });
-      });
-    }, Promise.resolve()).then(function () { return took; });
+    // nor one locked to other words than the phone's (`tillWordsKnown`): not tried, so no take is begun for it
+    return tillWordsLook(rows.map(function (r) { return String(r.pass); })).then(function () {
+      return rows.reduce(function (chain, r) {
+        var pass = tillPassById(r.pass);
+        if (!pass || hold[String(r.key)] || tillWordsKnown(pass.id) === false) return chain;
+        return chain.then(function () {
+          return tillArrived(r.pass, r.body).then(function (got) { if (got === 'taken') took += 1; });
+        });
+      }, Promise.resolve());
+    }).then(function () { return took; });
   }
 
   /* ---- the cashier ---- */
@@ -1440,8 +1577,8 @@
   /* A payment short of a sale asked with no route, put to the cashier by post (`tillShortAsk`): every listener of
    * `onRequestPaid` hears stage 'ask' with its `id` and `decide(yes)`. Resolves true for TAKE AS PAID, false for NOT
    * PAID, or false once twelve seconds have gone with no answer (`_tillAskMs`). The payer's post waits on it, and the
-   * payer's phone waits thirty seconds for its onion's answer, five more for the bridge (07-request-delivery.js
-   * `ONION_REACH_MS`): twelve leaves the mint's check before it, and the write after, inside that. A minute ran past it,
+   * payer's phone waits 105 seconds for its onion's answer once the payment went (07-request-delivery.js
+   * `ONION_ANSWER_MS`; thirty, before REL-CONN-29): twelve leaves the mint's check before it, and the write after, well inside that. A minute ran past it,
    * and the payer gave up while the cashier was still asked (review of 9a4478a1, M2). The answer is the payer's in that
    * same post: 200 paid, or 422 with the words that it does not cover the sale, so NOT PAID never reads as paid there.
    * Over a tap nobody is asked (`tillRequestPaid`): the tap's own check refuses a short payment before the payer makes
@@ -1868,10 +2005,11 @@
     if (repeatedProof(list)) return Promise.resolve('That payment names the same ecash more than once.');
     var notOurs = tillLockWhy(list, lock);
     if (notOurs) return Promise.resolve(notOurs);
-    if (dleqAudit(dw, list).invalid) {
+    var audit = dleqAudit(dw, list);
+    if (audit.invalid) {
       return Promise.resolve('That ecash’s signatures do not match the keys this mint publishes, so it was not taken.');
     }
-    if (!mintSigned(dw, list)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
+    if (!mintSigned(dw, list, audit)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;
@@ -2542,7 +2680,8 @@
   function tillCatchUp() {
     try {
       if (tillOutboxRows().some(tillUnsent)) tillDeliverAll().then(null, function () {});
-      if (tillPassRows().length || tillInboxRows().length) {
+      // and where a Seed Replace wrote payments off: the words they were written under back on this phone bring them home
+      if (tillPassRows().length || tillInboxRows().length || writeOffPending()) {
         Promise.resolve().then(function () { return FoxyWallet.tillListen(); }).then(null, function () {});
       }
     } catch (e) {

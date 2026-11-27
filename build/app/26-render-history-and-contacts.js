@@ -1,10 +1,27 @@
 
+  /* HISTORY's values while another screen is up: the way there, and the screen off. */
+  renderHistoryAway() {
+    return {
+      isHistory: false,
+      historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
+        && window.FoxyWallet.mintHost()) || 'MINT',
+      goSwitchFromHistory: () => this.goSwitchMint({ mintReturn: 'history' }),
+      histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
+      goHistory: () => this.go('history'),
+      historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
+    };
+  }
+
   /* history: the transaction list and its filters. */
   /** @param {RenderContext} c */
   renderHistory(c) {
     const { s, sc } = c;
     // the till's own list: this session's money in, and nothing to open (26m-till.js, `tillHistory`)
     if (s.till && this.tillHistory) return this.tillHistory(c);
+    /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
+     * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
+     * outside HISTORY is made here but these. */
+    if (sc !== 'history') return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not
@@ -124,7 +141,9 @@
         auditShow = bad[0].b.A.toShow;
       } else if (bad.length) {
         auditTitle = bad.some((x) => x.w.title === 'DOES NOT ADD UP') ? 'DOES NOT ADD UP' : bad[0].w.title;
-        auditBody = bad.map((x) => label(x.b) + x.w.body).join(' ');
+        // (each mint's paragraph put in the person's language on its own, before they are joined: one line of every mint's
+        // sentences would be longer than the translator takes)
+        auditBody = bad.map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.body)).join(' ');
         const act = bad.filter((x) => x.w.action)[0];
         if (act) { auditAction = true; showChange = act.w.showChange; auditShow = act.b.A.toShow; }
       } else if (plain && shownBooks.length === 1) {
@@ -139,7 +158,7 @@
           auditTitle = 'ADDS UP';
           // under a filter, only what it shows is claimed
           auditBody = [narrowed ? 'Every balance shown is accounted for by the payments above.' : 'Every balance is accounted for by the payments above.']
-            .concat(shownBooks.filter((x) => x.w.extra).map((x) => label(x.b) + x.w.extra)).join(' ');
+            .concat(shownBooks.filter((x) => x.w.extra).map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.extra))).join(' ');
         }
       }
     }
@@ -159,7 +178,8 @@
     const swapLeg = (t) => t.kind === 'swap';
     const dirOf = (t) => (!ofCard ? t.dir : t.fromCard === ofCard ? t.dir : (t.dir === 'in' ? 'out' : 'in'));
     const unfinished = (t) => !!ofCard && t.memo === 'card, not completed';
-    const cardName = (t) => (t.fromCard === ofCard ? 'Paid'
+    // (Foxy's own words for the row, which the list shows as it shows a name: in the person's language here)
+    const cardName = (t) => ((w) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(w) : w))(t.fromCard === ofCard ? 'Paid'
       : t.dir !== 'in' ? 'Added' : t.memo === 'from card' ? 'Withdrawn' : unfinished(t) ? 'Not completed' : 'Paid');
     const cardRail = (t) => {
       if (unfinished(t)) return t.changeState === 'given back' ? 'Put back on the card' : 'To go back on the card';
@@ -243,6 +263,8 @@
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
+          // a cashier's payment at a mint that had not answered Foxy for two weeks, written off at a Seed Replace (98a-replace-write-off.js)
+          : t.writtenOff ? 'Written off \u00b7 mint didn\u2019t answer'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'
@@ -706,7 +728,7 @@
        * then says what that means. "Pending" on its own is what a broadcast
        * says, and a broadcast cannot be taken away from anybody. */
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
-      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -945,7 +967,7 @@
     }
     if (swap) {
       return Object.assign(out, {
-        name: 'Swap', initial: 'S',
+        name: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Swap'), initial: 'S',
         metaRail: (usd ? (t.dir === 'in' ? 'Bitcoin \u2192 dollars' : 'Dollars \u2192 bitcoin')
           : (t.dir === 'in' ? 'Dollars \u2192 bitcoin' : 'Bitcoin \u2192 dollars')),
         metaTime: 'At the mint\u2019s rate \u00b7 ' + t.time,

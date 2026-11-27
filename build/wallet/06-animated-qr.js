@@ -168,3 +168,65 @@
       },
     };
   }
+  /* FoxyWallet.qr's drawing, of a text never empty: the SVG data URL, or '' when it will not fit. */
+  var QR_MEMO_MOST = 16;
+  var qrMemo = new Map();
+  function qrDraw(raw, o) {
+    // upper case packs into QR's denser alphanumeric mode; readers lower-case these
+    var bech32 = /^(ln(bc|tb|bcrt)|lnurl1|ur:)/i.test(raw);
+    var payload = bech32 ? raw.toUpperCase() : raw;
+    /* And that mode asked for by name, where every character is one it has.
+     *
+     * `addData` with no mode is byte mode (Web/qrcode.js), eight bits a
+     * character, so the upper-casing above bought nothing for as long as
+     * this did not say which mode it was for: a 268-character invoice was
+     * drawn at 65 modules and is 57 in the mode it was upper-cased for, and
+     * an animated frame was 97 and is 81. Every reader of QR codes reads
+     * this mode. */
+    var compact = /^[0-9A-Z $%*+\-./:]+$/.test(payload);
+    var q = null;
+    var levels = o.ecc ? [o.ecc] : ['M', 'L'];
+    for (var li = 0; li < levels.length; li++) {
+      try {
+        var t = window.qrcode(0, levels[li]);
+        if (compact) t.addData(payload, 'Alphanumeric'); else t.addData(payload);
+        t.make();
+        q = t;
+        break;
+      } catch (e) { q = null; }
+    }
+    if (!q) {
+      console.warn('[foxy] too long for a QR:', raw.length, 'chars');
+      return '';
+    }
+    var n = q.getModuleCount();
+    /* Four modules, which is what the spec asks for.
+     *
+     * It was two. A quiet zone is how a reader finds the code's edge, and
+     * half of one on a dark screen is a code some cameras will not lock on
+     * to at all — a phone's camera would not read one that copy-and-paste took
+     * fine. The four modules cost nothing on screen: the box
+     * already has padding of its own, and that padding is reduced by the same
+     * amount, so the code itself ends up larger rather than smaller. */
+    var quiet = o.quiet == null ? 4 : o.quiet;
+    var size = n + quiet * 2;
+    var d = '';
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (q.isDark(r, c)) d += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
+      }
+    }
+    var bg = o.bg === null ? '' :
+      '<rect width="' + size + '" height="' + size + '" fill="' + (o.bg || '#fff') + '"/>';
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size +
+      '" shape-rendering="crispEdges">' + bg +
+      '<path d="' + d + '" fill="' + (o.fill || '#000') + '"/></svg>');
+  }
+
+  // the codes kept are let go when the page is hidden (put away, the phone locked): a token's code is the token
+  try {
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () { if (document.hidden) qrMemo.clear(); });
+    }
+  } catch (e) {}

@@ -156,9 +156,12 @@ and on the phone, MENU → the small grey line at the foot of the drawer,
 Those twelve characters are the start of what the tool prints. If they match, the page that phone is running is the page in this
 repository at that commit.
 
-**What the number is.** `FoxyWebView.stageWebFiles` copies the app bundle's
-`Web/` folder into the app's web directory at launch — the only folder the web
-view may load from — and `FoxyWebView.manifestHash` then hashes what it staged.
+**What the number is.** The web view loads the page from the app bundle's own
+`Web/` folder (`FoxyWebView.webDirectory`) — the only folder it may load from —
+and `FoxyWebView.manifestHash` hashes that folder, off the main thread, before the
+page is loaded. (Until build 4 the folder was first copied into the app's caches
+at every launch and the copy hashed; a Debug build with a local card picture is
+still staged that way, and its number then differs from the tree's.)
 It covers every regular file under that folder, at any depth, each named by its
 path from the folder (`index.html`, `img/card-fx1.png`). One line per file,
 `<sha256 of its bytes>␠␠<path>`, sorted by path as bytes; a file whose name
@@ -319,6 +322,7 @@ having read the code**, which is where a reviewer's time is worth most.
 | Two money operations cannot overlap | `THREAT-MODEL.md`, finding 8 | `interleave.js` (the lock's depth, and the ledger); smoke 12 | every push |
 | Every request goes through Tor or is refused | `THREAT-MODEL.md` §4 | `gate-scenarios.js`; smoke 14 (no socket native cannot route), smoke 17 (iOS 17, no proxy dictionary, no fail-over); `RouteTests` | every push; simulator. A packet capture on a phone (`DEVICE-TESTS.md` §21a) saw no mint or price hostname; its control run is not done |
 | Mint addresses are https, or http only for `.onion`, and never LAN, loopback or an IP literal | `THREAT-MODEL.md` §4 | `RouteTests`; the mint-URL cases in `run.js` | simulator; every push (the page's half) |
+| A payment request's relays are sent to with nothing asked, but only wss public names or v3 onion addresses (never LAN, loopback, an IP literal, a malformed `.onion` or a name outside ASCII), at most three hosts Foxy does not ship, each over Tor on a fresh circuit of its own | `THREAT-MODEL.md` §1 (`nostrSend`) | `RelayOpenTests` (also in `tools/nativetests`); smoke 38 and 39 (the socket is Route.startSocket's, wss, on Tor's session) | every push (nativetests, smoke); simulator |
 | The vendored libraries are upstream, and rebuild from source | `Web/VENDOR.md` | `verify-vendor.py`; `--network`; `--deep` | every push (offline); **weekly** (rebuilds) |
 | Tor is built from signed sources, reproducibly | `Vendor/README.md` | `build-tor.sh --verify`; `.github/workflows/tor.yml` | **weekly, and by hand** |
 | IPtProxy reproduces its committed checksums | `Vendor/README.md` | `verify-iptproxy.sh` | **manual only** |

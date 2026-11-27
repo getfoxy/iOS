@@ -77,7 +77,7 @@ function payer(o) {
     balanceAt: (u) => (u === THEIRS ? (opts.heldThere || 0) : 5000),
   } };
   const a = Object.assign(lift(['tapStartPay() {', 'tapOfferOf(text) {', 'tapOfflineCross(offer) {', 'tapPaidKeys(offer, req) {',
-    'tapPaidList() {', 'tapWasPaid(offer) {', 'tapGaveNothing(why) {']), {
+    'tapPaidList() {', 'tapWasPaid(offer) {', 'tapGaveNothing(why) {', 'tapRefusedWait(n) {']), {
     // a dollars wallet taking sats for its dollar request is never reached across two mints (section 5)
     tapSatsForDollars() { this.satsForDollars = (this.satsForDollars || 0) + 1; return true; },
     OFFLINE_CROSS: opts.allowed === true,

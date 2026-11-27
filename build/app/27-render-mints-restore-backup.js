@@ -23,7 +23,7 @@
     const nowLine = L ? L.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
-      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || 'its mint') + '.'
+      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('its mint')) + '.'
       : s.wdPick ? (this.fcWdLine ? this.fcWdLine() : '')
       : s.tillPick === 'default' ? 'Payments from mints you did not pick are moved here. Invoices are made here.'
       : s.tillPick ? 'Pick every mint this till takes. Payments from other mints cross into the default, the payer paying the fee.'
@@ -159,7 +159,7 @@
           /* And the mints removed from the list (26s-mint-remove.js `mrRemovedMints`), after the rest and greyed, REMOVED under
            * the name: their history stays, and so does anything left there, which their tile shows. */
           const gone = (this.mrRemovedMints ? this.mrRemovedMints() : []).map(m => Object.assign(row(m, ticked(m)), {
-            host: 'REMOVED \u00b7 ' + m.host, dim: '0.55',
+            host: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('REMOVED') + ' \u00b7 ' + m.host, dim: '0.55',
           }));
           return all.filter(m => this.onMint(m.url)).concat(all.filter(m => !this.onMint(m.url))).map(m => row(m, ticked(m))).concat(gone);
         }
@@ -262,6 +262,9 @@
     /* The twelve words are typed on the phone's own screen: no cells here,
      * and the button asks the phone for them, so it is always ready. */
     const ready = true;
+    // what a Replace would write off, by mint and unit, and whether that is more than one mint (98a-replace-write-off.js)
+    const woMints = (s.rsWriteOff && Array.isArray(s.rsWriteOff.mints)) ? s.rsWriteOff.mints : [];
+    const woSeveral = woMints.map((m) => m.mint).filter((m, i, a) => a.indexOf(m) === i).length > 1;
     return {
       isImportSeed: sc === 'importSeed',
       /* Paste proofs back in.
@@ -325,7 +328,52 @@
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
-      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '' }),
+      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0 }),
+      /* Held only by a cashier's payment at a mint that has not answered Foxy for two weeks (06-wallet-boot-and-restore.js
+       * `adoptRestoreMint`): each mint and its money, dollars first, and the one button that writes it off. A payment the
+       * mint's keys could not check is named apart, by count, and counted in no amount (98a-replace-write-off.js
+       * `writeOffPlan`). The words say what the wallet does: kept, the words take it in if the mint answers; replaced, only
+       * those words back on this phone bring it home (`writeOffReconcile`), and ERASE deletes the copy. Written by FOXY. */
+      rsWriteOff: !!s.rsWriteOff,
+      rsNoWriteOff: !s.rsWriteOff,
+      rsWriteOffLead: woSeveral
+        ? 'Some money is waiting at mints that haven\u2019t answered Foxy in over two weeks, not even a moment ago:'
+        : 'Some money is waiting at a mint that hasn\u2019t answered Foxy in over two weeks, not even a moment ago:',
+      rsWriteOffLines: woMints.reduce((out, m) => {
+        if (Number(m.amount) > 0) {
+          if (m.unit !== 'sat') out.push({ text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host });
+          else {
+            const v = this.money(m.amount);
+            out.push({ text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host });
+          }
+        }
+        const n = Number(m.unchecked) || 0;
+        if (n > 0) out.push({ text: (n === 1 ? '1 payment' : n + ' payments') + ' at ' + m.host + ', not checked' });
+        return out;
+      }, []),
+      rsWriteOffTail: (woSeveral
+        ? 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in from each mint that answers again. '
+          + 'Replace them, and each mint\u2019s money is lost unless that mint answers and you put your current words back on this phone. '
+        : 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in if the mint answers again. '
+          + 'Replace them, and it\u2019s lost unless the mint answers and you put your current words back on this phone. ')
+        + 'Foxy keeps a copy here for that. Erasing Foxy or deleting the app deletes it. Write your current words down first.'
+        + (woMints.some((m) => Number(m.unchecked) > 0)
+          ? ' Foxy couldn\u2019t check the payments marked not checked, so their amounts may not be real. They aren\u2019t counted above.'
+          : ''),
+      /* Under the settling words: cashier's payments that wait for the words their code was made under (they hold nothing,
+       * 98a-replace-write-off.js `replaceOtherWords`), and why nothing is offered where the written-off store is full. */
+      rsWriteOffNote: [
+        (Number(s.rsOtherWords) || 0) === 1
+          ? '1 cashier payment waits on this phone for the words its code was made with. Foxy takes it in if you put those words back.'
+          : (Number(s.rsOtherWords) || 0) > 1
+            ? Number(s.rsOtherWords) + ' cashier payments wait on this phone for the words their codes were made with. Foxy takes them in if you put those words back.'
+            : '',
+        s.rsWriteOffFull
+          ? 'Foxy can\u2019t offer to write this money off. The space it keeps for money written off at earlier replaces is full. Foxy won\u2019t delete anything to make room.'
+          : '',
+      ].filter(Boolean).join(' '),
+      rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
+      rsWriteOffGo: () => this.adoptRestoreWriteOff(),
       rsShowSeedFirst: () => this.showSeed(),
       rsCanRetry: !s.rsBusy && (s.rsRows || []).some(r => r.state === 'failed' || r.partial),
       rsNote: s.rsErr || s.rsKept || '',

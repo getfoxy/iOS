@@ -6,8 +6,12 @@
    * 2026-11-24). The conversation is kept in memory while the app runs and begins again at the next launch; nothing of
    * it is written to the phone's store.
    *
-   * What goes out: the question's own words, and `from: 'starter'` for a first question, POSTed to getfoxy.io's
-   * /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
+   * What goes out: the question's own words (as shown, translated or not); `from` ('starter' for a first question,
+   * 'choice' for a suggestion under an answer); `lang`, the app's language as FoxyI18n names it ('en', 'es', 'pt-BR',
+   * 'zh-Hans'…), always; and `pick`, only when a listed question was pressed, never for typed words: 'en:' and the first
+   * question's English text (its HC_STARTERS key, not the words shown), or 'k:' and the key the server gave for that
+   * suggestion (`nextKeys`; none given, no `pick`), so the server knows its own stored question in any language. All of it
+   * POSTed to getfoxy.io's /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
    * the question's own, shared only with its puzzle, never a mint's; never while the route is closed or WORK OFFLINE is
    * chosen). No history, no wallet data, no balance, no ID. An email typed is sent as
    * [email]; recovery words, a token, an invoice, an LNURL or a key is not sent at all, and not shown (`hcRefuse`). The server's puzzle (a 428 with need 'pow') is solved here,
@@ -77,7 +81,7 @@
    * a transaction id) and not a BOLT12 offer (lno1), which are public. */
   hcRefuse(text) {
     const t = String(text || '');
-    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\bcreq[AB][A-Za-z0-9_\-+/=]{20,}/.test(t)
+    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
       || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
       || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
       || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
@@ -131,7 +135,7 @@
 
   /* One question, numbered (`_hcGen`): a newer question, closing the chat, Foxy put away or the time running out stops
    * this one's puzzle and its post, and whatever comes back for it after that is dropped. */
-  hcAsk(question, from) {
+  hcAsk(question, from, key) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hasOwn = Object.prototype.hasOwnProperty;
     const hc = this.hcNow();
@@ -154,18 +158,27 @@
     this._hcGen = (this._hcGen || 0) + 1;
     const gen = this._hcGen;
     const job = { alive: () => this._hcGen === gen, posted: false };
+    // which listed question was pressed (`pick`, the comment at the top): a first question by its English text, a
+    // suggestion by the server's own key; typed words, or a suggestion with no key, by nothing
+    const pick = starterCanon ? 'en:' + starterCanon : (from === 'choice' && this.hcKeyOk(key) ? 'k:' + key : '');
     this.hcSet({ busy: true, status: _tx('Thinking\u2026') });
     let timer = null;
     let mine = false;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), this.HC_TIMEOUT_MS); });
     this._hcTimer = timer;
-    Promise.race([this.hcSend(sent, from, job), timeout]).then((data) => {
+    Promise.race([this.hcSend(sent, from, job, pick), timeout]).then((data) => {
       if (!job.alive()) return;
       mine = true;
       if (data && data.answer) {
         if (typeof data.freeLeft === 'number') this.hcSet({ freeLeft: data.freeLeft });
-        const next = Array.isArray(data.next) ? data.next.filter(q => typeof q === 'string' && q.trim()).slice(0, 3).map(q => q.slice(0, 200)) : [];
-        this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next });
+        /* `nextKeys`, one per `next`, kept with its suggestion: only when the list is as long as `next`, and only a plain
+         * string of at most 200 characters (`hcKeyOk`); any other is no key, and its suggestion is sent with no `pick` */
+        const keys = (Array.isArray(data.next) && Array.isArray(data.nextKeys) && data.nextKeys.length === data.next.length) ? data.nextKeys : null;
+        const shownNext = Array.isArray(data.next) ? data.next.map((q, i) => ({ q, k: keys && this.hcKeyOk(keys[i]) ? keys[i] : '' }))
+          .filter(o => typeof o.q === 'string' && o.q.trim()).slice(0, 3) : [];
+        const next = shownNext.map(o => o.q.slice(0, 200));
+        const nextKeys = shownNext.map(o => o.k);
+        this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next, nextKeys });
       } else {
         const errMsg = (data && typeof data.error === 'string' && data.error) ? data.error : _tx('The chat could not answer just now. Try again in a minute.');
         this.hcAdd({ who: 'foxy', text: String(errMsg).slice(0, 600) });
@@ -200,6 +213,17 @@
     });
   }
 
+  // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
+  hcKeyOk(k) { return typeof k === 'string' && k.length > 0 && k.length <= 200; }
+
+  // the app's language as its own engine names it (Web/foxy-i18n.js `lang`): 'en' when there is none or it is odd
+  hcLang() {
+    const I = typeof window !== 'undefined' ? window.FoxyI18n : null;
+    let l = '';
+    try { l = I && typeof I.lang === 'function' ? I.lang() : ''; } catch (e) { l = ''; }
+    return (typeof l === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) && l.length <= 20) ? l : 'en';
+  }
+
   HC_TIMEOUT_MS = 45000;
   HC_BUSY_PAUSE_MS = 1500;
 
@@ -207,7 +231,7 @@
    * there was no answer at all (no route, no bridge, a 5xx, the job stopped), which is when the stored answers stand in.
    * The route is asked before anything and again just before the post: WORK OFFLINE chosen, or the route turned
    * unprotected, while the puzzle was being solved, and nothing goes. */
-  hcSend(question, from, job) {
+  hcSend(question, from, job, pick) {
     const W = window.FoxyWallet;
     const j = job || { alive: () => true, posted: false };
     if (!W || typeof W.nativeRequest !== 'function') return Promise.reject(new Error('no bridge'));
@@ -218,6 +242,8 @@
     const circuit = this.hcCircuit();
     const body = { question };
     if (from) body.from = from;
+    body.lang = this.hcLang();
+    if (typeof pick === 'string' && pick) body.pick = pick;
     const ask = (pow) => {
       if (!j.alive()) return Promise.reject(new Error('stopped'));
       if (!routeOpen() || unprotected() !== wasUnprotected) return Promise.reject(new Error('route changed'));
@@ -335,7 +361,7 @@
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,
         standInText: l.why || _tx('STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED'),
-        next: (i === last && !hc.busy && l.next) ? l.next.map(q => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
+        next: (i === last && !hc.busy && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
       })),
       hcStatus: hc.status,
       hcDraft: hc.draft,
@@ -355,15 +381,39 @@
    *   mintDown (a mint not answering)           MINT NOT ANSWERING, the app's own words for it (11-mint-risk.js)
    *   offline, cannot                           OFFLINE, in the banner's amber ink
    *   exposed                                   IP ADDRESS EXPOSED, the banner's own words, in the app's red
+   *   securing, offline, cannot, on a Wi-Fi       SIGN IN TO WI-FI, in the same amber (the route's `captive`, which only Android
+   *                                              sends: its system says the Wi-Fi wants a sign-in), until the app is connected
    *
    * Money pending with the mint is never hidden by it: the state and the held amount share the pill
    * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
    * card, or offline the way back (RETRY). */
+  /* Does the Wi-Fi want a sign-in, with the app not connected yet? The route's `captive` (the platform's own flag, sent only by
+   * Android) over a state in which no route is open: connecting, offline or Tor stopped. Once Tor is up, or with a mint being
+   * switched to, the Wi-Fi has plainly let traffic through and the words would be stale. */
+  captiveNow() {
+    const W = window.FoxyWallet;
+    const p = (W && W.privacy) ? W.privacy() : null;
+    // Tor up (circuits being rebuilt, or kept offline) means traffic is flowing: a flag Android has not cleared yet is stale
+    if (!p || !p.captive || p.tor === 'up') return false;
+    const st = this.shieldVals().shieldState;
+    return st === 'securing' || st === 'offline' || st === 'cannot';
+  }
+
+  captiveCard() {
+    this.blockedCard('torConnection', {
+      tone: 'warn',
+      title: 'SIGN IN TO WI-FI',
+      reason: 'This Wi-Fi may need you to sign in. Open your browser.',
+      chip: 'SIGN IN TO WI-FI',
+    });
+  }
+
   routePillVals(v) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const isRtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const st = this.shieldVals().shieldState;
-    const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
+    const word = this.captiveNow() ? 'SIGN IN TO WI-FI'
+      : (st === 'securing' || st === 'mint') ? 'CONNECTING'
       : st === 'mintDown' ? 'MINT NOT ANSWERING'
       : (st === 'offline' || st === 'cannot') ? 'OFFLINE'
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
@@ -374,15 +424,18 @@
     if (held) {
       const shortHeld = held.replace(/ with the mint$/i, '').toUpperCase();
       const heldTx = _tx(shortHeld);
-      const iso = (s) => (isRtl && !/\u2066/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
+      // (an amount the translator already isolated, foxy-i18n.js `fmt`, is not isolated twice)
+      const iso = (s) => (isRtl && !/[\u2066\u2068]/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
       deltaText = wordTx + ' \u00b7 ' + iso(heldTx);
     }
     return {
       routeState: st,
       deltaShown: true,
       deltaText,
-      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
+      deltaInk: (word === 'OFFLINE' || word === 'SIGN IN TO WI-FI') ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
         : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
-      deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
+      // the sign-in word's tap opens its own card: the shield's would try Tor again, which cannot work until the person has signed in
+      deltaTap: word === 'SIGN IN TO WI-FI' ? () => this.captiveCard()
+        : () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
   }

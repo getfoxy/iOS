@@ -458,6 +458,8 @@
     if (this._onWake) return;
     this._onWake = (away) => {
       this._putAway = false;
+      // the way opened at a pay screen went with Foxy (FoxyBridge `dropWarmOnions`): let go here too, for the screen to open it again (`reqEarlyWatch`)
+      if (this.reqEarlyEnd) this.reqEarlyEnd('Foxy was put away');
       // a top-up still owed waits for the next put-away; nothing runs in the foreground
       const W = window.FoxyWallet;
       // the native side says how long Foxy was really in the background

@@ -114,6 +114,54 @@ final class NativeStoreTests: XCTestCase {
         XCTAssertEqual(try t.readAll().map { "\($0.key)=\($0.value)" }, ["foxy.a=1", "foxy.c=33"])
     }
 
+    /// PERF-APP-03: the open's check reads and verifies every row once, and the first readAll is those rows, not a
+    /// second read of the file; a write lets them go, so a later readAll reads the file again.
+    func testTheFirstReadAfterTheOpenIsTheOpensOwnCheckedRows() throws {
+        let s = try open()
+        try put(s, [("foxy.b", "2"), ("foxy.a", "1\u{2028}\u{1F98A}"), ("foxy.c", "3")])
+        s.close()
+        let t = try open()
+        XCTAssertTrue(t.holdsOpeningRows, "the open's check did not keep the rows it read")
+        XCTAssertEqual(try t.readAll().map { "\($0.key)=\($0.value)" }, ["foxy.a=1\u{2028}\u{1F98A}", "foxy.b=2", "foxy.c=3"])
+        XCTAssertFalse(t.holdsOpeningRows, "the rows were held after the page had them")
+        t.close()
+        let u = try open()
+        try put(u, [("foxy.d", "4")])
+        XCTAssertFalse(u.holdsOpeningRows, "a write left the open's rows standing for the file")
+        XCTAssertEqual(try u.readAll().map { $0.key as String }, ["foxy.a", "foxy.b", "foxy.c", "foxy.d"])
+    }
+
+    /// PERF-APP-03: the script is written in two passes straight into its bytes, and matches the encoder it replaced.
+    func testTheStoreScriptMatchesTheOldEncoderByteForByte() {
+        func reference(_ s: NSString) -> String {
+            var out = "\""
+            for i in 0..<s.length {
+                let c = s.character(at: i)
+                if c >= 0x20 && c <= 0x7E && c != 0x22 && c != 0x5C && c != 0x3C && c != 0x3E && c != 0x26 {
+                    out.unicodeScalars.append(Unicode.Scalar(UInt8(c))); continue
+                }
+                switch c {
+                case 0x22: out += "\\\""
+                case 0x5C: out += "\\\\"
+                case 0x0A: out += "\\n"
+                case 0x0D: out += "\\r"
+                case 0x09: out += "\\t"
+                default: out += String(format: "\\u%04x", c)
+                }
+            }
+            return out + "\""
+        }
+        let lone = NSString(characters: [0xD800, 0x41, 0xDC00], length: 3)
+        let odd: [NSString] = ["</script><!--", "\u{2028}\u{2029}", "\u{0}\u{1}\u{1f}\u{7f}", "emoji \u{1F98A}", lone,
+                               "\"quoted\" \\ back", "tab\tnew\nret\r", "<>&", "", "é ü ß"]
+        for s in odd { XCTAssertEqual(StoreScript.jsonString(s), reference(s)) }
+        let data: [(key: NSString, value: NSString)] = odd.enumerated().map { ("k\($0.offset)<" as NSString, $0.element) }
+            + [("foxy.store.reserve", String(repeating: "r", count: 786_432) as NSString)]
+        let out = String(decoding: StoreScript.make(gen: 3, report: ["{\"at\":1}"], data: data), as: UTF8.self)
+        let body = data.map { "[" + reference($0.key) + "," + reference($0.value) + "]" }.joined(separator: ",")
+        XCTAssertTrue(out.hasSuffix(",\"report\":[" + reference("{\"at\":1}") + "],\"data\":[" + body + "]};\n"))
+    }
+
     // MARK: Exact round trip
 
     func testEveryKindOfStringComesBackAsItsCodeUnits() throws {
@@ -641,6 +689,27 @@ extension NativeStoreTests {
         let e = DispatchSemaphore(value: 0)
         w.onQueue { _ in e.signal() }
         e.wait()
+    }
+
+    /// PERF-APP-17: past the size that folds the log at once, a held action still comes first.
+    func testALogPastTheSizeIsNotFoldedInFrontOfAHeldAction() throws {
+        let s = try open()
+        let w = StoreWriter(store: s)
+        w.callbackQueue = DispatchQueue(label: "test")
+        w.foldAtOnceBytes = 1
+        w.foldIdle = 0.05
+        w.foldEvery = 0
+        w.setHolding(true)
+        w.put(.init(gen: 1, seq: 1, ops: [["foxy.a", "1"]]))
+        waitOnQueue(w)
+        Thread.sleep(forTimeInterval: 0.2)
+        waitOnQueue(w)
+        XCTAssertTrue(w.queue.sync { w.checkpointTimes.isEmpty }, "the log was folded in front of a held action")
+        w.setHolding(false)
+        w.put(.init(gen: 1, seq: 2, ops: [["foxy.b", "2"]]))
+        let deadline = Date().addingTimeInterval(5)
+        while w.queue.sync(execute: { w.checkpointTimes.isEmpty }) && Date() < deadline { Thread.sleep(forTimeInterval: 0.05); waitOnQueue(w) }
+        XCTAssertFalse(w.queue.sync { w.checkpointTimes.isEmpty }, "the log was never folded once nothing was held")
     }
 
     func testTheLogIsNeverFoldedWhileAnActionIsHeldAndIsWhenIdle() throws {

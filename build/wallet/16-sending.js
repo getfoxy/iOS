@@ -203,7 +203,8 @@
           if (!hold || hold.kind !== 'card out' || !(hold.proofs || []).length) throw unsent('The card\u2019s pieces for this payment are not here any more. Nothing was paid.');
           if (canonicalMint(hold.mint) !== canonicalMint(at)) throw unsent('The card\u2019s pieces are at another mint than this payment. Nothing was paid.');
           var heldWorth = sumProofs(hold.proofs) - feeForInputs(w, hold.proofs.length);
-          if (heldWorth < owed) throw unsent('The fee went up while the card was read, so the card\u2019s ' + (unit === 'sat' ? sumProofs(hold.proofs) + ' sats do' : moneyWords(sumProofs(hold.proofs), unit) + ' does') + ' not cover it. Nothing was paid.');
+          if (heldWorth < owed) throw unsent(unit === 'sat' ? 'The fee went up while the card was read, so the card\u2019s ' + sumProofs(hold.proofs) + ' sats do not cover it. Nothing was paid.'
+            : 'The fee went up while the card was read, so the card\u2019s ' + moneyWords(sumProofs(hold.proofs), unit) + ' does not cover it. Nothing was paid.');
         }
         var have = heldId ? hold.proofs.slice() : proofs(at, unit);
         // the split itself costs this mint's input fee, on top of the melt

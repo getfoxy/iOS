@@ -207,43 +207,56 @@ enum StoreScript {
 
     /// The same literal, written straight into bytes (a 32 MiB store is made
     /// at a launch, so nothing is built a character at a time through a String
-    /// or a growing array: one pass over the code units into a buffer sized for
-    /// the worst case, six bytes a unit).
+    /// or a growing array). Two passes over the code units: the first counts the
+    /// bytes the literal takes, the second writes them in place at the end of
+    /// `out`, so nothing is held beside the output but the string's own code
+    /// units (PERF-APP-03: it was a scratch buffer of six bytes a unit for every
+    /// string, the worst case, copied into `out` after).
     @_optimize(speed)
     static func append(_ s: NSString, to out: inout [UInt8]) {
         let n = s.length
         let units = UnsafeMutablePointer<UInt16>.allocate(capacity: max(n, 1))
         defer { units.deallocate() }
         if n > 0 { s.getCharacters(units, range: NSRange(location: 0, length: n)) }
-        let o = UnsafeMutablePointer<UInt8>.allocate(capacity: n * 6 + 2)
-        defer { o.deallocate() }
+        @inline(__always) func plain(_ c: UInt16) -> Bool {
+            c >= 0x20 && c <= 0x7E && c != 0x22 && c != 0x5C && c != 0x3C && c != 0x3E && c != 0x26
+        }
+        var need = 2
+        for i in 0..<n {
+            let c = units[i]
+            if plain(c) { need += 1 } else if c == 0x22 || c == 0x5C || c == 0x0A || c == 0x0D || c == 0x09 { need += 2 } else { need += 6 }
+        }
+        let start = out.count
+        out.append(contentsOf: repeatElement(0, count: need))
         let hex: StaticString = "0123456789abcdef"
         let h = hex.utf8Start
-        var j = 0
-        o[j] = 0x22; j += 1
-        var i = 0
-        while i < n {
-            let c = units[i]
-            i += 1
-            if c >= 0x20 && c <= 0x7E && c != 0x22 && c != 0x5C && c != 0x3C && c != 0x3E && c != 0x26 {
-                o[j] = UInt8(truncatingIfNeeded: c); j += 1
-                continue
+        out.withUnsafeMutableBufferPointer { buf in
+            let o = buf.baseAddress! + start
+            var j = 0
+            o[j] = 0x22; j += 1
+            var i = 0
+            while i < n {
+                let c = units[i]
+                i += 1
+                if plain(c) {
+                    o[j] = UInt8(truncatingIfNeeded: c); j += 1
+                    continue
+                }
+                switch c {
+                case 0x22: o[j] = 0x5C; o[j + 1] = 0x22; j += 2
+                case 0x5C: o[j] = 0x5C; o[j + 1] = 0x5C; j += 2
+                case 0x0A: o[j] = 0x5C; o[j + 1] = 0x6E; j += 2
+                case 0x0D: o[j] = 0x5C; o[j + 1] = 0x72; j += 2
+                case 0x09: o[j] = 0x5C; o[j + 1] = 0x74; j += 2
+                default:
+                    o[j] = 0x5C; o[j + 1] = 0x75
+                    o[j + 2] = h[Int(c >> 12) & 0xF]; o[j + 3] = h[Int(c >> 8) & 0xF]
+                    o[j + 4] = h[Int(c >> 4) & 0xF]; o[j + 5] = h[Int(c) & 0xF]
+                    j += 6
+                }
             }
-            switch c {
-            case 0x22: o[j] = 0x5C; o[j + 1] = 0x22; j += 2
-            case 0x5C: o[j] = 0x5C; o[j + 1] = 0x5C; j += 2
-            case 0x0A: o[j] = 0x5C; o[j + 1] = 0x6E; j += 2
-            case 0x0D: o[j] = 0x5C; o[j + 1] = 0x72; j += 2
-            case 0x09: o[j] = 0x5C; o[j + 1] = 0x74; j += 2
-            default:
-                o[j] = 0x5C; o[j + 1] = 0x75
-                o[j + 2] = h[Int(c >> 12) & 0xF]; o[j + 3] = h[Int(c >> 8) & 0xF]
-                o[j + 4] = h[Int(c >> 4) & 0xF]; o[j + 5] = h[Int(c) & 0xF]
-                j += 6
-            }
+            o[j] = 0x22
         }
-        o[j] = 0x22; j += 1
-        out.append(contentsOf: UnsafeBufferPointer(start: o, count: j))
     }
 
     /// The `cap` the page answers (`storeCap`), in bytes as WebKit counts.
@@ -254,6 +267,11 @@ enum StoreScript {
     /// its store, and refuses to start.
     static func make(gen: Int, report: [String], data: [(key: NSString, value: NSString)]?, stalled: Bool = false) -> Data {
         var out: [UInt8] = []
+        // room for the whole script at once when it is mostly plain text, as a store is: no doubling copies of it
+        var guess = 256
+        for line in report { guess += (line as NSString).length + 3 }
+        for (k, v) in data ?? [] { guess += k.length + v.length + 6 }
+        out.reserveCapacity(guess + guess / 16)
         out.append(contentsOf: "window.__foxyStore={\"mode\":\(StoreStages.stage),\"gen\":\(gen),\"cap\":\(cap),\"stalled\":\(stalled ? "true" : "false"),\"report\":[".utf8)
         for (i, line) in report.enumerated() {
             if i > 0 { out.append(0x2C) }

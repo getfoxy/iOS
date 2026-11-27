@@ -774,6 +774,9 @@
   var mintUrl = '';
 
   function hostOf(u) { return String(u || '').replace(/^https?:\/\//, ''); }
+  /* One of Foxy's own words that stands in a sentence where a mint's name would ('The mint' when it has none), in the
+   * person's language where it is written: the screen keeps the sentence's name as it is. English is unchanged. */
+  function fallbackWord(t) { return typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t; }
 
   /* A mint that has just turned a request away as too many (429), and for
    * how long Foxy goes easy on it.
@@ -1567,10 +1570,12 @@
    * (`torRestarting`). A question out at that moment fails as it does when the route drops, and is asked again by
    * its own rules; what is asked again here (quotes, lookups, checks of pieces) commits to nothing.
    *
-   * Counted only after Foxy has been put away once (`armed`, from `_stopAskingAgain`): a launch has its own
-   * screens for a Tor still connecting. */
+   * Counted from launch, not only after Foxy has been put away once (REL-CONN-23): a fresh launch, a return of a few
+   * seconds and a walk from Wi-Fi onto cellular with Foxy in front all left stalled circuits as they were. The phone
+   * keeps it to once a minute, and answers "no control link" while Tor is not up (a launch has its own screens for
+   * that). Being put away (`_stopAskingAgain`) still starts the count over from none. */
   var TOR_REBUILD_SHOWN_MS = 30000;
-  var torSilent = { armed: false, count: 0, until: 0, restarting: false, timer: /** @type {any} */ (null) };
+  var torSilent = { armed: true, count: 0, until: 0, restarting: false, timer: /** @type {any} */ (null) };
   function torSilentAway() {
     torSilent.armed = true;
     torSilent.count = 0;
@@ -2168,7 +2173,7 @@
       var said = quoteAmountOf(q);
       if (said && Math.abs(said - Math.round(Number(amount) || 0)) > QUOTE_ROUNDING) {
         console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' and its quote is for ' + said);
-        throw new Error((host || 'The mint') + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
+        throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
       }
       /* The invoice names the mint's node (05-paying-this-mint.js) — but only
        * a sat invoice. A mint with a dollar balance can have its dollar
@@ -2187,7 +2192,7 @@
         try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
         if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
           console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
-          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+          throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
             + ' asked for. Nothing was paid.');
         }
       }
@@ -2520,18 +2525,26 @@
     return String(Math.floor(Math.log(n) / Math.log(10)));   // 0-9, 10-99, 100-999 …
   }
 
+  /* The reserve this mint held back last time for an amount of this size, as a guess for `sats`: never more than that
+   * reserve, and scaled down to `sats` by the amount it was for. Kept as a sat figure for a whole power-of-ten band, a
+   * reserve seen at 9,900 was taken whole at 1,100, and a move left about 8% at the old mint, counted as fee (review of
+   * b4/pay, M2). A mint whose reserve is a share of the amount is guessed right; a fixed floor is guessed low, which costs
+   * the second ask it always cost. A figure kept before the amount was (a bare number) is no guess. */
   function reserveSeen(host, sats) {
     var all = load(K.reserves, {});
     var seen = all && all[host + '|' + reserveBand(sats)];
-    return (typeof seen === 'number' && isFinite(seen) && seen >= 0) ? seen : null;
+    if (!seen || typeof seen !== 'object') return null;
+    var r = Number(seen.r), at = Number(seen.at), n = Number(sats);
+    if (!(isFinite(r) && r >= 0 && isFinite(at) && at > 0 && isFinite(n) && n > 0)) return null;
+    return Math.min(r, Math.ceil(r * n / at));
   }
 
   function rememberReserve(host, sats, reserve) {
-    var n = Math.round(Number(reserve));
-    if (!isFinite(n) || n < 0 || n > 1e9) return;
+    var n = Math.round(Number(reserve)), at = Math.round(Number(sats));
+    if (!isFinite(n) || n < 0 || n > 1e9 || !isFinite(at) || at <= 0) return;
     var all = load(K.reserves, {});
     if (!all || typeof all !== 'object') all = {};
-    all[host + '|' + reserveBand(sats)] = n;
+    all[host + '|' + reserveBand(sats)] = { r: n, at: at };
     save(K.reserves, all);
   }
 
@@ -2667,10 +2680,12 @@
    *   cardLoads  the text of loads put onto cards, kept until every piece is in the card's file (`cardLoadOnFile`) or the
    *              mint says every piece is spent (`cardLoadsSpent`, after a connect): how a lost card's money is taken back
    *              after its date; `cardTokens` the texts;
-   *   money      the ecash and the records that bring it back; cards the cards' files; reserve; other the rest. */
+   *   money      the ecash and the records that bring it back; cards the cards' files; reserve; other the rest;
+   *   writtenOff cashier payments written off at a Seed Replace (`foxy.replace.writtenoff`, 98a-replace-write-off.js): kept
+   *              by everything but ERASE, and held to WRITTEN_OFF_BYTES_MAX there. */
   function storageReport() {
     var out = { total: 0, cap: storeCap(), reserve: reserveBytes(), clearable: 0, trimmable: 0, sent: 0, sentCount: 0,
-                cardLoads: 0, cardLoadCount: 0, money: 0, cards: 0, other: 0, history: 0,
+                cardLoads: 0, cardLoadCount: 0, money: 0, cards: 0, other: 0, history: 0, writtenOff: 0,
                 sentTokens: /** @type {Array<string>} */ ([]), cardTokens: /** @type {Array<string>} */ ([]) };
     var now = /** @type {Object<string, string>} */ ({});
     try {
@@ -2684,6 +2699,7 @@
         if (k.indexOf(K.proofs) === 0 || k === K.swaps || k === K.held || k === K.melting || k === K.outtok || k === K.quotes
             || k === K.quotesOld || k === K.onchainOut || k === K.move || k === K.carry) { out.money += b; continue; }
         if (k.indexOf('foxy.flashcard.') === 0) { out.cards += b; continue; }
+        if (k === 'foxy.replace.writtenoff') { out.writtenOff += b; continue; }
         out.other += b;
       }
       var meta = null;
@@ -3303,6 +3319,23 @@
     });
   }
 
+  /* Verdicts already reached, by everything a verdict is made of (PERF-APP-12): the amount, the mint's key for it, the
+   * secret, C and the DLEQ's e, s and r, exactly as `hasValidDleq` reads them. The same piece checked by the till or the
+   * Ecash ID and then by the receive that takes it, or by a restore's walk and its row, is worked out once. Only a
+   * verdict from a key in hand is kept; held in memory, never written, the oldest going past DLEQ_SEEN_MAX. */
+  var DLEQ_SEEN_MAX = 2048;
+  var dleqVerdicts = new Map();
+  function dleqVerdictKey(p, ks) {
+    var d = p.dleq, k = ks && ks.keys ? ks.keys[String(p.amount)] : null;
+    if (typeof k !== 'string' || !d || typeof d.e !== 'string' || typeof d.s !== 'string' || typeof d.r !== 'string'
+        || typeof p.secret !== 'string' || typeof p.C !== 'string') return '';
+    /* (JSON, so no field's text can run into the next: a secret holding a separator makes another key, never this one;
+     * kept as its SHA-256, so a stranger's pieces with long secrets cannot fill the page's memory with them, and no
+     * secret is held here: review of b4/pay, L3) */
+    var text = JSON.stringify([String(p.amount), k, p.secret, p.C, d.e, d.s, d.r]);
+    return hexOf(sha256(Array.prototype.slice.call(new TextEncoder().encode(text))));
+  }
+
   // `bad`, if given, collects the secrets of the proofs whose DLEQ fails
   /** @param {Array<string>=} bad */
   function dleqAudit(w, list, bad) {
@@ -3314,8 +3347,16 @@
       if (!p.dleq) { r.missing++; return; }
       var ks = keysetFor(w, p.id);
       if (!ks) { r.unknown++; return; }
-      var ok = false;
-      try { ok = CT.hasValidDleq(p, ks, { require: true }); } catch (e) { ok = false; }
+      var key = dleqVerdictKey(p, ks);
+      var ok = key ? dleqVerdicts.get(key) : undefined;
+      if (typeof ok !== 'boolean') {
+        ok = false;
+        try { ok = CT.hasValidDleq(p, ks, { require: true }) === true; } catch (e) { ok = false; }
+        if (key) {
+          dleqVerdicts.set(key, ok);
+          if (dleqVerdicts.size > DLEQ_SEEN_MAX) dleqVerdicts.delete(dleqVerdicts.keys().next().value);
+        }
+      }
       if (ok) r.valid++; else { r.invalid++; if (bad) bad.push(p.secret); }
     });
     return r;
@@ -3331,10 +3372,11 @@
    * against a keyset this wallet holds; one missing, or from a keyset not
    * loaded, and the answer is no (audit N1: 5,000 forged sats
    * were announced as paid). */
-  function mintSigned(w, list) {
+  /* `audit`: this list's `dleqAudit` by these keys, where the caller has just made it (one check a piece: PERF-APP-12). */
+  function mintSigned(w, list, audit) {
     var l = list || [];
     if (!w || !l.length) return false;
-    return dleqAudit(w, l).valid === l.length;
+    return (audit || dleqAudit(w, l)).valid === l.length;
   }
 
   /* Stored proofs whose DLEQ does not verify, said once per call: the console,
@@ -5438,13 +5480,18 @@
     replacingDone();
   }
 
-  function adoptCandidate(candidate, counters, reach) {
+  /* `writeOff`: the keys of the cashier's payments the person agreed to write off at a mint gone for good
+   * (98a-replace-write-off.js): a settling refusal of only those is passed, and they are written off. */
+  function adoptCandidate(candidate, counters, reach, writeOff) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
      * the adopted seed. A phone that cannot finish them adopts nothing. */
     return nativeReady().then(function () {
-      return refuseWhileSettling(candidate);
-    }).then(function () {
+      return refuseWhileSettling(candidate).then(adoptNow, function (refused) {
+        return adoptPastSettling(refused, writeOff, adoptNow);
+      });
+    });
+    function adoptNow() {
       settleReplacing();
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
@@ -5505,7 +5552,7 @@
         }
         return mayBeSaved(why);
       });
-    });
+    }
   }
 
   /* Any outcome of seedAdopt but adopted, "same" and a refusal known to come before the write: the phone may hold the
@@ -5514,6 +5561,8 @@
    * replaced, but", not the keychain's "could not say"): told as saved, the flag goes once marked, and adopting the same
    * words again finishes it ("same"). Otherwise the flag stays, and the person is told the words may have been saved.
    * Either sentence asks for the same words again, which loses nothing either way. */
+  // (marked, for a write-off that must stay written off when the words may be the phone's: 98a-replace-write-off.js)
+  function maybeSaved(e) { /** @type {any} */ (e).foxyMaybeSaved = true; return e; }
   function mayBeSaved(why) {
     var known = why.indexOf(SEED_REPLACED_BUT) === 0 && why.indexOf(SEED_REPLACED_UNCHECKED) !== 0;
     var marked = true;
@@ -5526,10 +5575,10 @@
     if (known) {
       console.error('[foxy] the phone saved the restored words but did not finish:', why);
       try { cidRestored(); } catch (x) {}
-      throw new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+      throw maybeSaved(new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
     }
     console.error('[foxy] whether the phone saved the restored words is not known:', why);
-    throw new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+    throw maybeSaved(new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
   }
 
   /* Candidates this page has seen adopted, or found to be this wallet's seed
@@ -5556,7 +5605,7 @@
    * and waits like new words. */
   var SETTLING = 'A payment or swap is still settling. Wait for it to finish before replacing the seed.';
 
-  function settling() {
+  function settlingHolds() {
     var melting = load(K.melting, []);
     /* A locked send's record does not count as settling.
      *
@@ -5600,13 +5649,36 @@
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
      * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
-    var inboxes = tillInboxWaiting() > 0 || cidInboxWaiting() > 0;
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || inboxes;
+    /* The cashier's rows apart (`settlingHolds`), and a take of one whose answer never came (a receive swap with the till's
+     * `till`, `tillTakeSwap`): only they can be written off at a mint gone for good (98a-replace-write-off.js). Every try to
+     * take a kept row while its mint was silent left such a record, and with it counted among the rest nothing was ever
+     * offered on a phone that had a route meanwhile. */
+    var takes = swaps.filter(tillTakeSwap);
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > takes.length || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    /* Not a take of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`), as not its row: these
+     * words cannot finish it, and only those words back on this phone can (review 2 of b32/replace-override, P1). */
+    var tillSwaps = takes.filter(writeOffTakeHolds).length;
+    return { other: other, till: tillInboxWaiting(), tillSwaps: tillSwaps };
   }
 
+  function settling() {
+    var h = settlingHolds();
+    return h.other || h.till > 0 || h.tillSwaps > 0;
+  }
+
+  /* And while one of this phone's cashier codes can still be paid by (08d-till.js `tillCodesListening`): a payment by it
+   * is locked to the words in use, and after a Replace it would come to words that cannot take it (review 2 of
+   * b32/replace-override, P1). Refused as that, never as settling: nothing can be written off past it. Whose words each
+   * kept payment is locked to is asked of the phone first (`tillWordsLookHeld`). */
   function refuseWhileSettling(candidate) {
-    if (!settling()) return Promise.resolve();
-    var refused = new Error(SETTLING);
+    return tillWordsLookHeld().then(null, function () {}).then(function () { return refuseNowWhileSettling(candidate); });
+  }
+
+  function refuseNowWhileSettling(candidate) {
+    var codes = tillCodesListening();
+    if (!codes && !settling()) return Promise.resolve();
+    var refused = /** @type {any} */ (new Error(codes ? replaceCodesWhy(codes) : SETTLING));
+    if (codes) refused.foxyTillCodes = true; else refused.foxySettling = true;
     var id = candidateKeysets[candidate];
     if (!id) return Promise.reject(refused);
     return Promise.all([
@@ -5727,6 +5799,74 @@
         }
       }, ms || 20000);
     });
+  }
+
+  /* The page's own clock on a payment handed over by tap (`tapSend`, 21-native-bridges.js): a backstop, never the one that
+   * decides (review of b4/radio, M1). The phone always answers tapSend, with the receiver's word or with the link gone, and its
+   * own clocks are the ones that know: the payment's 35 s and 1 s a 2 kB, the ask-again's room on a return (7 s) and its 6 s,
+   * and 95 s while a person there is asked (M9). This one waits all of that and a margin, and:
+   *   - Foxy away does not count. A clock overdue on the return (it fires before the phone's ask-again could ask) starts again
+   *     from the return, as `_resumed` starts it again too; and while a person is asked it waits the person's time.
+   *   - Run out, it is not "the link is gone" (which sends the same token over the request's own way): it is UNCONFIRMED, so the
+   *     payer keeps its token and watches it, and nothing is sent a second time.
+   *   - The phone's answer after it is still heard: said in the log and to the tap's listeners (`settledLate`). */
+  var TAP_SEND_MARGIN_MS = 15000;
+  var TAP_ASK_AGAIN_MS = 7000 + 6000;
+  var TAP_PERSON_MS = 95000;
+  /** @type {?{ arm: function(): void, asked: function(): void }} */
+  var tapSendOut = null;
+  var tapAwayCount = 0;
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', function () { if (document.hidden) tapAwayCount += 1; });
+  }
+  /* How long the page waits for a payment of `chars` characters when nobody is asked: the phone's send clock (35 s and a second
+   * a 2,000 bytes, TapRadio.sendWait), the ask-again's room and its own six seconds, and a margin. */
+  function tapSendBackstopMs(chars) {
+    return 35000 + Math.ceil((Number(chars) || 0) / 2000) * 1000 + TAP_ASK_AGAIN_MS + TAP_SEND_MARGIN_MS;
+  }
+  /* The phone's answer to tapSend raced with the backstop: resolves the answer as `read` makes it, or 'unconfirmed' when the
+   * backstop runs out first; rejects only as `asked` does (the link gone, a refusal). */
+  function tapSendWithBackstop(asked, chars, read) {
+    var done = false;
+    var timer = null;
+    var away = tapAwayCount;
+    var asking = false;
+    var out = {
+      arm: function () {
+        clearTimeout(timer);
+        away = tapAwayCount;
+        timer = setTimeout(fire, asking ? TAP_PERSON_MS + TAP_SEND_MARGIN_MS : tapSendBackstopMs(chars));
+      },
+      asked: function () { asking = true; out.arm(); }
+    };
+    var gaveUp = null;
+    var backstop = new Promise(function (ok) { gaveUp = ok; });
+    function fire() {
+      if (done) return;
+      // overdue because Foxy was away: the time away does not count, and the phone's own clocks go first
+      if (tapAwayCount !== away) { console.log('[foxy] tap: Foxy was away while the payment waited; its wait starts again'); out.arm(); return; }
+      gaveUp('unconfirmed');
+    }
+    tapSendOut = out;
+    out.arm();
+    var answered = asked.then(read, function (e) {
+      // the bridge's own clock is no answer from the phone either: unconfirmed, never the link gone
+      if (/tapSend did not answer/.test(String((e && e.message) || ''))) return 'unconfirmed';
+      throw e;
+    });
+    var end = function () { done = true; clearTimeout(timer); if (tapSendOut === out) tapSendOut = null; };
+    answered.then(end, end);
+    return Promise.race([answered, backstop.then(function (how) {
+      if (done) return how;
+      done = true;
+      if (tapSendOut === out) tapSendOut = null;
+      console.log('[foxy] tap: no answer from the phone in time; the payment is kept as unconfirmed and watched, not sent again');
+      answered.then(function (late) {
+        console.log('[foxy] tap: the phone answered after the page stopped waiting: ' + late);
+        FoxyWallet._tap({ side: 'pay', stage: late === 'settled' ? 'settledLate' : 'answeredLate', how: late });
+      }, function () {});
+      return how;
+    })]);
   }
 
   /* Foxy's Bluetooth question (foxy-tor-gate.js, `askBluetooth`) answered. The app asks it before anything starts
@@ -6163,6 +6303,46 @@
     var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
     var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
     return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
+  }
+
+  /* Every request handed to the phone for a mint (`nativeRequest`), counted, so a sweep can tell whether it asked anything. */
+  var mintAsksLeft = 0;
+  /* An invoice's watch (`watch`, PERF-APP-06): asked every second for its first fifteen seconds, and a question that has
+   * said nothing asked again beside it on another circuit after 4.5 seconds at least. */
+  var POLL_EARLY_MS = 15000;
+  var POLL_HEDGE_LEAST_MS = 4500;
+  /* Its NUT-17 socket (`pushStart`): tried at most three times a watch, each try at least twenty seconds after the one
+   * before, and only from a poll's pass (no clock of its own), so a socket that keeps failing or ending cannot loop. */
+  var PUSH_TRIES = 3;
+  var PUSH_GAP_MS = 20000;
+
+  /* Whether a mint says it pushes a mint quote's state over NUT-17 (`watch`'s `pushStart`): bolt11 mint quotes, in its info. */
+  /* `unit`, when given: listed for that unit (Forge lists its sat quotes, not its usd ones), or for no unit named. */
+  function mintPushes(w, unit) {
+    try {
+      var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
+      var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
+      return list.some(function (e) {
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0
+          && (!unit || !e.unit || e.unit === unit);
+      });
+    } catch (e) { return false; }
+  }
+
+  /* `step`, then a pause only if a request to a mint left while it ran (PERF-APP-06).
+   *
+   * The pause is there so that requests to a mint from one wallet do not arrive in the same second (MINT-PRIVACY.md N4). A
+   * sweep that found nothing to ask sent nothing, and the 1.5 to 5 seconds after it hid nothing: on a wallet with nothing
+   * outstanding a connect waited up to fifteen seconds before what comes after the sweeps (`claimUnclaimed`, the till's and
+   * the Ecash ID's catch-up). A step that asked anything is still followed by the pause, as before; a request from
+   * anything else in the same moment counts as well, which keeps a pause rather than dropping one. */
+  function sweepStep(step) {
+    return function () {
+      var at = mintAsksLeft;
+      return Promise.resolve().then(step).then(function (v) {
+        return mintAsksLeft === at ? v : sweepPause().then(function () { return v; });
+      });
+    };
   }
 
   /* `chain`, then a pause when there is one to take: no pause adds no step. */
@@ -11141,6 +11321,68 @@
       },
     };
   }
+  /* FoxyWallet.qr's drawing, of a text never empty: the SVG data URL, or '' when it will not fit. */
+  var QR_MEMO_MOST = 16;
+  var qrMemo = new Map();
+  function qrDraw(raw, o) {
+    // upper case packs into QR's denser alphanumeric mode; readers lower-case these
+    var bech32 = /^(ln(bc|tb|bcrt)|lnurl1|ur:)/i.test(raw);
+    var payload = bech32 ? raw.toUpperCase() : raw;
+    /* And that mode asked for by name, where every character is one it has.
+     *
+     * `addData` with no mode is byte mode (Web/qrcode.js), eight bits a
+     * character, so the upper-casing above bought nothing for as long as
+     * this did not say which mode it was for: a 268-character invoice was
+     * drawn at 65 modules and is 57 in the mode it was upper-cased for, and
+     * an animated frame was 97 and is 81. Every reader of QR codes reads
+     * this mode. */
+    var compact = /^[0-9A-Z $%*+\-./:]+$/.test(payload);
+    var q = null;
+    var levels = o.ecc ? [o.ecc] : ['M', 'L'];
+    for (var li = 0; li < levels.length; li++) {
+      try {
+        var t = window.qrcode(0, levels[li]);
+        if (compact) t.addData(payload, 'Alphanumeric'); else t.addData(payload);
+        t.make();
+        q = t;
+        break;
+      } catch (e) { q = null; }
+    }
+    if (!q) {
+      console.warn('[foxy] too long for a QR:', raw.length, 'chars');
+      return '';
+    }
+    var n = q.getModuleCount();
+    /* Four modules, which is what the spec asks for.
+     *
+     * It was two. A quiet zone is how a reader finds the code's edge, and
+     * half of one on a dark screen is a code some cameras will not lock on
+     * to at all — a phone's camera would not read one that copy-and-paste took
+     * fine. The four modules cost nothing on screen: the box
+     * already has padding of its own, and that padding is reduced by the same
+     * amount, so the code itself ends up larger rather than smaller. */
+    var quiet = o.quiet == null ? 4 : o.quiet;
+    var size = n + quiet * 2;
+    var d = '';
+    for (var r = 0; r < n; r++) {
+      for (var c = 0; c < n; c++) {
+        if (q.isDark(r, c)) d += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
+      }
+    }
+    var bg = o.bg === null ? '' :
+      '<rect width="' + size + '" height="' + size + '" fill="' + (o.bg || '#fff') + '"/>';
+    return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size +
+      '" shape-rendering="crispEdges">' + bg +
+      '<path d="' + d + '" fill="' + (o.fill || '#000') + '"/></svg>');
+  }
+
+  // the codes kept are let go when the page is hidden (put away, the phone locked): a token's code is the token
+  try {
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', function () { if (document.hidden) qrMemo.clear(); });
+    }
+  } catch (e) {}
   /* ---- payment requests paid straight to whoever asked ---------------------
    *
    * A Cashu payment request (NUT-18) may say where the payer's wallet sends the
@@ -13100,7 +13342,7 @@
      * till's mints asking first was told no, and its ecash was never made. */
     var atListed = !!at && Array.isArray(open.mints) && open.mints.some(function (m) { return canonicalMint(String(m || '')) === canonicalMint(at); });
     if (!at || !(atListed || (at === here && at === open.mint))) {
-      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || 'another mint') + '.');
+      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || fallbackWord('another mint')) + '.');
     }
     /* The unit first: a request names its unit, and a payment in the other
      * one is a different amount of money altogether. An intent that names no
@@ -14630,17 +14872,128 @@
    * that might not be published yet; the receiver's is warm before it is shown,
    * so what is left to wait for is a few lookups, and something that has not
    * answered in thirty seconds is not going to. The money is never lost either
-   * way — the token is made first and the payer keeps it. */
-  var ONION_REACH_MS = 30000;
-  var ONION_RETRY_MS = 1500;
+   * way — the token is made first and the payer keeps it.
+   *
+   * That budget is for reaching their phone and handing the payment over, and
+   * nothing more (neon audit REL-CONN-29). Once the payment went, the phone
+   * gives the answer its own 105 s, as long as the receiver's inbox gives
+   * itself to take it (OnionPost.answerPatience): one 30 s for both had a
+   * payer whose receiver's mint took 32 s give up on a payment their phone
+   * already had, and send the same proofs to three public relays as well. A
+   * payment that went and was not answered is "may have reached them"
+   * (`ONION_MAYBE`), never a road to try another way. The bridge waits for
+   * both and its slack, 135 s at least. The retry, for an address Tor has not
+   * found yet, waits 1, 2, 4 and then 8 s, each a quarter either way at
+   * random, inside 35 s; an address Tor says will never be reached is not
+   * asked again (OnionPost.permanent). */
+  var ONION_REACH_MS = 35000;
+  var ONION_RETRY_MS = 1000;
+  var ONION_RETRY_MOST_MS = 8000;
   var ONION_SLACK_MS = 5000;
+  var ONION_ANSWER_MS = 105000;
+  var ONION_BRIDGE_LEAST_MS = 135000;
+  /* The phone's words for a payment that went and was not answered (OnionPost.swift `answerLostText`). */
+  var ONION_MAYBE = /has the payment and did not say whether it took it/;
+
+  /* The wait before the `n`th retry (from 0): `ONION_RETRY_MS` doubled each time up to `ONION_RETRY_MOST_MS`, a quarter
+   * either way at random, so payers retrying together do not ask Tor in step. */
+  function onionRetryWait(n) {
+    var base = Math.min(ONION_RETRY_MOST_MS, ONION_RETRY_MS * Math.pow(2, Math.max(0, n)));
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(base * (0.75 + (b[0] / 255) * 0.5));
+  }
+
+  /* The way to the receiver's onion, opened the moment PAY is pressed (`onionWarm`), beside the mint's work.
+   *
+   * Measured on two phones (2026-11-26): the token was made in 0.6 s at the same mint, in 5.3 s across two, and only then
+   * did Tor start on the receiver's phone, and took 6 to 10 s more to reach it. Opened at PAY, the two run side by side,
+   * and the payment goes on the connection Tor has made (OnionPost.Warm) or, where their phone has let that go, on a new
+   * stream with the same circuit's name, the rendezvous already made. Nothing is contacted before PAY; nothing of the
+   * payment goes on it before the payment is made; a payment that fails or is stopped first lets it go, nothing sent
+   * (`onionCool`), and the phone lets it go by itself after 90 s. Everything else about the delivery is as it was: the
+   * budget, the retry, what a failure means, and the Nostr fallback where it was allowed. Only for a request that names
+   * an onion and did not come over a tap (a tap's payment goes over the link it came on). One at a time. */
+  var onionWarmNow = null;
+  function onionWarm(req, why) {
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap || typeof d.target !== 'string' || !d.target) return null;
+    if (!routeOpen()) return null;
+    if (onionWarmNow && onionWarmNow.target === d.target && Date.now() - onionWarmNow.at < 80000) {
+      if (onionWarmNow.early && !onionWarmNow.paid) {
+        onionWarmNow.paid = true;
+        console.log('[foxy] pay steps: PAY finds the way opened when the pay screen came up, ' + (Date.now() - onionWarmNow.at) + ' ms ago');
+      }
+      return onionWarmNow;
+    }
+    onionCool('another payment');
+    var b = new Uint8Array(16);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { return null; }
+    var w = { target: d.target, name: hexOf(b), at: Date.now() };
+    onionWarmNow = w;
+    console.log('[foxy] pay steps: opening the way to their phone now (' + (why || 'PAY') + ')');
+    bridgeAsk('onionOpen', { url: w.target, warm: w.name }, 45000).then(function () {
+      console.log('[foxy] pay steps: the way to their phone is open, ' + (Date.now() - w.at) + ' ms after it began');
+    }, function (e) {
+      console.log('[foxy] pay steps: the way to their phone did not open ahead (' + ((e && e.message) || e) + '); the payment asks again as ever');
+    });
+    return w;
+  }
+
+  /* S4, the keeper's 2026-11-26: the way to the receiver's onion opened when the pay screen comes up for a request it
+   * can pay, not only at PAY, so the rendezvous is made while the person reads the screen (same mint: about 9 s from PAY
+   * to PAID before). The connection alone: nothing of the payment, no request line, nothing of this wallet. Their phone
+   * learns that someone has the code open, and when; not who (docs/THREAT-MODEL.md). One at a time: a new pay screen
+   * lets the old one go first. Let go after `ONION_EARLY_LIFE_MS` if PAY has not come, and by the screen on every way
+   * out (07-history-tokens-mints.js `reqEarlyWatch`). PAY hands it on as it hands S1's (`onionWarm`, same address): fresh,
+   * the payment goes on it; stale or ended, on a new stream under its circuit name (OnionPost.warmFresh). False here
+   * switches it off: the way opens at PAY only, as S1. */
+  var ONION_EARLY_AT_SCREEN = true;
+  var ONION_EARLY_LIFE_MS = 60000;
+  function onionEarly(req, lifeMs) {
+    if (!ONION_EARLY_AT_SCREEN) return '';
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap) return '';
+    onionCool('a new pay screen');
+    var w = onionWarm(req, 'the pay screen opened');
+    if (!w) return '';
+    w.early = true;
+    var life = lifeMs > 0 ? lifeMs : ONION_EARLY_LIFE_MS;
+    setTimeout(function () {
+      if (onionWarmNow === w && !w.paid) onionCool('no PAY within ' + Math.round(life / 1000) + ' s of the pay screen', w.name);
+    }, life);
+    return w.name;
+  }
+
+  /* The way opened ahead, let go with nothing sent: the payment failed or was stopped before it was made. With `name`,
+   * only that one (a screen letting its own go never ends a payment's). */
+  function onionCool(why, name) {
+    var w = onionWarmNow;
+    if (!w || (name && w.name !== name)) return;
+    onionWarmNow = null;
+    bridgeAsk('onionDrop', { warm: w.name }, 5000).catch(function () {});
+    if (why) console.log('[foxy] pay steps: the way opened to their phone is let go, nothing sent (' + why + ')');
+  }
+
+  /* The way opened ahead for `target`, handed to its payment once. */
+  function onionWarmFor(target) {
+    var w = onionWarmNow;
+    if (!w || w.target !== target) return '';
+    onionWarmNow = null;
+    return w.name;
+  }
 
   function deliverToOnion(target, body) {
     var started = Date.now();
+    var tries = 0;
+    var warm = onionWarmFor(target);
     function attempt() {
       var left = Math.max(ONION_REACH_MS - (Date.now() - started), 3000);
-      return bridgeAsk('onionPost', { url: target, body: body, timeout: left },
-                       left + ONION_SLACK_MS).then(function (text) {
+      var ask = { url: target, body: body, timeout: left };
+      // the way opened at PAY, on the first try only (`onionWarm`)
+      if (warm && tries === 0) ask.warm = warm;
+      return bridgeAsk('onionPost', ask,
+                       Math.max(ONION_BRIDGE_LEAST_MS, left + ONION_ANSWER_MS + ONION_SLACK_MS)).then(function (text) {
         var s = String(text || '');
         var nl = s.indexOf('\n');
         var code = Number(s.slice(0, nl)) || 0;
@@ -14677,8 +15030,18 @@
         throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
-        if (/could not be reached/.test(String(e && e.message)) && Date.now() - started + ONION_RETRY_MS < ONION_REACH_MS) {
-          return new Promise(function (r) { setTimeout(r, ONION_RETRY_MS); }).then(attempt);
+        var said = String(e && e.message);
+        /* The payment went and no answer came: their phone may have it. The token stays as it is and its claim watch
+         * decides, as for a 5xx, and nothing tries another road (REL-CONN-29). */
+        if (ONION_MAYBE.test(said)) {
+          var lost = /** @type {any} */ (new Error(HTTPS_MAYBE));
+          lost.foxyMaybeSent = true;
+          throw lost;
+        }
+        var wait = onionRetryWait(tries);
+        if (/could not be reached/.test(said) && Date.now() - started + wait < ONION_REACH_MS) {
+          tries += 1;
+          return new Promise(function (r) { setTimeout(r, wait); }).then(attempt);
         }
         throw e;
       });
@@ -15345,10 +15708,16 @@
     var info = cardInfoRead(hex);
     // 3.1 and on (D228): the per second limit made true, and the held taps of a card with no owner shorter (D229)
     var v = String(info.version).split('.');
-    // (a later minor, 3.2 and on: 3.1's waits, the safest known)
     if (Number(v[0]) === 3 && Number(v[1]) >= 1) {
       info.waitOver = CARD_WAIT_STEP_31; info.waitMore = CARD_WAIT_STEP_31; info.waitSecond = CARD_WAIT_SECOND_31; info.waitHalf = true;
       info.holds = CARD_HOLD_ASKINGS_31;
+      /* 3.2 (the card program's D254, each held tap and the PIN's wait keeping its seconds on 3.2's quicker signature) and a later minor,
+       * the safest known: 3.2's held askings, and the cap on its PIN's keep-holding answers raised with them (`pinWaitMost`). A payment
+       * over its limit waits as on 3.1 (the keeper's choice: two a limit's worth, WAIT_SIGNS_MOST 508), so its counts and cap are 3.1's. */
+      if (Number(v[1]) >= 2) {
+        info.holds = CARD_HOLD_ASKINGS_32;
+        info.pinWaitMost = CARD_PIN_WAIT_MOST_32;
+      }
       /* (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it.
        * Every minor from 3.1 on: a later minor adds and takes nothing away (D205), and 3.2 keeps it. It was 3.1 only, so a 3.2 card
        * was sent a VERIFY_PIN it did not need after its first SET_PIN.) */
@@ -17068,6 +17437,9 @@
    * holding. The same VERIFY_PIN is sent again while the card answers so, up to CARD_PIN_WAIT_MOST askings in a tap; a longer wait goes on
    * at the next tap.) */
   var CARD_PIN_WAIT_MOST = 80;
+  /* (a 3.2 card's, `info.pinWaitMost`: the same seconds a tap and the same stretches, its stretch 22 askings where 3.1's is 16 (D254):
+   * 80 × 22 / 16 = 110; one stretch is at most 23 answers of 6A98, the last the one that writes it down) */
+  var CARD_PIN_WAIT_MOST_32 = 110;
   function cardVerify(t, card, pinHex) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
     if (!pinHex) return Promise.resolve();
@@ -17076,7 +17448,7 @@
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */
-      return cardHoldOn(t, apdu, null, 'its PIN', CARD_PIN_WAIT_MOST).then(null, function (e) {
+      return cardHoldOn(t, apdu, null, 'its PIN', Math.max(CARD_PIN_WAIT_MOST, Number(card && card.info && card.info.pinWaitMost) || 0)).then(null, function (e) {
         // (`wrong`: the wrong tries in a row the card counted, 63CX: three forget a factory card's PIN, `cardFactoryPin`)
         if (e && e.card === 'wrong-pin') throw cardError('wrong-pin', 'Wrong PIN. The next try waits a little longer.', { waits: true, wrong: Number(e.tries) || 0 });
         throw e;
@@ -20094,6 +20466,9 @@
   /* Software 3.1 (D229, the keeper's "a person must not hold a card longer than the protection needs"): a card with no owner's history held
    * for 3 askings (about 1.5 s), its reset by the PIN 4 more (7 in all, about 3.5 s); the claim as it was (`info.holds`). */
   var CARD_HOLD_ASKINGS_31 = { claim: 4, history: 3, reset: 7 };
+  /* Software 3.2 (D254): CLAIM_ASKINGS 5, HISTORY_ASKINGS 4 and RESET_ASKINGS 6, so the reset by the PIN 4 + 6 = 10 with the history's.
+   * Each asking is quicker, so the seconds are 3.1's: still said at CARD_HOLD_ASKING_MS_31. */
+  var CARD_HOLD_ASKINGS_32 = { claim: 5, history: 4, reset: 10 };
   function cardTapLoad() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs()) / cardProvedMs()); }
   var CARD_TAP_CHANGE = Math.floor((CARD_CHANGE_TAP_MS - CARD_PAY_OWN_MS) / CARD_PIECE_MS);
   /* and a write with the PIN that also teaches the card its mint's keys (`cardTeachKeys`): CARD_TEACH_MS for each keyset taught, one of
@@ -28592,7 +28967,8 @@
       if (held && rest > 0 && (!picked || !picked.length)) {
         var heldNow = held;
         return cardHeldRelease(heldNow, offline ? null : w).then(function (back) {
-          throw cardError('not-enough', 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + (cu === 'sat' ? rest + ' of this payment were' : moneyWords(rest, cu) + ' of this payment was') + ' still to pay.'
+          throw cardError('not-enough', (cu === 'sat' ? 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + rest + ' of this payment were still to pay.'
+              : 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + moneyWords(rest, cu) + ' of this payment was still to pay.')
             + (tornSats > 0 ? ' ' + cardSaid(tornSats, cu) + ' it signed as it was taken away never reached this phone.' : ''),
             { balance: card.balance, still: rest, held: heldWorth, torn: tornSats, letGo: back, cardUnit: cu });
         });
@@ -29098,7 +29474,8 @@
       console.warn('[foxy] card: the card signed for ' + some.length + ' of ' + picked.length + ' pieces and left; what it signed goes back to it');
       var signedHere = some.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; });
       return cardReturn(back, card, w, signedHere).then(function (made) {
-        if (made) throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid, and ' + (cu === 'sat' ? sumProofs(some) + ' sats are' : moneyWords(sumProofs(some), cu) + ' is') + ' waiting to go back on it.', { owed: sumProofs(some), made: true, cardUnit: cu });
+        if (made) throw cardError('interrupted', cu === 'sat' ? 'The card was taken away too soon. Nothing was paid, and ' + sumProofs(some) + ' sats are waiting to go back on it.'
+          : 'The card was taken away too soon. Nothing was paid, and ' + moneyWords(sumProofs(some), cu) + ' is waiting to go back on it.', { owed: sumProofs(some), made: true, cardUnit: cu });
         throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid; what it signed for will go back to it when the mint answers.', { owed: sumProofs(some), made: false, cardUnit: cu });
       }, function () {
         throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid; what it signed for will go back to it when the mint answers.', { owed: sumProofs(some), made: false, cardUnit: cu });
@@ -32183,7 +32560,7 @@
     var rows = tillPassRows(), now = Date.now();
     var waiting = {};
     tillInboxRows().forEach(function (r) { waiting[r.pass] = true; });
-    var keep = rows.filter(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now || waiting[r.id] === true; });
+    var keep = rows.filter(function (r) { return tillListening(r, now) || waiting[r.id] === true; });
     if (keep.length === rows.length) return rows;
     if (!save(K.tillPasses, keep)) return rows;
     rows.forEach(function (r) { if (keep.indexOf(r) < 0) tillForget(r); });
@@ -32309,7 +32686,7 @@
     try {
       var now = Date.now();
       tillPassRows().forEach(function (r) {
-        if (Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now) tillMintsOf(r).forEach(add);
+        if (tillListening(r, now)) tillMintsOf(r).forEach(add);
       });
     } catch (e) {}
     try { var c = tillCashierRaw(); if (c && c.pass) tillMintsOf(c.pass).forEach(add); } catch (e) {}
@@ -32399,15 +32776,108 @@
   // a code in use: not run out, and not ENDed (`tillPassEnd`)
   function tillLive(r, now) { return Number(r.exp) * 1000 > now && !r.endedAt; }
 
+  /* A code a cashier's payment can still come by: in use, or ended or run out and inside the week after its end
+   * (`TILL_LISTEN_AFTER_MS`; END does not shorten it, `tillPassEnd`). What `tillPrune`, `tillArriveOne` and
+   * `tillInboxHolding` go by. */
+  function tillListening(r, now) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS > now; }
+
+  /* This phone's codes that can still be paid by, or null: Seed Replace waits for them (03-seed-counters-logs.js
+   * `refuseWhileSettling`). A payment by one is locked to the words its code was made under, which a Replace takes away
+   * while the code goes on listening (review 2 of b32/replace-override, P1). `until`: when the last one stops. */
+  function tillCodesListening() {
+    var now = Date.now();
+    var rows = tillPassRows().filter(function (r) { return tillListening(r, now); });
+    if (!rows.length) return null;
+    return { count: rows.length, live: rows.filter(function (r) { return tillLive(r, now); }).length,
+             until: Math.max.apply(null, rows.map(function (r) { return Number(r.exp) * 1000 + TILL_LISTEN_AFTER_MS; })) };
+  }
+
+  /* Seed Replace's refusal while a code can still be paid by (`tillCodesListening`): what to do, where, and when it can.
+   * Written by FOXY. */
+  function replaceCodesWhy(codes) {
+    var when = tillWhenWords(codes.until, Date.now());
+    return codes.live > 0
+      ? 'Cashier codes can still take payments, and those only open with your current words. Replace works ' + when + '. See POINT OF SALE > CASHIER CODES.'
+      : 'An ended cashier code can still take late payments, and those only open with your current words. Replace works ' + when + '.';
+  }
+
+  /* Whose words a code's lock is (review 2 of b32/replace-override, N1 and P1). A code's payments are locked to its
+   * lock row `till-<id>` ({ i, pub }, `takeLockKey`), derived from the words in use the day it was made. A Seed Replace
+   * leaves the code and its row as they are, so a payment by it can be another set of words' money: these words cannot
+   * take it, and holding Replace for it holds the only way back to the words that can. Asked of the phone
+   * (`p2pkPubkeys` at the row's index, which moves nothing): the key it gives is the row's, or the row is other words'.
+   * Kept for this page's seed (`secretEpoch`) only. A row with no index (none, or a key from before the derived ones) is
+   * not known, and is treated as before: it holds, it is taken as ever, and it is never offered for a write-off. */
+  var tillWordsSeen = { epoch: -1, by: /** @type {Object<string, boolean>} */ ({}) };
+
+  // a code's lock row as an index and its public key, or null; `locks`: a written-off record's copy, where a prune let it go
+  /** @param {string} passId @param {Object<string, any>=} locks */
+  function tillLockAt(passId, locks) {
+    var id = 'till-' + String(passId || '');
+    var row = (locks && locks[id]) || lockKeys()[id] || null;
+    if (!row || !Number.isInteger(row.i) || row.i < 0) return null;
+    var pub = lockPubOf(row);
+    return pub ? { i: row.i, pub: pub } : null;
+  }
+
+  // what the phone said of a code's lock at this seed: true (these words), false (other words), undefined (not asked, or no index)
+  function tillWordsKnown(passId) {
+    return tillWordsSeen.epoch === secretEpoch ? tillWordsSeen.by[String(passId || '')] : undefined;
+  }
+
+  /* The phone asked about each code not known yet at this seed. Answers what is known for them; a phone that does not
+   * answer leaves a code not known. */
+  /** @param {string[]} passIds @param {Object<string, any>=} locks */
+  function tillWordsLook(passIds, locks) {
+    var epoch = secretEpoch;
+    if (tillWordsSeen.epoch !== epoch) tillWordsSeen = { epoch: epoch, by: {} };
+    var ids = (passIds || []).map(String).filter(function (id, i, a) { return !!id && a.indexOf(id) === i; });
+    var answer = function () {
+      var out = /** @type {Object<string, boolean|undefined>} */ ({});
+      ids.forEach(function (id) { out[id] = tillWordsKnown(id); });
+      return out;
+    };
+    return ids.reduce(function (chain, id) {
+      if (tillWordsSeen.by[id] !== undefined) return chain;
+      var at = tillLockAt(id, locks);
+      if (!at) return chain;
+      var index = at.i, want = at.pub;
+      return chain.then(function () {
+        return nativeJson('p2pkPubkeys', { start: index, count: 1 }, 20000).then(function (j) {
+          var pub = String(((j && j.pubkeys) || [])[0] || '').toLowerCase();
+          if (epoch !== secretEpoch || !/^0[23][0-9a-f]{64}$/.test(pub)) return;
+          tillWordsSeen.by[id] = pub === want;
+        }, function (e) {
+          console.warn('[foxy] till: the phone did not say whose words a cashier code is locked to:', (e && e.message) || e);
+        });
+      });
+    }, Promise.resolve()).then(answer);
+  }
+
+  // every code a kept payment or an unanswered take of one names, asked about (before Seed Replace counts what holds it)
+  function tillWordsLookHeld() {
+    var ids = tillInboxRows().map(function (r) { return String(r.pass); })
+      .concat(loadSwaps().filter(tillTakeSwap).map(function (s) { return String(s.till.pass || ''); }));
+    return tillWordsLook(ids);
+  }
+
+  // kept payments that wait on this phone for the words their code was made under (the Replace screen says so)
+  function tillOtherWordsRows() {
+    return tillInboxRows().filter(function (r) { return tillWordsKnown(r.pass) === false; });
+  }
+
   /* Why no new code is made, or '': eight in use (one ENDed or run out frees a place), or forty kept within their week
    * (one a week past its end frees a place). Each says when the first place frees. */
+  // when a time comes, said: 'in 5 hours', 'in 3 days'
+  function tillWhenWords(at, now) {
+    var hours = Math.max(1, Math.ceil((at - now) / 3600000));
+    return hours < 48 ? 'in ' + hours + ' hour' + (hours === 1 ? '' : 's') : 'in ' + Math.ceil(hours / 24) + ' days';
+  }
+
   function tillFullWhy(rows) {
     var now = Date.now();
     var live = rows.filter(function (r) { return tillLive(r, now); });
-    var when = function (at) {
-      var hours = Math.max(1, Math.ceil((at - now) / 3600000));
-      return hours < 48 ? 'in ' + hours + ' hour' + (hours === 1 ? '' : 's') : 'in ' + Math.ceil(hours / 24) + ' days';
-    };
+    var when = function (at) { return tillWhenWords(at, now); };
     if (live.length >= TILL_LIVE_MAX) {
       var runs = Math.min.apply(null, live.map(function (r) { return Number(r.exp) * 1000; }));
       return 'You have ' + TILL_LIVE_MAX + ' cashier codes in use. END one you no longer need, or wait for one to run out '
@@ -32524,6 +32994,11 @@
   /* Kept rows still to be taken: of a cashier code of this phone's whose window is open (`tillArriveOne` takes nothing
    * after it). Locked to this seed's keys, so a seed replacement waits for them (`settling`). */
   function tillInboxWaiting() {
+    return tillInboxHolding().length;
+  }
+
+  // the rows themselves (`tillInboxWaiting`), for a Replace that writes them off (98a-replace-write-off.js)
+  function tillInboxHolding() {
     var now = Date.now();
     /* A row kept unchecked counts too: it is kept only after its sale key's lock check (`tillArriveOne`), so it is money locked to a key
      * this seed derives, kept because the mint's keys could not be read then; left out, words replaced meanwhile lost it (review of the
@@ -32532,14 +33007,17 @@
     var unchecked = /** @type {Object<string, number>} */ ({});
     return tillInboxRows().filter(function (r) {
       var pass = tillPassById(String(r.pass || ''));
+      /* Not a row of another set of words' (`tillWordsKnown`): these words cannot take it, and held for it, Replace back to
+       * the words that can was refused too (review 2 of b32/replace-override, P1). It stays, and is taken when they are back. */
+      if (pass && tillWordsKnown(pass.id) === false) return false;
       /* A row kept checked holds Replace whatever its code's date: `tillArriveOne` takes a kept row after the code's week as well, and
        * `tillPrune` keeps its code; let go at the week, a mint down for ten days then lost it to new words (outside red team 2, RT-JS4). */
       if (!r.unchecked) return !!pass;
-      if (!pass || Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= now) return false;
+      if (!pass || !tillListening(pass, now)) return false;
       var id = String(r.pass);
       unchecked[id] = (unchecked[id] || 0) + 1;
       return unchecked[id] <= TILL_INBOX_UNCHECKED_MAX;
-    }).length;
+    });
   }
 
   function tillInboxKey(passId, j) {
@@ -32561,10 +33039,17 @@
    * refused (a throw), never written over a row kept before it. */
   /* `unchecked`: kept before the mint's keys could check it (no keys on file, or keysets they do not name), held to
    * TILL_INBOX_UNCHECKED_MAX by its code. */
-  function tillInboxKeep(passId, j, body, unchecked) {
+  /* `otherWords`: kept because its code is locked to other words than the phone's (`tillWordsKnown`), marked so; what
+   * decides is always the phone's answer at the time, never the mark. */
+  /** @param {string} passId @param {any} j @param {string} body @param {boolean=} unchecked @param {boolean=} otherWords */
+  function tillInboxKeep(passId, j, body, unchecked, otherWords) {
     var key = tillInboxKey(passId, j);
     var rows = tillInboxRows();
-    if (rows.some(function (r) { return r.key === key; })) return;
+    var had = rows.filter(function (r) { return r.key === key; })[0];
+    if (had) {
+      if (otherWords && !had.otherWords) { had.otherWords = true; save(K.tillInbox, rows); }
+      return;
+    }
     var mine = Object.create(null);
     (j.proofs || []).forEach(function (p) { if (p && typeof p.secret === 'string') mine[p.secret] = true; });
     if (rows.some(function (r) { return tillBodySecrets(r.body).some(function (s) { return mine[s]; }); })) return;
@@ -32576,6 +33061,7 @@
     if (bytes + String(body).length > TILL_INBOX_BYTES) throw new Error('the till’s inbox is full; the relays still hold this one');
     var row = /** @type {any} */ ({ key: key, pass: passId, body: body, at: Date.now() });
     if (unchecked) row.unchecked = true;
+    if (otherWords) row.otherWords = true;
     rows.push(row);
     mustSave(K.tillInbox, rows);
   }
@@ -32731,8 +33217,10 @@
     };
   }
 
-  /* `loaded`: the mint's keys were asked for once already on this reading. */
-  function tillArriveOne(passId, body, loaded) {
+  /* `loaded`: the mint's keys were asked for once already on this reading. `looked`: the phone asked whose words its code's
+   * lock is (`tillWordsLook`). */
+  /** @param {string} passId @param {any} body @param {any=} loaded @param {boolean=} looked */
+  function tillArriveOne(passId, body, loaded, looked) {
     /* A refusal drops a kept copy only once the mint itself has said no
      * (`key`, below), or the mint's own keys have: a check that fails here for
      * want of something on this phone (the mint's keys, say) leaves money kept
@@ -32748,7 +33236,7 @@
     if (!pass) return refuse('no cashier code of this phone’s has that id');
     var text = typeof body === 'string' ? body : (body && typeof body === 'object' ? JSON.stringify(body) : '');
     // (a delivery kept in the inbox came inside the code's week, and is taken whenever it can be: `tillPrune` keeps its code)
-    if (Number(pass.exp) * 1000 + TILL_LISTEN_AFTER_MS <= Date.now()
+    if (!tillListening(pass, Date.now())
       && !tillInboxRows().some(function (r) { return r.pass === id && r.body === text; })) return refuse('that cashier code ended too long ago');
     if (text.length > TILL_BODY_MAX) return refuse('it is larger than any payment (' + text.length + ' characters)');
     var j = null;
@@ -32877,13 +33365,27 @@
       }
       return keepNoKeys('the keys of a keyset of ' + hostOf(mint) + ' it is in');
     }
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return refuse('the mint’s signature on it does not check out');
+    var kAudit = dleqAudit(kw, proofs);
+    if (kAudit.invalid || !mintSigned(kw, proofs, kAudit)) return refuse('the mint’s signature on it does not check out');
     key = '';
     var seen = tillSeenList();
     if (proofs.some(function (pr) { return seen.indexOf(pr.secret) >= 0; })) {
       console.log('[foxy] till: a payment from a cashier that was taken already, read again; nothing more taken');
       tillInboxDrop(tillInboxKey(id, j));
       return 'seen';
+    }
+    /* Locked to other words than the phone's (a code made before a Seed Replace, still listening after it): kept, marked,
+     * and not tried, since these words cannot take it. It is taken once its words are this phone's again (review 2 of
+     * b32/replace-override, P1). Not asked of the phone yet: asked, and read again. */
+    var words = tillWordsKnown(id);
+    if (words === undefined && !looked) {
+      return tillWordsLook([id]).then(function () { return tillArriveOne(passId, body, loaded, true); });
+    }
+    if (words === false) {
+      try { tillInboxKeep(id, j, text, false, true); }
+      catch (e) { return refuse('it could not be written down (' + ((e && e.message) || e) + ')'); }
+      console.warn('[foxy] till: a payment from a cashier is locked to the words this phone had when its code was made; it is kept until those words are this phone’s again');
+      return 'kept';
     }
     /* With a route, and no late claim visiting elsewhere: otherwise kept for
      * later. At the mint the phone is on, or at another of the code's, taken
@@ -33012,17 +33514,29 @@
 
   /* What was kept for later, taken now that there is a route: at whichever
    * of its code's mints it was paid, the phone staying where it is. */
+  /* A Seed Replace's written-off records looked at first (98a-replace-write-off.js `writeOffReconcile`): the words they were
+   * written under back on this phone put their rows back here, to be taken now. */
   function tillDrain() {
+    if (!writeOffPending()) return tillDrainNow();
+    return writeOffReconcile().then(tillDrainNow, tillDrainNow);
+  }
+
+  function tillDrainNow() {
     var rows = tillInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
+    // nor a row of a write-off no look could settle: it may be locked to words the phone no longer holds
+    var hold = writeOffUnsettled();
     var took = 0;
-    return rows.reduce(function (chain, r) {
-      var pass = tillPassById(r.pass);
-      if (!pass) return chain;
-      return chain.then(function () {
-        return tillArrived(r.pass, r.body).then(function (got) { if (got === 'taken') took += 1; });
-      });
-    }, Promise.resolve()).then(function () { return took; });
+    // nor one locked to other words than the phone's (`tillWordsKnown`): not tried, so no take is begun for it
+    return tillWordsLook(rows.map(function (r) { return String(r.pass); })).then(function () {
+      return rows.reduce(function (chain, r) {
+        var pass = tillPassById(r.pass);
+        if (!pass || hold[String(r.key)] || tillWordsKnown(pass.id) === false) return chain;
+        return chain.then(function () {
+          return tillArrived(r.pass, r.body).then(function (got) { if (got === 'taken') took += 1; });
+        });
+      }, Promise.resolve());
+    }).then(function () { return took; });
   }
 
   /* ---- the cashier ---- */
@@ -33221,8 +33735,8 @@
   /* A payment short of a sale asked with no route, put to the cashier by post (`tillShortAsk`): every listener of
    * `onRequestPaid` hears stage 'ask' with its `id` and `decide(yes)`. Resolves true for TAKE AS PAID, false for NOT
    * PAID, or false once twelve seconds have gone with no answer (`_tillAskMs`). The payer's post waits on it, and the
-   * payer's phone waits thirty seconds for its onion's answer, five more for the bridge (07-request-delivery.js
-   * `ONION_REACH_MS`): twelve leaves the mint's check before it, and the write after, inside that. A minute ran past it,
+   * payer's phone waits 105 seconds for its onion's answer once the payment went (07-request-delivery.js
+   * `ONION_ANSWER_MS`; thirty, before REL-CONN-29): twelve leaves the mint's check before it, and the write after, well inside that. A minute ran past it,
    * and the payer gave up while the cashier was still asked (review of 9a4478a1, M2). The answer is the payer's in that
    * same post: 200 paid, or 422 with the words that it does not cover the sale, so NOT PAID never reads as paid there.
    * Over a tap nobody is asked (`tillRequestPaid`): the tap's own check refuses a short payment before the payer makes
@@ -33649,10 +34163,11 @@
     if (repeatedProof(list)) return Promise.resolve('That payment names the same ecash more than once.');
     var notOurs = tillLockWhy(list, lock);
     if (notOurs) return Promise.resolve(notOurs);
-    if (dleqAudit(dw, list).invalid) {
+    var audit = dleqAudit(dw, list);
+    if (audit.invalid) {
       return Promise.resolve('That ecash’s signatures do not match the keys this mint publishes, so it was not taken.');
     }
-    if (!mintSigned(dw, list)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
+    if (!mintSigned(dw, list, audit)) return Promise.resolve('That ecash carries no signature this phone can check, so this till cannot take it.');
     if (tillOutboxHolds(list)) return Promise.resolve('This till has taken that ecash already.');
     if (!routeOpen()) return Promise.resolve('This till needs a connection to take that.');
     var cw = dw;
@@ -34323,7 +34838,8 @@
   function tillCatchUp() {
     try {
       if (tillOutboxRows().some(tillUnsent)) tillDeliverAll().then(null, function () {});
-      if (tillPassRows().length || tillInboxRows().length) {
+      // and where a Seed Replace wrote payments off: the words they were written under back on this phone bring them home
+      if (tillPassRows().length || tillInboxRows().length || writeOffPending()) {
         Promise.resolve().then(function () { return FoxyWallet.tillListen(); }).then(null, function () {});
       }
     } catch (e) {
@@ -36049,7 +36565,8 @@
       return 'its pieces are not of ' + hostOf(mint) + '’s ' + unit + ' keysets';
     }
     if (!amountsIssued(kw, proofs)) return 'it holds an amount ' + hostOf(mint) + ' does not issue';
-    if (dleqAudit(kw, proofs).invalid || !mintSigned(kw, proofs)) return 'the mint’s signature on it does not check out';
+    var audit = dleqAudit(kw, proofs);
+    if (audit.invalid || !mintSigned(kw, proofs, audit)) return 'the mint’s signature on it does not check out';
     return '';
   }
 
@@ -37105,6 +37622,8 @@
     // put away or offline: a late copy drawn at the return waits for the next one (`cidCopyLater`)
     cidCopyLaterStop();
     if (cidDayTimer) { clearTimeout(cidDayTimer); cidDayTimer = null; }
+    // and a copies read waiting to be asked again: the next listen asks it (REL-CONN-56)
+    cidCopiesStop();
   }
 
   /* What one listen asks the phone for (`cashuIdInboxOpen`): { days, any }. `days`: today (UTC) and every day since
@@ -37209,7 +37728,10 @@
     }
     var plan = cidListenPlan(null, !!(opts && opts.all));
     var gen = cidListenGen;
-    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids }, CID_LISTEN_WAIT_MS).then(function (n) {
+    /* `today` goes with it: the phone listens for this day, the one marked heard below, and answers no "1" for a day its own
+     * clock does not share or an ID it could not ask (neon audit REL-CONN-33). Each worked the day out for itself, and a
+     * clock stepping back across UTC midnight between the two marked IDs heard that the phone had not asked. */
+    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids, today: plan.today }, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
       // gone meanwhile (put away, offline): the phone closed it, and this answer marks nothing open and arms no day (`cidListenGen`)
@@ -37231,14 +37753,8 @@
     }).then(function (n) {
       // after a restore, and for a week: this seed's own copies of what it paid, read back (`cidCopyArrived`)
       if (!cidRecovering()) return n;
-      var since = Math.floor(Date.now() / 1000) - CID_SINCE_S + 300;
-      return bridgeAsk('cashuIdCopiesOpen', { since: since }, 70000).then(function (c) {
-        console.log('[foxy] ecash id: ' + ((Number(String(c).trim()) || 0) ? 'reading back this seed’s copies' : 'no relay is holding this seed’s copies yet'));
-        return n;
-      }, function (e) {
-        console.warn('[foxy] ecash id: the copies were not read back:', (e && e.message) || e);
-        return n;
-      });
+      cidCopiesTries = 0;
+      return cidCopiesOpen().then(function () { return n; });
     }).then(function (n) {
       return cidDrain().then(function () { return n; }, function () { return n; });
     });
@@ -37246,6 +37762,72 @@
     var done = function () { if (cidListenRun === run) cidListenRun = null; };
     run.then(done, done);
     return run;
+  }
+
+  /* This seed's copies read back (`cashuIdCopiesOpen`), after a restore. "1" was all the page heard, once a relay listened,
+   * before any page was read: a read cut short mid-page, or that no relay ended, was taken for done, and one that failed
+   * was not asked again until the next listen (neon audit REL-CONN-56). Now the phone says when every relay has ended the
+   * read or failed, and how many of its REQs were cut (`_cashuIdCopiesHeard`); a read that fails, is cut, or does not end
+   * within `CID_COPIES_END_MS` is asked again, a minute or two on at random and longer each time, at most
+   * `CID_COPIES_TRIES` times a listen, while the week after the restore lasts. Put away, none waits (`cidListenGone`). */
+  var CID_COPIES_END_MS = 3 * 60 * 1000;
+  var CID_COPIES_TRIES = 5;
+  var cidCopiesTries = 0;
+  var cidCopiesTimer = null;
+  var cidCopiesWait = null;
+  var cidCopiesGen = 0;
+
+  function cidCopiesStop() {
+    if (cidCopiesTimer) { clearTimeout(cidCopiesTimer); cidCopiesTimer = null; }
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    cidCopiesGen += 1;
+  }
+
+  function cidCopiesLater(why) {
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    if (!cidRecovering() || cidCopiesTries >= CID_COPIES_TRIES || cidCopiesTimer) return;
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    var base = CID_TESTS && Number(FoxyWallet._cashuIdCopiesRetryMs) > 0 ? Number(FoxyWallet._cashuIdCopiesRetryMs) : 60000;
+    var wait = Math.round((base + (b[0] / 255) * base) * Math.pow(2, Math.max(0, cidCopiesTries - 1)));
+    console.log('[foxy] ecash id: this seed’s copies ' + why + '; read again in ' + Math.round(wait / 1000) + 's');
+    var gen = cidCopiesGen;
+    cidCopiesTimer = setTimeout(function () {
+      cidCopiesTimer = null;
+      if (gen === cidCopiesGen) cidCopiesOpen();
+    }, wait);
+  }
+
+  function cidCopiesOpen() {
+    if (!cidRecovering()) return Promise.resolve(0);
+    cidCopiesTries += 1;
+    var gen = cidCopiesGen;
+    var since = Math.floor(Date.now() / 1000) - CID_SINCE_S + 300;
+    return bridgeAsk('cashuIdCopiesOpen', { since: since }, 70000).then(function (c) {
+      var ok = Number(String(c).trim()) || 0;
+      console.log('[foxy] ecash id: ' + (ok ? 'reading back this seed’s copies' : 'no relay is holding this seed’s copies yet'));
+      if (gen !== cidCopiesGen) return ok;
+      if (!ok) { cidCopiesLater('were not read'); return 0; }
+      if (cidCopiesWait) clearTimeout(cidCopiesWait);
+      cidCopiesWait = setTimeout(function () {
+        cidCopiesWait = null;
+        if (gen === cidCopiesGen) cidCopiesLater('were not read to their end');
+      }, CID_TESTS && Number(FoxyWallet._cashuIdCopiesEndMs) > 0 ? Number(FoxyWallet._cashuIdCopiesEndMs) : CID_COPIES_END_MS);
+      return ok;
+    }, function (e) {
+      console.warn('[foxy] ecash id: the copies were not read back:', (e && e.message) || e);
+      if (gen === cidCopiesGen) cidCopiesLater('were not read');
+      return 0;
+    });
+  }
+
+  /* From the bridge: every relay has ended this seed's copies read, or failed; `cut` of its REQs were cut short. */
+  function cidCopiesHeard(cut) {
+    if (cidCopiesWait) { clearTimeout(cidCopiesWait); cidCopiesWait = null; }
+    var n = Math.max(0, Math.floor(Number(cut) || 0));
+    if (n > 0) { cidCopiesLater('were cut short at a relay'); return n; }
+    console.log('[foxy] ecash id: this seed’s copies are read to their end');
+    return 0;
   }
 
   /* ---- the payer's outbox ---- */
@@ -37348,7 +37930,9 @@
     var due = cidOutboxRows().filter(function (r) { return cidDue(r, now); });
     var run = due.reduce(function (chain, r) {
       return chain.then(function () {
-        if (!routeOpen()) { cidOutboxAmend(r.id, { tries: (Number(r.tries) || 0) + 1 }); return null; }
+        /* No route: not a try. Each counted as one, and a phone offline for half an hour spent the thirty quick ones and
+         * waited a quarter of an hour once it was back; the route's return sends it (`cidOnRoute`, neon audit REL-CONN-36). */
+        if (!routeOpen()) return null;
         // to one of the sixteen keys of today (UTC), never to the delivery key itself
         var day = cidDay();
         return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r)).then(function () {
@@ -37382,12 +37966,22 @@
     return run;
   }
 
+  /* `ms` a quarter longer or shorter at random: every phone's outbox asked the relays on the minute (REL-CONN-36). */
+  function cidJitter(ms) {
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(ms * (0.75 + (b[0] / 255) * 0.5));
+  }
+
   function cidRetryArm() {
     if (cidRetryTimer) { clearTimeout(cidRetryTimer); cidRetryTimer = null; }
+    // no route: nothing waits on a clock; the route's return sends what waits (`cidOnRoute`, REL-CONN-36)
+    if (!routeOpen()) return;
     var left = cidOutboxRows().filter(function (r) { return r.state === 'out' && !r.sentAt && Number(r.lockUntil) * 1000 > Date.now(); });
     if (!left.length) return;
     var ms = cidRetryMs();
     if (left.every(function (r) { return Number(r.tries) >= CID_TRIES_FAST; })) ms *= CID_RETRY_SLOW;
+    ms = cidJitter(ms);
     cidRetryTimer = setTimeout(function () {
       cidRetryTimer = null;
       cidDeliverAll().then(null, function () {});
@@ -37628,7 +38222,7 @@
         }, function (e) {
           // tried again on the first wrap's schedule (`cidRetryArm`): once a minute, a quarter of an hour after thirty tries
           var tries = (Math.floor(Number(r.aheadTries)) || 0) + 1;
-          cidOutboxAmend(r.id, { aheadAt: Date.now() + cidRetryMs() * (tries >= CID_TRIES_FAST ? CID_RETRY_SLOW : 1), aheadTries: tries });
+          cidOutboxAmend(r.id, { aheadAt: Date.now() + cidJitter(cidRetryMs() * (tries >= CID_TRIES_FAST ? CID_RETRY_SLOW : 1)), aheadTries: tries });
           console.warn('[foxy] ecash id: a payment’s second wrap was not sent yet:', (e && e.message) || e);
         });
       });
@@ -38089,7 +38683,7 @@
     if (!routeOpen()) return Promise.reject(new Error('Paying an Ecash ID needs a connection. Nothing was sent.'));
     // as a till checks before it makes a code (08d-till.js): a mint that does not honour a lock would let anyone spend it
     if (!tillMintLocks(mintUrl)) {
-      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : 'This mint') + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
+      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : fallbackWord('This mint')) + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
     }
     if (cidPaying) return Promise.reject(new Error('A payment to a contact is being made. Try again in a moment.'));
     var rowId = 'cid' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 8);
@@ -39817,8 +40411,45 @@
     var now = Date.now();
     return cardStore(CARD_OWED).filter(function (r) {
       if (!r || r.stuck || Array.isArray(r.blind) || typeof r.token !== 'string' || !CD_HEX33.test(String(r.card || ''))) return false;
+      // (a payment's change still asked of its card on this phone: not dropped off until that flow lets it go, `cdHandOffHold`)
+      if (cdHandOffHeldNow(r)) return false;
       return now - (Number(r.handedAt) || 0) >= CD_HANDOFF_AGAIN_MS;
     });
+  }
+  /* The rows of a payment whose flow is still asking for its card here (the change tap, then REST OF THE CHANGE NEEDS THE PIN): not
+   * dropped off while it does, so that a PIN tap made straight away writes them with no asking of the mint first (a row dropped off is
+   * written only with the mint's fresh UNSPENT, `cardWriteOwed`). In memory alone, by the payment's entry (`forHash`), and never for
+   * longer than CD_HANDOFF_HOLD_MOST, the app's own hold of a card payment's confirmation (26f-flashcard.js FC_HOLD_MS): a restart
+   * forgets it, and the drop-off goes out as it always did. Let go (`ms` 0) or run out, the drop-off is posted at once (`cdHandOffSoon`).
+   * The card-tail fix, 2026-11-26 (F2 of the review of that day). */
+  var CD_HANDOFF_HOLD_MOST = 150000;
+  var cdHandOffHeld = /** @type {Object<string, number>} */ ({});
+  var cdHandOffHeldT = /** @type {Object<string, any>} */ ({});
+  function cdHandOffHold(forHash, ms) {
+    var h = String(forHash || '');
+    if (!h) return false;
+    clearTimeout(cdHandOffHeldT[h]);
+    delete cdHandOffHeldT[h];
+    var n = Math.min(CD_HANDOFF_HOLD_MOST, Math.max(0, Math.round(Number(ms) || 0)));
+    if (!(n > 0)) {
+      var was = Number(cdHandOffHeld[h]) > 0;
+      delete cdHandOffHeld[h];
+      if (was) cdHandOffSoon();
+      return was;
+    }
+    cdHandOffHeld[h] = Date.now() + n;
+    cdHandOffHeldT[h] = setTimeout(function () {
+      delete cdHandOffHeldT[h];
+      if (!(Number(cdHandOffHeld[h]) > 0)) return;
+      delete cdHandOffHeld[h];
+      console.log('[foxy] card: the hold on a payment\u2019s change ran out; what is still owed to the card is dropped off');
+      cdHandOffSoon();
+    }, n);
+    return true;
+  }
+  function cdHandOffHeldNow(r) {
+    var until = r && r.forHash ? Number(cdHandOffHeld[String(r.forHash)]) || 0 : 0;
+    return until > Date.now();
   }
   function cdHandOffSoon() {
     if (!CARD_HANDOFF) return;
@@ -43703,6 +44334,15 @@
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
     defaultMint: 'https://forge.flashapp.me',
 
+    /* Instant pay: an invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`,
+     * PERF-APP-06). ON, with the phone's own switch (MintPush.enabled), in one commit of their own. The socket only ever
+     * makes the watch ask the mint sooner; the poll keeps its own pace beside it (tests/instant-paid.js). Off is exactly
+     * polling alone. */
+    MINT_PUSH: true,
+
+    /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
+    RESTORE_AHEAD: 3,
+
     /* The mint hosts whose requests carry a test mark (`requestMarkFor`).
      * Empty: only tests, and a debug build launched with -FoxyRequestIdHosts
      * (FoxyWebView), fill it. */
@@ -43737,6 +44377,8 @@
         } catch (e) {}
         wallet = null;
         mintUrl = '';
+        // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
+        qrMemo.clear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's
         nativeSeedKnown = j.created === true;
         movedToPhone = false;             // the stamps went with storage; nothing is left to move
@@ -44034,6 +44676,11 @@
          * everywhere else first. */
         vpn: !!next.vpn,
         orbotKey: !!next.orbotKey,
+        /* The Wi-Fi it is on wants a sign-in (a hotel's, a cafe's) and the network is not yet reaching anything. Only the
+         * Android side ever sends true (its system's own captive-portal flag); iOS asks the system itself and shows its
+         * own sheet, so for iOS it is always false. Absent is false, and nothing else changes. Said in the price pill
+         * (26x-help-chat.js `routePillVals`) while the app is not connected. */
+        captive: !!next.captive,
         /* wifi, cellular, wired, other, none, or unknown before the system has
          * answered. 'none' is the one that matters: there is no interface, so Tor
          * cannot connect through anything and nothing should pretend it might. */
@@ -44109,7 +44756,10 @@
       // and the newest Bitcoin block header is fetched for the cards, if the one kept is old (08b-block-headers.js)
       if (!wasUp && privacy.tor === 'up') headerLater();
       // and what a cashier took and could not send with no route goes now (08d-till.js), not at its next minute
-      if (!wasUp && privacy.tor === 'up' && routeOpen()) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
+      /* and on any return of the route, not only Tor's: a network gone and back inside Tor's own patience left Tor "up"
+       * throughout, and the Ecash ID outbox, which waits on no clock while there is no route, waited for the next wake
+       * (review of b4/connections, M1) */
+      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
       return FoxyWallet.privacy();
     },
 
@@ -44126,7 +44776,7 @@
       return { tor: privacy.tor, progress: privacy.progress, everUp: privacy.everUp,
                unprotected: privacy.unprotected, transport: privacy.transport,
                orbot: privacy.orbot, firstSetup: privacy.firstSetup,
-               vpn: privacy.vpn, orbotKey: privacy.orbotKey, offline: privacy.offline,
+               vpn: privacy.vpn, orbotKey: privacy.orbotKey, captive: !!privacy.captive, offline: privacy.offline,
                offlineChosen: !!privacy.offlineChosen, network: privacy.network };
     },
 
@@ -44575,12 +45225,15 @@
          * answer was lost after the mint made it. One after another, each after
          * a pause, not all in the second the wallet connects (sweepPause). */
         // this mint's invoices; the other mints' are walked once all of this is done (below)
-        FoxyWallet.sweepQuotes({ awayLater: true })
-          .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-          .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
-          // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
-          .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
-          .then(sweepPause).then(function () { return FoxyWallet.claimUnclaimed(); })
+        // (each step paused after only when it asked a mint something: `sweepStep`)
+        sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+          .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+          .then(sweepStep(function () {
+            return FoxyWallet.recoverSwaps()
+              // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
+              .then(function () { return tidySentTokens().then(null, function () { return 0; }); });
+          }))
+          .then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
           .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)
@@ -44754,6 +45407,14 @@
 
     transactions: function (limit) {
       return Promise.resolve(load(K.log, []).slice(0, limit || 20));
+    },
+
+    /* One entry of HISTORY by its hash, however far back, or null (REL-CONN-44): a card's settlement asked of the last fifty
+     * took a payment fifty-one entries back for one never made. */
+    transactionByHash: function (hash) {
+      var h = String(hash || '');
+      if (!h) return Promise.resolve(null);
+      return Promise.resolve(load(K.log, []).filter(function (x) { return x && x.hash === h; })[0] || null);
     },
 
     /* No mint publishes an exchange rate, so this is the public feed only. */
@@ -45178,6 +45839,9 @@
         var m = made[i];
         var url = m.url;
         var host = hostOf(url);
+        /* The secrets of the pieces whose DLEQ was checked in the walk and does not verify: the one check each piece gets,
+         * which the row's `dleqInvalid` reads (PERF-APP-11; it was checked a second time there). */
+        var dleqWrong = {};
         say({ url: url, host: host, state: 'looking' });
         var w = m.w;
         var scanOpts = m.opts;
@@ -45307,22 +45971,50 @@
                 + NATIVE_RESTORE_WINDOW : Infinity;
               var step = size;
               function wait(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
-              function batch(tries) {
-                return withTimeout(restoreFrom(ww, start, step, id),
+              function batch(from, count, tries) {
+                return withTimeout(restoreFrom(ww, from, count, id),
                                    FoxyWallet.RESTORE_BATCH_MS || 45000,
-                                   host + ' restore ' + id + ' from ' + start)
+                                   host + ' restore ' + id + ' from ' + from)
                   .catch(function (e) {
                     // the phone's refusals of a range are its answer, and asking again changes nothing
                     if (tries >= 2 || NO_RETRY.test(String(e && e.message))) throw e;
-                    console.warn('[foxy]', host, 'restore batch from', start, 'failed, trying again:',
+                    /* Too many (429): the rest of this walk asks one batch at a time (`askAhead`), as it always did. */
+                    if (Number(e && e.status) === 429 || mintBusy(url)) wide = 1;
+                    console.warn('[foxy]', host, 'restore batch from', from, 'failed, trying again:',
                                  (e && e.message) || e);
                     return wait((tries + 1) * (FoxyWallet.RESTORE_RETRY_MS || 2000))
-                      .then(function () { return batch(tries + 1); });
+                      .then(function () { return batch(from, count, tries + 1); });
                   });
               }
+              /* Batches asked ahead of the one being read (PERF-APP-11): up to RESTORE_AHEAD at once on this scan's circuit,
+               * each read strictly in counter order below, so what is found, the counters and where the walk ends are
+               * those of one batch after another. Never past the last batch a walk of one batch after another is sure
+               * to ask (the empty batches it still needs before it ends, `horizon`), so the mint is asked for the
+               * same batches as before; only a batch that fails can leave ones after it asked and not read. The
+               * first batch of a keyset goes alone (a range the phone refuses is asked once), and the walk goes
+               * one batch at a time again while the mint is turning requests away (`mintBusy`, a 429). */
+              var wide = Math.max(1, Math.floor(Number(FoxyWallet.RESTORE_AHEAD) || 3));
+              var gapBatches = Math.ceil(RESTORE_GAP / size);
+              var asked = {}, askedTo = 0, answered = false;
+              function askAhead() {
+                var most = (mintBusy(url) || !answered) ? 1 : wide;
+                var horizon = start + Math.max(1, gapBatches - empty) * size;
+                if (askedTo < start) askedTo = start;
+                while (askedTo < limit && askedTo < horizon && Object.keys(asked).length < most) {
+                  var k = Math.min(size, limit - askedTo);
+                  var got = batch(askedTo, k, 0);
+                  got.then(null, function () {});
+                  asked[askedTo] = { count: k, got: got };
+                  askedTo += k;
+                }
+              }
               function more() {
-                step = Math.min(size, limit - start);
-                return batch(0).then(function (r) {
+                askAhead();
+                var mine = asked[start];
+                delete asked[start];
+                step = mine.count;
+                return mine.got.then(function (r) {
+                  answered = true;
                   /* Only pieces of the keyset walked: a mint that answered with another keyset's (another unit's) had them
                    * filed in this unit's pile with no unit check (neon HIGH-02). They are left at the mint. */
                   var got = ((r && r.proofs) || []).filter(function (p) {
@@ -45342,7 +46034,7 @@
                   var proved = [], wrong = [], bare = [];
                   got.forEach(function (p) {
                     var a = dleqAudit(ww, [p]);
-                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) wrong.push(p); else bare.push(p);
+                    if (a.valid === 1) proved.push(p); else if (a.invalid === 1) { wrong.push(p); dleqWrong[p.secret] = 1; } else bare.push(p);
                   });
                   proved.forEach(function (p) {
                     var c = counterOf[p.secret];
@@ -45536,7 +46228,7 @@
               /* Secrets of the proofs here whose DLEQ does not verify against
                * the keys this mint published (NUT-12), for adoptScan to report
                * as it stores them. A keyset without loaded keys is not named. */
-              dleqInvalid: [],
+              dleqInvalid: /** @type {Array<string>} */ ([]),
               // keysets listed here whose counters are another mint's, not walked: [{ id, mint }]
               elsewhere: r.elsewhere || [],
               // signatures whose proof does not check, from a mint that says it proves them: not kept, { count, sats }
@@ -45557,10 +46249,13 @@
             var keptAside = {};
             setAsideRows().forEach(function (a) { a.proofs.forEach(function (p) { if (p && p.secret) keptAside[p.secret] = 1; }); });
             if (Object.keys(row.aside).some(function (u) { return row.aside[u].some(function (p) { return !keptAside[p.secret]; }); })) row.partial = true;
-            dleqAudit(w, r.proofs, row.dleqInvalid);
+            var wrongOf = function (list) {
+              (list || []).forEach(function (p) { if (p && p.secret && dleqWrong[p.secret]) row.dleqInvalid.push(p.secret); });
+            };
+            wrongOf(r.proofs);
             Object.keys(r.units || {}).forEach(function (u) {
               var ur = r.units[u];
-              dleqAudit(w, ur.proofs, row.dleqInvalid);
+              wrongOf(ur.proofs);
               row.units[u] = { amount: sumProofs(ur.proofs), count: ur.proofs.length, proofs: ur.proofs,
                                partial: !!ur.failed.length, missing: ur.failed.slice() };
               if (ur.proofs.length) {
@@ -45656,7 +46351,7 @@
         });
       });
       if (o.candidate) {
-        return adoptCandidate(String(o.candidate), counted, proven).then(function (replaced) {
+        return adoptCandidate(String(o.candidate), counted, proven, o.writeOff).then(function (replaced) {
           newSeed = replaced;
           return adopt();
         });
@@ -45935,6 +46630,8 @@
               console.log('[foxy] move pass', pass, ': asking', amount,
                           'melt says amount', satsOf(xq.amount),
                           'reserve', satsOf(xq.fee_reserve), 'owed', owed);
+              // what this mint really holds back, for the next move from it (as `sweepQuote` keeps it: PERF-APP-14)
+              rememberReserve(hostOf(from), spendable, owed - amount);
               if (owed <= spendable) {
                 return {
                   from: from, to: to,
@@ -45952,7 +46649,15 @@
             });
           });
         }
-        return attempt(spendable, 1);
+        /* One ask, where this mint's reserve is already known (`reserveSeen`, as `sweepQuote` asks): asked for all of
+         * `spendable`, any reserve at all made the first invoice too big, and a second invoice and quote were asked
+         * every time. A guess too small costs that pass, as before; a reserve gone up is caught by the same loop. */
+        var guess = reserveSeen(hostOf(from), spendable);
+        var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;
+        if (first !== spendable) {
+          console.log('[foxy] move: ' + hostOf(from) + ' held back ' + guess + ' last time, so asking ' + first + ' straight off');
+        }
+        return attempt(first, 1);
       });
     },
 
@@ -46046,8 +46751,9 @@
               });
           }
           /* One ask, where this mint's reserve is already known. A guess that
-           * is too small costs the pass it always cost; too large is not
-           * possible — it is what the mint itself asked for last time, and a
+           * is too small costs the pass it always cost. One too large would
+           * leave money behind as fee, so the guess is never more than the
+           * reserve last seen, scaled down to this amount (`reserveSeen`); a
            * reserve that has since gone up is caught by the same loop. */
           var guess = reserveSeen(hostOf(from), gross);
           var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;
@@ -46136,6 +46842,17 @@
        * a card is held up: each waits until no card is held, `cardWhenFree`, so no mint is asked while one is (the keeper's rule of
        * 2026-11-21; M3). Never for a quote a card's own flow asks while it holds the card, which would wait on itself.) */
       var free = function (v) { return opts.notWhileHeld ? cardWhenFree(function () { return v; }) : v; };
+      /* (`o.stillWanted`: a quote for a PAY FROM tile, asked no further once PAY has been pressed for another source: an
+       * invoice at the far mint and a melt quote at this one were made for a crossing that would never be made, on new
+       * circuits, while the payment went (2026-11-26). Asked before each of the two; a quote stopped rejects `foxyNotWanted`.) */
+      var wanted = function (v) {
+        if (typeof opts.stillWanted === 'function' && !opts.stillWanted()) {
+          var nw = /** @type {any} */ (new Error('That crossing is no longer wanted: the payment is made from another balance.'));
+          nw.foxyNotWanted = true;
+          throw nw;
+        }
+        return v;
+      };
       return Promise.resolve(free(null)).then(function () {
         return Promise.all([
           withTimeout(src.loadMint(), 25000, hostOf(from)),
@@ -46143,6 +46860,7 @@
         ]);
       })
         .then(function () { return free(null); })
+        .then(wanted)
         .then(function () {
           if (tu !== 'sat') {
             var sets = [];
@@ -46233,6 +46951,7 @@
           }, function () { return shared[key] && shared[key] !== had ? shared[key] : mine(); });
         })
         .then(free)
+        .then(wanted)
         .then(function (mq) {
           return withTimeout(onRoad(src, srcRoad).createMeltQuoteBolt11(mq.request), 25000,
                              hostOf(from) + ' melt quote').then(function (xq) {
@@ -47036,6 +47755,33 @@
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
       var mine = {
+        /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
+         * that names another is not this watch's). It never slows the poll, which keeps its own pace beside the socket
+         * whatever the socket says or does not say (instant pay): a socket that opens and then hears nothing, or says
+         * PAID for an invoice the mint has not settled, costs nothing; it can only make a payment seen sooner. A PAID or
+         * ISSUED is a reason to ask the mint now, over HTTP, before anything is claimed (`kick`). Any other word is the
+         * socket's end (`CLOSED`: the mint's, the frame cap's, the keepalive's, a refused subscribe, the fifteen minutes',
+         * Foxy put away): it may be tried again from a later poll (`pushStart`'s rule). */
+        pushed: function (state, mint) {
+          if (done || halted) return false;
+          if (mint !== undefined && (!pushAt || canonicalMint(String(mint)) !== canonicalMint(pushAt))) return false;
+          if (state === 'PAID' || state === 'ISSUED') {
+            socketWorks = true;
+            var idle = !asking;
+            var kicked = mine.kick(20000);
+            // the question this started is the socket's: its PAID is logged as seen by the socket (`seenBy`)
+            if (idle && asking) pushLed = true;
+            return kicked;
+          }
+          if (state === 'UNPAID') return true;
+          if (unsub || pushOut) console.log('[foxy] watch: the mint\u2019s socket ended; polling goes on at its own pace');
+          socketWorks = false;
+          unsub = null;
+          return true;
+        },
+        // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
+        works: function () { return socketWorks; },
+        nextWait: function () { return nextDelay(); },
         kick: function (ms, ko) {
           if (done || halted) return false;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
@@ -47066,17 +47812,20 @@
         if (mintBusy(askedMint())) return 5000;
         if (Date.now() < fastUntil) return 1000;
         var age = Date.now() - started;
+        /* The first seconds, while the person shows the code to a payer who is paying it (PERF-APP-06): asked every second,
+         * then every two. Only for a watch that says so (`o.early`: the receive screen's own invoice); a split bill's
+         * shares, watched ten at a time and again every 25 minutes, ask as before (review of b4/pay, L1). The mint's
+         * "too many" above still paces it; `o.pollMs` a suite's own. */
+        if (o.early && age < POLL_EARLY_MS) return 1000;
         /* A usd quote lives a minute, and a mint with no socket for mint
          * quotes (Forge) tells nobody when it is paid: asked every two
          * seconds for its whole life, so the claim comes while it can. */
         if (unitQ !== 'sat' && age < 70000) return 2000;
-        // Only back off once the socket has actually DELIVERED something.
-        // Registering a subscription is not evidence it works — over Tor or a
-        // VPN the handshake can succeed and no message ever arrive, and the
-        // old code slowed polling to 8s on that false signal, which is what
-        // made a receive take 20 seconds to confirm.
-        if (socketWorks) return age < 120000 ? 8000 : 30000;
-        return age < 120000 ? 2000 : age < 900000 ? 10000 : 30000;
+        /* Never slower for a socket (instant pay): a socket's word, even PAID or ISSUED, is the mint's word only once the
+         * mint says it over HTTP, and a socket that has said something may go quiet the next moment. The old back-off to
+         * eight and thirty seconds made a forged or early PAID, or a socket that went silent, cost up to half a minute. */
+        // two seconds to two minutes, five to five, ten to fifteen, then thirty (five was ten from two minutes on)
+        return age < 120000 ? 2000 : age < 300000 ? 5000 : age < 900000 ? 10000 : 30000;
       }
 
       /* Instant path: the mint pushes the state change down an open socket.
@@ -47084,13 +47833,78 @@
        * landed between creating the quote and subscribing is not missed. */
       var unsub = null;
       var socketWorks = false;
+      // the mint the socket was asked for (`pushStart`): a push is read only from it
+      var pushAt = '';
+      // the socket's tries (`pushStart`): how many, when the last began, and whether one is being opened now
+      var pushTries = 0, pushLast = 0, pushOut = false;
+      // the question out now was started by the socket's PAID (`pushed`), for the log line that says which saw it
+      var pushLed = false;
       var claimFails = 0;
+      // the slow claims after the three fast ones (REL-CONN-36): how many, and how long each waits
+      var CLAIM_SLOW_TRIES = 5;
+      function claimSlowWait() {
+        var base = Number(o.claimSlowMs) > 0 ? Number(o.claimSlowMs) : 60000;
+        var b = new Uint8Array(1);
+        try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (x) { b[0] = 128; }
+        return Math.round(base + (b[0] / 255) * base / 2);
+      }
 
-      /* No socket. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
+      /* No socket from the page. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
        * WebSocket from the page cannot be routed through the native side: it
        * resolves and connects in the clear whatever this app believes about
        * Tor. That socket is what leaked mint.macadamia.cash in capture 4.
-       * Polling below does the same job a few seconds slower. */
+       * Polling below does the same job a few seconds slower.
+       *
+       * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
+       * to a mint that says it takes NUT-17 for mint quotes. Instant pay, on or off by `MINT_PUSH` (with the phone's own
+       * switch): the phone's socket has the relay sockets' keepalives (REL-CONN-01/02), without which iOS ended it at sixty seconds;
+       * Android has no socket for it yet. What it says is never taken as paid: it only asks now (`kick`), and the mint is
+       * asked over HTTP before anything is claimed. Polling goes on beside it at its own pace, never slower.
+       *
+       * Tried when the watch begins, and again only from a poll's pass (no clock of its own) while none is open or being
+       * opened: at most `PUSH_TRIES` a watch, each `PUSH_GAP_MS` after the last began, so a socket that cannot open, is
+       * refused, or keeps ending (Tor rebuilt, the network changed, Foxy put away and back) cannot loop. */
+      function pushStart() {
+        if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
+        /* Only an invoice a person is waiting on now (`o.early`: the receive screen's, the till's): the phone holds four
+         * sockets at most, and a split bill's shares took all four, so the person's own RECEIVE invoice had none. A share
+         * is asked about by its poll alone, as before instant pay. */
+        if (!o.early) return;
+        if (unsub || pushOut || pushTries >= PUSH_TRIES) return;
+        if (pushTries > 0 && Date.now() - pushLast < PUSH_GAP_MS) return;
+        if (!routeOpen()) return;
+        var at = askedMint();
+        var view = awayFor() ? awayW : wallet;
+        if (!at || !view || !mintPushes(view, unitQ)) return;
+        var circuit = circuitFor('quote:' + quoteId);
+        pushAt = String(at);
+        pushTries += 1;
+        pushLast = Date.now();
+        pushOut = true;
+        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: pushAt, quote: quoteId, circuit: circuit }, 15000)).then(function () {
+          pushOut = false;
+          if (halted || done) { pushStop(); return; }
+          console.log('[foxy] watch: the mint\u2019s socket is open; polling goes on beside it');
+          unsub = pushStop;
+        }, function () {
+          pushOut = false;
+          /* Refused, or no answer in fifteen seconds: let go all the same, so a socket the phone opened late is closed
+           * rather than kept to its fifteen minutes. */
+          pushStop();
+          console.log('[foxy] watch: the mint\u2019s socket could not be opened; polling as before');
+        });
+      }
+      /* The phone keys its sockets by mint and quote: the same quote id at two mints is two sockets, and one quote watched
+       * twice is one socket. Letting it go here ends the other watch's too, so that watch is told CLOSED, as the phone
+       * would tell it, and may try its own again by its rule (`pushStart`). */
+      function pushStop() {
+        var at = pushAt;
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: at, quote: quoteId }, 15000)).then(null, function () {});
+        var other = FoxyWallet._watches ? FoxyWallet._watches[quoteId] : null;
+        if (other && other !== mine && typeof other.pushed === 'function') {
+          try { other.pushed('CLOSED', at); } catch (e) {}
+        }
+      }
 
       /* The next pass, from wherever this one ended.
        *
@@ -47151,12 +47965,20 @@
            * open, reserving counters each time. */
           claimFails += 1;
           tell(o.onError, e);
-          if (claimFails >= 3) {
-            console.warn('[foxy] claim: three tries failed; leaving it for the next sweep');
+          /* Past three fast tries, a slow one every minute or so (60 to 90 s at random) while the watch lasts, five at most:
+           * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
+           * REL-CONN-36). The next sweep still takes it if these do not. */
+          if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
           done = false;
           relist();
+          if (claimFails >= 3) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; trying again in a minute or so');
+            again(claimSlowWait());
+            return;
+          }
           again(4000 * Math.pow(3, claimFails));
         });
       }
@@ -47173,6 +47995,10 @@
       function poll() {
         if (done || halted) return;
         timer = null;
+        pushLed = false;
+        /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
+         * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
+        try { pushStart(); } catch (e) { pushOut = false; }
         var asked;
         try {
           // every poll of this invoice on one circuit: the quote id links them anyway
@@ -47223,6 +48049,7 @@
         asking = true;
         Promise.resolve(asked).then(function (q) {
           asking = false;
+          if (q.state === 'PAID' || q.state === 'ISSUED') seenBy();
           if (q.state === 'PAID') { settle(); return; }
           if (q.state === 'ISSUED') {
             done = true; stop();
@@ -47251,12 +48078,21 @@
         });
       }
 
-      /* `first()`, and `second()` beside it when the first has said nothing in eight seconds (`_pollHedgeMs` for a suite):
+      /* Which saw the payment, and when (instant pay, docs/DEVICE-TESTS.md): the socket's PAID or a poll of the watch's own,
+       * and seconds since the watch began. No quote id. */
+      function seenBy() {
+        console.log('[foxy] watch: invoice paid, seen by ' + (pushLed ? 'socket' : 'poll') + ', '
+          + (Math.round((Date.now() - started) / 100) / 10) + ' s after the watch began');
+      }
+
+      /* `first()`, and `second()` beside it when the first has said nothing in 4.5 seconds (`_pollHedgeMs` for a suite), or
+       * twice this mint's middle answer time where that is longer (`askAgainWait`), so a slow mint is not asked twice as
+       * often; it was a flat eight seconds, a third of them waited on a circuit that went nowhere (PERF-APP-06):
        * whichever answers first is the answer. The invoice poll's question over a circuit that went nowhere sat there until
        * the phone gave up on it, sixty seconds, while the payer waited to see it paid. Not while the mint is saying "too
        * many", nor with no route, nor once the watch has stopped; a first that fails before then is the failure it was. */
       function hedge(first, second) {
-        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : 8000;
+        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : askAgainWait(askedMint(), POLL_HEDGE_LEAST_MS);
         return new Promise(function (ok, no) {
           var settled = false, out = 1, clock = null;
           var end = function () { settled = true; if (clock) { clearTimeout(clock); clock = null; } if (hedgeStop === letGo) hedgeStop = null; };
@@ -47280,6 +48116,15 @@
 
       poll();
       return function () { halted = true; stop(); };
+    },
+
+    /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
+     * (`CLOSED`): handed to that quote's watch, which only asks now, and only for the mint it asked about. Nothing else
+     * reads it. */
+    _quotePushed: function (quote, state, mint) {
+      var w = FoxyWallet._watches && typeof quote === 'string' ? FoxyWallet._watches[quote] : null;
+      if (!w || typeof w.pushed !== 'function') return false;
+      return w.pushed(String(state || ''), mint === undefined ? undefined : String(mint));
     },
 
     /* Turn a paid quote into proofs on this device. */
@@ -48800,7 +49645,8 @@
           if (!hold || hold.kind !== 'card out' || !(hold.proofs || []).length) throw unsent('The card\u2019s pieces for this payment are not here any more. Nothing was paid.');
           if (canonicalMint(hold.mint) !== canonicalMint(at)) throw unsent('The card\u2019s pieces are at another mint than this payment. Nothing was paid.');
           var heldWorth = sumProofs(hold.proofs) - feeForInputs(w, hold.proofs.length);
-          if (heldWorth < owed) throw unsent('The fee went up while the card was read, so the card\u2019s ' + (unit === 'sat' ? sumProofs(hold.proofs) + ' sats do' : moneyWords(sumProofs(hold.proofs), unit) + ' does') + ' not cover it. Nothing was paid.');
+          if (heldWorth < owed) throw unsent(unit === 'sat' ? 'The fee went up while the card was read, so the card\u2019s ' + sumProofs(hold.proofs) + ' sats do not cover it. Nothing was paid.'
+            : 'The fee went up while the card was read, so the card\u2019s ' + moneyWords(sumProofs(hold.proofs), unit) + ' does not cover it. Nothing was paid.');
         }
         var have = heldId ? hold.proofs.slice() : proofs(at, unit);
         // the split itself costs this mint's input fee, on top of the melt
@@ -49891,12 +50737,12 @@
          * refused here, before the confirmation shows it and before anything is split or sent. */
         if (!sameAddress(q && q.request, to)) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' to pay ' + shortAddress(to) + ' and its quote pays ' + shortAddress(q && q.request));
-          throw new Error((host || 'The mint') + ' sent a quote for a different address. Nothing was paid.');
+          throw new Error((host || fallbackWord('The mint')) + ' sent a quote for a different address. Nothing was paid.');
         }
         var said = satsOf(q.amount);
         if (said !== want) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' for a quote for ' + want + ' and its quote is for ' + said);
-          throw new Error((host || 'The mint') + ' quoted ' + said.toLocaleString() + ' sats, not the '
+          throw new Error((host || fallbackWord('The mint')) + ' quoted ' + said.toLocaleString() + ' sats, not the '
             + want.toLocaleString() + ' asked for. Nothing was paid.');
         }
         var options = (q.fee_options || []).map(function (o) {
@@ -49908,7 +50754,7 @@
         }).sort(function (a, b) { return a.blocks - b.blocks || a.fee - b.fee; });
         if (!options.length) throw new Error('The mint offered no fee for that payment.');
         // one fee to a number: the number is all the melt names, so two fees under one are two prices for one choice
-        if (feeIndexTwice(options)) throw new Error((host || 'The mint') + ' listed two fee choices under the same number. Nothing was paid.');
+        if (feeIndexTwice(options)) throw new Error((host || fallbackWord('The mint')) + ' listed two fee choices under the same number. Nothing was paid.');
         return {
           quote: q, id: q.quote, address: bitcoinAddress(to) || to,
           sats: want,
@@ -55090,7 +55936,9 @@
        * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
       if (/^(bitcoin|lightning):/i.test(t)) return t;
       // a link's token= field, where it holds a token or a request
-      var m = /[?&]token=((?:cashu|creq)[AB][A-Za-z0-9\-_=+/]+)/.exec(t);
+      // (and a request either way: creqA, or creqB in one case or the other, a code drawn in QR's alphanumeric mode reading
+      // back as CREQB1…, S3; only these spellings, since bech32 text of one case holds "creqa" or "CREQA" by chance)
+      var m = /[?&]token=((?:cashu[AB]|creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]+)/.exec(t);
       if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
@@ -55100,7 +55948,7 @@
       var found = /cashu[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (found) return found[0];
 
-      var req = /creq[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
+      var req = /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (req) return req[0];
 
       return t.trim();
@@ -55118,7 +55966,7 @@
       if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(t)) return 'lnurl';
       if (/^https:\/\/\S+\/\.well-known\/lnurlp\/\S+$/i.test(t)) return 'lnurl';
       if (/^cashu[AB][A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'token';
-      if (/^creq[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
+      if (/^(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
       // not ours, but people paste them — naming them beats "not a token"
       if (/^fed1[a-z0-9]{20,}$/i.test(t)) return 'fedimint';
       if (/^lno1[a-z0-9]{20,}$/i.test(t)) return 'bolt12';
@@ -55321,57 +56169,19 @@
       var o = opts || {};
       var raw = String(text || '');
       if (!raw) return '';
-      // upper case packs into QR's denser alphanumeric mode; readers lower-case these
-      var bech32 = /^(ln(bc|tb|bcrt)|lnurl1|ur:)/i.test(raw);
-      var payload = bech32 ? raw.toUpperCase() : raw;
-      /* And that mode asked for by name, where every character is one it has.
-       *
-       * `addData` with no mode is byte mode (Web/qrcode.js), eight bits a
-       * character, so the upper-casing above bought nothing for as long as
-       * this did not say which mode it was for: a 268-character invoice was
-       * drawn at 65 modules and is 57 in the mode it was upper-cased for, and
-       * an animated frame was 97 and is 81. Every reader of QR codes reads
-       * this mode. */
-      var compact = /^[0-9A-Z $%*+\-./:]+$/.test(payload);
-      var q = null;
-      var levels = o.ecc ? [o.ecc] : ['M', 'L'];
-      for (var li = 0; li < levels.length; li++) {
-        try {
-          var t = window.qrcode(0, levels[li]);
-          if (compact) t.addData(payload, 'Alphanumeric'); else t.addData(payload);
-          t.make();
-          q = t;
-          break;
-        } catch (e) { q = null; }
-      }
-      if (!q) {
-        console.warn('[foxy] too long for a QR:', raw.length, 'chars');
-        return '';
-      }
-      var n = q.getModuleCount();
-      /* Four modules, which is what the spec asks for.
-       *
-       * It was two. A quiet zone is how a reader finds the code's edge, and
-       * half of one on a dark screen is a code some cameras will not lock on
-       * to at all — a phone's camera would not read one that copy-and-paste took
-       * fine. The four modules cost nothing on screen: the box
-       * already has padding of its own, and that padding is reduced by the same
-       * amount, so the code itself ends up larger rather than smaller. */
-      var quiet = o.quiet == null ? 4 : o.quiet;
-      var size = n + quiet * 2;
-      var d = '';
-      for (var r = 0; r < n; r++) {
-        for (var c = 0; c < n; c++) {
-          if (q.isDark(r, c)) d += 'M' + (c + quiet) + ' ' + (r + quiet) + 'h1v1h-1z';
-        }
-      }
-      var bg = o.bg === null ? '' :
-        '<rect width="' + size + '" height="' + size + '" fill="' + (o.bg || '#fff') + '"/>';
-      return 'data:image/svg+xml;utf8,' + encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + size + ' ' + size +
-        '" shape-rendering="crispEdges">' + bg +
-        '<path d="' + d + '" fill="' + (o.fill || '#000') + '"/></svg>');
+      /* The last few codes drawn, by their text and drawing (PERF-APP-08): a screen with a code on it drew the code
+       * again on every render, a keypress or a second's tick, and `qrTooDense` drew it once more to count it. */
+      var memoKey = raw + '\u0000' + [o.ecc || '', o.quiet == null ? '' : o.quiet, o.bg === null ? 'none' : (o.bg || ''), o.fill || ''].join('|');
+      var hit = qrMemo.get(memoKey);
+      if (hit !== undefined) { qrMemo.delete(memoKey); qrMemo.set(memoKey, hit); return hit; }
+      var drawn = qrDraw(raw, o);
+      qrMemo.set(memoKey, drawn);
+      if (qrMemo.size > QR_MEMO_MOST) qrMemo.delete(qrMemo.keys().next().value);
+      return drawn;
     },
+
+    /* Every code drawn and kept is let go (a wipe, Foxy put away): a token's code is the token. */
+    qrForget: function () { qrMemo.clear(); },
 
     myAddress: function (set) {
       if (set !== undefined) {
@@ -55767,6 +56577,31 @@
       var m = /viewBox="0 0 (\d+)/.exec(svg);
       var modules = m ? Number(m[1]) : 0;
       return !(modules > 0) || modules > 80;
+    },
+
+    /* S3 (the keeper's 2026-11-26): the request `text` (creqA, as made) as one still code a camera reads at once, or null.
+     *
+     * Its creqB form (NUT-26: bech32m, upper case, so QR's alphanumeric mode packs it), drawn at level M, where that is
+     * one code of at most 80 modules, quiet zone counted (`qrTooDense`'s line: 3 points each in the 240-point box), and
+     * only where creqB reads back to the very same request (`decodeRequest` of both, field by field). Measured each time:
+     * mints, a note or a long path make it longer. Only what is drawn for a camera: the text copied, shared or handed over
+     * a tap stays creqA, which more wallets read. A Foxy older than this build does not read an upper-case creqB. */
+    reqStillCode: function (text) {
+      var t = String(text || '');
+      var CT = window.CashuTS;
+      if (!/^creqA/.test(t) || !CT || typeof CT.decodePaymentRequest !== 'function') return null;
+      var b = '';
+      try { b = String(CT.decodePaymentRequest(t).toEncodedCreqB() || '').toUpperCase(); } catch (e) { return null; }
+      if (!/^CREQB1[0-9A-Z]+$/.test(b)) return null;
+      var was = FoxyWallet.decodeRequest(t), now = FoxyWallet.decodeRequest(b);
+      if (!was || !now || JSON.stringify(was) !== JSON.stringify(now)) return null;
+      var src = FoxyWallet.qr(b, { ecc: 'M' });
+      if (!src) return null;
+      var m = null;
+      try { m = /viewBox="0 0 (\d+)/.exec(decodeURIComponent(String(src).replace(/^data:image\/svg\+xml;utf8,/, ''))); } catch (e) { m = null; }
+      var modules = m ? Number(m[1]) : 0;
+      if (!(modules > 0) || modules > 80) return null;
+      return { text: b, src: src, modules: modules };
     },
 
     /* Frames of an animated QR code for `text` (06-animated-qr.js):
@@ -57802,6 +58637,10 @@
         console.warn('[foxy] the payment was not made:', lack.why);
         return Promise.reject(new Error(lack.why));
       }
+      /* The way to their phone's onion, opened now, beside the mint's work (`onionWarm`): PAY was pressed, and the token
+       * is about to be made. Let go with nothing sent if the payment is not made (below). */
+      onionWarm(req, 'PAY');
+      var delivering = false;
       step('making');
       /* A key for the change, before anything is paid.
        *
@@ -57921,6 +58760,7 @@
          * is what tells it the difference was meant. */
         if (toFoxy && Number(made.over) > 0 && opts && opts.overpayOk) payment.overpaid = true;
         var body = serialiseBody(payment);
+        delivering = true;
         step('delivering');
         /* Over Bluetooth when this request came over Bluetooth.
          *
@@ -57960,7 +58800,9 @@
                * wins and the other is refused by the mint. A relay taking it is no
                * promise, so `confirmed` stays false and the claim watch goes on. */
               var msg = String((e && e.message) || e);
-              var reach = /could not be reached|did not answer in time|timed out|unreachable/i.test(msg);
+              // (an address Tor says will never be reached, "cannot be reached", is not asked again but goes there at once: REL-CONN-29)
+              var reach = /could not be reached|cannot be reached|did not answer in time|timed out|unreachable/i.test(msg);
+              if (e && e.foxyMaybeSent) throw e;
               if (!reach || (e && e.foxyRefused) || !req.nostrFallback) throw e;
               console.log('[foxy] pay steps: their onion could not be reached (' + msg + '); the same payment goes to their Nostr inbox');
               over = 'onion, then nostr';
@@ -58044,8 +58886,21 @@
           throw carryToken(e, made);
         });
       });
+      }).then(null, function (e) {
+        // not made, or stopped before it went: the way opened to their phone carries nothing, and is let go
+        if (!delivering) onionCool('the payment was not made');
+        throw e;
       });
     },
+
+    /* The way to a request's onion, opened the moment PAY is pressed where the payment starts with work at a mint first
+     * (a crossing, a swap: 07-history-tokens-mints.js `makeTokenForRequest`), and let go, nothing sent, where that work
+     * failed or was stopped (`onionWarm`, `onionCool`, 07-request-delivery.js). */
+    onionWarm: function (req, why) { return !!onionWarm(req, why); },
+    onionCool: function (why, name) { onionCool(why, name); },
+    /* S4: the way opened when the pay screen comes up for a request it can pay (`onionEarly`, 07-request-delivery.js):
+     * its name, or '' where nothing was opened (switched off, no onion, a tap, no route). */
+    onionEarly: function (req, lifeMs) { return onionEarly(req, lifeMs); },
 
     /* One of this phone's own tokens, taken back, whatever it is made of.
      *
@@ -58644,6 +59499,13 @@
       return bridgeAsk('awake', { on: !!on }, 5000).catch(function () {});
     },
 
+    /* The page can take a card's tap now (`_cardTapped` is on the wallet): the phone tells it at once rather than asking again
+     * on its own clock, a third of a second at a time (PERF-CARD-13). An older phone that does not know the word answers an
+     * error, which is swallowed: it goes on asking as before. */
+    cardTapReady: function () {
+      return bridgeAsk('cardTapReady', {}, 5000).catch(function () {});
+    },
+
     /* A shake presses TAP (TAP-TO-PAY.md): armed only while the receive
      * invoice screen has something a payer could pay; errors swallowed like
      * `keepAwake`. */
@@ -58722,8 +59584,10 @@
       // 40s, so the receiver's own 25s give-up always beats this to the answer —
       // and a second more for every two kilobytes, which is what the link carries:
       // a payment of many pieces is half a minute crossing before anyone can answer
+      /* (The page's clock is a backstop that cannot beat the phone's own, and Foxy away does not count toward it:
+       * `tapSendWithBackstop`, 03-seed-counters-logs.js. The bridge's own is an hour, and is unconfirmed too.) */
       var text0 = String(body || '');
-      return bridgeAsk('tapSend', { body: text0 }, 40000 + Math.ceil(text0.length / 2000) * 1000).then(function (text) {
+      return tapSendWithBackstop(bridgeAsk('tapSend', { body: text0 }, 60 * 60 * 1000), text0.length, function (text) {
         var got = null;
         try { got = JSON.parse(String(text || '')); } catch (e) {}
         if (!got || typeof got !== 'object') return 'unconfirmed';
@@ -58741,6 +59605,8 @@
         throw e;
       });
     },
+    /* Foxy back in front with a payment out by tap: its wait starts again from now (`_resumed`). */
+    _tapSendResumed: function () { if (tapSendOut) tapSendOut.arm(); },
 
     /* The receiver hands change back over the link the payment came in on.
      *
@@ -59028,6 +59894,8 @@
     _tapListeners: [],
     _tap: function (ev) {
       if (!ev || typeof ev !== 'object') return;
+      // a person there is being asked (M9): a payment out waits the person's time (`tapSendWithBackstop`)
+      if (ev.stage === 'asking' && tapSendOut) tapSendOut.asked();
       FoxyWallet._tapListeners.forEach(function (fn) {
         try { fn(ev); } catch (e) { console.warn('[foxy] tap listener:', e && e.message); }
       });
@@ -61998,6 +62866,10 @@
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
           /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
           var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
+          /* (but a tap that put on all it could with no PIN, where what is left waits only for the card's PIN (`cardWriteOwed`'s
+           * `pin-needed`), finished: another tap of it would put nothing on, and the screen asks for the PIN. The card-tail fix, F1) */
+          var pinTail = more && r.why === 'pin-needed' && (r.amount > 0 || r.sats > 0);
+          if (pinTail) more = false;
           return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
@@ -62021,9 +62893,12 @@
         if (/not available|cannot read|no nfc/i.test(why)) throw cardError('no-nfc', 'This phone cannot read a card.');
         /* Only the person's own dismissal of the sheet is a plain cancel. The sheet timing out, iOS ending it for any other reason, and
          * this deadline passing are the same kind but marked `quiet`, so the screen that asked can leave without making anything of it. */
+        /* A wait a newer look for the card took the place of (the phone's `superseded`): the session goes on for that look, so the
+         * sheet stays up for it; a quiet cancel for this one (review of b4/radio L3). */
+        if (/newer look for the card/i.test(why)) throw cardError('cancelled', 'The card was not tapped.', { quiet: true, superseded: true });
         var quiet = /timed out|did not answer|interrupted/i.test(why);
         throw cardError('cancelled', /timed out|did not answer/i.test(why) ? 'No card was tapped.' : 'The card was not tapped.', quiet ? { quiet: true } : undefined);
-      }).then(function (r) { sheetDown(); return r; }, function (e) { sheetDown(); throw e; });
+      }).then(function (r) { sheetDown(); return r; }, function (e) { if (!(e && e.superseded)) sheetDown(); throw e; });
     },
 
 
@@ -62351,6 +63226,10 @@
       return cidIdsHeard(String(ids || '').split(',').filter(function (x) { return /^\d{1,10}$/.test(x); }), day);
     },
 
+    /* This seed's copies read after a restore has ended at every relay, or failed there; `cut` of its REQs were cut
+     * short, and are read again (`cidCopiesHeard`, REL-CONN-56). */
+    _cashuIdCopiesHeard: function (cut) { return cidCopiesHeard(cut); },
+
     _cashuIdAnyHeard: function (ids) {
       var list = String(ids || '').split(',').filter(function (x) { return /^[0-9a-f]{8}$/.test(x); });
       cidAnyAsked(list, cidDay());
@@ -62570,6 +63449,9 @@
      * `cardHandOffWaiting(key)`: what was found for a card, { amount, unit, drops }, put on at its next tap here with the PIN. */
     cardHandOff: function (on) { return cardHandOff(on); },
     cardHandOffPost: function () { return cdHandOffAll(); },
+    /* A payment's change held back from the drop-off while its flow still asks for its card (`cdHandOffHold`): `ms` for how long (at
+     * most the app's confirmation hold), 0 to let it go, which posts it at once. */
+    cardHandOffHold: function (forHash, ms) { return cdHandOffHold(String(forHash || ''), ms); },
     cardHandOffLook: function (cardKey) { return cdHandOffLook(String(cardKey || '')); },
     cardHandOffWaiting: function (cardKey) { var d = cdHandOffDrops(String(cardKey || ''), true); return Object.assign(cdByUnit(d), { drops: d.length }); },
     // the mint asked again, with no card held, right before a sheet that writes such money opens (`cdHandOffFresh`)
@@ -62746,9 +63628,15 @@
      * A failure is kept for connect to refuse with, and the next connect asks
      * again: a phone that could not answer is not a wallet with no seed. With no
      * bridge there is nothing to ask. */
+    /* And, the seed known, a Seed Replace's written-off records looked at against the words in use, not waited for
+     * (98a-replace-write-off.js `writeOffReconcile`): a page killed while the phone's Replace alert was up comes back to
+     * its rows in the inbox. */
     seedReady: function () {
       if (!bridged()) return Promise.resolve(null);
-      return nativeReady().then(function () { return null; }, function (e) {
+      return nativeReady().then(function () {
+        Promise.resolve().then(writeOffReconcile).then(null, function () {});
+        return null;
+      }, function (e) {
         seedError = (e && e.message) || String(e);
         console.error('[foxy] the phone could not say whether it has a seed:', seedError);
         return null;
@@ -63161,7 +64049,7 @@
       var lockTries = 0;
       // when the request now out left, for how long the mint took to answer it (`noteAnswerTime`)
       var sentAt = 0;
-      var ask = function (circuit) { sentAt = Date.now(); noteRequestLeft(circuit, !!o.foxyWarm); return bridgeAsk('mintRequest', withMark({
+      var ask = function (circuit) { sentAt = Date.now(); mintAsksLeft++; noteRequestLeft(circuit, !!o.foxyWarm); return bridgeAsk('mintRequest', withMark({
         url: String(o.endpoint || ''),
         method: String(o.method || 'GET'),
         headers: o.headers || null,
@@ -63743,6 +64631,8 @@
     _resumed: function (away) {
       // secrets from the phone that no operation used do not outlive a trip to the background
       clearNativeSecrets(false, false);
+      // a payment out by tap waits from now: the time away does not count (review of b4/radio M1)
+      FoxyWallet._tapSendResumed();
       /* Nor does the circuit kept ready: iOS closes what a suspended app had
        * open, so it is opened again now, as Foxy comes to the front, on the
        * guess that the person is about to pay or be paid. With Tor still
@@ -63767,9 +64657,10 @@
      * mint switch another go. */
     resumeSweeps: function () {
       var awayNow = function () { FoxyWallet._sweepAway().then(null, function () { return []; }); };
-      return FoxyWallet.sweepQuotes({ awayLater: true })
-        .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-        .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
+      // (each step paused after only when it asked a mint something: `sweepStep`)
+      return sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+        .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+        .then(function () { return FoxyWallet.recoverSwaps(); })
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
         // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js)
@@ -63932,6 +64823,572 @@
     var rec = FoxyWallet.mintHealth(mint);
     return mintDownRecord(rec) ? rec : null;
   };
+  /* ---- Seed Replace past a cashier's payment at a mint gone for good ---------------------------------------------------
+   *
+   * A cashier's payment kept for later (`foxy.till.inbox`, 08d-till.js) is locked to keys this seed derives, so it holds Seed
+   * Replace (`settling`) until it is taken. Taking it needs its mint. A mint that never comes back held Replace for good, with
+   * no way out (keeper, 2026-11-26: "this money is lost; replace anyway"). So did a try to take it while the mint was silent:
+   * its swap's record (`foxy.cashu.swaps`, a receive with the till's `till`, `tillTakeSwap`) waits for an answer that never
+   * comes, and only this seed's counters find what the mint may have signed on it. Every drain with a route left one.
+   *
+   * So the Replace screen offers to write such payments off, and only when all of these hold:
+   *   - nothing else holds the seed (`settlingHolds().other`): no melt, other swap, claim, on-chain record, payment waiting
+   *     in `foxy.req.unclaimed` (in the balance, and a card's money is kept there) or Ecash ID delivery (those go back to
+   *     their payer at their locktime by themselves);
+   *   - every row's and every take's mint has been silent for WRITE_OFF_SILENT_MS: three counted failures at least, the
+   *     first that long ago, and no answer since (98-mint-health.js clears the record on any answer, a refusal as well, and
+   *     counts a failure only while Tor is shown carrying other traffic);
+   *   - and asked again now, it still does not answer while Tor carries other traffic (`writeOffProbe`): asked afresh at
+   *     the person's yes, never an answer from the offer reused (review R3), and there three times a few seconds apart,
+   *     any answer meaning it answers (review 2, N3: the fortnight is a failure that long ago and none counted since);
+   *   - every row's and take's code is locked to the words in use, as the phone says (08d-till.js `tillWordsKnown`). A
+   *     code outlives a Seed Replace, so a payment by it can be locked to older words: those are not these words' money,
+   *     never hold Replace and are never offered; they wait in the inbox for their words (review 2, N1 and P1);
+   *   - and no cashier code of this phone's can still be paid by (`tillCodesListening`): Replace is refused until then.
+   *
+   * Two weeks, not one: a hold let go at the week is how a payment at a mint down for ten days was lost to new words
+   * before (`tillInboxHolding`, outside red team 2, RT-JS4), and a mint's maintenance or a host's outage is days, not
+   * weeks. A wait of a fortnight costs a rare person a fortnight; writing off money at a mint that comes back on day
+   * eleven costs them the money.
+   *
+   * What is held is in one place at a time, and which place is decided by the words in use, never by how seedAdopt answered
+   * (review R1: a page killed while the phone's Replace alert was up, or a seedAdopt outcome the page cannot read, left
+   * rows out of the inbox and written off with the old words still the phone's, and nothing put them back):
+   *   1. at the yes, a record goes into `foxy.replace.writtenoff` (`replacing`): every row and take whole, the cashier codes
+   *      and their lock rows ({ i, pub }: which words open each row is asked of the phone by them, never kept as words).
+   *      The rows and takes stay where they are while the phone asks;
+   *   2. the phone's answer known to have replaced the words: the mints asked once more (R3, an answer noted on the record),
+   *      then the rows leave the inbox and the takes the swaps' records, history has a FAILED row for each payment whose
+   *      pieces the mint's keys checked (outside the sums, as any failed row is), and the record is `written off`;
+   *   3. any other outcome, and at every boot, before every offer and before every drain of the inbox
+   *      (`writeOffReconcile`): the phone asked whether its words open each row's and take's lock (`tillWordsLook`). They
+   *      do (the words it was written under are the phone's): whatever of the record is not
+   *      where it was goes back, with its code and lock row where a prune let them go, and the record goes. They do not:
+   *      step 2. Not known (the phone not answering): nothing moves, and the inbox's drain leaves those rows alone. A
+   *      record's rows are all of one set of words (only the words in use's are offered), so they agree; any that do not
+   *      leave the record as it is.
+   * Each step writes the inbox and the swaps before the record, so a kill between leaves a row in both places, never in
+   * neither, and the next look settles it (`writeOffPutBack`, `writeOffFinish`). A row the till has taken (its pieces in
+   * the till's seen list), or a take a recovery found (its entry in history), is in the balance: never put back, never
+   * kept as written off.
+   *
+   * After a Replace, a written-off record waits for the words its rows are locked to. Those words put back on this phone (a
+   * Replace back to them) bring it home: its rows to the inbox and its takes to the swaps' records, taken and recovered once
+   * the mint answers. The record is on this phone only: ERASE deletes it with every other foxy.* key (10-connection.js).
+   *
+   * The store is held to WRITTEN_OFF_BYTES_MAX: an offer that would take it past is not made, and the screen says why (review
+   * 2, N4); nothing kept is deleted for room. A row already kept there is not kept twice. */
+  var WRITTEN_OFF_KEY = 'foxy.replace.writtenoff';
+  var WRITE_OFF_SILENT_MS = 14 * 86400000;
+  var WRITE_OFF_PROBE_MS = 20000;            // how long a fresh ask is given
+  var WRITE_OFF_PROBED_FOR_MS = 5 * 60000;   // the offer's "still silent" is good this long, for the offer alone
+  var WRITE_OFF_YES_ASKS = 3;                // at the yes, each mint asked this many times (N3)
+  var writeOffAskGapMs = 4000;               // and this far apart (the suites shorten it: `_writeOffAskGap`)
+  // the written-off store's limit, in characters of its JSON: twice the till inbox's (TILL_INBOX_BYTES)
+  var WRITTEN_OFF_BYTES_MAX = 2 * 1024 * 1024;
+  var writeOffProbed = /** @type {Object<string, number>} */ ({});
+  // a Replace with a write-off in flight in this page: nothing reconciles under it
+  var writeOffBusy = 0;
+  var writeOffReconciling = /** @type {Promise<number>|null} */ (null);
+
+  function writtenOffList() {
+    var l = load(WRITTEN_OFF_KEY, []);
+    return Array.isArray(l) ? l.filter(function (r) { return r && typeof r === 'object' && Array.isArray(r.rows); }) : [];
+  }
+
+  // a record's takes, whichever record (one from before takes were kept has none)
+  function writeOffSwapsOf(rec) { return rec && Array.isArray(rec.swaps) ? rec.swaps : []; }
+
+  /* A cashier's payment's take whose answer never came: a receive swap's record carrying what the cashier said of its sale
+   * (15-receiving.js `swapGuard`'s `till`, 08d-till.js `tillSaleRec`). A locked send's is never one (`settlingHolds`). */
+  function tillTakeSwap(r) {
+    return !!r && !(r.locked && r.locked.length) && r.kind === 'receive' && !!r.till && typeof r.till === 'object';
+  }
+
+  // an unanswered take that holds Replace: not one of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`)
+  function writeOffTakeHolds(s) { return tillWordsKnown(String((s && s.till && s.till.pass) || '')) !== false; }
+
+  // a record's row was taken by the till: its pieces are in the till's seen list (`tillArriveOne`)
+  function writeOffTaken(x, seen) {
+    return tillBodySecrets(x && x.row && x.row.body).some(function (s) { return seen.indexOf(s) >= 0; });
+  }
+  // a record's take was found by a recovery: its entry is in history (`recoverSwaps`)
+  function writeOffSwapFound(s) { return !!s && txSeen(swapEntryHash(s)); }
+
+  /* The codes a record's rows and takes are by: each one's lock row says which words open it. A record still `replacing`
+   * names its codes by what the person agreed to as well (`keys`: a row's key starts with its code's id). */
+  function writeOffPassesOf(rec) {
+    var ids = /** @type {string[]} */ ([]);
+    var add = function (id) { var v = String(id || ''); if (v && ids.indexOf(v) < 0) ids.push(v); };
+    rec.rows.forEach(function (x) { add(x && x.row && x.row.pass); });
+    writeOffSwapsOf(rec).forEach(function (s) { add(s && s.till && s.till.pass); });
+    if (rec.state === 'replacing' && Array.isArray(rec.keys)) {
+      rec.keys.forEach(function (k) { var t = String(k); if (t.indexOf('swap:') !== 0 && t.indexOf(':') > 0) add(t.slice(0, t.indexOf(':'))); });
+    }
+    return ids;
+  }
+
+  /* Whether the words in use open a record's rows and takes, by what the phone said of each code's lock (`by`): true,
+   * false, or null where it did not say for one, or (never made so) its codes disagree. */
+  function writeOffWordsOf(rec, by) {
+    var said = writeOffPassesOf(rec).map(function (id) { return by[id]; });
+    if (!said.length) return null;
+    if (said.every(function (x) { return x === true; })) return true;
+    if (said.every(function (x) { return x === false; })) return false;
+    if (said.every(function (x) { return x === true || x === false; })) {
+      console.error('[foxy] replace: a written-off record holds rows of two sets of words; it stays as it is');
+    }
+    return null;
+  }
+
+  /* What holds Replace that a write-off can take: the rows, each with its mint and money as its body says (`unchecked`:
+   * kept before the mint's keys checked it), and the takes, each `counted` only where no row is the same sale (the same
+   * money in flight). `keys`: what the person is shown and agrees to, a row by its key and a take as 'swap:' and its id. */
+  function writeOffHeld() {
+    var rows = tillInboxHolding().map(function (r) {
+      var j = null;
+      try { j = JSON.parse(String(r.body || '')); } catch (e) { j = null; }
+      var proofs = j && Array.isArray(j.proofs) ? j.proofs : [];
+      return {
+        row: r,
+        mint: j && typeof j.mint === 'string' ? canonicalMint(j.mint) : '',
+        unit: unitOf(j && j.unit) || 'sat',
+        amount: proofs.reduce(function (n, p) { return n + Math.round(Number(satsOf(p && p.amount)) || 0); }, 0),
+        unchecked: !!r.unchecked,
+        n: j && typeof j.n === 'string' ? j.n : '',
+      };
+    });
+    var swaps = loadSwaps().filter(function (s) { return tillTakeSwap(s) && writeOffTakeHolds(s); }).map(function (s) {
+      var mint = canonicalMint(String(s.mint || ''));
+      var same = rows.some(function (x) { return x.mint === mint && String(x.row.pass) === String(s.till.pass) && !!x.n && x.n === s.till.n; });
+      return { swap: s, mint: mint, unit: unitOf(s.unit) || 'sat',
+               amount: Math.round(Number(satsOf(s.expect != null ? s.expect : s.amount)) || 0), counted: !same };
+    });
+    var keys = rows.map(function (x) { return String(x.row.key); }).concat(swaps.map(function (x) { return 'swap:' + String(x.swap.id); }));
+    return { rows: rows, swaps: swaps, keys: keys };
+  }
+
+  // when the mint fell silent, if that was WRITE_OFF_SILENT_MS ago and it has not answered since; else 0
+  function writeOffSilentSince(mint, now) {
+    var rec = FoxyWallet.mintHealth(mint);
+    if (!rec || !mintDownRecord(rec)) return 0;
+    var since = Number(rec.firstFailAt) || 0;
+    if (!(since > 0) || (Number(rec.lastOk) || 0) >= since || now - since < WRITE_OFF_SILENT_MS) return 0;
+    return since;
+  }
+
+  /* The mint asked once more, now: true only for no answer while Tor carries other traffic. Any answer clears its record
+   * (`noteMintAnswer`); Tor not up, or nothing else getting through, is no proof the mint is gone. `fresh`: asked whatever
+   * was answered a moment ago (the person's yes, and after the phone's alert: R3). */
+  /** @param {string} mint @param {boolean} fresh @param {number=} times */
+  function writeOffProbe(mint, fresh, times) {
+    var had = writeOffProbed[mint];
+    if (!fresh && had && Date.now() - had < WRITE_OFF_PROBED_FOR_MS && writeOffSilentSince(mint, Date.now())) return Promise.resolve(true);
+    // `times`: asked again a few seconds apart while it stays silent, any answer ending it (the yes: N3)
+    var more = Math.max(1, Math.floor(Number(times) || 1)) - 1;
+    return writeOffAskOnce(mint).then(function (silent) {
+      if (!silent || !more) return silent;
+      return new Promise(function (go) { setTimeout(go, writeOffAskGapMs); }).then(function () { return writeOffProbe(mint, true, more); });
+    });
+  }
+
+  function writeOffAskOnce(mint) {
+    var timer = /** @type {any} */ (null);
+    var late = new Promise(function (go) { timer = setTimeout(function () { go('late'); }, WRITE_OFF_PROBE_MS); });
+    var asked = Promise.resolve().then(function () {
+      return FoxyWallet.nativeRequest({ endpoint: mint + '/v1/info', method: 'GET', foxyFresh: true });
+    }).then(function () { return 'answered'; }, function () { return 'no answer'; });
+    return Promise.race([asked, late]).then(function (how) {
+      clearTimeout(timer);
+      var now = Date.now();
+      if (how === 'answered' || !writeOffSilentSince(mint, now) || !torCarrying(mint, now)) {
+        delete writeOffProbed[mint];
+        return false;
+      }
+      writeOffProbed[mint] = now;
+      return true;
+    });
+  }
+
+  // the store's size, and what a record of these would add to it (the rows' bodies, the takes, room for codes and the rest)
+  function writeOffRoomFor(held) {
+    var have = 0;
+    try { have = String(FoxyStore.getItem(WRITTEN_OFF_KEY) || '').length; } catch (e) { have = 0; }
+    var add = held.rows.reduce(function (n, x) { return n + String(x.row.body || '').length + 512; }, 2048)
+      + held.swaps.reduce(function (n, x) { return n + JSON.stringify(x.swap).length; }, 0);
+    return have + add <= WRITTEN_OFF_BYTES_MAX;
+  }
+
+  /* What a Replace would write off, or null where it offers nothing: { keys, mints: [{ mint, host, unit, amount, count,
+   * unchecked, since }] }, by mint and unit. `amount` and `count` are the checked payments' only: a row kept before the
+   * mint's keys could check it (`unchecked`) is counted apart, its amount whatever its sender wrote. A take is a payment of
+   * its own only where no row is the same sale. `fresh`: every mint asked afresh (R3). The phone's words are looked at
+   * first (`writeOffReconcile`). */
+  function writeOffPlan(fresh) {
+    return writeOffReconcile().then(tillWordsLookHeld).then(function () {
+      // a record no look could settle yet (the phone not saying which words it has): nothing more until it is
+      if (writtenOffList().some(function (r) { return r.state === 'replacing'; })) return null;
+      // a cashier code that can still be paid by refuses Replace before anything is written off (`refuseWhileSettling`)
+      if (tillCodesListening()) return null;
+      var h = settlingHolds();
+      if (h.other || !(h.till > 0 || h.tillSwaps > 0)) return null;
+      var held = writeOffHeld();
+      var now = Date.now();
+      if (held.rows.length !== h.till || held.swaps.length !== h.tillSwaps) return null;
+      if (held.rows.some(function (x) { return !x.mint || !(x.amount > 0) || !writeOffSilentSince(x.mint, now); })
+        || held.swaps.some(function (x) { return !x.mint || !writeOffSilentSince(x.mint, now); })) {
+        return null;
+      }
+      // each of them locked to the words in use, as the phone says (N1): none not known, none of other words (those hold nothing)
+      if (held.rows.some(function (x) { return tillWordsKnown(x.row.pass) !== true; })
+        || held.swaps.some(function (x) { return tillWordsKnown(String(x.swap.till.pass || '')) !== true; })) {
+        return null;
+      }
+      var mints = held.rows.map(function (x) { return x.mint; }).concat(held.swaps.map(function (x) { return x.mint; }))
+        .filter(function (m, i, a) { return a.indexOf(m) === i; });
+      return Promise.all(mints.map(function (m) { return writeOffProbe(m, !!fresh, fresh ? WRITE_OFF_YES_ASKS : 1); })).then(function (silent) {
+        if (silent.some(function (s) { return !s; })) return null;
+        /* The store at its limit: nothing is offered, and the screen says why (N4). Nothing kept there is deleted for room:
+         * each record is money its words can still bring home. */
+        if (!writeOffRoomFor(held)) {
+          console.warn('[foxy] replace: the written-off store is at its limit (' + WRITTEN_OFF_BYTES_MAX + ' characters); nothing more is offered');
+          return { full: true, keys: [], mints: [] };
+        }
+        var by = /** @type {Object<string, any>} */ ({}), out = /** @type {any[]} */ ([]);
+        var group = function (x) {
+          var k = x.mint + '|' + x.unit;
+          if (!by[k]) {
+            by[k] = { mint: x.mint, host: hostOf(x.mint), unit: x.unit, amount: 0, count: 0, unchecked: 0, since: writeOffSilentSince(x.mint, now) };
+            out.push(by[k]);
+          }
+          return by[k];
+        };
+        held.rows.forEach(function (x) {
+          var g = group(x);
+          if (x.unchecked) g.unchecked += 1;
+          else { g.amount += x.amount; g.count += 1; }
+        });
+        held.swaps.forEach(function (x) {
+          var g = group(x);
+          if (x.counted && x.amount > 0) { g.amount += x.amount; g.count += 1; }
+        });
+        return { keys: held.keys, mints: out.filter(function (g) { return g.count > 0 || g.unchecked > 0; }) };
+      });
+    });
+  }
+
+  function writeOffRefusal() {
+    var e = /** @type {any} */ (new Error(SETTLING));
+    e.foxySettling = true;
+    return e;
+  }
+
+  /* Before the phone is asked: the record of what the person saw (`keys`), and nothing else, with the plan made again and
+   * every mint asked afresh (a mint that answered meanwhile, or something new, and nothing is written), and the words in
+   * use. The rows and takes stay where they are. */
+  function writeOffForReplace(keys) {
+    var want = (Array.isArray(keys) ? keys : []).map(String).sort().join('\n');
+    return writeOffPlan(true).then(function (plan) {
+      if (!plan || plan.full || !want || plan.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
+      return tillWordsLookHeld().then(function () {
+        // made again after the phone answered: nothing new holds the seed, and it is what the person saw
+        var held = writeOffHeld();
+        if (settlingHolds().other || tillCodesListening() || held.keys.slice().sort().join('\n') !== want) throw writeOffRefusal();
+        if (writtenOffList().some(function (r) { return r.state === 'replacing'; })) throw writeOffRefusal();
+        var now = Date.now();
+        var raw = new Uint8Array(4);
+        (window.crypto || window.msCrypto).getRandomValues(raw);
+        var kept = /** @type {Object<string, boolean>} */ ({});
+        writtenOffList().forEach(function (r) {
+          r.rows.forEach(function (x) { if (x && x.key) kept[String(x.key)] = true; });
+          writeOffSwapsOf(r).forEach(function (s) { if (s && s.id) kept['swap:' + String(s.id)] = true; });
+        });
+        var passes = /** @type {any[]} */ ([]), locks = /** @type {Object<string, any>} */ ({}), all = lockKeys();
+        held.rows.map(function (x) { return String(x.row.pass || ''); })
+          .concat(held.swaps.map(function (x) { return String(x.swap.till.pass || ''); })).forEach(function (id) {
+            // each code's lock row, by which the phone says whose words its rows are (`writeOffWordsOf`), even where the code is gone
+            if (all['till-' + id]) locks['till-' + id] = all['till-' + id];
+            var p = tillPassById(id);
+            if (!p || passes.some(function (q) { return q.id === p.id; })) return;
+            passes.push(p);
+          });
+        var rec = {
+          id: 'wo-' + now + '-' + hexOf(raw), at: now, state: 'replacing', keys: held.keys,
+          // what an earlier record keeps already is not kept twice (R7)
+          rows: held.rows.filter(function (x) { return !kept[String(x.row.key)]; }).map(function (x) {
+            return { kind: 'till', key: String(x.row.key), mint: x.mint, unit: x.unit, amount: x.amount, unchecked: x.unchecked,
+                     silentSince: writeOffSilentSince(x.mint, now), row: x.row };
+          }),
+          swaps: held.swaps.filter(function (x) { return !kept['swap:' + String(x.swap.id)]; }).map(function (x) {
+            return Object.assign({}, x.swap, { writeOffCounted: x.counted });
+          }),
+          passes: passes, locks: locks,
+        };
+        mustSave(WRITTEN_OFF_KEY, writtenOffList().concat([rec]));
+        return rec;
+      });
+    });
+  }
+
+  function writeOffForget(id) {
+    var list = writtenOffList();
+    var left = list.filter(function (r) { return r.id !== id; });
+    if (left.length !== list.length) mustSave(WRITTEN_OFF_KEY, left);
+  }
+
+  // a history row's hash for a written-off payment: one each, and only for pieces the mint's keys checked
+  function writeOffHash(key) { return 'writeoff-' + key; }
+
+  // a take as a swaps' record again, without what the write-off noted on it
+  function writeOffSwapBack(s) {
+    var out = Object.assign({}, s);
+    delete out.writeOffCounted;
+    return out;
+  }
+
+  /* The words were replaced: the rows out of the inbox and the takes out of the swaps' records, then history, then the
+   * record `written off`. `back`: the mints that answered when asked after the phone's alert (R3), named on the record.
+   * Safe to run again (a kill between steps). */
+  function writeOffFinish(id, back) {
+    var rec = /** @type {any} */ (writtenOffList().filter(function (r) { return r.id === id; })[0]);
+    if (!rec || rec.state !== 'replacing') return;
+    var gone = /** @type {Object<string, boolean>} */ ({});
+    (Array.isArray(rec.keys) ? rec.keys : rec.rows.map(function (x) { return x.key; })).forEach(function (k) { gone[String(k)] = true; });
+    // 1. out of the inbox and the swaps' records: everything the person agreed to write off (`keys`, what an earlier record keeps among it)
+    var inbox = tillInboxRows();
+    var left = inbox.filter(function (r) { return !gone[String(r.key)]; });
+    if (left.length !== inbox.length) mustSave(K.tillInbox, left);
+    var swaps = loadSwaps();
+    var swapsLeft = swaps.filter(function (s) { return !gone['swap:' + String(s.id)]; });
+    if (swapsLeft.length !== swaps.length) mustSave(K.swaps, swapsLeft);
+    // what the till took meanwhile, or a recovery found, is in the balance, not written off
+    var seen = tillSeenList();
+    var rows = rec.rows.filter(function (x) { return !writeOffTaken(x, seen); });
+    var takes = writeOffSwapsOf(rec).filter(function (s) { return !writeOffSwapFound(s); });
+    // 2. history, each checked payment once
+    var logged = /** @type {Object<string, boolean>} */ ({});
+    load(K.log, []).forEach(function (e) { if (e && typeof e.hash === 'string') logged[e.hash] = true; });
+    var note = function (key, unit, amount, mint) {
+      if (logged[writeOffHash(key)] || !(amount > 0)) return;
+      try {
+        logTx(unitRow(unit, {
+          dir: 'in', sats: amount, feeSats: 0, settled: true, state: 'failed', failed: true, writtenOff: true,
+          memo: 'Written off', hash: writeOffHash(key), mint: mint,
+        }));
+      } catch (e) { console.error('[foxy] replace: a written-off payment could not go into history:', e && e.message); }
+    };
+    rows.forEach(function (x) { if (!x.unchecked) note(x.key, x.unit, x.amount, x.mint); });
+    takes.forEach(function (s) {
+      if (s.writeOffCounted) note('swap:' + s.id, unitOf(s.unit) || 'sat', Math.round(Number(satsOf(s.expect != null ? s.expect : s.amount)) || 0), canonicalMint(String(s.mint || '')));
+    });
+    // 3. the record
+    var now = Date.now();
+    mustSave(WRITTEN_OFF_KEY, writtenOffList().map(function (r) {
+      if (r.id !== id) return r;
+      var out = Object.assign({}, r, { state: 'written off', doneAt: now, rows: rows, swaps: takes });
+      if (back && back.length) out.answeredAfter = { at: now, mints: back };
+      return out;
+    }));
+    var unchecked = rows.filter(function (x) { return x.unchecked; }).length;
+    console.warn('[foxy] replace: the seed was replaced; ' + rows.length + ' cashier payment(s)'
+      + (takes.length ? ' and ' + takes.length + ' unanswered take(s)' : '') + ' written off'
+      + (unchecked ? ' (' + unchecked + ' not checked by the mint’s keys, kept out of history)' : '')
+      + ', kept in the written-off store for the replaced words');
+    if (back && back.length) {
+      console.warn('[foxy] replace: ' + back.map(hostOf).join(', ') + ' answered after the phone replaced the words; '
+        + 'those payments are kept for the replaced words, which bring them home put back on this phone');
+    }
+  }
+
+  /* The words the record was written under are the phone's: whatever of it is not where it was, and not taken or found,
+   * goes back (rows to the inbox, takes to the swaps' records), with its cashier codes and lock rows where a prune let them
+   * go (`tillPrune`, `tillForget`); then the record goes, and its history rows with it. Answers how many went back. */
+  function writeOffPutBack(rec) {
+    var seen = tillSeenList();
+    var inbox = tillInboxRows();
+    var have = /** @type {Object<string, boolean>} */ ({});
+    inbox.forEach(function (r) { have[String(r.key)] = true; });
+    var back = rec.rows.filter(function (x) { return x && x.row && !have[String(x.key)] && !writeOffTaken(x, seen); });
+    var swaps = loadSwaps();
+    var haveSwap = /** @type {Object<string, boolean>} */ ({});
+    swaps.forEach(function (s) { haveSwap[String(s.id)] = true; });
+    var takes = writeOffSwapsOf(rec).filter(function (s) { return s && s.id && !haveSwap[String(s.id)] && !writeOffSwapFound(s); });
+    if (back.length || takes.length) {
+      var passes = tillPassRows();
+      var ids = /** @type {Object<string, boolean>} */ ({});
+      passes.forEach(function (p) { ids[p.id] = true; });
+      var wanted = back.map(function (x) { return String(x.row.pass); }).concat(takes.map(function (s) { return String(s.till.pass); }));
+      var need = (Array.isArray(rec.passes) ? rec.passes : []).filter(function (p) { return p && !ids[p.id] && wanted.indexOf(p.id) >= 0; });
+      if (need.length) mustSave(K.tillPasses, passes.concat(need));
+      var locks = lockKeys();
+      need.forEach(function (p) {
+        var id = 'till-' + p.id;
+        if (!locks[id] && rec.locks && rec.locks[id]) keepLockKey(id, rec.locks[id]);
+      });
+      if (back.length) mustSave(K.tillInbox, inbox.concat(back.map(function (x) { return x.row; })));
+      if (takes.length) mustSave(K.swaps, swaps.concat(takes.map(writeOffSwapBack)));
+    }
+    /* then its history rows, refused aloud (`mustSave`), and only then off the written-off store: a kill (or a full store)
+     * between any two leaves the record, which the next look settles here. History went last, with `save`, and a kill
+     * before it left a "Written off" row for good beside the payment come home (review 2, N2). */
+    var drop = /** @type {Object<string, boolean>} */ ({});
+    rec.rows.forEach(function (x) { drop[writeOffHash(x.key)] = true; });
+    writeOffSwapsOf(rec).forEach(function (s) { drop[writeOffHash('swap:' + s.id)] = true; });
+    var log = load(K.log, []);
+    if (Array.isArray(log)) {
+      var kept = log.filter(function (e) { return !(e && drop[e.hash]); });
+      if (kept.length !== log.length) mustSave(K.log, kept);
+    }
+    writeOffForget(rec.id);
+    if (back.length || takes.length || rec.state === 'written off') {
+      console.log('[foxy] replace: the words a write-off was made under are this phone’s; ' + back.length
+        + ' cashier payment(s) back in the inbox' + (takes.length ? ' and ' + takes.length + ' take(s) back to be recovered' : '')
+        + ', taken when the mint answers');
+    }
+    return back.length + takes.length;
+  }
+
+  // whether any record waits on the words in use (a look has something to do)
+  function writeOffPending() {
+    return writtenOffList().some(function (r) {
+      return r.state === 'replacing' || (r.state === 'written off' && (r.rows.length > 0 || writeOffSwapsOf(r).length > 0));
+    });
+  }
+
+  /* The seed epoch (03-seed-counters-logs.js `secretEpoch`) of the last look that found no written-off record of the words
+   * in use: with nothing `replacing`, records written under other words stay so until this page's words change, so the
+   * phone is not asked again at every drain. */
+  var writeOffLookedAt = -1;
+
+  /* Every record against the words in use (step 3 above). Never while this page's own write-off is in flight. Answers how
+   * many records were settled; 0 when the phone does not say which words it has, and nothing moves. */
+  function writeOffReconcile() {
+    if (writeOffBusy || !writeOffPending()) return Promise.resolve(0);
+    if (writeOffReconciling) return writeOffReconciling;
+    var replacing = writtenOffList().some(function (r) { return r.state === 'replacing'; });
+    if (!replacing && writeOffLookedAt === secretEpoch) return Promise.resolve(0);
+    var epoch = secretEpoch;
+    // every record's codes, their lock rows from the record where a prune let the code go
+    var run = Promise.resolve().then(function () {
+      var ids = /** @type {string[]} */ ([]), locks = /** @type {Object<string, any>} */ ({});
+      writtenOffList().forEach(function (rec) {
+        writeOffPassesOf(rec).forEach(function (id) {
+          ids.push(id);
+          if (rec.locks && rec.locks['till-' + id]) locks['till-' + id] = rec.locks['till-' + id];
+        });
+      });
+      return tillWordsLook(ids, locks);
+    }).then(function (by) {
+      if (writeOffBusy) return 0;
+      var n = 0, open = 0;
+      writtenOffList().forEach(function (rec) {
+        var pending = rec.state === 'replacing' || (rec.state === 'written off' && (rec.rows.length || writeOffSwapsOf(rec).length));
+        if (!pending) return;
+        var mine = writeOffWordsOf(rec, by);
+        // the phone not saying (nothing moves), or a record kept for other words (it waits for them)
+        if (mine === null) { open += 1; return; }
+        try {
+          if (rec.state === 'replacing') {
+            if (mine) writeOffPutBack(rec); else writeOffFinish(rec.id, []);
+            n += 1;
+          } else if (mine) {
+            writeOffPutBack(rec);
+            n += 1;
+          }
+        } catch (e) {
+          // a write refused (the store full): the record stays as it was, for the next look
+          open += 1;
+          console.error('[foxy] replace: a written-off record could not be settled now; it stays for the next look:', (e && e.message) || e);
+        }
+      });
+      /* Looked at for this seed only when nothing was left for a later look: a write a full store refused, or a phone that
+       * did not say, is tried at the next drain, not at the next launch (review 2, N5). */
+      if (!open && epoch === secretEpoch && !writtenOffList().some(function (r) { return r.state === 'replacing'; })) writeOffLookedAt = epoch;
+      return n;
+    });
+    writeOffReconciling = run;
+    var clear = function () { if (writeOffReconciling === run) writeOffReconciling = null; };
+    run.then(clear, clear);
+    return run;
+  }
+
+  /* Rows the inbox's drain leaves alone (`tillDrain`): those of a record still `replacing` when no look could settle it
+   * (the phone not saying which words it has). They may be locked to words the phone no longer holds. */
+  function writeOffUnsettled() {
+    var out = /** @type {Object<string, boolean>} */ ({});
+    if (writeOffBusy) return out;
+    writtenOffList().forEach(function (r) {
+      if (r.state !== 'replacing') return;
+      (Array.isArray(r.keys) ? r.keys : []).forEach(function (k) { out[String(k)] = true; });
+    });
+    return out;
+  }
+
+  /* adoptCandidate's settling refusal, with the person's yes: the record made first, and the words in use deciding where
+   * what it holds goes. `go` is the adoption, answering true for words replaced. */
+  /** @param {any} refused @param {any} writeOff @param {function(): any} go */
+  function adoptPastSettling(refused, writeOff, go) {
+    if (!writeOff || !(refused && refused.foxySettling)) return Promise.reject(refused);
+    var busy = false;
+    var free = function () { if (busy) { busy = false; writeOffBusy = Math.max(0, writeOffBusy - 1); } };
+    // the record's next step, or left for the next look where a write is refused: never a throw over the Replace's outcome
+    var step = function (what, fn) {
+      try { fn(); }
+      catch (e) { console.error('[foxy] replace: the written-off record could not be ' + what + ' now; the next look does it:', (e && e.message) || e); }
+    };
+    // every record looked at first, and only then this one made (a record left `replacing` refuses it)
+    return writeOffReconcile().then(function () {
+      writeOffBusy += 1;
+      busy = true;
+      return writeOffForReplace(writeOff);
+    }).then(function (rec) {
+      return Promise.resolve().then(go).then(function (replaced) {
+        if (replaced !== true) {
+          // "same": nothing was replaced, and nothing left where it was
+          free();
+          step('let go', function () { writeOffPutBack(rec); });
+          return replaced;
+        }
+        // replaced: each mint asked once more before anything leaves (R3); an answer is noted, and it waits for these words
+        var mints = rec.rows.map(function (x) { return x.mint; })
+          .concat(writeOffSwapsOf(rec).map(function (s) { return canonicalMint(String(s.mint || '')); }))
+          .filter(function (m, i, a) { return !!m && a.indexOf(m) === i; });
+        return Promise.all(mints.map(function (m) { return writeOffProbe(m, true).then(null, function () { return true; }); })).then(function (silent) {
+          free();
+          step('finished', function () { writeOffFinish(rec.id, mints.filter(function (m, i) { return !silent[i]; })); });
+          return replaced;
+        });
+      }, function (e) {
+        free();
+        // refused before the phone's write: nothing was replaced
+        if (!(e && e.foxyMaybeSaved)) {
+          step('let go', function () { writeOffPutBack(rec); });
+          throw e;
+        }
+        // whether the words were saved is not known here: the phone's words decide, now and at every boot
+        return writeOffReconcile().then(function () { throw e; }, function () { throw e; });
+      });
+    }).then(function (v) { free(); return v; }, function (e) { free(); throw e; });
+  }
+
+  /* For the Replace screen: what it would write off, or null (`writeOffPlan`). */
+  FoxyWallet.replaceWriteOffPlan = function () {
+    return writeOffPlan(false).then(null, function (e) {
+      console.warn('[foxy] replace: whether anything can be written off is not known:', e && e.message);
+      return null;
+    });
+  };
+  /* How many cashier's payments wait on this phone for the words their code was made under (08d-till.js
+   * `tillOtherWordsRows`): the Replace screen says so. */
+  FoxyWallet.replaceOtherWords = function () {
+    return tillWordsLookHeld().then(function () { return tillOtherWordsRows().length; }, function () { return 0; });
+  };
+  /* What was written off at Replaces before, newest last (kept until the words it was written under bring it home). */
+  FoxyWallet.writtenOff = function () { return writtenOffList(); };
+  // the look at every record against the words in use (step 3), for the suites and the boot
+  FoxyWallet._writeOffReconcile = function () { return writeOffReconcile(); };
+  // the gap between the yes's asks of a mint, for the suites (N3)
+  FoxyWallet._writeOffAskGap = function (ms) { writeOffAskGapMs = Math.max(0, Number(ms) || 0); };
   /* ---- the screen door: nothing reaches the screen before what was written before it is on disk ----
    *
    * Nothing another party can act on leaves the wallet until every write made before it is durable (docs/STORAGE.md,
@@ -64402,4 +65859,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9e062e2b9b1562bff4939b3091a3fbe74b129b39a204293780ebe3f201a1503b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fb8967bc2b9c5437121710dad26a982488890f9b776dea1f1b98a0010fb6af09';

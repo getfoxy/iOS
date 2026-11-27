@@ -29,6 +29,11 @@
          * everywhere else first. */
         vpn: !!next.vpn,
         orbotKey: !!next.orbotKey,
+        /* The Wi-Fi it is on wants a sign-in (a hotel's, a cafe's) and the network is not yet reaching anything. Only the
+         * Android side ever sends true (its system's own captive-portal flag); iOS asks the system itself and shows its
+         * own sheet, so for iOS it is always false. Absent is false, and nothing else changes. Said in the price pill
+         * (26x-help-chat.js `routePillVals`) while the app is not connected. */
+        captive: !!next.captive,
         /* wifi, cellular, wired, other, none, or unknown before the system has
          * answered. 'none' is the one that matters: there is no interface, so Tor
          * cannot connect through anything and nothing should pretend it might. */
@@ -104,7 +109,10 @@
       // and the newest Bitcoin block header is fetched for the cards, if the one kept is old (08b-block-headers.js)
       if (!wasUp && privacy.tor === 'up') headerLater();
       // and what a cashier took and could not send with no route goes now (08d-till.js), not at its next minute
-      if (!wasUp && privacy.tor === 'up' && routeOpen()) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
+      /* and on any return of the route, not only Tor's: a network gone and back inside Tor's own patience left Tor "up"
+       * throughout, and the Ecash ID outbox, which waits on no clock while there is no route, waited for the next wake
+       * (review of b4/connections, M1) */
+      if (routeOpen() && ((!wasUp && privacy.tor === 'up') || !wasOpen)) { tillOnRoute(); cidOnRoute(); tipOnRoute(); }
       return FoxyWallet.privacy();
     },
 
@@ -121,7 +129,7 @@
       return { tor: privacy.tor, progress: privacy.progress, everUp: privacy.everUp,
                unprotected: privacy.unprotected, transport: privacy.transport,
                orbot: privacy.orbot, firstSetup: privacy.firstSetup,
-               vpn: privacy.vpn, orbotKey: privacy.orbotKey, offline: privacy.offline,
+               vpn: privacy.vpn, orbotKey: privacy.orbotKey, captive: !!privacy.captive, offline: privacy.offline,
                offlineChosen: !!privacy.offlineChosen, network: privacy.network };
     },
 
@@ -570,12 +578,15 @@
          * answer was lost after the mint made it. One after another, each after
          * a pause, not all in the second the wallet connects (sweepPause). */
         // this mint's invoices; the other mints' are walked once all of this is done (below)
-        FoxyWallet.sweepQuotes({ awayLater: true })
-          .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-          .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
-          // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
-          .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
-          .then(sweepPause).then(function () { return FoxyWallet.claimUnclaimed(); })
+        // (each step paused after only when it asked a mint something: `sweepStep`)
+        sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+          .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+          .then(sweepStep(function () {
+            return FoxyWallet.recoverSwaps()
+              // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
+              .then(function () { return tidySentTokens().then(null, function () { return 0; }); });
+          }))
+          .then(function () { return FoxyWallet.claimUnclaimed(); })
           // and a till's: what a cashier still has to send, and what a keeper kept for this mint (08d-till.js)
           .then(function () { tillCatchUp(); cidCatchUp(); tipOnRoute(); cdCatchUp(); })
           // and a card's pieces it signed for while the mint was not answering (08a-flashcard.js)

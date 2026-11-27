@@ -166,6 +166,33 @@
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
       var mine = {
+        /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
+         * that names another is not this watch's). It never slows the poll, which keeps its own pace beside the socket
+         * whatever the socket says or does not say (instant pay): a socket that opens and then hears nothing, or says
+         * PAID for an invoice the mint has not settled, costs nothing; it can only make a payment seen sooner. A PAID or
+         * ISSUED is a reason to ask the mint now, over HTTP, before anything is claimed (`kick`). Any other word is the
+         * socket's end (`CLOSED`: the mint's, the frame cap's, the keepalive's, a refused subscribe, the fifteen minutes',
+         * Foxy put away): it may be tried again from a later poll (`pushStart`'s rule). */
+        pushed: function (state, mint) {
+          if (done || halted) return false;
+          if (mint !== undefined && (!pushAt || canonicalMint(String(mint)) !== canonicalMint(pushAt))) return false;
+          if (state === 'PAID' || state === 'ISSUED') {
+            socketWorks = true;
+            var idle = !asking;
+            var kicked = mine.kick(20000);
+            // the question this started is the socket's: its PAID is logged as seen by the socket (`seenBy`)
+            if (idle && asking) pushLed = true;
+            return kicked;
+          }
+          if (state === 'UNPAID') return true;
+          if (unsub || pushOut) console.log('[foxy] watch: the mint\u2019s socket ended; polling goes on at its own pace');
+          socketWorks = false;
+          unsub = null;
+          return true;
+        },
+        // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
+        works: function () { return socketWorks; },
+        nextWait: function () { return nextDelay(); },
         kick: function (ms, ko) {
           if (done || halted) return false;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
@@ -196,17 +223,20 @@
         if (mintBusy(askedMint())) return 5000;
         if (Date.now() < fastUntil) return 1000;
         var age = Date.now() - started;
+        /* The first seconds, while the person shows the code to a payer who is paying it (PERF-APP-06): asked every second,
+         * then every two. Only for a watch that says so (`o.early`: the receive screen's own invoice); a split bill's
+         * shares, watched ten at a time and again every 25 minutes, ask as before (review of b4/pay, L1). The mint's
+         * "too many" above still paces it; `o.pollMs` a suite's own. */
+        if (o.early && age < POLL_EARLY_MS) return 1000;
         /* A usd quote lives a minute, and a mint with no socket for mint
          * quotes (Forge) tells nobody when it is paid: asked every two
          * seconds for its whole life, so the claim comes while it can. */
         if (unitQ !== 'sat' && age < 70000) return 2000;
-        // Only back off once the socket has actually DELIVERED something.
-        // Registering a subscription is not evidence it works — over Tor or a
-        // VPN the handshake can succeed and no message ever arrive, and the
-        // old code slowed polling to 8s on that false signal, which is what
-        // made a receive take 20 seconds to confirm.
-        if (socketWorks) return age < 120000 ? 8000 : 30000;
-        return age < 120000 ? 2000 : age < 900000 ? 10000 : 30000;
+        /* Never slower for a socket (instant pay): a socket's word, even PAID or ISSUED, is the mint's word only once the
+         * mint says it over HTTP, and a socket that has said something may go quiet the next moment. The old back-off to
+         * eight and thirty seconds made a forged or early PAID, or a socket that went silent, cost up to half a minute. */
+        // two seconds to two minutes, five to five, ten to fifteen, then thirty (five was ten from two minutes on)
+        return age < 120000 ? 2000 : age < 300000 ? 5000 : age < 900000 ? 10000 : 30000;
       }
 
       /* Instant path: the mint pushes the state change down an open socket.
@@ -214,13 +244,78 @@
        * landed between creating the quote and subscribing is not missed. */
       var unsub = null;
       var socketWorks = false;
+      // the mint the socket was asked for (`pushStart`): a push is read only from it
+      var pushAt = '';
+      // the socket's tries (`pushStart`): how many, when the last began, and whether one is being opened now
+      var pushTries = 0, pushLast = 0, pushOut = false;
+      // the question out now was started by the socket's PAID (`pushed`), for the log line that says which saw it
+      var pushLed = false;
       var claimFails = 0;
+      // the slow claims after the three fast ones (REL-CONN-36): how many, and how long each waits
+      var CLAIM_SLOW_TRIES = 5;
+      function claimSlowWait() {
+        var base = Number(o.claimSlowMs) > 0 ? Number(o.claimSlowMs) : 60000;
+        var b = new Uint8Array(1);
+        try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (x) { b[0] = 128; }
+        return Math.round(base + (b[0] / 255) * base / 2);
+      }
 
-      /* No socket. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
+      /* No socket from the page. cashu-ts would open wss://<mint>/v1/ws for NUT-17, and a
        * WebSocket from the page cannot be routed through the native side: it
        * resolves and connects in the clear whatever this app believes about
        * Tor. That socket is what leaked mint.macadamia.cash in capture 4.
-       * Polling below does the same job a few seconds slower. */
+       * Polling below does the same job a few seconds slower.
+       *
+       * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
+       * to a mint that says it takes NUT-17 for mint quotes. Instant pay, on or off by `MINT_PUSH` (with the phone's own
+       * switch): the phone's socket has the relay sockets' keepalives (REL-CONN-01/02), without which iOS ended it at sixty seconds;
+       * Android has no socket for it yet. What it says is never taken as paid: it only asks now (`kick`), and the mint is
+       * asked over HTTP before anything is claimed. Polling goes on beside it at its own pace, never slower.
+       *
+       * Tried when the watch begins, and again only from a poll's pass (no clock of its own) while none is open or being
+       * opened: at most `PUSH_TRIES` a watch, each `PUSH_GAP_MS` after the last began, so a socket that cannot open, is
+       * refused, or keeps ending (Tor rebuilt, the network changed, Foxy put away and back) cannot loop. */
+      function pushStart() {
+        if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
+        /* Only an invoice a person is waiting on now (`o.early`: the receive screen's, the till's): the phone holds four
+         * sockets at most, and a split bill's shares took all four, so the person's own RECEIVE invoice had none. A share
+         * is asked about by its poll alone, as before instant pay. */
+        if (!o.early) return;
+        if (unsub || pushOut || pushTries >= PUSH_TRIES) return;
+        if (pushTries > 0 && Date.now() - pushLast < PUSH_GAP_MS) return;
+        if (!routeOpen()) return;
+        var at = askedMint();
+        var view = awayFor() ? awayW : wallet;
+        if (!at || !view || !mintPushes(view, unitQ)) return;
+        var circuit = circuitFor('quote:' + quoteId);
+        pushAt = String(at);
+        pushTries += 1;
+        pushLast = Date.now();
+        pushOut = true;
+        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: pushAt, quote: quoteId, circuit: circuit }, 15000)).then(function () {
+          pushOut = false;
+          if (halted || done) { pushStop(); return; }
+          console.log('[foxy] watch: the mint\u2019s socket is open; polling goes on beside it');
+          unsub = pushStop;
+        }, function () {
+          pushOut = false;
+          /* Refused, or no answer in fifteen seconds: let go all the same, so a socket the phone opened late is closed
+           * rather than kept to its fifteen minutes. */
+          pushStop();
+          console.log('[foxy] watch: the mint\u2019s socket could not be opened; polling as before');
+        });
+      }
+      /* The phone keys its sockets by mint and quote: the same quote id at two mints is two sockets, and one quote watched
+       * twice is one socket. Letting it go here ends the other watch's too, so that watch is told CLOSED, as the phone
+       * would tell it, and may try its own again by its rule (`pushStart`). */
+      function pushStop() {
+        var at = pushAt;
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: at, quote: quoteId }, 15000)).then(null, function () {});
+        var other = FoxyWallet._watches ? FoxyWallet._watches[quoteId] : null;
+        if (other && other !== mine && typeof other.pushed === 'function') {
+          try { other.pushed('CLOSED', at); } catch (e) {}
+        }
+      }
 
       /* The next pass, from wherever this one ended.
        *
@@ -281,12 +376,20 @@
            * open, reserving counters each time. */
           claimFails += 1;
           tell(o.onError, e);
-          if (claimFails >= 3) {
-            console.warn('[foxy] claim: three tries failed; leaving it for the next sweep');
+          /* Past three fast tries, a slow one every minute or so (60 to 90 s at random) while the watch lasts, five at most:
+           * three failed in under a minute of a Tor blip, and the screen stopped trying with the money paid (neon audit
+           * REL-CONN-36). The next sweep still takes it if these do not. */
+          if (claimFails >= 3 + CLAIM_SLOW_TRIES) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; leaving it for the next sweep');
             return;
           }
           done = false;
           relist();
+          if (claimFails >= 3) {
+            console.warn('[foxy] claim: ' + claimFails + ' tries failed; trying again in a minute or so');
+            again(claimSlowWait());
+            return;
+          }
           again(4000 * Math.pow(3, claimFails));
         });
       }
@@ -303,6 +406,10 @@
       function poll() {
         if (done || halted) return;
         timer = null;
+        pushLed = false;
+        /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
+         * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
+        try { pushStart(); } catch (e) { pushOut = false; }
         var asked;
         try {
           // every poll of this invoice on one circuit: the quote id links them anyway
@@ -353,6 +460,7 @@
         asking = true;
         Promise.resolve(asked).then(function (q) {
           asking = false;
+          if (q.state === 'PAID' || q.state === 'ISSUED') seenBy();
           if (q.state === 'PAID') { settle(); return; }
           if (q.state === 'ISSUED') {
             done = true; stop();
@@ -381,12 +489,21 @@
         });
       }
 
-      /* `first()`, and `second()` beside it when the first has said nothing in eight seconds (`_pollHedgeMs` for a suite):
+      /* Which saw the payment, and when (instant pay, docs/DEVICE-TESTS.md): the socket's PAID or a poll of the watch's own,
+       * and seconds since the watch began. No quote id. */
+      function seenBy() {
+        console.log('[foxy] watch: invoice paid, seen by ' + (pushLed ? 'socket' : 'poll') + ', '
+          + (Math.round((Date.now() - started) / 100) / 10) + ' s after the watch began');
+      }
+
+      /* `first()`, and `second()` beside it when the first has said nothing in 4.5 seconds (`_pollHedgeMs` for a suite), or
+       * twice this mint's middle answer time where that is longer (`askAgainWait`), so a slow mint is not asked twice as
+       * often; it was a flat eight seconds, a third of them waited on a circuit that went nowhere (PERF-APP-06):
        * whichever answers first is the answer. The invoice poll's question over a circuit that went nowhere sat there until
        * the phone gave up on it, sixty seconds, while the payer waited to see it paid. Not while the mint is saying "too
        * many", nor with no route, nor once the watch has stopped; a first that fails before then is the failure it was. */
       function hedge(first, second) {
-        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : 8000;
+        var wait = Number(FoxyWallet._pollHedgeMs) > 0 ? Number(FoxyWallet._pollHedgeMs) : askAgainWait(askedMint(), POLL_HEDGE_LEAST_MS);
         return new Promise(function (ok, no) {
           var settled = false, out = 1, clock = null;
           var end = function () { settled = true; if (clock) { clearTimeout(clock); clock = null; } if (hedgeStop === letGo) hedgeStop = null; };
@@ -410,6 +527,15 @@
 
       poll();
       return function () { halted = true; stop(); };
+    },
+
+    /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
+     * (`CLOSED`): handed to that quote's watch, which only asks now, and only for the mint it asked about. Nothing else
+     * reads it. */
+    _quotePushed: function (quote, state, mint) {
+      var w = FoxyWallet._watches && typeof quote === 'string' ? FoxyWallet._watches[quote] : null;
+      if (!w || typeof w.pushed !== 'function') return false;
+      return w.pushed(String(state || ''), mint === undefined ? undefined : String(mint));
     },
 
     /* Turn a paid quote into proofs on this device. */

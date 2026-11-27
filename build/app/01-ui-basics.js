@@ -438,7 +438,12 @@ class Component extends DCLogic {
     const s = this.state;
     const val = parseFloat(s.amount) || 0;
     // a scanned payment request reads like any other payment going out
-    if (s.screen === 'reqOffer') return this.requestSpec();
+    if (s.screen === 'reqOffer') {
+      // kept with the state it was drawn for: the update after this draw reads it rather than make it again (`reqEarlyWatch`)
+      const sp = this.requestSpec();
+      this._reqSpecDrawn = { of: s, sp: sp };
+      return sp;
+    }
     // moving money between your own mints (26a-transfer.js)
     if (s.screen === 'trConfirm') return this.transferSpec();
     // paying a Bitcoin address (26b-onchain.js)

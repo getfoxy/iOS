@@ -549,7 +549,7 @@ async function run() {
     const o = A.said.open[A.said.open.length - 1] || {};
     const today = utcDay();
     ok(A.said.open.length === A2opens + 1 && Array.isArray(o.days) && o.days.length === 33 && o.days[0] === today && o.days[32] === today - 32
-      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids'
+      && Array.isArray(o.any) && o.any.length === 0 && o.since === undefined && o.fields === 'action,any,days,id,ids,today'
       && JSON.stringify(o.ids) === JSON.stringify([[0, today - 32]]),
       'M2 + DROP: once shown, a phone that never listened asks the keys of every day of the window (thirty to collect, two of NIP-59 backdating), and never the delivery key itself',
       JSON.stringify(o).slice(0, 200));
@@ -800,6 +800,27 @@ async function run() {
   ok(paidLate.sent === false, 'with no relay answering it is not marked sent');
   const rowLate = () => B.store('foxy.cid.outbox', []).find((r) => r.id === paidLate.row) || {};
   ok(!rowLate().sentAt && rowLate().tries >= 1, 'it waits in the outbox with a try counted', JSON.stringify({ tries: rowLate().tries }));
+  {
+    // REL-CONN-36: with no route a send is no try (thirty quick ones went in half an hour offline), and nothing waits on a clock
+    const t0 = rowLate().tries;
+    B.W._privacy({ tor: 'connecting', progress: 40, everUp: true });
+    await B.W.cashuIdDeliver();
+    await wait(150);
+    await B.W.cashuIdDeliver();
+    ok(rowLate().tries === t0 && !rowLate().sentAt, 'REL-CONN-36: offline, a send is not counted as a try', JSON.stringify({ was: t0, now: rowLate().tries }));
+    B.W._privacy({ tor: 'up', progress: 100, everUp: true });
+  }
+  {
+    // M1 (review of b4/connections): the network goes and comes back while Tor still says up: the outbox goes on the route's
+    // return, not at the next wake (it waits on no clock while there is no route)
+    await wait(400);
+    B.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'none' });
+    await B.W.cashuIdDeliver();
+    await wait(100);
+    relayDown = false;
+    B.W._privacy({ tor: 'up', progress: 100, everUp: true, network: 'wifi' });
+    ok(await until(() => rowLate().sentAt > 0, 4000), 'M1: an outbox row goes once the network is back, though Tor stayed up throughout');
+  }
   relayDown = false;
   ok(await until(() => rowLate().sentAt > 0, 3000), 'and goes once a relay takes it');
   ok(relay.length === 1, 'once');
@@ -1173,7 +1194,8 @@ async function run() {
     n2.ctx.W._resumed(40);
     await new Promise((r) => setTimeout(r, 8000));
     const r2 = JSON.parse(n2.ctx.storage.getItem('foxy.cid.outbox'))[0];
-    ok(n2.sent.length === 1 && r2.aheadTries === 1 && Number(r2.aheadAt) - Date.now() > 50000,
+    // (a minute on, a quarter either way at random since REL-CONN-36)
+    ok(n2.sent.length === 1 && r2.aheadTries === 1 && Number(r2.aheadAt) - Date.now() > 37000,
       'N2: a second wrap no relay takes is tried once in eight seconds, counted, and next a minute on',
       JSON.stringify({ sends: n2.sent.length, tries: r2.aheadTries, dueIn: Math.round((r2.aheadAt - Date.now()) / 1000) }));
 

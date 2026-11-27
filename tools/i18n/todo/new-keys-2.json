@@ -1,0 +1,1236 @@
+{
+ "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
+ "counts": {
+  "web.exact": 45,
+  "web.patterns": 63,
+  "web.units": 0,
+  "ios.exact": 0,
+  "ios.patterns": 0,
+  "dropped": 62,
+  "recheck": 2
+ },
+ "web": {
+  "exact": {
+   "In": {
+    "en": "In",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26-render-history-and-contacts.js:137"
+    ],
+    "missing": "all"
+   },
+   "In bitcoin": {
+    "en": "In bitcoin",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26-render-history-and-contacts.js:137"
+    ],
+    "missing": "all"
+   },
+   "In dollars": {
+    "en": "In dollars",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26-render-history-and-contacts.js:137"
+    ],
+    "missing": "all"
+   },
+   "That is not the card the change is for. Nothing was put on it. Tap the right card to put it on.": {
+    "en": "That is not the card the change is for. Nothing was put on it. Tap the right card to put it on.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26f-flashcard.js:3900"
+    ],
+    "missing": "all"
+   },
+   "That is not the card the change is made for. Nothing was put on it. Tap the right card to put it on.": {
+    "en": "That is not the card the change is made for. Nothing was put on it. Tap the right card to put it on.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26f-flashcard.js:3900"
+    ],
+    "missing": "all"
+   },
+   "That is not the card the money is for. Nothing was put on it. Tap the right card to put it on.": {
+    "en": "That is not the card the money is for. Nothing was put on it. Tap the right card to put it on.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26f-flashcard.js:3900"
+    ],
+    "missing": "all"
+   },
+   "That is not the card the money is made for. Nothing was put on it. Tap the right card to put it on.": {
+    "en": "That is not the card the money is made for. Nothing was put on it. Tap the right card to put it on.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26f-flashcard.js:3900"
+    ],
+    "missing": "all"
+   },
+   "The mint could not be reached.": {
+    "en": "The mint could not be reached.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26f-flashcard.js:1218"
+    ],
+    "missing": "all"
+   },
+   "The mint could not be reached. Nothing was taken.": {
+    "en": "The mint could not be reached. Nothing was taken.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26f-flashcard.js:1218"
+    ],
+    "missing": "all"
+   },
+   "The payer holds no bitcoin here, and paying from dollars needs the mint.": {
+    "en": "The payer holds no bitcoin here, and paying from dollars needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/07-history-tokens-mints.js:1664",
+     "build/app/26d-tap.js:2545"
+    ],
+    "missing": "all"
+   },
+   "The payer holds no dollars here, and paying from bitcoin needs the mint.": {
+    "en": "The payer holds no dollars here, and paying from bitcoin needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/07-history-tokens-mints.js:1664",
+     "build/app/26d-tap.js:2545"
+    ],
+    "missing": "all"
+   },
+   "The payer holds no dollars here, and paying from dollars needs the mint.": {
+    "en": "The payer holds no dollars here, and paying from dollars needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/07-history-tokens-mints.js:1664",
+     "build/app/26d-tap.js:2545"
+    ],
+    "missing": "all"
+   },
+   "They hold no bitcoin here, and paying from dollars needs both of you online.": {
+    "en": "They hold no bitcoin here, and paying from dollars needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2558"
+    ],
+    "missing": "all"
+   },
+   "They hold no dollars here, and paying from bitcoin needs both of you online.": {
+    "en": "They hold no dollars here, and paying from bitcoin needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2558"
+    ],
+    "missing": "all"
+   },
+   "They hold no dollars here, and paying from dollars needs both of you online.": {
+    "en": "They hold no dollars here, and paying from dollars needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2558"
+    ],
+    "missing": "all"
+   },
+   "This mint takes ordinary Bitcoin payments. This address keeps working on this phone. Foxy checks it less often as it gets older, about once a week after a month.": {
+    "en": "This mint takes ordinary Bitcoin payments. This address keeps working on this phone. Foxy checks it less often as it gets older, about once a week after a month.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26b-onchain.js:127"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no bitcoin here, and paying it from bitcoin needs both of you online.": {
+    "en": "This request is in bitcoin. You hold no bitcoin here, and paying it from bitcoin needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no bitcoin here, and paying it from dollars needs both of you online.": {
+    "en": "This request is in bitcoin. You hold no bitcoin here, and paying it from dollars needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no bitcoin here, and paying it from dollars needs the mint.": {
+    "en": "This request is in bitcoin. You hold no bitcoin here, and paying it from dollars needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no dollars here, and paying it from bitcoin needs both of you online.": {
+    "en": "This request is in bitcoin. You hold no dollars here, and paying it from bitcoin needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no dollars here, and paying it from bitcoin needs the mint.": {
+    "en": "This request is in bitcoin. You hold no dollars here, and paying it from bitcoin needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no dollars here, and paying it from dollars needs both of you online.": {
+    "en": "This request is in bitcoin. You hold no dollars here, and paying it from dollars needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in bitcoin. You hold no dollars here, and paying it from dollars needs the mint.": {
+    "en": "This request is in bitcoin. You hold no dollars here, and paying it from dollars needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no bitcoin here, and paying it from bitcoin needs both of you online.": {
+    "en": "This request is in dollars. You hold no bitcoin here, and paying it from bitcoin needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no bitcoin here, and paying it from bitcoin needs the mint.": {
+    "en": "This request is in dollars. You hold no bitcoin here, and paying it from bitcoin needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no bitcoin here, and paying it from dollars needs both of you online.": {
+    "en": "This request is in dollars. You hold no bitcoin here, and paying it from dollars needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no bitcoin here, and paying it from dollars needs the mint.": {
+    "en": "This request is in dollars. You hold no bitcoin here, and paying it from dollars needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no dollars here, and paying it from bitcoin needs both of you online.": {
+    "en": "This request is in dollars. You hold no dollars here, and paying it from bitcoin needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no dollars here, and paying it from bitcoin needs the mint.": {
+    "en": "This request is in dollars. You hold no dollars here, and paying it from bitcoin needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no dollars here, and paying it from dollars needs both of you online.": {
+    "en": "This request is in dollars. You hold no dollars here, and paying it from dollars needs both of you online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2556"
+    ],
+    "missing": "all"
+   },
+   "This request is in dollars. You hold no dollars here, and paying it from dollars needs the mint.": {
+    "en": "This request is in dollars. You hold no dollars here, and paying it from dollars needs the mint.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26d-tap.js:2542"
+    ],
+    "missing": "all"
+   },
+   "What you pay is based on the Bitcoin price, which has changed since you were last online.": {
+    "en": "What you pay is based on the Bitcoin price, which has changed since you were last online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:876"
+    ],
+    "missing": "all"
+   },
+   "What you pay is based on the Bitcoin price, which is the same as when you were last online.": {
+    "en": "What you pay is based on the Bitcoin price, which is the same as when you were last online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:875"
+    ],
+    "missing": "all"
+   },
+   "What you pay is based on the Bitcoin price. The one this phone last saw is too old to compare it with.": {
+    "en": "What you pay is based on the Bitcoin price. The one this phone last saw is too old to compare it with.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:867"
+    ],
+    "missing": "all"
+   },
+   "What you pay is based on the Bitcoin price. This phone has no earlier price to compare it with.": {
+    "en": "What you pay is based on the Bitcoin price. This phone has no earlier price to compare it with.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:869"
+    ],
+    "missing": "all"
+   },
+   "What you pay is based on their Bitcoin price, which is not the one this phone sees now.": {
+    "en": "What you pay is based on their Bitcoin price, which is not the one this phone sees now.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:873"
+    ],
+    "missing": "all"
+   },
+   "What you pay is based on their Bitcoin price, which is the same as the one this phone sees now.": {
+    "en": "What you pay is based on their Bitcoin price, which is the same as the one this phone sees now.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:871"
+    ],
+    "missing": "all"
+   },
+   "What you receive is based on the Bitcoin price, which has changed since you were last online.": {
+    "en": "What you receive is based on the Bitcoin price, which has changed since you were last online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:876"
+    ],
+    "missing": "all"
+   },
+   "What you receive is based on the Bitcoin price, which is the same as when you were last online.": {
+    "en": "What you receive is based on the Bitcoin price, which is the same as when you were last online.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:875"
+    ],
+    "missing": "all"
+   },
+   "What you receive is based on the Bitcoin price. The one this phone last saw is too old to compare it with.": {
+    "en": "What you receive is based on the Bitcoin price. The one this phone last saw is too old to compare it with.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:867"
+    ],
+    "missing": "all"
+   },
+   "What you receive is based on the Bitcoin price. This phone has no earlier price to compare it with.": {
+    "en": "What you receive is based on the Bitcoin price. This phone has no earlier price to compare it with.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:869"
+    ],
+    "missing": "all"
+   },
+   "What you receive is based on their Bitcoin price, which is not the one this phone sees now.": {
+    "en": "What you receive is based on their Bitcoin price, which is not the one this phone sees now.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:873"
+    ],
+    "missing": "all"
+   },
+   "What you receive is based on their Bitcoin price, which is the same as the one this phone sees now.": {
+    "en": "What you receive is based on their Bitcoin price, which is the same as the one this phone sees now.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:871"
+    ],
+    "missing": "all"
+   },
+   "You are paying the same in terms of sats.": {
+    "en": "You are paying the same in terms of sats.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:879"
+    ],
+    "missing": "all"
+   },
+   "You are receiving the same in terms of sats.": {
+    "en": "You are receiving the same in terms of sats.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/24-render-receive-and-send.js:879"
+    ],
+    "missing": "all"
+   }
+  },
+  "patterns": {
+   "g_0_in_dollars_n94": {
+    "en": "{0}, in dollars",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/26-render-history-and-contacts.js:137"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_kept_by_the_card_itself_no_f5s": {
+    "en": "{0}Kept by the card itself. No phone or terminal can change it.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (ahead)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5702",
+     "build/app/26f-flashcard.js:5702"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_kept_by_the_card_itself_no_sss": {
+    "en": "{0}Kept by the card itself. No phone or terminal can change it. Shown as a guest: nothing of it is kept on this phone.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (ahead)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5702",
+     "build/app/26f-flashcard.js:5702"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_name_it_as_you_named_them_6mt": {
+    "en": "{0} Name it as you named them in your contacts, and what you send them comes from this ID.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/26o-cashu-id.js:104"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_of_change_is_back_on_the_4re": {
+    "en": "{0} of change is back on the card, and {1} from a payment that was not finished.",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:4068"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_sent_signatures_that_do_not_match_az6": {
+    "en": "{0} sent signatures that do not match the keys it publishes. The payment went through; the change it sent back could not be verified and was not kept.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/11-cards.js:330"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_sent_signatures_that_do_not_match_dut": {
+    "en": "{0} sent signatures that do not match the keys it publishes. The invoice was paid, but Foxy will not collect ecash it cannot verify, and will not ask this mint for it again.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/11-cards.js:330"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_sent_signatures_that_do_not_match_p44": {
+    "en": "{0} sent signatures that do not match the keys it publishes. Nothing it sent back was kept.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/11-cards.js:330"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_the_rest_of_the_cards_change_42e": {
+    "en": "{0}The rest of the card’s change goes on the next time the card is opened with VIEW AS GUEST and its PIN.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:4030"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_the_rest_of_the_cards_change_4s0": {
+    "en": "{0}The rest of the card’s change goes on at your phone. Open the card there and tap FINISH THIS CHANGE.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:4030"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_0_the_rest_of_the_cards_change_ctl": {
+    "en": "{0}The rest of the card’s change goes on at your phone, the next time you add money to the card there.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:4030"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_all_of_it_moves_then_0_leaves_4rb": {
+    "en": "All of it moves, then {0} leaves your list.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/26s-mint-remove.js:451"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_change_the_fee_hands_back_stays_at_s3q": {
+    "en": "Change the fee hands back stays at {0} until you add it again.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a name (a person, a contact or a card)"
+    },
+    "from": [
+     "build/app/26s-mint-remove.js:452"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_foxy_connection_diary_0_line_newest_first_6wi": {
+    "en": "Foxy connection diary, {0} line, newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and keys are already removed; mint hosts and amounts are not.",
+    "note": "a title. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number"
+    },
+    "from": [
+     "build/app/26c-field-log.js:95"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_foxy_connection_diary_0_lines_newest_first_4uv": {
+    "en": "Foxy connection diary, {0} lines, newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and keys are already removed; mint hosts and amounts are not.",
+    "note": "a title. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number"
+    },
+    "from": [
+     "build/app/26c-field-log.js:95"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_foxy_errors_0_line_newest_first_tokens_yos": {
+    "en": "Foxy errors, {0} line, newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and keys are already removed; mint hosts and amounts are not.",
+    "note": "a title. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number"
+    },
+    "from": [
+     "build/app/26c-field-log.js:95"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_foxy_errors_0_lines_newest_first_tokens_mel": {
+    "en": "Foxy errors, {0} lines, newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and keys are already removed; mint hosts and amounts are not.",
+    "note": "a title. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number"
+    },
+    "from": [
+     "build/app/26c-field-log.js:95"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_foxy_log_0_line_newest_first_tokens_ubt": {
+    "en": "Foxy log, {0} line, newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and keys are already removed; mint hosts and amounts are not.",
+    "note": "a title. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number"
+    },
+    "from": [
+     "build/app/26c-field-log.js:95"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_foxy_log_0_lines_newest_first_tokens_d0g": {
+    "en": "Foxy log, {0} lines, newest first. Tokens, invoices, payment requests, Lightning addresses, onion addresses and keys are already removed; mint hosts and amounts are not.",
+    "note": "a title. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number"
+    },
+    "from": [
+     "build/app/26c-field-log.js:95"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_from_your_dollars_at_0_b8b": {
+    "en": "From your dollars at {0}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "the name of a mint (a service that holds ecash)"
+    },
+    "from": [
+     "build/app/26l-pay-from.js:792"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_from_your_dollars_at_0_fee_about_m4r": {
+    "en": "From your dollars at {0}, fee about {1}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "the name of a mint (a service that holds ecash)",
+     "{1}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26l-pay-from.js:791"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_from_your_sats_at_0_8zb": {
+    "en": "From your sats at {0}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "the name of a mint (a service that holds ecash)"
+    },
+    "from": [
+     "build/app/26l-pay-from.js:792"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_from_your_sats_at_0_fee_about_3vz": {
+    "en": "From your sats at {0}, fee about {1}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "the name of a mint (a service that holds ecash)",
+     "{1}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26l-pay-from.js:791"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_it_holds_0_ftz": {
+    "en": "It holds {0}.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:1173"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_it_holds_0_nothing_was_taken_lqi": {
+    "en": "It holds {0}. Nothing was taken.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:1173"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_no_pin_maximum_removed_0_yfk": {
+    "en": "No PIN maximum removed.{0}",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5844"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_no_pin_maximum_set_0_fte": {
+    "en": "No PIN maximum set.{0}",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5844"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_per_second_limit_removed_0_xbg": {
+    "en": "Per second limit removed.{0}",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5844"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_per_second_limit_set_0_jfy": {
+    "en": "Per second limit set.{0}",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5844"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_per_tap_limit_removed_0_i9h": {
+    "en": "Per tap limit removed.{0}",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5844"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_per_tap_limit_set_0_wfr": {
+    "en": "Per tap limit set.{0}",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5844"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_send_at_least_0_sats_less_than_uxu": {
+    "en": "Send at least {0} sats. Less than that is lost, not returned. {1}This address keeps working on this phone. Foxy checks it less often as it gets older, about once a week after a month.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (this.group(floor))",
+     "{1}": "words or a sentence Foxy puts here, already in your language (blocks ? 'Your ecash arrives after ' + blocks + ' confirmati)"
+    },
+    "from": [
+     "build/app/26b-onchain.js:128"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_0_payments_you_accepted_at_risk_5lx": {
+    "en": "The {0} payments you accepted at risk have been claimed.<br><strong>{1}</strong> and <strong>{2}</strong> is now yours and nobody else can spend it.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number",
+     "{1}": "words or a sentence Foxy puts here, already in your language (parts[0])",
+     "{2}": "words or a sentence Foxy puts here, already in your language (parts[1])"
+    },
+    "from": [
+     "build/app/11-cards.js:1066"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_0_payments_you_accepted_at_risk_ved": {
+    "en": "The {0} payments you accepted at risk have been claimed.<br><strong>{1}</strong> is now yours and nobody else can spend it.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a number",
+     "{1}": "words or a sentence Foxy puts here, already in your language (parts.join(''))"
+    },
+    "from": [
+     "build/app/11-cards.js:1067"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_0_they_refused_are_safe_again_zzo": {
+    "en": "The {0} they refused are safe again.",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a sentence that says what went wrong"
+    },
+    "from": [
+     "build/app/11-cards.js:1149"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_0_they_refused_is_safe_again_o6k": {
+    "en": "The {0} they refused is safe again.",
+    "note": "a short message at the bottom of the screen (toast). Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "a sentence that says what went wrong"
+    },
+    "from": [
+     "build/app/11-cards.js:1149"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_card_holds_0_and_1_of_vfc": {
+    "en": "The card holds {0}, and {1} of this payment were still to pay.",
+    "note": "an error message shown on the screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (rest)"
+    },
+    "from": [
+     "build/wallet/08a-flashcard.js:13595"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_card_holds_0_and_1_of_x88": {
+    "en": "The card holds {0}, and {1} of this payment was still to pay.",
+    "note": "an error message shown on the screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/wallet/08a-flashcard.js:13596"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_card_was_taken_away_too_soon_5gk": {
+    "en": "The card was taken away too soon. Nothing was paid, and {0} is waiting to go back on it.",
+    "note": "an error message shown on the screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/wallet/08a-flashcard.js:14079"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_card_was_taken_away_too_soon_n5n": {
+    "en": "The card was taken away too soon. Nothing was paid, and {0} sats are waiting to go back on it.",
+    "note": "an error message shown on the screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/wallet/08a-flashcard.js:14078"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_fee_went_up_while_the_card_cju": {
+    "en": "The fee went up while the card was read, so the card’s {0} does not cover it. Nothing was paid.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/wallet/16-sending.js:207"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_mint_changed_its_keys_or_its_8um": {
+    "en": "The mint changed its keys or its fee after a card paid you {0} while you were offline, and it will not take the card’s signature now. It is not in your balance.{1} The share of the bill it paid is open again.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/11-cards.js:1232"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_mint_says_the_0_this_card_2zd": {
+    "en": "The mint says the {0} this card paid while you were offline was already spent before this phone could settle it. That card, or a copy of it, spent the same money twice. It is not in your balance, and the payment is marked failed in your history. The share of the bill it paid is open again.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/11-cards.js:1240"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_mint_says_the_0_this_card_rlx": {
+    "en": "The mint says the {0} this card paid while you were offline was already spent before this phone could settle it. That card, or a copy of it, spent the same money twice. It is not in your balance, and the payment is marked failed in your history.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/11-cards.js:1240"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_mint_would_not_take_the_cards_5g1": {
+    "en": "The mint would not take the card’s signature for the {0} it paid you while you were offline, so this phone cannot settle it. It is not in your balance.{1} The share of the bill it paid is open again.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/11-cards.js:1213"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_payment_you_accepted_at_risk_has_0cn": {
+    "en": "The payment you accepted at risk has been claimed.<br><strong>{0}</strong> is now yours and nobody else can spend it.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (parts.join(''))"
+    },
+    "from": [
+     "build/app/11-cards.js:1064"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_the_payment_you_accepted_at_risk_has_ovo": {
+    "en": "The payment you accepted at risk has been claimed.<br><strong>{0}</strong> and <strong>{1}</strong> is now yours and nobody else can spend it.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (parts[0])",
+     "{1}": "words or a sentence Foxy puts here, already in your language (parts[1])"
+    },
+    "from": [
+     "build/app/11-cards.js:1063"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_card_will_pay_up_to_this_6oi": {
+    "en": "This card will pay up to this much a day without its PIN. Over it, the PIN is asked for the whole payment. It is kept at this many dollars: this phone sets the card again when the price has moved. Only this phone, or a phone restored from its seed phrase, can change or remove it.{0}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (this.fcLimitTxLine())"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5512"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_card_will_pay_up_to_this_juk": {
+    "en": "This card will pay up to this much without its PIN, until it next visits your phone. Over it, the PIN is asked for the whole payment. It is kept at this many dollars: this phone sets the card again when the price has moved. Only this phone, or a phone restored from its seed phrase, can change or remove it.{0}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (this.fcLimitTxLine())"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5512"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_card_will_pay_up_to_this_ozv": {
+    "en": "This card will pay up to this much a day without its PIN. Over it, the PIN is asked for the whole payment. Only this phone, or a phone restored from its seed phrase, can change or remove it.{0}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (this.fcLimitTxLine())"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5512"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_card_will_pay_up_to_this_zsl": {
+    "en": "This card will pay up to this much without its PIN, until it next visits your phone. Over it, the PIN is asked for the whole payment. Only this phone, or a phone restored from its seed phrase, can change or remove it.{0}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (this.fcLimitTxLine())"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:5512"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_cards_money_was_put_on_it_myy": {
+    "en": "This card’s money was put on it at two different times, and one payment can use only one of them. The most it can pay at once is {0}.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:1242"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_cards_money_was_put_on_it_xjb": {
+    "en": "This card’s money was put on it at two different times, and one payment can use only one of them. The most it can pay at once is {0}. Nothing was taken.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)"
+    },
+    "from": [
+     "build/app/26f-flashcard.js:1242"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_phone_could_not_settle_the_0_3j8": {
+    "en": "This phone could not settle the {0} a card paid while you were offline before its date{1}. After that date the money goes back to the card’s owner, and it has. It is not in your balance, and the payment is marked failed in your history. The share of the bill it paid is open again.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (day ? ', ' + day : '')"
+    },
+    "from": [
+     "build/app/11-cards.js:1223"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_this_phone_could_not_settle_the_0_aca": {
+    "en": "This phone could not settle the {0} a card paid while you were offline before its date{1}. After that date the money goes back to the card’s owner, and it has. It is not in your balance, and the payment is marked failed in your history.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "an amount of money, as Foxy writes it ($ 10.00 or ₿ 1,000)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (day ? ', ' + day : '')"
+    },
+    "from": [
+     "build/app/11-cards.js:1223"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_tor_0_tunnel_no_orbot_1_key_dxo": {
+    "en": "tor {0}, tunnel no, orbot {1} (key held){2}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (p.tor)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (p.orbot || 'none')",
+     "{2}": "words or a sentence Foxy puts here, already in your language (p.unprotected ? ', unprotected' : '')"
+    },
+    "from": [
+     "Web/foxy-tor-gate.js:996"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_tor_0_tunnel_yes_orbot_1_key_sr4": {
+    "en": "tor {0}, tunnel yes, orbot {1} (key held){2}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (p.tor)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (p.orbot || 'none')",
+     "{2}": "words or a sentence Foxy puts here, already in your language (p.unprotected ? ', unprotected' : '')"
+    },
+    "from": [
+     "Web/foxy-tor-gate.js:996"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_tor_0_was_up_tunnel_no_orbot_ue5": {
+    "en": "tor {0} (was up), tunnel no, orbot {1} (key held){2}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (p.tor)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (p.orbot || 'none')",
+     "{2}": "words or a sentence Foxy puts here, already in your language (p.unprotected ? ', unprotected' : '')"
+    },
+    "from": [
+     "Web/foxy-tor-gate.js:996"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_tor_0_was_up_tunnel_yes_orbot_pi7": {
+    "en": "tor {0} (was up), tunnel yes, orbot {1} (key held){2}",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (p.tor)",
+     "{1}": "words or a sentence Foxy puts here, already in your language (p.orbot || 'none')",
+     "{2}": "words or a sentence Foxy puts here, already in your language (p.unprotected ? ', unprotected' : '')"
+    },
+    "from": [
+     "Web/foxy-tor-gate.js:996"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_you_are_paying_0_less_in_terms_kgf": {
+    "en": "You are paying {0}% less in terms of sats.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (size)"
+    },
+    "from": [
+     "build/app/24-render-receive-and-send.js:880"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_you_are_paying_0_more_in_terms_mff": {
+    "en": "You are paying {0}% more in terms of sats.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (size)"
+    },
+    "from": [
+     "build/app/24-render-receive-and-send.js:880"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_you_are_receiving_0_less_in_terms_8cb": {
+    "en": "You are receiving {0}% less in terms of sats.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (size)"
+    },
+    "from": [
+     "build/app/24-render-receive-and-send.js:880"
+    ],
+    "generated": true,
+    "missing": "all"
+   },
+   "g_you_are_receiving_0_more_in_terms_caf": {
+    "en": "You are receiving {0}% more in terms of sats.",
+    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
+    "values": {
+     "{0}": "words or a sentence Foxy puts here, already in your language (size)"
+    },
+    "from": [
+     "build/app/24-render-receive-and-send.js:880"
+    ],
+    "generated": true,
+    "missing": "all"
+   }
+  },
+  "units": {}
+ },
+ "ios": {
+  "exact": {},
+  "patterns": {}
+ },
+ "dropped": [
+  "(key held)",
+  "0 0 auto",
+  "Cash App",
+  "Coinos",
+  "English",
+  "Flash",
+  "It is kept at this many dollars: this phone sets the card again when the price has moved.",
+  "NFD",
+  "Shown as a guest: nothing of it is kept on this phone.",
+  "Testnut",
+  "The payment you accepted at risk has",
+  "The rest of the card’s change goes on at your phone, the next time you add money to the card there.",
+  "The rest of the card’s change goes on at your phone. Open the card there and tap FINISH THIS CHANGE.",
+  "The rest of the card’s change goes on the next time the card is opened with VIEW AS GUEST and its PIN.",
+  "removed.",
+  "set.",
+  "g_0_all_of_it_moves_then_1_0e1",
+  "g_0_and_1_from_a_payment_that_szi",
+  "g_0_been_claimed_br_strong_1_strong_o3p",
+  "g_0_fee_about_1_48u",
+  "g_0_kept_by_the_card_itself_no_nhj",
+  "g_0_of_change_is_back_on_the_2dh",
+  "g_0_of_this_payment_was_izi",
+  "g_0_of_this_payment_were_c30",
+  "g_0_sats_are_eqh",
+  "g_0_sent_signatures_that_do_not_match_dl5",
+  "g_foxy_connection_diary_0_line_1_newest_zrf",
+  "g_foxy_errors_0_line_1_newest_first_y8x",
+  "g_foxy_log_0_line_1_newest_first_m50",
+  "g_from_your_0_at_1_n61",
+  "g_hold_it_still_until_the_phone_says_gw5",
+  "g_it_holds_0_1_sdc",
+  "g_no_pin_maximum_0_o0u",
+  "g_per_second_limit_0_cxm",
+  "g_per_tap_limit_0_16r",
+  "g_send_at_least_0_sats_less_than_gyx",
+  "g_that_is_not_the_card_the_0_its",
+  "g_that_is_not_the_card_the_0_w7f",
+  "g_the_0_it_brings_goes_to_this_7n9",
+  "g_the_0_payments_you_accepted_at_risk_mfs",
+  "g_the_0_they_refused_1_safe_again_d1l",
+  "g_the_card_holds_0_and_1_still_u3o",
+  "g_the_card_was_taken_away_too_soon_s1c",
+  "g_the_fee_went_up_while_the_card_g9l",
+  "g_the_mint_could_not_be_reached_0_sbu",
+  "g_the_mint_says_the_0_this_card_y6a",
+  "g_the_payer_holds_no_0_here_and_4v7",
+  "g_the_payer_holds_no_0_here_and_i8a",
+  "g_this_card_will_pay_up_to_this_36m",
+  "g_this_card_will_pay_up_to_this_6vc",
+  "g_this_cards_money_was_put_on_it_s7x",
+  "g_this_mint_takes_ordinary_bitcoin_payments_0_8m1",
+  "g_this_request_is_in_0_you_hold_y6r",
+  "g_what_you_0_is_based_on_the_539",
+  "g_what_you_0_is_based_on_the_b5y",
+  "g_what_you_0_is_based_on_the_bbv",
+  "g_what_you_0_is_based_on_the_en4",
+  "g_what_you_0_is_based_on_their_ecr",
+  "g_what_you_0_is_based_on_their_hkx",
+  "g_you_are_0_1_less_in_terms_gxu",
+  "g_you_are_0_1_more_in_terms_iwu",
+  "g_you_are_0_the_same_in_terms_1xi"
+ ],
+ "recheck": {
+  "yo": [
+   "MAKE IT SAFE NOW",
+   "Making it safe…"
+  ]
+ }
+}

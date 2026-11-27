@@ -1,12 +1,12 @@
 import Foundation
 import WebKit
 
-/// Serves the staged page at `foxy-app://wallet/…` (WebStore), from the
-/// staged folder (Library/Caches/web) and nothing above it.
+/// Serves the page at `foxy-app://wallet/…` (WebStore), from the app's own
+/// Web folder (WebHostController.webDirectory) and nothing above it.
 ///
 /// The page's origin is then a fixed name, so WebKit keeps its storage under
 /// the same key whatever folder iOS gives the app. Everything else is as it
-/// was with a file URL: the files are the staged ones the page hash covers,
+/// was with a file URL: the files are the ones the page hash covers,
 /// nothing is fetched from anywhere, and the content rule list and the
 /// dead-end proxy still stand between the page and the network (this scheme
 /// is answered here, in the app, and never reaches either).
@@ -17,7 +17,7 @@ import WebKit
 /// with a dot, a folder, and a file that is not there.
 final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
 
-    /// The staged folder, asked for at each request.
+    /// The page's folder, asked for at each request.
     private let root: () -> URL?
 
     init(root: @escaping () -> URL?) {
@@ -109,32 +109,41 @@ final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
             task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorFileDoesNotExist))
             return
         }
-        switch Self.outcome(for: task.request, root: root) {
-        case .refused(let why):
-            print("[foxy] web: refused \(task.request.httpMethod ?? "GET") \(task.request.url?.path.prefix(80) ?? "?"): \(why)")
-            task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile))
-        case .reply(let reply):
-            // Answered whole, here, on the queue WebKit called on: a task is
-            // never answered after WebKit has stopped it.
-            guard let url = task.request.url,
-                  let response = HTTPURLResponse(url: url, statusCode: reply.status, httpVersion: "HTTP/1.1",
-                                                 headerFields: reply.headers) else {
-                task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorCannotParseResponse))
-                return
+        /* The file is found and read on `reads`, not here on the main thread (PERF-APP-01): the page's scripts are
+         * megabytes, and every one of them was read while the launch screen waited. The task is answered back on the
+         * main thread, whole, and never once WebKit has stopped it. */
+        let request = task.request
+        let id = ObjectIdentifier(task)
+        reading.insert(id)
+        Self.reads.async {
+            let outcome = Self.outcome(for: request, root: root, read: { try Data(contentsOf: $0) })
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.reading.remove(id) != nil else { return }
+                switch outcome {
+                case .refused(let why):
+                    print("[foxy] web: refused \(request.httpMethod ?? "GET") \(request.url?.path.prefix(80) ?? "?"): \(why)")
+                    task.didFailWithError(NSError(domain: NSURLErrorDomain, code: NSURLErrorNoPermissionsToReadFile))
+                case .reply(let reply):
+                    self.answer(task, reply)
+                }
             }
-            task.didReceive(response)
-            if !reply.body.isEmpty { task.didReceive(reply.body) }
-            task.didFinish()
         }
     }
 
+    /// Where the page's files are read, several at once.
+    private static let reads = DispatchQueue(label: "foxy.web.io", qos: .userInitiated, attributes: .concurrent)
+    /// Tasks being read for (main thread): one WebKit stops is dropped from here, and its answer is never given.
+    private var reading: Set<ObjectIdentifier> = []
+
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
         if task.request.url?.path == WebStore.storeScriptPath { stopped.insert(ObjectIdentifier(task)) }
+        reading.remove(ObjectIdentifier(task))
     }
 
     // MARK: The rules, apart from WebKit (FoxyTests, tools/nativetests)
 
-    static func outcome(for request: URLRequest, root: URL) -> Outcome {
+    static func outcome(for request: URLRequest, root: URL,
+                        read: (URL) throws -> Data = { try Data(contentsOf: $0, options: .mappedIfSafe) }) -> Outcome {
         guard let url = request.url else { return .refused("no address") }
         let method = (request.httpMethod ?? "GET").uppercased()
         guard method == "GET" else { return .refused("only GET is served") }
@@ -151,7 +160,7 @@ final class WebSchemeHandler: NSObject, WKURLSchemeHandler {
         // the store's script is never a file, and is answered only when armed (serveStoreScript)
         if url.path == WebStore.storeScriptPath { return .refused("the store's script is not a file") }
         guard let file = file(for: url, root: root) else { return .refused("not a file in the page's folder") }
-        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return .refused("could not be read") }
+        guard let data = try? read(file) else { return .refused("could not be read") }
         var headers = [
             "Content-Type": type(of: file),
             "Accept-Ranges": "bytes",
@@ -295,4 +304,46 @@ enum PageNavigation {
         guard let hash = s.firstIndex(of: "#") else { return s }
         return String(s[..<hash])
     }
+}
+
+/// Whether the page may be loaded now, for every load of it (WebHostController.loadPage; review L2, L3).
+///
+/// The store opens beside the page's hash and its network block (PERF-APP-01), so a load can be asked for before both
+/// are in place: the first page, a page again after the store broke, a page again after its process died. Every one
+/// comes here. Before `ready` the last one asked waits and goes then; once `refuse` (the block could not be built),
+/// none goes, ever, and no store screen may cover the screen that says why.
+struct PageLoadGate {
+    private(set) var isReady = false
+    private(set) var isRefused = false
+    /// The load asked for before `ready`: only the last, which carries the latest preparation.
+    private var waiting: (() -> Void)?
+
+    /// A load asked for: run now, kept for `ready`, or dropped (refused). Answers what became of it.
+    enum Asked: Equatable { case now, waits, refused }
+
+    mutating func ask(_ load: @escaping () -> Void) -> Asked {
+        if isRefused { return .refused }
+        guard isReady else { waiting = load; return .waits }
+        load()
+        return .now
+    }
+
+    /// The hash is told and the block is on: the load that waited goes.
+    mutating func ready() {
+        guard !isRefused else { return }
+        isReady = true
+        let w = waiting
+        waiting = nil
+        w?()
+    }
+
+    /// The block could not be built: no page, now or later.
+    mutating func refuse() {
+        isRefused = true
+        isReady = false
+        waiting = nil
+    }
+
+    /// A store screen (CHECKING, a stop screen) may go up: never over the screen a refusal left.
+    var storeScreensAllowed: Bool { !isRefused }
 }

@@ -138,11 +138,11 @@
     const whys = Object.keys(this.state.mrDustWhy || {}).map(k => this.state.mrDustWhy[k]);
     const floored = Object.keys(this.state.mrFloorAt || {}).length;
     const why = whys.indexOf('floor') >= 0 ? ' It is less than the smallest amount '
-      + (floored > 1 ? 'any of your other mints' : (this.mintNameOf(picked) || 'the other mint')) + ' takes.'
+      + (floored > 1 ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('any of your other mints') : (this.mintNameOf(picked) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint'))) + ' takes.'
       : whys.indexOf('fee') >= 0 ? ' It is less than the fee to move it.' : '';
     const lines = [left ? left + ' stays at ' + this.mrName(url) + ' until you add it again.' + why : '',
       this.mrSentLine(url),
-      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || 'another mint') + '.' : '', left ? '' : 'Its history stays on this phone.'];
+      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '.' : '', left ? '' : 'Its history stays on this phone.'];
     this.blockedCard('mintRemove', {
       tone: 'ask',
       title: 'REMOVE ' + this.mrName(url) + '?',
@@ -447,6 +447,7 @@
     const sent = this.mrSentLine(s.mrMint);
     const again = (s.mrLegs || []).indexOf(s.trUnit === 'usd' ? 'usd' : 'sat') >= 0;
     const back = again ? (s.trUnit === 'usd' ? this.unitFigure(held.usd, 'usd') : this.money(held.sat).main) + ' came back as change. ' : '';
-    return back + 'All of it moves, then ' + name + ' leaves your list.' + next
-      + ' Change the fee hands back stays at ' + name + ' until you add it again.' + (sent ? ' ' + sent : '');
+    // (sentences of their own, joined with a space: each one is translated whole)
+    return [back.trim(), 'All of it moves, then ' + name + ' leaves your list.', next.trim(),
+      'Change the fee hands back stays at ' + name + ' until you add it again.', sent].filter(Boolean).join(' ');
   }

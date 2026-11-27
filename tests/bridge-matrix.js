@@ -40,6 +40,8 @@ const TILL = read('Foxy/Bridge/FoxyBridge+Till.swift');
 const CASHUID = read('Foxy/Bridge/FoxyBridge+CashuID.swift');
 const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
 const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
+// a mint quote's NUT-17 socket, on (instant pay; FoxyBridge+MintPush.swift, PERF-APP-06)
+const MINTPUSH = read('Foxy/Bridge/FoxyBridge+MintPush.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
 /* The tokens the table may use, and the Swift each one means. A token with no
@@ -68,7 +70,8 @@ const TOKENS = {
   'name field': /NameFieldRules\.look\(/,
   // payment requests paid over Tor (FoxyBridge+Delivery.swift)
   'onion inbox': /OnionInbox \{/,
-  'onion only': /OnionPost\.send/,
+  // (`open`: the connection ahead of a payment, by the same onion checks as `send`)
+  'onion only': /OnionPost\.(send|open)\(/,
   'answer limits': /\[200, 409, 422\]\.contains/,
   'nostr only': /NostrDelivery\.send/,
   // the till (FoxyBridge+Till.swift): a cashier code's id is checked for shape before the Keychain is touched
@@ -81,7 +84,7 @@ const TOKENS = {
   'ecash id days': /Self\.cashuIdDays\(/,
   // several IDs: which IDs a listen asks and from which day (`cashuIdListenIds`: [index, oldest day], each index once,
   // below 2^31, inside the window; with none, ID 0 on `cashuIdDays`)
-  'ecash id ids': /Self\.cashuIdListenIds\(/,
+  'ecash id ids': /Self\.cashuIdListen(Ids|Pick)\(/,
   // a card's boxes (FoxyBridge+CardMail.swift): at most four REQs of at most 48 keys of 64 hex each, reaching back no more than 24 days
   'card box': /Self\.cardMailAsks\(/,
   // the screen kept lit: the flag is the only thing this action touches
@@ -134,7 +137,7 @@ for (const m of BRIDGE.matchAll(/"([A-Za-z][A-Za-z0-9]*)": FoxyBridge\.([A-Za-z]
 
 /* A Swift function body, by brace matching from its declaration. */
 function body(name) {
-  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL]) {
+  for (const source of [BRIDGE, SEED, DELIVERY, TAP, CARD, TILL, CASHUID, STORE, CARDMAIL, MINTPUSH]) {
     const at = source.search(new RegExp('\\n {4}(?:private )?(?:static )?func ' + name + '\\('));
     if (at < 0) continue;
     let depth = 0;

@@ -501,7 +501,10 @@
     if (!n) return '';
     const d = new Date(n * (n > 1e11 ? 1 : 1000));
     let day = '';
-    try { day = d.toLocaleDateString('en-US', { weekday: 'short' }); } catch (e) { day = ''; }
+    // (the day's name in the person's language; English as it always was)
+    const I = typeof window !== 'undefined' && window.FoxyI18n;
+    const loc = I && I.lang && I.lang() !== 'en' ? I.lang() : 'en-US';
+    try { day = d.toLocaleDateString(loc, { weekday: 'short' }); } catch (e) { day = ''; }
     return (day ? day + ', ' : '') + this.txClock(d);
   }
 

@@ -1081,13 +1081,18 @@
     replacingDone();
   }
 
-  function adoptCandidate(candidate, counters, reach) {
+  /* `writeOff`: the keys of the cashier's payments the person agreed to write off at a mint gone for good
+   * (98a-replace-write-off.js): a settling refusal of only those is passed, and they are written off. */
+  function adoptCandidate(candidate, counters, reach, writeOff) {
     /* Boot's one-time moves first (nativeReady): counters this page kept are
      * the seed's before the adoption, and sent afterwards they would be put on
      * the adopted seed. A phone that cannot finish them adopts nothing. */
     return nativeReady().then(function () {
-      return refuseWhileSettling(candidate);
-    }).then(function () {
+      return refuseWhileSettling(candidate).then(adoptNow, function (refused) {
+        return adoptPastSettling(refused, writeOff, adoptNow);
+      });
+    });
+    function adoptNow() {
       settleReplacing();
       var ask = /** @type {any} */ ({ candidate: candidate });
       if (counters && typeof counters === 'object') {
@@ -1148,7 +1153,7 @@
         }
         return mayBeSaved(why);
       });
-    });
+    }
   }
 
   /* Any outcome of seedAdopt but adopted, "same" and a refusal known to come before the write: the phone may hold the
@@ -1157,6 +1162,8 @@
    * replaced, but", not the keychain's "could not say"): told as saved, the flag goes once marked, and adopting the same
    * words again finishes it ("same"). Otherwise the flag stays, and the person is told the words may have been saved.
    * Either sentence asks for the same words again, which loses nothing either way. */
+  // (marked, for a write-off that must stay written off when the words may be the phone's: 98a-replace-write-off.js)
+  function maybeSaved(e) { /** @type {any} */ (e).foxyMaybeSaved = true; return e; }
   function mayBeSaved(why) {
     var known = why.indexOf(SEED_REPLACED_BUT) === 0 && why.indexOf(SEED_REPLACED_UNCHECKED) !== 0;
     var marked = true;
@@ -1169,10 +1176,10 @@
     if (known) {
       console.error('[foxy] the phone saved the restored words but did not finish:', why);
       try { cidRestored(); } catch (x) {}
-      throw new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+      throw maybeSaved(new Error('Those words were saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
     }
     console.error('[foxy] whether the phone saved the restored words is not known:', why);
-    throw new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')');
+    throw maybeSaved(new Error('Those words may have been saved, but nothing was restored. Restore them again to finish. (' + why + ')'));
   }
 
   /* Candidates this page has seen adopted, or found to be this wallet's seed
@@ -1199,7 +1206,7 @@
    * and waits like new words. */
   var SETTLING = 'A payment or swap is still settling. Wait for it to finish before replacing the seed.';
 
-  function settling() {
+  function settlingHolds() {
     var melting = load(K.melting, []);
     /* A locked send's record does not count as settling.
      *
@@ -1243,13 +1250,36 @@
       || moveNotes().some(claimOut);
     /* Ecash a cashier sent, or an Ecash ID delivery, read and kept for later: locked to keys this seed derives, and taken
      * only while its window is open (POS-H13 part 3, STR-H6). Past it the row is never taken, so it holds nothing. */
-    var inboxes = tillInboxWaiting() > 0 || cidInboxWaiting() > 0;
-    return (Array.isArray(melting) && melting.length > 0) || swaps.length > 0 || waiting > 0 || onchain || claims || inboxes;
+    /* The cashier's rows apart (`settlingHolds`), and a take of one whose answer never came (a receive swap with the till's
+     * `till`, `tillTakeSwap`): only they can be written off at a mint gone for good (98a-replace-write-off.js). Every try to
+     * take a kept row while its mint was silent left such a record, and with it counted among the rest nothing was ever
+     * offered on a phone that had a route meanwhile. */
+    var takes = swaps.filter(tillTakeSwap);
+    var other = (Array.isArray(melting) && melting.length > 0) || swaps.length > takes.length || waiting > 0 || onchain || claims || cidInboxWaiting() > 0;
+    /* Not a take of a code locked to other words than the phone's (08d-till.js `tillWordsKnown`), as not its row: these
+     * words cannot finish it, and only those words back on this phone can (review 2 of b32/replace-override, P1). */
+    var tillSwaps = takes.filter(writeOffTakeHolds).length;
+    return { other: other, till: tillInboxWaiting(), tillSwaps: tillSwaps };
   }
 
+  function settling() {
+    var h = settlingHolds();
+    return h.other || h.till > 0 || h.tillSwaps > 0;
+  }
+
+  /* And while one of this phone's cashier codes can still be paid by (08d-till.js `tillCodesListening`): a payment by it
+   * is locked to the words in use, and after a Replace it would come to words that cannot take it (review 2 of
+   * b32/replace-override, P1). Refused as that, never as settling: nothing can be written off past it. Whose words each
+   * kept payment is locked to is asked of the phone first (`tillWordsLookHeld`). */
   function refuseWhileSettling(candidate) {
-    if (!settling()) return Promise.resolve();
-    var refused = new Error(SETTLING);
+    return tillWordsLookHeld().then(null, function () {}).then(function () { return refuseNowWhileSettling(candidate); });
+  }
+
+  function refuseNowWhileSettling(candidate) {
+    var codes = tillCodesListening();
+    if (!codes && !settling()) return Promise.resolve();
+    var refused = /** @type {any} */ (new Error(codes ? replaceCodesWhy(codes) : SETTLING));
+    if (codes) refused.foxyTillCodes = true; else refused.foxySettling = true;
     var id = candidateKeysets[candidate];
     if (!id) return Promise.reject(refused);
     return Promise.all([
@@ -1370,6 +1400,74 @@
         }
       }, ms || 20000);
     });
+  }
+
+  /* The page's own clock on a payment handed over by tap (`tapSend`, 21-native-bridges.js): a backstop, never the one that
+   * decides (review of b4/radio, M1). The phone always answers tapSend, with the receiver's word or with the link gone, and its
+   * own clocks are the ones that know: the payment's 35 s and 1 s a 2 kB, the ask-again's room on a return (7 s) and its 6 s,
+   * and 95 s while a person there is asked (M9). This one waits all of that and a margin, and:
+   *   - Foxy away does not count. A clock overdue on the return (it fires before the phone's ask-again could ask) starts again
+   *     from the return, as `_resumed` starts it again too; and while a person is asked it waits the person's time.
+   *   - Run out, it is not "the link is gone" (which sends the same token over the request's own way): it is UNCONFIRMED, so the
+   *     payer keeps its token and watches it, and nothing is sent a second time.
+   *   - The phone's answer after it is still heard: said in the log and to the tap's listeners (`settledLate`). */
+  var TAP_SEND_MARGIN_MS = 15000;
+  var TAP_ASK_AGAIN_MS = 7000 + 6000;
+  var TAP_PERSON_MS = 95000;
+  /** @type {?{ arm: function(): void, asked: function(): void }} */
+  var tapSendOut = null;
+  var tapAwayCount = 0;
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', function () { if (document.hidden) tapAwayCount += 1; });
+  }
+  /* How long the page waits for a payment of `chars` characters when nobody is asked: the phone's send clock (35 s and a second
+   * a 2,000 bytes, TapRadio.sendWait), the ask-again's room and its own six seconds, and a margin. */
+  function tapSendBackstopMs(chars) {
+    return 35000 + Math.ceil((Number(chars) || 0) / 2000) * 1000 + TAP_ASK_AGAIN_MS + TAP_SEND_MARGIN_MS;
+  }
+  /* The phone's answer to tapSend raced with the backstop: resolves the answer as `read` makes it, or 'unconfirmed' when the
+   * backstop runs out first; rejects only as `asked` does (the link gone, a refusal). */
+  function tapSendWithBackstop(asked, chars, read) {
+    var done = false;
+    var timer = null;
+    var away = tapAwayCount;
+    var asking = false;
+    var out = {
+      arm: function () {
+        clearTimeout(timer);
+        away = tapAwayCount;
+        timer = setTimeout(fire, asking ? TAP_PERSON_MS + TAP_SEND_MARGIN_MS : tapSendBackstopMs(chars));
+      },
+      asked: function () { asking = true; out.arm(); }
+    };
+    var gaveUp = null;
+    var backstop = new Promise(function (ok) { gaveUp = ok; });
+    function fire() {
+      if (done) return;
+      // overdue because Foxy was away: the time away does not count, and the phone's own clocks go first
+      if (tapAwayCount !== away) { console.log('[foxy] tap: Foxy was away while the payment waited; its wait starts again'); out.arm(); return; }
+      gaveUp('unconfirmed');
+    }
+    tapSendOut = out;
+    out.arm();
+    var answered = asked.then(read, function (e) {
+      // the bridge's own clock is no answer from the phone either: unconfirmed, never the link gone
+      if (/tapSend did not answer/.test(String((e && e.message) || ''))) return 'unconfirmed';
+      throw e;
+    });
+    var end = function () { done = true; clearTimeout(timer); if (tapSendOut === out) tapSendOut = null; };
+    answered.then(end, end);
+    return Promise.race([answered, backstop.then(function (how) {
+      if (done) return how;
+      done = true;
+      if (tapSendOut === out) tapSendOut = null;
+      console.log('[foxy] tap: no answer from the phone in time; the payment is kept as unconfirmed and watched, not sent again');
+      answered.then(function (late) {
+        console.log('[foxy] tap: the phone answered after the page stopped waiting: ' + late);
+        FoxyWallet._tap({ side: 'pay', stage: late === 'settled' ? 'settledLate' : 'answeredLate', how: late });
+      }, function () {});
+      return how;
+    })]);
   }
 
   /* Foxy's Bluetooth question (foxy-tor-gate.js, `askBluetooth`) answered. The app asks it before anything starts
@@ -1806,6 +1904,46 @@
     var lo = Number(range[0]) || 0, hi = Math.max(lo, Number(range[1]) || 0);
     var ms = lo + Math.floor(Math.random() * (hi - lo + 1));
     return ms > 0 ? new Promise(function (r) { setTimeout(r, ms); }) : Promise.resolve();
+  }
+
+  /* Every request handed to the phone for a mint (`nativeRequest`), counted, so a sweep can tell whether it asked anything. */
+  var mintAsksLeft = 0;
+  /* An invoice's watch (`watch`, PERF-APP-06): asked every second for its first fifteen seconds, and a question that has
+   * said nothing asked again beside it on another circuit after 4.5 seconds at least. */
+  var POLL_EARLY_MS = 15000;
+  var POLL_HEDGE_LEAST_MS = 4500;
+  /* Its NUT-17 socket (`pushStart`): tried at most three times a watch, each try at least twenty seconds after the one
+   * before, and only from a poll's pass (no clock of its own), so a socket that keeps failing or ending cannot loop. */
+  var PUSH_TRIES = 3;
+  var PUSH_GAP_MS = 20000;
+
+  /* Whether a mint says it pushes a mint quote's state over NUT-17 (`watch`'s `pushStart`): bolt11 mint quotes, in its info. */
+  /* `unit`, when given: listed for that unit (Forge lists its sat quotes, not its usd ones), or for no unit named. */
+  function mintPushes(w, unit) {
+    try {
+      var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
+      var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
+      return list.some(function (e) {
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0
+          && (!unit || !e.unit || e.unit === unit);
+      });
+    } catch (e) { return false; }
+  }
+
+  /* `step`, then a pause only if a request to a mint left while it ran (PERF-APP-06).
+   *
+   * The pause is there so that requests to a mint from one wallet do not arrive in the same second (MINT-PRIVACY.md N4). A
+   * sweep that found nothing to ask sent nothing, and the 1.5 to 5 seconds after it hid nothing: on a wallet with nothing
+   * outstanding a connect waited up to fifteen seconds before what comes after the sweeps (`claimUnclaimed`, the till's and
+   * the Ecash ID's catch-up). A step that asked anything is still followed by the pause, as before; a request from
+   * anything else in the same moment counts as well, which keeps a pause rather than dropping one. */
+  function sweepStep(step) {
+    return function () {
+      var at = mintAsksLeft;
+      return Promise.resolve().then(step).then(function (v) {
+        return mintAsksLeft === at ? v : sweepPause().then(function () { return v; });
+      });
+    };
   }
 
   /* `chain`, then a pause when there is one to take: no pause adds no step. */

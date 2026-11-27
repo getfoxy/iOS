@@ -1,6 +1,7 @@
 import XCTest
 import WebKit
 import CryptoKit
+import UIKit
 @testable import Foxy
 
 /// The page-to-native boundary: which messages run what, and the checks on what
@@ -20,7 +21,7 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 101, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 104, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
         // the near-invisible paste control is gone (the keeper, 2026-11-24): every PASTE is `clipboard`, behind iOS's Allow Paste
         XCTAssertNil(FoxyBridge.handlers["pasteStart"])
@@ -877,6 +878,10 @@ final class CardApprovalTests: XCTestCase {
             XCTAssertTrue(CardsSetUp.keep(a))
             let pegs = keychain.items[CardPegs.key], setUp = keychain.items[CardsSetUp.key]
             keychain.unreadable = [CardPegs.key, CardsSetUp.key]
+            /* the keychain refuses these while the phone is locked, and the phone locking forgets the lists kept in memory
+             * (FoxyWebView, protectedDataWillBecomeUnavailable; SeedStore.cachedLists): so a refusal is heard as before */
+            NotificationCenter.default.post(name: UIApplication.protectedDataWillBecomeUnavailableNotification, object: nil)
+            XCTAssertFalse(SeedStore.listKept(CardPegs.key), "the phone locking left the card lists in memory")
             XCTAssertFalse(CardPegs.keep(card: b, rate: 200))
             XCTAssertFalse(CardsSetUp.keep(b))
             XCTAssertFalse(CardPegs.drop(card: a))
@@ -884,6 +889,21 @@ final class CardApprovalTests: XCTestCase {
             XCTAssertEqual(keychain.items[CardsSetUp.key], setUp)
             keychain.unreadable = []
             XCTAssertEqual(CardPegs.rate(card: a), 100)
+        }
+    }
+
+    /// The card lists kept in memory do not outlive Foxy being put away: a refusal on the return is heard (review of b4/radio M3).
+    func testTheCardListsKeptInMemoryGoWhenFoxyIsPutAway() {
+        withKeychain { keychain in
+            let a = [UInt8]([0x02] + [UInt8](repeating: 0x33, count: 32))
+            XCTAssertTrue(CardsSetUp.keep(a))
+            XCTAssertTrue(SeedStore.listKept(CardsSetUp.key))
+            SeedVault.putAway()
+            SeedVault.endLeaving()
+            XCTAssertFalse(SeedStore.listKept(CardsSetUp.key), "put away with the card lists in memory")
+            keychain.unreadable = [CardsSetUp.key]
+            XCTAssertNil(CardsSetUp.stored(), "a refusal after the return was answered from memory")
+            keychain.unreadable = []
         }
     }
 

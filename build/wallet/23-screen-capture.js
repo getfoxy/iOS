@@ -150,6 +150,8 @@
     _resumed: function (away) {
       // secrets from the phone that no operation used do not outlive a trip to the background
       clearNativeSecrets(false, false);
+      // a payment out by tap waits from now: the time away does not count (review of b4/radio M1)
+      FoxyWallet._tapSendResumed();
       /* Nor does the circuit kept ready: iOS closes what a suspended app had
        * open, so it is opened again now, as Foxy comes to the front, on the
        * guess that the person is about to pay or be paid. With Tor still
@@ -174,9 +176,10 @@
      * mint switch another go. */
     resumeSweeps: function () {
       var awayNow = function () { FoxyWallet._sweepAway().then(null, function () { return []; }); };
-      return FoxyWallet.sweepQuotes({ awayLater: true })
-        .then(sweepPause).then(function () { return FoxyWallet.sweepMelts(); })
-        .then(sweepPause).then(function () { return FoxyWallet.recoverSwaps(); })
+      // (each step paused after only when it asked a mint something: `sweepStep`)
+      return sweepStep(function () { return FoxyWallet.sweepQuotes({ awayLater: true }); })()
+        .then(sweepStep(function () { return FoxyWallet.sweepMelts(); }))
+        .then(function () { return FoxyWallet.recoverSwaps(); })
         // a store short of room: sent tokens the mint says are claimed let go from their notes (`tidySentTokens`)
         .then(function () { return tidySentTokens().then(null, function () { return 0; }); })
         // and a till's, waited for by nobody: a cashier's outbox sent, a keeper listening again (08d-till.js)

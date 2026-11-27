@@ -290,15 +290,15 @@ final class TorReturnTests: XCTestCase {
         }
         XCTAssertLessThan(up.lowerBound, alone.lowerBound)
         XCTAssertLessThan(alone.lowerBound, setUp.lowerBound)
-        // and the listener is asked on loopback, and the away time reckoned, before the route-up rule hears either
-        guard let probe = resumed.range(of: "socksListenerAnswers()"), let reckoned = resumed.range(of: "TorReturn.awayReckoned(") else {
+        // and the listeners are asked on loopback (off the main queue), and the away time reckoned, before the route-up rule hears either
+        guard let probe = resumed.range(of: "probeListeners { listenerUp, controlUp in"), let reckoned = resumed.range(of: "TorReturn.awayReckoned(") else {
             return XCTFail("resumed no longer probes the SOCKS listener or reckons the away time of a Foxy never put away")
         }
         XCTAssertLessThan(probe.lowerBound, up.lowerBound)
         XCTAssertLessThan(reckoned.lowerBound, up.lowerBound)
         XCTAssertFalse(resumed.contains("away < 30"), "the half minute is the rule's, counted from the later of the two")
         // brought back is noted only when the return takes Tor from parked
-        XCTAssertTrue(resumed.contains("if wasParked { broughtBackAt = Date() }"))
+        XCTAssertTrue(resumed.contains("            if wasParked { broughtBackAt = Date() }"))
     }
 
     func testTheDeadlineAsksTheRuleBeforeRestartingDirect() throws {
@@ -314,7 +314,7 @@ final class TorReturnTests: XCTestCase {
     func testTheReturnProbesTheListenersAndTheSetUpSendsNothingOnADeadLink() throws {
         let src = try torService()
         let resumed = body(src, "static func resumed(away given: TimeInterval")
-        XCTAssertTrue(resumed.contains("socksListenerAnswers()") && resumed.contains("controlListenerAnswers()"),
+        XCTAssertTrue(resumed.contains("probeListeners { listenerUp, controlUp in") && resumed.contains("returnProbe = (socks: listenerUp, control: controlUp)"),
                       "a return asks the SOCKS and the control listener over loopback")
         let setUp = body(src, "static func setUp(_ reason: String")
         guard let rule = setUp.range(of: "TorReturn.linkDeadOnReturn("),
@@ -382,5 +382,36 @@ final class SecondsAwayTests: XCTestCase {
         // a Face ID prompt (or Control Center, the card's sheet): no background at all, told 0, which the page lets by
         XCTAssertEqual(TorReturn.pageAway(wentAway: false, away: 0), 0, "a focus taken and given back does not lock")
         XCTAssertEqual(TorReturn.secondsAway(monoLeft: 0, monoNow: s, wallLeft: 100, wallNow: 101), 1)
+    }
+
+    // MARK: Put away while the directory seed is laid down (review L1)
+
+    func testPutAwayWhileTheSeedIsLaidDownStartsTorOffTheNetwork() {
+        var s = TorReturn.SeedLaunch()
+        XCTAssertFalse(s.putAway(), "no seed being laid down: nothing for the launch to note")
+        s.began()
+        XCTAssertTrue(s.putAway(), "put away in the window: Tor is parked though it has no thread")
+        XCTAssertTrue(s.finished(), "the seed down with Foxy still away: Tor starts off the network")
+        XCTAssertFalse(s.seeding)
+        XCTAssertFalse(s.putAway(), "after the seed, backgrounding is TorService's ordinary path")
+    }
+
+    func testBackBeforeTheSeedIsDownStartsTorOnTheNetwork() {
+        var s = TorReturn.SeedLaunch()
+        s.began()
+        XCTAssertFalse(s.cameBack(), "never away: nothing to unpark")
+        XCTAssertTrue(s.putAway())
+        XCTAssertTrue(s.cameBack(), "back within the window: unparked")
+        XCTAssertFalse(s.finished(), "Foxy in front when the seed is down: Tor starts on the network")
+    }
+
+    /// TorService asks the rule where it decides: backgrounded parks in the window, resumed unparks, and the launch
+    /// starts Tor with its network off when the seed finished away.
+    func testTorServiceAsksTheSeedRule() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        XCTAssertTrue(src.contains("if thread == nil, seedLaunch.putAway() {\n            parked = true"), "backgrounded does not park in the seed window")
+        XCTAssertTrue(src.contains("if seedLaunch.cameBack() { parked = false }"), "resumed does not unpark a return within the window")
+        XCTAssertTrue(src.contains("launchTor(dir: dir, away: seedLaunch.finished())"), "the launch does not ask whether Foxy is away")
+        XCTAssertTrue(src.contains("c.arguments.add(\"--DisableNetwork\")"), "Tor started away is not started off the network")
     }
 }

@@ -145,6 +145,14 @@ final class CardTapDelivery {
     /// Those cards, each with its c, for the check: the controller reads them from the keychain by name (CardSecrets.forTag),
     /// never the seed's item; none by default.
     var ownedCards: ([String]) -> CardTag.Mine = { _ in CardTag.Mine(owned: [], unsure: false) }
+    /// Where `ownedCards` runs: off the main queue, up to one keychain read a card, and only its answer back on the main
+    /// queue (PERF-CARD-11). Replaceable so FoxyTests can run it by hand.
+    var offMain: (@escaping () -> CardTag.Mine, @escaping (CardTag.Mine) -> Void) -> Void = { read, back in
+        DispatchQueue.global(qos: .userInitiated).async {
+            let mine = read()
+            DispatchQueue.main.async { back(mine) }
+        }
+    }
     /// The card's address not yet read for its route, in memory only, until the page is first asked.
     private var unread: URL?
     /// Where the address waiting to be told sends the person (CardTag.Route): a hint for the
@@ -198,6 +206,17 @@ final class CardTapDelivery {
         attempt()
         attemptArrival()
     }
+
+    /// The page says it can take a tap now (`cardTapReady`): asked at once, and a question out that answers no is asked again
+    /// at once rather than after `retryAfter`, which stays only for a page that never says (PERF-CARD-13). Nothing gets past
+    /// the cover or a return not yet told (`ready`).
+    func pageReady() {
+        readyMeanwhile = asking
+        attempt()
+        attemptArrival()
+    }
+    /// The page said it was ready while a question to it was out (`pageReady`).
+    private var readyMeanwhile = false
 
     /// The page is gone (its process ended) and is being loaded again.
     /// A question still out to it never answers: asked again of the next page, not waited on for good (REL-CONN-13).
@@ -296,8 +315,24 @@ final class CardTapDelivery {
                         self.unread = nil
                         self.route = .plain
                     case .keys(let keys):
-                        self.unread = nil
-                        self.route = CardTag.route(url, mine: { self.ownedCards(keys) })
+                        // the cards' secrets read off the main queue, the route back on it (PERF-CARD-11)
+                        let read = self.ownedCards
+                        self.asking = true
+                        self.offMain({ read(keys) }) { [weak self] mine in
+                            /* The page gone while the cards were read (`pageGone`, REL-CONN-13): the address is still unread, so
+                             * the next page is asked of it afresh, and this answer, of a question that page never had, moves nothing.
+                             * Left as it was, `pageGone` had cleared `asking`, so a new page was told the address with no route
+                             * while this read was out, and this answer then cleared that telling's `asking` and told it twice. */
+                            guard let self, self.generation == asked else { return }
+                            self.asking = false
+                            guard self.since != nil else { return }
+                            // another address came while the cards were read: that one is read instead
+                            guard self.unread == url else { self.attempt(); return }
+                            self.unread = nil
+                            self.route = CardTag.route(url, mine: { mine })
+                            self.attempt()
+                        }
+                        return
                     }
                     self.attempt()
                 }
@@ -321,6 +356,8 @@ final class CardTapDelivery {
                 self.say("told the page")
                 return
             }
+            // the page said it was ready while this was out: asked again now, not on the clock
+            if self.readyMeanwhile { self.readyMeanwhile = false; self.attempt(); return }
             self.wait(Self.retryAfter) { [weak self] in self?.attempt() }
         }
     }

@@ -8,7 +8,7 @@
    * the owner's money; the price; and the store, Tor and the network. */
   tillLaterCard(kind, over) {
     if (over && over.tapRefusal) return false;
-    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
+    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|change-pin|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
   }
 
   /* Something to show once the till ends, by `key` (the same key again replaces it). Run as the till's state goes
@@ -633,7 +633,10 @@
     this._holdConfirmT = setTimeout(() => this.releaseHeldConfirm('the change took too long'), 12000);
   }
 
-  releaseHeldConfirm(why) {
+  /* `hash`: one payment's (a card payment's REST OF THE CHANGE NEEDS THE PIN, 26f-flashcard.js `fcReleaseConfirm`): only where the hold
+   * is that payment's (or names none), so another payment's PAID or hold, begun meanwhile, is never raised or let go by it. */
+  releaseHeldConfirm(why, hash) {
+    if (hash && this._holdConfirmFor && String(this._holdConfirmFor) !== String(hash)) return;
     clearTimeout(this._holdConfirmT);
     this._holdConfirmUntil = 0;
     this._holdConfirmFor = '';
@@ -697,8 +700,10 @@
       'Tokens you sent, not yet claimed: ' + mb(r.sent) + (sent ? ' (' + sent + ')' : ''),
       'Loads on your cards, kept to take a lost card back: ' + mb(r.cardLoads) + (loads ? ' (' + loads + ')' : ''),
       'History, which clearing frees: ' + mb(r.clearable),
-      'Your ecash and its records: ' + mb(r.money),
-      'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
+      'Your ecash and its records: ' + mb(r.money)]
+      // cashier payments written off at a Seed Replace (98a-replace-write-off.js), named where there are any
+      .concat(Number(r.writtenOff) > 0 ? ['Money written off when you replaced your words: ' + mb(r.writtenOff)] : [])
+      .concat(['Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)]).join('\n');
     /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
      * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
     const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;
@@ -1055,10 +1060,14 @@
       : satN > 0 && !(usdC > 0) ? this.stageMoney(satN) : parts.join(' and ');
     this.stageScreen('moneySafe', {
       title: 'Your money<br>is safe', amount: money,
-      body: (this._safeCount === 1 ? 'The payment you accepted at risk has'
-        : 'The ' + this._safeCount + ' payments you accepted at risk have')
-        + ' been claimed.<br><strong>' + parts.join('</strong> and <strong>')
-        + '</strong> is now yours and nobody else can spend it.',
+      // (written out whole for one payment or more, and one amount or two, so each is one sentence to translate)
+      body: this._safeCount === 1
+        ? (parts.length > 1
+          ? 'The payment you accepted at risk has been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The payment you accepted at risk has been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.')
+        : (parts.length > 1
+          ? 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.'),
       button: 'DONE',
       go: () => { this._safeTotal = 0; this._safeUsd = 0; this._safeCount = 0; },
     });

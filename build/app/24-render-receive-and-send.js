@@ -312,7 +312,14 @@
     const s = c.s;
     const lines = [];
     if (v.paidHeadlineSub) lines.push({ text: String(v.paidHeadlineSub) });
-    if (v.paidAddedTo) lines.push({ text: (v.paidAddedLabel ? v.paidAddedLabel + ' ' : '') + v.paidAddedTo });
+    /* (one line, made of the label and the place: the label is Foxy's, and so is a balance's word, ADDED TO DOLLARS, which are put in
+     * the person's language here; a place, NOW AT a mint, is shown as it is, and so is a payment out's recipient, SENT TO as typed,
+     * unless it is Foxy's own FOXY CARD, the money put on a card) */
+    if (v.paidAddedTo) {
+      const own = !s.paidPlace && (!s.payOut || (s.paidSays === 'ON THE CARD' && s.paidTo === 'FOXY CARD'));
+      const to = !own ? String(v.paidAddedTo) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(String(v.paidAddedTo));
+      lines.push({ text: (v.paidAddedLabel ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(v.paidAddedLabel) + ' ' : '') + to });
+    }
     const fig = String(v.paidHeadline || '');
     return Object.assign(v, {
       isPaidIn: !!v.isPaid && !s.payOut,
@@ -600,7 +607,7 @@
     return Object.assign(this.renderSentBase(c), {
       // (not from a card: FROM BITCOIN would name this phone's balance, which did not pay)
       sentFromShown: two && sc === 'sendDone' && (sendPhase === 'done' || sendPhase === 'settled') && !(this.cardSendNow && this.cardSendNow()),
-      sentFrom: 'FROM ' + this.unitWord(unitOut),
+      sentFrom: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('FROM ' + this.unitWord(unitOut)),
     }, usdVals);
   }
 

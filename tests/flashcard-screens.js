@@ -1272,6 +1272,25 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     till.fcChecking('card-x', { paying: true, taken: true });
     await until('the bad pieces to be said', () => card(till) && card(till).title === 'THE CARD’S PIECES ARE NOT GOOD');
     card(till).press('CLOSE');
+    /* an asking that fails (a Tor blip) is one of the dozen, not the end of them: it ended them all at once and said STILL CHECKING
+     * (REL-CONN-44) */
+    const timesWas = [till.FC_CHECK_FIRST_MS, till.FC_CHECK_EVERY_MS];
+    till.FC_CHECK_FIRST_MS = 10; till.FC_CHECK_EVERY_MS = 10;
+    let asked = 0;
+    R.W.cardSettle = () => { asked += 1; return asked <= 2 ? Promise.reject(new Error('a Tor blip')) : Promise.resolve([{ id: 'card-x', state: 'bad', owed: 0, limited: false, sats: 0 }]); };
+    till.fcChecking('card-x', { paying: true, taken: true });
+    await until('the answer after two failed askings', () => card(till) && card(till).title !== '');
+    ok(asked === 3 && card(till).title === 'THE CARD’S PIECES ARE NOT GOOD',
+       'two askings that failed are asked again, and the third answer is the one said', asked + ' / ' + card(till).title);
+    card(till).press('CLOSE');
+    // and one that never answers but with failures still ends at the dozen, STILL CHECKING
+    asked = 0;
+    R.W.cardSettle = () => { asked += 1; return Promise.reject(new Error('no route')); };
+    till.fcChecking('card-x', { paying: true, taken: true });
+    await until('the dozen to run out', () => card(till) && card(till).title === 'STILL CHECKING');
+    ok(asked === till.FC_CHECK_ASKS, 'a mint that never answers is asked the dozen times and no more', String(asked));
+    shut(till);
+    [till.FC_CHECK_FIRST_MS, till.FC_CHECK_EVERY_MS] = timesWas;
     R.W.cardSettle = settleWas;
   }
 

@@ -44,7 +44,7 @@
     if (!t.on) return 'No tips';
     if (t.to === 'self') return 'Tips to you';
     const names = (t.names || (t.ids || []).map((r) => r.name)).filter(Boolean);
-    if (t.to === 'one') return 'Tips to ' + (names[0] || 'one person');
+    if (t.to === 'one') return 'Tips to ' + (names[0] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('one person'));
     return 'Tips split ' + names.length + ' ways';
   }
 
@@ -357,14 +357,15 @@
       const m = (v.mints || []).filter(Boolean);
       return m.length ? this.mintNameOf(m[0]) + (m.length > 1 ? ' +' + (m.length - 1) : '') : '';
     };
-    const name = (v, i) => v.label || 'Cashier code ' + (i + 1);
+    // (the rows show their name and line as they are, as a mint's are: Foxy's own words in them are put in the person's language here)
+    const name = (v, i) => v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code ' + (i + 1));
     const live = (list.live || []).map((v, i) => plainRow({
-      name: name(v, i), host: [where(v), cur(v), this.tillTipsWords(v.tips), 'Ends ' + this.tillExpiresText(v.exp)].filter(Boolean).join(' · '),
+      name: name(v, i), host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Ends ' + this.tillExpiresText(v.exp))].filter(Boolean).join(' · '),
       text: 'LIVE', ink: 'var(--ok-ink)', tap: () => this.tillCodeOpen(v, name(v, i)),
     }));
     const past = (list.past || []).map((v) => plainRow({
-      name: v.label || 'Cashier code', dim: '0.7',
-      host: [where(v), cur(v), this.tillTipsWords(v.tips),
+      name: v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code'), dim: '0.7',
+      host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)),
         this.tillExpiresText(Math.floor(v.made / 1000)) + ' – ' + this.tillExpiresText(Math.floor(v.until / 1000))].filter(Boolean).join(' · '),
       text: v.how === 'ended' ? 'ENDED' : 'EXPIRED', tap: () => {},
     }));
@@ -400,7 +401,7 @@
     const W = window.FoxyWallet;
     this.blockedCard('tillCodeEnd', {
       tone: 'ask', title: 'END THIS CODE?',
-      reason: String(label || 'This code') + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
+      reason: String(label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('This code')) + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
       retry: 'END', go: () => {
         this.hideStage('tillPass');
         const done = !!(W && W.tillPassEnd && W.tillPassEnd(v.id));

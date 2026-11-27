@@ -102,6 +102,8 @@
               console.log('[foxy] move pass', pass, ': asking', amount,
                           'melt says amount', satsOf(xq.amount),
                           'reserve', satsOf(xq.fee_reserve), 'owed', owed);
+              // what this mint really holds back, for the next move from it (as `sweepQuote` keeps it: PERF-APP-14)
+              rememberReserve(hostOf(from), spendable, owed - amount);
               if (owed <= spendable) {
                 return {
                   from: from, to: to,
@@ -119,7 +121,15 @@
             });
           });
         }
-        return attempt(spendable, 1);
+        /* One ask, where this mint's reserve is already known (`reserveSeen`, as `sweepQuote` asks): asked for all of
+         * `spendable`, any reserve at all made the first invoice too big, and a second invoice and quote were asked
+         * every time. A guess too small costs that pass, as before; a reserve gone up is caught by the same loop. */
+        var guess = reserveSeen(hostOf(from), spendable);
+        var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;
+        if (first !== spendable) {
+          console.log('[foxy] move: ' + hostOf(from) + ' held back ' + guess + ' last time, so asking ' + first + ' straight off');
+        }
+        return attempt(first, 1);
       });
     },
 
@@ -213,8 +223,9 @@
               });
           }
           /* One ask, where this mint's reserve is already known. A guess that
-           * is too small costs the pass it always cost; too large is not
-           * possible — it is what the mint itself asked for last time, and a
+           * is too small costs the pass it always cost. One too large would
+           * leave money behind as fee, so the guess is never more than the
+           * reserve last seen, scaled down to this amount (`reserveSeen`); a
            * reserve that has since gone up is caught by the same loop. */
           var guess = reserveSeen(hostOf(from), gross);
           var first = (guess !== null && spendable - guess > 0) ? spendable - guess : spendable;
@@ -303,6 +314,17 @@
        * a card is held up: each waits until no card is held, `cardWhenFree`, so no mint is asked while one is (the keeper's rule of
        * 2026-11-21; M3). Never for a quote a card's own flow asks while it holds the card, which would wait on itself.) */
       var free = function (v) { return opts.notWhileHeld ? cardWhenFree(function () { return v; }) : v; };
+      /* (`o.stillWanted`: a quote for a PAY FROM tile, asked no further once PAY has been pressed for another source: an
+       * invoice at the far mint and a melt quote at this one were made for a crossing that would never be made, on new
+       * circuits, while the payment went (2026-11-26). Asked before each of the two; a quote stopped rejects `foxyNotWanted`.) */
+      var wanted = function (v) {
+        if (typeof opts.stillWanted === 'function' && !opts.stillWanted()) {
+          var nw = /** @type {any} */ (new Error('That crossing is no longer wanted: the payment is made from another balance.'));
+          nw.foxyNotWanted = true;
+          throw nw;
+        }
+        return v;
+      };
       return Promise.resolve(free(null)).then(function () {
         return Promise.all([
           withTimeout(src.loadMint(), 25000, hostOf(from)),
@@ -310,6 +332,7 @@
         ]);
       })
         .then(function () { return free(null); })
+        .then(wanted)
         .then(function () {
           if (tu !== 'sat') {
             var sets = [];
@@ -400,6 +423,7 @@
           }, function () { return shared[key] && shared[key] !== had ? shared[key] : mine(); });
         })
         .then(free)
+        .then(wanted)
         .then(function (mq) {
           return withTimeout(onRoad(src, srcRoad).createMeltQuoteBolt11(mq.request), 25000,
                              hostOf(from) + ' melt quote').then(function (xq) {

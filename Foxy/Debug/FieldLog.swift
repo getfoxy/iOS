@@ -192,7 +192,7 @@ enum FieldLog {
     /// which is where a force-quit starts, so the run that gets killed is the
     /// run this saves.
     static func saveForNextRun() {
-        lock.lock(); let held = keep; lock.unlock()
+        lock.lock(); let held = Array(keep.suffix(keepCapacity)); lock.unlock()
         guard let url = keepURL, !held.isEmpty else { return }
         let text = held.map { "\(Int($0.at.timeIntervalSince1970 * 1000))\t\($0.text)" }
             .joined(separator: "\n")
@@ -249,14 +249,52 @@ enum FieldLog {
         day.dateFormat = "yyyy-MM-dd"
         write("[foxy] Foxy \(version) (\(build)) \(channel) on \(device.systemName) \(device.systemVersion), \(day.string(from: Date()))")
         // the app switcher opens on this, and a swipe from it may be the last thing a run does
+        // Written off the main thread (PERF-APP-04, FOXY-MED-66): this observer is added before the page's, and iOS
+        // runs them in order on the main thread, so a write here held the app-switcher cover back by its length.
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification,
-                                               object: nil, queue: nil) { _ in saveForNextRun() }
+                                               object: nil, queue: nil) { _ in saveInBackground() }
+    }
+
+    /// Lines are redacted and stored here, one after another, never on the caller's thread (PERF-APP-04): a print
+    /// on the main thread costs a copy of the line, not the fifteen expressions and the word list run over it.
+    private static let queue = DispatchQueue(label: "foxy.fieldlog", qos: .utility)
+
+    /// The kept lines written out on the log's own queue, inside a background task so iOS gives it the time, after
+    /// every line already printed has been stored.
+    static func saveInBackground() {
+        let app = UIApplication.shared
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = app.beginBackgroundTask(withName: "foxy-field-log") {
+            app.endBackgroundTask(task); task = .invalid
+        }
+        queue.async {
+            saveForNextRun()
+            DispatchQueue.main.async {
+                guard task != .invalid else { return }
+                app.endBackgroundTask(task); task = .invalid
+            }
+        }
+    }
+
+    /// Wait for every line already written to be stored.
+    static func drain() { queue.sync {} }
+
+    /// The ring and the kept lines may run a quarter over before they are cut back to size: cutting the front of a
+    /// 10,000-line array on every line moved every line each time (PERF-APP-04). Readers see `capacity` at most.
+    private static func trimmed(_ lines: inout [Line], to most: Int) {
+        if lines.count > most + most / 4 { lines.removeFirst(lines.count - most) }
     }
 
     static func write(_ raw: String) {
+        let at = Date()
+        queue.async { take(raw, at: at) }
+    }
+
+    /// One line, on the log's queue: redacted first, and only the redacted text is kept.
+    private static func take(_ raw: String, at: Date) {
         let text = redact(raw)
         let low = text.lowercased()
-        let line = Line(at: Date(), text: text, bad: troubles.contains { low.contains($0) })
+        let line = Line(at: at, text: text, bad: troubles.contains { low.contains($0) })
         lock.lock()
         // what this call stores, in order: a folded count first where one is due, then the line unless it is folded
         var store: [Line] = []
@@ -276,10 +314,10 @@ enum FieldLog {
         }
         for one in store {
             ring.append(one)
-            if ring.count > capacity { ring.removeFirst(ring.count - capacity) }
+            trimmed(&ring, to: capacity)
             if kept(one.text) {
                 keep.append(one)
-                if keep.count > keepCapacity { keep.removeFirst(keep.count - keepCapacity) }
+                trimmed(&keep, to: keepCapacity)
                 saveSoon()
             }
         }
@@ -288,13 +326,15 @@ enum FieldLog {
 
     /// Everything held, oldest first; `onlyBad` for the ERRORS screen.
     static func lines(onlyBad: Bool = false) -> [Line] {
+        drain()
         lock.lock()
-        let all = ring
+        let all = Array(ring.suffix(capacity))
         lock.unlock()
         return onlyBad ? all.filter { $0.bad } : all
     }
 
     static func clear() {
+        drain()
         lock.lock()
         ring.removeAll()
         keep.removeAll()

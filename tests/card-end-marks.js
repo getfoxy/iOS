@@ -42,6 +42,12 @@ const err = (kind, extra) => Object.assign(new Error('The card said ' + kind + '
   /* ---- what is not finished: the "!" with a line to follow ---- */
   e = await endOf(async () => ({ left: 2, amount: 1 }));
   ok(e && e.outcome === 'tap-again' && e.mark === 'bang' && /Tap the card again/.test(e.text), 'a tap that left some of its work still to do: the "!", and tap again', JSON.stringify(e));
+  /* (the card-tail fix, 2026-11-26: a tap that put on all it could with no PIN, the rest waiting only for the card's PIN, finished; another
+   * tap of it would put nothing on, and the screen asks for the PIN) */
+  e = await endOf(async () => ({ left: 1, amount: 816, sats: 816, why: 'pin-needed' }));
+  ok(e && e.outcome === 'done' && e.mark === 'check' && e.text === 'Done. See the screen.', 'a tap that put on all it could, the rest waiting only for the PIN: the tick, Done. See the screen.', JSON.stringify(e));
+  e = await endOf(async () => ({ left: 1, amount: 0, why: 'pin-needed' }));
+  ok(e && e.outcome === 'tap-again' && e.mark === 'bang', 'but one that put nothing on is not finished: the "!"', JSON.stringify(e));
   e = await endOf(async () => { throw err('pin-needed', { sheetText: 'Enter the card’s PIN' }); });
   ok(e && e.outcome === 'pin-needed' && e.mark === 'bang' && e.text === 'Enter the card’s PIN on the screen.', 'a payment that needs the PIN: the "!", and the PIN is asked on the screen', JSON.stringify(e));
   e = await endOf(async () => { throw err('pin-needed', { limitReached: true, sheetText: 'Enter the card’s PIN' }); });

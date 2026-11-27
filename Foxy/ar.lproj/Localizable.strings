@@ -7,6 +7,7 @@
 "Allow" = "سماح";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "احتفظ إصدار أقدم من Foxy على هذا الـ iPhone بكلمات هذه المحفظة داخل التطبيق. احفظها فقط إذا كنت قد أنشأت هذه المحفظة بنفسك. من أعطاك كلمات محفظة يمكنه أخذ كل ما يصل إليها.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "أي شخص يرى تلك الصورة يمكنه أخذ أموالك. احذفها من الصور، ثم من المحذوفة مؤخراً، ومن أي مكان تمت مزامنتها إليه.";
+"Asking the mint" = "جارٍ سؤال المينت";
 "BACKED UP" = "تم النسخ الاحتياطي";
 "Back" = "رجوع";
 "CHECK" = "تحقق";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "هل تريد حذف عبارة استرداد هذه المحفظة؟";
 "Don't Allow" = "عدم السماح";
 "Done" = "تم";
+"Done. See the screen." = "تم. انظر إلى الشاشة.";
+"Enter the card’s PIN on the screen." = "أدخل PIN البطاقة على الشاشة.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "تعذر على Foxy التحقق مع مينتك";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "تعذر على Foxy فتح محفظته المحفوظة.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "هل تريد التخلي عن باقي هذه البطاقة؟";
 "HOLD TO DELETE ALL DATA" = "اضغط مطولاً لحذف جميع البيانات";
 "Hidden while the screen is recorded or shared" = "مخفي أثناء تسجيل الشاشة أو مشاركتها";
+"Hold for the rest." = "اضغط باستمرار للباقي.";
 "Hold one card to the top of the phone" = "قرّب بطاقة واحدة من أعلى الهاتف";
 "Hold the card here again" = "قرّب البطاقة هنا مجدداً";
 "Hold the card to the top of the phone" = "قرّب البطاقة من أعلى الهاتف";
+"Hold to finish paying" = "اضغط باستمرار لإنهاء الدفع";
 "If it stops again, you can reach it in the previous version:" = "إذا توقف مجدداً، يمكنك الوصول إليه في الإصدار السابق:";
 "If it stops again, you can reach them in the previous version:" = "إذا توقف مجدداً، يمكنك الوصول إليها في الإصدار السابق:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "تعود كما كانت بمفتاح جديد، ولا يعود هذا الهاتف مالكاً لها.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "يُرفع حدها مؤقتاً للمبلغ المسحوب منها، ثم يعود كما كان.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "يُرفع حدها مؤقتاً لهذا السحب لتوقيع المبلغ كاملاً، ثم يعود كما كان.";
 "Its limits won't change." = "لن تتغير حدودها.";
+"Keep holding." = "واصل الضغط.";
 "Keep those twelve words somewhere safe. They are the only way back." = "احفظ هذه الكلمات الـ 12 في مكان آمن. فهي الطريق الوحيد للعودة.";
 "LEAVE IT THERE" = "تركه هناك";
 "LOOK FOR BALANCES" = "البحث عن الأرصدة";
@@ -60,6 +66,7 @@
 "Leave them there" = "تركها هناك";
 "Lift" = "رفع الحد";
 "Lift this card's limit?" = "هل تريد رفع حد هذه البطاقة مؤقتاً؟";
+"Limit reached. Enter the PIN on the screen." = "بلغت الحد. أدخل PIN على الشاشة.";
 "Move" = "نقل";
 "Move a card to another mint" = "نقل بطاقة إلى مينت آخر";
 "Move this card to another mint?" = "هل تريد نقل هذه البطاقة إلى مينت آخر؟";
@@ -80,8 +87,10 @@
 "Open your wallet" = "فتح محفظتك";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "تطبيق Orbot قيد التشغيل، لذا يمر الاتصال عبر Tor الخاص بـ Orbot حالياً. إذا توقف Orbot، فسيرى المينت وأي شخص تدفع له عنوان IP لهذا الهاتف. يواصل Foxy محاولة الاتصال بـ Tor الخاص به وينتقل إليه فور نجاح الاتصال.";
 "Paste" = "لصق";
+"Payment did not go through." = "لم تتم الدفعة.";
 "Point at the code" = "وجّه الكاميرا نحو الرمز";
 "Put Face ID in front of your wallet" = "تفعيل Face ID لحماية محفظتك";
+"Putting change back on the card" = "جارٍ إعادة الباقي إلى البطاقة";
 "RESTORE A WALLET" = "استعادة محفظة";
 "Reading the card" = "جارٍ قراءة البطاقة";
 "Replace" = "استبدال";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "اضغط للإظهار";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "لقطة الشاشة هذه تُظهر عبارة الاسترداد";
 "Take Face ID off your wallet" = "إيقاف Face ID عن محفظتك";
+"Tap behind the phone." = "قرّب خلف الهاتف.";
+"Tap the card again." = "قرّب البطاقة مرة أخرى.";
 "Tap the twelve words back in order." = "اضغط على الكلمات الـ 12 بالترتيب الصحيح.";
+"Tap to put back signatures." = "قرّب لإعادة التوقيعات.";
 "Tap to reveal" = "اضغط للإظهار";
 "That animated code could not be read. Hold the camera on it to try again." = "تعذرت قراءة ذلك الرمز المتحرك. ثبّت الكاميرا عليه للمحاولة مجدداً.";
 "That code could not be read.\nHold the camera on it to try again." = "تعذرت قراءة ذلك الرمز.\nثبّت الكاميرا عليه للمحاولة مجدداً.";
 "That didn't work. Close Foxy and open it again." = "لم ينجح ذلك. أغلق Foxy وافتحه مجدداً.";
 "The card pays that much without this phone." = "تدفع البطاقة هذا المبلغ دون هذا الهاتف.";
+"The card was not tapped." = "لم تُقرَّب البطاقة.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "سيرى المينت وأي شخص تدفع له عنوان IP لهذا الهاتف. يواصل Foxy محاولة الاتصال بـ Tor وينتقل إليه فور نجاح الاتصال.";
 "The next card held to this phone." = "البطاقة التالية التي تقرّبها من هذا الهاتف.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "ترك الإصدار السابق من Foxy بعض العناصر على هذا الهاتف، مثل رمز أرسلته أو فاتورة قديمة. تعذر على Foxy الوصول إلى مينتك للتحقق منها. لم يتغير أو يُرسل شيء.";
@@ -141,7 +154,7 @@
 "To reach them now, go back to the previous version:" = "للوصول إليها الآن، عُد إلى الإصدار السابق:";
 "To reach them, go back to the previous version:" = "للوصول إليها، عُد إلى الإصدار السابق:";
 "To see your Ecash IDs" = "لعرض معرّفات Ecash ID الخاصة بك";
-"To set a PIN" = "لتعيين رمز PIN";
+"To set a PIN" = "لتعيين PIN";
 "To show the cashier codes" = "لعرض رموز أمناء الصندوق";
 "To use this mint" = "لاستخدام هذا المينت";
 "To work a till at a new mint" = "لتشغيل صندوق على مينت جديد";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "فتح قفل Foxy";
 "VERIFY" = "تحقق";
 "VERIFY WORDS" = "التحقق من الكلمات";
+"Wrong PIN. Try again on the screen." = "PIN خاطئ. حاول مرة أخرى على الشاشة.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "أموالك في الإصدار السابق";
 "YOUR SEED PHRASE" = "عبارة الاسترداد الخاصة بك";
 "Yes" = "نعم";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "ستحتسب عملة Bitcoin واحدة بقيمة ⁦{0}⁩ عند فحص أي دفعة مقارنة بحدودها.";
 "pat.card_set_mint" = "ستحمل {0} لدى ⁦{1}⁩، وتعود الأموال التي لا تستطيع إنفاقها إلى مفتاح هذا الهاتف.";
 "pat.card_set_owner" = "منذ ذلك الحين ستقبل الأوامر فقط من المحفظة التي يبدأ مفتاحها بـ ⁦{0}⁩، وليس من هذا الهاتف بعد الآن.";
+"pat.g.Hold to pay {0}" = "اضغط باستمرار لدفع {0}";
 "pat.host_approval_body" = "لم يتصل Foxy بهذا العنوان من قبل. يحدث ذلك عند إضافة مينت أو استلام رمز أو دفع عنوان ويب أو طلب. إذا لم تقم للتو بأحد هذه الإجراءات، فاضغط على «عدم السماح». السماح به يسمح أيضاً بالنطاقات الفرعية مثل ⁦pay.{0}⁩.";
 "pat.install_build" = "4. ثبّت {0}.";
 "pat.leave_prev_title" = "هل تريد ترك {0} في الإصدار السابق؟";

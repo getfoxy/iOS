@@ -54,23 +54,40 @@
     const load = src => new Promise((ok, no) => {
       if (document.querySelector('script[src="' + src + '"]')) return ok();
       const el = document.createElement('script');
+      /* Every one asked for at once and run in the order asked (PERF-APP-02): a script made here with async off is
+       * fetched beside the others and run after the one before it. They were asked for one after another, each only
+       * once the one before had run, the 3.9 MB wallet last. */
+      el.async = false;
       el.src = src; el.onload = ok; el.onerror = () => no(new Error(src + ' did not load'));
       document.head.appendChild(el);
     });
-    load('qrcode.js')
+    const loads = {};
+    ['qrcode.js',
       // only present on the ecash build; the LNbits build has no such file and
       // must not fail because of it
-      .then(() => load('cashu-ts.js').catch(() => {}))
+      'cashu-ts.js',
       // no bip39.js: the words are made, shown and checked on the phone, never in this page
-      .then(() => load('foxy-send-progress.js').catch(() => {}))
+      'foxy-send-progress.js',
       // and its receiving counterpart: "verifying ecash" (FoxyReceiving)
-      .then(() => load('foxy-receive-progress.js').catch(() => {}))
+      'foxy-receive-progress.js',
       // and the one for a token from a mint you do not use (FoxyMoving)
-      .then(() => load('foxy-move-progress.js').catch(() => {}))
+      'foxy-move-progress.js',
       // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
-      .then(() => load('foxy-legal.js').catch(() => {}))
-      .then(() => load('foxy-tor-gate.js').catch(() => {}))
-      .then(() => load('foxy-wallet.js'))
+      'foxy-legal.js',
+      'foxy-tor-gate.js',
+      'foxy-wallet.js'].forEach((src) => {
+      loads[src] = load(src);
+      // answered in turn below; a refusal met before its turn is not an unhandled one meanwhile
+      loads[src].catch(() => {});
+    });
+    loads['qrcode.js']
+      .then(() => loads['cashu-ts.js'].catch(() => {}))
+      .then(() => loads['foxy-send-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-receive-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-move-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-legal.js'].catch(() => {}))
+      .then(() => loads['foxy-tor-gate.js'].catch(() => {}))
+      .then(() => loads['foxy-wallet.js'])
       /* The seed comes in here, and nowhere earlier.
        *
        * bootWallet is what loads foxy-wallet.js, so nothing before this line
@@ -236,6 +253,8 @@
         W._cardTagKeys = () => this.cardTagKeys();
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
+        // and the phone told the page can take a card's tap now, so one waiting is told at once (PERF-CARD-13)
+        if (W.cardTapReady) W.cardTapReady();
         this.arrivalWatch();
         if (W.onCaughtUp) W.onCaughtUp((info) => {
           console.log('[foxy] small change: connected and caught up; checking the pool');
@@ -964,8 +983,23 @@
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0,
     }));
+    /* And how many cashier's payments wait on this phone for the words their code was made under: they hold nothing, and
+     * the screen says they wait (98a-replace-write-off.js `replaceOtherWords`). */
+    const W = window.FoxyWallet;
+    if (W && W.replaceOtherWords) {
+      Promise.resolve().then(() => W.replaceOtherWords()).then(null, () => 0).then((n) => {
+        if (this.state.screen === 'rsConfirm' && this.state.rsPick === row) this.setState({ rsOtherWords: Number(n) || 0 });
+      });
+    }
+  }
+
+  /* THIS MONEY IS LOST. REPLACE ANYWAY: the cashier's payments the screen named, at mints gone for good, written off as the
+   * words are replaced (98a-replace-write-off.js). Only those: the wallet makes the plan again and refuses any other. */
+  adoptRestoreWriteOff() {
+    if (!this.state.rsWriteOff || this.state.rsBusy2) return;
+    this.setState({ rsWriteOffYes: true }, () => this.adoptRestoreMint());
   }
 
   /* Confirmed. The entered phrase becomes this device's seed and EVERY mint
@@ -1003,6 +1037,8 @@
 
     this.setState({ rsBusy2: true, rsPickErr: '' });
     const total = keep.reduce((n, r) => n + r.sats, 0);
+    // the person's yes to writing off what the screen named, and nothing else
+    const writeOff = this.state.rsWriteOffYes && this.state.rsWriteOff ? this.state.rsWriteOff.keys : null;
 
     /* Adopt, wait, and only then connect.
      *
@@ -1012,7 +1048,7 @@
      * the app went on to the mint as if the words had been written. */
     Promise.resolve().then(() =>
       // the seed goes in once, with the first write
-      W.adoptScan(keep, candidate ? { overwrite: true, candidate: candidate } : { overwrite: true })
+      W.adoptScan(keep, candidate ? Object.assign({ overwrite: true, candidate: candidate }, writeOff ? { writeOff: writeOff } : {}) : { overwrite: true })
     ).then(() => {
       console.log('[foxy] adopted', keep.length, 'mints,', total, 'sats');
       /* The words are this phone's from here: a mint answering from now on is written as it lands (above), and one that
@@ -1029,7 +1065,7 @@
     }).then(w => {
       // rsAdopted keeps the scan writing as later mints answer; the rows are
       // left alone so a scan in flight still has somewhere to land
-      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true });
+      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true, rsWriteOff: null, rsWriteOffYes: false });
       // the adopted words are the phone's seed now; their candidate goes once no scan needs it
       if (candidate) {
         this.setState({ rsCandidate: null });
@@ -1047,6 +1083,23 @@
         : 'Restored on ' + row.host)
         + (inUnits.length ? ', and ' + inUnits.map(u => this.unitMoney(u.amount, u.unit)).join(' + ') + ' in other units' : ''));
     }).catch(e => {
-      this.setState({ rsBusy2: false, rsPickErr: W.reason(e) });
+      /* Held by money still settling: where all of it is a cashier's payment at a mint gone for good, the screen offers to
+       * write it off (98a-replace-write-off.js), asked while WORKING still shows. */
+      if (!(e && e.foxySettling) || !W.replaceWriteOffPlan) {
+        this.setState({ rsBusy2: false, rsPickErr: W.reason(e), rsWriteOff: null, rsWriteOffYes: false });
+        return;
+      }
+      Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
+        /* Left while the mint was asked (CANCEL, or back): the buttons are let go all the same, and nothing is offered. They
+         * stayed on WORKING… until a relaunch (review R4). */
+        if (this.state.screen !== 'rsConfirm') {
+          this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
+          return;
+        }
+        // the written-off store full: no offer, and the screen says why (review 2, N4)
+        const full = !!(plan && plan.full);
+        this.setState({ rsBusy2: false, rsPickErr: plan && !full ? '' : W.reason(e), rsWriteOff: plan && !full ? plan : null,
+          rsWriteOffYes: false, rsWriteOffFull: full });
+      });
     });
   }

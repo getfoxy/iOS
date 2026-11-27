@@ -488,7 +488,16 @@ async function run() {
   /* ---- the keeper takes what arrives ---------------------------------------- */
   const kBefore = await K.W.balanceSats();
   const first = relay.find((r) => JSON.parse(r.body).id === 'till:' + pass.id + ':1');
+  /* PERF-APP-12: each piece that arrives has its DLEQ checked once, not once for `invalid` and again for `mintSigned`. */
+  const ctOrig = K.window.CashuTS, ctCopy = {}, dleqAsked = {};
+  for (const k of Object.keys(ctOrig)) ctCopy[k] = ctOrig[k];
+  ctCopy.hasValidDleq = function (pr) { if (pr && pr.secret) dleqAsked[pr.secret] = (dleqAsked[pr.secret] || 0) + 1; return ctOrig.hasValidDleq.apply(this, arguments); };
+  K.window.CashuTS = ctCopy;
   const t1 = await K.W._tillArrived(pass.id, first.body);
+  K.window.CashuTS = ctOrig;
+  const firstSecrets = JSON.parse(first.body).proofs.map((pr) => pr.secret);
+  ok(firstSecrets.length > 0 && firstSecrets.every((sec) => dleqAsked[sec] === 1), 'each piece of a delivery has its DLEQ checked once (PERF-APP-12)',
+    JSON.stringify(firstSecrets.map((sec) => dleqAsked[sec] || 0)));
   ok(t1 === 'taken', 'the keeper takes a delivery', t1);
   ok((await K.W.balanceSats()) === kBefore + 21, 'into its own pile', (await K.W.balanceSats()) + ' vs ' + kBefore);
   const kRow = K.store('foxy.cashu.log', []).find((e) => e.till === true) || {};

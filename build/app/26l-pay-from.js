@@ -179,6 +179,8 @@
     try { asked = pf.quote(e); } catch (x) { asked = Promise.reject(x); }
     if (!asked || typeof asked.then !== 'function') return;
     asked.then((r) => this.pfIn(run, e.key, r || { ok: false }), (x) => {
+      // stopped because PAY went from another source (`pfQuotesDone`): the tile is left as it was, to be asked again on a reopen
+      if (x && x.foxyNotWanted) { console.log('[foxy] pay from: ' + this.pfName(e.mint).toLowerCase() + ' ' + e.unit + ' no longer asked: PAY went from another balance'); return; }
       const why = W && W.reason ? W.reason(x) : String((x && x.message) || x);
       const short = (x && x.foxyHave != null) || /not enough|isn.t enough|you hold|short/i.test(why);
       console.log('[foxy] pay from: ' + this.pfName(e.mint).toLowerCase() + ' ' + e.unit + ' cannot pay this: ' + why);
@@ -247,10 +249,23 @@
     this._pf.go(e, true);
   }
 
+  /* PAY pressed on a request: the source is settled, and the other tiles' crossings are asked no further (`stillWanted`,
+   * 14-moving-between-mints.js `transferQuote`). It was the minibits tile's quote, going on after PAY from the forge
+   * balance, that made an invoice at forge and a melt quote at minibits for nothing (2026-11-26). */
+  pfQuotesDone() {
+    if (this._pf && this._pf.flow === 'req') this._pf.quotesDone = true;
+  }
+
   /* PAYING FROM's pill on a request's confirmation (24-render-receive-and-send.js `requestSpec`): PAY FROM again, the
    * source it is paid from ticked, as `openWalletPick` opens it for a Lightning payment. */
   pfReopen() {
     const s = this.state;
+    // reopened after a PAY that did not go: the tiles left mid-quote are asked again
+    const pf = this._pf;
+    if (pf && pf.quotesDone) {
+      pf.quotesDone = false;
+      this.pfList().filter((e) => e.ok === null).forEach((e) => this.pfAsk(e, pf.run));
+    }
     this.setState({ payFromReopen: true, payFromTapped: true, payFromPick: s.payMint ? this.pfKey(s.payMint, s.payUnit) : (s.payFromPick || '') });
     this.go('payFrom');
   }
@@ -626,8 +641,11 @@
     /* One invoice at the request's mint for every source asked (`landing`, this run's): each source's crossing used to
      * have the request's mint make an invoice of its own, and the one chosen pays the one they share. */
     const landing = {};
+    /* This PAY FROM's run, once it is up: a crossing's quote goes no further once PAY is pressed (`pfQuotesDone`). */
+    let mine = null;
+    const stillWanted = () => !(mine && mine.quotesDone);
     const quote = (e) => (e.swap ? this.pfSwapQuote(e).then((q) => this.pfSwapCost(e, q))
-      : W.transferQuote(e.mint, need, { to: want, land: true, landing: landing }).then((plan) => {
+      : (mine = mine || this._pf, W.transferQuote(e.mint, need, { to: want, land: true, landing: landing, stillWanted: stillWanted })).then((plan) => {
         const fee = Math.max(0, Math.round(Number(plan && plan.feeSats) || 0));
         return { cost: need + fee, fee: fee, ok: true, rank: fee, full: plan };
       }));
@@ -787,7 +805,9 @@
   pfSwapText(e, q) {
     const from = e.unit === 'usd' ? 'usd' : 'sat';
     const word = from === 'usd' ? 'dollars' : 'sats';
-    return 'From your ' + word + ' at ' + this.pfName(e.mint) + (q ? ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from) : '');
+    // (whole either way: the fee is not a piece put into the sentence)
+    return q ? 'From your ' + word + ' at ' + this.pfName(e.mint) + ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from)
+      : 'From your ' + word + ' at ' + this.pfName(e.mint);
   }
 
   /* For `makeTokenForRequest`: the swap chosen for this request, while it has not been made. */

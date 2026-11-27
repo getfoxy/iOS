@@ -436,6 +436,8 @@ check "flashcard vectors of software 3.0, kept by 3.1" 1 node tests/flashcard-ve
 check "flashcard name and labels" 1 node tests/flashcard-select.js
 # 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
+# 3.2 (the card program's D254): its raised hold and PIN counts and the PIN cap, its payment waits as 3.1's, a 3.1 card unchanged
+check "flashcard 3.2: the hold and PIN counts, the payment waits as 3.1" 1 node tests/flashcard-wait-32.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
 check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.1)" 1 node tests/flashcard-two-tap.js
 # (its four parts run here when not keeping going: card_runs, above)
@@ -469,6 +471,8 @@ check "tap progress bar" 1 node tests/tap-progress.js
 check "tap animations pacing" 1 node tests/tap-anim-pacing.js
 check "switch guard"   1 node tests/switch-guard.js
 check "transfer quote"  1 node tests/transfer-quote.js
+check "pay speed (build 4)" 1 node tests/pay-speed.js
+check "instant pay: the NUT-17 socket never makes receiving worse (build 4)" 1 node tests/instant-paid.js
 check "transfer dollars" 1 node tests/transfer-dollars.js
 check "on-chain flow"  1 node tests/onchain-flow.js
 check "on-chain faults"  1 node tests/onchain-faults.js
@@ -516,6 +520,8 @@ check "amount entry"    1 node tests/amount-entry.js
 check "token watch"     1 node tests/token-watch-speed.js
 check "array cap"       1 node tests/array-cap.js
 check "mint health"    1 node tests/mint-health.js
+# Seed Replace past a cashier's payment at a mint gone for good: offered only then, and written off kept (98a-replace-write-off.js)
+check "replace write-off" 1 node tests/replace-write-off.js
 check "rider lines"    1 node tests/rider-lines.js
 check "rider tap"      1 node tests/rider-tap.js
 check "price line"     1 node tests/price-line.js
@@ -540,9 +546,16 @@ check "quick code cases" 1 node tests/quick-code-cases.js
 check "cross online"   1 node tests/cross-mint-online-only.js
 check "settle quiet"   1 node tests/settle-quiet.js
 check "retry/re-arm"   1 node tests/retry-and-rearm.js
+# build 4: the live price one ask at a time, the price line's wait, the claim's slow tries (REL-CONN-36)
+check "b4 retry loops" 1 node tests/b4-conn-retry.js
+check "tap send away"  1 node tests/tap-send-away.js
 check "onion fallback" 1 node tests/onion-fallback.js
+# build 4: an onion payment that went and was not answered, an address never reached, and the bridge's wait (REL-CONN-29)
+check "b4 onion answer" 1 node tests/b4-conn-onion.js
 check "https delivery" 1 node tests/https-delivery.js
 check "ecash id"       1 node tests/cashu-id.js
+# build 4: the listen's day, and this seed's copies read again when cut or not ended (REL-CONN-33, REL-CONN-56)
+check "b4 ecash id reads" 1 node tests/b4-conn-cid.js
 check "ecash id, other mints" 1 node tests/cashu-id-choice.js
 check "ecash id, screens" 1 node tests/cashu-id-ui.js
 check "ecash id, any wallet" 1 node tests/cashu-id-any.js
@@ -564,6 +577,8 @@ check "every field above the keyboard" 1 node tests/keyboard-lift.js
 check "amountless"     1 node tests/amountless-invoice.js
 check "render parity"  1 node tests/render-parity.js
 check "render snapshots" 1 node tests/render-snapshots.js
+# what a render no longer does: codes kept, HISTORY and LOGS made on their own screens, the books walked once (PERF-APP-08)
+check "render speed" 1 node tests/render-speed.js
 check "two balances, screens" 1 node tests/two-balances-screens.js
 check "mint tiles"     1 node tests/mint-tiles.js
 check "mint names"     1 node tests/mint-names.js
@@ -591,6 +606,8 @@ check "bank account"   1 node tests/bank-account.js
 check "paste prompt"   1 node tests/paste-prompt.js
 check "chosen offline"  1 node tests/chosen-offline.js
 check "i18n"           1 node tests/i18n-all.js
+check "i18n sweep"     1 node tests/i18n-sweep.js
+check "i18n sweep rtl" 1 node tests/i18n-sweep.js --rtl
 # the Swift and simulator stages run last and alone
 pool_drain
 # XCTest reports on stderr, which check leaves out: keep its count and any error

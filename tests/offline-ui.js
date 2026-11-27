@@ -278,8 +278,10 @@ check('a row is at risk only while it is still waiting',
 
 // (a card's payment taken offline says SETTLES ONLINE there instead: it is received, and nobody else can take it)
 // (after NOT PAID, since a09a184c: a payment a till kept for its shop is not paid, whatever else it is)
+// (and a cashier's payment written off at a Seed Replace says WRITTEN OFF, not FAILED: 98a-replace-write-off.js; it is never
+//  at risk, being failed, so AT RISK still comes first)
 check('the detail screen says AT RISK where it would say PENDING',
-  /txStatus: tx\.tillKept \? 'NOT PAID' : tx\.highRisk \? 'HIGH RISK' : tx\.atRisk \? 'AT RISK' : tx\.failed \? 'FAILED' : tx\.cardWaits \? 'SETTLES ONLINE' : tx\.pending \? 'PENDING' : 'COMPLETE'/.test(app));
+  /txStatus: tx\.tillKept \? 'NOT PAID' : tx\.highRisk \? 'HIGH RISK' : tx\.atRisk \? 'AT RISK' : tx\.writtenOff \? 'WRITTEN OFF' : tx\.failed \? 'FAILED' : tx\.cardWaits \? 'SETTLES ONLINE' : tx\.pending \? 'PENDING' : 'COMPLETE'/.test(app));
 check('and explains what that means, in the person\u2019s words',
   /txAtRiskLine[\s\S]{0,240}?spend their copy and take it back/.test(app));
 check('and the markup really draws that explanation',

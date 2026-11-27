@@ -31,7 +31,8 @@
 //
 // Foxy/Tor/TorReturn.swift, the rules a Tor set-up runs by on the way back from the
 // background, is a module too, FoxyTorReturn: it needs no Tor. TorReturnTests imports it
-// as FoxyTorReturn here and as Foxy in the app.
+// as FoxyTorReturn here and as Foxy in the app. So is Foxy/Tor/OnionLedger.swift, the onion
+// addresses made and not ended (B4ConnTorTests).
 //
 // Foxy/Bridge/TextExport.swift, the file a text the page hands over is kept in outside Foxy
 // (the unclaimed tokens a full store lists, never the pasteboard), is a module too,
@@ -78,6 +79,8 @@
 // Foxy/Keychain's NUT13.wipe, copied there. LowsaNostrTests, LowsaOnionTests and LowsaTapTests import them here and
 // Foxy in the app; LowsaSourceTests reads the files that need the app (OrbotLink, TorService, the bridge).
 // FoxyNostr links Foxy/Nostr/Bech32.swift too (the inbox and the delivery read an nprofile with it), as FoxyParsers does.
+// It links Foxy/Network/MintPush.swift and MintPushes.swift too, as FoxyParsers links the first: the mint quote sockets are
+// relay sockets (NostrRelaySocket, URLSessionRelaySocket), and MintPushesTests hands them stand-ins.
 //
 // libsecp256k1 is Vendor/secp256k1 (Sources/CSecp256k1's src and include are
 // links to it), compiled with the defines and optimisation project.yml gives it.
@@ -206,7 +209,9 @@ let package = Package(
                 "CardGateVersionTests.swift",
                 "NetDiaryTests.swift",
                 "TorReturnTests.swift",
+                "OnionWordsTests.swift",
                 "TorRebuildTests.swift",
+                "TorResilienceTests.swift",
                 "WebStoreTests.swift",
                 "NativeStoreTests.swift",
                 "StoreGateTests.swift",
@@ -227,6 +232,7 @@ let package = Package(
                 "BackgroundCloseTests.swift",
                 "ParsersTests.swift",
                 "AnimatedQRTests.swift",
+                "MintPushTests.swift",
                 "NameFieldRulesTests.swift",
                 "RedTeamLowsSourceTests.swift",
                 "CardClaimPegTests.swift",
@@ -238,6 +244,7 @@ let package = Package(
                 "FrontAgainTests.swift",
                 "JobPoolTests.swift",
                 "LowsaNostrTests.swift",
+                "RelayOpenTests.swift",
                 "LowsaOnionTests.swift",
                 "LowsaTapTests.swift",
                 "LowsaSourceTests.swift",
@@ -247,6 +254,15 @@ let package = Package(
                 "NeonDeliveryTests.swift",
                 "NeonSourceTests.swift",
                 "FoxyLangTests.swift",
+                "B4ConnOnionTests.swift",
+                "OnionWarmTests.swift",
+                "B4ConnSourceTests.swift",
+                "B4ConnNostrTests.swift",
+                "B4ConnTorTests.swift",
+                "TapRadioTests.swift",
+                "CardLinkRulesTests.swift",
+                "CardKeptCacheTests.swift",
+                "MintPushesTests.swift",
             ]
         ),
     ]

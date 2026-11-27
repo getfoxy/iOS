@@ -586,6 +586,68 @@ again)` and `circuit established`, and the home screen loads without closing
 Foxy. A later recovery in the same launch uses c2. If it logs `only reopening Foxy
 can reach Tor`, the screen says TOR STOPPED: keep that log.
 
+#### 5j. Moving between networks with Tor up (build 4)
+
+*Needs a phone: the 17 and the 14, each in turn. Simulator only so far: the rules are held by TorResilienceTests,
+TorRebuildTests and TorReturnTests, and the wiring by their source checks.*
+
+A Debug build, debugger detached, Console.app streaming with the filter `tor:` (and a second window with
+`network`). Test money only: testnut, 21 sats a payment. Before each step Foxy is on the home screen and its banner
+says the connection is secure.
+
+1. **Wi-Fi off mid-payment (REL-CONN-08).** Wi-Fi and cellular both on, Foxy on Wi-Fi. Start a payment of a
+   21-sat testnut invoice. While it says it is paying, turn Wi-Fi off in Control Center. **Pass:** within 2 s
+   `the phone moved to another network (cellular)`; with the melt out, `waiting for the money out before Tor's
+   connections start again`, and once it has settled `starting Tor's connections again on it`, then `circuit
+   established` within about 5 s. The payment ends PAID or STILL CHECKING, never failed while the mint took it.
+   Turn Wi-Fi back on during the next payment and check the same, the other way.
+2. **Wi-Fi off with nothing out.** Home screen, no payment. Wi-Fi off. **Pass:** `starting Tor's connections again
+   on it` about half a second after the move, `circuit established` within 5 s, and the price refreshes when
+   asked. Before this build the circuit stayed "up" and requests hung for 30 to 120 s.
+2a. **Cellular data on and off under Wi-Fi is not a move (review M2).** On Wi-Fi with Tor up, turn Cellular Data
+   off and on in Control Center three times, five seconds apart. **Pass:** no `the phone moved to another network`
+   line and no `retrying` from it; the circuit stays up and a price refresh answers at once. Then change Wi-Fi
+   twice within 30 s (two networks, or Wi-Fi off and on): one restart, then `the network changed again within 30s
+   of the last restart; left as it is`.
+2b. **Wi-Fi to cellular through a short gap (review L5).** Walk out of Wi-Fi range (or turn Wi-Fi off) so the
+   log shows `network: none` for under a second before `network: cellular`. **Pass:** `the phone moved to another
+   network (cellular)` all the same, then `circuit established`.
+2c. **A delivery out across a move (review L1, L2).** Pay a request by onion (another Foxy's Receive by Tor) and,
+   while it says it is sending, turn Wi-Fi off. **Pass:** `waiting for the money out before Tor's connections start
+   again`, the restart only once it has answered (however long, up to 100 s), and the payment ends sent or still
+   checking, never lost.
+3. **Airplane mode on and off (REL-CONN-19, -08).** Launch with `-FoxyForceTransport obfs4` so a bridge carries
+   Tor. Wait for up, then airplane mode on for 30 s, off. **Pass:** `off the network while the phone has none`,
+   no `obfs4` lines while off, then `the network is back` and `circuit established` through obfs4. Repeat with
+   `snowflake`.
+4. **A captive portal.** Join a Wi-Fi with a sign-in page without signing in (a hotel, or a hotspot that
+   needs one). iOS gives Foxy no captive-portal flag: **Pass:** Foxy does not walk the ladder to Snowflake while
+   the sign-in sheet is up (no `trying snowflake` within two minutes); note what it does say. Sign in: `the
+   phone moved to another network` or `the network is back`, then `circuit established`.
+5. **A VPN on and off (REL-CONN-08).** With Tor up on Wi-Fi, turn on any VPN (Settings → VPN), wait 10 s,
+   turn it off. **Pass:** each time `the phone moved to another network (wifi); starting Tor's connections
+   again on it`, then `circuit established`, and VPN DETECTED appears and goes with it. A payment within 10 s
+   of each change goes through.
+6. **Orbot (REL-CONN-08 with §6).** Orbot's VPN on, Foxy let past it (§6 steps 1 and 2). Stop Orbot's VPN.
+   **Pass:** `the phone moved to another network`, `no Orbot bypass; reaching relays directly`, `circuit
+   established` within 10 s, and a payment after it goes through. Start Orbot again: the same, with `going past
+   Orbot through its bypass port`.
+7. **The control link on a return (REL-CONN-05).** Launch with `-FoxyTorStall listener`, then put Foxy away for
+   10 s and bring it back. **Pass:** `the control listener is gone … asking Tor to open control socket c1`, no
+   `control authentication did not answer` and no `control authentication refused` before `Tor opened control
+   socket c1`, then `circuit established`. Then lock the phone for 2 minutes while Foxy is in front, and unlock:
+   **Pass:** never CANNOT CONNECT; at most `did not answer while Foxy is put away; a new link on the return`.
+8. **A return does not hold the screen (PERF-APP-07).** Put Foxy away for 40 s and bring it back, ten times.
+   **Pass:** the home screen is there and scrolls at once each time (it used to stall up to half a second);
+   `circuit established` follows. With home first off, the connecting screen's ending is short: under half a
+   second from 100% to the home screen.
+9. **New circuits from launch (REL-CONN-23).** Launch with the mint unreachable (testnut's host blocked on the
+   router, or Wi-Fi with no internet behind it) and the receive screen open: **Pass:** after three askings
+   unanswered, `asking Tor for new circuits (NEWNYM)` without Foxy ever having been put away, and not again for
+   a minute.
+
+Write down for each phone: the step, pass or not, and the seconds from the move to `circuit established`.
+
 #### 6. Orbot
 
 *Needs a phone.*
@@ -644,6 +706,29 @@ Launch arguments
 **Pass:** the fetch, the WebSocket and the worker's fetch are blocked and the
 beacon refused. Then add `-FoxyWebProxyOff YES` and `-FoxyNetBlockOff YES` for a
 control run: the line changes. Untick all three afterwards.
+
+#### 13k. No WebRTC in the page on a phone (FOXY-HIGH-26)
+
+The page's script removes WebRTC and the camera from every frame it reaches
+(`blockWebRTC`). It cannot reach a frame's first window, and in Foxy a frame
+never leaves it: a srcdoc frame, a `src=` frame and any frame whose navigation
+the app cancelled (or the page policy refused, as for `blob:` and `data:`)
+keep WebRTC for their whole life. That is a known gap the keeper accepted for
+build 3 (THREAT-MODEL.md). WebRTCBlockTests covers srcdoc and `src=` frames in
+the simulator, with navigations cancelled as the app cancels them. This test
+checks the blank frame and a srcdoc frame on the phone's own WebKit, both read
+as `frames[n]`.
+
+Launch arguments
+`-FoxyNetBlockTest YES`. Launch, wait for the home screen. Console: `[netblock]`.
+
+**Pass:** the line says `webrtc removed`, `webrtc removed in a blank frame` and
+`camera removed`. **Expected, the known gap:** `webrtc AVAILABLE in a srcdoc
+frame`. If it says `removed in a srcdoc frame`, the gap has closed on this
+iOS for srcdoc frames: note the iOS version, and check `src=` frames in
+WebRTCBlockTests before taking the gap out of THREAT-MODEL.md. Nothing a
+person sees changes: scanning a QR code still opens the native scanner, and
+the chime still plays. Untick the argument afterwards.
 
 #### 11. Release build is silent
 
@@ -821,8 +906,10 @@ of Foxy's own over the button any more.
 2. Tap PASTE, wait ten seconds, then ALLOW. **Pass:** the token is still taken.
 3. The same with SEND's PASTE, BANK ACCOUNT's PASTE (River) and the card's
    PASTE. **Pass:** iOS asks each time; what was copied is taken.
-4. Unlock with Face ID, then tap PASTE at once. **Pass:** iOS asks; the paste
-   works.
+4. Come back to Foxy through Face ID and tap PASTE at once. **Pass:** Allow
+   Paste shows at the first tap, never `Nothing on the clipboard.`; the paste
+   works (Console, when the tap beat iOS: `clipboard: waiting for Foxy to be
+   in front`, then `the read goes ahead`).
 5. Receive a Lightning payment, dismiss the confirmation. **Pass:** nothing is
    pasted by the dismissal.
 6. Copy an invoice. Tap PASTE twice quickly. **Pass:** iOS asks once; one SEND
@@ -1615,6 +1702,44 @@ an invoice. Debug build, diary pulled afterwards.
 4. Put Foxy away and bring it straight back, ten times, quickly. **Pass:**
    every return connects; RECEIVE makes an invoice after each. Nothing says
    Foxy is not connected to Tor once the home screen is up.
+
+#### 22u. Bluetooth off and on mid-tap, and two payers (build 4, needs phone)
+
+*Two iPhones on a Debug build of build 4 (the 17 as the receiver, the 14 as the payer unless a step says otherwise), test
+money only, `sh tools/pull-device-log.sh` on both afterwards. Each step was tested on a Mac without a radio
+(FoxyTests/TapRadioTests.swift); only the radio can show the rest.*
+
+1. **The receiver's Bluetooth toggled while it is on the air.** On the 17: RECEIVE, an amount, NEXT, TAP. Open Control
+   Centre and turn Bluetooth off, wait three seconds, turn it on, close Control Centre. Hold the 14 to it. **Pass:** the 14
+   shows CONNECT TO PAY within about two seconds and the payment goes through; the 17's log has `the radio refused` at most
+   once and `on the air as …` again after the toggle, and never a payer saying `not a Foxy` for the 17.
+2. **The receiver's Bluetooth toggled with a payer linked.** As step 1, but toggle Bluetooth on the 17 after the four digits
+   are on both screens and before CONFIRM on the 14. **Pass:** the 17 says the other phone went (no screen left waiting for
+   it); pressing TAP again on the 17 puts it back on the air and the 14 pays it.
+3. **The payer's Bluetooth toggled mid-payment.** On the 14, a payment large enough to take a few seconds (a 48 KB token: a
+   payment of many small pieces). Toggle Bluetooth on the 14 while SENDING shows. **Pass:** within a second the 14's log has
+   `Bluetooth went away under the link` and the payment falls back to the request's own way (the onion) or says it did not go,
+   never SENDING for good; with Bluetooth back on, the 14 hears the next TAP without leaving home.
+4. **iOS's Bluetooth restarted.** Settings > Bluetooth off for ten seconds and on again on either phone, with Foxy in front
+   and the other phone on the air. **Pass:** as steps 1 and 3; nothing needs Foxy to be closed and opened again.
+5. **A payer that walks off mid-handshake.** Hold the 14 to the 17 until the four digits show, then carry the 14 out of
+   range before CONFIRM. **Pass:** a second phone (or the 14 brought back) is heard by the 17 straight away; the 17's log
+   has no queued pieces held for the phone that left (no `the radio was busy` for it after it went).
+6. **Two payers.** A third phone (any Foxy) and the 14 both held near the 17 on its invoice screen. **Pass:** one of them
+   gets the four digits and pays; the other gets nothing until the first is done, then is heard; neither payment is split
+   or dropped.
+7. **The amount screen.** On the 17, RECEIVE and leave it on the amount keypad (not NEXT), with Bluetooth crowded (AirPods
+   connected, a watch nearby). Hold the 14 to it. **Pass:** the 14's card stays down until NEXT is pressed on the 17 (the door
+   byte reached it, `told 1 payer(s) nearby: amount screen` in the 17's log, perhaps after `to be said again`).
+8. **A receiver that never answers.** Pay the 17 and, the moment SENDING shows on the 14, put the 17 in airplane mode.
+   **Pass:** the 14 stops waiting within forty seconds (`no answer to the payment in time` or `went away`), and the payment
+   falls back to the onion as before.
+9. **Away before the answer.** Pay the 17 by tap from the 14 and, the moment SENDING shows on the 14, switch to another app
+   (or lock the 14) before the answer comes. Wait 40 s, then come back to Foxy. **Pass:** the 14 shows SENT within a few
+   seconds of coming back (`asking the receiver to say it again` in its log), never NOT PAID, and nothing goes over the
+   onion for it (no `falling back to` in the log). Repeat with two minutes away.
+10. **Android as the receiver** (the Pixel, which serves no model number to an iPhone). Hold the 14 to it. **Pass:** the 14's
+   card goes up on its first reading, not a second and a half later (`theirModel` empty, no wait in the log's stamps).
 
 ### G. A card that holds ecash
 
@@ -2608,6 +2733,32 @@ only.*
 3. **A mismatch given up.** MENU > POINT OF SALE with no lock, CREATE PIN, type 1234, then 4321, and tap CANCEL at once.
    **Pass:** the pad does not come back after a moment and no till opens.
 
+#### 22v. A card pulled away mid-command, Foxy put away with a card held, and a cold launch (build 4, needs phone)
+
+*The 17 and the 14, a 3.1 card with test money on it. Each part was tested on a Mac without NFC
+(FoxyTests/CardLinkRulesTests.swift, CardKeptCacheTests.swift, CardTapDeliveryTests.swift); only a card and a hand can
+show the rest.*
+
+1. **Pulled mid-command.** Pay a till from the card and lift the card the moment the sheet says it is reading. **Pass:**
+   the sheet says the card left within a second, Foxy's screen offers the card again, and holding it again finishes the
+   payment with the PIN asked no more often than before; the log has no command left without an answer.
+2. **A reader that never answers.** Hold the card at the very edge of the phone's reader so it flickers in and out during a
+   load of many pieces. **Pass:** no tap hangs: within ten seconds of the last answer the sheet ends or asks for the card
+   again (`the card did not answer in 10 s; taken as gone` at most).
+3. **Foxy put away with a card held.** Start a load, and with the card on the phone swipe Foxy away to the home screen.
+   Open the app switcher. **Pass:** Foxy's privacy cover is up in the switcher (not the card's screen); coming back, the page
+   says the tap was interrupted and a new tap works at once.
+4. **Two cards.** Start a payment with card A, lift it when asked to hold it again, and put card B down and lift it, then
+   card A. **Pass:** card B is never asked for A's PIN and nothing is written to it; A finishes.
+5. **The batch.** A load of 40 or more pieces on a 3.1 card, timed with SheetClock (a Debug build's `[card] sheet:` lines).
+   Compare with build 3 on the same card and phone. **Pass:** no slower; note the hold time for the speed report.
+6. **NDEF cold launch.** Close Foxy (swipe it away), lock the phone with a PIN or FACE ID LOCK on in Foxy, and hold an owned
+   card to the top of the phone. Tap the banner, unlock the phone and Foxy. **Pass:** the card's screen is up as soon as
+   Foxy's lock comes down, with no visible pause; the log has `told the page` within a few hundred milliseconds of the page
+   loading (`cardTapReady`). Repeat with Foxy left in the background instead of closed.
+7. **The same with no lock.** As step 6 with no Foxy lock. **Pass:** the card's screen is the first thing after the
+   launch image.
+
 ### H. The native store (`STORAGE.md`, "The native store")
 
 On phones with small money and the words written down. Each **Pass** that fails is a stop: change nothing more and
@@ -2685,6 +2836,104 @@ export the log. The storage line is at the foot of the menu, under the page's ha
 12. Tap a starred contact's name. **Pass:** its payment opens as before. Search for it with the search button.
     **Pass:** starred matches first, each with its star.
 
+### J. Connections that drop (build 4, 2026-11-26; needs phone)
+
+Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android ReconnectTest, B4ConnOnionPostTest). Over real Tor:
+
+1. **A relay socket past a minute** (REL-CONN-01): open RECEIVE and leave the code on screen for three minutes. **Pass:** the
+   log shows no "nostr inbox: a relay stopped listening" at the one-minute mark; a payment from cashu.me to the nprofile at
+   minute 2 arrives. (On the Mac neither session limit ended an open websocket; this is the run that shows the minute's cut is gone.)
+2. **A relay that goes is asked again** (REL-CONN-03): with RECEIVE open, switch the network off for 20 s and back. **Pass:**
+   "a relay is asked again in Ns" lines, then a payment over Nostr still arrives on the same code. The same for an open till.
+3. **An onion payment whose receiver is slow** (REL-CONN-29): pay a Foxy request at a mint that takes over 30 s to swap.
+   **Pass:** the payer waits and shows paid; no Nostr send in the payer's log ("the same payment goes to their Nostr inbox").
+4. **An onion address that is gone for good** (REL-CONN-29): pay a request whose onion was closed long ago. **Pass:** the
+   payer goes to the request's Nostr inbox at once, without 35 s of retries.
+5. **Onion addresses left up** (REL-CONN-31): open and close RECEIVE five times, then put Foxy away and come back. **Pass:**
+   no "onion address(es) left up are ended" line on a quiet run; with the network cut while closing RECEIVE, that line on the
+   next control link, and `GETINFO onions/detached` (debug) lists only the address on screen.
+6. **Nostr payment quorum** (REL-CONN-28): send to an Ecash ID with one of the three relays unreachable. **Pass:** SENT within a
+   few seconds (two relays took it), not 25 s; put Foxy away a second later and the receiver still finds it.
+
+### J2. Payment speed (build 4, 2026-11-26), needs a phone
+
+1. **Restore (PERF-APP-11).** RESTORE with words that have used two mints, one with rotated keysets. **Pass:** the
+   same balance and the same counters as build 3 gave for the same words, and the log shows up to three
+   `restore … from` batches of a keyset in flight at once; the whole restore is quicker than build 3's on the same
+   network. At a mint that answers 429, **Pass:** the rest of that keyset is asked one batch at a time.
+2. **Receive (PERF-APP-06).** Make an invoice and pay it from another wallet within ten seconds. **Pass:** PAID shows
+   within about two seconds of the payer's screen; the log shows the invoice asked about about every second (with the
+   Tor round trip) for its first fifteen seconds, and no 429 from Forge. Kill and open Foxy with nothing outstanding:
+   **Pass:** the till's and the Ecash ID's catch-up start within a second of the connect, not 4.5 to 15 s later.
+3. **Instant pay (NUT-17 socket, PERF-APP-06), on in build 4, both phones, at Forge (sat) or Minibits.** Each run: the
+   payer's phone and this one side by side; read the time on the payer's "paid" and this phone's PAID, and this phone's
+   log line `watch: invoice paid, seen by socket` (or `by poll`) `, N s after the watch began`. Also look for `watch: the
+   mint's socket is open` when RECEIVE shows the code.
+   a. **Paid at once.** Make an invoice and pay it within ten seconds. **Pass:** PAID within about a second of the
+      payer's "paid", the line says `socket`; no request but Tor's in a capture.
+   b. **Left open two minutes, then paid.** **Pass:** PAID within about a second of the payer's "paid", `socket` (by a
+      poll it would be up to 5 s). If it says `poll` and took longer than 5 s, that is a fail.
+   c. **Wi-Fi off and on while waiting** (20 s off, invoice on screen), then pay. **Pass:** the log shows `the mint's
+      socket ended; polling goes on at its own pace`, polls go on every one or two seconds (not every eight or thirty),
+      a new `socket is open` within about twenty seconds of the network's return, and PAID within a second (`socket`)
+      or within one poll (`poll`).
+   d. **Foxy put away 40 s and brought back while waiting**, then pay. **Pass:** the socket ends when put away (the
+      first line after the return says it ended), polls resume at once on the return, a new `socket is open` follows,
+      and PAID as in c.
+   In every run, **Pass also:** once PAID shows, or RECEIVE is closed, no `socket is open` line comes after it, and with
+   instant pay off (a build with the switch commit reverted) the same runs show `by poll` and the times build 3 gave.
+4. **Scanner (PERF-APP-09).** iPhone: open SCAN and the live pane twenty times. **Pass:** no stutter as the camera
+   comes up; an animated token of 10 and 30 parts reads with the percentage climbing smoothly. Then compare the 4K and
+   1080p presets at a hand's width on a Pro's lens before any change of preset (the preset is still 4K). Android:
+   the same animated tokens. **Pass:** the 10-part one reads in under 3 s; a code at the edge of the frame and a
+   white-on-black one still read (every fourth frame is read whole).
+5. **Ecash ID inbox (PERF-APP-05).** With a week of IDs, open MY FOXY IDS on both phones. **Pass:** no freeze while
+   the inbox opens; a payment to an ID arrives once, also when two relays send it.
+6. **A scanned Cashu request, PAY to PAID (S1, S4, S7).** The 14 Pro shows a request in sats at a mint the 17 Pro
+   holds enough at; the 17 Pro scans it. Read the time from PAY to PAID on the 17 Pro's log (`pay steps: made in …
+   ms in all`). Five times on build 4 before this change, five times after; then once more after waiting 30 s on the
+   pay screen before PAY. **Pass:** the median after is well under the median before (about 9 s before, about 3 s
+   expected); the log shows `opening the way to their phone now (the pay screen opened)` as the screen comes up, `the
+   way to their phone is open, … ms after it began`, then at PAY either `the payment goes on the way opened ahead` or,
+   after the 30 s wait, `no longer good; a new stream on its circuit`; the payment arrives every time. Back out of one
+   pay screen without paying: **Pass:** `let go, nothing sent (the pay screen was left)`, and the 14 Pro shows no
+   payment. With two balances at two mints, pay from the same mint on PAY FROM: **Pass:** no `mint/quote` or `melt
+   quote` at the other mint after PAY (`no longer asked: PAY went from another balance`). Then the receiver in airplane
+   mode with its Nostr inbox named: **Pass:** the payment still goes to the Nostr inbox, as before.
+7. **A request as one still code (S3).** Measured first: Foxy's usual request (its onion and its Nostr profile with three
+   relays) is too long for one code even as creqB (622 characters, 89 modules at M), so it is still animated; the still
+   code comes up when the request names its onion alone (a receive while no relay answers, about 406 characters, 73
+   modules). To make one on purpose, turn on airplane mode, wait for Tor to come back over Wi-Fi with the relays still
+   down, then RECEIVE, CASHU, 1,000 sats; the log says `qr: the request as one still code: creqB at level M, … modules`
+   and `shows … from request as creqB`, and the TAP disc is a little smaller. The 17 Pro shows it, the 14 Pro scans it
+   from PAY in SCAN, at arm's length and close; then the other way round. **Pass:** the pay screen opens each time; time
+   from pointing the camera to the pay screen, against the same request animated (`REQ_QR_STILL = false` build, or the
+   usual request): the still code should be about 1.6 s, the animated one about 3 s. Then a request with a long note
+   or two mints: **Pass:** it animates as before (`too long, so it is animated`). Pay one of each to the end. COPY and
+   SHARE on the still one paste as `creqA…`. If a still code scans badly, set `REQ_QR_STILL = false`
+   (build/app/07-history-tokens-mints.js): everything is drawn as before.
+
+### J3. Launch and screen speed (build 4, 2026-11-26) — needs a phone
+
+The page is served from the app's own Web folder (no copy at launch), its hash, the Tor seed and WebKit's folder are
+done off the main thread, and the log and the beta batch no longer run ahead of the app-switcher cover. Each launch
+writes `[foxy] launch: <step> +<ms> ms` lines from the process's start (and Instruments points of interest,
+subsystem `foxy.launch`).
+
+1. Swipe Foxy away and open it, five times, on the XS and on a recent phone. **Pass:** the LOGS screen has
+   `launch: viewDidLoad took` under 25 ms, `page hash took` and `rules and hash ready` lines, and `page covered`
+   earlier than on Build 3 (note both).
+2. A first install (delete Foxy first). **Pass:** the launch screen does not stick while the Tor seed is laid down
+   (`tor: directory seed laid down` comes after `viewDidLoad took`), and Tor connects as before.
+3. The drawer's page number. **Pass:** its twelve characters are what `python3 tools/page-hash.py` prints at the
+   commit, as before.
+4. With a payment's QR on screen, swipe up to the app switcher. **Pass:** the switcher's picture is the cover, never
+   the code (on a beta build with reports switched on too).
+5. Pay and receive with a long history (a few hundred rows). **Pass:** typing an amount on the keypad keeps up; HISTORY
+   opens as before; ADDS UP says the same as on Build 3.
+6. Android: open Foxy cold. **Pass:** Android's splash goes straight onto the sleeping fox, with no black frame
+   between; the LOGS screen has no line with a recovery phrase in it, and the first lines of the launch are there.
+
 ## Getting a log off somebody else's phone
 
 `tools/pull-device-log.sh` needs a Debug build and a cable. A person running a
@@ -2721,7 +2970,7 @@ been used on a phone. Update the table when a section is run.
 | Run on a device, passed | §1, §5a, §5f, §5g, §5h, §5i, §14a, §14b, §21a (all traffic is Tor; the control run with CONTINUE UNPROTECTED is not done), §22b |
 | Run on a device, in part | §4 (each transport connects; a payment through each is not run), §5b (long returns reconnect, including the recovery from a reclaimed control listener; the 30 minute return on cellular with the phone locked is not recorded), §14c (a pasted phrase stayed on the clipboard; fixed in code, not re-run), §17 (the card and the token work and three faults it found are fixed; run it again) |
 | Simulator only | §8, §10, §11, §12 (the keychain test, not 12b to 12d), §16, §19 (steps 1, 3 and 4), §20 (steps 1 and 4), §21b (the mechanism; the 4-to-5-second claim is not tested), §21c, §21e (steps 1 and 2), §21f (step 1), §21g (steps 1 and 2) |
-| Not run | §2, §3, §5d, §5e, §6, §7, §9, §12b, §12c, §12d, §13a to §13j, §14d, §14e, §15, §18, §21d, §21h, §22a, §22c, §22d, §22e, §22f, §22g, §22h, §22i, §22j, §22k, §22r, §23e |
+| Not run | §2, §3, §5d, §5e, §5j, §6, §7, §9, §12b, §12c, §12d, §13a to §13k, §14d, §14e, §15, §18, §21d, §21h, §22a, §22c, §22d, §22e, §22f, §22g, §22h, §22i, §22j, §22k, §22r, §23e |
 
 ## The confirmations and PAY FROM as drawn (2026-11-06)
 

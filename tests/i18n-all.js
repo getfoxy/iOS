@@ -33,6 +33,9 @@ const REACT_DOM_SRC = fs.readFileSync(path.join(ROOT, 'build/shell/assets/react-
 // Parse --lang flag if present
 const langArgIdx = process.argv.indexOf('--lang');
 const singleLang = langArgIdx >= 0 ? process.argv[langArgIdx + 1] : null;
+/* --english-copy: every key a pack lacks is taken as its English, as though translated. With it the run passes when
+ * the only thing wrong is translations not delivered yet; without it, a missing translation fails as always. */
+const ENGLISH_COPY = process.argv.includes('--english-copy');
 
 let passed = 0, failed = 0;
 function check(cond, name, detail) {
@@ -55,6 +58,39 @@ function placeholdersOf(s) {
 check(CATALOG.languages.length === 35, 'catalog defines all 35 languages', 'got ' + CATALOG.languages.length);
 const rtlCodes = CATALOG.languages.filter((l) => l.dir === 'rtl').map((l) => l.code).sort();
 check(rtlCodes.join(',') === 'ar,fa,ur', 'catalog marks ar, fa, ur as RTL', rtlCodes.join(','));
+
+// 1b. Every English string the code can show is in the catalog: a key, covered by a pattern, or on the short allow list
+// (tools/i18n/allow.json). Joined strings ('Pay ' + x + ' from') count only when a pattern covers the whole of them.
+// Language-independent: the real engine decides, with a marked pseudo pack (tools/i18n/pseudo.js). The harvest is
+// tools/i18n/extract.js; `node tools/i18n/extract.js` adds what is missing.
+{
+  const X = require('../tools/i18n/extract');
+  const H = X.harvest();
+  const r = X.plan(CATALOG, I18N_SRC, H);
+  const show = (list, map) => list.slice(0, 6).map((t) => JSON.stringify(t) + ' (' + map.get(t).locs[0] + ')').join(' | ');
+  check(H.exact.size > 1500 && H.joins.size > 500, 'the harvest finds the app\u2019s strings', H.exact.size + ' whole, ' + H.joins.size + ' joined');
+  check(r.missingExact.length === 0, 'every whole string the code can show is a catalog key or matches a pattern (' + H.exact.size + ')',
+    r.missingExact.length + ' not: ' + show(r.missingExact, H.exact) + ' — run node tools/i18n/extract.js');
+  check(r.missingJoins.length === 0, 'every joined string the code builds is covered by a pattern (' + H.joins.size + ')',
+    r.missingJoins.length + ' not: ' + show(r.missingJoins, H.joins) + ' — run node tools/i18n/extract.js');
+  check(r.missingIos.length + r.missingIosJoins.length === 0, 'every word the page sends to iOS is a catalog ios key (' + (H.ios.size + H.iosJoins.size) + ')',
+    r.missingIos.concat(r.missingIosJoins).slice(0, 6).join(' | '));
+  // the generated patterns in Web/foxy-i18n.js and the catalog's templates are one list
+  const gen = X.readGenBlock(I18N_SRC);
+  const genOff = gen.filter((g) => CATALOG.web.patterns[g.key] !== g.tpl).map((g) => g.key);
+  check(gen.length > 0 && genOff.length === 0, 'Web/foxy-i18n.js GEN_PATTERNS match catalog.json web.patterns (' + gen.length + ')', genOff.slice(0, 5).join(', '));
+  // a pattern catches the joined sentence it was made for, and nothing of it is left in English (with the pseudo pack)
+  const P = require('../tools/i18n/pseudo');
+  const I = P.engine(CATALOG, { i18nSrc: I18N_SRC });
+  check(X.leftover(I.tx('Pay $ 5.00 from')).length === 0 && I.tx('Pay $ 5.00 from').includes('$ 5.00'), 'a joined line ("Pay {0} from") is translated whole, its value kept', I.tx('Pay $ 5.00 from'));
+  check(I.tx('How much to receive?') !== 'How much to receive?' && I.tx('What do you want to receive?') !== 'What do you want to receive?',
+    'the keeper\u2019s two lines (SET AMOUNT, CURRENCY) are in the catalog');
+  // right to left: a value inside a translated sentence is isolated (U+2068 ... U+2069); left to right it is not touched
+  const Iar = P.engine(CATALOG, { i18nSrc: I18N_SRC, code: 'ar' });
+  check(Iar.tx('Pay $ 5.00 from').includes('\u2068$ 5.00\u2069') && !I.tx('Pay $ 5.00 from').includes('\u2068'),
+    'a value in a pattern is isolated in right-to-left languages only', Iar.tx('Pay $ 5.00 from'));
+  check(Iar.tx('SEND TO \u2066Alice\u2069').split('\u2068').length === 1, 'a value already isolated is not isolated twice');
+}
 
 // 2. QRScannerViewController keeps canonical English ScanError (bridge protocol safety)
 const qrSrc = fs.readFileSync(path.join(ROOT, 'Foxy/Scanner/QRScannerViewController.swift'), 'utf8');
@@ -225,6 +261,13 @@ for (const code of targetCodes) {
   vm.runInNewContext(packSrc, capSandbox, { filename: packFile });
   check(regCode === code && regPack && typeof regPack === 'object', `[${code}] pack registers cleanly under "${code}"`);
   if (!regPack) continue;
+  if (ENGLISH_COPY) {
+    for (const [k, v] of Object.entries(CATALOG.web.exact)) if (!regPack.exact[k]) regPack.exact[k] = v;
+    regPack.patterns = regPack.patterns || {};
+    for (const [k, v] of Object.entries(CATALOG.web.patterns)) if (!regPack.patterns[k]) regPack.patterns[k] = v;
+    regPack.units = regPack.units || {};
+    for (const [k, v] of Object.entries(CATALOG.web.units)) if (!regPack.units[k]) regPack.units[k] = v;
+  }
 
   // Exact key coverage & placeholder parity for templated exact keys (e.g. SOV legal agreement)
   const missingExact = Object.keys(CATALOG.web.exact).filter((k) => !Object.prototype.hasOwnProperty.call(regPack.exact || {}, k) || !regPack.exact[k]);
@@ -378,6 +421,10 @@ for (const code of targetCodes) {
   if (fs.existsSync(infoPath) && fs.existsSync(locPath)) {
     const infoParsed = parseStringsWithPlutil(infoPath);
     const locParsed = parseStringsWithPlutil(locPath);
+    if (ENGLISH_COPY) {
+      for (const [k, v] of Object.entries(CATALOG.ios.exact)) if (!locParsed.data[k]) locParsed.data[k] = v;
+      for (const [k, v] of Object.entries(CATALOG.ios.patterns)) if (!locParsed.data[k]) locParsed.data[k] = v;
+    }
     check(!infoParsed.xml.includes('u{') && !locParsed.xml.includes('u{'),
       `[${code}] .strings XML contains no malformed \\u{...} escapes`);
     const missInfo = Object.keys(CATALOG.ios.infoPlist).filter((k) => !infoParsed.data[k]);
@@ -781,8 +828,9 @@ async function runAsyncChecks() {
   });
   w.FoxyI18n.setMode('ar');
   const rpAr = offlineHc.routePillVals({ toggleRange: () => {} });
-  check(rpAr.routeState === 'offline' && rpAr.deltaText === 'غير متصل \u00b7 \u2066$ 3.20\u2069 قيد الانتظار',
-    'routePillVals translates OFFLINE + pending amount in Arabic RTL with LRI/PDI amount isolation', rpAr.deltaText);
+  // (the pattern's value comes isolated from the translator itself, FSI/PDI, foxy-i18n.js `fmt`; the pill adds no second isolate)
+  check(rpAr.routeState === 'offline' && rpAr.deltaText === 'غير متصل \u00b7 \u2068$ 3.20\u2069 قيد الانتظار',
+    'routePillVals translates OFFLINE + pending amount in Arabic RTL with one isolate round the amount', rpAr.deltaText);
 }
 
 runAsyncChecks().then(() => {

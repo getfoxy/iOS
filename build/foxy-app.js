@@ -440,7 +440,12 @@ class Component extends DCLogic {
     const s = this.state;
     const val = parseFloat(s.amount) || 0;
     // a scanned payment request reads like any other payment going out
-    if (s.screen === 'reqOffer') return this.requestSpec();
+    if (s.screen === 'reqOffer') {
+      // kept with the state it was drawn for: the update after this draw reads it rather than make it again (`reqEarlyWatch`)
+      const sp = this.requestSpec();
+      this._reqSpecDrawn = { of: s, sp: sp };
+      return sp;
+    }
     // moving money between your own mints (26a-transfer.js)
     if (s.screen === 'trConfirm') return this.transferSpec();
     // paying a Bitcoin address (26b-onchain.js)
@@ -2444,23 +2449,40 @@ class Component extends DCLogic {
     const load = src => new Promise((ok, no) => {
       if (document.querySelector('script[src="' + src + '"]')) return ok();
       const el = document.createElement('script');
+      /* Every one asked for at once and run in the order asked (PERF-APP-02): a script made here with async off is
+       * fetched beside the others and run after the one before it. They were asked for one after another, each only
+       * once the one before had run, the 3.9 MB wallet last. */
+      el.async = false;
       el.src = src; el.onload = ok; el.onerror = () => no(new Error(src + ' did not load'));
       document.head.appendChild(el);
     });
-    load('qrcode.js')
+    const loads = {};
+    ['qrcode.js',
       // only present on the ecash build; the LNbits build has no such file and
       // must not fail because of it
-      .then(() => load('cashu-ts.js').catch(() => {}))
+      'cashu-ts.js',
       // no bip39.js: the words are made, shown and checked on the phone, never in this page
-      .then(() => load('foxy-send-progress.js').catch(() => {}))
+      'foxy-send-progress.js',
       // and its receiving counterpart: "verifying ecash" (FoxyReceiving)
-      .then(() => load('foxy-receive-progress.js').catch(() => {}))
+      'foxy-receive-progress.js',
       // and the one for a token from a mint you do not use (FoxyMoving)
-      .then(() => load('foxy-move-progress.js').catch(() => {}))
+      'foxy-move-progress.js',
       // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
-      .then(() => load('foxy-legal.js').catch(() => {}))
-      .then(() => load('foxy-tor-gate.js').catch(() => {}))
-      .then(() => load('foxy-wallet.js'))
+      'foxy-legal.js',
+      'foxy-tor-gate.js',
+      'foxy-wallet.js'].forEach((src) => {
+      loads[src] = load(src);
+      // answered in turn below; a refusal met before its turn is not an unhandled one meanwhile
+      loads[src].catch(() => {});
+    });
+    loads['qrcode.js']
+      .then(() => loads['cashu-ts.js'].catch(() => {}))
+      .then(() => loads['foxy-send-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-receive-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-move-progress.js'].catch(() => {}))
+      .then(() => loads['foxy-legal.js'].catch(() => {}))
+      .then(() => loads['foxy-tor-gate.js'].catch(() => {}))
+      .then(() => loads['foxy-wallet.js'])
       /* The seed comes in here, and nowhere earlier.
        *
        * bootWallet is what loads foxy-wallet.js, so nothing before this line
@@ -2626,6 +2648,8 @@ class Component extends DCLogic {
         W._cardTagKeys = () => this.cardTagKeys();
         /* And what opened Foxy on its first run, kept for when home is first reached (26f-flashcard.js, `arrived`). */
         W._arrived = (kind, code) => this.arrived(kind, code);
+        // and the phone told the page can take a card's tap now, so one waiting is told at once (PERF-CARD-13)
+        if (W.cardTapReady) W.cardTapReady();
         this.arrivalWatch();
         if (W.onCaughtUp) W.onCaughtUp((info) => {
           console.log('[foxy] small change: connected and caught up; checking the pool');
@@ -3354,8 +3378,23 @@ class Component extends DCLogic {
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0,
     }));
+    /* And how many cashier's payments wait on this phone for the words their code was made under: they hold nothing, and
+     * the screen says they wait (98a-replace-write-off.js `replaceOtherWords`). */
+    const W = window.FoxyWallet;
+    if (W && W.replaceOtherWords) {
+      Promise.resolve().then(() => W.replaceOtherWords()).then(null, () => 0).then((n) => {
+        if (this.state.screen === 'rsConfirm' && this.state.rsPick === row) this.setState({ rsOtherWords: Number(n) || 0 });
+      });
+    }
+  }
+
+  /* THIS MONEY IS LOST. REPLACE ANYWAY: the cashier's payments the screen named, at mints gone for good, written off as the
+   * words are replaced (98a-replace-write-off.js). Only those: the wallet makes the plan again and refuses any other. */
+  adoptRestoreWriteOff() {
+    if (!this.state.rsWriteOff || this.state.rsBusy2) return;
+    this.setState({ rsWriteOffYes: true }, () => this.adoptRestoreMint());
   }
 
   /* Confirmed. The entered phrase becomes this device's seed and EVERY mint
@@ -3393,6 +3432,8 @@ class Component extends DCLogic {
 
     this.setState({ rsBusy2: true, rsPickErr: '' });
     const total = keep.reduce((n, r) => n + r.sats, 0);
+    // the person's yes to writing off what the screen named, and nothing else
+    const writeOff = this.state.rsWriteOffYes && this.state.rsWriteOff ? this.state.rsWriteOff.keys : null;
 
     /* Adopt, wait, and only then connect.
      *
@@ -3402,7 +3443,7 @@ class Component extends DCLogic {
      * the app went on to the mint as if the words had been written. */
     Promise.resolve().then(() =>
       // the seed goes in once, with the first write
-      W.adoptScan(keep, candidate ? { overwrite: true, candidate: candidate } : { overwrite: true })
+      W.adoptScan(keep, candidate ? Object.assign({ overwrite: true, candidate: candidate }, writeOff ? { writeOff: writeOff } : {}) : { overwrite: true })
     ).then(() => {
       console.log('[foxy] adopted', keep.length, 'mints,', total, 'sats');
       /* The words are this phone's from here: a mint answering from now on is written as it lands (above), and one that
@@ -3419,7 +3460,7 @@ class Component extends DCLogic {
     }).then(w => {
       // rsAdopted keeps the scan writing as later mints answer; the rows are
       // left alone so a scan in flight still has somewhere to land
-      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true });
+      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true, rsWriteOff: null, rsWriteOffYes: false });
       // the adopted words are the phone's seed now; their candidate goes once no scan needs it
       if (candidate) {
         this.setState({ rsCandidate: null });
@@ -3437,7 +3478,24 @@ class Component extends DCLogic {
         : 'Restored on ' + row.host)
         + (inUnits.length ? ', and ' + inUnits.map(u => this.unitMoney(u.amount, u.unit)).join(' + ') + ' in other units' : ''));
     }).catch(e => {
-      this.setState({ rsBusy2: false, rsPickErr: W.reason(e) });
+      /* Held by money still settling: where all of it is a cashier's payment at a mint gone for good, the screen offers to
+       * write it off (98a-replace-write-off.js), asked while WORKING still shows. */
+      if (!(e && e.foxySettling) || !W.replaceWriteOffPlan) {
+        this.setState({ rsBusy2: false, rsPickErr: W.reason(e), rsWriteOff: null, rsWriteOffYes: false });
+        return;
+      }
+      Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
+        /* Left while the mint was asked (CANCEL, or back): the buttons are let go all the same, and nothing is offered. They
+         * stayed on WORKING… until a relaunch (review R4). */
+        if (this.state.screen !== 'rsConfirm') {
+          this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
+          return;
+        }
+        // the written-off store full: no offer, and the screen says why (review 2, N4)
+        const full = !!(plan && plan.full);
+        this.setState({ rsBusy2: false, rsPickErr: plan && !full ? '' : W.reason(e), rsWriteOff: plan && !full ? plan : null,
+          rsWriteOffYes: false, rsWriteOffFull: full });
+      });
     });
   }
 
@@ -3708,6 +3766,33 @@ class Component extends DCLogic {
    * compact mode, a frame is 69 modules and 3.1 points. */
   REQ_QR = { fragment: 150, everyMs: 200, ecc: 'Q' };
 
+  /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
+   * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False
+   * switches it off: every request is drawn exactly as before. The receive screen only; a bill's share and the text
+   * copied, shared or handed over a tap are creqA as ever. Off in build 4 (the keeper's decision): the readers still take
+   * creqB, as creqB1 and CREQB1, from any wallet. */
+  REQ_QR_STILL = false;
+
+  /* The TAP disc over that still code, in points across, its 4-point ring included (58 + 8 over every other code). At
+   * level M a disc of 66 over the 228 points the code is drawn in hides about 8% of its modules, over half the 15% M
+   * repairs; one of 54 hides about 5.5%, under half (tests/qr-readable.js does the sum for the real code). */
+  REQ_STILL_DISC = 54;
+
+  /* The still code for a request, asked once per request as `qrDense` is (null: none, or switched off). */
+  reqStill(text) {
+    const W = window.FoxyWallet;
+    const t = String(text || '');
+    if (!this.REQ_QR_STILL || !t || !W || !W.reqStillCode) return null;
+    if (this._stillOf !== t) {
+      this._stillOf = t;
+      let got = null;
+      try { got = W.reqStillCode(t); } catch (e) { got = null; }
+      this._stillWas = got;
+      console.log('[foxy] qr: the request as one still code: ' + (got ? 'creqB at level M, ' + got.modules + ' modules' : 'too long, so it is animated'));
+    }
+    return this._stillWas;
+  }
+
   /* How much of a code the badge in its middle hides, as a fraction of the
    * width of the whole box. The markup draws it at 50 points inside 240. */
   QR_BADGE = 50 / 240;
@@ -3815,7 +3900,8 @@ class Component extends DCLogic {
     const on = s.screen === 'confirm' && s.flow === 'receive' && s.recvRail === 'CASHU';
     // and a bill's share asked in Cashu, on its payer screen (`spShareRequest`, red team 2026-11-22 SPL-M7)
     const text = on ? (this.cashuRequest() || '') : (this.spShareRequest ? this.spShareRequest() : '');
-    const animate = !!(text && this.qrDense(text));
+    // (on the receive screen, not where its creqB is one still code: S3, `reqStill`)
+    const animate = !!(text && this.qrDense(text)) && !(on && this.reqStill(text));
     if (this._reqQr && (!animate || this._reqQr.text !== text)) {
       clearInterval(this._reqQr.timer);
       this._reqQr = null;
@@ -4220,6 +4306,8 @@ class Component extends DCLogic {
    * paid to whichever phone is connected. */
   openRequest(text, opts) {
     const W = window.FoxyWallet;
+    // another request read: the way opened for the last pay screen goes first (S4, `reqEarlyWatch`)
+    if (this.reqEarlyEnd) this.reqEarlyEnd('another request');
     const req = W.decodeRequest(text);
     if (req && opts && opts.viaTap) req.viaTap = true;
     /* Whether the phone that made this request has a route, as it said in its
@@ -4633,6 +4721,56 @@ class Component extends DCLogic {
    * one on screen is dropped, and the phone comes home from any trip it made.
    * So is a pass queued behind the trip home whose offer was left before it
    * landed (`offerUp`), and its request with it. */
+  /* S4 (the keeper's 2026-11-26): the way to a request's onion, opened while its pay screen offers PAY, so the rendezvous
+   * with their phone is made before PAY is pressed (`onionEarly`, 07-request-delivery.js). Watched after every update: on
+   * the offer with PAY live (or PAY FROM, which comes up only where a balance covers it), for a request that names an
+   * onion and did not come over a tap, it is opened once; any way off (back, CLOSE, another request, another screen, a
+   * refusal on the offer) lets it go, nothing sent. Never for a relay, a web address or a request it cannot pay. Once
+   * PAY is pressed it is the payment's while it runs (`makeTokenForRequest`, `handed`), and S1's rules hold it; a way off
+   * after a PAY that did not go lets it go here too (nothing, once the payment has taken it: `onionCool`'s name). */
+  reqEarlyWatch() {
+    const W = window.FoxyWallet;
+    if (!W || !W.onionEarly) return;
+    const s = this.state;
+    const req = s.req;
+    const d = req && req.delivery;
+    let key = '';
+    if (req && !req.viaTap && d && d.kind === 'onion' && typeof d.target === 'string' && !s.reqBusy
+        && !(this.offlineNow && this.offlineNow())) {
+      let payable = false;
+      if (s.screen === 'payFrom') payable = s.payFromFlow === 'req';
+      else if (s.screen === 'reqOffer') {
+        /* The offer as this very state drew it (`confirmSpec`): this runs after every update, a key or a tick among them,
+         * and the screen has just worked it out. Made here only where no draw kept it (N4). */
+        const drawn = this._reqSpecDrawn;
+        let sp = null;
+        if (drawn && drawn.of === s) sp = drawn.sp;
+        else { try { sp = this.requestSpec(); } catch (e) { sp = null; } }
+        payable = !!(sp && sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')));
+      }
+      if (payable) key = d.target + '|' + String(req.id || '');
+    }
+    const had = this._reqEarly;
+    if (had && had.handed) {
+      // PAY was pressed: the payment's while it runs; back on the same offer, the screen's again; anywhere else, let go
+      if (s.reqBusy || s.screen === 'sendDone') return;
+      if (had.key === key) { had.handed = false; return; }
+    }
+    if (had && had.key === key) return;
+    if (had) this.reqEarlyEnd(key ? 'another request' : 'the pay screen was left');
+    if (!key) return;
+    this._reqEarly = { key: key, name: W.onionEarly(req) || '' };
+  }
+
+  /* The way opened for the pay screen, let go with nothing sent (only that one, `onionCool`'s name). */
+  reqEarlyEnd(why) {
+    const had = this._reqEarly;
+    if (!had) return;
+    this._reqEarly = null;
+    const W = window.FoxyWallet;
+    if (had.name && W && W.onionCool) W.onionCool(why, had.name);
+  }
+
   makeTokenForRequest(go) {
     const W = window.FoxyWallet;
     const req = (go && go.req) || this.state.req;
@@ -4762,6 +4900,10 @@ class Component extends DCLogic {
       }
     }
     this._reqMintOk = null;
+    // PAY: the source is settled, and no other tile's crossing is asked any further (26l-pay-from.js `pfQuotesDone`)
+    if (this.pfQuotesDone) this.pfQuotesDone();
+    // and the way opened at the pay screen is the payment's now (`onionWarm` hands it on, or lets it go if it fails)
+    if (this._reqEarly) this._reqEarly.handed = true;
     /* Chosen on PAY FROM: the other balance at this mint (26l-pay-from.js `pfSwapSource`). The swap is made first, and this
      * pass comes back once it has landed (`go.swapped`), to pay from what it brought with nothing more asked. */
     const swapSrc = ((here || !want) && !(go && go.swapped) && this.pfReqSwap) ? this.pfReqSwap(req) : null;
@@ -4802,6 +4944,7 @@ class Component extends DCLogic {
       shown.catch(() => {});
       this.crossMintCard(shown, want, mine).then(yes => {
         if (!yes) { console.log('[foxy] request: the move to ' + want + ' was not accepted'); return null; }
+        if (W.onionWarm) W.onionWarm(req, 'the crossing accepted');
         const had = this._crossCameFrom;
         return quoting.then(plan => this.crossMove(plan, want, mine)).then(() => {
           console.log('[foxy] request: the sats are at ' + want + '; paying it now');
@@ -4847,6 +4990,8 @@ class Component extends DCLogic {
     }
     if (chosen && this.crossMove) {
       console.log('[foxy] request: paying it from ' + chosen.from + ', moving the sats to ' + want + ' first');
+      // the way to their onion, opened now beside the crossing's melt and claim: PAY was pressed (`onionWarm`)
+      if (W.onionWarm) W.onionWarm(req, 'PAY, a crossing first');
       /* Busy for the life of the move, as the crossing screen is (`crossBusy`): nothing said a crossing was out, so a
        * trip home owed was made in the middle of it (`homeWaitsFor`). */
       this.setState({ crossBusy: true });
@@ -5072,6 +5217,9 @@ class Component extends DCLogic {
     }).catch(e => {
       if (gone()) { endRun(); if (this.lateRunEnded) this.lateRunEnded(req, null, direct, e); return; }
       endRun();
+      /* A way to their onion opened at PAY and not handed to a payment (a crossing made, then a refusal before the token,
+       * a visit that would not connect, a question asked first): let go, nothing sent. Nothing once it was handed. */
+      if (W.onionCool) W.onionCool('the payment did not go');
       this.hideMelt();
       // off the sending animation, whichever way this ends: it is not sending
       this.setState({ reqBusy: false, sendPhase: null });
@@ -5526,7 +5674,7 @@ class Component extends DCLogic {
           tone: 'warn',
           title: 'NOT BACK HOME YET',
           reason: 'Foxy could not get back to ' + (this.mintNameOf(back) || back.replace(/^https?:\/\//, ''))
-            + '. You are on ' + (this.mintNameOf(here) || here.replace(/^https?:\/\//, '') || 'their mint')
+            + '. You are on ' + (this.mintNameOf(here) || here.replace(/^https?:\/\//, '') || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('their mint'))
             + ' until the next connection.',
         });
       });
@@ -5877,7 +6025,7 @@ class Component extends DCLogic {
       this.blockedCard('offlineOtherMint', {
         tone: 'warn',
         title: 'HIGH RISK \u2014 YOU\u2019RE OFFLINE',
-        reason: 'This ecash is from ' + (this.mintNameOf(mint) || 'another mint')
+        reason: 'This ecash is from ' + (this.mintNameOf(mint) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint'))
           + ', not your mint. Offline, Foxy cannot check it or bring it home, so it was not accepted. '
           + 'Reconnect and scan it again.',
       });
@@ -9006,6 +9154,8 @@ class Component extends DCLogic {
       if (cardAsk && this.fcAskPin) this.fcAskPin(cardAsk.o, cardAsk.then);
       // a Bluetooth question held while the lock was up (26d-tap.js `syncTap`) is asked now, where the person is
       if (this.syncTap) this.syncTap();
+      // a card's tap kept while the lock was up is looked at now, not at its next quarter second (PERF-CARD-13)
+      if (this._cardTapAt && this.cardTapSettle) this.cardTapSettle();
     };
 
     /* Face ID first, when it is there and wanted.
@@ -9084,7 +9234,7 @@ class Component extends DCLogic {
    * the owner's money; the price; and the store, Tor and the network. */
   tillLaterCard(kind, over) {
     if (over && over.tapRefusal) return false;
-    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
+    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|change-pin|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
   }
 
   /* Something to show once the till ends, by `key` (the same key again replaces it). Run as the till's state goes
@@ -9709,7 +9859,10 @@ class Component extends DCLogic {
     this._holdConfirmT = setTimeout(() => this.releaseHeldConfirm('the change took too long'), 12000);
   }
 
-  releaseHeldConfirm(why) {
+  /* `hash`: one payment's (a card payment's REST OF THE CHANGE NEEDS THE PIN, 26f-flashcard.js `fcReleaseConfirm`): only where the hold
+   * is that payment's (or names none), so another payment's PAID or hold, begun meanwhile, is never raised or let go by it. */
+  releaseHeldConfirm(why, hash) {
+    if (hash && this._holdConfirmFor && String(this._holdConfirmFor) !== String(hash)) return;
     clearTimeout(this._holdConfirmT);
     this._holdConfirmUntil = 0;
     this._holdConfirmFor = '';
@@ -9773,8 +9926,10 @@ class Component extends DCLogic {
       'Tokens you sent, not yet claimed: ' + mb(r.sent) + (sent ? ' (' + sent + ')' : ''),
       'Loads on your cards, kept to take a lost card back: ' + mb(r.cardLoads) + (loads ? ' (' + loads + ')' : ''),
       'History, which clearing frees: ' + mb(r.clearable),
-      'Your ecash and its records: ' + mb(r.money),
-      'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
+      'Your ecash and its records: ' + mb(r.money)]
+      // cashier payments written off at a Seed Replace (98a-replace-write-off.js), named where there are any
+      .concat(Number(r.writtenOff) > 0 ? ['Money written off when you replaced your words: ' + mb(r.writtenOff)] : [])
+      .concat(['Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)]).join('\n');
     /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
      * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
     const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;
@@ -10131,10 +10286,14 @@ class Component extends DCLogic {
       : satN > 0 && !(usdC > 0) ? this.stageMoney(satN) : parts.join(' and ');
     this.stageScreen('moneySafe', {
       title: 'Your money<br>is safe', amount: money,
-      body: (this._safeCount === 1 ? 'The payment you accepted at risk has'
-        : 'The ' + this._safeCount + ' payments you accepted at risk have')
-        + ' been claimed.<br><strong>' + parts.join('</strong> and <strong>')
-        + '</strong> is now yours and nobody else can spend it.',
+      // (written out whole for one payment or more, and one amount or two, so each is one sentence to translate)
+      body: this._safeCount === 1
+        ? (parts.length > 1
+          ? 'The payment you accepted at risk has been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The payment you accepted at risk has been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.')
+        : (parts.length > 1
+          ? 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.'),
       button: 'DONE',
       go: () => { this._safeTotal = 0; this._safeUsd = 0; this._safeCount = 0; },
     });
@@ -10489,9 +10648,10 @@ class Component extends DCLogic {
    * bug. */
   mintDownText(url) {
     const W = window.FoxyWallet;
-    if (this.offlineNow() && W && W.mintCached && !W.mintCached(url)) return 'needs a connection';
+    // (shown under a mint's name, which the page shows as it is: in the person's language here)
+    if (this.offlineNow() && W && W.mintCached && !W.mintCached(url)) return ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('needs a connection');
     const rec = W && W.mintDown ? W.mintDown(url) : null;
-    return rec ? 'not answering since ' + this.mintQuietSince(rec.firstFailAt) : '';
+    return rec ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('not answering since ' + this.mintQuietSince(rec.firstFailAt)) : '';
   }
 
   /* Is this mint usable right now? Offline that means: its keysets are on this
@@ -11561,6 +11721,8 @@ class Component extends DCLogic {
         this.refreshBalance();
       }, {
         timeoutMs: inv.expiresIn * 1000,
+        // asked every second while the code is first shown (PERF-APP-06)
+        early: true,
         onExpired: () => { this._watching = false; this.setState({ invoiceErr: 'This invoice expired.' }); },
       });
     }).catch(e => {
@@ -11696,6 +11858,8 @@ class Component extends DCLogic {
     }, {
       // past its minute, the sweep has it; a new code is asked for on the screen
       timeoutMs: (life + 15) * 1000,
+      // asked every second while the code is first shown (PERF-APP-06)
+      early: true,
       onExpired: () => { if (this.state.invoiceHash === hash) this._watching = false; },
     });
     clearInterval(this._recvClockT);
@@ -12279,6 +12443,8 @@ class Component extends DCLogic {
   // an <img> with no dependence on the page's own rendering — SMIL runs in
   // the image itself.
   qrLoadingSrc() {
+    // the same 25 KB every time: made once (PERF-APP-08), it was built and percent-encoded again on every render
+    if (this._qrLoadingSrc) return this._qrLoadingSrc;
     // A QR stacking itself: modules fall in from above and land row by row
     // from the bottom up, the way tetris pieces settle. The pattern comes from
     // a seeded generator rather than Math.random, so it looks like a real code
@@ -12356,7 +12522,8 @@ class Component extends DCLogic {
       '<g clip-path="url(#p)">', parts.join(''), '</g>',
       '</svg>'
     ].join('');
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    this._qrLoadingSrc = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    return this._qrLoadingSrc;
   }
 
   /* Ecash reconcile set aside instead of deleting: the person sees it and
@@ -13258,6 +13425,8 @@ class Component extends DCLogic {
     if (this._onWake) return;
     this._onWake = (away) => {
       this._putAway = false;
+      // the way opened at a pay screen went with Foxy (FoxyBridge `dropWarmOnions`): let go here too, for the screen to open it again (`reqEarlyWatch`)
+      if (this.reqEarlyEnd) this.reqEarlyEnd('Foxy was put away');
       // a top-up still owed waits for the next put-away; nothing runs in the foreground
       const W = window.FoxyWallet;
       // the native side says how long Foxy was really in the background
@@ -14226,6 +14395,11 @@ class Component extends DCLogic {
   }
 
   histAudit(src) {
+    /* The books of the connected wallet are walked once a render (PERF-APP-08): the history screen and the ring on home
+     * both asked, and every row was walked twice. Only within one render (`_renderPass`): the money arriving and the
+     * balance are read afresh by the next. */
+    const pass = this._renderPass;
+    if (!src && pass && pass.audit && pass.auditState === this.state) return pass.audit;
     const s = this.state;
     const at = src ? src.mint : undefined;
     const rows = s.fresh ? [] : src ? (src.history || []) : (s.history || []);
@@ -14345,7 +14519,9 @@ class Component extends DCLogic {
         for (let i = 0; i < lines.length; i += 20) console.log('[foxy] audit rows ' + i + ': ' + lines.slice(i, i + 20).join(' '));
       }
     }
-    return { balOf, balNow, run, whole, off, held, melting, arriving: arriving.amount, dueChange, dueCount, toShow, toShowSats, toShowCount, flagged };
+    const out = { balOf, balNow, run, whole, off, held, melting, arriving: arriving.amount, dueChange, dueCount, toShow, toShowSats, toShowCount, flagged };
+    if (!src && pass) { pass.audit = out; pass.auditState = this.state; }
+    return out;
   }
 
   histAuditUsd(src) {
@@ -15722,7 +15898,7 @@ class Component extends DCLogic {
     this.unwatchKeyboard();
     // every timer this component can start, or an orphan keeps running after unmount
     ['_cardBalT','_otpTick','_eta','_balT','_bkT','_headerWarmT'].forEach(k => { clearInterval(this[k]); this[k] = null; });
-    ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
+    ['_toastT','_nfcT','_scanT','_sendA','_sendB','_retryT','_moreT','_spResumeT','_queueT','_claimT','_shieldT','_tapGotT','_cardTapT'].forEach(k => { clearTimeout(this[k]); this[k] = null; });
     Object.keys(this).filter(k => k.indexOf('_afT_') === 0).forEach(k => { (this[k] || []).forEach(clearTimeout); this[k] = null; });
     (this._fullT || []).forEach(clearTimeout); this._fullT = null;
     this.closeFeed();
@@ -15843,6 +16019,8 @@ class Component extends DCLogic {
       .then(series => {
         const rows = this.chartRows(series);
         if (rows.length < 4) throw new Error('thin series');
+        // (a line in: the next failure waits from the start again, not from where the last run of them left it, REL-CONN-36)
+        this._seriesTries = 0;
         this.showSeries(r, this.buildChart(rows, cfg.label));
       })
       .catch(e => {
@@ -16089,21 +16267,40 @@ class Component extends DCLogic {
    * trade — a ticker that updates on the second is not worth a company
    * watching the app run.
    */
+  /* One ask at a time, the next twenty seconds after the last answer, longer after each failure up to two minutes, and a
+   * fifth either way at random: on a slow Tor a walk of the sources took longer than twenty seconds, and a clock that
+   * fired every twenty started the next beside it (neon audit REL-CONN-36). */
   openFeed() {
     if (this.props.startStatic || this._feedT) return;
+    this._feedFails = 0;
+    const next = () => {
+      const base = Math.min(120000, 20000 * Math.pow(2, this._feedFails || 0));
+      this._feedT = setTimeout(tick, Math.round(base * (0.8 + Math.random() * 0.4)));
+    };
     const tick = () => {
+      this._feedT = null;
       const W = window.FoxyWallet;
-      if (!W || !W.rate) return;
+      if (!W || !W.rate) { next(); return; }
+      const run = this._feedRun = {};
       W.rate().then(p => {
+        if (this._feedRun !== run) return;
+        this._feedFails = 0;
         if (isFinite(p) && p > 0) this.setState({ livePrice: p, feedLive: true });
-      }).catch(() => this.setState({ feedLive: false }));
+      }, () => {
+        if (this._feedRun !== run) return;
+        this._feedFails = Math.min(3, (this._feedFails || 0) + 1);
+        this.setState({ feedLive: false });
+      }).then(() => { if (this._feedRun === run) { this._feedRun = null; next(); } });
     };
     tick();
-    this._feedT = setInterval(tick, 20000);
+    // (a placeholder until the first answer, so a second openFeed meanwhile does not start another chain)
+    if (!this._feedT) this._feedT = true;
   }
 
   closeFeed() {
-    if (this._feedT) { clearInterval(this._feedT); this._feedT = null; }
+    if (this._feedT && this._feedT !== true) clearTimeout(this._feedT);
+    this._feedT = null;
+    this._feedRun = null;
     this.setState({ feedLive: false });
   }
 
@@ -16845,6 +17042,8 @@ class Component extends DCLogic {
   }
 
   componentDidUpdate(prevProps, prevState) {
+    // a pay screen for a request to an onion opens the way there, and every way off it lets it go (07-history-tokens-mints.js, S4)
+    if (this.reqEarlyWatch) this.reqEarlyWatch();
     // a screen opened from the menu, and left: the menu again (01-ui-basics.js, `menuReturnWatch`)
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // every screen the person is actually shown, in order
@@ -17676,10 +17875,10 @@ class Component extends DCLogic {
       const isC = sl && sl.type === 'contact';
       const off = s.spShares != null && sh[i] !== this.spEven()[i];
       return {
-        name: isLeader ? 'You' : (isC ? sl.name : 'Payer ' + (i + 1)),
+        name: isLeader ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('You') : (isC ? sl.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Payer ' + (i + 1))),
         sub: isLeader ? 'The rest of the bill' : (off ? 'Custom amount' : 'Even share'),
         subInk: off ? 'var(--acc-ink)' : 'rgba(var(--ink-rgb),.42)',
-        ini: isLeader ? 'YOU' : (isC ? sl.ini : String(i + 1)),
+        ini: isLeader ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOU') : (isC ? sl.ini : String(i + 1)),
         avBg: isLeader ? 'rgba(var(--acc-rgb),.18)' : (isC ? 'var(--acc)' : 'var(--chip)'),
         avInk: isLeader ? 'var(--acc-ink)' : (isC ? '#fff' : 'rgba(var(--ink-rgb),.55)'),
         avRadius: (isC || isLeader) ? '50%' : '14px',
@@ -17720,8 +17919,8 @@ class Component extends DCLogic {
 
     v.spEditOpen = (s.spEditIdx != null && s.spEditIdx >= 0);
     const eSlot = s.spEditIdx > 0 ? slots[s.spEditIdx - 1] : null;
-    v.spEditName = s.spEditIdx === 0 ? 'YOUR SHARE'
-      : (eSlot && eSlot.type === 'contact' ? eSlot.name : 'PAYER ' + ((s.spEditIdx || 0) + 1));
+    v.spEditName = s.spEditIdx === 0 ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOUR SHARE')
+      : (eSlot && eSlot.type === 'contact' ? eSlot.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('PAYER ' + ((s.spEditIdx || 0) + 1)));
     v.spEditDisp = this.spMoney(parseInt(s.spEditBuf || '0', 10));
     // the same eleven cells, the same cents, the same blank where a decimal
     // point used to be drawn and ignored
@@ -17884,7 +18083,7 @@ class Component extends DCLogic {
       const isC = sl.type === 'contact';
       const done = paid[i];
       return {
-        name: isC ? sl.name : 'Payer ' + (i + 2),
+        name: isC ? sl.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Payer ' + (i + 2)),
         ini: isC ? sl.ini : String(i + 2),
         pending: !done,
         avBg: done ? 'var(--acc)' : 'var(--chip)',
@@ -17941,10 +18140,13 @@ class Component extends DCLogic {
   /** @typedef {ReturnType<Component["renderContext"]>} RenderContext */
 
   renderVals() {
+    /* One render: what it works out once is kept for the rest of it and for nothing after (`histAudit`, PERF-APP-08):
+     * let go when the render ends, so a call from outside one (a handler, a timer) walks the books afresh. */
+    this._renderPass = {};
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
-      mintHostLabel: string, qrSrc: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
+      mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
     }} */ (this.renderValsBase());
@@ -18406,7 +18608,11 @@ class Component extends DCLogic {
      * never again. So while it animates, this shows
      * the animator's current frame, which is the same thing the token screen
      * does with `_tokQr`. */
-    const dense = !!(creq && this.qrDense(creq));
+    /* Too dense as creqA, and one still code as creqB (S3, `reqStill`): that code, with a smaller TAP disc over it. */
+    const still = (creq && this.qrDense(creq)) ? this.reqStill(creq) : null;
+    const dense = !!(creq && this.qrDense(creq)) && !still;
+    v.tapDiscW = (still ? this.REQ_STILL_DISC - 8 : 58) + 'px';
+    v.tapDiscBoxW = (still ? this.REQ_STILL_DISC : 66) + 'px';
     /* THIS request's frame, not whichever one the animator happens to hold.
      *
      * The token screen has always checked that (`_tokQr.token === tk`). This
@@ -18419,16 +18625,18 @@ class Component extends DCLogic {
     v.qrSrc = onchainCode ? window.FoxyWallet.qr(onchainCode)
       : onchainRail ? this.qrLoadingSrc()
       : (creq && dense) ? (frame || this.qrLoadingSrc())
+      : still ? still.src
       : creq ? window.FoxyWallet.qr(creq) : cashuRail ? this.qrLoadingSrc()
       : (this.state.invoice && window.FoxyWallet)
       ? window.FoxyWallet.qr(this.state.invoice)
       : this.qrLoadingSrc();
     this.noteQr(v.qrSrc, {
       rail: onchainCode ? 'on-chain' : cashuRail ? 'cashu' : 'lightning',
-      from: onchainCode ? 'address' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
-      chars: String(onchainCode || creq || this.state.invoice || '').length,
+      from: onchainCode ? 'address' : still ? 'request as creqB' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
+      chars: String(onchainCode || (still && still.text) || creq || this.state.invoice || '').length,
       dense: dense, animating: !!(creq && dense && frame),
     });
+    this._renderPass = null;
     return v;
   }
 
@@ -18480,7 +18688,9 @@ class Component extends DCLogic {
      * and that many rows on one screen is a screen that will not scroll. COPY
      * ALL and SHARE still hand over every line. */
     const FL_SHOWN = 1500;
-    const rows = (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
+    const count = Math.min((lines || []).length, FL_SHOWN);
+    // the rows are made only while the screen is up: every render of every screen made 1,500 of them (PERF-APP-08)
+    const rows = sc !== 'fieldLog' ? [] : (lines || []).slice(0, FL_SHOWN).map((l, i) => ({
       key: 'fl' + i,
       // BETA REPORTS: the hour a step is filed under, never a time of day (26v-beta.js)
       time: beta ? (l.hour === 'batch' ? 'batch' : String(l.hour || '').slice(11, 16)) : this.flStamp(l.at),
@@ -18524,14 +18734,14 @@ class Component extends DCLogic {
       isFieldLog: sc === 'fieldLog',
       flTitle: beta ? 'BETA REPORTS' : flView === 'bad' ? 'ERRORS' : flView === 'net' ? 'CONNECTION' : 'LOGS',
       flSub: lines === null ? 'Reading…'
-        : beta ? (rows.length > 1 ? (rows.length - 1) + ' waiting, newest first' : 'Nothing waiting.')
-        : !rows.length ? (flView === 'bad' ? 'Nothing has gone wrong.'
+        : beta ? (count > 1 ? (count - 1) + ' waiting, newest first' : 'Nothing waiting.')
+        : !count ? (flView === 'bad' ? 'Nothing has gone wrong.'
           : flView === 'net' ? 'No connection lines yet.' : 'Nothing recorded yet.')
         : (lines.length > FL_SHOWN
           ? lines.length + ' lines; the newest ' + FL_SHOWN + ' shown, SHARE sends them all'
-          : rows.length + ' line' + (rows.length === 1 ? '' : 's') + ', newest first'),
+          : count + ' line' + (count === 1 ? '' : 's') + ', newest first'),
       flRows: rows,
-      flHasRows: rows.length > 0,
+      flHasRows: count > 0,
       /* The three ways to look, in history's ALL / RECEIVED / SENT row: the
        * same pills, the chosen one in the accent. */
       flAllBg: flView === 'all' ? 'var(--acc)' : 'transparent',
@@ -18961,7 +19171,7 @@ class Component extends DCLogic {
       /* The dollars' worth in sats under them, at the same market price the
        * bitcoin pill's dollar line uses, so the sats can be seen to move with
        * the price; nothing under them where there is no price. */
-      small: s.hidden ? '' : cents == null ? 'Loading balance…'
+      small: s.hidden ? '' : cents == null ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Loading balance…')
         : this.satUsd() ? '₿ ' + this.group(Math.round(Math.max(0, cents) / 100 / this.satUsd())) : '',
       glow: (crediting === 'usd' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(207,224,236,.8)' : REST,
       tap: () => this.goHistoryIn('usd'),
@@ -18970,7 +19180,7 @@ class Component extends DCLogic {
       label: 'Bitcoin',
       big: s.hidden ? '••••••' : bal.sats == null ? '···' : this.group(bal.sats),
       // the sats' worth in dollars under them, only where there is a price to say it at
-      small: s.hidden ? '' : bal.sats == null ? 'Loading balance…'
+      small: s.hidden ? '' : bal.sats == null ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Loading balance…')
         : this.satUsd() ? '$' + this.usd(bal.sats * this.satUsd()) + ' USD' : '',
       glow: (crediting === 'btc' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(247,147,26,.85)' : REST,
       // (one balance has no tabs in history to open it on)
@@ -18982,7 +19192,7 @@ class Component extends DCLogic {
       /* The card is headed by the mint's name alone, with no MINT under it and no chevron after it, so the
        * card is shorter and the price line above gets the height. The name is still the tap that switches
        * mints; before a mint is known it reads MINT, so the tap is never on an empty heading. */
-      homeMintName: String(this.mintName() || 'MINT').toUpperCase(),
+      homeMintName: String(this.mintName() || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('MINT')).toUpperCase(),
       goMintHeading: () => this.goSwitchMint(),
       homePillRows: this.homePills().map(pill)
         .map((p, i) => Object.assign(p, { badge: !two && i === 0 && !!this.BK_BADGE })),
@@ -19884,7 +20094,14 @@ class Component extends DCLogic {
     const s = c.s;
     const lines = [];
     if (v.paidHeadlineSub) lines.push({ text: String(v.paidHeadlineSub) });
-    if (v.paidAddedTo) lines.push({ text: (v.paidAddedLabel ? v.paidAddedLabel + ' ' : '') + v.paidAddedTo });
+    /* (one line, made of the label and the place: the label is Foxy's, and so is a balance's word, ADDED TO DOLLARS, which are put in
+     * the person's language here; a place, NOW AT a mint, is shown as it is, and so is a payment out's recipient, SENT TO as typed,
+     * unless it is Foxy's own FOXY CARD, the money put on a card) */
+    if (v.paidAddedTo) {
+      const own = !s.paidPlace && (!s.payOut || (s.paidSays === 'ON THE CARD' && s.paidTo === 'FOXY CARD'));
+      const to = !own ? String(v.paidAddedTo) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(String(v.paidAddedTo));
+      lines.push({ text: (v.paidAddedLabel ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(v.paidAddedLabel) + ' ' : '') + to });
+    }
     const fig = String(v.paidHeadline || '');
     return Object.assign(v, {
       isPaidIn: !!v.isPaid && !s.payOut,
@@ -20172,7 +20389,7 @@ class Component extends DCLogic {
     return Object.assign(this.renderSentBase(c), {
       // (not from a card: FROM BITCOIN would name this phone's balance, which did not pay)
       sentFromShown: two && sc === 'sendDone' && (sendPhase === 'done' || sendPhase === 'settled') && !(this.cardSendNow && this.cardSendNow()),
-      sentFrom: 'FROM ' + this.unitWord(unitOut),
+      sentFrom: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('FROM ' + this.unitWord(unitOut)),
     }, usdVals);
   }
 
@@ -21254,12 +21471,29 @@ class Component extends DCLogic {
     };
   }
 
+  /* HISTORY's values while another screen is up: the way there, and the screen off. */
+  renderHistoryAway() {
+    return {
+      isHistory: false,
+      historyMint: (window.FoxyWallet && window.FoxyWallet.mintHost
+        && window.FoxyWallet.mintHost()) || 'MINT',
+      goSwitchFromHistory: () => this.goSwitchMint({ mintReturn: 'history' }),
+      histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
+      goHistory: () => this.go('history'),
+      historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
+    };
+  }
+
   /* history: the transaction list and its filters. */
   /** @param {RenderContext} c */
   renderHistory(c) {
     const { s, sc } = c;
     // the till's own list: this session's money in, and nothing to open (26m-till.js, `tillHistory`)
     if (s.till && this.tillHistory) return this.tillHistory(c);
+    /* Off the screen, the list is not made (PERF-APP-08): every render of every screen (each key of the keypad, each
+     * second of a clock) walked, filtered and grouped the whole history for a screen not drawn. Nothing the markup reads
+     * outside HISTORY is made here but these. */
+    if (sc !== 'history') return this.renderHistoryAway();
     const hf = s.histFilter || 'all';
     /* One card's entries, when this screen was opened from that card's own
      * (26f-flashcard.js): only then, read from where it was opened and not
@@ -21379,7 +21613,9 @@ class Component extends DCLogic {
         auditShow = bad[0].b.A.toShow;
       } else if (bad.length) {
         auditTitle = bad.some((x) => x.w.title === 'DOES NOT ADD UP') ? 'DOES NOT ADD UP' : bad[0].w.title;
-        auditBody = bad.map((x) => label(x.b) + x.w.body).join(' ');
+        // (each mint's paragraph put in the person's language on its own, before they are joined: one line of every mint's
+        // sentences would be longer than the translator takes)
+        auditBody = bad.map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.body)).join(' ');
         const act = bad.filter((x) => x.w.action)[0];
         if (act) { auditAction = true; showChange = act.w.showChange; auditShow = act.b.A.toShow; }
       } else if (plain && shownBooks.length === 1) {
@@ -21394,7 +21630,7 @@ class Component extends DCLogic {
           auditTitle = 'ADDS UP';
           // under a filter, only what it shows is claimed
           auditBody = [narrowed ? 'Every balance shown is accounted for by the payments above.' : 'Every balance is accounted for by the payments above.']
-            .concat(shownBooks.filter((x) => x.w.extra).map((x) => label(x.b) + x.w.extra)).join(' ');
+            .concat(shownBooks.filter((x) => x.w.extra).map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.extra))).join(' ');
         }
       }
     }
@@ -21414,7 +21650,8 @@ class Component extends DCLogic {
     const swapLeg = (t) => t.kind === 'swap';
     const dirOf = (t) => (!ofCard ? t.dir : t.fromCard === ofCard ? t.dir : (t.dir === 'in' ? 'out' : 'in'));
     const unfinished = (t) => !!ofCard && t.memo === 'card, not completed';
-    const cardName = (t) => (t.fromCard === ofCard ? 'Paid'
+    // (Foxy's own words for the row, which the list shows as it shows a name: in the person's language here)
+    const cardName = (t) => ((w) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(w) : w))(t.fromCard === ofCard ? 'Paid'
       : t.dir !== 'in' ? 'Added' : t.memo === 'from card' ? 'Withdrawn' : unfinished(t) ? 'Not completed' : 'Paid');
     const cardRail = (t) => {
       if (unfinished(t)) return t.changeState === 'given back' ? 'Put back on the card' : 'To go back on the card';
@@ -21498,6 +21735,8 @@ class Component extends DCLogic {
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
+          // a cashier's payment at a mint that had not answered Foxy for two weeks, written off at a Seed Replace (98a-replace-write-off.js)
+          : t.writtenOff ? 'Written off \u00b7 mint didn\u2019t answer'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'
@@ -21961,7 +22200,7 @@ class Component extends DCLogic {
        * then says what that means. "Pending" on its own is what a broadcast
        * says, and a broadcast cannot be taken away from anybody. */
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
-      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -22200,7 +22439,7 @@ class Component extends DCLogic {
     }
     if (swap) {
       return Object.assign(out, {
-        name: 'Swap', initial: 'S',
+        name: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Swap'), initial: 'S',
         metaRail: (usd ? (t.dir === 'in' ? 'Bitcoin \u2192 dollars' : 'Dollars \u2192 bitcoin')
           : (t.dir === 'in' ? 'Dollars \u2192 bitcoin' : 'Bitcoin \u2192 dollars')),
         metaTime: 'At the mint\u2019s rate \u00b7 ' + t.time,
@@ -22588,8 +22827,8 @@ class Component extends DCLogic {
       let issued = [];
       try { issued = (W && typeof W.mintUnits === 'function') ? (W.mintUnits(s.trTo) || []) : []; } catch (e) { issued = []; }
       note = (issued.length && issued.indexOf('usd') < 0)
-        ? (this.mintNameOf(s.trTo) || 'That mint') + ' has no dollars, so the money becomes bitcoin.'
-        : 'The dollars leave ' + (this.mintNameOf(s.trFrom) || 'the other mint') + '; bitcoin lands at ' + (this.mintNameOf(s.trTo) || 'this mint') + '.';
+        ? (this.mintNameOf(s.trTo) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('That mint')) + ' has no dollars, so the money becomes bitcoin.'
+        : 'The dollars leave ' + (this.mintNameOf(s.trFrom) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint')) + '; bitcoin lands at ' + (this.mintNameOf(s.trTo) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this mint')) + '.';
     }
     const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const waitingTx = _tx(waiting);
@@ -22650,7 +22889,7 @@ class Component extends DCLogic {
       amountLabel: 'MOVING',
       amount: this.money(sats).main,
       subtitle: [fee == null ? '' : 'Up to ' + this.money(sats + fee).main + ' leaves '
-        + (this.mintNameOf(s.trFrom) || 'the other mint') + '.', this.mrConfirmLine ? this.mrConfirmLine() : ''].filter(Boolean).join(' '),
+        + (this.mintNameOf(s.trFrom) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint')) + '.', this.mrConfirmLine ? this.mrConfirmLine() : ''].filter(Boolean).join(' '),
       amountSub: this.money(sats).sub,
       rows: rows,
       secondary: { label: 'CANCEL', go: () => this.trCancel() },
@@ -22700,7 +22939,7 @@ class Component extends DCLogic {
       title: 'CONFIRMATION',
       amountLabel: 'MOVING',
       amount: this.unitFigure(sats, 'sat'),
-      subtitle: [out == null ? '' : 'Up to ' + this.unitFigure(out, 'usd') + ' leaves ' + (this.mintNameOf(s.trFrom) || 'the other mint') + '.',
+      subtitle: [out == null ? '' : 'Up to ' + this.unitFigure(out, 'usd') + ' leaves ' + (this.mintNameOf(s.trFrom) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint')) + '.',
         this.mrConfirmLine ? this.mrConfirmLine() : ''].filter(Boolean).join(' '),
       amountSub: out == null ? '' : this.unitFigure(out, 'usd'),
       rows: rows,
@@ -25103,6 +25342,8 @@ class Component extends DCLogic {
         this.showConnecting(() => {
           console.log('[foxy] tap: CANCEL on connecting; letting that link go');
           this._tapCancelUntil = Date.now() + 8000;
+          // the person's own CANCEL, not a radio that failed: the listen after it is not backed off (REL-CONN-44)
+          this._tapUserCancelled = true;
           this.tapBuzz(false);
           const W0 = window.FoxyWallet;
           if (W0 && W0.tapPayStop) W0.tapPayStop();
@@ -25121,6 +25362,8 @@ class Component extends DCLogic {
           this.tapBuzz(false);
           this._tapHeldUntil = 0;
           this.hideConnecting();
+          // and no screen goes on saying it is connecting (REL-CONN-44)
+          if (this.state && this.state.tapStage === 'connecting') this.setState({ tapStage: '' });
         }, 15000);
       }
       if (goingBack) this.tapBuzz(false);   // 'linked' keeps knocking: the screen has not changed yet
@@ -25205,9 +25448,36 @@ class Component extends DCLogic {
         return;
       }
       const offer = this.tapOfferOf(got.payload);
+      /* An offer refused here lets its link go too: the native payer stayed linked to that phone, and a listen started under it
+       * heard nobody again (REL-CONN-44). Listening again after a moment, so the same offer is not heard again at once. */
+      /* A phone nearby that keeps offering what cannot be paid is not taken up again every second and a half, toast and all:
+       * that phone's offer is let go unread, and unsaid, for a wait that doubles with each refusal of it in a row, to a minute,
+       * and a refusal is said once a minute at most (review of b4/radio L4). The wait is that offer's alone, never the payer's:
+       * the payer still listens again after a second and a half, so a neighbour's refusals leave it deaf to no other phone, the
+       * right merchant included (review of b4/radio round 2, L4). Two minutes with no refusal of it starts it afresh. */
+      const from = String(got.payload || '');
+      const letLinkGo = (words) => {
+        if (W.tapPayStop) W.tapPayStop();
+        const now = Date.now();
+        const last = this._tapRefused;
+        const r = this._tapRefused = (last && last.from === from && now - last.at < 120000) ? last : { from, n: 0, at: 0, until: 0 };
+        r.n += 1;
+        r.at = now;
+        r.until = now + this.tapRefusedWait(r.n);
+        this._tapQuietUntil = Math.max(this._tapQuietUntil || 0, now + 1500);
+        if (words && now - (this._tapRefusedSaid || 0) >= 60000) { this._tapRefusedSaid = now; this.toast(words, true); }
+      };
+      const refused = this._tapRefused;
+      if (refused && refused.from === from && Date.now() < refused.until) {
+        console.log('[foxy] tap: the phone refused a moment ago is offering the same again; let go unread');
+        this.hideConnecting();
+        letLinkGo('');
+        this.tapGaveNothing('the same offer, refused a moment ago');
+        return;
+      }
       if (!offer) {
-        this.toast('That phone sent something Foxy could not read.', true);
         this.back();
+        letLinkGo('That phone sent something Foxy could not read.');
         this.tapGaveNothing('their offer could not be read');
         return;
       }
@@ -25215,7 +25485,7 @@ class Component extends DCLogic {
       if (offer.notSats) {
         console.log('[foxy] tap: their request cannot be paid from here; not paid');
         this.hideConnecting();
-        this.toast(offer.notSats, true);
+        letLinkGo(offer.notSats);
         this.tapGaveNothing('their request is in a unit this phone cannot pay');
         return;
       }
@@ -25245,10 +25515,15 @@ class Component extends DCLogic {
         return;
       }
       this._tapOfferNow = offer;           // what a payment that follows is paying (tapMarkPaid)
+      this._tapRefused = null;             // a phone heard and taken: no refusal's wait is held over (L4)
       this._tapGot = true;                 // do not go looking again: the link is the payment's
       this._tapKeep = true;
       this._tapGotAt = Date.now();         // and when, so a tap that goes nowhere can be let go
       clearTimeout(this._tapStranded);
+      /* and its fifteen seconds on a clock of their own: the backstop in `syncTap` ran only when something else changed the
+       * screen, so a phone left on home with nothing changing stayed deaf (REL-CONN-44) */
+      clearTimeout(this._tapGotT);
+      this._tapGotT = setTimeout(() => { this._tapGotT = null; this.syncTap(); }, 15500);
       this.haptic('success');
       /* CONNECTING TO INVOICE stays up until there is something to put in its
        * place. It was taken down here, a beat before the confirmation opened,
@@ -25376,7 +25651,9 @@ class Component extends DCLogic {
        * be a hot loop — and resets as soon as one listen has run a while, so a
        * budget that expires after half an hour is always picked straight up. */
       const lasted = Date.now() - (this._tapSearchAt || 0);
-      if (lasted >= 30000) this._tapReArm = 1000;
+      // a CANCEL the person pressed is no failing radio: doubled up to a minute, it left the phone deaf to the next tap
+      if (this._tapUserCancelled) { this._tapUserCancelled = false; this._tapReArm = 1000; }
+      else if (lasted >= 30000) this._tapReArm = 1000;
       else this._tapReArm = Math.min((this._tapReArm || 1000) * 2, 60000);
       clearTimeout(this._tapReArmTimer);
       this._tapReArmTimer = setTimeout(() => {
@@ -25384,6 +25661,11 @@ class Component extends DCLogic {
         if (!this._tapPaying) this.syncTap();
       }, this._tapReArm);
     });
+  }
+
+  /* How long the payer stays deaf after the `n`th refused offer in a row: a second and a half, doubled each time, a minute at most. */
+  tapRefusedWait(n) {
+    return Math.min(1500 * Math.pow(2, Math.max(0, (Number(n) || 1) - 1)), 60000);
   }
 
   /* Why a request read off a tap cannot be paid by one, or '' when it can.
@@ -26718,6 +27000,8 @@ class Component extends DCLogic {
    * quote never left it, and a failed move may have. */
   crossFailed(e, mine) {
     const W = window.FoxyWallet;
+    // a way opened to the receiver's onion at PAY carries nothing now: let go, nothing sent (`onionWarm`)
+    if (W.onionCool) W.onionCool('the crossing did not go');
     this._quiet = false;
     this.hideMelt();
     if (this.hideStage) this.hideStage('crossMove');
@@ -27396,7 +27680,7 @@ class Component extends DCLogic {
   tapWrongMint(offer) {
     const W = window.FoxyWallet;
     const theirs = (offer && offer.mints || []).map(m => String(m).replace(/\/+$/, ''));
-    const name = (u) => this.mintNameOf(u) || String(u).replace(/^https?:\/\//, '') || 'their mint';
+    const name = (u) => this.mintNameOf(u) || String(u).replace(/^https?:\/\//, '') || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('their mint');
     const held = theirs.filter(m => W.balanceAt && W.balanceAt(m) > 0);
     const mine = this.mintNameOf(W.mintUrl) || String(W.mintUrl || '').replace(/^https?:\/\//, '');
     const asked = theirs.length ? name(theirs[0]) : 'their mint';
@@ -27406,10 +27690,10 @@ class Component extends DCLogic {
       title: 'A DIFFERENT MINT',
       reason: held.length
         ? 'They can only be paid ecash from ' + asked + ', and Foxy is paying from '
-          + (mine || 'another mint') + '. You do hold money at ' + name(held[0])
+          + (mine || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '. You do hold money at ' + name(held[0])
           + ' \u2014 switch to it and tap again.'
         : 'They can only be paid ecash from ' + asked + ', and you hold nothing there. '
-          + 'Foxy is paying from ' + (mine || 'another mint') + '.',
+          + 'Foxy is paying from ' + (mine || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '.',
       chip: held.length
         ? 'Nothing was sent.'
         : 'Nothing was sent. With a connection, Foxy could pay them over Lightning instead.',
@@ -29616,8 +29900,10 @@ class Component extends DCLogic {
         if (mine && mine.state === 'bad') return settled('bad');
         if (!mine) {
           // answered by the wallet's own asking, between two of ours: the entry says which way, and in which unit it was paid
-          return W.transactions(50).then((list) => {
-            const t = (list || []).filter(x => x.hash === id)[0];
+          // the whole of HISTORY, not its last fifty (REL-CONN-44)
+          const look = W.transactionByHash ? W.transactionByHash(id)
+            : W.transactions(50).then((list) => (list || []).filter(x => x.hash === id)[0] || null);
+          return look.then((t) => {
             return settled(t ? 'paid' : 'spent', t ? { unit: t.unit === 'usd' ? 'usd' : 'sat', amount: t.unit === 'usd' ? t.amount : t.sats } : null);
           });
         }
@@ -29625,7 +29911,15 @@ class Component extends DCLogic {
         if (tries >= this.FC_CHECK_ASKS) return settled('waiting');
         this._fcCheckT = setTimeout(ask, this.FC_CHECK_EVERY_MS);
         return null;
-      }, () => settled('waiting'));
+      }, () => {
+        /* An asking that failed (a Tor blip, the mint slow once) is one of the dozen, not the end of them: it ended them all,
+         * and the person was shown STILL CHECKING a few seconds in (REL-CONN-44). */
+        if (!this.stageUp('cardChecking')) return null;
+        tries += 1;
+        if (tries >= this.FC_CHECK_ASKS) return settled('waiting');
+        this._fcCheckT = setTimeout(ask, this.FC_CHECK_EVERY_MS);
+        return null;
+      });
     };
     this._fcCheckT = setTimeout(ask, this.FC_CHECK_FIRST_MS);
   }
@@ -30450,7 +30744,10 @@ class Component extends DCLogic {
          * looking at its home screen between a payment and its change. */
         // (the PIN typed for the payment goes with it, so that what the card cannot take with no PIN goes on at that tap and nobody is asked for it twice)
         // (held to the card that paid, by its key, `ch.card`: the PIN goes with the tap only where it is, so it never reaches another card)
-        if (receiving) this.fcReceiveNow(owe, paid, Object.assign({ unit }, (pin && ch.card) ? { paidPin: pin, only: ch.card } : {}));
+        /* (the card's own change went on in that sheet, and the rest waits for its PIN, `fcChangeInSheet`'s `pinTail`: no second sheet, which
+         * could put nothing on with no PIN; the payment's confirmation now, and the one question over it, `fcChangeTail`) */
+        if (receiving && ch.pinTail) { this.hideStage('card'); this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash); }
+        else if (receiving) this.fcReceiveNow(owe, paid, Object.assign({ unit }, (pin && ch.card) ? { paidPin: pin, only: ch.card } : {}, r && r.hash ? { forHash: r.hash } : {}));
         /* Change an earlier payment left owed to the card, read in this tap and asked of the mint with the card gone (`r.pickup`): where this
          * payment has change of its own, its change tap writes that too (what the mint has answered by then); where it has none, a short
          * ADDING CHANGE tap of its own, once the mint has answered. */
@@ -31466,7 +31763,9 @@ class Component extends DCLogic {
         return;
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
-                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {}));
+                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {},
+                                          // (the payment it is the change of, where known: its own rows named, `fcChangeTail`)
+                                          (o && o.forHash) ? { forHash: String(o.forHash) } : {}));
     }, wait);
   }
 
@@ -31502,15 +31801,115 @@ class Component extends DCLogic {
    * this phone was the till; a holder's own withdrawal with change has none. */
   /* `paidPin`, `only`: the PIN typed for the payment and the key of the card that paid; the PIN is carried only with the key, and the
    * tap is held to that card (`fcWriteRun`). */
-  fcChangeWaiting(sats, paid, unit, paidPin, only) {
+  // (`forHash`: the payment, where known, carried into its tap, `fcChangeTail`)
+  fcChangeWaiting(sats, paid, unit, paidPin, only, forHash) {
     const p = Math.round(Number(paid) || 0);
     this.blockedCard('fc-change', {
       tone: 'warn', title: 'TAP TO RECEIVE',
       reason: (p > 0 ? 'Paid ' + this.fcSats(p, unit) + '. ' : 'The money is off the card. ')
         + 'Tap the card again to receive its ' + this.fcSats(sats, unit) + ' of change. ' + this.fcNoPinWords(),
       chip: (p > 0 ? 'Tap 2 of 2. ' : '') + 'The change is kept for that card and no other.',
-      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, (paidPin && only) ? { paidPin, only } : {})),
+      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, (paidPin && only) ? { paidPin, only } : {}, forHash ? { forHash: String(forHash) } : {})),
       shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the change is left for later') },
+    });
+  }
+
+  /* ---- the rest of a payment's change, which needs the card's PIN (the card-tail fix, 2026-11-26) ------------------------------
+   *
+   * A card makes four pieces of its change at the most; the rest (the tail) is made here, and is plain pieces, which a card takes only
+   * with its PIN given in the tap (08a-flashcard.js `cardWriteOwed`). A payment made with no PIN, whose change has a tail, has the
+   * card's own change put on at the change tap and the tail left owed, `pin-needed`. The keeper's decision (B1): asked once, on the
+   * spot. The payment's confirmation goes up at once (it no longer waits for the tail, F3), and one card over it says what is back
+   * and what is still to go on: ENTER PIN is the card's PIN pad, held to that card, and then one tap that writes the tail; LATER drops
+   * it off for the card at once and says where it turns up. Its PIN pad backed out of is LATER; that tap's sheet cancelled is CHANGE
+   * NOT ON THE CARD YET, as a change tap's always is (`fcStillWaiting`). A payment made with the PIN puts the tail on in its change tap
+   * with that PIN, as before (`paidPin`), and never comes here.
+   *
+   * Not a card flow that holds other payments' confirmations (`cardFlowBusy`): this payment's own is up already, and a till where
+   * nobody presses it would keep the next sale's back; its PIN pad and its tap are, as every card's are. Taken down by itself, as
+   * LATER, when the hold begun as the card signed runs out (`fcHoldConfirm`, FC_HOLD_MS at the most), with the drop-off's hold. */
+  // a write's result whose rest waits only for the card's PIN, after some of it went on
+  fcPinTailOf(w) {
+    return !!(w && Number(w.left) > 0 && w.why === 'pin-needed' && this.fcAmt(w) > 0);
+  }
+  fcPinTail(r, o, went, u) {
+    const opt = o || {};
+    const key = (r && r.card && r.card.key) || opt.only || '';
+    if (opt.receive || opt.change) { this.fcChangeTail(went, u, key, opt.forHash); return; }
+    // (any other write: the PIN pad for the rest at once, held to the card just written to, as a tap refused for want of it is)
+    this.fcWriteAsk(Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false, lost: false }, key ? { only: key } : {}));
+  }
+  /* `back`: what of the change went on at the change tap, in `unit`; `key`: the card; `hash`: the payment (else the one whose drop-off
+   * is held, `_fcTailHash`). */
+  fcChangeTail(back, unit, key, hash) {
+    const u = unit === 'usd' ? 'usd' : 'sat';
+    /* (this payment's own rows alone, by its entry (`forHash`), in its own unit: what an older payment left owed to the card keeps its
+     * own row and its own TAP CARD in history and is not named here, and sats are never added to cents; review of 2026-11-26, 1. With
+     * no payment known, every row owed to that card in that unit, as before: the card said its PIN is wanted, and it is asked; delta D1) */
+    const h = String(hash || this._fcTailHash || '');
+    const W = this.fcW();
+    const rest = ((W && W.cardOwed && W.cardOwed()) || [])
+      .filter((x) => x && x.card === key && this.fcUnitOf(x) === u && (!h || String(x.forHash || '') === h))
+      .reduce((n, x) => n + this.fcAmt(x), 0);
+    const ru = u;
+    // (nothing left after all: the change is back, said as a change tap says it)
+    if (!key || !(rest > 0)) {
+      this.toast(this.fcSats(back, u) + ' of change is back on the card.');
+      this.fcReleaseConfirm('the change is back on the card', h);
+      return;
+    }
+    console.log('[foxy] card: ' + this.fcSats(back, u) + ' of change is back on the card; ' + this.fcSats(rest, ru) + ' more waits for its PIN, asked once');
+    /* (up for what is left of the hold begun as the card signed, `fcHoldConfirm`, so that the question and the drop-off's hold end
+     * together and neither outlasts FC_HOLD_MS; FC_HOLD_MS where nothing was held) */
+    const left = (this._fcTailHash && this._fcTailHash === h) ? Math.max(0, (Number(this._fcTailHoldUntil) || 0) - Date.now()) : this.FC_HOLD_MS;
+    // (`hash`: the payment whose drop-off is held for it; another payment begun meanwhile holds its own, and LATER lets go only this one)
+    const ask = { key, until: Date.now() + left, hash: h };
+    this._fcTailAsk = ask;
+    clearTimeout(this._fcTailT);
+    // the payment's confirmation now: the card's own change is back (F3); the drop-off of the rest still held while this is up
+    this.fcReleaseConfirm('the card’s own change is back on the card', h);
+    let going = false;
+    const later = () => {
+      if (this._fcTailAsk !== ask) return;
+      this._fcTailAsk = null;
+      clearTimeout(this._fcTailT);
+      this.fcTailLetGo('the rest of the change is left for later', ask.hash);
+      /* (where drop-offs are off, `cardHandOff`, it goes on here alone: the part of the line that is true there; review of 2026-11-26, 6) */
+      const anywhere = !!(W && W.cardHandOff && W.cardHandOff());
+      this.toast(this.fcSats(rest, ru) + (anywhere ? ' is kept for that card. It goes on with the PIN, here or on the holder’s own phone.' : ' is kept for that card. It goes on with the PIN, here.'));
+    };
+    this._fcTailT = setTimeout(() => {
+      if (this._fcTailAsk !== ask) return;
+      /* (ENTER PIN pressed: the pad and the tap after it are the person's now, and nothing comes up over them. The hold running out lets the
+       * drop-off go quietly; the PIN tap writes it as it writes any money dropped off, the mint asked first; review of 2026-11-26, 2) */
+      if (going) { this.fcTailLetGo('the hold ran out with the PIN pad up', ask.hash); return; }
+      console.log('[foxy] card: REST OF THE CHANGE NEEDS THE PIN was not answered; left for later');
+      if (this.dismissCard) this.dismissCard('fc-change-pin');
+      later();
+    }, left);
+    this.blockedCard('fc-change-pin', {
+      tone: 'warn', title: 'REST OF THE CHANGE NEEDS THE PIN',
+      reason: this.fcSats(back, u) + ' of the change is already back on the card. The other ' + this.fcSats(rest, ru) + ' goes on with the card’s PIN.',
+      chip: 'The change is kept for that card and no other.',
+      retry: 'ENTER PIN', go: () => {
+        going = true;
+        this.fcAskPin({
+          title: 'CARD PIN',
+          subtitle: 'To put ' + this.fcBoth(rest, ru) + ' on the card.',
+          cta: 'PUT ' + this.fcPrice(rest, ru) + ' ON CARD',
+          // backed out of: as LATER
+          onBack: () => later(),
+        }, (pin) => {
+          // (the tap from here: whatever ends it lets the drop-off go, `fcReleaseConfirm`, unless CHANGE NOT ON THE CARD YET keeps it asked)
+          if (this._fcTailAsk === ask) this._fcTailAsk = null;
+          clearTimeout(this._fcTailT);
+          // (`forHash`: whatever ends that tap lets go this payment's hold and confirmation alone, `fcReleaseConfirm`)
+          this.fcWriteRun(pin, Object.assign({ only: key, pin: true, tail: true, notYet: true, changeNotYet: true, sats: rest }, ru === 'usd' ? { unit: 'usd' } : {}, h ? { forHash: h } : {}));
+        });
+      },
+      // LATER, a tap outside the card, or taken down: LATER (ENTER PIN's own close runs first, and is told apart by `going`)
+      onClose: () => setTimeout(() => { if (!going) later(); }, 0),
+      shut: { label: 'LATER' },
     });
   }
 
@@ -31650,7 +32049,7 @@ class Component extends DCLogic {
       if (this._pinLocked || this._lockGen !== lockGen || this._fcFlowGen !== flowGen) {
         pin = '';
         console.log('[foxy] card: the app locked, or another card flow began, while the mint was asked; this tap is not made');
-        this.fcReleaseConfirm('the app locked before the card was tapped');
+        this.fcReleaseConfirm('the app locked before the card was tapped', o && o.forHash);
         return;
       }
       this.fcWriteRunNow(pin, o);
@@ -31713,7 +32112,7 @@ class Component extends DCLogic {
                   /* (and with none of it on: the money still waits for the card, TAP AGAIN, 1e) */
                   : (e && e.card === 'gone')
                     ? this.fcStillWaiting(opt, pin)
-                    : (this.fcReleaseConfirm('the change tap failed'), this.fcFailed(e, { again: () => this.fcWriteAsk(opt) })));
+                    : (this.fcReleaseConfirm('the change tap failed', opt.forHash), this.fcFailed(e, { again: () => this.fcWriteAsk(opt) })));
   }
 
   /* RECEIVE in the same sheet as SEND.
@@ -31746,12 +32145,27 @@ class Component extends DCLogic {
       .then(null, (e) => { if (!withPin && pin && only && e && e.card === 'pin-needed') return put(true); throw e; });
     const ask = (line) => link.again(line).then(() => {
       on('writing');
-      return put(false).then((w) => {
-        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; lost(); return once(this.FC_STEPS.hold); }
+      /* (what is left after the card's own change waits only for the PIN, `pin-needed`: with the payment's PIN it goes on in this same
+       * tap, held to the card that paid; with none, the sheet is done and the screen asks once, `fcChangeTail`. Never asked for again
+       * with no PIN: that tap would put nothing on. The card-tail fix, F1) */
+      return put(false).then((w) => ((this.fcPinTailOf(w) && pin && only)
+        ? put(true).then((w2) => Object.assign({}, w2, { amount: this.fcAmt(w) + this.fcAmt(w2), sats: (Number(w.sats) || 0) + (Number(w2 && w2.sats) || 0) }))
+        : w)).then((w) => {
+        const tail = this.fcPinTailOf(w);
+        if (w && w.left > 0 && this.fcAmt(w) > 0 && !tail && tries < 3) { tries += 1; lost(); return once(this.FC_STEPS.hold); }
         // written when nothing made for this payment is still owed to a card
         const still = ((W.cardOwed && W.cardOwed()) || []).some((x) => x && r && x.forHash === r.hash);
-        ch.written = !!(w && !(w.left > 0) && !still);
+        /* (what is left for the PIN only is an older payment's, owed to the same card, with nothing of this one's: this one's change is all
+         * on; review of 2026-11-26, 1) */
+        ch.written = !!(w && (!(w.left > 0) || tail) && !still);
         if (ch.written) link.doneText = 'Done. See the screen.';
+        // the card's own change on, the rest for its PIN: the screen says so once the sheet is gone
+        if (!ch.written && tail) {
+          ch.pinTail = { back: this.fcAmt(w), unit: this.fcUnitOf(w) };
+          link.doneText = 'Done. See the screen.';
+          // (a withdrawal's: its drop-off held from here, as a payment's is from its signature)
+          if (r && r.hash && this._fcTailHash !== String(r.hash)) this.fcTailHold(r.hash);
+        }
         /* A holder's withdrawal has the card as the tap knew it (`r.card`); that tap read it after the change went on, and that is the card as it
          * stands. It was not read as the owner, so what only that read says (`mine`, its log, its receipts, the change it owes itself) is kept
          * from the one before. */
@@ -31787,8 +32201,11 @@ class Component extends DCLogic {
       .then(null, (x) => { if (!withPin && pin && only && x && x.card === 'pin-needed') return put(true); throw x; });
     const ask = (line) => link.again(line).then(() => {
       on('writing');
-      return put(false).then((w) => {
-        if (w && w.left > 0 && this.fcAmt(w) > 0 && tries < 3) { tries += 1; return once(this.FC_STEPS.hold); }
+      // (a rest that waits only for the PIN: with the payment's PIN in this tap, never asked for again with none, `fcChangeInSheet`)
+      return put(false).then((w) => ((this.fcPinTailOf(w) && pin && only)
+        ? put(true).then((w2) => Object.assign({}, w2, { amount: this.fcAmt(w) + this.fcAmt(w2), back: (Number(w.back) || 0) + (Number(w2 && w2.back) || 0) }))
+        : w)).then((w) => {
+        if (w && w.left > 0 && this.fcAmt(w) > 0 && !this.fcPinTailOf(w) && tries < 3) { tries += 1; return once(this.FC_STEPS.hold); }
         if (w && w.back > 0 && !(w.left > 0)) {
           e.putBackDone = w.back;
           e.sheetText = 'Payment did not go through.';
@@ -31818,10 +32235,41 @@ class Component extends DCLogic {
     this._holdConfirmFor = String(hash || '');
     clearTimeout(this._holdConfirmT);
     this._holdConfirmT = setTimeout(() => this.fcReleaseConfirm('the change tap took too long'), this.FC_HOLD_MS);
+    /* And what this phone makes of the payment's change is not dropped off for the card while this flow still asks for it (the
+     * card-tail fix, F2): held by the payment's entry for no longer than this hold, and let go with it (`fcTailLetGo`). */
+    this.fcTailHold(hash);
   }
 
-  fcReleaseConfirm(why) {
-    if (this.releaseHeldConfirm) { this.releaseHeldConfirm(why); return; }
+  /* The drop-off of `hash`'s change held for FC_HOLD_MS from now (the wallet's `cardHandOffHold`): from the card's signature for a payment
+   * (`fcHoldConfirm`); for a holder's withdrawal, whose flow has no such hold, from the change tap that left a tail for the PIN
+   * (`fcChangeInSheet`), before that tap ends and the drop-off would go out. */
+  fcTailHold(hash) {
+    const W = this.fcW ? this.fcW() : null;
+    if (!hash || !W || !W.cardHandOffHold) return;
+    this._fcTailHash = String(hash);
+    this._fcTailHoldUntil = Date.now() + this.FC_HOLD_MS;
+    W.cardHandOffHold(this._fcTailHash, this.FC_HOLD_MS);
+  }
+
+  /* The drop-off of a payment's change let go (`fcHoldConfirm`): posted at once, for the card's next tap on any Foxy phone. */
+  fcTailLetGo(why, hash) {
+    // (`hash`: that payment's only, where another payment's may be held by now; this flow's own otherwise)
+    const h = hash === undefined ? this._fcTailHash : String(hash || '');
+    if (h === this._fcTailHash) this._fcTailHash = '';
+    const W = this.fcW ? this.fcW() : null;
+    if (h && W && W.cardHandOffHold && W.cardHandOffHold(h, 0)) console.log('[foxy] card: the change still owed to the card is dropped off (' + (why || 'the flow is over') + ')');
+  }
+
+  /* `hash`: one payment's flow (REST OF THE CHANGE NEEDS THE PIN and its tap, `forHash`): only that payment's drop-off and confirmation
+   * are let go, never another payment's begun meanwhile (review of 2026-11-26, 5). With none, this flow's, as ever. */
+  fcReleaseConfirm(why, hash) {
+    /* The flow is over, and the drop-off of its change goes out; but not while REST OF THE CHANGE NEEDS THE PIN is up, which raises the
+     * payment's confirmation and still asks for the card (`fcChangeTail`). */
+    const h = hash ? String(hash) : '';
+    const asked = this._fcTailAsk;
+    if (!(asked && Date.now() < asked.until && asked.hash === (h || this._fcTailHash))) this.fcTailLetGo(why, h || undefined);
+    if (this.releaseHeldConfirm) { this.releaseHeldConfirm(why, h); return; }
+    if (h && this._holdConfirmFor && String(this._holdConfirmFor) !== h) return;
     clearTimeout(this._holdConfirmT);
     this._holdConfirmUntil = 0;
     this._holdConfirmFor = '';
@@ -31830,6 +32278,7 @@ class Component extends DCLogic {
   /* The hold let go with nothing raised: for a payment that was not made, and
    * for one left over when the next payment begins. */
   fcDropConfirm() {
+    this.fcTailLetGo('the payment was not made');
     if (this._heldConfirm) console.log('[foxy] confirmation: a held one is dropped, not raised; it is in HISTORY');
     this._heldConfirm = null;
     clearTimeout(this._holdConfirmT);
@@ -31842,9 +32291,9 @@ class Component extends DCLogic {
    * that could have written it, whatever that tap came to: the change of a
    * payment went back on a tap that ended as cancelled, nothing said so, and
    * its PAYMENT RECEIVED never came. */
-  fcConfirmIfSettled(why) {
+  fcConfirmIfSettled(why, hash) {
     if (this.fcOwedAfterPaying()) return false;
-    this.fcReleaseConfirm(why || 'nothing is waiting for the card');
+    this.fcReleaseConfirm(why || 'nothing is waiting for the card', hash);
     return true;
   }
 
@@ -31943,7 +32392,7 @@ class Component extends DCLogic {
     const sum = this.fcOwedSum(opt.unit);
     const owed = sum.amount;
     // it all went on after all, in a tap that ended as if it had not: the payment is whole
-    if (!(owed > 0)) { this.fcReleaseConfirm('nothing is waiting for the card'); return; }
+    if (!(owed > 0)) { this.fcReleaseConfirm('nothing is waiting for the card', opt.forHash); return; }
     const after = this.fcOwedAfterPaying();
     /* TAP AGAIN (1e): what waits, and that it is the card's alone. LATER leaves it owed, as it is until a tap puts it on. */
     this.haptic && this.haptic('warning');
@@ -31953,7 +32402,7 @@ class Component extends DCLogic {
       words: after ? this.FC_TAP_WORDS.back + ' ' + this.fcNoPinWords() : this.FC_TAP_WORDS.load,
       chip: { icon: 'lock', text: this.FC_TAP_CHIPS.lock },
       solid: { label: 'TAP CARD', go: () => this.fcWriteAsk(opt) },
-      plain: { label: 'LATER', go: () => this.fcReleaseConfirm('the change is left for later') },
+      plain: { label: 'LATER', go: () => this.fcReleaseConfirm('the change is left for later', opt.forHash) },
     });
   }
 
@@ -31984,7 +32433,7 @@ class Component extends DCLogic {
       if (cards.length === 1) key = cards[0];
     }
     // it all went on after all, in a tap that ended as if it had not: nothing to say
-    if (!owedAll.some((r) => r && (!key || r.card === key))) { this.fcReleaseConfirm('nothing is waiting for the card'); return; }
+    if (!owedAll.some((r) => r && (!key || r.card === key))) { this.fcReleaseConfirm('nothing is waiting for the card', opt && opt.forHash); return; }
     this.haptic && this.haptic('warning');
     console.log('[foxy] card: not read; the ' + (change ? 'change' : 'money') + ' made for it waits on this phone');
     // the PIN of this flow: this tap's, or a change tap's payment's (`paidPin`, put to the card with no PIN first)
@@ -32022,9 +32471,9 @@ class Component extends DCLogic {
         ? { label: 'PUT ON CARD LATER', pill: true, tap: () => {
           this.fcNotYetDrop(held);
           if (W.cardHandOffPost) W.cardHandOffPost().then(null, () => {});
-          this.fcReleaseConfirm('the money is dropped off for the card’s next tap');
+          this.fcReleaseConfirm('the money is dropped off for the card’s next tap', opt && opt.forHash);
         } }
-        : { label: 'LATER', tap: () => { this.fcNotYetDrop(held); this.fcReleaseConfirm(change ? 'the change is left for later' : 'the money is left for the card’s next tap here'); } },
+        : { label: 'LATER', tap: () => { this.fcNotYetDrop(held); this.fcReleaseConfirm(change ? 'the change is left for later' : 'the money is left for the card’s next tap here', opt && opt.forHash); } },
     });
   }
 
@@ -32102,10 +32551,14 @@ class Component extends DCLogic {
       this.blockedCard('fc-more', {
         tone: 'warn', title: 'THE CARD\u2019S KEYS HAVE CHANGED',
         reason: (went > 0 ? this.fcSats(went, u) + ' went on. ' : '') + r.words,
-        shut: { label: 'DONE', tap: () => this.fcReleaseConfirm('the card\u2019s keys have changed') },
+        shut: { label: 'DONE', tap: () => this.fcReleaseConfirm('the card\u2019s keys have changed', o && o.forHash) },
       });
       return;
     }
+    /* Some went on, and what is left waits only for the card's PIN (08a-flashcard.js `cardWriteOwed`, `pin-needed`): the card did not
+     * leave part way, and another tap with no PIN would put nothing on. Never TAP AGAIN for it (the card-tail fix, F1): a change tap asks
+     * once, over the payment's confirmation (`fcChangeTail`); any other write asks for the PIN at once, as a tap refused for it does. */
+    if (r.left > 0 && r.why === 'pin-needed' && went > 0) { this.fcPinTail(r, o, went, u); return; }
     if (r.left > 0 && r.why !== 'full' && went > 0) { this.fcWriteAgain(o); return; }
     if (r.left > 0) {
       this.blockedCard('fc-more', {
@@ -32113,14 +32566,14 @@ class Component extends DCLogic {
         reason: (went > 0 ? this.fcSats(went, u) + ' went on. ' : '')
           + (r.why === 'full' ? 'There is no room for the rest. Take some money off it first.' : 'The rest is still waiting for it.'),
         retry: 'TAP CARD', go: () => this.fcWriteAsk(o),
-        shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the rest is left for later') },
+        shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the rest is left for later', o && o.forHash) },
       });
       return;
     }
     /* Nothing made after a payment is waiting for a card any more: that
      * payment's confirmation is not held for it, whatever this tap put on.
      * (A payment's change says so itself, below.) */
-    if (!(r.change > 0 && r.change + (r.refund || 0) === went)) this.fcConfirmIfSettled('nothing is waiting for the card');
+    if (!(r.change > 0 && r.change + (r.refund || 0) === went)) this.fcConfirmIfSettled('nothing is waiting for the card', o && o.forHash);
     /* (2.3) Some of the card's own change couldn't go on here (08a-flashcard.js `cardLoadChange`): the card wasn't taught the keyset it's
      * in, and this tap had no PIN to teach it (`keys`), or it wants the holder's say, being bound to another key or made in another keyset
      * than the one the mint signed it in (`key`). It goes on at the holder's phone: on a card with an owner, at the next add of money there
@@ -32136,7 +32589,7 @@ class Component extends DCLogic {
       this.blockedCard('fc-keys', {
         tone: 'warn', title: ownerless ? 'CHANGE GOES ON WITH THE PIN' : 'CHANGE GOES ON AT YOUR PHONE',
         reason: (went > 0 ? this.fcSats(went, u) + ' went on. ' : '') + where,
-        shut: { label: 'DONE', tap: () => this.fcReleaseConfirm('the change goes on at the holder\u2019s phone') },
+        shut: { label: 'DONE', tap: () => this.fcReleaseConfirm('the change goes on at the holder\u2019s phone', o && o.forHash) },
       });
       return;
     }
@@ -32148,7 +32601,7 @@ class Component extends DCLogic {
       this.blockedCard('fc-none', {
         tone: 'warn', title: owed.length ? 'A DIFFERENT CARD' : 'NOTHING TO WRITE',
         reason: owed.length
-          ? 'Nothing was waiting for this card. ' + this.fcSats(owed[0].amount, owed[0].unit) + ' is waiting for ' + this.fcName(owed[0].key) + '.'
+          ? 'Nothing was waiting for this card. ' + this.fcSats(owed[0].amount, owed[0].unit) + ' is waiting for ' + (this.fcNameKept(owed[0].key) ? this.fcName(owed[0].key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(owed[0].key))) + '.'
           : 'Nothing was waiting for this card.',
       });
       return;
@@ -32172,9 +32625,10 @@ class Component extends DCLogic {
      * a COMPLETE card with DONE, and the confirmation waited on the press,
      * which did not always come. */
     if (r.change > 0 && r.change + (r.refund || 0) === went) {
-      this.toast(this.fcSats(r.change, u) + ' of change is back on the card'
-        + (r.refund > 0 ? ', and ' + this.fcSats(r.refund, u) + ' from a payment that was not finished' : '') + '.');
-      this.fcReleaseConfirm('the change is back on the card');
+      // (one sentence each way, so neither has a piece of English put into it)
+      this.toast(r.refund > 0 ? this.fcSats(r.change, u) + ' of change is back on the card, and ' + this.fcSats(r.refund, u) + ' from a payment that was not finished.'
+        : this.fcSats(r.change, u) + ' of change is back on the card.');
+      this.fcReleaseConfirm('the change is back on the card', o && o.forHash);
       return;
     }
     /* What a card signed for a payment that was not made, back on it: said
@@ -32207,9 +32661,9 @@ class Component extends DCLogic {
     /* A payment's change put back on the card (TAP TO RECEIVE, `fcChangeWaiting`; the change tap of a till): the ending is the
      * payment's own confirmation, held for this and released now, not a success screen of its own (which once came up over it as
      * ON THE CARD $0.00). A line says the change is back. */
-    if (o && (o.receive || o.change)) {
+    if (o && (o.receive || o.change || o.tail)) {
       this.toast(this.fcSats(went, u) + ' of change is back on the card.');
-      this.fcReleaseConfirm('the change is back on the card');
+      this.fcReleaseConfirm('the change is back on the card', o && o.forHash);
       return;
     }
     this._lastFee = 0;
@@ -33302,7 +33756,10 @@ class Component extends DCLogic {
         // and on to the mint WITHDRAW TO chose, where it was another (26n-card-withdraw-to.js, `fcWdCross`)
         if (this.fcWdCross) this.fcWdCross(took + this.fcAmt(r), u);
         const ch = r && r.change;
-        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
+        /* (the card's own change went on in the withdrawal's sheet and the rest waits for its PIN: asked once, as after a payment,
+         * `fcChangeTail`, not TAP TO RECEIVE, whose tap with no PIN would put nothing on) */
+        if (ch && ch.pinTail && !ch.written) this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash);
+        else if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card, r.hash);
       }, (e) => {
         if (this.fcCheckFirst(e, () => this.fcWithdrawRun(sats, pin, before, again, unit, f))) return;
         absorb(e);
@@ -35921,13 +36378,16 @@ class Component extends DCLogic {
       const locked = !cardDue && !sentDue && opens > now;
       // (and a card with a take-back the mint refused as already spent, which every RESTORE asks about again: its press stays, Empty or not)
       const ready = (!locked && (cardDue || sentDue) && had > 0) || (!!r.checkAgain && !r.takenBack);
-      const when = mint && !(notSure > 0) ? ' at the mint' : ' when last seen';
+      // (what it held, and when: one sentence each way, so each has its words in the person's language)
+      const inMint = mint && !(notSure > 0);
+      const held = (fig) => (inMint ? fig + ' at the mint' : fig + ' when last seen');
       const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,
-        name: this.fcName(r.key).toUpperCase(),
+        // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
+        name: (this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
-          : shownAll > 0 ? this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
+          : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',
@@ -36220,6 +36680,9 @@ class Component extends DCLogic {
       held: (r && r.held) || '', card: send.key, sats, unit: send.unit === 'usd' ? 'usd' : 'sat',
       change: (ch && !ch.written && !ch.unmade && owe > 0) ? owe : 0,
       changeLater: (ch && ch.unmade && owe > 0) ? owe : 0,
+      /* (the card's own change went on in the sheet and the rest waits for its PIN, `fcChangeInSheet`'s `pinTail`, its drop-off held from
+       * there: the one question once the payment is made, as after a payment to this phone; review of 2026-11-26, 4) */
+      pinTail: (ch && !ch.written && ch.pinTail) || null, tailHash: (r && r.hash) || '', tailCard: (ch && ch.card) || send.key,
     });
     this.refreshBalance();
     this.loadHistory();
@@ -36284,8 +36747,10 @@ class Component extends DCLogic {
     /* Not made (pending, or stopped): no confirmation comes to step the card's figure down, and what `fcOutPay` kept for one
      * (`_fcPaidOff`) would be taken by the next, a payment on chain from the card's screen that keeps none. Made, it is kept:
      * the confirmation raised after this is what takes it (24-render-receive-and-send.js, `dismissPaid`). */
-    if (!paid) { this._fcPaidOff = null; return; }
-    if (o.change > 0 && this.fcOwedAfterPaying()) this.fcChangeWaiting(o.change, 0, o.unit);
+    if (!paid) { this._fcPaidOff = null; if (o.pinTail) this.fcTailLetGo('the payment from the card was not made', o.tailHash); return; }
+    // (the tail: held again for the question's time, which the payment's own may have used up, and asked once, `fcChangeTail`)
+    if (o.pinTail && this.fcOwedAfterPaying()) { this.fcTailHold(o.tailHash); this.fcChangeTail(o.pinTail.back, o.pinTail.unit, o.tailCard, o.tailHash); }
+    else if (o.change > 0 && this.fcOwedAfterPaying()) this.fcChangeWaiting(o.change, 0, o.unit, '', '', o.tailHash);
     else if (o.changeLater > 0) this.fcChangeLater(o.changeLater, 0, o.unit);
   }
 
@@ -36546,7 +37011,7 @@ class Component extends DCLogic {
   fcOwedWords(fc) {
     return this.fcOwed().map((r) => ({
       key: r.key,
-      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? 'this card' : this.fcName(r.key)),
+      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this card') : this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))),
       sub: (fc && fc.key === r.key) ? 'Press here, then tap it.' : 'Press here, then tap that card.',
     }));
   }
@@ -37898,7 +38363,7 @@ class Component extends DCLogic {
       '<div data-tp-hint style="position:absolute;left:0;right:0;top:0;height:110px;overflow:hidden;pointer-events:none">'
       + '<div style="position:absolute;left:0;right:0;top:max(28px, env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;gap:2px">'
       + '<svg data-tp-move viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="animation:tpArrow 1.2s ease-in-out infinite"><path d="M6 14l6-6 6 6"></path></svg>'
-      + '<span style="' + fig + ';font-weight:700;font-size:15px;letter-spacing:.08em">TAP CARD BEHIND THE TOP</span></div></div>'
+      + '<span style="' + fig + ';font-weight:700;font-size:15px;letter-spacing:.08em">' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('TAP CARD BEHIND THE TOP').replace(/[<>&]/g, '') + '</span></div></div>'
       + '<div data-tp-body style="position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;'
       + 'box-sizing:border-box;padding:' + this.FC_TAP_PAD + '">'
       // the card's picture, turning, where the flow is a read (`fcFamilyFill`, spec.card)
@@ -40746,6 +41211,8 @@ class Component extends DCLogic {
     try { asked = pf.quote(e); } catch (x) { asked = Promise.reject(x); }
     if (!asked || typeof asked.then !== 'function') return;
     asked.then((r) => this.pfIn(run, e.key, r || { ok: false }), (x) => {
+      // stopped because PAY went from another source (`pfQuotesDone`): the tile is left as it was, to be asked again on a reopen
+      if (x && x.foxyNotWanted) { console.log('[foxy] pay from: ' + this.pfName(e.mint).toLowerCase() + ' ' + e.unit + ' no longer asked: PAY went from another balance'); return; }
       const why = W && W.reason ? W.reason(x) : String((x && x.message) || x);
       const short = (x && x.foxyHave != null) || /not enough|isn.t enough|you hold|short/i.test(why);
       console.log('[foxy] pay from: ' + this.pfName(e.mint).toLowerCase() + ' ' + e.unit + ' cannot pay this: ' + why);
@@ -40814,10 +41281,23 @@ class Component extends DCLogic {
     this._pf.go(e, true);
   }
 
+  /* PAY pressed on a request: the source is settled, and the other tiles' crossings are asked no further (`stillWanted`,
+   * 14-moving-between-mints.js `transferQuote`). It was the minibits tile's quote, going on after PAY from the forge
+   * balance, that made an invoice at forge and a melt quote at minibits for nothing (2026-11-26). */
+  pfQuotesDone() {
+    if (this._pf && this._pf.flow === 'req') this._pf.quotesDone = true;
+  }
+
   /* PAYING FROM's pill on a request's confirmation (24-render-receive-and-send.js `requestSpec`): PAY FROM again, the
    * source it is paid from ticked, as `openWalletPick` opens it for a Lightning payment. */
   pfReopen() {
     const s = this.state;
+    // reopened after a PAY that did not go: the tiles left mid-quote are asked again
+    const pf = this._pf;
+    if (pf && pf.quotesDone) {
+      pf.quotesDone = false;
+      this.pfList().filter((e) => e.ok === null).forEach((e) => this.pfAsk(e, pf.run));
+    }
     this.setState({ payFromReopen: true, payFromTapped: true, payFromPick: s.payMint ? this.pfKey(s.payMint, s.payUnit) : (s.payFromPick || '') });
     this.go('payFrom');
   }
@@ -41193,8 +41673,11 @@ class Component extends DCLogic {
     /* One invoice at the request's mint for every source asked (`landing`, this run's): each source's crossing used to
      * have the request's mint make an invoice of its own, and the one chosen pays the one they share. */
     const landing = {};
+    /* This PAY FROM's run, once it is up: a crossing's quote goes no further once PAY is pressed (`pfQuotesDone`). */
+    let mine = null;
+    const stillWanted = () => !(mine && mine.quotesDone);
     const quote = (e) => (e.swap ? this.pfSwapQuote(e).then((q) => this.pfSwapCost(e, q))
-      : W.transferQuote(e.mint, need, { to: want, land: true, landing: landing }).then((plan) => {
+      : (mine = mine || this._pf, W.transferQuote(e.mint, need, { to: want, land: true, landing: landing, stillWanted: stillWanted })).then((plan) => {
         const fee = Math.max(0, Math.round(Number(plan && plan.feeSats) || 0));
         return { cost: need + fee, fee: fee, ok: true, rank: fee, full: plan };
       }));
@@ -41354,7 +41837,9 @@ class Component extends DCLogic {
   pfSwapText(e, q) {
     const from = e.unit === 'usd' ? 'usd' : 'sat';
     const word = from === 'usd' ? 'dollars' : 'sats';
-    return 'From your ' + word + ' at ' + this.pfName(e.mint) + (q ? ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from) : '');
+    // (whole either way: the fee is not a piece put into the sentence)
+    return q ? 'From your ' + word + ' at ' + this.pfName(e.mint) + ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from)
+      : 'From your ' + word + ' at ' + this.pfName(e.mint);
   }
 
   /* For `makeTokenForRequest`: the swap chosen for this request, while it has not been made. */
@@ -42084,7 +42569,10 @@ class Component extends DCLogic {
     if (!n) return '';
     const d = new Date(n * (n > 1e11 ? 1 : 1000));
     let day = '';
-    try { day = d.toLocaleDateString('en-US', { weekday: 'short' }); } catch (e) { day = ''; }
+    // (the day's name in the person's language; English as it always was)
+    const I = typeof window !== 'undefined' && window.FoxyI18n;
+    const loc = I && I.lang && I.lang() !== 'en' ? I.lang() : 'en-US';
+    try { day = d.toLocaleDateString(loc, { weekday: 'short' }); } catch (e) { day = ''; }
     return (day ? day + ', ' : '') + this.txClock(d);
   }
 
@@ -43182,14 +43670,14 @@ class Component extends DCLogic {
       field: { value: had, placeholder: 'Name', max: 40 },
       retry: 'SAVE',
       go: (name) => {
-        let kept = '';
-        try { kept = W.cashuIdName(v.index, name); } catch (e) {
+        let keptName = '';
+        try { keptName = W.cashuIdName(v.index, name); } catch (e) {
           this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
           return;
         }
-        this.toast('Named ' + kept);
+        this.toast('Named ' + keptName);
         const up = document.getElementById('foxy-stage');
-        if (up && up.getAttribute('data-stage') === 'cashuId') this.cidShowCode(text, { index: v.index, name: kept, fresh: v.fresh });
+        if (up && up.getAttribute('data-stage') === 'cashuId') this.cidShowCode(text, { index: v.index, name: keptName, fresh: v.fresh });
         // an ID's own HISTORY under it says the new name at the top
         if (this.state.histCid === v.index) this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
       },
@@ -43275,7 +43763,7 @@ class Component extends DCLogic {
       reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
       pills: shown.map((x) => ({
         label: x.name,
-        note: this.cidMadeText(x) + ' \u00b7 ' + this.cidGotText(got[x.index] || []),
+        note: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidMadeText(x)) + ' \u00b7 ' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidGotText(got[x.index] || [])),
         tap: () => this.cidIdHistory(x.index),
       })),
       pillsFirst: true,
@@ -43370,7 +43858,7 @@ class Component extends DCLogic {
   cidBareCard(v) {
     if (!v || !v.key) return;
     const W = window.FoxyWallet;
-    const who = v.name || 'Someone';
+    const who = v.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Someone');
     let said = false;
     const leave = () => { said = true; if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
     const take = () => {
@@ -43633,7 +44121,7 @@ class Component extends DCLogic {
       const at = (this.mintNameOf && this.mintNameOf(o.mint)) || o.host || 'another mint';
       const usd = o.unit === 'usd';
       const row = {
-        name: 'From ' + this.legacyName(o.name || 'an Ecash ID'), party: 'From ' + this.legacyName(o.name || 'an Ecash ID'), note: '',
+        name: 'From ' + this.legacyName(o.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('an Ecash ID')), party: 'From ' + this.legacyName(o.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('an Ecash ID')), note: '',
         hash: 'cid-waiting-' + o.key, dir: 'in', sats: usd ? 0 : Math.round(Number(o.amount) || 0), fee: 0, rail: 'Ecash ID',
         time: this.txLabel ? this.txLabel(new Date(Number(o.at) || Date.now()), now) : '', atMs: Number(o.at) || 0,
         pending: true, cidWait: true, cidKey: o.key, cidLine: 'At ' + at + ' \u00b7 tap to decide', mint: o.mint, token: '',
@@ -43661,7 +44149,7 @@ class Component extends DCLogic {
     if (!v || !v.key) return;
     const unit = v.unit === 'usd' ? 'usd' : 'sat';
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'another mint';
-    const who = this.legacyName(v.name || 'An Ecash ID');
+    const who = v.name ? this.legacyName(v.name) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.legacyName('An Ecash ID'));
     let reason = who + ' sent you ' + this.cidMoney(v.amount, unit) + ' at ' + at + ', a mint you don\u2019t use.';
     if (v.others > 0) {
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')
@@ -43693,7 +44181,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdDecide) return;
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'that mint';
-    const who = v.name || 'them';
+    const who = v.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('them');
     this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
       : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
     // a card that showed no fee says so, and BRING IT HOME asks the fee first whatever another payment's quote wrote
@@ -43878,7 +44366,7 @@ class Component extends DCLogic {
     if (!t.on) return 'No tips';
     if (t.to === 'self') return 'Tips to you';
     const names = (t.names || (t.ids || []).map((r) => r.name)).filter(Boolean);
-    if (t.to === 'one') return 'Tips to ' + (names[0] || 'one person');
+    if (t.to === 'one') return 'Tips to ' + (names[0] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('one person'));
     return 'Tips split ' + names.length + ' ways';
   }
 
@@ -44191,14 +44679,15 @@ class Component extends DCLogic {
       const m = (v.mints || []).filter(Boolean);
       return m.length ? this.mintNameOf(m[0]) + (m.length > 1 ? ' +' + (m.length - 1) : '') : '';
     };
-    const name = (v, i) => v.label || 'Cashier code ' + (i + 1);
+    // (the rows show their name and line as they are, as a mint's are: Foxy's own words in them are put in the person's language here)
+    const name = (v, i) => v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code ' + (i + 1));
     const live = (list.live || []).map((v, i) => plainRow({
-      name: name(v, i), host: [where(v), cur(v), this.tillTipsWords(v.tips), 'Ends ' + this.tillExpiresText(v.exp)].filter(Boolean).join(' · '),
+      name: name(v, i), host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Ends ' + this.tillExpiresText(v.exp))].filter(Boolean).join(' · '),
       text: 'LIVE', ink: 'var(--ok-ink)', tap: () => this.tillCodeOpen(v, name(v, i)),
     }));
     const past = (list.past || []).map((v) => plainRow({
-      name: v.label || 'Cashier code', dim: '0.7',
-      host: [where(v), cur(v), this.tillTipsWords(v.tips),
+      name: v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code'), dim: '0.7',
+      host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)),
         this.tillExpiresText(Math.floor(v.made / 1000)) + ' – ' + this.tillExpiresText(Math.floor(v.until / 1000))].filter(Boolean).join(' · '),
       text: v.how === 'ended' ? 'ENDED' : 'EXPIRED', tap: () => {},
     }));
@@ -44234,7 +44723,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     this.blockedCard('tillCodeEnd', {
       tone: 'ask', title: 'END THIS CODE?',
-      reason: String(label || 'This code') + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
+      reason: String(label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('This code')) + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
       retry: 'END', go: () => {
         this.hideStage('tillPass');
         const done = !!(W && W.tillPassEnd && W.tillPassEnd(v.id));
@@ -44499,7 +44988,7 @@ class Component extends DCLogic {
 
   BANK_NAMES = { strike: 'Strike', river: 'River', cashapp: 'Cash App' };
 
-  bankName(ex) { return this.BANK_NAMES[ex] || 'the exchange'; }
+  bankName(ex) { return this.BANK_NAMES[ex] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the exchange'); }
 
   // the exchange whose payment this is: only while the recipient on screen is the one BANK ACCOUNT chose
   bankNow() {
@@ -44516,7 +45005,8 @@ class Component extends DCLogic {
   // "YOUR RIVER ACCOUNT" for an invoice made in River or Cash App for BANK ACCOUNT, else ''
   bankOwn() {
     const ex = this.bankNow();
-    return this.bankByInvoice(ex) ? 'YOUR ' + this.bankName(ex).toUpperCase() + ' ACCOUNT' : '';
+    // (shown as it is, as an account is: in the person's language here)
+    return this.bankByInvoice(ex) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOUR ' + this.bankName(ex).toUpperCase() + ' ACCOUNT') : '';
   }
 
   /* SEND > BANK ACCOUNT: the address kept, straight to SET AMOUNT; River or Cash App kept, its paste screen; otherwise the list. */
@@ -45196,11 +45686,11 @@ class Component extends DCLogic {
     const whys = Object.keys(this.state.mrDustWhy || {}).map(k => this.state.mrDustWhy[k]);
     const floored = Object.keys(this.state.mrFloorAt || {}).length;
     const why = whys.indexOf('floor') >= 0 ? ' It is less than the smallest amount '
-      + (floored > 1 ? 'any of your other mints' : (this.mintNameOf(picked) || 'the other mint')) + ' takes.'
+      + (floored > 1 ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('any of your other mints') : (this.mintNameOf(picked) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint'))) + ' takes.'
       : whys.indexOf('fee') >= 0 ? ' It is less than the fee to move it.' : '';
     const lines = [left ? left + ' stays at ' + this.mrName(url) + ' until you add it again.' + why : '',
       this.mrSentLine(url),
-      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || 'another mint') + '.' : '', left ? '' : 'Its history stays on this phone.'];
+      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '.' : '', left ? '' : 'Its history stays on this phone.'];
     this.blockedCard('mintRemove', {
       tone: 'ask',
       title: 'REMOVE ' + this.mrName(url) + '?',
@@ -45505,8 +45995,9 @@ class Component extends DCLogic {
     const sent = this.mrSentLine(s.mrMint);
     const again = (s.mrLegs || []).indexOf(s.trUnit === 'usd' ? 'usd' : 'sat') >= 0;
     const back = again ? (s.trUnit === 'usd' ? this.unitFigure(held.usd, 'usd') : this.money(held.sat).main) + ' came back as change. ' : '';
-    return back + 'All of it moves, then ' + name + ' leaves your list.' + next
-      + ' Change the fee hands back stays at ' + name + ' until you add it again.' + (sent ? ' ' + sent : '');
+    // (sentences of their own, joined with a space: each one is translated whole)
+    return [back.trim(), 'All of it moves, then ' + name + ' leaves your list.', next.trim(),
+      'Change the fee hands back stays at ' + name + ' until you add it again.', sent].filter(Boolean).join(' ');
   }
   /* ---- WHAT A BUILD THAT COLLECTED SHOP SALES LEFT (08g-shop-left.js) ----
    *
@@ -45535,7 +46026,7 @@ class Component extends DCLogic {
     if (v.left.length) lines.push('Back to you whole: ' + v.left.map((x) => 'order ' + x.order + ' ' + amount(x)).join(', ')
       + '. Its collaborators’ shares are in it: pay them by hand, from the old orders page.');
     const before = v.before || [];
-    if (before.length) lines.push('Named on this card before: ' + before.map((x) => x.name || 'order ' + x.order).join(', ')
+    if (before.length) lines.push('Named on this card before: ' + before.map((x) => x.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('order ' + x.order)).join(', ')
       + '. If you paid them then, do not pay them again.');
     this.blockedCard('shopLeft', {
       tone: 'warn', title: 'SHOP SALES', reason: lines.join('\n'), long: true,
@@ -46356,8 +46847,12 @@ class Component extends DCLogic {
    * 2026-11-24). The conversation is kept in memory while the app runs and begins again at the next launch; nothing of
    * it is written to the phone's store.
    *
-   * What goes out: the question's own words, and `from: 'starter'` for a first question, POSTed to getfoxy.io's
-   * /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
+   * What goes out: the question's own words (as shown, translated or not); `from` ('starter' for a first question,
+   * 'choice' for a suggestion under an answer); `lang`, the app's language as FoxyI18n names it ('en', 'es', 'pt-BR',
+   * 'zh-Hans'…), always; and `pick`, only when a listed question was pressed, never for typed words: 'en:' and the first
+   * question's English text (its HC_STARTERS key, not the words shown), or 'k:' and the key the server gave for that
+   * suggestion (`nextKeys`; none given, no `pick`), so the server knows its own stored question in any language. All of it
+   * POSTed to getfoxy.io's /api/chat/ask through the wallet's own road (`nativeRequest`, the `mintRequest` bridge action: Tor, on a circuit of
    * the question's own, shared only with its puzzle, never a mint's; never while the route is closed or WORK OFFLINE is
    * chosen). No history, no wallet data, no balance, no ID. An email typed is sent as
    * [email]; recovery words, a token, an invoice, an LNURL or a key is not sent at all, and not shown (`hcRefuse`). The server's puzzle (a 428 with need 'pow') is solved here,
@@ -46427,7 +46922,7 @@ class Component extends DCLogic {
    * a transaction id) and not a BOLT12 offer (lno1), which are public. */
   hcRefuse(text) {
     const t = String(text || '');
-    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\bcreq[AB][A-Za-z0-9_\-+/=]{20,}/.test(t)
+    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
       || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
       || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
       || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
@@ -46481,7 +46976,7 @@ class Component extends DCLogic {
 
   /* One question, numbered (`_hcGen`): a newer question, closing the chat, Foxy put away or the time running out stops
    * this one's puzzle and its post, and whatever comes back for it after that is dropped. */
-  hcAsk(question, from) {
+  hcAsk(question, from, key) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const hasOwn = Object.prototype.hasOwnProperty;
     const hc = this.hcNow();
@@ -46504,18 +46999,27 @@ class Component extends DCLogic {
     this._hcGen = (this._hcGen || 0) + 1;
     const gen = this._hcGen;
     const job = { alive: () => this._hcGen === gen, posted: false };
+    // which listed question was pressed (`pick`, the comment at the top): a first question by its English text, a
+    // suggestion by the server's own key; typed words, or a suggestion with no key, by nothing
+    const pick = starterCanon ? 'en:' + starterCanon : (from === 'choice' && this.hcKeyOk(key) ? 'k:' + key : '');
     this.hcSet({ busy: true, status: _tx('Thinking\u2026') });
     let timer = null;
     let mine = false;
     const timeout = new Promise((_, no) => { timer = setTimeout(() => no(new Error('timeout')), this.HC_TIMEOUT_MS); });
     this._hcTimer = timer;
-    Promise.race([this.hcSend(sent, from, job), timeout]).then((data) => {
+    Promise.race([this.hcSend(sent, from, job, pick), timeout]).then((data) => {
       if (!job.alive()) return;
       mine = true;
       if (data && data.answer) {
         if (typeof data.freeLeft === 'number') this.hcSet({ freeLeft: data.freeLeft });
-        const next = Array.isArray(data.next) ? data.next.filter(q => typeof q === 'string' && q.trim()).slice(0, 3).map(q => q.slice(0, 200)) : [];
-        this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next });
+        /* `nextKeys`, one per `next`, kept with its suggestion: only when the list is as long as `next`, and only a plain
+         * string of at most 200 characters (`hcKeyOk`); any other is no key, and its suggestion is sent with no `pick` */
+        const keys = (Array.isArray(data.next) && Array.isArray(data.nextKeys) && data.nextKeys.length === data.next.length) ? data.nextKeys : null;
+        const shownNext = Array.isArray(data.next) ? data.next.map((q, i) => ({ q, k: keys && this.hcKeyOk(keys[i]) ? keys[i] : '' }))
+          .filter(o => typeof o.q === 'string' && o.q.trim()).slice(0, 3) : [];
+        const next = shownNext.map(o => o.q.slice(0, 200));
+        const nextKeys = shownNext.map(o => o.k);
+        this.hcAdd({ who: 'foxy', text: String(data.answer).slice(0, this.HC_ANSWER_MAX), next, nextKeys });
       } else {
         const errMsg = (data && typeof data.error === 'string' && data.error) ? data.error : _tx('The chat could not answer just now. Try again in a minute.');
         this.hcAdd({ who: 'foxy', text: String(errMsg).slice(0, 600) });
@@ -46550,6 +47054,17 @@ class Component extends DCLogic {
     });
   }
 
+  // a suggestion's key, as the server gave it: opaque, never read, never shown; a plain string, 1 to 200 characters
+  hcKeyOk(k) { return typeof k === 'string' && k.length > 0 && k.length <= 200; }
+
+  // the app's language as its own engine names it (Web/foxy-i18n.js `lang`): 'en' when there is none or it is odd
+  hcLang() {
+    const I = typeof window !== 'undefined' ? window.FoxyI18n : null;
+    let l = '';
+    try { l = I && typeof I.lang === 'function' ? I.lang() : ''; } catch (e) { l = ''; }
+    return (typeof l === 'string' && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(l) && l.length <= 20) ? l : 'en';
+  }
+
   HC_TIMEOUT_MS = 45000;
   HC_BUSY_PAUSE_MS = 1500;
 
@@ -46557,7 +47072,7 @@ class Component extends DCLogic {
    * there was no answer at all (no route, no bridge, a 5xx, the job stopped), which is when the stored answers stand in.
    * The route is asked before anything and again just before the post: WORK OFFLINE chosen, or the route turned
    * unprotected, while the puzzle was being solved, and nothing goes. */
-  hcSend(question, from, job) {
+  hcSend(question, from, job, pick) {
     const W = window.FoxyWallet;
     const j = job || { alive: () => true, posted: false };
     if (!W || typeof W.nativeRequest !== 'function') return Promise.reject(new Error('no bridge'));
@@ -46568,6 +47083,8 @@ class Component extends DCLogic {
     const circuit = this.hcCircuit();
     const body = { question };
     if (from) body.from = from;
+    body.lang = this.hcLang();
+    if (typeof pick === 'string' && pick) body.pick = pick;
     const ask = (pow) => {
       if (!j.alive()) return Promise.reject(new Error('stopped'));
       if (!routeOpen() || unprotected() !== wasUnprotected) return Promise.reject(new Error('route changed'));
@@ -46685,7 +47202,7 @@ class Component extends DCLogic {
         style: l.who === 'you' ? bubbleYou : bubbleFoxy,
         standIn: !!l.standIn,
         standInText: l.why || _tx('STORED ANSWER \u00b7 THE CHAT WAS NOT REACHED'),
-        next: (i === last && !hc.busy && l.next) ? l.next.map(q => ({ q, tap: () => this.hcAsk(q, 'choice') })) : [],
+        next: (i === last && !hc.busy && l.next) ? l.next.map((q, k) => ({ q, tap: () => this.hcAsk(q, 'choice', (l.nextKeys || [])[k]) })) : [],
       })),
       hcStatus: hc.status,
       hcDraft: hc.draft,
@@ -46705,15 +47222,39 @@ class Component extends DCLogic {
    *   mintDown (a mint not answering)           MINT NOT ANSWERING, the app's own words for it (11-mint-risk.js)
    *   offline, cannot                           OFFLINE, in the banner's amber ink
    *   exposed                                   IP ADDRESS EXPOSED, the banner's own words, in the app's red
+   *   securing, offline, cannot, on a Wi-Fi       SIGN IN TO WI-FI, in the same amber (the route's `captive`, which only Android
+   *                                              sends: its system says the Wi-Fi wants a sign-in), until the app is connected
    *
    * Money pending with the mint is never hidden by it: the state and the held amount share the pill
    * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
    * card, or offline the way back (RETRY). */
+  /* Does the Wi-Fi want a sign-in, with the app not connected yet? The route's `captive` (the platform's own flag, sent only by
+   * Android) over a state in which no route is open: connecting, offline or Tor stopped. Once Tor is up, or with a mint being
+   * switched to, the Wi-Fi has plainly let traffic through and the words would be stale. */
+  captiveNow() {
+    const W = window.FoxyWallet;
+    const p = (W && W.privacy) ? W.privacy() : null;
+    // Tor up (circuits being rebuilt, or kept offline) means traffic is flowing: a flag Android has not cleared yet is stale
+    if (!p || !p.captive || p.tor === 'up') return false;
+    const st = this.shieldVals().shieldState;
+    return st === 'securing' || st === 'offline' || st === 'cannot';
+  }
+
+  captiveCard() {
+    this.blockedCard('torConnection', {
+      tone: 'warn',
+      title: 'SIGN IN TO WI-FI',
+      reason: 'This Wi-Fi may need you to sign in. Open your browser.',
+      chip: 'SIGN IN TO WI-FI',
+    });
+  }
+
   routePillVals(v) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const isRtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const st = this.shieldVals().shieldState;
-    const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
+    const word = this.captiveNow() ? 'SIGN IN TO WI-FI'
+      : (st === 'securing' || st === 'mint') ? 'CONNECTING'
       : st === 'mintDown' ? 'MINT NOT ANSWERING'
       : (st === 'offline' || st === 'cannot') ? 'OFFLINE'
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
@@ -46724,16 +47265,19 @@ class Component extends DCLogic {
     if (held) {
       const shortHeld = held.replace(/ with the mint$/i, '').toUpperCase();
       const heldTx = _tx(shortHeld);
-      const iso = (s) => (isRtl && !/\u2066/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
+      // (an amount the translator already isolated, foxy-i18n.js `fmt`, is not isolated twice)
+      const iso = (s) => (isRtl && !/[\u2066\u2068]/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
       deltaText = wordTx + ' \u00b7 ' + iso(heldTx);
     }
     return {
       routeState: st,
       deltaShown: true,
       deltaText,
-      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
+      deltaInk: (word === 'OFFLINE' || word === 'SIGN IN TO WI-FI') ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
         : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
-      deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
+      // the sign-in word's tap opens its own card: the shield's would try Tor again, which cannot work until the person has signed in
+      deltaTap: word === 'SIGN IN TO WI-FI' ? () => this.captiveCard()
+        : () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
   }
   /* ---- LANGUAGE (window.FoxyI18n) -----------------------------------------
@@ -46918,7 +47462,7 @@ class Component extends DCLogic {
     const nowLine = L ? L.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
-      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || 'its mint') + '.'
+      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('its mint')) + '.'
       : s.wdPick ? (this.fcWdLine ? this.fcWdLine() : '')
       : s.tillPick === 'default' ? 'Payments from mints you did not pick are moved here. Invoices are made here.'
       : s.tillPick ? 'Pick every mint this till takes. Payments from other mints cross into the default, the payer paying the fee.'
@@ -47054,7 +47598,7 @@ class Component extends DCLogic {
           /* And the mints removed from the list (26s-mint-remove.js `mrRemovedMints`), after the rest and greyed, REMOVED under
            * the name: their history stays, and so does anything left there, which their tile shows. */
           const gone = (this.mrRemovedMints ? this.mrRemovedMints() : []).map(m => Object.assign(row(m, ticked(m)), {
-            host: 'REMOVED \u00b7 ' + m.host, dim: '0.55',
+            host: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('REMOVED') + ' \u00b7 ' + m.host, dim: '0.55',
           }));
           return all.filter(m => this.onMint(m.url)).concat(all.filter(m => !this.onMint(m.url))).map(m => row(m, ticked(m))).concat(gone);
         }
@@ -47157,6 +47701,9 @@ class Component extends DCLogic {
     /* The twelve words are typed on the phone's own screen: no cells here,
      * and the button asks the phone for them, so it is always ready. */
     const ready = true;
+    // what a Replace would write off, by mint and unit, and whether that is more than one mint (98a-replace-write-off.js)
+    const woMints = (s.rsWriteOff && Array.isArray(s.rsWriteOff.mints)) ? s.rsWriteOff.mints : [];
+    const woSeveral = woMints.map((m) => m.mint).filter((m, i, a) => a.indexOf(m) === i).length > 1;
     return {
       isImportSeed: sc === 'importSeed',
       /* Paste proofs back in.
@@ -47220,7 +47767,52 @@ class Component extends DCLogic {
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
-      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '' }),
+      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0 }),
+      /* Held only by a cashier's payment at a mint that has not answered Foxy for two weeks (06-wallet-boot-and-restore.js
+       * `adoptRestoreMint`): each mint and its money, dollars first, and the one button that writes it off. A payment the
+       * mint's keys could not check is named apart, by count, and counted in no amount (98a-replace-write-off.js
+       * `writeOffPlan`). The words say what the wallet does: kept, the words take it in if the mint answers; replaced, only
+       * those words back on this phone bring it home (`writeOffReconcile`), and ERASE deletes the copy. Written by FOXY. */
+      rsWriteOff: !!s.rsWriteOff,
+      rsNoWriteOff: !s.rsWriteOff,
+      rsWriteOffLead: woSeveral
+        ? 'Some money is waiting at mints that haven\u2019t answered Foxy in over two weeks, not even a moment ago:'
+        : 'Some money is waiting at a mint that hasn\u2019t answered Foxy in over two weeks, not even a moment ago:',
+      rsWriteOffLines: woMints.reduce((out, m) => {
+        if (Number(m.amount) > 0) {
+          if (m.unit !== 'sat') out.push({ text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host });
+          else {
+            const v = this.money(m.amount);
+            out.push({ text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host });
+          }
+        }
+        const n = Number(m.unchecked) || 0;
+        if (n > 0) out.push({ text: (n === 1 ? '1 payment' : n + ' payments') + ' at ' + m.host + ', not checked' });
+        return out;
+      }, []),
+      rsWriteOffTail: (woSeveral
+        ? 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in from each mint that answers again. '
+          + 'Replace them, and each mint\u2019s money is lost unless that mint answers and you put your current words back on this phone. '
+        : 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in if the mint answers again. '
+          + 'Replace them, and it\u2019s lost unless the mint answers and you put your current words back on this phone. ')
+        + 'Foxy keeps a copy here for that. Erasing Foxy or deleting the app deletes it. Write your current words down first.'
+        + (woMints.some((m) => Number(m.unchecked) > 0)
+          ? ' Foxy couldn\u2019t check the payments marked not checked, so their amounts may not be real. They aren\u2019t counted above.'
+          : ''),
+      /* Under the settling words: cashier's payments that wait for the words their code was made under (they hold nothing,
+       * 98a-replace-write-off.js `replaceOtherWords`), and why nothing is offered where the written-off store is full. */
+      rsWriteOffNote: [
+        (Number(s.rsOtherWords) || 0) === 1
+          ? '1 cashier payment waits on this phone for the words its code was made with. Foxy takes it in if you put those words back.'
+          : (Number(s.rsOtherWords) || 0) > 1
+            ? Number(s.rsOtherWords) + ' cashier payments wait on this phone for the words their codes were made with. Foxy takes them in if you put those words back.'
+            : '',
+        s.rsWriteOffFull
+          ? 'Foxy can\u2019t offer to write this money off. The space it keeps for money written off at earlier replaces is full. Foxy won\u2019t delete anything to make room.'
+          : '',
+      ].filter(Boolean).join(' '),
+      rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
+      rsWriteOffGo: () => this.adoptRestoreWriteOff(),
       rsShowSeedFirst: () => this.showSeed(),
       rsCanRetry: !s.rsBusy && (s.rsRows || []).some(r => r.state === 'failed' || r.partial),
       rsNote: s.rsErr || s.rsKept || '',

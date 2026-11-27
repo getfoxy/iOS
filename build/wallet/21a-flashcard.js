@@ -2963,6 +2963,10 @@
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
           /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
           var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
+          /* (but a tap that put on all it could with no PIN, where what is left waits only for the card's PIN (`cardWriteOwed`'s
+           * `pin-needed`), finished: another tap of it would put nothing on, and the screen asks for the PIN. The card-tail fix, F1) */
+          var pinTail = more && r.why === 'pin-needed' && (r.amount > 0 || r.sats > 0);
+          if (pinTail) more = false;
           return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
@@ -2986,8 +2990,11 @@
         if (/not available|cannot read|no nfc/i.test(why)) throw cardError('no-nfc', 'This phone cannot read a card.');
         /* Only the person's own dismissal of the sheet is a plain cancel. The sheet timing out, iOS ending it for any other reason, and
          * this deadline passing are the same kind but marked `quiet`, so the screen that asked can leave without making anything of it. */
+        /* A wait a newer look for the card took the place of (the phone's `superseded`): the session goes on for that look, so the
+         * sheet stays up for it; a quiet cancel for this one (review of b4/radio L3). */
+        if (/newer look for the card/i.test(why)) throw cardError('cancelled', 'The card was not tapped.', { quiet: true, superseded: true });
         var quiet = /timed out|did not answer|interrupted/i.test(why);
         throw cardError('cancelled', /timed out|did not answer/i.test(why) ? 'No card was tapped.' : 'The card was not tapped.', quiet ? { quiet: true } : undefined);
-      }).then(function (r) { sheetDown(); return r; }, function (e) { sheetDown(); throw e; });
+      }).then(function (r) { sheetDown(); return r; }, function (e) { if (!(e && e.superseded)) sheetDown(); throw e; });
     },
 

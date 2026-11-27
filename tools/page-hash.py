@@ -18,19 +18,19 @@ byte from their sources at a commit, and tools/verify-vendor.py pins every
 vendored byte. Both look at the repository. Between a commit and a phone sit a
 build machine, a signing step and a delivery, and a page swapped anywhere along
 that road looks exactly like the reviewed one from inside the app. This is the
-link the chain was missing: the app hashes the files it actually staged and
+link the chain was missing: the app hashes the files it actually serves and
 shows the result, and this prints the same string from the tree.
 
 THE RULE, WHICH THE APP FOLLOWS TOO
 
 The set is every regular file under Web/, at any depth — the folder project.yml
-bundles whole, and the folder FoxyWebView.stageWebFiles copies, subfolders and
-all, into the app's web directory at launch. A file is named by its path from
+bundles whole, and the folder the app serves the page from, subfolders and
+all (FoxyWebView.webDirectory, the bundle's own Web folder). A file is named by its path from
 Web/, with a slash between the parts: index.html, img/card-fx1.png. A file whose
 name begins with a dot is left out, and so is everything inside a folder whose
 name does, because .DS_Store and friends are the machine's, not the page's, and
 a Finder window should not change the number. Nothing else is filtered:
-VENDOR.md is staged with the rest and so it is hashed with the rest.
+VENDOR.md is bundled with the rest and so it is hashed with the rest.
 
 Anything that is neither a regular file nor a folder — a symbolic link, a
 submodule — gets no number at all. The web view would follow a link, and a
@@ -132,7 +132,7 @@ def files_in_folder(d):
 
 
 def lines(commit=None, folder=None):
-    """The manifest lines, in order: one per staged file, shasum's own format."""
+    """The manifest lines, in order: one per served file, shasum's own format."""
     if commit:
         files = files_at_commit(commit)
     else:

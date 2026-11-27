@@ -17,7 +17,7 @@ const RUN = [
   'card-delivery', 'card-dropoff', 'card-dropoff-away', 'card-delivery-ui', 'card-delivery-flood',
   'card-dropoff-unanswered', 'card-delivery-stranger', 'card-dropoff-bounds', 'card-dropoff-redteam', 'card-log-lines', 'card-setup',
   'flashcard-mend', 'flashcard-owner-vectors', 'flashcard-keys', 'flashcard-teach', 'flashcard-setup-teach', 'flashcard-change-moved',
-  'flashcard-visit-claim', 'flashcard-owner-c-sealed', 'flashcard-rate-agreed', 'flashcard-rate-ten', 'flashcard-change-tap-loads',
+  'flashcard-visit-claim', 'flashcard-owner-c-sealed', 'flashcard-rate-agreed', 'flashcard-rate-ten', 'flashcard-change-tap-loads', 'flashcard-change-tail',
   'flashcard-cert', 'flashcard-money', 'flashcard-sigall', 'flashcard-stale-lift', 'flashcard-gate', 'flashcard-takeback',
   'flashcard-screens', 'card-headers', 'card-spin', 'card-cancel', 'flashcard-send', 'flashcard-onchain', 'flashcard-usd-receive',
   'flashcard-long-ids', 'flashcard-switch', 'flashcard-transfer', 'flashcard-claim-money', 'flashcard-cross-mint-pay',

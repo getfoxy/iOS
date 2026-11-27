@@ -45,6 +45,9 @@
      * `cardHandOffWaiting(key)`: what was found for a card, { amount, unit, drops }, put on at its next tap here with the PIN. */
     cardHandOff: function (on) { return cardHandOff(on); },
     cardHandOffPost: function () { return cdHandOffAll(); },
+    /* A payment's change held back from the drop-off while its flow still asks for its card (`cdHandOffHold`): `ms` for how long (at
+     * most the app's confirmation hold), 0 to let it go, which posts it at once. */
+    cardHandOffHold: function (forHash, ms) { return cdHandOffHold(String(forHash || ''), ms); },
     cardHandOffLook: function (cardKey) { return cdHandOffLook(String(cardKey || '')); },
     cardHandOffWaiting: function (cardKey) { var d = cdHandOffDrops(String(cardKey || ''), true); return Object.assign(cdByUnit(d), { drops: d.length }); },
     // the mint asked again, with no card held, right before a sheet that writes such money opens (`cdHandOffFresh`)

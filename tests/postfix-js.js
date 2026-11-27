@@ -143,6 +143,7 @@ async function run() {
       var window = { CashuTS: { createRandomSecretKey: () => [0,0,0,0] } };
       function cidDay(){ return Math.floor(Date.now()/CID_DAY_MS); }
       function cidCopyLaterStop(){}
+      function cidCopiesStop(){}
       function cidInUse(){ return true; }
       function cidFreshMs(){ return 1e9; }
       function cidListenPlan(){ return { days:[1], any:[], ids:[[0,1]], today:1, pairs:1 }; }

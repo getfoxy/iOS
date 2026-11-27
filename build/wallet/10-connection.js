@@ -13,6 +13,15 @@
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
     defaultMint: 'https://forge.flashapp.me',
 
+    /* Instant pay: an invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`,
+     * PERF-APP-06). ON, with the phone's own switch (MintPush.enabled), in one commit of their own. The socket only ever
+     * makes the watch ask the mint sooner; the poll keeps its own pace beside it (tests/instant-paid.js). Off is exactly
+     * polling alone. */
+    MINT_PUSH: true,
+
+    /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
+    RESTORE_AHEAD: 3,
+
     /* The mint hosts whose requests carry a test mark (`requestMarkFor`).
      * Empty: only tests, and a debug build launched with -FoxyRequestIdHosts
      * (FoxyWebView), fill it. */
@@ -47,6 +56,8 @@
         } catch (e) {}
         wallet = null;
         mintUrl = '';
+        // and every code drawn and kept: a token's code is the token (FoxyWallet.qr, PERF-APP-08)
+        qrMemo.clear();
         clearNativeSecrets(true, true);   // the secrets held were the erased seed's
         nativeSeedKnown = j.created === true;
         movedToPhone = false;             // the stamps went with storage; nothing is left to move

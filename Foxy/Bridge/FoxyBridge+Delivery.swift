@@ -96,6 +96,8 @@ extension FoxyBridge {
         guard let made = NostrInbox(onPayment: { [weak self] payment in
             self?.nostrPaymentArrived(payment)
         }) else { done(nil); return }
+        // it listens for as long as its code is out: a relay that goes is asked again (REL-CONN-03)
+        made.reconnects = true
         nostrInbox = made
         let callers = NostrOpenWaiters(done)
         nostrInboxOpening = (made, callers)
@@ -150,7 +152,8 @@ extension FoxyBridge {
             ready.note = "for the request on screen"
             inbox = ready
             spareInbox = nil
-            print("[foxy] onion inbox handed the spare, already published")
+            // "already published" was said of any spare Tor had given an address; Tor's own word is said now (OnionInbox.publishedAt)
+            print("[foxy] onion inbox handed the spare, \(ready.publishedWords)")
             answerInboxOpen(id: id, onion: url.absoluteString, of: ready)
             warmSpare()
             return
@@ -182,6 +185,8 @@ extension FoxyBridge {
     /// request left on screen across a background cannot go on naming an
     /// address that is gone (nothing closed it and nothing reopened it).
     func closeInboxForBackground() {
+        // and the ways to other phones opened ahead of a payment: nothing sent on them, nothing of them kept
+        dropWarmOnions()
         // the spare as well: no address of this phone's outlives the foreground
         spareInbox?.close()
         spareInbox = nil
@@ -308,6 +313,7 @@ extension FoxyBridge {
     /// {target, body}: a payment handed to the relays a request's nprofile
     /// names, over Tor (NostrDelivery). Answers how many took it.
     func handleNostrSend(id: String, body: [String: Any]) {
+        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         guard let target = body["target"] as? String, !target.isEmpty else {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
@@ -328,13 +334,12 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
         }
-        /* The relays (DeliveryRules.relaysToTry): every one the request names, as in 2.1, while `gateRelays` is off (build 3, the
-         * keeper's default). Switched on: the ones Foxy ships and the ones the person allowed, the others left out; a request naming
-         * none of those asks about its first relay, in the alert a new website gets (HostApprovals), before anything is sent. */
-        let pick = { DeliveryRules.relaysToTry(listed, shipped: NostrDelivery.fallbackRelays, isApproved: HostApprovals.isApproved) }
+        /* The relays: every one the request names, nothing asked (keeper, 2026-11-26), as NostrDelivery.relays keeps them: wss
+         * public names and v3 onions only, at most three hosts Foxy does not ship, each over Tor on its own circuit. None
+         * named: Foxy's own. */
         let go: ([String]) -> Void = { [weak self] relays in
-            // (none named, gate off: NostrDelivery's own relays, as before)
-            guard !relays.isEmpty || !DeliveryRules.gateRelays else {
+            // named, but none Foxy will open a socket to (ws://, an IP, a LAN name, a malformed .onion): nothing is sent
+            guard relays.isEmpty || !NostrDelivery.relays(relays).isEmpty else {
                 self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
                 return
             }
@@ -355,17 +360,13 @@ extension FoxyBridge {
                 }
             }
         }
-        let first = pick()
-        guard let ask = first.ask else { go(first.send); return }
-        DeliveryRules.askBeforePosting(host: ask, shown: HostApprovals.normal(ask), isApproved: HostApprovals.isApproved,
-                                       ask: { h, done in HostApprovals.ask(h, on: self.presenter, done) },
-                                       send: { go(pick().send) },
-                                       refuse: { [weak self] words in self?.resolve(id: id, text: nil, error: words) })
+        go(listed)
     }
 
     /// {url, body, circuit}: "status\nbody" from the other phone, or an error
     /// the page shows as it is.
     func handleOnionPost(id: String, body: [String: Any]) {
+        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         guard let text = body["url"] as? String, let url = URL(string: text) else {
             resolve(id: id, text: nil, error: OnionPost.Failure.notOnion.text)
             return
@@ -390,11 +391,18 @@ extension FoxyBridge {
          * the two failures measured were 120893 ms and 130714 ms, one
          * ceiling and two. A live rendezvous between two Foxys takes about
          * three seconds; nothing that has not answered in a few tens of seconds
-         * is going to. */
+         * is going to.
+         *
+         * That budget is for reaching their phone and handing the payment over. Once it went, the answer has its own
+         * clock, as long as their inbox gives itself to take it (OnionPost.answerPatience): one budget for both had a
+         * payer, out of time while the receiver's mint took 32 s, send the same proofs to public relays as well
+         * (neon audit REL-CONN-29). */
         let seconds = (body["timeout"] as? NSNumber)?.doubleValue ?? 0
         let ceiling = seconds > 0 ? min(max(seconds / 1000, 3), 120) : 120
+        // the way to their phone opened at PAY (`onionOpen`), handed over once: where it is no longer good, a new stream on its circuit
+        let warm = (body["warm"] as? String).flatMap { warmOnions.removeValue(forKey: $0) }
         OnionPost.send(url, body: sent, circuit: MintCircuit.label(body["circuit"]),
-                       timeout: ceiling) { [weak self] result in
+                       timeout: ceiling, answerTimeout: OnionPost.answerPatience, warm: warm) { [weak self] result in
             switch result {
             case .success(let answer):
                 self?.resolve(id: id, text: "\(answer.status)\n" + answer.body, error: nil)
@@ -403,6 +411,56 @@ extension FoxyBridge {
                 self?.resolve(id: id, text: nil, error: failure.text)
             }
         }
+    }
+
+    /// {url, warm}: the way to the receiver's onion opened the moment PAY is pressed, beside the mint's work, so that the
+    /// payment finds Tor's rendezvous with their phone made, where it waited for it after the token was made (6 to 10 s on
+    /// two phones, 2026-11-26). Only the CONNECT: nothing of the payment goes, and the receiver's phone sees a connection
+    /// that sends nothing until it does. Handed to the payment by its name (`onionPost`'s `warm`), or let go with nothing
+    /// sent (`onionDrop`, a payment that failed or was stopped first), and let go by itself after `OnionPost.warmLife`.
+    /// Answers "connected" or why not, for the log; the payment goes either way, as it always did. Tor only, an onion only.
+    func handleOnionOpen(id: String, body: [String: Any]) {
+        guard let text = body["url"] as? String, text.count <= 512, let url = URL(string: text) else {
+            resolve(id: id, text: nil, error: OnionPost.Failure.notOnion.text)
+            return
+        }
+        guard let name = body["warm"] as? String, (8...64).contains(name.count),
+              name.allSatisfy({ ("0"..."9").contains($0) || ("a"..."f").contains($0) }) else {
+            resolve(id: id, text: nil, error: "That way has no name.")
+            return
+        }
+        // one at a time per name, and only a few at all: a page that asked for more lets the oldest go first
+        warmOnions.removeValue(forKey: name)?.drop("opened again under its name")
+        if warmOnions.count >= 2, let oldest = warmOnions.min(by: { $0.value.openedAt < $1.value.openedAt })?.key { warmOnions.removeValue(forKey: oldest)?.drop("too many opened ahead") }
+        let began = Date()
+        let made = OnionPost.open(url, circuit: MintCircuit.label(nil), timeout: 35) { [weak self] failure in
+            let ms = Int((Date().timeIntervalSince(began) * 1000).rounded())
+            if let failure {
+                print("[foxy] onion open ahead: not connected after \(ms) ms (\(failure.diaryText))")
+                self?.resolve(id: id, text: nil, error: failure.text)
+            } else {
+                print("[foxy] onion open ahead: connected to their phone in \(ms) ms, waiting for the payment")
+                self?.resolve(id: id, text: "connected", error: nil)
+            }
+        }
+        guard let made else { return }
+        warmOnions[name] = made
+        // let go by itself, nothing sent, if no payment comes for it (its own clock ends the connection; this the entry)
+        DispatchQueue.main.asyncAfter(deadline: .now() + OnionPost.warmLife + 5) { [weak self] in
+            if let w = self?.warmOnions[name], w === made { self?.warmOnions.removeValue(forKey: name)?.drop("no payment came for it") }
+        }
+    }
+
+    /// {warm}: a way opened ahead let go with nothing sent: the payment failed, or was stopped, before it was made.
+    func handleOnionDrop(id: String, body: [String: Any]) {
+        if let name = body["warm"] as? String, let w = warmOnions.removeValue(forKey: name) { w.drop("the payment did not come to it") }
+        resolve(id: id, text: "ok", error: nil)
+    }
+
+    /// Foxy leaving the foreground lets every way opened ahead go, nothing sent, as it ends the addresses.
+    func dropWarmOnions() {
+        warmOnions.values.forEach { $0.drop("Foxy is leaving the foreground") }
+        warmOnions.removeAll()
     }
 
     /// {url, body}: a payment posted to the web address a request names (a
@@ -418,6 +476,7 @@ extension FoxyBridge {
     /// The person's choice of the open connection is honoured here as it is
     /// for a mint: it is one policy, not two.
     func handleHttpsPost(id: String, body: [String: Any]) {
+        outOverTor.exchange { $0.union([id]) }   // a delivery out: a move between networks waits for it (review L2)
         // the host as a resolver reads it: "x.onion." is an onion too, and is never posted through an exit
         guard let text = body["url"] as? String, text.count <= 2048, let url = URL(string: text),
               url.scheme == "https", let host = url.host, !host.isEmpty,

@@ -1957,7 +1957,7 @@
      * till's mints asking first was told no, and its ecash was never made. */
     var atListed = !!at && Array.isArray(open.mints) && open.mints.some(function (m) { return canonicalMint(String(m || '')) === canonicalMint(at); });
     if (!at || !(atListed || (at === here && at === open.mint))) {
-      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || 'another mint') + '.');
+      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || fallbackWord('another mint')) + '.');
     }
     /* The unit first: a request names its unit, and a payment in the other
      * one is a different amount of money altogether. An intent that names no
@@ -3487,17 +3487,128 @@
    * that might not be published yet; the receiver's is warm before it is shown,
    * so what is left to wait for is a few lookups, and something that has not
    * answered in thirty seconds is not going to. The money is never lost either
-   * way — the token is made first and the payer keeps it. */
-  var ONION_REACH_MS = 30000;
-  var ONION_RETRY_MS = 1500;
+   * way — the token is made first and the payer keeps it.
+   *
+   * That budget is for reaching their phone and handing the payment over, and
+   * nothing more (neon audit REL-CONN-29). Once the payment went, the phone
+   * gives the answer its own 105 s, as long as the receiver's inbox gives
+   * itself to take it (OnionPost.answerPatience): one 30 s for both had a
+   * payer whose receiver's mint took 32 s give up on a payment their phone
+   * already had, and send the same proofs to three public relays as well. A
+   * payment that went and was not answered is "may have reached them"
+   * (`ONION_MAYBE`), never a road to try another way. The bridge waits for
+   * both and its slack, 135 s at least. The retry, for an address Tor has not
+   * found yet, waits 1, 2, 4 and then 8 s, each a quarter either way at
+   * random, inside 35 s; an address Tor says will never be reached is not
+   * asked again (OnionPost.permanent). */
+  var ONION_REACH_MS = 35000;
+  var ONION_RETRY_MS = 1000;
+  var ONION_RETRY_MOST_MS = 8000;
   var ONION_SLACK_MS = 5000;
+  var ONION_ANSWER_MS = 105000;
+  var ONION_BRIDGE_LEAST_MS = 135000;
+  /* The phone's words for a payment that went and was not answered (OnionPost.swift `answerLostText`). */
+  var ONION_MAYBE = /has the payment and did not say whether it took it/;
+
+  /* The wait before the `n`th retry (from 0): `ONION_RETRY_MS` doubled each time up to `ONION_RETRY_MOST_MS`, a quarter
+   * either way at random, so payers retrying together do not ask Tor in step. */
+  function onionRetryWait(n) {
+    var base = Math.min(ONION_RETRY_MOST_MS, ONION_RETRY_MS * Math.pow(2, Math.max(0, n)));
+    var b = new Uint8Array(1);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { b[0] = 128; }
+    return Math.round(base * (0.75 + (b[0] / 255) * 0.5));
+  }
+
+  /* The way to the receiver's onion, opened the moment PAY is pressed (`onionWarm`), beside the mint's work.
+   *
+   * Measured on two phones (2026-11-26): the token was made in 0.6 s at the same mint, in 5.3 s across two, and only then
+   * did Tor start on the receiver's phone, and took 6 to 10 s more to reach it. Opened at PAY, the two run side by side,
+   * and the payment goes on the connection Tor has made (OnionPost.Warm) or, where their phone has let that go, on a new
+   * stream with the same circuit's name, the rendezvous already made. Nothing is contacted before PAY; nothing of the
+   * payment goes on it before the payment is made; a payment that fails or is stopped first lets it go, nothing sent
+   * (`onionCool`), and the phone lets it go by itself after 90 s. Everything else about the delivery is as it was: the
+   * budget, the retry, what a failure means, and the Nostr fallback where it was allowed. Only for a request that names
+   * an onion and did not come over a tap (a tap's payment goes over the link it came on). One at a time. */
+  var onionWarmNow = null;
+  function onionWarm(req, why) {
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap || typeof d.target !== 'string' || !d.target) return null;
+    if (!routeOpen()) return null;
+    if (onionWarmNow && onionWarmNow.target === d.target && Date.now() - onionWarmNow.at < 80000) {
+      if (onionWarmNow.early && !onionWarmNow.paid) {
+        onionWarmNow.paid = true;
+        console.log('[foxy] pay steps: PAY finds the way opened when the pay screen came up, ' + (Date.now() - onionWarmNow.at) + ' ms ago');
+      }
+      return onionWarmNow;
+    }
+    onionCool('another payment');
+    var b = new Uint8Array(16);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { return null; }
+    var w = { target: d.target, name: hexOf(b), at: Date.now() };
+    onionWarmNow = w;
+    console.log('[foxy] pay steps: opening the way to their phone now (' + (why || 'PAY') + ')');
+    bridgeAsk('onionOpen', { url: w.target, warm: w.name }, 45000).then(function () {
+      console.log('[foxy] pay steps: the way to their phone is open, ' + (Date.now() - w.at) + ' ms after it began');
+    }, function (e) {
+      console.log('[foxy] pay steps: the way to their phone did not open ahead (' + ((e && e.message) || e) + '); the payment asks again as ever');
+    });
+    return w;
+  }
+
+  /* S4, the keeper's 2026-11-26: the way to the receiver's onion opened when the pay screen comes up for a request it
+   * can pay, not only at PAY, so the rendezvous is made while the person reads the screen (same mint: about 9 s from PAY
+   * to PAID before). The connection alone: nothing of the payment, no request line, nothing of this wallet. Their phone
+   * learns that someone has the code open, and when; not who (docs/THREAT-MODEL.md). One at a time: a new pay screen
+   * lets the old one go first. Let go after `ONION_EARLY_LIFE_MS` if PAY has not come, and by the screen on every way
+   * out (07-history-tokens-mints.js `reqEarlyWatch`). PAY hands it on as it hands S1's (`onionWarm`, same address): fresh,
+   * the payment goes on it; stale or ended, on a new stream under its circuit name (OnionPost.warmFresh). False here
+   * switches it off: the way opens at PAY only, as S1. */
+  var ONION_EARLY_AT_SCREEN = true;
+  var ONION_EARLY_LIFE_MS = 60000;
+  function onionEarly(req, lifeMs) {
+    if (!ONION_EARLY_AT_SCREEN) return '';
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap) return '';
+    onionCool('a new pay screen');
+    var w = onionWarm(req, 'the pay screen opened');
+    if (!w) return '';
+    w.early = true;
+    var life = lifeMs > 0 ? lifeMs : ONION_EARLY_LIFE_MS;
+    setTimeout(function () {
+      if (onionWarmNow === w && !w.paid) onionCool('no PAY within ' + Math.round(life / 1000) + ' s of the pay screen', w.name);
+    }, life);
+    return w.name;
+  }
+
+  /* The way opened ahead, let go with nothing sent: the payment failed or was stopped before it was made. With `name`,
+   * only that one (a screen letting its own go never ends a payment's). */
+  function onionCool(why, name) {
+    var w = onionWarmNow;
+    if (!w || (name && w.name !== name)) return;
+    onionWarmNow = null;
+    bridgeAsk('onionDrop', { warm: w.name }, 5000).catch(function () {});
+    if (why) console.log('[foxy] pay steps: the way opened to their phone is let go, nothing sent (' + why + ')');
+  }
+
+  /* The way opened ahead for `target`, handed to its payment once. */
+  function onionWarmFor(target) {
+    var w = onionWarmNow;
+    if (!w || w.target !== target) return '';
+    onionWarmNow = null;
+    return w.name;
+  }
 
   function deliverToOnion(target, body) {
     var started = Date.now();
+    var tries = 0;
+    var warm = onionWarmFor(target);
     function attempt() {
       var left = Math.max(ONION_REACH_MS - (Date.now() - started), 3000);
-      return bridgeAsk('onionPost', { url: target, body: body, timeout: left },
-                       left + ONION_SLACK_MS).then(function (text) {
+      var ask = { url: target, body: body, timeout: left };
+      // the way opened at PAY, on the first try only (`onionWarm`)
+      if (warm && tries === 0) ask.warm = warm;
+      return bridgeAsk('onionPost', ask,
+                       Math.max(ONION_BRIDGE_LEAST_MS, left + ONION_ANSWER_MS + ONION_SLACK_MS)).then(function (text) {
         var s = String(text || '');
         var nl = s.indexOf('\n');
         var code = Number(s.slice(0, nl)) || 0;
@@ -3534,8 +3645,18 @@
         throw e;
       }, function (e) {
         console.warn('[foxy] delivering to their onion address:', (e && e.message) || e);
-        if (/could not be reached/.test(String(e && e.message)) && Date.now() - started + ONION_RETRY_MS < ONION_REACH_MS) {
-          return new Promise(function (r) { setTimeout(r, ONION_RETRY_MS); }).then(attempt);
+        var said = String(e && e.message);
+        /* The payment went and no answer came: their phone may have it. The token stays as it is and its claim watch
+         * decides, as for a 5xx, and nothing tries another road (REL-CONN-29). */
+        if (ONION_MAYBE.test(said)) {
+          var lost = /** @type {any} */ (new Error(HTTPS_MAYBE));
+          lost.foxyMaybeSent = true;
+          throw lost;
+        }
+        var wait = onionRetryWait(tries);
+        if (/could not be reached/.test(said) && Date.now() - started + wait < ONION_REACH_MS) {
+          tries += 1;
+          return new Promise(function (r) { setTimeout(r, wait); }).then(attempt);
         }
         throw e;
       });

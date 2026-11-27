@@ -1024,6 +1024,67 @@ const eq = (got, want, what) =>
     return eq(row.count, 2, 'proofs kept from before the failure');
   });
 
+  /* PERF-APP-11: batches asked ahead, three at a time, read in counter order: the same batches the mint was asked one
+   * after another, the same proofs and counter; a 429 sends the walk back to one at a time. */
+  function aheadMint(rows, o) {
+    const { stubCashu } = require('./harness');
+    const cashu = stubCashu();
+    const Base = cashu.Wallet;
+    const st = { calls: [], now: 0, most: 0, busyOnce: new Set() };
+    cashu.hasValidDleq = (p) => !!(p && p.dleq && p.dleq.e === 'stub');
+    cashu.Wallet = class extends Base {
+      constructor(u, op) {
+        super(u, op);
+        this._keyChain = { getKeysets: () => [{ id: '00b4cd27d8861a44' }] };
+        this.keyChain = { getKeyset: (id) => ({ id, hasKeys: true }) };
+      }
+      restore(start) {
+        st.calls.push(start);
+        st.now++; st.most = Math.max(st.most, st.now);
+        if (st.busyAtMs && Date.now() - st.busyAtMs > 60) st.mostAfter = Math.max(st.mostAfter || 0, st.now);
+        return new Promise((ok, no) => setTimeout(() => {
+          st.now--;
+          if (o && o.busyAt === start && !st.busyOnce.has(start)) {
+            st.busyOnce.add(start);
+            st.busyAtMs = Date.now();
+            return no(Object.assign(new Error('Too many requests'), { status: 429 }));
+          }
+          const n = rows[start] || 0;
+          const proofs = Array.from({ length: n }, () => Object.assign(proof(8), { dleq: { e: 'stub', s: 'stub', r: 'stub' } }));
+          ok(n ? { proofs, lastCounterWithSignature: start + n - 1 } : { proofs: [] });
+        }, 20));
+      }
+    };
+    const ctx = load({ cashu });
+    ctx.W.RESTORE_RETRY_MS = 1;
+    return Object.assign(ctx, { st });
+  }
+
+  await test('PERF-APP-11 a restore asks up to three batches at once and asks the mint for the same batches as one after another', async () => {
+    const one = aheadMint({ 0: 2, 300: 1 });
+    one.W.RESTORE_AHEAD = 1;
+    const rowsOne = await one.W.scanSeed({ candidate: await typedOnPhone(one, WORDS) }, ['https://m.test']);
+    const many = aheadMint({ 0: 2, 300: 1 });
+    const rowsMany = await many.W.scanSeed({ candidate: await typedOnPhone(many, WORDS) }, ['https://m.test']);
+    const a = rowsOne.find(r => r.state === 'done'), b = rowsMany.find(r => r.state === 'done');
+    if (!a || !b) return 'rows: ' + JSON.stringify([rowsOne, rowsMany].map(r => r.map(x => x.state)));
+    if (one.st.most !== 1) return 'one at a time asked ' + one.st.most + ' at once';
+    if (many.st.most !== 3) return 'asked ahead ' + many.st.most + ' at once, wanted 3';
+    if (JSON.stringify([...many.st.calls].sort((x, y) => x - y)) !== JSON.stringify(one.st.calls)) return 'batches: ' + many.st.calls + ' vs ' + one.st.calls;
+    if (b.count !== a.count || b.count !== 3) return 'proofs ' + b.count + ' vs ' + a.count;
+    return eq(JSON.stringify(b.counters), JSON.stringify(a.counters), 'counters');
+  });
+
+  await test('PERF-APP-11 a 429 sends the rest of the walk back to one batch at a time', async () => {
+    const m = aheadMint({ 0: 1 }, { busyAt: 200 });
+    const rows = await m.W.scanSeed({ candidate: await typedOnPhone(m, WORDS) }, ['https://m.test']);
+    const row = rows.find(r => r.state === 'done');
+    if (!row || row.partial) return 'row: ' + JSON.stringify(row && { partial: row.partial, why: row.why });
+    if (m.st.calls.filter(c => c === 200).length !== 2) return 'batch 200 asked ' + m.st.calls.filter(c => c === 200).length + ' times';
+    if (!(m.st.mostAfter >= 1)) return 'nothing asked after the 429';
+    return m.st.mostAfter === 1 ? null : 'after the 429, ' + m.st.mostAfter + ' batches at once';
+  });
+
   /* Native seed review, L11: the phone derives only 00 and 01 keysets. A legacy
    * base64 keyset was asked three times, with waits, before the row was marked
    * partial with a refusal that never changes. */
@@ -6035,9 +6096,11 @@ const eq = (got, want, what) =>
         ['foxy.till.inbox', [{ key: 'k1', pass: 'aaaaaaaaaaaaaaaa', body: '{}', at: 1 }]],
         ['foxy.cid.inbox', [{ key: 'c1', body: '{}', at: 1, mint: NS_MINT, drop: Date.now() + 86400000 }]],
       ];
-      // the cashier code the kept till row is of, its window open
+      /* the cashier code the kept till row is of, its week after its end over: a code that can still be paid by refuses
+       * Replace on its own (review 2 of b32/replace-override, P1; tests/replace-write-off.js), and a row kept checked holds
+       * it whatever its code's date */
       B.storage.setItem('foxy.till.passes', JSON.stringify([{ id: 'aaaaaaaaaaaaaaaa', lock: '02' + 'ab'.repeat(32),
-        to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) + 3600, mint: NS_MINT }]));
+        to: 'nprofile1' + 'q'.repeat(40), exp: Math.floor(Date.now() / 1000) - 9 * 86400, mint: NS_MINT }]));
       const adopts = () => B.phone.asks.filter(a => a.action === 'seedAdopt').length;
       for (const [key, value] of holds) {
         B.storage.setItem(key, JSON.stringify(value));

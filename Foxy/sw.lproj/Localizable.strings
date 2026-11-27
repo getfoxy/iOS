@@ -7,6 +7,7 @@
 "Allow" = "Ruhusu";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "Toleo la zamani la Foxy kwenye iPhone hii lilihifadhi maneno ya pochi hii ndani ya programu. Yahifadhi tu ikiwa uliunda pochi hii mwenyewe. Yeyote aliyekupa maneno ya pochi anaweza kuchukua kila kitu inachopokea.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Yeyote atakayeona picha hiyo anaweza kuchukua pesa. Ifute kutoka Picha, kisha kutoka Zilizofutwa Hivi Karibuni, na kutoka popote ilipokwisha kusawazishwa.";
+"Asking the mint" = "Inauliza mint";
 "BACKED UP" = "IMEHIFADHIWA";
 "Back" = "Nyuma";
 "CHECK" = "KAGUA";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "Futa maneno ya urejeshaji ya pochi hii?";
 "Don't Allow" = "Usiruhusu";
 "Done" = "Tayari";
+"Done. See the screen." = "Tayari. Angalia skrini.";
+"Enter the card’s PIN on the screen." = "Weka PIN ya kadi kwenye skrini.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "FOXY HAIKUWEZA KUKAGUA NA MINT YAKO";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "Foxy haikuweza kufungua pochi yake iliyohifadhiwa.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "Uache chenji ya kadi hii?";
 "HOLD TO DELETE ALL DATA" = "SHIKILIA KUFUTA DATA YOTE";
 "Hidden while the screen is recorded or shared" = "Imefichwa wakati skrini inarekodiwa au inashirikiwa";
+"Hold for the rest." = "Shikilia kwa iliyobaki.";
 "Hold one card to the top of the phone" = "Shika kadi moja sehemu ya juu ya simu";
 "Hold the card here again" = "Shika kadi hapa tena";
 "Hold the card to the top of the phone" = "Shika kadi sehemu ya juu ya simu";
+"Hold to finish paying" = "Shikilia ili kumaliza kulipa";
 "If it stops again, you can reach it in the previous version:" = "Ikisimama tena, unaweza kuifikia katika toleo la awali:";
 "If it stops again, you can reach them in the previous version:" = "Ikisimama tena, unaweza kuzifikia katika toleo la awali:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "Inarudi jinsi ilivyokuja, ikiwa na ufunguo mpya, na simu hii haimiliki tena.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Kikomo chake kinaondolewa kwa muda kwa ajili ya pesa zinazotolewa, kisha kinarudishwa kama kilivyokuwa.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Kikomo chake kinaondolewa kwa muda kwa utoaji huu ili ithibitishe kiasi chote, kisha kinarudishwa kama kilivyokuwa.";
 "Its limits won't change." = "Vikomo vyake havitabadilika.";
+"Keep holding." = "Endelea kushikilia.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Hifadhi maneno hayo kumi na mawili mahali salama. Ndiyo njia pekee ya kurudi.";
 "LEAVE IT THERE" = "IACHE HUKO";
 "LOOK FOR BALANCES" = "TAFUTA MASALIO";
@@ -60,6 +66,7 @@
 "Leave them there" = "Ziache huko";
 "Lift" = "Ondoa kikomo";
 "Lift this card's limit?" = "Ondoa kikomo cha kadi hii?";
+"Limit reached. Enter the PIN on the screen." = "Kikomo kimefikiwa. Weka PIN kwenye skrini.";
 "Move" = "Hamisha";
 "Move a card to another mint" = "Hamisha kadi kwenda mint nyingine";
 "Move this card to another mint?" = "Hamisha kadi hii kwenda mint nyingine?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Fungua pochi yako";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "Orbot imewashwa, hivyo hii inapita kwenye Tor ya Orbot kwa sasa. Ikiwa Orbot itasimama, mint na yeyote unayemlipa wataona anwani ya IP ya simu hii. Foxy inaendelea kujaribu Tor yake yenyewe na itahamia humo mara tu itakapounganishwa.";
 "Paste" = "Bandika";
+"Payment did not go through." = "Malipo hayakupita.";
 "Point at the code" = "Elekeza kwenye msimbo";
 "Put Face ID in front of your wallet" = "Weka Face ID kulinda pochi yako";
+"Putting change back on the card" = "Inarudisha chenji kwenye kadi";
 "RESTORE A WALLET" = "REJESHA POCHI";
 "Reading the card" = "Inasoma kadi";
 "Replace" = "Badilisha";
@@ -101,7 +110,7 @@
 "Scan an Ecash ID" = "Changanua Ecash ID";
 "Scan an ecash token" = "Changanua tokeni ya ecash";
 "Scan the mint address" = "Changanua anwani ya mint";
-"See the screen." = "Tazama skrini.";
+"See the screen." = "Angalia skrini.";
 "Show your wallet's seed" = "Onyesha maneno ya urejeshaji ya pochi yako";
 "Start empty" = "Anza upya bila salio";
 "Start with an empty wallet?" = "Anza na pochi tupu?";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "GUSA KUONYESHA";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "PICHA HIYO YA SKRINI INAONYESHA MANENO YAKO";
 "Take Face ID off your wallet" = "Ondoa Face ID kwenye pochi yako";
+"Tap behind the phone." = "Gusa nyuma ya simu.";
+"Tap the card again." = "Gusa kadi tena.";
 "Tap the twelve words back in order." = "Gusa maneno kumi na mawili kwa mpangilio.";
+"Tap to put back signatures." = "Gusa ili kurudisha sahihi.";
 "Tap to reveal" = "Gusa kuonyesha";
 "That animated code could not be read. Hold the camera on it to try again." = "Msimbo huo unaosogea haukuweza kusomwa. Elekeza kamera juu yake ujaribu tena.";
 "That code could not be read.\nHold the camera on it to try again." = "Msimbo huo haukuweza kusomwa.\nElekeza kamera juu yake ujaribu tena.";
 "That didn't work. Close Foxy and open it again." = "Hiyo haikufanikiwa. Funga Foxy kisha uifungue tena.";
 "The card pays that much without this phone." = "Kadi inalipa kiasi hicho bila simu hii.";
+"The card was not tapped." = "Kadi haikuguswa.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Mint, na yeyote unayemlipa, wataona anwani ya IP ya simu hii. Foxy inaendelea kujaribu Tor na itahamia humo mara tu itakapounganishwa.";
 "The next card held to this phone." = "Kadi inayofuata itakayoshikwa kwenye simu hii.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Toleo la awali la Foxy liliacha vitu vichache kwenye simu hii, kama tokeni uliyotuma au ankara ya zamani. Foxy haikuweza kuifikia mint yako kuvikagua. Hakuna kilichobadilishwa wala kutumwa.";
@@ -141,7 +154,7 @@
 "To reach them now, go back to the previous version:" = "Ili kuzifikia sasa, rudi kwenye toleo la awali:";
 "To reach them, go back to the previous version:" = "Ili kuzifikia, rudi kwenye toleo la awali:";
 "To see your Ecash IDs" = "Kuona Ecash ID zako";
-"To set a PIN" = "Kuweka PIN";
+"To set a PIN" = "Ili kuweka PIN";
 "To show the cashier codes" = "Kuonyesha misimbo ya keshia";
 "To use this mint" = "Kutumia mint hii";
 "To work a till at a new mint" = "Kuendesha kaunta kwenye mint mpya";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "Fungua Foxy";
 "VERIFY" = "THIBITISHA";
 "VERIFY WORDS" = "THIBITISHA MANENO";
+"Wrong PIN. Try again on the screen." = "PIN si sahihi. Jaribu tena kwenye skrini.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "PESA ZAKO ZIKO KATIKA TOLEO LA AWALI";
 "YOUR SEED PHRASE" = "MANENO YAKO YA UREJESHAJI";
 "Yes" = "Ndiyo";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "Itahesabu bitcoin moja kama {0} inapokagua malipo dhidi ya vikomo vyake.";
 "pat.card_set_mint" = "Itashikilia {0} kwenye {1}, na pesa isizoweza kutumia zitarudi kwenye ufunguo wa simu hii.";
 "pat.card_set_owner" = "Kuanzia hapo itapokea amri kutoka kwenye pochi yenye ufunguo unaoanza na {0} pekee, na si kutoka simu hii tena.";
+"pat.g.Hold to pay {0}" = "Shikilia kulipa {0}";
 "pat.host_approval_body" = "Foxy haijawahi kuwasiliana na anwani hii hapo awali. Hii hutokea unapoongeza mint, kupokea tokeni, au kulipa anwani au ombi la wavuti. Kama hujafanya mojawapo ya hayo sasa hivi, gusa Usiruhusu. Kuiruhusu pia kunaruhusu vikoa vidogo kama pay.{0}.";
 "pat.install_build" = "4. Sakinisha {0}.";
 "pat.leave_prev_title" = "Uache {0} katika toleo la awali?";

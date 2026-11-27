@@ -57,6 +57,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var inbox: OnionInbox?
     /// An address opened ahead of time and given to nobody yet. See warmSpare().
     var spareInbox: OnionInbox?
+    /// The ways to a receiver's onion opened the moment PAY was pressed, by the page's name for each, waiting for their
+    /// payment (`onionOpen`, FoxyBridge+Delivery.swift). Main queue only.
+    var warmOnions: [String: OnionPost.Warm] = [:]
     /// Addresses the screen has finished with that are still answering, because
     /// a payment may be crossing to one of them. See handleInboxClose(hold:).
     var retiringInboxes: [OnionInbox] = []
@@ -154,6 +157,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
              * payer does not spend retrying (warmSpare). */
             self?.warmSpare()
         }
+        // a move between networks waits for a swap or a restore out before Tor's connections start again (REL-CONN-08)
+        TorService.moneyOut = { [weak self] in self?.moneyOutOverTor ?? false }
         OrbotLink.onChange = { [weak self] state in
             TorService.orbotChanged(state)
             self?.pushPrivacy()
@@ -523,6 +528,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "torRebuild": FoxyBridge.handleTorRebuild,
         "unprotected": FoxyBridge.handleUnprotected,
         "mintRequest": FoxyBridge.handleMintRequest,
+        // a mint quote's state pushed over NUT-17 on the quote's own circuit, instant pay, behind MintPush.enabled (FoxyBridge+MintPush.swift)
+        "mintQuoteSubscribe": FoxyBridge.handleMintQuoteSubscribe,
+        "mintQuoteUnsubscribe": FoxyBridge.handleMintQuoteUnsubscribe,
         "hostsKnown": FoxyBridge.handleHostsKnown,
         "isDebug": FoxyBridge.handleIsDebug,
         "previewStart": FoxyBridge.startPreview,
@@ -543,6 +551,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "inboxClose": FoxyBridge.handleInboxClose,
         "inboxAnswer": FoxyBridge.handleInboxAnswer,
         "onionPost": FoxyBridge.handleOnionPost,
+        // the way to that onion opened at PAY, beside the mint's work, and let go with nothing sent (FoxyBridge+Delivery.swift)
+        "onionOpen": FoxyBridge.handleOnionOpen,
+        "onionDrop": FoxyBridge.handleOnionDrop,
         "httpsPost": FoxyBridge.handleHttpsPost,
         "nostrSend": FoxyBridge.handleNostrSend,
         // The till: the keys a cashier's phone delivers to, and listening on them (FoxyBridge+Till.swift)
@@ -578,6 +589,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "cardAgain": FoxyBridge.handleCardAgain,
         "cardEnd": FoxyBridge.handleCardEnd,
         "cardTimes": FoxyBridge.handleCardTimes,
+        // the page can take a card's tap now: one waiting is told at once (CardTapDelivery, PERF-CARD-13)
+        "cardTapReady": FoxyBridge.handleCardTapReady,
         // sixteen random bytes for the card's proof of its key (AUTH) in this tap, made here and not by the page (B3-H7)
         "cardAuthNonce": FoxyBridge.handleCardAuthNonce,
         // whether a withdrawal's read should prove the card's key after all: read only (CardOwner.needsProof, review R2)
@@ -932,15 +945,88 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func handleClipboard(id: String, body: [String: Any]) {
-        // in front, nothing of Foxy's over the page, one at a time, quiet after an empty read (ClipboardAsk, review F6)
-        if let why = ClipboardAsk.refusal(active: UIApplication.shared.applicationState == .active,
-                                          nativeScreenUp: presenter?.presentedViewController != nil,
-                                          reading: clipboardReading, quietUntil: clipboardQuietUntil, now: Date()) {
+        // in front, nothing of Foxy's over the page, one at a time, quiet after an empty read (ClipboardAsk, review F6); and
+        // not yet in front after a focus given back (Face ID's sheet): held for it, three seconds at most (ClipboardAsk.onAsk)
+        let others = ClipboardAsk.refusal(active: true, nativeScreenUp: presenter?.presentedViewController != nil,
+                                          reading: clipboardReading, quietUntil: clipboardQuietUntil, now: Date())
+        let state = UIApplication.shared.applicationState
+        switch ClipboardAsk.onAsk(active: state == .active, others: others, waiting: clipboardWaiting != nil,
+                                  background: state == .background, awaySinceFront: clipboardAway, faceAsking: faceAsking > 0 || faceLastNo) {
+        case .read:
+            readClipboard(id: id)
+        case .wait:
+            holdClipboard(id: id)
+        case .empty(let why):
             print("[foxy] clipboard: not read, \(why)")
             resolve(id: id, text: "", error: nil)
+        }
+    }
+
+    /// The one ask held for Foxy to be in front (ClipboardAsk.onAsk), and its turn: the time-out of an earlier hold ends
+    /// nothing of a later one. Main queue only.
+    private var clipboardWaiting: (id: String, at: Date, turn: Int)?
+    private var clipboardWaitTurn = 0
+    private lazy var clipboardFront = FrontAgain(name: UIApplication.didBecomeActiveNotification) { [weak self] in
+        self?.clipboardInFront()
+    }
+    /// Whether Foxy has been in the background since it was last in front (the page's lock goes up on that return), and
+    /// the watch that clears it as Foxy comes to the front. True until Foxy is first in front in a run (`init`): a run
+    /// launched in the background (the Bluetooth accessory) holds nothing for its first time in front. Main queue only.
+    private var clipboardAway = true
+    private lazy var clipboardBack = FrontAgain(name: UIApplication.didBecomeActiveNotification) { [weak self] in
+        self?.clipboardAway = false
+    }
+
+    override init() {
+        super.init()
+        if UIApplication.shared.applicationState == .active { clipboardAway = false } else { clipboardBack.hold() }
+    }
+    /// Face ID prompts of Foxy's out now (`handleBiometric`, the lock's own above all), when one was last answered other than
+    /// yes, and whether the last answer was that: what the phone knows of Foxy's lock (the PIN pad is the page's alone).
+    /// After a no the lock may still be up, so no ask is held until a face says yes again. Main queue only.
+    private var faceAsking = 0
+    private var faceRefusedAt = Date.distantPast
+    private var faceLastNo = false
+
+    private func holdClipboard(id: String) {
+        clipboardWaitTurn += 1
+        let turn = clipboardWaitTurn
+        clipboardWaiting = (id, Date(), turn)
+        print("[foxy] clipboard: waiting for Foxy to be in front")
+        clipboardFront.hold()
+        DispatchQueue.main.asyncAfter(deadline: .now() + ClipboardAsk.frontWait) { [weak self] in
+            guard let self, self.clipboardWaiting?.turn == turn else { return }
+            self.endClipboardWait("Foxy did not come to the front in time")
+        }
+    }
+
+    /// Foxy is in front with an ask held: the whole guard again, then the read (`hasStrings` first), or the empty answer.
+    private func clipboardInFront() {
+        guard let held = clipboardWaiting else { return }
+        let now = Date()
+        let others = ClipboardAsk.refusal(active: true, nativeScreenUp: presenter?.presentedViewController != nil,
+                                          reading: clipboardReading, quietUntil: clipboardQuietUntil, now: now)
+        let step = ClipboardAsk.onFront(active: UIApplication.shared.applicationState == .active, others: others,
+                                        heldAt: held.at, now: now, awaySinceFront: clipboardAway,
+                                        faceAsking: faceAsking > 0,
+                                        faceRefusedSince: faceLastNo || faceRefusedAt >= held.at)
+        guard step == .read else {
+            if case .empty(let why) = step { endClipboardWait(why) }
             return
         }
-        readClipboard(id: id)
+        clipboardWaiting = nil
+        clipboardFront.drop()
+        print("[foxy] clipboard: Foxy is in front, the read goes ahead")
+        readClipboard(id: held.id)
+    }
+
+    /// The held ask answered as an empty clipboard (out of time, Foxy away, the page gone, the lock still up).
+    private func endClipboardWait(_ why: String) {
+        guard let held = clipboardWaiting else { return }
+        clipboardWaiting = nil
+        clipboardFront.drop()
+        print("[foxy] clipboard: the wait ended without a read, \(why)")
+        resolve(id: held.id, text: "", error: nil)
     }
 
     /// Copy, with an expiry for things that are money.
@@ -1007,11 +1093,19 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         }
         // seed reads made while this is up wait for its answer (SeedVault.awaitLockAnswer)
         let asking = SeedVault.lockPromptBegan()
+        // and a clipboard read is not made while it is up, nor after a no (ClipboardAsk.onFront): the lock is still up
+        faceAsking += 1
         ctx.evaluatePolicy(policy,
                            localizedReason: FoxyLang.t(Self.biometricReason(body["reason"]))) { ok, _ in
             // the seed read after an unlock uses this approval instead of asking again
             if ok { SeedVault.noteUnlock(ctx) }
             SeedVault.lockPromptAnswered(asking)
+            // before the page hears the answer (resolve is queued on main after this)
+            DispatchQueue.main.async {
+                self.faceAsking = max(0, self.faceAsking - 1)
+                if !ok { self.faceRefusedAt = Date() }
+                self.faceLastNo = !ok
+            }
             self.resolve(id: id, text: ok ? "yes" : "no", error: nil)
         }
     }
@@ -1084,7 +1178,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private func handleTorRebuild(id: String, body: [String: Any]) {
         let silent = (body["silent"] as? Int) ?? 0
 #if canImport(Tor)
-        resolve(id: id, text: TorService.silentAskings(max(0, min(silent, 1000)), moneyOut: !moneyInFlight.isEmpty), error: nil)
+        resolve(id: id, text: TorService.silentAskings(max(0, min(silent, 1000)), moneyOut: moneyOutOverTor), error: nil)
 #else
         resolve(id: id, text: "no control link", error: nil)
 #endif
@@ -1295,6 +1389,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// camera pane stopped (the page puts it back once the lock is down, `syncPreview`). Main queue only.
     func closeForBackground() {
         backgroundGen += 1
+        // a clipboard ask held for Foxy to be in front is answered empty, and none is held until Foxy has been in front again
+        endClipboardWait("Foxy went to the background")
+        clipboardAway = true
+        clipboardBack.hold()
         live?.stop()
         // and NAME CARD's field of the phone's own, with its keyboard: laid again by the page once Foxy is back and any lock is down
         closeNameField(tellPage: true)
@@ -1335,6 +1433,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // and no owner key noted for a card (red team 2026-11-24)
         forgetCardOwnerKeys()
         nameAgain.drop()
+        // and no clipboard ask held for a page that is gone
+        endClipboardWait("the page went")
         // and nothing advertised or searched for on behalf of a page that is gone
         stopTap()
         // and no Ecash ID inbox, and no card's box being looked in, for a page that is gone, as Foxy leaving the
@@ -1350,6 +1450,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         retiringNostrInboxes.forEach { $0.close() }
         retiringNostrInboxes.removeAll()
         closeTillInboxes()
+        // and no mint's quote socket for a page that is gone (instant pay): the next page's watches open their own
+        MintPushes.shared.endAllSilently()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()
         /* and no card session left open for a page that is gone: its sheet is closed, no answer from its card reaches the next page
@@ -1743,6 +1845,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     /// A phone run checks it (DEVICE-TESTS §21f step 8): the prompt still comes up and the Main Thread Checker stays quiet.
     private func readClipboard(id: String) {
         guard UIPasteboard.general.hasStrings else {
+            print("[foxy] clipboard: nothing to read")
             resolve(id: id, text: "", error: nil)
             return
         }
@@ -1757,6 +1860,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 Self.pastePromptUntil = Date().addingTimeInterval(2)
                 guard let self else { return }
                 self.clipboardReading = false
+                print("[foxy] clipboard: a read was made")
                 if text.isEmpty { self.clipboardQuietUntil = Date().addingTimeInterval(ClipboardAsk.quiet) }
                 self.resolve(id: id, text: text, error: nil)
             }
@@ -1845,6 +1949,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
         }
         if Self.movesMoney(method: method, path: url.path) {
+            /* Counted here, at once, on this queue, before the request leaves: the main-queue set is written a hop later,
+             * and a move between networks decided in that hop saw no money out (review L2). */
+            outOverTor.exchange { $0.union([id]) }
             DispatchQueue.main.async { self.moneyInFlight.insert(id) }
         }
         /* A test mint's mark (NetDiary.applyMark): only when the page made one
@@ -1876,7 +1983,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     private struct Sent {
         let url: URL
         let method: String
-        let circuit: String
+        var circuit: String
         let began: Date
         let mark: String?
         /// The page's spare circuit being opened.
@@ -1903,6 +2010,13 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             }
             #endif
         }
+    }
+
+    /// The circuit a request that never left is asked again on: a job's own label (the page's) or the spare's, as it
+    /// was, since the job's other requests ride it; a label made here for a request that came with none, a fresh one, so
+    /// the second try does not ride the circuit Tor just could not open a stream on (neon audit REL-CONN-54).
+    static func retryCircuit(_ circuit: String, job: Bool, warm: Bool) -> String {
+        job || warm ? circuit : MintCircuit.label(nil)
     }
 
     /* Asked again, once, when the request never left.
@@ -1932,8 +2046,10 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                 if e.domain == NSURLErrorDomain, e.code == NSURLErrorBadURL, triesLeft > 0 {
                     print("[foxy] mint request to", LogRedaction.host(url.host),
                           "never left (the proxy refused the stream); asking again")
+                    var again = sent
+                    again.circuit = Self.retryCircuit(sent.circuit, job: sent.job, warm: sent.warm)
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                        self.sendMintRequest(id: id, mreq, sent: sent, triesLeft: triesLeft - 1)
+                        self.sendMintRequest(id: id, mreq, sent: again, triesLeft: triesLeft - 1)
                     }
                     return
                 }
@@ -1974,6 +2090,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         let js = "window.FoxyWallet && window.FoxyWallet._scanResult(\(literal(id)), \(literal(text)), \(literal(error)))"
         DispatchQueue.main.async {
             self.moneyInFlight.remove(id)
+            self.outOverTor.exchange { $0.subtracting([id]) }
             self.webView?.evaluateJavaScript(js)
         }
     }
@@ -1987,6 +2104,12 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
      * a phone showed thousands of sats fewer than it owned.
      * Main thread only. */
     var moneyInFlight: Set<String> = []
+
+    /// What Tor must not be restarted under (TorService.moneyOut: a move between networks, the second stage of
+    /// torRebuild): the requests that move money, counted the moment they leave whatever the queue, and the payment
+    /// deliveries out (onion, Nostr, https). Read from the main queue, written from any, so behind a lock (review L2).
+    let outOverTor = Locked<Set<String>>([])
+    var moneyOutOverTor: Bool { !moneyInFlight.isEmpty || !outOverTor.value.isEmpty }
     static func movesMoney(method: String, path: String) -> Bool {
         guard method == "POST" else { return false }
         if path.contains("/quote") || path.hasSuffix("/checkstate") { return false }
