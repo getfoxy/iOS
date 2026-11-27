@@ -18,6 +18,15 @@
  *   6  a wrong PIN: the card's own change goes on in the change tap, the tail stays owed to the card and nothing is lost, and the card's
  *      PIN is asked for again (its pad) for the rest; the right PIN then puts it on in one more tap.
  * Cases 1, 2, 3 and 6 fail on acba4461 (no pad there until after the change tap).
+ * The review of b5/pin-first-long-change (37c27aea):
+ *   7  all of the change the tail (a mint that does not say it gives signatures back, NUT-09, so the card makes none itself): the one
+ *      change tap puts it all on with the PIN, with no second pad and no third tap (fix 1; 37c27aea asked the PIN again, three taps);
+ *   8  the PIN typed and the app locked or put away before it is used: let go with its pad, and the change tap after the unlock carries
+ *      no PIN: the card's own change goes on, and the rest is the one question (fix 2, CRD-H5; on 37c27aea the PIN was still used);
+ *      (8b: the payment already answered and waiting on the pad when the lock comes: the pad let go, no sheet by itself, all owed.)
+ *   9  another card held up at the change tap after the PIN: refused before anything is written, and no PIN sent to it;
+ *  10  the hold (FC_HOLD_MS) running out with the pad up: PAID goes up, and the PIN typed after it still puts all of the change on;
+ *  11  a dollar card's pad: its figures in dollars.
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, pad, card, settle } = require('./flashcard-ui-kit');
@@ -168,6 +177,139 @@ const NONE = { title: '', sub: '', cta: '', type() {}, back() {} };
     await settle();
     ok(c.balance() === 4031 && begins() === n + 1, '6  the right PIN then puts the 7 on in one tap', JSON.stringify({ card: c.balance(), taps: begins() - n, first: after }));
     await clear();
+  }
+
+  /* ---- 7: all of the change the tail ------------------------------------------------------------------------------------ */
+  {
+    // a mint that does not say it gives signatures back (NUT-09): the card is asked for none of its own change there (`cardChangeKeyset`)
+    const H7 = await funded({ feePpk: 0, mintOpts: { nut09: false } }, 60000);
+    const R7 = await funded({ feePpk: 0, sharedMint: H7.mint, words: OTHER_WORDS }, 0);
+    const t7 = appOn(R7, { screen: 'confirm' });
+    t7.satUsd = () => 0;
+    const rel7 = [];
+    t7.releaseHeldConfirm = (why) => { rel7.push(why); t7._holdConfirmUntil = 0; t7._holdConfirmFor = ''; };
+    const c = newCard(H7);
+    await H7.W.cardSetUp(c, { pin: '1234', recoverable: false });
+    await binaryLoad(H7, c, 4096, { pin: '1234' });
+    c.tap();
+    await H7.W.cardSetLimit(c, { noPin: 200000 });
+    // every PIN pad asked for, counted as it is asked
+    let pads = 0;
+    const ask7 = t7.fcAskPin.bind(t7);
+    t7.fcAskPin = (o, f) => { pads += 1; return ask7(o, f); };
+    t7.state.screen = 'confirm';
+    t7.asking = 4096 - 255;
+    R7.nfc = c;
+    c.tap();
+    c.sent.length = 0;
+    t7.payByCard();
+    await until('7  the pad', () => !!pad(t7));
+    const sub7 = pad(t7).sub;
+    pad(t7).type('1234');
+    const owed7 = () => R7.W.cardOwed().filter((r) => r.card === c.key);
+    await until('7  all on', () => owed7().length === 0 && !(t7._fcTaps > 0) && c.balance() === 255, 30000);
+    await new Promise((res) => setTimeout(res, 300));
+    await settle();
+    const taps7 = R7.sheet.filter((x) => /^begin:/.test(x)).length;
+    ok(sub7 === 'To put ₿255 of change on the card.' && pads === 1 && taps7 === 2 && c.balance() === 255 && owed7().length === 0 && pinSent(c) && !pad(t7),
+       '7  a mint where the card makes none of its change: all 255 is the tail, the one change tap puts it on with the PIN, one pad, two taps',
+       JSON.stringify({ sub7, pads, taps: taps7, card: c.balance(), owed: owed7().length, pad: !!pad(t7), up: card(t7) && card(t7).all }));
+  }
+
+  /* ---- 8: the PIN typed, then the app locked before it is used ---------------------------------------------------------------- */
+  {
+    const c = await aCard();
+    pay(c, 65);
+    await until('8  the pad', look);
+    padUp().type('1234');
+    // the lock, as 10-pin.js `pinLock` does it before anything else (and Foxy put away, 07-history-tokens-mints.js): the flows' PINs let go
+    till._fcFlowGen = (till._fcFlowGen || 0) + 1;
+    till.fcPinsForget();
+    // (the payment answers after the lock: its change tap comes, as any payment's that ends after the lock does, and carries no PIN)
+    till._pinLocked = false;
+    await until('8  the change tap over', () => begins() >= 2 && !(till._fcTaps > 0) && c.balance() === 4024, 30000);
+    await settle();
+    ok(!till._fcTailPin && !pad(till) && !pinSent(c) && c.balance() === 4024 && owedSum(c) === 7 && question(),
+       '8  locked after the PIN was typed: the PIN and its pad let go, and the change tap after it carries no PIN (the card’s own 4,024 on, the 7 the one question)',
+       JSON.stringify({ held: !!till._fcTailPin, pad: !!pad(till), pin: pinSent(c), card: c.balance(), owed: owedSum(c), question: question() }));
+    till.setState({ till: null });
+    await clear();
+  }
+
+  /* ---- 8b: the payment answered and waiting on the pad, then the lock ------------------------------------------------------ */
+  {
+    const c = await aCard();
+    pay(c, 65);
+    await until('8b the pad', look);
+    await until('8b the payment answered', () => owedSum(c) === 4031, 30000);
+    await new Promise((res) => setTimeout(res, 200));
+    await settle();
+    till._fcFlowGen = (till._fcFlowGen || 0) + 1;
+    till.fcPinsForget();
+    await new Promise((res) => setTimeout(res, 2000));
+    await settle();
+    ok(!till._fcTailPin && !pad(till) && begins() === 1 && owedSum(c) === 4031 && !pinSent(c) && released.length >= 1,
+       '8b the lock with the pad up and the payment waiting on it: the pad let go, no sheet by itself, all of the change still owed to the card, PAID up',
+       JSON.stringify({ held: !!till._fcTailPin, pad: !!pad(till), taps: begins(), owed: owedSum(c), released }));
+    await clear();
+  }
+
+  /* ---- 9: another card at the change tap after the PIN -------------------------------------------------------------------- */
+  {
+    const c = await aCard();
+    const other = await aCard();
+    pay(c, 65);
+    await until('9  the pad', look);
+    // the change tap's sheet finds another card
+    R.nfc = other;
+    other.tap();
+    other.sent.length = 0;
+    padUp().type('1234');
+    await until('9  refused', () => !!card(till) && !(till._fcTaps > 0), 30000);
+    await settle();
+    ok(/A DIFFERENT CARD/.test(card(till).all) && !pinSent(other) && other.balance() === 4096 && owedSum(c) === 4031,
+       '9  another card at the change tap after the PIN: refused before anything is written, no PIN sent to it, all of the change still owed to the card that paid',
+       JSON.stringify({ up: card(till) && card(till).all, pin: pinSent(other), other: other.balance(), owed: owedSum(c) }));
+    // and the right card held up on TRY AGAIN: all of it on with the PIN held for it
+    R.nfc = c;
+    c.tap();
+    card(till).press('TRY AGAIN');
+    await until('9  all on', () => owedTo(c).length === 0 && !(till._fcTaps > 0), 30000);
+    await settle();
+    ok(c.balance() === 4031 && pinSent(c), '9  TRY AGAIN with the right card: all of the change on', JSON.stringify({ card: c.balance(), owed: owedSum(c) }));
+    await clear();
+  }
+
+  /* ---- 10: the hold running out with the pad up -------------------------------------------------------------------------- */
+  {
+    const was = till.FC_HOLD_MS;
+    till.FC_HOLD_MS = 400;
+    const c = await aCard();
+    pay(c, 65);
+    await until('10 the pad', look);
+    await until('10 PAID up with the pad still up', () => released.length >= 1 && owedSum(c) === 4031, 30000);
+    await new Promise((res) => setTimeout(res, 600));
+    await settle();
+    const before = { released: released.length, pad: !!pad(till) };
+    padUp().type('1234');
+    await until('10 all on', () => owedTo(c).length === 0 && !(till._fcTaps > 0), 30000);
+    await settle();
+    ok(before.released >= 1 && before.pad && c.balance() === 4031 && begins() === 2,
+       '10 the hold runs out with the pad up: PAID goes up, the pad stays, and the PIN typed after puts all of the change on in one tap',
+       JSON.stringify({ before, card: c.balance(), taps: begins(), owed: owedSum(c) }));
+    till.FC_HOLD_MS = was;
+    await clear();
+  }
+
+  /* ---- 11: a dollar card's pad --------------------------------------------------------------------------------------------- */
+  {
+    till.fcTailPinStart({ hash: 'tx-usd', tail: 3, back: 255, unit: 'usd' });
+    await settle();
+    ok(padUp().sub === 'To put $2.55 of change on the card.' && padUp().cta === 'PUT $2.55 ON CARD', '11 a dollar card: the pad says dollars',
+       padUp().sub + ' / ' + padUp().cta);
+    till.fcTailPinDrop(till._fcTailPin);
+    await settle();
+    ok(!pad(till), '11 and let go, the pad is down');
   }
 
   clearInterval(watch);

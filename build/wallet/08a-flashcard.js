@@ -14382,8 +14382,11 @@
         /* (`tail`: the part of the change this phone makes after the swap, which goes on only with the card's PIN, `cardWriteOwed`; and `back`,
          * all of the change, the card's own with it, in the card's unit `unit`. Planned, before the mint has answered: the screen asks a PIN
          * it does not have for the change tap now, while the mint works, 26f-flashcard.js `fcTailPinStart`, the keeper's 2026-11-27 order) */
-        var tailNow = row.all ? 0 : Math.max(0, Math.round(Number(row.over) || 0));
-        on(released ? 'checking' : 'mint', { hash: row.id, change: changeComing, tail: tailNow, back: tailNow + (row.all ? 0 : Math.max(0, Math.round(Number(row.cardChange) || 0))), unit: cu });
+        // (every row of this payment's: one for a payment, as only all of a card is signed in more than one go; summed all the same)
+        var rowsNow = [row].concat(moreRows).filter(function (r) { return r && !r.all; });
+        var tailNow = rowsNow.reduce(function (n, r) { return n + Math.max(0, Math.round(Number(r.over) || 0)); }, 0);
+        var ownNow = rowsNow.reduce(function (n, r) { return n + Math.max(0, Math.round(Number(r.cardChange) || 0)); }, 0);
+        on(released ? 'checking' : 'mint', { hash: row.id, change: changeComing, tail: tailNow, back: tailNow + ownNow, unit: cu });
         /* (`swapLater`: all of a card that holds both units, kept for the other's signatures: this one's swaps are made once the card is let
          * go, `cardWithdraw`. The row is written down already, so a phone closed before then swaps it as any row left, `cardSettle`.) */
         if (o.swapLater && row.all) {

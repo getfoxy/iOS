@@ -3463,7 +3463,8 @@
       if (tp.state !== 'asking') return;
       tp.state = state;
       tp.pin = pin || '';
-      if (tp.then) { const f = tp.then; tp.then = null; f(tp.pin); }
+      // (handed on and let go here: kept no longer than the hand-over, CRD-H5)
+      if (tp.then) { const f = tp.then; tp.then = null; const p = tp.pin; tp.pin = ''; f(p); }
     };
     this.fcAskPin({
       title: 'CARD PIN',
@@ -3481,10 +3482,17 @@
     return (tp && hash && tp.hash === String(hash)) ? tp : null;
   }
   // `then(pin)` once the pad is answered: the PIN typed, or '' where it was backed out of
+  /* (kept as `_fcTailPin` until it is handed on, so that the lock or Foxy put away lets it go meanwhile, `fcPinsForget`; and wiped as it is
+   * handed on, CRD-H5. Review of b5/pin-first-long-change, 2) */
   fcTailPinThen(tp, then) {
+    if (tp.state === 'asking') {
+      tp.then = (p) => { if (this._fcTailPin === tp) this._fcTailPin = null; then(p); };
+      return;
+    }
     if (this._fcTailPin === tp) this._fcTailPin = null;
-    if (tp.state === 'asking') { tp.then = then; return; }
-    then(tp.pin);
+    const p = tp.pin;
+    tp.pin = '';
+    then(p);
   }
   // asked no more: the pad, where it is still up, taken down
   fcTailPinDrop(tp) {
@@ -3760,7 +3768,10 @@
                    return first({ change: true }).then((w) => {
                      if (!(w && Number(w.amount) > 0 && w.left > 0 && w.why === 'pin-needed')) return w;
                      return first({ pin: opt.paidPin }).then((w2) => Object.assign({}, w2, { amount: (Number(w.amount) || 0) + (Number(w2.amount) || 0), sats: (Number(w.sats) || 0) + (Number(w2.sats) || 0) }));
-                   });
+                   /* (all of the change the tail: the card made none of it itself (its openings owed, the payment begun again with all of it made
+                    * here, no places free), so the write with no PIN puts nothing on and says pin-needed: the PIN goes on in this same tap, still
+                    * held to the card that paid, `only`, whose key the wallet checks before it says so. Review of b5/pin-first-long-change, 1) */
+                   }, (e) => { if (e && e.card === 'pin-needed' && !(Number(e.wrote) > 0)) return first({ pin: opt.paidPin }); throw e; });
                  }
                  // (money made for one card between its taps, `fcNotYet`: the write held to that card, any other refused before anything is written)
                  return W.cardWrite(link, Object.assign({ progress }, how, opt.only ? { only: opt.only } : {}));
@@ -4174,6 +4185,18 @@
    * screens then ask for the PIN again. Not one a tap in flight holds, which ends with its tap. */
   fcPinsForget() {
     this.fcNotYetDrop();
+    /* And the PIN asked for a change tap as the card was let go (`fcTailPinStart`), typed or not: let go, and its pad with it, so it is not
+     * asked again after the unlock. Where the payment had already answered and was waiting on the pad, its change stays owed to the card
+     * and is said as a change tap the lock came before (`_fcReceiveLost`); where it had not, its change tap is asked with no PIN, after the
+     * unlock, by whatever comes next (review of b5/pin-first-long-change, 2, CRD-H5) */
+    if (this._fcTailPin) {
+      const tp = this._fcTailPin;
+      const waiting = tp.state === 'asking' && !!tp.then;
+      this.fcTailPinDrop(tp);
+      if (waiting && !this._fcReceiveLost) {
+        this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped', tp.hash); };
+      }
+    }
     const xl = this.state && this.state.fcXl;
     if (xl && xl.pin && !xl.busy) this.setState({ fcXl: Object.assign({}, xl, { pin: '' }) });
     /* And the sheet asked again after a 2.5 s pause (`fcResumeNow`, `fcWriteAgain`, `fcReceiveNow`, a withdrawal's rest), whose timer
