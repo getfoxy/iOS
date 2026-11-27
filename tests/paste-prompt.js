@@ -342,6 +342,27 @@ async function run() {
       const r3 = paste(wp, 'zork quib flarn bloop snarf vorp glim trax wumpo yeek drab klon');
       ok(r3.heard === 1 && r3.went, 'names added to every object afterwards are not taken for list words (the maps have no prototype)', JSON.stringify(r3));
     }
+    // review of b5/tap-and-key-lows: a '<' with no '>' after it leaves the rest of the rich text as the old expression did,
+    // with its &nbsp; still read as a space, so a phrase behind it is still stopped
+    {
+      const wl = pageWith(list);
+      const rich = '1 < ' + seed.join('&nbsp;');
+      const r4 = send(wl, ev(wl, 'paste', { clipboardData: dt({ 'text/plain': '', 'text/html': rich }) }));
+      ok(r4.heard === 0 && !r4.went, 'a phrase as rich text behind a "<" with no ">" (empty plain text) is stopped', JSON.stringify(r4));
+    }
+    // fails closed: a page where a built-in the guard takes at install is missing still has every paste stopped
+    {
+      const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
+      const wm = dom.window;
+      wm.eval('delete String.prototype.normalize;');
+      wm.eval(guardJs(list));
+      const r5 = paste(wm, 'alice@strike.me');
+      const r6 = send(wm, ev(wm, 'drop', { dataTransfer: dt({ 'text/plain': 'alice@strike.me' }) }));
+      const r7 = send(wm, ev(wm, 'beforeinput', { inputType: 'insertFromPaste', data: 'alice@strike.me' }));
+      const r8 = send(wm, ev(wm, 'beforeinput', { inputType: 'insertText', data: 'alice' }));
+      ok(r5.heard === 0 && !r5.went && !r6.went && !r7.went, 'with a built-in missing at install, every paste, drop and pasted input is stopped', JSON.stringify([r5, r6, r7]));
+      ok(r8.went, 'and typing still is not', JSON.stringify(r8));
+    }
     const none = paste(pageWith([]), 'alice@strike.me');
     ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');
     ok(/source: PagePasteGuard\.script\(wordlist: BIP39\.english\),\s*injectionTime: \.atDocumentStart,\s*forMainFrameOnly: false\)/.test(read('Foxy/FoxyWebView.swift')),
