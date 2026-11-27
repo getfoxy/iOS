@@ -195,8 +195,8 @@ function useOf(node, sf) {
     if (ts.isCallExpression(p) || ts.isNewExpression(p)) {
       if (p.expression === n) return null;
       const ct = calleeText(p, sf), cn = calleeName(p, sf);
-      // handed to the translator itself: a whole string, wherever it goes next
-      if (/^(?:_tx|tx|i18nTx)$/.test(cn) && p.arguments[0] === n) return { sink: 'tx', kind: 'text', prop: '', callee: ct, viaJoin, viaChoice };
+      // handed to the translator itself: a whole string, wherever it goes next (also an inline ((t) => FoxyI18n.tx(t))(...))
+      if ((/^(?:_tx|tx|i18nTx)$/.test(cn) || /^\(\(\w+\)=>.*FoxyI18n\.tx\(/.test(ct)) && p.arguments[0] === n) return { sink: 'tx', kind: 'text', prop: '', callee: ct, viaJoin, viaChoice };
       if (/^(?:String|t)$|(?:^|\.)(?:trim|toUpperCase|toLocaleUpperCase|toLowerCase)$/.test(cn) && !/console/.test(ct)) continue;
       if ((ts.isNewExpression(p) && ERROR_CTORS.test(ct)) || /(?:^|\.)(?:cardError|failWith|refuse|tillError|cidError)$/.test(ct)) return { sink: 'error', kind: 'error', prop, callee: ct, viaJoin, viaChoice };
       if (/(?:^|\.)toast$/.test(ct)) return { sink: 'toast', kind: 'toast', prop, callee: ct, viaJoin, viaChoice };
@@ -246,10 +246,27 @@ function strip(e) { while (e && (ts.isParenthesizedExpression(e) || ts.isNonNull
 function isStr(e) { e = strip(e); return !!e && (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)); }
 function hasStr(e) { let found = false; const v = (x) => { if (found) return; if (isStr(x) || ts.isTemplateExpression(x)) { found = true; return; } ts.forEachChild(x, v); }; v(e); return found; }
 /** The alternatives of a choice made only of literals (c ? 'a' : 'b', nested), or null. */
-function choiceOf(e) {
+function choiceOf(e, depth) {
   e = strip(e);
   if (isStr(e)) return [e];
-  if (ts.isConditionalExpression(e)) { const a = choiceOf(e.whenTrue), b = choiceOf(e.whenFalse); return a && b ? a.concat(b) : null; }
+  if (ts.isConditionalExpression(e)) { const a = choiceOf(e.whenTrue, depth), b = choiceOf(e.whenFalse, depth); return a && b ? a.concat(b) : null; }
+  // a const made only of words chosen in the code (const verb = paying ? 'pay' : 'receive'): the same choice, so the
+  // sentence it goes into is written out once per word and never has an English word in a blank
+  if (ts.isIdentifier(e) && (depth || 0) < 3) { const init = constInit(e); return init ? choiceOf(init, (depth || 0) + 1) : null; }
+  return null;
+}
+/** The initializer of the const `id` names, from the nearest enclosing block that declares it, or null. */
+function constInit(id) {
+  const name = id.text;
+  for (let q = id.parent; q; q = q.parent) {
+    const stmts = ts.isBlock(q) || ts.isSourceFile(q) ? q.statements : null;
+    if (!stmts) continue;
+    for (const st of stmts) {
+      if (!ts.isVariableStatement(st) || !(st.declarationList.flags & ts.NodeFlags.Const)) continue;
+      for (const d of st.declarationList.declarations) if (ts.isIdentifier(d.name) && d.name.text === name && d.initializer) return d.initializer;
+    }
+    if (ts.isFunctionLike(q) && !ts.isArrowFunction(q)) break;
+  }
   return null;
 }
 /** The operands of a + chain, flattened (parenthesised + chains that hold a string are flattened too). */
@@ -323,7 +340,7 @@ function harvest() {
         const lt = litText(o);
         if (lt != null) { for (const v of variants) v.parts.push(lt); continue; }
         const ch = choiceOf(o);
-        if (ch && variants.length * ch.length <= 4) {
+        if (ch && variants.length * ch.length <= 8) {
           const next = [];
           for (const v of variants) for (const c of ch) { next.push({ parts: v.parts.concat([c.text]), args: v.args.slice() }); pieceNodes.add(c); }
           variants = next;
@@ -571,6 +588,13 @@ function main() {
     process.exit(bad ? 1 : 0);
   }
   apply(catalog, i18nPath, i18nSrc, H, result);
+  // taking out what the code no longer says can uncover a line an old pattern held: once more, until nothing changes
+  for (let round = 0; round < 3; round++) {
+    const cat = loadCatalog(), src = fs.readFileSync(i18nPath, 'utf8');
+    const again = plan(cat, src, H);
+    if (!again.missingExact.length && !again.missingJoins.length && !again.missingIos.length && !again.missingIosJoins.length) break;
+    apply(cat, i18nPath, src, H, again);
+  }
 }
 
 /** What the catalog lacks, and the pattern list it should have. */
@@ -592,9 +616,21 @@ function plan(catalog, i18nSrc, H) {
 }
 
 function apply(catalog, i18nPath, i18nSrc, H, result) {
-  const added = { exact: [], patterns: [], ios: [] };
+  const added = { exact: [], patterns: [], ios: [], dropped: 0 };
+  /* What the code no longer says (a sentence written out whole now, a line taken away) comes out of the catalog, as
+   * long as no language has it yet: a key some pack already holds stays, harmless. */
+  const T = require('./todo');
+  const packs = T.codesOf(catalog).map((c) => T.loadPack(ROOT, c) || { exact: {}, patterns: {} });
+  const inPack = (sec, k) => packs.some((p) => p[sec] && p[sec][k]);
+  const stillSaid = new Set(H.joins.keys());
+  const gen = result.existingGen.filter((g) => {
+    if (stillSaid.has(g.tpl) || inPack('patterns', g.key)) return true;
+    delete catalog.web.patterns[g.key]; added.dropped++; return false;
+  });
+  for (const k of Object.keys(catalog.web.exact)) {
+    if (!H.exact.has(k) && !inPack('exact', k) && catalog.web.exact[k] === k) { delete catalog.web.exact[k]; added.dropped++; }
+  }
   // generated patterns: the ones there were, plus one per joined string not covered
-  const gen = result.existingGen.slice();
   const byKey = new Set(Object.keys(catalog.web.patterns).concat(gen.map((g) => g.key)));
   for (const tpl of result.missingJoins) {
     const r = H.joins.get(tpl);
@@ -622,11 +658,6 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
     if (Object.prototype.hasOwnProperty.call(catalog.web.exact, t)) continue;
     catalog.web.exact[t] = t;
     added.exact.push(t);
-  }
-  // a key that is not words after all (a style value, "0 0 auto") and that no pack has yet comes out again
-  const packs = require('./todo').codesOf(catalog).map((c) => require('./todo').loadPack(ROOT, c) || { exact: {} });
-  for (const k of Object.keys(catalog.web.exact)) {
-    if (!readsAsWords(k) && catalog.web.exact[k] === k && !packs.some((p) => p.exact && p.exact[k])) { delete catalog.web.exact[k]; added.dropped = (added.dropped || 0) + 1; }
   }
   catalog.web.exact = sortObj(catalog.web.exact);
   catalog.web.patterns = sortObj(catalog.web.patterns);

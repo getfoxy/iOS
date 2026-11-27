@@ -199,7 +199,7 @@
       reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
       pills: shown.map((x) => ({
         label: x.name,
-        note: this.i18nTx(this.cidMadeText(x)) + ' \u00b7 ' + this.i18nTx(this.cidGotText(got[x.index] || [])),
+        note: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidMadeText(x)) + ' \u00b7 ' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidGotText(got[x.index] || [])),
         tap: () => this.cidIdHistory(x.index),
       })),
       pillsFirst: true,
@@ -294,7 +294,7 @@
   cidBareCard(v) {
     if (!v || !v.key) return;
     const W = window.FoxyWallet;
-    const who = v.name || this.i18nTx('Someone');
+    const who = v.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Someone');
     let said = false;
     const leave = () => { said = true; if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
     const take = () => {
@@ -585,7 +585,7 @@
     if (!v || !v.key) return;
     const unit = v.unit === 'usd' ? 'usd' : 'sat';
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'another mint';
-    const who = v.name ? this.legacyName(v.name) : this.i18nTx(this.legacyName('An Ecash ID'));
+    const who = v.name ? this.legacyName(v.name) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.legacyName('An Ecash ID'));
     let reason = who + ' sent you ' + this.cidMoney(v.amount, unit) + ' at ' + at + ', a mint you don\u2019t use.';
     if (v.others > 0) {
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')
@@ -617,7 +617,7 @@
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdDecide) return;
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'that mint';
-    const who = v.name || this.i18nTx('them');
+    const who = v.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('them');
     this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
       : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
     // a card that showed no fee says so, and BRING IT HOME asks the fee first whatever another payment's quote wrote

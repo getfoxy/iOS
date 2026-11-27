@@ -148,12 +148,6 @@ class Component extends DCLogic {
                                           : ' needs a connection. Tap the banner to retry.'), true);
   }
 
-  /* Foxy's own words put where the page shows a value as it is (a name, a host: RAW_BINDINGS in foxy-render.js), in
-   * the person's language. English is returned unchanged. */
-  i18nTx(s) {
-    return (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
-  }
-
   toast(msg, amber) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     clearTimeout(this._toastT);
@@ -10194,10 +10188,14 @@ class Component extends DCLogic {
       : satN > 0 && !(usdC > 0) ? this.stageMoney(satN) : parts.join(' and ');
     this.stageScreen('moneySafe', {
       title: 'Your money<br>is safe', amount: money,
-      body: (this._safeCount === 1 ? 'The payment you accepted at risk has'
-        : 'The ' + this._safeCount + ' payments you accepted at risk have')
-        + ' been claimed.<br><strong>' + parts.join('</strong> and <strong>')
-        + '</strong> is now yours and nobody else can spend it.',
+      // (written out whole for one payment or more, and one amount or two, so each is one sentence to translate)
+      body: this._safeCount === 1
+        ? (parts.length > 1
+          ? 'The payment you accepted at risk has been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The payment you accepted at risk has been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.')
+        : (parts.length > 1
+          ? 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.'),
       button: 'DONE',
       go: () => { this._safeTotal = 0; this._safeUsd = 0; this._safeCount = 0; },
     });
@@ -10553,9 +10551,9 @@ class Component extends DCLogic {
   mintDownText(url) {
     const W = window.FoxyWallet;
     // (shown under a mint's name, which the page shows as it is: in the person's language here)
-    if (this.offlineNow() && W && W.mintCached && !W.mintCached(url)) return this.i18nTx('needs a connection');
+    if (this.offlineNow() && W && W.mintCached && !W.mintCached(url)) return ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('needs a connection');
     const rec = W && W.mintDown ? W.mintDown(url) : null;
-    return rec ? this.i18nTx('not answering since ' + this.mintQuietSince(rec.firstFailAt)) : '';
+    return rec ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('not answering since ' + this.mintQuietSince(rec.firstFailAt)) : '';
   }
 
   /* Is this mint usable right now? Offline that means: its keysets are on this
@@ -17775,10 +17773,10 @@ class Component extends DCLogic {
       const isC = sl && sl.type === 'contact';
       const off = s.spShares != null && sh[i] !== this.spEven()[i];
       return {
-        name: isLeader ? this.i18nTx('You') : (isC ? sl.name : this.i18nTx('Payer ' + (i + 1))),
+        name: isLeader ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('You') : (isC ? sl.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Payer ' + (i + 1))),
         sub: isLeader ? 'The rest of the bill' : (off ? 'Custom amount' : 'Even share'),
         subInk: off ? 'var(--acc-ink)' : 'rgba(var(--ink-rgb),.42)',
-        ini: isLeader ? this.i18nTx('YOU') : (isC ? sl.ini : String(i + 1)),
+        ini: isLeader ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOU') : (isC ? sl.ini : String(i + 1)),
         avBg: isLeader ? 'rgba(var(--acc-rgb),.18)' : (isC ? 'var(--acc)' : 'var(--chip)'),
         avInk: isLeader ? 'var(--acc-ink)' : (isC ? '#fff' : 'rgba(var(--ink-rgb),.55)'),
         avRadius: (isC || isLeader) ? '50%' : '14px',
@@ -17819,8 +17817,8 @@ class Component extends DCLogic {
 
     v.spEditOpen = (s.spEditIdx != null && s.spEditIdx >= 0);
     const eSlot = s.spEditIdx > 0 ? slots[s.spEditIdx - 1] : null;
-    v.spEditName = s.spEditIdx === 0 ? this.i18nTx('YOUR SHARE')
-      : (eSlot && eSlot.type === 'contact' ? eSlot.name : this.i18nTx('PAYER ' + ((s.spEditIdx || 0) + 1)));
+    v.spEditName = s.spEditIdx === 0 ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOUR SHARE')
+      : (eSlot && eSlot.type === 'contact' ? eSlot.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('PAYER ' + ((s.spEditIdx || 0) + 1)));
     v.spEditDisp = this.spMoney(parseInt(s.spEditBuf || '0', 10));
     // the same eleven cells, the same cents, the same blank where a decimal
     // point used to be drawn and ignored
@@ -17983,7 +17981,7 @@ class Component extends DCLogic {
       const isC = sl.type === 'contact';
       const done = paid[i];
       return {
-        name: isC ? sl.name : this.i18nTx('Payer ' + (i + 2)),
+        name: isC ? sl.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Payer ' + (i + 2)),
         ini: isC ? sl.ini : String(i + 2),
         pending: !done,
         avBg: done ? 'var(--acc)' : 'var(--chip)',
@@ -19066,7 +19064,7 @@ class Component extends DCLogic {
       /* The dollars' worth in sats under them, at the same market price the
        * bitcoin pill's dollar line uses, so the sats can be seen to move with
        * the price; nothing under them where there is no price. */
-      small: s.hidden ? '' : cents == null ? this.i18nTx('Loading balance…')
+      small: s.hidden ? '' : cents == null ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Loading balance…')
         : this.satUsd() ? '₿ ' + this.group(Math.round(Math.max(0, cents) / 100 / this.satUsd())) : '',
       glow: (crediting === 'usd' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(207,224,236,.8)' : REST,
       tap: () => this.goHistoryIn('usd'),
@@ -19075,7 +19073,7 @@ class Component extends DCLogic {
       label: 'Bitcoin',
       big: s.hidden ? '••••••' : bal.sats == null ? '···' : this.group(bal.sats),
       // the sats' worth in dollars under them, only where there is a price to say it at
-      small: s.hidden ? '' : bal.sats == null ? this.i18nTx('Loading balance…')
+      small: s.hidden ? '' : bal.sats == null ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Loading balance…')
         : this.satUsd() ? '$' + this.usd(bal.sats * this.satUsd()) + ' USD' : '',
       glow: (crediting === 'btc' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(247,147,26,.85)' : REST,
       // (one balance has no tabs in history to open it on)
@@ -19087,7 +19085,7 @@ class Component extends DCLogic {
       /* The card is headed by the mint's name alone, with no MINT under it and no chevron after it, so the
        * card is shorter and the price line above gets the height. The name is still the tap that switches
        * mints; before a mint is known it reads MINT, so the tap is never on an empty heading. */
-      homeMintName: String(this.mintName() || this.i18nTx('MINT')).toUpperCase(),
+      homeMintName: String(this.mintName() || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('MINT')).toUpperCase(),
       goMintHeading: () => this.goSwitchMint(),
       homePillRows: this.homePills().map(pill)
         .map((p, i) => Object.assign(p, { badge: !two && i === 0 && !!this.BK_BADGE })),
@@ -19992,8 +19990,8 @@ class Component extends DCLogic {
     /* (one line, made of the label and the place: the label is Foxy's, and so is a balance's word, ADDED TO DOLLARS, which are put in
      * the person's language here; a place, NOW AT a mint, is shown as it is) */
     if (v.paidAddedTo) {
-      const to = s.paidPlace ? String(v.paidAddedTo) : this.i18nTx(String(v.paidAddedTo));
-      lines.push({ text: (v.paidAddedLabel ? this.i18nTx(v.paidAddedLabel) + ' ' : '') + to });
+      const to = s.paidPlace ? String(v.paidAddedTo) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(String(v.paidAddedTo));
+      lines.push({ text: (v.paidAddedLabel ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(v.paidAddedLabel) + ' ' : '') + to });
     }
     const fig = String(v.paidHeadline || '');
     return Object.assign(v, {
@@ -20282,7 +20280,7 @@ class Component extends DCLogic {
     return Object.assign(this.renderSentBase(c), {
       // (not from a card: FROM BITCOIN would name this phone's balance, which did not pay)
       sentFromShown: two && sc === 'sendDone' && (sendPhase === 'done' || sendPhase === 'settled') && !(this.cardSendNow && this.cardSendNow()),
-      sentFrom: this.i18nTx('FROM ' + this.unitWord(unitOut)),
+      sentFrom: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('FROM ' + this.unitWord(unitOut)),
     }, usdVals);
   }
 
@@ -21592,10 +21590,10 @@ class Component extends DCLogic {
          * it. */
         /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
          * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
-        name: ofCard ? this.i18nTx(cardName(t)) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
+        name: ofCard ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cardName(t)) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
         /* its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js,
          * 26m-till.js); on HISTORY the round tile says the currency instead (`allMode`, below) */
-        initial: (ofCard ? this.i18nTx(cardName(t)) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
+        initial: (ofCard ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cardName(t)) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */
@@ -22329,7 +22327,7 @@ class Component extends DCLogic {
     }
     if (swap) {
       return Object.assign(out, {
-        name: this.i18nTx('Swap'), initial: 'S',
+        name: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Swap'), initial: 'S',
         metaRail: (usd ? (t.dir === 'in' ? 'Bitcoin \u2192 dollars' : 'Dollars \u2192 bitcoin')
           : (t.dir === 'in' ? 'Dollars \u2192 bitcoin' : 'Bitcoin \u2192 dollars')),
         metaTime: 'At the mint\u2019s rate \u00b7 ' + t.time,
@@ -32353,8 +32351,9 @@ class Component extends DCLogic {
      * a COMPLETE card with DONE, and the confirmation waited on the press,
      * which did not always come. */
     if (r.change > 0 && r.change + (r.refund || 0) === went) {
-      this.toast(this.fcSats(r.change, u) + ' of change is back on the card'
-        + (r.refund > 0 ? ', and ' + this.fcSats(r.refund, u) + ' from a payment that was not finished' : '') + '.');
+      // (one sentence each way, so neither has a piece of English put into it)
+      this.toast(r.refund > 0 ? this.fcSats(r.change, u) + ' of change is back on the card, and ' + this.fcSats(r.refund, u) + ' from a payment that was not finished.'
+        : this.fcSats(r.change, u) + ' of change is back on the card.');
       this.fcReleaseConfirm('the change is back on the card');
       return;
     }
@@ -36109,7 +36108,7 @@ class Component extends DCLogic {
       const row = {
         key: r.key,
         // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
-        name: (this.fcNameKept(r.key) ? this.fcName(r.key) : this.i18nTx(this.fcName(r.key))).toUpperCase(),
+        name: (this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
           : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
@@ -38082,7 +38081,7 @@ class Component extends DCLogic {
       '<div data-tp-hint style="position:absolute;left:0;right:0;top:0;height:110px;overflow:hidden;pointer-events:none">'
       + '<div style="position:absolute;left:0;right:0;top:max(28px, env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;gap:2px">'
       + '<svg data-tp-move viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="animation:tpArrow 1.2s ease-in-out infinite"><path d="M6 14l6-6 6 6"></path></svg>'
-      + '<span style="' + fig + ';font-weight:700;font-size:15px;letter-spacing:.08em">' + this.i18nTx('TAP CARD BEHIND THE TOP').replace(/[<>&]/g, '') + '</span></div></div>'
+      + '<span style="' + fig + ';font-weight:700;font-size:15px;letter-spacing:.08em">' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('TAP CARD BEHIND THE TOP').replace(/[<>&]/g, '') + '</span></div></div>'
       + '<div data-tp-body style="position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;'
       + 'box-sizing:border-box;padding:' + this.FC_TAP_PAD + '">'
       // the card's picture, turning, where the flow is a read (`fcFamilyFill`, spec.card)
@@ -41538,7 +41537,9 @@ class Component extends DCLogic {
   pfSwapText(e, q) {
     const from = e.unit === 'usd' ? 'usd' : 'sat';
     const word = from === 'usd' ? 'dollars' : 'sats';
-    return 'From your ' + word + ' at ' + this.pfName(e.mint) + (q ? ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from) : '');
+    // (whole either way: the fee is not a piece put into the sentence)
+    return q ? 'From your ' + word + ' at ' + this.pfName(e.mint) + ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from)
+      : 'From your ' + word + ' at ' + this.pfName(e.mint);
   }
 
   /* For `makeTokenForRequest`: the swap chosen for this request, while it has not been made. */
@@ -43462,7 +43463,7 @@ class Component extends DCLogic {
       reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
       pills: shown.map((x) => ({
         label: x.name,
-        note: this.i18nTx(this.cidMadeText(x)) + ' \u00b7 ' + this.i18nTx(this.cidGotText(got[x.index] || [])),
+        note: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidMadeText(x)) + ' \u00b7 ' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidGotText(got[x.index] || [])),
         tap: () => this.cidIdHistory(x.index),
       })),
       pillsFirst: true,
@@ -43557,7 +43558,7 @@ class Component extends DCLogic {
   cidBareCard(v) {
     if (!v || !v.key) return;
     const W = window.FoxyWallet;
-    const who = v.name || this.i18nTx('Someone');
+    const who = v.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Someone');
     let said = false;
     const leave = () => { said = true; if (W && W.cashuIdUnblinded) Promise.resolve(W.cashuIdUnblinded(v.key, false)).catch(() => {}); };
     const take = () => {
@@ -43848,7 +43849,7 @@ class Component extends DCLogic {
     if (!v || !v.key) return;
     const unit = v.unit === 'usd' ? 'usd' : 'sat';
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'another mint';
-    const who = v.name ? this.legacyName(v.name) : this.i18nTx(this.legacyName('An Ecash ID'));
+    const who = v.name ? this.legacyName(v.name) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.legacyName('An Ecash ID'));
     let reason = who + ' sent you ' + this.cidMoney(v.amount, unit) + ' at ' + at + ', a mint you don\u2019t use.';
     if (v.others > 0) {
       reason += '\n' + (v.others === 1 ? 'One more payment waits there' : v.others + ' more payments wait there')
@@ -43880,7 +43881,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (!W || !W.cashuIdDecide) return;
     const at = (this.mintNameOf && this.mintNameOf(v.mint)) || v.host || 'that mint';
-    const who = v.name || this.i18nTx('them');
+    const who = v.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('them');
     this.showMelt(choice === 'home' && v.unquoted ? 'Asking ' + at + ' for the fee\u2026'
       : choice === 'home' ? 'Bringing it home\u2026' : choice === 'back' ? 'Sending it back to ' + who + '\u2026' : 'Taking it at ' + at + '\u2026');
     // a card that showed no fee says so, and BRING IT HOME asks the fee first whatever another payment's quote wrote
@@ -44379,14 +44380,14 @@ class Component extends DCLogic {
       return m.length ? this.mintNameOf(m[0]) + (m.length > 1 ? ' +' + (m.length - 1) : '') : '';
     };
     // (the rows show their name and line as they are, as a mint's are: Foxy's own words in them are put in the person's language here)
-    const name = (v, i) => v.label || this.i18nTx('Cashier code ' + (i + 1));
+    const name = (v, i) => v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code ' + (i + 1));
     const live = (list.live || []).map((v, i) => plainRow({
-      name: name(v, i), host: [where(v), this.i18nTx(cur(v)), this.i18nTx(this.tillTipsWords(v.tips)), this.i18nTx('Ends ' + this.tillExpiresText(v.exp))].filter(Boolean).join(' · '),
+      name: name(v, i), host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Ends ' + this.tillExpiresText(v.exp))].filter(Boolean).join(' · '),
       text: 'LIVE', ink: 'var(--ok-ink)', tap: () => this.tillCodeOpen(v, name(v, i)),
     }));
     const past = (list.past || []).map((v) => plainRow({
-      name: v.label || this.i18nTx('Cashier code'), dim: '0.7',
-      host: [where(v), this.i18nTx(cur(v)), this.i18nTx(this.tillTipsWords(v.tips)),
+      name: v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code'), dim: '0.7',
+      host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)),
         this.tillExpiresText(Math.floor(v.made / 1000)) + ' – ' + this.tillExpiresText(Math.floor(v.until / 1000))].filter(Boolean).join(' · '),
       text: v.how === 'ended' ? 'ENDED' : 'EXPIRED', tap: () => {},
     }));
@@ -44687,7 +44688,7 @@ class Component extends DCLogic {
 
   BANK_NAMES = { strike: 'Strike', river: 'River', cashapp: 'Cash App' };
 
-  bankName(ex) { return this.BANK_NAMES[ex] || this.i18nTx('the exchange'); }
+  bankName(ex) { return this.BANK_NAMES[ex] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the exchange'); }
 
   // the exchange whose payment this is: only while the recipient on screen is the one BANK ACCOUNT chose
   bankNow() {
@@ -44705,7 +44706,7 @@ class Component extends DCLogic {
   bankOwn() {
     const ex = this.bankNow();
     // (shown as it is, as an account is: in the person's language here)
-    return this.bankByInvoice(ex) ? this.i18nTx('YOUR ' + this.bankName(ex).toUpperCase() + ' ACCOUNT') : '';
+    return this.bankByInvoice(ex) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOUR ' + this.bankName(ex).toUpperCase() + ' ACCOUNT') : '';
   }
 
   /* SEND > BANK ACCOUNT: the address kept, straight to SET AMOUNT; River or Cash App kept, its paste screen; otherwise the list. */
@@ -45694,8 +45695,9 @@ class Component extends DCLogic {
     const sent = this.mrSentLine(s.mrMint);
     const again = (s.mrLegs || []).indexOf(s.trUnit === 'usd' ? 'usd' : 'sat') >= 0;
     const back = again ? (s.trUnit === 'usd' ? this.unitFigure(held.usd, 'usd') : this.money(held.sat).main) + ' came back as change. ' : '';
-    return back + 'All of it moves, then ' + name + ' leaves your list.' + next
-      + ' Change the fee hands back stays at ' + name + ' until you add it again.' + (sent ? ' ' + sent : '');
+    // (sentences of their own, joined with a space: each one is translated whole)
+    return [back.trim(), 'All of it moves, then ' + name + ' leaves your list.', next.trim(),
+      'Change the fee hands back stays at ' + name + ' until you add it again.', sent].filter(Boolean).join(' ');
   }
   /* ---- WHAT A BUILD THAT COLLECTED SHOP SALES LEFT (08g-shop-left.js) ----
    *
@@ -47270,7 +47272,7 @@ class Component extends DCLogic {
           /* And the mints removed from the list (26s-mint-remove.js `mrRemovedMints`), after the rest and greyed, REMOVED under
            * the name: their history stays, and so does anything left there, which their tile shows. */
           const gone = (this.mrRemovedMints ? this.mrRemovedMints() : []).map(m => Object.assign(row(m, ticked(m)), {
-            host: this.i18nTx('REMOVED') + ' \u00b7 ' + m.host, dim: '0.55',
+            host: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('REMOVED') + ' \u00b7 ' + m.host, dim: '0.55',
           }));
           return all.filter(m => this.onMint(m.url)).concat(all.filter(m => !this.onMint(m.url))).map(m => row(m, ticked(m))).concat(gone);
         }

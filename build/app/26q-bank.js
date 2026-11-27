@@ -22,7 +22,7 @@
 
   BANK_NAMES = { strike: 'Strike', river: 'River', cashapp: 'Cash App' };
 
-  bankName(ex) { return this.BANK_NAMES[ex] || this.i18nTx('the exchange'); }
+  bankName(ex) { return this.BANK_NAMES[ex] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the exchange'); }
 
   // the exchange whose payment this is: only while the recipient on screen is the one BANK ACCOUNT chose
   bankNow() {
@@ -40,7 +40,7 @@
   bankOwn() {
     const ex = this.bankNow();
     // (shown as it is, as an account is: in the person's language here)
-    return this.bankByInvoice(ex) ? this.i18nTx('YOUR ' + this.bankName(ex).toUpperCase() + ' ACCOUNT') : '';
+    return this.bankByInvoice(ex) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOUR ' + this.bankName(ex).toUpperCase() + ' ACCOUNT') : '';
   }
 
   /* SEND > BANK ACCOUNT: the address kept, straight to SET AMOUNT; River or Cash App kept, its paste screen; otherwise the list. */

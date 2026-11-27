@@ -4064,8 +4064,9 @@
      * a COMPLETE card with DONE, and the confirmation waited on the press,
      * which did not always come. */
     if (r.change > 0 && r.change + (r.refund || 0) === went) {
-      this.toast(this.fcSats(r.change, u) + ' of change is back on the card'
-        + (r.refund > 0 ? ', and ' + this.fcSats(r.refund, u) + ' from a payment that was not finished' : '') + '.');
+      // (one sentence each way, so neither has a piece of English put into it)
+      this.toast(r.refund > 0 ? this.fcSats(r.change, u) + ' of change is back on the card, and ' + this.fcSats(r.refund, u) + ' from a payment that was not finished.'
+        : this.fcSats(r.change, u) + ' of change is back on the card.');
       this.fcReleaseConfirm('the change is back on the card');
       return;
     }
@@ -7820,7 +7821,7 @@
       const row = {
         key: r.key,
         // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
-        name: (this.fcNameKept(r.key) ? this.fcName(r.key) : this.i18nTx(this.fcName(r.key))).toUpperCase(),
+        name: (this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
           : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',

@@ -424,7 +424,7 @@
       '<div data-tp-hint style="position:absolute;left:0;right:0;top:0;height:110px;overflow:hidden;pointer-events:none">'
       + '<div style="position:absolute;left:0;right:0;top:max(28px, env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;gap:2px">'
       + '<svg data-tp-move viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" style="animation:tpArrow 1.2s ease-in-out infinite"><path d="M6 14l6-6 6 6"></path></svg>'
-      + '<span style="' + fig + ';font-weight:700;font-size:15px;letter-spacing:.08em">' + this.i18nTx('TAP CARD BEHIND THE TOP').replace(/[<>&]/g, '') + '</span></div></div>'
+      + '<span style="' + fig + ';font-weight:700;font-size:15px;letter-spacing:.08em">' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('TAP CARD BEHIND THE TOP').replace(/[<>&]/g, '') + '</span></div></div>'
       + '<div data-tp-body style="position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;'
       + 'box-sizing:border-box;padding:' + this.FC_TAP_PAD + '">'
       // the card's picture, turning, where the flow is a read (`fcFamilyFill`, spec.card)

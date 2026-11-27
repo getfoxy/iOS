@@ -146,12 +146,6 @@ class Component extends DCLogic {
                                           : ' needs a connection. Tap the banner to retry.'), true);
   }
 
-  /* Foxy's own words put where the page shows a value as it is (a name, a host: RAW_BINDINGS in foxy-render.js), in
-   * the person's language. English is returned unchanged. */
-  i18nTx(s) {
-    return (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
-  }
-
   toast(msg, amber) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     clearTimeout(this._toastT);

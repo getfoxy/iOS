@@ -1057,10 +1057,14 @@
       : satN > 0 && !(usdC > 0) ? this.stageMoney(satN) : parts.join(' and ');
     this.stageScreen('moneySafe', {
       title: 'Your money<br>is safe', amount: money,
-      body: (this._safeCount === 1 ? 'The payment you accepted at risk has'
-        : 'The ' + this._safeCount + ' payments you accepted at risk have')
-        + ' been claimed.<br><strong>' + parts.join('</strong> and <strong>')
-        + '</strong> is now yours and nobody else can spend it.',
+      // (written out whole for one payment or more, and one amount or two, so each is one sentence to translate)
+      body: this._safeCount === 1
+        ? (parts.length > 1
+          ? 'The payment you accepted at risk has been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The payment you accepted at risk has been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.')
+        : (parts.length > 1
+          ? 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts[0] + '</strong> and <strong>' + parts[1] + '</strong> is now yours and nobody else can spend it.'
+          : 'The ' + this._safeCount + ' payments you accepted at risk have been claimed.<br><strong>' + parts.join('') + '</strong> is now yours and nobody else can spend it.'),
       button: 'DONE',
       go: () => { this._safeTotal = 0; this._safeUsd = 0; this._safeCount = 0; },
     });

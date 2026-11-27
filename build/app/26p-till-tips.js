@@ -358,14 +358,14 @@
       return m.length ? this.mintNameOf(m[0]) + (m.length > 1 ? ' +' + (m.length - 1) : '') : '';
     };
     // (the rows show their name and line as they are, as a mint's are: Foxy's own words in them are put in the person's language here)
-    const name = (v, i) => v.label || this.i18nTx('Cashier code ' + (i + 1));
+    const name = (v, i) => v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code ' + (i + 1));
     const live = (list.live || []).map((v, i) => plainRow({
-      name: name(v, i), host: [where(v), this.i18nTx(cur(v)), this.i18nTx(this.tillTipsWords(v.tips)), this.i18nTx('Ends ' + this.tillExpiresText(v.exp))].filter(Boolean).join(' · '),
+      name: name(v, i), host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Ends ' + this.tillExpiresText(v.exp))].filter(Boolean).join(' · '),
       text: 'LIVE', ink: 'var(--ok-ink)', tap: () => this.tillCodeOpen(v, name(v, i)),
     }));
     const past = (list.past || []).map((v) => plainRow({
-      name: v.label || this.i18nTx('Cashier code'), dim: '0.7',
-      host: [where(v), this.i18nTx(cur(v)), this.i18nTx(this.tillTipsWords(v.tips)),
+      name: v.label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Cashier code'), dim: '0.7',
+      host: [where(v), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(cur(v)), ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.tillTipsWords(v.tips)),
         this.tillExpiresText(Math.floor(v.made / 1000)) + ' – ' + this.tillExpiresText(Math.floor(v.until / 1000))].filter(Boolean).join(' · '),
       text: v.how === 'ended' ? 'ENDED' : 'EXPIRED', tap: () => {},
     }));

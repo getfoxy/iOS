@@ -787,7 +787,9 @@
   pfSwapText(e, q) {
     const from = e.unit === 'usd' ? 'usd' : 'sat';
     const word = from === 'usd' ? 'dollars' : 'sats';
-    return 'From your ' + word + ' at ' + this.pfName(e.mint) + (q ? ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from) : '');
+    // (whole either way: the fee is not a piece put into the sentence)
+    return q ? 'From your ' + word + ' at ' + this.pfName(e.mint) + ', fee about ' + this.unitFigure(this.pfSwapFee(q, from), from)
+      : 'From your ' + word + ' at ' + this.pfName(e.mint);
   }
 
   /* For `makeTokenForRequest`: the swap chosen for this request, while it has not been made. */

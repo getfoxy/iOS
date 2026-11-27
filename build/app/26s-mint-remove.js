@@ -447,6 +447,7 @@
     const sent = this.mrSentLine(s.mrMint);
     const again = (s.mrLegs || []).indexOf(s.trUnit === 'usd' ? 'usd' : 'sat') >= 0;
     const back = again ? (s.trUnit === 'usd' ? this.unitFigure(held.usd, 'usd') : this.money(held.sat).main) + ' came back as change. ' : '';
-    return back + 'All of it moves, then ' + name + ' leaves your list.' + next
-      + ' Change the fee hands back stays at ' + name + ' until you add it again.' + (sent ? ' ' + sent : '');
+    // (sentences of their own, joined with a space: each one is translated whole)
+    return [back.trim(), 'All of it moves, then ' + name + ' leaves your list.', next.trim(),
+      'Change the fee hands back stays at ' + name + ' until you add it again.', sent].filter(Boolean).join(' ');
   }
