@@ -733,7 +733,7 @@
      *                 a token this phone made and still keeps the text or fingerprint of, and the public value of each
      *                 piece a payment kept (`ys`, the audit trail); ecash taken before entries kept a fingerprint is told
      *                 by `taken`, the record of ecash this phone swapped in
-     *   anything else as a payment's own id, exactly
+     *   anything else as a payment's own id, exactly; and letters, from the third, as part of a payment's three words
      * { kind, hits: [{ hash, mint, dir }], taken: { at, sats } | null }, newest first. `kind` is 'empty', 'words', 'invoice',
      * 'hex', 'token' or 'id'.
      *
@@ -837,6 +837,19 @@
       }
       out.kind = 'id';
       rows.forEach(function (r) { if (r && r.hash === raw) hit(r); });
+      /* And part of a QUICK CODE, as it is being typed (the keeper, 2026-11-27: "typing a quick code into the history search
+       * does not find the transaction"): the box looks at every letter, and only a whole code was ever looked up, so each step
+       * on the way said nothing matched, even beside a card titled with that code. Letters alone, from the third, in any case
+       * and with or without spaces: every payment whose code holds them, for the person to tell apart. Still the person's own
+       * search and nothing more (09a-payment-words.js): 'id', so the page goes on finding notes and addresses too. */
+      var part = String(raw).toLowerCase().replace(/\s+/g, '');
+      if (part.length >= 3 && part.length <= 60 && /^[a-z]+$/.test(part)) {
+        rows.forEach(function (r) {
+          var w = '';
+          try { w = wordsOf(wordsInputOf(r, r && tags[r.hash])); } catch (e) { w = ''; }
+          if (w && w.replace(/ /g, '').indexOf(part) >= 0) hit(r);
+        });
+      }
       return out;
     },
 

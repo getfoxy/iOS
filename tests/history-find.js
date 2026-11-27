@@ -237,6 +237,19 @@ async function partA() {
     eq(hashes(W.findPayment(wIn.replace(/ /g, ''))), ['q-in-ln'], 'with no spaces at all');
     eq(hashes(W.findPayment(wIn.toUpperCase().replace(/ /g, ''))), ['q-in-ln'], 'in capitals, with no spaces');
     eq(hashes(W.findPayment(wIn.split(' ').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' '))), ['q-in-ln'], 'as Title Case');
+    /* The keeper, 2026-11-27: "typing a quick code into the history search does not find the transaction". The box looks as
+     * a person types, a letter at a time; only the whole code, with its last letter, was looked up as one, so every step on
+     * the way said none matched, even on a card titled with that code. Part of a code, from its third letter, finds every
+     * payment whose code holds it. */
+    const firstTwo = wIn.split(' ').slice(0, 2).join(' ');
+    ok(hashes(W.findPayment(firstTwo)).indexOf('q-in-ln') >= 0, 'part of a QUICK CODE, as it is typed (its first two words), finds the payment', JSON.stringify(W.findPayment(firstTwo)));
+    ok(hashes(W.findPayment(wIn.slice(0, -2))).indexOf('q-in-ln') >= 0, 'and so does the code with its last letters still to come', wIn.slice(0, -2));
+    ok(hashes(W.findPayment(wIn.split(' ').slice(1).join(' ').toUpperCase())).indexOf('q-in-ln') >= 0, 'and its last two words, in capitals');
+    ok(hashes(W.findPayment(wChain.split(' ')[0].slice(0, 3))).indexOf('onchain-plan1') >= 0, 'from its third letter');
+    eq(hashes(W.findPayment(wChain.slice(0, 2))), [], 'but two letters are no part of a code: they would name nearly every payment');
+    ok(hashes(W.findPayment(firstTwo)).every((h) => W.paymentWords(log.filter((r) => r.hash === h)[0]).replace(/ /g, '').indexOf(firstTwo.replace(/ /g, '')) >= 0),
+       'part of a code finds only payments whose code holds it');
+    eq(hashes(W.findPayment('zzzq')), [], 'and letters in no code find nothing');
     const L = W.paymentWordLists();
     eq(W.findPayment(L.feelings[0] + ' ' + L.colors[0]).kind, 'id', 'two words are not a QUICK CODE');
     eq(W.findPayment(L.feelings[0] + ' ' + L.colors[0] + ' dragonzzz').kind, 'id', 'nor three that are not on the lists');
@@ -680,6 +693,43 @@ async function partB() {
     W.txs.pop();
     A.loadHistory();
     await settle();
+  }
+
+  console.log('\nB5b. a QUICK CODE typed into the box, a letter at a time, against the real wallet');
+  {
+    /* The page and the wallet's own lookup together (part A tests the lookup, B5 the page over a stand-in): each row's code
+     * as its card shows it, typed in as a person types it, and the row in the list at every step from the third letter. */
+    const P2 = rnd();
+    const real = loadReal({ storage: {
+      'foxy.cashu.log': JSON.stringify([
+        row('r-ln-in', FORGE, 'in', 500, NOW - 10, { payHash: rnd() }),
+        row('r-ln-out', FORGE, 'out', 300, NOW - 20, { bolt11: invoiceWith(sha(P2)), preimage: P2 }),
+        row('r-ecash-in', MB, 'in', 64, NOW - 50, { fp: 'abcdefghijklmn' }),
+      ]),
+      'foxy.txmeta': JSON.stringify({ 'r-ecash-in': { note: 'Lunch' } }),
+    } }).W;
+    const rows = await real.transactions(50);
+    const b = await boot({ txs: rows.map((x) => Object.assign({}, x)) });
+    b.W.findPayment = (t) => real.findPayment(t);
+    b.W.paymentWords = (t, m) => real.paymentWords(t, m);
+    b.W.tagsFor = (h) => real.tagsFor(h);
+    b.A.loadHistory();
+    await settle();
+    b.V().histSearchGo();
+    await settle();
+    for (const r of rows) {
+      const code = real.paymentWords(r);
+      // (a drawn row is known by its title: the note, else the code)
+      const title = real.tagsFor(r.hash).note || code;
+      const missed = [];
+      for (let n = 3; n <= code.length; n++) {
+        b.V().histFindInput({ target: { value: code.slice(0, n) } });
+        await settle();
+        if (names(b.V()).indexOf(title) < 0) missed.push(code.slice(0, n));
+      }
+      ok(code && missed.length === 0, r.hash + ': its code (' + code + ') finds it at every letter from the third', missed.slice(0, 3).join(' | '));
+    }
+    b.V().histSearchClose();
   }
 
   console.log('\nB6. the books, across mints and at one');

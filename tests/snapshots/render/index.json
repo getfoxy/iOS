@@ -3241,17 +3241,17 @@
  },
  "history, a search that found two": {
   "file": "794-history-a-search-that-found-two.html",
-  "markup": "c69092b8edc43ec72d658ed9cab874ed91767ebcfa2d3cd1ff6d5f9050c24be7",
+  "markup": "8b8e36ebef72209d8797124ddf5c1d5bdcfd6065960dbc8f85b5822fc3c9e3c6",
   "vals": "84ffd38a7e1faef522aa90bcc32ac4938b9ef54344d3f28957b1ac8e9694e96f"
  },
  "history, a search that found none": {
   "file": "795-history-a-search-that-found-none.html",
-  "markup": "1051e4483bac7058979ceb23243bdf7d93a62becadfade2e9c9e03652e3d9bb3",
+  "markup": "8ded7b7c82b28e7ee5af4acda14a50cc58b59591604c9abe94b0067144ce2f01",
   "vals": "ba220c216a7b147ba099a08a1d8fe8c40652261854b82788e020d0fef2e316cf"
  },
  "history, the search box, empty": {
   "file": "796-history-the-search-box-empty.html",
-  "markup": "9a3e53edcb40d4b63ff976f96aaea76b3b5b5bd622a320d435ae43a6c932ed29",
+  "markup": "92fd1529cf4618b5d6e2a70678aed1760bc43658eb42c95f3e958b16c69a3591",
   "vals": "ae4c5e6e5fd08e5910ee331998f1978eb80d5e9b60b8379890c205d15965d795"
  },
  "history, a card’s own of both currencies, no tabs": {
@@ -3271,7 +3271,7 @@
  },
  "history, a card’s own, a search": {
   "file": "808-history-a-card-s-own-a-search.html",
-  "markup": "4a1c8d18d40a8a110b2201f16020d8417d357d57fe2b6d3e7d2ab1b7b7ceb8ec",
+  "markup": "98c2f072018f21a9e877455cd84f4a253dcabc860438057a7e0b7a94109f3791",
   "vals": "f639d8b142ab127bfdcf6d7b4b4f10f8213f145cdf7fda3d66749ff4321accba"
  },
  "history, a card’s own, with payments made at another phone": {
