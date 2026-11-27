@@ -145,8 +145,11 @@ const pinAnswers = (owed, stretch) => owed + Math.ceil(owed / stretch) - 1;
       card.tap();
       card.state.waited = 0;
       const paid = await R.W.cardPay(card, { sats, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
-      // (what leaves the card is the pieces less the change it makes for itself: 2 a limit's worth of it, less one for every two outputs)
-      ok(!paid.no && paid.sats === sats && card.state.waited >= 40 && card.state.waited <= 54,
+      // (what leaves the card is the pieces less the change it makes for itself: 2 a limit's worth of it, less one for every two outputs.
+      // The card counts the waits, not the phone: fewer here only means more outputs in the payment. With the card making up to six of
+      // its own change pieces (the keeper, 2026-11-27) 2,200 waits 39, where four pieces waited 40; sixteen outputs, the most a 3.x card
+      // signs for, take eight off the 44, so 36 is the floor.)
+      ok(!paid.no && paid.sats === sats && card.state.waited >= 36 && card.state.waited <= 54,
          sats.toLocaleString('en-US') + ' against 100 on a 3.2 card: paid after its waits of two a limit’s worth, within 3.1’s cap of 54',
          (paid.no ? String(paid.no.card) + ' ' + String(paid.no.message) + ' ' : '') + card.state.waited + ' waited');
       if (paid.change && paid.change.sats) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
