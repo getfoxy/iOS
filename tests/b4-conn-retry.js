@@ -37,11 +37,12 @@ function method(sig) {
     const lifted = new Function('return {' + method('openFeed() {') + ',' + method('closeFeed() {') + '}')();
     const timers = [];
     const realSet = global.setTimeout;
+    const realClear = global.clearTimeout;
     let asked = 0, out = 0, most = 0, down = false;
     global.window = { FoxyWallet: { rate: () => { asked += 1; out += 1; most = Math.max(most, out); return new Promise((res, rej) => realSet(() => { out -= 1; down ? rej(new Error('no')) : res(60000); }, 30)); } } };
     const app = Object.assign({ props: {}, state: {}, setState(s) { Object.assign(this.state, s); } }, lifted);
     global.setTimeout = (fn, ms) => { timers.push(ms); return realSet(fn, 5); };
-    global.clearTimeout = (t) => clearTimeout(t);
+    global.clearTimeout = (t) => realClear(t);
     app.openFeed();
     app.openFeed();
     await wait(400);
