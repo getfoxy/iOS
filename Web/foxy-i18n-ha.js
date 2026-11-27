@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Wannan wayar ba ta kan intanet kuma ba ta da guntayen {0} da suke yin {1} daidai. Ba a tura komai ba.",
     "g_this_phone_is_offline_and_its_0_c74": "Wannan wayar ba ta kan intanet kuma {0} nata ba zai iya yin {1} ba. Ba a tura komai ba.",
     "g_this_phone_is_offline_and_this_card_636": "Wannan wayar ba ta kan intanet, kuma wannan kati ba zai iya yin {0} da canjinsa a guntaye 4 ko ƙasa ba. Biya wani adadi, ko ka biya idan wannan wayar tana kan intanet.",
+    "g_this_phone_is_offline_and_this_card_u67": "Wannan wayar ba ta kan intanet, kuma wannan kati ba zai iya yin {0} da canjinsa a guntaye {1} ko ƙasa ba. Biya wani adadi, ko ka biya idan wannan wayar tana kan intanet.",
     "g_this_phone_is_offline_so_at_0_95l": "Wannan wayar ba ta kan intanet, don haka a {0} za ta iya karɓar ecash da aka kulle mata kawai. Sake gwadawa idan ɗaya daga cikin wayoyin yana kan intanet.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Wannan wayar ba ta kan intanet, don haka ba za ta iya ba da canji ba, kuma wannan kati ba shi da guntaye da suke yin {0} daidai. Biya adadin da zai iya yi, ko ka biya idan wannan wayar tana kan intanet.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Wannan wayar ba ta kan intanet. Katin yana biyan {0} kuma yana samun {1} baya idan wannan wayar ta shiga intanet.",

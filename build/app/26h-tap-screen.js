@@ -175,8 +175,10 @@
       const b = this.fcTapBarBudget();
       const teach = Math.max(0, Math.round(Number(p.teach) || 0));
       const tt = this.fcTapState();
-      tt.pacePiece = { readMs: b.readMs, pieceMs: b.pieceMs };
-      this.fcTapPace(b.readMs + n * b.pieceMs + teach * b.teachMs + b.afterMs);
+      // (a card this phone has timed: at its own time a piece, `pieceMs`, so a slow card's long tap is not paced short)
+      const each = Number(p.pieceMs) > 0 ? Number(p.pieceMs) : b.pieceMs;
+      tt.pacePiece = { readMs: b.readMs, pieceMs: each };
+      this.fcTapPace(b.readMs + n * each + teach * b.teachMs + b.afterMs);
     }
     else if (p.step === 'writing' && share > 0) {
       const tt = this.fcTapState();

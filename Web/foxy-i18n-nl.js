@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Deze telefoon is offline en heeft geen {0}-stukken die precies {1} maken. Er is niets verstuurd.",
     "g_this_phone_is_offline_and_its_0_c74": "Deze telefoon is offline en zijn {0} kan geen {1} maken. Er is niets verstuurd.",
     "g_this_phone_is_offline_and_this_card_636": "Deze telefoon is offline, en deze kaart kan {0} niet maken met zijn wisselgeld in 4 stukken of minder. Betaal een ander bedrag, of betaal als deze telefoon online is.",
+    "g_this_phone_is_offline_and_this_card_u67": "Deze telefoon is offline, en deze kaart kan {0} niet maken met zijn wisselgeld in {1} stukken of minder. Betaal een ander bedrag, of betaal als deze telefoon online is.",
     "g_this_phone_is_offline_so_at_0_95l": "Deze telefoon is offline, dus bij {0} kan hij alleen ecash aannemen die eraan is vergrendeld. Probeer het opnieuw als een van beide telefoons online is.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Deze telefoon is offline, dus hij kan geen wisselgeld geven, en deze kaart bevat geen stukken die precies {0} maken. Betaal een bedrag dat hij kan maken, of betaal als deze telefoon online is.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Deze telefoon is offline. De kaart betaalt {0} en krijgt {1} terug zodra deze telefoon online is.",

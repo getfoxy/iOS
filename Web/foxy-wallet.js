@@ -20412,8 +20412,10 @@
    * three or four of 1 to 256 cents, a bitcoin card three of 1 to 2,048 sats, and the rest in as few powers of two as it can be:
    * $25.00 is forty pieces), each set one more price paid exactly offline, whatever it is, and any number online. Every later
    * tap that writes (a top-up, or a payment whose change comes back) fills the sets back first (`cardSetFill`) and then deepens
-   * the drawer with what it writes, at most what fits the five seconds, the smallest sizes still short first, a whole set
-   * at a time (`cardDeepLadder`), toward the drawer's whole plan (CARD_DEEP of each). */
+   * the drawer with what it writes, the smallest sizes still short first, a whole set at a time (`cardDeepLadder`), toward the
+   * drawer's whole plan (CARD_DEEP of each): change at most what fits its four seconds, and (since 2026-11-27, the keeper's rule)
+   * a top-up up to the first load's 45 pieces in its one long tap (`cardTapTopUp`), at a mint that charges for each piece what
+   * fits the five seconds. */
   var CARD_TAP_MS = 5000;
   /* The keeper's rule (2026-11-21): a change tap (a tap that writes change, LOAD_CHANGE, and the refills cut into it) holds the card four
    * seconds at the most, not five. Loads keep the five; the first load keeps its own long tap (CARD_FIRST_LOAD_PIECES). What does not fit
@@ -20498,7 +20500,7 @@
   /* A card's first load is one long tap, whatever the five seconds say: up to this many pieces in it (`cardRoomFor`), measured on a card at
    * about 7.8 seconds for 45 with the keys already taught, which they are again: the set-up teaches the card's own currency's keys (a card set
    * up before that, or the other currency of a card of both, is taught at its first deposit, about 1.06 s more then). The rest is cut in whole sets (`cardFirstSets`), and what
-   * a stocked drawer would add stays for the top-ups after it, which keep the five seconds. If the card is lifted part way, what went on
+   * a stocked drawer would add stays for the top-ups after it, which are each one such long tap too since 2026-11-27 (`cardTapTopUp`). If the card is lifted part way, what went on
    * stays on and the rest stays owed to the next tap. */
   var CARD_FIRST_LOAD_PIECES = 45;
   /* What the progress bar of a long tap is paced by (the screen's bar only; nothing planned or cut goes by these): measured on an iPhone 17
@@ -21009,8 +21011,9 @@
     var timed = !FoxyWallet._cardTapUncapped && !(card && card.uncapped);
     // (a write into keysets the card has not been taught: its tap teaches them too, `cardTeachKeys`, and writes that much less, `cardTapCap`)
     // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, its keys taught at its set-up, or in it where they were not: `first`)
+    // (and a top-up, `first` 'fill', one long tap too: the keeper's rule of 2026-11-27, `cardTapTopUp`; a top-up at a mint that charges keeps the five seconds)
     var most = !cardIsDeep(card) ? CARD_LOAD_PIECES : (first === true ? (timed ? Math.min(CARD_WIDE_LOAD, CARD_FIRST_LOAD_PIECES) : CARD_WIDE_LOAD)
-                                                                     : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
+                                                                     : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, first === 'fill' ? cardTapTopUp(card) : cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
                                                                       : (timed ? Math.min(CARD_WIDE_CHANGE, cardTapCap(card, 'change')) : CARD_WIDE_CHANGE));
     return Math.max(1, Math.min(most, room));
   }
@@ -21036,9 +21039,10 @@
     var firstDepth = Number(FoxyWallet._cardFirstDepth) > 0 ? Math.floor(Number(FoxyWallet._cardFirstDepth)) : cardFirstDepthNow();
     /* A first load is stocked with the small sizes (`cardStockCut`) unless the mint charges for each piece: the library cannot always split
      * a long cut of money and the fee on its pieces, so a mint that charges gets the lean binary set. */
-    var charges = first ? cardMintCharges(w) : false;
+    // (asked of a top-up too: a top-up at a mint that charges keeps the five seconds' lean cut, `cardRoomFor`)
+    var charges = cardIsDeep(card) ? cardMintCharges(w) : false;
     // (`_cardFirstDepth`: for the suites whose subject is a drawer cut deep as a first load, which is not stocked)
-    cardFirstUnstocked = charges || Number(FoxyWallet._cardFirstDepth) > 0;
+    cardFirstUnstocked = first && (charges || Number(FoxyWallet._cardFirstDepth) > 0);
     /* (2026-11-21: a first load is cut in whole sets, `cardFirstSets`, in the keyset's own sizes; not where a debug build's launch argument
      * asks for a first load N deep, nor at a mint that charges, which keeps the lean cut above) */
     cardFirstDepthNow();
@@ -21048,7 +21052,7 @@
     cardFillNow = first ? null : cardFillPlan(w, card, have.reduce(function (a, b) { return a + b; }, 0) + Math.max(0, Math.floor(Number(want) || 0)));
     var ladder;
     try {
-      ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM, first), cardLimitCap(card, biggest), biggest, have,
+      ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM, first ? true : (charges ? false : 'fill')), cardLimitCap(card, biggest), biggest, have,
                             first ? Math.min(firstDepth, cardDepthFor(card)) : 0, first);
     } finally { cardFirstUnstocked = false; cardFirstPlan = null; cardFillNow = null; }
     var room = card.info.empty + card.info.spent;
@@ -21225,9 +21229,13 @@
   /* Where this phone could not read which openings are owed in this tap (the card owes change and GET_CHANGE was not answered): the
    * four of before, which a card owing four still had room for. */
   var CARD_CHANGE_PIECES_UNREAD = 4;
-  /* And with no route (the keeper's decision 4 = A, and its words, CARD_OFFLINE_NO_CHANGE: "in 4 pieces or fewer"): four, as it was.
+  /* And with no route (the keeper's decision 4 = A, and its words, CARD_OFFLINE_NO_CHANGE: "in {n} pieces or fewer"): four, as it was.
    * A till with no route makes none of it itself, so this is a choice of which payments it takes, not of a PIN. */
   var CARD_OFFLINE_CHANGE_PIECES = 4;
+  /* The keeper's rule (2026-11-27): "Right up to 8 when nothing else is open sounds good." Where the card has no change open at all, as this
+   * tap's read counted it (`card.openingsN` 0), a payment with no route may leave change of up to the card's eight openings
+   * (CARD_CHANGE_MOST); with any open, or where they were not counted, the four above. */
+  var CARD_OFFLINE_CHANGE_ALL = 8;
   // and the card of 1.12, which was asked for eight, cut to fill the gaps in its drawer
   var CARD_CHANGE_PIECES_BEFORE = 8;
 
@@ -21482,6 +21490,41 @@
         return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0 && cardKeysetTaught(table, cardShortId(id)) !== true;
       }).length;
     } catch (e) { return 0; }
+  }
+  /* The keeper's rule (2026-11-27): "I want the top up to always be up to 45 pieces so a drawer can get really full and even have more
+   * guaranteed payments offline." A top-up of a deep card at a mint that does not charge for each piece is one long tap as a first load
+   * is: up to CARD_FIRST_LOAD_PIECES pieces (about 0.23 s each by the budget, 45 in about 11 s with the tap's own second; 7.8 s measured on
+   * a card), less the pieces whose time the tap spends teaching keysets the card was not taught (`cardTeachCount`, CARD_TEACH_MS each), so
+   * that such a tap is no longer than a top-up of 45 that teaches nothing, and never fewer than the five seconds hold; but never more than
+   * the pieces the card says it still loads today (`info.loadsLeft`, where it said so: 0 is a card that did not say), even where that is
+   * fewer than the five seconds hold (review of b5/drawer-fill: a card with 5 loads left was asked for 17, and refused the rest). What the pieces are is the cut's (`cardStockCut`: the
+   * whole sets back first, then the small stock, then the deep drawer a whole set at a time, the rest in as few pieces as it can be); a
+   * drawer already full takes only what the money needs. The free places (`cardRoomFor`) bound it as before. */
+  function cardTapTopUp(card) {
+    var five = cardTapCap(card, 'load');
+    var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card) * CARD_TEACH_MS / cardProvedMs(card));
+    var left = Math.floor(Number(card && card.info && card.info.loadsLeft) || 0);
+    n = Math.max(five, n);
+    return left > 0 ? Math.max(1, Math.min(n, left)) : n;
+  }
+  /* The owed rows a payment's own tap writes (with the PIN, its change made here): the payment's own (`forHash`) and the card's own change
+   * whole, and of the rest (a top-up cut short, money for the card) only what fits a load's five seconds (`cardTapCap`), oldest first.
+   * A top-up's long tap is the person's own, on RECEIVE: a payment's tap is never made one (review of b5/drawer-fill: up to about 44 pieces
+   * of a top-up lifted early were written in the payment's tap). What is left waits for that tap. */
+  function cardPayTapRows(card, forHash) {
+    var cap = cardTapCap(card, 'load'), used = 0, out = [], onCard = {};
+    ((card && card.slots) || []).forEach(function (x) { if (x && x.state === 'unspent' && x.nonce) onCard[x.nonce] = true; });
+    cardStore(CARD_OWED).forEach(function (r) {
+      if (!r || !card || r.card !== card.key || r.stuck) return;
+      if (r.forHash === forHash || Array.isArray(r.blind)) { out.push(r.id); return; }
+      // (whole rows only, by the pieces of them not on the card yet, as `cardWriteOwed` counts them)
+      var n = 0;
+      try { n = cardPiecesOf(r.token, card).filter(function (p) { return !onCard[p.nonce]; }).length; } catch (e) { n = 0; }
+      if (used + n > cap) return;
+      used += n;
+      out.push(r.id);
+    });
+    return out;
   }
   /* The most pieces one tap writes onto `card` within its five seconds: a load (`kind` 'load') or a payment's change ('change'), each less
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
@@ -22678,7 +22721,11 @@
      * (`cardTeachCount`), so the screen's bar can be paced over the time the whole write will take (CARD_BAR_*) */
     var teachDue = 0;
     try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card) : 0; } catch (eT) { teachDue = 0; }
-    tell({ step: 'plan', n: toWrite, teach: teachDue });
+    /* (`pieceMs`: this card's own time a piece where this phone has timed it, `cardPieceMeasured`, so a slow card's long tap is paced as it
+     * is; 0 where not, and the screen keeps its measured CARD_BAR_PIECE_MS: review of b5/drawer-fill) */
+    var ownMs = 0;
+    try { ownMs = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key, cardIs31(card) ? CARD_PIECE_LEAST_31 : CARD_PIECE_LEAST) : 0; } catch (eM) { ownMs = 0; }
+    tell({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs });
     var done = [], left = heldForPin.slice(), sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
     // (a card of 1.23 written in both units in one tap: what went on in each, never added across them)
     var byUnit = /** @type {Object<string, number>} */ ({});
@@ -26115,14 +26162,21 @@
    *   the mint, as this phone last saw it, proves its signatures (NUT-12) and gives them again by blinded message (NUT-09), for every card
    *     version (the keeper's decision 10 = A): the pickup asks the mint again by B_;
    *   this phone had the mint's keys and fees from the mint itself within CARD_OFFLINE_FRESH_S (the keeper's decision 6 = A, 7 days);
-   * and, for the set chosen, the card makes ALL of the change itself, in no more than CARD_OFFLINE_CHANGE_PIECES outputs (decision 4 = A) and no more
+   * and, for the set chosen, the card makes ALL of the change itself, in no more than CARD_OFFLINE_CHANGE_PIECES outputs (decision 4 = A; eight,
+   * CARD_OFFLINE_CHANGE_ALL, where the card has no change open, the keeper's rule of 2026-11-27, `cardOfflineMost`) and no more
    * than its free openings: a till with no route makes none itself (it could not hand it over), and never falls back to doing so. Otherwise
    * the payment is an exact set or nothing, as before. */
   var CARD_OFFLINE_CHANGE = true;
   // the refusals of a payment with no route where change could have been made, in the app's words (new: for the keeper)
-  var CARD_OFFLINE_NO_CHANGE = function (amount) {
-    return 'This phone is offline, and this card can’t make ' + amount + ' with its change in 4 pieces or fewer. Pay another amount, or pay when this phone is online.';
+  /* `most`: the change pieces this payment could have had (`cardOfflineMost`, less the openings already in use): eight, four, or fewer
+   * where most of its openings are taken (review of b5/drawer-fill: the line said four whatever the count) */
+  var CARD_OFFLINE_NO_CHANGE = function (amount, most) {
+    return 'This phone is offline, and this card can’t make ' + amount + ' with its change in ' + most + ' pieces or fewer. Pay another amount, or pay when this phone is online.';
   };
+  // the change pieces a payment with no route may leave on `card`, as the refusal says them
+  function cardOfflineSaidMost(card) {
+    return Math.max(1, Math.min(cardOfflineMost(card), CARD_CHANGE_MOST - (Number(card && card.openingsN) || 0)));
+  }
   var CARD_OFFLINE_NO_ROOM = 'This card has no room for more change until it gets the change it’s owed. Pay an amount it can make exactly, or pay when this phone is online.';
   var CARD_OFFLINE_FRESH_S = 7 * 24 * 3600;
   // how many changes above the least are looked at for one the card makes in few enough outputs
@@ -26142,18 +26196,37 @@
     if (!(at > 0) || now - at > CARD_OFFLINE_FRESH_S || at > now + 600) return 'stale';
     return '';
   }
-  /* The change outputs the card may make for `set` with no route: its own room (`cardChangeRoom`), four at the most (CARD_OFFLINE_CHANGE_PIECES), and the openings it
-   * has free, from this tap's GET_CHANGE (`card.openingsN`; none known while it owes change is none free). */
+  /* The most change pieces a payment with no route may leave (the keeper's rule of 2026-11-27): eight where this tap counted no change open on
+   * the card, four where it counted some or did not count them. */
+  function cardOfflineMost(card) {
+    var n = card ? card.openingsN : undefined;
+    return (n !== undefined && n !== null && isFinite(Number(n)) && Number(n) === 0) ? CARD_OFFLINE_CHANGE_ALL : CARD_OFFLINE_CHANGE_PIECES;
+  }
+  /* The change outputs the card may make for `set` with no route: four at the most (CARD_OFFLINE_CHANGE_PIECES), eight with none open
+   * (`cardOfflineMost`), the openings it has free, from this tap's GET_CHANGE (`card.openingsN`; none known while it owes change is none
+   * free), and its room as `cardChangeRoom` counts it besides the pieces it is asked for online: the places it will have (`cardRoomFor`)
+   * and the outputs a request to the mint takes. */
   function cardOfflineRoom(w, card, set) {
     var used = Number(card && card.openingsN);
     if (!isFinite(used) || used < 0) used = (card && card.info && card.info.changeOwed) ? CARD_CHANGE_MOST : 0;
-    return Math.max(0, Math.min(cardChangeRoom(w, card, set), CARD_OFFLINE_CHANGE_PIECES, CARD_CHANGE_MOST - used));
+    var except = (set || []).map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
+    var room = cardOfflineMost(card) > CARD_OFFLINE_CHANGE_PIECES
+      ? Math.min(cardIsShaped(card) ? CARD_CHANGE_MOST : CARD_CHANGE_PIECES_BEFORE, cardRoomFor(card, except), Math.max(0, mintArrayCap(w) - CARD_OUTPUTS_MOST))
+      : cardChangeRoom(w, card, set);
+    return Math.max(0, Math.min(room, cardOfflineMost(card), CARD_CHANGE_MOST - used));
+  }
+  /* (3.x, D224) And a payment with no route names its outputs, this phone's for the price and the card's for all of the change, in 16 at
+   * the most (CARD_RECORD_OUT_MOST, `cardRecordFit`): with eight change pieces the price's own may not fit beside them. */
+  function cardOfflineOutsFit(w, card, change, want) {
+    if (!cardIs30(card)) return true;
+    var top = cardMaxPiece(w);
+    return cardPlainPieces(change, top) + Math.max(1, cardBinary(want, top).length) <= CARD_RECORD_OUT_MOST;
   }
   /* The set of one date's pieces that leaves the least change the card can make all of itself with no route, in `many` pieces or fewer:
    * by date, the least change wins, then the fewer pieces, then the earlier date. Null where none does. */
   function cardOfflinePick(w, groups, want, upper, many, card) {
     var top = cardMaxPiece(w), best = /** @type {any} */ (null);
-    var fits = function (set, c) { return c > 0 && cardPlainPieces(c, top) <= cardOfflineRoom(w, card, set); };
+    var fits = function (set, c) { return c > 0 && cardPlainPieces(c, top) <= cardOfflineRoom(w, card, set) && cardOfflineOutsFit(w, card, c, want); };
     groups.forEach(function (g) {
       if (!cardChangeKeyset(w, card, g)) return;
       var budget = { left: CARD_PICK_STEPS };
@@ -26162,7 +26235,7 @@
       var found = fits(base.set, base.change) ? base : null;
       for (var c = base.change + 1, n = 0; !found && n < CARD_OFFLINE_TRIES; c++, n++) {
         if (upper !== null && upper !== undefined && want + c > upper) break;
-        if (cardPlainPieces(c, top) > CARD_OFFLINE_CHANGE_PIECES) continue;
+        if (cardPlainPieces(c, top) > cardOfflineMost(card)) continue;
         var s = /** @type {any} */ (cardExactPick(w, g, want + c, upper, budget));
         if (s && s.length && s.length <= many && cardOverOf(w, s, want) === c && fits(s, c)) found = { set: s, change: c };
         if (budget.left <= 0) break;
@@ -26336,7 +26409,8 @@
   function cardOwnChangeCut(w, card, group, back) {
     var inUse = cardChangeKeyset(w, card, group);
     if (!inUse) return [];
-    var room = cardChangeRoom(w, card, group);
+    // (with no route, the room the pick was made by, `cardOfflineRoom`: up to eight with no change open, the keeper's rule of 2026-11-27)
+    var room = card && card.offlineChange ? cardOfflineRoom(w, card, group) : cardChangeRoom(w, card, group);
     if (!(room >= 1)) return [];
     var except = group.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
     if (cardIsShaped(card)) return cardRecordFit(w, card, group, back, cardLadder(back, 64, cardMaxPiece(w), null, true).denominations.slice(0, room));
@@ -29323,7 +29397,7 @@
         if (card.offlineChange) {
           // (every opening taken by change still owed to it: said as that, `cardOfflineRoom`)
           var full = Number(card.openingsN) >= CARD_CHANGE_MOST;
-          throw cardError('inexact', full ? CARD_OFFLINE_NO_ROOM : CARD_OFFLINE_NO_CHANGE(cardSaid(want, cu)), { balance: card.balance, cardUnit: cu, offlineChange: true, full: full });
+          throw cardError('inexact', full ? CARD_OFFLINE_NO_ROOM : CARD_OFFLINE_NO_CHANGE(cardSaid(want, cu), cardOfflineSaidMost(card)), { balance: card.balance, cardUnit: cu, offlineChange: true, full: full });
         }
         throw cardError('inexact','This phone is offline, so it cannot give change, and this card does not hold pieces that make exactly '
           + cardSaid(want, cu) + '. Pay an amount it can make, or pay when this phone is online.', { balance: card.balance, cardUnit: cu });
@@ -29887,7 +29961,7 @@
            * stands. Not read again first: choosing the applet again ends the
            * session the PIN was verified in, and what was read at the start
            * of the tap is still what is on the card but for what it spent. */
-          return cardWriteOwed(t, card, o.progress).then(function (wrote) {
+          return cardWriteOwed(t, card, o.progress, cardPayTapRows(card, row.id)).then(function (wrote) {
             result.change = said(total, { written: wrote.left.length === 0 });
           }, function () {
             result.change = said(total, { written: false });
@@ -60431,6 +60505,8 @@
     // a load's milliseconds a piece for this card (`cardProvedMs`: its own measured time where this phone has one, else 230) and the pieces a load's tap of it holds
     cardPieceMs: function (card) { return cardProvedMs(card); },
     cardLoadCap: function (card) { return cardTapCap(card, 'load'); },
+    // and a top-up's one long tap (the keeper's rule of 2026-11-27, `cardTapTopUp`): up to the first load's 45, less any teaching's time
+    cardTopUpCap: function (card) { return cardTapTopUp(card); },
     /* The small pieces a top-up stocks first (08a-flashcard.js, "the small pieces kept stocked"): the stock each small size is brought to,
      * the largest small size of a unit, and a deep card's load cut with them (`unit` 'usd' or 'sat'; `exact`: a first load, not stocked). */
     cardSmallStock: function () { return CARD_SMALL_STOCK; },
@@ -60458,6 +60534,10 @@
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
     // (how many pieces of a payment's change the card is asked to make, by its places and its free openings: tests/flashcard-change-eight.js)
     _cardChangeRoom: function (card) { return cardChangeRoom(wallet, card, []); },
+    // (the most change pieces a payment with no route may leave: eight with no change open, four else, `cardOfflineMost`)
+    _cardOfflineMost: function (card) { return cardOfflineMost(card); },
+    // (a payment's change made here, cut for `card` as `cardChangeCut` cuts it: tests/flashcard-topup-fill.js holds it to the change tap's pieces)
+    _cardChangeCut: function (card, sats) { return cardChangeCut(wallet, sats, card, []); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)
@@ -66350,4 +66430,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2386ec4e5944cf9b4b2645f14d00bcaba676f922f16b228d4826200a4aa6c6f9';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '282586228565b92ab50f7ed385d1f2ace7191c1d7fe8b87ac16ef7d6e2ae4ebd';

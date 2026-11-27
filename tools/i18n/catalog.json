@@ -3793,6 +3793,7 @@
       "g_this_phone_is_offline_and_has_no_2wi": "This phone is offline and has no {0} pieces that make {1} exactly. Nothing was sent.",
       "g_this_phone_is_offline_and_its_0_c74": "This phone is offline and its {0} cannot make {1}. Nothing was sent.",
       "g_this_phone_is_offline_and_this_card_636": "This phone is offline, and this card can’t make {0} with its change in 4 pieces or fewer. Pay another amount, or pay when this phone is online.",
+      "g_this_phone_is_offline_and_this_card_u67": "This phone is offline, and this card can’t make {0} with its change in {1} pieces or fewer. Pay another amount, or pay when this phone is online.",
       "g_this_phone_is_offline_so_at_0_95l": "This phone is offline, so at {0} it can only take ecash locked to it. Try again when either phone is online.",
       "g_this_phone_is_offline_so_it_cannot_7ts": "This phone is offline, so it cannot give change, and this card does not hold pieces that make exactly {0}. Pay an amount it can make, or pay when this phone is online.",
       "g_this_phone_is_offline_the_card_pays_ebj": "This phone is offline. The card pays {0} and gets {1} back once this phone is online.",

@@ -284,8 +284,9 @@ const loads = (card) => card.sent.filter((a) => /^b030/.test(a));
     await O.W.cardWrite(k, { pin: '1234' });
     k.tap();
     const afterK = await O.W.cardLook(k, { mine: true });
-    ok(top.pieces <= B.load && k.balance() === balBefore + 2500 && sets(afterK.pieces.map((x) => x.amount)) > before,
-       'a top-up through the card: inside the tap\u2019s pieces, and a whole set deeper', JSON.stringify({ pieces: top.pieces, before, sets: sets(afterK.pieces.map((x) => x.amount)) }));
+    // (re-pinned 2026-11-27 on purpose: a top-up is one long tap of up to the first load's 45, the keeper's rule; it was B.load, the five seconds)
+    ok(top.pieces <= B.firstLoad && k.balance() === balBefore + 2500 && sets(afterK.pieces.map((x) => x.amount)) > before,
+       'a top-up through the card: inside the long tap\u2019s 45 pieces, and a whole set deeper', JSON.stringify({ pieces: top.pieces, before, sets: sets(afterK.pieces.map((x) => x.amount)) }));
   }
 
   /* ---- 9: once the card has signed it is let go at once, change or none; the holder is never asked to hold while the mint answers ---- */

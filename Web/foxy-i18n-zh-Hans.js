@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "这部手机离线，没有能恰好凑成 {1} 的 {0} 部分。未发送任何内容。",
     "g_this_phone_is_offline_and_its_0_c74": "这部手机离线，其 {0} 无法凑成 {1}。未发送任何内容。",
     "g_this_phone_is_offline_and_this_card_636": "这部手机离线，这张卡片无法用不超过 4 个部分的找零凑出 {0}。请支付其他金额，或在这部手机联网时再付。",
+    "g_this_phone_is_offline_and_this_card_u67": "这部手机离线，这张卡片无法用不超过 {1} 个部分的找零凑出 {0}。请支付其他金额，或在这部手机联网时再付。",
     "g_this_phone_is_offline_so_at_0_95l": "这部手机离线，因此在 {0} 只能收下锁定给它的 ecash。任一手机联网后再试。",
     "g_this_phone_is_offline_so_it_cannot_7ts": "这部手机离线，因此无法找零，而这张卡片没有能恰好凑成 {0} 的部分。请支付它能凑出的金额，或在这部手机联网时再付。",
     "g_this_phone_is_offline_the_card_pays_ebj": "这部手机离线。卡片支付 {0}，待这部手机联网后收回 {1}。",

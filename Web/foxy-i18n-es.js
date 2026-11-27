@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Este teléfono está sin conexión y no tiene piezas de {0} que sumen {1} exactamente. No se envió nada.",
     "g_this_phone_is_offline_and_its_0_c74": "Este teléfono está sin conexión y sus {0} no pueden sumar {1}. No se envió nada.",
     "g_this_phone_is_offline_and_this_card_636": "Este teléfono está sin conexión, y esta tarjeta no puede hacer {0} con su cambio en 4 piezas o menos. Paga otro monto, o paga cuando este teléfono esté en línea.",
+    "g_this_phone_is_offline_and_this_card_u67": "Este teléfono está sin conexión, y esta tarjeta no puede hacer {0} con su cambio en {1} piezas o menos. Paga otro monto, o paga cuando este teléfono esté en línea.",
     "g_this_phone_is_offline_so_at_0_95l": "Este teléfono está sin conexión, así que en {0} solo puede recibir ecash bloqueado a él. Inténtalo de nuevo cuando alguno de los teléfonos esté en línea.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Este teléfono está sin conexión, así que no puede dar cambio, y esta tarjeta no guarda piezas que sumen exactamente {0}. Paga un monto que pueda hacer, o paga cuando este teléfono esté en línea.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Este teléfono está sin conexión. La tarjeta paga {0} y recibe {1} de vuelta cuando este teléfono esté en línea.",

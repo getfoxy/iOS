@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Ten telefon jest offline i nie ma kawałków {0}, które dają dokładnie {1}. Nic nie wysłano.",
     "g_this_phone_is_offline_and_its_0_c74": "Ten telefon jest offline, a jego {0} nie może dać {1}. Nic nie wysłano.",
     "g_this_phone_is_offline_and_this_card_636": "Ten telefon jest offline, a ta karta nie może wydać {0} swojej reszty w 4 kawałkach lub mniej. Zapłać inną kwotę albo zapłać, gdy ten telefon będzie online.",
+    "g_this_phone_is_offline_and_this_card_u67": "Ten telefon jest offline, a ta karta nie może wydać {0} swojej reszty w {1} kawałkach lub mniej. Zapłać inną kwotę albo zapłać, gdy ten telefon będzie online.",
     "g_this_phone_is_offline_so_at_0_95l": "Ten telefon jest offline, więc w {0} może przyjąć tylko ecash zablokowany na niego. Spróbuj ponownie, gdy któryś telefon będzie online.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Ten telefon jest offline, więc nie może wydać reszty, a ta karta nie ma kawałków, które dają dokładnie {0}. Zapłać kwotę, którą może zrobić, albo zapłać, gdy ten telefon będzie online.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Ten telefon jest offline. Karta płaci {0} i dostaje {1} z powrotem, gdy ten telefon będzie online.",

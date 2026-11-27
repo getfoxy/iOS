@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Hierdie foon is aflyn en het nie {0}-stukke wat presies {1} maak nie. Niks is gestuur nie.",
     "g_this_phone_is_offline_and_its_0_c74": "Hierdie foon is aflyn en sy {0} kan nie {1} maak nie. Niks is gestuur nie.",
     "g_this_phone_is_offline_and_this_card_636": "Hierdie foon is aflyn, en hierdie kaart kan nie {0} maak met sy kleingeld in 4 stukke of minder nie. Betaal 'n ander bedrag, of betaal wanneer hierdie foon aanlyn is.",
+    "g_this_phone_is_offline_and_this_card_u67": "Hierdie foon is aflyn, en hierdie kaart kan nie {0} maak met sy kleingeld in {1} stukke of minder nie. Betaal 'n ander bedrag, of betaal wanneer hierdie foon aanlyn is.",
     "g_this_phone_is_offline_so_at_0_95l": "Hierdie foon is aflyn, so by {0} kan dit net ecash neem wat daaraan gesluit is. Probeer weer wanneer enige foon aanlyn is.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Hierdie foon is aflyn, so dit kan nie kleingeld gee nie, en hierdie kaart hou nie stukke wat presies {0} maak nie. Betaal 'n bedrag wat dit kan maak, of betaal wanneer hierdie foon aanlyn is.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Hierdie foon is aflyn. Die kaart betaal {0} en kry {1} terug sodra hierdie foon aanlyn is.",

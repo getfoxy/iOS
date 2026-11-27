@@ -37833,7 +37833,8 @@ class Component extends DCLogic {
       const b = (W && W.cardTapBudget && W.cardTapBudget().bar) || null;
       return Math.max(1000, Number(b && b.setupMs) || P.setupMs);
     }
-    if (kind === 'load') return P.loadMs + (n || P.loadPieces) * P.loadPieceMs + Math.max(0, Math.round(Number(f.teach) || 0)) * P.loadTeachMs;
+    // (`f.pieceMs`: the card's own time a piece where this phone has timed it)
+    if (kind === 'load') return P.loadMs + (n || P.loadPieces) * (Number(f.pieceMs) > 0 ? Number(f.pieceMs) : P.loadPieceMs) + Math.max(0, Math.round(Number(f.teach) || 0)) * P.loadTeachMs;
     if (kind === 'pay') return P.payMs + Math.max(0, Number(f.waitMs) || 0);
     if (kind === 'making') return P.makingMs;
     // a change: the read, then a command for every three pieces
@@ -37952,7 +37953,7 @@ class Component extends DCLogic {
       if (A.phase === 'tap') this.fcAnimRepace(A, this.fcAnimMs('pay', { waitMs: A.waitMs }));
     } else if (p.step === 'plan' && Number(p.n) > 0) {
       // a load's pieces, or a change's
-      A.plan = { n: Number(p.n), teach: Number(p.teach) || 0 };
+      A.plan = { n: Number(p.n), teach: Number(p.teach) || 0, pieceMs: Number(p.pieceMs) || 0 };
       if (A.phase === 'tap' && A.kind === 'load') this.fcAnimRepace(A, this.fcAnimMs('load', A.plan));
       else if (A.phase === 'tap' && A.kind === 'change') this.fcAnimRepace(A, this.fcAnimMs('change', A.plan));
       else if (A.phase === 'tap2') this.fcAnimRepace(A, this.fcAnimMs('change', A.plan));
@@ -38407,8 +38408,10 @@ class Component extends DCLogic {
       const b = this.fcTapBarBudget();
       const teach = Math.max(0, Math.round(Number(p.teach) || 0));
       const tt = this.fcTapState();
-      tt.pacePiece = { readMs: b.readMs, pieceMs: b.pieceMs };
-      this.fcTapPace(b.readMs + n * b.pieceMs + teach * b.teachMs + b.afterMs);
+      // (a card this phone has timed: at its own time a piece, `pieceMs`, so a slow card's long tap is not paced short)
+      const each = Number(p.pieceMs) > 0 ? Number(p.pieceMs) : b.pieceMs;
+      tt.pacePiece = { readMs: b.readMs, pieceMs: each };
+      this.fcTapPace(b.readMs + n * each + teach * b.teachMs + b.afterMs);
     }
     else if (p.step === 'writing' && share > 0) {
       const tt = this.fcTapState();

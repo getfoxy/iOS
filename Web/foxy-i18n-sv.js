@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Den här telefonen är offline och har inga {0}-delar som gör exakt {1}. Inget skickades.",
     "g_this_phone_is_offline_and_its_0_c74": "Den här telefonen är offline och dess {0} kan inte göra {1}. Inget skickades.",
     "g_this_phone_is_offline_and_this_card_636": "Den här telefonen är offline, och det här kortet kan inte göra {0} med sin växel i 4 delar eller färre. Betala ett annat belopp, eller betala när den här telefonen är online.",
+    "g_this_phone_is_offline_and_this_card_u67": "Den här telefonen är offline, och det här kortet kan inte göra {0} med sin växel i {1} delar eller färre. Betala ett annat belopp, eller betala när den här telefonen är online.",
     "g_this_phone_is_offline_so_at_0_95l": "Den här telefonen är offline, så hos {0} kan den bara ta emot ecash som är låst till den. Försök igen när någon av telefonerna är online.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Den här telefonen är offline, så den kan inte ge växel, och det här kortet håller inga delar som gör exakt {0}. Betala ett belopp det kan göra, eller betala när den här telefonen är online.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Den här telefonen är offline. Kortet betalar {0} och får {1} tillbaka när den här telefonen är online.",

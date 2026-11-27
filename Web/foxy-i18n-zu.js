@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Le foni ayixhunyiwe futhi ayinazo izingcezu ze-{0} ezenza {1} ngqo. Akukho okuthunyelwe.",
     "g_this_phone_is_offline_and_its_0_c74": "Le foni ayixhunyiwe futhi i-{0} yayo ayikwazi ukwenza {1}. Akukho okuthunyelwe.",
     "g_this_phone_is_offline_and_this_card_636": "Le foni ayixhunyiwe, futhi leli khadi alikwazi ukwenza {0} ngoshintshi lwalo ezingcezwini ezi-4 noma ngaphansi. Khokha elinye inani, noma ukhokhe uma le foni ixhunyiwe.",
+    "g_this_phone_is_offline_and_this_card_u67": "Le foni ayixhunyiwe, futhi leli khadi alikwazi ukwenza {0} ngoshintshi lwalo ezingcezwini ezi-{1} noma ngaphansi. Khokha elinye inani, noma ukhokhe uma le foni ixhunyiwe.",
     "g_this_phone_is_offline_so_at_0_95l": "Le foni ayixhunyiwe, ngakho ku-{0} ingathatha kuphela i-ecash ekhiyelwe yona. Zama futhi uma noma iyiphi ifoni ixhumile.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Le foni ayixhunyiwe, ngakho ayikwazi ukunika ushintshi, futhi leli khadi aliphethe izingcezu ezenza {0} ngqo. Khokha inani elikwazi ukulenza, noma ukhokhe uma le foni ixhunyiwe.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Le foni ayixhunyiwe. Ikhadi likhokha {0} futhi lithola {1} emuva uma le foni ixhunyiwe.",

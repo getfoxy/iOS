@@ -89,6 +89,8 @@
     // a load's milliseconds a piece for this card (`cardProvedMs`: its own measured time where this phone has one, else 230) and the pieces a load's tap of it holds
     cardPieceMs: function (card) { return cardProvedMs(card); },
     cardLoadCap: function (card) { return cardTapCap(card, 'load'); },
+    // and a top-up's one long tap (the keeper's rule of 2026-11-27, `cardTapTopUp`): up to the first load's 45, less any teaching's time
+    cardTopUpCap: function (card) { return cardTapTopUp(card); },
     /* The small pieces a top-up stocks first (08a-flashcard.js, "the small pieces kept stocked"): the stock each small size is brought to,
      * the largest small size of a unit, and a deep card's load cut with them (`unit` 'usd' or 'sat'; `exact`: a first load, not stocked). */
     cardSmallStock: function () { return CARD_SMALL_STOCK; },
@@ -116,6 +118,10 @@
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
     // (how many pieces of a payment's change the card is asked to make, by its places and its free openings: tests/flashcard-change-eight.js)
     _cardChangeRoom: function (card) { return cardChangeRoom(wallet, card, []); },
+    // (the most change pieces a payment with no route may leave: eight with no change open, four else, `cardOfflineMost`)
+    _cardOfflineMost: function (card) { return cardOfflineMost(card); },
+    // (a payment's change made here, cut for `card` as `cardChangeCut` cuts it: tests/flashcard-topup-fill.js holds it to the change tap's pieces)
+    _cardChangeCut: function (card, sats) { return cardChangeCut(wallet, sats, card, []); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)

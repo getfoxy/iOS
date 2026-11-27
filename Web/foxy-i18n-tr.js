@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Bu telefon çevrimdışı ve tam {1} yapan {0} parçası yok. Hiçbir şey gönderilmedi.",
     "g_this_phone_is_offline_and_its_0_c74": "Bu telefon çevrimdışı ve {0} tutarı {1} yapamaz. Hiçbir şey gönderilmedi.",
     "g_this_phone_is_offline_and_this_card_636": "Bu telefon çevrimdışı ve bu kart para üstünü 4 parça ya da daha azıyla {0} yapamaz. Başka bir tutar ödeyin ya da bu telefon çevrimiçi olunca ödeyin.",
+    "g_this_phone_is_offline_and_this_card_u67": "Bu telefon çevrimdışı ve bu kart para üstünü {1} parça ya da daha azıyla {0} yapamaz. Başka bir tutar ödeyin ya da bu telefon çevrimiçi olunca ödeyin.",
     "g_this_phone_is_offline_so_at_0_95l": "Bu telefon çevrimdışı, bu yüzden {0} adresinde yalnızca kendisine kilitli ecash alabilir. İki telefondan biri çevrimiçi olunca tekrar deneyin.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Bu telefon çevrimdışı, bu yüzden para üstü veremez ve bu kart tam {0} yapan parçalar tutmuyor. Yapabileceği bir tutar ödeyin ya da bu telefon çevrimiçi olunca ödeyin.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Bu telefon çevrimdışı. Kart {0} öder ve bu telefon çevrimiçi olunca {1} geri alır.",

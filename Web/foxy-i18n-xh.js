@@ -3584,6 +3584,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Le foni ingaphandle kwe-intanethi yaye ayinaziqwenga ze-{0} ezenza i-{1} ngokuchanekileyo. Akukho nto ithunyelweyo.",
     "g_this_phone_is_offline_and_its_0_c74": "Le foni ingaphandle kwe-intanethi yaye i-{0} yayo ayinakwenza i-{1}. Akukho nto ithunyelweyo.",
     "g_this_phone_is_offline_and_this_card_636": "Le foni ingaphandle kwe-intanethi, yaye eli khadi alinakwenza i-{0} ngetshintshi yalo kwiziqwenga ezi-4 okanye ngaphantsi. Hlawula esinye isixa, okanye uhlawule xa le foni ikwi-intanethi.",
+    "g_this_phone_is_offline_and_this_card_u67": "Le foni ingaphandle kwe-intanethi, yaye eli khadi alinakwenza i-{0} ngetshintshi yalo kwiziqwenga ezi-{1} okanye ngaphantsi. Hlawula esinye isixa, okanye uhlawule xa le foni ikwi-intanethi.",
     "g_this_phone_is_offline_so_at_0_95l": "Le foni ingaphandle kwe-intanethi, ngoko kwi-{0} inokwamkela i-ecash etshixelwe kuyo kuphela. Zama kwakhona xa enye ifowuni ikwi-intanethi.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Le foni ingaphandle kwe-intanethi, ngoko ayinakunika tshintshi, yaye eli khadi alibambi ziqwenga ezenza i-{0} ngokuchanekileyo. Hlawula isixa elinokusenza, okanye uhlawule xa le foni ikwi-intanethi.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Le foni ingaphandle kwe-intanethi. Ikhadi lihlawula i-{0} yaye lifumana i-{1} ngasemva xa le foni ikwi-intanethi.",

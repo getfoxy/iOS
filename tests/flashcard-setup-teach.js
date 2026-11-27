@@ -230,7 +230,7 @@ const logged = [];
        '4  and written whole in one tap', JSON.stringify({ wrote: loadsOf(wide).length, bal: wide.balance() }));
     W._cardFirstDepth = 0;
 
-    // later top-ups keep the five seconds: taught (what fits after the teaching, none where taught) and untaught
+    // later top-ups: one long tap each since 2026-11-27 (the keeper's "always up to 45 pieces"), taught and untaught; the five seconds still bound change and deliveries
     /* (the stand-in writes its 40 pieces in a few milliseconds. At 0.5 ms a piece or more, which a busy machine reaches, the write notes that
      * as this card's own time (`cardPieceNote`, rounded to 1 ms), read as the 170 ms floor, and the top-up is cut to 23 pieces by it, while
      * the check reads the untimed 230 ms budget: under 0.5 ms it rounds to 0, is not noted, and the cut is 17. The untimed card is what this
@@ -241,8 +241,10 @@ const logged = [];
     long.tap();
     const longSeen = await W.cardLook(long, { mine: true, short: true });
     const top = await W.cardPrepare(longSeen, 2500);
-    ok(top.pieces <= B.load && W.cardTapEstimate('load', top.pieces) <= 5000 && top.pieces > 0,
-       '4  a top-up after it keeps the five seconds: ' + top.pieces + ' pieces', W.cardTapEstimate('load', top.pieces) + ' ms by the budget');
+    /* (re-pinned 2026-11-27 on purpose: the keeper's rule "I want the top up to always be up to 45 pieces". It was the five seconds, at most
+     * B.load; now the long tap of a first load, at most B.firstLoad, and this 2,500 takes more pieces than the five seconds held) */
+    ok(top.pieces <= W.cardTopUpCap(longSeen) && W.cardTopUpCap(longSeen) === B.firstLoad && top.pieces > B.load,
+       '4  a top-up after it is one long tap, up to the first load’s 45: ' + top.pieces + ' pieces', W.cardTapEstimate('load', top.pieces) + ' ms by the budget');
     // and a card timed at the floor (115 ms a piece on a card of 3.1 since PERF-CARD-14, 170 ms before it): more pieces a tap, and still
     // the five seconds by its own time
     H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(Object.assign(times, { [long.key]: [1] })));
