@@ -21412,6 +21412,9 @@ class Component extends DCLogic {
         : flow === 'receive' ? 'What do you want to receive?' : 'What do you want to send?',
       curCards: cards,
       curCardsFlex: pf ? '0' : '1',
+      /* A receive's question (the keeper, 2026-11-27: "too big, too little margin at the bottom"): each tile a fifth smaller, the room
+       * left under them, a quarter of the tiles' flex, so they take 80% of the height they took. */
+      curRoomShown: sc === 'currency' && receiving && !cc,
       curRowsShown: pf,
       curRows: (pf && this.pfRows) ? this.pfRows(LOOK, SHADOW) : [],
       curNextShown: pf,
