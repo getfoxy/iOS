@@ -1395,6 +1395,8 @@
         firstId = firstId || back.id;
         held = held.concat(noncesIn(group));
         return cardSwapTaken(Object.assign({}, back, { u: u }), again).then(function (got) {
+          // (a swap signed: the run of outputs refused since is over, `cardRefusedRun`)
+          cardRefusedRun(cardKey, 0);
           totals[u] = (totals[u] || 0) + ((got && got.amount) || 0);
           taken = taken.concat(noncesIn(group));
           retired(noncesIn(group));
@@ -1406,7 +1408,22 @@
           var kind = e && e.card;
           if (kind === 'unrestored') { why.unrestored += Number(e.owed) || 0; return null; }
           if ((kind === 'waiting' && e.notVerified) || kind === 'bad-pieces') {
-            if (group.length > 1) return splitRow(uw, u, back, group);
+            /* Each swap the mint refuses has used its outputs' counters for nothing, and a restore from the words stops at a run of
+             * 1,000 of them in a row (`cardRefusedRun`). Counted when a row is sent the first time: asked again, a row posts
+             * the outputs it was made with (`cardSwapFor`), and burns no more. Once the run reaches CARD_REFUSED_OUTS_MOST, nothing is
+             * split: the rest waits as it is, said as money still waiting (`noAnswer`), and is asked again, burning nothing, at the
+             * next RESTORE. The run ends at the next swap of this card's signed.
+             * (When this meets branch b5/request-burn, these refusals belong in its per-mint run count too, so that its heal also
+             * covers this path; they are counted here on their own until then.) */
+            /* (split only where its two halves fit what is left of the budget: together they take about as many outputs as the row) */
+            var outs = cardRowOuts(back);
+            if (!again) cardRefusedRun(cardKey, outs);
+            if (group.length > 1 && cardRefusedRun(cardKey) + outs <= CARD_REFUSED_OUTS_MOST) return splitRow(uw, u, back, group);
+            if (group.length > 1) {
+              console.warn('[foxy] card: ' + cardRefusedRun(cardKey) + ' outputs of this card’s take-backs refused in a row: not split again for now, so that a restore from the words still finds what comes after; it waits');
+              why.noAnswer += sumProofs(group);
+              return null;
+            }
             if (kind === 'bad-pieces') { why.refused += sumProofs(group); return null; }
             why.noAnswer += sumProofs(group);
             return null;

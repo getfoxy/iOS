@@ -11,7 +11,10 @@
  *   2. a swap the mint refuses as pieces it did not sign is tried again in halves, down to single pieces: one bad piece costs only
  *      itself. A set of n pieces makes at most 2n - 1 swaps, and leaves at most one row a piece;
  *   3. killed at any write of such a RESTORE and launched again, no piece is lost, none is ever in two take-back rows at once, and the
- *      real money comes back. */
+ *      real money comes back;
+ *   4. the seed's counters (review of b5/card-planted, fix 2): with 64 planted pieces one RESTORE burned 678 outputs in refused swaps in
+ *      a row, and a restore from the words stops at 1,000. Now splitting stops once the run passes CARD_REFUSED_OUTS_MOST (300), the
+ *      rest waits, and asked again at the next RESTORE a row posts the outputs it was made with: no new counter is used. */
 const { funded, newCard, settle, page, MINT } = require('./flashcard-kit');
 const { plant, snapOf, stored, quiet, fateFor, ANSWERS, TAKEN, CARDS } = require('./card-planted-kit');
 const { noBooks, books } = require('./harness');
@@ -139,7 +142,55 @@ async function killedAt(n) {
   return { n, writes, got, dup: dup.slice(0, 3), rows: rows.length, good };
 }
 
+/* ---- 4: the run of refused outputs is bounded, and asking again burns nothing ------------------------------------------------- */
+async function budget() {
+  const H = await funded({}, 20000); quiet(H);
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  card.tap();
+  await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+  const bad = new Set();
+  for (let i = 0; i < 64; i++) { const p = await plant(H, card, { kind: 'b', proof: 'random', amount: 1 << (i % 6) }); bad.add(p.C); }
+  card.tap();
+  await H.W.cardLook(card, { mine: true, real: true });
+  const named = { n: 0 };
+  fateFor(H, bad, ANSWERS.notVerified, named);
+  const fate = H.fate;
+  let run = 0, most = 0;
+  const outsSeen = new Set();
+  let fresh = 0;
+  H.fate = (m) => {
+    if (!/\/v1\/swap$/.test(new URL(m.url).pathname)) return fate(m);
+    const outs = (JSON.parse(m.body || '{}').outputs || []).map((o) => String(o.B_));
+    const said = fate(m);
+    if (said) {
+      outs.forEach((b) => { if (!outsSeen.has(b)) { fresh += 1; outsSeen.add(b); } });
+      run += outs.length; most = Math.max(most, run);
+    } else run = 0;
+    return said;
+  };
+  const back = later(H, 31 * DAY);
+  const b0 = await H.W.balanceSats();
+  const r1 = await res(H.W.cardTakeBack(card.key));
+  await settle();
+  const got = (await H.W.balanceSats()) - b0;
+  /* (the budget, and what may still be sent after its last split: that split's halves and the second halves waiting up the split's
+   * depth, five for a group of 32, each at most CARD_OUTPUTS_MOST: 300 + 6 x 12) */
+  ok(got === 2000 && most <= 372, 'budget: one RESTORE with 64 planted pieces brings the 2,000 back, and its refused swaps use at most 372 outputs in a row',
+     JSON.stringify({ got, most, err: r1.card, counted: (stored(H, CARDS, {})[card.key] || {}).refusedOuts }));
+  ok(!r1.card && r1.noAnswer > 0, 'budget: what was not split is said as money still waiting', JSON.stringify({ card: r1.card, noAnswer: r1.noAnswer }));
+  const fresh1 = fresh;
+  const runAfter1 = run;
+  const r2 = await res(H.W.cardTakeBack(card.key));
+  await settle();
+  await res(H.W.cardSettle()); await settle();
+  back();
+  ok(fresh === fresh1 && run >= runAfter1 && fresh1 > 0, 'budget: the next RESTORE and a settle ask the waiting rows again with the outputs they were made with: no new counter used',
+     JSON.stringify({ newOutputs: fresh - fresh1, card: r2.card }));
+}
+
 (async () => {
+  if (process.env.FOXY_ONLY === 'budget') { await budget(); console.log(failed ? failed + ' failed' : 'all pass'); process.exit(failed ? 1 : 0); }
   // (one kill, for looking into it: FOXY_KILL=29)
   if (process.env.FOXY_KILL) { console.log(JSON.stringify(await killedAt(Number(process.env.FOXY_KILL)))); process.exit(0); }
   const only = process.env.FOXY_ONLY;
@@ -147,6 +198,7 @@ async function killedAt(n) {
   if (!only || only === 'two') await takeBack([8, 512], false);
   if (!only || only === 'old') await takeBack([8], true);
   if (!only || only === 'oldTwo') await takeBack([8, 512], true);
+  if (!only || only === 'budget') await budget();
   if (!only || only === 'kill') {
     const bad = [];
     let n = 1;

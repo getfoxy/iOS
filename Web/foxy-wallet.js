@@ -27467,12 +27467,45 @@
     if (again) return cardSwapMadeHere(row).then(function (made) { return made || cardSwapTakenOnce(row, again); });
     return cardSwapTakenOnce(row, again);
   }
+  /* The outputs of a lost card's take-backs the mint has refused since one was last signed, on the card's file (`refusedOuts`): their
+   * counters are used, and nothing was signed for them. A restore from the words reads a keyset's counters until it meets a gap of
+   * unused ones in a row (1,000), so a run longer than that hides every piece signed after it. CARD_REFUSED_OUTS_MOST is what a lost card's
+   * take-backs may add to such a run (review of b5/card-planted, fix 2: one RESTORE of 84 planted pieces made a run of 1,071). It is 300:
+   * of the gap of 1,000, b5/request-burn lets refused request payments run to 500 before it heals, what is sent after the budget is spent adds
+   * up to about 72 (the halves still to send after the last split allowed, one at each of a group of 32's five levels and the split's
+   * own pair, each at most CARD_OUTPUTS_MOST, 12), and a payment refused or lost elsewhere in the same session adds a few more: a run of
+   * at most about 372 from this path, which leaves about 120 to spare.
+   * Kept on the file, not in memory, so a later RESTORE, or one after a relaunch, adds to the same run, never starts one afresh.
+   * `add` 0 ends the run; a number adds to it; none reads it. */
+  var CARD_REFUSED_OUTS_MOST = 300;
+  /** @param {number=} add */
+  function cardRefusedRun(cardKey, add) {
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    var was = (row && Number(row.refusedOuts)) || 0;
+    if (add === undefined || !row) return was;
+    var now = add === 0 ? 0 : was + Math.max(0, Number(add) || 0);
+    if (now === was) return was;
+    row.refusedOuts = now;
+    try { save(CARDS, all); } catch (e) { /* counted again at the next refusal */ }
+    return now;
+  }
+  // the outputs a take-back row's swap was made with: its swap record's counters (`into` the row), or the card's own plan's sizes
+  function cardRowOuts(back) {
+    var id = String((back && back.id) || ''), n = 0, m = 0;
+    try { loadSwaps().forEach(function (r) { if (r && r.into === id) (r.outputs || []).forEach(function (o) { n += Number(o && o.count) || 0; }); }); } catch (e) { n = 0; }
+    try { cardStore(CARD_SWAPS).forEach(function (r) { if (r && 'cardback-' + r.id === id && Array.isArray(r.amounts)) m = Math.max(m, r.amounts.length); }); } catch (e2) { m = 0; }
+    // (neither found: the fewest outputs its worth can be, one for each bit)
+    if (!n && !m) { var v = Math.max(0, Number(back && back.worth) || 0); while (v) { m += v & 1; v = Math.floor(v / 2); } }
+    return Math.max(n, m, 1);
+  }
   /* A lost card's take-back (`row.lost`) the mint has swapped: its pieces stamped off the card's file as taken back by this phone, before
    * its row is struck, wherever the swap is found made (a RESTORE, a settle, an answer found again). Without it a settle that made the
    * swap left the pieces looking unspent on the file, and the next RESTORE signed them again into a swap the mint could only call spent:
    * a row of money already back, said as not given back, for ever (flashcard-planted-split's kill loop, writes 38 and on). */
   function cardLostTaken(row) {
     if (!(row && row.lost && row.card)) return;
+    cardRefusedRun(row.card, 0);
     var nonces = cardRowNonces(row);
     if (!nonces.length) return;
     try { cardFiledSpent(row.card, nonces, true); } catch (e) {}
@@ -61370,6 +61403,8 @@
         firstId = firstId || back.id;
         held = held.concat(noncesIn(group));
         return cardSwapTaken(Object.assign({}, back, { u: u }), again).then(function (got) {
+          // (a swap signed: the run of outputs refused since is over, `cardRefusedRun`)
+          cardRefusedRun(cardKey, 0);
           totals[u] = (totals[u] || 0) + ((got && got.amount) || 0);
           taken = taken.concat(noncesIn(group));
           retired(noncesIn(group));
@@ -61381,7 +61416,22 @@
           var kind = e && e.card;
           if (kind === 'unrestored') { why.unrestored += Number(e.owed) || 0; return null; }
           if ((kind === 'waiting' && e.notVerified) || kind === 'bad-pieces') {
-            if (group.length > 1) return splitRow(uw, u, back, group);
+            /* Each swap the mint refuses has used its outputs' counters for nothing, and a restore from the words stops at a run of
+             * 1,000 of them in a row (`cardRefusedRun`). Counted when a row is sent the first time: asked again, a row posts
+             * the outputs it was made with (`cardSwapFor`), and burns no more. Once the run reaches CARD_REFUSED_OUTS_MOST, nothing is
+             * split: the rest waits as it is, said as money still waiting (`noAnswer`), and is asked again, burning nothing, at the
+             * next RESTORE. The run ends at the next swap of this card's signed.
+             * (When this meets branch b5/request-burn, these refusals belong in its per-mint run count too, so that its heal also
+             * covers this path; they are counted here on their own until then.) */
+            /* (split only where its two halves fit what is left of the budget: together they take about as many outputs as the row) */
+            var outs = cardRowOuts(back);
+            if (!again) cardRefusedRun(cardKey, outs);
+            if (group.length > 1 && cardRefusedRun(cardKey) + outs <= CARD_REFUSED_OUTS_MOST) return splitRow(uw, u, back, group);
+            if (group.length > 1) {
+              console.warn('[foxy] card: ' + cardRefusedRun(cardKey) + ' outputs of this card’s take-backs refused in a row: not split again for now, so that a restore from the words still finds what comes after; it waits');
+              why.noAnswer += sumProofs(group);
+              return null;
+            }
             if (kind === 'bad-pieces') { why.refused += sumProofs(group); return null; }
             why.noAnswer += sumProofs(group);
             return null;
@@ -65931,4 +65981,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bce5710e2def11ea7f686ed179ec1792f2821af240d12c18f46b6bc7a0065149';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '391d973391c9571ce9a0b92d97940bfe19998a04192bae3c9ea817c1621fee1d';

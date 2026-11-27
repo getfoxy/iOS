@@ -12167,12 +12167,45 @@
     if (again) return cardSwapMadeHere(row).then(function (made) { return made || cardSwapTakenOnce(row, again); });
     return cardSwapTakenOnce(row, again);
   }
+  /* The outputs of a lost card's take-backs the mint has refused since one was last signed, on the card's file (`refusedOuts`): their
+   * counters are used, and nothing was signed for them. A restore from the words reads a keyset's counters until it meets a gap of
+   * unused ones in a row (1,000), so a run longer than that hides every piece signed after it. CARD_REFUSED_OUTS_MOST is what a lost card's
+   * take-backs may add to such a run (review of b5/card-planted, fix 2: one RESTORE of 84 planted pieces made a run of 1,071). It is 300:
+   * of the gap of 1,000, b5/request-burn lets refused request payments run to 500 before it heals, what is sent after the budget is spent adds
+   * up to about 72 (the halves still to send after the last split allowed, one at each of a group of 32's five levels and the split's
+   * own pair, each at most CARD_OUTPUTS_MOST, 12), and a payment refused or lost elsewhere in the same session adds a few more: a run of
+   * at most about 372 from this path, which leaves about 120 to spare.
+   * Kept on the file, not in memory, so a later RESTORE, or one after a relaunch, adds to the same run, never starts one afresh.
+   * `add` 0 ends the run; a number adds to it; none reads it. */
+  var CARD_REFUSED_OUTS_MOST = 300;
+  /** @param {number=} add */
+  function cardRefusedRun(cardKey, add) {
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    var was = (row && Number(row.refusedOuts)) || 0;
+    if (add === undefined || !row) return was;
+    var now = add === 0 ? 0 : was + Math.max(0, Number(add) || 0);
+    if (now === was) return was;
+    row.refusedOuts = now;
+    try { save(CARDS, all); } catch (e) { /* counted again at the next refusal */ }
+    return now;
+  }
+  // the outputs a take-back row's swap was made with: its swap record's counters (`into` the row), or the card's own plan's sizes
+  function cardRowOuts(back) {
+    var id = String((back && back.id) || ''), n = 0, m = 0;
+    try { loadSwaps().forEach(function (r) { if (r && r.into === id) (r.outputs || []).forEach(function (o) { n += Number(o && o.count) || 0; }); }); } catch (e) { n = 0; }
+    try { cardStore(CARD_SWAPS).forEach(function (r) { if (r && 'cardback-' + r.id === id && Array.isArray(r.amounts)) m = Math.max(m, r.amounts.length); }); } catch (e2) { m = 0; }
+    // (neither found: the fewest outputs its worth can be, one for each bit)
+    if (!n && !m) { var v = Math.max(0, Number(back && back.worth) || 0); while (v) { m += v & 1; v = Math.floor(v / 2); } }
+    return Math.max(n, m, 1);
+  }
   /* A lost card's take-back (`row.lost`) the mint has swapped: its pieces stamped off the card's file as taken back by this phone, before
    * its row is struck, wherever the swap is found made (a RESTORE, a settle, an answer found again). Without it a settle that made the
    * swap left the pieces looking unspent on the file, and the next RESTORE signed them again into a swap the mint could only call spent:
    * a row of money already back, said as not given back, for ever (flashcard-planted-split's kill loop, writes 38 and on). */
   function cardLostTaken(row) {
     if (!(row && row.lost && row.card)) return;
+    cardRefusedRun(row.card, 0);
     var nonces = cardRowNonces(row);
     if (!nonces.length) return;
     try { cardFiledSpent(row.card, nonces, true); } catch (e) {}
