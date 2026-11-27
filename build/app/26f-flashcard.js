@@ -6996,8 +6996,9 @@
   }
 
   /* What has been done with this card, as this phone knows it: the history
-   * screen, with only the entries that name it. A card keeps no list of its
-   * own, so a payment it made at somebody else's phone is not here. */
+   * screen, with only the entries that name it, and, for a card this phone
+   * owns, the card's own receipts of payments it made at somebody else's
+   * phone, as this phone read them at its last tap here (26v-card-receipts.js). */
   /* Its FILTER and SEARCH are HISTORY's (16-history-lists.js), with no MINTS: the filter is the card's own (`histCard*`), cleared
    * each time the list is opened, and HISTORY's is left as it was. `unit` ('usd' or 'sat'): opened from one of the pills of a card
    * that holds both, that currency's rows, by the filter's CURRENCY, as home's pills open HISTORY (`goHistoryIn`). */
@@ -8733,8 +8734,9 @@
     /* The card's own log, which only the card writes, is on this screen only
      * when the card has something to accuse: a tap it marked (a terminal
      * asked for more than its limit, three times or more inside ten seconds)
-     * or a false time it was told. What else the card did is in this phone's
-     * history, which has it already; the log itself opens from the mark. */
+     * or a false time it was told. What else the card did is in its HISTORY,
+     * its payments at other phones too, from its receipts (26v-card-receipts.js);
+     * the log itself opens from the mark. */
     const log = fc && fc.log;
     if (on && log && log.last && log.last.length) {
       const marked = log.last.filter((x) => x.tamper);

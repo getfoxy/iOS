@@ -25430,6 +25430,8 @@
     var old = Date.now() - (cardDateAhead() + 35 * 24 * 3600) * 1000;
     // never sent on a write that did not land: the card is not asked for a signature nothing could use
     mustSave(CARD_SWAPS, cardStore(CARD_SWAPS).filter(function (r) { return r && r.id !== plan.id && (!!r.asked || !(Number(r.at) < old)); }).concat([row]), true);
+    // (after the row, which must land first: what this phone asked the card to sign, for the card's HISTORY, `cardSignedHereNote`)
+    if (asked && asked.card) cardSignedHereNote(asked.card, plan.digest);
   }
 
   /* The card's change, answered, goes into its swap's row before the card is
@@ -25443,6 +25445,7 @@
       if (now.change) amended.change = now.change;
       return amended;
     }), true);
+    if (plan.changeInfo && plan.changeInfo.card) cardSignedHereNote(plan.changeInfo.card, now.digest);
   }
 
   /* The same outputs again, from the counter they were made at. The phone
@@ -26788,7 +26791,7 @@
       if (all && typeof all === 'object' && !Array.isArray(all) && Object.prototype.hasOwnProperty.call(all, key)) { delete all[key]; save(store, all); }
     };
     [CARD_PACE, CARD_RECEIPTS, CARD_LIFTED, CARD_CHECKED, CARD_REAL, CARD_DESIGNS, CARD_LOG_SEEN, CARD_SEEN, CARD_FOR_HOLDER, CARD_NAMES, CARD_LET_GO, CARD_SPENT_SAID,
-     CARD_LOADED, CARD_NO_ROOM].forEach(drop);
+     CARD_LOADED, CARD_NO_ROOM, CARD_SIGNED_HERE].forEach(drop);
     /* (2.3: a reset draws a new secret: the keys learnt and the week's date go, and the new secret is read at the next read with the
      * grant; the old one stays in the keychain for what was locked under it, `cardKeysForget`) */
     cardKeysForget(key);
@@ -27130,6 +27133,49 @@
   function cardLetGoOf(key) {
     var list = cardLetGoAll()[key];
     return Array.isArray(list) ? list.slice() : [];
+  }
+
+  /* What this phone itself asked its cards to sign: the hash of each message (`plan.digest`, a receipt's `hash`), by card, the
+   * last CARD_SIGNED_HERE_KEPT. Written with the swap's row, before the card is asked (`cardSwapWrite`), and again when the card's
+   * own change makes the message whole (`cardSwapAmend`). A card's HISTORY reads it to tell the card's receipts of payments
+   * made at this phone, which have rows of their own here, from those made at other phones (26v-card-receipts.js). A hash
+   * written for a message the card never signed matches no receipt, so the list need only be long enough. Nothing else reads
+   * it: it moves no money, is in no backup, and losing it only shows a payment made here twice in that card's list.
+   * CARD_SIGNED_SINCE is when this phone began to keep it: a receipt from before then is matched the old way (by its time).
+   * Each hash is kept as its first 16 hex digits (64 bits): enough to tell one payment from another, and a tenth of the room
+   * (`CARD_SIGNED_HERE_KEPT` of them is about 8 kB a card), since it is written in the tap. */
+  var CARD_SIGNED_HERE = 'foxy.flashcard.signedhere';
+  var CARD_SIGNED_SINCE = 'foxy.flashcard.signedsince';
+  var CARD_SIGNED_HERE_KEPT = 400;
+  function cardSignedSince() {
+    var at = Number(load(CARD_SIGNED_SINCE, 0)) || 0;
+    if (!(at > 0)) { at = Date.now(); try { save(CARD_SIGNED_SINCE, at); } catch (e) {} }
+    return at;
+  }
+  function cardSignedHereNote(key, digest) {
+    if (!key || !/^[0-9a-f]{64}$/.test(String(digest || ''))) return;
+    try {
+      cardSignedSince();
+      var all = load(CARD_SIGNED_HERE, {});
+      if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+      var list = Array.isArray(all[key]) ? all[key] : [];
+      var short = String(digest).slice(0, 16);
+      if (list.indexOf(short) >= 0) return;
+      all[key] = list.concat([short]).slice(-CARD_SIGNED_HERE_KEPT);
+      save(CARD_SIGNED_HERE, all);
+    } catch (e) { /* only the card's HISTORY reads it */ }
+  }
+  /* Every hash this phone knows it asked `key` to sign: its own notes, the swaps still open for the card, the payments it kept
+   * offline, and the pieces it let go of, each as its first 16 hex digits. `since`: when the notes began. */
+  function cardSignedHereOf(key) {
+    var k = String(key || ''), set = {};
+    // (each as its first 16 hex digits, as the notes keep them)
+    var put = function (d) { d = String(d || '').toLowerCase(); if (/^[0-9a-f]{16}([0-9a-f]{48})?$/.test(d)) set[d.slice(0, 16)] = true; };
+    try { var all = load(CARD_SIGNED_HERE, {}); ((all && !Array.isArray(all) && all[k]) || []).forEach(put); } catch (e) {}
+    try { cardStore(CARD_SWAPS).forEach(function (r) { if (r && ((r.asked && r.asked.card === k) || (r.change && r.change.card === k))) put(r.digest); }); } catch (e) {}
+    try { cardKeptAll().forEach(function (r) { if (r && r.card === k && r.swap) put(r.swap.digest); }); } catch (e) {}
+    try { cardLetGoOf(k).forEach(put); } catch (e) {}
+    return { since: cardSignedSince(), digests: Object.keys(set) };
   }
 
   /* What a card signs to let go of pieces the mint has spent: the pieces, and one output nobody holds the key to (a point hashed from
@@ -62328,6 +62374,9 @@
     /* The hashes of what the card signed to let go of pieces the mint had spent (`cardLetGoNote`): its receipts with these hashes moved no money. */
     cardSpentLetGo: function (key) { return cardLetGoOf(String(key || '')); },
     cardReceipts: function (key) { var r = cardReceiptsAll()[key]; return (r && Array.isArray(r.list)) ? r.list.slice() : []; },
+    /* The hashes of what this phone itself asked the card to sign (`cardSignedHereOf`), and since when it kept them: its receipts with
+     * one of these are payments made at this phone. For a card's HISTORY alone, which shows the others as made at another phone. */
+    cardSignedHere: function (key) { return cardSignedHereOf(String(key || '')); },
     /* With no key, the cards held may hold different units, and sats and cents are never added together: the answer is the
      * first unit's, and `also` the rest, [{ unit, amount, sats, made }] a unit (as `cardTakeBack` answers). */
     cardHeldLetGo: function (key) {
@@ -65521,6 +65570,10 @@
   // and the mint lists in today's spelling of each mint, each once (`mintListTidy`)
   try { mintListTidy(); } catch (e) { console.warn('[foxy] the mint lists could not be tidied:', (e && e.message) || e); }
 
+  /* (when this phone began to write down what it asks its cards to sign, once, as the first page of this build opens: a card's
+   * receipt from before then is matched to this phone's rows by its time, 08a-flashcard.js `cardSignedSince`) */
+  try { cardSignedSince(); } catch (e) { /* stamped at the first note or the first look instead */ }
+
   /* The store's growth trimmed as the page opens (`trimStore`): the notes'
    * kept tokens and the audit trail to their budgets, nothing that money or a
    * recovery reads. Here, last, so every budget it reads is set. Measured and
@@ -65590,4 +65643,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5a00852d4d802c389c61ff94e6b24cb5c4cb8795abf73f772a6b6daf1f3ce70f';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c5f2bf11c9bc666044e192de4e7712afbd567b7d7e3ee3510979191c9e396f79';

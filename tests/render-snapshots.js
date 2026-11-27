@@ -252,6 +252,39 @@ function histFindViews() {
   return v;
 }
 
+/* A card's HISTORY on the phone that owns it, with the card's receipts of payments made at other phones put in by time ("Paid at
+ * another phone": 26v-card-receipts.js), one in sats and one in dollars, and this phone's own payment once; and a receipt's
+ * detail: the amount, the time and its one line. Last, so that the views before keep their numbers. */
+function cardRcptViews() {
+  const v = [];
+  const add = (label, view) => v.push([label, view]);
+  const KEY = '02' + 'a1'.repeat(30) + 'c3d4';
+  const fc = { key: KEY, balance: 1700, count: 12, room: 52, pin: 'set', locked: false, hasRecord: true, setUp: true, pinSet: true, limit: 0,
+    day: null, owner: true, ownedHere: true, mint: MINT, recoverable: true, mine: true, first: 4102444800, last: 4102444800,
+    checkedAt: 4102358400000, tap: { known: true, limited: true, paced: true, limit: 3000, left: 3000, turns: 0 },
+    v123: true, units: ['usd', 'sat'], bal: { usd: 250, sat: 1700 }, receipts: { count: 3 } };
+  // 15 and 16 January 2025, UTC: fixed, so the times drawn never move
+  const at25 = (d, h, m) => Date.UTC(2025, 0, d, h, m) / 1000;
+  const receipts = [
+    { n: 1, time: at25(15, 9, 0), told: at25(15, 9, 1), sats: 4461, hash: 'a1'.repeat(32), out: '02' + '11'.repeat(32), unit: 'sat' },
+    { n: 2, time: at25(16, 12, 0), told: at25(16, 12, 30), sats: 275, hash: 'b2'.repeat(32), out: '02' + '22'.repeat(32), unit: 'usd' },
+    { n: 3, time: at25(16, 18, 0), told: at25(16, 18, 5), sats: 3001, hash: 'c3'.repeat(32), out: '02' + '33'.repeat(32), unit: 'sat' },
+  ];
+  const rows = [{ label: 'EARLIER', items: [
+    Object.assign({}, TX_IN, { card: KEY, memo: 'card', name: 'card payment', sats: 3001, net: 'cashu', hash: 'hr-1', token: '', party: '', time: '01/16/25 18:05',
+      atMs: at25(16, 18, 5) * 1000 }),
+    Object.assign({}, TX_OUT, { card: KEY, memo: 'to card', name: 'card', pending: false, net: 'cashu', hash: 'hr-2', time: '01/15/25 08:00', atMs: at25(15, 8, 0) * 1000 }),
+  ] }];
+  const w = { wallet: { cardSession: () => Promise.resolve(), cardsList: () => [], cardOwed: () => [],
+    cardReceipts: (k) => (k === KEY ? receipts.slice() : []), cardSignedHere: () => ({ since: 1, digests: ['c3'.repeat(8)] }) } };
+  add('history, a card\u2019s own, with payments made at another phone', at('history',
+    { stack: ['home', 'flashcard'], histCard: KEY, fc, historyComplete: true, history: rows }, w));
+  const tx = { cardReceipt: true, card: KEY, fromCard: '', dir: 'in', memo: '', kind: '', note: '', name: '', party: '', hash: '', unit: '', amount: 4461, sats: 4461,
+    rUnit: 'sat', rAmount: 4461, n: 1, net: 'cashu', atMs: at25(15, 9, 1) * 1000, time: '01/15/25 09:01', stamp: '01/15/25 09:01' };
+  add('txDetail, a card\u2019s receipt of a payment at another phone', at('txDetail', { tx, stack: ['home', 'flashcard', 'history'], fc, histCard: KEY }, w));
+  return v;
+}
+
 /* A card's own HISTORY as HISTORY has it (the keeper, 2026-11-22, BACKLOG 458 and 459b): a card of both currencies, both in one list
  * with each tile its currency and no tabs; its books at the top; its FILTER on (dollars alone), the books still there; the filter's
  * panel with no MINTS; a search. Last, so that the views before keep their numbers. */
@@ -1696,7 +1729,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

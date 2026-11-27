@@ -2536,6 +2536,9 @@
     /* The hashes of what the card signed to let go of pieces the mint had spent (`cardLetGoNote`): its receipts with these hashes moved no money. */
     cardSpentLetGo: function (key) { return cardLetGoOf(String(key || '')); },
     cardReceipts: function (key) { var r = cardReceiptsAll()[key]; return (r && Array.isArray(r.list)) ? r.list.slice() : []; },
+    /* The hashes of what this phone itself asked the card to sign (`cardSignedHereOf`), and since when it kept them: its receipts with
+     * one of these are payments made at this phone. For a card's HISTORY alone, which shows the others as made at another phone. */
+    cardSignedHere: function (key) { return cardSignedHereOf(String(key || '')); },
     /* With no key, the cards held may hold different units, and sats and cents are never added together: the answer is the
      * first unit's, and `also` the rest, [{ unit, amount, sats, made }] a unit (as `cardTakeBack` answers). */
     cardHeldLetGo: function (key) {

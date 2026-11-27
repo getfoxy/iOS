@@ -250,6 +250,10 @@
   // and the mint lists in today's spelling of each mint, each once (`mintListTidy`)
   try { mintListTidy(); } catch (e) { console.warn('[foxy] the mint lists could not be tidied:', (e && e.message) || e); }
 
+  /* (when this phone began to write down what it asks its cards to sign, once, as the first page of this build opens: a card's
+   * receipt from before then is matched to this phone's rows by its time, 08a-flashcard.js `cardSignedSince`) */
+  try { cardSignedSince(); } catch (e) { /* stamped at the first note or the first look instead */ }
+
   /* The store's growth trimmed as the page opens (`trimStore`): the notes'
    * kept tokens and the audit trail to their budgets, nothing that money or a
    * recovery reads. Here, last, so every budget it reads is set. Measured and
