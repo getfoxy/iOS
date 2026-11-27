@@ -553,6 +553,31 @@ function onePlace(R, key, oldWords, label) {
       'B4-H08: a drain under the Replace alert starts no take of a row the write-off holds', 'TILLM asked ' + (K.dead.asked - at) + ' times');
   }
   {
+    /* B4-H08 (review): the hold read at each row's turn. A record made while a drain takes its first row (here: the moment
+     * the drain first asks the mint) holds a later row of that same drain: its take is not started. */
+    const { K } = await realTill();
+    let a0 = K.dead.asked;
+    await K.W.tillListen(); await wait(100);
+    const one = K.dead.asked - a0;
+    const inbox = read(K, 'foxy.till.inbox', []);
+    const b = JSON.parse(inbox[0].body);
+    // the same pieces (a second delivery of them, as a relay can repeat one), under a key of its own
+    delete b.id;
+    const key2 = inbox[0].key + 'b';
+    K.storage.setItem('foxy.till.inbox', JSON.stringify(inbox.concat([Object.assign({}, inbox[0], { key: key2, body: JSON.stringify(b) })])));
+    let n = K.dead.asked, armed = true;
+    Object.defineProperty(K.dead, 'asked', { configurable: true, get: () => n, set: (v) => {
+      n = v;
+      if (!armed) return;
+      armed = false;
+      K.storage.setItem(WO, JSON.stringify([{ id: 'wo-test', at: Date.now(), state: 'replacing', keys: [key2], rows: [], swaps: [], passes: [], locks: {} }]));
+    } });
+    a0 = n;
+    await K.W.tillListen(); await wait(150);
+    ok(one > 0 && n - a0 === one && read(K, 'foxy.till.inbox', []).length === 2,
+      'B4-H08: a record made during a drain holds that drain\u2019s later row (the hold read at its turn)', 'one row asks ' + one + ', two rows asked ' + (n - a0));
+  }
+  {
     // kept words take it in once the mint answers: killed at the alert, relaunched on the old words, the mint back
     const { K, plan, rows, other, real } = await realTill();
     let items = null;

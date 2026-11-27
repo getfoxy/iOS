@@ -1366,15 +1366,16 @@
   function tillDrainNow() {
     var rows = tillInboxRows();
     if (!rows.length || !wallet || !routeOpen()) return Promise.resolve(0);
-    // nor a row of a write-off no look could settle: it may be locked to words the phone no longer holds
-    var hold = writeOffUnsettled();
     var took = 0;
     // nor one locked to other words than the phone's (`tillWordsKnown`): not tried, so no take is begun for it
     return tillWordsLook(rows.map(function (r) { return String(r.pass); })).then(function () {
       return rows.reduce(function (chain, r) {
         var pass = tillPassById(r.pass);
-        if (!pass || hold[String(r.key)] || tillWordsKnown(pass.id) === false) return chain;
+        if (!pass || tillWordsKnown(pass.id) === false) return chain;
         return chain.then(function () {
+          /* nor a row of a write-off no look could settle, or of the Replace in flight: it may be locked to words the phone
+           * no longer holds. Read at the row's turn, as a record made while earlier rows were taken holds it (B4-H08) */
+          if (writeOffUnsettled()[String(r.key)]) return;
           return tillArrived(r.pass, r.body).then(function (got) { if (got === 'taken') took += 1; });
         });
       }, Promise.resolve());
