@@ -96,39 +96,170 @@
    * `refused`: the mint (or this wallet) said no for good. Counted on the request: from REQUEST_REFUSED_MOST on, it takes
    * only pieces whose mint's signature is proved here (`readPayment`), so one QR cannot burn counters for ever (review R2). */
   var REQUEST_REFUSED_MOST = 3;
-  /* And counted across every request, since the last request payment that landed (backlog 494 a): three a request still
-   * let each request a stranger has seen burn 195 counters, so about six seen requests (a till with a fresh QR a sale)
-   * put later money past RESTORE_GAP. From REQUEST_REFUSED_WALLET_MOST refused posts on, every request takes only proved
-   * ecash, until one lands: its swap's outputs are signed, which ends the run of empty counters a restore walks across.
-   * Five, because one refused post reserves at most about a hundred (102 at a mint with keys to 2^63), so five stay
-   * well under RESTORE_GAP. Counted, not given back: a counter handed out again after a refusal makes the same blinded
-   * outputs (NUT-13), and a refusal is never proof that the mint signed nothing. Not by time either: the gap a restore
-   * gives up at does not close with time, only with signed outputs. */
-  var REQUEST_REFUSED_KEY = 'foxy.req.refused';
-  var REQUEST_REFUSED_WALLET_MOST = 5;
-  function requestRefusedAll() {
+  /* `spent`: the swap was refused as spent, and not by this phone (`_requestPaid`'s `spentElsewhere`): genuine pieces with
+   * their DLEQ, spent by their sender between this phone's checkstate and its swap, which no proof of a signature stops.
+   * From REQUEST_SPENT_MOST on, the request takes nothing more (`readPayment`), so one QR cannot burn counters this way for
+   * ever (review of b32/lows-sweep, MEDIUM 2). Not for a till's request, which reserves no counters, nor a tap. */
+  var REQUEST_SPENT_MOST = 3;
+
+  /* ---- the run of empty counters a refused request swap leaves -------------------------------------------------------
+   *
+   * A restore from the words walks each keyset's counters and gives up after RESTORE_GAP (1,000) empty ones in a row, so
+   * money signed past a longer run of counters the mint never signed is not found. A request payment whose swap the mint
+   * refuses leaves its outputs' counters empty, and a stranger who has seen a request's QR can post such payments: forged
+   * pieces (refused at the swap) or genuine ones they spend first (refused as spent). Counters are never given back
+   * (`CounterStore.reserve(at:)` and `sharedCounters.setNext` refuse to move one down: a counter handed out again makes the
+   * same blinded outputs, NUT-13), so the run is measured instead, per mint and unit, and kept under the gap (review of
+   * b32/lows-sweep, MEDIUM 1 to 3; backlog 498):
+   *   - a request swap that can be refused (not a till's, not one already locked to this phone and proved) is counted as
+   *     REQUEST_SWAP_MOST while it is out, and one starts only while the run and every one out, itself counted, fit under
+   *     REQUEST_RUN_MOST; otherwise it waits for one out to settle (`requestTurn`). Posts that arrive together therefore
+   *     cannot all pass a check made before any of them is refused (review MEDIUM 1), and payers who pay together at once
+   *     are not made to queue in the ordinary case: four fit at a fresh run;
+   *   - a refused one adds the counters it reserved to the run (`requestRunAdd`, from `swapGuard`'s `foxyReserved`); one
+   *     that lands ends it (`requestRunClear`): its outputs are signed past every counter the run counts;
+   *   - before a swap that could take the run past REQUEST_RUN_MOST, one of this phone's own pieces is swapped first, and
+   *     the mint's signature on those outputs ends the run (`_requestHeal`);
+   *   - with no piece to do that with, a swap that could take it past REQUEST_RUN_HARD is not made: a payment by message is
+   *     answered 422 with nothing reserved, until REQUEST_RUN_REST_MS after the run's last burn. A tap and a till's request
+   *     are never stopped.
+   * Healed, the run before a request swap is at most REQUEST_RUN_MOST − REQUEST_SWAP_MOST and after a refusal at most
+   * REQUEST_RUN_MOST; with a session's counter skips (SKIP_BUDGET) that stays under RESTORE_GAP, and so does
+   * REQUEST_RUN_HARD with them (tests/request-burn-run.js `sums`). What is left: a phone that holds nothing at that mint,
+   * under attack for days, can pass the gap by one swap for each day after the stop. No wallet-wide "proved only" lock: it
+   * shut out every honest wallet that sends no DLEQ, with no end (review MEDIUM 3).
+   *
+   * One request swap reserves at most SHAPE_MOST shaped pieces and the remainder's powers of two, 53 at most for a safe
+   * integer (`shapeOutputs`; `readPayment` holds the amount to one). */
+  var REQUEST_SWAP_MOST = SHAPE_MOST + 53;
+  var REQUEST_RUN_MOST = 500;
+  var REQUEST_RUN_HARD = 800;
+  var REQUEST_RUN_REST_MS = 24 * 60 * 60 * 1000;
+  var REQUEST_RUN_KEY = 'foxy.req.run';
+  // the run as this page last knew it, per mint and unit: a write the store refuses is still counted for this session
+  var requestRunMem = /** @type {Object<string, {n: number, at: number}>} */ ({});
+  /* Burns added since the page began: a landing that began before the latest burn does not end the run, since that burn's
+   * counters may lie after its own (`requestRunClear`). */
+  var requestRunBurns = 0;
+  // the request swaps out now, per mint and unit (`requestTurn`, `requestSwapOut`), and the turns waiting for one to settle
+  var requestOut = /** @type {Object<string, number>} */ ({});
+  var requestWaiting = /** @type {Array<function(): void>} */ ([]);
+  function requestRunKey(mint, unit) { return canonicalMint(String(mint || '')) + '|' + (unitOf(unit) || 'sat'); }
+  function requestRuns() {
     try {
-      var v = JSON.parse(FoxyStore.getItem(REQUEST_REFUSED_KEY) || 'null');
-      var n = Number(v && typeof v === 'object' ? v.n : 0);
-      return Number.isSafeInteger(n) && n > 0 ? n : 0;
-    } catch (e) { return 0; }
+      var v = JSON.parse(FoxyStore.getItem(REQUEST_RUN_KEY) || 'null');
+      return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+    } catch (e) { return {}; }
   }
-  function requestRefusedNote() {
-    var n = requestRefusedAll() + 1;
-    try { FoxyStore.setItem(REQUEST_REFUSED_KEY, JSON.stringify({ n: n, at: Date.now() })); } catch (e) { /* counted per request all the same */ }
-    if (n === REQUEST_REFUSED_WALLET_MOST) console.warn('[foxy] requests were answered ' + n + ' times with ecash its mint refused;'
-      + ' every request now takes only ecash whose signatures can be checked here, until a request payment lands');
+  function requestRunOf(mint, unit) {
+    var k = requestRunKey(mint, unit);
+    var read = function (r) {
+      var n = Number(r && typeof r === 'object' ? r.n : 0), at = Number(r && r.at);
+      return { n: Number.isSafeInteger(n) && n > 0 ? n : 0, at: isFinite(at) && at > 0 ? at : 0 };
+    };
+    var a = read(requestRuns()[k]), b = read(requestRunMem[k]);
+    return a.n >= b.n ? (a.n ? a : b) : b;
   }
-  function requestRefusedClear() {
-    if (!requestRefusedAll()) return;
-    try { FoxyStore.removeItem(REQUEST_REFUSED_KEY); } catch (e) { /* asked again at the next landing */ }
+  function requestRunAdd(mint, unit, n) {
+    var add = Math.floor(Number(n) || 0);
+    if (!(add > 0)) return;
+    requestRunBurns += 1;
+    var k = requestRunKey(mint, unit);
+    var now = { n: requestRunOf(mint, unit).n + add, at: Date.now() };
+    requestRunMem[k] = now;
+    var all = requestRuns();
+    all[k] = now;
+    try { FoxyStore.setItem(REQUEST_RUN_KEY, JSON.stringify(all)); }
+    catch (e) { console.warn('[foxy] the run of a refused request swap could not be written; it is counted for this session'); }
+    console.warn('[foxy] a request swap was refused: ' + add + ' counter(s) the mint never signed, ' + now.n + ' in a row at ' + hostOf(mint));
   }
-  function reopenTaken(id, wasTaken, closed, refused) {
+  // `since`: `requestRunBurns` as the swap that landed began; a burn added after that is left counted
+  function requestRunClear(mint, unit, since) {
+    if (since !== undefined && since !== requestRunBurns) return;
+    var k = requestRunKey(mint, unit);
+    delete requestRunMem[k];
+    var all = requestRuns();
+    if (!Object.prototype.hasOwnProperty.call(all, k)) return;
+    delete all[k];
+    try {
+      if (Object.keys(all).length) FoxyStore.setItem(REQUEST_RUN_KEY, JSON.stringify(all));
+      else FoxyStore.removeItem(REQUEST_RUN_KEY);
+    } catch (e) { /* counted higher than it is: safe, and cleared at the next landing */ }
+  }
+  /* A request swap that can be refused is out: counted as the most it can reserve (REQUEST_SWAP_MOST) until `job`'s promise
+   * settles. A turn that waits for room is looked at again then (`requestTurn`). `taken`: counted already, by the turn that
+   * let it go (`requestTurn` counts it the moment it says 'go', so that turns woken together cannot all take one room). */
+  function requestSwapOut(mint, unit, job, taken) {
+    var k = requestRunKey(mint, unit);
+    if (!taken) requestOut[k] = (requestOut[k] || 0) + 1;
+    var done = false;
+    var back = function () {
+      if (done) return;
+      done = true;
+      requestOut[k] = Math.max(0, (requestOut[k] || 0) - 1);
+      var them = requestWaiting;
+      requestWaiting = [];
+      them.forEach(function (f) { try { f(); } catch (e) { console.warn('[foxy] a request turn:', e && e.message); } });
+    };
+    var out;
+    try { out = Promise.resolve(job()); } catch (e) { back(); return Promise.reject(e); }
+    return out.then(function (r) { back(); return r; }, function (e) { back(); throw e; });
+  }
+  /* Whether a request swap at (mint, unit) may go: resolves 'go' or 'stop', never rejects. It goes once the run and every
+   * swap out there, this one too, fit under REQUEST_RUN_MOST. Otherwise, with others out, it waits for one to settle,
+   * REQUEST_TURN_MOST_MS at most (a swap that never answers holds no turn for longer: it stays counted as out). With none
+   * out, or the wait over, `heal()` is asked once (a swap of one of this phone's own pieces, `_requestHeal`); after that it
+   * goes while the run fits under REQUEST_RUN_HARD, and is stopped past it, until REQUEST_RUN_REST_MS after the run's last
+   * burn. A 'go' is counted as out from that moment, and the caller makes its swap inside `requestSwapOut(…, true)`, which
+   * lets it go when the swap settles. */
+  var REQUEST_TURN_MOST_MS = 90000;
+  function requestTurn(mint, unit, heal) {
+    var k = requestRunKey(mint, unit);
+    var began = Date.now(), healed = false;
+    return new Promise(function (answer) {
+      var done = function (how) {
+        if (how === 'go') requestOut[k] = (requestOut[k] || 0) + 1;
+        answer(how);
+      };
+      var look = function () {
+        var out = requestOut[k] || 0;
+        var run = requestRunOf(mint, unit);
+        var ahead = run.n + (out + 1) * REQUEST_SWAP_MOST;
+        if (ahead <= REQUEST_RUN_MOST) return done('go');
+        var left = REQUEST_TURN_MOST_MS - (Date.now() - began);
+        if (out > 0 && left > 0) {
+          var once = false;
+          var again = function () { if (once) return; once = true; clearTimeout(t); look(); };
+          var t = setTimeout(again, left);
+          requestWaiting.push(again);
+          return;
+        }
+        if (!healed) {
+          healed = true;
+          var after = function () { look(); };
+          var h;
+          try { h = Promise.resolve(heal()); } catch (e) { h = Promise.resolve(); }
+          h.then(after, after);
+          return;
+        }
+        if (ahead <= REQUEST_RUN_HARD) return done('go');
+        var since = Date.now() - run.at;
+        return done(run.at > 0 && since >= 0 && since < REQUEST_RUN_REST_MS ? 'stop' : 'go');
+      };
+      look();
+    });
+  }
+  function reopenTaken(id, wasTaken, closed, refused, spent) {
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
     var open = Object.prototype.hasOwnProperty.call(openRequests, id) ? openRequests[id] : null;
     var t = open && typeof open.twin === 'string' ? open.twin : '';
-    if (refused) requestRefusedNote();
+    if (open && spent) {
+      open.spent = (Number(open.spent) || 0) + 1;
+      saveOpenRequests();
+      if (open.spent === REQUEST_SPENT_MOST) console.warn('[foxy] a request was paid ' + open.spent
+        + ' times with ecash spent elsewhere before this phone could swap it; it takes no more payments');
+    }
     if (open && refused) {
       open.refused = (Number(open.refused) || 0) + 1;
       saveOpenRequests();
@@ -3279,7 +3410,8 @@
    * one-mint till's list was not kept, and its payment, locked to this phone,
    * was refused for the phone not being there (review, close-away). Any
    * other request is answered at its mint, with the phone on it, as ever. */
-  function readPayment(body, here) {
+  // `over`: 'tap' for a payment over Bluetooth, which the spent count does not stop (`REQUEST_SPENT_MOST`)
+  function readPayment(body, here, over) {
     var j = null;
     try { j = parseBody(String(body || '')); } catch (e) {}
     if (!j || typeof j !== 'object' || Array.isArray(j)) throw paymentRefused(400, 'That is not a payment.');
@@ -3360,10 +3492,13 @@
       console.log('[foxy] a request refused ' + open.refused + ' times was paid with ecash whose signatures cannot be checked here; not taken');
       throw paymentRefused(422, 'This request now takes only ecash whose signatures can be checked. Ask for a new request.');
     }
-    // and every request, past the wallet's own count (`requestRefusedAll`, backlog 494 a)
-    if (requestRefusedAll() >= REQUEST_REFUSED_WALLET_MOST && !mintSigned(kw, proofs)) {
-      console.log('[foxy] requests were refused ' + requestRefusedAll() + ' times since one was last paid, and this one was paid with ecash whose signatures cannot be checked here; not taken');
-      throw paymentRefused(422, 'Foxy takes only ecash whose signatures can be checked right now. Pay from a wallet that sends them.');
+    /* Refused as spent at the swap REQUEST_SPENT_MOST times, the pieces spent elsewhere after the checkstate said unspent
+     * (`reopenTaken`): it takes nothing more, so a sender who spends its genuine ecash first cannot burn this request's
+     * counters again and again (review of b32/lows-sweep, MEDIUM 2). Not a till's request (it reserves no counters) nor a
+     * tap. Before the checkstate and the swap: nothing reserved. */
+    if ((Number(open.spent) || 0) >= REQUEST_SPENT_MOST && open.purpose !== 'till' && over !== 'tap') {
+      console.log('[foxy] a request whose payments were spent elsewhere ' + open.spent + ' times was paid again; not taken');
+      throw paymentRefused(422, 'This request takes no more payments. Ask for a new request.');
     }
     /* Net of what the mint keeps when these pieces are swapped in (NUT-18:
      * sum(proofs) minus the input fee must cover the amount). It was the gross

@@ -1734,7 +1734,19 @@ Superseded from the earlier list:
   `RESTORE_GAP`); seventeen such failures in a row with no success between
   would leave everything after them unreachable from the words. The same
   constant bounds how far past the last reserved index a lock private key may
-  be asked for.
+  be asked for. For payments to a request, which anyone who has seen its QR
+  can post (forged pieces, or genuine ones the sender spends between the
+  phone's checkstate and its swap), the run is measured per mint and unit
+  (`foxy.req.run`): such swaps go one at a time, one that could take the run
+  past 500 is preceded by a swap of one of the phone's own pieces whose
+  signed outputs end it, and with no piece to do that with, past 800 a
+  payment by message is refused with nothing reserved, for a day after the
+  last refusal. Each request also stops after three "spent" refusals. Both
+  stay under the gap with a session's counter skips (160). Not closed: a
+  phone that holds nothing at that mint, attacked for days, can pass the gap
+  by one swap (113 counters at most) for each day after the stop; a lost
+  answer whose record is later let go is not counted. Taps and a till's
+  requests are never stopped.
 - **A piece left spendable while its swap is unanswered.** As the Tor window
   closes on a put-away top-up, a piece the mint says it has not taken stays
   in the pile (`freeInputs`). A request landing after that check spends it;

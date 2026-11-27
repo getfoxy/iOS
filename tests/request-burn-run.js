@@ -2,8 +2,8 @@
 /* request-burn-run.js — however request payments are refused, the counters they leave unsigned never reach the gap a restore
  * from the words gives up at (review of b32/lows-sweep, MEDIUM 1 to 3; backlog 494 a; build/wallet/07-request-delivery.js
  * REQUEST_RUN_KEY `foxy.req.run`, REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD, REQUEST_RUN_REST_MS,
- * REQUEST_SPENT_MOST, `requestTurn`, `requestRunReady`, `requestRunHeal`, `requestRunAdd`, `requestRunClear`;
- * 20-helpers.js `_requestPaid`; 04-lost-answers.js `swapGuard`'s `foxyReserved`).
+ * REQUEST_SPENT_MOST, `requestTurn`, `requestSwapOut`, `requestRunAdd`, `requestRunClear`; 20-helpers.js `_requestPaid`,
+ * `_requestHeal`; 04-lost-answers.js `swapGuard`'s `foxyReserved`, `swapBurntTake`).
  *
  *     node tests/request-burn-run.js
  *
@@ -15,7 +15,7 @@
  *               at REQUEST_RUN_HARD where nothing can heal it; either, with a session's counter skips (SKIP_BUDGET), stays
  *               under RESTORE_GAP
  *   2  burst    twelve forged posts to twelve open requests at once (the reviewer's 12-at-once run: 780 counters with
- *               nothing signed between): one at a time, the run healed by a swap of the phone's own piece before it passes
+ *               nothing signed between): each counted while out, so no more start than fit, the run healed by a swap of the phone's own piece before it passes
  *               REQUEST_RUN_MOST, so the longest run stays at or under it, and every post is answered 422
  *   3  race     twenty-five posts of genuine pieces with their DLEQ to ONE request, each spent elsewhere between this
  *               phone's checkstate and its swap (the reviewer's run: 25 swaps, 1,000 counters, nothing counted): from the
@@ -23,18 +23,22 @@
  *   4  noheal   a phone holding nothing at its mint (no piece to heal with): forged posts over many requests stop being
  *               swapped once the run would pass REQUEST_RUN_HARD, a real payment by inbox is then answered 422 with no swap
  *               (nothing taken), a tap still goes through, and a day after the last burn payments by inbox go again
+ *   6  honest   what an honest payer pays for all this: a payment by message with no refusal before it asks the mint
+ *               only its checkstate and its swap, as before, and lands; after one forged post (a run below the heal line)
+ *               the next honest payment still asks only those two, no heal swap, and its landing ends the run; two
+ *               payments posted together both land
  *   5  owntwin  this phone's own swap of a payment to a request with a twin, applied at the mint and answered "spent" with
  *               the outputs not found (a restore that cannot be made): the twin stays closed, so the customer is not asked
  *               to pay again in the other currency (review LOW 4)
  *
  * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet (on
- * a5e85786, 1 to 5 fail). */
+ * a5e85786, 1 to 5 fail; 6 holds what must not change, and on the base only its run check fails, there being no run). */
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['sums', 'burst', 'race', 'noheal', 'owntwin'];
+const SCENARIOS = ['sums', 'burst', 'race', 'noheal', 'owntwin', 'honest'];
 const LIMIT_MS = 180000;
 
 if (!process.argv[2]) {
@@ -158,7 +162,7 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     if (!dleq) proofs.forEach((p) => { delete p.dleq; });
     return proofs;
   };
-  // the phone's own money, which a heal swaps (`requestRunHeal`); not for `noheal`
+  // the phone's own money, which a heal swaps (`_requestHeal`); not for `noheal`
   if (scenario !== 'noheal') {
     await rx.W.claim((await rx.W.invoice(2000, '')).hash);
     await settle(200);
@@ -223,6 +227,28 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     rx.storage.setItem('foxy.req.run', JSON.stringify(runs));
     const r3 = await post(rx, request(rx).id, await realOf(120, true), 'real2');
     ok(r3.said.length === 1 && /^200/.test(r3.said[0]), '4  a day after the last burn, a payment by inbox lands', JSON.stringify(r3.said));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'honest') {
+    const runNow = () => Object.values(rx.json('foxy.req.run', {})).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0);
+    const r1 = await post(rx, request(rx).id, await realOf(120, false), 'h1');
+    ok(r1.said.length === 1 && /^200/.test(r1.said[0]), '6  an honest payment by message lands', JSON.stringify(r1.said));
+    ok(JSON.stringify(r1.asked) === JSON.stringify(['/v1/checkstate', '/v1/swap']), '6  asking the mint only its checkstate and its swap', JSON.stringify(r1.asked));
+    const f = await post(rx, request(rx).id, [forged(rx, ks)], 'f1');
+    ok(f.said.length === 1 && /^422 /.test(f.said[0]) && runNow() > 0 && runNow() + 113 <= 500, '6  one forged post: a run below the heal line', 'run ' + runNow());
+    const r2 = await post(rx, request(rx).id, await realOf(120, true), 'h2');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '6  the next honest payment lands', JSON.stringify(r2.said));
+    ok(JSON.stringify(r2.asked) === JSON.stringify(['/v1/checkstate', '/v1/swap']), '6  with no heal swap before it', JSON.stringify(r2.asked));
+    ok(runNow() === 0, '6  and its landing ends the run', 'run ' + runNow());
+    const a = request(rx, 64).id, b = request(rx, 32).id;
+    const pa = await realOf(64, false), pb = await realOf(32, true);
+    const a0 = rx.answers.length;
+    rx.W._requestPaid(JSON.stringify({ id: a, mint: MINT, unit: 'sat', proofs: pa }), 'inbox-ta');
+    rx.W._requestPaid(JSON.stringify({ id: b, mint: MINT, unit: 'sat', proofs: pb }), 'inbox-tb');
+    for (let k = 0; k < 20 && rx.answers.length - a0 < 2; k++) await settle(500);
+    const both = rx.answers.slice(a0);
+    ok(both.length === 2 && both.every((x) => /^200/.test(x)), '6  two payments posted together both land', JSON.stringify(both));
     process.exit(failed ? 1 : 0);
   }
 
