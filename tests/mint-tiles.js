@@ -162,8 +162,11 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
        'switching: SWITCH MINT, drawn as tiles, no line under the title', JSON.stringify([v.mintTitle, v.mintTilesShown, v.mintNowLine]));
     const rows = v.mintRows;
     eq(rows.slice(0, 3).map(hostOf), ['forge.flashapp.me', 'mint.minibits.cash', 'mint.macadamia.cash'], 'the mint you are on first, then the others');
-    ok(rows[0].here === true && rows[0].border === 'var(--acc)' && rows[0].edge === '2px' && rows.slice(1).every((r) => !r.here && r.edge === '1px'),
+    ok(rows[0].here === true && rows[0].border === 'var(--acc)' && rows[0].edge === '2px' && rows.slice(1).every((r) => !r.here && r.edge === '1.5px'),
        'the mint you are on ticked, in the accent with a 2px edge; the others not', JSON.stringify(rows.map((r) => [r.here, r.border, r.edge])));
+    // the keeper, 2026-11-27: each tile a raised button (the secondary button's edge and shadow), not a flat panel
+    ok(rows.every((r) => /^inset 0 2px 0 rgba\(255,255,255,\.14\),inset 0 -3px 0/.test(r.sh)) && rows.slice(1).every((r) => r.border === 'rgba(var(--ink-rgb),.16)' && r.bg === 'rgba(var(--ink-rgb),.1)'),
+       'switching: every tile is raised as a button, the others on the menu rows’ fill', JSON.stringify(rows.map((r) => [r.sh, r.bg])));
     const mb = rows[1];
     ok(mb.big === 'MINIBITS' && mb.nameSize === '38px' && mb.hostSize === '17px' && mb.radius === '28px',
        'a tile: the name in capitals at 38px, the host at 17px', JSON.stringify([mb.big, mb.nameSize, mb.hostSize, mb.radius]));
@@ -453,14 +456,15 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.cardButton();
     await settle();
     const page = textOf(w);
-    ok(A.state.screen === 'switchMint' && A.state.myCards === true && /MY CARDS/.test(page) && /ADD ANOTHER CARD/.test(page) && !/ADD A MINT/.test(page),
-       'CARD on home opens MY CARDS in the mint list’s tiles, with ADD ANOTHER CARD at the foot and no ADD A MINT', page.slice(0, 200));
+    ok(A.state.screen === 'switchMint' && A.state.myCards === true && /MY CARDS/.test(page) && /SCAN A CARD/.test(page) && !/ADD A MINT/.test(page),
+       'CARD on home opens MY CARDS in the mint list’s tiles, with SCAN A CARD at the foot and no ADD A MINT', page.slice(0, 200));
     ok(/LUNCH/.test(page) && /As of 2 hours ago, at this phone/.test(page) && /42,816/.test(page) && /\$32\.50/.test(page) && /Renew by /.test(page)
        && /Handed over on 3 Nov/.test(page), 'a tile has its name, when it was seen, what it held and its warning', page.slice(0, 400));
     const pics = Array.from(w.document.querySelectorAll('[data-template="list"] [data-card-portrait]'));
     ok(pics.length === 3 && pics.map((e) => e.getAttribute('data-card-design')).sort().join() === '001,002,FL1',
        'each tile draws the card’s picture in its design', pics.map((e) => e.getAttribute('data-card-design')).join());
-    ok(!!w.document.querySelector('[aria-label="Edit the mint list"]'), 'the pencil, because a card can be taken off');
+    ok(!!w.document.querySelector('[aria-label="Edit the mint list"]'), 'the pencil, as there are cards');
+    ok(V().mintRows.every((r) => r.sh === 'none'), 'MY CARDS’ tiles keep their flat look');
     /* a tile opens the card as last seen, with the back arrow and the grey line, and the phone's sheet comes up over it at once to
      * bring it up to date; CANCEL on the sheet leaves the screen as last seen */
     const before = (A._fcTaps || 0);
@@ -488,12 +492,12 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
        'a handed over card’s screen says so, offers REMOVE FROM MY CARDS and no DEPOSIT', gone.slice(0, 300));
     A.myCardsRemove(KEY(3));
     await settle();
-    ok(A.state.screen === 'switchMint' && !/DAD/.test(textOf(w)) && !w.document.querySelector('[aria-label="Edit the mint list"]'), 'removed: back on the list without it, and no pencil now');
+    ok(A.state.screen === 'switchMint' && !/DAD/.test(textOf(w)) && !!w.document.querySelector('[aria-label="Edit the mint list"]'), 'removed: back on the list without it, the pencil still there for the cards left');
     // SWITCH MINT afterwards is SWITCH MINT
     A.setState({ screen: 'home', stack: [], fc: null });
     A.goSwitchMint();
     await settle();
-    ok(V().mintTitle === 'SWITCH MINT' && !/ADD ANOTHER CARD/.test(textOf(w)), 'and SWITCH MINT afterwards is SWITCH MINT');
+    ok(V().mintTitle === 'SWITCH MINT' && !/SCAN A CARD/.test(textOf(w)), 'and SWITCH MINT afterwards is SWITCH MINT');
     A.setState({ screen: 'home', stack: [], myCards: false, fc: null });
   }
 

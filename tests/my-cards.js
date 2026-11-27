@@ -10,7 +10,7 @@
  *                    keeps its figures and says when it was found so; reset drops it;
  *   the list         `cardsMine` and what is tied to a card; taking a card off (`cardTakeOff`) and what stays;
  *   CARD on home     MY CARDS once the phone owns a card, today's CARD with none, an unreadable list said so;
- *   the tiles        their words, their order, the warning lines, the picture's design, the bin, ADD ANOTHER CARD;
+ *   the tiles        their words, their order, the warning lines, the picture's design, the bin, SCAN A CARD;
  *   the card's screen as last seen: the "as of" line, back to the list, what needs the card asks for it first, a card handed over. */
 const fs = require('fs');
 const path = require('path');
@@ -131,10 +131,11 @@ const setSeen = (ctx, key, o) => {
        'CARD on a phone that owns a card opens MY CARDS, and no sheet comes up', b.state.screen + ' / ' + H.sheet.join(' / '));
     ok(b.state.stack.join() === 'home', 'with home under it');
     const v = list(b);
-    ok(v.mintTitle === 'MY CARDS' && v.mintNowShown === false && v.mintPickers === false && v.tillAddShown === true && v.tillAddLabel === 'ADD ANOTHER CARD'
-       && v.tillNextShown === false && v.mintTilesShown === true, 'the list: its title, no line under it, no ADD A MINT, ADD ANOTHER CARD at the foot, no NEXT',
-       [v.mintTitle, v.mintNowShown, v.mintPickers, v.tillAddLabel].join(' / '));
-    ok(v.mintEditShown === false, 'and no pencil while no card can be taken off');
+    ok(v.mintTitle === 'MY CARDS' && v.mintNowShown === false && v.mintPickers === false && v.tillAddShown === false
+       && v.tillNextShown === true && v.tillNextLabel === 'SCAN A CARD' && v.tillNextBg === 'var(--acc)' && v.mintTilesShown === true,
+       'the list: its title, no line under it, no ADD A MINT, SCAN A CARD at the foot in the orange of NEXT (the keeper, 2026-11-27)',
+       [v.mintTitle, v.mintNowShown, v.mintPickers, v.tillNextLabel, v.tillNextBg].join(' / '));
+    ok(v.mintEditShown === true && v.mintEditOff === true, 'and the pencil at the top right whenever there is a card');
     // the same list is SWITCH MINT again by its own way in
     b.goSwitchMint();
     ok(b.state.myCards === false && list(b).mintTitle === 'SWITCH MINT', 'SWITCH MINT, opened by its own ways in, is not MY CARDS');
@@ -290,13 +291,13 @@ const setSeen = (ctx, key, o) => {
     await until('another card read', () => b.state.fc && b.state.fc.key === c3.key && !b.state.fc.asOf && !(b._fcTaps > 0));
     ok(went.length === 1, 'the card on the sheet was another: its screen, and the DEPOSIT pressed on the first does not go on');
     H.nfc = c1;
-    // ADD ANOTHER CARD: the sheet, and a card read comes to its screen with the back arrow to the list
+    // SCAN A CARD: the sheet, and a card read comes to its screen with the back arrow to the list
     b.setState({ screen: 'switchMint', stack: ['home'], fc: null, myCards: true, fcFrom: '' });
     H.sheet.length = 0;
     c1.tap();
-    list(b).tillAdd();
+    list(b).tillNext();
     await until('the sheet', () => H.sheet.some((x) => /^begin: /.test(x)));
-    ok(b.state.screen === 'flashcard' && H.sheet.some((x) => /^begin: /.test(x)) && b.state.fcFrom === 'myCards', 'ADD ANOTHER CARD is CARD as it is with none: the sheet', H.sheet.join(' / '));
+    ok(b.state.screen === 'flashcard' && H.sheet.some((x) => /^begin: /.test(x)) && b.state.fcFrom === 'myCards', 'SCAN A CARD is CARD as it is with none: the sheet', H.sheet.join(' / '));
     await until('the card read', () => b.state.fc && b.state.fc.key === c1.key && !(b._fcTaps > 0));
     ok(vals(b).fcBackGlyph === true, 'and the card read comes to its screen with the back arrow');
     vals(b).fcHome();
@@ -304,7 +305,7 @@ const setSeen = (ctx, key, o) => {
     // the sheet closed with no card: back on MY CARDS, nothing said
     b.setState({ screen: 'switchMint', stack: ['home'], fc: null, myCards: true, fcFrom: '' });
     H.nfc = null;
-    list(b).tillAdd();
+    list(b).tillNext();
     await until('the sheet closed', () => b.state.screen === 'switchMint' && !(b._fcTaps > 0));
     ok(b.state.screen === 'switchMint' && b.state.myCards === true && !b._blockedEl, 'a sheet closed with no card leaves MY CARDS as it was, and says nothing', b.state.screen);
     H.nfc = c1;
@@ -368,7 +369,11 @@ const setSeen = (ctx, key, o) => {
     b.mrEditToggle = () => b.setState((p) => ({ mrEdit: !p.mrEdit }));
     b.setState({ mrEdit: true });
     rows = tiles(b);
-    ok(named(b, 'GONE').trash === true && rows.filter((m) => m.trash).length === 2, 'in edit mode a bin only on the cards that can go', rows.filter((m) => m.trash).map((m) => m.name).join());
+    const can = new Set(H.W.cardsMine().filter((r) => r.removable).map((r) => r.key));
+    ok(named(b, 'GONE').trash === true && rows.every((m) => m.trash === can.has(H.W.cardsMine().filter((r) => r.name === m.name)[0].key)),
+       'in edit mode a bin only on the cards that can go', rows.filter((m) => m.trash).map((m) => m.name).join());
+    ok(named(b, 'LUNCH').trash === false && named(b, 'LUNCH').dim === '0.4' && rows.filter((m) => !m.trash).every((m) => m.dim === '0.4'),
+       'and a card with money of this phone’s on it (LUNCH) has none, greyed as every card that cannot go is', rows.map((m) => m.name + ':' + m.dim).join());
     b.setState({ mrEdit: false });
     // its screen: nothing that moves money, the grey line, REMOVE FROM MY CARDS
     named(b, 'GONE').tap();
@@ -385,7 +390,45 @@ const setSeen = (ctx, key, o) => {
     ok(JSON.stringify(Object.assign({}, store(H, 'foxy.flashcard.cards')[c5.key], { removed: undefined })) === JSON.stringify(Object.assign(JSON.parse(keepRow), { removed: undefined })), 'and nothing else of the row changed');
     // refused: not handed over, or money tied
     ok(H.W.cardTakeOff(c1.key) === false && H.W.cardsMine().some((r) => r.key === c1.key), 'a card this phone owns, with money on it, cannot be taken off');
-    ok(H.W.cardTakeOff(c7.key) === false && H.W.cardsMine().some((r) => r.key === c7.key), 'nor one this phone owns with nothing on it: only a card another phone owns now');
+    /* the keeper, 2026-11-27: a card this phone owns with nothing of its money tied to it can go too (one reset elsewhere still reads as
+     * this phone's), unless change is waiting for it (the wallet's `cardRemovable`, which `cardsMine` and `cardTakeOff` both ask) */
+    ok(H.W.cardsMine().filter((r) => r.key === c7.key)[0].removable === true, 'one this phone owns with nothing tied to it can go now (a card reset elsewhere)');
+    setSeen(H, c7.key, { change: 'ready' });
+    ok(H.W.cardsMine().filter((r) => r.key === c7.key)[0].removable === false && H.W.cardTakeOff(c7.key) === false && H.W.cardsMine().some((r) => r.key === c7.key),
+       'but not with change waiting for it (the mint signed it)');
+    setSeen(H, c7.key, { change: 'coming' });
+    ok(H.W.cardTakeOff(c7.key) === false && H.W.cardsMine().some((r) => r.key === c7.key), 'nor with change on its way from a till');
+    setSeen(H, c7.key, { change: '' });
+    ok(H.W.cardsMine().filter((r) => r.key === c7.key)[0].removable === true, 'with none, it can go again');
+    /* red team, 2026-11-27: a card this phone owns may hold money that came by no file of this phone's (a tap, a pickup, a restore):
+     * not while its last read showed money, nor with no last read at all, nor while a Drop Off ID for it is live */
+    const canGo = () => H.W.cardsMine().filter((r) => r.key === c7.key)[0].removable;
+    const stays = () => H.W.cardTakeOff(c7.key) === false && H.W.cardsMine().some((r) => r.key === c7.key);
+    setSeen(H, c7.key, { sat: 250 });
+    ok(canGo() === false && stays(), 'not while its last read showed sats on it');
+    setSeen(H, c7.key, { sat: 0, usd: 125 });
+    ok(canGo() === false && stays(), 'nor dollars');
+    setSeen(H, c7.key, { usd: 0 });
+    const seenAll = store(H, SEEN);
+    const keep7 = seenAll[c7.key];
+    delete seenAll[c7.key];
+    H.storage.setItem(SEEN, JSON.stringify(seenAll));
+    ok(canGo() === false && stays(), 'nor with no last read known (after a restore from the words)');
+    seenAll[c7.key] = keep7;
+    H.storage.setItem(SEEN, JSON.stringify(seenAll));
+    const grants = (list) => H.storage.setItem('foxy.card.dropoff', JSON.stringify(list));
+    grants([{ id: 'ab'.repeat(8), card: c7.key, j: 1, gen: 0, name: 'Sam', at: Date.now(), state: 'active', seq: 1, batchAt: Date.now(), lastWeek: 0 }]);
+    ok(canGo() === false && stays(), 'nor while a Drop Off ID for it is live');
+    grants([{ id: 'ab'.repeat(8), card: c7.key, j: 1, gen: 0, name: 'Sam', at: Date.now(), state: 'deleted', seq: 2, batchAt: Date.now(), lastWeek: 0 }]);
+    ok(canGo() === true, 'a deleted Drop Off ID holds it no more, and with nothing on it it can go');
+    grants([]);
+    setSeen(H, c7.key, { sat: 250, handed: Date.now() });
+    ok(canGo() === true, 'a card another phone owns now goes on what this phone is owed alone, whatever it held when last read here');
+    setSeen(H, c7.key, { sat: 0 });
+    const s7 = store(H, SEEN);
+    delete s7[c7.key].handed;
+    H.storage.setItem(SEEN, JSON.stringify(s7));
+    ok(canGo() === true, 'and back as this phone’s with nothing on it, it can go');
     const loaded = H.W.cardsMine().filter((r) => r.key === c1.key)[0];
     setSeen(H, c1.key, { handed: Date.now() });
     ok(H.W.cardsMine().filter((r) => r.key === c1.key)[0].removable === false && H.W.cardTakeOff(c1.key) === false,

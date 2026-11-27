@@ -1244,6 +1244,7 @@
     "SAVE AND CLOSE": "保存して閉じる",
     "SAVE UNCLAIMED TOKENS": "未受取トークンを保存",
     "SCAN": "スキャン",
+    "SCAN A CARD": "カードをスキャン",
     "SCAN A QR": "QRをスキャン",
     "SCAN AN ECASH ID": "ECASH IDをスキャン",
     "SCAN CHANGE": "おつりをスキャン",

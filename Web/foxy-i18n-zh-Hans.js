@@ -1244,6 +1244,7 @@
     "SAVE AND CLOSE": "保存并关闭",
     "SAVE UNCLAIMED TOKENS": "保存未领取的代币",
     "SCAN": "扫码",
+    "SCAN A CARD": "扫描卡片",
     "SCAN A QR": "扫描二维码",
     "SCAN AN ECASH ID": "扫描 ECASH ID",
     "SCAN CHANGE": "扫描找零",

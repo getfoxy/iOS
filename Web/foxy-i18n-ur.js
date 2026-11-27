@@ -1244,6 +1244,7 @@
     "SAVE AND CLOSE": "محفوظ کریں اور بند کریں",
     "SAVE UNCLAIMED TOKENS": "غیر وصول شدہ ٹوکن محفوظ کریں",
     "SCAN": "اسکین کریں",
+    "SCAN A CARD": "کارڈ اسکین کریں",
     "SCAN A QR": "QR اسکین کریں",
     "SCAN AN ECASH ID": "Ecash ID اسکین کریں",
     "SCAN CHANGE": "بقایا اسکین کریں",

@@ -1050,8 +1050,8 @@ extension FoxyBridge {
                         return finished()
                     }
                     // `revealed`: whether TAP TO REVEAL was pressed, so the page's VERIFY WORDS waits for it
-                    let screen = SeedShowController(words: list, startOnQuiz: verify) { verified, deleteAsked, revealed in
-                        self.resolve(id: id, text: Self.json(["verified": verified, "delete": deleteAsked, "revealed": revealed]), error: nil)
+                    let screen = SeedShowController(words: list, startOnQuiz: verify) { verified, revealed in
+                        self.resolve(id: id, text: Self.json(["verified": verified, "revealed": revealed]), error: nil)
                         finished()
                     }
                     SeedScreens.present(screen, on: presenter)

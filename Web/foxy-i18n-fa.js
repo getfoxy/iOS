@@ -1244,6 +1244,7 @@
     "SAVE AND CLOSE": "ذخیره و بستن",
     "SAVE UNCLAIMED TOKENS": "ذخیره توکن‌های دریافت‌نشده",
     "SCAN": "اسکن",
+    "SCAN A CARD": "اسکن کارت",
     "SCAN A QR": "اسکن کد QR",
     "SCAN AN ECASH ID": "اسکن Ecash ID",
     "SCAN CHANGE": "اسکن باقی‌مانده",

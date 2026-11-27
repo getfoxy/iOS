@@ -28,7 +28,8 @@
         }
         // DELETE ALL DATA held on the phone's screen: the page asks before any wipe
         // and whether TAP TO REVEAL was pressed, which is what VERIFY WORDS waits for
-        return { verified: verified, deleteAsked: j.delete === true, revealed: j.revealed === true };
+        // (no `delete` any more: DELETE ALL DATA starts in the page's SETTINGS alone, 2026-11-27)
+        return { verified: verified, revealed: j.revealed === true };
       });
     },
 
