@@ -926,11 +926,24 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(!v.histTabsShown && v.historyGroups[0].items.length === 6 && v.histFCurShown && v.histFCur.map((c) => c.label).join() === 'DOLLARS,BITCOIN',
        'no tabs: both currencies in one list, and the filter offers DOLLARS and BITCOIN');
     eq(v.historyGroups[0].items.map((r) => r.initial).join(''), '$\u20bf$\u20bf$\u20bf', 'each row’s tile says its currency');
+    /* (the keeper, 2026-11-27: a balance's pill opens HISTORY with no filter: every row, both currencies, and no filter on,
+     * whatever filter was on before) */
+    A.setState({ histOffCur: ['usd'], histFilter: 'in', histFrom: '2020-01-01' });
     A.goHistoryIn('usd');
     await settle();
     v = V();
-    ok(A.state.screen === 'history' && v.histFCur.map((c) => c.on).join() === 'true,false' && v.histFilterCount === '1',
-       'opened from the dollar balance: DOLLARS picked, and the filter says it is on', JSON.stringify(v.histFCur.map((c) => c.on)));
+    ok(A.state.screen === 'history' && v.histFCur.map((c) => c.on).join() === 'true,true' && v.histFilterCount === '' && v.historyGroups[0].items.length === 6,
+       'opened from the dollar balance: HISTORY with no filter, every row', JSON.stringify([v.histFCur.map((c) => c.on), v.histFilterCount]));
+    A.back();
+    await settle();
+    A.goHistoryIn('sat');
+    await settle();
+    v = V();
+    ok(v.histFilterCount === '' && v.historyGroups[0].items.length === 6, 'and from the bitcoin balance the same', v.histFilterCount);
+    // DOLLARS alone, picked in the filter
+    v.histFCur[1].tap();
+    await settle();
+    v = V();
     const usdRows = v.historyGroups[0].items;
     eq(usdRows.map((r) => r.amtText), ['- $ 10.00', '+ $ 12.00', '+ $ 40.05'], 'DOLLARS: the dollar rows only, in dollars');
     eq(usdRows[0].amtSub, '₿ 12,230', 'a swap row has the other leg under it');

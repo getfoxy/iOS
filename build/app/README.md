@@ -29,7 +29,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `20-split-values.js` | 474 | `spNewBill`, `spEven`, `spSharesArr`, `spSlots`, `spPaidArr`, `spNextUnpaid`, `spInitials`, `spShareRequest`, `spShareHash`, `spBeginBill`, `splitVals`, `goSendScanFromSplit` |
 | `21-render-values.js` | 740 | `renderVals`, `renderValsBase`, `renderFieldLog`, `renderContext` |
 | `22-render-shell-and-dialogs.js` | 55 | `renderShell`, `renderNote` |
-| `23-render-home-and-amount.js` | 861 | `renderHome`, `renderHomeTwo`, `bluetoothAskThen`, `goReceiveAmount`, `goHistoryIn`, `swapStart`, `keypadLocked`, `usdKeypad`, `keypadStale`, `keypadWallet`, `torBannerVals`, `shieldVals`, `shieldWatch`, `renderAmount` |
+| `23-render-home-and-amount.js` | 863 | `renderHome`, `renderHomeTwo`, `bluetoothAskThen`, `goReceiveAmount`, `goHistoryIn`, `swapStart`, `keypadLocked`, `usdKeypad`, `keypadStale`, `keypadWallet`, `torBannerVals`, `shieldVals`, `shieldWatch`, `renderAmount` |
 | `24-render-receive-and-send.js` | 1302 | `renderReceive`, `renderPaid`, `renderPaidRest`, `paidBulkVals`, `paidBulkTotal`, `paidBulkRows`, `paidBulkWhen`, `renderPaidBase`, `paidDismiss`, `paidDismissingNow`, `renderSend`, `renderSent`, `sendBehindOther`, `renderSentBase`, `renderToken`, `renderTokenBase`, `priceSpec`, `priceAnswer`, `crossSpec`, `crossAnswer`, `peerRateRow`, `requestSpec` |
 | `25-render-confirm-and-blocked.js` | 388 | `renderConfirmShell`, `cfMoreToggle`, `cfPayLook`, `renderBlocked`, `renderCurrency` |
 | `26-render-history-and-contacts.js` | 1098 | `renderHistoryAway`, `renderHistory`, `histFindVals`, `histBookWords`, `segLook`, `renderTxDetail`, `histRowTwo`, `renderContacts`, `ctPayOne` |

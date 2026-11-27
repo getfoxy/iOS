@@ -302,11 +302,13 @@
     }));
   }
 
-  /* History, opened from one balance's pill: that currency's rows, by the filter's currency part, which says it is on and
-   * clears as any part does (16-history-lists.js). */
+  /* History, opened from one balance's pill: HISTORY with no filter, every mint's rows in both currencies (the keeper,
+   * 2026-11-27: it opened on that currency's rows alone, by the filter's CURRENCY, and should open with no filter). Every part
+   * of HISTORY's filter is cleared, as its CLEAR does (16-history-lists.js `histFilterClear`), and no search is open. */
   goHistoryIn(unit) {
     this.setState(p => ({ screen: 'history', stack: p.stack.concat([p.screen]), histUnit: unit, histMint: '', histCid: null,
-      histOffCur: (this.twoUnitsOn && this.twoUnitsOn()) ? [unit === 'usd' ? 'sat' : 'usd'] : (p.histOffCur || []), histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }));
+      histOffMints: [], histOffCur: [], histOffNet: [], histFrom: '', histTo: '', histDateNote: '', histFilter: 'all',
+      histSearch: false, histFindText: '', histFind: null, histFilterOpen: false }));
   }
 
   /* SWAP, from home's button or the menu's row: dollars into bitcoin or back,
