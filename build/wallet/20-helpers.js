@@ -2967,7 +2967,10 @@
      * (a crossing, a swap: 07-history-tokens-mints.js `makeTokenForRequest`), and let go, nothing sent, where that work
      * failed or was stopped (`onionWarm`, `onionCool`, 07-request-delivery.js). */
     onionWarm: function (req, why) { return !!onionWarm(req, why); },
-    onionCool: function (why) { onionCool(why); },
+    onionCool: function (why, name) { onionCool(why, name); },
+    /* S4: the way opened when the pay screen comes up for a request it can pay (`onionEarly`, 07-request-delivery.js):
+     * its name, or '' where nothing was opened (switched off, no onion, a tap, no route). */
+    onionEarly: function (req, lifeMs) { return onionEarly(req, lifeMs); },
 
     /* One of this phone's own tokens, taken back, whatever it is made of.
      *

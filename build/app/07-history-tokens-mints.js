@@ -778,6 +778,8 @@
    * paid to whichever phone is connected. */
   openRequest(text, opts) {
     const W = window.FoxyWallet;
+    // another request read: the way opened for the last pay screen goes first (S4, `reqEarlyWatch`)
+    this.reqEarlyEnd('another request');
     const req = W.decodeRequest(text);
     if (req && opts && opts.viaTap) req.viaTap = true;
     /* Whether the phone that made this request has a route, as it said in its
@@ -1191,6 +1193,52 @@
    * one on screen is dropped, and the phone comes home from any trip it made.
    * So is a pass queued behind the trip home whose offer was left before it
    * landed (`offerUp`), and its request with it. */
+  /* S4 (the keeper's 2026-11-26): the way to a request's onion, opened while its pay screen offers PAY, so the rendezvous
+   * with their phone is made before PAY is pressed (`onionEarly`, 07-request-delivery.js). Watched after every update: on
+   * the offer with PAY live (or PAY FROM, which comes up only where a balance covers it), for a request that names an
+   * onion and did not come over a tap, it is opened once; any way off (back, CLOSE, another request, another screen, a
+   * refusal on the offer) lets it go, nothing sent. Never for a relay, a web address or a request it cannot pay. Once
+   * PAY is pressed it is the payment's while it runs (`makeTokenForRequest`, `handed`), and S1's rules hold it; a way off
+   * after a PAY that did not go lets it go here too (nothing, once the payment has taken it: `onionCool`'s name). */
+  reqEarlyWatch() {
+    const W = window.FoxyWallet;
+    if (!W || !W.onionEarly) return;
+    const s = this.state;
+    const req = s.req;
+    const d = req && req.delivery;
+    let key = '';
+    if (req && !req.viaTap && d && d.kind === 'onion' && typeof d.target === 'string' && !s.reqBusy
+        && !(this.offlineNow && this.offlineNow())) {
+      let payable = false;
+      if (s.screen === 'payFrom') payable = s.payFromFlow === 'req';
+      else if (s.screen === 'reqOffer') {
+        let sp = null;
+        try { sp = this.requestSpec(); } catch (e) { sp = null; }
+        payable = !!(sp && sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')));
+      }
+      if (payable) key = d.target + '|' + String(req.id || '');
+    }
+    const had = this._reqEarly;
+    if (had && had.handed) {
+      // PAY was pressed: the payment's while it runs; back on the same offer, the screen's again; anywhere else, let go
+      if (s.reqBusy || s.screen === 'sendDone') return;
+      if (had.key === key) { had.handed = false; return; }
+    }
+    if (had && had.key === key) return;
+    if (had) this.reqEarlyEnd(key ? 'another request' : 'the pay screen was left');
+    if (!key) return;
+    this._reqEarly = { key: key, name: W.onionEarly(req) || '' };
+  }
+
+  /* The way opened for the pay screen, let go with nothing sent (only that one, `onionCool`'s name). */
+  reqEarlyEnd(why) {
+    const had = this._reqEarly;
+    if (!had) return;
+    this._reqEarly = null;
+    const W = window.FoxyWallet;
+    if (had.name && W && W.onionCool) W.onionCool(why, had.name);
+  }
+
   makeTokenForRequest(go) {
     const W = window.FoxyWallet;
     const req = (go && go.req) || this.state.req;
@@ -1322,6 +1370,8 @@
     this._reqMintOk = null;
     // PAY: the source is settled, and no other tile's crossing is asked any further (26l-pay-from.js `pfQuotesDone`)
     if (this.pfQuotesDone) this.pfQuotesDone();
+    // and the way opened at the pay screen is the payment's now (`onionWarm` hands it on, or lets it go if it fails)
+    if (this._reqEarly) this._reqEarly.handed = true;
     /* Chosen on PAY FROM: the other balance at this mint (26l-pay-from.js `pfSwapSource`). The swap is made first, and this
      * pass comes back once it has landed (`go.swapped`), to pay from what it brought with nothing more asked. */
     const swapSrc = ((here || !want) && !(go && go.swapped) && this.pfReqSwap) ? this.pfReqSwap(req) : null;

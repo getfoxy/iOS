@@ -114,8 +114,13 @@ enum OnionPost {
         var label = circuit
         if let warm {
             if warm.host == host, warm.port == port {
-                if warm.take(request, timeout: timeout, answerTimeout: answerTimeout, done: done) { return }
+                let age = Int((Date().timeIntervalSince(warm.openedAt) * 1000).rounded())
+                if warm.take(request, timeout: timeout, answerTimeout: answerTimeout, done: done) {
+                    print("[foxy] onion post: the payment goes on the way opened ahead \(age) ms ago")
+                    return
+                }
                 // not good any more: a new stream on its circuit, where Tor has the rendezvous with their phone already
+                print("[foxy] onion post: the way opened ahead \(age) ms ago is no longer good; a new stream on its circuit")
                 label = warm.circuit
             } else {
                 // opened to another address than the payment's: let go with nothing sent, and the payment goes as ever

@@ -3534,25 +3534,57 @@
     var d = req && req.delivery;
     if (!d || d.kind !== 'onion' || req.viaTap || typeof d.target !== 'string' || !d.target) return null;
     if (!routeOpen()) return null;
-    if (onionWarmNow && onionWarmNow.target === d.target && Date.now() - onionWarmNow.at < 80000) return onionWarmNow;
+    if (onionWarmNow && onionWarmNow.target === d.target && Date.now() - onionWarmNow.at < 80000) {
+      if (onionWarmNow.early && !onionWarmNow.paid) {
+        onionWarmNow.paid = true;
+        console.log('[foxy] pay steps: PAY finds the way opened when the pay screen came up, ' + (Date.now() - onionWarmNow.at) + ' ms ago');
+      }
+      return onionWarmNow;
+    }
     onionCool('another payment');
     var b = new Uint8Array(16);
     try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { return null; }
     var w = { target: d.target, name: hexOf(b), at: Date.now() };
     onionWarmNow = w;
-    console.log('[foxy] pay steps: opening the way to their phone now (' + (why || 'PAY') + '), beside the mint\u2019s work');
+    console.log('[foxy] pay steps: opening the way to their phone now (' + (why || 'PAY') + ')');
     bridgeAsk('onionOpen', { url: w.target, warm: w.name }, 45000).then(function () {
-      console.log('[foxy] pay steps: the way to their phone is open, ' + (Date.now() - w.at) + ' ms after PAY');
+      console.log('[foxy] pay steps: the way to their phone is open, ' + (Date.now() - w.at) + ' ms after it began');
     }, function (e) {
       console.log('[foxy] pay steps: the way to their phone did not open ahead (' + ((e && e.message) || e) + '); the payment asks again as ever');
     });
     return w;
   }
 
-  /* The way opened ahead, let go with nothing sent: the payment failed or was stopped before it was made. */
-  function onionCool(why) {
+  /* S4, the keeper's 2026-11-26: the way to the receiver's onion opened when the pay screen comes up for a request it
+   * can pay, not only at PAY, so the rendezvous is made while the person reads the screen (same mint: about 9 s from PAY
+   * to PAID before). The connection alone: nothing of the payment, no request line, nothing of this wallet. Their phone
+   * learns that someone has the code open, and when; not who (docs/THREAT-MODEL.md). One at a time: a new pay screen
+   * lets the old one go first. Let go after `ONION_EARLY_LIFE_MS` if PAY has not come, and by the screen on every way
+   * out (07-history-tokens-mints.js `reqEarlyWatch`). PAY hands it on as it hands S1's (`onionWarm`, same address): fresh,
+   * the payment goes on it; stale or ended, on a new stream under its circuit name (OnionPost.warmFresh). False here
+   * switches it off: the way opens at PAY only, as S1. */
+  var ONION_EARLY_AT_SCREEN = true;
+  var ONION_EARLY_LIFE_MS = 60000;
+  function onionEarly(req, lifeMs) {
+    if (!ONION_EARLY_AT_SCREEN) return '';
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap) return '';
+    onionCool('a new pay screen');
+    var w = onionWarm(req, 'the pay screen opened');
+    if (!w) return '';
+    w.early = true;
+    var life = lifeMs > 0 ? lifeMs : ONION_EARLY_LIFE_MS;
+    setTimeout(function () {
+      if (onionWarmNow === w && !w.paid) onionCool('no PAY within ' + Math.round(life / 1000) + ' s of the pay screen', w.name);
+    }, life);
+    return w.name;
+  }
+
+  /* The way opened ahead, let go with nothing sent: the payment failed or was stopped before it was made. With `name`,
+   * only that one (a screen letting its own go never ends a payment's). */
+  function onionCool(why, name) {
     var w = onionWarmNow;
-    if (!w) return;
+    if (!w || (name && w.name !== name)) return;
     onionWarmNow = null;
     bridgeAsk('onionDrop', { warm: w.name }, 5000).catch(function () {});
     if (why) console.log('[foxy] pay steps: the way opened to their phone is let go, nothing sent (' + why + ')');
