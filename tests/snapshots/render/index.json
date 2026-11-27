@@ -131,7 +131,7 @@
  },
  "screen sendType": {
   "file": "026-screen-sendtype.html",
-  "markup": "2e855cb8d3382c850e6b9513e97a08ee84b898ac5dc386a930a2cfa26b3c1583",
+  "markup": "5d8042a1097467090e28b1a721a0450880eebbd28791fc802fd727df59ea6b24",
   "vals": "b6229ea779f08ed488ff2d398189e8113399cfbc8ad59ed3f753ff18dd58aeed"
  },
  "screen spAllPaid": {
@@ -826,7 +826,7 @@
  },
  "sendtype, working offline": {
   "file": "230-sendtype-working-offline.html",
-  "markup": "2e855cb8d3382c850e6b9513e97a08ee84b898ac5dc386a930a2cfa26b3c1583",
+  "markup": "5d8042a1097467090e28b1a721a0450880eebbd28791fc802fd727df59ea6b24",
   "vals": "75faa612a649a0919102e7fa531afebcb2cbe68a72bb4f3a7cb916a440caa99d"
  },
  "priceconfirm, their bitcoin price": {
@@ -1056,12 +1056,12 @@
  },
  "sendType, an address being typed": {
   "file": "081-sendtype-an-address-being-typed.html",
-  "markup": "9128ec810fd73ebbdf1784d59cfeeb49e6f57d931e1b5ddd554cc1232e678215",
+  "markup": "0d45f02f859ded34f55da6266c225e9cb36670d3c8512af36083cd9a6493a8f8",
   "vals": "7130a8233db046e13c8be801f1aa18526c1cf2d24217cf182b52d45521394091"
  },
  "sendType, a valid address, keyboard up": {
   "file": "082-sendtype-a-valid-address-keyboard-up.html",
-  "markup": "877a1c37d78e9f04f356328d39c88d530cb29f46f31a8cb9161f51a1deebaf84",
+  "markup": "3287566b9adf00b7514f655cb70269a86236b6d77740587896376ce332551c7c",
   "vals": "57a439283b89c332dfbf43c7374e9e315308f9a70e5dec14cf00a8e589e8c015"
  },
  "sendScan, camera on": {
