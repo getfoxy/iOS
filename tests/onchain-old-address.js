@@ -364,7 +364,7 @@ async function hold() {
   ok(W.onchainAtRisk() === 1, 'and so does an old one paid and not collected', String(W.onchainAtRisk()));
   P.edit((r) => Object.assign({}, r, { at: now - 60 * DAY, paid: 0, issued: 0 }));
   const quiet = wipeSays();
-  ok(W.onchainAtRisk() === 0 && !/on-chain/i.test(quiet) && /delete the keys and all data/i.test(quiet),
+  ok(W.onchainAtRisk() === 0 && !/on-chain/i.test(quiet) && /Every mint balance on this phone is erased/i.test(quiet),
     'an old address nothing waits on adds nothing to the wipe’s words', quiet);
   // removed from the list, its old addresses are still asked about, about weekly: an address there can still be paid
   P.edit((r) => Object.assign({}, r, { at: now - 60 * DAY, paid: 0, issued: 0, checked: now - 2 * DAY, seenAt: now - 2 * DAY }));

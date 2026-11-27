@@ -776,6 +776,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       'SETTINGS', 'BLUETOOTH TAP', 'LANGUAGE', 'TEST LOGS',
       // the texts the opening screen asks the person to agree to (26v-legal.js)
       'TERMS', 'PRIVACY POLICY',
+      // DELETE ALL DATA, moved here from BACKUP (the keeper, 2026-11-27)
+      'DELETE ALL DATA',
       'OFFLINE LIMITS', 'PER PERSON', 'TOTAL',
       // ASK FOXY, the last row, in no section (26x-help-chat.js, PROTOTYPE 2026-11-24)
       'ASK FOXY'];
@@ -853,7 +855,7 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
       const noCaps = full({ verified: true });
       noCaps.tillCaps = () => null;
       await fresh(noCaps, { open0: true, balSats: 50000 });
-      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 2] === 'PRIVACY POLICY', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
+      ok(labels().indexOf('OFFLINE LIMITS') < 0 && labels()[labels().length - 2] === 'DELETE ALL DATA', 'no caps: no OFFLINE LIMITS section, SETTINGS last', labels().join(', '));
       await fresh(full({ verified: true }), { open0: true, balSats: 50000 });
     }
     // the rows the keeper renamed, doing what they did

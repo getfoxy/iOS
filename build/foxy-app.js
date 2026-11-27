@@ -12589,7 +12589,7 @@ class Component extends DCLogic {
     if (!W || !W.showSeedNative) { this.toast('Seed phrases are not available on this build.', true); return; }
     /* The words are the phone's, and its own screen shows them
      * (W.showSeedNative), opened as this sheet opens. The sheet keeps what is
-     * around them: showing them again, verifying, and deleting everything. */
+     * around them: showing them again and verifying. */
 
     const el = (style, text) => {
       const d = document.createElement('div');
@@ -12628,19 +12628,10 @@ class Component extends DCLogic {
     // its DELETE wipes the wallet: closed by the lock, as the delete prompts are (pinLock)
     root.setAttribute('data-foxy-close-on-lock', '');
 
-    // header row: back on the left, delete on the right, title centred under.
+    // header row: back on the left, title centred under. DELETE ALL DATA is in SETTINGS now, not here (the keeper, 2026-11-27).
     // Leaving by the back button changes nothing — the words are already saved.
     const bar = el('display:flex;align-items:center;justify-content:space-between;'
       + 'gap:12px;padding:56px 0 0;flex:none');
-    const del = el('flex:none;width:52px;height:52px;border-radius:50%;'
-      + 'background:rgba(255,92,92,.14);border:1px solid rgba(255,92,92,.4);'
-      + 'box-sizing:border-box;display:flex;align-items:center;justify-content:center;'
-      + 'cursor:pointer');
-    del.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" '
-      + 'stroke="#FF5C5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-      + '<path d="M4 7h16M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7'
-      + 'M6.5 7l.8 12.1A1.6 1.6 0 0 0 8.9 20.6h6.2a1.6 1.6 0 0 0 1.6-1.5L17.5 7'
-      + 'M10.5 11v5.5M13.5 11v5.5"></path></svg>';
     const back = el('flex:none;width:52px;height:52px;border-radius:50%;'
       + 'background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);'
       + 'box-sizing:border-box;display:flex;align-items:center;justify-content:center;'
@@ -12651,7 +12642,6 @@ class Component extends DCLogic {
     back.addEventListener('click', () => root.remove());
     bar.appendChild(back);
     bar.appendChild(el('flex:1'));
-    bar.appendChild(del);
     root.appendChild(bar);
 
     root.appendChild(el('padding:14px 0 0;' + TITLE, 'YOUR SEED PHRASE'));
@@ -12695,15 +12685,12 @@ class Component extends DCLogic {
     });
     root.appendChild(done);
 
-    del.addEventListener('click', () => this.askDeleteAll(root));
-
     document.body.appendChild(root);
     this.showSeedOnPhone(false, shown);
   }
 
-  /* DELETE ALL DATA, held on the phone's seed screen (or the delete on the
-   * older sheet): two prompts, then the wipe, which asks iOS for Face ID or the
-   * passcode. `overlay` is removed once it is done. */
+  /* DELETE ALL DATA, in SETTINGS under PRIVACY POLICY (the keeper, 2026-11-27; it was held on the phone's seed screen):
+   * three prompts, then the wipe, which asks iOS for Face ID or the passcode. `overlay` is removed once it is done. */
   askDeleteAll(overlay) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
@@ -12712,8 +12699,8 @@ class Component extends DCLogic {
       if (text) d.textContent = _tx(text);
       return d;
     };
-    /* Two prompts before anything is erased. The first states what goes, the
-     * second exists because the first is the one people tap through. */
+    /* Three prompts before anything is erased. The first states what goes, the
+     * others exist because the first is the one people tap through. */
     /* A card rather than a full sheet: dimmed backdrop, red-edged panel from
      * the bottom, bin in a red circle, the destructive action first and a
      * plain dismiss under it. Same words as before. */
@@ -12769,13 +12756,18 @@ class Component extends DCLogic {
      * cannot be collected, words or not (ONC-H2). Said on the first prompt, with no step added. */
     let atRisk = 0;
     try { atRisk = (window.FoxyWallet && window.FoxyWallet.onchainAtRisk) ? window.FoxyWallet.onchainAtRisk() : 0; } catch (e) { atRisk = 0; }
+    /* Three prompts (the keeper, 2026-11-27): first what is deleted, then ARE YOU SURE?, then ARE YOU TRIPLE SURE?. Only the
+     * third's DELETE goes on to the wipe, which still asks iOS for its Delete alert and Face ID or the passcode; DISMISS, or a
+     * tap off the card, at any of them deletes nothing. */
     ask('DELETE ALL DATA',
-        'Are you sure you want to delete the keys and all data on this device?'
+        'Every mint balance on this phone is erased and a new seed phrase is '
+        + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : ''),
-        () => ask('ARE YOU TRIPLE SURE?',
-          'Every mint balance on this phone is erased and a new seed phrase is '
-          + 'generated. Only this wallet’s twelve words can bring it back.',
-          () => this.wipeAndRestart(overlay)));
+        () => ask('ARE YOU SURE?',
+          'Are you sure you want to delete the keys and all data on this device?',
+          () => ask('ARE YOU TRIPLE SURE?',
+            'This cannot be undone.',
+            () => this.wipeAndRestart(overlay))));
   }
 
   /* The phone's own screen for the words (verify false) or its quiz (true).
@@ -18175,6 +18167,8 @@ class Component extends DCLogic {
       lock: 'M6.4 10.4V7.6a5.6 5.6 0 0 1 11.2 0v2.8M5.2 10.4h13.6a1.4 1.4 0 0 1 1.4 1.4v7.4a1.4 1.4 0 0 1-1.4 1.4H5.2a1.4 1.4 0 0 1-1.4-1.4v-7.4a1.4 1.4 0 0 1 1.4-1.4Z',
       settings: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM19.2 13.4l1.8 1.4-1.9 3.3-2.1-.8a7.3 7.3 0 0 1-2 1.2l-.3 2.2h-3.8l-.3-2.2a7.3 7.3 0 0 1-2-1.2l-2.1.8-1.9-3.3 1.8-1.4a7.3 7.3 0 0 1 0-2.8L3.6 9.2l1.9-3.3 2.1.8a7.3 7.3 0 0 1 2-1.2l.3-2.2h3.8l.3 2.2a7.3 7.3 0 0 1 2 1.2l2.1-.8 1.9 3.3-1.8 1.4a7.3 7.3 0 0 1 0 2.8Z',
       close: 'M6 6l12 12M18 6L6 18',
+      // a bin, as on a mint's or a card's tile in edit mode (DELETE ALL DATA)
+      bin: 'M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3',
       bars: 'M4 7h16M4 12h16M4 17h16',
       // a QR code: three finder squares and a few dots (MY ECASH ID)
       qr: 'M3.5 3.5h7v7h-7zM13.5 3.5h7v7h-7zM3.5 13.5h7v7h-7zM13.5 13.5h3v3h-3zM20.5 13.5v3M17.5 20.5h3M13.5 20.5h1',
@@ -18381,7 +18375,7 @@ class Component extends DCLogic {
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · BACKUP · RESTORE · RESTORE LOST CARD (keeper, 2026-11-22)
-     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY
+     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
@@ -18553,6 +18547,9 @@ class Component extends DCLogic {
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
         { label: 'PRIVACY POLICY', path: MENU_ICON.logs, tap: shut(() => this.legalShow('privacy')) },
+        /* DELETE ALL DATA, last, in the red of the delete prompts (the keeper, 2026-11-27: moved here from the bottom of BACKUP).
+         * Three prompts, then the wipe's own iOS alert and Face ID (14-reconcile-seed-restore.js `askDeleteAll`). */
+        { label: 'DELETE ALL DATA', path: MENU_ICON.bin, labelInk: '#FF5C5C', tap: shutOnly(() => this.askDeleteAll(null)) },
       ]);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],

@@ -41,6 +41,8 @@
       lock: 'M6.4 10.4V7.6a5.6 5.6 0 0 1 11.2 0v2.8M5.2 10.4h13.6a1.4 1.4 0 0 1 1.4 1.4v7.4a1.4 1.4 0 0 1-1.4 1.4H5.2a1.4 1.4 0 0 1-1.4-1.4v-7.4a1.4 1.4 0 0 1 1.4-1.4Z',
       settings: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4ZM19.2 13.4l1.8 1.4-1.9 3.3-2.1-.8a7.3 7.3 0 0 1-2 1.2l-.3 2.2h-3.8l-.3-2.2a7.3 7.3 0 0 1-2-1.2l-2.1.8-1.9-3.3 1.8-1.4a7.3 7.3 0 0 1 0-2.8L3.6 9.2l1.9-3.3 2.1.8a7.3 7.3 0 0 1 2-1.2l.3-2.2h3.8l.3 2.2a7.3 7.3 0 0 1 2 1.2l2.1-.8 1.9 3.3-1.8 1.4a7.3 7.3 0 0 1 0 2.8Z',
       close: 'M6 6l12 12M18 6L6 18',
+      // a bin, as on a mint's or a card's tile in edit mode (DELETE ALL DATA)
+      bin: 'M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3',
       bars: 'M4 7h16M4 12h16M4 17h16',
       // a QR code: three finder squares and a few dots (MY ECASH ID)
       qr: 'M3.5 3.5h7v7h-7zM13.5 3.5h7v7h-7zM3.5 13.5h7v7h-7zM13.5 13.5h3v3h-3zM20.5 13.5v3M17.5 20.5h3M13.5 20.5h1',
@@ -247,7 +249,7 @@
      *             and CURRENCIES · OTHER MINTS (only while an answer is remembered)
      *   TOOLS:    POINT OF SALE · SPLIT A BILL   (WITHDRAW TO BANK left the menu 2026-11-05; the send screen's BANK ACCOUNT stays)
      *   SECURITY: FACE ID LOCK · SET PIN (REMOVE PIN while a PIN is set) · BACKUP · RESTORE · RESTORE LOST CARD (keeper, 2026-11-22)
-     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY
+     *   SETTINGS: BLUETOOTH TAP · TEST LOGS · the beta rows (a beta build only) · TERMS · PRIVACY POLICY · DELETE ALL DATA
      *   OFFLINE LIMITS: PER PERSON · TOTAL (only while the wallet has limits to show, `tillCapRows`)
      *
      * Every section is shut until it is tapped open (keeper, 2026-11-15; `menuShut` remembers each one's state while Foxy is open,
@@ -419,6 +421,9 @@
       [
         { label: 'TERMS', path: MENU_ICON.logs, tap: shut(() => this.legalShow('terms')) },
         { label: 'PRIVACY POLICY', path: MENU_ICON.logs, tap: shut(() => this.legalShow('privacy')) },
+        /* DELETE ALL DATA, last, in the red of the delete prompts (the keeper, 2026-11-27: moved here from the bottom of BACKUP).
+         * Three prompts, then the wipe's own iOS alert and Face ID (14-reconcile-seed-restore.js `askDeleteAll`). */
+        { label: 'DELETE ALL DATA', path: MENU_ICON.bin, labelInk: '#FF5C5C', tap: shutOnly(() => this.askDeleteAll(null)) },
       ]);
     v.menuItems = /** @type {any[]} */ ([]).concat(
       unbacked ? [backupTop] : [],

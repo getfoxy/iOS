@@ -54,7 +54,7 @@
     if (!W || !W.showSeedNative) { this.toast('Seed phrases are not available on this build.', true); return; }
     /* The words are the phone's, and its own screen shows them
      * (W.showSeedNative), opened as this sheet opens. The sheet keeps what is
-     * around them: showing them again, verifying, and deleting everything. */
+     * around them: showing them again and verifying. */
 
     const el = (style, text) => {
       const d = document.createElement('div');
@@ -93,19 +93,10 @@
     // its DELETE wipes the wallet: closed by the lock, as the delete prompts are (pinLock)
     root.setAttribute('data-foxy-close-on-lock', '');
 
-    // header row: back on the left, delete on the right, title centred under.
+    // header row: back on the left, title centred under. DELETE ALL DATA is in SETTINGS now, not here (the keeper, 2026-11-27).
     // Leaving by the back button changes nothing — the words are already saved.
     const bar = el('display:flex;align-items:center;justify-content:space-between;'
       + 'gap:12px;padding:56px 0 0;flex:none');
-    const del = el('flex:none;width:52px;height:52px;border-radius:50%;'
-      + 'background:rgba(255,92,92,.14);border:1px solid rgba(255,92,92,.4);'
-      + 'box-sizing:border-box;display:flex;align-items:center;justify-content:center;'
-      + 'cursor:pointer');
-    del.innerHTML = '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" '
-      + 'stroke="#FF5C5C" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-      + '<path d="M4 7h16M9.5 7V5.2A1.2 1.2 0 0 1 10.7 4h2.6a1.2 1.2 0 0 1 1.2 1.2V7'
-      + 'M6.5 7l.8 12.1A1.6 1.6 0 0 0 8.9 20.6h6.2a1.6 1.6 0 0 0 1.6-1.5L17.5 7'
-      + 'M10.5 11v5.5M13.5 11v5.5"></path></svg>';
     const back = el('flex:none;width:52px;height:52px;border-radius:50%;'
       + 'background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.16);'
       + 'box-sizing:border-box;display:flex;align-items:center;justify-content:center;'
@@ -116,7 +107,6 @@
     back.addEventListener('click', () => root.remove());
     bar.appendChild(back);
     bar.appendChild(el('flex:1'));
-    bar.appendChild(del);
     root.appendChild(bar);
 
     root.appendChild(el('padding:14px 0 0;' + TITLE, 'YOUR SEED PHRASE'));
@@ -160,15 +150,12 @@
     });
     root.appendChild(done);
 
-    del.addEventListener('click', () => this.askDeleteAll(root));
-
     document.body.appendChild(root);
     this.showSeedOnPhone(false, shown);
   }
 
-  /* DELETE ALL DATA, held on the phone's seed screen (or the delete on the
-   * older sheet): two prompts, then the wipe, which asks iOS for Face ID or the
-   * passcode. `overlay` is removed once it is done. */
+  /* DELETE ALL DATA, in SETTINGS under PRIVACY POLICY (the keeper, 2026-11-27; it was held on the phone's seed screen):
+   * three prompts, then the wipe, which asks iOS for Face ID or the passcode. `overlay` is removed once it is done. */
   askDeleteAll(overlay) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
@@ -177,8 +164,8 @@
       if (text) d.textContent = _tx(text);
       return d;
     };
-    /* Two prompts before anything is erased. The first states what goes, the
-     * second exists because the first is the one people tap through. */
+    /* Three prompts before anything is erased. The first states what goes, the
+     * others exist because the first is the one people tap through. */
     /* A card rather than a full sheet: dimmed backdrop, red-edged panel from
      * the bottom, bin in a red circle, the destructive action first and a
      * plain dismiss under it. Same words as before. */
@@ -234,13 +221,18 @@
      * cannot be collected, words or not (ONC-H2). Said on the first prompt, with no step added. */
     let atRisk = 0;
     try { atRisk = (window.FoxyWallet && window.FoxyWallet.onchainAtRisk) ? window.FoxyWallet.onchainAtRisk() : 0; } catch (e) { atRisk = 0; }
+    /* Three prompts (the keeper, 2026-11-27): first what is deleted, then ARE YOU SURE?, then ARE YOU TRIPLE SURE?. Only the
+     * third's DELETE goes on to the wipe, which still asks iOS for its Delete alert and Face ID or the passcode; DISMISS, or a
+     * tap off the card, at any of them deletes nothing. */
     ask('DELETE ALL DATA',
-        'Are you sure you want to delete the keys and all data on this device?'
+        'Every mint balance on this phone is erased and a new seed phrase is '
+        + 'generated. Only this wallet’s twelve words can bring it back.'
         + (atRisk > 0 ? ' Your on-chain addresses work only on this phone. Money sent to them after this is lost.' : ''),
-        () => ask('ARE YOU TRIPLE SURE?',
-          'Every mint balance on this phone is erased and a new seed phrase is '
-          + 'generated. Only this wallet’s twelve words can bring it back.',
-          () => this.wipeAndRestart(overlay)));
+        () => ask('ARE YOU SURE?',
+          'Are you sure you want to delete the keys and all data on this device?',
+          () => ask('ARE YOU TRIPLE SURE?',
+            'This cannot be undone.',
+            () => this.wipeAndRestart(overlay))));
   }
 
   /* The phone's own screen for the words (verify false) or its quiz (true).

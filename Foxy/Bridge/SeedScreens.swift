@@ -723,7 +723,9 @@ class SeedScreenController: UIViewController {
 
     /// A back button at the top, a scrolling column under it, and `bottom`
     /// pinned below the column, above `floor` (the safe area unless given).
-    func column(in container: UIView, bottom: UIView?, floor: NSLayoutYAxisAnchor? = nil) -> UIStackView {
+    /// `title`, where given, sits in the back button's row, centred on the
+    /// screen, as the page's screens put theirs (the keeper, 2026-11-27).
+    func column(in container: UIView, bottom: UIView?, floor: NSLayoutYAxisAnchor? = nil, title: UIView? = nil) -> UIStackView {
         let back = SeedStyle.backButton()
         back.addAction(UIAction { [weak self] _ in self?.backTapped() }, for: .touchUpInside)
         let scroll = UIScrollView()
@@ -747,6 +749,17 @@ class SeedScreenController: UIViewController {
             stack.leadingAnchor.constraint(equalTo: scroll.leadingAnchor, constant: 22),
             stack.widthAnchor.constraint(equalTo: scroll.widthAnchor, constant: -44),
         ]
+        if let title {
+            title.translatesAutoresizingMaskIntoConstraints = false
+            container.addSubview(title)
+            constraints += [
+                title.centerYAnchor.constraint(equalTo: back.centerYAnchor),
+                title.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+                // clear of the back button, and as far from the other edge
+                title.leadingAnchor.constraint(greaterThanOrEqualTo: back.trailingAnchor, constant: 8),
+                title.trailingAnchor.constraint(lessThanOrEqualTo: container.trailingAnchor, constant: -82),
+            ]
+        }
         let limit = floor ?? guide.bottomAnchor
         if let bottom {
             bottom.translatesAutoresizingMaskIntoConstraints = false
@@ -856,9 +869,9 @@ final class SeedShowController: SeedScreenController {
     private var quiz: SeedQuiz
     private let answer: (_ verified: Bool, _ deleteAsked: Bool, _ revealed: Bool) -> Void
     private var stage: Stage
-    /// DELETE ALL DATA was held down: the page asks twice, then the wipe asks
-    /// iOS for Face ID or the passcode (seedWipe). Nothing is erased here.
-    private var deleteAsked = false
+    /* DELETE ALL DATA is not on this screen any more: it is in the page's
+     * SETTINGS (the keeper, 2026-11-27). The answer's `deleteAsked` is always
+     * false now; the page and the bridge still read it. */
     private var revealed = false
     private let page = UIView()
     private var quizSubtitle: UILabel?
@@ -866,7 +879,7 @@ final class SeedShowController: SeedScreenController {
     private var tiles: FlowView?
 
     /// `answer` runs once, on the main queue, after the screen is gone: whether
-    /// the quiz was finished, and whether DELETE ALL DATA was held. The words
+    /// the quiz was finished, and (no longer asked here) whether DELETE ALL DATA was held. The words
     /// and the quiz's tiles are both behind TAP TO REVEAL, which is tapped once
     /// per screen.
     init(words: [String], startOnQuiz: Bool, answer: @escaping (_ verified: Bool, _ deleteAsked: Bool, _ revealed: Bool) -> Void) {
@@ -894,9 +907,8 @@ final class SeedShowController: SeedScreenController {
 
     override func close(animated: Bool = false) {
         let verified = quiz.isComplete
-        let deleteAsked = deleteAsked
         let revealed = revealed
-        finish(animated: animated) { [answer] in answer(verified, deleteAsked, revealed) }
+        finish(animated: animated) { [answer] in answer(verified, false, revealed) }
     }
 
     /// Back from the quiz is back to the words. Somebody who has tapped a wrong
@@ -929,37 +941,19 @@ final class SeedShowController: SeedScreenController {
     }
 
     private func buildWords() {
-        let verify = SeedStyle.primaryButton(FoxyLang.t("VERIFY WORDS"))
-        verify.addAction(UIAction { [weak self] _ in self?.show(.quiz) }, for: .touchUpInside)
-        /* DELETE ALL DATA lives here, on the phone's screen, and takes a long
-         * press: a tap in passing does nothing. The screen
-         * closes and Foxy asks twice before the wipe asks for Face ID. */
-        let delete = UIButton(type: .custom)
-        delete.layer.cornerRadius = 28
-        delete.layer.borderWidth = 1.5
-        delete.layer.borderColor = SeedStyle.red.withAlphaComponent(0.5).cgColor
-        delete.backgroundColor = SeedStyle.red.withAlphaComponent(0.1)
-        delete.heightAnchor.constraint(equalToConstant: 56).isActive = true
-        delete.setAttributedTitle(SeedStyle.spaced(FoxyLang.t("HOLD TO DELETE ALL DATA"), size: 15, color: SeedStyle.red, kern: 1),
-                                  for: .normal)
-        delete.titleLabel?.adjustsFontSizeToFitWidth = true
-        delete.titleLabel?.minimumScaleFactor = 0.72
-        delete.titleLabel?.lineBreakMode = .byClipping
-        delete.accessibilityHint = FoxyLang.t("Touch and hold to erase this wallet from the iPhone")
-        let hold = UILongPressGestureRecognizer(target: self, action: #selector(deleteHeld(_:)))
-        hold.minimumPressDuration = 1.2
-        delete.addGestureRecognizer(hold)
-        delete.addAction(UIAction { _ in UISelectionFeedbackGenerator().selectionChanged() }, for: .touchDown)
-        let buttons = UIStackView(arrangedSubviews: [verify, delete])
-        buttons.axis = .vertical
-        buttons.spacing = 12
-        let stack = column(in: page, bottom: buttons)
+        let next = SeedStyle.primaryButton(FoxyLang.t("VERIFY WORDS"))
+        next.addAction(UIAction { [weak self] _ in self?.show(.quiz) }, for: .touchUpInside)
+        // the title in the back button's row, no longer under it
         let title = SeedStyle.title(FoxyLang.t("YOUR SEED PHRASE"))
+        title.numberOfLines = 1
+        title.adjustsFontSizeToFitWidth = true
+        title.minimumScaleFactor = 0.6
+        let stack = column(in: page, bottom: next, title: title)
         let sub = SeedStyle.body(FoxyLang.t("These twelve words recover everything, on any Cashu wallet. Anyone who has "
                                  + "them has your money. Write these down on paper, never take a photo of them "
                                  + "or save them on a computer."))
         let rule = SeedStyle.rule()
-        var items: [(UIView, CGFloat)] = [(title, 10.0), (sub, 16.0)]
+        var items: [(UIView, CGFloat)] = [(sub, 16.0)]
         let englishNotice = FoxyLang.seedWordsAreEnglishNotice
         if !englishNotice.isEmpty {
             items.append((SeedStyle.body(englishNotice, size: 15, color: SeedStyle.accent), 12.0))
@@ -1008,13 +1002,6 @@ final class SeedShowController: SeedScreenController {
     private func reveal() {
         revealed = true
         build()
-    }
-
-    @objc private func deleteHeld(_ hold: UILongPressGestureRecognizer) {
-        guard hold.state == .began, !deleteAsked else { return }
-        deleteAsked = true
-        UINotificationFeedbackGenerator().notificationOccurred(.warning)
-        close(animated: true)
     }
 
     private func wordCell(_ i: Int) -> UIView {

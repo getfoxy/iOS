@@ -252,7 +252,7 @@ final class SeedScreenTests: XCTestCase {
             let drawn = { self.texts(in: screen.view).joined(separator: " ") }
             if !startOnQuiz {
                 XCTAssertTrue(drawn().contains("YOUR SEED PHRASE"))
-                let verify = self.buttons(in: screen.view).first { ($0.attributedTitle(for: .normal)?.string ?? $0.title(for: .normal) ?? "").contains("VERIFY WORDS") }
+                let verify = self.button(titled: "VERIFY WORDS", in: screen.view)
                 XCTAssertNotNil(verify, "the words have VERIFY WORDS under them")
                 verify?.sendActions(for: .touchUpInside)
             }
@@ -270,6 +270,34 @@ final class SeedScreenTests: XCTestCase {
             screen.backTapped()
             XCTAssertEqual(answers, 1, "and only once")
         }
+    }
+
+    /// The words' screen, as the keeper asked on 2026-11-27: the title in the
+    /// back button's row, and no DELETE ALL DATA (it is in SETTINGS now).
+    func testTheWordsScreenTitleInTheBackRowAndNoDelete() {
+        let list = words("absurd gravity pelican kitchen orbit ribbon marble tunnel velvet sponsor dawn hazard")
+        let screen = SeedShowController(words: list, startOnQuiz: false) { _, _, _ in }
+        screen.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
+        screen.view.layoutIfNeeded()
+        let all = { self.texts(in: screen.view).joined(separator: " ") }
+        XCTAssertFalse(all().uppercased().contains("DELETE"), "no delete on the words' screen")
+        let title = labels(in: screen.view).first { ($0.attributedText?.string ?? "") == "YOUR SEED PHRASE" }
+        let back = buttons(in: screen.view).first { $0.accessibilityLabel == FoxyLang.t("Back") }
+        XCTAssertNotNil(title)
+        XCTAssertNotNil(back)
+        if let title, let back {
+            let t = title.convert(title.bounds, to: screen.view), b = back.convert(back.bounds, to: screen.view)
+            XCTAssertEqual(t.midY, b.midY, accuracy: 1, "the title is in the back button's row")
+            XCTAssertGreaterThanOrEqual(t.minX, b.maxX, "and clear of it")
+        }
+    }
+
+    private func button(titled title: String, in view: UIView) -> UIButton? {
+        buttons(in: view).first { ($0.attributedTitle(for: .normal)?.string ?? $0.title(for: .normal) ?? "") == title }
+    }
+
+    private func labels(in view: UIView) -> [UILabel] {
+        ((view as? UILabel).map { [$0] } ?? []) + view.subviews.flatMap { labels(in: $0) }
     }
 
     private func buttons(in view: UIView) -> [UIButton] {

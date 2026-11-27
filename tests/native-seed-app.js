@@ -242,6 +242,96 @@ const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ') : '');
     return JSON.stringify(forgot) === '["candidate-2"]' ? null : 'forgotten: ' + JSON.stringify(forgot);
   });
 
+  /* DELETE ALL DATA (the keeper, 2026-11-27): no longer on BACKUP, but in SETTINGS under PRIVACY POLICY, and asked three
+   * times: what is deleted, ARE YOU SURE?, ARE YOU TRIPLE SURE?. The wipe (wipeDevice, the phone's own Delete alert and Face ID
+   * after it) runs only after the third DELETE; DISMISS or a tap off the card at any of the three deletes nothing. */
+  const deleteRow = () => {
+    a.setState({ open0: true, menuShut: { settings: false } });
+    return (a.renderVals().menuItems || []).filter((m) => m.label === 'DELETE ALL DATA')[0];
+  };
+  const prompt = () => {
+    const o = overlays();
+    const top = o[o.length - 1];
+    return top ? { el: top, text: textOf(top), go: byText(top, 'DELETE'), no: byText(top, 'DISMISS') } : null;
+  };
+  const STEPS = [
+    ['DELETE ALL DATA', 'Every mint balance on this phone is erased and a new seed phrase is generated. Only this wallet’s twelve words can bring it back.'],
+    ['ARE YOU SURE?', 'Are you sure you want to delete the keys and all data on this device?'],
+    ['ARE YOU TRIPLE SURE?', 'This cannot be undone.'],
+  ];
+
+  await test('BACKUP has no delete: the sheet draws no bin, and SETTINGS has DELETE ALL DATA right under PRIVACY POLICY', async () => {
+    const W = standIn();
+    await screen(W, {});
+    clear();
+    a.showSeed();
+    await wait(30);
+    const sheet = overlays()[0];
+    if (!sheet) return 'no sheet was drawn';
+    if (/delete/i.test(textOf(sheet)) || sheet.querySelector('svg [stroke="#FF5C5C"], svg[stroke="#FF5C5C"]')) return 'the BACKUP sheet still offers a delete: ' + textOf(sheet).slice(0, 200);
+    clear();
+    deleteRow();
+    const items = a.renderVals().menuItems.map((m) => m.label);
+    const at = items.indexOf('DELETE ALL DATA');
+    if (at < 0) return 'no DELETE ALL DATA in the menu: ' + items.join(', ');
+    if (items[at - 1] !== 'PRIVACY POLICY') return 'not under PRIVACY POLICY: ' + items.slice(at - 2, at + 2).join(', ');
+    if (items.filter((l) => l === 'DELETE ALL DATA').length !== 1) return 'more than one DELETE ALL DATA';
+    a.setState({ open0: false });
+    return null;
+  });
+
+  await test('DELETE ALL DATA asks three times, in that order, and only the third DELETE wipes', async () => {
+    const W = standIn();
+    await screen(W, {});
+    clear();
+    deleteRow().tap();
+    await wait(30);
+    if (a.state.open0) return 'the menu stayed open over the prompt';
+    for (let i = 0; i < STEPS.length; i++) {
+      const p = prompt();
+      if (!p) return 'no prompt ' + (i + 1);
+      if (overlays().length !== 1) return 'prompt ' + (i + 1) + ' is not alone: ' + overlays().length;
+      if (p.text.indexOf(STEPS[i][0]) < 0 || p.text.indexOf(STEPS[i][1]) < 0) return 'prompt ' + (i + 1) + ' says: ' + p.text;
+      if (said(W, 'wipeDevice').length) return 'wiped before prompt ' + (i + 1) + ' was answered';
+      p.go.click();
+      await wait(30);
+    }
+    if (said(W, 'wipeDevice').length !== 1) return 'the third DELETE did not reach the wipe: ' + said(W, 'wipeDevice').length;
+    if (overlays().length) return 'a prompt is left: ' + overlays().map(textOf).join(' | ');
+    return null;
+  });
+
+  for (let stop = 0; stop < STEPS.length; stop++) {
+    for (const how of ['DISMISS', 'a tap off the card']) {
+      await test('DELETE ALL DATA cancelled at prompt ' + (stop + 1) + ' (' + STEPS[stop][0] + ') by ' + how + ' deletes nothing', async () => {
+        const W = standIn();
+        await screen(W, {});
+        clear();
+        deleteRow().tap();
+        await wait(30);
+        for (let i = 0; i < stop; i++) { prompt().go.click(); await wait(30); }
+        const p = prompt();
+        if (!p || p.text.indexOf(STEPS[stop][0]) < 0) return 'not at prompt ' + (stop + 1) + ': ' + (p && p.text);
+        if (how === 'DISMISS') p.no.click();
+        else p.el.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+        await wait(60);
+        if (overlays().length) return 'a prompt is still up: ' + overlays().map(textOf).join(' | ');
+        if (said(W, 'wipeDevice').length) return 'it wiped';
+        return W.calls.some((c) => /wipe|seedWipe|clear/i.test(c[0])) ? 'something was erased: ' + JSON.stringify(W.calls.filter((c) => /wipe|clear/i.test(c[0]))) : null;
+      });
+    }
+  }
+
+  await test('the old hold on the phone\'s seed screen no longer starts a delete: an answer from it opens nothing', async () => {
+    const W = standIn({ showSeedNative: () => Promise.resolve({ verified: false, revealed: true, deleteAsked: false }) });
+    await screen(W, {});
+    clear();
+    await a.showSeedOnPhone(false);
+    await wait(30);
+    if (overlays().length) return 'something opened: ' + overlays().map(textOf).join(' | ');
+    return said(W, 'wipeDevice').length ? 'it wiped' : null;
+  });
+
   await test('the new-mint sweep scans the phone\'s seed with no words, and the wipe goes to the wallet', async () => {
     const W = standIn({ mintPile: undefined });
     await screen(W, {});
