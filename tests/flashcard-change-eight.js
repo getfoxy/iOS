@@ -8,8 +8,9 @@
  * with the card's PIN in a third tap; and the paying pieces were the set that left the least change, whatever its pieces. Now
  * (08a-flashcard.js `cardChangeRoom`, `cardOpeningsFree`, `cardFewChange`):
  *   1  tonight's two payments, with the card's own pieces as the phone's log listed them: 7,299 is paid with 65,536 + 128 + 2 + 1
- *      (change 58,368, four pieces, where the 65,536 alone left 58,237, eleven); 1,215 with 16,384 + 128 + 64 (15,361, five, where
- *      16,384 alone left 15,169, seven); both end PAID right after the change tap, two taps, no PIN sent, no question;
+ *      (change 58,368, four pieces, where the 65,536 alone left 58,237, eleven: past the card's eight openings); 1,215 keeps its
+ *      least-change set, 16,384 alone (15,169, seven pieces, which the card makes all of with its eight; review of b4/card-change-8); both
+ *      end PAID right after the change tap, two taps, no PIN sent, no question;
  *   2  change of 5, 6, 7 and 8 pieces from a card of one 4,096: the card makes all of it, PAID after the change tap, no question;
  *   3  change of 11 pieces (65 from the 4,096): the card's eight, then the one question for the other three;
  *   4  two openings still owed from an earlier payment: the card makes six of an eight-piece change (its free openings), the rest waits
@@ -58,8 +59,8 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
        '1  7,299 from tonight’s card: 65,536 + 128 + 2 + 1, change 58,368 in four pieces (the 65,536 alone: 58,237, eleven)', p1 && p1.map((p) => p.amount).join('+'));
     const p3 = W.cardPickAll(stubMint, asPool(HELD_1215), 1215, null, shaped, null, false, true);
     const s3 = p3 ? sum(p3.map((p) => p.amount)) : 0;
-    ok(p3 && p3.map((p) => p.amount).sort((a, b) => b - a).join('+') === '16384+128+64' && s3 - 1215 === 15361 && bitsOf(s3 - 1215) === 5,
-       '1  1,215 from tonight’s card: 16,384 + 128 + 64, change 15,361 in five pieces (the 16,384 alone: 15,169, seven)', p3 && p3.map((p) => p.amount).join('+'));
+    ok(p3 && p3.map((p) => p.amount).join('+') === '16384' && s3 - 1215 === 15169 && bitsOf(s3 - 1215) === 7,
+       '1  1,215 from tonight’s card keeps the least change, the 16,384 alone: 15,169 in seven pieces, all of which the card makes with its eight openings', p3 && p3.map((p) => p.amount).join('+'));
   }
 
   const till = appOn(R, { screen: 'confirm' });

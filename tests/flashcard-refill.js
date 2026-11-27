@@ -87,12 +87,16 @@ function rng(seed) {
 
   /* ---- 2: where none does, the change is the fewest pieces ---------------------------------------------------------------------- */
   {
-    /* 128 alone brings back 28 (three pieces); 128 and 4 bring back 32 (one). Until 2026-11-26 the least change stood (the keeper's rule,
-     * 2026-11-21); since the owner's of 2026-11-26 the change in the fewest pieces does: each piece of change is about 1.3 s of the two
-     * taps, a piece paid about 8 ms (`cardFewChange`). */
+    /* 128 alone brings back 28 (three pieces); 128 and 4 bring back 32 (one). The least change stands (the keeper's rule, 2026-11-21)
+     * wherever the card makes all of it itself with its free openings; only past them, where the rest would need the PIN, the change in
+     * the fewest pieces (the owner's of 2026-11-26, as the review of b4/card-change-8 narrowed it, `cardFewChange`). */
     const got = pick([128, 4], 100);
-    ok(got && got.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128+4',
-       'a payment is paid with the set whose change is the fewest pieces, even where it overpays more (128 and 4 for 100: 32 back, one piece)', got && got.map((p) => p.amount).join('+'));
+    ok(got && got.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128',
+       'a payment is paid with the set that leaves the least change, where the card makes all of it with its free openings (128 for 100: 28 back, three pieces)', got && got.map((p) => p.amount).join('+'));
+    // (two openings free, six owed from a payment before: three pieces would be past them, so the one piece of 32)
+    const two = W.cardPickAll(stub, asPool([128, 4]), 100, null, Object.assign({}, wide, { openingsN: 6, info: Object.assign({}, wide.info, { changeOwed: true }) }), null, false, true);
+    ok(two && two.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128+4',
+       'and with two openings free, the set whose change is the fewest pieces (128 and 4: 32 back, one piece)', two && two.map((p) => p.amount).join('+'));
     // a change of as many pieces is not worth over-paying for: 128 brings back 28 (three pieces), and 128 with 16 brings back 44 (three too)
     const same = pick([128, 16], 100);
     ok(same && sum(same.map((p) => p.amount)) === 128, 'a set that brings back as many pieces of change is not taken for over-paying more', same && same.map((p) => p.amount).join('+'));

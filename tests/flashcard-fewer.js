@@ -273,9 +273,12 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
         const mine = rank(gotOver, got.length);
         /* (the owner's rule, 2026-11-26: the change in the fewest pieces of all, then the least of it, `cardFewChange`; until then the least
          * change of all, the keeper's of 2026-11-21) */
+        /* (the review of b4/card-change-8: the least change, as before, where the card makes all of it with its eight free openings; the
+         * fewest pieces of change, then the least, only past them) */
         let few = null;
-        sets.forEach((s) => { const k = [bits(s.over), s.over]; if (!few || k[0] < few[0] || (k[0] === few[0] && k[1] < few[1])) few = k; });
-        if (bits(gotOver) !== few[0] || gotOver !== few[1]) { leastBad += 1; if (leastBad < 4) console.log('  not the fewest pieces of change', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), few, got: got.map((p) => p.amount) })); }
+        const past = bits(least) > 8;
+        sets.forEach((s) => { const k = [past ? bits(s.over) : 0, s.over]; if (!few || k[0] < few[0] || (k[0] === few[0] && k[1] < few[1])) few = k; });
+        if ((past ? bits(gotOver) : 0) !== few[0] || gotOver !== few[1]) { leastBad += 1; if (leastBad < 4) console.log('  not the rule', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), few, got: got.map((p) => p.amount) })); }
         if (best[0] === 1) { oneHad += 1; if (mine[0] !== 1) oneBad += 1; }
         if (mine.join() !== best.join()) { rankBad += 1; if (rankBad < 4) console.log('  missed', JSON.stringify({ ppk, want, pool: pool.map((p) => p.amount), least, best, got: got.map((p) => p.amount), mine })); }
         // (and how often the fewest pieces in decided it among changes of as many pieces)
@@ -284,7 +287,7 @@ const total = (l) => l.reduce((a, b) => a + b, 0);
       ok(coverBad === 0 && cases2 > 200, 'a card is paid with a set that covers the price and the fee, over ' + cases2 + ' random drawers with no exact set', coverBad + ' did not');
       /* (the keeper's rule, 2026-11-21: with no exact set, the least change of all, whatever pieces it comes back in; the sets kept on a tie
        * are flashcard-sets.js's to hold. The window's ranking above, which this replaced, is said for comparison.) */
-      ok(leastBad === 0 && cases2 > 200, 'the change in the fewest pieces of all, then the least of it, as every subset says (' + cases2 + ' drawers; the earlier ranking in a window would have taken another ' + rankBad + ' times)', leastBad + ' missed');
+      ok(leastBad === 0 && cases2 > 200, 'the least change of all, and the fewest pieces of it first only past the card’s eight openings, as every subset says (' + cases2 + ' drawers; the earlier ranking in a window would have taken another ' + rankBad + ' times)', leastBad + ' missed');
     }
 
     // one price both ways: online a tap signs two pieces and takes change; offline, with no change to be had, it pays exactly

@@ -1584,12 +1584,15 @@ What it means for the holder:
 - **Since 2026-11-26: all of it, up to the openings the card has free** (eight
   less those still owed from an earlier payment, as this tap's `GET_CHANGE` lists
   them; four where they were not read), largest first, and on a 3.x card no more
-  than leave the payment at 16 outputs with this phone's. And the set paid with is
-  the one whose change is the fewest pieces, then the least change (`cardFewChange`):
-  each piece of change is about 0.3 s of the pay tap and 1 s of the change tap on a
-  phone, a piece paid about 8 ms. 7,299 sats from a card of 65,536 and small pieces
-  is 65,536 + 128 + 2 + 1, change 58,368 in four pieces (the 65,536 alone left
-  58,237, eleven). With no route it is still four (CARD_OFFLINE_CHANGE_PIECES). Only
+  than leave the payment at 16 outputs with this phone's. The set paid with is the
+  one that leaves the least change (the keeper's rule of 2026-11-21) wherever the
+  card makes all of that change itself with its free openings; only where it would
+  not, the one whose change is the fewest pieces, then the least (`cardFewChange`).
+  Always the fewest spent the small pieces rounding change, and exact one-tap
+  payments fell from 43% to 16% over 30 cards of 25 payments. 7,299 sats from a
+  card of 65,536 and small pieces is 65,536 + 128 + 2 + 1, change 58,368 in four
+  pieces (the 65,536 alone left 58,237, eleven); 1,215 from 16,384 keeps the
+  16,384 alone, 15,169 in seven pieces, which the card makes all of. With no route it is still four (CARD_OFFLINE_CHANGE_PIECES). Only
   change past the free openings is made by the till, and needs the PIN. What
   follows is the rule from 1.13 until then.
 - **Four pieces at most, from 1.13** (eight, from 1.12 to 1.13), and the card

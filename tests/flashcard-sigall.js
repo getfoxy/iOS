@@ -1408,6 +1408,28 @@ async function world(feePpk, sats, make, o) {
   });
 
 
+  /* ---- 25e2: the openings not read in the tap: the card is asked, refuses for want of one, and the payment is begun again --------------
+   * (where GET_CHANGE is not answered, this phone takes four to be free, CARD_CHANGE_PIECES_UNREAD: a card owing all eight refuses the
+   * first, 6A84, and the payment is begun again in the same tap with all of its change made here; the road 25e took until 2026-11-26) */
+  await section(async () => {
+    const NR = await world(0, 9000);
+    await binaryLoad(NR.H, NR.card, 2000, { pin: '1234' });
+    const pt = () => { const e = crypto.createECDH('secp256k1'); e.generateKeys(); return e.getPublicKey('hex', 'compressed'); };
+    for (let i = 0; i < 8; i++) NR.card.state.openings[i] = { state: 'pending', amount: 1, keyset: '0059534ce0bfa19a', date: 0, nonce: crypto.randomBytes(32).toString('hex'), r: crypto.randomBytes(32).toString('hex'), B: pt(), K: pt() };
+    const send0 = NR.card.send.bind(NR.card);
+    NR.card.send = (a) => (/^b019/i.test(String(a)) ? Promise.resolve('6f00') : send0(a));
+    NR.card.tap();
+    NR.card.sent.length = 0;
+    const paid = await NR.R.W.cardPay(NR.card, { sats: 1000, pin: '1234' });
+    NR.card.send = send0;
+    ok(paid.sats === 1000 && (await bal(NR.R)) === 1000 && count(NR.card, '26') === 1 && paying(NR.card) === 2 && count(NR.card, '24') === signsFor(0),
+       'its openings not read in the tap: the card is asked for change, refuses for want of an opening, and the payment is begun again with none asked of it', NR.card.sent.map((a) => a.slice(2, 4)).join(' '));
+    const rows = owedRows(NR.R);
+    ok(rows.length === 1 && !rows[0].blind && rows[0].sats === paid.change.sats && NR.card.state.openings.filter((x) => x.state === 'pending').length === 8,
+       'and the change is made here, owed as a token, the card’s eight openings the eight it had', JSON.stringify(rows.map((r) => [!!r.blind, r.sats])));
+    await settle();
+  });
+
   /* ---- 25f: the swap's answer is lost, and the card's change is had from the mint ----
    * This phone never held what the card's pieces are made of, but the mint remembers whom
    * it signed for: asked by the blinded messages (NUT-09), as a lost locked send's outputs are. */
@@ -1774,8 +1796,9 @@ async function world(feePpk, sats, make, o) {
    * What is more than that is made by the till after the swap, a second swap at the mint that leaves the card with the price. So when
    * no set of pieces comes to the price exactly, the set that overpays least is taken (the keeper's rule, 2026-11-21: the least change,
    * whatever pieces it comes back in; before it a set whose change was four powers of two was taken if it overpaid a little more).
-   * Since the owner's of 2026-11-26 the set whose change is the fewest pieces is taken, then the least change, and the card makes all of
-   * it up to its free openings (eight): each piece of change is about 1.3 s of the two taps, a piece paid about 8 ms (`cardFewChange`). */
+   * Since 2026-11-26 the card makes all of its change up to its free openings (eight), and the least change still stands wherever the
+   * card makes all of it; only past its free openings is the set whose change is the fewest pieces taken (`cardFewChange`, as the review
+   * of b4/card-change-8 narrowed the owner's rule). */
   await section(async () => {
     const bitsOf = (n) => n.toString(2).split('').filter((c) => c === '1').length;
     // (the payment's BEGIN: not the one with P1 = 3 that only says a date's keys)
@@ -1800,17 +1823,17 @@ async function world(feePpk, sats, make, o) {
     const tidy = await TD.R.W.cardPay(TD.card, { sats: 1631, pin: '1234' });
     tl.done();
     const rowsT = owedRows(TD.R);
-    /* (2026-11-26: the change in the fewest pieces: the six, by 2496 in four powers of two, over the 4096 alone, by 2465 in five. The
-     * card makes all four, and nothing is made after the swap. Until then the least change, the 4096 alone.) */
-    ok(tidy.sats === 1631 && named(TD.card)[0] === 6 && madeOf(TD.card).join('+') === '2048+256+128+64' && tidy.change.sats === 2496 && rowsT.length === 1 && !!rowsT[0].blind,
-       'the change in the fewest pieces is chosen: the six pieces, which overpay 31 more for change in four powers of two, all made by the card',
+    /* (the least change: the 4096 alone, by 2465, over the six by 2496. Since 2026-11-26 the card makes all five pieces of it, and nothing
+     * is made after the swap; five is within its eight openings, so the fewest pieces of change are not looked for) */
+    ok(tidy.sats === 1631 && named(TD.card)[0] === 1 && madeOf(TD.card).join('+') === '2048+256+128+32+1' && tidy.change.sats === 2465 && rowsT.length === 1 && !!rowsT[0].blind,
+       'the least change is chosen: the 4096 alone, not the six pieces that overpay 31 more for change in four powers of two, and the card makes all five pieces of it',
        'named ' + named(TD.card).join() + ', made ' + madeOf(TD.card).join('+') + ', change ' + tidy.change.sats + ', ' + rowsT.length + ' owed row(s)');
-    ok(tl.logs.some((l) => /the card makes 2496 sats of the change itself, in 4 pieces \(2048 \+ 256 \+ 128 \+ 64\)$/.test(l)),
-       'and the log line says it was made in four, with nothing after the swap', tl.logs.filter((l) => /card makes/.test(l)).join(' | '));
-    ok(TD.card.balance() === 0 && (await bal(TD.R)) === 1631, 'all six are signed for', 'card ' + TD.card.balance());
+    ok(tl.logs.some((l) => /the card makes 2465 sats of the change itself, in 5 pieces \(2048 \+ 256 \+ 128 \+ 32 \+ 1\)$/.test(l)),
+       'and the log line says it was made in five, with nothing after the swap', tl.logs.filter((l) => /card makes/.test(l)).join(' | '));
+    ok(TD.card.balance() === 31 && (await bal(TD.R)) === 1631, 'the 4096 is signed for, the 31 in small pieces stays on the card', 'card ' + TD.card.balance());
     TD.card.tap();
     const wroteT = await TD.R.W.cardWrite(TD.card, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message), left: -1 }));
-    ok(TD.card.balance() === 2496 && !(wroteT.left > 0), 'and all of the change written back at the next tap, with no PIN', 'the card has ' + TD.card.balance() + ', ' + JSON.stringify(wroteT && { left: wroteT.left }));
+    ok(TD.card.balance() === 31 + 2465 && !(wroteT.left > 0), 'and all of the change written back at the next tap, with no PIN', 'the card has ' + TD.card.balance() + ', ' + JSON.stringify(wroteT && { left: wroteT.left }));
 
     /* no such set: the 4096 alone. The card made the four largest, 2048 + 256 + 128 + 32, and the 1 left was made after the swap; since
      * 2026-11-26 it makes all five */
