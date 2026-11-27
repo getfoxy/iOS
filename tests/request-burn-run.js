@@ -2,8 +2,9 @@
 /* request-burn-run.js — however request payments are refused, the counters they leave unsigned never reach the gap a restore
  * from the words gives up at (review of b32/lows-sweep, MEDIUM 1 to 3; backlog 494 a; build/wallet/07-request-delivery.js
  * REQUEST_RUN_KEY `foxy.req.run`, REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD, REQUEST_RUN_REST_MS,
- * REQUEST_SPENT_MOST, `requestTurn`, `requestSwapOut`, `requestRunAdd`, `requestRunClear`; 20-helpers.js `_requestPaid`,
- * `_requestHeal`; 04-lost-answers.js `swapGuard`'s `foxyReserved`, `swapBurntTake`).
+ * REQUEST_SPENT_MOST, REQUEST_TURN_MOST_MS, `requestTurn`, `requestSwapOut`, `requestOut`, `requestWaiting`, `requestRuns`,
+ * `requestRunKey`, `requestRunOf`, `requestRunMem`, `requestRunBurns`, `requestRunAdd`, `requestRunClear`; 20-helpers.js `_requestPaid`,
+ * `_requestHeal`; 04-lost-answers.js `swapGuard`'s `foxyReserved`, `swapBurnt`, `swapBurntInto`, `swapBurntTake`; 99-proof-lock-and-export.js, the lock around `_requestHeal`).
  *
  *     node tests/request-burn-run.js
  *

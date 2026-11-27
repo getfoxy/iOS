@@ -18,7 +18,8 @@
  *              unsigned is healed before it passes REQUEST_RUN_MOST (500), and afterwards a fresh request still takes a
  *              real payment with no DLEQ, 200, and so does a second; nobody is told to pay only with ecash that can be
  *              checked (07-request-delivery.js REQUEST_RUN_KEY `foxy.req.run`, `requestRunAdd`; tests/request-burn-run.js
- *              holds the rest)
+ *              holds the rest; the lock it replaces was REQUEST_REFUSED_KEY `foxy.req.refused`, REQUEST_REFUSED_WALLET_MOST,
+ *              `requestRefusedNote`, `requestRefusedAll`, `requestRefusedClear`)
  *   6  twin    a forged post to a request with a twin that reuses a secret its mint already calls spent (the poster's own
  *              spent ecash, not this phone's): the twin is open again, so a real payment to it lands, and so does one to
  *              the request itself (it was: twin closed, "already been paid in the other currency"; review round 1)
