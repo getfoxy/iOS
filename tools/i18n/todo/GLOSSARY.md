@@ -252,42 +252,42 @@ touching a card or phone to the phone.
 
 the card's 4-digit code, or Foxy's own lock code.
 
-| Language | "CHANGE PIN" | "NEW PIN" |
+| Language | "SET A FOXY PIN" | "CHANGE PIN" |
 |---|---|---|
-| Spanish (es) | CAMBIAR PIN | NUEVO PIN |
-| Portuguese (Brazil) (pt-BR) | ALTERAR PIN | NOVO PIN |
-| Portuguese (Portugal) (pt-PT) | ALTERAR PIN | NOVO PIN |
-| French (fr) | MODIFIER LE PIN | NOUVEAU PIN |
-| Italian (it) | CAMBIA PIN | NUOVO PIN |
-| German (de) | PIN ÄNDERN | NEUE PIN |
-| Dutch (nl) | PIN WIJZIGEN | NIEUWE PIN |
-| Russian (ru) | СМЕНИТЬ PIN | НОВЫЙ PIN |
-| Ukrainian (uk) | ЗМІНИТИ PIN | НОВИЙ PIN |
-| Polish (pl) | ZMIEŃ PIN | NOWY PIN |
-| Czech (cs) | ZMĚNIT PIN | NOVÝ PIN |
-| Swedish (sv) | ÄNDRA PIN | NY PIN |
-| Finnish (fi) | VAIHDA PIN | UUSI PIN |
-| Hausa (ha) | CANJA PIN | SABON PIN |
-| Yoruba (yo) | YÍ PIN PADÀ | PIN TUNTUN |
-| Igbo (ig) | GBANWEE PIN | PIN ỌHỤRỤ |
-| Afrikaans (af) | VERANDER PIN | NUWE PIN |
-| Zulu (zu) | SHINTSHA I-PIN | I-PIN ENTSHA |
-| Xhosa (xh) | TSHINTSHA I-PIN | I-PIN ENTSHA |
-| Swahili (sw) | BADILI PIN | PIN MPYA |
-| Japanese (ja) | PINを変更 | 新しいPIN |
-| Korean (ko) | PIN 변경 | 새 PIN |
-| Mandarin Chinese (Simplified) (zh-Hans) | 修改 PIN | 新 PIN |
-| Vietnamese (vi) | ĐỔI MÃ PIN | MÃ PIN MỚI |
-| Thai (th) | เปลี่ยน PIN | PIN ใหม่ |
-| Khmer (km) | ប្ដូរលេខ PIN | លេខ PIN ថ្មី |
-| Hindi (hi) | PIN बदलें | नया PIN |
-| Indonesian (id) | UBAH PIN | PIN BARU |
-| Malay (ms) | TUKAR PIN | PIN BAHARU |
-| Tagalog (tl) | PALITAN ANG PIN | BAGONG PIN |
-| Turkish (tr) | PIN DEĞİŞTİR | YENİ PIN |
-| Arabic (ar) | تغيير PIN | رمز PIN الجديد |
-| Farsi (Persian) (fa) | تغییر رمز PIN | رمز PIN جدید |
-| Urdu (ur) | PIN تبدیل کریں | نیا PIN |
+| Spanish (es) | PONER UN PIN DE FOXY | CAMBIAR PIN |
+| Portuguese (Brazil) (pt-BR) | DEFINIR UM PIN DO FOXY | ALTERAR PIN |
+| Portuguese (Portugal) (pt-PT) | DEFINIR UM PIN DO FOXY | ALTERAR PIN |
+| French (fr) | DÉFINIR UN PIN FOXY | MODIFIER LE PIN |
+| Italian (it) | IMPOSTA UN PIN FOXY | CAMBIA PIN |
+| German (de) | FOXY-PIN SETZEN | PIN ÄNDERN |
+| Dutch (nl) | FOXY-PINCODE INSTELLEN | PIN WIJZIGEN |
+| Russian (ru) | ЗАДАТЬ PIN FOXY | СМЕНИТЬ PIN |
+| Ukrainian (uk) | ЗАДАТИ PIN FOXY | ЗМІНИТИ PIN |
+| Polish (pl) | USTAW PIN FOXY | ZMIEŃ PIN |
+| Czech (cs) | NASTAVIT PIN FOXY | ZMĚNIT PIN |
+| Swedish (sv) | ANGE EN FOXY-PIN | ÄNDRA PIN |
+| Finnish (fi) | ASETA FOXY-PIN | VAIHDA PIN |
+| Hausa (ha) | SAITA PIN NA FOXY | CANJA PIN |
+| Yoruba (yo) | ṢÈTÒ PIN FOXY | YÍ PIN PADÀ |
+| Igbo (ig) | SETỊPỤ PIN FOXY | GBANWEE PIN |
+| Afrikaans (af) | STEL 'N FOXY-PIN | VERANDER PIN |
+| Zulu (zu) | SETHA I-PIN YE-FOXY | SHINTSHA I-PIN |
+| Xhosa (xh) | SETHA I-PIN YE-FOXY | TSHINTSHA I-PIN |
+| Swahili (sw) | WEKA PIN YA FOXY | BADILI PIN |
+| Japanese (ja) | FOXYのPINを設定 | PINを変更 |
+| Korean (ko) | Foxy PIN 설정 | PIN 변경 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 设置 Foxy PIN | 修改 PIN |
+| Vietnamese (vi) | ĐẶT PIN FOXY | ĐỔI MÃ PIN |
+| Thai (th) | ตั้ง PIN ของ FOXY | เปลี่ยน PIN |
+| Khmer (km) | កំណត់ PIN FOXY | ប្ដូរលេខ PIN |
+| Hindi (hi) | FOXY PIN सेट करें | PIN बदलें |
+| Indonesian (id) | ATUR PIN FOXY | UBAH PIN |
+| Malay (ms) | TETAPKAN PIN FOXY | TUKAR PIN |
+| Tagalog (tl) | MAG-SET NG FOXY PIN | PALITAN ANG PIN |
+| Turkish (tr) | FOXY PIN'İ AYARLA | PIN DEĞİŞTİR |
+| Arabic (ar) | تعيين PIN لـ Foxy | تغيير PIN |
+| Farsi (Persian) (fa) | تنظیم PIN برای Foxy | تغییر رمز PIN |
+| Urdu (ur) | FOXY PIN سیٹ کریں | PIN تبدیل کریں |
 
 ## recovery words (seed words)
 
@@ -334,42 +334,42 @@ the 12 words that bring a wallet back; the words themselves stay English.
 
 money that comes back after a payment (not "to change").
 
-| Language | "CHANGE PIN" | "Change mint" |
+| Language | "YOUR CHANGE" | "FINISHING CHANGE" |
 |---|---|---|
-| Spanish (es) | CAMBIAR PIN | Cambiar mint |
-| Portuguese (Brazil) (pt-BR) | ALTERAR PIN | Trocar mint |
-| Portuguese (Portugal) (pt-PT) | ALTERAR PIN | Mudar de mint |
-| French (fr) | MODIFIER LE PIN | Changer de mint |
-| Italian (it) | CAMBIA PIN | Cambia mint |
-| German (de) | PIN ÄNDERN | Mint wechseln |
-| Dutch (nl) | PIN WIJZIGEN | Mint wisselen |
-| Russian (ru) | СМЕНИТЬ PIN | Сменить минт |
-| Ukrainian (uk) | ЗМІНИТИ PIN | Змінити мінт |
-| Polish (pl) | ZMIEŃ PIN | Zmień mint |
-| Czech (cs) | ZMĚNIT PIN | Změnit mint |
-| Swedish (sv) | ÄNDRA PIN | Byt mint |
-| Finnish (fi) | VAIHDA PIN | Vaihda mint |
-| Hausa (ha) | CANJA PIN | Canja mint |
-| Yoruba (yo) | YÍ PIN PADÀ | Yí mint padà |
-| Igbo (ig) | GBANWEE PIN | Gbanwee mint |
-| Afrikaans (af) | VERANDER PIN | Verander mint |
-| Zulu (zu) | SHINTSHA I-PIN | Shintsha i-mint |
-| Xhosa (xh) | TSHINTSHA I-PIN | Tshintsha i-mint |
-| Swahili (sw) | BADILI PIN | Badili mint |
-| Japanese (ja) | PINを変更 | Mintを変更 |
-| Korean (ko) | PIN 변경 | Mint 변경 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 修改 PIN | 更换铸币厂 |
-| Vietnamese (vi) | ĐỔI MÃ PIN | Đổi Mint |
-| Thai (th) | เปลี่ยน PIN | เปลี่ยน Mint |
-| Khmer (km) | ប្ដូរលេខ PIN | ប្ដូរ Mint |
-| Hindi (hi) | PIN बदलें | Mint बदलें |
-| Indonesian (id) | UBAH PIN | Ganti mint |
-| Malay (ms) | TUKAR PIN | Tukar mint |
-| Tagalog (tl) | PALITAN ANG PIN | Palitan ang mint |
-| Turkish (tr) | PIN DEĞİŞTİR | Mint değiştir |
-| Arabic (ar) | تغيير PIN | تغيير المينت |
-| Farsi (Persian) (fa) | تغییر رمز PIN | تغییر مینت |
-| Urdu (ur) | PIN تبدیل کریں | مینٹ تبدیل کریں |
+| Spanish (es) | TU CAMBIO | TERMINANDO EL CAMBIO |
+| Portuguese (Brazil) (pt-BR) | SEU TROCO | CONCLUINDO O TROCO |
+| Portuguese (Portugal) (pt-PT) | O SEU TROCO | A CONCLUIR O TROCO |
+| French (fr) | VOTRE MONNAIE | FIN DE LA MONNAIE |
+| Italian (it) | IL TUO RESTO | RESTO IN COMPLETAMENTO |
+| German (de) | DEIN WECHSELGELD | WECHSELGELD WIRD ABGESCHLOSSEN |
+| Dutch (nl) | JE WISSELGELD | WISSELGELD WORDT AFGEROND |
+| Russian (ru) | ВАША СДАЧА | ЗАВЕРШЕНИЕ СДАЧИ |
+| Ukrainian (uk) | ВАША РЕШТА | ЗАВЕРШЕННЯ РЕШТИ |
+| Polish (pl) | TWOJA RESZTA | KOŃCZENIE RESZTY |
+| Czech (cs) | VAŠE DROBNÉ | DOKONČOVÁNÍ DROBNÝCH |
+| Swedish (sv) | DIN VÄXEL | AVSLUTAR VÄXELN |
+| Finnish (fi) | VAIHTORAHASI | VIIMEISTELLÄÄN VAIHTORAHAA |
+| Hausa (ha) | CANJINKA | ANA KAMMALA CANJI |
+| Yoruba (yo) | ṢẸ́ŃJÌ RẸ | Ń PARÍ ṢẸ́ŃJÌ |
+| Igbo (ig) | EGO FỌDỤRỤ GỊ | NA-EMEZU EGO FỌDỤRỤ |
+| Afrikaans (af) | JOU KLEINGELD | MAAK KLEINGELD KLAAR |
+| Zulu (zu) | USHINTSHI LWAKHO | KUQEDWA USHINTSHI |
+| Xhosa (xh) | ITSHINTSHI YAKHO | KUGQIBEZELWA ITSHINTSHI |
+| Swahili (sw) | CHENJI YAKO | INAMALIZA CHENJI |
+| Japanese (ja) | おつり | おつりを仕上げ中 |
+| Korean (ko) | 내 거스름돈 | 거스름돈 마무리 중 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 你的找零 | 正在完成找零 |
+| Vietnamese (vi) | TIỀN THỪA CỦA BẠN | ĐANG HOÀN TẤT TIỀN THỪA |
+| Thai (th) | เงินทอนของคุณ | กำลังทอนเงินให้เสร็จ |
+| Khmer (km) | ប្រាក់អាប់របស់អ្នក | កំពុងបញ្ចប់ប្រាក់អាប់ |
+| Hindi (hi) | आपका बदला | बदला पूरा हो रहा है |
+| Indonesian (id) | KEMBALIAN ANDA | MENYELESAIKAN KEMBALIAN |
+| Malay (ms) | WANG BAKI ANDA | MENYIAPKAN WANG BAKI |
+| Tagalog (tl) | SUKLI MO | TINATAPOS ANG SUKLI |
+| Turkish (tr) | PARA ÜSTÜNÜZ | PARA ÜSTÜ TAMAMLANIYOR |
+| Arabic (ar) | باقيك | جارٍ إنهاء الباقي |
+| Farsi (Persian) (fa) | باقی‌مانده شما | در حال تمام کردن باقی‌مانده |
+| Urdu (ur) | آپ کا بقایا | بقایا مکمل ہو رہا ہے |
 
 ## till / cashier code
 
@@ -539,42 +539,42 @@ the two main actions.
 
 a Lightning payment request.
 
-| Language | "Connecting<br>to invoice" |
-|---|---|
-| Spanish (es) | Conectando<br>a la factura |
-| Portuguese (Brazil) (pt-BR) | Conectando<br>à fatura |
-| Portuguese (Portugal) (pt-PT) | A ligar<br>à fatura |
-| French (fr) | Connexion<br>à la facture |
-| Italian (it) | Connessione<br>alla fattura |
-| German (de) | Verbindung<br>zur Rechnung |
-| Dutch (nl) | Verbinden<br>met factuur |
-| Russian (ru) | Подключение<br>к счёту |
-| Ukrainian (uk) | Підключення<br>до рахунку |
-| Polish (pl) | Łączenie<br>z fakturą |
-| Czech (cs) | Připojování<br>k faktuře |
-| Swedish (sv) | Ansluter<br>till faktura |
-| Finnish (fi) | Yhdistetään<br>laskuun |
-| Hausa (ha) | Ana haɗawa<br>da takardar biya |
-| Yoruba (yo) | Ń sopọ̀<br>mọ́ ìwé owó |
-| Igbo (ig) | Na-ejikọ<br>na akwụkwọ ụgwọ |
-| Afrikaans (af) | Verbind<br>met faktuur |
-| Zulu (zu) | Kuxhunywa<br>kwi-invoyisi |
-| Xhosa (xh) | Kuqhagamshelwa<br>kwi-invoyisi |
-| Swahili (sw) | Inaunganisha<br>na ankara |
-| Japanese (ja) | 請求書に<br>接続中 |
-| Korean (ko) | 인보이스에<br>연결 중 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 正在连接<br>账单 |
-| Vietnamese (vi) | Đang kết nối<br>hóa đơn |
-| Thai (th) | กำลังเชื่อมต่อ<br>ใบแจ้งหนี้ |
-| Khmer (km) | កំពុងតភ្ជាប់<br>វិក្កយបត្រ |
-| Hindi (hi) | इनवॉइस से<br>कनेक्ट हो रहा है |
-| Indonesian (id) | Menghubungkan<br>ke faktur |
-| Malay (ms) | Menyambung<br>ke invois |
-| Tagalog (tl) | Kumokonekta<br>sa invoice |
-| Turkish (tr) | Faturaya<br>bağlanılıyor |
-| Arabic (ar) | جارٍ الاتصال<br>بالفاتورة |
-| Farsi (Persian) (fa) | در حال اتصال<br>به صورت‌حساب |
-| Urdu (ur) | انوائس سے<br>جڑ رہا ہے |
+| Language | "RECEIVE INVOICE" | "BY INVOICE" |
+|---|---|---|
+| Spanish (es) | RECIBIR FACTURA | POR FACTURA |
+| Portuguese (Brazil) (pt-BR) | RECEBER FATURA | POR FATURA |
+| Portuguese (Portugal) (pt-PT) | RECEBER FATURA | POR FATURA |
+| French (fr) | RECEVOIR UNE FACTURE | PAR FACTURE |
+| Italian (it) | RICEVI FATTURA | CON FATTURA |
+| German (de) | RECHNUNG EMPFANGEN | PER RECHNUNG |
+| Dutch (nl) | FACTUUR ONTVANGEN | MET FACTUUR |
+| Russian (ru) | ПОЛУЧИТЬ ПО СЧЁТУ | ПО СЧЁТУ |
+| Ukrainian (uk) | ОТРИМАТИ РАХУНОК | ЗА РАХУНКОМ |
+| Polish (pl) | ODBIERZ FAKTURĘ | FAKTURĄ |
+| Czech (cs) | PŘIJMOUT FAKTURU | FAKTUROU |
+| Swedish (sv) | TA EMOT FAKTURA | MED FAKTURA |
+| Finnish (fi) | VASTAANOTA LASKU | LASKULLA |
+| Hausa (ha) | KARƁI TAKARDAR BIYA | TA TAKARDAR BIYA |
+| Yoruba (yo) | GBA ÌWÉ OWÓ | NÍPASẸ̀ ÌWÉ OWÓ |
+| Igbo (ig) | NATA AKWỤKWỌ ỤGWỌ | SITE NA AKWỤKWỌ ỤGWỌ |
+| Afrikaans (af) | ONTVANG FAKTUUR | MET FAKTUUR |
+| Zulu (zu) | AMUKELA I-INVOYISI | NGE-INVOYISI |
+| Xhosa (xh) | FUMANA I-INVOYISI | NGE-INVOYISI |
+| Swahili (sw) | POKEA ANKARA | KWA ANKARA |
+| Japanese (ja) | 請求書で受け取る | 請求書で |
+| Korean (ko) | 인보이스 받기 | 인보이스로 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 收款账单 | 按账单 |
+| Vietnamese (vi) | NHẬN HÓA ĐƠN | BẰNG HÓA ĐƠN |
+| Thai (th) | รับใบแจ้งหนี้ | ด้วยใบแจ้งหนี้ |
+| Khmer (km) | ទទួលវិក្កយបត្រ | តាមវិក្កយបត្រ |
+| Hindi (hi) | इनवॉइस प्राप्त करें | इनवॉइस से |
+| Indonesian (id) | TERIMA FAKTUR | DENGAN FAKTUR |
+| Malay (ms) | TERIMA INVOIS | MELALUI INVOIS |
+| Tagalog (tl) | TANGGAPIN ANG INVOICE | GAMIT ANG INVOICE |
+| Turkish (tr) | FATURA AL | FATURAYLA |
+| Arabic (ar) | استلام فاتورة | بفاتورة |
+| Farsi (Persian) (fa) | دریافت صورت‌حساب | با صورت‌حساب |
+| Urdu (ur) | انوائس وصول کریں | انوائس سے |
 
 ## fee
 
@@ -621,124 +621,124 @@ what a mint or the network charges.
 
 ecash written out to copy or scan.
 
-| Language | "A TOKEN" | "ECASH TOKEN" |
+| Language | "PAYMENT TOKEN" | "A TOKEN" |
 |---|---|---|
-| Spanish (es) | UN TOKEN | TOKEN ECASH |
-| Portuguese (Brazil) (pt-BR) | UM TOKEN | TOKEN ECASH |
-| Portuguese (Portugal) (pt-PT) | UM TOKEN | TOKEN ECASH |
-| French (fr) | UN JETON | JETON ECASH |
-| Italian (it) | UN TOKEN | TOKEN ECASH |
-| German (de) | EIN TOKEN | ECASH-TOKEN |
-| Dutch (nl) | EEN TOKEN | ECASH-TOKEN |
-| Russian (ru) | ТОКЕН | ТОКЕН ECASH |
-| Ukrainian (uk) | ТОКЕН | ТОКЕН ECASH |
-| Polish (pl) | TOKEN | TOKEN ECASH |
-| Czech (cs) | TOKEN | ECASH TOKEN |
-| Swedish (sv) | EN TOKEN | ECASH-TOKEN |
-| Finnish (fi) | TOKEN | ECASH-TOKEN |
-| Hausa (ha) | TOKEN | TOKEN ƊIN ECASH |
-| Yoruba (yo) | TÓKÌNÌ KAN | TÓKÌNÌ ECASH |
-| Igbo (ig) | TOKEN | TOKEN ECASH |
-| Afrikaans (af) | 'N TOKEN | ECASH-TOKEN |
-| Zulu (zu) | ITHOKHENI | ITHOKHENI YE-ECASH |
-| Xhosa (xh) | ITHOKHENI | ITHOKHENI YE-ECASH |
-| Swahili (sw) | TOKENI | TOKENI YA ECASH |
-| Japanese (ja) | トークン | ECASHトークン |
-| Korean (ko) | 토큰 | ECASH 토큰 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 一枚代币 | ECASH 代币 |
-| Vietnamese (vi) | MỘT TOKEN | TOKEN ECASH |
-| Thai (th) | โทเค็น | โทเค็น ECASH |
-| Khmer (km) | ថូខឹន | ថូខឹន ECASH |
-| Hindi (hi) | एक टोकन | ECASH टोकन |
-| Indonesian (id) | SEBUAH TOKEN | TOKEN ECASH |
-| Malay (ms) | SATU TOKEN | TOKEN ECASH |
-| Tagalog (tl) | ISANG TOKEN | ECASH TOKEN |
-| Turkish (tr) | BİR TOKEN | ECASH TOKEN |
-| Arabic (ar) | رمز | رمز ecash |
-| Farsi (Persian) (fa) | یک توکن | توکن ecash |
-| Urdu (ur) | ایک ٹوکن | ecash ٹوکن |
+| Spanish (es) | TOKEN DE PAGO | UN TOKEN |
+| Portuguese (Brazil) (pt-BR) | TOKEN DE PAGAMENTO | UM TOKEN |
+| Portuguese (Portugal) (pt-PT) | TOKEN DE PAGAMENTO | UM TOKEN |
+| French (fr) | JETON DE PAIEMENT | UN JETON |
+| Italian (it) | TOKEN DI PAGAMENTO | UN TOKEN |
+| German (de) | ZAHLUNGS-TOKEN | EIN TOKEN |
+| Dutch (nl) | BETAALTOKEN | EEN TOKEN |
+| Russian (ru) | ТОКЕН ПЛАТЕЖА | ТОКЕН |
+| Ukrainian (uk) | ТОКЕН ПЛАТЕЖУ | ТОКЕН |
+| Polish (pl) | TOKEN PŁATNOŚCI | TOKEN |
+| Czech (cs) | PLATEBNÍ TOKEN | TOKEN |
+| Swedish (sv) | BETALNINGSTOKEN | EN TOKEN |
+| Finnish (fi) | MAKSUTOKEN | TOKEN |
+| Hausa (ha) | TOKEN NA BIYA | TOKEN |
+| Yoruba (yo) | TÓKÌNÌ ÌSANWÓ | TÓKÌNÌ KAN |
+| Igbo (ig) | TOKEN IKWỤ ỤGWỌ | TOKEN |
+| Afrikaans (af) | BETALINGSTOKEN | 'N TOKEN |
+| Zulu (zu) | ITHOKHENI YENKOKHELO | ITHOKHENI |
+| Xhosa (xh) | ITHOKHENI YENTLAWULO | ITHOKHENI |
+| Swahili (sw) | TOKENI YA MALIPO | TOKENI |
+| Japanese (ja) | 支払いトークン | トークン |
+| Korean (ko) | 결제 토큰 | 토큰 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 付款代币 | 一枚代币 |
+| Vietnamese (vi) | TOKEN THANH TOÁN | MỘT TOKEN |
+| Thai (th) | โทเค็นการชำระเงิน | โทเค็น |
+| Khmer (km) | ថូខឹនការទូទាត់ | ថូខឹន |
+| Hindi (hi) | भुगतान टोकन | एक टोकन |
+| Indonesian (id) | TOKEN PEMBAYARAN | SEBUAH TOKEN |
+| Malay (ms) | TOKEN BAYARAN | SATU TOKEN |
+| Tagalog (tl) | TOKEN NG BAYAD | ISANG TOKEN |
+| Turkish (tr) | ÖDEME TOKEN'I | BİR TOKEN |
+| Arabic (ar) | رمز الدفع | رمز |
+| Farsi (Persian) (fa) | توکن پرداخت | یک توکن |
+| Urdu (ur) | ادائیگی کا ٹوکن | ایک ٹوکن |
 
 ## Ecash ID / Foxy ID
 
 a contact address for paying someone.
 
-| Language | "ECASH ID" | "My Ecash ID" |
+| Language | "ECASH ID" | "An Ecash ID" |
 |---|---|---|
-| Spanish (es) | ECASH ID | Mi Ecash ID |
-| Portuguese (Brazil) (pt-BR) | ECASH ID | Meu Ecash ID |
-| Portuguese (Portugal) (pt-PT) | ECASH ID | O meu Ecash ID |
-| French (fr) | ECASH ID | Mon Ecash ID |
-| Italian (it) | ECASH ID | Il mio Ecash ID |
-| German (de) | ECASH ID | Meine Ecash ID |
-| Dutch (nl) | ECASH ID | Mijn Ecash ID |
-| Russian (ru) | ECASH ID | Мой Ecash ID |
-| Ukrainian (uk) | ECASH ID | Мій Ecash ID |
-| Polish (pl) | ECASH ID | Moje Ecash ID |
-| Czech (cs) | ECASH ID | Moje Ecash ID |
-| Swedish (sv) | ECASH ID | Mitt Ecash ID |
-| Finnish (fi) | ECASH ID | Oma Ecash ID |
-| Hausa (ha) | ECASH ID | Ecash ID ɗina |
-| Yoruba (yo) | ECASH ID | Ecash ID mi |
-| Igbo (ig) | ECASH ID | Ecash ID M |
-| Afrikaans (af) | ECASH ID | My Ecash ID |
-| Zulu (zu) | ECASH ID | I-Ecash ID yami |
-| Xhosa (xh) | ECASH ID | I-Ecash ID yam |
-| Swahili (sw) | ECASH ID | Ecash ID Yangu |
-| Japanese (ja) | ECASH ID | 自分のEcash ID |
-| Korean (ko) | ECASH ID | 내 Ecash ID |
-| Mandarin Chinese (Simplified) (zh-Hans) | ECASH ID | 我的 Ecash ID |
-| Vietnamese (vi) | ECASH ID | Ecash ID của tôi |
-| Thai (th) | ECASH ID | Ecash ID ของฉัน |
-| Khmer (km) | ECASH ID | Ecash ID របស់ខ្ញុំ |
-| Hindi (hi) | ECASH ID | मेरा Ecash ID |
-| Indonesian (id) | ECASH ID | Ecash ID Saya |
-| Malay (ms) | ECASH ID | Ecash ID Saya |
-| Tagalog (tl) | ECASH ID | Ecash ID Ko |
-| Turkish (tr) | ECASH ID | Ecash ID'm |
-| Arabic (ar) | Ecash ID | معرّف Ecash ID الخاص بي |
-| Farsi (Persian) (fa) | Ecash ID | Ecash ID من |
-| Urdu (ur) | Ecash ID | میرا Ecash ID |
+| Spanish (es) | ECASH ID | Un Ecash ID |
+| Portuguese (Brazil) (pt-BR) | ECASH ID | Um Ecash ID |
+| Portuguese (Portugal) (pt-PT) | ECASH ID | Um Ecash ID |
+| French (fr) | ECASH ID | Un Ecash ID |
+| Italian (it) | ECASH ID | Un Ecash ID |
+| German (de) | ECASH ID | Eine Ecash ID |
+| Dutch (nl) | ECASH ID | Een Ecash ID |
+| Russian (ru) | ECASH ID | Ecash ID |
+| Ukrainian (uk) | ECASH ID | Ecash ID |
+| Polish (pl) | ECASH ID | Ecash ID |
+| Czech (cs) | ECASH ID | Ecash ID |
+| Swedish (sv) | ECASH ID | Ett Ecash ID |
+| Finnish (fi) | ECASH ID | Ecash ID |
+| Hausa (ha) | ECASH ID | Ecash ID |
+| Yoruba (yo) | ECASH ID | Ecash ID kan |
+| Igbo (ig) | ECASH ID | Ecash ID |
+| Afrikaans (af) | ECASH ID | 'n Ecash ID |
+| Zulu (zu) | ECASH ID | I-Ecash ID |
+| Xhosa (xh) | ECASH ID | I-Ecash ID |
+| Swahili (sw) | ECASH ID | Ecash ID |
+| Japanese (ja) | ECASH ID | Ecash ID |
+| Korean (ko) | ECASH ID | Ecash ID |
+| Mandarin Chinese (Simplified) (zh-Hans) | ECASH ID | 一个 Ecash ID |
+| Vietnamese (vi) | ECASH ID | Một Ecash ID |
+| Thai (th) | ECASH ID | Ecash ID |
+| Khmer (km) | ECASH ID | Ecash ID |
+| Hindi (hi) | ECASH ID | एक Ecash ID |
+| Indonesian (id) | ECASH ID | Sebuah Ecash ID |
+| Malay (ms) | ECASH ID | Ecash ID |
+| Tagalog (tl) | ECASH ID | Isang Ecash ID |
+| Turkish (tr) | ECASH ID | Bir Ecash ID |
+| Arabic (ar) | Ecash ID | Ecash ID |
+| Farsi (Persian) (fa) | Ecash ID | یک Ecash ID |
+| Urdu (ur) | Ecash ID | ایک Ecash ID |
 
 ## limit
 
 a card's spending limit.
 
-| Language | "NO LIMIT" | "Why a limit?" |
+| Language | "24HR LIMIT" | "NO LIMIT" |
 |---|---|---|
-| Spanish (es) | SIN LÍMITE | ¿Por qué un límite? |
-| Portuguese (Brazil) (pt-BR) | SEM LIMITE | Por que um limite? |
-| Portuguese (Portugal) (pt-PT) | SEM LIMITE | Porquê um limite? |
-| French (fr) | SANS PLAFOND | Pourquoi un plafond ? |
-| Italian (it) | NESSUN LIMITE | Perché un limite? |
-| German (de) | KEIN LIMIT | Warum ein Limit? |
-| Dutch (nl) | GEEN LIMIET | Waarom een limiet? |
-| Russian (ru) | БЕЗ ЛИМИТА | Зачем нужен лимит? |
-| Ukrainian (uk) | БЕЗ ЛІМІТУ | Навіщо потрібен ліміт? |
-| Polish (pl) | BEZ LIMITU | Dlaczego limit? |
-| Czech (cs) | BEZ LIMITU | Proč limit? |
-| Swedish (sv) | INGEN GRÄNS | Varför en gräns? |
-| Finnish (fi) | EI RAJAA | Miksi raja? |
-| Hausa (ha) | BABU IYAKA | Me ya sa ake sa iyaka? |
-| Yoruba (yo) | LÁÌSÍ ÀÀLÀ | Kí ló dé tó fi nílò ààlà? |
-| Igbo (ig) | ENWEGHỊ OKE | Gịnị kpatara oke? |
-| Afrikaans (af) | GEEN LIMIET NIE | Hoekom 'n limiet? |
-| Zulu (zu) | AKUKHO MKHAWULO | Kungani kunomkhawulo? |
-| Xhosa (xh) | AKUKHO MDA | Kutheni kukho umda? |
-| Swahili (sw) | HAKUNA KIKOMO | Kwa nini kikomo? |
-| Japanese (ja) | 上限なし | 上限を設ける理由 |
-| Korean (ko) | 한도 없음 | 한도가 필요한 이유 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 无限制 | 为什么设置限额？ |
-| Vietnamese (vi) | KHÔNG GIỚI HẠN | Tại sao cần hạn mức? |
-| Thai (th) | ไม่จำกัด | ทำไมต้องตั้งวงเงิน? |
-| Khmer (km) | គ្មានកម្រិតកំណត់ | ហេតុអ្វីត្រូវមានកម្រិតកំណត់? |
-| Hindi (hi) | कोई लिमिट नहीं | लिमिट क्यों? |
-| Indonesian (id) | TANPA BATAS | Mengapa perlu batas? |
-| Malay (ms) | TIADA HAD | Mengapa perlu had? |
-| Tagalog (tl) | WALANG LIMIT | Bakit may limit? |
-| Turkish (tr) | LİMİTSİZ | Neden limit? |
-| Arabic (ar) | بلا حد | لماذا يوجد حد؟ |
-| Farsi (Persian) (fa) | بدون محدودیت | چرا محدودیت وجود دارد؟ |
-| Urdu (ur) | کوئی حد نہیں | حد کیوں رکھی جائے؟ |
+| Spanish (es) | LÍMITE DE 24 H | SIN LÍMITE |
+| Portuguese (Brazil) (pt-BR) | LIMITE DE 24H | SEM LIMITE |
+| Portuguese (Portugal) (pt-PT) | LIMITE DE 24H | SEM LIMITE |
+| French (fr) | PLAFOND 24 H | SANS PLAFOND |
+| Italian (it) | LIMITE 24 ORE | NESSUN LIMITE |
+| German (de) | 24-STD-LIMIT | KEIN LIMIT |
+| Dutch (nl) | LIMIET PER 24 UUR | GEEN LIMIET |
+| Russian (ru) | ЛИМИТ ЗА 24 Ч | БЕЗ ЛИМИТА |
+| Ukrainian (uk) | ЛІМІТ ЗА 24 ГОД | БЕЗ ЛІМІТУ |
+| Polish (pl) | LIMIT NA 24 GODZ. | BEZ LIMITU |
+| Czech (cs) | 24HODINOVÝ LIMIT | BEZ LIMITU |
+| Swedish (sv) | 24 TIMMARS GRÄNS | INGEN GRÄNS |
+| Finnish (fi) | 24 TUNNIN RAJA | EI RAJAA |
+| Hausa (ha) | IYAKAR AWA 24 | BABU IYAKA |
+| Yoruba (yo) | ÀÀLÀ WÁKÀTÍ 24 | LÁÌSÍ ÀÀLÀ |
+| Igbo (ig) | OKE AWỤ 24 | ENWEGHỊ OKE |
+| Afrikaans (af) | 24-UUR-LIMIET | GEEN LIMIET NIE |
+| Zulu (zu) | UMKHAWULO WAMAHORA AYI-24 | AKUKHO MKHAWULO |
+| Xhosa (xh) | UMDA WEEYURE EZI-24 | AKUKHO MDA |
+| Swahili (sw) | KIKOMO CHA SAA 24 | HAKUNA KIKOMO |
+| Japanese (ja) | 24時間の上限 | 上限なし |
+| Korean (ko) | 24시간 한도 | 한도 없음 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 24 小时限额 | 无限制 |
+| Vietnamese (vi) | HẠN MỨC 24 GIỜ | KHÔNG GIỚI HẠN |
+| Thai (th) | วงเงิน 24 ชม. | ไม่จำกัด |
+| Khmer (km) | កម្រិតកំណត់ 24 ម៉ោង | គ្មានកម្រិតកំណត់ |
+| Hindi (hi) | 24 घंटे की लिमिट | कोई लिमिट नहीं |
+| Indonesian (id) | BATAS 24 JAM | TANPA BATAS |
+| Malay (ms) | HAD 24 JAM | TIADA HAD |
+| Tagalog (tl) | LIMIT SA 24 ORAS | WALANG LIMIT |
+| Turkish (tr) | 24 SAATLİK LİMİT | LİMİTSİZ |
+| Arabic (ar) | حد 24 ساعة | بلا حد |
+| Farsi (Persian) (fa) | محدودیت 24 ساعته | بدون محدودیت |
+| Urdu (ur) | 24 گھنٹے کی حد | کوئی حد نہیں |
 
 ## swap
 
@@ -908,124 +908,124 @@ menu items.
 
 not finished yet.
 
-| Language | "PENDING" | "PAYMENT PENDING" |
+| Language | "PENDING" | "Pending" |
 |---|---|---|
-| Spanish (es) | PENDIENTE | PAGO PENDIENTE |
-| Portuguese (Brazil) (pt-BR) | PENDENTE | PAGAMENTO PENDENTE |
-| Portuguese (Portugal) (pt-PT) | PENDENTE | PAGAMENTO PENDENTE |
-| French (fr) | EN ATTENTE | PAIEMENT EN ATTENTE |
-| Italian (it) | IN SOSPESO | PAGAMENTO IN SOSPESO |
-| German (de) | AUSSTEHEND | ZAHLUNG AUSSTEHEND |
-| Dutch (nl) | IN AFWACHTING | BETALING IN AFWACHTING |
-| Russian (ru) | В ОЖИДАНИИ | ПЛАТЁЖ В ОБРАБОТКЕ |
-| Ukrainian (uk) | В ОЧІКУВАННІ | ПЛАТІЖ В ОБРОБЦІ |
-| Polish (pl) | OCZEKUJĄCA | PŁATNOŚĆ OCZEKUJĄCA |
-| Czech (cs) | ČEKAJÍCÍ | PLATBA ČEKÁ |
-| Swedish (sv) | VÄNTAR | BETALNING VÄNTAR |
-| Finnish (fi) | ODOTTAA | MAKSU ODOTTAA |
-| Hausa (ha) | YANA JIRA | BIYA YANA JIRA |
-| Yoruba (yo) | Ń DÚRÓ | ÌSANWÓ Ń DÚRÓ |
-| Igbo (ig) | NA-ECHE | ỊKWỤ ỤGWỌ NA-ECHE |
-| Afrikaans (af) | HANGEND | BETALING HANGEND |
-| Zulu (zu) | KUSALINDILE | INKOKHELO ISALINDILE |
-| Xhosa (xh) | KUSALINDILE | INTLAWULO ISALINDILE |
-| Swahili (sw) | INASUBIRI | MALIPO YANASUBIRI |
-| Japanese (ja) | 保留中 | 支払い保留中 |
-| Korean (ko) | 대기 중 | 결제 대기 중 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 处理中 | 付款处理中 |
-| Vietnamese (vi) | ĐANG CHỜ | THANH TOÁN ĐANG CHỜ |
-| Thai (th) | รอดำเนินการ | รอการชำระเงิน |
-| Khmer (km) | កំពុងរង់ចាំ | កំពុងរង់ចាំការទូទាត់ |
-| Hindi (hi) | लंबित | भुगतान लंबित |
-| Indonesian (id) | TERTUNDA | PEMBAYARAN TERTUNDA |
-| Malay (ms) | MENUNGGU | BAYARAN MENUNGGU |
-| Tagalog (tl) | NAKABINBIN | NAKABINBIN ANG BAYAD |
-| Turkish (tr) | BEKLEMEDE | ÖDEME BEKLİYOR |
-| Arabic (ar) | قيد الانتظار | الدفع قيد الانتظار |
-| Farsi (Persian) (fa) | در انتظار | پرداخت در انتظار |
-| Urdu (ur) | زیرِ التوا | ادائیگی زیرِ التوا ہے |
+| Spanish (es) | PENDIENTE | Pendiente |
+| Portuguese (Brazil) (pt-BR) | PENDENTE | Pendente |
+| Portuguese (Portugal) (pt-PT) | PENDENTE | Pendente |
+| French (fr) | EN ATTENTE | En attente |
+| Italian (it) | IN SOSPESO | In sospeso |
+| German (de) | AUSSTEHEND | Ausstehend |
+| Dutch (nl) | IN AFWACHTING | In afwachting |
+| Russian (ru) | В ОЖИДАНИИ | В ожидании |
+| Ukrainian (uk) | В ОЧІКУВАННІ | В очікуванні |
+| Polish (pl) | OCZEKUJĄCA | Oczekuje |
+| Czech (cs) | ČEKAJÍCÍ | Čeká |
+| Swedish (sv) | VÄNTAR | Väntar |
+| Finnish (fi) | ODOTTAA | Odottaa |
+| Hausa (ha) | YANA JIRA | Yana jira |
+| Yoruba (yo) | Ń DÚRÓ | Ń dúró |
+| Igbo (ig) | NA-ECHE | Na-eche |
+| Afrikaans (af) | HANGEND | Hangend |
+| Zulu (zu) | KUSALINDILE | Kulindile |
+| Xhosa (xh) | KUSALINDILE | Isalindile |
+| Swahili (sw) | INASUBIRI | Inasubiri |
+| Japanese (ja) | 保留中 | 保留中 |
+| Korean (ko) | 대기 중 | 대기 중 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 处理中 | 处理中 |
+| Vietnamese (vi) | ĐANG CHỜ | Đang chờ |
+| Thai (th) | รอดำเนินการ | รอดำเนินการ |
+| Khmer (km) | កំពុងរង់ចាំ | កំពុងរង់ចាំ |
+| Hindi (hi) | लंबित | लंबित |
+| Indonesian (id) | TERTUNDA | Tertunda |
+| Malay (ms) | MENUNGGU | Menunggu |
+| Tagalog (tl) | NAKABINBIN | Nakabinbin |
+| Turkish (tr) | BEKLEMEDE | Beklemede |
+| Arabic (ar) | قيد الانتظار | قيد الانتظار |
+| Farsi (Persian) (fa) | در انتظار | در انتظار |
+| Urdu (ur) | زیرِ التوا | زیرِ التوا |
 
 ## payment
 
 one payment in or out.
 
-| Language | unit (one / many) | "PAYMENT ID" | "PAYMENT HASH" |
+| Language | unit (one / many) | "a payment" | "PAYMENT ID" |
 |---|---|---|---|
-| Spanish (es) | pago / pagos | ID DE PAGO | HASH DE PAGO |
-| Portuguese (Brazil) (pt-BR) | pagamento / pagamentos | ID DO PAGAMENTO | HASH DO PAGAMENTO |
-| Portuguese (Portugal) (pt-PT) | pagamento / pagamentos | ID DO PAGAMENTO | HASH DO PAGAMENTO |
-| French (fr) | paiement / paiements | ID DE PAIEMENT | HASH DU PAIEMENT |
-| Italian (it) | pagamento / pagamenti | ID PAGAMENTO | HASH PAGAMENTO |
-| German (de) | Zahlung / Zahlungen | ZAHLUNGS-ID | ZAHLUNGS-HASH |
-| Dutch (nl) | betaling / betalingen | BETALINGS-ID | BETALINGSHASH |
-| Russian (ru) | платёж / плат. | ID ПЛАТЕЖА | ХЕШ ПЛАТЕЖА |
-| Ukrainian (uk) | платіж / плат. | ID ПЛАТЕЖУ | ХЕШ ПЛАТЕЖУ |
-| Polish (pl) | płatność / płatności | ID PŁATNOŚCI | HASH PŁATNOŚCI |
-| Czech (cs) | platba / plat. | ID PLATBY | HASH PLATBY |
-| Swedish (sv) | betalning / betalningar | BETALNINGS-ID | BETALNINGSHASH |
-| Finnish (fi) | maksu / maksua | MAKSUN TUNNUS | MAKSUN TIIVISTE |
-| Hausa (ha) | biya / biye-biye | ID ƊIN BIYA | HASH ƊIN BIYA |
-| Yoruba (yo) | ìsanwó / ìsanwó | ID ÌSANWÓ | HASH ÌSANWÓ |
-| Igbo (ig) | ịkwụ ụgwọ / ịkwụ ụgwọ | ID ỊKWỤ ỤGWỌ | HASH ỊKWỤ ỤGWỌ |
-| Afrikaans (af) | betaling / betalings | BETALINGS-ID | BETALING-HASH |
-| Zulu (zu) | inkokhelo / izinkokhelo | I-ID YENKOKHELO | I-HASH YENKOKHELO |
-| Xhosa (xh) | intlawulo / iintlawulo | I-ID YENTLAWULO | I-HASH YENTLAWULO |
-| Swahili (sw) | malipo / malipo | ID YA MALIPO | HASH YA MALIPO |
-| Japanese (ja) | 件の支払い / 件の支払い | 支払いID | 支払いハッシュ |
-| Korean (ko) | 건 결제 / 건 결제 | 결제 ID | 결제 해시 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 笔付款 / 笔付款 | 付款 ID | 付款哈希 |
-| Vietnamese (vi) | giao dịch / giao dịch | MÃ THANH TOÁN | MÃ BĂM THANH TOÁN |
-| Thai (th) | รายการ / รายการ | รหัสการชำระเงิน | แฮชการชำระเงิน |
-| Khmer (km) | ប្រតិបត្តិការ / ប្រតិបត្តិការ | លេខសម្គាល់ការទូទាត់ | ហាសទូទាត់ |
-| Hindi (hi) | भुगतान / भुगतान | भुगतान ID | भुगतान हैश |
-| Indonesian (id) | pembayaran / pembayaran | ID PEMBAYARAN | HASH PEMBAYARAN |
-| Malay (ms) | bayaran / bayaran | ID BAYARAN | HASH BAYARAN |
-| Tagalog (tl) | bayad / bayad | PAYMENT ID | PAYMENT HASH |
-| Turkish (tr) | ödeme / ödeme | ÖDEME ID'Sİ | ÖDEME HASH'İ |
-| Arabic (ar) | دفعة / دفعات | معرّف الدفعة | بصمة الدفع |
-| Farsi (Persian) (fa) | پرداخت / پرداخت | شناسه پرداخت | هش پرداخت |
-| Urdu (ur) | ادائیگی / ادائیگیاں | پیمنٹ ID | پیمنٹ ہیش |
+| Spanish (es) | pago / pagos | un pago | ID DE PAGO |
+| Portuguese (Brazil) (pt-BR) | pagamento / pagamentos | um pagamento | ID DO PAGAMENTO |
+| Portuguese (Portugal) (pt-PT) | pagamento / pagamentos | um pagamento | ID DO PAGAMENTO |
+| French (fr) | paiement / paiements | un paiement | ID DE PAIEMENT |
+| Italian (it) | pagamento / pagamenti | un pagamento | ID PAGAMENTO |
+| German (de) | Zahlung / Zahlungen | eine Zahlung | ZAHLUNGS-ID |
+| Dutch (nl) | betaling / betalingen | een betaling | BETALINGS-ID |
+| Russian (ru) | платёж / плат. | платёж | ID ПЛАТЕЖА |
+| Ukrainian (uk) | платіж / плат. | платіж | ID ПЛАТЕЖУ |
+| Polish (pl) | płatność / płatności | płatność | ID PŁATNOŚCI |
+| Czech (cs) | platba / plat. | platba | ID PLATBY |
+| Swedish (sv) | betalning / betalningar | en betalning | BETALNINGS-ID |
+| Finnish (fi) | maksu / maksua | maksu | MAKSUN TUNNUS |
+| Hausa (ha) | biya / biye-biye | biya | ID ƊIN BIYA |
+| Yoruba (yo) | ìsanwó / ìsanwó | ìsanwó kan | ID ÌSANWÓ |
+| Igbo (ig) | ịkwụ ụgwọ / ịkwụ ụgwọ | ịkwụ ụgwọ | ID ỊKWỤ ỤGWỌ |
+| Afrikaans (af) | betaling / betalings | 'n betaling | BETALINGS-ID |
+| Zulu (zu) | inkokhelo / izinkokhelo | inkokhelo | I-ID YENKOKHELO |
+| Xhosa (xh) | intlawulo / iintlawulo | intlawulo | I-ID YENTLAWULO |
+| Swahili (sw) | malipo / malipo | malipo | ID YA MALIPO |
+| Japanese (ja) | 件の支払い / 件の支払い | 支払い | 支払いID |
+| Korean (ko) | 건 결제 / 건 결제 | 결제 | 결제 ID |
+| Mandarin Chinese (Simplified) (zh-Hans) | 笔付款 / 笔付款 | 一笔付款 | 付款 ID |
+| Vietnamese (vi) | giao dịch / giao dịch | một thanh toán | MÃ THANH TOÁN |
+| Thai (th) | รายการ / รายการ | การชำระเงิน | รหัสการชำระเงิน |
+| Khmer (km) | ប្រតិបត្តិការ / ប្រតិបត្តិការ | ការទូទាត់ | លេខសម្គាល់ការទូទាត់ |
+| Hindi (hi) | भुगतान / भुगतान | एक भुगतान | भुगतान ID |
+| Indonesian (id) | pembayaran / pembayaran | sebuah pembayaran | ID PEMBAYARAN |
+| Malay (ms) | bayaran / bayaran | bayaran | ID BAYARAN |
+| Tagalog (tl) | bayad / bayad | isang bayad | PAYMENT ID |
+| Turkish (tr) | ödeme / ödeme | bir ödeme | ÖDEME ID'Sİ |
+| Arabic (ar) | دفعة / دفعات | دفعة | معرّف الدفعة |
+| Farsi (Persian) (fa) | پرداخت / پرداخت | پرداخت | شناسه پرداخت |
+| Urdu (ur) | ادائیگی / ادائیگیاں | ایک ادائیگی | پیمنٹ ID |
 
 ## claim
 
 taking ecash that was sent to you.
 
-| Language |
-|---|
-| Spanish (es) |
-| Portuguese (Brazil) (pt-BR) |
-| Portuguese (Portugal) (pt-PT) |
-| French (fr) |
-| Italian (it) |
-| German (de) |
-| Dutch (nl) |
-| Russian (ru) |
-| Ukrainian (uk) |
-| Polish (pl) |
-| Czech (cs) |
-| Swedish (sv) |
-| Finnish (fi) |
-| Hausa (ha) |
-| Yoruba (yo) |
-| Igbo (ig) |
-| Afrikaans (af) |
-| Zulu (zu) |
-| Xhosa (xh) |
-| Swahili (sw) |
-| Japanese (ja) |
-| Korean (ko) |
-| Mandarin Chinese (Simplified) (zh-Hans) |
-| Vietnamese (vi) |
-| Thai (th) |
-| Khmer (km) |
-| Hindi (hi) |
-| Indonesian (id) |
-| Malay (ms) |
-| Tagalog (tl) |
-| Turkish (tr) |
-| Arabic (ar) |
-| Farsi (Persian) (fa) |
-| Urdu (ur) |
+| Language | "CLAIM NOW" | "No amount to claim." |
+|---|---|---|
+| Spanish (es) | RECLAMAR AHORA | No hay monto que reclamar. |
+| Portuguese (Brazil) (pt-BR) | RESGATAR AGORA | Nenhum valor para resgatar. |
+| Portuguese (Portugal) (pt-PT) | RECLAMAR AGORA | Nenhum montante a reclamar. |
+| French (fr) | RÉCLAMER | Aucun montant à réclamer. |
+| Italian (it) | RISCATTA ORA | Nessun importo da riscattare. |
+| German (de) | JETZT EINLÖSEN | Kein Betrag zum Einlösen. |
+| Dutch (nl) | NU OPEISEN | Geen bedrag om op te eisen. |
+| Russian (ru) | ПОЛУЧИТЬ СЕЙЧАС | Нет суммы для получения. |
+| Ukrainian (uk) | ЗАБРАТИ ЗАРАЗ | Немає суми для отримання. |
+| Polish (pl) | ODBIERZ TERAZ | Brak kwoty do odebrania. |
+| Czech (cs) | VYBRAT TEĎ | Žádná částka k vybrání. |
+| Swedish (sv) | LÖS IN NU | Inget belopp att lösa in. |
+| Finnish (fi) | LUNASTA NYT | Ei lunastettavaa summaa. |
+| Hausa (ha) | KARƁA YANZU | Babu adadin da za a karɓa. |
+| Yoruba (yo) | GBÀ BÁYÌÍ | Kò sí iye owó láti gbà. |
+| Igbo (ig) | WERE ỌZỌ NGWA NGWA | Enweghị ego ịnata. |
+| Afrikaans (af) | EIS NOU | Geen bedrag om te eis nie. |
+| Zulu (zu) | THATHA MANJE | Alikho inani lokuthatha. |
+| Xhosa (xh) | THATHA NGOKU | Akukho sixa sokuthatha. |
+| Swahili (sw) | DAI SASA | Hakuna kiasi cha kudai. |
+| Japanese (ja) | 今すぐ受け取る | 受け取る金額がありません。 |
+| Korean (ko) | 지금 수령 | 수령할 금액이 없습니다. |
+| Mandarin Chinese (Simplified) (zh-Hans) | 立即领取 | 没有可领取的金额。 |
+| Vietnamese (vi) | NHẬN NGAY | Không có số tiền để nhận. |
+| Thai (th) | รับเลย | ไม่มีจำนวนให้รับ |
+| Khmer (km) | ទាមទារឥឡូវនេះ | គ្មានចំនួនត្រូវទាមទារ។ |
+| Hindi (hi) | अभी क्लेम करें | क्लेम करने के लिए कोई राशि नहीं। |
+| Indonesian (id) | KLAIM SEKARANG | Tidak ada jumlah untuk diklaim. |
+| Malay (ms) | TUNTUT SEKARANG | Tiada amaun untuk dituntut. |
+| Tagalog (tl) | KUNIN NA | Walang halagang kukunin. |
+| Turkish (tr) | ŞİMDİ AL | Alınacak tutar yok. |
+| Arabic (ar) | استرداد الآن | لا مبلغ للاسترداد. |
+| Farsi (Persian) (fa) | اکنون دریافت کنید | مبلغی برای دریافت نیست. |
+| Urdu (ur) | ابھی وصول کریں | وصول کرنے کے لیے کوئی رقم نہیں۔ |
 
 ## offline
 
@@ -1072,42 +1072,42 @@ no connection.
 
 tipping at a till, splitting a bill.
 
-| Language | "ADD A TIP" | "SPLIT CHECK" |
+| Language | "TIP" | "ADD A TIP" |
 |---|---|---|
-| Spanish (es) | DAR PROPINA | DIVIDIR CUENTA |
-| Portuguese (Brazil) (pt-BR) | DAR GORJETA | DIVIDIR CONTA |
-| Portuguese (Portugal) (pt-PT) | DAR GORJETA | DIVIDIR CONTA |
-| French (fr) | AJOUTER UN POURBOIRE | PARTAGER LA NOTE |
-| Italian (it) | LASCIA MANCIA | DIVIDI CONTO |
-| German (de) | TRINKGELD GEBEN | RECHNUNG TEILEN |
-| Dutch (nl) | FOOI GEVEN | REKENING DELEN |
-| Russian (ru) | ДОБАВИТЬ ЧАЕВЫЕ | РАЗДЕЛИТЬ СЧЁТ |
-| Ukrainian (uk) | ДОДАТИ ЧАЙОВІ | РОЗДІЛИТИ РАХУНОК |
-| Polish (pl) | DODAJ NAPIWEK | PODZIEL RACHUNEK |
-| Czech (cs) | PŘIDAT SPROPITNÉ | ROZDĚLIT ÚČET |
-| Swedish (sv) | LÄGG TILL DRICKS | DELA NOTA |
-| Finnish (fi) | LISÄÄ TIPPI | JAA LASKU |
-| Hausa (ha) | ƘARA KYAUTAR HIDIMA | RABA LISSAFI |
-| Yoruba (yo) | FI OWÓ ÌDÚPẸ́ KÚN | PÍN OWÓ SÍSAN |
-| Igbo (ig) | TINYE EGO EKELE | KEE ỤGWỌ |
-| Afrikaans (af) | VOEG FOOITJIE BY | DEEL REKENING |
-| Zulu (zu) | ENGEZA ITHIPHU | HLUKANISA IBHILI |
-| Xhosa (xh) | YONGEZA ITHIPHU | YAHLULA IBHILI |
-| Swahili (sw) | ONGEZA BAKSHISHI | GAWANYA BILI |
-| Japanese (ja) | チップを追加 | 割り勘 |
-| Korean (ko) | 팁 추가 | 더치페이 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 添加小费 | AA 拼单 |
-| Vietnamese (vi) | THÊM TIỀN BOA | CHIA TIỀN |
-| Thai (th) | ให้ทิป | หารบิล |
-| Khmer (km) | បន្ថែមប្រាក់ធីប | ចែកវិក្កយបត្រ |
-| Hindi (hi) | टिप दें | बिल बाँटें |
-| Indonesian (id) | TAMBAH TIP | BAGI TAGIHAN |
-| Malay (ms) | TAMBAH TIP | BAHAGI BIL |
-| Tagalog (tl) | MAGDAGDAG NG TIP | HATIIN ANG BILL |
-| Turkish (tr) | BAHŞİŞ EKLE | HESABI BÖL |
-| Arabic (ar) | إضافة إكرامية | تقسيم الفاتورة |
-| Farsi (Persian) (fa) | افزودن انعام | تقسیم صورت‌حساب |
-| Urdu (ur) | ٹپ شامل کریں | بل تقسیم کریں |
+| Spanish (es) | PROPINA | DAR PROPINA |
+| Portuguese (Brazil) (pt-BR) | GORJETA | DAR GORJETA |
+| Portuguese (Portugal) (pt-PT) | GORJETA | DAR GORJETA |
+| French (fr) | POURBOIRE | AJOUTER UN POURBOIRE |
+| Italian (it) | MANCIA | LASCIA MANCIA |
+| German (de) | TRINKGELD | TRINKGELD GEBEN |
+| Dutch (nl) | FOOI | FOOI GEVEN |
+| Russian (ru) | ЧАЕВЫЕ | ДОБАВИТЬ ЧАЕВЫЕ |
+| Ukrainian (uk) | ЧАЙОВІ | ДОДАТИ ЧАЙОВІ |
+| Polish (pl) | NAPIWEK | DODAJ NAPIWEK |
+| Czech (cs) | SPROPITNÉ | PŘIDAT SPROPITNÉ |
+| Swedish (sv) | DRICKS | LÄGG TILL DRICKS |
+| Finnish (fi) | TIPPI | LISÄÄ TIPPI |
+| Hausa (ha) | KYAUTAR HIDIMA | ƘARA KYAUTAR HIDIMA |
+| Yoruba (yo) | OWÓ ÌDÚPẸ́ | FI OWÓ ÌDÚPẸ́ KÚN |
+| Igbo (ig) | EGO EKELE | TINYE EGO EKELE |
+| Afrikaans (af) | FOOITJIE | VOEG FOOITJIE BY |
+| Zulu (zu) | ITHIPHU | ENGEZA ITHIPHU |
+| Xhosa (xh) | ITHIPHU | YONGEZA ITHIPHU |
+| Swahili (sw) | BAKSHISHI | ONGEZA BAKSHISHI |
+| Japanese (ja) | チップ | チップを追加 |
+| Korean (ko) | 팁 | 팁 추가 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 小费 | 添加小费 |
+| Vietnamese (vi) | TIỀN BOA | THÊM TIỀN BOA |
+| Thai (th) | ทิป | ให้ทิป |
+| Khmer (km) | ប្រាក់ធីប | បន្ថែមប្រាក់ធីប |
+| Hindi (hi) | टिप | टिप दें |
+| Indonesian (id) |  | TAMBAH TIP |
+| Malay (ms) |  | TAMBAH TIP |
+| Tagalog (tl) |  | MAGDAGDAG NG TIP |
+| Turkish (tr) | BAHŞİŞ | BAHŞİŞ EKLE |
+| Arabic (ar) | إكرامية | إضافة إكرامية |
+| Farsi (Persian) (fa) | انعام | افزودن انعام |
+| Urdu (ur) | ٹپ | ٹپ شامل کریں |
 
 ## buttons
 

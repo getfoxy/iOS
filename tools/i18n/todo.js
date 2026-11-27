@@ -166,7 +166,9 @@ function write(o) {
       for (const sec of secs) {
         const now = nk[side][sec] || {}, old = (was[side] && was[side][sec]) || {};
         for (const [k, r] of Object.entries(now)) if (!old[k] || JSON.stringify(old[k].en) !== JSON.stringify(r.en)) second[side][sec][k] = r;
-        for (const k of Object.keys(old)) if (!now[k]) second.dropped.push(k);
+        // (dropped: the code no longer says it, so the catalog no longer has it; a key every pack now has is simply done)
+        const inCatalog = side === 'web' ? catalog.web[sec] : catalog.ios[sec];
+        for (const k of Object.keys(old)) if (!now[k] && !(inCatalog && Object.prototype.hasOwnProperty.call(inCatalog, k))) second.dropped.push(k);
         second.counts[side + '.' + sec] = Object.keys(second[side][sec]).length;
       }
     }
