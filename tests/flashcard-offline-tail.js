@@ -25,7 +25,7 @@
  *  11  the keeper's rule for every offline payment (2026-11-27): the least change value in all wins, a tail or not: 31 with a tail of 1 over
  *      32 the card makes all of; and a tie on change goes to the set with no tail, then the fewest pieces.
  */
-const { funded, newCard, binaryLoad, settle, history, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, settle, history, MINT, MINT2, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { booksWrong, noBooks } = require('./harness');
 const { appOn, card: shown } = require('./flashcard-ui-kit');
 
@@ -179,6 +179,13 @@ async function goOnline(R) {
     ok(R.W.cardKept(got.hash.slice(4)).state === 'settled' && t.state === 'held' && typeof t.token === 'string' && sum(pile(R)) === 513 && (await bal(R)) === 513,
        '5 settled and not re-locked yet: the tail held on its row, out of the pile and the balance', JSON.stringify({ t: t.state, pile: sum(pile(R)) }));
     booksGood('5 held', R);
+    // (a scan of the seed while the tail is held finds this phone's own outputs unspent: they are spoken for, never filed as balance, F1)
+    const scanned = await R.W.scanSeed(null, [MINT]);
+    await R.W.adoptScan(scanned, { merge: true });
+    await settle();
+    ok(sum(pile(R)) === 513 && (await bal(R)) === 513 && tailOf(R, got.hash).state === 'held', '5 a seed scan while it is held files none of the tail into the pile',
+       JSON.stringify({ pile: sum(pile(R)), bal: await bal(R) }));
+    booksGood('5 after a scan', R);
     // killed between the row and the pile's write: the tail's pieces in both
     const held = R.W.tokenInfo(t.token).proofs;
     R.storage.setItem('foxy.cashu.proofs.' + MINT, JSON.stringify(pile(R).concat(held)));
@@ -287,6 +294,36 @@ async function goOnline(R) {
     ok(order({ change: 32, tail: 0, pieces: 3 }, { change: 32, tail: 1, pieces: 1 }) < 0 && order({ change: 31, tail: 1, pieces: 1 }, { change: 32, tail: 0, pieces: 1 }) < 0
        && order({ change: 32, tail: 1, pieces: 1 }, { change: 32, tail: 1, pieces: 2 }) < 0,
        '11 the order: least change first; on a tie of change, no tail wins (even with more pieces); then the fewest pieces');
+  }
+
+  /* ---- 11b: 1,024 + 1 pays 513: the 1,024 alone (511, the card's 510 and a tail of 1) over the 1,024 and the 1 (512, all the card's) */
+  {
+    const { R, card } = await world({ binary: 1025 });
+    const got = await payOffline(R, card, 513);
+    ok(got.kept === true && got.change && got.change.amount === 511 && got.change.tail === 1 && card.balance() === 1,
+       '11b 1,024 + 1 pays 513 with the 1,024 alone: 511 of change, not 512 (red team d7)', JSON.stringify({ change: got.change || got.refused, card: card.balance() }));
+    booksGood('11b', R);
+  }
+
+  /* ---- 12: across the tiers too: a set of more than 32 pieces that leaves less change wins, where the card can sign it in one tap -- */
+  {
+    // 128 and forty pieces of 2: 71 is paid with the 128 (57 of change) where a set of 32 pieces at the most is asked (32 x 2 = 64 is too
+    // little), and with thirty-six 2s (1 of change) from the wider search: 36 pieces and one change output, about 3 s of the card's time
+    const { H, R, card } = await world({ binary: 128 });
+    let loaded = 0;
+    for (let i = 0; i < 40; i++) {
+      const r = await binaryLoad(H, card, 2, { pin: '1234' }).then(() => true, () => false);
+      if (!r) break;
+      loaded += 1;
+    }
+    const got = await payOffline(R, card, 71);
+    const wideOk = CARD_V !== '3.0' && CARD_V !== '3.1';
+    ok(loaded === 40 && got.kept === true && got.change && got.change.amount === (wideOk ? 1 : 57),
+       wideOk ? '12 the wider set wins on less change: 36 pieces of 2 leave 1, not the 128’s 57'
+              : '12 on 3.x a payment that makes the card’s change names 32 pieces at the most: the 128, 57 of change',
+       JSON.stringify({ loaded, change: got.change || got.refused }));
+    booksGood('12 across the tiers', R);
+    ok(R.W._cardOfflineTapMs(36, 1) <= 5000 && R.W._cardOfflineTapMs(117, 0) > 5000, '12 the card time the wider set is held to: five seconds', String(R.W._cardOfflineTapMs(36, 1)));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-offline-tail check(s) failed' : 'all flashcard-offline-tail checks pass'));

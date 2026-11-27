@@ -768,6 +768,8 @@
     quarantineEntries().forEach(function (q) { out.push(q.proof); });
     // every piece held in K.held: a swap's, held until its lost answer is known (04-lost-answers.js), and a card's for its payment out of this phone
     heldRowProofs().forEach(function (p) { out.push(p); });
+    // and an offline card payment's tail, held for its card out of the pile (08a2-offline-tail.js)
+    cardTailHeldProofs().forEach(function (p) { out.push(p); });
     return out;
   }
 

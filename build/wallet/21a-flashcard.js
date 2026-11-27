@@ -2711,6 +2711,7 @@
     _cardTailAuto: function (on) { return cardTailAutoOn(on); },
     // (the order of the offline candidates, { change, tail, pieces }: below 0 where the first is the better, `cardOfflineOrder`)
     _cardOfflineOrder: function (a, b) { return cardOfflineOrder(a, b); },
+    _cardOfflineTapMs: function (pieces, outs) { return cardOfflineTapMs(pieces, outs); },
     /* What is due: [{ forHash, card, sats }]. */
     cardDue: function () {
       return cardStore(CARD_DUE).map(function (d) { return Object.assign({ forHash: d.forHash, card: d.card }, cardGot(cardRowUnit(d), Math.round(Number(d.owed) || 0))); });

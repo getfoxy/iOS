@@ -3977,6 +3977,8 @@
     quarantineEntries().forEach(function (q) { out.push(q.proof); });
     // every piece held in K.held: a swap's, held until its lost answer is known (04-lost-answers.js), and a card's for its payment out of this phone
     heldRowProofs().forEach(function (p) { out.push(p); });
+    // and an offline card payment's tail, held for its card out of the pile (08a2-offline-tail.js)
+    cardTailHeldProofs().forEach(function (p) { out.push(p); });
     return out;
   }
 
@@ -7745,6 +7747,8 @@
     quarantineEntries().forEach(function (q) { out[q.proof.secret] = true; });
     // and every piece held in K.held, a swap's or a card's: a restore filed them as balance as well as held
     heldRowProofs().forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
+    // and an offline card payment's tail, held for its card: this phone's own outputs, which a scan of the seed finds unspent (08a2-offline-tail.js)
+    cardTailHeldProofs().forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
     FoxyWallet._sentTokens().forEach(function (e) {
       var info = null;
       try { info = FoxyWallet.tokenInfo(e.token); } catch (x) {}
@@ -25909,16 +25913,19 @@
       /* (then, in each tier, the set the card makes all the change of, `cardOfflinePick`, and the set that leaves a tail, made here once
        * online and owed to the card within the caps, `cardTailPick`: of the two, the least change value in all wins, the keeper's rule of
        * 2026-11-27, and no tail wins a tie, `cardOfflineOrder`) */
+      /* (and across the tiers too, the keeper's "the change must always be the least value possible": the easier tier wins only a tie,
+       * by its fewer pieces; a wider set that the card could not sign in one tap is no candidate, `cardOfflineSetOk`) */
+      var bestO = /** @type {any} */ (null);
       for (var t1 = 0; t1 < tiers.length; t1++) {
         var oc = cardOfflinePick(w, groups, want, upper, tiers[t1], card);
         var cO = oc ? cardOverOf(w, oc, want) : Infinity;
         var ot = card.offlineTailMost !== undefined ? cardTailPick(w, groups, want, upper, tiers[t1], card, oc ? cO : undefined) : null;
-        if (oc && ot) {
-          return cardOfflineOrder({ change: cardOverOf(w, ot, want), tail: 1, pieces: ot.length }, { change: cO, tail: 0, pieces: oc.length }) < 0 ? ot : oc;
-        }
-        if (oc || ot) return oc || ot;
+        [oc ? { set: oc, change: cO, tail: 0, pieces: oc.length } : null,
+         ot ? { set: ot, change: cardOverOf(w, ot, want), tail: 1, pieces: ot.length } : null].forEach(function (x) {
+          if (x && (!bestO || cardOfflineOrder(x, bestO) < 0)) bestO = x;
+        });
       }
-      return null;
+      return bestO ? bestO.set : null;
     }
     for (var t = 0; t < tiers.length; t++) {
       var many = tiers[t], kept = { left: CARD_PICK_STEPS }, budget = { left: CARD_PICK_STEPS };
@@ -26238,7 +26245,7 @@
    * by date, the least change wins, then the fewer pieces, then the earlier date. Null where none does. */
   function cardOfflinePick(w, groups, want, upper, many, card) {
     var top = cardMaxPiece(w), best = /** @type {any} */ (null);
-    var fits = function (set, c) { return c > 0 && cardPlainPieces(c, top) <= cardOfflineRoom(w, card, set) && cardOfflineOutsFit(w, card, c, want); };
+    var fits = function (set, c) { return c > 0 && cardPlainPieces(c, top) <= cardOfflineRoom(w, card, set) && cardOfflineOutsFit(w, card, c, want) && cardOfflineSetOk(card, set, cardPlainPieces(c, top)); };
     groups.forEach(function (g) {
       if (!cardChangeKeyset(w, card, g)) return;
       var budget = { left: CARD_PICK_STEPS };
@@ -28359,20 +28366,17 @@
       tries: 0, triedAt: 0, why: '', endedAt: 0,
       terms: opts.terms || null,
     };
-    cardKeptPut(rec);
-    // (the tail written down as owed to the card before anything counts the payment: a write that does not land strikes the record)
-    if (tail > 0) {
-      try { cardTailOwe(rec, signed); }
-      catch (eTail) {
-        try { mustSave(CARD_KEPT, cardKeptAll().filter(function (r) { return r.id !== row.id; })); } catch (eStrike0) {}
-        throw eTail;
-      }
-    }
+    /* (the tail written down as owed to the card first, before the record that counts the payment: a page killed between the two leaves a
+     * tail row with no record, which `cardTailStep` lets go once no TAKEN row is left for it, and never the tail booked as this phone's) */
+    if (tail > 0) cardTailOwe(rec, signed, card);
+    try { cardKeptPut(rec); }
+    catch (eRec) { if (tail > 0) cardTailDrop(row.id); throw eRec; }
     try {
       if (!unclaimed()[row.id]) keepUnclaimed(row.id, row.token, worth, false, false, unit, { card: card.key, cardKept: true, date: first });
     } catch (eRow) {
       try { mustSave(CARD_KEPT, cardKeptAll().filter(function (r) { return r.id !== row.id; })); }
       catch (eStrike) { console.warn('[foxy] card: a kept payment’s record outlived its row; the next settling sets it right'); }
+      if (tail > 0) cardTailDrop(row.id);
       throw eRow;
     }
     /* Whether a wallet that holds just the other unit takes this in that unit once it has settled (08c-units.js): sats paid to
@@ -30960,6 +30964,8 @@
       var m = cardRowMint(row);
       if (m && m !== here && !at[m]) at[m] = 'due';
     });
+    // (and an offline payment's tail settled at another mint, not yet locked to its card: made there, on a visit, as change due is)
+    cardTailAwayMints(here).forEach(function (m) { if (!at[m]) at[m] = 'due'; });
     return Object.keys(at).map(function (m) { return { mint: m, due: at[m] === 'due' }; });
   }
   /* `opts.skipDue`: not for change due alone (the screens' asking, just home from that mint, where it was tried a moment ago). */
@@ -30979,7 +30985,9 @@
             return FoxyWallet.recoverSwaps().then(null, function () { return null; })
               .then(function () { return cardStore(CARD_TAKEN).length ? FoxyWallet.cardSettle() : null; }).then(null, function () { return null; })
               .then(function () { return FoxyWallet.cardOutHeld().length ? cardOutsLeft() : null; }).then(null, function () { return null; })
-              .then(function () { return cardStore(CARD_DUE).length ? cardDueRetry() : null; }).then(null, function () { return null; });
+              .then(function () { return cardStore(CARD_DUE).length ? cardDueRetry() : null; }).then(null, function () { return null; })
+              // (and the tails of offline payments taken at this mint, owed back to their cards: made here, on the visit, 08a2-offline-tail.js)
+              .then(function () { return cardTailRows().length ? cardTailRun() : null; }).then(null, function () { return null; });
           };
           return settle().then(function () { out.push(m); return v.end(); }, function () { return v.end(); });
         }, function (e) {
@@ -31275,6 +31283,23 @@
   function cardOfflineOrder(a, b) {
     return (a.change - b.change) || (a.tail - b.tail) || (a.pieces - b.pieces);
   }
+  /* A set of more pieces than CARD_ALL_EASY, offered with no route now that the least change wins across the tiers, only where the card can
+   * sign it in one tap: on 3.x, a payment that makes the card's change names 32 pieces at the most (CARD_RECORD_IN_MOST, D224: it is
+   * refused 6AA0 at SIGN, and with no route nothing can be begun again); and the pay tap's card time, estimated as its own work
+   * (CARD_PAY_OWN_MS), each piece read whole and signed for (CARD_OFFLINE_IN_MS) and each change output the card makes (CARD_OFFLINE_OUT_MS,
+   * the top of the 0.2 to 0.4 s measured), within the five seconds (CARD_TAP_MS). The outputs' limits (16, the mint's array cap) are the
+   * picks' own (`cardOfflineOutsFit`, `cardTailFits`). A set of CARD_ALL_EASY or fewer is held to what it always was. */
+  var CARD_OFFLINE_IN_MS = 30;
+  var CARD_OFFLINE_OUT_MS = 400;
+  function cardOfflineTapMs(pieces, outs) {
+    return CARD_PAY_OWN_MS + Math.max(0, Number(pieces) || 0) * CARD_OFFLINE_IN_MS + Math.max(0, Number(outs) || 0) * CARD_OFFLINE_OUT_MS;
+  }
+  function cardOfflineSetOk(card, set, outs) {
+    var n = (set || []).length;
+    if (n <= CARD_ALL_EASY) return true;
+    if (cardIs30(card) && outs > 0 && n > CARD_RECORD_IN_MOST) return false;
+    return cardOfflineTapMs(n, outs) <= CARD_TAP_MS;
+  }
   /* `below`: only sets whose change is less than this are looked for (a set the card makes all the change of already leaves that much,
    * `cardOfflinePick`). */
   function cardTailPick(w, groups, want, upper, many, card, below) {
@@ -31290,7 +31315,7 @@
         var cut = cardTailCut(w, card, s, c);
         var tail = c - cut.reduce(function (n, a) { return n + a; }, 0);
         if (!(tail > 0)) return;
-        if (!cardTailFits(w, card, want, tail, cut)) return;
+        if (!cardTailFits(w, card, want, tail, cut) || !cardOfflineSetOk(card, s, cut.length)) return;
         // (a tail too small to make back at this mint is never taken: it would stay here as this phone's)
         if (!(changeFor(w, tail) > 0)) return;
         if (tail < least) least = tail;
@@ -31329,7 +31354,7 @@
 
   /* A kept payment's tail, written down as owed to its card (`cardKeepSigned`, right after the kept record): with the keys the change
    * will be locked to, read from the pieces it paid with now, so the re-lock needs nothing else. Throws where the write does not land. */
-  function cardTailOwe(rec, signed) {
+  function cardTailOwe(rec, signed, card) {
     var n = Math.max(0, Math.round(Number(rec && rec.tail) || 0));
     if (!(n > 0)) return;
     var pairs = {}, lock = { key: '', date: 0, refundKey: '', all: false };
@@ -31340,10 +31365,37 @@
       lock = { key: String(parts.key || ''), date: Number(parts.date) || 0, refundKey: String(parts.refundKey || ''), all: !!parts.all || lock.all };
     });
     if (Object.keys(pairs).length !== 1) lock = { key: '', date: 0, refundKey: '', all: false };
+    // (written as the pieces it paid with were: a one-signature card's carry its flag, as `cardOweBack` has it)
+    if (cardIsAll(card)) lock.all = true;
     var row = Object.assign({ id: rec.id, entry: 'req-' + rec.id, card: rec.card, mint: rec.mint, n: n, lock: lock, state: 'owed', at: Date.now() },
                             cardFig(rec.unit, n));
     cardTailSave(cardTailRows().filter(function (r) { return !(r && r.id === rec.id); }).concat([row]));
     console.log('[foxy] card: ' + cardSaid(n, rec.unit) + ' of this payment’s change is owed back to the card, made here once this phone is online');
+  }
+
+  // a tail's row struck (its kept record did not land: nothing of the payment is counted, and nothing is owed)
+  function cardTailDrop(id) {
+    try { cardTailSave(cardTailRows().filter(function (r) { return !(r && r.id === id); })); } catch (e) {}
+  }
+  /* The pieces of the tails held for their cards out of the pile, and those out for their re-lock: this phone's own outputs, which a scan
+   * of the seed finds unspent, so they are held (02-dleq-lock-holds-imports.js `everyHeldProof`) and spoken for (04-lost-answers.js
+   * `spokenForSecrets`), and never filed as balance (red team of a446ec4a, F1). */
+  function cardTailHeldProofs() {
+    var out = /** @type {Array<any>} */ ([]);
+    cardTailRows().forEach(function (r) {
+      if (!r || !/^(held|making)$/.test(String(r.state)) || typeof r.token !== 'string') return;
+      try { out = out.concat((FoxyWallet.tokenInfo(r.token) || {}).proofs || []); } catch (e) {}
+    });
+    return out;
+  }
+  // the mints other than `here` with a tail settled and not locked to its card yet: made there on a visit (`cardAwayMints`)
+  function cardTailAwayMints(here) {
+    var at = {};
+    cardTailRows().forEach(function (r) {
+      var m = canonicalMint(String((r && r.mint) || ''));
+      if (r && /^(held|pile|making)$/.test(String(r.state)) && m && m !== here) at[m] = true;
+    });
+    return Object.keys(at);
   }
 
   /* The pieces of `pile` that come to `n` exactly: the powers of two of `n` where the pile has them (the swap gave them so), else any
@@ -31463,6 +31515,9 @@
       var rec = cardKeptRow(t.id);
       if (rec && rec.state === 'settled') { cardTailSettled(t.id); return null; }
       if (rec && cardKeptOver(rec)) { cardTailVoid(t.id, rec.state); return null; }
+      /* (no record: the page went between the tail's row and the record. While the payment's TAKEN row is there, it is that row's to settle,
+       * which makes the whole change for the card as any card payment's (`cardSettle`, `cardOweBack`); once it is not, nothing is owed here) */
+      if (!rec && !cardStore(CARD_TAKEN).some(function (x) { return x && x.id === t.id; })) cardTailVoid(t.id, 'no record');
       return null;
     }
     if (t.state === 'made') {
@@ -63632,6 +63687,7 @@
     _cardTailAuto: function (on) { return cardTailAutoOn(on); },
     // (the order of the offline candidates, { change, tail, pieces }: below 0 where the first is the better, `cardOfflineOrder`)
     _cardOfflineOrder: function (a, b) { return cardOfflineOrder(a, b); },
+    _cardOfflineTapMs: function (pieces, outs) { return cardOfflineTapMs(pieces, outs); },
     /* What is due: [{ forHash, card, sats }]. */
     cardDue: function () {
       return cardStore(CARD_DUE).map(function (d) { return Object.assign({ forHash: d.forHash, card: d.card }, cardGot(cardRowUnit(d), Math.round(Number(d.owed) || 0))); });
@@ -66948,4 +67004,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '6eb78cb21f50c4447db80e3f1771cc55dfccd2ba7b17e1da3188a5b0cc613729';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '39bf005fcdf23e73876edcf76eaa0ba30079fc39d5ccab11d46c2eaab2fba2b3';
