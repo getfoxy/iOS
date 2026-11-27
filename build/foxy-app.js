@@ -31979,7 +31979,12 @@ class Component extends DCLogic {
         ch.written = !!(w && !(w.left > 0) && !still);
         if (ch.written) link.doneText = 'Done. See the screen.';
         // the card's own change on, the rest for its PIN: the screen says so once the sheet is gone
-        if (!ch.written && tail) { ch.pinTail = { back: this.fcAmt(w), unit: this.fcUnitOf(w) }; link.doneText = 'Done. See the screen.'; }
+        if (!ch.written && tail) {
+          ch.pinTail = { back: this.fcAmt(w), unit: this.fcUnitOf(w) };
+          link.doneText = 'Done. See the screen.';
+          // (a withdrawal's: its drop-off held from here, as a payment's is from its signature)
+          if (r && r.hash && this._fcTailHash !== String(r.hash)) this.fcTailHold(r.hash);
+        }
         /* A holder's withdrawal has the card as the tap knew it (`r.card`); that tap read it after the change went on, and that is the card as it
          * stands. It was not read as the owner, so what only that read says (`mine`, its log, its receipts, the change it owes itself) is kept
          * from the one before. */
@@ -32051,12 +32056,18 @@ class Component extends DCLogic {
     this._holdConfirmT = setTimeout(() => this.fcReleaseConfirm('the change tap took too long'), this.FC_HOLD_MS);
     /* And what this phone makes of the payment's change is not dropped off for the card while this flow still asks for it (the
      * card-tail fix, F2): held by the payment's entry for no longer than this hold, and let go with it (`fcTailLetGo`). */
+    this.fcTailHold(hash);
+  }
+
+  /* The drop-off of `hash`'s change held for FC_HOLD_MS from now (the wallet's `cardHandOffHold`): from the card's signature for a payment
+   * (`fcHoldConfirm`); for a holder's withdrawal, whose flow has no such hold, from the change tap that left a tail for the PIN
+   * (`fcChangeInSheet`), before that tap ends and the drop-off would go out. */
+  fcTailHold(hash) {
     const W = this.fcW ? this.fcW() : null;
-    if (hash && W && W.cardHandOffHold) {
-      this._fcTailHash = String(hash);
-      this._fcTailHoldUntil = Date.now() + this.FC_HOLD_MS;
-      W.cardHandOffHold(this._fcTailHash, this.FC_HOLD_MS);
-    }
+    if (!hash || !W || !W.cardHandOffHold) return;
+    this._fcTailHash = String(hash);
+    this._fcTailHoldUntil = Date.now() + this.FC_HOLD_MS;
+    W.cardHandOffHold(this._fcTailHash, this.FC_HOLD_MS);
   }
 
   /* The drop-off of a payment's change let go (`fcHoldConfirm`): posted at once, for the card's next tap on any Foxy phone. */
@@ -33559,7 +33570,10 @@ class Component extends DCLogic {
         // and on to the mint WITHDRAW TO chose, where it was another (26n-card-withdraw-to.js, `fcWdCross`)
         if (this.fcWdCross) this.fcWdCross(took + this.fcAmt(r), u);
         const ch = r && r.change;
-        if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
+        /* (the card's own change went on in the withdrawal's sheet and the rest waits for its PIN: asked once, as after a payment,
+         * `fcChangeTail`, not TAP TO RECEIVE, whose tap with no PIN would put nothing on) */
+        if (ch && ch.pinTail && !ch.written) this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '');
+        else if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
       }, (e) => {
         if (this.fcCheckFirst(e, () => this.fcWithdrawRun(sats, pin, before, again, unit, f))) return;
         absorb(e);

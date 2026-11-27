@@ -16,7 +16,8 @@
  *   6  a payment made with the PIN: the tail goes on in the change tap with that PIN, as before, and nothing is asked;
  *   7  a card that really leaves part way through its change: the same sheet asks for it again, as before;
  *   8  the PIN pad backed out of: as LATER;
- *   9  a dollar card: the figures in cents (the card's words drawn for a dollar tail, with no dollar till flow around them).
+ *   9  a dollar card: the figures in cents (the card's words drawn for a dollar tail, with no dollar till flow around them);
+ *  10  a holder's own withdrawal with change and no PIN: as before, TAP TO RECEIVE asks the PIN first, then one tap.
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
@@ -254,6 +255,40 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     till.fcOwed = owed0;
   }
 
+  }
+  /* ---- 10: a holder's own withdrawal with change, no PIN: the same one question, never TAP TO RECEIVE ------------------------- */
+  if (want(10)) {
+    const a = appOn(H);
+    a.satUsd = () => 0;
+    const c10 = await aCard(5000);
+    H.nfc = c10;
+    c10.tap();
+    a.setState({ screen: 'home', stack: [], fc: null });
+    a.goFlashcard();
+    await until('the card read', () => a.state.fc && a.state.fc.key === c10.key && !(a._fcTaps > 0));
+    await settle();
+    const s0 = H.sheet.length, e0 = H.ends.length;
+    const owed10 = () => H.W.cardOwed().filter((r) => r.card === c10.key);
+    c10.tap();
+    a.fcWithdrawRun(100, '');
+    await until('the change tap asked for', () => !!card(a), 20000);
+    await settle();
+    const sheet10 = H.sheet.slice(s0);
+    const tail10 = owed10().reduce((n, r) => n + (Number(r.amount) || Number(r.sats) || 0), 0);
+    const k = card(a) || NONE;
+    /* (the withdrawal's sheet lets the card go before its change is made, so its change is TAP TO RECEIVE, and that asks the PIN
+     * first where any of it needs one: unchanged by this fix, and never the lost look nor a tap that cannot write) */
+    ok(tail10 > 0 && sheet10.filter((x) => /^begin:/.test(x)).length === 1 && !sheet10.some((x) => /^again:/.test(x)) && /^TAP TO RECEIVE \| .*Its PIN is asked first\./.test(k.all),
+       '10 a no-PIN withdrawal with change: one sheet, then TAP TO RECEIVE, which asks its PIN first (unchanged)', JSON.stringify({ tail10, sheet10, up: k.all }));
+    const s1 = H.sheet.length;
+    k.press('TAP CARD');
+    await until('the PIN pad', () => !!pad(a));
+    c10.tap();
+    (pad(a) || NONE).type('1234');
+    await until('the change on the card', () => owed10().length === 0 && !(a._fcTaps > 0), 20000);
+    await settle();
+    ok(owed10().length === 0 && H.sheet.slice(s1).filter((x) => /^begin:/.test(x)).length === 1 && !card(a),
+       '10 its PIN, then one tap, and all of the change is on the card', JSON.stringify({ owed: owed10().length, sheet: H.sheet.slice(s1), up: (card(a) || NONE).all }));
   }
   clearInterval(watch);
   console.log(failed ? '\n' + failed + ' FAILED' : '\nflashcard-change-tail: all passed');
