@@ -75,10 +75,11 @@ User-Agent and no cookies.
   own recovery key that lets a restore bring them back. MY IDS opens only after
   your Face ID or PIN, where one is set.
 - **Foxy's help chat (getfoxy.io).** When you ask a question in ASK FOXY (the ?
-  on the home screen, or the last row of the menu), Foxy sends that question, and
-  nothing else, to getfoxy.io over Tor (or over the open connection if you
-  chose CONTINUE UNPROTECTED, below): no balance, no history, no contact, no ID
-  and no earlier question. An email address in it is sent as [email]. A question
+  on the home screen, or the last row of the menu), Foxy sends that question to
+  getfoxy.io over Tor (or over the open connection if you chose CONTINUE
+  UNPROTECTED, below), with the app's language and, when you tapped one of the
+  questions it lists, which one. Nothing else goes: no balance, no history, no
+  contact, no ID and no earlier question. An email address in it is sent as [email]. A question
   that looks like recovery words, a key, an LNURL, an invoice or ecash is not sent
   at all. Each question goes on a Tor circuit of its own. Nothing is sent while you
   have chosen to work offline. The chat is answered by an AI model, as on the
