@@ -194,6 +194,7 @@ async function run() {
     const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = (\\d+)').exec(shapeSrc) || [])[1]))[0];
     const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
       .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
+      .split('\\(SeedPhraseShape.longestOff)').join(shape('longestOff'))
       .replace(/\\\\/g, '\\');
     const pageWith = (wl) => {
       const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
@@ -222,6 +223,15 @@ async function run() {
       const went = win.document.getElementById('f').dispatchEvent(e);
       return { heard: heard.length, went };
     };
+    // the Android host review, M1: one letter off is tried only for a part of nine letters or fewer (the longest list word
+    // has eight), so ten "words" of 20,000 letters are answered at once and, as before, are no phrase
+    {
+      const big = Array.from({ length: 10 }, (_, i) => 'zq' + String.fromCharCode(98 + i) + 'x'.repeat(20000)).join(' ');
+      const wBig = pageWith(list);
+      const t0 = Date.now(); const r = paste(wBig, big); const ms = Date.now() - t0;
+      ok(r.heard === 1 && r.went && ms < 1500, 'ten "words" of 20,000 letters reach the page at once, not taken apart letter by letter', ms + ' ms');
+      ok(shape('longestOff') === String(Math.max(...list.map((x) => x.length)) + 1), 'the longest part tried is the longest list word and one letter');
+    }
     const seed = 'legal winner thank year wave sausage worth useful legal winner thank yellow'.split(' ');
     const phrases = {
       'a phrase': seed.join(' '),

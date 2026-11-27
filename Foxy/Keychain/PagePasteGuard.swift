@@ -26,7 +26,7 @@ enum PagePasteGuard {
         let json = (try? JSONSerialization.data(withJSONObject: list)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
         return """
         (function () {
-          var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window);
+          var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff);
           var words = {}, prefixes = {}, dropped = {}, ORD = { st: 1, nd: 1, rd: 1, th: 1 };
           function leftOut(w) { var o = []; for (var i = 0; i < w.length; i++) o.push(w.slice(0, i) + w.slice(i + 1)); return o; }
           LIST.forEach(function (w) {
@@ -36,7 +36,7 @@ enum PagePasteGuard {
           });
           function kind(p) {
             if (words[p] === 1 || (p.length >= 4 && prefixes[p.slice(0, 4)] === 1)) return 1;
-            if (p.length >= 4) {
+            if (p.length >= 4 && p.length <= OFF) {
               if (dropped[p] === 1) return 3;
               var d = leftOut(p);
               for (var i = 0; i < d.length; i++) if (words[d[i]] === 1 || dropped[d[i]] === 1) return 3;

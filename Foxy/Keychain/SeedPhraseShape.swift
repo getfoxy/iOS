@@ -31,6 +31,11 @@ enum SeedPhraseShape {
     static let fewestExact = 8
     /// The longest stretch of words looked at together.
     static let window = 40
+    /// The longest part that can be one letter off a list word: the longest list word has eight letters, so nine with one
+    /// added. A longer part is never taken apart: leaving each letter out of a part of n letters makes n strings of n
+    /// letters, and a clipboard of ten 20,000-letter "words" held PASTE for seconds and hundreds of megabytes (the Android
+    /// host review, M1, 2026-11-26). No answer changes: such a part could never be one letter off.
+    static let longestOff = 9
 
     /// The words in `text`, as the restore screen reads a cell: NFKD, lower case, split at anything that is not a to z.
     static func parts(_ text: String) -> [String] {
@@ -67,7 +72,7 @@ enum SeedPhraseShape {
     /// What a part reads as: 1 a list word or prefix, 3 one letter off one, 2 another word, 0 a label or a letter.
     private static func kind(_ p: String, _ l: Lookup) -> Int {
         if l.words.contains(p) || (p.count >= 4 && l.prefixes.contains(String(p.prefix(4)))) { return 1 }
-        if p.count >= 4 {
+        if p.count >= 4 && p.count <= longestOff {
             // one added (p less a letter is a word), left out (p is a word less a letter), or changed (both less a letter)
             if l.dropped.contains(p) { return 3 }
             for d in withOneLeftOut(p) where l.words.contains(d) || l.dropped.contains(d) { return 3 }

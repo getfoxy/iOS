@@ -85,6 +85,20 @@ final class SeedPhraseShapeTests: XCTestCase {
         XCTAssertEqual(refused, 0, "random tokens and invoices")
     }
 
+    /// The Android host review, M1 (2026-11-26): a part is taken apart letter by letter only at nine letters or fewer.
+    func testAVeryLongWordIsNotTakenApartLetterByLetter() throws {
+        let wl = try list()
+        XCTAssertEqual(wl.map(\.count).max(), SeedPhraseShape.longestOff - 1, "the longest list word, and one letter added")
+        let big = (0..<10).map { "zq" + String(UnicodeScalar(UInt8(98 + $0))) + String(repeating: "x", count: 20_000) }.joined(separator: " ")
+        let t0 = Date()
+        XCTAssertFalse(SeedPhraseShape.looksLikeOne(big, wordlist: wl), "ten nonsense words are no phrase")
+        XCTAssertLessThan(Date().timeIntervalSince(t0), 2, "and are answered at once")
+        // nine letters are still read: eight list words and two of the longest with a letter added in front
+        let longest = wl.filter { $0.count == SeedPhraseShape.longestOff - 1 }.prefix(2).map { "q" + $0 }
+        XCTAssertEqual(longest.count, 2)
+        XCTAssertTrue(SeedPhraseShape.looksLikeOne((Array(other.prefix(8)) + longest).joined(separator: " "), wordlist: wl), "one letter added to an eight-letter word")
+    }
+
     func testItReadsWordsAsTheRestoreScreenDoes() {
         XCTAssertEqual(SeedPhraseShape.parts("1. Abandon\n2.ABILITY, ﬁx"), ["abandon", "ability", "fix"])
         XCTAssertFalse(SeedPhraseShape.looksLikeOne(other.joined(separator: " "), wordlist: ["abandon"]), "no list, no answer")
