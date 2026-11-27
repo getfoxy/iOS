@@ -400,6 +400,35 @@ const setSeen = (ctx, key, o) => {
     ok(H.W.cardTakeOff(c7.key) === false && H.W.cardsMine().some((r) => r.key === c7.key), 'nor with change on its way from a till');
     setSeen(H, c7.key, { change: '' });
     ok(H.W.cardsMine().filter((r) => r.key === c7.key)[0].removable === true, 'with none, it can go again');
+    /* red team, 2026-11-27: a card this phone owns may hold money that came by no file of this phone's (a tap, a pickup, a restore):
+     * not while its last read showed money, nor with no last read at all, nor while a Drop Off ID for it is live */
+    const canGo = () => H.W.cardsMine().filter((r) => r.key === c7.key)[0].removable;
+    const stays = () => H.W.cardTakeOff(c7.key) === false && H.W.cardsMine().some((r) => r.key === c7.key);
+    setSeen(H, c7.key, { sat: 250 });
+    ok(canGo() === false && stays(), 'not while its last read showed sats on it');
+    setSeen(H, c7.key, { sat: 0, usd: 125 });
+    ok(canGo() === false && stays(), 'nor dollars');
+    setSeen(H, c7.key, { usd: 0 });
+    const seenAll = store(H, SEEN);
+    const keep7 = seenAll[c7.key];
+    delete seenAll[c7.key];
+    H.storage.setItem(SEEN, JSON.stringify(seenAll));
+    ok(canGo() === false && stays(), 'nor with no last read known (after a restore from the words)');
+    seenAll[c7.key] = keep7;
+    H.storage.setItem(SEEN, JSON.stringify(seenAll));
+    const grants = (list) => H.storage.setItem('foxy.card.dropoff', JSON.stringify(list));
+    grants([{ id: 'ab'.repeat(8), card: c7.key, j: 1, gen: 0, name: 'Sam', at: Date.now(), state: 'active', seq: 1, batchAt: Date.now(), lastWeek: 0 }]);
+    ok(canGo() === false && stays(), 'nor while a Drop Off ID for it is live');
+    grants([{ id: 'ab'.repeat(8), card: c7.key, j: 1, gen: 0, name: 'Sam', at: Date.now(), state: 'deleted', seq: 2, batchAt: Date.now(), lastWeek: 0 }]);
+    ok(canGo() === true, 'a deleted Drop Off ID holds it no more, and with nothing on it it can go');
+    grants([]);
+    setSeen(H, c7.key, { sat: 250, handed: Date.now() });
+    ok(canGo() === true, 'a card another phone owns now goes on what this phone is owed alone, whatever it held when last read here');
+    setSeen(H, c7.key, { sat: 0 });
+    const s7 = store(H, SEEN);
+    delete s7[c7.key].handed;
+    H.storage.setItem(SEEN, JSON.stringify(s7));
+    ok(canGo() === true, 'and back as this phone’s with nothing on it, it can go');
     const loaded = H.W.cardsMine().filter((r) => r.key === c1.key)[0];
     setSeen(H, c1.key, { handed: Date.now() });
     ok(H.W.cardsMine().filter((r) => r.key === c1.key)[0].removable === false && H.W.cardTakeOff(c1.key) === false,

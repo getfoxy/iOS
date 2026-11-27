@@ -4507,10 +4507,18 @@
   /* Whether a card can be taken off MY CARDS (the keeper, 2026-11-27: a card that has been reset, at another phone say, is deleted
    * from the list by hand): nothing of this phone's money tied to it (`cardTiedMoney`: pieces it could take back, money made for the
    * card and not written on, a signature asked, a payment held, a pickup open) and no change waiting for it as last read (`change`,
-   * 'ready' or 'coming'). Whose card it is no longer matters: a card reset elsewhere still reads as this phone's here. */
+   * 'ready' or 'coming'). Whose card it is no longer matters: a card reset elsewhere still reads as this phone's here.
+   * Nor may a card this phone owns go while it may hold money (red team, 2026-11-27): its last read showed any (money that came by tap,
+   * a pickup or before a restore is on no file of this phone's), no last read is known (after a restore from the words), or a Drop
+   * Off ID for it is live (people can still send to it). A card another phone owns now (`handed`) is judged by the first two rules alone. */
   function cardRemovable(key, rec) {
     if (rec && rec.change) return false;
-    return !cardTiedMoney(key);
+    if (cardTiedMoney(key)) return false;
+    if (rec && rec.handed) return true;
+    if (!rec) return false;
+    if ((Number(rec.sat) || 0) > 0 || (Number(rec.usd) || 0) > 0) return false;
+    if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
+    return true;
   }
 
   /* The rows of MY CARDS: each card on file that has not been taken off the list, with its name, its last-seen record (null where
