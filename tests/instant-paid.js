@@ -33,6 +33,7 @@ const cases = [];
 /* A page with a fake mint and a stand-in phone socket.
  *   o.nut17: the mint lists NUT-17 for bolt11 mint quotes; o.info17: what it lists under 17 instead (a raw object)
  *   o.sub: how the phone answers `mintQuoteSubscribe`: 'ok' (default), 'refuse', 'never' (no answer at all)
+ *   o.cap: the phone's four places held to (MintPushes refuses a fifth); o.units: the mint's units (['sat', 'usd'])
  *   o.slowQuote: ms the mint takes to answer a quote's state */
 function page(o) {
   const phone = nativePhone({ words: WORDS });
@@ -61,6 +62,8 @@ function page(o) {
         subs.push({ at: w.Date.now(), quote: m.quote, url: m.url, circuit: m.circuit });
         const how = o.sub || 'ok';
         if (how === 'never') return;
+        // the phone's four places (`MintPush.mostOpen`), with o.cap
+        if (o.cap && open.size >= 4) return answer(w, m.id, null, 'The mint\'s socket could not be opened.');
         if (how === 'refuse') return answer(w, m.id, null, 'The mint\'s socket could not be opened.');
         open.add(m.quote);
         return answer(w, m.id, 'ok');
@@ -72,7 +75,7 @@ function page(o) {
     },
     before: (w) => {
       phone.attach(w);
-      mint = fakeMint(w, { quotesUnpaid: true, nut17: o.nut17 !== false });
+      mint = fakeMint(w, { quotesUnpaid: true, nut17: o.nut17 !== false, units: o.units });
       // every timer the page arms, and whether it is still to fire (g)
       const set = w.setTimeout.bind(w), clear = w.clearTimeout.bind(w);
       w.setTimeout = (fn, ms, ...a) => {
@@ -419,6 +422,81 @@ cases.push(async () => {
   P.closeSocket(b.hash);
   s2();
   ok(await idle(P) === 0, 'g: put away then left: nothing of the watch running');
+});
+
+/* ---- the review of instant pay (2026-11-26): its fixes ------------------------------------------------------------- */
+// fix 1 (probe P2): a throw inside the socket's start (here the switch's read) is only "no socket this time": the quote is
+// still asked on schedule
+cases.push(async () => {
+  const P = await watched({ on: true, sub: 'refuse' });
+  const before = P.quoteGets.length;
+  let reads = 0;
+  Object.defineProperty(P.W, 'MINT_PUSH', { configurable: true, get() { reads += 1; throw new Error('boom'); } });
+  await wait(4000);
+  const asked = P.quoteGets.length - before;
+  ok(reads > 0 && asked >= 2, 'review 1: a throw in the socket\'s start ends nothing: the quote is still asked on schedule (' + asked + ' in 4 s)', 'asked ' + asked + ', reads ' + reads);
+  Object.defineProperty(P.W, 'MINT_PUSH', { configurable: true, writable: true, value: true });
+  const ms = await timeToPaid(P, false);
+  ok(ms < 2600 && P.paid.length === 1, 'review 1: and the paid invoice shows within one poll (' + ms + ' ms)', String(ms));
+  P.stop();
+});
+// fix 3 (probe P1): a subscribe never answered (the page gives up at 15 s) is let go all the same, so a socket the phone
+// opened late is closed
+cases.push(async () => {
+  const P = await watched({ on: true, sub: 'never' });
+  await wait(16000);
+  P.stop();
+  await wait(200);
+  ok(P.subs.length === 1 && P.unsubs.some((m) => m.quote === P.q && m.url === MINT), 'review 3: a subscribe given up on is let go (an unsubscribe went out)', JSON.stringify({ subs: P.subs.length, unsubs: P.unsubs.length }));
+});
+// fix 5: the four places go to the invoice a person is waiting on: ten shares of a split bill open, then RECEIVE
+cases.push(async () => {
+  const P = page({ cap: true });
+  P.W.MINT_PUSH = true;
+  await P.W.seedReady(); await P.W.connect(MINT);
+  const stops = [];
+  for (let i = 0; i < 10; i++) {
+    const inv = await P.W.invoice(100, '');
+    stops.push(P.W.watch(inv.hash, () => {}, { timeoutMs: 3600000, jitter: true }));
+  }
+  await wait(100);
+  const shares = P.subs.length;
+  const r = await P.W.invoice(100, '');
+  stops.push(P.W.watch(r.hash, () => {}, { early: true }));
+  await wait(100);
+  ok(shares === 0 && P.subs.length === 1 && P.open.has(r.hash), 'review 5: ten shares open ask for no socket, and RECEIVE then gets one', JSON.stringify({ shares, subs: P.subs.length, receive: P.open.has(r.hash) }));
+  stops.forEach((s) => s());
+});
+// review note: a usd invoice at a mint that lists the subscription for sat only (Forge) asks for no socket, on the page's
+// own path (the call site's unit); its sat invoice asks for one
+cases.push(async () => {
+  const P = page({ units: ['sat', 'usd'], info17: FORGE_17 });
+  P.W.MINT_PUSH = true;
+  await P.W.seedReady(); await P.W.connect(MINT);
+  const u = await P.W.invoice(100, '', { unit: 'usd' });
+  const su = P.W.watch(u.hash, () => {}, { early: true });
+  await wait(300);
+  const usdSubs = P.subs.length;
+  const gets = P.quoteGets.length;
+  const s = await P.W.invoice(100, '');
+  const ss = P.W.watch(s.hash, () => {}, { early: true });
+  await wait(300);
+  ok(usdSubs === 0 && gets > 0, 'Forge: a usd invoice asks for no socket (sat only listed), and is polled', JSON.stringify({ usdSubs, gets }));
+  ok(P.subs.length === 1 && P.subs[0].quote === s.hash, 'Forge: its sat invoice asks for one', JSON.stringify(P.subs));
+  su(); ss();
+});
+// fix 7 (probe P3): one quote watched twice, the first let go: the second is told its socket closed, and tries again by its rule
+cases.push(async () => {
+  const P = await watched({ on: true });
+  const s2 = P.W.watch(P.q, () => {}, { early: true });
+  await wait(100);
+  const subs0 = P.subs.length;
+  P.stop();
+  await wait(100);
+  P.later(30000);
+  for (let i = 0; i < 40 && P.subs.length === subs0; i++) await wait(100);
+  ok(subs0 === 2 && P.subs.length === 3 && P.open.has(P.q), 'review 7: one quote watched twice, the first let go: the second opens its socket again', JSON.stringify({ subs0, subs: P.subs.length, open: P.open.has(P.q) }));
+  s2();
 });
 
 (async () => {

@@ -13,7 +13,8 @@ import Foundation
 /// Foxy being put away (`endAll`). A socket that stays quiet is kept (a mint may not say the state until it changes): it
 /// costs a ping every half minute and nothing else, as the poll keeps its own pace beside it. The page's poll keeps its own pace
 /// beside the socket throughout, so an end costs nothing (review of b4/pay, M3). A mint that sends more than
-/// `MintPush.mostFramesASecond` frames in a second is let go too: each frame it says would be a call into the page.
+/// `MintPush.mostFramesASecond` frames in a second is let go too: each frame it says would be a call into the page. So is
+/// one that has sent more than `MintPush.mostFrames` frames or `MintPush.mostBytes` bytes in all.
 ///
 /// Nothing is left running: each socket's clock (the fifteen minutes) is cancelled with it, and its keepalive ends with
 /// the socket (`clocks` counts what is still armed, for a test).
@@ -27,6 +28,9 @@ final class MintPushes {
         let socket: NostrRelaySocket
         let said: (String) -> Void
         var frames: [TimeInterval] = []
+        // every frame and byte it has sent in its life (`MintPush.mostFrames`, `MintPush.mostBytes`)
+        var framesInAll = 0
+        var bytesInAll = 0
         var told: String?
         var clocks: [DispatchWorkItem] = []
         init(socket: NostrRelaySocket, said: @escaping (String) -> Void) {
@@ -107,7 +111,10 @@ final class MintPushes {
                 let t = self.now()
                 entry.frames = entry.frames.filter { t - $0 < 1 }
                 entry.frames.append(t)
-                guard entry.frames.count <= MintPush.mostFramesASecond, text.utf8.count <= MintPush.largestFrame else {
+                entry.framesInAll += 1
+                entry.bytesInAll += text.utf8.count
+                guard entry.frames.count <= MintPush.mostFramesASecond, text.utf8.count <= MintPush.largestFrame,
+                      entry.framesInAll <= MintPush.mostFrames, entry.bytesInAll <= MintPush.mostBytes else {
                     return self.end(key, only: entry)
                 }
                 // the subscribe refused: nothing will come of this socket
@@ -141,6 +148,15 @@ final class MintPushes {
     func endAll() {
         queue.async {
             for key in Array(self.open.keys) { self.end(key, tell: true) }
+        }
+    }
+
+    /// The page is gone (its process ended, or it is loaded again, `FoxyBridge.pageGone`): every socket goes, told nothing,
+    /// as the page that opened them is not there to hear it. Left open, they lived up to fifteen minutes and held the four
+    /// places against the new page's invoices.
+    func endAllSilently() {
+        queue.async {
+            for key in Array(self.open.keys) { self.end(key, tell: false) }
         }
     }
 

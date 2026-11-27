@@ -22,6 +22,11 @@ enum MintPush {
     /// The most frames a mint may send on one socket in any one second; one more and the socket is let go. A quote's
     /// socket hears the subscribe's answer and a state or two: more is a mint making the phone call into the page.
     static let mostFramesASecond = 4
+    /// The most frames one socket may send in its whole life, and the most bytes: an honest mint sends the subscribe's
+    /// answer and two or three small states a quote. More, and the socket is let go (told CLOSED; the poll goes on), so a
+    /// mint cannot keep four frames a second of 16 KB coming for fifteen minutes (about 57 MB a socket over Tor).
+    static let mostFrames = 32
+    static let mostBytes = 64 * 1024
 
     /// The socket's address for a mint's https address: wss, the same host and port, its path and `/v1/ws`. Nil for any
     /// other scheme, a user or password in it, a query or a fragment.

@@ -277,6 +277,10 @@
        * refused, or keeps ending (Tor rebuilt, the network changed, Foxy put away and back) cannot loop. */
       function pushStart() {
         if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
+        /* Only an invoice a person is waiting on now (`o.early`: the receive screen's, the till's): the phone holds four
+         * sockets at most, and a split bill's shares took all four, so the person's own RECEIVE invoice had none. A share
+         * is asked about by its poll alone, as before instant pay. */
+        if (!o.early) return;
         if (unsub || pushOut || pushTries >= PUSH_TRIES) return;
         if (pushTries > 0 && Date.now() - pushLast < PUSH_GAP_MS) return;
         if (!routeOpen()) return;
@@ -295,12 +299,22 @@
           unsub = pushStop;
         }, function () {
           pushOut = false;
+          /* Refused, or no answer in fifteen seconds: let go all the same, so a socket the phone opened late is closed
+           * rather than kept to its fifteen minutes. */
+          pushStop();
           console.log('[foxy] watch: the mint\u2019s socket could not be opened; polling as before');
         });
       }
-      // the phone keys its sockets by mint and quote: the same quote id at two mints is two sockets
+      /* The phone keys its sockets by mint and quote: the same quote id at two mints is two sockets, and one quote watched
+       * twice is one socket. Letting it go here ends the other watch's too, so that watch is told CLOSED, as the phone
+       * would tell it, and may try its own again by its rule (`pushStart`). */
       function pushStop() {
-        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: pushAt, quote: quoteId }, 15000)).then(null, function () {});
+        var at = pushAt;
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: at, quote: quoteId }, 15000)).then(null, function () {});
+        var other = FoxyWallet._watches ? FoxyWallet._watches[quoteId] : null;
+        if (other && other !== mine && typeof other.pushed === 'function') {
+          try { other.pushed('CLOSED', at); } catch (e) {}
+        }
       }
 
       /* The next pass, from wherever this one ended.
@@ -393,8 +407,9 @@
         if (done || halted) return;
         timer = null;
         pushLed = false;
-        // the socket again, if it has gone and its rule allows (`pushStart`)
-        pushStart();
+        /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
+         * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
+        try { pushStart(); } catch (e) { pushOut = false; }
         var asked;
         try {
           // every poll of this invoice on one circuit: the quote id links them anyway

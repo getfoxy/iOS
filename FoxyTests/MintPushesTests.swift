@@ -158,6 +158,78 @@ final class MintPushesTests: XCTestCase {
         XCTAssertEqual(said, ["CLOSED"])
     }
 
+    /// Review of instant pay, fix 4: a socket that has sent more than `MintPush.mostFrames` frames in its life, however slowly,
+    /// is let go and told CLOSED (the poll goes on).
+    func testMoreThanTheFramesInAllEndsTheSocket() throws {
+        var t: TimeInterval = 0
+        let (p, wires) = pushes(clock: { t })
+        var said: [String] = []
+        XCTAssertEqual(opened(p, mintA, "q1") { said.append($0) }, true)
+        let w = try XCTUnwrap(wires()[mintA.absoluteString]?.first)
+        for _ in 0..<MintPush.mostFrames {
+            t += 2
+            w.say("{\"jsonrpc\":\"2.0\",\"result\":{\"status\":\"OK\"},\"id\":0}")
+            drain(0.01)
+        }
+        XCTAssertFalse(w.ended, "32 in all, one each two seconds, is allowed")
+        t += 2
+        w.say("{\"jsonrpc\":\"2.0\",\"result\":{\"status\":\"OK\"},\"id\":0}")
+        drain()
+        XCTAssertTrue(w.ended, "the 33rd ends it")
+        XCTAssertEqual(said, ["CLOSED"])
+        XCTAssertEqual(p.count, 0)
+        XCTAssertEqual(p.clocks, 0)
+        XCTAssertEqual(MintPush.mostFrames, 32)
+        XCTAssertEqual(MintPush.mostBytes, 64 * 1024)
+    }
+
+    /// Review of instant pay, fix 4: and more than `MintPush.mostBytes` in all, in frames each under 16 KB.
+    func testMoreThanTheBytesInAllEndsTheSocket() throws {
+        var t: TimeInterval = 0
+        let (p, wires) = pushes(clock: { t })
+        var said: [String] = []
+        XCTAssertEqual(opened(p, mintA, "q1") { said.append($0) }, true)
+        let w = try XCTUnwrap(wires()[mintA.absoluteString]?.first)
+        let big = String(repeating: "x", count: 15 * 1024)
+        for _ in 0..<4 {
+            t += 2
+            w.say(big)
+            drain(0.01)
+        }
+        XCTAssertFalse(w.ended, "60 KB in all is allowed")
+        t += 2
+        w.say(big)
+        drain()
+        XCTAssertTrue(w.ended, "75 KB in all ends it")
+        XCTAssertEqual(said, ["CLOSED"])
+    }
+
+    /// Review of instant pay, fix 2: the page gone (its process ended, or it is loaded again) ends every socket, told
+    /// nothing, with every clock; and every way the page goes reaches it (`FoxyBridge.pageGone`).
+    func testThePageGoneEndsEverySocketSilently() throws {
+        let (p, wires) = pushes()
+        var said: [String] = []
+        for i in 0..<MintPush.mostOpen { XCTAssertEqual(opened(p, mintA, "q\(i)") { said.append($0) }, true) }
+        XCTAssertEqual(p.count, MintPush.mostOpen)
+        p.endAllSilently()
+        drain()
+        XCTAssertEqual(p.count, 0, "the four places are free for the new page")
+        XCTAssertEqual(p.clocks, 0)
+        XCTAssertEqual(said, [], "told nothing: the page that opened them is gone")
+        XCTAssertTrue(wires().values.flatMap { $0 }.allSatisfy { $0.ended })
+        XCTAssertEqual(opened(p, mintA, "new") { _ in }, true, "the new page's invoice gets a socket")
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
+        let gone = try XCTUnwrap(bridge.range(of: "    func pageGone() {"))
+        let body = bridge[gone.upperBound...]
+        let end = try XCTUnwrap(body.range(of: "\n    }\n"))
+        XCTAssertTrue(body[..<end.lowerBound].contains("MintPushes.shared.endAllSilently()"), "pageGone ends the sockets")
+        let host = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        let died = try XCTUnwrap(host.range(of: "func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {"))
+        XCTAssertTrue(host[died.upperBound...].prefix(400).contains("bridge.pageGone()"), "the page's process ending reaches pageGone")
+        let reload = try XCTUnwrap(host.range(of: "private func reloadFromFile() {"))
+        XCTAssertTrue(host[reload.upperBound...].prefix(600).contains("self.bridge.pageGone()"), "the page loaded again reaches pageGone")
+    }
+
     /// Fix 4: the same quote id at two mints is two sockets; one's end, or the page letting one go, leaves the other.
     func testSocketsAreKeyedByMintAndQuote() throws {
         let (p, wires) = pushes()
