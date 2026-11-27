@@ -106,7 +106,35 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         // (a sheet before this one on the same link whose end was never seen is written first)
         writeClock(why: "a new sheet opened", seen: false)
         if Self.clocked { clock.open() }
-        open()
+        openWhenFree()
+    }
+
+    /* The sheet opened once the last one has gone (`SheetOpening`): at once when nothing is going down, with no trip through
+     * the main queue. Said with how long it waited, so a phone's log shows whether the change sheet is still refused. */
+    private static var opening = SheetOpening()
+    private static var waitingForGone: [() -> Void] = []
+    private static func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+    private func openWhenFree() {
+        let asked = Self.now()
+        var heard: Double?
+        let once = CardOnce<String> { [weak self] how in
+            guard let self, self.found != nil, self.session == nil else { return }
+            print("[card] sheet: waited \(Int(((Self.now() - asked) * 1000).rounded())) ms for the last sheet to go (\(how))")
+            self.open()
+        }
+        switch Self.opening.wait(at: asked) {
+        case .now: open()
+        case .after(let s):
+            DispatchQueue.main.asyncAfter(deadline: .now() + s) { once.settle("its end was heard before") }
+        case .untilGone(let left):
+            Self.waitingForGone.append {
+                heard = Self.now()
+                DispatchQueue.main.asyncAfter(deadline: .now() + SheetOpening.settle) {
+                    once.settle("its end came \(Int(((heard ?? asked) - asked) * 1000)) ms in")
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + left) { once.settle(heard == nil ? "its end never came: the cap" : "the cap") }
+        }
     }
 
     /* A sheet iOS refuses as it opens is opened again, a moment later, up to
@@ -297,6 +325,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
              * the next sheet opened (red team 2026-11-22 NFC-M4) */
             if Self.openLink === self { Self.openLink = nil }
         }
+        // a sheet asked for from here waits for this one's end (`openWhenFree`)
+        Self.opening.closed(ObjectIdentifier(session), at: Self.now())
         if let error, !error.isEmpty {
             onProgress?("end", error)
             session.invalidate(errorMessage: error)
@@ -345,6 +375,12 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
 
     private func invalidated(_ session: NFCTagReaderSession, _ error: Error) {
         print("[card] sheet: ended — \(error.localizedDescription)")
+        // the sheet waiting for this one to go may go (`openWhenFree`)
+        if Self.opening.gone(ObjectIdentifier(session), at: Self.now()) {
+            let waiting = Self.waitingForGone
+            Self.waitingForGone = []
+            waiting.forEach { $0() }
+        }
         if Self.openLink === self { Self.openLink = nil }
         // let go of last, below: the link must live to the end of this
         let keep = kept

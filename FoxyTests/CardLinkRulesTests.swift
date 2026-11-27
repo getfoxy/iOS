@@ -209,3 +209,81 @@ final class CardLinkRulesTests: XCTestCase {
         XCTAssertTrue(link.contains("delegate: self, queue: Self.queue"), "the reader answers on the main queue")
     }
 }
+
+// MARK: a sheet opened once the last has gone (SheetOpening; phone logs 2026-11-26, the refused change sheet)
+
+extension CardLinkRulesTests {
+
+    private final class Session {}
+
+    /// The first sheet, and one long after the last ended, begin at once: not a millisecond of wait.
+    func testASheetWithNothingGoingDownBeginsAtOnce() {
+        var o = SheetOpening()
+        XCTAssertEqual(o.wait(at: 100), .now, "the first sheet waited")
+        let a = Session()
+        o.closed(ObjectIdentifier(a), at: 100)
+        XCTAssertTrue(o.gone(ObjectIdentifier(a), at: 102.66))
+        XCTAssertEqual(o.wait(at: 103.2), .now, "settled already")
+        XCTAssertEqual(o.wait(at: 200), .now, "long after the last ended")
+    }
+
+    /// Payment 1: the change sheet asked for 2.3 s after the pay sheet closed, its end 0.32 s later. It waits for that end
+    /// and `settle`, not a fixed retry; an end that never comes is waited on no longer than the cap from the close.
+    func testASheetAskedForWhileTheLastGoesDownWaitsForItsEnd() {
+        var o = SheetOpening()
+        let a = Session()
+        o.closed(ObjectIdentifier(a), at: 16.0)
+        guard case .untilGone(let left) = o.wait(at: 18.345) else { return XCTFail("begun under the last sheet's end") }
+        XCTAssertEqual(left, SheetOpening.cap - 2.345, accuracy: 1e-9)
+        XCTAssertTrue(o.gone(ObjectIdentifier(a), at: 18.663), "the end waited on was not taken as it")
+        guard case .after(let s) = o.wait(at: 18.663) else { return XCTFail("not settling after the end") }
+        XCTAssertEqual(s, SheetOpening.settle, accuracy: 1e-9)
+        var never = SheetOpening()
+        never.closed(ObjectIdentifier(a), at: 16.0)
+        XCTAssertEqual(never.wait(at: 16.0 + SheetOpening.cap), .now, "an end that never came held the sheet past the cap")
+        XCTAssertEqual(SheetOpening.cap, 3.0)
+        XCTAssertGreaterThan(SheetOpening.cap, 2.70, "the logs' ends come up to 2.70 s after the close")
+    }
+
+    /// Payment 3: the end heard 55 ms before the change sheet was asked for, and that sheet was still refused. It waits out
+    /// the rest of `settle` (begun 495 and 638 ms after an end, sheets were accepted).
+    func testASheetAskedForJustAfterAnEndWaitsOutTheSettle() {
+        var o = SheetOpening()
+        let a = Session()
+        o.closed(ObjectIdentifier(a), at: 33.8)
+        o.gone(ObjectIdentifier(a), at: 36.417)
+        guard case .after(let s) = o.wait(at: 36.472) else { return XCTFail("begun 55 ms after an end") }
+        XCTAssertEqual(s, 0.445, accuracy: 1e-9)
+        XCTAssertGreaterThanOrEqual(SheetOpening.settle, 0.495, "shorter than any settle the logs show accepted")
+        XCTAssertLessThan(SheetOpening.settle, 0.8, "no sooner than the retry after a refusal")
+    }
+
+    /// Another session's end (a refused sheet's own) does not end the wait on the one closing.
+    func testAnotherSessionsEndIsNotTheOneWaitedOn() {
+        var o = SheetOpening()
+        let a = Session(), b = Session()
+        o.closed(ObjectIdentifier(a), at: 10)
+        XCTAssertFalse(o.gone(ObjectIdentifier(b), at: 10.1))
+        guard case .untilGone(let left) = o.wait(at: 10.2) else { return XCTFail("another session's end let the sheet go") }
+        XCTAssertEqual(left, SheetOpening.cap - 0.2, accuracy: 1e-9)
+    }
+
+    /// The link: `begin` opens through the wait, the close is marked before `invalidate`, the end lets the waiting sheet go,
+    /// the wait is said in the log, and a refusal is still opened again.
+    func testTheLinkOpensASheetOnceTheLastHasGone() throws {
+        let s = try file("Foxy/Flashcard/CardLink.swift")
+        let begin = try part(s, from: "func begin(text: String, found: @escaping (CardLinkError?) -> Void) {", to: "private func openWhenFree()")
+        XCTAssertTrue(begin.contains("openWhenFree()") && !begin.contains("        open()\n"), "a sheet begun under the last one's end")
+        let when = try part(s, from: "private func openWhenFree() {", to: "private var opening = \"\"")
+        XCTAssertTrue(when.contains("case .now: open()"), "the first sheet goes through a queue")
+        XCTAssertTrue(when.contains("[card] sheet: waited "), "the wait is not in the log")
+        let end = try part(s, from: "func end(error: String?, text: String?, reason: CardLinkError) {", to: "@objc private func wentAway()")
+        let marked = try XCTUnwrap(end.range(of: "Self.opening.closed(ObjectIdentifier(session)"))
+        let invalidate = try XCTUnwrap(end.range(of: "session.invalidate("))
+        XCTAssertLessThan(marked.lowerBound, invalidate.lowerBound, "the close marked after the session went down")
+        let gone = try part(s, from: "private func invalidated(_ session: NFCTagReaderSession, _ error: Error) {", to: "if Self.openLink === self")
+        XCTAssertTrue(gone.contains("Self.opening.gone(ObjectIdentifier(session)") && gone.contains("waiting.forEach { $0() }"))
+        let retry = try part(s, from: "iOS refused it as it opened; asking again", to: "let ended = self.session == nil")
+        XCTAssertTrue(retry.contains("self.open()"), "the retry after a refusal is gone")
+    }
+}
