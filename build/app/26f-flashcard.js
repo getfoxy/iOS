@@ -7813,13 +7813,16 @@
       const locked = !cardDue && !sentDue && opens > now;
       // (and a card with a take-back the mint refused as already spent, which every RESTORE asks about again: its press stays, Empty or not)
       const ready = (!locked && (cardDue || sentDue) && had > 0) || (!!r.checkAgain && !r.takenBack);
-      const when = mint && !(notSure > 0) ? ' at the mint' : ' when last seen';
+      // (what it held, and when: one sentence each way, so each has its words in the person's language)
+      const inMint = mint && !(notSure > 0);
+      const held = (fig) => (inMint ? fig + ' at the mint' : fig + ' when last seen');
       const shownAll = (r.takenBack ? 0 : shown) + sent;
       const row = {
         key: r.key,
-        name: this.fcName(r.key).toUpperCase(),
+        // (a name this phone gave the card is the person's own; the CARD ··35D8 it falls back to is Foxy's)
+        name: (this.fcNameKept(r.key) ? this.fcName(r.key) : this.i18nTx(this.fcName(r.key))).toUpperCase(),
         sub: r.takenBack && !(sent > 0) ? 'Restored to this phone'
-          : shownAll > 0 ? this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ') + when : 'Empty' + when,
+          : shownAll > 0 ? held(this.fcPrice(shownAll, this.fcUnitOf(r)).replace(/^\$/, '$ ')) : (inMint ? 'Empty at the mint' : 'Empty when last seen'),
         top: ready ? 'Ready' : locked ? 'Unlocks in' : 'Nothing',
         bottom: locked ? this.fcLockLeft(opens - now) : 'To Restore',
         ink: ready ? '#fff' : locked ? '#F7931A' : 'rgba(var(--ink-rgb),.5)',

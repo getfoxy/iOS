@@ -38,9 +38,10 @@
    * bug. */
   mintDownText(url) {
     const W = window.FoxyWallet;
-    if (this.offlineNow() && W && W.mintCached && !W.mintCached(url)) return 'needs a connection';
+    // (shown under a mint's name, which the page shows as it is: in the person's language here)
+    if (this.offlineNow() && W && W.mintCached && !W.mintCached(url)) return this.i18nTx('needs a connection');
     const rec = W && W.mintDown ? W.mintDown(url) : null;
-    return rec ? 'not answering since ' + this.mintQuietSince(rec.firstFailAt) : '';
+    return rec ? this.i18nTx('not answering since ' + this.mintQuietSince(rec.firstFailAt)) : '';
   }
 
   /* Is this mint usable right now? Offline that means: its keysets are on this

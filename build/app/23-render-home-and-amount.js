@@ -250,7 +250,7 @@
       /* The dollars' worth in sats under them, at the same market price the
        * bitcoin pill's dollar line uses, so the sats can be seen to move with
        * the price; nothing under them where there is no price. */
-      small: s.hidden ? '' : cents == null ? 'Loading balance…'
+      small: s.hidden ? '' : cents == null ? this.i18nTx('Loading balance…')
         : this.satUsd() ? '₿ ' + this.group(Math.round(Math.max(0, cents) / 100 / this.satUsd())) : '',
       glow: (crediting === 'usd' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(207,224,236,.8)' : REST,
       tap: () => this.goHistoryIn('usd'),
@@ -259,7 +259,7 @@
       label: 'Bitcoin',
       big: s.hidden ? '••••••' : bal.sats == null ? '···' : this.group(bal.sats),
       // the sats' worth in dollars under them, only where there is a price to say it at
-      small: s.hidden ? '' : bal.sats == null ? 'Loading balance…'
+      small: s.hidden ? '' : bal.sats == null ? this.i18nTx('Loading balance…')
         : this.satUsd() ? '$' + this.usd(bal.sats * this.satUsd()) + ' USD' : '',
       glow: (crediting === 'btc' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(247,147,26,.85)' : REST,
       // (one balance has no tabs in history to open it on)
@@ -271,7 +271,7 @@
       /* The card is headed by the mint's name alone, with no MINT under it and no chevron after it, so the
        * card is shorter and the price line above gets the height. The name is still the tap that switches
        * mints; before a mint is known it reads MINT, so the tap is never on an empty heading. */
-      homeMintName: String(this.mintName() || 'MINT').toUpperCase(),
+      homeMintName: String(this.mintName() || this.i18nTx('MINT')).toUpperCase(),
       goMintHeading: () => this.goSwitchMint(),
       homePillRows: this.homePills().map(pill)
         .map((p, i) => Object.assign(p, { badge: !two && i === 0 && !!this.BK_BADGE })),

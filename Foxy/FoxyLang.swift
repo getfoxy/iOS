@@ -30,6 +30,9 @@ public enum FoxyLang {
     private struct Table {
         let exact: [String: String]
         let normalized: [String: String]
+        /// The page's joined lines (`pat.g.<English with {0}>`, written by tools/i18n/extract.js): each key is its own
+        /// English template, cut at its values, longest first.
+        var generated: [(key: String, pieces: [String])] = []
     }
 
     private static let lock = NSLock()
@@ -198,7 +201,13 @@ public enum FoxyLang {
         for (k, v) in dict {
             norm[normalize(k)] = v
         }
-        let table = Table(exact: dict, normalized: norm)
+        var table = Table(exact: dict, normalized: norm)
+        table.generated = dict.keys.filter { $0.hasPrefix(generatedPrefix) }
+            .compactMap { key -> (key: String, pieces: [String])? in
+                let pieces = templatePieces(normalize(String(key.dropFirst(generatedPrefix.count))))
+                return pieces.count >= 2 ? (key: key, pieces: pieces) : nil
+            }
+            .sorted { $0.pieces.joined().count != $1.pieces.joined().count ? $0.pieces.joined().count > $1.pieces.joined().count : $0.key < $1.key }
         lock.lock()
         cache[code] = table
         lock.unlock()
@@ -343,7 +352,68 @@ public enum FoxyLang {
         if let opens = matchOpensWithout(s, table: table) {
             return opens
         }
+        if let joined = matchGenerated(s, table: table) {
+            return joined
+        }
 
+        return nil
+    }
+
+    // MARK: - Generated patterns (the page's joined lines)
+
+    static let generatedPrefix = "pat.g."
+
+    /// "Hold to pay {0}" -> ["Hold to pay ", ""]: the words between the values, one more than there are values.
+    static func templatePieces(_ tpl: String) -> [String] {
+        var pieces: [String] = []
+        var cur = ""
+        var i = tpl.startIndex
+        while i < tpl.endIndex {
+            if tpl[i] == "{" {
+                var j = tpl.index(after: i)
+                var digits = 0
+                while j < tpl.endIndex, tpl[j].isNumber { j = tpl.index(after: j); digits += 1 }
+                if digits > 0, j < tpl.endIndex, tpl[j] == "}" {
+                    pieces.append(cur); cur = ""
+                    i = tpl.index(after: j)
+                    continue
+                }
+            }
+            cur.append(tpl[i])
+            i = tpl.index(after: i)
+        }
+        pieces.append(cur)
+        return pieces
+    }
+
+    /// The values of `s` read against a template's pieces, or nil when it does not fit (each value is at least one character).
+    static func capture(_ s: String, _ pieces: [String]) -> [String]? {
+        guard pieces.count >= 2, let first = pieces.first, let last = pieces.last,
+              s.hasPrefix(first), s.hasSuffix(last), s.count > first.count + last.count else { return nil }
+        let end = s.index(s.endIndex, offsetBy: -last.count)
+        var at = s.index(s.startIndex, offsetBy: first.count)
+        var values: [String] = []
+        for piece in pieces.dropFirst().dropLast() {
+            guard !piece.isEmpty, at < end, let r = s.range(of: piece, range: s.index(after: at)..<end) else { return nil }
+            values.append(String(s[at..<r.lowerBound]))
+            at = r.upperBound
+        }
+        guard at < end else { return nil }
+        values.append(String(s[at..<end]))
+        return values
+    }
+
+    /// A joined line of the page's (the card-tap sheet's "Hold to pay $ 5.00"): its translation, with each value put in as it is,
+    /// or as Foxy's own word where the table has one, and isolated in a right-to-left language so an amount keeps its direction.
+    private static func matchGenerated(_ s: String, table: Table) -> String? {
+        for g in table.generated {
+            guard let values = capture(s, g.pieces) else { continue }
+            let shown = values.map { v -> String in
+                let t = table.exact[v] ?? table.normalized[normalize(v)] ?? v
+                return isRTL ? "\u{2068}" + t + "\u{2069}" : t
+            }
+            if let out = format(g.key, shown, table: table) { return out }
+        }
         return nil
     }
 

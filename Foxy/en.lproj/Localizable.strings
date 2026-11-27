@@ -127,6 +127,7 @@
 "That code could not be read.\nHold the camera on it to try again." = "That code could not be read.\nHold the camera on it to try again.";
 "That didn't work. Close Foxy and open it again." = "That didn't work. Close Foxy and open it again.";
 "The card pays that much without this phone." = "The card pays that much without this phone.";
+"The card was not tapped." = "The card was not tapped.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects.";
 "The next card held to this phone." = "The next card held to this phone.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent.";

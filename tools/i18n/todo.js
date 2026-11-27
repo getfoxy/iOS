@@ -33,7 +33,7 @@ function newKeys(root, catalog, harvest, gen) {
   const missingIn = (has) => codes.filter((c) => !has(c));
   const H = harvest || X.harvest();
   const genByKey = new Map((gen || X.readGenBlock(fs.readFileSync(path.join(root, 'Web/foxy-i18n.js'), 'utf8'))).map((g) => [g.key, g]));
-  const out = { web: { exact: {}, patterns: {} }, ios: { exact: {}, patterns: {} } };
+  const out = { web: { exact: {}, patterns: {}, units: {} }, ios: { exact: {}, patterns: {} } };
   for (const [k, en] of Object.entries(catalog.web.exact)) {
     const miss = missingIn((c) => packs[c].exact && packs[c].exact[k]);
     const stillEnglish = ONCE_ENGLISH.some((r) => r.test(k)) && codes.every((c) => !packs[c].exact[k] || packs[c].exact[k] === k);
@@ -50,9 +50,17 @@ function newKeys(root, catalog, harvest, gen) {
     const args = (rec && rec.args) || [];
     for (const m of en.matchAll(/\{(\d+)\}/g)) {
       const a = args[Number(m[1])];
-      values['{' + m[1] + '}'] = a ? (a.flag === 't' ? 'words Foxy chooses (already translated): ' + a.src.slice(0, 60) : X.argMeaning(a.src)) : 'a value the app fills in';
+      let mean = a ? X.argMeaning(a.src) : 'a value the app fills in';
+      if (a && a.flag === 't' && /^a value the app fills in/.test(mean)) mean = 'words or a sentence Foxy puts here, already in your language (' + a.src.slice(0, 60) + ')';
+      values['{' + m[1] + '}'] = mean;
     }
     out.web.patterns[k] = { en, note: (rec ? X.whereNote(rec, en) : noteFor(en)) + ' Keep every {n}; move it where your language needs it.', values, from: rec ? rec.locs.slice(0, 2) : [], generated: !!g, missing: miss.length === codes.length ? 'all' : miss };
+  }
+  out.web.units = {};
+  for (const [k, pair] of Object.entries(catalog.web.units)) {
+    const miss = missingIn((c) => packs[c].units && Array.isArray(packs[c].units[k]) && packs[c].units[k][0] && packs[c].units[k][1]);
+    if (!miss.length) continue;
+    out.web.units[k] = { en: pair, note: 'a counted word: [one, many], as in "1 ' + pair[0] + '", "2 ' + pair[1] + '". Give [one, many] in your language.', missing: miss.length === codes.length ? 'all' : miss };
   }
   for (const [k, en] of Object.entries(catalog.ios.exact)) {
     const miss = missingIn((c) => iosTables[c].has(k));
@@ -140,7 +148,7 @@ function write(o) {
   const dir = path.join(root, 'tools/i18n/todo');
   fs.mkdirSync(dir, { recursive: true });
   const nk = newKeys(root, catalog, o.harvest, o.gen);
-  const counts = { webExact: Object.keys(nk.web.exact).length, webPatterns: Object.keys(nk.web.patterns).length, iosExact: Object.keys(nk.ios.exact).length, iosPatterns: Object.keys(nk.ios.patterns).length };
+  const counts = { webExact: Object.keys(nk.web.exact).length, webPatterns: Object.keys(nk.web.patterns).length, webUnits: Object.keys(nk.web.units).length, iosExact: Object.keys(nk.ios.exact).length, iosPatterns: Object.keys(nk.ios.patterns).length };
   const doc = {
     _: 'Every key a language does not have yet. Translate each "en" into a file {key: translation} (the key is the English for web.exact and ios.exact, the pattern key for patterns) and check it with: node tools/i18n/apply.js <code> <file.json> --check. Glossary: tools/i18n/todo/GLOSSARY.md.',
     counts,

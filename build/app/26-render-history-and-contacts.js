@@ -227,10 +227,10 @@
          * it. */
         /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
          * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
-        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
+        name: ofCard ? this.i18nTx(cardName(t)) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
         /* its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js,
          * 26m-till.js); on HISTORY the round tile says the currency instead (`allMode`, below) */
-        initial: (ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
+        initial: (ofCard ? this.i18nTx(cardName(t)) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */
@@ -964,7 +964,7 @@
     }
     if (swap) {
       return Object.assign(out, {
-        name: 'Swap', initial: 'S',
+        name: this.i18nTx('Swap'), initial: 'S',
         metaRail: (usd ? (t.dir === 'in' ? 'Bitcoin \u2192 dollars' : 'Dollars \u2192 bitcoin')
           : (t.dir === 'in' ? 'Dollars \u2192 bitcoin' : 'Bitcoin \u2192 dollars')),
         metaTime: 'At the mint\u2019s rate \u00b7 ' + t.time,

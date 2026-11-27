@@ -75,7 +75,7 @@ function readsAsWords(raw) {
   const s = String(raw).trim();
   if (s.length < 2 || !/[A-Za-z]{2,}/.test(s)) return false;
   if (ALLOW_STRINGS.has(s) || looksLikeData(s)) return false;
-  if (CODEY.test(s) && !/<br>/.test(s)) return false;
+  if (CODEY.test(s.replace(/<br>/g, ' ').replace(/^< /, '').replace(/ > /g, ' '))) return false;
   if (CSSY.test(s)) return false;
   if (/^\[[\w -]+\]/.test(s)) return false;                       // a log prefix: [foxy] ...
   if (/^[Mm]\s?-?\d/.test(s) && /^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$/.test(s)) return false;   // an SVG path
@@ -97,14 +97,14 @@ function readsAsWords(raw) {
   if (/^[a-z]+(?: [a-z]+)*$/.test(s) && ws.length >= 1 && s.length < 40 && !/[.?!…]$/.test(s)) {
     // lower-case words with no end mark: a label like "last hour", or a class list like "on off". Kept when the
     // words are English words of three letters or more and there are at most five of them.
-    return ws.length <= 5 && ws.every((w) => w.length >= 3) && !/^(?:on|off|true|false|none|auto|left|right|top|bottom|center|block|flex|grid|inline|hidden|visible|solid|dashed|normal|bold)(?: |$)/.test(s);
+    return ws.length <= 5 && ws.some((w) => w.length >= 3) && !/^(?:on|off|true|false|none|auto|left|right|top|bottom|center|block|flex|grid|inline|hidden|visible|solid|dashed|normal|bold)(?: |$)/.test(s);
   }
   return true;
 }
 
 /* ---------- where a literal is used ---------- */
-const SKIP_CALL = /^(?:console\.\w+|require|import|Symbol|RegExp|fetch|setTimeout|setInterval|parseInt|parseFloat|Number|Boolean|JSON\.\w+|Object\.\w+|Array\.\w+|encodeURIComponent|decodeURIComponent|btoa|atob)$|(?:^|\.)(?:querySelector(?:All)?|getElementById|getElementsBy\w+|getAttribute|setAttribute|hasAttribute|removeAttribute|toggleAttribute|addEventListener|removeEventListener|dispatchEvent|createElement|createElementNS|getItem|setItem|removeItem|includes|indexOf|lastIndexOf|startsWith|endsWith|split|replace|replaceAll|match|matchAll|test|search|has|get|delete|closest|matches|postMessage|getPropertyValue|setProperty|removeProperty|log|warn|info|debug|trace|error|fieldLog|flog|logLine|note|noteStep|betaStep|step|mark|track|time|timeEnd|count|assert|localeCompare|padStart|padEnd|charCodeAt|toFixed|bind|apply|call|emit|on|off|once|subscribe|bridgeAsk|post|send|ask|cardError|errorOf|failWith|gone)$/;
-const SKIP_KEYS = new Set(['action', 'kind', 'type', 'unit', 'state', 'screen', 'mode', 'flow', 'route', 'outcome', 'purpose',
+const SKIP_CALL = /^(?:console\.\w+|require|import|Symbol|RegExp|fetch|setTimeout|setInterval|parseInt|parseFloat|Number|Boolean|JSON\.\w+|Object\.\w+|Array\.\w+|encodeURIComponent|decodeURIComponent|btoa|atob)$|(?:^|\.)(?:querySelector(?:All)?|getElementById|getElementsBy\w+|getAttribute|setAttribute|hasAttribute|removeAttribute|toggleAttribute|addEventListener|removeEventListener|dispatchEvent|createElement|createElementNS|getItem|setItem|removeItem|includes|indexOf|lastIndexOf|startsWith|endsWith|split|replace|replaceAll|match|matchAll|test|search|has|get|delete|closest|matches|postMessage|getPropertyValue|setProperty|removeProperty|log|warn|info|debug|trace|error|fieldLog|flog|logLine|note|noteStep|betaStep|step|mark|track|time|timeEnd|count|assert|localeCompare|padStart|padEnd|charCodeAt|toFixed|bind|apply|call|emit|on|off|once|subscribe|bridgeAsk|post|send|ask|errorOf|gone)$/;
+const SKIP_KEYS = new Set(['action', 'kind', 'type', 'state', 'screen', 'mode', 'flow', 'route', 'outcome', 'purpose',
   'tone', 'ink', 'id', 'key', 'event', 'phase', 'method', 'icon', 'role', 'dir', 'lang', 'style', 'font', 'card', 'code',
   'className', 'class', 'cls', 'css', 'color', 'bg', 'fg', 'url', 'href', 'src', 'host', 'testid', 'name_', 'status_', 'stage',
   'step', 'tag', 'which', 'why_', 'reasonCode', 'cause', 'errCode', 'scope', 'op', 'verb', 'sheet_', 'sound', 'haptic', 'anim',
@@ -112,6 +112,7 @@ const SKIP_KEYS = new Set(['action', 'kind', 'type', 'unit', 'state', 'screen', 
   'fontFamily', 'fontWeight', 'letterSpacing', 'textTransform', 'cursor', 'position', 'display', 'align', 'justify', 'weight']);
 const STYLE_ANCESTOR = new Set(['style', 'css', 'attrs', 'dataset']);
 const ERROR_CTORS = /^(?:Error|TypeError|RangeError)$/;
+const STOCK_TAIL = /\s+Nothing (?:was|is) (?:taken|sent|paid|moved|lost|spent|kept)(?: from (?:you|the card))?\.$/;
 const NATIVE_CALL = /(?:^|\.)cardSession$|\blink\.(?:say|release|again)$|\.(?:scan|biometric)$/;
 const NATIVE_KEYS = new Set(['doneText', 'sheet']);
 // wallet fields that carry words to a screen
@@ -178,7 +179,14 @@ function useOf(node, sf) {
     if (ts.isArrayLiteralExpression(p)) {
       // [...].includes(x), new Set([...]) and the like are sets of codes, not words
       const up = p.parent;
-      if (up && ts.isPropertyAccessExpression(up)) return null;
+      if (up && ts.isPropertyAccessExpression(up) && /^(?:includes|indexOf|lastIndexOf|some|every|find|findIndex|has|forEach)$/.test(up.name.text)) return null;
+      if (up && ts.isPropertyAccessExpression(up)) {
+        // [...].filter(Boolean).join(' '), [...].map(...): the words flow on to whatever takes the result
+        let top = up;
+        while (top.parent && (ts.isCallExpression(top.parent) || ts.isPropertyAccessExpression(top.parent))) top = top.parent;
+        p = top;      // the loop goes on from the end of the chain: n = top, p = what holds it
+        continue;
+      }
       if (up && ts.isNewExpression(up) && /^(?:Set|Map|WeakSet|WeakMap)$/.test(calleeText(up, sf))) return null;
       continue;
     }
@@ -188,7 +196,7 @@ function useOf(node, sf) {
       // handed to the translator itself: a whole string, wherever it goes next
       if (/^(?:_tx|tx|i18nTx)$/.test(cn) && p.arguments[0] === n) return { sink: 'tx', kind: 'text', prop: '', callee: ct, viaJoin, viaChoice };
       if (/^(?:String|t)$|(?:^|\.)(?:trim|toUpperCase|toLocaleUpperCase|toLowerCase)$/.test(cn) && !/console/.test(ct)) continue;
-      if (ts.isNewExpression(p) && ERROR_CTORS.test(ct)) return { sink: 'error', kind: 'error', prop, callee: ct, viaJoin, viaChoice };
+      if ((ts.isNewExpression(p) && ERROR_CTORS.test(ct)) || /(?:^|\.)(?:cardError|failWith|refuse|tillError|cidError)$/.test(ct)) return { sink: 'error', kind: 'error', prop, callee: ct, viaJoin, viaChoice };
       if (/(?:^|\.)toast$/.test(ct)) return { sink: 'toast', kind: 'toast', prop, callee: ct, viaJoin, viaChoice };
       if (NATIVE_CALL.test(ct) && p.arguments[0] === n) return { sink: 'native', kind: 'native', prop, callee: ct, viaJoin, viaChoice };
       if (SKIP_CALL.test(ct) || SKIP_CALL.test(cn)) return null;
@@ -332,6 +340,12 @@ function harvest() {
           let tpl = seg.replace(/(?:\{\d+\})+/g, (run) => { groups.push([...run.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]))); return '{' + (groups.length - 1) + '}'; }).trim();
           const args = groups.map((g) => ({ flag: g.some((d) => v.args[d].flag === 't') ? 't' : 'r', src: g.map((d) => v.args[d].src).join(' + ') }));
           if (!tpl || !wordsOf(tpl).length) continue;
+          /* A piece that opens with a comma, a dot or a dash (", fee about {0}", "· THEIR PRICE {0}") is the end of a
+           * sentence begun elsewhere: what comes before it is a value of its own. */
+          if (/^[,;:·•—–-]/.test(tpl)) {
+            tpl = '{0}' + (/^\s/.test(seg) ? ' ' : '') + tpl.replace(/\{(\d+)\}/g, (_, d) => '{' + (Number(d) + 1) + '}');
+            args.unshift({ flag: 't', src: '(what comes before it)' });
+          }
           if (!/\{\d+\}/.test(tpl)) {     // all choices: whole strings
             if (!readsAsWords(tpl)) continue;
             if (!wanted(use, tpl, src.side)) continue;
@@ -365,7 +379,17 @@ function harvest() {
           const use = useOf(node, sf);
           if (wanted(use, text, src.side)) {
             const t = text.trim();
+            if (/^[,;:·•—–-]\s*[A-Za-z]/.test(t)) {
+              // the end of a sentence begun elsewhere (", waiting for a connection"): a pattern, with what comes before as {0}
+              add(joins, '{0}' + (/^\s/.test(text) ? ' ' : '') + t, { kind: use.kind, loc: lineOf(node), sink: use.sink + (use.prop ? ':' + use.prop : ''), side: src.side, args: [{ flag: 't', src: '(what comes before it)' }] });
+              ts.forEachChild(node, visit);
+              return;
+            }
             add(exact, t, { kind: use.kind, loc: lineOf(node), sink: use.sink + (use.prop ? ':' + use.prop : ''), side: src.side });
+            /* The screens add their own "Nothing was taken." to what a card or the wallet said (fcFailed's `safe`), and take
+             * it off again: the sentence before such an ending is a string of its own too. */
+            const head = t.replace(STOCK_TAIL, '');
+            if (head !== t && /[.?!]$/.test(head) && readsAsWords(head)) add(exact, head, { kind: use.kind, loc: lineOf(node), sink: use.sink + (use.prop ? ':' + use.prop : ''), side: src.side });
             if (nativeOf(node, use)) add(ios, t, { kind: 'native', loc: lineOf(node), side: src.side });
           }
         }
@@ -599,6 +623,8 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
   }
   catalog.web.exact = sortObj(catalog.web.exact);
   catalog.web.patterns = sortObj(catalog.web.patterns);
+  // the counted words the engine's unit_count pattern knows ("2 taps"), each a singular and plural pair
+  for (const [u, pair] of Object.entries(UNITS)) if (!catalog.web.units[u]) { catalog.web.units[u] = pair; added.patterns.push('unit:' + u); }
   for (const t of result.missingIos) { catalog.ios.exact[t] = t; added.ios.push(t); }
   for (const t of result.missingIosJoins) { catalog.ios.patterns['pat.g.' + t] = t; added.ios.push('pat.g.' + t); }
   catalog.ios.exact = sortObj(catalog.ios.exact);
@@ -615,6 +641,7 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
   console.log('harvested ' + H.exact.size + ' whole strings, ' + H.joins.size + ' joined strings, ' + H.ios.size + ' native strings');
   console.log('added ' + added.exact.length + ' exact keys, ' + added.patterns.length + ' patterns, ' + added.ios.length + ' iOS keys');
 }
+const UNITS = { tap: ['tap', 'taps'], piece: ['piece', 'pieces'], token: ['token', 'tokens'] };
 function orderGen(gen) {
   const lit = (g) => g.tpl.replace(/\{\d+\}/g, '').length;
   return gen.slice().sort((a, b) => lit(b) - lit(a) || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));

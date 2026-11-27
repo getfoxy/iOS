@@ -159,7 +159,7 @@
           /* And the mints removed from the list (26s-mint-remove.js `mrRemovedMints`), after the rest and greyed, REMOVED under
            * the name: their history stays, and so does anything left there, which their tile shows. */
           const gone = (this.mrRemovedMints ? this.mrRemovedMints() : []).map(m => Object.assign(row(m, ticked(m)), {
-            host: 'REMOVED \u00b7 ' + m.host, dim: '0.55',
+            host: this.i18nTx('REMOVED') + ' \u00b7 ' + m.host, dim: '0.55',
           }));
           return all.filter(m => this.onMint(m.url)).concat(all.filter(m => !this.onMint(m.url))).map(m => row(m, ticked(m))).concat(gone);
         }

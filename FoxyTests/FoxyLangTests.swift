@@ -120,6 +120,31 @@ final class FoxyLangTests: XCTestCase {
         XCTAssertEqual(FoxyLang.seedWordsAreEnglishNotice, "")
     }
 
+    /// The page's joined card-sheet lines are keyed by their own English ("pat.g.Hold to pay {0}", tools/i18n/extract.js): read
+    /// against it, the value goes in as it is, and isolated in a right-to-left language. English is untouched.
+    func testGeneratedPatternsFromTheirOwnKey() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("foxylang-gen-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (code, line) in [("es", "\"pat.g.Hold to pay {0}\" = \"Mantén para pagar {0}\";\n\"pat.g.Sent {0} to {1}\" = \"Enviado {0} a {1}\";\n\"DOLLARS\" = \"DÓLARES\";\n"),
+                             ("ar", "\"pat.g.Hold to pay {0}\" = \"ادفع {0}\";\n")] {
+            let dir = root.appendingPathComponent("\(code).lproj")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try line.write(to: dir.appendingPathComponent("Localizable.strings"), atomically: true, encoding: .utf8)
+        }
+        FoxyLang.resourceRootForTesting = root
+        FoxyLang.setOverride("en")
+        XCTAssertEqual(FoxyLang.t("Hold to pay $ 5.00"), "Hold to pay $ 5.00")
+        FoxyLang.setOverride("es")
+        XCTAssertEqual(FoxyLang.t("Hold to pay $ 5.00"), "Mantén para pagar $ 5.00")
+        XCTAssertEqual(FoxyLang.t("Sent DOLLARS to Bob"), "Enviado DÓLARES a Bob")
+        XCTAssertEqual(FoxyLang.t("Hold to pay "), "Hold to pay ", "a value is never empty")
+        XCTAssertEqual(FoxyLang.t("Hold on"), "Hold on")
+        FoxyLang.setOverride("ar")
+        XCTAssertEqual(FoxyLang.t("Hold to pay $ 5.00"), "ادفع \u{2068}$ 5.00\u{2069}")
+        XCTAssertEqual(FoxyLang.templatePieces("{0} at {1}."), ["", " at ", "."])
+        XCTAssertNil(FoxyLang.capture("Sent  to Bob", ["Sent ", " to ", ""]))
+    }
+
     func testSpanishExactAndUppercaseNativeLabels() {
         FoxyLang.setOverride("es")
         XCTAssertEqual(FoxyLang.t("Unlock Foxy"), "Desbloquear Foxy")

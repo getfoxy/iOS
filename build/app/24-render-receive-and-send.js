@@ -312,7 +312,12 @@
     const s = c.s;
     const lines = [];
     if (v.paidHeadlineSub) lines.push({ text: String(v.paidHeadlineSub) });
-    if (v.paidAddedTo) lines.push({ text: (v.paidAddedLabel ? v.paidAddedLabel + ' ' : '') + v.paidAddedTo });
+    /* (one line, made of the label and the place: the label is Foxy's, and so is a balance's word, ADDED TO DOLLARS, which are put in
+     * the person's language here; a place, NOW AT a mint, is shown as it is) */
+    if (v.paidAddedTo) {
+      const to = s.paidPlace ? String(v.paidAddedTo) : this.i18nTx(String(v.paidAddedTo));
+      lines.push({ text: (v.paidAddedLabel ? this.i18nTx(v.paidAddedLabel) + ' ' : '') + to });
+    }
     const fig = String(v.paidHeadline || '');
     return Object.assign(v, {
       isPaidIn: !!v.isPaid && !s.payOut,
@@ -600,7 +605,7 @@
     return Object.assign(this.renderSentBase(c), {
       // (not from a card: FROM BITCOIN would name this phone's balance, which did not pay)
       sentFromShown: two && sc === 'sendDone' && (sendPhase === 'done' || sendPhase === 'settled') && !(this.cardSendNow && this.cardSendNow()),
-      sentFrom: 'FROM ' + this.unitWord(unitOut),
+      sentFrom: this.i18nTx('FROM ' + this.unitWord(unitOut)),
     }, usdVals);
   }
 
