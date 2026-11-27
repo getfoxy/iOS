@@ -19,7 +19,7 @@
  *      PIN is asked for again (its pad) for the rest; the right PIN then puts it on in one more tap.
  * Cases 1, 2, 3 and 6 fail on acba4461 (no pad there until after the change tap).
  * The review of b5/pin-first-long-change (37c27aea):
- *   7  all of the change the tail (a mint that does not say it gives signatures back, NUT-09, so the card makes none itself): the one
+ *   7  all of the change the tail (3.x: a mint with no NUT-09, so the card makes none itself; 2.3: its no-PIN write answers as such a card's): the one
  *      change tap puts it all on with the PIN, with no second pad and no third tap (fix 1; 37c27aea asked the PIN again, three taps);
  *   8  the PIN typed and the app locked or put away before it is used: let go with its pad, and the change tap after the unlock carries
  *      no PIN: the card's own change goes on, and the rest is the one question (fix 2, CRD-H5; on 37c27aea the PIN was still used);
@@ -28,7 +28,7 @@
  *  10  the hold (FC_HOLD_MS) running out with the pad up: PAID goes up, and the PIN typed after it still puts all of the change on;
  *  11  a dollar card's pad: its figures in dollars.
  */
-const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { appOn, until, pad, card, settle } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -180,40 +180,57 @@ const NONE = { title: '', sub: '', cta: '', type() {}, back() {} };
   }
 
   /* ---- 7: all of the change the tail ------------------------------------------------------------------------------------ */
+  /* (2026-11-27, after 3778f5bc: this case set up a NUT-09-less mint, where a card of 3.x makes none of its own change (`cardChangeKeyset`,
+   * D206), and failed with the suites' default card, 2.3, which still makes its change there: the test's setup, not the app. With a 2.3
+   * card a till meets all-tail change where the card refuses its change openings at SIGN (6A84, the payment begun again with all of it
+   * made here) or has no places free, neither of which the model can be brought to cheaply; and openings owed from another phone's
+   * payment are picked up and written first, so the no-PIN write is not empty. So on 2.3 the change tap's no-PIN write is made to answer
+   * as such a card's does, pin-needed with nothing written, and the app's handling of it is what is held.) */
   {
-    // a mint that does not say it gives signatures back (NUT-09): the card is asked for none of its own change there (`cardChangeKeyset`)
-    const H7 = await funded({ feePpk: 0, mintOpts: { nut09: false } }, 60000);
-    const R7 = await funded({ feePpk: 0, sharedMint: H7.mint, words: OTHER_WORDS }, 0);
-    const t7 = appOn(R7, { screen: 'confirm' });
+    const three = /^3\./.test(CARD_V);
+    const H7 = three ? await funded({ feePpk: 0, mintOpts: { nut09: false } }, 60000) : H;
+    const R7 = three ? await funded({ feePpk: 0, sharedMint: H7.mint, words: OTHER_WORDS }, 0) : R;
+    const t7 = three ? appOn(R7, { screen: 'confirm' }) : till;
     t7.satUsd = () => 0;
-    const rel7 = [];
-    t7.releaseHeldConfirm = (why) => { rel7.push(why); t7._holdConfirmUntil = 0; t7._holdConfirmFor = ''; };
+    if (three) t7.releaseHeldConfirm = () => { t7._holdConfirmUntil = 0; t7._holdConfirmFor = ''; };
     const c = newCard(H7);
     await H7.W.cardSetUp(c, { pin: '1234', recoverable: false });
     await binaryLoad(H7, c, 4096, { pin: '1234' });
     c.tap();
     await H7.W.cardSetLimit(c, { noPin: 200000 });
+    // (2.3: the change tap's first write, with no PIN, answers as a card that made none of its change: pin-needed, nothing written)
+    const W7 = t7.fcW();
+    const write0 = W7.cardWrite;
+    let emptied = 0;
+    if (!three) W7.cardWrite = function (link, o) { if (o && o.change && !o.pin && !emptied) { emptied += 1; return Promise.reject(Object.assign(new Error('Card needs PIN entered.'), { card: 'pin-needed', sw: '6982' })); } return write0.apply(this, arguments); };
     // every PIN pad asked for, counted as it is asked
     let pads = 0;
     const ask7 = t7.fcAskPin.bind(t7);
     t7.fcAskPin = (o, f) => { pads += 1; return ask7(o, f); };
+    const price = three ? 4096 - 255 : 65, back = 4096 - price;
+    R7.sheet.length = 0;
     t7.state.screen = 'confirm';
-    t7.asking = 4096 - 255;
+    t7.asking = price;
     R7.nfc = c;
     c.tap();
     c.sent.length = 0;
     t7.payByCard();
     await until('7  the pad', () => !!pad(t7));
-    const sub7 = pad(t7).sub;
-    pad(t7).type('1234');
+    const sub7 = pad(t7) ? pad(t7).sub : '';
+    if (pad(t7)) pad(t7).type('1234');
     const owed7 = () => R7.W.cardOwed().filter((r) => r.card === c.key);
-    await until('7  all on', () => owed7().length === 0 && !(t7._fcTaps > 0) && c.balance() === 255, 30000);
+    await until('7  all on', () => owed7().length === 0 && !(t7._fcTaps > 0) && c.balance() === back, 30000);
     await new Promise((res) => setTimeout(res, 300));
     await settle();
+    W7.cardWrite = write0;
+    delete t7.fcAskPin;
     const taps7 = R7.sheet.filter((x) => /^begin:/.test(x)).length;
-    ok(sub7 === 'To put ₿255 of change on the card.' && pads === 1 && taps7 === 2 && c.balance() === 255 && owed7().length === 0 && pinSent(c) && !pad(t7),
-       '7  a mint where the card makes none of its change: all 255 is the tail, the one change tap puts it on with the PIN, one pad, two taps',
-       JSON.stringify({ sub7, pads, taps: taps7, card: c.balance(), owed: owed7().length, pad: !!pad(t7), up: card(t7) && card(t7).all }));
+    ok(sub7 === 'To put ₿' + back.toLocaleString('en-US') + ' of change on the card.' && pads === 1 && taps7 === 2 && c.balance() === back && owed7().length === 0
+       && pinSent(c) && !pad(t7) && (three || emptied === 1),
+       '7  ' + (three ? 'a mint where a ' + CARD_V + ' card makes none of its change: all 255 is the tail' : 'a ' + CARD_V + ' card whose no-PIN change write puts nothing on')
+       + ': the one change tap puts it all on with the PIN, one pad, two taps',
+       JSON.stringify({ sub7, pads, taps: taps7, card: c.balance(), owed: owed7().length, pad: !!pad(t7), emptied, up: card(t7) && card(t7).all }));
+    if (!three) await clear();
   }
 
   /* ---- 8: the PIN typed, then the app locked before it is used ---------------------------------------------------------------- */
