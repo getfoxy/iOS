@@ -59,7 +59,7 @@ const SIGS = ['renderHistory(c) {', 'histFindVals(allMode, looking, histGroups, 
   'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {',
   'histManyMints() {', 'histOfCard(st) {', 'histCardHas(t, card) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {',
   'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
-  'txDay(d, now) {', 'txClock(d) {', 'txWhen(t) {', 'unitFigure(amount, unit) {', 'renderTxDetail(c) {',
+  'txDay(d, now) {', 'txClock(d) {', 'txWhen(t) {', 'histWhen(t, now) {', 'rowTitle(t) {', 'unitFigure(amount, unit) {', 'renderTxDetail(c) {',
   'fcReceiptsHere(fc, key) {', 'fcReceiptRows(fc, key, rows) {', 'fcReceiptMerge(groups, st) {', 'fcReceiptLook(t, two) {', 'fcReceiptOpen(t) {',
   'fcReceiptDetail(tx) {', 'fcReceiptFoot(st) {'];
 function appWith(W) {
@@ -169,7 +169,8 @@ const cardState = (key, history, fc) => ({ screen: 'history', stack: ['home', 'f
        'the two made at this phone are there once each: their own rows, and their receipts not again', names);
     ok(L.rows.some((r) => r.name === 'Added' && r.amtText === '+₿ 3000'), 'the load is there as it was', names);
     ok(other.every((r, i) => i === 0 || other[i - 1].atMs >= r.atMs) && other[0].atMs > 0, 'in one list, newest first', JSON.stringify(other.map((r) => r.atMs)));
-    ok(other.every((r) => r.balText === '' && r.line2 && r.line2 === r.metaTime && !r.line3), 'with the time under it, and no balance', JSON.stringify(other.map((r) => [r.line2, r.line3, r.balText])));
+    // (the keeper, 2026-11-27: every row's date, then its time, under its name; its mint's name where the balance was)
+    ok(other.every((r) => !r.balText && r.line2 === 'TODAY' && r.line3 && r.line3 === r.metaTime), 'with its date and its time under it, and no balance', JSON.stringify(other.map((r) => [r.line2, r.line3, r.balText])));
     ok(L.v.histCardFootShown === true && L.v.histCardFoot === 'Tap the card here to bring in its latest payments.', 'the foot line says where they come from', L.v.histCardFoot);
     // read twice
     card.tap();

@@ -68,12 +68,15 @@ console.log('\n2. the note is what the card says');
 {
   // (a card's own list names its rows for what they were to the card: section 5)
   // (and where its name is only the wallet's fallback, its QUICK CODE: tests/quick-code.js)
-  ok('a row with a note shows the note; one without shows what it showed', /name: ofCard \? cardName\(t\) : \(\(t\.note && String\(t\.note\)\.trim\(\)\) \|\| \(t\.whoPlain && t\.quick\) \|\| t\.name\),/.test(app));
+  /* (the keeper, 2026-11-27: the note, else the QUICK CODE, else what it showed, on every row) */
+  ok('a row with a note shows the note; one without its QUICK CODE; one with neither shows what it showed',
+     /if \(note\) return note;\n[^\n]*\n    return \(!own && t\.quick\) \|\| \(t && t\.name\) \|\| '';/.test(app) && /const rowName = \(t\) => this\.rowTitle\(/.test(app) && /name: rowName\(t\),/.test(app));
   // the history list's own row, not the home screen's
   const row = /<div style="([^"]*)">\{\{ t\.name \}\}<\/div>/.exec(markup.slice(markup.indexOf('list="{{ g.items }}"')));
   ok('on one line, cut with an ellipsis, so the card is no taller', !!row && /white-space:nowrap/.test(row[1]) && /text-overflow:ellipsis/.test(row[1]) && /overflow:hidden/.test(row[1]), row ? row[1] : 'row not found');
   ok('and the title shares its line with the amount only, so a note runs as far as the amount', /\{\{ t\.name \}\}<\/div><div style="flex:none;[^"]*">\{\{ t\.amtText \}\}<\/div><\/div>/.test(markup));
-  ok('the balance line, the widest thing on the card, is beside the time and not beside the title', /\{\{ t\.line3 \}\}<\/div><div style="flex:none;[^"]*">\{\{ t\.balText \}\}/.test(markup));
+  // (the running balance is gone from the card: the mint's name is in its place, the keeper, 2026-11-27)
+  ok('the mint’s name is beside the time and not beside the title', /\{\{ t\.line3 \}\}<\/div><div style="flex:none;[^"]*">\{\{ t\.mintText \}\}/.test(markup) && !/\{\{ t\.balText \}\}/.test(markup));
   // (through legacyName since 6d4eb71b: a name stored before the rename, "a Cashu ID", is shown in today's words)
   ok('the detail screen still names who it was to', /txParty: this\.legacyName\(tx\.party \|\| tx\.name \|\| '—'\)/.test(app));
 }
@@ -158,7 +161,7 @@ console.log('\n5. a card’s own list is the card’s account');
    * money put on the card as a withdrawal. Turned round, each is named for
    * what it was to the card. renderHistory is lifted out, with what it calls
    * stood in for. */
-  const a = lift(['renderHistory(c) {', 'histAuditIn(unit, src) {', 'histAuditUsd(src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
+  const a = lift(['renderHistory(c) {', 'histAuditIn(unit, src) {', 'histAuditUsd(src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
   global.CTA_INK = () => '#fff';
   global.window = { FoxyWallet: {} };
   Object.assign(a, {
@@ -193,8 +196,9 @@ console.log('\n5. a card’s own list is the card’s account');
   ok('money put on the card is Added, and plus, at what reached the card and not with this phone’s fee', all.rows[3].name === 'Added' && all.rows[3].amtText === '+₿ 61514', said);
   ok('money taken off it is Withdrawn, and minus', all.rows[4].name === 'Withdrawn' && all.rows[4].amtText === '−₿ 900', said);
   ok('a payment that was not made is Not completed, with no sign, and says its money is to go back on the card',
-     all.rows[5].name === 'Not completed' && all.rows[5].amtText === '₿ 0' && all.rows[5].line2 === 'To go back on the card', said);
-  ok('a payment whose change is still to go back says so', all.rows[2].line2 === 'Change to go back on the card', all.rows[2].line2);
+     all.rows[5].name === 'Not completed' && all.rows[5].amtText === '₿ 0' && / \u00b7 To go back on the card$/.test(all.rows[5].line3), said);
+  // (how it stands after its time, on the third line: the keeper, 2026-11-27, gave the second to the date)
+  ok('a payment whose change is still to go back says so', / \u00b7 Change to go back on the card$/.test(all.rows[2].line3), all.rows[2].line3);
   ok('RECEIVED is what came onto the card, SENT what left it',
      view('in', true).rows.map((r) => r.name).join() === 'Added' && view('out', true).rows.map((r) => r.name).join() === 'Paid,Paid,Paid,Withdrawn,Not completed',
      view('in', true).rows.map((r) => r.name).join() + ' / ' + view('out', true).rows.map((r) => r.name).join());
@@ -212,7 +216,7 @@ console.log('\n6. a card’s business is in the card’s list, and not in home�
    * in the card's list; the swap's own legs name no card and are in home's, as any swap is. The take-back of a lost card
    * (`lost`) is in home's list too: that card's own list cannot be opened. The books (`histAudit`, lifted for real here) still
    * walk every row, so home still ADDS UP with the card's rows not shown. */
-  const a = lift(['renderHistory(c) {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
+  const a = lift(['renderHistory(c) {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
   global.CTA_INK = () => '#fff';
   const KEY = '02mine', OTHER = '02someone';
   global.window = { FoxyWallet: { cardKnownHere: (k) => k === KEY, heldSats: () => 0 } };
@@ -225,7 +229,7 @@ console.log('\n6. a card’s business is in the card’s list, and not in home�
     homePills: () => ['usd', 'sat'], segLook: () => ({}), twoUnitsOn: () => false, fcTwoUnits: () => true,
     openTx: () => {}, openPendingSplit: () => {}, goSwitchMint: () => {}, go: () => {}, setState: () => {}, histRef: () => {},
   });
-  a.histRowTwo = function (t) { return { amtText: (t.dir === 'in' ? '+ ' : '- ') + (t.unit === 'usd' ? '$' + (t.amount / 100).toFixed(2) : '₿ ' + t.sats), amtSub: '', balText: 'BAL' }; };
+  a.histRowTwo = function (t) { return { amtText: (t.dir === 'in' ? '+ ' : '- ') + (t.unit === 'usd' ? '$' + (t.amount / 100).toFixed(2) : '₿ ' + t.sats), amtSub: '' }; };
   const item = (o) => Object.assign({ hash: 'h' + Math.random(), time: '9:22 AM', fee: 0, card: '', fromCard: '', name: 'x', memo: '', changeSats: 0, changeState: '' }, o);
   // a $5 swap into bitcoin begun from my card: its first tap, the swap's two legs on this phone, its second tap
   const rows = [
@@ -274,7 +278,7 @@ console.log('\n6. a card’s business is in the card’s list, and not in home�
      names(sats.rows) === 'Added + ₿ 4900, Paid - ₿ 300, Added + ₿ 10000, Withdrawn - ₿ 700', names(sats.rows));
   ok('the card’s DOLLARS (CURRENCY, dollars alone): the swap’s first tap, what came off the card, and not the swap’s dollars again', names(usd.rows) === 'Withdrawn - $5.10', names(usd.rows));
   ok('one $5 swap reads once in the card’s list: no "Swapped" row beside its taps', !sats.rows.concat(usd.rows).some((r) => /Swapped/.test(r.name)), names(sats.rows.concat(usd.rows)));
-  ok('a card’s list has no wallet balance on it', sats.rows.every((r) => r.balText === '') && usd.rows.every((r) => r.balText === ''),
+  ok('a card’s list has no wallet balance on it', sats.rows.every((r) => !r.balText) && usd.rows.every((r) => !r.balText),
      JSON.stringify(sats.rows.map((r) => r.balText)));
   ok('a till’s receipt of a stranger’s card is not in my card’s list', !sats.rows.some((r) => r.amtText.indexOf('2000') >= 0), names(sats.rows));
   // the legs an earlier build wrote, naming the card: home's still, and never the card's

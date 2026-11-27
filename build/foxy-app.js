@@ -14629,6 +14629,29 @@ class Component extends DCLogic {
     if (now - d < 86400000) return this.txClock(d);
     return this.txDay(d, now) + ' ' + this.txClock(d);
   }
+  /* What a payment is called on its HISTORY card, and wherever else it is listed (home's recent list, a till's session): the
+   * note the person wrote, else its QUICK CODE, else the name it had (the keeper, 2026-11-27: "first the quick code or the note
+   * added to the transaction"). A swap between this phone's own balances keeps its word: its code would name a payment nobody
+   * else holds. `t` a row of the list, whose `name` is what it was called before. */
+  rowTitle(t) {
+    const note = t && t.note && String(t.note).trim();
+    if (note) return note;
+    const own = !!t && (t.kind === 'swap' || t.memo === 'swap');
+    return (!own && t.quick) || (t && t.name) || '';
+  }
+
+  /* A HISTORY card's date and time, a line each (the keeper, 2026-11-27): the date as the list's headings say it, TODAY or
+   * YESTERDAY, and before that the month and day (`txDay`); the time as the phone's clock says it (`txClock`). A row that
+   * kept no moment (`atMs`) has its time line as it was, and no date. */
+  histWhen(t, now) {
+    const ms = Number(t && t.atMs);
+    if (!(ms > 0)) return { day: '', clock: String((t && t.time) || '') };
+    const d = new Date(ms);
+    const n = now || new Date();
+    const y = new Date(n.getTime() - 86400000);
+    const day = d.toDateString() === n.toDateString() ? 'TODAY' : d.toDateString() === y.toDateString() ? 'YESTERDAY' : this.txDay(d, n);
+    return { day: day, clock: this.txClock(d) };
+  }
   /* The date and the time, always: the detail screen has the room. */
   txStamp(d, now) {
     return this.txDay(d, now || new Date()) + ' ' + this.txClock(d);
@@ -15166,8 +15189,8 @@ class Component extends DCLogic {
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
         txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({
-          // the name its HISTORY card shows (26-render-history-and-contacts.js): the note, its QUICK CODE in place of a fallback, or the name
-          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
+          // the name its HISTORY card shows (`rowTitle`): the note, else its QUICK CODE, else the name
+          name: this.rowTitle(t), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by
           hash: t.hash, memo: t.memo,
         })),
@@ -21643,7 +21666,6 @@ class Component extends DCLogic {
         }
       }
     }
-    const histManyMints = allMode && !!this.histManyMints && this.histManyMints();
     /* One card's list is the card's own account, read from this phone's
      * entries, so each is turned round: money this phone was paid by the card
      * left the card, and money this phone put on it came in. Named for what it
@@ -21698,6 +21720,9 @@ class Component extends DCLogic {
     /* A card's own list, with the card's receipts of payments made at other phones put in by time, where this phone owns the
      * card (26v-card-receipts.js, `fcReceiptMerge`): rows made here for this drawing alone, never in `history` or its books. */
     const cardSrc = ofCard ? (this.fcReceiptMerge ? this.fcReceiptMerge(s.fresh ? [] : (s.history || []), s) : (s.fresh ? [] : (s.history || []))) : null;
+    // (`rowTitle`; on a card's own list, what the row was to the card in place of its name)
+    const rowName = (t) => this.rowTitle(ofCard ? Object.assign({}, t, { name: cardName(t) }) : t);
+    const nowAt = new Date();
     const histGroups = (sc !== 'history' ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
       label: g.label,
       /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
@@ -21714,10 +21739,12 @@ class Component extends DCLogic {
          * it. */
         /* And where the person gave it nothing of their own and the name is only the wallet's fallback ("Received",
          * "ecash", an invoice's text: `txWhoPlain`), its QUICK CODE, which the other side's Foxy shows too. */
-        name: ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name),
+        /* The keeper, 2026-11-27: the note the person gave it, else its QUICK CODE, else the name it had (on a card's own list,
+         * what it was to the card). */
+        name: rowName(t),
         /* its first letter, of the same name (home's recent list and a till's session name it the same: 16-history-lists.js,
          * 26m-till.js); on HISTORY the round tile says the currency instead (`allMode`, below) */
-        initial: (ofCard ? cardName(t) : ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name)).slice(0, 1).toUpperCase(),
+        initial: rowName(t).slice(0, 1).toUpperCase(),
         /* The card's outline and its icon say how the payment stands: green
          * done (sent, received or redeemed), amber pending, red failed. The
          * amount says which way it went: green in, red out. */
@@ -21762,12 +21789,17 @@ class Component extends DCLogic {
            * is what amber means here (07-history-tokens-mints.js `requestDelivered`). */
           : (t.pending && t.dir === 'out' && t.bySite) ? 'PAID \u00b7 WATCHING'
           : t.pending ? (t.dir === 'in' ? 'Pending' : 'Sent \u00b7 not yet claimed') : '',
-        // and the mint's name with the time, while money is held at more than one mint (`histManyMints`)
-        metaTime: (histManyMints && t.mint) ? t.time + ' \u00b7 ' + mintLabel(t.mint) : t.time,
+        /* Its date (TODAY, YESTERDAY or the month and day) and its time, each on a line of its own (`histWhen`); and its mint's
+         * name on the right, where the running balance was (the keeper, 2026-11-27), as the filter's MINTS names it. */
+        metaDay: this.histWhen(t, nowAt).day,
+        metaTime: this.histWhen(t, nowAt).clock,
+        mintText: mintLabel(this.histMintKey(t)),
         // (a card's payment waiting for the mint is amber, as a pending one is: it is in the balance, and not finished)
         metaColor: (t.failed || t.atRisk || flagged.has(t)) ? 'var(--bad)'
           : (t.pending || t.cardWaits) ? 'var(--btc-ink)' : 'rgba(var(--ink-rgb),.5)',
-        tileBg: (t.failed || t.atRisk || flagged.has(t)) ? 'var(--bad)' : (t.pending || t.cardWaits) ? 'var(--btc-ink)' : 'var(--ok)',
+        // (settled: the bitcoin tile orange, home's bitcoin pill's #F2742B, and the dollar tile green: the keeper, 2026-11-27)
+        tileBg: (t.failed || t.atRisk || flagged.has(t)) ? 'var(--bad)' : (t.pending || t.cardWaits) ? 'var(--btc-ink)'
+          : (usdCard || unitOf(t) === 'usd') ? 'var(--ok)' : '#F2742B',
         stroke: flagged.has(t) ? 'transparent' : (t.failed || t.atRisk) ? 'rgba(var(--bad-rgb),.7)'
           : (t.pending || t.cardWaits) ? 'var(--btc-ink)' : 'rgba(var(--ok-rgb),.7)',
         amtColor: flagged.has(t) ? 'var(--bad)' : unfinished(t) ? 'rgba(var(--ink-rgb),.55)' : dirOf(t) === 'in' ? 'var(--ok-ink)' : 'var(--bad)',
@@ -21779,36 +21811,33 @@ class Component extends DCLogic {
           : (t.dir === 'in' ? '+' : '−') + (t.unit ? this.unitMoney(this.txTotalUnit(t), t.unit) : t.usd != null ? '$ ' + t.usd.toFixed(2) : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
         amtSub: ofCard ? (usdCard ? '' : this.money(t.sats, this.txFiat(t, t.sats)).sub)
           : t.unit ? this.unitLabel(t.unit) + ' ecash' : t.usd != null ? 'Cash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-        // dollars at today's price, and the sats that actually add up
-        // the wallet's running balance, which is not a card's: left off a card's own list
-        // (a dollar row with no dollar book at its mint, `histBalFill`: no balance, rather than the bitcoin one under a dollar figure)
-        balText: (ofCard || (allMode && unitOf(t) === 'usd' && !balRow.has(t))) ? '' : 'BAL ' + (this.px()
-          ? this.stageMoney(Math.max(0, balRow.get(t) || 0)) + ' \u00b7 \u20bf ' + this.group(Math.max(0, balRow.get(t) || 0))
-          : '\u20bf ' + this.group(Math.max(0, balRow.get(t) || 0))),
         // the collecting screen, not a transaction detail, while a bill is open
         open: () => (t.split ? this.openPendingSplit() : t.cidWait ? this.cidOfferOpen(t) : this.openTx(t)),
-      /* The card is three lines, each shared with a figure on the right: the
-       * title beside the amount, so a note runs as far as the amount and no
-       * further; then how the payment stands, where it has something to
-       * say; then the time. A settled payment has nothing to say, so its
-       * time moves up under the title. */
+      /* The card is three lines, each shared with a figure on the right: the title beside the amount, so a note runs as far as
+       * the amount and no further; the date beside the amount's other figure; the time, and how the payment stands where it has
+       * something to say, beside the mint's name. */
       }, two ? this.histRowTwo(t, tab, balOf, legFigure, legOf)
-        // a row at a mint of two currencies, in its own: its figure, and its mint's balance in that currency after it
+        // a row at a mint of two currencies, in its own: its figure, and the other leg's under it for a swap
         : (allMode && books.length && twoAt.get(this.histMintKey(t))) ? this.histRowTwo(t, unitOf(t), balRow, legFigure, legOf) : {},
       /* On a card of both currencies each row has the figure in its own unit (`histRowTwo`), signed as the card saw it and with no
        * wallet balance beside it, as on a card of one. */
       cardTwo ? Object.assign(this.histRowTwo(t, unitOf(t), balOf, legFigure, legOf), {
-                  amtText: (unfinished(t) ? '' : dirOf(t) === 'in' ? '+ ' : '- ') + this.unitFigure(t.unit === 'usd' ? Math.round(Number(t.amount) || 0) : Math.round(Number(t.sats) || 0), unitOf(t)),
-                  balText: '' }) : {},
+                  amtText: (unfinished(t) ? '' : dirOf(t) === 'in' ? '+ ' : '- ') + this.unitFigure(t.unit === 'usd' ? Math.round(Number(t.amount) || 0) : Math.round(Number(t.sats) || 0), unitOf(t)) }) : {},
       /* (a swap's row as well: on HISTORY every tile says its currency, and on a card's own list too, a dollar card's every row in
        * dollars) */
       allMode || ofCard ? { initial: (usdCard || unitOf(t) === 'usd') ? '$' : '\u20bf' } : {},
       // (a receipt of the card's, of a payment made at another phone: its own words, figure and detail, `fcReceiptLook`)
-      (t.cardReceipt && this.fcReceiptLook) ? this.fcReceiptLook(t, cardTwo) : {})).map(r => Object.assign(r, {
-        line2: r.metaRail || r.metaTime,
-        line3: r.metaRail ? r.metaTime : '',
-        line2Color: r.metaRail ? r.metaColor : 'rgba(var(--ink-rgb),.45)',
-        line2Weight: r.metaRail ? '600' : '500',
+      (t.cardReceipt && this.fcReceiptLook) ? this.fcReceiptLook(t, cardTwo) : {})).map(r => Object.assign(r, r.cardReceipt ? {
+        // (a card's receipt says its moment as a row does: its `atMs`, which `fcReceiptLook` keeps)
+        metaDay: this.histWhen(r, nowAt).day, metaTime: this.histWhen(r, nowAt).clock } : {})).map(r => Object.assign(r, {
+        /* Three lines on the left (the keeper, 2026-11-27): the name, the date, the time; how the payment stands, where it has
+         * something to say ("Pending", "Failed"), after the time on the third, in its colour. */
+        line2: r.metaDay || '',
+        line3: r.metaRail ? (r.metaTime ? r.metaTime + ' \u00b7 ' : '') + r.metaRail : r.metaTime,
+        line2Color: 'rgba(var(--ink-rgb),.45)',
+        line2Weight: '500',
+        line3Color: r.metaRail ? r.metaColor : 'rgba(var(--ink-rgb),.45)',
+        line3Weight: r.metaRail ? '600' : '500',
       })),
     })).filter(g => g.items.length);
     /* A card's own list opens with what its screen does not say (26f-flashcard.js, `fcHistNotes`): what the mint says is already
@@ -22416,7 +22445,6 @@ class Component extends DCLogic {
       amtText: sign + this.unitFigure(amount, usd ? 'usd' : 'sat'),
       amtSub: swap ? legFigure(t)
         : usd ? '' : (this.money(amount, this.txFiat(t, amount)).usd != null ? '$ ' + this.usd(this.money(amount, this.txFiat(t, amount)).usd) : ''),
-      balText: 'BAL ' + this.unitFigure(Math.max(0, balOf.get(t) || 0), tab === 'usd' ? 'usd' : 'sat'),
     };
     /* Sats paid for dollars this phone asked for: the dollars asked under
      * the sats, and how the swap into dollars went where it has something to
@@ -43233,14 +43261,15 @@ class Component extends DCLogic {
             amtColor: 'rgba(var(--ink-rgb),.7)',
             amtText: '−' + (t.unit ? this.unitMoney(t.amount, t.unit) : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
             amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500', open: () => {},
+            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
+            line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500', open: () => {},
           };
         }
         return {
-          // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
+          // the name its HISTORY card gives it (`rowTitle`): the note, else its QUICK CODE, else the name
           /* (a till's own row, which says only "till" by its memo, is one of those: `txWhoPlain`, red team 2026-11-22, POS-M10) */
-          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
-          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
+          name: this.rowTitle(t) || 'Received',
+          initial: String(this.rowTitle(t) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting || held ? amber : ok,
           stroke: waiting || held ? amber : 'rgba(var(--ok-rgb),.7)',
@@ -43253,6 +43282,8 @@ class Component extends DCLogic {
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
           line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
           line2Weight: rail ? '600' : '500',
+          // (HISTORY's third line, which a till's list words as it always did)
+          line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500',
           open: () => {},
         };
       }),

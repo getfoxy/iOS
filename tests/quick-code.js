@@ -538,28 +538,31 @@ async function partE(real) {
   const F5 = real.piecesFingerprint([{ secret: 'e5' }]), F6 = real.piecesFingerprint([{ secret: 'e6' }]);
   const code = (input) => real.paymentWordsOf(input);
   const r = (hash, dir, sats, extra, ago) => Object.assign({ hash, dir, sats, settled: true, state: 'success', mint: MINT, at: NOW - (ago || 60), memo: '' }, extra || {});
-  /* Every case of the card's title: [the row, its note, what the title said before, what it says now]. */
+  /* Every case of the card's title: [the row, its note, what the title said before, what it says now]. Now (the keeper,
+   * 2026-11-27): the note the person wrote, else the payment's QUICK CODE (`OWN`: its own, worked out by the wallet), else what
+   * it said before; a swap between this phone's own balances keeps its word, a code nobody else holds naming nothing. */
+  const OWN = '(its own QUICK CODE)';
   const cases = [
     ['a Lightning receive, no memo', r('c-ln-in', 'in', 500, { payHash: H1 }), {}, 'Received', code('ln:' + H1)],
-    ['a Lightning receive whose invoice had a description', r('c-ln-memo', 'in', 400, { payHash: H3, memo: 'Rent for May' }), {}, 'Rent for May', 'Rent for May'],
+    ['a Lightning receive whose invoice had a description', r('c-ln-memo', 'in', 400, { payHash: H3, memo: 'Rent for May' }), {}, 'Rent for May', OWN],
     ['a Lightning payment of a pasted invoice', r('c-ln-out', 'out', 300, { bolt11: INV }), { to: INV, note: '' }, INV, code('ln:' + H2)],
-    ['a Lightning payment to an address', r('c-ln-addr', 'out', 200, { bolt11: invoiceWith(sha(rnd())) }), { to: 'alice@getfoxy.io', note: '' }, 'alice@getfoxy.io', 'alice@getfoxy.io'],
+    ['a Lightning payment to an address', r('c-ln-addr', 'out', 200, { bolt11: invoiceWith(sha(rnd())) }), { to: 'alice@getfoxy.io', note: '' }, 'alice@getfoxy.io', OWN],
     ['a payment with a note the person wrote', r('c-noted', 'out', 150, { bolt11: invoiceWith(sha(rnd())) }), { to: INV, note: 'Coffee' }, 'Coffee', 'Coffee'],
     ['an ecash token received', r('c-ec-in', 'in', 120, { memo: 'ecash', fp: F1 }), {}, 'ecash', code('ecash:' + F1)],
     ['an ecash token sent', r('c-ec-out', 'out', 110, { memo: 'ecash', fp: F2 }), { to: 'ecash', fp: F2 }, 'ecash', code('ecash:' + F2)],
-    ['ecash from an Ecash ID contact', r('c-cid-in', 'in', 90, { memo: 'From Alice', cid: 'in', fp: F3 }), {}, 'From Alice', 'From Alice'],
+    ['ecash from an Ecash ID contact', r('c-cid-in', 'in', 90, { memo: 'From Alice', cid: 'in', fp: F3 }), {}, 'From Alice', OWN],
     // (its note's `to` says "ecash" over the entry's "To Bob"; the contact's name is on the entry, so the title is left as it was)
-    ['ecash to an Ecash ID contact', r('c-cid-out', 'out', 80, { memo: 'To Bob', cid: 'out', fp: F4 }), { to: 'ecash', fp: F4 }, 'ecash', 'ecash'],
+    ['ecash to an Ecash ID contact', r('c-cid-out', 'out', 80, { memo: 'To Bob', cid: 'out', fp: F4 }), { to: 'ecash', fp: F4 }, 'ecash', OWN],
     /* (its memo is the wallet's word "till": THIS SESSION names it by its QUICK CODE so the sale can be told by it at the
      * counter, red team POS-M10, and HISTORY names it the same, so the two lists agree) */
     ['a till’s sale', r('till-0a1b2c3d', 'in', 21, { memo: 'till', till: true, fp: F5 }), {}, 'till', code('ecash:' + F5)],
-    ['ecash taken offline', r('req-scan-' + F6, 'in', 30, { memo: 'ecash, offline', trusted: true, settled: false, state: 'pending' }), {}, 'ecash, offline', 'ecash, offline'],
-    ['a shop’s memo', r('c-shop', 'in', 70, { memo: 'Shop order 1042', fp: F1 }), {}, 'Shop order 1042', 'Shop order 1042'],
-    ['an on-chain payment', r('onchain-p1', 'out', 20000, { network: 'ON-CHAIN' }), { to: 'bc1qxy2kgdyg…x0wlh', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', txid: TX }, 'bc1qxy2kgdyg…x0wlh', 'bc1qxy2kgdyg…x0wlh'],
+    ['ecash taken offline', r('req-scan-' + F6, 'in', 30, { memo: 'ecash, offline', trusted: true, settled: false, state: 'pending' }), {}, 'ecash, offline', OWN],
+    ['a shop’s memo', r('c-shop', 'in', 70, { memo: 'Shop order 1042', fp: F1 }), {}, 'Shop order 1042', OWN],
+    ['an on-chain payment', r('onchain-p1', 'out', 20000, { network: 'ON-CHAIN' }), { to: 'bc1qxy2kgdyg…x0wlh', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', txid: TX }, 'bc1qxy2kgdyg…x0wlh', code('chain:' + TX)],
     ['an on-chain deposit', r('onchain-q-0', 'in', 15000, { network: 'ON-CHAIN', to: 'on chain' }), { to: 'on chain' }, 'on chain', 'on chain'],
     ['an ecash receive from before fingerprints were kept', r('token-1700000000', 'in', 16, { memo: 'ecash' }), {}, 'ecash', 'ecash'],
     ['a Lightning receive from before payment hashes were kept', r('c-old-ln', 'in', 12, {}), {}, 'Received', 'Received'],
-    ['reclaimed ecash', r('reclaim-1', 'in', 10, { memo: 'reclaimed', fp: F2 }), {}, 'reclaimed', 'reclaimed'],
+    ['reclaimed ecash', r('reclaim-1', 'in', 10, { memo: 'reclaimed', fp: F2 }), {}, 'reclaimed', code('ecash:' + F2)],
     ['a swap between balances', r('c-swap', 'out', 9, { memo: 'swap', bolt11: invoiceWith(sha(rnd())) }), {}, 'swap', 'swap'],
     // its invoice is this phone's own (a TRANSFER, a payment brought home, a crossing, PAY FROM: the wallet's `leg`)
     ['one leg of this phone’s own money moving between mints', r('c-leg', 'out', 8, { bolt11: invoiceWith(sha(rnd())), leg: true }), {}, 'Sent', 'Sent'],
@@ -590,6 +593,7 @@ async function partE(real) {
   const titleOf = (hash) => { const i = txs.findIndex((t) => t.hash === hash); return rows[i] ? rows[i].name : '(none)'; };
   ok(rows.length === cases.length, '(set-up) every case is a card in HISTORY', rows.length + ' of ' + cases.length);
   cases.forEach((c) => {
+    if (c[4] === OWN) c[4] = real.paymentWords(c[1], c[2]);
     const t = byHash[c[1].hash] || {};
     // before: what the title was, the note or the name (the expression the card had until now)
     const before = (t.note && String(t.note).trim()) || t.name;

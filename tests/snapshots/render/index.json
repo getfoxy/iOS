@@ -1211,23 +1211,23 @@
  },
  "history, every kind of entry": {
   "file": "104-history-every-kind-of-entry.html",
-  "markup": "47bd5a4174c2622e573a1eb513cf320f81b1096638da690468e21596050040cd",
-  "vals": "b34956d2ae3d59ae01fa6a10a8c5e406380279ad7d9772c140419df30cd4f449"
+  "markup": "ea1aeff74261a64d24073dbbf74dc02c2ed01847cee856c9dd30012cb5e602e6",
+  "vals": "9ec41f7212559042902b6538fd4e6bf1ce2458464f386b0bb112df233c9a722b"
  },
  "history, done, pending and failed": {
   "file": "203-history-done-pending-and-failed.html",
-  "markup": "3c10b346bebcfe3fd1ce2b88165d1754ae5ad16bf31d7db5639ef6596652b3c0",
-  "vals": "c30c20483b122b0bdc7230fde5143d0d5a57b5f9f73a0e9aa61ad6a950058c86"
+  "markup": "63d1bcb954307d5b3445b158cc4eabeedbed37324b73242a886d5cef147da45d",
+  "vals": "77c17ba3b47431aeb070017388f077dd48a7137f53f7d1c8a58bada438bac9e0"
  },
  "history, a sent token not yet redeemed": {
   "file": "206-history-a-sent-token-not-yet-redeemed.html",
-  "markup": "e53438727e68afb708f3ea6ca8efd45bb17274bef86f0d942318e2494d90bad7",
-  "vals": "1109970cab915e31e0a584f93b33b20771de2e6731977eb4e6929ffc0a2c8178"
+  "markup": "f7a26852bdc0dec9f75fa160edb76b6dbb46879ecfc86e4487d932fe44277d23",
+  "vals": "c979ada040c712d1779097b3340405bb37914f7c5cca5dde1787c6e06e60ef5d"
  },
  "history, a payment at risk beside an ordinary pending one": {
   "file": "231-history-a-payment-at-risk-beside-an-ordinary-pending-one.html",
-  "markup": "8c9caa548f7c238872611552b226ea54e68c7780a5d4fdcf6da58da38dfdd0bb",
-  "vals": "d8863ae92f846ee6f6455046d6735c5bff93c4a614eb889a49850b4313add8dc"
+  "markup": "75eb7f908608a63552312f2aa9251a440aef3316cf5ea6444fe092c3e18ab127",
+  "vals": "62b43b3caf84d8ed71c3f98c29a7b0699ccef56ebb05fb70cac92a6cde85870b"
  },
  "txDetail, a payment at risk": {
   "file": "232-txdetail-a-payment-at-risk.html",
@@ -1236,18 +1236,18 @@
  },
  "history, an Ecash ID payment waiting at another mint": {
   "file": "759-history-an-ecash-id-payment-waiting-at-another-mint.html",
-  "markup": "5ecfe4a6ef49ca57ef618c5e03c40531b3bfc8f78ecd5000993c053f144598a9",
-  "vals": "4683d0bd3974730b268965dff9725ed4babe57a2dbdad22ee2064eb2e3274202"
+  "markup": "5356c6cb12a2c4fffff161c477cfddab78b4f9962cacec09fa8cbc6213cbd9de",
+  "vals": "13e538b09191b5dfafd1aa93f1d17ea800630f5c7f7c0405ec63f374dc69a224"
  },
  "history, one Ecash ID's payments": {
   "file": "766-history-one-ecash-id-s-payments.html",
-  "markup": "9f77ae1a2ef114abd967b442e34c75b5dbc07a965cd0488a9acb848d28d1bb2e",
-  "vals": "3373ed7860b88b1fc79b6f3fe46d8df124d4bab0702c8f0c0e9952081eff2846"
+  "markup": "7bc504ac62b6417b3b27549818a15ccf3cd3af520424f33724f700e6a022daf9",
+  "vals": "8b5fb48506016e2a0aa18e305daa2fa00f2fcf054af0355667db7e606d2c3d47"
  },
  "history, a card payment taken offline, waiting for the mint": {
   "file": "458-history-a-card-payment-taken-offline-waiting-for-the-mint.html",
-  "markup": "4b6b936e44714c29896f5dd3863ab1a2327fbab379dc69f919bed7672246f5e9",
-  "vals": "4b85024be458e087a2456936b18ed6daaf87510226750fd70a2229168d7bfd42"
+  "markup": "4298bbf625ca844b69fef83481bf7c13e3fa93952075910949e1332efbfff8f2",
+  "vals": "533542fe1233f04e6f84e217ef06e27242f436c2e70c7d83e0da3e877a4c9bc1"
  },
  "txDetail, a card payment taken offline, waiting for the mint": {
   "file": "459-txdetail-a-card-payment-taken-offline-waiting-for-the-mint.html",
@@ -1286,8 +1286,8 @@
  },
  "history, outgoing only": {
   "file": "105-history-outgoing-only.html",
-  "markup": "442713e0cbd6b4767416f3ff92f1bdcf4d8d4edacc9ae618ba172ea27a8e76f9",
-  "vals": "36dfc6a397a86515050867dcfc2cda1a3df7dbeb842812690f9b325c2a84f571"
+  "markup": "24388d124bec89ccd89364949a5f8ef8e35d95194092a80aa1eb5bf264a04cd5",
+  "vals": "c886ac429e71d5c97e8207d83e9611b91ff3e2053eb45ac58e95ab7657dbbdf1"
  },
  "history, incoming, none match": {
   "file": "106-history-incoming-none-match.html",
@@ -1726,13 +1726,13 @@
  },
  "two balances: history, DOLLARS": {
   "file": "407-two-balances-history-dollars.html",
-  "markup": "b118898b0b412ef1f5cc70b67fef220b650002228840b3f365350fa7be7c76cb",
-  "vals": "89dc5fc0c1860b52019a639f8163d14b8807441b6f1745f84b1306c41b3263cb"
+  "markup": "d5aa9b0f1fe0fd8f2db9815b18937eebb7fbfe13371e304e7381aacea8189873",
+  "vals": "1298aaa8fe13a0902b7763e2773a468050ad0eeac93d51354b23d24672122e0d"
  },
  "two balances: history, BITCOIN": {
   "file": "408-two-balances-history-bitcoin.html",
-  "markup": "b118898b0b412ef1f5cc70b67fef220b650002228840b3f365350fa7be7c76cb",
-  "vals": "89dc5fc0c1860b52019a639f8163d14b8807441b6f1745f84b1306c41b3263cb"
+  "markup": "d5aa9b0f1fe0fd8f2db9815b18937eebb7fbfe13371e304e7381aacea8189873",
+  "vals": "1298aaa8fe13a0902b7763e2773a468050ad0eeac93d51354b23d24672122e0d"
  },
  "two balances: a swap in detail": {
   "file": "409-two-balances-a-swap-in-detail.html",
@@ -1941,8 +1941,8 @@
  },
  "two balances: history, BITCOIN, sats swapped into dollars and still to be": {
   "file": "450-two-balances-history-bitcoin-sats-swapped-into-dollars-and-still-to-be.html",
-  "markup": "7b713e9d4a0745b3552dbd8bf7fce2df9d2398d95ba26517883907f56235053f",
-  "vals": "1cdc29cab9c3716ff977ec1e49627c50e9e8207c8e1bac6a11c659f416687d19"
+  "markup": "bd28a9d384f6314d540421fc2fbf208a4eebf3d7ea0ffdbc909f832a551dd7d8",
+  "vals": "f542b1133b1d5a022ec0866025f955ae6915c24930a5cc702949a3b40fad690f"
  },
  "two balances: a payment swapped into dollars, in detail": {
   "file": "451-two-balances-a-payment-swapped-into-dollars-in-detail.html",
@@ -1956,8 +1956,8 @@
  },
  "two balances: history, BITCOIN, sats in the pile to be swapped and sats spent first": {
   "file": "453-two-balances-history-bitcoin-sats-in-the-pile-to-be-swapped-and-sats-spent-first.html",
-  "markup": "c5bd75f8728b546152328b1f1b58bebb3ed8bd800560edb8d1292572d4d2ebe2",
-  "vals": "69210ccd994a0919a6ccff5728a6e2aae0b7350042601a557572aeb189b98a1e"
+  "markup": "b8d70341802984f7db45da6107a46fdc34ce1d938adf0c9cfe694fdb9e5e6f20",
+  "vals": "e407e9c7c042286b2babeadf76a49beb6af681c35560bbb754009cac75af2862"
  },
  "two balances: a payment in the pile to be swapped into dollars, in detail": {
   "file": "454-two-balances-a-payment-in-the-pile-to-be-swapped-into-dollars-in-detail.html",
@@ -2046,8 +2046,8 @@
  },
  "two balances: history, DOLLARS, dollars a card paid for sats, in each state": {
   "file": "481-two-balances-history-dollars-dollars-a-card-paid-for-sats-in-each-state.html",
-  "markup": "c08bfdc2d66276d1589d3929427ad78eee50b12b2b3c1df2bf2961d328bc16e3",
-  "vals": "bc517418229afd2a5f43de4ae06b6b21842dad66778b9463d48d8d8eabbf6344"
+  "markup": "719e630c80db2c2ac1c6737d461a092e63f8f27d1fb3df5bc621d4d9b30f6cd6",
+  "vals": "ed8e2c22b78f363bac201d5b64bae7b95199cea14fa61dd0e832fb44ccb8ccca"
  },
  "two balances: dollars a card paid for sats, swapped into bitcoin, in detail": {
   "file": "482-two-balances-dollars-a-card-paid-for-sats-swapped-into-bitcoin-in-detail.html",
@@ -3191,8 +3191,8 @@
  },
  "history, a card’s own, with the mint’s word and money waiting at its top": {
   "file": "686-history-a-card-s-own-with-the-mint-s-word-and-money-waiting-at-its-top.html",
-  "markup": "f96e9ce4cd84ad366d83aec7dd425a97d1d1959fff567a8813065857fcbfe515",
-  "vals": "76cdc69a7d72350b5c099b90ea4aac846400605bdee489e7ea84ac040de96687"
+  "markup": "e6adf5378b84f057935c9437057d50a42deaa5aac4412e9aa55fa6f3b936d395",
+  "vals": "c00179e80c997b8296772e96fc38974e37ed2f5fb1a01903b29941bd63e2c9f5"
  },
  "history, another mint shown, its books adding up at the end": {
   "file": "716-history-another-mint-shown-its-books-adding-up-at-the-end.html",
@@ -3231,8 +3231,8 @@
  },
  "history, every mint: names on the cards, a filter on": {
   "file": "792-history-every-mint-names-on-the-cards-a-filter-on.html",
-  "markup": "fec86f0a910cc5253a9033db9506f64f8a63323928e7fc964bb6c94bfc04a3a8",
-  "vals": "92ae8ad44c986a611216fc7c0770f86093466a10630023235751a67ce39e5dec"
+  "markup": "d2d2256689c5d7a52277af2ba0427b755ec4a1efc952c5b3ded41591c005ed4c",
+  "vals": "eff215ac491efb6881cec9c7642c859d85fb3c8603c993d5b2e71cf0e967980d"
  },
  "history, the filter panel": {
   "file": "793-history-the-filter-panel.html",
@@ -3241,8 +3241,8 @@
  },
  "history, a search that found two": {
   "file": "794-history-a-search-that-found-two.html",
-  "markup": "8b8e36ebef72209d8797124ddf5c1d5bdcfd6065960dbc8f85b5822fc3c9e3c6",
-  "vals": "84ffd38a7e1faef522aa90bcc32ac4938b9ef54344d3f28957b1ac8e9694e96f"
+  "markup": "0877fcde2e12c35ddb6316c8707282e6de72b67646065cdd33a5f63b192dfb1e",
+  "vals": "d7e979f6ec3f7d26c124b0548a90815ce0b1c9679773d63d80f92ec512cc4dee"
  },
  "history, a search that found none": {
   "file": "795-history-a-search-that-found-none.html",
@@ -3251,33 +3251,33 @@
  },
  "history, the search box, empty": {
   "file": "796-history-the-search-box-empty.html",
-  "markup": "92fd1529cf4618b5d6e2a70678aed1760bc43658eb42c95f3e958b16c69a3591",
-  "vals": "ae4c5e6e5fd08e5910ee331998f1978eb80d5e9b60b8379890c205d15965d795"
+  "markup": "ede481d68a8b18d2a5e8029596dc9c317f860ea2d8259771fe8ed2f11fd03606",
+  "vals": "773de741b52b2749b0bc96aa5b62780980f9cd0459e705a01b2d370f7d73a108"
  },
  "history, a card’s own of both currencies, no tabs": {
   "file": "805-history-a-card-s-own-of-both-currencies-no-tabs.html",
-  "markup": "2bac0411358b70100ba84585703adaf2e68387ef4490a0627724774dfe50acdb",
-  "vals": "15c48196bbfb7b527e79fab46d6d9a700b2e372114cf63c62435bdd785d2d66a"
+  "markup": "31b8f543531636a5deb9a12329af0ed8c127210c1c80291aae46156168e86e21",
+  "vals": "6a7180fe896261bea00cdfbd039dc03aa013565f9f0ff1b9c443358801fee129"
  },
  "history, a card’s own, a filter on: dollars alone, its books kept": {
   "file": "806-history-a-card-s-own-a-filter-on-dollars-alone-its-books-kept.html",
-  "markup": "ff793fdc41b92d1fdfa456f5411ab8e881147a51f9c09b6cd6d4252b78dacfd0",
-  "vals": "49ab9f0c5cc63b33fd844b95fd2045889696c6edec9558b2589035b407b6130e"
+  "markup": "45ed480ea998b09d4bb6177cc35b89da931188b4c2f25a23a317007d324a929f",
+  "vals": "d3a12c0ef1e66fbf46c042d12230a6a0d175f89bdd3a1fc9acd1c9bbf463ddf7"
  },
  "history, a card’s own, its filter panel": {
   "file": "807-history-a-card-s-own-its-filter-panel.html",
-  "markup": "b3331098a41eac5fdf070fe9d40fd62e7b08e0f157a304491b51ef8837d708e6",
-  "vals": "8f49e9abe796634b6266be6b7cc34140a60ed5378d93acb14ed0fbe41f3c12d7"
+  "markup": "642c63be977441a584ceb5162216cc0969535683b4bd01b0785c3ad181a09e9f",
+  "vals": "321ba389b92da769108299f5d4baf357c1aa96215d94610d36609e1d4922fdd8"
  },
  "history, a card’s own, a search": {
   "file": "808-history-a-card-s-own-a-search.html",
-  "markup": "98c2f072018f21a9e877455cd84f4a253dcabc860438057a7e0b7a94109f3791",
-  "vals": "f639d8b142ab127bfdcf6d7b4b4f10f8213f145cdf7fda3d66749ff4321accba"
+  "markup": "23da6bba89fe7f07a590e602def9e21944675b652c972a0726136103236b9b5f",
+  "vals": "93bec2124419a38541fa64d478c7e227525b2021629380e7efa01cf3ccf4c544"
  },
  "history, a card’s own, with payments made at another phone": {
   "file": "817-history-a-card-s-own-with-payments-made-at-another-phone.html",
-  "markup": "f0fa564cd11d5fee744344d218c7229ba484b536f4e19da9956ec49cb249590f",
-  "vals": "060b33393e70858108e728096185eb1c7a8a4dc84323cbaa227d184377632b09"
+  "markup": "1ed72b052526290a3ab9b9979ce3931618717e3bca427540474b54e2329ef1c2",
+  "vals": "7642d06ce60a373bf736fddb7f3dd6cd295ae0072bb23f3a8a7ad13fa5cfc12c"
  },
  "txDetail, a card’s receipt of a payment at another phone": {
   "file": "818-txdetail-a-card-s-receipt-of-a-payment-at-another-phone.html",

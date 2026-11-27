@@ -935,7 +935,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(usdRows.map((r) => r.amtText), ['- $ 10.00', '+ $ 12.00', '+ $ 40.05'], 'DOLLARS: the dollar rows only, in dollars');
     eq(usdRows[0].amtSub, '₿ 12,230', 'a swap row has the other leg under it');
     eq(usdRows[0].name, 'Swap', 'named Swap');
-    eq(usdRows.map((r) => r.balText), ['BAL $ 42.05', 'BAL $ 52.05', 'BAL $ 40.05'], 'the running balance in dollars');
+    // (no running balance on a row: its mint's name in that place, the keeper, 2026-11-27)
+    ok(usdRows.every((r) => !r.balText && !!r.mintText), 'no running balance in dollars: the mint’s name instead', JSON.stringify(usdRows.map((r) => [r.balText, r.mintText])));
     eq([v.histAuditTitle, v.histAuditBody], ['ADDS UP', 'Every cent of your $ 42.05 is accounted for by the payments above.'], 'the dollars add up on their own tab');
     v.histFCur[1].tap();
     v = V();
@@ -946,7 +947,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const satRows = v.historyGroups[0].items;
     eq(satRows.map((r) => r.amtText), ['+ ₿ 12,230', '- ₿ 2,000', '+ ₿ 39,770'], 'BITCOIN: the bitcoin rows, sats big');
     eq(satRows[0].amtSub, '$ 10.00', 'the swap’s other leg, in dollars');
-    eq(satRows.map((r) => r.balText), ['BAL ₿ 50,000', 'BAL ₿ 37,770', 'BAL ₿ 39,770'], 'the running balance in sats');
+    ok(satRows.every((r) => !r.balText && !!r.mintText), 'nor in sats', JSON.stringify(satRows.map((r) => [r.balText, r.mintText])));
     eq(v.histAuditTitle, 'ADDS UP', 'the bitcoin books add up on theirs');
     // a dollar row off by a cent says so on DOLLARS, and on BITCOIN too: a filter never hides a book that does not add up (M2)
     A.setState({ balUsdCents: 4206, histOffCur: ['sat'] });

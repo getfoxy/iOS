@@ -456,7 +456,9 @@ async function partB() {
   console.log('\nB1. every mint in one list, newest first, titled HISTORY');
   {
     const v = V();
-    eq(names(v), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip', 'Forge lunch'], 'every mint’s rows, in one list, newest first');
+    /* (each card's title is its note, else its QUICK CODE, else its name: the keeper, 2026-11-27. The stand-in wallet gives two
+     * rows a code, `paymentWords` above) */
+    eq(names(v), ['Forge rent', 'brave amber otter', 'Forge dollars', 'Minibits tip', 'brave amber otter'], 'every mint’s rows, in one list, newest first');
     ok(v.histTitle === 'HISTORY' && v.histTitlePlain === true && v.histMintPick === false, 'the title is HISTORY, with no chevron to a mint', JSON.stringify([v.histTitle, v.histMintPick]));
     ok(!w.document.querySelector('[aria-label="Change mint"]'), 'no mint chevron is drawn');
     ok(!v.histTabsShown && !w.document.querySelector('[aria-label="DOLLARS"]'), 'no DOLLARS and BITCOIN tabs: the currency is a filter now');
@@ -470,17 +472,18 @@ async function partB() {
     eq(rows.map((t) => t.initial), ['₿', '₿', '$', '₿', '₿'], 'the round tile says $ for dollars and ₿ for bitcoin');
   }
 
-  console.log('\nB3. the mint’s name on each card only while money is held at more than one mint');
+  console.log('\nB3. the mint’s name on each card, where its running balance was (the keeper, 2026-11-27)');
   {
     const rows = rowsOf(V());
-    ok(/Forge/.test(rows[0].metaTime) && /Minibits/.test(rows[1].metaTime), 'money at two mints: each card names its mint with its time', rows.map((t) => t.metaTime).join(' | '));
+    eq(rows.map((t) => t.mintText), ['Forge', 'Minibits', 'Forge', 'Minibits', 'Forge'], 'money at two mints: each card names its mint, on the right');
+    ok(rows.every((t) => !/Forge|Minibits/.test(t.line2 + t.line3)), 'and not with its date or time', rows.map((t) => t.line2 + ' / ' + t.line3).join(' | '));
     ok(/Minibits/.test(textOf(w)), 'drawn');
     ok(V().histFMintsShown === true, 'and the filter offers the mints');
     W.bal[MB].sat = 0;
     A.setState({ balSats: W.bal[FORGE].sat });
     await settle();
     const one = rowsOf(V());
-    ok(one.every((t) => !/Forge|Minibits/.test(t.metaTime)), 'money at one mint only: no mint names on the cards, whatever the history holds', one.map((t) => t.metaTime).join(' | '));
+    eq(one.map((t) => t.mintText), ['Forge', 'Minibits', 'Forge', 'Minibits', 'Forge'], 'money at one mint only: each card still names its mint');
     W.bal[MB].sat = 6149;
     A.setState({ balSats: W.bal[FORGE].sat });
     await settle();
@@ -511,7 +514,7 @@ async function partB() {
     eq(v.histFNets.map((c) => c.label), ['CASHU', 'LIGHTNING', 'ON CHAIN'], 'network: Cashu, Lightning and on chain');
     v.histFMints[0].tap();               // Forge off
     await settle();
-    eq(names(V()), ['Minibits coffee', 'Minibits tip'], 'Forge unticked: Minibits’ rows only');
+    eq(names(V()), ['brave amber otter', 'Minibits tip'], 'Forge unticked: Minibits’ rows only');
     V().histFMints[1].tap();             // the last one cannot go
     await settle();
     ok(V().histFMints[1].on === true, 'the last mint ticked stays ticked: an empty list is never a choice');
@@ -560,7 +563,7 @@ async function partB() {
     V().histFToInput({ target: { value: D(0) } });
     await settle();
     ok(V().histFilterCount === '1' && V().histActiveShown === true && V().histFFromSet && V().histFToSet, 'FROM and TO set count as one filter, and the list says so');
-    eq(names(V()), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip'], 'a week back to today: all but the older one');
+    eq(names(V()), ['Forge rent', 'brave amber otter', 'Forge dollars', 'Minibits tip'], 'a week back to today: all but the older one');
     V().histFFromClear();
     await settle();
     ok(V().histFilterCount === '1' && names(V()).length === 5 && !V().histFFromSet && V().histFToSet, 'one date taken away, the other stays');
@@ -574,7 +577,7 @@ async function partB() {
     await settle();
     v = V();
     ok(v.histFFrom === D(7 * DAY) && v.histFTo === D(0) && v.histFDateNoteShown === true && /changed places/.test(textOf(w)), 'FROM after TO: swapped, and the panel says so', v.histFFrom + ' ' + v.histFTo + ' ' + v.histFDateNoteShown + ' ' + /changed places/.test(textOf(w)));
-    eq(names(v), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip'], 'and the list is the span between');
+    eq(names(v), ['Forge rent', 'brave amber otter', 'Forge dollars', 'Minibits tip'], 'and the list is the span between');
     V().histFFromInput({ target: { value: D(7 * DAY) } });
     await settle();
     ok(V().histFDateNoteShown === false && !/changed places/.test(textOf(w)), 'the note goes at the next pick');
@@ -637,7 +640,7 @@ async function partB() {
     v.histFindInput({ target: { value: 'two-hits' } });
     await settle();
     v = V();
-    eq(names(v), ['Minibits coffee', 'Forge lunch'], 'two found, at two mints: both listed, newest first');
+    eq(rowsOf(v).map((t) => t.mintText), ['Minibits', 'Forge'], 'two found, at two mints: both listed, newest first');
     ok(v.histFindCount === '2 MATCHES' && A.state.screen === 'history', 'said as 2 MATCHES, and no detail opened');
     v.histFindInput({ target: { value: 'none-hex' } });
     await settle();
@@ -650,7 +653,7 @@ async function partB() {
     V().histFindInput({ target: { value: 'Brave  AMBER otter' } });
     await settle();
     v = V();
-    ok(names(v).join() === 'Minibits coffee,Forge lunch' && v.histFindCount === '2 MATCHES' && A.state.screen === 'history',
+    ok(names(v).join() === 'brave amber otter,brave amber otter' && rowsOf(v).map((t) => t.mintText).join() === 'Minibits,Forge' && v.histFindCount === '2 MATCHES' && A.state.screen === 'history',
        'three words two payments share: both listed, their amounts and dates tell them apart', names(v).join());
     ok(rowsOf(v).every((t) => /^\+/.test(t.amtText) && !!t.metaTime), 'each with its amount and its date');
     V().histFindInput({ target: { value: 'Cheerful Teal Otter' } });
@@ -660,7 +663,7 @@ async function partB() {
        'a QUICK CODE with one payment: listed, never opened on its own (a code names a payment and proves none)', names(v).join() + ' ' + A.state.screen);
     V().histFindInput({ target: { value: 'coffee' } });
     await settle();
-    eq(names(V()), ['Minibits coffee'], 'words find a note');
+    eq(rowsOf(V()).map((t) => t.name + ' at ' + t.mintText), ['brave amber otter at Minibits'], 'words find a note (here the wallet’s name for it, behind its QUICK CODE)');
     W.txs.push(row('to-addr', MB, 'out', 300, NOW - 4 * DAY, { memo: 'pay to satoshi@getfoxy.io' }));
     A.loadHistory();
     await settle();
@@ -789,7 +792,8 @@ async function partB() {
     ok(A.state.histCardKind === 'all' && A.state.histCardOffCur.length === 0 && A.state.histCardFrom === '',
        'opening it clears the card’s own filter, left from before', JSON.stringify([A.state.histCardKind, A.state.histCardOffCur, A.state.histCardFrom]));
     ok(A.state.histFilter === 'in' && A.state.histOffCur.join() === 'usd' && A.state.histFrom === '2020-01-01', 'and leaves HISTORY’s filter as it was');
-    eq(names(v), ['Added', 'Paid', 'Withdrawn', 'Paid'], 'every row of the card’s, in both currencies, in one list, and none of the wallet’s');
+    // (a row's note titles it on a card's own list too: the keeper, 2026-11-27)
+    eq(names(v), ['Added', 'Bakery', 'Withdrawn', 'Paid'], 'every row of the card’s, in both currencies, in one list, and none of the wallet’s');
     eq(rowsOf(v).map((t) => t.initial), ['₿', '₿', '$', '₿'], 'each tile says its currency, as HISTORY’s');
     ok(rowsOf(v)[2].amtText === '- $2.50' || /2\.50/.test(rowsOf(v)[2].amtText), 'a dollar row is said in dollars', rowsOf(v)[2].amtText);
     ok(!v.histTabsShown && !/\bALL\b/.test(textOf(w).replace(/ALL PAYMENTS/g, '')) && !w.document.querySelector('[aria-label="DOLLARS"]'),
@@ -813,7 +817,7 @@ async function partB() {
     v.histFilterDone();
     await settle();
     v = V();
-    eq(names(v), ['Paid', 'Withdrawn', 'Paid'], 'SENT: what left the card, as the card saw it');
+    eq(names(v), ['Bakery', 'Withdrawn', 'Paid'], 'SENT: what left the card, as the card saw it');
     ok(v.histFilterCount === '1' && v.histActiveShown === true && v.histNotes.length === 1 && /Limit on one tap/.test(textOf(w)),
        'the filter is said, and the card’s books stay at the top, never hidden by it');
     v.histFilterClear();
@@ -830,7 +834,7 @@ async function partB() {
     A.histFilterClear();
     A.histDateSet('from', '2026-11-16');
     await settle();
-    eq(names(V()), ['Added', 'Paid'], 'DATE from the 16th: the two rows since');
+    eq(names(V()), ['Added', 'Bakery'], 'DATE from the 16th: the two rows since');
     A.histFilterClear();
     A.histKindFlip('out');
     await settle();
@@ -854,7 +858,7 @@ async function partB() {
     A.histFindSet('bakery');
     await settle();
     v = V();
-    eq(names(v), ['Paid'], 'SEARCH: a note on the card’s row is found');
+    eq(names(v), ['Bakery'], 'SEARCH: a note on the card’s row is found, and titles it');
     ok(v.histFindCount === '1 MATCH' && v.histNotes.length === 1, 'counted, with the books still at the top');
     A.histFindSet('coffee');
     await settle();
@@ -879,7 +883,7 @@ async function partB() {
 
   console.log('\nB8. a payment’s detail names its own mint');
   {
-    const t = rowsOf(V()).filter((x) => x.name === 'Minibits coffee')[0];
+    const t = rowsOf(V()).filter((x) => x.name === 'brave amber otter' && x.mintText === 'Minibits')[0];
     t.open();
     await settle();
     ok(V().txMint === 'Minibits', 'a Minibits payment opened while the wallet is at Forge: Minibits', V().txMint);
@@ -977,8 +981,8 @@ async function partB() {
       await settle();
       const v = b.V();
       eq(v.histFMints.map((c) => c.label), ['TWIN (A.TEST)', 'TWIN (B.TEST)'], 'two mints named Twin: each button says its host');
-      ok(/At Twin \(b\.test\): /.test(v.histAuditBody) && rowsOf(v).some((t) => / · Twin \(a\.test\)$/.test(t.metaTime)),
-         'and so do the books and the cards', v.histAuditBody + ' | ' + rowsOf(v).map((t) => t.metaTime).join());
+      ok(/At Twin \(b\.test\): /.test(v.histAuditBody) && rowsOf(v).some((t) => t.mintText === 'Twin (a.test)'),
+         'and so do the books and the cards', v.histAuditBody + ' | ' + rowsOf(v).map((t) => t.mintText).join());
       b.w.close();
     }
     // P1: a receipt found by SEARCH opens its payment without asking the mint

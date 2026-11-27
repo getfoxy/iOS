@@ -1075,7 +1075,7 @@ img[data-logo-lt]{display:none !important;}
 <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px">
 <div style="display:flex;align-items:baseline;gap:10px"><div style="flex:1;min-width:0;font-size:18px;font-weight:800;letter-spacing:-0.02em;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ t.name }}</div><div style="flex:none;font-size:18px;font-weight:800;letter-spacing:-0.02em;color:{{ t.amtColor }};white-space:nowrap">{{ t.amtText }}</div></div>
 <div style="display:flex;align-items:baseline;gap:10px"><div style="flex:1;min-width:0;font-size:18px;font-weight:{{ t.line2Weight }};color:{{ t.line2Color }};overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ t.line2 }}</div><div style="flex:none;font-size:18px;font-weight:500;color:rgba(var(--ink-rgb),.4);white-space:nowrap">{{ t.amtSub }}</div></div>
-<div style="display:flex;align-items:baseline;gap:10px"><div style="flex:1;min-width:0;font-size:18px;font-weight:500;color:rgba(var(--ink-rgb),.45);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ t.line3 }}</div><div style="flex:none;font-size:14px;font-weight:600;letter-spacing:0.04em;color:rgba(var(--ink-rgb),.3);white-space:nowrap">{{ t.balText }}</div></div>
+<div style="display:flex;align-items:baseline;gap:10px"><div style="flex:1;min-width:0;font-size:18px;font-weight:{{ t.line3Weight }};color:{{ t.line3Color }};text-wrap:pretty">{{ t.line3 }}</div><div style="flex:none;max-width:48%;font-size:18px;font-weight:500;color:rgba(var(--ink-rgb),.4);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ t.mintText }}</div></div>
 </div>
 </div>
 </sc-for>
