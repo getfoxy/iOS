@@ -353,6 +353,14 @@ async function run() {
     await wait(20);
     ok('PAY from their own mint: that crossing is asked no further', asked.stillWanted() === false);
     ok('and the payment is made at their mint, with no crossing', b.log.payRequests.length === 1 && b.log.moves.length === 0, JSON.stringify(b.log.payRequests));
+    // PAY FROM opened again (its pill) after that PAY: the tile stopped mid-quote is asked again, and is wanted again (F4)
+    const askedBefore = b.log.transfers.length;
+    b.pfReopen();
+    await wait(5);
+    const again = b.log.transfers[askedBefore] || {};
+    ok('PAY FROM reopened: the stopped tile is asked again, and that quote is wanted',
+      b.log.transfers.length === askedBefore + 1 && again.from === AWAY && typeof again.stillWanted === 'function' && again.stillWanted() === true,
+      JSON.stringify(b.log.transfers.map((t) => t.from)));
     const fail = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 } });
     fail.crossMove = function () { return Promise.reject(new Error('the melt failed (test)')); };
     fail.crossFailed = new Function('return {' + method('crossFailed(e, mine) {') + '}')().crossFailed;

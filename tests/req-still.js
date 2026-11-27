@@ -10,7 +10,7 @@
  *   - only the code drawn changes: COPY, SHARE and the tap offer read `cashuRequest`, which is creqA
  *   - every way a request comes in reads both forms, in either case: camera and paste (`classify`, `unwrap`,
  *     `decodeRequest`), a link's token=, a cashu: address, and the tap's own shape check (TapProtocol.swift)
- *   - switched off (REQ_QR_STILL = false): the receive screen animates exactly as before
+ *   - switched off (REQ_QR_STILL = false, as build 4 ships): the receive screen animates exactly as before
  */
 const fs = require('fs');
 const path = require('path');
@@ -76,6 +76,17 @@ ok(!!b && b.sats === 1000 && b.unit === 'sat' && b.mints.length === 1 && !!b.loc
   const fb = W.decodeRequest(CT.decodePaymentRequest(full).toEncodedCreqB());
   const fa = W.decodeRequest(full);
   ok(!!fa.nostrFallback && JSON.stringify(fa) === JSON.stringify(fb), 'creqB carries the Nostr fallback as creqA does (the comparison reqStillCode makes)');
+}
+{
+  // creqB that reads back as another request is never drawn: the comparison reqStillCode makes is what refuses it (F4)
+  const other = make({ t: [{ type: 'post', target: onion(), tags: [] }], amount: 999 });
+  const otherB = CT.decodePaymentRequest(other).toEncodedCreqB().toUpperCase();
+  const proto = CT.PaymentRequest.prototype, real = proto.toEncodedCreqB;
+  proto.toEncodedCreqB = function () { return this.id === a.id ? otherB : real.apply(this, arguments); };
+  let wrong;
+  try { wrong = W.reqStillCode(short); } finally { proto.toEncodedCreqB = real; }
+  ok(wrong === null && !!W.reqStillCode(short), 'a creqB that reads back as a different request is not drawn (the same request, or none)',
+    wrong ? wrong.text.slice(0, 20) : 'none');
 }
 // 3. a long one: the Foxy request as made with its Nostr inbox, two mints, a dollar note
 for (const [name, o] of [
@@ -189,7 +200,8 @@ function screen(on) {
 const onS = screen(true), offS = screen(false);
 ok(!onS.animating && !!onS.still, 'switched on: the receive screen shows the still code and does not animate');
 ok(offS.animating && !offS.still, 'switched off: it animates the request exactly as before');
-ok(/REQ_QR_STILL = true;/.test(app), 'and S3 is switched on in the shipped page');
+ok(/REQ_QR_STILL = false;/.test(app) && !/REQ_QR_STILL = true;/.test(app),
+  'and S3 ships switched off in build 4 (the keeper’s decision): the on path is tested above by switching it on here');
 
 console.log(failed ? '\n' + failed + ' failed' : '\nall still request code checks pass');
 process.exit(failed ? 1 : 0);

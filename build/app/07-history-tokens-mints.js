@@ -269,8 +269,9 @@
   /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
    * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False
    * switches it off: every request is drawn exactly as before. The receive screen only; a bill's share and the text
-   * copied, shared or handed over a tap are creqA as ever. */
-  REQ_QR_STILL = true;
+   * copied, shared or handed over a tap are creqA as ever. Off in build 4 (the keeper's decision): the readers still take
+   * creqB, as creqB1 and CREQB1, from any wallet. */
+  REQ_QR_STILL = false;
 
   /* The TAP disc over that still code, in points across, its 4-point ring included (58 + 8 over every other code). At
    * level M a disc of 66 over the 228 points the code is drawn in hides about 8% of its modules, over half the 15% M
