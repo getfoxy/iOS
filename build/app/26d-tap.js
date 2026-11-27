@@ -833,7 +833,9 @@
     if (this.state && this.state.peerRate) this.setState({ peerRate: 0, peerRateAt: 0 });
     // its four digits and invoice too: they belong to this tap alone (TAP-M3)
     if (this.state && (this.state.tapCode || this.state.tapInvoice)) this.setState({ tapCode: '', tapInvoice: '' });
-    if (!this._tapGot && !this._tapKeep) return;
+    /* An offer refused before it was taken (`letLinkGo`) set neither mark, but its listen was stopped: listened for again
+     * here (after `_tapQuietUntil`), or the payer stayed deaf on home until something else asked (M22). */
+    if (!this._tapGot && !this._tapKeep) { this.syncTap(); return; }
     console.log('[foxy] tap: letting that one go \u2014 ' + (why || 'nothing came of it'));
     this._tapGot = false;
     this._tapKeep = false;
