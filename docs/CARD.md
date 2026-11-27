@@ -2353,7 +2353,8 @@ mint proof held here), or `none`. A piece whose C is no point is never filed (`c
 
 **EMPTY AND RESET with such a piece on the card.** On its owner's phone with the PIN, in EMPTY AND RESET only (`forReset`), a
 piece whose proof fails by keys this phone holds is offered the same yes-and-let-go as a piece with no proof. The title is `MONEY THE MINT DIDN’T MAKE`, the line
-"This card holds 8 sats the mint didn’t make. It can’t be spent. Remove it so the card can be emptied?". Nothing is taken before
+"This card holds 8 sats the mint didn’t make. It can’t be spent. Remove it so the card can be emptied?", followed by what becomes
+of it if it is real (RESTORE LOST CARD, or "it’s lost"), since a proof that fails here is not the mint's word. Nothing is taken before
 the yes, and the yes is for that very set of pieces. A piece whose keys this phone cannot have is not offered it. A plain WITHDRAW ALL
 asks nothing new: it takes the real money off and leaves such a piece on the card, which then reads `Not Verified`.
 

@@ -42,6 +42,10 @@ async function failedProof(proof, kind) {
      label + ': the owner is asked first, with the amount', why(r1) + ' ' + JSON.stringify(r1.e && { f: r1.e.failed, o: r1.e.onlyFailed, a: r1.e.amount }));
   ok(!r1.ok && /the mint didn’t make/.test(String(r1.e.message)) && card.balance() === 2008 && (await H.W.balanceSats()) === b0,
      label + ': said as money the mint didn’t make, and nothing is taken before the yes', String(r1.e && r1.e.message) + ' card ' + card.balance());
+  /* (a proof that fails here is not the mint's word: another app's faulty proof, or a secret rebuilt from the wrong date's keys, is real
+   * money. So the line keeps what becomes of it if it is real, as the mixed line does: review of b5/card-planted, fix 4) */
+  ok(!r1.ok && /If it’s real, RESTORE LOST CARD in the menu brings it back after its date\.$/.test(String(r1.e.message)),
+     label + ': and the line says what becomes of it if it is real (this recoverable card: RESTORE LOST CARD)', String(r1.e && r1.e.message));
   card.tap();
   const r2 = await run(H.W.cardEmptyAndReset(card, { pin: '1234', dropUnchecked: { key: r1.e.key, set: r1.e.set } }));
   await settle();

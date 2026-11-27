@@ -14017,7 +14017,11 @@
               var rowF = cardsOnFile()[card.key];
               var back = !!(rowF && rowF.refundKey && card.record && card.record.refundKey === rowF.refundKey);
               // (each sentence written whole, with its last part as a choice in place, so the catalog's harvest reads each whole: tools/i18n/extract.js)
-              var words = !none.length ? 'This card holds ' + said(failed) + ' the mint didn’t make. It can’t be spent. Remove it so the card can be emptied?'
+              /* (a proof that fails here is not the mint's word: another app's faulty proof, or a secret rebuilt from the wrong date's keys,
+               * is real money; so this line too says what becomes of it if it is real, as the mixed line does. Review of b5/card-planted,
+               * fix 4: trying the pieces alone at the mint first needs the card to sign them, a payment of its own) */
+              var words = !none.length ? 'This card holds ' + said(failed) + ' the mint didn’t make. It can’t be spent. Remove it so the card can be emptied? '
+                  + (back ? 'If it’s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it’s real, it’s lost.')
                 : !failed.length ? 'This card holds ' + said(none) + ' this phone can’t check. It may be from an older load or another phone. Remove it so the card can be emptied? '
                   + (back ? 'If it’s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it’s real, it’s lost.')
                 : said(failed) + ' on this card failed its check, and ' + said(none) + ' couldn’t be checked. Remove both so the card can be emptied? '
