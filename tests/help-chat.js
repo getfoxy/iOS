@@ -17,6 +17,10 @@ require('./page-store');   // the store under every page (tests/page-store.js)
  *   8  round 2: a 429 then the chat closed, or WORK OFFLINE chosen, sends no second post; the chat's own one retry stays on
  *      its circuit; a stopped question's time-out says nothing about the next; a phrase split 6 + 6 over two questions,
  *      or broken by one word, is refused; ordinary questions, one after another, are not
+ *   9  `lang` and `pick`: a first question pressed sends the app's language and "en:" with its English text, though shown
+ *      translated; a suggestion with the server's key sends "k:" and that key; one with no key, typed words, and a
+ *      response whose `nextKeys` is missing, of the wrong length, not strings or too long send no `pick`; nothing else
+ *      is added to the request
  *
  * The chat's own functions on a stand-in component; the real wallet (tests/harness.js `loadReal`) for 7. */
 process.env.TZ = 'UTC';
@@ -179,7 +183,8 @@ const lines = (c) => c.hcNow().lines;
   c5b.hcAsk('And again');
   await wait(30);
   ok(posts.length === 2 && posts[0].foxyCircuit !== posts[1].foxyCircuit, '5 each question has a circuit of its own');
-  ok(JSON.stringify(Object.keys(posts[0].requestBody)) === '["question"]', '5 only the question is sent', JSON.stringify(posts[0].requestBody));
+  ok(JSON.stringify(Object.keys(posts[0].requestBody)) === '["question","lang"]' && posts[0].requestBody.lang === 'en',
+    '5 only the question and the app\u2019s language are sent', JSON.stringify(posts[0].requestBody));
 
   // ---- 6 ----
   ok(/if \(this\.state\.screen === 'home' && this\.state\.hc && this\.state\.hc\.open\) return 'the help chat';/.test(src[1]), '6 cardTapOver names the open chat, while home is the screen');
@@ -273,6 +278,70 @@ const lines = (c) => c.hcNow().lines;
     for (const q of ordinary) { f.hcAsk(q); await wait(15); }
     ok(posts.length - n0 === ordinary.length && !lines(f).some((l) => /hidden/.test(l.text)),
       '8 ordinary questions, one after another, are all sent', (posts.length - n0) + ' of ' + ordinary.length);
+  }
+
+  // ---- 9 ----
+  {
+    const ES = { 'What is Cashu?': '\u00bfQu\u00e9 es Cashu?' };
+    window.FoxyI18n = { lang: () => 'es', tx: (t) => ES[t] || t };
+    let reply = { answer: 'A.' };
+    const sent9 = [];
+    window.FoxyWallet = stubWallet({ nativeRequest: (o) => { sent9.push(o.requestBody); return Promise.resolve(JSON.stringify(reply)); } });
+    const keysOf = (b) => JSON.stringify(Object.keys(b));
+    const g = chat();
+    g.helpChatVals({}).hcStarters.find((x) => x.q === 'What is Cashu?').tap();
+    await wait(20);
+    let b = sent9[sent9.length - 1];
+    ok(b && b.question === '\u00bfQu\u00e9 es Cashu?' && b.from === 'starter' && b.lang === 'es' && b.pick === 'en:What is Cashu?'
+      && keysOf(b) === '["question","from","lang","pick"]',
+      '9 a first question, shown translated: the shown words, lang "es", pick "en:" and its English text, nothing else', JSON.stringify(b));
+    // a suggestion pressed: its own key, kept with it past a `next` entry that was dropped
+    const pressNext = async (r, which) => {
+      reply = r;
+      const c9 = chat();
+      c9.hcAsk('Typed words', '');
+      await wait(20);
+      const typedBody = sent9[sent9.length - 1];
+      const row = c9.helpChatVals({}).hcLines.slice(-1)[0];
+      const item = row.next.find((x) => x.q === which);
+      if (!item) return { typedBody, body: null, row };
+      reply = { answer: 'B.' };
+      item.tap();
+      await wait(20);
+      return { typedBody, body: sent9[sent9.length - 1], row };
+    };
+    let res = await pressNext({ answer: 'A.', next: ['One?', { a: 1 }, 'Two?'], nextKeys: ['k1', 'kx', 'k-two'] }, 'Two?');
+    ok(res.typedBody.pick === undefined && keysOf(res.typedBody) === '["question","lang"]' && res.typedBody.lang === 'es',
+      '9 typed words: lang, and no pick', JSON.stringify(res.typedBody));
+    ok(res.body && res.body.pick === 'k:k-two' && res.body.question === 'Two?' && res.body.from === 'choice'
+      && keysOf(res.body) === '["question","from","lang","pick"]',
+      '9 a suggestion with a key: pick "k:" and its own key, nothing else', JSON.stringify(res.body));
+    ok(!JSON.stringify(res.row).includes('k-two'), '9 the key is never shown', JSON.stringify(res.row));
+    const noPick = [
+      ['no nextKeys (today\u2019s server)', { answer: 'A.', next: ['One?', 'Two?'] }],
+      ['nextKeys of the wrong length', { answer: 'A.', next: ['One?', 'Two?'], nextKeys: ['k1'] }],
+      ['nextKeys not strings', { answer: 'A.', next: ['One?', 'Two?'], nextKeys: [1, { k: 'k2' }] }],
+      ['a key longer than 200 characters', { answer: 'A.', next: ['One?', 'Two?'], nextKeys: ['k1', 'k'.repeat(201)] }],
+      ['an empty key', { answer: 'A.', next: ['One?', 'Two?'], nextKeys: ['k1', ''] }],
+    ];
+    for (const [name, r] of noPick) {
+      res = await pressNext(r, 'Two?');
+      ok(res.body && res.body.question === 'Two?' && res.body.pick === undefined && res.body.lang === 'es'
+        && keysOf(res.body) === '["question","from","lang"]' && res.row.next.length === 2,
+        '9 ' + name + ': shown as today, pressed with no pick', JSON.stringify(res.body));
+    }
+    // an odd language name from the engine is sent as English, never as itself
+    window.FoxyI18n = { lang: () => 'x"; drop', tx: (t) => t };
+    const h = chat();
+    h.hcAsk('Hello?', '');
+    await wait(20);
+    b = sent9[sent9.length - 1];
+    ok(b.lang === 'en', '9 a language name that is not one is sent as "en"', JSON.stringify(b));
+    window.FoxyI18n = { lang: () => 'zh-Hans', tx: (t) => t };
+    h.hcAsk('Hello again?', '');
+    await wait(20);
+    ok(sent9[sent9.length - 1].lang === 'zh-Hans', '9 "zh-Hans" is sent as the engine names it', JSON.stringify(sent9[sent9.length - 1]));
+    window.FoxyI18n = undefined;
   }
 
   console.log(failed ? failed + ' FAILED' : 'all passed');
