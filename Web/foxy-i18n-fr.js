@@ -877,7 +877,7 @@
     "Name": "Nom",
     "Name every Ecash ID that takes tips.": "Nommez chaque Ecash ID qui reçoit des pourboires.",
     "Name it as you named them in your contacts, and what you send them comes from this ID.": "Nommez-le comme vous les avez nommés dans vos contacts, et ce que vous leur envoyez vient de cet ID.",
-    "Name this one for who has it, or what it is for (a tip jar, a friend).": "Nommez celui-ci d'après la personne qui l'a, ou son usage (un pot à pourboires, un ami).",
+    "Name this one for who has it, or what it is for (a tip jar, a friend).": "Nommez celui-ci d’après la personne qui l’a, ou son usage (un pot à pourboires, un ami).",
     "Network": "Réseau",
     "Never photograph it, message it, or store it in your phone's notes.": "Ne la photographiez jamais, ne l'envoyez pas par message et ne la notez pas sur votre téléphone.",
     "Next": "Suivant",

@@ -253,14 +253,17 @@ its HISTORY is (counted as shown, hot for a week, no counter moved), when its
 row says this phone made or showed it (`c` or `s`) and nothing has been paid to
 it: no `p` on its row (written when a delivery heard on it was money shaped:
 taken, kept, waiting at another mint, or sent back) and no receive in HISTORY
-that names it (`cidRowIx`). Otherwise a new one is made, as below. After a
+that names it (`cidRowIx`), and it has no name (`n`). A named ID was given to
+someone: shown to the next person, their payments would be filed under that
+name, the two could link themselves through what this phone sends the named
+contact (`cidPayAs`), and the name would show on MY ECASH ID outside the lock.
+Otherwise a new one is made, as below. After a
 restore the last index has no row on this phone (the lost phone may have given
 it out), so the first visit makes a new one. What this gives up: an ID shown to
 two people before either paid is held by both, so MY IDS cannot tell their
 payments apart (the money is safe; each payment is still locked to keys nobody
 saw before), and the two could compare notes and see they were given the same
-code. Naming the ID for one person (NAME THIS ID) and then showing it to another
-has the same effect on what the name says. It asks nothing new of the relays:
+code. It asks nothing new of the relays:
 fewer IDs are made, so a listen asks for fewer.
 
 **A visit, and the counter.** A visit is MY ECASH ID opened from home's round

@@ -350,14 +350,17 @@
   function cidRow(st, k) { var r = st.rows[k]; return r && typeof r === 'object' ? r : {}; }
 
   /* The ID a visit shows again: the last one this phone made (`next - 1`, with a row saying it was made or shown here),
-   * while nothing has been paid to it (no `p`, and no receive in HISTORY names it). The keeper, 2026-11-27: "Don't
-   * generate a new one until a payment has been received." -1 when a new one is due: none made yet, the last one paid,
-   * or a restore that left no row for it (an index the lost phone may have given out is never shown again here). */
+   * while nothing has been paid to it (no `p`, and no receive in HISTORY names it) and it has no name. The keeper,
+   * 2026-11-27: "Don't generate a new one until a payment has been received." A named one (`n`) was given to someone:
+   * shown to the next person, their payments would be filed under that name, the two could link themselves, and the name
+   * would be on MY ECASH ID outside the lock (review of b5/ui-ecash-id, MEDIUM). -1, and only -1, when a new one is due
+   * (the caller asks `>= 0`): none made yet, the last one paid or named, or a restore that left no row for it (an index
+   * the lost phone may have given out is never shown again here). */
   function cidUnpaidLast(st) {
     var k = st.next - 1;
     if (k < 0) return -1;
     var r = cidRow(st, k);
-    if (!(r.c || r.s) || r.p) return -1;
+    if (!(r.c || r.s) || r.p || r.n) return -1;
     var got = {};
     try { got = cidReceived(); } catch (e) { got = {}; }
     return (got[k] && got[k].length) ? -1 : k;

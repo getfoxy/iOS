@@ -282,6 +282,18 @@ async function run() {
       '3: nothing paid to the last ID: a visit shows it again, counted as shown, and moves no counter', JSON.stringify([same.index, same.again, after.next]));
     const same2 = await A.W.cashuIdNext();
     ok(same2.index === 0 && A.store('foxy.cid.ids', {}).next === before.next, '3: and again at the next visit');
+    // named (NAME THIS ID): it was given to someone, so the next visit is a new ID; the new one, unnamed, is shown again
+    // (on a page of its own, so this page's IDs and the keys it asked for stay as the checks below count them)
+    {
+      const N = page(PHONE_WORDS);
+      const n0 = await N.W.cashuIdNext();
+      N.W.cashuIdName(n0.index, 'Alice');
+      const afterName = await N.W.cashuIdNext();
+      const again1 = await N.W.cashuIdNext();
+      ok(n0.index === 0 && afterName.index === 1 && !afterName.again && afterName.name === '' && again1.index === 1 && again1.again === true
+        && N.store('foxy.cid.ids', {}).next === 2,
+        '3: a named last ID is never shown to the next person: a new one, with no name, which (unnamed, unpaid) is shown again', JSON.stringify([afterName.index, afterName.name, again1.index, again1.again]));
+    }
     // paid (what a payment heard on it writes, `cidPaid`): the next visit is a new ID
     paidLast(A);
     A.said.publicAsked = [];
@@ -380,6 +392,13 @@ async function run() {
     const rank = { dormant: 0, quiet: 1, hot: 2, all: 2, zero: 3 };
     ok(order.every((c, i) => i === 0 || rank[order[i - 1]] <= rank[c]) && order[order.length - 1] === 'zero', '4: dormant first, then quiet, then hot, ID 0 last', order.join(','));
     ok(plan.ids.find((x) => x[0] === 8)[1] === today - 32, '4: a dormant ID heard forty days ago asks the whole window', JSON.stringify(plan.ids.find((x) => x[0] === 8)));
+    // above fifty, the last ID (59, shown two hundred days ago, heard yesterday, unpaid) shown again at a visit: hot, asked at every listen
+    ok(!asked.has(59), '4: before the visit, ID 59 waits its week');
+    const shownAgain = await E.W.cashuIdNext();
+    const planAgain = E.W._cashuIdListenPlan(Date.now());
+    const at59 = planAgain.ids.findIndex((x) => x[0] === 59);
+    ok(shownAgain.index === 59 && shownAgain.again === true && E.store('foxy.cid.ids', {}).next === 60 && at59 >= 0 && planAgain.classes[at59] === 'hot',
+      '4: an unpaid ID shown again with more than fifty IDs is hot: in every listen from then on', JSON.stringify([shownAgain.index, shownAgain.again, at59 >= 0 && planAgain.classes[at59]]));
     // a restore: a thousand indexes, never heard, spread over the first week, every one asked within it
     E.put('foxy.cid.heard', 0);
     const firstAsk = new Map();
@@ -585,6 +604,16 @@ async function run() {
       '9: the names come back on their indexes', JSON.stringify(back.map((x) => [x.index, x.name])));
     ok(R2.store('foxy.cid.ids', {}).next === list.next + 1000, '9: and the depth is a thousand past the copy\'s count', String(R2.store('foxy.cid.ids', {}).next));
     ok(back.some((x) => x.index === 0 && x.created === 0) && !(R2.store('foxy.cid.ids', {}).rows || {})[0], '9: and MY IDS holds ID 0, with no row of its own and no time on file', JSON.stringify(back.map((x) => x.index)));
+    // a row the copy brought back at `next - 1` is paid or named, never an unpaid one to show again: a visit makes a new ID
+    {
+      const st9 = R2.store('foxy.cid.ids', {});
+      const saved = JSON.stringify(st9);
+      R2.put('foxy.cid.ids', Object.assign({}, st9, { next: 5 }));
+      const r4 = (R2.store('foxy.cid.ids', {}).rows || {})[4] || {};
+      const v9 = await R2.W.cashuIdNext();
+      ok(!!r4.p && v9.index === 5 && !v9.again, '9: a list copy\'s row at the last index (ID 4, Bob at the market) is not shown again: the visit makes ID 5', JSON.stringify([r4, v9.index, v9.again]));
+      R2.put('foxy.cid.ids', JSON.parse(saved));
+    }
     const forge = (change) => JSON.stringify(Object.assign({}, list, change));
     const F = [];
     F.push(await R2.W._cashuIdCopy(forge({ next: 900000 })));
