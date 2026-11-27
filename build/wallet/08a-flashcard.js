@@ -5095,8 +5095,10 @@
    * three or four of 1 to 256 cents, a bitcoin card three of 1 to 2,048 sats, and the rest in as few powers of two as it can be:
    * $25.00 is forty pieces), each set one more price paid exactly offline, whatever it is, and any number online. Every later
    * tap that writes (a top-up, or a payment whose change comes back) fills the sets back first (`cardSetFill`) and then deepens
-   * the drawer with what it writes, at most what fits the five seconds, the smallest sizes still short first, a whole set
-   * at a time (`cardDeepLadder`), toward the drawer's whole plan (CARD_DEEP of each). */
+   * the drawer with what it writes, the smallest sizes still short first, a whole set at a time (`cardDeepLadder`), toward the
+   * drawer's whole plan (CARD_DEEP of each): change at most what fits its four seconds, and (since 2026-11-27, the keeper's rule)
+   * a top-up up to the first load's 45 pieces in its one long tap (`cardTapTopUp`), at a mint that charges for each piece what
+   * fits the five seconds. */
   var CARD_TAP_MS = 5000;
   /* The keeper's rule (2026-11-21): a change tap (a tap that writes change, LOAD_CHANGE, and the refills cut into it) holds the card four
    * seconds at the most, not five. Loads keep the five; the first load keeps its own long tap (CARD_FIRST_LOAD_PIECES). What does not fit
@@ -5181,7 +5183,7 @@
   /* A card's first load is one long tap, whatever the five seconds say: up to this many pieces in it (`cardRoomFor`), measured on a card at
    * about 7.8 seconds for 45 with the keys already taught, which they are again: the set-up teaches the card's own currency's keys (a card set
    * up before that, or the other currency of a card of both, is taught at its first deposit, about 1.06 s more then). The rest is cut in whole sets (`cardFirstSets`), and what
-   * a stocked drawer would add stays for the top-ups after it, which keep the five seconds. If the card is lifted part way, what went on
+   * a stocked drawer would add stays for the top-ups after it, which are each one such long tap too since 2026-11-27 (`cardTapTopUp`). If the card is lifted part way, what went on
    * stays on and the rest stays owed to the next tap. */
   var CARD_FIRST_LOAD_PIECES = 45;
   /* What the progress bar of a long tap is paced by (the screen's bar only; nothing planned or cut goes by these): measured on an iPhone 17
@@ -5692,8 +5694,9 @@
     var timed = !FoxyWallet._cardTapUncapped && !(card && card.uncapped);
     // (a write into keysets the card has not been taught: its tap teaches them too, `cardTeachKeys`, and writes that much less, `cardTapCap`)
     // (a first load of a deep card is one long tap, CARD_FIRST_LOAD_PIECES, its keys taught at its set-up, or in it where they were not: `first`)
+    // (and a top-up, `first` 'fill', one long tap too: the keeper's rule of 2026-11-27, `cardTapTopUp`; a top-up at a mint that charges keeps the five seconds)
     var most = !cardIsDeep(card) ? CARD_LOAD_PIECES : (first === true ? (timed ? Math.min(CARD_WIDE_LOAD, CARD_FIRST_LOAD_PIECES) : CARD_WIDE_LOAD)
-                                                                     : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
+                                                                     : Number(keep) > 0 ? (timed ? Math.min(CARD_WIDE_LOAD, first === 'fill' ? cardTapTopUp(card) : cardTapCap(card, 'load')) : CARD_WIDE_LOAD)
                                                                       : (timed ? Math.min(CARD_WIDE_CHANGE, cardTapCap(card, 'change')) : CARD_WIDE_CHANGE));
     return Math.max(1, Math.min(most, room));
   }
@@ -5719,9 +5722,10 @@
     var firstDepth = Number(FoxyWallet._cardFirstDepth) > 0 ? Math.floor(Number(FoxyWallet._cardFirstDepth)) : cardFirstDepthNow();
     /* A first load is stocked with the small sizes (`cardStockCut`) unless the mint charges for each piece: the library cannot always split
      * a long cut of money and the fee on its pieces, so a mint that charges gets the lean binary set. */
-    var charges = first ? cardMintCharges(w) : false;
+    // (asked of a top-up too: a top-up at a mint that charges keeps the five seconds' lean cut, `cardRoomFor`)
+    var charges = cardIsDeep(card) ? cardMintCharges(w) : false;
     // (`_cardFirstDepth`: for the suites whose subject is a drawer cut deep as a first load, which is not stocked)
-    cardFirstUnstocked = charges || Number(FoxyWallet._cardFirstDepth) > 0;
+    cardFirstUnstocked = first && (charges || Number(FoxyWallet._cardFirstDepth) > 0);
     /* (2026-11-21: a first load is cut in whole sets, `cardFirstSets`, in the keyset's own sizes; not where a debug build's launch argument
      * asks for a first load N deep, nor at a mint that charges, which keeps the lean cut above) */
     cardFirstDepthNow();
@@ -5731,7 +5735,7 @@
     cardFillNow = first ? null : cardFillPlan(w, card, have.reduce(function (a, b) { return a + b; }, 0) + Math.max(0, Math.floor(Number(want) || 0)));
     var ladder;
     try {
-      ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM, first), cardLimitCap(card, biggest), biggest, have,
+      ladder = cardCutUnder(card, want, cardRoomFor(card, null, CARD_CHANGE_ROOM, first ? true : (charges ? false : 'fill')), cardLimitCap(card, biggest), biggest, have,
                             first ? Math.min(firstDepth, cardDepthFor(card)) : 0, first);
     } finally { cardFirstUnstocked = false; cardFirstPlan = null; cardFillNow = null; }
     var room = card.info.empty + card.info.spent;
@@ -6162,6 +6166,21 @@
         return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0 && cardKeysetTaught(table, cardShortId(id)) !== true;
       }).length;
     } catch (e) { return 0; }
+  }
+  /* The keeper's rule (2026-11-27): "I want the top up to always be up to 45 pieces so a drawer can get really full and even have more
+   * guaranteed payments offline." A top-up of a deep card at a mint that does not charge for each piece is one long tap as a first load
+   * is: up to CARD_FIRST_LOAD_PIECES pieces (about 0.23 s each by the budget, 45 in about 11 s with the tap's own second; 7.8 s measured on
+   * a card), less the pieces whose time the tap spends teaching keysets the card was not taught (`cardTeachCount`, CARD_TEACH_MS each), so
+   * that such a tap is no longer than a top-up of 45 that teaches nothing. Never fewer than the five seconds hold, and never more than the
+   * pieces the card says it still loads today (`info.loadsLeft`, where it said so). What the pieces are is the cut's (`cardStockCut`: the
+   * whole sets back first, then the small stock, then the deep drawer a whole set at a time, the rest in as few pieces as it can be); a
+   * drawer already full takes only what the money needs. The free places (`cardRoomFor`) bound it as before. */
+  function cardTapTopUp(card) {
+    var five = cardTapCap(card, 'load');
+    var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card) * CARD_TEACH_MS / cardProvedMs(card));
+    var left = Math.floor(Number(card && card.info && card.info.loadsLeft) || 0);
+    if (left > 0) n = Math.min(n, Math.max(left, five));
+    return Math.max(five, n);
   }
   /* The most pieces one tap writes onto `card` within its five seconds: a load (`kind` 'load') or a payment's change ('change'), each less
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */

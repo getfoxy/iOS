@@ -89,6 +89,8 @@
     // a load's milliseconds a piece for this card (`cardProvedMs`: its own measured time where this phone has one, else 230) and the pieces a load's tap of it holds
     cardPieceMs: function (card) { return cardProvedMs(card); },
     cardLoadCap: function (card) { return cardTapCap(card, 'load'); },
+    // and a top-up's one long tap (the keeper's rule of 2026-11-27, `cardTapTopUp`): up to the first load's 45, less any teaching's time
+    cardTopUpCap: function (card) { return cardTapTopUp(card); },
     /* The small pieces a top-up stocks first (08a-flashcard.js, "the small pieces kept stocked"): the stock each small size is brought to,
      * the largest small size of a unit, and a deep card's load cut with them (`unit` 'usd' or 'sat'; `exact`: a first load, not stocked). */
     cardSmallStock: function () { return CARD_SMALL_STOCK; },
