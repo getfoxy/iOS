@@ -153,4 +153,81 @@ final class TapRadioTests: XCTestCase {
         let found = try part(s, from: "func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {", to: "func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor")
         XCTAssertTrue(found.contains("modelAbsent = true"))
     }
+
+    /// External audit B4-H01: once an offer is in, its code is on the screen. Nothing links again in that listen, and the
+    /// payment is sealed only with the session the offer came over, never a second receiver's.
+    func testAnOfferTakenLinksNobodyElseAndSealsOnlyItsOwnSession() {
+        let a = TapSession(role: .payer, service: UUID())
+        let b = TapSession(role: .payer, service: UUID())
+        var offered = TapOffered<TapSession>()
+        // before an offer: links may start (a reset looks again, REL-CONN-12), and nothing may be sealed yet
+        XCTAssertTrue(offered.mayLink)
+        XCTAssertFalse(offered.seals(with: a))
+        offered.take(a)
+        // after it: no new link, A's session seals, B's (made after a reset or a dropped word) and none at all do not
+        XCTAssertFalse(offered.mayLink, "a payer re-linked after its offer's code was on the screen")
+        XCTAssertTrue(offered.seals(with: a))
+        XCTAssertFalse(offered.seals(with: b), "the payment was sealed to a receiver whose code was never shown")
+        XCTAssertFalse(offered.seals(with: nil))
+    }
+
+    /// The wiring of B4-H01 in the payer: `.offer` takes the latch with the session it came over before the page hears the
+    /// code; every road to a new link (`scan`, `judge`, where every `connect` is, `speak`, where a session is made, and TAP
+    /// TO PAY) checks it; and `send` seals only once the session is the offered one.
+    func testThePayerLatchesAtTheOffer() throws {
+        let s = try source()
+        let payer = try XCTUnwrap(s.components(separatedBy: "final class TapPayer:").dropFirst().first?
+            .components(separatedBy: "final class SimTapPayer").first)
+        let offer = try part(payer, from: "case .offer(let text, let code):", to: "case .result(")
+        let took = try XCTUnwrap(offer.range(of: "offered.take(made)"), "the offer's session is not recorded")
+        let told = try XCTUnwrap(offer.range(of: "done(text, code)"))
+        XCTAssertLessThan(took.lowerBound, told.lowerBound, "the page had the code before the latch was taken")
+        let scan = try part(payer, from: "    private func scan() {", to: "letSessionGo()")
+        XCTAssertTrue(scan.contains("!linked, offered.mayLink else { return }"), "a scan starts after the offer")
+        let judge = try part(payer, from: "    private func judge() {", to: "let now =")
+        XCTAssertTrue(judge.contains("offered.mayLink else { return }"), "a link opens after the offer")
+        XCTAssertEqual(payer.components(separatedBy: "m.connect(").count - 1,
+                       try part(payer, from: "    private func judge() {", to: "    private func letSessionGo() {")
+                        .components(separatedBy: "m.connect(").count - 1, "a link is opened outside judge, where the latch is")
+        let speak = try part(payer, from: "    private func speak() {", to: "p.setNotifyValue(true, for: out)")
+        let held = try XCTUnwrap(speak.range(of: "guard offered.mayLink else { return }"), "a second session is made after the offer")
+        let made = try XCTUnwrap(speak.range(of: "session = TapSession("))
+        XCTAssertLessThan(held.lowerBound, made.lowerBound)
+        let pressed = try part(payer, from: "    func connectNearby() {", to: "judge()")
+        XCTAssertTrue(pressed.contains("offered.mayLink"))
+        let send = try part(payer, from: "func send(_ body: String, then: @escaping (Handover) -> Void) {", to: "if let size { write(size")
+        let sealsOnly = try XCTUnwrap(send.range(of: "guard offered.seals(with: made) else {"), "send seals with any session")
+        let sealed = try XCTUnwrap(send.range(of: "made.sealPayment"))
+        XCTAssertLessThan(sealsOnly.lowerBound, sealed.lowerBound, "something is sealed before the session is checked")
+    }
+
+    /// REL-CONN-12 kept: before an offer, a Bluetooth reset still looks again. The reset does not finish the payer and does
+    /// not take the latch; only the offer does, and the radio coming back still starts a scan.
+    func testAResetBeforeAnOfferStillLooksAgain() throws {
+        XCTAssertTrue(TapOffered<TapSession>().mayLink, "a new listen starts latched")
+        let s = try source()
+        let payer = try XCTUnwrap(s.components(separatedBy: "final class TapPayer:").dropFirst().first?
+            .components(separatedBy: "final class SimTapPayer").first)
+        let state = try part(payer, from: "func centralManagerDidUpdateState(_ c: CBCentralManager) {", to: "/* The radio went off")
+        XCTAssertTrue(state.contains("radioWentDown()") && state.contains("scan()"), "the radio coming back no longer looks again")
+        let down = try part(payer, from: "private func radioWentDown() {\n        guard !finished", to: "/// The shape an iOS app's")
+        XCTAssertFalse(down.contains("finished = true"), "a reset before any offer ends the listen (REL-CONN-12)")
+        XCTAssertFalse(down.contains("offered"), "a reset takes the latch as if an offer had come")
+        XCTAssertEqual(payer.components(separatedBy: "offered.take(").count - 1, 1, "the latch is taken somewhere other than the offer")
+    }
+
+    /// Audit M06: the payer's delegate callbacks for a phone it has moved on from do nothing. A late failure from the old
+    /// one dropped the link in hand and looked again, which is also one more road into B4-H01.
+    func testThePayerIgnoresCallbacksFromAPhoneItLetGo() throws {
+        let s = try source()
+        for head in ["func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {",
+                     "func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {",
+                     "func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor svc: CBService, error: Error?) {",
+                     "func peripheral(_ p: CBPeripheral, didWriteValueFor ch: CBCharacteristic, error: Error?) {"] {
+            let body = try part(s, from: head, to: "\n    }\n")
+            let firstCode = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty && !$0.hasPrefix("//") }
+            XCTAssertEqual(firstCode, "guard p === target else { return }", "\(head) acts for a phone that is not the target")
+        }
+    }
 }
