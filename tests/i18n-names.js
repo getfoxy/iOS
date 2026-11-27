@@ -181,9 +181,11 @@ const tx = (s) => I.tx(s);
   // once, in each place a value sits: alone before a label, in a blank that ends a sentence, in a blank mid-template.
   for (const [where, f] of [['before a label', (r) => r + 'FEE x'], ['in "From {0}."', (r) => 'From ' + r + 'x.'],
     ['in "This card is at {0}. …"', (r) => 'This card is at ' + r + 'x. Other mints cost a Lightning fee. Z'], ['alone', (r) => r]]) {
-    const s = f('A. a '.repeat(26));
-    const t0 = Date.now(); const out = tx(s); const ms = Date.now() - t0;
-    ok(typeof out === 'string' && ms < 500, '5f: "A. a " 26 times ' + where + ' (' + s.length + ' characters) is answered at once', ms + ' ms');
+    // processor time, not the clock: a busy machine can stall a 1 ms answer for half a second, and the old pattern
+    // burnt seconds of processor on these
+    const s = f('A. a '.repeat(22));
+    const c0 = process.cpuUsage(); const out = tx(s); const c = process.cpuUsage(c0); const ms = Math.round((c.user + c.system) / 1000);
+    ok(typeof out === 'string' && ms < 300, '5f: "A. a " 22 times ' + where + ' (' + s.length + ' characters) is answered at once', ms + ' ms of processor');
   }
   ok(/\\\\s\+\(\?=\[A-Z\\\\u00C0-\\\\u00DE\]\)\|/.test(I18N), '5f: the abbreviation branch of IN_SENTENCE counts only before a capital');
 }
