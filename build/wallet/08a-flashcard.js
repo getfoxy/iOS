@@ -10484,11 +10484,11 @@
       if (exactOnly) continue;
       /* the change in the fewest pieces of all the dates (`cardFewChange`), then the least change; of dates with both the same, the
        * earliest (the oldest money first) */
-      var best = null, at = -1, top = cardMaxPiece(w);
+      var best = /** @type {any} */ (null), at = -1, top = cardMaxPiece(w);
       for (i = 0; i < groups.length; i++) {
-        var c = cardLeastChange(w, groups[i], want, upper, many, budget);
-        if (!c) continue;
-        c = cardFewChange(w, groups[i], want, upper, many, c, budget);
+        var c0 = cardLeastChange(w, groups[i], want, upper, many, budget);
+        if (!c0) continue;
+        var c = /** @type {any} */ (cardFewChange(w, groups[i], want, upper, many, c0, budget));
         c.pieces = cardPlainPieces(c.change, top);
         if (!best || c.pieces < best.pieces || (c.pieces === best.pieces && c.change < best.change)) { best = c; at = i; }
       }
