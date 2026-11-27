@@ -44,7 +44,7 @@
     if (!t.on) return 'No tips';
     if (t.to === 'self') return 'Tips to you';
     const names = (t.names || (t.ids || []).map((r) => r.name)).filter(Boolean);
-    if (t.to === 'one') return 'Tips to ' + (names[0] || this.fallbackWord('one person'));
+    if (t.to === 'one') return 'Tips to ' + (names[0] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('one person'));
     return 'Tips split ' + names.length + ' ways';
   }
 
@@ -401,7 +401,7 @@
     const W = window.FoxyWallet;
     this.blockedCard('tillCodeEnd', {
       tone: 'ask', title: 'END THIS CODE?',
-      reason: String(label || this.fallbackWord('This code')) + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
+      reason: String(label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('This code')) + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
       retry: 'END', go: () => {
         this.hideStage('tillPass');
         const done = !!(W && W.tillPassEnd && W.tillPassEnd(v.id));

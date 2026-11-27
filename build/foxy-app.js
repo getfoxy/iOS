@@ -148,11 +148,6 @@ class Component extends DCLogic {
                                           : ' needs a connection. Tap the banner to retry.'), true);
   }
 
-  /** One of Foxy's own words that stands in a sentence where a name would ('the other mint' when a mint has none): put in
-   * the person's language here, where it is written, since the sentence's blank keeps a name as it is.
-   * @param {string} t */
-  fallbackWord(t) { return typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t; }
-
   toast(msg, amber) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     clearTimeout(this._toastT);
@@ -5584,7 +5579,7 @@ class Component extends DCLogic {
           tone: 'warn',
           title: 'NOT BACK HOME YET',
           reason: 'Foxy could not get back to ' + (this.mintNameOf(back) || back.replace(/^https?:\/\//, ''))
-            + '. You are on ' + (this.mintNameOf(here) || here.replace(/^https?:\/\//, '') || this.fallbackWord('their mint'))
+            + '. You are on ' + (this.mintNameOf(here) || here.replace(/^https?:\/\//, '') || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('their mint'))
             + ' until the next connection.',
         });
       });
@@ -5935,7 +5930,7 @@ class Component extends DCLogic {
       this.blockedCard('offlineOtherMint', {
         tone: 'warn',
         title: 'HIGH RISK \u2014 YOU\u2019RE OFFLINE',
-        reason: 'This ecash is from ' + (this.mintNameOf(mint) || this.fallbackWord('another mint'))
+        reason: 'This ecash is from ' + (this.mintNameOf(mint) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint'))
           + ', not your mint. Offline, Foxy cannot check it or bring it home, so it was not accepted. '
           + 'Reconnect and scan it again.',
       });
@@ -17670,7 +17665,7 @@ class Component extends DCLogic {
          * through, as before. */
         const units = W && W.mintUnits ? W.mintUnits() : [];
         if (units.length && units.indexOf('sat') < 0) {
-          return this.toast(((this.mintHost && this.mintHost()) || this.fallbackWord('This mint')) + ' does not issue bitcoin ecash, so a bill cannot be split here.', true);
+          return this.toast(((this.mintHost && this.mintHost()) || 'This mint') + ' does not issue bitcoin ecash, so a bill cannot be split here.', true);
         }
         this.spBeginBill();
       },
@@ -22723,8 +22718,8 @@ class Component extends DCLogic {
       let issued = [];
       try { issued = (W && typeof W.mintUnits === 'function') ? (W.mintUnits(s.trTo) || []) : []; } catch (e) { issued = []; }
       note = (issued.length && issued.indexOf('usd') < 0)
-        ? (this.mintNameOf(s.trTo) || this.fallbackWord('That mint')) + ' has no dollars, so the money becomes bitcoin.'
-        : 'The dollars leave ' + (this.mintNameOf(s.trFrom) || this.fallbackWord('the other mint')) + '; bitcoin lands at ' + (this.mintNameOf(s.trTo) || this.fallbackWord('this mint')) + '.';
+        ? (this.mintNameOf(s.trTo) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('That mint')) + ' has no dollars, so the money becomes bitcoin.'
+        : 'The dollars leave ' + (this.mintNameOf(s.trFrom) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint')) + '; bitcoin lands at ' + (this.mintNameOf(s.trTo) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this mint')) + '.';
     }
     const _tx = (v) => (typeof v === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(v) : v);
     const waitingTx = _tx(waiting);
@@ -22785,7 +22780,7 @@ class Component extends DCLogic {
       amountLabel: 'MOVING',
       amount: this.money(sats).main,
       subtitle: [fee == null ? '' : 'Up to ' + this.money(sats + fee).main + ' leaves '
-        + (this.mintNameOf(s.trFrom) || this.fallbackWord('the other mint')) + '.', this.mrConfirmLine ? this.mrConfirmLine() : ''].filter(Boolean).join(' '),
+        + (this.mintNameOf(s.trFrom) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint')) + '.', this.mrConfirmLine ? this.mrConfirmLine() : ''].filter(Boolean).join(' '),
       amountSub: this.money(sats).sub,
       rows: rows,
       secondary: { label: 'CANCEL', go: () => this.trCancel() },
@@ -22835,7 +22830,7 @@ class Component extends DCLogic {
       title: 'CONFIRMATION',
       amountLabel: 'MOVING',
       amount: this.unitFigure(sats, 'sat'),
-      subtitle: [out == null ? '' : 'Up to ' + this.unitFigure(out, 'usd') + ' leaves ' + (this.mintNameOf(s.trFrom) || this.fallbackWord('the other mint')) + '.',
+      subtitle: [out == null ? '' : 'Up to ' + this.unitFigure(out, 'usd') + ' leaves ' + (this.mintNameOf(s.trFrom) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint')) + '.',
         this.mrConfirmLine ? this.mrConfirmLine() : ''].filter(Boolean).join(' '),
       amountSub: out == null ? '' : this.unitFigure(out, 'usd'),
       rows: rows,
@@ -27574,7 +27569,7 @@ class Component extends DCLogic {
   tapWrongMint(offer) {
     const W = window.FoxyWallet;
     const theirs = (offer && offer.mints || []).map(m => String(m).replace(/\/+$/, ''));
-    const name = (u) => this.mintNameOf(u) || String(u).replace(/^https?:\/\//, '') || this.fallbackWord('their mint');
+    const name = (u) => this.mintNameOf(u) || String(u).replace(/^https?:\/\//, '') || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('their mint');
     const held = theirs.filter(m => W.balanceAt && W.balanceAt(m) > 0);
     const mine = this.mintNameOf(W.mintUrl) || String(W.mintUrl || '').replace(/^https?:\/\//, '');
     const asked = theirs.length ? name(theirs[0]) : 'their mint';
@@ -27584,10 +27579,10 @@ class Component extends DCLogic {
       title: 'A DIFFERENT MINT',
       reason: held.length
         ? 'They can only be paid ecash from ' + asked + ', and Foxy is paying from '
-          + (mine || this.fallbackWord('another mint')) + '. You do hold money at ' + name(held[0])
+          + (mine || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '. You do hold money at ' + name(held[0])
           + ' \u2014 switch to it and tap again.'
         : 'They can only be paid ecash from ' + asked + ', and you hold nothing there. '
-          + 'Foxy is paying from ' + (mine || this.fallbackWord('another mint')) + '.',
+          + 'Foxy is paying from ' + (mine || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '.',
       chip: held.length
         ? 'Nothing was sent.'
         : 'Nothing was sent. With a connection, Foxy could pay them over Lightning instead.',
@@ -36737,7 +36732,7 @@ class Component extends DCLogic {
   fcOwedWords(fc) {
     return this.fcOwed().map((r) => ({
       key: r.key,
-      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? this.fallbackWord('this card') : this.fcName(r.key)),
+      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this card') : this.fcName(r.key)),
       sub: (fc && fc.key === r.key) ? 'Press here, then tap it.' : 'Press here, then tap that card.',
     }));
   }
@@ -43829,7 +43824,7 @@ class Component extends DCLogic {
       const at = (this.mintNameOf && this.mintNameOf(o.mint)) || o.host || 'another mint';
       const usd = o.unit === 'usd';
       const row = {
-        name: 'From ' + this.legacyName(o.name || this.fallbackWord('an Ecash ID')), party: 'From ' + this.legacyName(o.name || this.fallbackWord('an Ecash ID')), note: '',
+        name: 'From ' + this.legacyName(o.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('an Ecash ID')), party: 'From ' + this.legacyName(o.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('an Ecash ID')), note: '',
         hash: 'cid-waiting-' + o.key, dir: 'in', sats: usd ? 0 : Math.round(Number(o.amount) || 0), fee: 0, rail: 'Ecash ID',
         time: this.txLabel ? this.txLabel(new Date(Number(o.at) || Date.now()), now) : '', atMs: Number(o.at) || 0,
         pending: true, cidWait: true, cidKey: o.key, cidLine: 'At ' + at + ' \u00b7 tap to decide', mint: o.mint, token: '',
@@ -44074,7 +44069,7 @@ class Component extends DCLogic {
     if (!t.on) return 'No tips';
     if (t.to === 'self') return 'Tips to you';
     const names = (t.names || (t.ids || []).map((r) => r.name)).filter(Boolean);
-    if (t.to === 'one') return 'Tips to ' + (names[0] || this.fallbackWord('one person'));
+    if (t.to === 'one') return 'Tips to ' + (names[0] || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('one person'));
     return 'Tips split ' + names.length + ' ways';
   }
 
@@ -44431,7 +44426,7 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     this.blockedCard('tillCodeEnd', {
       tone: 'ask', title: 'END THIS CODE?',
-      reason: String(label || this.fallbackWord('This code')) + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
+      reason: String(label || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('This code')) + ' comes off the list. A cashier already working by it is not told, and anything they still send is taken here.',
       retry: 'END', go: () => {
         this.hideStage('tillPass');
         const done = !!(W && W.tillPassEnd && W.tillPassEnd(v.id));
@@ -45394,11 +45389,11 @@ class Component extends DCLogic {
     const whys = Object.keys(this.state.mrDustWhy || {}).map(k => this.state.mrDustWhy[k]);
     const floored = Object.keys(this.state.mrFloorAt || {}).length;
     const why = whys.indexOf('floor') >= 0 ? ' It is less than the smallest amount '
-      + (floored > 1 ? this.fallbackWord('any of your other mints') : (this.mintNameOf(picked) || this.fallbackWord('the other mint'))) + ' takes.'
+      + (floored > 1 ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('any of your other mints') : (this.mintNameOf(picked) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('the other mint'))) + ' takes.'
       : whys.indexOf('fee') >= 0 ? ' It is less than the fee to move it.' : '';
     const lines = [left ? left + ' stays at ' + this.mrName(url) + ' until you add it again.' + why : '',
       this.mrSentLine(url),
-      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || this.fallbackWord('another mint')) + '.' : '', left ? '' : 'Its history stays on this phone.'];
+      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '.' : '', left ? '' : 'Its history stays on this phone.'];
     this.blockedCard('mintRemove', {
       tone: 'ask',
       title: 'REMOVE ' + this.mrName(url) + '?',
@@ -47144,7 +47139,7 @@ class Component extends DCLogic {
     const nowLine = L ? L.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
-      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || this.fallbackWord('its mint')) + '.'
+      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('its mint')) + '.'
       : s.wdPick ? (this.fcWdLine ? this.fcWdLine() : '')
       : s.tillPick === 'default' ? 'Payments from mints you did not pick are moved here. Invoices are made here.'
       : s.tillPick ? 'Pick every mint this till takes. Payments from other mints cross into the default, the payer paying the fee.'

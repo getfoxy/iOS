@@ -23,7 +23,7 @@
     const nowLine = L ? L.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
-      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || this.fallbackWord('its mint')) + '.'
+      : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('its mint')) + '.'
       : s.wdPick ? (this.fcWdLine ? this.fcWdLine() : '')
       : s.tillPick === 'default' ? 'Payments from mints you did not pick are moved here. Invoices are made here.'
       : s.tillPick ? 'Pick every mint this till takes. Payments from other mints cross into the default, the payer paying the fee.'

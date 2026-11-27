@@ -146,11 +146,6 @@ class Component extends DCLogic {
                                           : ' needs a connection. Tap the banner to retry.'), true);
   }
 
-  /** One of Foxy's own words that stands in a sentence where a name would ('the other mint' when a mint has none): put in
-   * the person's language here, where it is written, since the sentence's blank keeps a name as it is.
-   * @param {string} t */
-  fallbackWord(t) { return typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t; }
-
   toast(msg, amber) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     clearTimeout(this._toastT);

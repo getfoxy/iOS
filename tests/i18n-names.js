@@ -71,12 +71,12 @@ const tx = (s) => I.tx(s);
     ok(tip !== 'Tip to ' + name && tip.endsWith(' ' + name), '2: Tip to "' + name + '" (26m-till.js)', tip);
     ok(tips !== 'Tips to ' + name && tips.endsWith(' ' + name), '2: Tips to "' + name + '" (26p-till-tips.js)', tips);
   }
-  // the fallback word is translated where the code writes it (this.fallbackWord('the other mint')), and goes through as it is
+  // the fallback word is translated where the code writes it ('the other mint', translated where the code writes it), and goes through as it is
   const other = tx('the other mint');
   ok(other !== 'the other mint', '2: "the other mint" is in the Spanish pack', other);
   const leavesOther = tx('Up to $ 1.34 leaves ' + other + '.');
   ok(leavesOther.endsWith(' ' + other + '.') && /^Hasta /.test(leavesOther), '2: with no name, the translated fallback stands in the sentence', leavesOther);
-  ok(/this\.fallbackWord\('the other mint'\)\) \+ '\.'/.test(APP) && /fallbackWord\(t\) \{/.test(APP), '2: 26a-transfer.js translates its fallback where it is written');
+  ok(/window\.FoxyI18n\.tx\(t\) : t\)\)\('the other mint'\)\) \+ '\.'/.test(APP), '2: 26a-transfer.js translates its fallback where it is written');
 }
 
 /* ---------- 3. bounded work ---------- */
