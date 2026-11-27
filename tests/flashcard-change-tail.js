@@ -17,7 +17,8 @@
  *   7  a card that really leaves part way through its change: the same sheet asks for it again, as before;
  *   8  the PIN pad backed out of: as LATER;
  *   9  a dollar card: the figures in cents (the card's words drawn for a dollar tail, with no dollar till flow around them);
- *  10  a holder's own withdrawal with change and no PIN: as before, TAP TO RECEIVE asks the PIN first, then one tap.
+ *  10  a holder's own withdrawal with change and no PIN: as before, TAP TO RECEIVE asks the PIN first, then one tap;
+ *  11  at a till in point-of-sale mode: the same question, shown at once, and LATER.
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
@@ -255,6 +256,24 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     till.fcOwed = owed0;
   }
 
+  }
+  /* ---- 11: at a till in point-of-sale mode: the same question over the till's PAID, shown at once (not kept for the till's end) ----- */
+  if (want(11)) {
+    const c11 = await aCard(5000);
+    const posts11 = handOffs();
+    till.setState({ till: { role: 'cashier' } });
+    await settle();
+    await pay(c11, 300);
+    await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
+    await settle();
+    ok(!!card(till) && released.length === 1 && lostLook === 0 && again === 0 && handOffs() === posts11,
+       '11 at a till: PAID up, the question shown at once, no TAP AGAIN, nothing dropped off yet', JSON.stringify({ up: up().all, released, again }));
+    ok(!till.cardFlowBusy(), '11 and the till’s next sale is not held behind it');
+    press('LATER');
+    await until('the drop-off', () => handOffs() > posts11, 5000);
+    ok(handOffs() > posts11 && !card(till) && till.toasts.some((t) => /is kept for that card/.test(t)), '11 its LATER: dropped off at once, with the line');
+    till.setState({ till: null });
+    await settle();
   }
   /* ---- 10: a holder's own withdrawal with change, no PIN: the same one question, never TAP TO RECEIVE ------------------------- */
   if (want(10)) {
