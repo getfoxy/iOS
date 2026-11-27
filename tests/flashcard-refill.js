@@ -196,7 +196,7 @@ function rng(seed) {
     const made = card.state.openings.filter((x) => x.state === 'pending').map((x) => x.amount).sort((a, b) => b - a);
     // (2026-11-26: all five, up to its eight openings; four at the most before, and the 8 made by the phone)
     ok(paid.sats === 200 && made.join('+') === '512+256+32+16+8' && R.W.cardOwed().reduce((a, r) => a + r.sats, 0) === 824,
-       'a payment of 200 from one piece asks the card for the powers of two of the 824 it brings back, all five (eight at the most), and no more pieces', made.join('+'));
+       'a payment of 200 from one piece asks the card for the powers of two of the 824 it brings back, all five (six at the most, the keeper’s of 2026-11-27), and no more pieces', made.join('+'));
   }
 
   /* ---- 6: a fresh card's first payments, by simulation --------------------------------------------------------------------------------- */
