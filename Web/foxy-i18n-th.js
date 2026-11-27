@@ -1282,6 +1282,7 @@
     "SHARE": "แชร์",
     "SHARE BETA REPORTS": "แชร์รายงานเบต้า",
     "SHARE DROP OFF ID": "แชร์รหัสรับเงิน",
+    "SHARE PROOF": "แชร์หลักฐาน",
     "SHARE TOKEN": "แชร์โทเค็น",
     "SHARED": "แชร์แล้ว",
     "SHOP SALES": "ยอดขายร้านค้า",

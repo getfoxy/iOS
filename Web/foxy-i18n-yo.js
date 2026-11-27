@@ -1282,6 +1282,7 @@
     "SHARE": "PÍN",
     "SHARE BETA REPORTS": "PÍN ÀWỌN ÌRÒYÌN BETA",
     "SHARE DROP OFF ID": "PÍN ID ÌFOWÓRÁNṢẸ́",
+    "SHARE PROOF": "PÍN Ẹ̀RÍ",
     "SHARE TOKEN": "PÍN TÓKÌNÌ",
     "SHARED": "A TI PÍN",
     "SHOP SALES": "TÍTÀ ṢỌ́Ọ̀BÙ",

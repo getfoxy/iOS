@@ -1282,6 +1282,7 @@
     "SHARE": "مشاركة",
     "SHARE BETA REPORTS": "مشاركة تقارير النسخة التجريبية",
     "SHARE DROP OFF ID": "مشاركة معرّف الإيداع",
+    "SHARE PROOF": "مشاركة الإثبات",
     "SHARE TOKEN": "مشاركة الرمز",
     "SHARED": "تمت المشاركة",
     "SHOP SALES": "مبيعات المتجر",

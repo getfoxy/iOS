@@ -1282,6 +1282,7 @@
     "SHARE": "分享",
     "SHARE BETA REPORTS": "分享测试版报告",
     "SHARE DROP OFF ID": "分享收款 ID",
+    "SHARE PROOF": "分享凭证",
     "SHARE TOKEN": "分享代币",
     "SHARED": "已分享",
     "SHOP SALES": "门店收款",

@@ -1048,7 +1048,7 @@ async function partB() {
     one.A.setState({ balUsdCents: 0 });
     await settle();
     const v = one.V();
-    ok(rowsOf(v).every((t) => !/Forge/.test(t.metaTime)), 'no mint names on the cards', rowsOf(v).map((t) => t.metaTime).join(' | '));
+    ok(rowsOf(v).every((t) => t.mintText === 'Forge' && !/Forge/.test(t.metaTime)), 'each card names its mint on the right, as at several (the keeper, 2026-11-27)', rowsOf(v).map((t) => t.mintText).join(' | '));
     v.histFilterGo();
     await settle();
     const p = one.V();
@@ -1057,6 +1057,115 @@ async function partB() {
     p.histFilterDone();
     await settle();
     ok(one.V().histAuditTitle === 'ADDS UP' && /^Every sat of your/.test(one.V().histAuditBody), 'its books read as they always did', one.V().histAuditBody);
+  }
+
+  console.log('\nB11. PROOF OF PAYMENT on every payment’s detail, and nothing in it that spends (the keeper, 2026-11-27)');
+  {
+    const PRE = rnd(), PH = sha(PRE), PH_IN = rnd(), TXID = rnd();
+    const INV = invoiceWith(PH);
+    const SECRET = 'piece-secret-' + rnd(), SECRET2 = 'piece-secret-' + rnd(), SIG = '02' + rnd(), SIG2 = '03' + rnd();
+    const TOKEN = 'cashuBo2FteBZodHRwczovL21pbnQubWluaWJpdHMuY2FzaGF1Y3NhdA' + rnd();
+    const yOf = (x) => '02' + sha(Buffer.from(x).toString('hex'));
+    const rowsHere = [
+      row('pf-ln-out', FORGE, 'out', 6000, NOW - 100, { bolt11: INV, preimage: PRE, feeSats: 2 }),
+      row('pf-ln-in', FORGE, 'in', 2000, NOW - 200, { payHash: PH_IN }),
+      row('pf-ec-in', MB, 'in', 512, NOW - 300, { fp: 'zxcvbnmlkjhgfd' }),
+      row('pf-ec-out', MB, 'out', 400, NOW - 400, { settled: false, state: 'pending', memo: 'ecash' }),
+      row('pf-card-in', FORGE, 'in', 1500, NOW - 500, { memo: 'card', card: 'card-key-1', fp: 'poiuytrewqlkjh' }),
+      row('onchain-pf1', FORGE, 'out', 20000, NOW - 600, { network: 'ON-CHAIN' }),
+      row('pf-old-in', FORGE, 'in', 16, NOW - 700, {}),
+    ];
+    const metaHere = {
+      'pf-ec-out': { to: 'ecash', fp: 'mnbvcxzasdfghj', token: TOKEN },
+      'onchain-pf1': { txid: TXID + ':1', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', to: 'bc1qxy2kgdyg…x0wlh' },
+    };
+    // the record of what each consumed and produced, with its pieces' secrets and signatures in full, as the wallet keeps them
+    const audits = {
+      'pf-ec-in': [{ hash: 'pf-ec-in', mint: MB, inputs: [{ amount: 512, id: '00ad', secret: SECRET, C: SIG }], outputs: [{ amount: 512, id: '00ad', secret: SECRET2, C: SIG2 }], ys: [yOf(SECRET)] }],
+      'pf-ec-out': [{ hash: 'pf-ec-out', mint: MB, inputs: [{ amount: 400, id: '00ad', secret: SECRET2, C: SIG2 }], outputs: [], ys: [yOf(SECRET2)] }],
+      'pf-card-in': [{ hash: 'pf-card-in', mint: FORGE, inputs: [{ amount: 1024, id: '00ff', secret: SECRET + 'c', C: SIG }], outputs: [], ys: [yOf(SECRET + 'c')] }],
+    };
+    const real = loadReal({ storage: { 'foxy.cashu.log': JSON.stringify(rowsHere), 'foxy.txmeta': JSON.stringify(metaHere),
+      'foxy.cashu.audit': JSON.stringify([].concat(...Object.values(audits))) } }).W;
+    const b = await boot({ txs: rowsHere.map((x) => Object.assign({}, x)), tags: metaHere });
+    b.W.paymentWords = (t, m) => real.paymentWords(t, m);
+    b.W.invoiceHash = (i) => real.invoiceHash(i);
+    b.W.auditTrail = (h) => (h ? (audits[h] || []) : []);
+    const shared = [];
+    b.W.share = (t) => { shared.push(t); return true; };
+    b.A.receiptCheck = () => {};
+    b.A.loadHistory();
+    await settle();
+    const proofOf = async (hash) => {
+      const t = [].concat(...b.A.histRowsAll().map((g) => g.items)).find((x) => x.hash === hash);
+      b.A.openTx(t);
+      await settle();
+      const v = b.V();
+      const out = { shown: v.txProofShown, text: v.txProofText, drawn: textOf(b.w), v: v };
+      b.A.back();
+      await settle();
+      return out;
+    };
+    const all = {};
+    for (const r of rowsHere) all[r.hash] = await proofOf(r.hash);
+    const json = (h) => { try { return JSON.parse(all[h].text); } catch (e) { return null; } };
+
+    const lo = json('pf-ln-out');
+    ok(!!lo && lo.network === 'ln' && lo.dir === 'out' && lo.invoice === INV && lo.paymentHash === PH && lo.preimage === PRE && sha(lo.preimage) === lo.paymentHash,
+       'a Lightning payment: the invoice paid, its payment hash and the preimage that hashes to it', all['pf-ln-out'].text);
+    ok(lo && lo.mint === FORGE && lo.amount === 6000 && lo.unit === 'sat' && /^\d{4}-\d\d-\d\dT/.test(lo.at), 'with its mint, amount, unit and time', all['pf-ln-out'].text);
+    const li = json('pf-ln-in');
+    ok(!!li && li.paymentHash === PH_IN && !('preimage' in li) && !('invoice' in li), 'a Lightning receive: its payment hash, which the payer’s preimage hashes to', all['pf-ln-in'].text);
+    const ei = json('pf-ec-in');
+    ok(!!ei && ei.network === 'cashu' && ei.fingerprint === 'zxcvbnmlkjhgfd' && JSON.stringify(ei.ys) === JSON.stringify([yOf(SECRET)]),
+       'an ecash receive: the pieces’ fingerprint and the Y of each piece taken', all['pf-ec-in'].text);
+    const eo = json('pf-ec-out');
+    ok(!!eo && eo.fingerprint === 'mnbvcxzasdfghj' && JSON.stringify(eo.ys) === JSON.stringify([yOf(SECRET2)]), 'an ecash payment not yet claimed: the same, and never its token', all['pf-ec-out'].text);
+    const ci = json('pf-card-in');
+    ok(!!ci && ci.network === 'cashu' && ci.fingerprint === 'poiuytrewqlkjh' && ci.ys.length === 1 && !/card-key/.test(all['pf-card-in'].text), 'a card’s payment: its pieces, as ecash, and not the card', all['pf-card-in'].text);
+    const oc = json('onchain-pf1');
+    ok(!!oc && oc.network === 'chain' && oc.txid === TXID && oc.address === 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', 'on chain: the transaction id and the address', all['onchain-pf1'].text);
+    ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
+    // the HARD RULE: nothing that spends
+    const texts = Object.values(all).map((x) => x.text).join('\n');
+    const never = [SECRET, SECRET2, SECRET + 'c', SIG, SIG2, TOKEN, 'cashuB', 'cashuA', '"secret"', '"C"', 'witness', 'pf-ln-out', 'pf-ln-in', 'pf-ec-in', 'pf-ec-out', 'pf-card-in', 'onchain-pf1', 'card-key-1'];
+    eq(never.filter((x) => texts.indexOf(x) >= 0), [], 'no proof holds a secret, a signature, a token, a card or the payment’s id (a mint’s quote id)');
+    ok(Object.values(all).every((p) => !p.text || Object.keys(JSON.parse(p.text)).every((k) => ['mint', 'network', 'dir', 'amount', 'unit', 'at', 'invoice', 'paymentHash', 'preimage', 'fingerprint', 'ys', 'txid', 'address'].indexOf(k) >= 0)),
+       'and holds only the fields it names');
+    // drawn, and shared
+    ok(/PROOF OF PAYMENT/.test(all['pf-ln-in'].drawn) && /SHARE PROOF/.test(all['pf-ln-in'].drawn) && all['pf-ln-in'].drawn.indexOf(PH_IN) >= 0, 'drawn on the detail: PROOF OF PAYMENT, the record, and SHARE PROOF');
+    {
+      const t = [].concat(...b.A.histRowsAll().map((g) => g.items)).find((x) => x.hash === 'pf-ec-in');
+      b.A.openTx(t);
+      await settle();
+      b.V().txShareProof();
+      ok(shared.length === 1 && shared[0] === b.V().txProofText, 'SHARE PROOF hands the record to the phone’s share sheet');
+      b.W.share = () => false;
+      const copied = [];
+      b.A.copyText = (x) => { copied.push(x); return true; };
+      b.A._toasts = [];
+      b.V().txShareProof();
+      ok(copied[0] === b.V().txProofText && b.A._toasts.indexOf('Proof of payment copied') >= 0, 'and where there is no share sheet, copies it and says so');
+      b.A.back();
+      await settle();
+    }
+    // the other side: the proof pasted into its own HISTORY's search finds its row of the same payment
+    const other = loadReal({ storage: {
+      'foxy.cashu.log': JSON.stringify([
+        row('their-ln-in', FORGE, 'in', 6000, NOW - 90, { payHash: PH }),
+        row('their-ec-out', MB, 'out', 512, NOW - 290, { fp: 'zxcvbnmlkjhgfd' }),
+        row('their-ec-in', MB, 'in', 400, NOW - 390, {}),
+        row('their-other', FORGE, 'in', 1, NOW - 900, { payHash: rnd() }),
+      ]),
+      'foxy.cashu.audit': JSON.stringify([{ hash: 'their-ec-in', mint: MB, slim: true, ys: [yOf(SECRET2)] }]),
+    } }).W;
+    const found = (t) => other.findPayment(t);
+    ok(found(all['pf-ln-out'].text).kind === 'proof' && found(all['pf-ln-out'].text).hits.map((h) => h.hash).join() === 'their-ln-in',
+       'the payer’s Lightning proof, pasted at the receiver: its receive', JSON.stringify(found(all['pf-ln-out'].text)));
+    eq(found(all['pf-ec-in'].text).hits.map((h) => h.hash), ['their-ec-out'], 'the receiver’s ecash proof, pasted at the payer: its payment, by the fingerprint');
+    eq(found(all['pf-ec-out'].text).hits.map((h) => h.hash), ['their-ec-in'], 'and by the pieces’ Ys where the entry kept no fingerprint');
+    eq(found(all['onchain-pf1'].text).hits, [], 'a proof of nothing here finds nothing');
+    eq(found('{"note":"hello"}').kind, 'id', 'JSON that is no proof is read as anything else is');
   }
 }
 

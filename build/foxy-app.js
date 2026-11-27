@@ -14937,6 +14937,11 @@ class Component extends DCLogic {
            * until the mint has broadcast — it answers `outpoint: null` before
            * that — and empty for every other rail. */
           txid: meta.txid || '',
+          /* For the detail's PROOF OF PAYMENT (`txProof`): the invoice a payment paid, the fingerprint of the ecash pieces paid
+           * (09a-payment-words.js), and the address an on-chain payment went to. None of them spends anything. */
+          bolt11: typeof t.bolt11 === 'string' ? t.bolt11 : '',
+          fp: (typeof t.fp === 'string' && t.fp) || (typeof meta.fp === 'string' && meta.fp) || '',
+          address: typeof meta.address === 'string' ? meta.address : '',
           /* A Lightning payment's preimage, when the mint gave one: the proof
            * that the invoice was paid, for the detail screen. */
           preimage: t.preimage || '',
@@ -22084,6 +22089,9 @@ class Component extends DCLogic {
     const audit = (window.FoxyWallet && window.FoxyWallet.auditTrail && tx.hash)
       ? window.FoxyWallet.auditTrail(tx.hash) : [];
     const txText = String((tx && (tx.token || (tx.dir === 'in' ? tx.changeToken : tx.kept))) || '');
+    // PROOF OF PAYMENT (`txProof`): the record shown and shared, one field a line
+    const proof = sc === 'txDetail' && this.txProof ? this.txProof(tx, audit) : null;
+    const proofText = proof ? JSON.stringify(proof, null, 1) : '';
     const vals = {
       isTxDetail: sc === 'txDetail',
       /* (false for a card's receipt of a payment made at another phone, which says its amount and time and no more:
@@ -22180,6 +22188,19 @@ class Component extends DCLogic {
        * the transaction id is. */
       txPreimage: tx.preimage || '',
       txHasPreimage: !!tx.preimage,
+      /* PROOF OF PAYMENT, for a receive and a payment alike (the keeper, 2026-11-27): what this phone can send the other side
+       * in a dispute, shown as it is sent. SHARE PROOF hands it to the phone's share sheet, as SHARE TOKEN does a token; where
+       * there is none, it is copied. */
+      txProofShown: !!proof,
+      txProofText: proofText,
+      txProofCta: 'SHARE PROOF',
+      txShareProof: () => {
+        if (!proofText) return;
+        const W = window.FoxyWallet;
+        if (W && W.share && W.share(proofText)) return;
+        const copied = this.copyText(proofText);
+        this.toast(copied ? 'Proof of payment copied' : 'Could not copy', !copied);
+      },
       txCopyPreimage: () => {
         if (!tx.preimage) return;
         this.toast(this.copyText(tx.preimage) ? 'Proof of payment copied' : 'Could not copy');
@@ -22436,6 +22457,53 @@ class Component extends DCLogic {
    * the figure in the row's own unit (sats big on the bitcoin tab, cents on
    * the dollar tab), the running balance in that unit, and for a swap the
    * other leg's figure under it with the words that say so. */
+  /* A payment's PROOF OF PAYMENT (the keeper, 2026-11-27): what one side of a payment can send the other in a dispute, made
+   * from what this phone kept of it, and nothing that can spend money. A record in JSON, one field a line; the other side's
+   * Foxy finds its own row of the payment by it, pasted into HISTORY's SEARCH (`findPayment`). By the network it moved on:
+   *   Lightning  the invoice paid (`invoice`, a payment's own: a receive keeps none), its payment hash (`paymentHash`), and on
+   *              a payment the preimage the mint was given for it (`preimage`): only whoever was paid can know the number
+   *              that hashes to the invoice's payment hash, so the pair proves the invoice was paid. An invoice paid, its
+   *              hash and its preimage are all spent: none of them pays anything to anybody.
+   *   ecash      the fingerprint of the pieces paid (`fingerprint`, which the payer's and the receiver's entries both keep) and
+   *              the value a mint knows each piece by (`ys`, NUT-00's Y, the record of what left this phone, `auditTrail`):
+   *              with a piece's Y anybody can ask its mint whether it was spent (NUT-07) and nobody can spend it, which needs
+   *              the piece's secret and its signature, never put here. A card's payment and a tap's are ecash or Lightning
+   *              under the same rules.
+   *   on chain   the transaction id (`txid`), and the address it went to where this phone kept one (`address`): public on
+   *              the chain already.
+   * And for every kind: the mint (`mint`), which way (`dir`, in or out), how much (`amount` in `unit`) and when (`at`). Never
+   * the token, its secrets or signatures, a key, or the mint's quote id (`hash`: a paid quote not yet minted is money to
+   * whoever holds its id). null where this phone kept nothing that proves the payment. */
+  txProof(tx, audit) {
+    if (!tx || tx.cardReceipt) return null;
+    const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
+    const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
+    const W = window.FoxyWallet;
+    const p = {};
+    if (net === 'ln') {
+      const inv = /^ln[a-z0-9]+$/i.test(String(tx.bolt11 || '')) ? String(tx.bolt11) : '';
+      let ph = hex(tx.payHash);
+      if (!ph && inv) { try { ph = hex(W && W.invoiceHash ? W.invoiceHash(inv) : ''); } catch (e) { ph = ''; } }
+      if (inv) p.invoice = inv;
+      if (ph) p.paymentHash = ph;
+      if (tx.dir !== 'in' && hex(tx.preimage)) p.preimage = hex(tx.preimage);
+    } else if (net === 'chain') {
+      const txid = String(tx.txid || '').trim().toLowerCase().replace(/:\d+$/, '');
+      if (hex(txid)) p.txid = txid;
+      if (/^(bc1|tb1|bcrt1|[123mn])[a-zA-Z0-9]{20,90}$/.test(String(tx.address || ''))) p.address = String(tx.address);
+    } else {
+      if (/^[0-9a-z]{14}$/.test(String(tx.fp || ''))) p.fingerprint = String(tx.fp);
+      const rec = (audit || [])[0];
+      const ys = (rec && Array.isArray(rec.ys) ? rec.ys : []).map((y) => String(y || '').toLowerCase()).filter((y) => /^0[23][0-9a-f]{64}$/.test(y));
+      if (ys.length) p.ys = ys;
+    }
+    if (!Object.keys(p).length) return null;
+    const when = Number(tx.atMs) > 0 ? new Date(Number(tx.atMs)).toISOString() : '';
+    return Object.assign({ mint: String(tx.mint || (W && W.mintUrl) || '').replace(/\/+$/, ''), network: net, dir: tx.dir === 'in' ? 'in' : 'out',
+      amount: tx.unit === 'usd' ? Math.round(Number(tx.amount) || 0) : Math.round(Number(tx.sats) || 0), unit: tx.unit === 'usd' ? 'usd' : 'sat' },
+      when ? { at: when } : {}, p);
+  }
+
   histRowTwo(t, tab, balOf, legFigure, legOf) {
     if (!t) return {};
     const usd = t.unit === 'usd';

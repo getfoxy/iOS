@@ -1081,6 +1081,11 @@
            * until the mint has broadcast — it answers `outpoint: null` before
            * that — and empty for every other rail. */
           txid: meta.txid || '',
+          /* For the detail's PROOF OF PAYMENT (`txProof`): the invoice a payment paid, the fingerprint of the ecash pieces paid
+           * (09a-payment-words.js), and the address an on-chain payment went to. None of them spends anything. */
+          bolt11: typeof t.bolt11 === 'string' ? t.bolt11 : '',
+          fp: (typeof t.fp === 'string' && t.fp) || (typeof meta.fp === 'string' && meta.fp) || '',
+          address: typeof meta.address === 'string' ? meta.address : '',
           /* A Lightning payment's preimage, when the mint gave one: the proof
            * that the invoice was paid, for the detail screen. */
           preimage: t.preimage || '',

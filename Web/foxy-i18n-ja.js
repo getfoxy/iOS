@@ -1282,6 +1282,7 @@
     "SHARE": "共有",
     "SHARE BETA REPORTS": "ベータレポートを共有",
     "SHARE DROP OFF ID": "受取用IDを共有",
+    "SHARE PROOF": "証明を共有",
     "SHARE TOKEN": "トークンを共有",
     "SHARED": "共有済み",
     "SHOP SALES": "店舗売上",
