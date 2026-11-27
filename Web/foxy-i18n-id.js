@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "DUA MATA UANG",
     "TXID": "TXID",
     "TXID Copied": "TXID Disalin",
-    "TYPE": "TIPE",
+    "TYPE": "KETIK",
     "Take the money off the card first.": "Ambil uang dari kartu dulu.",
     "Taken back from": "Diambil kembali dari",
     "Taken back from a lost card": "Diambil kembali dari kartu hilang",

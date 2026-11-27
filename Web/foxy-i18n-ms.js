@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "DUA MATA WANG",
     "TXID": "TXID",
     "TXID Copied": "TXID Disalin",
-    "TYPE": "JENIS",
+    "TYPE": "TAIP",
     "Take the money off the card first.": "Keluarkan wang daripada kad dahulu.",
     "Taken back from": "Diambil semula daripada",
     "Taken back from a lost card": "Diambil semula daripada kad hilang",

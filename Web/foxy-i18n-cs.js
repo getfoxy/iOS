@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "DVĚ MĚNY",
     "TXID": "TXID",
     "TXID Copied": "TXID zkopírováno",
-    "TYPE": "TYP",
+    "TYPE": "ZADAT",
     "Take the money off the card first.": "Nejdřív sejměte peníze z karty.",
     "Taken back from": "Získáno zpět z",
     "Taken back from a lost card": "Získáno zpět ze ztracené karty",

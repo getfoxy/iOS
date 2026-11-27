@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "SARAFU MBILI",
     "TXID": "TXID",
     "TXID Copied": "TXID Imenakiliwa",
-    "TYPE": "AINA",
+    "TYPE": "ANDIKA",
     "Take the money off the card first.": "Toa pesa kwenye kadi kwanza.",
     "Taken back from": "Imerudishwa kutoka",
     "Taken back from a lost card": "Imerudishwa kutoka kadi iliyopotea",

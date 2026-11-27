@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "2つの通貨",
     "TXID": "TXID",
     "TXID Copied": "TXIDをコピーしました",
-    "TYPE": "種類",
+    "TYPE": "入力",
     "Take the money off the card first.": "先にカードからお金を取り出してください。",
     "Taken back from": "回収元",
     "Taken back from a lost card": "紛失カードから回収",

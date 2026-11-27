@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "ỤDỊ EGO ABỤỌ",
     "TXID": "TXID",
     "TXID Copied": "Edepụtara TXID",
-    "TYPE": "ỤDỊ",
+    "TYPE": "DEE",
     "Take the money off the card first.": "Wepụ ego na kaadị n'ọkwa mbụ.",
     "Taken back from": "Eweghachitere site na",
     "Taken back from a lost card": "Eweghachitere site na kaadị furu efu",

@@ -1513,7 +1513,7 @@
     "TWO CURRENCIES": "DOS MONEDAS",
     "TXID": "TXID",
     "TXID Copied": "TXID copiado",
-    "TYPE": "TIPO",
+    "TYPE": "ESCRIBIR",
     "Take the money off the card first.": "Saca primero el dinero de la tarjeta.",
     "Taken back from": "Recuperado de",
     "Taken back from a lost card": "Recuperado de una tarjeta perdida",
