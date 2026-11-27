@@ -6530,7 +6530,7 @@ class Component extends DCLogic {
 
   /* Pull back a token that never landed. Whoever swaps first wins, so this
    * fails cleanly if the other person already claimed it. */
-  reclaimFromTx(token) {
+  reclaimFromTx(token, hash) {
     const W = window.FoxyWallet;
     if (!token || this.state.txReclaiming) return;
     this.setState({ txReclaiming: true });
@@ -6544,6 +6544,8 @@ class Component extends DCLogic {
       const home = this.homeAgain ? this.homeAgain() : null;
       if (home) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : r.host }));
       else this.walletReady({ name: r.host });
+      // its payment never went: marked so, and its detail has no PROOF OF PAYMENT (`txProof`)
+      if (hash && W.tag) W.tag(hash, { takenBack: true });
       this.toast('Took back ' + this.group(r.sats) + ' sats');
       this.loadHistory();
     }).catch(e => {
@@ -14906,6 +14908,9 @@ class Component extends DCLogic {
           /* Refused over the link with nothing sent back, or locked to a
            * phone that then refused it: seen by them, not safe yet. */
           highRisk: !!t.highRisk,
+          /* Taken back by this phone: ecash a receiver refused (the wallet's `takenBack`), or a token taken back from its
+           * detail (`reclaimFromTx`). Its money never went: the detail has no PROOF OF PAYMENT (`txProof`). */
+          takenBack: !!(t.takenBack || meta.takenBack),
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,
@@ -22192,6 +22197,8 @@ class Component extends DCLogic {
        * in a dispute, shown as it is sent. SHARE PROOF hands it to the phone's share sheet, as SHARE TOKEN does a token; where
        * there is none, it is copied. */
       txProofShown: !!proof,
+      // (PENDING beside the heading, the status line's own word, while it is not settled)
+      txProofPending: !!proof && proof.status === 'pending',
       txProofText: proofText,
       txProofCta: 'SHARE PROOF',
       txShareProof: () => {
@@ -22386,7 +22393,7 @@ class Component extends DCLogic {
       txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow(),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
-      txReclaim: () => this.reclaimFromTx(tx.token),
+      txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),
       /* The same token as a code, for somebody standing there with a camera.
        * It is the token screen a send ends on, opened on this entry's token,
        * with the way back leading here. */
@@ -22476,6 +22483,9 @@ class Component extends DCLogic {
    * whoever holds its id). null where this phone kept nothing that proves the payment. */
   txProof(tx, audit) {
     if (!tx || tx.cardReceipt) return null;
+    /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
+     * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
+    if (tx.failed || tx.takenBack || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
     const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
     const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
     const W = window.FoxyWallet;
@@ -22499,9 +22509,15 @@ class Component extends DCLogic {
     }
     if (!Object.keys(p).length) return null;
     const when = Number(tx.atMs) > 0 ? new Date(Number(tx.atMs)).toISOString() : '';
+    // (`status`: "paid" once settled, "pending" while it is not: waiting for the other side, taken on trust, or for the mint)
     return Object.assign({ mint: String(tx.mint || (W && W.mintUrl) || '').replace(/\/+$/, ''), network: net, dir: tx.dir === 'in' ? 'in' : 'out',
       amount: tx.unit === 'usd' ? Math.round(Number(tx.amount) || 0) : Math.round(Number(tx.sats) || 0), unit: tx.unit === 'usd' ? 'usd' : 'sat' },
-      when ? { at: when } : {}, p);
+      when ? { at: when } : {}, { status: this.txProofPending(tx) ? 'pending' : 'paid' }, p);
+  }
+
+  /// Whether a payment's proof is of one not settled yet: said in it ("status") and beside its heading (PENDING).
+  txProofPending(tx) {
+    return !!(tx && (tx.pending || tx.atRisk || tx.cardWaits || tx.highRisk));
   }
 
   histRowTwo(t, tab, balOf, legFigure, legOf) {

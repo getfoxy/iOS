@@ -682,6 +682,8 @@
        * in a dispute, shown as it is sent. SHARE PROOF hands it to the phone's share sheet, as SHARE TOKEN does a token; where
        * there is none, it is copied. */
       txProofShown: !!proof,
+      // (PENDING beside the heading, the status line's own word, while it is not settled)
+      txProofPending: !!proof && proof.status === 'pending',
       txProofText: proofText,
       txProofCta: 'SHARE PROOF',
       txShareProof: () => {
@@ -876,7 +878,7 @@
       txCanReclaim: !!tx.token && tx.dir !== 'in' && !tx.handedByTap && !this.offlineNow(),
       txReclaimCta: s.txReclaiming ? 'RECLAIMING\u2026' : 'RECLAIM THESE SATS',
       txReclaimInk: s.txReclaiming ? 'rgba(var(--ink-rgb),.4)' : 'var(--ink)',
-      txReclaim: () => this.reclaimFromTx(tx.token),
+      txReclaim: () => this.reclaimFromTx(tx.token, tx.hash),
       /* The same token as a code, for somebody standing there with a camera.
        * It is the token screen a send ends on, opened on this entry's token,
        * with the way back leading here. */
@@ -966,6 +968,9 @@
    * whoever holds its id). null where this phone kept nothing that proves the payment. */
   txProof(tx, audit) {
     if (!tx || tx.cardReceipt) return null;
+    /* Never for a payment that did not happen (the review of 2026-11-27): a failed one, one taken back by this phone, or the
+     * taking back itself (`reclaimed`), whose pieces read as spent at the mint and could be shown as a payment made. */
+    if (tx.failed || tx.takenBack || tx.memo === 'reclaimed' || /^reclaim-/.test(String(tx.hash || ''))) return null;
     const hex = (v) => (typeof v === 'string' && /^[0-9a-f]{64}$/i.test(v.trim()) ? v.trim().toLowerCase() : '');
     const net = this.histNetOf ? this.histNetOf(tx) : (tx.net || 'ln');
     const W = window.FoxyWallet;
@@ -989,9 +994,15 @@
     }
     if (!Object.keys(p).length) return null;
     const when = Number(tx.atMs) > 0 ? new Date(Number(tx.atMs)).toISOString() : '';
+    // (`status`: "paid" once settled, "pending" while it is not: waiting for the other side, taken on trust, or for the mint)
     return Object.assign({ mint: String(tx.mint || (W && W.mintUrl) || '').replace(/\/+$/, ''), network: net, dir: tx.dir === 'in' ? 'in' : 'out',
       amount: tx.unit === 'usd' ? Math.round(Number(tx.amount) || 0) : Math.round(Number(tx.sats) || 0), unit: tx.unit === 'usd' ? 'usd' : 'sat' },
-      when ? { at: when } : {}, p);
+      when ? { at: when } : {}, { status: this.txProofPending(tx) ? 'pending' : 'paid' }, p);
+  }
+
+  /// Whether a payment's proof is of one not settled yet: said in it ("status") and beside its heading (PENDING).
+  txProofPending(tx) {
+    return !!(tx && (tx.pending || tx.atRisk || tx.cardWaits || tx.highRisk));
   }
 
   histRowTwo(t, tab, balOf, legFigure, legOf) {

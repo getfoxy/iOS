@@ -1074,10 +1074,16 @@ async function partB() {
       row('pf-card-in', FORGE, 'in', 1500, NOW - 500, { memo: 'card', card: 'card-key-1', fp: 'poiuytrewqlkjh' }),
       row('onchain-pf1', FORGE, 'out', 20000, NOW - 600, { network: 'ON-CHAIN' }),
       row('pf-old-in', FORGE, 'in', 16, NOW - 700, {}),
+      // (the review of 2026-11-27: a proof never proves a payment that did not happen)
+      row('pf-ln-failed', FORGE, 'out', 300, NOW - 800, { bolt11: invoiceWith(sha(rnd())), state: 'failed', settled: false }),
+      row('pf-ec-back', MB, 'out', 250, NOW - 900, { memo: 'ecash', fp: 'qazwsxedcrfvtg' }),
+      row('reclaim-1700000000', MB, 'in', 250, NOW - 950, { memo: 'reclaimed', fp: 'qazwsxedcrfvtg' }),
+      row('pf-ec-refused', MB, 'out', 260, NOW - 990, { memo: 'ecash', fp: 'plmoknijbuhvyg', takenBack: true }),
     ];
     const metaHere = {
       'pf-ec-out': { to: 'ecash', fp: 'mnbvcxzasdfghj', token: TOKEN },
       'onchain-pf1': { txid: TXID + ':1', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', to: 'bc1qxy2kgdyg…x0wlh' },
+      'pf-ec-back': { to: 'ecash', fp: 'qazwsxedcrfvtg', takenBack: true },
     };
     // the record of what each consumed and produced, with its pieces' secrets and signatures in full, as the wallet keeps them
     const audits = {
@@ -1126,11 +1132,17 @@ async function partB() {
     const oc = json('onchain-pf1');
     ok(!!oc && oc.network === 'chain' && oc.txid === TXID && oc.address === 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', 'on chain: the transaction id and the address', all['onchain-pf1'].text);
     ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
+    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
+      h + ': failed, taken back, or the taking back itself: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
+    ok(lo && lo.status === 'paid' && ei && ei.status === 'paid', 'a settled payment’s proof says "status": "paid"', all['pf-ln-out'].text);
+    ok(eo && eo.status === 'pending' && all['pf-ec-out'].v.txProofPending === true && /PROOF OF PAYMENT\s*PENDING/.test(all['pf-ec-out'].drawn),
+       'a pending one says "status": "pending", and PENDING beside the heading', all['pf-ec-out'].text);
+    ok(all['pf-ln-out'].v.txProofPending === false && !/PROOF OF PAYMENT\s*PENDING/.test(all['pf-ln-out'].drawn), 'and a settled one has no PENDING by it');
     // the HARD RULE: nothing that spends
     const texts = Object.values(all).map((x) => x.text).join('\n');
     const never = [SECRET, SECRET2, SECRET + 'c', SIG, SIG2, TOKEN, 'cashuB', 'cashuA', '"secret"', '"C"', 'witness', 'pf-ln-out', 'pf-ln-in', 'pf-ec-in', 'pf-ec-out', 'pf-card-in', 'onchain-pf1', 'card-key-1'];
     eq(never.filter((x) => texts.indexOf(x) >= 0), [], 'no proof holds a secret, a signature, a token, a card or the payment’s id (a mint’s quote id)');
-    ok(Object.values(all).every((p) => !p.text || Object.keys(JSON.parse(p.text)).every((k) => ['mint', 'network', 'dir', 'amount', 'unit', 'at', 'invoice', 'paymentHash', 'preimage', 'fingerprint', 'ys', 'txid', 'address'].indexOf(k) >= 0)),
+    ok(Object.values(all).every((p) => !p.text || Object.keys(JSON.parse(p.text)).every((k) => ['mint', 'network', 'dir', 'amount', 'unit', 'at', 'status', 'invoice', 'paymentHash', 'preimage', 'fingerprint', 'ys', 'txid', 'address'].indexOf(k) >= 0)),
        'and holds only the fields it names');
     // drawn, and shared
     ok(/PROOF OF PAYMENT/.test(all['pf-ln-in'].drawn) && /SHARE PROOF/.test(all['pf-ln-in'].drawn) && all['pf-ln-in'].drawn.indexOf(PH_IN) >= 0, 'drawn on the detail: PROOF OF PAYMENT, the record, and SHARE PROOF');

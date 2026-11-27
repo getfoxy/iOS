@@ -1050,6 +1050,9 @@
           /* Refused over the link with nothing sent back, or locked to a
            * phone that then refused it: seen by them, not safe yet. */
           highRisk: !!t.highRisk,
+          /* Taken back by this phone: ecash a receiver refused (the wallet's `takenBack`), or a token taken back from its
+           * detail (`reclaimFromTx`). Its money never went: the detail has no PROOF OF PAYMENT (`txProof`). */
+          takenBack: !!(t.takenBack || meta.takenBack),
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,
