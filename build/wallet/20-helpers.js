@@ -2691,7 +2691,7 @@
       var at = mintOf(w);
       var since = requestRunBurns;
       var most = u === 'sat' ? 1 : 0;
-      var pick = null, pickFee = 0;
+      var pick = /** @type {any} */ (null), pickFee = 0;
       proofs(at, u).forEach(function (pc) {
         var fee = NaN;
         try { fee = swapFeeFor(w, [pc]); } catch (eF) { fee = NaN; }
