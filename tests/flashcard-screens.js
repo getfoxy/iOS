@@ -638,7 +638,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(seen5.path() === 'hold > keep > pin > again > keep > remove > change > verify > again > verify' && seen5[8].title === 'CARD LOST' && seen5[8].scheme === '1g'
          && seen5[8].chip === 'Only this card can receive it.' && seen5[9].scheme === '1c',
          'the card lost part way through taking its change: CARD LOST (1g), with the lock (the change is the card\u2019s alone), and in contact again (1c) while the rest goes on', seen5.path() + ' | ' + seen5.titles() + ' | ' + seen5.schemes());
-      ok(lines5.filter((x) => /^begin:/.test(x)).length === 2 && lines5.filter((x) => x === 'again: Tap behind the phone.').length === 1
+      // (the change tap's sheet names the change, and asked again names what is left: 832 less the 512 that went on; the keeper, 2026-11-27, and red team 1)
+      ok(lines5.filter((x) => /^begin:/.test(x)).length === 2 && lines5.indexOf('begin: Hold to add ₿832 change') >= 0 && lines5.filter((x) => x === 'again: Hold to add ₿320 change').length === 1
          && lines5[lines5.length - 1] === 'end: Done. See the screen.' && taps === 3,
          'the payment’s sheet lets the card go; the change tap is a sheet of its own, asked again when the card left, and ended with the change back', lines5.join(' / '));
       // the card's own change goes on with no PIN (LOAD_CHANGE), on the tap it left and on the next
@@ -1439,7 +1440,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       // every flow's words: what 1a asks, what 1c says, and what 1d says
       const words = (o) => { begin(o); const a = behind(R).title; link('connected'); const c = behind(R).title; S.fcStage('checking'); return [a, c, behind(R).title].join(' / '); };
       const want = {
-        pay: 'TAP TO PAY / PAYING / CHECKING', load: 'TAP TO LOAD / RECEIVING / CHARGING', change: 'TAP FOR CHANGE / RECEIVING / CHARGING',
+        pay: 'TAP TO PAY / PAYING / CHECKING', load: 'TAP TO LOAD / RECEIVING / CHARGING', change: 'TAP FOR CHANGE / ADDING CHANGE / CHARGING',
         read: 'TAP TO READ / READING / VERIFYING', withdraw: 'TAP TO WITHDRAW / WITHDRAWING / CHECKING', swap: 'TAP TO SWAP / SWAPPING / CHECKING',
         move: 'TAP TO MOVE / MOVING / CHECKING', renew: 'TAP TO RENEW / RENEWING / CHECKING', reset: 'TAP TO RESET / RESETTING / CHECKING',
         setup: 'TAP TO FINISH / SETTING UP / CHECKING', pin: 'TAP TO SET PIN / WRITING / CHECKING', limit: 'TAP TO SET LIMIT / WRITING / CHECKING',
@@ -1448,7 +1449,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       const got = Object.keys(want).map((f) => f + ': ' + words({ flow: f }));
       ok(got.join('\n') === Object.keys(want).map((f) => f + ': ' + want[f]).join('\n') && Object.keys(S.FC_TAP_FLOWS).join() === Object.keys(want).join(),
          'every flow has its words, and only those change', got.join(' | '));
-      ok(words({ paying: true }) === want.pay && words({ look: 'receive' }) === 'TAP FOR CHANGE / RECEIVING / CHARGING' && words({}) === want.card,
+      ok(words({ paying: true }) === want.pay && words({ look: 'receive' }) === 'TAP FOR CHANGE / ADDING CHANGE / CHARGING' && words({}) === want.card,
          'a tap that names no flow: a payment’s when paying, the change’s for a payment’s second tap, and TAP CARD otherwise');
 
       /* REMOVE is right only while there is something to take away: the sheet may still be showing for a second and a half after the card
@@ -1556,7 +1557,69 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       b = behind(R);
       ok(is(b, 'change', 'TAP FOR CHANGE', '1a', true, true), 'the second tap, before the card is found: TAP FOR CHANGE on 1a, with the arrow and CANCEL', JSON.stringify(b));
       link('connected');
-      ok(behind(R).look === 'verify' && behind(R).title === 'RECEIVING', 'and in contact, the change going on: RECEIVING');
+      ok(behind(R).look === 'verify' && behind(R).title === 'ADDING CHANGE', 'and in contact, the change going on: ADDING CHANGE (the keeper, 2026-11-27)');
+      /* The change tap shows the change, not the payment it is the second tap of (the keeper, 2026-11-27: "Tap shows adding change and the
+       * amount of $0.53 instead of the $10.00 sales amount"), and the phone's sheet names it: "Hold to add $0.53 change". Where the caller has
+       * no figure for it, what is owed to cards after paying, in that unit. */
+      {
+        const lk = S.fcReceiveLook(1000, 53, 'usd');
+        ok(lk.look === 'receive' && lk.amount === '$0.53' && lk.sheet === 'Hold to add $0.53 change',
+           'a $10.00 payment with $0.53 change: the change tap says $0.53, and its sheet "Hold to add $0.53 change"', JSON.stringify(lk));
+        const ls = S.fcReceiveLook(12000, 530);
+        ok(ls.amount === S.fcPrice(530) && ls.sheet === 'Hold to add ' + S.fcPrice(530) + ' change', 'in sats too: the change, in the app’s own figure', JSON.stringify(ls));
+        const owedWas = R.W.cardOwed;
+        R.W.cardOwed = () => [{ card: 'k1', kind: 'change', amount: 53, unit: 'usd' }, { card: 'k2', kind: 'change', amount: 7, unit: 'usd' }, { card: 'k1', kind: 'load', amount: 900, unit: 'usd' }];
+        const lf = S.fcReceiveLook(1000, 0, 'usd', 'k1');
+        ok(lf.amount === '$0.53' && lf.sheet === 'Hold to add $0.53 change', 'no figure given: the change owed to that card, never the payment', JSON.stringify(lf));
+        const tapWas = S.fcTap;
+        let asked = null;
+        S.fcTap = (o) => { asked = o; return new Promise(() => {}); };
+        S.fcWriteRunNow('', { change: true, receive: true, paid: 1000, sats: 53, unit: 'usd' });
+        S.fcTap = tapWas;
+        R.W.cardOwed = owedWas;
+        ok(asked && asked.flow === 'change' && asked.amount === '$0.53' && asked.sheet === 'Hold to add $0.53 change',
+           'and the change tap itself is drawn with $0.53 and asks its sheet for "Hold to add $0.53 change"', JSON.stringify(asked && { flow: asked.flow, amount: asked.amount, sheet: asked.sheet }));
+      }
+      /* Red team of b5/change-tap-amount: (1) the rest's tap, after the card left part way, shows what is still owed (the rows lose each
+       * piece as it goes on), on the screen and the sheet, in the pause and on the same sheet's retry; (2) the PIN tap for the rest of the
+       * change (REST OF THE CHANGE NEEDS THE PIN, `tail`) is a change tap, not a load; (3) the pick-up tap of change from another phone's
+       * payment is drawn as a change tap too. */
+      {
+        const owedWas = R.W.cardOwed, tapWas = S.fcTap, askWas = S.fcWriteAsk, pickWas = R.W.cardChangePickup;
+        // (the row owed stays whole, $0.53, until all of it is on: what is left is the change less what the write said went on)
+        R.W.cardOwed = () => [{ card: 'k1', kind: 'change', amount: 53, unit: 'usd' }];
+        let asked = null, again = null;
+        S.fcWriteAsk = (o) => { again = o; };
+        const cut = { card: 'gone', wrote: 2, wroteAmount: 33 };
+        S.fcWriteAgain({ receive: true, change: true, paid: 1000, sats: 53, unit: 'usd', only: 'k1', _changeLeft: 53 }, cut);
+        ok(S._fcTapO && S._fcTapO.amount === '$0.20', '1: the card left part way, $0.33 on: the pause shows the $0.20 still owed, not the $0.53', JSON.stringify(S._fcTapO && S._fcTapO.amount));
+        await new Promise((go) => setTimeout(go, 2700));
+        ok(again && again.sats === 20 && again.sheet === 'Hold to add $0.20 change' && again.lost, '1: and the rest’s sheet asks "Hold to add $0.20 change"', JSON.stringify(again && { sats: again.sats, sheet: again.sheet }));
+        S.fcWriteAsk = askWas;
+        S.hideStage('card');
+        S.fcTap = (o) => { asked = o; return new Promise(() => {}); };
+        S.fcWriteRunNow('', { change: true, receive: true, paid: 1000, sats: 53, unit: 'usd', only: 'k1' });
+        S._fcTapO = { amount: asked.amount };
+        const e1 = { card: 'gone', wrote: 2, wroteAmount: 33 };
+        const line = asked.again(e1);
+        ok(line === 'Hold to add $0.20 change' && S._fcTapO.amount === '$0.20', '1: the same sheet asked again: the rest, $0.20, on the sheet and the screen', JSON.stringify({ line, amount: S._fcTapO.amount }));
+        const line2 = asked.again({ card: 'gone', wrote: 1, wroteAmount: 10 });
+        ok(line2 === 'Hold to add $0.10 change' && S._fcTapO.amount === '$0.10' && asked.again(e1) === 'Hold to add $0.10 change',
+           '1: and left again with $0.10 more on: $0.10, each write counted once', JSON.stringify({ line2, amount: S._fcTapO.amount }));
+        asked = null;
+        S.fcWriteRunNow('1234', { only: 'k1', pin: true, tail: true, notYet: true, changeNotYet: true, sats: 20, unit: 'usd' });
+        ok(asked && asked.flow === 'change' && asked.look === 'receive' && asked.amount === '$0.20' && asked.sheet === 'Hold to add $0.20 change',
+           '2: the PIN tap for the rest of the change is a change tap: $0.20, "Hold to add $0.20 change"', JSON.stringify(asked && { flow: asked.flow, look: asked.look, amount: asked.amount, sheet: asked.sheet }));
+        asked = null;
+        R.W.cardChangePickup = () => Promise.resolve(null);
+        S.fcPickupTap({ key: 'k1', amount: 53, unit: 'usd' });
+        ok(asked && asked.flow === 'change' && asked.look === 'receive' && asked.amount === '$0.53' && asked.sheet === 'Hold to add $0.53 change',
+           '3: the pick-up tap of change from another phone’s payment is a change tap: $0.53, "Hold to add $0.53 change"', JSON.stringify(asked && { flow: asked.flow, look: asked.look, amount: asked.amount, sheet: asked.sheet }));
+        S.fcTap = tapWas;
+        R.W.cardOwed = owedWas;
+        R.W.cardChangePickup = pickWas;
+        S._fcTapO = null;
+      }
       // a payment the mint refused, going back on the card: the card asked for again, no card lost
       begin({ putBack: true, flow: 'load' });
       ok(behind(R).look === 'again' && behind(R).scheme === '1a' && behind(R).title === 'TAP TO LOAD' && behind(R).hint, 'a refused payment going back on the card asks for the card on 1a', behind(R).title);

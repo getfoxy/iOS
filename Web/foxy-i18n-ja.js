@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "高リスク：この{0}は相手にロックされているため、受け取れるのは相手だけで、あなたは取り戻せません。相手にトークンを見せて完了してください。",
     "g_high_risk_they_have_seen_these_0_hef": "高リスク：相手はこの{0}を見ており、まだ引き換えられます。Foxyは接続があり次第、取り戻します。",
     "g_history_which_clearing_frees_0_xjv": "履歴（消去すると空く分）：{0}",
+    "g_hold_to_add_0_change_sq3": "長押しして{0}のおつりを追加",
     "g_hold_to_pay_0_5sc": "長押しして{0}を支払う",
     "g_how_much_to_send_to_0_j9i": "{0}にいくら送りますか？",
     "g_how_much_to_send_to_your_0_9rc": "あなたの{0}アカウントにいくら送りますか？",

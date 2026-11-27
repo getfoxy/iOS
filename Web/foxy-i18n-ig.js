@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "IZE NDỤ DỊ ELU: {0} a ekpuchiri ha n'aka ha, ya mere ọ bụ naanị ha nwere ike iwere ha, ị enweghịkwa ike iweghachi ha. Gosi ha token ka imezu.",
     "g_high_risk_they_have_seen_these_0_hef": "IZE NDỤ DỊ ELU: ha hụrụ {0} a ma nwee ike iwere ha. Foxy na-eweghachi ha mgbe o nwere njikọ.",
     "g_history_which_clearing_frees_0_xjv": "Akụkọ, nke ihichapụ na-eme ohere: {0}",
+    "g_hold_to_add_0_change_sq3": "Jide ka itinye ego fọdụrụ {0}",
     "g_hold_to_pay_0_5sc": "Jide ka ịkwụ {0}",
     "g_how_much_to_send_to_0_j9i": "Ego ole ka izipu nye {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Ego ole ka izipu na akaụntụ {0} gị?",

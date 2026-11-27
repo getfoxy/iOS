@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "Při kontrole platby oproti limitům bude počítat jeden bitcoin jako {0}.";
 "pat.card_set_mint" = "Bude uchovávat {0} u {1} a peníze, které nemůže utratit, se vrátí ke klíči tohoto telefonu.";
 "pat.card_set_owner" = "Od té chvíle bude přijímat pokyny pouze od peněženky, jejíž klíč začíná na {0}, a už ne od tohoto telefonu.";
+"pat.g.Hold to add {0} change" = "Držte a přidejte {0} drobných";
 "pat.g.Hold to pay {0}" = "Držte a zaplaťte {0}";
 "pat.host_approval_body" = "Foxy tuto adresu dříve nekontaktoval. Stává se to při přidání mintu, příjmu tokenu nebo placení webové adresy či žádosti. Pokud jste právě neprovedli jednu z těchto akcí, klepněte na Nepovolovat. Povolení zároveň povolí i subdomény jako pay.{0}.";
 "pat.install_build" = "4. Nainstalujte {0}.";

@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "MATAAS NA PANGANIB: naka-lock sa kanila ang {0} na ito, kaya sila lang ang makakakuha at hindi mo mababawi. Ipakita sa kanila ang token para tapusin.",
     "g_high_risk_they_have_seen_these_0_hef": "MATAAS NA PANGANIB: nakita nila ang {0} na ito at maaari pa nilang i-redeem. Babawiin ito ng Foxy kapag may koneksyon.",
     "g_history_which_clearing_frees_0_xjv": "Kasaysayan, na mapapalaya ng pagbura: {0}",
+    "g_hold_to_add_0_change_sq3": "Hawakan para idagdag ang {0} na sukli",
     "g_hold_to_pay_0_5sc": "Hawakan para bayaran ang {0}",
     "g_how_much_to_send_to_0_j9i": "Magkano ang ipapadala kay {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Magkano ang ipapadala sa {0} account mo?",

@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "VYSOKÉ RIZIKO: tyto {0} jsou zamčeny k nim, proto je mohou vzít jen oni a vy je nemůžete vzít zpět. Ukažte jim token a dokončete to.",
     "g_high_risk_they_have_seen_these_0_hef": "VYSOKÉ RIZIKO: tyto {0} viděli a mohou je stále uplatnit. Foxy je vezme zpět, až bude mít připojení.",
     "g_history_which_clearing_frees_0_xjv": "Historie, kterou vymazání uvolní: {0}",
+    "g_hold_to_add_0_change_sq3": "Držte a přidejte {0} drobných",
     "g_hold_to_pay_0_5sc": "Držte a zaplaťte {0}",
     "g_how_much_to_send_to_0_j9i": "Kolik poslat {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Kolik poslat na váš účet {0}?",

@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "WYSOKIE RYZYKO: te {0} są zablokowane na nich, więc tylko oni mogą je wziąć, a Ty nie możesz ich odebrać. Pokaż im token, aby dokończyć.",
     "g_high_risk_they_have_seen_these_0_hef": "WYSOKIE RYZYKO: widzieli te {0} i nadal mogą je zrealizować. Foxy je odbierze, gdy będzie miało połączenie.",
     "g_history_which_clearing_frees_0_xjv": "Historia, którą zwalnia wyczyszczenie: {0}",
+    "g_hold_to_add_0_change_sq3": "Przytrzymaj, aby dodać {0} reszty",
     "g_hold_to_pay_0_5sc": "Przytrzymaj, aby zapłacić {0}",
     "g_how_much_to_send_to_0_j9i": "Ile wysłać do {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Ile wysłać na Twoje konto {0}?",

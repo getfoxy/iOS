@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "It'll count one bitcoin as {0} when it checks a payment against its limits.";
 "pat.card_set_mint" = "It will hold {0} at {1}, and money it cannot spend goes back to this phone's own key.";
 "pat.card_set_owner" = "From then on it takes orders only from the wallet whose key begins {0}, and no longer from this phone.";
+"pat.g.Hold to add {0} change" = "Hold to add {0} change";
 "pat.g.Hold to pay {0}" = "Hold to pay {0}";
 "pat.host_approval_body" = "Foxy has not contacted this address before. This happens when adding a mint, receiving a token, or paying a web address or request. If you did not just do one of those, tap Don't Allow. Allowing it also allows subdomains such as pay.{0}.";
 "pat.install_build" = "4. Install {0}.";

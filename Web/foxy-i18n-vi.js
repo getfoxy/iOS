@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "RỦI RO CAO: {0} này khóa vào họ, nên chỉ họ lấy được và bạn không lấy lại được. Hãy cho họ xem token để hoàn tất.",
     "g_high_risk_they_have_seen_these_0_hef": "RỦI RO CAO: họ đã thấy {0} này và vẫn có thể đổi. Foxy lấy lại khi có kết nối.",
     "g_history_which_clearing_frees_0_xjv": "Lịch sử, xóa sẽ giải phóng: {0}",
+    "g_hold_to_add_0_change_sq3": "Giữ để thêm {0} tiền thừa",
     "g_hold_to_pay_0_5sc": "Giữ để trả {0}",
     "g_how_much_to_send_to_0_j9i": "Gửi bao nhiêu cho {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Gửi bao nhiêu vào tài khoản {0} của bạn?",

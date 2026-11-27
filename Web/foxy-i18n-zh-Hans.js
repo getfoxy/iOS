@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "高风险：这 {0} 已锁定给对方，因此只有对方能收下，你无法收回。请向对方出示代币完成。",
     "g_high_risk_they_have_seen_these_0_hef": "高风险：对方已看到这 {0}，仍可兑现。Foxy 有网络时会把它们收回。",
     "g_history_which_clearing_frees_0_xjv": "历史记录，清除后可释放：{0}",
+    "g_hold_to_add_0_change_sq3": "按住以充入 {0} 找零",
     "g_hold_to_pay_0_5sc": "按住以支付 {0}",
     "g_how_much_to_send_to_0_j9i": "向 {0} 发送多少？",
     "g_how_much_to_send_to_your_0_9rc": "向你的 {0} 账户发送多少？",

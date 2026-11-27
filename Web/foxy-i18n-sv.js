@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "HÖG RISK: de här {0} är låsta till dem, så bara de kan ta dem och du kan inte ta tillbaka dem. Visa dem token för att slutföra.",
     "g_high_risk_they_have_seen_these_0_hef": "HÖG RISK: de har sett de här {0} och kan fortfarande lösa in dem. Foxy tar tillbaka dem när den har en anslutning.",
     "g_history_which_clearing_frees_0_xjv": "Historik, som rensning frigör: {0}",
+    "g_hold_to_add_0_change_sq3": "Håll för att lägga till {0} i växel",
     "g_hold_to_pay_0_5sc": "Håll för att betala {0}",
     "g_how_much_to_send_to_0_j9i": "Hur mycket ska skickas till {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Hur mycket ska skickas till ditt {0}-konto?",

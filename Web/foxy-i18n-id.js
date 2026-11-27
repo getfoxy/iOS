@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "RISIKO TINGGI: {0} ini terkunci kepada mereka, jadi hanya mereka yang bisa mengambilnya dan Anda tidak bisa mengambilnya kembali. Tunjukkan token kepada mereka untuk menyelesaikan.",
     "g_high_risk_they_have_seen_these_0_hef": "RISIKO TINGGI: mereka sudah melihat {0} ini dan masih bisa menebusnya. Foxy mengambilnya kembali saat ada koneksi.",
     "g_history_which_clearing_frees_0_xjv": "Riwayat, yang dibebaskan saat dihapus: {0}",
+    "g_hold_to_add_0_change_sq3": "Tahan untuk menambah kembalian {0}",
     "g_hold_to_pay_0_5sc": "Tahan untuk membayar {0}",
     "g_how_much_to_send_to_0_j9i": "Berapa yang dikirim ke {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Berapa yang dikirim ke akun {0} Anda?",

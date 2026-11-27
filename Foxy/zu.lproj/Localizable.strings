@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "Lizobala i-bitcoin eyodwa njenge-{0} uma lihlola inkokhelo kuqhathaniswa nemikhawulo yalo.";
 "pat.card_set_mint" = "Lizobamba {0} ku-{1}, futhi imali elingakwazi ukuyisebenzisa izobuyela kukhiye wale foni.";
 "pat.card_set_owner" = "Kusukela lapho lizothatha imiyalo kuphela esikhwameni esinokhiye oqala ngo-{0}, hhayi kule foni futhi.";
+"pat.g.Hold to add {0} change" = "Bamba ukuze ufake ushintshi ka-{0}";
 "pat.g.Hold to pay {0}" = "Bamba ukuze ukhokhe {0}";
 "pat.host_approval_body" = "I-Foxy ayikaze ixhume kuleli kheli ngaphambilini. Lokhu kwenzeka uma wengeza i-mint, wamukela ithokheni, noma ukhokhela ikheli lewebhu noma isicelo. Uma ungakwenzanga lokho manje, thepha okuthi Ungavumeli. Ukukuvumela kuphinde kuvumele ama-subdomain afana no-pay.{0}.";
 "pat.install_build" = "4. Faka {0}.";

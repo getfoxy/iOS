@@ -2711,12 +2711,12 @@
  },
  "anim: pay with change, adding change": {
   "file": "788-anim-pay-with-change-adding-change.html",
-  "markup": "8ca3283ad01c35d420fc63d98b7b793f3377728f64d6347edee8b16dd6aea443",
+  "markup": "60bea673015df4b70a513beed4e7d4e71373192004ea5d5b5f5e918753377aa1",
   "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
  },
  "anim: a change tap of its own, adding change": {
   "file": "789-anim-a-change-tap-of-its-own-adding-change.html",
-  "markup": "f496c270b7e43ba90118add0362327e08aed618210e6aec0b57e88d3806e0af1",
+  "markup": "453ef7690d13f9aedf376e0ea73abe51b852bd016f573a8a184c091b1a1871d6",
   "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
  },
  "anim: a till payment by a card read as OCEAN": {

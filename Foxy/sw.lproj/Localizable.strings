@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "Itahesabu bitcoin moja kama {0} inapokagua malipo dhidi ya vikomo vyake.";
 "pat.card_set_mint" = "Itashikilia {0} kwenye {1}, na pesa isizoweza kutumia zitarudi kwenye ufunguo wa simu hii.";
 "pat.card_set_owner" = "Kuanzia hapo itapokea amri kutoka kwenye pochi yenye ufunguo unaoanza na {0} pekee, na si kutoka simu hii tena.";
+"pat.g.Hold to add {0} change" = "Shikilia kuweka chenji ya {0}";
 "pat.g.Hold to pay {0}" = "Shikilia kulipa {0}";
 "pat.host_approval_body" = "Foxy haijawahi kuwasiliana na anwani hii hapo awali. Hii hutokea unapoongeza mint, kupokea tokeni, au kulipa anwani au ombi la wavuti. Kama hujafanya mojawapo ya hayo sasa hivi, gusa Usiruhusu. Kuiruhusu pia kunaruhusu vikoa vidogo kama pay.{0}.";
 "pat.install_build" = "4. Sakinisha {0}.";

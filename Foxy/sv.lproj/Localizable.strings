@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "Det räknar en bitcoin som {0} när en betalning kontrolleras mot gränserna.";
 "pat.card_set_mint" = "Det kommer att hålla {0} hos {1}, och pengar som inte kan spenderas går tillbaka till den här telefonens egen nyckel.";
 "pat.card_set_owner" = "Därefter tar det bara emot kommandon från plånboken vars nyckel börjar med {0}, och inte längre från den här telefonen.";
+"pat.g.Hold to add {0} change" = "Håll för att lägga till {0} i växel";
 "pat.g.Hold to pay {0}" = "Håll för att betala {0}";
 "pat.host_approval_body" = "Foxy har inte kontaktat den här adressen tidigare. Det händer när du lägger till en mint, tar emot en token eller betalar till en webbadress eller betalningsbegäran. Om du inte nyss gjorde något av det, tryck på Tillåt inte. Om du tillåter det tillåts även underdomäner som pay.{0}.";
 "pat.install_build" = "4. Installera {0}.";

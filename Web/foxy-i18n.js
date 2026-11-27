@@ -1228,6 +1228,7 @@
     ["g_at_0_and_1_more_mints_1l9","At {0} and {1} more mints","rt"],
     ["g_at_0_tap_to_decide_8bm","At {0} · tap to decide","t"],
     ["g_checked_0_ecash_ids_6y7","Checked {0} Ecash IDs.","t"],
+    ["g_hold_to_add_0_change_sq3","Hold to add {0} change","t"],
     ["g_it_came_home_from_0_p2o","It came home from {0}.","t"],
     ["g_it_was_not_taken_0_l13","it was not taken ({0})","t"],
     ["g_making_change_0_of_1_scd","Making change {0} of {1}.","tt"],
