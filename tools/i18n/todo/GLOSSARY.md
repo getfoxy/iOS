@@ -90,9 +90,9 @@ the smallest unit of bitcoin; never translated.
 
 | Language | unit (one / many) | "SATS" | "RECLAIM THESE SATS" |
 |---|---|---|---|
-| Spanish (es) | sat / sats | SATS | RECLAMAR ESTOS SATS |
+| Spanish (es) | sat / sats | SATS | RECUPERAR ESTOS SATS |
 | Portuguese (Brazil) (pt-BR) | sat / sats | SATS | RESGATAR ESTES SATS |
-| Portuguese (Portugal) (pt-PT) | sat / sats | SATS | RECLAMAR ESTES SATS |
+| Portuguese (Portugal) (pt-PT) | sat / sats | SATS | RECUPERAR ESTES SATS |
 | French (fr) | sat / sats | SATS | RÉCUPÉRER CES SATS |
 | Italian (it) | sat / sats | SATS | RECUPERA QUESTI SATS |
 | German (de) | sat / sats | SATS | SATS ZURÜCKFORDERN |
@@ -102,7 +102,7 @@ the smallest unit of bitcoin; never translated.
 | Polish (pl) | sat / sats | SATS | ODZYSKAJ TE SATS |
 | Czech (cs) | sat / sats | SATS | ZÍSKAT TYTO SATS ZPĚT |
 | Swedish (sv) | sat / sats | SATS | HÄMTA TILLBAKA DESSA SATS |
-| Finnish (fi) | sat / sats | SATS | PALAUTA NÄMÄ SATSIT |
+| Finnish (fi) | sat / sats | SATS | OTA SATSIT TAKAISIN |
 | Hausa (ha) | sat / sats | SATS | KARƁO WAƊANNAN SATS |
 | Yoruba (yo) | sat / sats | SATS | GBA ÀWỌN SATS YÌÍ PADÀ |
 | Igbo (ig) | sat / sats | SATS | WEGHACHITE SATS NDỊ A |
@@ -218,14 +218,14 @@ touching a card or phone to the phone.
 | Portuguese (Portugal) (pt-PT) | APROXIME O CARTÃO | por toque |
 | French (fr) | APPROCHEZ LA CARTE | par contact |
 | Italian (it) | AVVICINA CARTA | per tap |
-| German (de) | KARTE ANHALTEN | pro Tap |
-| Dutch (nl) | KAART TEGEN TELEFOON | per tik |
+| German (de) | KARTE ANHALTEN | pro Zahlung |
+| Dutch (nl) | KAART TEGEN TELEFOON | per betaling |
 | Russian (ru) | ПРИЛОЖИТЕ КАРТУ | за касание |
 | Ukrainian (uk) | ПРИКЛАДІТЬ КАРТКУ | за дотик |
-| Polish (pl) | PRZYŁÓŻ KARTĘ | na dotknięcie |
+| Polish (pl) | PRZYŁÓŻ KARTĘ | na zbliżenie |
 | Czech (cs) | PŘILOŽTE KARTU | za přiložení |
 | Swedish (sv) | BLIPPA KORTET | per blippning |
-| Finnish (fi) | KOSKETA KORTILLA | napautuksella |
+| Finnish (fi) | KOSKETA KORTILLA | kosketuksella |
 | Hausa (ha) | TAƁA KATI | a kowace taɓawa |
 | Yoruba (yo) | FI KÁÀDÌ KÀN | ní ìfi kàn kan |
 | Igbo (ig) | METỤ KAADỊ | kwa metụ |
@@ -233,9 +233,9 @@ touching a card or phone to the phone.
 | Zulu (zu) | THEPHA IKHADI | ngokuthepha |
 | Xhosa (xh) | COFA IKHADI | ngenkofo |
 | Swahili (sw) | GUSA KADI | kwa mgusano |
-| Japanese (ja) | カードをかざす | 1タップあたり |
+| Japanese (ja) | カードをかざす | 1回あたり |
 | Korean (ko) | 카드 태그 | 1회 태그당 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 轻触卡片 | 每次轻触 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 贴卡 | 每次轻触 |
 | Vietnamese (vi) | CHẠM THẺ | mỗi lần chạm |
 | Thai (th) | แตะบัตร | ต่อการแตะ |
 | Khmer (km) | ប៉ះកាត | ក្នុងមួយការប៉ះ |
@@ -245,7 +245,7 @@ touching a card or phone to the phone.
 | Tagalog (tl) | IDIKIT ANG CARD | kada tap |
 | Turkish (tr) | KARTI YAKLAŞTIRIN | dokunuşta |
 | Arabic (ar) | قرّب البطاقة | لكل تقريب |
-| Farsi (Persian) (fa) | کارت را نزدیک کنید | در لمس |
+| Farsi (Persian) (fa) | کارت را نزدیک کنید | در هر نزدیک‌کردن |
 | Urdu (ur) | کارڈ ٹیپ کریں | فی ٹیپ |
 
 ## PIN
@@ -259,7 +259,7 @@ the card's 4-digit code, or Foxy's own lock code.
 | Portuguese (Portugal) (pt-PT) | DEFINIR UM PIN DO FOXY | ALTERAR PIN |
 | French (fr) | DÉFINIR UN PIN FOXY | MODIFIER LE PIN |
 | Italian (it) | IMPOSTA UN PIN FOXY | CAMBIA PIN |
-| German (de) | FOXY-PIN SETZEN | PIN ÄNDERN |
+| German (de) | FOXY-PIN FESTLEGEN | PIN ÄNDERN |
 | Dutch (nl) | FOXY-PINCODE INSTELLEN | PIN WIJZIGEN |
 | Russian (ru) | ЗАДАТЬ PIN FOXY | СМЕНИТЬ PIN |
 | Ukrainian (uk) | ЗАДАТИ PIN FOXY | ЗМІНИТИ PIN |
@@ -339,7 +339,7 @@ money that comes back after a payment (not "to change").
 | Spanish (es) | TU CAMBIO | TERMINANDO EL CAMBIO |
 | Portuguese (Brazil) (pt-BR) | SEU TROCO | CONCLUINDO O TROCO |
 | Portuguese (Portugal) (pt-PT) | O SEU TROCO | A CONCLUIR O TROCO |
-| French (fr) | VOTRE MONNAIE | FIN DE LA MONNAIE |
+| French (fr) | VOTRE MONNAIE | FINALISATION DE LA MONNAIE |
 | Italian (it) | IL TUO RESTO | RESTO IN COMPLETAMENTO |
 | German (de) | DEIN WECHSELGELD | WECHSELGELD WIRD ABGESCHLOSSEN |
 | Dutch (nl) | JE WISSELGELD | WISSELGELD WORDT AFGEROND |
@@ -362,7 +362,7 @@ money that comes back after a payment (not "to change").
 | Vietnamese (vi) | TIỀN THỪA CỦA BẠN | ĐANG HOÀN TẤT TIỀN THỪA |
 | Thai (th) | เงินทอนของคุณ | กำลังทอนเงินให้เสร็จ |
 | Khmer (km) | ប្រាក់អាប់របស់អ្នក | កំពុងបញ្ចប់ប្រាក់អាប់ |
-| Hindi (hi) | आपका बदला | बदला पूरा हो रहा है |
+| Hindi (hi) | आपका बकाया | बकाया पूरा हो रहा है |
 | Indonesian (id) | KEMBALIAN ANDA | MENYELESAIKAN KEMBALIAN |
 | Malay (ms) | WANG BAKI ANDA | MENYIAPKAN WANG BAKI |
 | Tagalog (tl) | SUKLI MO | TINATAPOS ANG SUKLI |
@@ -746,7 +746,7 @@ dollars into bitcoin or back, at the mint.
 
 | Language | "SWAP" | "Swap" |
 |---|---|---|
-| Spanish (es) | CAMBIAR | Cambio |
+| Spanish (es) | CONVERTIR | Conversión |
 | Portuguese (Brazil) (pt-BR) | CONVERTER | Conversão |
 | Portuguese (Portugal) (pt-PT) | CONVERTER | Conversão |
 | French (fr) | CONVERTIR | Conversion |
@@ -994,8 +994,8 @@ taking ecash that was sent to you.
 |---|---|---|
 | Spanish (es) | RECLAMAR AHORA | No hay monto que reclamar. |
 | Portuguese (Brazil) (pt-BR) | RESGATAR AGORA | Nenhum valor para resgatar. |
-| Portuguese (Portugal) (pt-PT) | RECLAMAR AGORA | Nenhum montante a reclamar. |
-| French (fr) | RÉCLAMER | Aucun montant à réclamer. |
+| Portuguese (Portugal) (pt-PT) | RESGATAR AGORA | Nenhum montante a resgatar. |
+| French (fr) | ENCAISSER | Aucun montant à encaisser. |
 | Italian (it) | RISCATTA ORA | Nessun importo da riscattare. |
 | German (de) | JETZT EINLÖSEN | Kein Betrag zum Einlösen. |
 | Dutch (nl) | NU OPEISEN | Geen bedrag om op te eisen. |
@@ -1023,7 +1023,7 @@ taking ecash that was sent to you.
 | Malay (ms) | TUNTUT SEKARANG | Tiada amaun untuk dituntut. |
 | Tagalog (tl) | KUNIN NA | Walang halagang kukunin. |
 | Turkish (tr) | ŞİMDİ AL | Alınacak tutar yok. |
-| Arabic (ar) | استرداد الآن | لا مبلغ للاسترداد. |
+| Arabic (ar) | استلام الآن | لا مبلغ للاسترداد. |
 | Farsi (Persian) (fa) | اکنون دریافت کنید | مبلغی برای دریافت نیست. |
 | Urdu (ur) | ابھی وصول کریں | وصول کرنے کے لیے کوئی رقم نہیں۔ |
 
