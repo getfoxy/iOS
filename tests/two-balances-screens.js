@@ -465,6 +465,9 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await settle();
     ok(A.state.screen === 'amount' && A.state.wallet === 'usd' && A.state.unit === 'USD', 'DOLLARS: SET AMOUNT, starting in dollars');
     eq(W.rec.sets.length, 0, 'nothing is written: the pick is this receive’s only');
+    // (back off SET AMOUNT is CURRENCY again, the pick let go, and back off that is home: the keeper, 2026-11-27)
+    A.back(); await settle();
+    eq([A.state.screen, A.state.wallet], ['currency', ''], 'back: CURRENCY again, the pick let go');
     A.back(); await settle();
     eq([A.state.screen, A.state.wallet], ['home', ''], 'back home: the pick is gone');
     V().goReceive();
