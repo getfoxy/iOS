@@ -200,14 +200,14 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
       return [few && ch > 0 ? bits(ch) : 0, ch, -wh, got.length, -pc];
     };
     // (`free`: the card's free openings, eight, or two with six owed from a payment before: past them the fewest pieces of change count)
-    // (six: the most the card is asked to make, the keeper's of 2026-11-27, with its eight openings free)
-    for (const free of [6, 2]) for (const ppk of [0, 100, 1000]) {
+    // (eight again on purpose: the keeper set six on 2026-11-27 00:05 and changed it back to eight at about 12:35, CARD_CHANGE_PIECES)
+    for (const free of [8, 2]) for (const ppk of [0, 100, 1000]) {
       for (const u of ['usd', 'sat']) {
         const r = rng(ppk * 7 + (u === 'usd' ? 1 : 2) + free * 1000);
         let bad = '', exact = 0, change = 0, fewN = 0, n = 0;
         const sizes = u === 'usd' ? [1, 2, 4, 8, 16, 32, 64, 128, 256, 512] : [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
-        const card = Object.assign(shapedIn(u), free < 6 ? { openingsN: 8 - free } : {});
-        if (free < 6) card.info.changeOwed = true;
+        const card = Object.assign(shapedIn(u), free < 8 ? { openingsN: 8 - free } : {});
+        if (free < 8) card.info.changeOwed = true;
         for (let i = 0; i < 700 && !bad; i++) {
           const len = 4 + Math.floor(r() * 9);
           const list = [];
@@ -226,7 +226,7 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
         }
         ok(!bad, (ppk ? 'a mint that charges ' + ppk + ' ppk, ' : 'a mint that charges nothing, ') + (u === 'usd' ? 'a dollar card' : 'a bitcoin card') + ', ' + free + ' openings free: '
            + n + ' random drawers held to every subset: exact where one is (' + exact + '), else the least change (' + change + '), and only where that is more pieces than the free openings the fewest pieces of change first (' + fewN + '), then the sets kept, then the fewest pieces, then the sets’ pieces kept', bad);
-        if (free < 6 && !bad) ok(fewN > 20, '  and the fewest-pieces road is taken often enough to be held (' + fewN + ')');
+        if (free < 8 && !bad) ok(fewN > 20, '  and the fewest-pieces road is taken often enough to be held (' + fewN + ')');
       }
     }
     // a tie kept: two ways to pay 3 cents exactly, one that breaks a whole set and one that uses a spare

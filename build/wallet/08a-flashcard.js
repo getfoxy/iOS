@@ -5918,7 +5918,10 @@
    * the change tap short now is the choice of the paying pieces (`cardFewChange`): the set whose change is the fewest pieces. */
   /* (the keeper, 2026-11-27 00:05, "Go ahead with 6 change pieces": six at the most, not the card's eight. A change tap writes each at about
    * 1.05 s on an iPhone 14 Pro: six is about 7.1 s, eight 9.2 s. The card's eight openings, CARD_CHANGE_MOST, still count what is owed.) */
-  var CARD_CHANGE_PIECES = 6;
+  /* (the keeper changed it back to eight at about 12:35 the same day, 2026-11-27: with the fewest-pieces choice (`cardFewChange`) only about
+   * 0.3% of payments with change need more than eight, so nearly no payment has a tail for the PIN. Eight is the card's capacity,
+   * CARD_CHANGE_MOST; still bound by its free openings, its free places, the mint's cap and the 16 outputs of a 3.x card, `cardChangeRoom`.) */
+  var CARD_CHANGE_PIECES = 8;
   /* Where this phone could not read which openings are owed in this tap (the card owes change and GET_CHANGE was not answered): the
    * four of before, which a card owing four still had room for. */
   var CARD_CHANGE_PIECES_UNREAD = 4;
@@ -14393,7 +14396,14 @@
         if (!o.hold) console.log('[foxy] card: let go ' + (Date.now() - signedAt) + ' ms after it signed' + (changeComing ? ' (its change is asked for when the mint has answered)' : ''));
         /* `change`: something is coming back to the card in this sheet, so its holder is told the second tap is on its way
          * (26f-flashcard.js: three buzzes), as the sheet is kept open for it. */
-        on(released ? 'checking' : 'mint', { hash: row.id, change: changeComing });
+        /* (`tail`: the part of the change this phone makes after the swap, which goes on only with the card's PIN, `cardWriteOwed`; and `back`,
+         * all of the change, the card's own with it, in the card's unit `unit`. Planned, before the mint has answered: the screen asks a PIN
+         * it does not have for the change tap now, while the mint works, 26f-flashcard.js `fcTailPinStart`, the keeper's 2026-11-27 order) */
+        // (every row of this payment's: one for a payment, as only all of a card is signed in more than one go; summed all the same)
+        var rowsNow = [row].concat(moreRows).filter(function (r) { return r && !r.all; });
+        var tailNow = rowsNow.reduce(function (n, r) { return n + Math.max(0, Math.round(Number(r.over) || 0)); }, 0);
+        var ownNow = rowsNow.reduce(function (n, r) { return n + Math.max(0, Math.round(Number(r.cardChange) || 0)); }, 0);
+        on(released ? 'checking' : 'mint', { hash: row.id, change: changeComing, tail: tailNow, back: tailNow + ownNow, unit: cu });
         /* (`swapLater`: all of a card that holds both units, kept for the other's signatures: this one's swaps are made once the card is let
          * go, `cardWithdraw`. The row is written down already, so a phone closed before then swaps it as any row left, `cardSettle`.) */
         if (o.swapLater && row.all) {

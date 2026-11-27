@@ -29485,7 +29485,7 @@ class Component extends DCLogic {
       gate: true,
       cover: !!this._fcPadSwap,
       /* backed out of: the screen left up under the pad by a tap that ended asking for the PIN (ENTER PIN) goes with it */
-      back: () => { this.hideStage('card'); if (opt.onBack) opt.onBack(); },
+      back: () => { if (!opt.keepStage) this.hideStage('card'); if (opt.onBack) opt.onBack(); },
       onSubmit: (pin) => {
         this.pinDismiss();
         this._fcPadSwap = true;
@@ -30793,6 +30793,9 @@ class Component extends DCLogic {
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
                    on(step, info);
+                   /* (the card let go with a tail planned and no PIN: the PIN for the change tap asked now, while the mint works, `fcTailPinStart`;
+                    * not for a card paying out of this phone, whose change is asked for once that payment is made, `fcOutSettled`) */
+                   if (step === 'checking' && !pin && !send && !offline && info && info.tail > 0 && info.hash) this.fcTailPinStart(info);
                  };
                  /* (a card of software 1.23 that holds both: the currency its holder chose for this payment, `fcPayChoose`; the card it
                   * was chosen for alone, and for a few minutes) */
@@ -30919,7 +30922,14 @@ class Component extends DCLogic {
         // (held to the card that paid, by its key, `ch.card`: the PIN goes with the tap only where it is, so it never reaches another card)
         /* (the card's own change went on in that sheet, and the rest waits for its PIN, `fcChangeInSheet`'s `pinTail`: no second sheet, which
          * could put nothing on with no PIN; the payment's confirmation now, and the one question over it, `fcChangeTail`) */
+        const tailPin = this.fcTailPinFor(r && r.hash);
+        if (tailPin && !(receiving && ch.card && !ch.pinTail)) this.fcTailPinDrop(tailPin);
         if (receiving && ch.pinTail) { this.hideStage('card'); this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash); }
+        /* (the PIN asked as the card was let go, `fcTailPinStart`: the one change tap carries it, and puts the card's own change and the tail on
+         * with it; backed out of, the change tap puts the card's own change on and the tail is left for later, with no question) */
+        else if (receiving && tailPin && ch.card) {
+          this.fcTailPinThen(tailPin, (typed) => this.fcReceiveNow(owe, paid, Object.assign({ unit }, typed ? { paidPin: typed, only: ch.card } : { tailLater: true }, r && r.hash ? { forHash: r.hash } : {})));
+        }
         else if (receiving) this.fcReceiveNow(owe, paid, Object.assign({ unit }, (pin && ch.card) ? { paidPin: pin, only: ch.card } : {}, r && r.hash ? { forHash: r.hash } : {}));
         /* Change an earlier payment left owed to the card, read in this tap and asked of the mint with the card gone (`r.pickup`): where this
          * payment has change of its own, its change tap writes that too (what the mint has answered by then); where it has none, a short
@@ -30939,6 +30949,8 @@ class Component extends DCLogic {
       }, (e) => {
         // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
         this._fcPickupNext = false;
+        // (not paid: a PIN asked for its change tap as the card was let go is asked no more, `fcTailPinStart`)
+        if (this._fcTailPin) this.fcTailPinDrop(this._fcTailPin);
         // not paid: nothing of this payment's is held back (a hold begun as the mint was asked is let go)
         this.fcDropConfirm();
         /* A card at another mint than this phone's, at a receive (not a share of a bill, nor a card paying out of this phone): it pays
@@ -31937,6 +31949,8 @@ class Component extends DCLogic {
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
                                           sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {},
+                                          // (the PIN asked for this tap backed out of: the tail left for later with no question, `fcTailPinStart`)
+                                          (o && o.tailLater) ? { tailLater: true } : {},
                                           // (the payment it is the change of, where known: its own rows named, `fcChangeTail`)
                                           (o && o.forHash) ? { forHash: String(o.forHash) } : {}));
     }, wait);
@@ -32001,6 +32015,70 @@ class Component extends DCLogic {
    * Not a card flow that holds other payments' confirmations (`cardFlowBusy`): this payment's own is up already, and a till where
    * nobody presses it would keep the next sale's back; its PIN pad and its tap are, as every card's are. Taken down by itself, as
    * LATER, when the hold begun as the card signed runs out (`fcHoldConfirm`, FC_HOLD_MS at the most), with the drop-off's hold. */
+  /* ---- the PIN for the change tap, asked as the card is let go (the keeper, 2026-11-27: "right now it's confusing because I tap to get
+   * change twice") ---------------------------------------------------------------------------------------------------------------
+   *
+   * A payment made with no PIN whose change has a tail (more pieces than the card makes itself, CARD_CHANGE_PIECES, or than it has openings
+   * free; made here after the swap and put on only with the card's PIN, 08a-flashcard.js `cardWriteOwed`): the wallet says the tail it
+   * planned as the card is let go (`tail` on CHECKING), and the PIN pad comes up at once, while the mint swaps and the tail is made, so
+   * no time is added. The one change tap then carries that PIN (`paidPin`, as for a payment made with the PIN) and puts the card's own
+   * change and the tail on in the same tap: pay tap, PIN, change tap, PAID. Backed out of: the change tap puts the card's own change on
+   * with no PIN, and the tail is left for later as LATER leaves it (`fcChangeTail`'s `later`), with no second question. The payment not
+   * made, or with no change after all: the pad is taken down. */
+  fcTailPinStart(info) {
+    if (this._fcTailPin && this._fcTailPin.hash === String(info.hash)) return;
+    if (this._fcTailPin) this.fcTailPinDrop(this._fcTailPin);
+    const u = info.unit === 'usd' ? 'usd' : 'sat';
+    const back = Math.max(Math.round(Number(info.back) || 0), Math.round(Number(info.tail) || 0));
+    const tp = { hash: String(info.hash), state: 'asking', pin: '', then: null, pad: null };
+    this._fcTailPin = tp;
+    console.log('[foxy] card: ' + this.fcSats(info.tail, u) + ' of the change is made here and goes on only with the PIN; the PIN is asked for the change tap now');
+    const settle = (state, pin) => {
+      if (tp.state !== 'asking') return;
+      tp.state = state;
+      tp.pin = pin || '';
+      // (handed on and let go here: kept no longer than the hand-over, CRD-H5)
+      if (tp.then) { const f = tp.then; tp.then = null; const p = tp.pin; tp.pin = ''; f(p); }
+    };
+    this.fcAskPin({
+      title: 'CARD PIN',
+      subtitle: 'To put ' + this.fcBoth(back, u) + ' of change on the card.',
+      cta: 'PUT ' + this.fcPrice(back, u) + ' ON CARD',
+      // (backed out of: the screen under it stays, the payment is still with the mint; the card's own change goes on with no PIN)
+      keepStage: true,
+      onBack: () => settle('cancelled', ''),
+    }, (pin) => settle('typed', pin));
+    tp.pad = this._fcPadEl || null;
+  }
+  // the PIN asked for the change tap of payment `hash`, or null
+  fcTailPinFor(hash) {
+    const tp = this._fcTailPin;
+    return (tp && hash && tp.hash === String(hash)) ? tp : null;
+  }
+  // `then(pin)` once the pad is answered: the PIN typed, or '' where it was backed out of
+  /* (kept as `_fcTailPin` until it is handed on, so that the lock or Foxy put away lets it go meanwhile, `fcPinsForget`; and wiped as it is
+   * handed on, CRD-H5. Review of b5/pin-first-long-change, 2) */
+  fcTailPinThen(tp, then) {
+    if (tp.state === 'asking') {
+      tp.then = (p) => { if (this._fcTailPin === tp) this._fcTailPin = null; then(p); };
+      return;
+    }
+    if (this._fcTailPin === tp) this._fcTailPin = null;
+    const p = tp.pin;
+    tp.pin = '';
+    then(p);
+  }
+  // asked no more: the pad, where it is still up, taken down
+  fcTailPinDrop(tp) {
+    if (!tp) return;
+    if (this._fcTailPin === tp) this._fcTailPin = null;
+    const was = tp.state;
+    tp.state = 'dropped';
+    tp.then = null;
+    tp.pin = '';
+    if (was === 'asking' && tp.pad && this._fcPadEl === tp.pad && this.pinDismiss) this.pinDismiss();
+  }
+
   // a write's result whose rest waits only for the card's PIN, after some of it went on
   fcPinTailOf(w) {
     return !!(w && Number(w.left) > 0 && w.why === 'pin-needed' && this.fcAmt(w) > 0);
@@ -32008,13 +32086,15 @@ class Component extends DCLogic {
   fcPinTail(r, o, went, u) {
     const opt = o || {};
     const key = (r && r.card && r.card.key) || opt.only || '';
-    if (opt.receive || opt.change) { this.fcChangeTail(went, u, key, opt.forHash); return; }
+    if (opt.receive || opt.change) { this.fcChangeTail(went, u, key, opt.forHash, !!opt.tailLater); return; }
     // (any other write: the PIN pad for the rest at once, held to the card just written to, as a tap refused for want of it is)
     this.fcWriteAsk(Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false, lost: false }, key ? { only: key } : {}));
   }
   /* `back`: what of the change went on at the change tap, in `unit`; `key`: the card; `hash`: the payment (else the one whose drop-off
    * is held, `_fcTailHash`). */
-  fcChangeTail(back, unit, key, hash) {
+  /* `later`: the PIN asked as the card was let go was backed out of (`fcTailPinStart`): the tail is left for later as LATER leaves it, and
+   * not asked about again. */
+  fcChangeTail(back, unit, key, hash, later0) {
     const u = unit === 'usd' ? 'usd' : 'sat';
     /* (this payment's own rows alone, by its entry (`forHash`), in its own unit: what an older payment left owed to the card keeps its
      * own row and its own TAP CARD in history and is not named here, and sats are never added to cents; review of 2026-11-26, 1. With
@@ -32051,6 +32131,7 @@ class Component extends DCLogic {
       const anywhere = !!(W && W.cardHandOff && W.cardHandOff());
       this.toast(this.fcSats(rest, ru) + (anywhere ? ' is kept for that card. It goes on with the PIN, here or on the holder’s own phone.' : ' is kept for that card. It goes on with the PIN, here.'));
     };
+    if (later0) { later(); return; }
     this._fcTailT = setTimeout(() => {
       if (this._fcTailAsk !== ask) return;
       /* (ENTER PIN pressed: the pad and the tap after it are the person's now, and nothing comes up over them. The hold running out lets the
@@ -32261,7 +32342,10 @@ class Component extends DCLogic {
                    return first({ change: true }).then((w) => {
                      if (!(w && Number(w.amount) > 0 && w.left > 0 && w.why === 'pin-needed')) return w;
                      return first({ pin: opt.paidPin }).then((w2) => Object.assign({}, w2, { amount: (Number(w.amount) || 0) + (Number(w2.amount) || 0), sats: (Number(w.sats) || 0) + (Number(w2.sats) || 0) }));
-                   });
+                   /* (all of the change the tail: the card made none of it itself (its openings owed, the payment begun again with all of it made
+                    * here, no places free), so the write with no PIN puts nothing on and says pin-needed: the PIN goes on in this same tap, still
+                    * held to the card that paid, `only`, whose key the wallet checks before it says so. Review of b5/pin-first-long-change, 1) */
+                   }, (e) => { if (e && e.card === 'pin-needed' && !(Number(e.wrote) > 0)) return first({ pin: opt.paidPin }); throw e; });
                  }
                  // (money made for one card between its taps, `fcNotYet`: the write held to that card, any other refused before anything is written)
                  return W.cardWrite(link, Object.assign({ progress }, how, opt.only ? { only: opt.only } : {}));
@@ -32292,7 +32376,11 @@ class Component extends DCLogic {
                   /* (and with none of it on: the money still waits for the card, TAP AGAIN, 1e) */
                   : (e && e.card === 'gone')
                     ? this.fcStillWaiting(opt, pin)
-                    : (this.fcReleaseConfirm('the change tap failed', opt.forHash), this.fcFailed(e, { again: () => this.fcWriteAsk(opt) })));
+                    : (this.fcReleaseConfirm('the change tap failed', opt.forHash), this.fcFailed(e, { again: () => this.fcWriteAsk(
+                      /* (a wrong PIN carried from the pad before the change tap, `paidPin`: the card's own change went on with none, and TRY AGAIN is
+                       * the card's PIN pad for the rest, then one tap, as a tap refused for want of it is; not the paid PIN's tap again, which asks
+                       * the card with no PIN first and finds nothing it may write, `fcTailPinStart`) */
+                      (e && e.card === 'wrong-pin' && opt.paidPin) ? Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false, paidPin: undefined }) : opt) })));
   }
 
   /* RECEIVE in the same sheet as SEND.
@@ -32309,6 +32397,8 @@ class Component extends DCLogic {
     const W = this.fcW();
     const ch = r && r.change;
     if (!W || !link || link.released || typeof link.again !== 'function' || !(ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0)) return Promise.resolve(r);
+    // (the PIN for the change tap asked as the card was let go: its own tap carries it, `fcTailPinStart`)
+    if (!pin && this.fcTailPinFor(r && r.hash)) return Promise.resolve(r);
     let tries = 0;
     // TAP TO CONFIRM from the moment the card is asked for, and not only once it is found
     const once = (line) => { this.fcStage('receive'); return ask(line); };
@@ -32669,6 +32759,18 @@ class Component extends DCLogic {
    * screens then ask for the PIN again. Not one a tap in flight holds, which ends with its tap. */
   fcPinsForget() {
     this.fcNotYetDrop();
+    /* And the PIN asked for a change tap as the card was let go (`fcTailPinStart`), typed or not: let go, and its pad with it, so it is not
+     * asked again after the unlock. Where the payment had already answered and was waiting on the pad, its change stays owed to the card
+     * and is said as a change tap the lock came before (`_fcReceiveLost`); where it had not, its change tap is asked with no PIN, after the
+     * unlock, by whatever comes next (review of b5/pin-first-long-change, 2, CRD-H5) */
+    if (this._fcTailPin) {
+      const tp = this._fcTailPin;
+      const waiting = tp.state === 'asking' && !!tp.then;
+      this.fcTailPinDrop(tp);
+      if (waiting && !this._fcReceiveLost) {
+        this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped', tp.hash); };
+      }
+    }
     const xl = this.state && this.state.fcXl;
     if (xl && xl.pin && !xl.busy) this.setState({ fcXl: Object.assign({}, xl, { pin: '' }) });
     /* And the sheet asked again after a 2.5 s pause (`fcResumeNow`, `fcWriteAgain`, `fcReceiveNow`, a withdrawal's rest), whose timer

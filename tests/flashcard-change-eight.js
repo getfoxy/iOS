@@ -8,24 +8,27 @@
  * with the card's PIN in a third tap; and the paying pieces were the set that left the least change, whatever its pieces. Now
  * (08a-flashcard.js `cardChangeRoom`, `cardOpeningsFree`, `cardFewChange`):
  *   1  tonight's two payments, with the card's own pieces as the phone's log listed them: 7,299 is paid with 65,536 + 128 + 2 + 1
- *      (change 58,368, four pieces, where the 65,536 alone left 58,237, eleven); 1,215 with 16,384 + 128 + 64 (15,361, five, where the
- *      16,384 alone left 15,169, seven: more than the six the card makes, the keeper's of 2026-11-27); both end PAID right after the
- *      change tap, two taps, no PIN sent, no question;
- *   2  change of 5 and 6 pieces from a card of one 4,096: the card makes all of it, PAID after the change tap, no question; of 7 and
- *      8 (no other set to pay with): the card's six, PAID, and the one question for the rest (six: the keeper's, 2026-11-27);
- *   3  change of 11 pieces (65 from the 4,096): the card's six, then the one question for the other five;
+ *      (change 58,368, four pieces, where the 65,536 alone left 58,237, eleven: past the card's eight openings); 1,215 keeps its
+ *      least-change set, 16,384 alone (15,169, seven pieces, which the card makes all of with its eight; review of b4/card-change-8); both
+ *      end PAID right after the change tap, two taps, no PIN sent, no question;
+ *   2  change of 5, 6, 7 and 8 pieces from a card of one 4,096: the card makes all of it, PAID after the change tap, no question;
+ *   3  change of 11 pieces (65 from the 4,096): the card's eight and a tail of three for the PIN: the PIN asked as the card is let go,
+ *      and the one change tap puts all of it on with that PIN (re-pinned on purpose, the keeper 2026-11-27: "right now it's confusing
+ *      because I tap to get change twice"; before, the card's eight at the change tap, PAID, and the one question for the other three);
  *   4  two openings still owed from an earlier payment: the card makes six of an eight-piece change (its free openings), the rest waits
  *      for the PIN; the room counts free places and openings (`_cardChangeRoom`): three places free is three, openings not read while
  *      some are owed is four;
- *   5  a dollar card: 2,048 cents paying 1,985 leaves 63 cents, six pieces, all made by the card and put on with no PIN;
+ *   5  a dollar card: 2,048 cents paying 1,793 leaves 255 cents, eight pieces, all made by the card and put on with no PIN;
  *   6  the search is quick on a full card of 128 pieces;
- *   7  a card of 3.x names 16 outputs at the most in a payment that makes its change (D224): 2,047 from a 65,536 is eleven outputs of
- *      this phone's and six of the card's, so the card makes five and its 1 sat goes with this phone's (2,048, one output); a 2.3 card all
- *      six. Never the shape the card refuses at SIGN (6AA0), which would begin the payment again with all of its change made here.
+ *   7  a card of 3.x names 16 outputs at the most in a payment that makes its change (D224): 1,023 from a 65,536 is ten outputs of this
+ *      phone's and seven of the card's, so the card makes six and its 1 sat goes with this phone's (1,024, one output); a 2.3 card all
+ *      seven. Never the shape the card refuses at SIGN (6AA0), which would begin the payment again with all of its change made here.
  * Every case fails on d0deb8bb (four pieces at the most, the least change).
+ * (Re-pinned to eight on purpose, 2026-11-27: the keeper set six at 00:05 and changed it back to eight at about 12:35, because with the
+ * fewest-pieces choice only about 0.3% of payments with change need more than eight. These cases are as they were before six.)
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
-const { appOn, until, card, settle } = require('./flashcard-ui-kit');
+const { appOn, until, card, pad, settle } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -60,8 +63,8 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
        '1  7,299 from tonight’s card: 65,536 + 128 + 2 + 1, change 58,368 in four pieces (the 65,536 alone: 58,237, eleven)', p1 && p1.map((p) => p.amount).join('+'));
     const p3 = W.cardPickAll(stubMint, asPool(HELD_1215), 1215, null, shaped, null, false, true);
     const s3 = p3 ? sum(p3.map((p) => p.amount)) : 0;
-    ok(p3 && p3.map((p) => p.amount).sort((a, b) => b - a).join('+') === '16384+128+64' && s3 - 1215 === 15361 && bitsOf(s3 - 1215) === 5,
-       '1  1,215 from tonight’s card: the 16,384 alone leaves 15,169 in seven pieces, more than the six the card makes, so 16,384 + 128 + 64, 15,361 in five', p3 && p3.map((p) => p.amount).join('+'));
+    ok(p3 && p3.map((p) => p.amount).join('+') === '16384' && s3 - 1215 === 15169 && bitsOf(s3 - 1215) === 7,
+       '1  1,215 from tonight’s card keeps the least change, the 16,384 alone: 15,169 in seven pieces, all of which the card makes with its eight openings', p3 && p3.map((p) => p.amount).join('+'));
   }
 
   const till = appOn(R, { screen: 'confirm' });
@@ -117,37 +120,28 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
     await paidClean('1  1,215', c, 1215, c.balance());
   }
 
-  /* ---- 2: change of 5 and 6 pieces, all made by the card; of 7 and 8 from a card of one piece, the card's six and the one question -- */
-  for (const n of [5, 6]) {
+  /* ---- 2: change of 5, 6, 7 and 8 pieces, all made by the card --------------------------------------------------------------- */
+  for (const n of [5, 6, 7, 8]) {
     const c = await aCard([4096]);
     const price = 4096 - (Math.pow(2, n) - 1);
     await paidClean('2  change of ' + n + ' pieces (' + (4096 - price) + ' from 4,096)', c, price, 4096);
   }
-  for (const n of [7, 8]) {
-    const c = await aCard([4096]);
-    const back = Math.pow(2, n) - 1, own = back - (Math.pow(2, n - 6) - 1);
-    pay(c, 4096 - back);
-    await until('2  the question', () => !!card(till) && card(till).title === TITLE, 30000).catch(() => {});
-    await settle();
-    const tail = owedTo(c).reduce((a, r) => a + (Number(r.amount) || Number(r.sats) || 0), 0);
-    ok(!!card(till) && card(till).title === TITLE && c.balance() === own && tail === back - own && released.length === 1 && begins() === 2,
-       '2  change of ' + n + ' pieces from a card of one piece (no other set to pay with): the card’s six (' + own + ') at the change tap, PAID, and the one question for the other ' + (back - own),
-       JSON.stringify({ up: card(till) && card(till).title, card: c.balance(), tail, released, taps: begins() }));
-    till.setState({ till: null });
-    while (card(till)) { const k = card(till); till.dismissCard(till._blockedKind); await settle(); if (card(till) === k) break; }
-    await settle();
-  }
 
-  /* ---- 3: change of 11 pieces: the card's eight, then the one question ------------------------------------------------------ */
+  /* ---- 3: change of 11 pieces: the card's eight and a tail, the PIN asked before the change tap -------------------------------- */
   {
     const c = await aCard([4096]);
     pay(c, 65);
-    await until('3  the question', () => !!card(till) && card(till).title === TITLE, 30000).catch(() => {});
+    // (re-pinned on purpose, the keeper 2026-11-27: the PIN before the change tap, and one change tap; the one question was here before)
+    let padAt = -1;
+    await until('3  the PIN pad', () => { if (pad(till) && padAt < 0) padAt = begins(); return !!pad(till); });
+    pad(till).type('1234');
+    await until('3  PAID', () => released.length >= 1 && !(till._fcTaps > 0) && c.balance() === 4031, 30000);
     await settle();
     const tail = owedTo(c).reduce((a, r) => a + (Number(r.amount) || Number(r.sats) || 0), 0);
-    // 4,031 = 2048 + 1024 + 512 + 256 + 128 + 32 (the card's six, 4,000) + 16 + 8 + 4 + 2 + 1 (the phone's, 31)
-    ok(!!card(till) && card(till).title === TITLE && c.balance() === 4000 && tail === 31 && released.length === 1 && begins() === 2,
-       '3  change of 11 pieces: the card’s six (4,000) on at the change tap, PAID, and the one question for the other 31', JSON.stringify({ up: card(till) && card(till).title, card: c.balance(), tail, released, taps: begins() }));
+    // 4,031 = 2048 + 1024 + 512 + 256 + 128 + 32 + 16 + 8 (the card's eight, 4,024) + 4 + 2 + 1 (the phone's, 7, which wants the PIN)
+    ok(padAt === 1 && c.balance() === 4031 && tail === 0 && begins() === 2 && pinSent(c) && !(card(till) && card(till).title === TITLE),
+       '3  change of 11 pieces: the PIN asked after the pay tap, then one change tap puts the card’s eight (4,024) and the other 7 on with it, no question',
+       JSON.stringify({ padAt, up: card(till) && card(till).title, card: c.balance(), tail, released, taps: begins() }));
     till.setState({ till: null });
     while (card(till)) { const k = card(till); till.dismissCard(till._blockedKind); await settle(); if (card(till) === k) break; }
     await settle();
@@ -171,9 +165,9 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
        '4  the change tap puts the eight on with no PIN; the 2 + 1 the phone made wait for it', JSON.stringify({ why: wrote.why || wrote.refused, card: c.balance(), owed: owedTo(c).map((r) => r.sats) }));
     // (none on d0deb8bb: -1 there, a FAIL and not a throw, so the cases after it still run)
     const room = (info, extra) => !W._cardChangeRoom ? -1 : W._cardChangeRoom(Object.assign({ info: Object.assign({ shaped: true, ownChange: true, wide: true, many: true, spent: 0, slots: 128 }, info), record: { unit: 'sat' } }, extra || {}));
-    ok(room({ empty: 100 }) === 6 && room({ empty: 7 }) === 3 && room({ empty: 100, changeOwed: true }, { openingsN: 3 }) === 5
-       && room({ empty: 100, changeOwed: true }) === 4 && room({ empty: 100, changeOwed: false }, { openingsN: 0 }) === 6,
-       '4  the room: six (the keeper’s, 2026-11-27) with places and openings free; three with seven places free (four kept); five with three openings owed; four where they are owed and were not read',
+    ok(room({ empty: 100 }) === 8 && room({ empty: 7 }) === 3 && room({ empty: 100, changeOwed: true }, { openingsN: 3 }) === 5
+       && room({ empty: 100, changeOwed: true }) === 4 && room({ empty: 100, changeOwed: false }, { openingsN: 0 }) === 8,
+       '4  the room: eight with places and openings free; three with seven places free (four kept); five with three openings owed; four where they are owed and were not read',
        JSON.stringify([room({ empty: 100 }), room({ empty: 7 }), room({ empty: 100, changeOwed: true }, { openingsN: 3 }), room({ empty: 100, changeOwed: true })]));
   }
 
@@ -187,14 +181,14 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
     c.tap();
     await binaryLoad(HU, c, 2048, { pin: '1234' });
     c.tap();
-    const paid = await RU.W.cardPay(c, { asks: [{ unit: 'usd', amount: 1985 }], pin: '1234' }).then((r) => r, (e) => ({ refused: e && e.card }));
+    const paid = await RU.W.cardPay(c, { asks: [{ unit: 'usd', amount: 1793 }], pin: '1234' }).then((r) => r, (e) => ({ refused: e && e.card }));
     const pend = c.state.openings.filter((x) => x.state === 'pending').map((x) => x.amount);
     c.tap();
     c.sent.length = 0;
     const wrote = await RU.W.cardWrite(c, { change: true }).then((w) => w, (e) => ({ refused: e && e.card }));
-    ok(paid.change && pend.length === 6 && sum(pend) === 63 && !(wrote.left > 0) && c.balance() === 63 && !pinSent(c)
+    ok(paid.change && pend.length === 8 && sum(pend) === 255 && !(wrote.left > 0) && c.balance() === 255 && !pinSent(c)
        && RU.W.cardOwed().filter((r) => r.card === c.key).length === 0,
-       '5  a dollar card: 63 cents of change, six pieces, all made by the card and put on with no PIN',
+       '5  a dollar card: 255 cents of change, eight pieces, all made by the card and put on with no PIN',
        JSON.stringify({ refused: paid.refused, pend, wrote: wrote.refused || { left: wrote.left, why: wrote.why }, card: c.balance() }));
   }
 
@@ -218,15 +212,15 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
     const c = await aCard([65536]);
     c.tap();
     c.sent.length = 0;
-    const paid = await R.W.cardPay(c, { sats: 2047, pin: '1234' }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    const paid = await R.W.cardPay(c, { sats: 1023, pin: '1234' }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
     const asked = c.sent.filter((a) => a.slice(0, 4) === 'b026').length;
     const begun = c.sent.filter((a) => a.slice(0, 4) === 'b022' && a.slice(4, 6) !== '03').length;
     const rows = owedTo(c);
     // (the card's own change, one row, and the phone's 1 sat, another, by amount: a 3.x card's own change row is not kept by its blinded messages)
     const amts = rows.map((r) => r.sats).sort((a, b) => b - a).join('+');
     const three = /^3\./.test(CARD_V);
-    ok(paid.sats === 2047 && asked === (three ? 5 : 6) && begun === 1 && amts === (three ? '63488+1' : '63489'),
-       '7  2,047 from 65,536 (' + CARD_V + '): eleven outputs of this phone’s; the card makes ' + (three ? 'five of the six pieces of the change, and its 1 sat goes with this phone’s outputs (16 at the most)' : 'all six pieces of the change') + ', begun once',
+    ok(paid.sats === 1023 && asked === (three ? 6 : 7) && begun === 1 && amts === (three ? '64512+1' : '64513'),
+       '7  1,023 from 65,536 (' + CARD_V + '): the card makes ' + (three ? 'six pieces of the change, and its 1 sat goes with this phone’s outputs (16 at the most)' : 'all seven pieces of the change') + ', begun once',
        JSON.stringify({ refused: paid.refused, asked, begun, amts }));
   }
 

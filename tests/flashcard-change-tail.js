@@ -84,6 +84,14 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   const R = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS, holder) }, 0);
   holder.ctx = R;
   till = appOn(R, { screen: 'confirm' });
+  /* (Re-pinned on purpose, the keeper 2026-11-27: "right now it's confusing because I tap to get change twice". A no-PIN payment with a
+   * tail now has the PIN asked as the card is let go, and its one change tap puts the tail on with it: tests/flashcard-pin-before-change.js
+   * holds that. The question this suite holds is now reached only where no PIN was asked at the card's release: a withdrawal (16), SEND
+   * (17), a change tap with no payment known or for an older payment's rows (20, 21), a change the mint did not make at once and made
+   * later (its change tap comes from CHANGE NOT MADE YET or TAP TO RECEIVE, with no PIN), and a sheet kept open past the card's signing
+   * (15). So, to keep every behaviour
+   * of the question held, this till asks no PIN at the card's release: `fcTailPinStart` is stubbed out for the cases below.) */
+  till.fcTailPinStart = () => {};
   till.satUsd = () => 0;
   const released = [];
   till.releaseHeldConfirm = (why) => { released.push(why); till._holdConfirmUntil = 0; till._holdConfirmFor = ''; };

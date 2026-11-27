@@ -740,6 +740,8 @@ function fakeMint(w, opts) {
       if (o.dleq !== false) nuts[12] = { supported: true };
       // o.nut07 === false: a mint that does not say it answers which pieces are spent (NUT-07)
       if (o.nut07 === false) delete nuts[7];
+      // o.nut09 === false: a mint that does not say it gives signatures back (NUT-09): a card makes none of its own change there
+      if (o.nut09 === false) delete nuts[9];
       // an on-chain quote is locked to a key of the wallet's (NUT-20), so a mint
       // that does one does the other
       if (o.onchain) nuts[20] = { supported: true };
