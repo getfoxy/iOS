@@ -1276,6 +1276,33 @@ async function partC() {
     ok(Math.max(tAll, tF, tS) < bound, n + ' entries: drawing the list, filtered or searched, under ' + bound + ' ms', PERF[PERF.length - 1]);
     w.close();
   }
+
+  console.log('\nC3. part of a QUICK CODE typed over 500 entries from older builds, each keeping only its token (the review of 2026-11-27)');
+  {
+    /* Such an entry's code is made from its token's pieces (`fpOfText`): read once and remembered. The memory let go at 300
+     * while the list keeps 500, so every keystroke read every token again (190 to 890 ms each on a Mac). */
+    const n = 500;
+    const log = [], meta = {};
+    const mk = (CT, i) => CT.getEncodedToken({ mint: MINT, unit: 'sat', proofs: [{ amount: 1, secret: 'old-' + i + '-' + rnd(), C: '02' + rnd(), id: '009a1f293253e41e' }] });
+    const ctx0 = page({ mintToo: false });
+    for (let i = 0; i < n; i++) {
+      log.push({ hash: 'old-' + i, dir: 'out', sats: 10 + i, mint: MINT, settled: true, state: 'success', at: NOW - i * 600, memo: 'ecash' });
+      meta['old-' + i] = { to: 'ecash', token: mk(ctx0.window.CashuTS, i) };
+    }
+    ctx0.window.close();
+    const ctx = page({ mintToo: false, storage: { 'foxy.cashu.log': JSON.stringify(log), 'foxy.txmeta': JSON.stringify(meta) } });
+    const W = ctx.W;
+    const code = W.paymentWords(log[n - 1], meta['old-' + (n - 1)]);
+    ok(/^[a-z]+ [a-z]+ [a-z]+$/.test(code), '(set-up) the oldest entry has a code, from its token', code);
+    W.findPayment(code.slice(0, 3));                  // the box opened and the first letters typed: each token read once
+    const each = [];
+    for (let k = 4; k <= code.length; k++) each.push(timed(() => W.findPayment(code.slice(0, k)), 1));
+    const worst = Math.max(...each);
+    PERF.push(n + ' entries keeping only a token, part of a code typed (ms a keystroke): worst ' + worst.toFixed(1) + ', mean ' + (each.reduce((a, b) => a + b, 0) / each.length).toFixed(1));
+    ok(W.findPayment(code).hits.some((h) => h.hash === 'old-' + (n - 1)), n + ' entries keeping only a token: the oldest found by its code');
+    ok(worst < 60, n + ' entries keeping only a token: every keystroke under 60 ms', PERF[PERF.length - 1]);
+    ctx.window.close();
+  }
   PERF.forEach((l) => console.log('      ' + l));
 }
 

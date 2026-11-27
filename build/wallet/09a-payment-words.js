@@ -148,7 +148,11 @@
     } catch (e) { return []; }
   }
 
-  // the fingerprint of a token's pieces, read from its text (`piecesOfText`), or '': remembered, as the list reads it often
+  /* the fingerprint of a token's pieces, read from its text (`piecesOfText`), or '': remembered, as the list reads it often.
+   * The memory holds more than the list's 500 entries (`FP_TEXT_MOST`): let go at 300, it emptied on every keystroke of a
+   * search over a history of older entries that keep only their token, and every token was read again, 190 to 890 ms a
+   * keystroke on a Mac (the review of 2026-11-27; tests/history-find.js C3). */
+  var FP_TEXT_MOST = 1000;
   var fpTextMemo = {};
   var fpTextMemoSize = 0;
   function fpOfText(text) {
@@ -157,7 +161,7 @@
     if (Object.prototype.hasOwnProperty.call(fpTextMemo, s)) return fpTextMemo[s];
     var held = piecesOfText(s);
     var f = held.length ? piecesFingerprint(held) : '';
-    if (fpTextMemoSize >= 300) { fpTextMemo = {}; fpTextMemoSize = 0; }
+    if (fpTextMemoSize >= FP_TEXT_MOST) { fpTextMemo = {}; fpTextMemoSize = 0; }
     fpTextMemo[s] = f;
     fpTextMemoSize += 1;
     return f;
