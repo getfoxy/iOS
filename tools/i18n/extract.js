@@ -283,11 +283,23 @@ function operands(e, out) {
 }
 /* A value put into a joined sentence is translated first ('t': a sentence or word of Foxy's made elsewhere, which the
  * catalog or a pattern covers) unless it is a person's or a mint's data ('r': a name, a host, a note), which must
- * never be turned into a catalog word that happens to read the same. Amounts and codes come back unchanged either way. */
-const RAW_ARG = /(?:name|Name|NAME|host|Host|handle|Handle|\bwho\b|payer|Payer|contact|Contact|party|Party|memo|Memo|note|Note|\burl\b|Url|addr|Addr|mint|Mint|MINT|label\b|nick|domain|Domain|account|Account|bill|Bill|initial|cashier|Cashier)/;
+ * never be turned into a catalog word that happens to read the same. Amounts and codes come back unchanged either way.
+ * A value that carries a name, a mint or a host is kept as it is even when the code has a word of its own to fall back
+ * on (`name || 'the other mint'`): that word is translated where it is written, not through the blank. */
+const RAW_ARG = /(?:name|Name|NAME|host|Host|handle|Handle|\bwho\b|payer|Payer|contact|Contact|party|Party|memo|Memo|note|Note|\burl\b|Url|addr|Addr|mint|Mint|MINT|label\b|nick|domain|Domain|account|Account|bill|Bill|initial|cashier|Cashier|[Tt]ipTo\b|[Pp]lace\.to\b)/;
 function argFlag(o, sf) {
-  if (hasStr(o)) return 't';
-  return RAW_ARG.test(o.getText(sf)) ? 'r' : 't';
+  // (a unit's name, unitName('usd'), is Foxy's own word: "dollar")
+  return RAW_ARG.test(codeOnly(o, sf).replace(/\bunitName\b/g, 'unitWord')) ? 'r' : 't';
+}
+/** An expression's code with the words of its string literals taken out (what a name is called, not what a sentence says). */
+function codeOnly(o, sf) {
+  const start = o.getStart(sf);
+  let text = o.getText(sf);
+  const cuts = [];
+  const v = (x) => { if (isStr(x) || ts.isTemplateHead(x) || ts.isTemplateMiddle(x) || ts.isTemplateTail(x)) cuts.push([x.getStart(sf) - start, x.getEnd() - start]); else ts.forEachChild(x, v); };
+  v(o);
+  for (const [a, b] of cuts.sort((x, y) => y[0] - x[0])) text = text.slice(0, a) + "''" + text.slice(b);
+  return text;
 }
 function litText(x) { return ts.isStringLiteral(x) || ts.isNoSubstitutionTemplateLiteral(x) || ts.isTemplateHead(x) || ts.isTemplateMiddle(x) || ts.isTemplateTail(x) ? x.text : null; }
 
@@ -302,7 +314,8 @@ function harvest() {
     if (!r) { r = { kinds: new Set(), locs: [], sinks: new Set(), side: rec.side, args: rec.args || null }; map.set(text, r); }
     r.kinds.add(rec.kind); if (r.locs.length < 6) r.locs.push(rec.loc); if (rec.sink) r.sinks.add(rec.sink);
     if (rec.args && !r.args) r.args = rec.args;
-    if (rec.args && r.args) r.args.forEach((a, i) => { if (rec.args[i] && rec.args[i].flag === 't') a.flag = 't'; });
+    // two places with one template: a blank either keeps as it is ('r') stays kept, the safe way round
+    if (rec.args && r.args) r.args.forEach((a, i) => { if (rec.args[i] && rec.args[i].flag === 'r') a.flag = 'r'; });
   };
   const sources = [
     Object.assign(joinedSource('build/app'), { side: 'app' }),
@@ -357,7 +370,7 @@ function harvest() {
           // two values side by side ("{0}{1}") cannot be told apart when matched: they are one value
           const groups = [];
           let tpl = seg.replace(/(?:\{\d+\})+/g, (run) => { groups.push([...run.matchAll(/\{(\d+)\}/g)].map((m) => Number(m[1]))); return '{' + (groups.length - 1) + '}'; }).trim();
-          const args = groups.map((g) => ({ flag: g.some((d) => v.args[d].flag === 't') ? 't' : 'r', src: g.map((d) => v.args[d].src).join(' + ') }));
+          const args = groups.map((g) => ({ flag: g.some((d) => v.args[d].flag === 'r') ? 'r' : 't', src: g.map((d) => v.args[d].src).join(' + ') }));
           if (!tpl || !wordsOf(tpl).length) continue;
           /* A piece that opens with a comma, a dot or a dash (", fee about {0}", "· THEIR PRICE {0}") is the end of a
            * sentence begun elsewhere: what comes before it is a value of its own. */
@@ -627,6 +640,11 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
     if (stillSaid.has(g.tpl) || inPack('patterns', g.key)) return true;
     delete catalog.web.patterns[g.key]; added.dropped++; return false;
   });
+  // a pattern the code still says takes its blanks' flags from the code as it is now (an early one stays early)
+  for (const g of gen) {
+    const r = H.joins.get(g.tpl);
+    if (r) g.flags = r.args.map((a) => a.flag).join('') + (/e$/.test(g.flags) ? 'e' : '');
+  }
   for (const k of Object.keys(catalog.web.exact)) {
     if (!H.exact.has(k) && !inPack('exact', k) && catalog.web.exact[k] === k) { delete catalog.web.exact[k]; added.dropped++; }
   }

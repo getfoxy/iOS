@@ -8442,7 +8442,7 @@
   fcOwedWords(fc) {
     return this.fcOwed().map((r) => ({
       key: r.key,
-      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? 'this card' : this.fcName(r.key)),
+      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? this.fallbackWord('this card') : this.fcName(r.key)),
       sub: (fc && fc.key === r.key) ? 'Press here, then tap it.' : 'Press here, then tap that card.',
     }));
   }

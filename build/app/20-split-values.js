@@ -115,7 +115,7 @@
          * through, as before. */
         const units = W && W.mintUnits ? W.mintUnits() : [];
         if (units.length && units.indexOf('sat') < 0) {
-          return this.toast(((this.mintHost && this.mintHost()) || 'This mint') + ' does not issue bitcoin ecash, so a bill cannot be split here.', true);
+          return this.toast(((this.mintHost && this.mintHost()) || this.fallbackWord('This mint')) + ' does not issue bitcoin ecash, so a bill cannot be split here.', true);
         }
         this.spBeginBill();
       },

@@ -436,12 +436,12 @@
          * refused here, before the confirmation shows it and before anything is split or sent. */
         if (!sameAddress(q && q.request, to)) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' to pay ' + shortAddress(to) + ' and its quote pays ' + shortAddress(q && q.request));
-          throw new Error((host || 'The mint') + ' sent a quote for a different address. Nothing was paid.');
+          throw new Error((host || fallbackWord('The mint')) + ' sent a quote for a different address. Nothing was paid.');
         }
         var said = satsOf(q.amount);
         if (said !== want) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' for a quote for ' + want + ' and its quote is for ' + said);
-          throw new Error((host || 'The mint') + ' quoted ' + said.toLocaleString() + ' sats, not the '
+          throw new Error((host || fallbackWord('The mint')) + ' quoted ' + said.toLocaleString() + ' sats, not the '
             + want.toLocaleString() + ' asked for. Nothing was paid.');
         }
         var options = (q.fee_options || []).map(function (o) {
@@ -453,7 +453,7 @@
         }).sort(function (a, b) { return a.blocks - b.blocks || a.fee - b.fee; });
         if (!options.length) throw new Error('The mint offered no fee for that payment.');
         // one fee to a number: the number is all the melt names, so two fees under one are two prices for one choice
-        if (feeIndexTwice(options)) throw new Error((host || 'The mint') + ' listed two fee choices under the same number. Nothing was paid.');
+        if (feeIndexTwice(options)) throw new Error((host || fallbackWord('The mint')) + ' listed two fee choices under the same number. Nothing was paid.');
         return {
           quote: q, id: q.quote, address: bitcoinAddress(to) || to,
           sats: want,

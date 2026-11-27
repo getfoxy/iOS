@@ -546,10 +546,10 @@
     ["g_to_pay_this_the_card_would_have_9es","To pay this the card would have to be held for {0} seconds, which is longer than a tap lasts. Its per tap limit is {1}: take {2} or less at a time.","ttt"],
     ["g_the_smallest_you_can_make_is_0_923","The smallest you can make is {0} sats for a {1}-sat payment. You are both offline, so they cannot give you the extra {2} sats back — they keep it.","ttt"],
     ["g_the_payment_you_accepted_at_risk_has_ovo","The payment you accepted at risk has been claimed.<br><strong>{0}</strong> and <strong>{1}</strong> is now yours and nobody else can spend it.","tt"],
-    ["g_this_ecash_is_from_0_not_your_g72","This ecash is from {0}, not your mint. Offline, Foxy cannot check it or bring it home, so it was not accepted. Reconnect and scan it again.","t"],
+    ["g_this_ecash_is_from_0_not_your_g72","This ecash is from {0}, not your mint. Offline, Foxy cannot check it or bring it home, so it was not accepted. Reconnect and scan it again.","r"],
     ["g_0_spent_pieces_let_go_which_the_hqp","{0} spent pieces let go, which the mint had already spent. The card signs to let a piece go, and writes that as a payment; no money moved.","t"],
     ["g_not_enough_on_this_card_0_of_blh","Not enough on this card. {0} of change is still waiting from an earlier payment. It can be added once that payment’s phone is back online.","t"],
-    ["g_0_sats_of_yours_are_at_1_7n6","{0} sats of yours are at {1}, which is their mint, not {2}. Bringing the payment home left it there, and it is yours to move whenever you like.","trt"],
+    ["g_0_sats_of_yours_are_at_1_7n6","{0} sats of yours are at {1}, which is their mint, not {2}. Bringing the payment home left it there, and it is yours to move whenever you like.","trr"],
     ["g_cashier_codes_can_still_take_payments_and_pz0","Cashier codes can still take payments, and those only open with your current words. Replace works {0}. See POINT OF SALE > CASHIER CODES.","t"],
     ["g_0_of_change_from_1_has_not_bnj","{0} of change from {1} has not reached this phone. Ask the receiver to open that payment in their history and show its code, then scan it.{2}","ttt"],
     ["g_foxys_storage_on_this_phone_is_full_qhj","Foxy’s storage on this phone is full, so the token could not be written down and was not made. Your ecash is back in your balance. {0}","t"],
@@ -567,7 +567,7 @@
     ["g_the_card_holds_0_and_1_of_chz","The card holds {0}, and {1} of {2} was still to pay.{3} What it signed for this payment goes back on it once this phone reaches the mint.","tttt"],
     ["g_0_does_not_lock_payments_to_a_91w","{0} does not lock payments to a key, so tips cannot be passed on from it. Keep them yourself, or open the till at another mint.","r"],
     ["g_receipts_kept_on_this_phone_0_of_j3d","Receipts kept on this phone: {0} of {1}. Each names the swap its money went into, which can be matched to the wallet that took it.{2}","ttt"],
-    ["g_this_is_0_ecash_foxy_cannot_move_r75","This is {0} ecash. Foxy cannot move it to your mint, so redeeming keeps it at {1} as {2} ecash. Reject and the token stays as it is.","rtr"],
+    ["g_this_is_0_ecash_foxy_cannot_move_r75","This is {0} ecash. Foxy cannot move it to your mint, so redeeming keeps it at {1} as {2} ecash. Reject and the token stays as it is.","rrr"],
     ["g_0_came_off_the_card_into_this_r2g","{0} came off the card into this phone. {1} the mint says is already spent is still on the card: WITHDRAW ALL or RESET clears it.","tt"],
     ["g_this_ecash_can_be_taken_back_by_xyp","This ecash can be taken back by the sender after {0}, which is too soon to be safe. Ask them to send it without a time lock.","t"],
     ["g_0_has_not_been_seen_on_this_qi3","{0} has not been seen on this phone yet, so the till cannot take payments there until there is a connection to ask it once.","r"],
@@ -586,7 +586,7 @@
     ["g_that_is_not_the_card_on_the_78i","That is not the card on the screen. Nothing was put on it. {0} waits for the card on the screen. Tap it to put it on.","t"],
     ["g_the_payment_you_accepted_at_risk_has_0cn","The payment you accepted at risk has been claimed.<br><strong>{0}</strong> is now yours and nobody else can spend it.","t"],
     ["g_0_are_in_your_wallet_again_at_0qp","{0} are in your wallet again, at risk until Foxy has swapped them for new pieces. Foxy will keep trying. They said: {1}","tt"],
-    ["g_that_token_holds_0_ecash_which_foxy_1vi","That token holds {0} ecash, which Foxy never sends, so there is nothing to take back. Receive it as a token instead.","r"],
+    ["g_that_token_holds_0_ecash_which_foxy_1vi","That token holds {0} ecash, which Foxy never sends, so there is nothing to take back. Receive it as a token instead.","t"],
     ["g_0_is_in_your_wallet_again_at_7d3","{0} is in your wallet again, at risk until Foxy has swapped them for new pieces. Foxy will keep trying. They said: {1}","tt"],
     ["g_an_ended_cashier_code_can_still_take_ngs","An ended cashier code can still take late payments, and those only open with your current words. Replace works {0}.","t"],
     ["g_it_holds_0_in_pieces_larger_than_1ms","It holds {0} in pieces larger than that: with your PIN they are recut under the new limit, in two taps of the card.","t"],
@@ -600,11 +600,11 @@
     ["g_the_mints_fee_went_up_this_payment_k0g","The mint’s fee went up: this payment now needs {0} with the mint’s fees, not the {1} you confirmed. Nothing was sent.","tt"],
     ["g_the_mints_price_moved_this_payment_now_hsx","The mint’s price moved: this payment now needs {0} with the mint’s fees, not the {1} you confirmed. Nothing was sent.","tt"],
     ["g_0_is_in_your_wallet_again_at_1qu","{0} is in your wallet again, at risk until Foxy has swapped it for new pieces. Foxy will keep trying. They said: {1}","tt"],
-    ["g_0_is_turning_requests_away_for_now_ma8","{0} is turning requests away for now: too many have reached it this way. Nothing was done. Try again in a minute.","t"],
+    ["g_0_is_turning_requests_away_for_now_ma8","{0} is turning requests away for now: too many have reached it this way. Nothing was done. Try again in a minute.","r"],
     ["g_this_phone_alone_asks_for_the_pin_8bh","This phone alone asks for the PIN above {0}; a phone restored from the seed phrase, or any other phone, does not.","t"],
     ["g_0_a_terminal_told_this_card_the_jrg","{0}A terminal told this card the time twice in one tap, more than two minutes apart. No phone’s clock does that.","t"],
-    ["g_0_comes_off_the_list_a_cashier_yvu","{0} comes off the list. A cashier already working by it is not told, and anything they still send is taken here.","t"],
-    ["g_that_tokens_signatures_do_not_match_the_gca","That token’s signatures do not match the keys {0} publishes, so it was not accepted. Nothing was taken from you.","t"],
+    ["g_0_comes_off_the_list_a_cashier_yvu","{0} comes off the list. A cashier already working by it is not told, and anything they still send is taken here.","r"],
+    ["g_that_tokens_signatures_do_not_match_the_gca","That token’s signatures do not match the keys {0} publishes, so it was not accepted. Nothing was taken from you.","r"],
     ["g_the_payers_phone_last_saw_the_bitcoin_ztx","The payer’s phone last saw the Bitcoin price {0}. Foxy does not take a payment worked out from a price that old.","t"],
     ["g_their_website_said_no_and_your_ecash_mng","Their website said no, and your ecash has been redeemed all the same: {0}. Its entry in your history says paid.","t"],
     ["g_0_does_not_pay_invoices_that_name_hm2","{0} does not pay invoices that name no amount. Ask for one with the amount on it, or move to a mint that does.","r"],
@@ -632,9 +632,9 @@
     ["g_you_are_holding_0_of_payments_that_vqp","You are holding {0} of payments that are not settled yet. Connect to settle them before you take more.","t"],
     ["g_there_was_more_than_foxy_could_keep_e73","There was more than Foxy could keep. The rest is still at {0}, and a later restore can find it again.","r"],
     ["g_if_0_has_not_collected_it_in_exl","If {0} has not collected it in {1} days it comes back to you, here or wherever your words are restored.","rt"],
-    ["g_0_does_not_say_it_honours_a_2gv","{0} does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.","t"],
+    ["g_0_does_not_say_it_honours_a_2gv","{0} does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.","r"],
     ["g_you_are_both_offline_so_this_phone_zt1","You are both offline, so this phone cannot give change. Send exactly {0}, or one of you get online.","t"],
-    ["g_that_token_holds_an_amount_0_does_78i","That token holds an amount {0} does not issue, so it was not accepted. Nothing was taken from you.","t"],
+    ["g_that_token_holds_an_amount_0_does_78i","That token holds an amount {0} does not issue, so it was not accepted. Nothing was taken from you.","r"],
     ["g_the_fee_went_up_while_the_card_ed3","The fee went up while the card was read, so the card’s {0} sats do not cover it. Nothing was paid.","t"],
     ["g_the_money_is_in_this_phone_at_d2n","The money is in this phone, at {0}. The card is empty. Finish the transfer from the card’s screen.","t"],
     ["g_this_phone_last_saw_the_bitcoin_price_2bq","This phone last saw the Bitcoin price {0}. That is too old to work out what to take from the card.","t"],
@@ -678,7 +678,7 @@
     ["g_this_cards_clock_is_0_ahead_of_iu5","This card’s clock is {0} ahead of this phone’s: it has been told a time that had not come.","t"],
     ["g_this_receiver_is_offline_and_must_agree_wkp","This receiver is offline and must agree to the current Bitcoin price before continuing.{0}","t"],
     ["g_0_came_off_the_card_into_this_9hv","{0} came off the card into this phone. The card is not reset yet: tap it again to finish.","t"],
-    ["g_the_wallet_is_on_0_not_on_y7w","The wallet is on {0}, not on {1}, the mint this move pays from. Nothing was sent. Try again.","tr"],
+    ["g_the_wallet_is_on_0_not_on_y7w","The wallet is on {0}, not on {1}, the mint this move pays from. Nothing was sent. Try again.","rr"],
     ["g_this_payment_needs_0_with_the_mints_m2l","This payment needs {0} with the mint’s fees. Nothing was sent. Check the total, then pay.","t"],
     ["g_your_balance_isnt_enough_to_cover_the_mo5","Your balance isn't enough to cover the payment and its fee: this needs {0} and you hold {1}.","tt"],
     ["g_that_ecashs_signatures_do_not_match_the_kx4","That ecash’s signatures do not match the keys {0} publishes, so none of it was imported.","r"],
@@ -696,7 +696,7 @@
     ["g_foxy_found_0_at_1_that_it_3ou","Foxy found {0} at {1} that it can’t check yet. It’s kept apart and isn’t in your balance.{2}","trt"],
     ["g_the_mint_says_0_of_it_was_kr9","The mint says {0} of it was already spent. If this phone spent it, it comes back here.","t"],
     ["g_the_payment_is_yours_at_0_it_9lu","The payment is yours, at {0}. It could not be brought to {1} and could not be sent back. {2}","rrt"],
-    ["g_the_seed_is_not_ready_yet_so_8zq","The seed is not ready yet, so {0} ecash cannot be taken safely. Try again in a moment.","r"],
+    ["g_the_seed_is_not_ready_yet_so_8zq","The seed is not ready yet, so {0} ecash cannot be taken safely. Try again in a moment.","t"],
     ["g_0_only_the_keeper_can_spend_it_9td","{0} Only the keeper can spend it, so it went to the keeper. It doesn’t pay this sale.","t"],
     ["g_those_words_were_saved_but_nothing_was_5ju","Those words were saved, but nothing was restored. Restore them again to finish. ({0})","t"],
     ["g_on_chain_this_mint_takes_0_sats_qj2","On chain this mint takes {0} sats or more. Anything less is swallowed, not returned.","t"],
@@ -710,11 +710,11 @@
     ["g_if_it_goes_through_the_money_is_twb","If it goes through, the money is in this phone at {0}. If not, it comes back here.","t"],
     ["g_it_is_at_0_a_mint_this_zmk","it is at {0}, a mint this phone does not use, which no request of this phone names","r"],
     ["g_it_is_paid_to_the_id_key_4ra","it is paid to the ID key itself, unblinded, at {0}, a mint this phone does not use","r"],
-    ["g_that_token_holds_0_ecash_import_takes_l8j","That token holds {0} ecash. Import takes sats only; receive it as a token instead.","r"],
+    ["g_that_token_holds_0_ecash_import_takes_l8j","That token holds {0} ecash. Import takes sats only; receive it as a token instead.","t"],
     ["g_this_phone_is_offline_the_card_pays_ebj","This phone is offline. The card pays {0} and gets {1} back once this phone is online.","tt"],
     ["g_0_it_signed_as_it_was_taken_kv3","{0} it signed as it was taken away never reached this phone, and cannot be spent.","t"],
     ["g_0_of_change_for_1_was_made_3z1","{0} of change for {1} was made and has not reached them. Show them its code to scan.{2}","ttt"],
-    ["g_that_tokens_signatures_do_not_match_the_sgm","That token’s signatures do not match the keys {0} publishes, so it was not taken.","t"],
+    ["g_that_tokens_signatures_do_not_match_the_sgm","That token’s signatures do not match the keys {0} publishes, so it was not taken.","r"],
     ["g_the_mint_did_not_make_this_swap_rdg","The mint did not make this swap. Nothing moved, and your {0} are where they were.","t"],
     ["g_this_phone_is_offline_and_has_no_2wi","This phone is offline and has no {0} pieces that make {1} exactly. Nothing was sent.","tt"],
     ["g_you_are_holding_0_of_payments_that_8sf","You are holding {0} of payments that are not settled yet. Connect to settle them.","t"],
@@ -732,7 +732,7 @@
     ["g_this_till_has_no_fresh_bitcoin_price_o4p","This till has no fresh bitcoin price, so it can’t count {0} toward a sale in {1}.","tt"],
     ["g_0_of_change_is_back_on_the_4re","{0} of change is back on the card, and {1} from a payment that was not finished.","tt"],
     ["g_0_told_this_wallet_to_use_keys_k7c","{0} told this wallet to use keys, or a fee, that it doesn’t give anyone else.","r"],
-    ["g_named_on_this_card_before_0_if_4xc","Named on this card before: {0}. If you paid them then, do not pay them again.","t"],
+    ["g_named_on_this_card_before_0_if_4xc","Named on this card before: {0}. If you paid them then, do not pay them again.","r"],
     ["g_the_0_of_this_change_will_be_q4z","The {0} of this change will be gone for good: nothing can put it on the card.","t"],
     ["g_this_phone_has_no_keys_for_it_j2r","this phone has no keys for it on file, and it could not be written down ({0})","t"],
     ["g_0_stays_at_1_until_you_add_zcg","{0} stays at {1} until you add it again. HISTORY still lists it with its mints.","tr"],
@@ -755,21 +755,21 @@
     ["g_that_token_says_0_but_holds_another_42m","That token says {0} but holds another unit’s ecash, so it was not taken.","t"],
     ["g_that_token_says_0_but_holds_another_t6x","That token says {0} but holds another unit’s ecash, so it was not taken.{1}","tt"],
     ["g_0_is_the_only_mint_on_your_93q","{0} is the only mint on your list. Add another mint before removing it.","r"],
-    ["g_that_token_has_more_pieces_than_0_80u","That token has more pieces than {0} takes at once, so it was not taken.{1}","tt"],
+    ["g_that_token_has_more_pieces_than_0_80u","That token has more pieces than {0} takes at once, so it was not taken.{1}","rt"],
     ["g_they_are_online_so_the_extra_0_bk2","They are online, so the extra {0} comes straight back to you as change.","t"],
     ["g_this_mint_sent_a_key_that_0_seh","This mint sent a key that {0} (keyset {1}, amount {2}). Foxy will not use it.","ttt"],
     ["g_this_phone_has_no_keys_on_file_bew","This phone has no keys on file for {0}, so it cannot read that payment.","r"],
     ["g_with_the_fee_that_is_0_more_vaa","With the fee that is {0}, more than the card holds. Swap a little less.","t"],
     ["g_0_tokens_of_1_you_sent_are_5xx","{0} tokens of {1} you sent are still unclaimed; they stay on their notes.","tt"],
     ["g_0_will_invoice_64_sats_but_not_4gn","{0} will invoice 64 sats but not {1}, so it is the amount, not the node: {2}","rtt"],
-    ["g_foxy_could_not_get_back_to_0_xz3","Foxy could not get back to {0}. You are on {1} until the next connection.","tt"],
+    ["g_foxy_could_not_get_back_to_0_xz3","Foxy could not get back to {0}. You are on {1} until the next connection.","rr"],
     ["g_that_token_is_in_a_unit_foxy_13u","That token is in a unit Foxy does not know ({0}), so it was not taken.","t"],
     ["g_the_seed_was_not_removed_from_this_fcn","The seed was not removed from this phone ({0}). Nothing was forgotten.","t"],
     ["g_0_and_has_no_key_on_file_27u","{0} and has no key on file for that request. Show them a new request.","t"],
     ["g_0_cannot_lock_a_payment_to_the_mcr","{0} cannot lock a payment to the keeper, so this till cannot take it.","r"],
     ["g_0_gave_an_invoice_for_1_sats_d0q","{0} gave an invoice for {1} sats, not the {2} asked for. Nothing was moved.","rtt"],
     ["g_0_holds_money_in_a_currency_foxy_pxm","{0} holds money in a currency Foxy cannot move. Spend it there first.","r"],
-    ["g_0_made_its_invoice_for_1_sats_ywa","{0} made its invoice for {1} sats, not the {2} asked for. Nothing was paid.","ttt"],
+    ["g_0_made_its_invoice_for_1_sats_ywa","{0} made its invoice for {1} sats, not the {2} asked for. Nothing was paid.","rtt"],
     ["g_everything_at_0_moves_to_the_mint_tun","Everything at {0} moves to the mint you pick. Then {1} leaves your list.","rr"],
     ["g_it_is_yours_at_0_and_on_ycr","It is yours at {0} and on its way home. Foxy finishes it when it can.","t"],
     ["g_moving_0_sats_costs_up_to_1_mnx","Moving {0} sats costs up to {1} with the mint’s fees, and you hold {2} at {3}.","tttr"],
@@ -787,8 +787,8 @@
     ["g_the_card_can_spend_0_in_a_y1b","The card can spend {0} in a day, and this payment is more than that.","t"],
     ["g_their_website_sent_the_payment_elsewhere_0_oxt","Their website sent the payment elsewhere ({0}), so it was not taken.","t"],
     ["g_this_card_is_owed_0_from_an_4pa","This card is owed {0} from an earlier payment. Hold it to the phone.","t"],
-    ["g_0_does_not_issue_1_ecash_now_7ax","{0} does not issue {1} ecash now, so this card cannot be loaded there.","rr"],
-    ["g_0_listed_two_fee_choices_under_the_am9","{0} listed two fee choices under the same number. Nothing was paid.","t"],
+    ["g_0_does_not_issue_1_ecash_now_7ax","{0} does not issue {1} ecash now, so this card cannot be loaded there.","rt"],
+    ["g_0_listed_two_fee_choices_under_the_am9","{0} listed two fee choices under the same number. Nothing was paid.","r"],
     ["g_be_online_before_0_after_that_the_50f","Be online before {0}: after that the card’s owner can take it back.","t"],
     ["g_clearing_history_would_free_only_0_most_l9l","Clearing history would free only {0}. Most of the room is held by {1}.","tt"],
     ["g_foxy_pays_your_0_account_by_its_3sl","Foxy pays your {0} account by its username. {1} turns it into dollars.","rr"],
@@ -799,21 +799,21 @@
     ["g_foxy_brought_in_what_the_previous_version_kdb","Foxy brought in what the previous version left on this phone: {0}.{1}","tt"],
     ["g_you_handed_this_card_over_on_0_wy9","You handed this card over on {0}. It belongs to another phone now.","t"],
     ["g_your_0_sats_came_back_locked_to_jkh","Your {0} sats came back, locked to this phone. Nothing is at risk.","t"],
-    ["g_0_does_not_issue_bitcoin_ecash_so_0yj","{0} does not issue bitcoin ecash, so a bill cannot be split here.","t"],
+    ["g_0_does_not_issue_bitcoin_ecash_so_0yj","{0} does not issue bitcoin ecash, so a bill cannot be split here.","r"],
     ["g_0_does_not_issue_dollars_now_so_1sf","{0} does not issue dollars now, so this card cannot be used here.","r"],
     ["g_0_does_not_issue_dollars_so_a_cq2","{0} does not issue dollars, so a card here can hold bitcoin only.","r"],
     ["g_0_is_not_answering_yet_so_this_f6a","{0} is not answering yet, so this has to wait. Foxy keeps trying.","r"],
     ["g_a_token_of_0_you_sent_is_3g9","A token of {0} you sent is still unclaimed; it stays on its note.","t"],
     ["g_bringing_0_sats_here_from_1_costs_9st","Bringing {0} sats here from {1} costs {2} on top, and they hold {3} there.","tttt"],
-    ["g_lets_you_send_money_to_0_card_t4x","Lets you send money to {0} card. Give it a name to find it again.","t"],
+    ["g_lets_you_send_money_to_0_card_t4x","Lets you send money to {0} card. Give it a name to find it again.","r"],
     ["g_moving_this_card_to_0_is_not_icu","Moving this card to {0} is not finished. Press here, then tap it.","r"],
     ["g_that_money_is_at_0_switch_this_97l","That money is at {0}. Switch this phone to it, then tap the card.","r"],
-    ["g_that_token_is_worth_nothing_after_0_vse","That token is worth nothing after {0}’s fee, so it was not taken.{1}","tt"],
+    ["g_that_token_is_worth_nothing_after_0_vse","That token is worth nothing after {0}’s fee, so it was not taken.{1}","rt"],
     ["g_the_card_paid_0_foxy_is_confirming_hw9","The card paid {0}. Foxy is confirming the payment with your mint.","t"],
     ["g_they_hold_no_0_here_and_paying_fs9","They hold no {0} here, and paying from {1} needs both of you online.","tt"],
     ["g_this_card_holds_nothing_and_is_set_vms","This card holds nothing, and is set up at {0}. This phone is at {1}.","tt"],
     ["g_this_phone_is_offline_and_its_0_c74","This phone is offline and its {0} cannot make {1}. Nothing was sent.","tt"],
-    ["g_0_made_its_invoice_for_1_not_zmp","{0} made its invoice for {1}, not the {2} asked for. Nothing was paid.","ttt"],
+    ["g_0_made_its_invoice_for_1_not_zmp","{0} made its invoice for {1}, not the {2} asked for. Nothing was paid.","rtt"],
     ["g_added_0_to_this_card_its_the_g7e","Added {0} to this card. It’s the card’s money, not this phone’s.","t"],
     ["g_foxy_could_not_swap_the_0_into_6rp","Foxy could not swap the {0} into {1} just now. It stays as dollars.","tt"],
     ["g_foxy_could_not_swap_the_0_into_83i","Foxy could not swap the {0} into {1} just now. It stays as bitcoin.","tt"],
@@ -842,7 +842,7 @@
     ["g_you_chose_0_so_foxy_is_swapping_gak","You chose {0}, so Foxy is swapping the {1} you were paid into {2}.","ttt"],
     ["g_your_0_are_in_your_wallet_nothing_amx","Your {0} are in your wallet. Nothing is at risk. They said: {1}","tt"],
     ["g_0_of_the_mints_fee_was_not_id7","{0} of the mint’s fee was not used and is back on the card.","t"],
-    ["g_0_sent_a_quote_for_a_different_6oy","{0} sent a quote for a different address. Nothing was paid.","t"],
+    ["g_0_sent_a_quote_for_a_different_6oy","{0} sent a quote for a different address. Nothing was paid.","r"],
     ["g_making_0_for_this_card_tap_the_1eu","Making {0} for this card. Tap the card once more to finish.","t"],
     ["g_that_address_asked_for_0_sats_instead_4a7","That address asked for {0} sats instead of {1}. Not paying it.","tt"],
     ["g_the_card_holds_0_and_1_of_vfc","The card holds {0}, and {1} of this payment were still to pay.","tt"],
@@ -868,7 +868,7 @@
     ["g_make_an_account_with_0_then_come_2i2","Make an account with {0}, then come back to BANK ACCOUNT.","r"],
     ["g_that_on_chain_payment_did_not_go_ejb","That on-chain payment did not go. Your {0} sats are back.","t"],
     ["g_the_mint_says_0_of_it_was_bgt","The mint says {0} of it was spent, and not by this phone.","t"],
-    ["g_those_pieces_are_not_all_0_ecash_yzw","Those pieces are not all {0} ecash, so no token was made.","r"],
+    ["g_those_pieces_are_not_all_0_ecash_yzw","Those pieces are not all {0} ecash, so no token was made.","t"],
     ["g_0_of_the_mints_fee_was_not_8gp","{0} of the mint’s fee was not used. It is in this phone.","t"],
     ["g_0_they_stay_on_this_phone_to_ajn","{0}. They stay on this phone, to hand over or take back.","t"],
     ["g_0_worth_1_at_this_tills_bitcoin_3lh","{0}, worth {1} at this till’s bitcoin price. This sale asks","tt"],
@@ -877,7 +877,7 @@
     ["g_the_phone_reserves_0_to_1000_counters_pk3","the phone reserves 0 to 1000 counters at a time, not {0}","t"],
     ["g_the_shares_add_up_to_0_of_nsp","The shares add up to {0}% of 100%. Tap one to change it.","t"],
     ["g_0_it_stays_on_this_phone_to_v0r","{0}. It stays on this phone, to hand over or take back.","t"],
-    ["g_0_quoted_1_sats_not_the_2_r1x","{0} quoted {1} sats, not the {2} asked for. Nothing was paid.","ttt"],
+    ["g_0_quoted_1_sats_not_the_2_r1x","{0} quoted {1} sats, not the {2} asked for. Nothing was paid.","rtt"],
     ["g_foxy_is_still_connecting_to_0_try_ezi","Foxy is still connecting to {0}. Try again in a moment.","r"],
     ["g_it_is_not_received_until_it_is_ea0","It is not received until it is at {0}. Nothing is lost.","r"],
     ["g_it_was_paid_to_0_and_is_sud","It was paid to {0} and is still being collected there: {1}","rt"],
@@ -890,7 +890,7 @@
     ["g_0_is_ready_for_the_card_it_s79","{0} is ready for the card. It goes on at the next tap.","t"],
     ["g_foxy_beta_reports_waiting_0_as_they_f7o","Foxy beta reports waiting, {0}, as they would be sent.","t"],
     ["g_the_card_can_still_spend_0_today_p0e","The card can still spend {0} today. Its day turns at {1}.","tt"],
-    ["g_this_card_is_at_0_other_mints_3i4","This card is at {0}. Other mints cost a Lightning fee.","t"],
+    ["g_this_card_is_at_0_other_mints_3i4","This card is at {0}. Other mints cost a Lightning fee.","r"],
     ["g_up_to_0_ecash_ids_each_with_ild","Up to {0} Ecash IDs, each with its share of every tip.","t"],
     ["g_you_have_this_ecash_id_as_0_b96","You have this Ecash ID as {0}. A new name replaces it.","t"],
     ["g_0_ecash_tokens_you_sent_that_nobody_i60","{0} ecash tokens you sent that nobody has claimed yet","t"],
@@ -919,10 +919,10 @@
     ["g_0_only_what_came_to_this_ecash_gh7","{0}Only what came to this Ecash ID is listed here.","t"],
     ["g_at_this_phones_bitcoin_price_seen_0_ouh","At this phone’s Bitcoin price, seen {0}, that is {1}.","tt"],
     ["g_foxy_could_not_save_the_pin_so_y6j","Foxy could not save the PIN, so no PIN is set. {0}","t"],
-    ["g_its_money_is_at_0_waiting_to_zzj","Its money is at {0}, waiting to go onto this card.","t"],
+    ["g_its_money_is_at_0_waiting_to_zzj","Its money is at {0}, waiting to go onto this card.","r"],
     ["g_its_money_is_good_until_0_renew_084","Its money is good until {0}. Renew it for {1} days: {2}.","ttt"],
-    ["g_only_the_history_shown_changes_foxy_stays_h66","Only the history shown changes. Foxy stays at {0}.","t"],
-    ["g_that_ecash_is_from_0_this_till_lxf","That ecash is from {0}; this till takes ecash at {1}.","tt"],
+    ["g_only_the_history_shown_changes_foxy_stays_h66","Only the history shown changes. Foxy stays at {0}.","r"],
+    ["g_that_ecash_is_from_0_this_till_lxf","That ecash is from {0}; this till takes ecash at {1}.","rr"],
     ["g_that_payment_would_be_in_0_the_44j","That payment would be in {0}; the request is for {1}.","tt"],
     ["g_the_0_they_did_not_take_are_u9c","The {0} they did not take are back in your wallet.","t"],
     ["g_the_cards_mint_could_not_say_what_w4a","The card’s mint could not say what this costs: {0}","t"],
@@ -930,7 +930,7 @@
     ["g_their_late_invoice_asks_0_sats_not_e32","their late invoice asks {0} sats, not the {1} offered","tt"],
     ["g_0_1_in_all_bring_it_home_438","{0}, {1} in all: BRING IT HOME brings them together.","tt"],
     ["g_0_enter_the_words_on_the_phone_l5j","{0} Enter the words on the phone to restore them.","t"],
-    ["g_0_has_no_dollars_so_the_money_not","{0} has no dollars, so the money becomes bitcoin.","t"],
+    ["g_0_has_no_dollars_so_the_money_not","{0} has no dollars, so the money becomes bitcoin.","r"],
     ["g_0_tap_the_card_again_to_receive_zgy","{0}Tap the card again to receive its {1} of change. {2}","ttt"],
     ["g_0_wasnt_picked_up_it_comes_back_zrp","{0} wasn’t picked up. It comes back to you after {1}","tt"],
     ["g_the_0_they_did_not_take_is_bmu","The {0} they did not take is back in your wallet.","t"],
@@ -960,16 +960,16 @@
     ["g_that_ecash_is_in_0_not_1_5sz","That ecash is in {0}, not {1}, so it was not kept.","tt"],
     ["g_that_lnurl_points_at_an_insecure_address_oxq","That LNURL points at an insecure address ({0}).","r"],
     ["g_that_payment_would_be_0_the_request_rza","That payment would be {0}; the request is for {1}.","tt"],
-    ["g_this_cards_money_is_at_0_this_i83","This card’s money is at {0}. This phone is at {1}.","tt"],
+    ["g_this_cards_money_is_at_0_this_i83","This card’s money is at {0}. This phone is at {1}.","rr"],
     ["g_this_till_cannot_give_change_send_exactly_ddh","This till cannot give change. Send exactly {0}.","t"],
     ["g_tor_0_was_up_tunnel_yes_orbot_pi7","tor {0} (was up), tunnel yes, orbot {1} (key held){2}","ttt"],
     ["g_0_does_not_pay_invoices_that_name_f6h","{0} does not pay invoices that name no amount.","r"],
     ["g_it_could_not_be_sent_back_0_8do","It could not be sent back{0}. It is yours at {1}.","tt"],
     ["g_it_is_larger_than_any_payment_0_u04","it is larger than any payment ({0} characters)","t"],
-    ["g_it_is_less_than_the_smallest_amount_2bt","It is less than the smallest amount {0} takes.","t"],
+    ["g_it_is_less_than_the_smallest_amount_2bt","It is less than the smallest amount {0} takes.","r"],
     ["g_the_card_makes_no_change_in_this_fwb","the card makes no change in this payment ({0})","t"],
     ["g_the_same_ecash_id_is_in_the_hlw","The same Ecash ID is in the group twice ({0}).","r"],
-    ["g_this_phone_takes_that_payment_at_0_6fh","This phone takes that payment at {0}, not at {1}.","rt"],
+    ["g_this_phone_takes_that_payment_at_0_6fh","This phone takes that payment at {0}, not at {1}.","rr"],
     ["g_tor_0_was_up_tunnel_no_orbot_ue5","tor {0} (was up), tunnel no, orbot {1} (key held){2}","ttt"],
     ["g_0_less_than_asked_their_rate_differs_qsc","{0} less than asked: their rate differs from {1}","tt"],
     ["g_0_more_than_asked_their_rate_differs_zko","{0} more than asked: their rate differs from {1}","tt"],
@@ -1016,7 +1016,7 @@
     ["g_you_are_paying_0_more_in_terms_mff","You are paying {0}% more in terms of sats.","t"],
     ["g_0_wasnt_picked_up_and_came_back_gxr","{0} wasn’t picked up and came back to you","t"],
     ["g_kept_at_0_it_is_one_of_3x1","Kept at {0}. It is one of your mints now.","t"],
-    ["g_the_dollars_leave_0_bitcoin_lands_at_nke","The dollars leave {0}; bitcoin lands at {1}.","tt"],
+    ["g_the_dollars_leave_0_bitcoin_lands_at_nke","The dollars leave {0}; bitcoin lands at {1}.","rr"],
     ["g_0_and_it_could_not_be_written_uie","{0}, and it could not be written down ({1})","tt"],
     ["g_0_gave_no_keys_for_the_keyset_uym","{0} gave no keys for the keyset it names","r"],
     ["g_0_old_invoices_that_may_have_been_2sz","{0} old invoices that may have been paid","t"],
@@ -1026,7 +1026,7 @@
     ["g_this_phone_has_no_exact_change_for_a3r","This phone has no exact change for {0}.","t"],
     ["g_your_0_need_a_connection_to_pay_6ep","Your {0} need a connection to pay this.","t"],
     ["g_your_0_sat_payment_confirmed_on_chain_1h6","Your {0} sat payment confirmed on chain","t"],
-    ["g_foxy_does_not_bring_money_home_in_o30","Foxy does not bring money home in {0}.","r"],
+    ["g_foxy_does_not_bring_money_home_in_o30","Foxy does not bring money home in {0}.","t"],
     ["g_foxy_took_back_0_they_had_not_x18","Foxy took back {0} they had not spent.","t"],
     ["g_it_is_not_received_until_it_is_nvj","It is not received until it is at {0}.","r"],
     ["g_that_is_more_than_your_0_you_o51","That is more than your {0}: you hold {1}.","tt"],
@@ -1051,7 +1051,7 @@
     ["g_0_the_rest_is_still_waiting_for_ytc","{0}The rest is still waiting for it.","t"],
     ["g_from_your_dollars_at_0_fee_about_m4r","From your dollars at {0}, fee about {1}","rt"],
     ["g_its_pieces_are_not_of_0_s_qbw","its pieces are not of {0}’s {1} keysets","rt"],
-    ["g_still_owed_0_pay_them_from_send_r6v","Still owed: {0}. Pay them from SEND.","t"],
+    ["g_still_owed_0_pay_them_from_send_r6v","Still owed: {0}. Pay them from SEND.","r"],
     ["g_tap_your_card_to_put_0_back_3f1","Tap your card to put {0} back on it.","t"],
     ["g_that_address_takes_at_most_0_sats_48w","That address takes at most {0} sats.","t"],
     ["g_the_0_they_refused_are_safe_again_zzo","The {0} they refused are safe again.","t"],
@@ -1133,7 +1133,7 @@
     ["g_that_address_belongs_to_0_9ui","That address belongs to {0}.","r"],
     ["g_this_cards_money_is_at_0_uvl","This card’s money is at {0}.","r"],
     ["g_wrong_pin_try_again_in_0_52g","Wrong PIN. Try again in {0}.","t"],
-    ["g_you_use_0_while_they_use_1_8ev","You use {0} while they use {1}.","rt"],
+    ["g_you_use_0_while_they_use_1_8ev","You use {0} while they use {1}.","rr"],
     ["g_0_1_has_not_been_claimed_e9l","{0}, {1}, has not been claimed","tt"],
     ["g_0_does_not_issue_dollars_c9m","{0} does not issue dollars.","r"],
     ["g_0_gave_no_price_for_this_p42","{0} gave no price for this.","r"],
@@ -1144,13 +1144,13 @@
     ["g_that_is_not_a_0_username_lh3","That is not a {0} username.","r"],
     ["g_that_payment_is_not_in_0_841","That payment is not in {0}.","t"],
     ["g_tor_0_tunnel_yes_orbot_1_n1x","tor {0}, tunnel yes, orbot {1}","tt"],
-    ["g_0_and_they_are_now_at_1_51n","{0}, and they are now at {1}.","tt"],
+    ["g_0_and_they_are_now_at_1_51n","{0}, and they are now at {1}.","tr"],
     ["g_0_arriving_from_the_mint_m9f","{0} arriving from the mint","t"],
     ["g_0_cannot_be_reached_now_68u","{0} cannot be reached now.","r"],
     ["g_0_does_not_divide_1_ways_r2e","{0} does not divide {1} ways.","tt"],
-    ["g_0_does_not_issue_1_ecash_2wi","{0} does not issue {1} ecash.","rr"],
+    ["g_0_does_not_issue_1_ecash_2wi","{0} does not issue {1} ecash.","rt"],
     ["g_0_in_all_at_every_mint_imk","{0} in all, at every mint.","t"],
-    ["g_0_is_waiting_to_go_onto_1_rd1","{0} is waiting to go onto {1}","tt"],
+    ["g_0_is_waiting_to_go_onto_1_rd1","{0} is waiting to go onto {1}","tr"],
     ["g_0_sats_in_your_balance_cjh","{0} sats, in your balance.","t"],
     ["g_0_the_sats_are_safe_at_1_oxl","{0} The sats are safe at {1}.","tr"],
     ["g_no_pin_maximum_removed_0_yfk","No PIN maximum removed.{0}","t"],
@@ -1184,8 +1184,8 @@
     ["g_at_the_mints_rate_0_gyv","At the mint’s rate · {0}","t"],
     ["g_finish_this_change_0_mxa","FINISH THIS CHANGE ({0})","t"],
     ["g_from_your_dollars_at_0_b8b","From your dollars at {0}","r"],
-    ["g_how_much_to_send_to_0_j9i","How much to send to {0}?","t"],
-    ["g_moving_your_sats_to_0_quj","Moving your sats to {0}…","t"],
+    ["g_how_much_to_send_to_0_j9i","How much to send to {0}?","r"],
+    ["g_moving_your_sats_to_0_quj","Moving your sats to {0}…","r"],
     ["g_per_second_limit_set_0_jfy","Per second limit set.{0}","t"],
     ["g_scan_for_your_0_change_ed7","SCAN FOR YOUR {0} CHANGE","t"],
     ["g_the_card_has_signed_0_wsj","The card has signed {0}.","t"],
@@ -1268,15 +1268,15 @@
     ["g_0_piece_worth_1_d2c","{0} piece, worth ₿{1}","tt"],
     ["g_0_their_price_1_3t5","{0} · THEIR PRICE {1}","tt"],
     ["g_0_when_last_seen_ltj","{0} when last seen","t"],
-    ["g_already_sent_0_91o","Already sent: {0}.","t"],
+    ["g_already_sent_0_91o","Already sent: {0}.","r"],
     ["g_also_here_0_in_1_2er","Also here: {0} in {1}","tt"],
     ["g_checking_with_0_hsi","Checking with {0}…","re"],
-    ["g_foxy_moves_to_0_8yf","Foxy moves to {0}.","t"],
+    ["g_foxy_moves_to_0_8yf","Foxy moves to {0}.","r"],
     ["g_handed_over_on_0_1y9","Handed over on {0}","t"],
     ["g_keeping_it_at_0_dcp","Keeping it at {0}…","r"],
     ["g_not_enough_for_0_nou","NOT ENOUGH FOR {0}","t"],
     ["g_took_back_0_sats_owl","Took back {0} sats","t"],
-    ["g_up_to_0_leaves_1_d6b","Up to {0} leaves {1}.","tt"],
+    ["g_up_to_0_leaves_1_d6b","Up to {0} leaves {1}.","tr"],
     ["g_you_have_0_and_1_k73","You have {0} and {1}.","tt"],
     ["g_0_from_1_piece_2_5f6","{0}from {1} piece ({2})","ttt"],
     ["g_0_more_went_on_3hy","{0} more went on.","t"],
@@ -1306,7 +1306,7 @@
     ["g_0_at_the_mint_p9i","{0} at the mint","t"],
     ["g_0_delivered_ruz","₿ {0} delivered","t"],
     ["g_0_in_dollars_n94","{0}, in dollars","r"],
-    ["g_0_is_arriving_kvm","{0} is arriving","t"],
+    ["g_0_is_arriving_kvm","{0} is arriving","r"],
     ["g_0_seconds_ago_oeo","{0} seconds ago","t"],
     ["g_0_tries_left_i94","{0} tries left.","t"],
     ["g_about_0_hours_2jo","ABOUT {0} HOURS","te"],
@@ -1358,12 +1358,12 @@
     ["g_0_removed_nc8","{0} REMOVED","r"],
     ["g_0_seconds_yp3","{0} seconds","t"],
     ["g_expires_0_bss","Expires {0}","t"],
-    ["g_free_on_0_buj","FREE ON {0}","t"],
+    ["g_free_on_0_buj","FREE ON {0}","r"],
     ["g_give_up_0_icy","GIVE UP {0}","t"],
     ["g_in_0_days_7t6","in {0} days","t"],
     ["g_in_0_hour_21j","in {0} hour","t"],
     ["g_next_is_0_mfz","next is {0}","t"],
-    ["g_tips_to_0_wx7","Tips to {0}","t"],
+    ["g_tips_to_0_wx7","Tips to {0}","r"],
     ["g_0_payers_s7q","{0} payers","t"],
     ["g_0_put_on_1wo","{0} put on","t"],
     ["g_0_s_rate_zy6","{0}’s rate","r"],
@@ -1373,21 +1373,21 @@
     ["g_card_0_qjc","CARD ··{0}","t"],
     ["g_finish_0_juj","FINISH {0}","t"],
     ["g_market_0_imc","Market {0}","t"],
-    ["g_now_at_0_30l","NOW AT {0}","t"],
+    ["g_now_at_0_30l","NOW AT {0}","r"],
     ["g_order_0_1_75p","order {0} {1}","tt"],
     ["g_sale_0_gli","sale {0} ·","t"],
     ["g_set_to_0_io1","Set to {0}","t"],
     ["g_tip_0_1_6kh","Tip {0} · {1}","tt"],
-    ["g_tip_to_0_sdk","Tip to {0}","t"],
+    ["g_tip_to_0_sdk","Tip to {0}","r"],
     ["g_0_fee_ldl","{0} + fee","t"],
     ["g_0_fee_wux","{0} + FEE","t"],
     ["g_0_rate_p1r","{0}’ rate","r"],
     ["g_0_sec_1e0","{0} / sec","t"],
-    ["g_also_0_anz","Also {0}.","t"],
+    ["g_also_0_anz","Also {0}.","r"],
     ["g_asked_0_esg","Asked {0}","t"],
     ["g_auto_0_1_7z2","auto {0} {1}","tt"],
     ["g_block_0_p6d","block {0}","t"],
-    ["g_named_0_vk1","Named {0}","t"],
+    ["g_named_0_vk1","Named {0}","r"],
     ["g_order_0_9me","order {0}","t"],
     ["g_paid_0_1_ri3","paid {0} {1}","tt"],
     ["g_paid_0_qai","Paid {0}.","t"],
@@ -1401,7 +1401,7 @@
     ["g_0_m_ago_d72","{0}M AGO","t"],
     ["g_ends_0_oow","Ends {0}","t"],
     ["g_from_0_aj6","FROM {0}","t"],
-    ["g_from_0_bg2","From {0}","t"],
+    ["g_from_0_bg2","From {0}","r"],
     ["g_from_0_rpu","from {0}","r"],
     ["g_now_0_k8c","Now: {0}","t"],
     ["g_open_0_cdu","OPEN {0}","r"],
@@ -1418,10 +1418,19 @@
   /* END GENERATED PATTERNS */
   var GEN_EARLY = [];
   var GEN_LATE = [];
+  /* A sentence end inside a value: ". ", "? " or "! " and then a capital. A blank may hold one only where its template
+   * has a sentence end there too: the blank starts the template or follows a sentence end (or a colon), and it ends the
+   * template or a new sentence follows it ("{0}Only this phone", "yet. {2} Foxy tries again", "They said: {0}").
+   * Anywhere else ("Up to {0} leaves {1}.") the value cannot run across a sentence end and take the next sentence. */
+  var IN_SENTENCE = '(?:(?![.?!]\\s+[A-Z\\u00C0-\\u00DE])[\\s\\S])';
+  // the longest run of sentences a template has: `sentences` tries no longer run
+  var GEN_MAX_SENTENCES = 1;
+  // the first word a template opens with, and the specs of each list by it (those that open with a value are under '')
+  var FIRST_WORD = /^[A-Za-z0-9À-ɏ]+(?=[^A-Za-z0-9À-ɏ])/;
   (function () {
     var esc = function (t) {
       return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        .replace(/'/g, "['\u2018\u2019]").replace(/\u2026/g, '(?:\u2026|\\.\\.\\.)');
+        .replace(/'/g, "['‘’]").replace(/…/g, '(?:…|\\.\\.\\.)');
     };
     for (var gi = 0; gi < GEN_PATTERNS.length; gi++) {
       var g = GEN_PATTERNS[gi];
@@ -1432,20 +1441,50 @@
       var needle = '';
       for (var pi = 0; pi < pieces.length; pi++) {
         src += esc(pieces[pi]);
-        var bare = pieces[pi].replace(/['\u2026]/g, ' ').trim();
+        var bare = pieces[pi].replace(/['…]/g, ' ').trim();
         if (bare.length > needle.length) needle = bare.split(' ').sort(function (a, b) { return b.length - a.length; })[0];
         if (pi < n) {
           // a value glued to the words with no space ("{0}They asked", "here.{1}") is one the app may leave empty
           var glued = (pi === 0 && pieces[0] === '') || (pi === n - 1 && pieces[n] === '')
             || /[^\s]$/.test(pieces[pi]) || /^[^\s]/.test(pieces[pi + 1]);
-          src += (pi === n - 1 && pieces[n] === '') ? (glued ? '([\\s\\S]*)' : '([\\s\\S]+)') : (glued ? '([\\s\\S]*?)' : '([\\s\\S]+?)');
+          var opens = (pi === 0 && pieces[0] === '') || /[.?!…:]\s*$/.test(pieces[pi]);
+          var closes = (pi === n - 1 && pieces[n] === '') || /^[.?!…]?\s*[A-ZÀ-Þ](?![A-Z])/.test(pieces[pi + 1]);
+          var ch = opens && closes ? '[\\s\\S]' : IN_SENTENCE;
+          src += (pi === n - 1 && pieces[n] === '') ? (glued ? '(' + ch + '*)' : '(' + ch + '+)') : (glued ? '(' + ch + '*?)' : '(' + ch + '+?)');
         }
       }
-      var spec = { re: new RegExp(src + '$'), key: g[0], n: n, flags: g[2] || '', needle: needle };
+      var fw = FIRST_WORD.exec(pieces[0]);
+      var spec = { re: new RegExp(src + '$'), key: g[0], n: n, flags: g[2] || '', needle: needle, first: fw ? fw[0] : '', at: gi };
       (/e$/.test(spec.flags) ? GEN_EARLY : GEN_LATE).push(spec);
+      var ns = tpl.split(/[.?!…:]\s+(?=[A-ZÀ-ɏ0-9$₿(“"'{])/).length;
+      if (ns > GEN_MAX_SENTENCES) GEN_MAX_SENTENCES = ns;
     }
+    var index = function (list) {
+      var by = {}, open = [];
+      for (var i = 0; i < list.length; i++) {
+        if (!list[i].first) { open.push(list[i]); continue; }
+        (by[list[i].first] || (by[list[i].first] = [])).push(list[i]);
+      }
+      list.byFirst = by; list.open = open; list.merged = {};
+    };
+    index(GEN_EARLY);
+    index(GEN_LATE);
   })();
+  /* The specs of a list a text can match, in the list's own order: those opening with its first word, and those opening
+   * with a value. A text whose first word opens no template is tried against the second group alone. */
+  function genCandidates(list, core) {
+    var fw = FIRST_WORD.exec(core);
+    var w = fw && hasOwn.call(list.byFirst, fw[0]) ? fw[0] : '';
+    if (!w) return list.open;
+    var got = list.merged[w];
+    if (got) return got;
+    var a = list.byFirst[w], b = list.open, out = [], i = 0, j = 0;
+    while (i < a.length || j < b.length) out.push(j >= b.length || (i < a.length && a[i].at < b[j].at) ? a[i++] : b[j++]);
+    list.merged[w] = out;
+    return out;
+  }
   function genMatch(list, core, pack) {
+    list = genCandidates(list, core);
     for (var i = 0; i < list.length; i++) {
       var g = list[i];
       if (g.needle && core.indexOf(g.needle) === -1) continue;
@@ -1522,6 +1561,17 @@
     var pre = str.slice(0, start);
     var post = str.slice(start + core.length);
 
+    // what this pack made of the same text before (a screen draws its lines again on every render)
+    var memo = pack._memo || (pack._memo = new Map());
+    if (memo.has(str)) return memo.get(str);
+    var done = txCore(str, core, pre, post, pack);
+    if (memo.size >= TX_MEMO_SIZE) memo.delete(memo.keys().next().value);
+    memo.set(str, done);
+    return done;
+  }
+  // how many texts each pack remembers, the oldest forgotten first
+  var TX_MEMO_SIZE = 600;
+  function txCore(str, core, pre, post, pack) {
     var out = txSingle(core, pack);
     if (out !== core) return pre + out + post;
     if (core.indexOf('\n\n') !== -1) {
@@ -1549,6 +1599,9 @@
    * taken."), with no key or pattern for the whole: each run of sentences is translated on its own, longest first,
    * so a pattern that spans two sentences still wins. Null when no part of it is known. */
   var SENTENCE_END = /([.?!\u2026:])\s+(?=[A-Z\u00C0-\u024F0-9$\u20bf(\u201c"'])/g;
+  /* A text of more sentences than this is left as it is (no screen of Foxy's joins so many on one line; a mint's long
+   * error text can), and no run is longer than the longest template has sentences: the work stays small and bounded. */
+  var SENTENCES_MAX = 12;
   function sentences(core, pack) {
     if (core.length < 12 || core.length > 900) return null;
     var parts = [];
@@ -1557,13 +1610,14 @@
     while ((m = SENTENCE_END.exec(core)) !== null) {
       parts.push(core.slice(last, m.index + 1));
       last = SENTENCE_END.lastIndex;
+      if (parts.length >= SENTENCES_MAX) return null;
     }
     if (!parts.length) return null;
     parts.push(core.slice(last));
     var out = [], changed = false;
     for (var i = 0; i < parts.length;) {
       var took = false;
-      for (var j = parts.length; j > i; j--) {
+      for (var j = Math.min(parts.length, i + Math.max(GEN_MAX_SENTENCES, packMaxSentences(pack))); j > i; j--) {
         if (i === 0 && j === parts.length) continue;
         var run = parts.slice(i, j).join(' ');
         var t = txSingle(run, pack);
@@ -1575,6 +1629,21 @@
     var joined = out[0];
     for (var k = 1; k < out.length; k++) joined += (/[\u3002\uff01\uff1f]$/.test(joined) ? '' : ' ') + out[k];
     return joined;
+  }
+
+  // the longest run of sentences one of the pack's own whole keys has
+  function packMaxSentences(pack) {
+    if (pack._maxSentences) return pack._maxSentences;
+    var most = 1;
+    for (var k in pack.exact) {
+      if (!hasOwn.call(pack.exact, k) || k.length < 12) continue;
+      SENTENCE_END.lastIndex = 0;
+      var c = 1;
+      while (SENTENCE_END.exec(k) !== null) c++;
+      if (c > most) most = c;
+    }
+    pack._maxSentences = most;
+    return most;
   }
 
   function legalNotice() {

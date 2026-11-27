@@ -138,11 +138,11 @@
     const whys = Object.keys(this.state.mrDustWhy || {}).map(k => this.state.mrDustWhy[k]);
     const floored = Object.keys(this.state.mrFloorAt || {}).length;
     const why = whys.indexOf('floor') >= 0 ? ' It is less than the smallest amount '
-      + (floored > 1 ? 'any of your other mints' : (this.mintNameOf(picked) || 'the other mint')) + ' takes.'
+      + (floored > 1 ? this.fallbackWord('any of your other mints') : (this.mintNameOf(picked) || this.fallbackWord('the other mint'))) + ' takes.'
       : whys.indexOf('fee') >= 0 ? ' It is less than the fee to move it.' : '';
     const lines = [left ? left + ' stays at ' + this.mrName(url) + ' until you add it again.' + why : '',
       this.mrSentLine(url),
-      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || 'another mint') + '.' : '', left ? '' : 'Its history stays on this phone.'];
+      onIt ? 'Foxy moves to ' + (this.mintNameOf(next) || this.fallbackWord('another mint')) + '.' : '', left ? '' : 'Its history stays on this phone.'];
     this.blockedCard('mintRemove', {
       tone: 'ask',
       title: 'REMOVE ' + this.mrName(url) + '?',

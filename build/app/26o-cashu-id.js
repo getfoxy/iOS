@@ -106,14 +106,14 @@
       field: { value: had, placeholder: 'Name', max: 40 },
       retry: 'SAVE',
       go: (name) => {
-        let kept = '';
-        try { kept = W.cashuIdName(v.index, name); } catch (e) {
+        let keptName = '';
+        try { keptName = W.cashuIdName(v.index, name); } catch (e) {
           this.toast(W.reason ? W.reason(e) : String((e && e.message) || e), true);
           return;
         }
-        this.toast('Named ' + kept);
+        this.toast('Named ' + keptName);
         const up = document.getElementById('foxy-stage');
-        if (up && up.getAttribute('data-stage') === 'cashuId') this.cidShowCode(text, { index: v.index, name: kept, fresh: v.fresh });
+        if (up && up.getAttribute('data-stage') === 'cashuId') this.cidShowCode(text, { index: v.index, name: keptName, fresh: v.fresh });
         // an ID's own HISTORY under it says the new name at the top
         if (this.state.histCid === v.index) this.setState({ menuTick: (this.state.menuTick || 0) + 1 });
       },
@@ -557,7 +557,7 @@
       const at = (this.mintNameOf && this.mintNameOf(o.mint)) || o.host || 'another mint';
       const usd = o.unit === 'usd';
       const row = {
-        name: 'From ' + this.legacyName(o.name || 'an Ecash ID'), party: 'From ' + this.legacyName(o.name || 'an Ecash ID'), note: '',
+        name: 'From ' + this.legacyName(o.name || this.fallbackWord('an Ecash ID')), party: 'From ' + this.legacyName(o.name || this.fallbackWord('an Ecash ID')), note: '',
         hash: 'cid-waiting-' + o.key, dir: 'in', sats: usd ? 0 : Math.round(Number(o.amount) || 0), fee: 0, rail: 'Ecash ID',
         time: this.txLabel ? this.txLabel(new Date(Number(o.at) || Date.now()), now) : '', atMs: Number(o.at) || 0,
         pending: true, cidWait: true, cidKey: o.key, cidLine: 'At ' + at + ' \u00b7 tap to decide', mint: o.mint, token: '',

@@ -774,6 +774,9 @@
   var mintUrl = '';
 
   function hostOf(u) { return String(u || '').replace(/^https?:\/\//, ''); }
+  /* One of Foxy's own words that stands in a sentence where a mint's name would ('The mint' when it has none), in the
+   * person's language where it is written: the screen keeps the sentence's name as it is. English is unchanged. */
+  function fallbackWord(t) { return typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t; }
 
   /* A mint that has just turned a request away as too many (429), and for
    * how long Foxy goes easy on it.
@@ -2148,7 +2151,7 @@
       var said = quoteAmountOf(q);
       if (said && Math.abs(said - Math.round(Number(amount) || 0)) > QUOTE_ROUNDING) {
         console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' and its quote is for ' + said);
-        throw new Error((host || 'The mint') + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
+        throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
       }
       /* The invoice names the mint's node (05-paying-this-mint.js) — but only
        * a sat invoice. A mint with a dollar balance can have its dollar
@@ -2167,7 +2170,7 @@
         try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
         if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
           console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
-          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+          throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
             + ' asked for. Nothing was paid.');
         }
       }
@@ -13309,7 +13312,7 @@
      * till's mints asking first was told no, and its ecash was never made. */
     var atListed = !!at && Array.isArray(open.mints) && open.mints.some(function (m) { return canonicalMint(String(m || '')) === canonicalMint(at); });
     if (!at || !(atListed || (at === here && at === open.mint))) {
-      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || 'another mint') + '.');
+      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || fallbackWord('another mint')) + '.');
     }
     /* The unit first: a request names its unit, and a payment in the other
      * one is a different amount of money altogether. An intent that names no
@@ -38468,7 +38471,7 @@
     if (!routeOpen()) return Promise.reject(new Error('Paying an Ecash ID needs a connection. Nothing was sent.'));
     // as a till checks before it makes a code (08d-till.js): a mint that does not honour a lock would let anyone spend it
     if (!tillMintLocks(mintUrl)) {
-      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : 'This mint') + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
+      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : fallbackWord('This mint')) + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
     }
     if (cidPaying) return Promise.reject(new Error('A payment to a contact is being made. Try again in a moment.'));
     var rowId = 'cid' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 8);
@@ -50406,12 +50409,12 @@
          * refused here, before the confirmation shows it and before anything is split or sent. */
         if (!sameAddress(q && q.request, to)) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' to pay ' + shortAddress(to) + ' and its quote pays ' + shortAddress(q && q.request));
-          throw new Error((host || 'The mint') + ' sent a quote for a different address. Nothing was paid.');
+          throw new Error((host || fallbackWord('The mint')) + ' sent a quote for a different address. Nothing was paid.');
         }
         var said = satsOf(q.amount);
         if (said !== want) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' for a quote for ' + want + ' and its quote is for ' + said);
-          throw new Error((host || 'The mint') + ' quoted ' + said.toLocaleString() + ' sats, not the '
+          throw new Error((host || fallbackWord('The mint')) + ' quoted ' + said.toLocaleString() + ' sats, not the '
             + want.toLocaleString() + ' asked for. Nothing was paid.');
         }
         var options = (q.fee_options || []).map(function (o) {
@@ -50423,7 +50426,7 @@
         }).sort(function (a, b) { return a.blocks - b.blocks || a.fee - b.fee; });
         if (!options.length) throw new Error('The mint offered no fee for that payment.');
         // one fee to a number: the number is all the melt names, so two fees under one are two prices for one choice
-        if (feeIndexTwice(options)) throw new Error((host || 'The mint') + ' listed two fee choices under the same number. Nothing was paid.');
+        if (feeIndexTwice(options)) throw new Error((host || fallbackWord('The mint')) + ' listed two fee choices under the same number. Nothing was paid.');
         return {
           quote: q, id: q.quote, address: bitcoinAddress(to) || to,
           sats: want,
@@ -65318,4 +65321,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'e1dc3c554b851c281b99ddd8a238286d8dce6dceb79c64a1def055eee2921bad';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd5b1c074a9b96c72be592dc69ed175315852bb78d2c3373b0761c6381dbb9ddb';
