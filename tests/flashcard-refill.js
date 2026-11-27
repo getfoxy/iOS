@@ -87,10 +87,12 @@ function rng(seed) {
 
   /* ---- 2: where none does, the change is the fewest pieces ---------------------------------------------------------------------- */
   {
-    // 128 alone brings back 28 (three pieces); 128 and 4 bring back 32 (one): the least change stands (the keeper's rule, 2026-11-21)
+    /* 128 alone brings back 28 (three pieces); 128 and 4 bring back 32 (one). Until 2026-11-26 the least change stood (the keeper's rule,
+     * 2026-11-21); since the owner's of 2026-11-26 the change in the fewest pieces does: each piece of change is about 1.3 s of the two
+     * taps, a piece paid about 8 ms (`cardFewChange`). */
     const got = pick([128, 4], 100);
-    ok(got && got.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128',
-       'a payment is paid with the set that leaves the least change, not one that overpays more for fewer pieces of change', got && got.map((p) => p.amount).join('+'));
+    ok(got && got.map((p) => p.amount).sort((a, b) => b - a).join('+') === '128+4',
+       'a payment is paid with the set whose change is the fewest pieces, even where it overpays more (128 and 4 for 100: 32 back, one piece)', got && got.map((p) => p.amount).join('+'));
     // a change of as many pieces is not worth over-paying for: 128 brings back 28 (three pieces), and 128 with 16 brings back 44 (three too)
     const same = pick([128, 16], 100);
     ok(same && sum(same.map((p) => p.amount)) === 128, 'a set that brings back as many pieces of change is not taken for over-paying more', same && same.map((p) => p.amount).join('+'));
@@ -188,8 +190,9 @@ function rng(seed) {
     card.tap();
     const paid = await R.W.cardPay(card, { sats: 200, pin: '1234' });
     const made = card.state.openings.filter((x) => x.state === 'pending').map((x) => x.amount).sort((a, b) => b - a);
-    ok(paid.sats === 200 && made.join('+') === '512+256+32+16' && R.W.cardOwed().reduce((a, r) => a + r.sats, 0) === 824,
-       'a payment of 200 from one piece asks the card for the powers of two of the 824 it brings back, four at the most, and no more pieces', made.join('+'));
+    // (2026-11-26: all five, up to its eight openings; four at the most before, and the 8 made by the phone)
+    ok(paid.sats === 200 && made.join('+') === '512+256+32+16+8' && R.W.cardOwed().reduce((a, r) => a + r.sats, 0) === 824,
+       'a payment of 200 from one piece asks the card for the powers of two of the 824 it brings back, all five (eight at the most), and no more pieces', made.join('+'));
   }
 
   /* ---- 6: a fresh card's first payments, by simulation --------------------------------------------------------------------------------- */

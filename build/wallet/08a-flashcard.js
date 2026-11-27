@@ -5853,8 +5853,20 @@
    * here after the swap, `cardOweBack`, and written at the change tap as before
    * 1.12). Restocking a drawer's small sizes is the owner's phone's job at a top-up
    * (`cardAdd`), and not a till's, which is why the change is not cut to the
-   * drawer. The card's capacity (CARD_CHANGE_MOST) is the most there can be. */
-  var CARD_CHANGE_PIECES = 4;
+   * drawer. The card's capacity (CARD_CHANGE_MOST) is the most there can be.
+   *
+   * 2026-11-26 (the owner, after two payments on a phone asked for the PIN for change of 11 and 7 pieces): the card makes ALL of its
+   * change, up to the openings it has free (CARD_CHANGE_MOST less the openings still owed from an earlier payment, `card.openingsN`,
+   * `cardChangeRoom`), largest first; only what is past that is made here and needs the PIN. Four was this phone's own choice, for
+   * speed, never the card's: each piece is about 0.2 to 0.4 s of the pay tap and about 1 s of the change tap on a phone. What keeps
+   * the change tap short now is the choice of the paying pieces (`cardFewChange`): the set whose change is the fewest pieces. */
+  var CARD_CHANGE_PIECES = CARD_CHANGE_MOST;
+  /* Where this phone could not read which openings are owed in this tap (the card owes change and GET_CHANGE was not answered): the
+   * four of before, which a card owing four still had room for. */
+  var CARD_CHANGE_PIECES_UNREAD = 4;
+  /* And with no route (the keeper's decision 4 = A, and its words, CARD_OFFLINE_NO_CHANGE: "in 4 pieces or fewer"): four, as it was.
+   * A till with no route makes none of it itself, so this is a choice of which payments it takes, not of a PIN. */
+  var CARD_OFFLINE_CHANGE_PIECES = 4;
   // and the card of 1.12, which was asked for eight, cut to fill the gaps in its drawer
   var CARD_CHANGE_PIECES_BEFORE = 8;
 
@@ -10080,10 +10092,12 @@
        * what comes in (`cardOutHold`), the melt giving back what it does not use. */
       var top = cardMaxPiece(w);
       var exact = (o.exact && o.want > 0 && own >= o.want) ? cardBinary(o.want, top).concat(cardBinary(own - o.want, top)) : [];
-      if (exact.length && exact.length + change.length <= mintArrayCap(w)) {
+      if (exact.length && exact.length + change.length <= mintArrayCap(w) && !(change.length && Number(o.record) > 0 && exact.length + change.length > Number(o.record))) {
         return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: exact.concat(change) });
       }
       var outsMost = o.few ? CARD_OUTPUTS_FEW : CARD_OUTPUTS_MOST;
+      // (a card of 3.x making its change: this phone's outputs and the card's 16 at the most, `cardRecordFit`)
+      if (change.length && Number(o.record) > 0) outsMost = Math.max(1, Math.min(outsMost, Number(o.record) - change.length));
       [outsMost, 8, 4, 0].filter(function (most) { return most <= outsMost; }).some(function (most) {
         shape = most ? shapeOutputs(pile, own, Math.min(mintArrayCap(w) - 16, most)) : [];
         var sum = shape.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
@@ -10427,7 +10441,9 @@
    * earliest first, one date to a payment). The keeper's rule (2026-11-21), on every road (a till, a SEND from the card, the owner's
    * own phone, the fee a confirmation shows):
    *   1  an exact set (the price and the mint's fee on those very pieces) wherever there is one: one tap, no change;
-   *   2  otherwise the set that leaves the least change (`cardLeastChange`); with no route (`exactOnly`), an exact set or nothing;
+   *   2  otherwise the set whose change is the fewest pieces (`cardFewChange`, the owner's 2026-11-26: each piece of change is about
+   *      1.3 s of the two taps, each piece paid about 8 ms), then the least change (`cardLeastChange`); with no route (`exactOnly`), an
+   *      exact set or nothing;
    *   3  of the sets with that same change (none for an exact one), the one that keeps the most of the card's whole sets
    *      (`cardExactKeep`: CARD_FIRST_SETS of 1 to CARD_SET_TOP in its unit), then the fewest pieces, then the most of the sets' pieces.
    * A set of CARD_ALL_EASY pieces or fewer first (a settlement record holds 32 inputs), exact and then with change; only where none that
@@ -10466,15 +10482,75 @@
         if (e && e.length <= many) return cardExactKeep(w, groups[i], want, 0, upper, many, plan, kept) || e;
       }
       if (exactOnly) continue;
-      // the least change of all the dates; of dates with the same change, the earliest (the oldest money first)
-      var best = null, at = -1;
+      /* the change in the fewest pieces of all the dates (`cardFewChange`), then the least change; of dates with both the same, the
+       * earliest (the oldest money first) */
+      var best = null, at = -1, top = cardMaxPiece(w);
       for (i = 0; i < groups.length; i++) {
         var c = cardLeastChange(w, groups[i], want, upper, many, budget);
-        if (c && (!best || c.change < best.change)) { best = c; at = i; }
+        if (!c) continue;
+        c = cardFewChange(w, groups[i], want, upper, many, c, budget);
+        c.pieces = cardPlainPieces(c.change, top);
+        if (!best || c.pieces < best.pieces || (c.pieces === best.pieces && c.change < best.change)) { best = c; at = i; }
       }
       if (best) return cardExactKeep(w, groups[at], want, best.change, upper, many, plan, kept) || best.set;
     }
     return null;
+  }
+
+  /* ---- the paying pieces whose change is the fewest pieces (the owner, 2026-11-26) -----------------------------------------------
+   *
+   * Each piece of a payment's change costs the card about 0.2 to 0.4 s in the pay tap (it makes the output) and about 1 s in the change
+   * tap (LOAD_CHANGE, measured 0.89 to 0.93 s on an iPhone 14 Pro), and change past the openings the card has free is made here and
+   * needs the PIN in a third tap. A piece paid costs about 8 ms (one signature covers them all). So of the sets that pay with change, the
+   * one whose change is the fewest pieces (cut plainly, `cardPlainPieces`) is taken, and of those the least change. 7,299 sats from a
+   * card of 65,536 and small pieces: the 65,536 alone leaves 58,237 (eleven pieces); with a 128, a 2 and a 1 beside it, 58,368 (four).
+   *
+   * The search: every change of 1, 2, ... pieces (powers of two, ascending, Gosper's walk over the numbers of that many bits), fewer
+   * than `least`'s, each tried first by a quick test that some set of the pool comes to the price and it (pieces of powers of two:
+   * largest first, as many of each as fit, says it exactly) and then found by `cardExactPick` with the fee on its own pieces counted;
+   * the first found is the answer. Not more than CARD_FEW_CHANGE_TRIES changes are walked (a few milliseconds), and not past
+   * 2^CARD_FEW_CHANGE_BITS; where none is found `least` stands. Held to `upper` (the day's limit, the no-PIN allowance) and `many`
+   * pieces as every set is. */
+  var CARD_FEW_CHANGE_TRIES = 60000, CARD_FEW_CHANGE_BITS = 30;
+  function cardFewChange(w, pool, want, upper, many, least, budget) {
+    var top = cardMaxPiece(w);
+    var have = cardPlainPieces(least.change, top);
+    if (have <= 1) return least;
+    var list = (pool || []).filter(function (p) { return p && p.secret && satsOf(p.amount) > 0; });
+    var count = {}, total = 0;
+    list.forEach(function (p) { var a = satsOf(p.amount); count[a] = (count[a] || 0) + 1; total += a; });
+    var sizes = Object.keys(count).map(Number).sort(function (a, b) { return b - a; });
+    var feeMost = swapFeeFor(w, list);
+    if (!isFinite(feeMost) || feeMost < 0) feeMost = 0;
+    var reach = function (n) {
+      var rest = n;
+      for (var k = 0; k < sizes.length && rest > 0; k++) rest -= sizes[k] * Math.min(count[sizes[k]], Math.floor(rest / sizes[k]));
+      return rest === 0;
+    };
+    var maxC = total - want;
+    if (upper !== null && upper !== undefined) maxC = Math.min(maxC, upper - want);
+    if (!(maxC >= 1)) return least;
+    var bits = 0;
+    while (bits < CARD_FEW_CHANGE_BITS && Math.pow(2, bits) <= maxC) bits += 1;
+    var tries = 0;
+    for (var p = 1; p < have && p <= bits; p++) {
+      var x = Math.pow(2, p) - 1;
+      while (x <= maxC) {
+        if (++tries > CARD_FEW_CHANGE_TRIES || (budget && budget.left <= 0)) return least;
+        if (cardPlainPieces(x, top) === p) {
+          var can = false;
+          for (var f = 0; f <= feeMost && !can; f++) can = want + x + f <= total && reach(want + x + f);
+          if (can) {
+            var set = /** @type {any} */ (cardExactPick(w, list, want + x, upper, budget));
+            if (set && set.length && set.length <= many && cardOverOf(w, set, want) === x) return { set: set, change: x };
+          }
+        }
+        // the next number of p bits (Gosper's hack; below 2^30, so 32-bit integers hold it)
+        var low = x & -x, ripple = x + low;
+        x = (((ripple ^ x) >>> 2) / low) | ripple;
+      }
+    }
+    return least;
   }
 
   /* The whole sets a payment is weighed by keeping: the card's unit's set (1 to CARD_SET_TOP, no size above the mint's largest) and how
@@ -10602,7 +10678,7 @@
    *   the mint, as this phone last saw it, proves its signatures (NUT-12) and gives them again by blinded message (NUT-09), for every card
    *     version (the keeper's decision 10 = A): the pickup asks the mint again by B_;
    *   this phone had the mint's keys and fees from the mint itself within CARD_OFFLINE_FRESH_S (the keeper's decision 6 = A, 7 days);
-   * and, for the set chosen, the card makes ALL of the change itself, in no more than CARD_CHANGE_PIECES outputs (decision 4 = A) and no more
+   * and, for the set chosen, the card makes ALL of the change itself, in no more than CARD_OFFLINE_CHANGE_PIECES outputs (decision 4 = A) and no more
    * than its free openings: a till with no route makes none itself (it could not hand it over), and never falls back to doing so. Otherwise
    * the payment is an exact set or nothing, as before. */
   var CARD_OFFLINE_CHANGE = true;
@@ -10629,12 +10705,12 @@
     if (!(at > 0) || now - at > CARD_OFFLINE_FRESH_S || at > now + 600) return 'stale';
     return '';
   }
-  /* The change outputs the card may make for `set` with no route: its own room (`cardChangeRoom`, four at the most) and the openings it
+  /* The change outputs the card may make for `set` with no route: its own room (`cardChangeRoom`), four at the most (CARD_OFFLINE_CHANGE_PIECES), and the openings it
    * has free, from this tap's GET_CHANGE (`card.openingsN`; none known while it owes change is none free). */
   function cardOfflineRoom(w, card, set) {
     var used = Number(card && card.openingsN);
     if (!isFinite(used) || used < 0) used = (card && card.info && card.info.changeOwed) ? CARD_CHANGE_MOST : 0;
-    return Math.max(0, Math.min(cardChangeRoom(w, card, set), CARD_CHANGE_MOST - used));
+    return Math.max(0, Math.min(cardChangeRoom(w, card, set), CARD_OFFLINE_CHANGE_PIECES, CARD_CHANGE_MOST - used));
   }
   /* The set of one date's pieces that leaves the least change the card can make all of itself with no route, in `many` pieces or fewer:
    * by date, the least change wins, then the fewer pieces, then the earlier date. Null where none does. */
@@ -10649,7 +10725,7 @@
       var found = fits(base.set, base.change) ? base : null;
       for (var c = base.change + 1, n = 0; !found && n < CARD_OFFLINE_TRIES; c++, n++) {
         if (upper !== null && upper !== undefined && want + c > upper) break;
-        if (cardPlainPieces(c, top) > CARD_CHANGE_PIECES) continue;
+        if (cardPlainPieces(c, top) > CARD_OFFLINE_CHANGE_PIECES) continue;
         var s = /** @type {any} */ (cardExactPick(w, g, want + c, upper, budget));
         if (s && s.length && s.length <= many && cardOverOf(w, s, want) === c && fits(s, c)) found = { set: s, change: c };
         if (budget.left <= 0) break;
@@ -10826,8 +10902,26 @@
     var room = cardChangeRoom(w, card, group);
     if (!(room >= 1)) return [];
     var except = group.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
-    if (cardIsShaped(card)) return cardLadder(back, 64, cardMaxPiece(w), null, true).denominations.slice(0, room);
+    if (cardIsShaped(card)) return cardRecordFit(w, card, group, back, cardLadder(back, 64, cardMaxPiece(w), null, true).denominations.slice(0, room));
     return cardChangeFor(back, room, cardMaxPiece(w), cardHeldAmounts(card, except), cardIsDeep(card), cardDepthFor(card)).slice(0, room);
+  }
+
+  /* (3.x, D224) A payment that makes the card's own change names 16 outputs at the most, this phone's and the card's together
+   * (CARD_RECORD_OUT_MOST), or the card refuses it at SIGN (6AA0) and it is begun again with all of the change made here, for the PIN.
+   * With four card pieces this phone's twelve (CARD_OUTPUTS_MOST) always fitted; with eight they may not. So the card's smallest pieces
+   * are given back to this phone's outputs (the tail) until this phone's outputs, cut as plainly as they can be (`cardBinary`), and
+   * the card's come to 16 at the most; `cardSwapPlan` then shapes no more than what is left (`record`). */
+  function cardRecordFit(w, card, group, back, cut) {
+    if (!cardIs30(card) || !cut.length) return cut;
+    var fee = swapFeeFor(w, group);
+    if (!isFinite(fee) || fee < 0) fee = 0;
+    var net = sumProofs(group) - fee, top = cardMaxPiece(w), out = cut.slice();
+    var made = function () { return out.reduce(function (n, a) { return n + a; }, 0); };
+    // (this phone's outputs as a SEND from the card cuts them too, the price and the rest apart: the larger of the two counts)
+    var want = net - back;
+    var mine = function () { return Math.max(1, cardBinary(net - made(), top).length, cardBinary(want, top).length + cardBinary(Math.max(0, net - made() - want), top).length); };
+    while (out.length && out.length + mine() > CARD_RECORD_OUT_MOST) out.pop();
+    return out;
   }
 
   /* The keyset a payment's change is made in by the card: the mint's in use (this phone's outputs are in it), of the pieces' unit, and one
@@ -10915,10 +11009,19 @@
    * pieces: what it is asked for at most (CARD_CHANGE_PIECES, by its software), and
    * the openings it keeps, the places it will have and the outputs a request to the
    * mint takes beside this phone's own bound that. */
+  /* (2026-11-26) And the openings it has free: CARD_CHANGE_MOST less those still owed, as this tap's GET_CHANGE counted them
+   * (`card.openingsN`, 0 where the card owes none); CARD_CHANGE_PIECES_UNREAD where it owes some and they were not counted. A card asked
+   * for more than it has free refuses the first it has no opening for (6A84), and the payment is begun again with all of its change made
+   * here, for the PIN. */
   function cardChangeRoom(w, card, signed) {
     var except = (signed || []).map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
-    return Math.min(cardIsShaped(card) ? CARD_CHANGE_PIECES : CARD_CHANGE_PIECES_BEFORE, CARD_CHANGE_MOST, cardRoomFor(card, except),
+    return Math.min(cardIsShaped(card) ? CARD_CHANGE_PIECES : CARD_CHANGE_PIECES_BEFORE, CARD_CHANGE_MOST, cardOpeningsFree(card), cardRoomFor(card, except),
                     Math.max(0, mintArrayCap(w) - CARD_OUTPUTS_MOST));
+  }
+  function cardOpeningsFree(card) {
+    var used = Number(card && card.openingsN);
+    if (isFinite(used) && used >= 0 && card && card.openingsN !== undefined && card.openingsN !== null) return Math.max(0, CARD_CHANGE_MOST - Math.floor(used));
+    return (card && card.info && card.info.changeOwed) ? CARD_CHANGE_PIECES_UNREAD : CARD_CHANGE_MOST;
   }
 
   /* The pieces a change of `sats` is cut into plainly (`cardLadder`'s `plain`): one for each
@@ -10974,7 +11077,7 @@
     }, function (e) { if (e && e.card === 'gone') throw e; }) : Promise.resolve();
     return tableFirst.then(function () {
       return burn ? cardBurnPlan(group)
-                  : cardSwapPlan(w, group, Object.assign(split ? { want: wantN, split: split, exact: exact, whole: !!(note && note.offline) } : (exact ? { want: wantN, exact: true } : {}),
+                  : cardSwapPlan(w, group, Object.assign(split ? { want: wantN, split: split, exact: exact, whole: !!(note && note.offline), record: cardIs30(card) ? CARD_RECORD_OUT_MOST : 0 } : (exact ? { want: wantN, exact: true } : {}),
                                                          // (a holder's own taking-off: six outputs at the most, `CARD_OUTPUTS_FEW`)
                                                          (note && note.lift) ? { few: true } : {}));
     }).then(function (plan) {

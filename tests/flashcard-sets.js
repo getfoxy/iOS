@@ -153,7 +153,7 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
     ok(!bad, seqs + ' sequences, ' + pays + ' payments: 3 (dollars below $20.44), 4 (from $20.44) and 3 (bitcoin) prices in a row, each up to a set’s sum, every one exact with no route (' + dropped + ' loads one set short, the 45 pieces too few for the rest)', bad);
   }
 
-  /* ---- 5: which pieces pay: exact, least change, sets kept ----------------------------------------------------------------------- */
+  /* ---- 5: which pieces pay: exact, fewest change pieces, least change, sets kept ----------------------------------------------------------------------- */
   {
     // every subset of `list` (amounts): the best by the rule, as [change, whole sets kept, pieces, set pieces kept]
     const brute = (list, want, ppk, u) => {
@@ -173,7 +173,8 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
         if (ch < 0) continue;
         let wh = Infinity, pc = 0;
         plan.forEach((d) => { const left = Math.min(count, (held[d] || 0) - (used[d] || 0)); wh = Math.min(wh, left); pc += left; });
-        const key = [ch, -wh, k, -pc];
+        // (2026-11-26, the owner: the change in the fewest pieces first, then the least of it: each piece of change is about 1.3 s of the two taps)
+        const key = [ch > 0 ? bits(ch) : 0, ch, -wh, k, -pc];
         const at = best ? key.findIndex((v, i) => v !== best[i]) : -1;
         if (!best || (at >= 0 && key[at] < best[at])) best = key;
       }
@@ -186,7 +187,8 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
       const count = u === 'usd' ? 4 : 3;
       let wh = Infinity, pc = 0;
       for (let d = 1; d <= SET_TOP[u]; d *= 2) { const left = Math.min(count, (held[d] || 0) - (used[d] || 0)); wh = Math.min(wh, left); pc += left; }
-      return [sum(got.map((p) => p.amount)) - Math.ceil(got.length * ppk / 1000) - want, -wh, got.length, -pc];
+      const ch = sum(got.map((p) => p.amount)) - Math.ceil(got.length * ppk / 1000) - want;
+      return [ch > 0 ? bits(ch) : 0, ch, -wh, got.length, -pc];
     };
     for (const ppk of [0, 100, 1000]) {
       for (const u of ['usd', 'sat']) {
@@ -210,7 +212,7 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
           if (got.length > 1) ties++;
         }
         ok(!bad, (ppk ? 'a mint that charges ' + ppk + ' ppk, ' : 'a mint that charges nothing, ') + (u === 'usd' ? 'a dollar card' : 'a bitcoin card') + ': '
-           + n + ' random drawers held to every subset: exact where one is (' + exact + '), else the least change (' + change + '), then the sets kept, then the fewest pieces, then the sets’ pieces kept', bad);
+           + n + ' random drawers held to every subset: exact where one is (' + exact + '), else the change in the fewest pieces, then the least change (' + change + '), then the sets kept, then the fewest pieces, then the sets’ pieces kept', bad);
       }
     }
     // a tie kept: two ways to pay 3 cents exactly, one that breaks a whole set and one that uses a spare

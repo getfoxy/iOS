@@ -467,6 +467,7 @@ check "flashcard offline change, screens" 1 node tests/flashcard-offline-change-
 check "card drop-off by any phone" 1 node tests/card-handback.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
+check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js
 check "tap progress bar" 1 node tests/tap-progress.js
 check "tap animations pacing" 1 node tests/tap-anim-pacing.js
 check "switch guard"   1 node tests/switch-guard.js

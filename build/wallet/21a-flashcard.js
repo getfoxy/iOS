@@ -114,6 +114,8 @@
       return cardChangeFor(sats, room, top, held, true, depth || CARD_DEEP, true, unit ? cardSetPlanOf(unit, cardWorthAfter(held, sats), top, sizes || null) : null);
     },
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
+    // (how many pieces of a payment's change the card is asked to make, by its places and its free openings: tests/flashcard-change-eight.js)
+    _cardChangeRoom: function (card) { return cardChangeRoom(wallet, card, []); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)
