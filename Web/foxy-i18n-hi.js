@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "सेव करें और बंद करें",
     "SAVE UNCLAIMED TOKENS": "बिना क्लेम हुए टोकन सेव करें",
     "SCAN": "स्कैन करें",
+    "SCAN A CARD": "कार्ड स्कैन करें",
     "SCAN A QR": "QR स्कैन करें",
     "SCAN AN ECASH ID": "ECASH ID स्कैन करें",
     "SCAN CHANGE": "बकाया स्कैन करें",

@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "ЗБЕРЕГТИ Й ЗАКРИТИ",
     "SAVE UNCLAIMED TOKENS": "ЗБЕРЕГТИ НЕОТРИМАНІ ТОКЕНИ",
     "SCAN": "СКАНУВАТИ",
+    "SCAN A CARD": "СКАНУВАТИ КАРТКУ",
     "SCAN A QR": "СКАНУВАТИ QR",
     "SCAN AN ECASH ID": "СКАНУВАТИ ECASH ID",
     "SCAN CHANGE": "СКАНУВАТИ РЕШТУ",

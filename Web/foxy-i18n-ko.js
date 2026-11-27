@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "저장 후 닫기",
     "SAVE UNCLAIMED TOKENS": "미수령 토큰 저장",
     "SCAN": "스캔",
+    "SCAN A CARD": "카드 스캔",
     "SCAN A QR": "QR 스캔",
     "SCAN AN ECASH ID": "ECASH ID 스캔",
     "SCAN CHANGE": "거스름돈 스캔",

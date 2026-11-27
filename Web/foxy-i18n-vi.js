@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "LƯU VÀ ĐÓNG",
     "SAVE UNCLAIMED TOKENS": "LƯU TOKEN CHƯA NHẬN",
     "SCAN": "QUÉT",
+    "SCAN A CARD": "QUÉT THẺ",
     "SCAN A QR": "QUÉT MÃ QR",
     "SCAN AN ECASH ID": "QUÉT ECASH ID",
     "SCAN CHANGE": "QUÉT TIỀN THỪA",

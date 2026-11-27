@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "FI PAMỌ́ KÍ O SÌ TÌ",
     "SAVE UNCLAIMED TOKENS": "FIPAMỌ́ ÀWỌN TÓKÌNÌ TÍ A KÒ GBÀ",
     "SCAN": "SÍKÁÀNÌ",
+    "SCAN A CARD": "SÍKÁÀNÌ KÁÀDÌ",
     "SCAN A QR": "SÍKÁÀNÌ QR KAN",
     "SCAN AN ECASH ID": "SÍKÁÀNÌ ECASH ID KAN",
     "SCAN CHANGE": "ṢÀYẸ̀WÒ ṢẸ́ŃJÌ",

@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "บันทึกและปิด",
     "SAVE UNCLAIMED TOKENS": "บันทึกโทเค็นที่ยังไม่ได้รับ",
     "SCAN": "สแกน",
+    "SCAN A CARD": "สแกนบัตร",
     "SCAN A QR": "สแกน QR",
     "SCAN AN ECASH ID": "สแกน ECASH ID",
     "SCAN CHANGE": "สแกนเงินทอน",

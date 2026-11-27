@@ -1243,6 +1243,7 @@
     "SAVE AND CLOSE": "حفظ وإغلاق",
     "SAVE UNCLAIMED TOKENS": "حفظ الرموز غير المستردة",
     "SCAN": "مسح",
+    "SCAN A CARD": "مسح بطاقة",
     "SCAN A QR": "مسح رمز QR",
     "SCAN AN ECASH ID": "مسح Ecash ID",
     "SCAN CHANGE": "مسح الباقي",
