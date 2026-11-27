@@ -8,7 +8,8 @@
  * off the card first." and WITHDRAW "The card holds 0 sats.", forever. Now, on the owner's own phone with the PIN, such a piece is
  * offered the same yes-and-let-go as a piece with no proof (`unchecked-drop`, with `failed`): nothing is taken before the yes, and with
  * it the card is emptied and reset. "Failed" is held to: the mint's keys for the piece's keyset are known here and its proof does not
- * hold. A piece whose keys could not be had (here: of a keyset this mint does not list) is not offered it, and stays as it was. */
+ * hold. A piece whose keys could not be had (here: of a keyset this mint does not list) is not offered it, and stays as it was. A plain
+ * WITHDRAW ALL is offered nothing: it takes the real money off and leaves such a piece where it is (`forReset`). */
 const { funded, newCard, settle, wordFirst } = require('./flashcard-kit');
 const { plant, quiet } = require('./card-planted-kit');
 
@@ -82,8 +83,20 @@ async function keysUnknown() {
      'card ' + card.balance() + ' ' + why(r1));
 }
 
+// WITHDRAW ALL asks nothing new: the real money comes off, the failed piece stays on the card, put aside (the offer is EMPTY AND RESET's)
+async function withdrawAll() {
+  const { H, card } = await world([{ proof: 'random' }]);
+  const b0 = await H.W.balanceSats();
+  card.tap();
+  const r = await run(H.W.cardWithdraw(card, { pin: '1234' }));
+  await settle();
+  ok(r.ok && card.balance() === 8 && (await H.W.balanceSats()) - b0 >= 1990,
+     'WITHDRAW ALL asks nothing about a piece whose proof fails: the real money comes off, and that piece stays on the card', why(r) + ' card ' + card.balance());
+}
+
 (async () => {
   const only = process.env.FOXY_ONLY;
+  if (!only || only === 'withdraw') await withdrawAll();
   if (!only || only === 'random') await failedProof('random', 'b');
   if (!only || only === 'zeros') await failedProof('zeros', 'b');
   if (!only || only === 'noPoint') await failedProof('random', 'c');
