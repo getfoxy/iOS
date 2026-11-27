@@ -262,8 +262,8 @@
       small: s.hidden ? '' : bal.sats == null ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Loading balance…')
         : this.satUsd() ? '$' + this.usd(bal.sats * this.satUsd()) + ' USD' : '',
       glow: (crediting === 'btc' || crediting === 'both') ? '0 0 0 2.5px rgba(255,255,255,.6),0 0 38px rgba(247,147,26,.85)' : REST,
-      // (one balance has no tabs in history to open it on)
-      tap: two ? () => this.goHistoryIn('sat') : () => this.go('history'),
+      // HISTORY with no filter, with one balance as with two (`goHistoryIn`; the review of 2026-11-27)
+      tap: () => this.goHistoryIn('sat'),
     });
     return {
       homeOneMint: !two,

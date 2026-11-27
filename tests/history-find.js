@@ -1057,6 +1057,15 @@ async function partB() {
     p.histFilterDone();
     await settle();
     ok(one.V().histAuditTitle === 'ADDS UP' && /^Every sat of your/.test(one.V().histAuditBody), 'its books read as they always did', one.V().histAuditBody);
+    /* (the review of 2026-11-27: with one balance the bitcoin pill kept HISTORY's filter; it opens with none, as with two) */
+    one.A.setState({ histFilter: 'in', histFrom: '2020-01-01', histOffNet: ['chain'], screen: 'home', stack: [] });
+    await settle();
+    const pills = one.V().homePillRows || [];
+    ok(pills.length === 1 && typeof pills[0].tap === 'function', '(set-up) one balance: one pill', String(pills.length));
+    pills[0].tap();
+    await settle();
+    ok(one.A.state.screen === 'history' && one.V().histFilterCount === '' && one.A.state.histFilter === 'all' && !one.A.state.histFrom,
+       'one balance: its pill opens HISTORY with no filter', JSON.stringify([one.A.state.screen, one.V().histFilterCount, one.A.state.histFilter]));
   }
 
   console.log('\nB11. PROOF OF PAYMENT on every payment’s detail, and nothing in it that spends (the keeper, 2026-11-27)');
