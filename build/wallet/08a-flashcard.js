@@ -4722,6 +4722,8 @@
    * Written only when the list changes. */
   function cardRealNote(cardKey, add, only) {
     if (!cardKey) return;
+    // (and on the card's file, where this phone can take it back: those pieces are proved, `cardRemember`'s `pv`)
+    if (add && add.length) cardFiledProved(cardKey, add);
     var all = cardRealAll();
     var row = all[cardKey];
     var was = (row && Array.isArray(row.nonces)) ? row.nonces.map(String) : [];
@@ -4743,6 +4745,19 @@
     var keys = Object.keys(all).sort(function (a, b) { return (Number(all[a].at) || 0) - (Number(all[b].at) || 0); });
     while (keys.length > CARD_REAL_CARDS) { var oldest = keys.shift(); if (oldest !== undefined) delete all[oldest]; }
     save(CARD_REAL, all);
+  }
+
+  // pieces on a card's file whose mint proof has just held here: marked 'dleq' (never over 'own'); written only where that changes
+  function cardFiledProved(cardKey, nonces) {
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    if (!row || !row.pieces || typeof row.pieces !== 'object') return;
+    var changed = false;
+    nonces.forEach(function (n) {
+      var x = row.pieces[String(n || '')];
+      if (x && x.pv !== 'own' && x.pv !== 'dleq') { x.pv = 'dleq'; changed = true; }
+    });
+    if (changed) { try { save(CARDS, all); } catch (e) { /* asked again at the next check */ } }
   }
 
   /* ---- what this phone itself put on a card -------------------------------------------------------------------------------------
@@ -11523,7 +11538,14 @@
    * is added to whenever the card is loaded or read here, and never trimmed
    * by a read that shows less: a piece that is gone from the card has been
    * spent, and the mint will say so. */
-  function cardRemember(card, pieces, whole) {
+  /* Whether each piece is one this phone can vouch for (red team 2026-11-26 F2), on the file as `pv`: 'own', this phone put it on the card
+   * (`cardLoadedNote`, or `ours`: pieces of this phone's own swap, filed before they are written); 'dleq', the mint's proof for it held
+   * here (`cardRealSet`); 'none', neither, which may still be real money another phone loaded with no proof, and is filed all the same.
+   * A lost card's take-back swaps the pieces of the first two apart from the third, so that one the mint will not take spoils no other
+   * (21a-flashcard.js `_cardTakeBackPieces`). A file written before this has no mark: its pieces are taken for 'none'.
+   * And a piece whose C is no point at all (`cardCParses`) is never filed: no mint signed it, and a take-back that named it would be a
+   * request no mint can read (F1). */
+  function cardRemember(card, pieces, whole, ours) {
     // (a card of 1.23 as one unit, `cardInUnit`: written down as the whole card, and "all it holds" is both units' pieces)
     if (card && card.whole) { if (whole) pieces = card.whole.pieces; card = card.whole; }
     var all = cardsOnFile();
@@ -11531,6 +11553,7 @@
     if (!row) return;
     var seen = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
     var here = {};
+    var realNow = cardRealSet(card.key), noPoint = 0;
     /* A piece this phone itself put on the card (`cardLoadedNote`, written with the values it was made with) is filed as it was made,
      * whatever a read of the card says of it: a read that disagrees (a relay moved its date, or its point, on its way onto the card) is
      * tampering, and is logged; the take-back after its date (RESTORE LOST CARD) is built from what the mint signed. */
@@ -11546,10 +11569,18 @@
             || mine.date !== (Number(x.date) || 0)) moved += 1;
         x = Object.assign({}, x, { keyset: mine.keyset, amount: mine.amount, C: mine.C, date: mine.date });
       }
+      // (a C read that is no point: not filed, and what the file had of that nonce stays as it was)
+      if (x.C && !cardCParses(x.C)) { noPoint += 1; return; }
       // (a read or a finish that does not carry the piece's C never blanks the one on file)
-      var hadC = (seen[x.nonce] && seen[x.nonce].C) || '';
-      var hadMint = (seen[x.nonce] && seen[x.nonce].mint) || '';
+      var was = seen[x.nonce] || null;
+      var hadC = (was && was.C) || '';
+      var hadMint = (was && was.mint) || '';
       seen[x.nonce] = { keyset: x.keyset, amount: x.amount, C: x.C || hadC || x.C, date: x.date || 0 };
+      var sameC = !!was && String(was.C || '').toLowerCase() === String(seen[x.nonce].C || '').toLowerCase();
+      seen[x.nonce].pv = (mine && typeof mine.date === 'number') || ours ? 'own' : (sameC && was.pv === 'own') ? 'own'
+        : (realNow[String(x.nonce)] || (sameC && was.pv === 'dleq')) ? 'dleq' : 'none';
+      // (given up for what it is, `cardFiledGivenUp`'s `why`: kept so, while the same point is read again)
+      if (sameC && was.upWhy && was.givenUp) { seen[x.nonce].givenUp = was.givenUp; seen[x.nonce].upWhy = was.upWhy; }
       /* (the mint the piece is at: the card's record's as it was read, and once filed never moved, so a card whose record moves to
        * another mint (`cardRepointFor`) leaves the pieces filed at the old one taken back there, P2-H9) */
       if (hadMint) seen[x.nonce].mint = hadMint;
@@ -11569,6 +11600,7 @@
      * again, and this row is the only road by which it comes back. What a
      * screen says the card holds leaves the marked ones out (`cardsList`). */
     if (moved) console.warn('[foxy] card: ' + moved + ' piece(s) this phone put on it read back different from how they were made; filed as they were made');
+    if (noPoint) console.warn('[foxy] card: ' + noPoint + ' piece(s) on it are no point on the curve, so no mint signed them; not filed for its take-back');
     if (whole) cardLeft(seen, Object.keys(seen).filter(function (n) { return !here[n]; }));
     row.pieces = cardFiledPruned(seen);
     row.seen = Date.now();
@@ -11606,6 +11638,16 @@
     });
     if (cut) console.log('[foxy] card: ' + cut + ' piece(s) gone from the card and done with are dropped from its file');
     return out;
+  }
+
+  /* Whether a piece's C reads as a point on the curve (33 bytes, or 65), by the library's own reader. Where there is no reader, yes: this
+   * leaves nothing out that it cannot judge. */
+  function cardCParses(C) {
+    var CT = window.CashuTS;
+    var hex = String(C || '').toLowerCase();
+    if (!/^(0[23][0-9a-f]{64}|04[0-9a-f]{128})$/.test(hex)) return false;
+    if (!CT || typeof CT.pointFromHex !== 'function') return true;
+    try { CT.pointFromHex(hex); return true; } catch (e) { return false; }
   }
 
   // the mint a filed piece is at: its own, else (filed before pieces said) its card's row's
@@ -11692,13 +11734,21 @@
    * swap's record stay: every later RESTORE asks NUT-09 for those outputs again, and the mint for the pieces themselves, and the money
    * comes back if either now answers (21a-flashcard.js `_cardTakeBackPieces`). */
   var CARD_REFUSED_APART = 24 * 3600 * 1000;
-  function cardFiledGivenUp(cardKey, nonces) {
+  /* (`why`, where given: a piece given up for what it is, not for what the mint said of its spending, and never asked about again:
+   * 'no-point', its C is no point on the curve, so no mint signed it and no mint can read a swap that names it; 'not-verified', the mint
+   * refused a take-back of it alone, as pieces it did not sign, over days. Kept on the file, with when and why: red team 2026-11-26 F1) */
+  function cardFiledGivenUp(cardKey, nonces, why) {
     if (!nonces.length) return;
     var all = cardsOnFile();
     var row = all[cardKey];
     if (!row || !row.pieces || typeof row.pieces !== 'object') return;
     var at = Date.now();
-    nonces.forEach(function (n) { var x = row.pieces[n]; if (x && !x.spent && !x.givenUp) x.givenUp = at; });
+    nonces.forEach(function (n) {
+      var x = row.pieces[n];
+      if (!x || x.spent) return;
+      if (!x.givenUp) x.givenUp = at;
+      if (why) x.upWhy = String(why);
+    });
     save(CARDS, all);
   }
   // a take-back row's refusal times (`refusedAt`) written, in place
@@ -11716,7 +11766,8 @@
     var changed = false;
     nonces.forEach(function (n) {
       var x = row.pieces[n];
-      if (x && !x.spent && (x.saidSpent || x.refused || x.givenUp)) { delete x.saidSpent; delete x.refused; delete x.givenUp; changed = true; }
+      // (not one given up for what it is, `upWhy`: a point no mint signed reads unspent to every mint, `cardFiledGivenUp`)
+      if (x && !x.spent && !x.upWhy && (x.saidSpent || x.refused || x.givenUp)) { delete x.saidSpent; delete x.refused; delete x.givenUp; changed = true; }
     });
     if (changed) save(CARDS, all);
   }
@@ -12298,7 +12349,10 @@
      * mint's keysets read again; it is `waiting`, as an answer not had is. Only a row the mint has refused so over days
      * (`refusedLongEnough`) is let go as pieces the mint did not sign, and on its holder's phone they stay on the card's
      * file first (`cardFileUsed`), for RESTORE LOST CARD: set aside, never thrown away. */
-    if (notIssued(e)) {
+    /* (and a C the mint could not read as a point, `keyUnparsed`: a refusal of this very swap, read as "not verified" is, red team
+     * 2026-11-26 F1) */
+    var unverified = notIssued(e) || keyUnparsed(e);
+    if (unverified) {
       var due = false, nv = { n: 0, first: 0 };
       try {
         var rows = cardStore(CARD_TAKEN);
@@ -12308,9 +12362,18 @@
       if (!due) {
         console.warn('[foxy] card: the mint could not verify the pieces of a payment the card signed for (' + String((e && (e.message || e.detail)) || e).slice(0, 80)
           + '); kept, and asked again with its keysets read again');
+        /* (`notVerified`: the mint read this swap and refused it; a lost card's take-back of more than one piece is then tried again in
+         * halves, 21a-flashcard.js `_cardTakeBackPieces`) */
         return keysReadAgain((tok && tok.mint) || mintOf(w)).then(function () {
-          throw cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id });
+          throw cardError('waiting', 'The card has signed and the mint has not said what became of its pieces yet.', { id: row.id, notVerified: true });
         });
+      }
+      /* A lost card's take-back of ONE piece, refused so over days: that piece is given up on the card's file, with why, and no RESTORE
+       * signs it again (red team 2026-11-26 F1; its row is struck below, so it neither waits nor grows). Not one of more pieces: those are
+       * taken back again in halves at the next RESTORE, so that one bad piece costs only itself. */
+      if (row.lost && row.card && all.length === 1) {
+        var lone = cardSecretParts(all[0].secret);
+        if (lone && lone.nonce) cardFiledGivenUp(row.card, [String(lone.nonce)], 'not-verified');
       }
       var heldBy = !!(row.card && cardsOnFile()[row.card] && cardsOnFile()[row.card].refundKey);
       if (heldBy) {
@@ -13809,30 +13872,54 @@
             // all of a card is all of it: what cannot be checked is not left behind unsaid
             if (o.all) throw awayRefusal();
           }
-          if (none.length) {
-            unprovedNow(none);
-            if (o.all) {
-              /* All of a card, on its owner's own phone with its PIN given: pieces with no proof that this phone did not put on it can be
-               * let go of, signed for apart as pieces the mint has spent are (`burnPieces`, `cardBurnPlan`), so that the card can be emptied
-               * and reset. Only once its owner has said yes to that very set, with the amount shown (`opts.dropUnchecked`: { key, set },
-               * the card's key and `set`, the hash of the pieces the question named, `cardDropSet`): until then, or where the pieces now are
-               * not the ones it was asked about, the taking-off is refused, saying how much (`unchecked-drop`). Not for a proof that could
-               * not be read in this tap, which another tap may read. */
-              if (unprovedLate || !own || !pin || !o.lift || !cardIsAll(card)) throw unprovedRefusal();
-              var dropSet = cardDropSet(none);
-              var yes = o.dropUnchecked;
-              if (!(yes && typeof yes === 'object' && yes.key === card.key && yes.set === dropSet)) {
-                var amt = (cu === 'sat' && sumProofs(none) === 1) ? '1 sat' : cardSaid(sumProofs(none), cu);
-                // (an owner's own recoverable card: what is let go of comes back by RESTORE CARD after its date, if it is real money)
-                var rowF = cardsOnFile()[card.key];
-                var back = !!(rowF && rowF.refundKey && card.record && card.record.refundKey === rowF.refundKey);
-                throw cardError('unchecked-drop', 'This card holds ' + amt + ' this phone can\u2019t check. It may be from an older load or another phone. Remove it so the card can be emptied? '
-                  + (back ? 'If it\u2019s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it\u2019s real, it\u2019s lost.'),
-                  { amount: sumProofs(none), key: card.key, set: dropSet, back: back, cardUnit: cu });
-              }
-              none.forEach(function (p) { burnPieces.push(p); });
-              console.warn('[foxy] card: its owner said yes: ' + cardSaid(sumProofs(none), cu) + ' with no proof, not put on by this phone, is let go of with the rest');
+          if (none.length) unprovedNow(none);
+          /* All of a card, on its owner's own phone with its PIN given, may let go of two kinds of piece, signed for apart as pieces the
+           * mint has spent are (`burnPieces`, `cardBurnPlan`), so that the card can be emptied and reset:
+           *   - pieces with no proof that this phone did not put on it (`none`); not one whose proof could not be read in this tap, which
+           *     another tap may read (`unprovedLate`);
+           *   - pieces whose proof FAILED (red team 2026-11-26 F3): the mint's keys for its keyset are here, and the proof does not hold,
+           *     so the mint never made it. Not one whose keys could not be had (`r.away`, refused above), nor one in `r.bad` whose keyset's
+           *     keys this wallet does not hold: those are not shown fake, and stay put aside, as before.
+           * Only once its owner has said yes to that very set, with the amount shown (`opts.dropUnchecked`: { key, set }, the card's key
+           * and `set`, the hash of the pieces the question named, `cardDropSet`): until then, or where the pieces now are not the ones it
+           * was asked about, the taking-off is refused, saying how much (`unchecked-drop`, with `failed` where it names failed pieces). */
+          var mayDrop = !!o.all && own && !!pin && !!o.lift && cardIsAll(card);
+          var failed = mayDrop ? r.bad.filter(function (p) {
+            var ks = null;
+            try { ks = keysetFor(w, String(p.id)); } catch (eK) { ks = null; }
+            return !!(ks && ks.keys);
+          }) : [];
+          if (o.all && (none.length || failed.length)) {
+            if (none.length && (unprovedLate || !mayDrop)) throw unprovedRefusal();
+            var drop = none.concat(failed);
+            var dropSet = cardDropSet(drop);
+            var yes = o.dropUnchecked;
+            var said = function (list) { return (cu === 'sat' && sumProofs(list) === 1) ? '1 sat' : cardSaid(sumProofs(list), cu); };
+            if (!(yes && typeof yes === 'object' && yes.key === card.key && yes.set === dropSet)) {
+              // (an owner's own recoverable card: what is let go of comes back by RESTORE CARD after its date, if it is real money)
+              var rowF = cardsOnFile()[card.key];
+              var back = !!(rowF && rowF.refundKey && card.record && card.record.refundKey === rowF.refundKey);
+              var realSaid = back ? 'If it’s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it’s real, it’s lost.';
+              var words = !none.length ? 'This card holds ' + said(failed) + ' the mint didn’t make. It can’t be spent. Remove it so the card can be emptied?'
+                : !failed.length ? 'This card holds ' + said(none) + ' this phone can’t check. It may be from an older load or another phone. Remove it so the card can be emptied? ' + realSaid
+                : said(failed) + ' on this card failed its check, and ' + said(none) + ' couldn’t be checked. Remove both so the card can be emptied? ' + realSaid;
+              throw cardError('unchecked-drop', words, { amount: sumProofs(drop), key: card.key, set: dropSet, back: back, cardUnit: cu,
+                                                         failed: failed.length > 0, onlyFailed: !none.length });
             }
+            // (the failed ones are let go of now, not put aside: no longer said as fake money left on the card)
+            if (failed.length) {
+              var going = /** @type {Object<string, boolean>} */ ({});
+              failed.forEach(function (p) { going[String(p.slot)] = true; });
+              asideKept = asideKept.filter(function (x) {
+                if (!(x && going[String(x.i)])) return true;
+                asideN -= 1;
+                asideSum -= satsOf(x.amount) || 0;
+                return false;
+              });
+            }
+            drop.forEach(function (p) { burnPieces.push(p); });
+            console.warn('[foxy] card: its owner said yes: ' + cardSaid(sumProofs(none), cu) + ' with no proof, not put on by this phone, and '
+              + cardSaid(sumProofs(failed), cu) + ' whose proof failed, are let go of with the rest');
           }
           /* The set chosen again without them, and what is left holds too little where they would have made it up: said as the mint
            * not answering (or, for pieces with no proof, as money this phone could not check). Where the card holds too little with them

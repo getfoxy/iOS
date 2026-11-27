@@ -715,7 +715,10 @@ async function rawText() {
   back();
   H.fate = null;
   noBooks(H, 'a take-back left waiting on purpose');
-  ok(r && r.card && !/xyzzy|psql|10\.0\.0\.7/.test(String(r.message)), 'a mint’s own error text is never added to what the screen says', JSON.stringify(r && [r.card, r.message]));
+  /* (a row left waiting no longer ends the RESTORE in a refusal: it is said as not answered, `noAnswer`, and the screen says that in its
+   * own words, 26f-flashcard.js `fcBackOpen`; red team 2026-11-26 F1, F2) */
+  ok(r && (r.card ? !/xyzzy|psql|10\.0\.0\.7/.test(String(r.message)) : (r.noAnswer > 0 && !/xyzzy|psql|10\.0\.0\.7/.test(JSON.stringify(r)))),
+     'a mint’s own error text is never added to what the screen says', JSON.stringify(r && [r.card, r.message, r.noAnswer]));
 }
 
 /* ---- 4. a take-back killed at every write to the store ----------------------------------------------------------------- */

@@ -208,6 +208,25 @@ for (const [words, want] of [
   const wrong = Object.keys(got).filter((k) => got[k] !== !!want[k]);
   ok(!wrong.length, 'B: Nutshell code 0 "' + words + '"', wrong.map((k) => k + ' ' + got[k]).join(', '));
 }
+/* A C the mint could not read as a point (red team 2026-11-26, F1): Nutshell's 400 with code 0 in its exact words, and CDK's 422 from its
+ * JSON reader naming an input's C, are a refusal of that request. The same words at 500, code 0 in other words, a 422 naming something
+ * else, and no answer are not. */
+for (const [who, status, code, body, text, want] of [
+  ['Nutshell, no point', 400, 0, { code: 0, detail: 'The public key could not be parsed or is invalid.' }, null, { refused: true, keyUnparsed: true }],
+  ['Nutshell, those words at 500', 500, 0, { code: 0, detail: 'The public key could not be parsed or is invalid.' }, null, {}],
+  ['Nutshell, code 0 in other words', 400, 0, { code: 0, detail: 'Invalid public key' }, null, {}],
+  ['CDK 422, an input’s C', 422, null, null, 'Failed to deserialize the JSON body into the target type: inputs[0].C: malformed public key at line 1 column 300', { refused: true, keyUnparsed: true }],
+  ['CDK 422, something else', 422, null, null, 'Failed to deserialize the JSON body into the target type: outputs[0].amount: invalid type', { refused: true }],
+]) {
+  const e = new Error(body ? body.detail : 'The mint answered ' + status + '.');
+  if (code !== null) e.code = code;
+  e.status = status; e.body = body;
+  if (text) e.text = text;
+  const got = W._mintReadings(e);
+  // (the readings this is about; a till's own reading of a no, `tillNo`, is left as it was)
+  const wrong = ['refused', 'keyUnparsed', 'notIssued', 'spent', 'signed'].filter((k) => got[k] !== !!want[k]);
+  ok(!wrong.length, 'B: ' + who, wrong.map((k) => k + ' ' + got[k]).join(', '));
+}
 // the wallet's own words, with no code: "already" is still this phone having taken it
 {
   const got = W._mintReadings(new Error('This till has taken that ecash already.'));
