@@ -13945,14 +13945,16 @@
            * mint has spent are (`burnPieces`, `cardBurnPlan`), so that the card can be emptied and reset:
            *   - pieces with no proof that this phone did not put on it (`none`); not one whose proof could not be read in this tap, which
            *     another tap may read (`unprovedLate`);
-           *   - pieces whose proof FAILED (red team 2026-11-26 F3): the mint's keys for its keyset are here, and the proof does not hold,
+           *   - in EMPTY AND RESET only, pieces whose proof FAILED (red team 2026-11-26 F3): the mint's keys for its keyset are here, and the proof does not hold,
            *     so the mint never made it. Not one whose keys could not be had (`r.away`, refused above), nor one in `r.bad` whose keyset's
            *     keys this wallet does not hold: those are not shown fake, and stay put aside, as before.
            * Only once its owner has said yes to that very set, with the amount shown (`opts.dropUnchecked`: { key, set }, the card's key
            * and `set`, the hash of the pieces the question named, `cardDropSet`): until then, or where the pieces now are not the ones it
            * was asked about, the taking-off is refused, saying how much (`unchecked-drop`, with `failed` where it names failed pieces). */
           var mayDrop = !!o.all && own && !!pin && !!o.lift && cardIsAll(card);
-          var failed = mayDrop ? r.bad.filter(function (p) {
+          /* (pieces that failed are offered only to EMPTY AND RESET, `o.forReset` from `cardEmptyAndReset`: a plain WITHDRAW ALL takes the
+           * real money off and leaves such a piece where it is, put aside, with no new question, as before) */
+          var failed = (mayDrop && o.forReset) ? r.bad.filter(function (p) {
             var ks = null;
             try { ks = keysetFor(w, String(p.id)); } catch (eK) { ks = null; }
             return !!(ks && ks.keys);

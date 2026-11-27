@@ -880,7 +880,7 @@
         if (!(card.info.unspent > 0)) return null;
         // (`opts.dropUnchecked`: its owner's yes to letting go of pieces that can't be checked, the card's key, `cardTake`)
         return FoxyWallet.cardWithdraw(link, { pin: pin ? o.pin : undefined, on: o.on, progress: o.progress, hold: true, swapLater: true, noHeldAsk: true, readAfter: false,
-                                               dropUnchecked: o.dropUnchecked, only: o.only || undefined, anyCard: o.anyCard === true || undefined }).then(function (got) {
+                                               dropUnchecked: o.dropUnchecked, forReset: true, only: o.only || undefined, anyCard: o.anyCard === true || undefined }).then(function (got) {
           // in the card's unit (cents for a dollar card), which `unit` says
           withdrew = got.amount; hash = got.hash; unit = got.unit || 'sat';
           // (a card of 1.23 that held both: the other, apart, never added in)
