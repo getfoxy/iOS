@@ -3298,14 +3298,19 @@
     this.blockedCard('fc-pickup', {
       title: 'ADDING CHANGE',
       reason: 'This card is owed ' + this.fcPrice(info.amount, unit) + ' from an earlier payment. Hold it to the phone.',
-      retry: 'TAP CARD', go: () => this.fcPickupTap(),
+      retry: 'TAP CARD', go: () => this.fcPickupTap(info),
       shut: { label: 'LATER' },
     });
   }
-  fcPickupTap() {
+  /* (`info`: what the card is owed, so its tap is drawn as a change tap is: TAP FOR CHANGE, ADDING CHANGE, the change, and the sheet
+   * "Hold to add $0.53 change"; red team of b5/change-tap-amount, 3) */
+  fcPickupTap(info) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardChangePickup) return Promise.resolve(null);
-    return this.fcTap({}, (link) => W.cardChangePickup(link)).then((r) => {
+    const n = Math.round(Number(info && info.amount) || 0);
+    const lk = n > 0 ? this.fcReceiveLook(0, n, info && info.unit === 'usd' ? 'usd' : undefined) : null;
+    const o = lk ? { flow: 'change', look: lk.look, amount: lk.amount, sheet: lk.sheet } : {};
+    return this.fcTap(o, (link) => W.cardChangePickup(link)).then((r) => {
       if (r && r.amount > 0) this.toast('Added ' + this.fcPrice(r.amount, r.unit === 'usd' ? 'usd' : undefined) + ' to this card. It\u2019s the card\u2019s money, not this phone\u2019s.');
       return r;
     }, () => null);
@@ -3411,7 +3416,19 @@
     let n = Math.round(Number(sats) || 0);
     if (!(n > 0)) n = this.fcChangeOwed(unit, only);
     const amount = this.fcPrice(n, unit);
-    return { look: 'receive', amount, sheet: n > 0 ? 'Hold to add ' + amount + ' change' : '' };
+    return { look: 'receive', amount, sheet: n > 0 ? 'Hold to add ' + amount + ' change' : '', change: n };
+  }
+
+  /* What is still owed of a change tap's change once the card has left part way: the change it was for (`_changeLeft`, set as the tap
+   * begins) less what went on (`wroteAmount`, said by the write that ended, 08a-flashcard.js `cardWriteOwed`; counted once, `_counted`).
+   * The rows owed keep a row whole until all of it is on, so they are not what is left. Red team of b5/change-tap-amount, 1. */
+  fcChangeLeft(opt, w) {
+    if (!opt || !(Number(opt._changeLeft) > 0)) return 0;
+    if (w && typeof w === 'object' && !w._counted) {
+      opt._changeLeft = Math.max(0, Number(opt._changeLeft) - (Math.round(Number(w.wroteAmount) || 0)));
+      try { w._counted = true; } catch (x) { /* a frozen error is counted again at most */ }
+    }
+    return Number(opt._changeLeft) || 0;
   }
 
   /* What this phone owes cards of a payment (change, a refund, a put back), in one unit: a change tap's figure where it was given none. */
@@ -3761,15 +3778,33 @@
     // (a tap begun: a PIN an earlier NOT ON THE CARD YET held is let go, whatever took it down, `fcNotYet`)
     this.fcNotYetDrop();
     const how = opt.owner ? { owner: true } : opt.change ? { change: true } : { pin };
-    const looks = opt.receive ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit, opt.only) : {};
-    this.fcTap({ flow: opt.receive ? 'change' : 'load',
+    /* (a change tap, and the PIN tap for the rest of a payment's change, `tail` (REST OF THE CHANGE NEEDS THE PIN): drawn as the change, with
+     * its sheet line; red team of b5/change-tap-amount, 2) */
+    const changeTap = !!(opt.receive || opt.tail);
+    const looks = changeTap ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit, opt.only) : {};
+    // (the change this tap is for, less what goes on as the card leaves and comes back: `fcChangeLeft`)
+    if (changeTap) opt._changeLeft = Number(looks.change) || 0;
+    this.fcTap({ flow: changeTap ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
                  // (a change tap's sheet names the change, "Hold to add $0.53 change", where no other line was asked for)
                  sheet: opt.sheet || looks.sheet || '',
                  // (the pieces just made for it, known before the tap: the animation is paced on them, 26h-tap-anim.js `fcAnimFor`)
                  pieces: Number(opt.pieces) || 0,
                  // what went on stays on: the same sheet asks for the card again for the rest
-                 again: (e) => (e && e.card === 'gone') ? (opt.receive || opt.change ? this.FC_STEPS.hold : 'Hold for the rest.') : '' },
+                 /* (a change tap the card left part way: the screen and the sheet say what is still owed to it, no longer the whole change; red
+                  * team of b5/change-tap-amount, 1) */
+                 again: (e) => {
+                   if (!(e && e.card === 'gone')) return '';
+                   if (changeTap) {
+                     const rest = this.fcChangeLeft(opt, e);
+                     if (rest > 0) {
+                       const lk = this.fcReceiveLook(0, rest, opt.unit, opt.only);
+                       if (this._fcTapO) this._fcTapO.amount = lk.amount;
+                       return lk.sheet;
+                     }
+                   }
+                   return (opt.receive || opt.change) ? this.FC_STEPS.hold : 'Hold for the rest.';
+                 } },
                (link, on, progress) => {
                  on(opt.receive || opt.change ? 'change' : 'writing');
                  /* The change tap after a payment: the card's own change goes on with no PIN, and what the card cannot take with none goes on in
@@ -3812,7 +3847,7 @@
                 : (e && e.card === 'gone' && e.sheetClosed)
                   ? this.fcStillWaiting(opt, pin)
                 : (e && e.card === 'gone' && e.wrote > 0)
-                  ? this.fcWriteAgain(opt)
+                  ? this.fcWriteAgain(opt, e)
                   /* (and with none of it on: the money still waits for the card, TAP AGAIN, 1e) */
                   : (e && e.card === 'gone')
                     ? this.fcStillWaiting(opt, pin)
@@ -4076,22 +4111,28 @@
     }, this.FC_END_SETTLE_MS);
   }
 
-  fcWriteAgain(o) {
+  /* `w`: the error or result the write ended with, which says what of the change went on (`fcChangeLeft`). */
+  fcWriteAgain(o, w) {
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause: no sheet, and the rest stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
     this._fcResumeLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
     /* (and another card flow begun in the pause, `_fcFlowGen`, as the payment's next sheet and the change tap are held: this sheet is not
      * opened into a newer tap, which made two sessions overlap; outside audit M23, one road to B4-H06. The rest stays owed to the card.) */
     const gen = this._fcFlowGen;
+    /* (what is still owed of the change: the rest's tap shows it, not the whole change; red team of b5/change-tap-amount, 1) */
+    const rest = (o && (o.receive || o.tail)) ? this.fcChangeLeft(o, w) : 0;
+    const rl = rest > 0 ? this.fcReceiveLook(0, rest, o.unit, o.only) : null;
     this._fcResumeT = setTimeout(() => {
       this._fcResumeT = null; this._fcResumeLost = null;
       if (gen !== this._fcFlowGen || this._pinLocked) { console.log('[foxy] card: the rest is not asked for again: the lock or another card flow came first'); return; }
-      this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true }));
+      // (a change tap's rest: its sheet names what is still owed, `rest` above)
+      this.fcWriteAsk(Object.assign({}, o, { sheet: (rest > 0 && rl) ? rl.sheet : (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true },
+                                    rest > 0 ? { sats: rest } : {}));
     }, 2500);
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)
-      this._fcTapO = Object.assign(this.fcReceiveLook(Math.round(Number(o.paid) || 0), Math.round(Number(o.sats) || 0), o.unit, o.only), { lost: true, wrote: true });
+      this._fcTapO = Object.assign(rl || this.fcReceiveLook(Math.round(Number(o.paid) || 0), Math.round(Number(o.sats) || 0), o.unit, o.only), { lost: true, wrote: true });
       this.fcStage('receive');
     }
   }
@@ -4288,7 +4329,7 @@
      * leave part way, and another tap with no PIN would put nothing on. Never TAP AGAIN for it (the card-tail fix, F1): a change tap asks
      * once, over the payment's confirmation (`fcChangeTail`); any other write asks for the PIN at once, as a tap refused for it does. */
     if (r.left > 0 && r.why === 'pin-needed' && went > 0) { this.fcPinTail(r, o, went, u); return; }
-    if (r.left > 0 && r.why !== 'full' && went > 0) { this.fcWriteAgain(o); return; }
+    if (r.left > 0 && r.why !== 'full' && went > 0) { this.fcWriteAgain(o, r); return; }
     if (r.left > 0) {
       this.blockedCard('fc-more', {
         tone: 'warn', title: r.why === 'full' ? 'THE CARD IS FULL' : 'TAP THE CARD AGAIN',

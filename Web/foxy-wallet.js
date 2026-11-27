@@ -22733,6 +22733,8 @@
      * and how long the loading took), and for the real store: the nonces of the pieces that went on and are from the mint itself. A card that
      * says it has no room for proofs (`noRoom`, once, as the answer to a load with one) is sent the rest plain, three to a command. */
     var sentWith = 0, kept = 0, noRoom = false, loadBegan = 0, fresh = [], batches = 0, changeWrote = /** @type {any[]} */ ([]);
+    // (the card's own change written in this write, by nonce, as the card says each is written and before it is proved: `wroteAmount` below)
+    var changeSaid = /** @type {Object<string, number>} */ ({});
     // of the pieces sent with the mint's proof, how many went in the 04 form (D212), and whether the card refused that form in this write
     var wholeSent = 0, wholeFellBack = false;
     // the place of the first piece the card said it kept no proof for (`noRoom`), asked again before the card is noted as having no room
@@ -22805,7 +22807,7 @@
                                 try { if (card.record && card.record.refundKey && cardsOnFile()[card.key]) cardRemember(card, [piece]); } catch (xL) {}
                                 // (said once a piece: at the card's word where it was said then, `toldAt`)
                                 if (!toldAt[piece.nonce]) tell({ step: 'writing', i: written, n: Math.max(toWrite, written) });
-                              }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
+                              }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; if (piece && piece.nonce) changeSaid[String(piece.nonce)] = satsOf(piece.amount); tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
                             })
                           : Promise.resolve({ pieces: cardPiecesOf(row.token, as), stuck: [] });
           /* Begun, once the row fits this card (its mint, its unit, its pieces): from here a tap cut short leaves it owed with some of it
@@ -23104,6 +23106,11 @@
       return walkEnd();
     });
     function walkEnd() {
+      /* (what went on in this write, piece by piece, done rows or not: a change tap the card left part way says what is still owed from it,
+       * the rows keeping a row whole until all of it is on, and the card's own change owed until it is proved; 26f-flashcard.js
+       * `fcChangeLeft`. Only what this write put on: a piece an earlier tap wrote, proved now, is not counted again.) */
+      var wroteAmount = newly.reduce(function (n, p) { return n + satsOf(p && p.amount); }, 0)
+        + Object.keys(changeSaid).reduce(function (n, k) { return n + (Number(changeSaid[k]) || 0); }, 0);
       if (written > 0) {
         console.log('[foxy] card: wrote ' + written + ' piece(s), ' + sentWith + ' with the mint\u2019s proof' + (sentWith ? ' (' + kept + ' kept by the card)' : '')
           + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : '')
@@ -23118,6 +23125,8 @@
        * at once, as for any write cut short part way. */
       if (stopped && !done.length) {
         if (written > 0 && stopped && typeof stopped === 'object') { try { stopped.wrote = written; } catch (x) {} }
+        // (and what of the change went on, proved or not yet: a change tap's rest, 26f-flashcard.js `fcChangeLeft`)
+        if (wroteAmount > 0 && stopped && typeof stopped === 'object') { try { stopped.wroteAmount = wroteAmount; } catch (x) {} }
         throw stopped;
       }
       var why = stopped || misfit;
@@ -23143,6 +23152,7 @@
       if (also) out.also = also;
       out.pieces = newly;
       out.written = written;
+      out.wroteAmount = wroteAmount;
       // (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js)
       if (tapRows.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
       out.loadMs = loadMs;
@@ -62398,6 +62408,8 @@
                  left: wrote.left.length, why: wrote.why || '', taught: wrote.taught || 0, words: wrote.words || '' });
         // (a card of 1.23 written in both units in the tap: the other, apart)
         if (wrote.also) out.also = wrote.also;
+        // (what this write put on, for a change tap's rest, 26f-flashcard.js `fcChangeLeft`)
+        out.wroteAmount = Number(wrote.wroteAmount) || 0;
         // the nonces this write put on the card, in order (a pickup proof names them: 08j-card-delivery.js `cdProve`)
         out.landed = (wrote.pieces || []).map(function (p) { return p && p.nonce; }).filter(Boolean);
         // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)
@@ -66430,4 +66442,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '282586228565b92ab50f7ed385d1f2ace7191c1d7fe8b87ac16ef7d6e2ae4ebd';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0105d6ec951146f5d9420b1f61b40f4aa835558d871919d56145459e5c42551e';
