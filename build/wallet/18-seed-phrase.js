@@ -92,6 +92,7 @@
           if (k === SCHEMA_KEY) continue;        // stamped on every launch, even a fresh one
           if (k === COUNTERS_SENT_KEY) continue; // the one-time moves onto the phone
           if (k === SEED_MOVED_KEY) continue;
+          if (k === 'foxy.flashcard.signedsince') continue;   // a date stamped at a build's first launch (card receipts), even a fresh one: not wallet data
           if (k === RESERVE_KEY || k.indexOf(HOLD_PREFIX) === 0) continue;   // the store's reserve, written at every launch: room, not wallet data
           var v = FoxyStore.getItem(k);
           if (v && v !== '[]' && v !== '{}' && v !== 'null' && v !== '""' && v !== '0') {
