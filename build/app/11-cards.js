@@ -8,7 +8,7 @@
    * the owner's money; the price; and the store, Tor and the network. */
   tillLaterCard(kind, over) {
     if (over && over.tapRefusal) return false;
-    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
+    return !/^(till[A-Z].*|fc-(held|short|still|let-go|other-unit|other-mint|no-usd-keys|xm-away|xm-offline|change|change-later|change-offline|change-pin|check-first|pickup|not-yet|put-back|refunded|usd-kept|btc-kept|keys|more|none|limit-reached|limit-warn)|noPrice|priceTooOld|noPriceToQuote|alreadyPaid|bluetoothDenied|crossMint|offlineCross|tapPayPaused|tapVersion|wrongMint|payerGaveUp|paidCheck|changeNeverCame|waitPayer|invWait|priceSent|offlineInvoice|overpay|cidBad|cidName|cidOwn|tokenSpent|tokenMine|lockedElsewhere|mintUnreachable|mintTrouble|torConnection|storageFull|storeDown|storeStalled)$/.test(String(kind));
   }
 
   /* Something to show once the till ends, by `key` (the same key again replaces it). Run as the till's state goes
@@ -633,7 +633,10 @@
     this._holdConfirmT = setTimeout(() => this.releaseHeldConfirm('the change took too long'), 12000);
   }
 
-  releaseHeldConfirm(why) {
+  /* `hash`: one payment's (a card payment's REST OF THE CHANGE NEEDS THE PIN, 26f-flashcard.js `fcReleaseConfirm`): only where the hold
+   * is that payment's (or names none), so another payment's PAID or hold, begun meanwhile, is never raised or let go by it. */
+  releaseHeldConfirm(why, hash) {
+    if (hash && this._holdConfirmFor && String(this._holdConfirmFor) !== String(hash)) return;
     clearTimeout(this._holdConfirmT);
     this._holdConfirmUntil = 0;
     this._holdConfirmFor = '';

@@ -2729,6 +2729,16 @@
   "markup": "2467babb7e522d5b1258381eb0f6ae0a2acf654eb1c76edef08cf5d74c7a3685",
   "vals": "cb3d1976038bb285d73b05b4315722d60b73fb60a6ef3ce9a4b80730a400ab2b"
  },
+ "card: rest of the change needs the PIN": {
+  "file": "809-card-rest-of-the-change-needs-the-pin.html",
+  "markup": "240b5a3417f25d67e53abc44c0febb5c57615c01a0d2dffca5bc7e4ac239d251",
+  "vals": "cb3d1976038bb285d73b05b4315722d60b73fb60a6ef3ce9a4b80730a400ab2b"
+ },
+ "card: rest of the change needs the PIN, a dollar card": {
+  "file": "810-card-rest-of-the-change-needs-the-pin-a-dollar-card.html",
+  "markup": "e7474bf27e60ded1b3bd3bb0e7ba119d1d7fed05bf96730ead5e590efbf6835e",
+  "vals": "cb3d1976038bb285d73b05b4315722d60b73fb60a6ef3ce9a4b80730a400ab2b"
+ },
  "card: change not on the card yet, another card at try again": {
   "file": "803-card-change-not-on-the-card-yet-another-card-at-try-again.html",
   "markup": "c13820c3771fc700c6bf6d53f350be5476e02000deca04c436cd4261e936b8d3",

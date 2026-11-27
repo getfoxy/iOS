@@ -1467,6 +1467,9 @@ function cards() {
   add('card: not on the card yet, another card at try again', (a) => a.fcNotYet({ only: 'k1', other: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'load', sats: 600 }] } });
   // a payment's change tap, its sheet cancelled (`fcNotYet`, `changeNotYet`), and its TRY AGAIN at another card
   add('card: change not on the card yet', (a) => a.fcNotYet({ changeNotYet: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'change', sats: 600 }] } });
+  // a no-PIN payment's change tap put the card's own change on, and the rest needs its PIN: asked once, over PAID (`fcChangeTail`, the card-tail fix)
+  add('card: rest of the change needs the PIN', (a) => a.fcChangeTail(3840, 'sat', 'k1', 'tx-1'), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', forHash: 'tx-1', kind: 'change', sats: 156 }] } });
+  add('card: rest of the change needs the PIN, a dollar card', (a) => a.fcChangeTail(1200, 'usd', 'k1', 'tx-1'), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', forHash: 'tx-1', kind: 'change', unit: 'usd', amount: 37, sats: 0 }] } });
   add('card: change not on the card yet, another card at try again', (a) => a.fcNotYet({ changeNotYet: true, other: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'change', sats: 600 }] } });
   add('stage: 1f tap again, a payment', (a) => a.fcFailed(Object.assign(new Error('Card taken away too soon.'), { card: 'gone', tapAmount: '$15.25' }), { paying: true, taken: true, again() {} }),
     { wallet: { cardSession: () => Promise.resolve() } });
