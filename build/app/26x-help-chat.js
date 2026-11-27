@@ -77,7 +77,7 @@
    * a transaction id) and not a BOLT12 offer (lno1), which are public. */
   hcRefuse(text) {
     const t = String(text || '');
-    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\bcreq[AB][A-Za-z0-9_\-+/=]{20,}/.test(t)
+    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
       || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
       || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
       || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
