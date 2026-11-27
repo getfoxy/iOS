@@ -108,6 +108,29 @@ struct TapOffered<Session: AnyObject> {
     }
 }
 
+/* The service a receiver handed the radio, and whether a `didAdd` is the answer to it (outside audit M02).
+ *
+ * A Bluetooth reset drops every service, and the receiver adds the same service UUID again when the radio is back. A
+ * `didAdd` for the service handed over before the reset could still arrive after it: it set `added`, the radio came back
+ * advertising a service that was not up, and the receiver was dead until TAP was pressed again. Only the answer for the
+ * very service handed over since the last reset counts now. */
+struct TapAddAnswer<Service: AnyObject> {
+    private var asked: Service?
+
+    /// `service` was handed to the radio.
+    mutating func ask(_ service: Service) { asked = service }
+
+    /// The radio went down: whatever was handed over before is gone with it.
+    mutating func forget() { asked = nil }
+
+    /// Whether a `didAdd` for `service` answers what was handed over; it is answered once.
+    mutating func answers(_ service: Service) -> Bool {
+        guard let wanted = asked, wanted === service else { return false }
+        asked = nil
+        return true
+    }
+}
+
 /* Which side owns the radio, and why it is this way round.
  *
  * The receiver advertises and the payer listens. It has been both ways:
@@ -251,6 +274,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private var added = false
     /// The service has been handed to the radio and the radio has not said yet whether it took it (`didAdd`).
     private var adding = false
+    /// Which service `adding` waits on: a `didAdd` for any other is a stale one from before a reset (M02).
+    private var addAnswer = TapAddAnswer<CBService>()
     /// How many times running the radio refused the service or the advertisement (`TapRadio.againAfter`).
     private var refusedTries = 0
     private var armed = false
@@ -646,6 +671,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     private func radioWentDown() {
         added = false
         adding = false
+        addAnswer.forget()
         refusedTries = 0
         outChar = nil
         nearChars = []
@@ -707,6 +733,7 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             svc.characteristics = [out, into, nearL, nearR]
             outChar = out
             nearChars = [nearL, nearR]
+            addAnswer.ask(svc)
             m.add(svc)
             adding = true
             return
@@ -723,6 +750,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
     }
 
     func peripheralManager(_ p: CBPeripheralManager, didAdd service: CBService, error: Error?) {
+        // a service handed over before a Bluetooth reset answers nothing: the radio dropped it (M02)
+        guard addAnswer.answers(service) else { print("[tap] receive: an answer for a service from before the radio went; ignored"); return }
         adding = false
         guard error == nil else {
             print("[tap] receive: the service would not go up —", error!.localizedDescription)

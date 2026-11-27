@@ -230,4 +230,38 @@ final class TapRadioTests: XCTestCase {
             XCTAssertEqual(firstCode, "guard p === target else { return }", "\(head) acts for a phone that is not the target")
         }
     }
+
+    /// Outside audit M02: a `didAdd` for the service handed over before a Bluetooth reset answers nothing. It set `added`
+    /// with no service up, and the receiver came back advertising nothing until TAP was pressed again.
+    func testAStaleServiceAnswerAfterAResetCountsForNothing() {
+        let before = TapSession(role: .receiver, service: UUID())
+        let after = TapSession(role: .receiver, service: UUID())
+        var answer = TapAddAnswer<TapSession>()
+        XCTAssertFalse(answer.answers(before), "an answer counted with nothing handed over")
+        answer.ask(before)
+        answer.forget()
+        XCTAssertFalse(answer.answers(before), "the answer for a service from before the reset counted")
+        answer.ask(after)
+        XCTAssertFalse(answer.answers(before), "a stale answer stood in for the new service's")
+        XCTAssertTrue(answer.answers(after))
+        XCTAssertFalse(answer.answers(after), "one answer counted twice")
+    }
+
+    /// The wiring of M02 in the receiver: the service is recorded before it goes to the radio, a reset forgets it, and
+    /// `didAdd` checks it before it touches `adding` or `added`.
+    func testTheReceiverTakesOnlyItsOwnServicesAnswer() throws {
+        let s = try source()
+        let receiver = try XCTUnwrap(s.components(separatedBy: "final class TapReceiver:").dropFirst().first?
+            .components(separatedBy: "final class TapPayer:").first)
+        let adv = try part(receiver, from: "    private func advertise() {", to: "adding = true")
+        let asked = try XCTUnwrap(adv.range(of: "addAnswer.ask(svc)"), "the service handed over is not recorded")
+        let handed = try XCTUnwrap(adv.range(of: "m.add(svc)"))
+        XCTAssertLessThan(asked.lowerBound, handed.lowerBound)
+        let down = try part(receiver, from: "private func radioWentDown() {", to: "/// The radio refused")
+        XCTAssertTrue(down.contains("addAnswer.forget()"), "a reset keeps the service the radio dropped")
+        let did = try part(receiver, from: "didAdd service: CBService, error: Error?) {", to: "\n    }\n")
+        let firstCode = did.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && !$0.hasPrefix("//") }
+        XCTAssertEqual(firstCode?.hasPrefix("guard addAnswer.answers(service) else {"), true, "didAdd acts before it checks the service")
+    }
 }
