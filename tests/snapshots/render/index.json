@@ -2521,87 +2521,87 @@
  },
  "stage: 1a tap to pay": {
   "file": "693-stage-1a-tap-to-pay.html",
-  "markup": "2ae6abe246028bcc6a7f6ccc4987f6d7df5321060c666f39af88b472d7ad0ab7",
+  "markup": "f5cc569dba1322019c6431877625d34f00dcf780f80200f9d3dce928a9728808",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1c paying": {
   "file": "694-stage-1c-paying.html",
-  "markup": "46ef368ba392ed6e9e88be57ac3249087c2b9f432cb9a23c99db67106ae2771f",
+  "markup": "be6afb886bc6d50eb8329ea09d9ace5c72bf8c4ec23289acdc957d2024891c26",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1c paying, signed with the card still there": {
   "file": "695-stage-1c-paying-signed-with-the-card-still-there.html",
-  "markup": "1356a2ccd075bac8e4800fb6d7cfc2ed2303ac0a6d3189173f1b63553b9b43c2",
+  "markup": "74d7fed9f6f3436939f9f463b1266ad7f8e36a8851700817426acc7c99f48225",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1d checking, the card just let go": {
   "file": "696-stage-1d-checking-the-card-just-let-go.html",
-  "markup": "eb8f15615bcd201357e695cb31135a004491f86fcab3f28f83061d7dc5308501",
+  "markup": "fb85e3fd41c74ab38c033b28d4103dc7689d2a8561eef3053085eeed828d1d4f",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1d checking": {
   "file": "697-stage-1d-checking.html",
-  "markup": "1080edc54a4eacd7998b1ab9a5700f7d65000843b8ec66dd64c11c838e918bc5",
+  "markup": "079b1231bac2756dde5aa48863875bb58bb70dd06735207c992c401ce701b546",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1d still checking": {
   "file": "698-stage-1d-still-checking.html",
-  "markup": "7420ca16100e6e10af40255a2db0b9135b222a5117ce9a8cd04943359b896582",
+  "markup": "3c29a18eaf48459854a1e0446ad4179227817fe834d589d3aba0b5c87eebcabe",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap for change": {
   "file": "699-stage-1a-tap-for-change.html",
-  "markup": "978ffc493623bdaa660fcb6adae17ee772e303623f3f95bee03470b8d986b784",
+  "markup": "9dba3b9b60dc9d25a3fcd5cd538542d0b2bd1370e686ac1eebc7952120c1580a",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1g card lost, before it signed": {
   "file": "700-stage-1g-card-lost-before-it-signed.html",
-  "markup": "eb6660e01c78962eabf3144eb2922410a7d6de54b415ff51e2a940a6f6da13ba",
+  "markup": "bc1dce4272fff77066a497e8ed16cb920b8dd084dd956cb56d261c4fb6a5284e",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1g card lost, its change still to go on": {
   "file": "701-stage-1g-card-lost-its-change-still-to-go-on.html",
-  "markup": "67dd4be948b1d4c4bf19fffa1505348f3225792d5ecca1e3fa937128e089e588",
+  "markup": "9fe85eaadf2b083d1bd1c1d51d9f4b48a912ab76b8d5886ac89e2c7804dee052",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a enter pin": {
   "file": "702-stage-1a-enter-pin.html",
-  "markup": "8adbf4e61615ad1e35c89652dffeaef713895100960c80dcf9784f9b776a35c4",
+  "markup": "1f7bdf711348354c0916400664ea5cacca0581885b5fe66050f60fccd100ee12",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap to pay, no amount": {
   "file": "703-stage-1a-tap-to-pay-no-amount.html",
-  "markup": "6d3a0c7dc7ab42eb04583a4192de1ff2c6cf6a15d82492d420e24a0d24d7f6e8",
+  "markup": "f55c1a6312db34f76e545ae96485d8f77147d38929f1992dc87807b93101ec06",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap to pay, $2": {
   "file": "820-stage-1a-tap-to-pay-2.html",
-  "markup": "d09d9e0a57250feca5f6c6002aae36d3e22de95bbe1be76afb52bc955629689e",
+  "markup": "60615eeaf8c75e1c003a12ab6a62a884b8e586a02503a96c33558b2e2abce925",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap to pay, a long amount in sats": {
   "file": "821-stage-1a-tap-to-pay-a-long-amount-in-sats.html",
-  "markup": "2d12f740a40912078c8b6dd79bb07a4ea4a80f28cc93c62ca754b6e7e0ff03d7",
+  "markup": "5bb89419abade95fc4b727cc894f98a5da083cdbd5b1733b88fc34fa1e6e8602",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap to pay, a long amount in dollars": {
   "file": "822-stage-1a-tap-to-pay-a-long-amount-in-dollars.html",
-  "markup": "e0e947d43ac9e84a3fe6013e5a6abfd4a5c8ca18106461264106e4838174f5cf",
+  "markup": "99d12444f85acbed7bb03a07ae76e0811f6e492737f817da779e1fdee67affe9",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap to load": {
   "file": "704-stage-1a-tap-to-load.html",
-  "markup": "188a14846eb6ab1522eed84c23976092777c11841292d6d283aba26169544105",
+  "markup": "8f1158d3e1f09f33b24debb99bf81cff73c8e2d486a2d08e8a6147bf5e2180f3",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1c receiving": {
   "file": "705-stage-1c-receiving.html",
-  "markup": "b9360b6d08793f1902a045a24d6e54b5b3d9bbb1f08646d2721faa64504aa09e",
+  "markup": "873962128188fd40f9c37031e93b2243290a08230bb639da76d85801fe3f9014",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1d charging": {
   "file": "706-stage-1d-charging.html",
-  "markup": "691e9b1a770466e21049bab8084f6d53dccd6ddc9ad696c3400e59f8b7a4b407",
+  "markup": "d57a23767366be945ffcca2c4fa5bd849b38e5478953a7e26de20fee08f86f60",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1a tap to read, the card turning": {
@@ -2631,7 +2631,7 @@
  },
  "stage: 1a tap to set up": {
   "file": "709-stage-1a-tap-to-set-up.html",
-  "markup": "fdb51d77af0a2fa9b276fdd08dbcd84e0cec9a01279e7295179d71c9f2fca811",
+  "markup": "bed674943c6e754054eaa48724c7cb435fef0796dbd7874645e6326802f1f26c",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: checking a card payment": {
@@ -2641,92 +2641,92 @@
  },
  "anim: set-up, preparing card": {
   "file": "774-anim-set-up-preparing-card.html",
-  "markup": "2dd443e0f531297701ea7f11eae8fd8c5dc44d6a0f0bb4db041c72431186ba54",
+  "markup": "e5cea968995ed189ccfc6579020aa0c965ae67d7014c267ed0fbe9369c7e7a83",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: set-up, writing pin": {
   "file": "775-anim-set-up-writing-pin.html",
-  "markup": "4e91aa775d245d9e817ad304046877acfc6c0e9bce439844160d4c2c1f8de08d",
+  "markup": "e735e011d838be4d5c05d6b2c074ab63d28555d9a71d9937dfa1d4c54ebd9ba7",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: set-up, writing limits": {
   "file": "776-anim-set-up-writing-limits.html",
-  "markup": "cffd3f317f7fba01df433b7e3c268796dc6049320da551007d6bb3ff225835f2",
+  "markup": "ca8397991c72e4631a9c8345c252eb169faabdbe9bd791d865ba42d8b5706f94",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: set-up, claiming ownership": {
   "file": "777-anim-set-up-claiming-ownership.html",
-  "markup": "6c827cd0639d1904576e5636902714e358d8a41d7f6e14d700339c0f8ca1f347",
+  "markup": "63d86269fb36e1d2b437236eecf664d613348c8c12edcd503687ed4bd138016c",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: set-up, done": {
   "file": "778-anim-set-up-done.html",
-  "markup": "6b3ea6b792dcbef8b9e1e5b9b22f73cf359d4fd3c56d2ff6b6892ae2a9e8e594",
+  "markup": "e8a858530feb77f32fe049d5109801b970ba8c8d9d57005678e92bc2591b90ba",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: add cash, preparing card": {
   "file": "779-anim-add-cash-preparing-card.html",
-  "markup": "95168b85fd94019f007d40c2cf19af0c9be89714703c4dc43d983c763c2db4c2",
+  "markup": "b84c05c596b253adb3f9eb4d4defab89c887939d6e8dbc8890f2201564736b28",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: add cash, adding cash": {
   "file": "780-anim-add-cash-adding-cash.html",
-  "markup": "4f4a8c1fe1190b7b22dd758b7bddb800f4bc2280e745a4e116c53240df544d25",
+  "markup": "89368a04edee16ee99a268d2afc1749b011932e036e3bd2e82b7bbeac0d1f778",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: add cash, verifying": {
   "file": "781-anim-add-cash-verifying.html",
-  "markup": "610b534993b26dc95982e8b80a69ac65f3a8529c00572252a8b719af04efea04",
+  "markup": "e25b52594f84d40112e96fe05c9b1237b180bd25639a371b4b03c9190777f4b7",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: add cash, done": {
   "file": "782-anim-add-cash-done.html",
-  "markup": "9efad2473f3798606755539c6eb21e355388e042dabb2dd166792a687bc9e766",
+  "markup": "694da88f3b84feaee6da3b60b1e89aa7296eae77d6c71a50b143705b9ee824fe",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: pay, paying, one bar": {
   "file": "783-anim-pay-paying-one-bar.html",
-  "markup": "aa8f8315cd0e383002d656199aa354ea60431e32d2e25995d90f8d1f96d4e313",
+  "markup": "f2cbfe5190a74abf5a7282a29d1de177dc3c45b07a4c4e53e5d99d4a32a23545",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: pay, done as the card is let go": {
   "file": "784-anim-pay-done-as-the-card-is-let-go.html",
-  "markup": "a87d8853b973136bc3b2eebe68a09e26d1214590a481328e4cd0f2e14095fcb8",
+  "markup": "2aaeb38fa5e452abdb92742a035a0af2558a0b5734942566467aeb6e8facdf44",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: pay with change, paying, three bars": {
   "file": "785-anim-pay-with-change-paying-three-bars.html",
-  "markup": "e1dfb27dbec8aa57010934e64a8bfdcea5b0ca439eaacb8991fe1e8be85a98b8",
+  "markup": "c3073145a0891d96653a27a86069f6f02d5b550ca000793e9467d11bc6318786",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: pay with change, making change": {
   "file": "786-anim-pay-with-change-making-change.html",
-  "markup": "b3e8907a4c7c4f5a78bb185733ea76ed1d6af332ba7f232cce7f5c81962721c8",
+  "markup": "6f56ddc2f8cc5355b7767475d90d1e0c1645916b27e9ff72dead4d537362cf21",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: pay with change, tap behind phone for the change": {
   "file": "787-anim-pay-with-change-tap-behind-phone-for-the-change.html",
-  "markup": "50fe4a04a8b587d762bb81df4818053daaf1395cc5e2968383def1340399fd08",
+  "markup": "845060237536e961bdba86f626079630ca114a3d88d4b2555f6cc08595e5c948",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: pay with change, adding change": {
   "file": "788-anim-pay-with-change-adding-change.html",
-  "markup": "fdebc39073a300fd9656b46afb66ed443580e228ca43c70fabf7c75d0379152b",
+  "markup": "8ca3283ad01c35d420fc63d98b7b793f3377728f64d6347edee8b16dd6aea443",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: a change tap of its own, adding change": {
   "file": "789-anim-a-change-tap-of-its-own-adding-change.html",
-  "markup": "20ab1c1f7aedfbfc29cd23dc5ae47926f30af0a178f3d3f47b6f718ad5ccc700",
+  "markup": "f496c270b7e43ba90118add0362327e08aed618210e6aec0b57e88d3806e0af1",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: a till payment by a card read as OCEAN": {
   "file": "790-anim-a-till-payment-by-a-card-read-as-ocean.html",
-  "markup": "db96a567e73a6d70f99488c8c0c453a5d88a5e79bc836159c6d25ec21ad0b260",
+  "markup": "e39a9c8e06492eb67e6f12ca8f342c27469db09276bd252e29a47b539a5c89be",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "anim: a card of its own screen drawn as RETRO before it is read": {
   "file": "791-anim-a-card-of-its-own-screen-drawn-as-retro-before-it-is-read.html",
-  "markup": "babd760762370382b113e6bf37bedb38d7438ac7298fcf5c1ed1a48765d7cf0a",
+  "markup": "54ce35826ff21a18804de8d4b05fa269409ddb5bb7e55686b7bb0927efbd74cd",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "stage: 1b getting ready": {
@@ -3116,7 +3116,7 @@
  },
  "stage: a dollar card asked for sats, the second tap": {
   "file": "494-stage-a-dollar-card-asked-for-sats-the-second-tap.html",
-  "markup": "d5efac7194f1f6d0b2b64bf35d861d73af81ed7c71b02143d4e32a9b5b103eeb",
+  "markup": "02bf69da07ba71fb61f447fc8af5ec42a6a713beea47ca6cb7f4cad4f6f87dde",
   "vals": "88e35f30aa79fa58c2c5423ea59eb9963d2f974117a12f63c1b006b20e9eb10c"
  },
  "card: paid in dollars, the invoice not paid": {

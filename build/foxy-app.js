@@ -37913,6 +37913,8 @@ class Component extends DCLogic {
     layer.setAttribute('data-fa-prompt', intro && A.phase === 'prompt' ? '1' : '0');
     const q = (sel) => /** @type {HTMLElement | null} */ (layer.querySelector(sel));
     layer.querySelectorAll('[data-fa-amt]').forEach((x) => { if (x.textContent !== amount) x.textContent = amount; });
+    // (its letters, for the stylesheet to keep the large figure on one line within the width)
+    layer.style.setProperty('--fa-alen', String(Math.max(1, amount.length)));
     // the words, in a column that rolls up to the stage's
     const list = q('[data-fa-list]');
     const words = stages.concat(['done']);

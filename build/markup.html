@@ -98,6 +98,12 @@ html,body{margin:0;height:100%;background:#111214;font-family:SatSymbol,Figtree,
 [data-fa-title]{margin-top:8px;font-weight:800;font-size:min(clamp(36px,11.5vw,54px), calc(var(--fa-room) * .18));line-height:1;letter-spacing:-.03em;white-space:nowrap}[data-fa-or]{color:#E2621F}
 [data-fa-sub]{margin-top:14px;font-weight:600;font-size:15px;line-height:1.3;color:#6E6E73}
 [data-fa-amt]{margin-top:clamp(4px, calc(var(--fa-room) * .03), 12px);font-weight:800;font-size:22px;letter-spacing:-.01em;white-space:nowrap}[data-fa-amt]:empty{display:none}
+/* While the card is asked for (TAP BEHIND PHONE), the amount is what the payer reads: about 3.5 times the size (the keeper, 2026-11-27), as
+   wide as the screen allows for its letters (`--fa-alen`, set with it: 26h-tap-anim.js `fcAnimPaint`, at .62 em a letter) and never more
+   than a fifth of the room, nor more than the room less the 200 pt the rest of TAP BEHIND PHONE takes (the SE's short room), so it stays
+   one line, whole, and above the sheet. The stages after it keep the small figure the card's room was
+   made for. */
+[data-fa][data-fa-key="intro"] [data-fa-amt]{font-size:min(78px, calc((100vw - 32px) / (var(--fa-alen, 6) * .62)), calc(var(--fa-room) * .2), calc(var(--fa-room) - 200px));line-height:1.1;letter-spacing:-.02em}
 [data-fa-words]{position:relative;height:var(--fa-wh);width:100%;overflow:hidden}
 [data-fa-list]{transition:transform .55s cubic-bezier(.65,0,.35,1)}
 [data-fa-list]>div{height:var(--fa-wh);line-height:var(--fa-wh);font-weight:800;font-size:min(clamp(24px,8.6vw,40px), calc(var(--fa-wh) * .72), calc((100vw - 40px) / (var(--fa-len, 14) * .67)));letter-spacing:.02em;white-space:nowrap;opacity:0;transform:scale(.85);transition:opacity .35s ease,transform .45s ease}
