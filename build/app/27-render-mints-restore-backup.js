@@ -6,8 +6,8 @@
     /* And the till's lists, in the same rows (26p-till-tips.js, `tillListVals`): who its tips go to, a group's shares, and its
      * CASHIER CODES with those that have ended under PAST. Null outside them. */
     const L = (sc === 'switchMint' && s.tillList && this.tillListVals) ? this.tillListVals() : null;
-    /* And MY CARDS, a tile for each card this phone owns (26u-my-cards.js, `myCardsVals`): the card's own tiles, ADD ANOTHER CARD at the
-     * foot in the till lists' second button, and the pencil while a card can be taken off. Null outside it. */
+    /* And MY CARDS, a tile for each card this phone owns (26u-my-cards.js, `myCardsVals`): the card's own tiles, SCAN A CARD at the
+     * foot in the orange of NEXT (the keeper, 2026-11-27), and the pencil whenever there is a card. Null outside it. */
     const MC = (sc === 'switchMint' && s.myCards && !L && this.myCardsVals) ? this.myCardsVals() : null;
     /* The lists of mints are drawn as tiles (the keeper's design of 2026-11-06, "To which mint?"): the name large, its host, a rule,
      * and under it what is held there. The till's lists of people and codes keep their rows; BANK ACCOUNT's exchanges are tiles too. */
@@ -19,7 +19,7 @@
      * shown ticked; a tap shows that mint's history and the wallet stays where it is. */
     const histPick = tiles && !!s.histPick && !s.wdPick && !s.fcPick && !s.tillPick && !s.trStep;
     const cardNextOn = cardList && !!this.fcListNextOn && this.fcListNextOn();
-    const tillOn = L ? !!L.next.on : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
+    const tillOn = L ? !!L.next.on : MC ? true : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
     const nowLine = L ? L.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
@@ -187,13 +187,14 @@
       })()).map(r => Object.assign({ sh: 'none' }, r)),
       // NEXT under the till's set list: the fur once a mint is ticked, grey and nothing before (26m-till.js, `tillSetNext`)
       // (and under a card's WITHDRAW TO and TRANSFER TO, in fur once a mint it can go to is picked: 26n-card-withdraw-to.js, `fcListNext`)
-      tillNextShown: L ? !!L.next.shown : cardList || s.tillPick === 'set',
-      tillNext: L ? L.next.tap : cardList ? () => this.fcListNext() : () => this.tillSetNext(),
-      tillNextLabel: L ? L.next.label : 'NEXT',
+      // (and MY CARDS' SCAN A CARD, the phone's sheet for a card: `myCardsAdd`)
+      tillNextShown: L ? !!L.next.shown : !!MC || cardList || s.tillPick === 'set',
+      tillNext: L ? L.next.tap : MC ? () => this.myCardsAdd() : cardList ? () => this.fcListNext() : () => this.tillSetNext(),
+      tillNextLabel: L ? L.next.label : MC ? 'SCAN A CARD' : 'NEXT',
       // the till's lists' second button (ADD, PASTE AN ECASH ID), and CASHIER CODES' PAST
-      tillAddShown: !!(L && L.add.shown) || !!MC,
-      tillAddLabel: L ? L.add.label : MC ? 'ADD ANOTHER CARD' : '',
-      tillAdd: L ? L.add.tap : MC ? () => this.myCardsAdd() : () => {},
+      tillAddShown: !!(L && L.add.shown),
+      tillAddLabel: L ? L.add.label : '',
+      tillAdd: L ? L.add.tap : () => {},
       tillPastShown: !!(L && L.past.length),
       tillPastRows: L ? L.past : [],
       tillNextBg: tillOn ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',

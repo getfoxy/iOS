@@ -46102,16 +46102,16 @@ class Component extends DCLogic {
    *
    * CARD on home opens it once this phone owns at least one card (`cardButton`); with none, CARD is what it always was
    * (`goFlashcard`). It is SWITCH MINT's screen of tiles in its own mode, `myCards` (27-render-mints-restore-backup.js, the way the
-   * till's lists use it): one tile for each card this phone owns, ADD ANOTHER CARD at the foot, and the pencil only while a card can
-   * be taken off. A tile shows the card's name and picture, a grey line saying when it was last read at this phone, what it held
+   * till's lists use it): one tile for each card this phone owns, SCAN A CARD at the foot, and the pencil (edit mode). A tile shows the card's name and picture, a grey line saying when it was last read at this phone, what it held
    * then, and one warning where the card needs the person.
    *
    * Everything on it is read from this phone (the wallet's `cardsMine`, `cardSeen`): no tap, no mint. A tile opens that card's own
    * screen as it was last seen (`myCardOpen`), the same screen as after a tap with the "as of" line under the balance; whatever needs
-   * the card asks for it first (`fcLiveFirst`). ADD ANOTHER CARD is CARD as it is with none (`goFlashcard`).
+   * the card asks for it first (`fcLiveFirst`). SCAN A CARD is CARD as it is with none (`goFlashcard`).
    *
-   * A card another phone owns now (`handed`) stays at the end of the list, greyed, and can be taken off once nothing of this phone's
-   * money is tied to it (`myCardsRemove`).
+   * A card another phone owns now (`handed`) stays at the end of the list, greyed. The pencil is there whenever the list has a card
+   * (the keeper, 2026-11-27): in edit mode a bin on each card that can be taken off (the wallet's `cardRemovable`: nothing of this
+   * phone's money tied to it and no change waiting), and the others greyed, their own lines saying what holds them (`myCardsRemove`).
    *
    * Money sent to a card for pickup (26v-card-delivery.js): a tile's accent line for what waits (`myCardTile`), the "from a pickup"
    * source of the "as of" line (`myCardWhen`), and the note on the card's screen (`renderFlashcard`). */
@@ -46247,6 +46247,8 @@ class Component extends DCLogic {
       picBg: (design === '001' || design === 'OBP') ? 'transparent' : design === '002' ? '#0B0C0D'
         : 'linear-gradient(146deg,#3A3B3D 0%,#1B1C1E 38%,#101113 72%,#26272A 100%)',
       trash: editing && r.removable, trashTap: () => this.myCardsRemove(r.key),
+      // (in edit mode a card that cannot go is greyed, as a handed over one is)
+      ...(editing && !r.removable ? { dim: '0.4' } : {}),
       text: '', ink: 'var(--ink)', busy: false,
       bg: 'var(--surface)', border: 'rgba(var(--ink-rgb),.12)',
       tap: editing ? (() => {}) : (() => this.myCardOpen(r.key)),
@@ -46258,8 +46260,8 @@ class Component extends DCLogic {
     const W = this.fcW ? this.fcW() : null;
     let rows = [];
     try { rows = (W && W.cardsMine) ? W.cardsMine() : []; } catch (e) { rows = []; }
-    const editing = rows.some((r) => r.removable) && !!this.state.mrEdit;
-    return { rows: this.myCardsOrder(rows).map((it) => this.myCardTile(it, editing)), canEdit: rows.some((r) => r.removable) };
+    const editing = rows.length > 0 && !!this.state.mrEdit;
+    return { rows: this.myCardsOrder(rows).map((it) => this.myCardTile(it, editing)), canEdit: rows.length > 0 };
   }
 
   /* For a rotating tag's check on the phone (Foxy/Flashcard/CardTag.swift, CardTapDelivery `keysCall`): the keys of the cards MY
@@ -46278,7 +46280,7 @@ class Component extends DCLogic {
     return JSON.stringify(keys);
   }
 
-  // ADD ANOTHER CARD: the phone's sheet, as CARD does with no card of its own; a card read comes to its screen, and the back button returns here
+  // SCAN A CARD: the phone's sheet, as CARD does with no card of its own; a card read comes to its screen, and the back button returns here
   myCardsAdd() {
     this.goFlashcard();
   }
@@ -46377,8 +46379,9 @@ class Component extends DCLogic {
     try { return !!(W && W.cardsMine && W.cardsMine().some((r) => r.key === key && r.removable)); } catch (e) { return false; }
   }
 
-  /* The bin on a tile, and REMOVE FROM MY CARDS on a card's screen: only a card that is another phone's now, with nothing of this
-   * phone's money tied to it (the wallet's `cardTakeOff`). No question first. The last card gone, CARD is today's CARD again. */
+  /* The bin on a tile in edit mode, and REMOVE FROM MY CARDS on the screen of a card that is another phone's now: only a card with
+   * nothing of this phone's money tied to it and no change waiting (the wallet's `cardTakeOff`). No question first. The last card
+   * gone, CARD is today's CARD again. */
   myCardsRemove(key) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardTakeOff) return false;
@@ -46390,8 +46393,8 @@ class Component extends DCLogic {
     this._fcCard = null;
     if (!left.length) { this.setState({ screen: 'home', stack: [], fc: null, fcFrom: '', myCards: false, mrEdit: false, open0: false }); return true; }
     this.setState((p) => (p.screen === 'flashcard'
-      ? { screen: (p.stack || []).length ? p.stack[p.stack.length - 1] : 'home', stack: (p.stack || []).slice(0, -1), fc: null, fcFrom: '', mrEdit: left.some((r) => r.removable) && !!p.mrEdit }
-      : { mrEdit: left.some((r) => r.removable) && !!p.mrEdit }));
+      ? { screen: (p.stack || []).length ? p.stack[p.stack.length - 1] : 'home', stack: (p.stack || []).slice(0, -1), fc: null, fcFrom: '', mrEdit: !!p.mrEdit }
+      : { mrEdit: !!p.mrEdit }));
     return true;
   }
   /* ---- BETA REPORTS (08j-beta.js, Foxy/Debug/BetaReports.swift, docs/BETA-REPORTS.md) ----
@@ -47653,8 +47656,8 @@ class Component extends DCLogic {
     /* And the till's lists, in the same rows (26p-till-tips.js, `tillListVals`): who its tips go to, a group's shares, and its
      * CASHIER CODES with those that have ended under PAST. Null outside them. */
     const L = (sc === 'switchMint' && s.tillList && this.tillListVals) ? this.tillListVals() : null;
-    /* And MY CARDS, a tile for each card this phone owns (26u-my-cards.js, `myCardsVals`): the card's own tiles, ADD ANOTHER CARD at the
-     * foot in the till lists' second button, and the pencil while a card can be taken off. Null outside it. */
+    /* And MY CARDS, a tile for each card this phone owns (26u-my-cards.js, `myCardsVals`): the card's own tiles, SCAN A CARD at the
+     * foot in the orange of NEXT (the keeper, 2026-11-27), and the pencil whenever there is a card. Null outside it. */
     const MC = (sc === 'switchMint' && s.myCards && !L && this.myCardsVals) ? this.myCardsVals() : null;
     /* The lists of mints are drawn as tiles (the keeper's design of 2026-11-06, "To which mint?"): the name large, its host, a rule,
      * and under it what is held there. The till's lists of people and codes keep their rows; BANK ACCOUNT's exchanges are tiles too. */
@@ -47666,7 +47669,7 @@ class Component extends DCLogic {
      * shown ticked; a tap shows that mint's history and the wallet stays where it is. */
     const histPick = tiles && !!s.histPick && !s.wdPick && !s.fcPick && !s.tillPick && !s.trStep;
     const cardNextOn = cardList && !!this.fcListNextOn && this.fcListNextOn();
-    const tillOn = L ? !!L.next.on : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
+    const tillOn = L ? !!L.next.on : MC ? true : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
     const nowLine = L ? L.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
@@ -47834,13 +47837,14 @@ class Component extends DCLogic {
       })()).map(r => Object.assign({ sh: 'none' }, r)),
       // NEXT under the till's set list: the fur once a mint is ticked, grey and nothing before (26m-till.js, `tillSetNext`)
       // (and under a card's WITHDRAW TO and TRANSFER TO, in fur once a mint it can go to is picked: 26n-card-withdraw-to.js, `fcListNext`)
-      tillNextShown: L ? !!L.next.shown : cardList || s.tillPick === 'set',
-      tillNext: L ? L.next.tap : cardList ? () => this.fcListNext() : () => this.tillSetNext(),
-      tillNextLabel: L ? L.next.label : 'NEXT',
+      // (and MY CARDS' SCAN A CARD, the phone's sheet for a card: `myCardsAdd`)
+      tillNextShown: L ? !!L.next.shown : !!MC || cardList || s.tillPick === 'set',
+      tillNext: L ? L.next.tap : MC ? () => this.myCardsAdd() : cardList ? () => this.fcListNext() : () => this.tillSetNext(),
+      tillNextLabel: L ? L.next.label : MC ? 'SCAN A CARD' : 'NEXT',
       // the till's lists' second button (ADD, PASTE AN ECASH ID), and CASHIER CODES' PAST
-      tillAddShown: !!(L && L.add.shown) || !!MC,
-      tillAddLabel: L ? L.add.label : MC ? 'ADD ANOTHER CARD' : '',
-      tillAdd: L ? L.add.tap : MC ? () => this.myCardsAdd() : () => {},
+      tillAddShown: !!(L && L.add.shown),
+      tillAddLabel: L ? L.add.label : '',
+      tillAdd: L ? L.add.tap : () => {},
       tillPastShown: !!(L && L.past.length),
       tillPastRows: L ? L.past : [],
       tillNextBg: tillOn ? 'var(--acc)' : 'rgba(var(--ink-rgb),.14)',

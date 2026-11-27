@@ -56,7 +56,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26s-mint-remove.js` | 453 | `mrBack`, `mrUndoAdd`, `mrHeld`, `mrSame`, `mrRefusal`, `mrRefuse`, `mrTrash`, `mrNextMint`, `mrOnIt`, `mrAskEmpty`, `mrRemoveNow`, `mrDrop`, `mrMoveStart`, `mrPickTo`, `mrWhenFree`, `mrQuoteShort`, `mrQuoted`, `mrDust`, `mrNextLeg`, `mrLeftText`, `mrSentLine`, `mrAddTo`, `mrRemoveLeaving`, `mrMoved`, `mrFinish`, `mrRemovedMints`, `mrConfirmLine` |
 | `26t-shop-left.js` | 35 | `shopLeftMaybe`, `shopLeftCard` |
 | `26u-header-warm.js` | 24 | `headerWarmOn`, `syncHeaderWarm` |
-| `26u-my-cards.js` | 297 | `fcTileRenewSecs`, `fcDayShort`, `cardButton`, `myCardsUnreadable`, `goMyCards`, `myCardWhen`, `myCardWarn`, `myCardsOrder`, `myCardBalance`, `myCardTile`, `myCardsVals`, `cardTagKeys`, `myCardsAdd`, `myCardOpen`, `myCardFc`, `fcLiveFirst`, `fcFromList`, `fcBackToList`, `myCardsRemovable`, `myCardsRemove` |
+| `26u-my-cards.js` | 300 | `fcTileRenewSecs`, `fcDayShort`, `cardButton`, `myCardsUnreadable`, `goMyCards`, `myCardWhen`, `myCardWarn`, `myCardsOrder`, `myCardBalance`, `myCardTile`, `myCardsVals`, `cardTagKeys`, `myCardsAdd`, `myCardOpen`, `myCardFc`, `fcLiveFirst`, `fcFromList`, `fcBackToList`, `myCardsRemovable`, `myCardsRemove` |
 | `26v-beta.js` | 87 | `betaNoticeMaybe`, `betaKeep`, `betaSet`, `betaSharing`, `betaToggle`, `goBetaReports`, `betaLoad`, `betaShow`, `betaNote`, `betaDeleteAsk` |
 | `26v-card-delivery.js` | 176 | `fcDropCan`, `fcDropDeposit`, `fcDropChoice`, `fcDropSend`, `fcDropLine`, `fcPickupOffer`, `fcPriceAll`, `fcPickupRun` |
 | `26v-card-receipts.js` | 169 | `fcReceiptsHere`, `fcReceiptRows`, `fcReceiptMerge`, `fcReceiptLook`, `fcReceiptOpen`, `fcReceiptDetail`, `fcReceiptFoot` |
@@ -65,4 +65,4 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26w-card-dropoff.js` | 132 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |
 | `26x-help-chat.js` | 441 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordRun`, `hcRefuseWithEarlier`, `hcAsk`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
-| `27-render-mints-restore-backup.js` | 411 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |
+| `27-render-mints-restore-backup.js` | 412 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |
