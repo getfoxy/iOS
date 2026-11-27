@@ -129,8 +129,10 @@ async function timeToPaid(P, push) {
 
 const OFF_SCHEDULE = '1000,1000,2000,5000,10000,30000';
 
-/* ---- off: exactly today ------------------------------------------------------------------------------------------- */
+/* ---- the switch: on in this build; off: exactly today ----------------------------------------------------------- */
 cases.push(async () => {
+  const P0 = page({});
+  ok(P0.W.MINT_PUSH === true, 'switch: instant pay is on as the page loads');
   const P = await watched({ on: false });
   ok(P.subs.length === 0, 'off: no socket is asked for, at a mint that lists NUT-17');
   ok(schedule(P) === OFF_SCHEDULE, 'off: the poll keeps today\'s schedule (1 s to 15 s, then 2, 5, 10, 30)', schedule(P));

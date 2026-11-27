@@ -164,7 +164,7 @@ const cases = [];
     'review L1: only the receive screen\'s own invoices ask every second at first; a split bill\'s shares do not');
 }
 
-/* ---- PERF-APP-06: the phone's NUT-17 socket, off until the keeper turns it on; what it says is only a reason to ask - */
+/* ---- PERF-APP-06: the phone's NUT-17 socket, on (instant pay); what it says is only a reason to ask ------------- */
 {
   const { loadReal, fakeMint, nativePhone } = require('./harness');
   const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -194,7 +194,8 @@ const cases = [];
     const P = page({ nut17: true });
     const W = P.window.FoxyWallet;
     await W.seedReady(); await W.connect(MINT);
-    ok(W.MINT_PUSH === false, 'PERF-APP-06 the phone\'s NUT-17 socket is off by default (until the keeper turns it on)');
+    ok(W.MINT_PUSH === true, 'instant pay: the phone\'s NUT-17 socket is on by default (build 4)');
+    W.MINT_PUSH = false;
     const inv = await W.invoice(100, '');
     const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
     await wait(50);

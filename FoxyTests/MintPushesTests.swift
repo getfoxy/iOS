@@ -53,12 +53,21 @@ final class MintPushesTests: XCTestCase {
         return ok
     }
 
-    func testTheSwitchIsStillOffAndTheSharedOneRefuses() {
-        XCTAssertFalse(MintPush.enabled, "the keeper turns it on, not this branch")
+    /// The switch, on and off: off, nothing is dialled at all; on, the shared one opens only over Tor (none here).
+    func testOffNothingOpensAndOnWithNoTorNothingOpens() {
+        XCTAssertTrue(MintPush.enabled, "instant pay is on")
+        var dialled = 0
+        let off = MintPushes(opener: { _, _ in dialled += 1; return Wire() }, allowed: { false })
         var ok: Bool?
+        off.open(url: mintA, quote: "q1", circuit: "c", said: { _ in }) { ok = $0 }
+        drain()
+        XCTAssertEqual(ok, false, "off: refused")
+        XCTAssertEqual(dialled, 0, "off: nothing dialled")
+        XCTAssertEqual(off.count, 0)
+        ok = nil
         MintPushes.shared.open(url: mintA, quote: "q1", circuit: "c", said: { _ in }) { ok = $0 }
         drain()
-        XCTAssertEqual(ok, false, "while off nothing opens")
+        XCTAssertEqual(ok, false, "on, with Tor not running: nothing opens (never clearnet)")
         XCTAssertEqual(MintPushes.shared.count, 0)
     }
 

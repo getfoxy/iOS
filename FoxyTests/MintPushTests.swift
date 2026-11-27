@@ -6,10 +6,11 @@ import XCTest
 #endif
 
 /// PERF-APP-06: the phone's NUT-17 socket for a mint quote, its words only (Foxy/Network/MintPush.swift; the sockets are
-/// MintPushesTests'). Off until the keeper turns it on; what it reads is one quote's state on one subscription, nothing else.
+/// MintPushesTests'). On (instant pay); what it reads is one quote's state on one subscription, nothing else.
 final class MintPushTests: XCTestCase {
-    func testItIsOffUntilTheKeeperTurnsItOn() {
-        XCTAssertFalse(MintPush.enabled)
+    /// Instant pay is on (build 4); off is MintPushesTests' `testOffNothingOpensAndOnWithNoTorNothingOpens`.
+    func testItIsOn() {
+        XCTAssertTrue(MintPush.enabled)
     }
 
     func testTheSocketIsTheMintsOwnHostOverWssAtV1Ws() {

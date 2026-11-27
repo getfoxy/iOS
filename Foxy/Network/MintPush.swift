@@ -2,17 +2,17 @@ import Foundation
 
 /// A mint quote's state pushed by its mint over NUT-17's websocket, read by the phone for the page (PERF-APP-06).
 ///
-/// OFF (`enabled`), and the page's own `MINT_PUSH` too: the keeper turns both on together, after a run on a phone over
-/// Tor. The socket is ready for it: it is on the relay sockets' own session and keepalive (REL-CONN-01/02,
-/// `MintPushes`), keyed by mint and quote, capped in frames a second, and its end is told to the page. While off the
-/// bridge refuses `mintQuoteSubscribe` before anything opens, and the page does not ask.
+/// ON (`enabled`), with the page's own `MINT_PUSH` (instant pay, build 4): one commit turns both, so one revert turns both
+/// off. The socket is on the relay sockets' own session and keepalive (REL-CONN-01/02, `MintPushes`), keyed by mint and
+/// quote, capped in frames a second, and its end is told to the page, whose poll keeps its own pace beside it
+/// (tests/instant-paid.js). Off, the bridge refuses `mintQuoteSubscribe` before anything opens, and the page does not ask.
 ///
 /// What this file holds is the socket's words, with no socket in it: the one request it sends, what of the mint's answers
 /// it reads, and the limits. What the socket says is only ever a reason for the page to ask the mint now, over HTTP
 /// (`watch`'s `pushed`); nothing is claimed on its word.
 enum MintPush {
-    /// The switch. Turned on only by the keeper, with the page's `MINT_PUSH`, once the socket is checked on a phone over Tor.
-    static let enabled = false
+    /// The switch, on with the page's `MINT_PUSH` (DEVICE-TESTS J2 step 3 checks it on a phone over Tor).
+    static let enabled = true
     /// The largest frame read from a mint; anything larger ends the socket.
     static let largestFrame = 16 * 1024
     /// The most quote sockets open at once.
