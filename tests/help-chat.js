@@ -60,6 +60,8 @@ const lines = (c) => c.hcNow().lines;
     'a cashuA token with + and /': 'cashuAeyJ0b2tlbiI6W3sibWludCI6+/abc',
     cashuB: 'cashuBo2FteCJodHRwczovL21pbnQuZXhhbXBsZQ',
     creqA: 'creqApWF0aWIxMjM0NTY3OGFhYWFhYWFh',
+    'creqB in capitals, as a camera reads a still code': 'CREQB1QYQQWARQYQQWARQYQQWARQYQQWAR',
+    'creqB in lower case': 'creqb1qyqqwarqyqqwarqyqqwarqyqqwar',
     nsec: 'nsec1' + 'q'.repeat(58),
     ncryptsec: 'ncryptsec1' + 'q'.repeat(60),
     xprv: 'xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi',

@@ -76,7 +76,9 @@ async function pay(onionError) {
     const answer = Number((/var ONION_ANSWER_MS = (\d+);/.exec(src) || [])[1]);
     ok(least >= 135000, 'the bridge waits 135 s at least for an onion post', String(least));
     ok(answer >= 105000, 'and the answer has 105 s once the payment went, more than the receiver gives itself (100 s)', String(answer));
-    ok(/bridgeAsk\('onionPost', \{ url: target, body: body, timeout: left \},\s*Math\.max\(ONION_BRIDGE_LEAST_MS, left \+ ONION_ANSWER_MS \+ ONION_SLACK_MS\)\)/.test(src),
+    // (the ask is built first, the way opened at PAY added to it on the first try: onion-warm.js)
+    ok(/var ask = \{ url: target, body: body, timeout: left \};/.test(src)
+      && /bridgeAsk\('onionPost', ask,\s*Math\.max\(ONION_BRIDGE_LEAST_MS, left \+ ONION_ANSWER_MS \+ ONION_SLACK_MS\)\)/.test(src),
       'and that is the wait the post is asked with');
   }
   console.log(failed ? '\n' + failed + ' failed' : '\nall b4 onion checks pass');

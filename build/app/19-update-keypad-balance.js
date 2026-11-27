@@ -103,6 +103,8 @@
   }
 
   componentDidUpdate(prevProps, prevState) {
+    // a pay screen for a request to an onion opens the way there, and every way off it lets it go (07-history-tokens-mints.js, S4)
+    if (this.reqEarlyWatch) this.reqEarlyWatch();
     // a screen opened from the menu, and left: the menu again (01-ui-basics.js, `menuReturnWatch`)
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // every screen the person is actually shown, in order

@@ -70,7 +70,8 @@ const TOKENS = {
   'name field': /NameFieldRules\.look\(/,
   // payment requests paid over Tor (FoxyBridge+Delivery.swift)
   'onion inbox': /OnionInbox \{/,
-  'onion only': /OnionPost\.send/,
+  // (`open`: the connection ahead of a payment, by the same onion checks as `send`)
+  'onion only': /OnionPost\.(send|open)\(/,
   'answer limits': /\[200, 409, 422\]\.contains/,
   'nostr only': /NostrDelivery\.send/,
   // the till (FoxyBridge+Till.swift): a cashier code's id is checked for shape before the Keychain is touched

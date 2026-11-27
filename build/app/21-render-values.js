@@ -20,7 +20,7 @@
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
-      mintHostLabel: string, qrSrc: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
+      mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
     }} */ (this.renderValsBase());
@@ -482,7 +482,11 @@
      * never again. So while it animates, this shows
      * the animator's current frame, which is the same thing the token screen
      * does with `_tokQr`. */
-    const dense = !!(creq && this.qrDense(creq));
+    /* Too dense as creqA, and one still code as creqB (S3, `reqStill`): that code, with a smaller TAP disc over it. */
+    const still = (creq && this.qrDense(creq)) ? this.reqStill(creq) : null;
+    const dense = !!(creq && this.qrDense(creq)) && !still;
+    v.tapDiscW = (still ? this.REQ_STILL_DISC - 8 : 58) + 'px';
+    v.tapDiscBoxW = (still ? this.REQ_STILL_DISC : 66) + 'px';
     /* THIS request's frame, not whichever one the animator happens to hold.
      *
      * The token screen has always checked that (`_tokQr.token === tk`). This
@@ -495,14 +499,15 @@
     v.qrSrc = onchainCode ? window.FoxyWallet.qr(onchainCode)
       : onchainRail ? this.qrLoadingSrc()
       : (creq && dense) ? (frame || this.qrLoadingSrc())
+      : still ? still.src
       : creq ? window.FoxyWallet.qr(creq) : cashuRail ? this.qrLoadingSrc()
       : (this.state.invoice && window.FoxyWallet)
       ? window.FoxyWallet.qr(this.state.invoice)
       : this.qrLoadingSrc();
     this.noteQr(v.qrSrc, {
       rail: onchainCode ? 'on-chain' : cashuRail ? 'cashu' : 'lightning',
-      from: onchainCode ? 'address' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
-      chars: String(onchainCode || creq || this.state.invoice || '').length,
+      from: onchainCode ? 'address' : still ? 'request as creqB' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
+      chars: String(onchainCode || (still && still.text) || creq || this.state.invoice || '').length,
       dense: dense, animating: !!(creq && dense && frame),
     });
     this._renderPass = null;

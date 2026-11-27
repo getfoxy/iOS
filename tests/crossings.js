@@ -136,6 +136,22 @@ const claimCut = (mint) => (m) => (canon(new URL(m.url).origin) === mint && /\/v
 const meltRefused = (mint) => (m) => (canon(new URL(m.url).origin) === mint && /\/v1\/melt\/bolt11$/.test(m.url) && m.method === 'POST') ? 'refuse' : '';
 
 async function run() {
+  /* ---- 0: a quote for a PAY FROM tile not chosen goes no further once PAY is pressed (S7, 2026-11-26) ---- */
+  {
+    const p = page();
+    await fund(p, HOME, 2000);
+    p.hits = [];
+    let wanted = true;
+    const q = p.W.transferQuote(HOME, 300, { to: THEIR, land: true, stillWanted: () => wanted });
+    wanted = false;
+    const e = await q.then(() => null, (x) => x);
+    ok(!!e && e.foxyNotWanted === true, 'a crossing quote no longer wanted stops, said as such', e ? e.message : 'it went on');
+    ok(!p.hits.some((h) => /mint\/quote\/bolt11|melt\/quote\/bolt11/.test(h)), 'and asks neither mint for an invoice or a fee', p.hits.join(', '));
+    const p2 = page();
+    await fund(p2, HOME, 2000);
+    const plan = await p2.W.transferQuote(HOME, 300, { to: THEIR, land: true, stillWanted: () => true });
+    ok(!!plan && !!plan.mintQuote && !!plan.meltQuote, 'one still wanted is quoted as before');
+  }
   /* ---- 1: two crossings, two notes, finished from anywhere --------------- */
   {
     const p = page();

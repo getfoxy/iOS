@@ -314,6 +314,17 @@
        * a card is held up: each waits until no card is held, `cardWhenFree`, so no mint is asked while one is (the keeper's rule of
        * 2026-11-21; M3). Never for a quote a card's own flow asks while it holds the card, which would wait on itself.) */
       var free = function (v) { return opts.notWhileHeld ? cardWhenFree(function () { return v; }) : v; };
+      /* (`o.stillWanted`: a quote for a PAY FROM tile, asked no further once PAY has been pressed for another source: an
+       * invoice at the far mint and a melt quote at this one were made for a crossing that would never be made, on new
+       * circuits, while the payment went (2026-11-26). Asked before each of the two; a quote stopped rejects `foxyNotWanted`.) */
+      var wanted = function (v) {
+        if (typeof opts.stillWanted === 'function' && !opts.stillWanted()) {
+          var nw = /** @type {any} */ (new Error('That crossing is no longer wanted: the payment is made from another balance.'));
+          nw.foxyNotWanted = true;
+          throw nw;
+        }
+        return v;
+      };
       return Promise.resolve(free(null)).then(function () {
         return Promise.all([
           withTimeout(src.loadMint(), 25000, hostOf(from)),
@@ -321,6 +332,7 @@
         ]);
       })
         .then(function () { return free(null); })
+        .then(wanted)
         .then(function () {
           if (tu !== 'sat') {
             var sets = [];
@@ -411,6 +423,7 @@
           }, function () { return shared[key] && shared[key] !== had ? shared[key] : mine(); });
         })
         .then(free)
+        .then(wanted)
         .then(function (mq) {
           return withTimeout(onRoad(src, srcRoad).createMeltQuoteBolt11(mq.request), 25000,
                              hostOf(from) + ' melt quote').then(function (xq) {

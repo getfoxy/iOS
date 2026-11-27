@@ -14871,12 +14871,95 @@
     return Math.round(base * (0.75 + (b[0] / 255) * 0.5));
   }
 
+  /* The way to the receiver's onion, opened the moment PAY is pressed (`onionWarm`), beside the mint's work.
+   *
+   * Measured on two phones (2026-11-26): the token was made in 0.6 s at the same mint, in 5.3 s across two, and only then
+   * did Tor start on the receiver's phone, and took 6 to 10 s more to reach it. Opened at PAY, the two run side by side,
+   * and the payment goes on the connection Tor has made (OnionPost.Warm) or, where their phone has let that go, on a new
+   * stream with the same circuit's name, the rendezvous already made. Nothing is contacted before PAY; nothing of the
+   * payment goes on it before the payment is made; a payment that fails or is stopped first lets it go, nothing sent
+   * (`onionCool`), and the phone lets it go by itself after 90 s. Everything else about the delivery is as it was: the
+   * budget, the retry, what a failure means, and the Nostr fallback where it was allowed. Only for a request that names
+   * an onion and did not come over a tap (a tap's payment goes over the link it came on). One at a time. */
+  var onionWarmNow = null;
+  function onionWarm(req, why) {
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap || typeof d.target !== 'string' || !d.target) return null;
+    if (!routeOpen()) return null;
+    if (onionWarmNow && onionWarmNow.target === d.target && Date.now() - onionWarmNow.at < 80000) {
+      if (onionWarmNow.early && !onionWarmNow.paid) {
+        onionWarmNow.paid = true;
+        console.log('[foxy] pay steps: PAY finds the way opened when the pay screen came up, ' + (Date.now() - onionWarmNow.at) + ' ms ago');
+      }
+      return onionWarmNow;
+    }
+    onionCool('another payment');
+    var b = new Uint8Array(16);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { return null; }
+    var w = { target: d.target, name: hexOf(b), at: Date.now() };
+    onionWarmNow = w;
+    console.log('[foxy] pay steps: opening the way to their phone now (' + (why || 'PAY') + ')');
+    bridgeAsk('onionOpen', { url: w.target, warm: w.name }, 45000).then(function () {
+      console.log('[foxy] pay steps: the way to their phone is open, ' + (Date.now() - w.at) + ' ms after it began');
+    }, function (e) {
+      console.log('[foxy] pay steps: the way to their phone did not open ahead (' + ((e && e.message) || e) + '); the payment asks again as ever');
+    });
+    return w;
+  }
+
+  /* S4, the keeper's 2026-11-26: the way to the receiver's onion opened when the pay screen comes up for a request it
+   * can pay, not only at PAY, so the rendezvous is made while the person reads the screen (same mint: about 9 s from PAY
+   * to PAID before). The connection alone: nothing of the payment, no request line, nothing of this wallet. Their phone
+   * learns that someone has the code open, and when; not who (docs/THREAT-MODEL.md). One at a time: a new pay screen
+   * lets the old one go first. Let go after `ONION_EARLY_LIFE_MS` if PAY has not come, and by the screen on every way
+   * out (07-history-tokens-mints.js `reqEarlyWatch`). PAY hands it on as it hands S1's (`onionWarm`, same address): fresh,
+   * the payment goes on it; stale or ended, on a new stream under its circuit name (OnionPost.warmFresh). False here
+   * switches it off: the way opens at PAY only, as S1. */
+  var ONION_EARLY_AT_SCREEN = true;
+  var ONION_EARLY_LIFE_MS = 60000;
+  function onionEarly(req, lifeMs) {
+    if (!ONION_EARLY_AT_SCREEN) return '';
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap) return '';
+    onionCool('a new pay screen');
+    var w = onionWarm(req, 'the pay screen opened');
+    if (!w) return '';
+    w.early = true;
+    var life = lifeMs > 0 ? lifeMs : ONION_EARLY_LIFE_MS;
+    setTimeout(function () {
+      if (onionWarmNow === w && !w.paid) onionCool('no PAY within ' + Math.round(life / 1000) + ' s of the pay screen', w.name);
+    }, life);
+    return w.name;
+  }
+
+  /* The way opened ahead, let go with nothing sent: the payment failed or was stopped before it was made. With `name`,
+   * only that one (a screen letting its own go never ends a payment's). */
+  function onionCool(why, name) {
+    var w = onionWarmNow;
+    if (!w || (name && w.name !== name)) return;
+    onionWarmNow = null;
+    bridgeAsk('onionDrop', { warm: w.name }, 5000).catch(function () {});
+    if (why) console.log('[foxy] pay steps: the way opened to their phone is let go, nothing sent (' + why + ')');
+  }
+
+  /* The way opened ahead for `target`, handed to its payment once. */
+  function onionWarmFor(target) {
+    var w = onionWarmNow;
+    if (!w || w.target !== target) return '';
+    onionWarmNow = null;
+    return w.name;
+  }
+
   function deliverToOnion(target, body) {
     var started = Date.now();
     var tries = 0;
+    var warm = onionWarmFor(target);
     function attempt() {
       var left = Math.max(ONION_REACH_MS - (Date.now() - started), 3000);
-      return bridgeAsk('onionPost', { url: target, body: body, timeout: left },
+      var ask = { url: target, body: body, timeout: left };
+      // the way opened at PAY, on the first try only (`onionWarm`)
+      if (warm && tries === 0) ask.warm = warm;
+      return bridgeAsk('onionPost', ask,
                        Math.max(ONION_BRIDGE_LEAST_MS, left + ONION_ANSWER_MS + ONION_SLACK_MS)).then(function (text) {
         var s = String(text || '');
         var nl = s.indexOf('\n');
@@ -46587,6 +46670,17 @@
        * a card is held up: each waits until no card is held, `cardWhenFree`, so no mint is asked while one is (the keeper's rule of
        * 2026-11-21; M3). Never for a quote a card's own flow asks while it holds the card, which would wait on itself.) */
       var free = function (v) { return opts.notWhileHeld ? cardWhenFree(function () { return v; }) : v; };
+      /* (`o.stillWanted`: a quote for a PAY FROM tile, asked no further once PAY has been pressed for another source: an
+       * invoice at the far mint and a melt quote at this one were made for a crossing that would never be made, on new
+       * circuits, while the payment went (2026-11-26). Asked before each of the two; a quote stopped rejects `foxyNotWanted`.) */
+      var wanted = function (v) {
+        if (typeof opts.stillWanted === 'function' && !opts.stillWanted()) {
+          var nw = /** @type {any} */ (new Error('That crossing is no longer wanted: the payment is made from another balance.'));
+          nw.foxyNotWanted = true;
+          throw nw;
+        }
+        return v;
+      };
       return Promise.resolve(free(null)).then(function () {
         return Promise.all([
           withTimeout(src.loadMint(), 25000, hostOf(from)),
@@ -46594,6 +46688,7 @@
         ]);
       })
         .then(function () { return free(null); })
+        .then(wanted)
         .then(function () {
           if (tu !== 'sat') {
             var sets = [];
@@ -46684,6 +46779,7 @@
           }, function () { return shared[key] && shared[key] !== had ? shared[key] : mine(); });
         })
         .then(free)
+        .then(wanted)
         .then(function (mq) {
           return withTimeout(onRoad(src, srcRoad).createMeltQuoteBolt11(mq.request), 25000,
                              hostOf(from) + ' melt quote').then(function (xq) {
@@ -55602,7 +55698,9 @@
        * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
       if (/^(bitcoin|lightning):/i.test(t)) return t;
       // a link's token= field, where it holds a token or a request
-      var m = /[?&]token=((?:cashu|creq)[AB][A-Za-z0-9\-_=+/]+)/.exec(t);
+      // (and a request either way: creqA, or creqB in one case or the other, a code drawn in QR's alphanumeric mode reading
+      // back as CREQB1…, S3; only these spellings, since bech32 text of one case holds "creqa" or "CREQA" by chance)
+      var m = /[?&]token=((?:cashu[AB]|creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]+)/.exec(t);
       if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
@@ -55612,7 +55710,7 @@
       var found = /cashu[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (found) return found[0];
 
-      var req = /creq[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
+      var req = /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (req) return req[0];
 
       return t.trim();
@@ -55630,7 +55728,7 @@
       if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(t)) return 'lnurl';
       if (/^https:\/\/\S+\/\.well-known\/lnurlp\/\S+$/i.test(t)) return 'lnurl';
       if (/^cashu[AB][A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'token';
-      if (/^creq[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
+      if (/^(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
       // not ours, but people paste them — naming them beats "not a token"
       if (/^fed1[a-z0-9]{20,}$/i.test(t)) return 'fedimint';
       if (/^lno1[a-z0-9]{20,}$/i.test(t)) return 'bolt12';
@@ -56241,6 +56339,31 @@
       var m = /viewBox="0 0 (\d+)/.exec(svg);
       var modules = m ? Number(m[1]) : 0;
       return !(modules > 0) || modules > 80;
+    },
+
+    /* S3 (the keeper's 2026-11-26): the request `text` (creqA, as made) as one still code a camera reads at once, or null.
+     *
+     * Its creqB form (NUT-26: bech32m, upper case, so QR's alphanumeric mode packs it), drawn at level M, where that is
+     * one code of at most 80 modules, quiet zone counted (`qrTooDense`'s line: 3 points each in the 240-point box), and
+     * only where creqB reads back to the very same request (`decodeRequest` of both, field by field). Measured each time:
+     * mints, a note or a long path make it longer. Only what is drawn for a camera: the text copied, shared or handed over
+     * a tap stays creqA, which more wallets read. A Foxy older than this build does not read an upper-case creqB. */
+    reqStillCode: function (text) {
+      var t = String(text || '');
+      var CT = window.CashuTS;
+      if (!/^creqA/.test(t) || !CT || typeof CT.decodePaymentRequest !== 'function') return null;
+      var b = '';
+      try { b = String(CT.decodePaymentRequest(t).toEncodedCreqB() || '').toUpperCase(); } catch (e) { return null; }
+      if (!/^CREQB1[0-9A-Z]+$/.test(b)) return null;
+      var was = FoxyWallet.decodeRequest(t), now = FoxyWallet.decodeRequest(b);
+      if (!was || !now || JSON.stringify(was) !== JSON.stringify(now)) return null;
+      var src = FoxyWallet.qr(b, { ecc: 'M' });
+      if (!src) return null;
+      var m = null;
+      try { m = /viewBox="0 0 (\d+)/.exec(decodeURIComponent(String(src).replace(/^data:image\/svg\+xml;utf8,/, ''))); } catch (e) { m = null; }
+      var modules = m ? Number(m[1]) : 0;
+      if (!(modules > 0) || modules > 80) return null;
+      return { text: b, src: src, modules: modules };
     },
 
     /* Frames of an animated QR code for `text` (06-animated-qr.js):
@@ -58276,6 +58399,10 @@
         console.warn('[foxy] the payment was not made:', lack.why);
         return Promise.reject(new Error(lack.why));
       }
+      /* The way to their phone's onion, opened now, beside the mint's work (`onionWarm`): PAY was pressed, and the token
+       * is about to be made. Let go with nothing sent if the payment is not made (below). */
+      onionWarm(req, 'PAY');
+      var delivering = false;
       step('making');
       /* A key for the change, before anything is paid.
        *
@@ -58395,6 +58522,7 @@
          * is what tells it the difference was meant. */
         if (toFoxy && Number(made.over) > 0 && opts && opts.overpayOk) payment.overpaid = true;
         var body = serialiseBody(payment);
+        delivering = true;
         step('delivering');
         /* Over Bluetooth when this request came over Bluetooth.
          *
@@ -58520,8 +58648,21 @@
           throw carryToken(e, made);
         });
       });
+      }).then(null, function (e) {
+        // not made, or stopped before it went: the way opened to their phone carries nothing, and is let go
+        if (!delivering) onionCool('the payment was not made');
+        throw e;
       });
     },
+
+    /* The way to a request's onion, opened the moment PAY is pressed where the payment starts with work at a mint first
+     * (a crossing, a swap: 07-history-tokens-mints.js `makeTokenForRequest`), and let go, nothing sent, where that work
+     * failed or was stopped (`onionWarm`, `onionCool`, 07-request-delivery.js). */
+    onionWarm: function (req, why) { return !!onionWarm(req, why); },
+    onionCool: function (why, name) { onionCool(why, name); },
+    /* S4: the way opened when the pay screen comes up for a request it can pay (`onionEarly`, 07-request-delivery.js):
+     * its name, or '' where nothing was opened (switched off, no onion, a tap, no route). */
+    onionEarly: function (req, lifeMs) { return onionEarly(req, lifeMs); },
 
     /* One of this phone's own tokens, taken back, whatever it is made of.
      *
@@ -65315,4 +65456,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '75befde2f1492ebcd72309fed5c95d7f226eb5554dbf3f07cffa313d28fa8417';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'c0dbe92bd2be5b6ac0f55b6e9ed685ffc5e6f12ffe2565c6cd233e181d446bb0';

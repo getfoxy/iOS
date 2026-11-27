@@ -63,9 +63,9 @@ const LIFTED = [
   'pfReqCrossing(want) {', 'pfTapCross(offer, want, theirs, mine, there) {', 'pfOnchain() {', 'pfOnchainGo(e, shown) {', 'pfOcHome() {',
   'crossComeHome() {', 'startSendNow(to, o) {', 'toConfirm() {', 'requestSpec() {', 'requestHere(req) {', 'requestNeedsRoute(req) {',
   'makeTokenForRequest(go) {', 'ocCancel() {', 'cfRow(label, value, opt) {', 'unitWord(unit) {', 'unitFigure(amount, unit) {',
-  'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {',
+  'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {', 'confirmSpec() {', 'reqEarlyWatch() {', 'reqEarlyEnd(why) {',
   'pfReqOpen(req, list, want, fig) {', 'pfSwapSource(req) {', 'pfSwapRate() {', 'pfSwapQuote(e) {', 'pfSwapCost(e, q) {', 'pfSwapFee(q, from) {',
-  'pfSwapText(e, q) {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'pfSwapShow(e, q) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
+  'pfSwapText(e, q) {', 'pfQuotesDone() {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'pfSwapShow(e, q) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
 ];
 const lifted = new Function('return {' + LIFTED.map(method).join(',\n') + '}')();
 
@@ -80,7 +80,7 @@ const INV = 'lnbc20u1pexample';
 function phone(o) {
   const opts = o || {};
   const log = { connects: [], pays: [], toasts: [], cards: [], moves: [], quotes: [], transfers: [], ocQuotes: 0, sends: 0, crossCards: 0,
-    tapThere: 0, tapCross: [], gaveUp: 0, payRequests: [], swapQuotes: [], swapRuns: [], melts: [] };
+    tapThere: 0, tapCross: [], gaveUp: 0, payRequests: [], swapQuotes: [], swapRuns: [], melts: [], warms: [], cools: [], earlies: [] };
   const waiting = {};
   const answer = (key, make) => {
     const a = (opts.quotes || {})[key];
@@ -112,8 +112,9 @@ function phone(o) {
       return { mint, unit: u, amount: q.amount, feeReserve: q.feeReserve, need, have, ok: have >= need, why: have >= need ? '' : 'You hold ' + have + ' there.',
         rate: q.rate || null, quote: { unit: u, amount: q.amount, feeReserve: q.feeReserve, quote: { quote: 'x-' + mint }, bolt11: pr, at: Date.now() } };
     }); },
-    transferQuote: (from, sats, x) => { log.transfers.push({ from, sats, to: x && x.to, land: !!(x && x.land), landing: x && x.landing });
+    transferQuote: (from, sats, x) => { log.transfers.push({ from, sats, to: x && x.to, land: !!(x && x.land), landing: x && x.landing, stillWanted: x && x.stillWanted });
       const a = (opts.transfers || {})[from];
+      if (a === 'wait') return new Promise(() => {});
       return a instanceof Error ? Promise.reject(a) : Promise.resolve({ from, to: x.to, net: sats, feeSats: a == null ? 3 : a }); },
     sendShortfall: (sats, x) => {
       const u = (x && x.unit) || 'sat';
@@ -140,8 +141,14 @@ function phone(o) {
     pay: (to, onStage, x) => { log.pays.push({ at: W.mintUrl, to, unit: x && x.unit, quote: x && x.quote });
       return opts.payFails ? Promise.reject(new Error('no route found')) : Promise.resolve({ hash: 'h1', feeSats: 2, amount: 2000, fee: 2 }); },
     payRequest: (req) => { log.payRequests.push({ at: W.mintUrl, sats: req.sats, unit: req.unit, amount: req.amount,
-      held: (opts.piles || []).filter((p) => p.mint === W.mintUrl).map((p) => p.unit + ' ' + p.amount).join(', ') }); return Promise.resolve({ hash: 'h2', confirmed: true }); },
+      held: (opts.piles || []).filter((p) => p.mint === W.mintUrl).map((p) => p.unit + ' ' + p.amount).join(', ') });
+      return opts.payRefuses ? Promise.reject(new Error(opts.payRefuses)) : Promise.resolve({ hash: 'h2', confirmed: true }); },
     pendingMelts: () => [],
+    // the way to a request's onion opened at PAY, and let go (07-request-delivery.js `onionWarm`, `onionCool`)
+    onionWarm: (req, why) => { log.warms.push({ why, movesBefore: log.moves.length, kind: req && req.delivery && req.delivery.kind }); return true; },
+    onionCool: (why, name) => { log.cools.push(String(why) + (name ? ' #' + name : '')); },
+    // S4: the way opened at the pay screen (07-request-delivery.js `onionEarly`)
+    onionEarly: (req) => { log.earlies.push({ target: req.delivery && req.delivery.target, id: req.id }); return 'e' + log.earlies.length; },
     tag: () => {},
     tapQuote: (t) => { if (/gaveUp/.test(t)) log.gaveUp++; return Promise.resolve(); },
     reason: (e) => String((e && e.message) || e),
@@ -151,7 +158,8 @@ function phone(o) {
     log, W, waiting,
     state: { screen: 'home', stack: [], flow: 'send', unit: 'SATS', amount: '', note: '', wallet: '', recipient: '', recipientKind: '', balSats: 0 },
     MINT_NAMES: {},
-    setState(u) { Object.assign(this.state, typeof u === 'function' ? u(this.state) : u); },
+    // (`early`: after every update, as componentDidUpdate does, the pay screen's way to their onion, S4)
+    setState(u) { Object.assign(this.state, typeof u === 'function' ? u(this.state) : u); if (opts.early && this.reqEarlyWatch) this.reqEarlyWatch(); },
     back() { this.setState((p) => ({ screen: p.stack[p.stack.length - 1] || 'home', stack: p.stack.slice(0, -1) })); },
     go(sc) { this.setState((p) => ({ screen: sc, stack: p.stack.concat([p.screen]) })); },
     toast(t) { log.toasts.push(String(t)); },
@@ -316,6 +324,139 @@ async function run() {
     ok('one source: no screen', b.pfRequest(Object.assign({}, req)) === false && !b.state.payFromFlow);
     const c = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }] });
     ok('a request in dollars: dollars do not cross, no screen', c.pfRequest(Object.assign({}, req, { unit: 'usd', amount: 500 })) === false);
+  }
+  console.log('5b. a Cashu request to an onion: the way opened at PAY, and the crossings not chosen asked no further');
+  {
+    const ONION = { kind: 'onion', target: 'http://' + 'a'.repeat(55) + 'd.onion/x' };
+    const req = { id: 'r1o', mints: [HOME], sats: 1000, unit: 'sat', transports: ['post'], delivery: ONION };
+    const a = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 } });
+    a.setState({ screen: 'reqOffer', stack: ['home'], req: req });
+    a.pfRequest(req);
+    await wait(5);
+    a.pfTap(a.pfKey(AWAY, 'sat'));
+    a.pfNext();
+    ok('nothing is opened to their phone before PAY', a.log.warms.length === 0, JSON.stringify(a.log.warms));
+    a.makeTokenForRequest();
+    await wait(20);
+    ok('PAY with a crossing: the way to their onion is opened before the crossing starts, once',
+      a.log.warms.length === 1 && a.log.warms[0].movesBefore === 0 && a.log.moves.length === 1, JSON.stringify(a.log.warms));
+    const b = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 'wait' } });
+    b.setState({ screen: 'reqOffer', stack: ['home'], req: Object.assign({}, req) });
+    b.pfRequest(b.state.req);
+    await wait(5);
+    const asked = b.log.transfers[0] || {};
+    ok('the other mint’s crossing is quoted with a question it asks before each step', typeof asked.stillWanted === 'function' && asked.stillWanted() === true);
+    b.pfTap(b.pfKey(HOME, 'sat'));
+    b.pfNext();
+    ok('choosing their own mint is not yet PAY: it is still wanted (a reopen could choose it)', asked.stillWanted() === true);
+    b.makeTokenForRequest();
+    await wait(20);
+    ok('PAY from their own mint: that crossing is asked no further', asked.stillWanted() === false);
+    ok('and the payment is made at their mint, with no crossing', b.log.payRequests.length === 1 && b.log.moves.length === 0, JSON.stringify(b.log.payRequests));
+    // PAY FROM opened again (its pill) after that PAY: the tile stopped mid-quote is asked again, and is wanted again (F4)
+    const askedBefore = b.log.transfers.length;
+    b.pfReopen();
+    await wait(5);
+    const again = b.log.transfers[askedBefore] || {};
+    ok('PAY FROM reopened: the stopped tile is asked again, and that quote is wanted',
+      b.log.transfers.length === askedBefore + 1 && again.from === AWAY && typeof again.stillWanted === 'function' && again.stillWanted() === true,
+      JSON.stringify(b.log.transfers.map((t) => t.from)));
+    const fail = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 } });
+    fail.crossMove = function () { return Promise.reject(new Error('the melt failed (test)')); };
+    fail.crossFailed = new Function('return {' + method('crossFailed(e, mine) {') + '}')().crossFailed;
+    fail.setState({ screen: 'reqOffer', stack: ['home'], req: Object.assign({}, req) });
+    fail.pfRequest(fail.state.req);
+    await wait(5);
+    fail.pfTap(fail.pfKey(AWAY, 'sat'));
+    fail.pfNext();
+    fail.makeTokenForRequest();
+    await wait(20);
+    ok('a crossing that fails lets the way go, nothing sent', fail.log.warms.length === 1 && fail.log.cools.length === 1, JSON.stringify(fail.log.cools));
+    // the crossing made, then the payment refused before its token (their mint's fee, a rule): the way is let go too
+    const no = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 },
+      payRefuses: 'They cannot take this payment. Nothing was sent.' });
+    no.setState({ screen: 'reqOffer', stack: ['home'], req: Object.assign({}, req) });
+    no.pfRequest(no.state.req);
+    await wait(5);
+    no.pfTap(no.pfKey(AWAY, 'sat'));
+    no.pfNext();
+    no.makeTokenForRequest();
+    await wait(30);
+    ok('a crossing made and its payment refused before the token: the way opened at PAY is let go',
+      no.log.moves.length === 1 && no.log.payRequests.length === 1 && no.log.warms.length === 1 && no.log.cools.length >= 1,
+      JSON.stringify({ moves: no.log.moves.length, pays: no.log.payRequests.length, cools: no.log.cools }));
+  }
+  console.log('5c. S4: the way to their onion opened while the pay screen offers PAY, and let go on every way off it');
+  {
+    const ONION = { kind: 'onion', target: 'http://' + 'b'.repeat(55) + 'd.onion/x' };
+    const reqO = { id: 'r5c', mints: [HOME], sats: 1000, unit: 'sat', transports: ['post'], delivery: ONION };
+    const piles = [{ mint: HOME, unit: 'sat', amount: 5000 }];
+    let BAL = 5000;
+    const a = phone({ piles, early: true });
+    a.setState({ screen: 'home', stack: [] });
+    ok('nothing before the pay screen', a.log.earlies.length === 0);
+    a.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: reqO });
+    ok('the pay screen for an onion request it can pay opens the way, once', a.log.earlies.length === 1 && a.log.earlies[0].target === ONION.target,
+      JSON.stringify(a.log.earlies));
+    a.setState({ note: 'x' });
+    ok('and not again on the next update', a.log.earlies.length === 1);
+    a.back();
+    ok('back: it is let go, by its own name', a.log.cools.length === 1 && /#e1$/.test(a.log.cools[0]), JSON.stringify(a.log.cools));
+    for (const [kind, d] of [['a relay', { kind: 'nostr', target: 'nprofile1x' }], ['a web address', { kind: 'https', target: 'https://shop.example/pay' }]]) {
+      const n = phone({ piles, early: true });
+      n.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO, { delivery: d }) });
+      ok('never for ' + kind, n.log.earlies.length === 0, JSON.stringify(n.log.earlies));
+    }
+    const t = phone({ piles, early: true });
+    t.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO, { viaTap: true }) });
+    ok('nor for a request that came over a tap', t.log.earlies.length === 0);
+    BAL = 300;
+    const short = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 300 }], early: true });
+    short.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+    ok('nor for one the screen refuses (NOT ENOUGH)', short.log.earlies.length === 0, String(short.requestSpec().cta));
+    BAL = 5000;
+    const off = phone({ piles, early: true, offline: true });
+    off.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+    ok('nor offline', off.log.earlies.length === 0);
+    const b = phone({ piles, early: true });
+    b.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: reqO });
+    b.setState({ screen: 'reqOffer', req: Object.assign({}, reqO, { id: 'r5d' }) });
+    ok('another request: the old one is let go first, then the new one opened',
+      b.log.earlies.length === 2 && b.log.cools.length === 1 && /#e1$/.test(b.log.cools[0]), JSON.stringify(b.log));
+    b.setState({ screen: 'scan', stack: ['home'] });
+    ok('another screen in its place: let go', b.log.cools.length === 2 && /#e2$/.test(b.log.cools[1]), JSON.stringify(b.log.cools));
+    const c = phone({ piles, early: true });
+    c.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+    c.reqEarlyEnd('Foxy was put away');
+    ok('Foxy put away: let go', c.log.cools.length === 1 && /#e1$/.test(c.log.cools[0]));
+    c.setState({ note: '' });
+    ok('and opened again once it is back on the screen', c.log.earlies.length === 2);
+    {
+      // N4: as the app updates, a new state each time, drawn (confirmSpec) and then watched: the watch reads the offer the
+      // draw made and works out nothing of its own, so twenty keys or ticks on the offer cost twenty offers, not forty
+      const r = phone({ piles });
+      const real = r.requestSpec;
+      let made = 0;
+      r.requestSpec = function () { made += 1; return real.apply(this, arguments); };
+      r.setState = function (u) {
+        this.state = Object.assign({}, this.state, typeof u === 'function' ? u(this.state) : u);
+        if (this.state.screen === 'reqOffer') this.confirmSpec();
+        this.reqEarlyWatch();
+      };
+      r.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+      const first = made;
+      for (let i = 0; i < 20; i++) r.setState({ note: 'k' + i });
+      ok('the pay screen’s watch works out no offer of its own on each update: 20 updates, 20 offers drawn, none more (N4)',
+        first === 1 && made - first === 20 && r.log.earlies.length === 1, 'offers made ' + made + ', ways opened ' + r.log.earlies.length);
+    }
+    const p = phone({ piles, early: true });
+    p.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+    p.makeTokenForRequest();
+    await wait(20);
+    ok('PAY: the payment is made, and the pay screen does not let its way go under it',
+      p.log.payRequests.length === 1 && p.log.cools.length === 0 && p.log.earlies.length === 1, JSON.stringify(p.log.cools));
+    p.setState({ screen: 'home', stack: [], req: null });
+    ok('home after the payment: the name is let go (nothing, where the payment took it)', p.log.cools.length === 1 && /#e1$/.test(p.log.cools[0]));
   }
   console.log('6. a request’s NOT ENOUGH, judged at the mint it is paid from');
   {

@@ -266,6 +266,33 @@
    * compact mode, a frame is 69 modules and 3.1 points. */
   REQ_QR = { fragment: 150, everyMs: 200, ecc: 'Q' };
 
+  /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
+   * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False
+   * switches it off: every request is drawn exactly as before. The receive screen only; a bill's share and the text
+   * copied, shared or handed over a tap are creqA as ever. Off in build 4 (the keeper's decision): the readers still take
+   * creqB, as creqB1 and CREQB1, from any wallet. */
+  REQ_QR_STILL = false;
+
+  /* The TAP disc over that still code, in points across, its 4-point ring included (58 + 8 over every other code). At
+   * level M a disc of 66 over the 228 points the code is drawn in hides about 8% of its modules, over half the 15% M
+   * repairs; one of 54 hides about 5.5%, under half (tests/qr-readable.js does the sum for the real code). */
+  REQ_STILL_DISC = 54;
+
+  /* The still code for a request, asked once per request as `qrDense` is (null: none, or switched off). */
+  reqStill(text) {
+    const W = window.FoxyWallet;
+    const t = String(text || '');
+    if (!this.REQ_QR_STILL || !t || !W || !W.reqStillCode) return null;
+    if (this._stillOf !== t) {
+      this._stillOf = t;
+      let got = null;
+      try { got = W.reqStillCode(t); } catch (e) { got = null; }
+      this._stillWas = got;
+      console.log('[foxy] qr: the request as one still code: ' + (got ? 'creqB at level M, ' + got.modules + ' modules' : 'too long, so it is animated'));
+    }
+    return this._stillWas;
+  }
+
   /* How much of a code the badge in its middle hides, as a fraction of the
    * width of the whole box. The markup draws it at 50 points inside 240. */
   QR_BADGE = 50 / 240;
@@ -373,7 +400,8 @@
     const on = s.screen === 'confirm' && s.flow === 'receive' && s.recvRail === 'CASHU';
     // and a bill's share asked in Cashu, on its payer screen (`spShareRequest`, red team 2026-11-22 SPL-M7)
     const text = on ? (this.cashuRequest() || '') : (this.spShareRequest ? this.spShareRequest() : '');
-    const animate = !!(text && this.qrDense(text));
+    // (on the receive screen, not where its creqB is one still code: S3, `reqStill`)
+    const animate = !!(text && this.qrDense(text)) && !(on && this.reqStill(text));
     if (this._reqQr && (!animate || this._reqQr.text !== text)) {
       clearInterval(this._reqQr.timer);
       this._reqQr = null;
@@ -778,6 +806,8 @@
    * paid to whichever phone is connected. */
   openRequest(text, opts) {
     const W = window.FoxyWallet;
+    // another request read: the way opened for the last pay screen goes first (S4, `reqEarlyWatch`)
+    if (this.reqEarlyEnd) this.reqEarlyEnd('another request');
     const req = W.decodeRequest(text);
     if (req && opts && opts.viaTap) req.viaTap = true;
     /* Whether the phone that made this request has a route, as it said in its
@@ -1191,6 +1221,56 @@
    * one on screen is dropped, and the phone comes home from any trip it made.
    * So is a pass queued behind the trip home whose offer was left before it
    * landed (`offerUp`), and its request with it. */
+  /* S4 (the keeper's 2026-11-26): the way to a request's onion, opened while its pay screen offers PAY, so the rendezvous
+   * with their phone is made before PAY is pressed (`onionEarly`, 07-request-delivery.js). Watched after every update: on
+   * the offer with PAY live (or PAY FROM, which comes up only where a balance covers it), for a request that names an
+   * onion and did not come over a tap, it is opened once; any way off (back, CLOSE, another request, another screen, a
+   * refusal on the offer) lets it go, nothing sent. Never for a relay, a web address or a request it cannot pay. Once
+   * PAY is pressed it is the payment's while it runs (`makeTokenForRequest`, `handed`), and S1's rules hold it; a way off
+   * after a PAY that did not go lets it go here too (nothing, once the payment has taken it: `onionCool`'s name). */
+  reqEarlyWatch() {
+    const W = window.FoxyWallet;
+    if (!W || !W.onionEarly) return;
+    const s = this.state;
+    const req = s.req;
+    const d = req && req.delivery;
+    let key = '';
+    if (req && !req.viaTap && d && d.kind === 'onion' && typeof d.target === 'string' && !s.reqBusy
+        && !(this.offlineNow && this.offlineNow())) {
+      let payable = false;
+      if (s.screen === 'payFrom') payable = s.payFromFlow === 'req';
+      else if (s.screen === 'reqOffer') {
+        /* The offer as this very state drew it (`confirmSpec`): this runs after every update, a key or a tick among them,
+         * and the screen has just worked it out. Made here only where no draw kept it (N4). */
+        const drawn = this._reqSpecDrawn;
+        let sp = null;
+        if (drawn && drawn.of === s) sp = drawn.sp;
+        else { try { sp = this.requestSpec(); } catch (e) { sp = null; } }
+        payable = !!(sp && sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')));
+      }
+      if (payable) key = d.target + '|' + String(req.id || '');
+    }
+    const had = this._reqEarly;
+    if (had && had.handed) {
+      // PAY was pressed: the payment's while it runs; back on the same offer, the screen's again; anywhere else, let go
+      if (s.reqBusy || s.screen === 'sendDone') return;
+      if (had.key === key) { had.handed = false; return; }
+    }
+    if (had && had.key === key) return;
+    if (had) this.reqEarlyEnd(key ? 'another request' : 'the pay screen was left');
+    if (!key) return;
+    this._reqEarly = { key: key, name: W.onionEarly(req) || '' };
+  }
+
+  /* The way opened for the pay screen, let go with nothing sent (only that one, `onionCool`'s name). */
+  reqEarlyEnd(why) {
+    const had = this._reqEarly;
+    if (!had) return;
+    this._reqEarly = null;
+    const W = window.FoxyWallet;
+    if (had.name && W && W.onionCool) W.onionCool(why, had.name);
+  }
+
   makeTokenForRequest(go) {
     const W = window.FoxyWallet;
     const req = (go && go.req) || this.state.req;
@@ -1320,6 +1400,10 @@
       }
     }
     this._reqMintOk = null;
+    // PAY: the source is settled, and no other tile's crossing is asked any further (26l-pay-from.js `pfQuotesDone`)
+    if (this.pfQuotesDone) this.pfQuotesDone();
+    // and the way opened at the pay screen is the payment's now (`onionWarm` hands it on, or lets it go if it fails)
+    if (this._reqEarly) this._reqEarly.handed = true;
     /* Chosen on PAY FROM: the other balance at this mint (26l-pay-from.js `pfSwapSource`). The swap is made first, and this
      * pass comes back once it has landed (`go.swapped`), to pay from what it brought with nothing more asked. */
     const swapSrc = ((here || !want) && !(go && go.swapped) && this.pfReqSwap) ? this.pfReqSwap(req) : null;
@@ -1360,6 +1444,7 @@
       shown.catch(() => {});
       this.crossMintCard(shown, want, mine).then(yes => {
         if (!yes) { console.log('[foxy] request: the move to ' + want + ' was not accepted'); return null; }
+        if (W.onionWarm) W.onionWarm(req, 'the crossing accepted');
         const had = this._crossCameFrom;
         return quoting.then(plan => this.crossMove(plan, want, mine)).then(() => {
           console.log('[foxy] request: the sats are at ' + want + '; paying it now');
@@ -1405,6 +1490,8 @@
     }
     if (chosen && this.crossMove) {
       console.log('[foxy] request: paying it from ' + chosen.from + ', moving the sats to ' + want + ' first');
+      // the way to their onion, opened now beside the crossing's melt and claim: PAY was pressed (`onionWarm`)
+      if (W.onionWarm) W.onionWarm(req, 'PAY, a crossing first');
       /* Busy for the life of the move, as the crossing screen is (`crossBusy`): nothing said a crossing was out, so a
        * trip home owed was made in the middle of it (`homeWaitsFor`). */
       this.setState({ crossBusy: true });
@@ -1630,6 +1717,9 @@
     }).catch(e => {
       if (gone()) { endRun(); if (this.lateRunEnded) this.lateRunEnded(req, null, direct, e); return; }
       endRun();
+      /* A way to their onion opened at PAY and not handed to a payment (a crossing made, then a refusal before the token,
+       * a visit that would not connect, a question asked first): let go, nothing sent. Nothing once it was handed. */
+      if (W.onionCool) W.onionCool('the payment did not go');
       this.hideMelt();
       // off the sending animation, whichever way this ends: it is not sending
       this.setState({ reqBusy: false, sendPhase: null });

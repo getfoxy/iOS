@@ -440,7 +440,12 @@ class Component extends DCLogic {
     const s = this.state;
     const val = parseFloat(s.amount) || 0;
     // a scanned payment request reads like any other payment going out
-    if (s.screen === 'reqOffer') return this.requestSpec();
+    if (s.screen === 'reqOffer') {
+      // kept with the state it was drawn for: the update after this draw reads it rather than make it again (`reqEarlyWatch`)
+      const sp = this.requestSpec();
+      this._reqSpecDrawn = { of: s, sp: sp };
+      return sp;
+    }
     // moving money between your own mints (26a-transfer.js)
     if (s.screen === 'trConfirm') return this.transferSpec();
     // paying a Bitcoin address (26b-onchain.js)
@@ -3761,6 +3766,33 @@ class Component extends DCLogic {
    * compact mode, a frame is 69 modules and 3.1 points. */
   REQ_QR = { fragment: 150, everyMs: 200, ecc: 'Q' };
 
+  /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
+   * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False
+   * switches it off: every request is drawn exactly as before. The receive screen only; a bill's share and the text
+   * copied, shared or handed over a tap are creqA as ever. Off in build 4 (the keeper's decision): the readers still take
+   * creqB, as creqB1 and CREQB1, from any wallet. */
+  REQ_QR_STILL = false;
+
+  /* The TAP disc over that still code, in points across, its 4-point ring included (58 + 8 over every other code). At
+   * level M a disc of 66 over the 228 points the code is drawn in hides about 8% of its modules, over half the 15% M
+   * repairs; one of 54 hides about 5.5%, under half (tests/qr-readable.js does the sum for the real code). */
+  REQ_STILL_DISC = 54;
+
+  /* The still code for a request, asked once per request as `qrDense` is (null: none, or switched off). */
+  reqStill(text) {
+    const W = window.FoxyWallet;
+    const t = String(text || '');
+    if (!this.REQ_QR_STILL || !t || !W || !W.reqStillCode) return null;
+    if (this._stillOf !== t) {
+      this._stillOf = t;
+      let got = null;
+      try { got = W.reqStillCode(t); } catch (e) { got = null; }
+      this._stillWas = got;
+      console.log('[foxy] qr: the request as one still code: ' + (got ? 'creqB at level M, ' + got.modules + ' modules' : 'too long, so it is animated'));
+    }
+    return this._stillWas;
+  }
+
   /* How much of a code the badge in its middle hides, as a fraction of the
    * width of the whole box. The markup draws it at 50 points inside 240. */
   QR_BADGE = 50 / 240;
@@ -3868,7 +3900,8 @@ class Component extends DCLogic {
     const on = s.screen === 'confirm' && s.flow === 'receive' && s.recvRail === 'CASHU';
     // and a bill's share asked in Cashu, on its payer screen (`spShareRequest`, red team 2026-11-22 SPL-M7)
     const text = on ? (this.cashuRequest() || '') : (this.spShareRequest ? this.spShareRequest() : '');
-    const animate = !!(text && this.qrDense(text));
+    // (on the receive screen, not where its creqB is one still code: S3, `reqStill`)
+    const animate = !!(text && this.qrDense(text)) && !(on && this.reqStill(text));
     if (this._reqQr && (!animate || this._reqQr.text !== text)) {
       clearInterval(this._reqQr.timer);
       this._reqQr = null;
@@ -4273,6 +4306,8 @@ class Component extends DCLogic {
    * paid to whichever phone is connected. */
   openRequest(text, opts) {
     const W = window.FoxyWallet;
+    // another request read: the way opened for the last pay screen goes first (S4, `reqEarlyWatch`)
+    if (this.reqEarlyEnd) this.reqEarlyEnd('another request');
     const req = W.decodeRequest(text);
     if (req && opts && opts.viaTap) req.viaTap = true;
     /* Whether the phone that made this request has a route, as it said in its
@@ -4686,6 +4721,56 @@ class Component extends DCLogic {
    * one on screen is dropped, and the phone comes home from any trip it made.
    * So is a pass queued behind the trip home whose offer was left before it
    * landed (`offerUp`), and its request with it. */
+  /* S4 (the keeper's 2026-11-26): the way to a request's onion, opened while its pay screen offers PAY, so the rendezvous
+   * with their phone is made before PAY is pressed (`onionEarly`, 07-request-delivery.js). Watched after every update: on
+   * the offer with PAY live (or PAY FROM, which comes up only where a balance covers it), for a request that names an
+   * onion and did not come over a tap, it is opened once; any way off (back, CLOSE, another request, another screen, a
+   * refusal on the offer) lets it go, nothing sent. Never for a relay, a web address or a request it cannot pay. Once
+   * PAY is pressed it is the payment's while it runs (`makeTokenForRequest`, `handed`), and S1's rules hold it; a way off
+   * after a PAY that did not go lets it go here too (nothing, once the payment has taken it: `onionCool`'s name). */
+  reqEarlyWatch() {
+    const W = window.FoxyWallet;
+    if (!W || !W.onionEarly) return;
+    const s = this.state;
+    const req = s.req;
+    const d = req && req.delivery;
+    let key = '';
+    if (req && !req.viaTap && d && d.kind === 'onion' && typeof d.target === 'string' && !s.reqBusy
+        && !(this.offlineNow && this.offlineNow())) {
+      let payable = false;
+      if (s.screen === 'payFrom') payable = s.payFromFlow === 'req';
+      else if (s.screen === 'reqOffer') {
+        /* The offer as this very state drew it (`confirmSpec`): this runs after every update, a key or a tick among them,
+         * and the screen has just worked it out. Made here only where no draw kept it (N4). */
+        const drawn = this._reqSpecDrawn;
+        let sp = null;
+        if (drawn && drawn.of === s) sp = drawn.sp;
+        else { try { sp = this.requestSpec(); } catch (e) { sp = null; } }
+        payable = !!(sp && sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')));
+      }
+      if (payable) key = d.target + '|' + String(req.id || '');
+    }
+    const had = this._reqEarly;
+    if (had && had.handed) {
+      // PAY was pressed: the payment's while it runs; back on the same offer, the screen's again; anywhere else, let go
+      if (s.reqBusy || s.screen === 'sendDone') return;
+      if (had.key === key) { had.handed = false; return; }
+    }
+    if (had && had.key === key) return;
+    if (had) this.reqEarlyEnd(key ? 'another request' : 'the pay screen was left');
+    if (!key) return;
+    this._reqEarly = { key: key, name: W.onionEarly(req) || '' };
+  }
+
+  /* The way opened for the pay screen, let go with nothing sent (only that one, `onionCool`'s name). */
+  reqEarlyEnd(why) {
+    const had = this._reqEarly;
+    if (!had) return;
+    this._reqEarly = null;
+    const W = window.FoxyWallet;
+    if (had.name && W && W.onionCool) W.onionCool(why, had.name);
+  }
+
   makeTokenForRequest(go) {
     const W = window.FoxyWallet;
     const req = (go && go.req) || this.state.req;
@@ -4815,6 +4900,10 @@ class Component extends DCLogic {
       }
     }
     this._reqMintOk = null;
+    // PAY: the source is settled, and no other tile's crossing is asked any further (26l-pay-from.js `pfQuotesDone`)
+    if (this.pfQuotesDone) this.pfQuotesDone();
+    // and the way opened at the pay screen is the payment's now (`onionWarm` hands it on, or lets it go if it fails)
+    if (this._reqEarly) this._reqEarly.handed = true;
     /* Chosen on PAY FROM: the other balance at this mint (26l-pay-from.js `pfSwapSource`). The swap is made first, and this
      * pass comes back once it has landed (`go.swapped`), to pay from what it brought with nothing more asked. */
     const swapSrc = ((here || !want) && !(go && go.swapped) && this.pfReqSwap) ? this.pfReqSwap(req) : null;
@@ -4855,6 +4944,7 @@ class Component extends DCLogic {
       shown.catch(() => {});
       this.crossMintCard(shown, want, mine).then(yes => {
         if (!yes) { console.log('[foxy] request: the move to ' + want + ' was not accepted'); return null; }
+        if (W.onionWarm) W.onionWarm(req, 'the crossing accepted');
         const had = this._crossCameFrom;
         return quoting.then(plan => this.crossMove(plan, want, mine)).then(() => {
           console.log('[foxy] request: the sats are at ' + want + '; paying it now');
@@ -4900,6 +4990,8 @@ class Component extends DCLogic {
     }
     if (chosen && this.crossMove) {
       console.log('[foxy] request: paying it from ' + chosen.from + ', moving the sats to ' + want + ' first');
+      // the way to their onion, opened now beside the crossing's melt and claim: PAY was pressed (`onionWarm`)
+      if (W.onionWarm) W.onionWarm(req, 'PAY, a crossing first');
       /* Busy for the life of the move, as the crossing screen is (`crossBusy`): nothing said a crossing was out, so a
        * trip home owed was made in the middle of it (`homeWaitsFor`). */
       this.setState({ crossBusy: true });
@@ -5125,6 +5217,9 @@ class Component extends DCLogic {
     }).catch(e => {
       if (gone()) { endRun(); if (this.lateRunEnded) this.lateRunEnded(req, null, direct, e); return; }
       endRun();
+      /* A way to their onion opened at PAY and not handed to a payment (a crossing made, then a refusal before the token,
+       * a visit that would not connect, a question asked first): let go, nothing sent. Nothing once it was handed. */
+      if (W.onionCool) W.onionCool('the payment did not go');
       this.hideMelt();
       // off the sending animation, whichever way this ends: it is not sending
       this.setState({ reqBusy: false, sendPhase: null });
@@ -13322,6 +13417,8 @@ class Component extends DCLogic {
     if (this._onWake) return;
     this._onWake = (away) => {
       this._putAway = false;
+      // the way opened at a pay screen went with Foxy (FoxyBridge `dropWarmOnions`): let go here too, for the screen to open it again (`reqEarlyWatch`)
+      if (this.reqEarlyEnd) this.reqEarlyEnd('Foxy was put away');
       // a top-up still owed waits for the next put-away; nothing runs in the foreground
       const W = window.FoxyWallet;
       // the native side says how long Foxy was really in the background
@@ -16937,6 +17034,8 @@ class Component extends DCLogic {
   }
 
   componentDidUpdate(prevProps, prevState) {
+    // a pay screen for a request to an onion opens the way there, and every way off it lets it go (07-history-tokens-mints.js, S4)
+    if (this.reqEarlyWatch) this.reqEarlyWatch();
     // a screen opened from the menu, and left: the menu again (01-ui-basics.js, `menuReturnWatch`)
     if (this.state.menuReturn && this.menuReturnWatch) this.menuReturnWatch();
     // every screen the person is actually shown, in order
@@ -18039,7 +18138,7 @@ class Component extends DCLogic {
     const v = /** @type {ReturnType<Component["renderValsBase"]> & {
       clearHistory: () => void, clearContacts: () => void, open0: boolean, rot0: string,
       toggleMenu: () => void, cidHomeGo: () => void, homeButtons: object[], menuItems: object[], menuAlert: string,
-      mintHostLabel: string, qrSrc: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
+      mintHostLabel: string, qrSrc: string, tapDiscW: string, tapDiscBoxW: string, pageHash: string, storeLine: string, homeButtonsTwo: object[],
       menuRingInk: string, menuRingInk2: string, menuRing: string,
       histRingInk: string, histRingInk2: string, histRing: string,
     }} */ (this.renderValsBase());
@@ -18501,7 +18600,11 @@ class Component extends DCLogic {
      * never again. So while it animates, this shows
      * the animator's current frame, which is the same thing the token screen
      * does with `_tokQr`. */
-    const dense = !!(creq && this.qrDense(creq));
+    /* Too dense as creqA, and one still code as creqB (S3, `reqStill`): that code, with a smaller TAP disc over it. */
+    const still = (creq && this.qrDense(creq)) ? this.reqStill(creq) : null;
+    const dense = !!(creq && this.qrDense(creq)) && !still;
+    v.tapDiscW = (still ? this.REQ_STILL_DISC - 8 : 58) + 'px';
+    v.tapDiscBoxW = (still ? this.REQ_STILL_DISC : 66) + 'px';
     /* THIS request's frame, not whichever one the animator happens to hold.
      *
      * The token screen has always checked that (`_tokQr.token === tk`). This
@@ -18514,14 +18617,15 @@ class Component extends DCLogic {
     v.qrSrc = onchainCode ? window.FoxyWallet.qr(onchainCode)
       : onchainRail ? this.qrLoadingSrc()
       : (creq && dense) ? (frame || this.qrLoadingSrc())
+      : still ? still.src
       : creq ? window.FoxyWallet.qr(creq) : cashuRail ? this.qrLoadingSrc()
       : (this.state.invoice && window.FoxyWallet)
       ? window.FoxyWallet.qr(this.state.invoice)
       : this.qrLoadingSrc();
     this.noteQr(v.qrSrc, {
       rail: onchainCode ? 'on-chain' : cashuRail ? 'cashu' : 'lightning',
-      from: onchainCode ? 'address' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
-      chars: String(onchainCode || creq || this.state.invoice || '').length,
+      from: onchainCode ? 'address' : still ? 'request as creqB' : creq ? 'request' : this.state.invoice ? 'invoice' : 'nothing',
+      chars: String(onchainCode || (still && still.text) || creq || this.state.invoice || '').length,
       dense: dense, animating: !!(creq && dense && frame),
     });
     this._renderPass = null;
@@ -26878,6 +26982,8 @@ class Component extends DCLogic {
    * quote never left it, and a failed move may have. */
   crossFailed(e, mine) {
     const W = window.FoxyWallet;
+    // a way opened to the receiver's onion at PAY carries nothing now: let go, nothing sent (`onionWarm`)
+    if (W.onionCool) W.onionCool('the crossing did not go');
     this._quiet = false;
     this.hideMelt();
     if (this.hideStage) this.hideStage('crossMove');
@@ -40915,6 +41021,8 @@ class Component extends DCLogic {
     try { asked = pf.quote(e); } catch (x) { asked = Promise.reject(x); }
     if (!asked || typeof asked.then !== 'function') return;
     asked.then((r) => this.pfIn(run, e.key, r || { ok: false }), (x) => {
+      // stopped because PAY went from another source (`pfQuotesDone`): the tile is left as it was, to be asked again on a reopen
+      if (x && x.foxyNotWanted) { console.log('[foxy] pay from: ' + this.pfName(e.mint).toLowerCase() + ' ' + e.unit + ' no longer asked: PAY went from another balance'); return; }
       const why = W && W.reason ? W.reason(x) : String((x && x.message) || x);
       const short = (x && x.foxyHave != null) || /not enough|isn.t enough|you hold|short/i.test(why);
       console.log('[foxy] pay from: ' + this.pfName(e.mint).toLowerCase() + ' ' + e.unit + ' cannot pay this: ' + why);
@@ -40983,10 +41091,23 @@ class Component extends DCLogic {
     this._pf.go(e, true);
   }
 
+  /* PAY pressed on a request: the source is settled, and the other tiles' crossings are asked no further (`stillWanted`,
+   * 14-moving-between-mints.js `transferQuote`). It was the minibits tile's quote, going on after PAY from the forge
+   * balance, that made an invoice at forge and a melt quote at minibits for nothing (2026-11-26). */
+  pfQuotesDone() {
+    if (this._pf && this._pf.flow === 'req') this._pf.quotesDone = true;
+  }
+
   /* PAYING FROM's pill on a request's confirmation (24-render-receive-and-send.js `requestSpec`): PAY FROM again, the
    * source it is paid from ticked, as `openWalletPick` opens it for a Lightning payment. */
   pfReopen() {
     const s = this.state;
+    // reopened after a PAY that did not go: the tiles left mid-quote are asked again
+    const pf = this._pf;
+    if (pf && pf.quotesDone) {
+      pf.quotesDone = false;
+      this.pfList().filter((e) => e.ok === null).forEach((e) => this.pfAsk(e, pf.run));
+    }
     this.setState({ payFromReopen: true, payFromTapped: true, payFromPick: s.payMint ? this.pfKey(s.payMint, s.payUnit) : (s.payFromPick || '') });
     this.go('payFrom');
   }
@@ -41362,8 +41483,11 @@ class Component extends DCLogic {
     /* One invoice at the request's mint for every source asked (`landing`, this run's): each source's crossing used to
      * have the request's mint make an invoice of its own, and the one chosen pays the one they share. */
     const landing = {};
+    /* This PAY FROM's run, once it is up: a crossing's quote goes no further once PAY is pressed (`pfQuotesDone`). */
+    let mine = null;
+    const stillWanted = () => !(mine && mine.quotesDone);
     const quote = (e) => (e.swap ? this.pfSwapQuote(e).then((q) => this.pfSwapCost(e, q))
-      : W.transferQuote(e.mint, need, { to: want, land: true, landing: landing }).then((plan) => {
+      : (mine = mine || this._pf, W.transferQuote(e.mint, need, { to: want, land: true, landing: landing, stillWanted: stillWanted })).then((plan) => {
         const fee = Math.max(0, Math.round(Number(plan && plan.feeSats) || 0));
         return { cost: need + fee, fee: fee, ok: true, rank: fee, full: plan };
       }));
@@ -46596,7 +46720,7 @@ class Component extends DCLogic {
    * a transaction id) and not a BOLT12 offer (lno1), which are public. */
   hcRefuse(text) {
     const t = String(text || '');
-    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\bcreq[AB][A-Za-z0-9_\-+/=]{20,}/.test(t)
+    if (/\bcashu[AB][A-Za-z0-9_\-+/=]{20,}/.test(t) || /\b(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_\-+/=]{20,}/.test(t)
       || /\bnsec1[02-9ac-hj-np-z]{20,}/i.test(t) || /\bncryptsec1[02-9ac-hj-np-z]{20,}/i.test(t)
       || /\b[xyztuv]prv[1-9A-HJ-NP-Za-km-z]{50,}/i.test(t)
       || /\bln(bc|tb|bcrt)[0-9a-z]{30,}/i.test(t) || /\blnurl1[02-9ac-hj-np-z]{20,}/i.test(t)) return true;
