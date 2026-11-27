@@ -109,12 +109,14 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
   }
 
   /* ---- 1c: a payment with change: the card makes its own, the rest is made after the swap, and the next tap takes it ---- */
+  /* (2026-11-26: the price is 1 and the change 1,023, ten pieces, of which the card makes its eight (1,020) and this phone the 3; the 200 of
+   * before left 824, five pieces, which the card now makes all of, with nothing made after the swap) */
   {
     // (a receiver of its own: the change waits on it for the card's next tap)
     const Rc = await funded({ sharedMint: H.mint, words: FOURTH }, 0);
     const c = newCard(H);
     await H.W.cardSetUp(c, { pin: '1234' });
-    // one piece of 1,024: a payment of 200 gives 824 back, 512 + 256 + 32 + 16 + 8
+    // one piece of 1,024: a payment of 1 gives 1023 back, 512 + 256 + 128 + 64 + 32 + 16 + 8 + 4 + 2 + 1
     await binaryLoad(H, c, 1024, { pin: '1234' });
     const steps = [];
     Rc.trace.length = 0;
@@ -122,36 +124,36 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     Rc.circuits.length = 0;
     c.sent.length = 0;
     const rb = await bal(Rc);
-    const paid = await tap(Rc, c, (link) => Rc.W.cardPay(link, { sats: 200, pin: '1234', on: (s) => steps.push(s) }));
+    const paid = await tap(Rc, c, (link) => Rc.W.cardPay(link, { sats: 1, pin: '1234', on: (s) => steps.push(s) }));
     const owed = Rc.W.cardOwed();
     const owedSum = owed.reduce((n, r) => n + r.sats, 0);
     const own = c.sent.filter((a) => /^b026/.test(a)).length;
-    ok(paid.sats === 200 && (await bal(Rc)) === rb + 200 && c.balance() === 0 && paid.change && paid.change.sats === 824 && paid.change.written === false,
-       'a card of one piece of 1,024 pays 200, and the 824 over it is change for the card', JSON.stringify({ sats: paid.sats, change: paid.change, card: c.balance() }));
-    // (the card makes the four largest powers of two of its change itself, SPEND_ALL_CHANGE; the 8 left is made by this phone after the swap)
-    ok(own === 4 && owed.length >= 1 && owed.every((r) => r.kind === 'change' && r.card === c.key) && owedSum === 824,
-       'the card makes 816 of it itself, in four pieces, and all 824 waits for its next tap as change', JSON.stringify({ own, owed: owed.map((r) => [r.kind, r.sats]) }));
+    ok(paid.sats === 1 && (await bal(Rc)) === rb + 1 && c.balance() === 0 && paid.change && paid.change.sats === 1023 && paid.change.written === false,
+       'a card of one piece of 1,024 pays 1, and the 1023 over it is change for the card', JSON.stringify({ sats: paid.sats, change: paid.change, card: c.balance() }));
+    // (the card makes the eight largest powers of two of its change itself, SPEND_ALL_CHANGE; the 3 left is made by this phone after the swap)
+    ok(own === 8 && owed.length >= 1 && owed.every((r) => r.kind === 'change' && r.card === c.key) && owedSum === 1023,
+       'the card makes 1020 of it itself, in eight pieces, and all 1023 waits for its next tap as change', JSON.stringify({ own, owed: owed.map((r) => [r.kind, r.sats]) }));
     const order = Rc.trace.filter((x) => x === 'begin' || x === 'end' || x === 'error' || x === 'mint /v1/swap');
     ok(order.join(' ') === 'begin end mint /v1/swap mint /v1/swap', 'the sheet ends, then the swap is asked, then the rest of the change is made: all with the card gone', Rc.trace.join(', '));
     ok(steps.join(' ') === 'reading signing checking making done', 'the screen is told: the card is let go (checking), the change is made, and then it is done', steps.join(' '));
     ok(asked(Rc, '/v1/swap') === 2 && asked(Rc, '/v1/checkstate') === 0,
        'one swap for the payment and one for the rest of its change, and the mint is asked nothing about the pieces first', Rc.circuits.map((x) => x.path.replace('/v1/', '')).join(', '));
     const entry = row(Rc, paid.hash);
-    ok(entry.memo === 'card' && entry.card === c.key && entry.sats === 200 && entry.grossSats === 1024 && entry.changeSats === 824 && entry.changeState === 'not handed',
-       'its entry is a card’s: 200 kept, what the card gave, and the change not yet handed over', JSON.stringify(entry));
+    ok(entry.memo === 'card' && entry.card === c.key && entry.sats === 1 && entry.grossSats === 1024 && entry.changeSats === 1023 && entry.changeState === 'not handed',
+       'its entry is a card’s: 1 kept, what the card gave, and the change not yet handed over', JSON.stringify(entry));
     ok(/^b024/.test(c.sent[c.sent.length - 1]), 'the last thing the card was asked is its signature', c.sent.map((a) => a.slice(0, 6)).join(' '));
 
-    /* RECEIVE: the next tap, with no PIN, finishes the change the card made itself (LOAD_CHANGE). The 8 made here are pieces, and a
+    /* RECEIVE: the next tap, with no PIN, finishes the change the card made itself (LOAD_CHANGE). The 3 made here are pieces, and a
      * piece goes onto a card only under its PIN: they wait for a tap with it. */
     c.sent.length = 0;
     const back = await tap(Rc, c, (link) => Rc.W.cardWrite(link, { change: true })).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     const waiting = Rc.W.cardOwed();
-    ok(c.balance() === 816 && waiting.length === 1 && waiting[0].sats === 8,
-       'RECEIVE: the next tap puts on the card the 816 it made itself, and the 8 made here waits for the PIN', JSON.stringify({ refused: back.refused, card: c.balance(), owed: waiting.map((r) => r.sats) }));
+    ok(c.balance() === 1020 && waiting.length === 1 && waiting[0].sats === 3,
+       'RECEIVE: the next tap puts on the card the 1020 it made itself, and the 3 made here waits for the PIN', JSON.stringify({ refused: back.refused, card: c.balance(), owed: waiting.map((r) => r.sats) }));
     ok(!c.sent.some((a) => /^b040/.test(a)), 'with no PIN sent');
     const rest = await tap(Rc, c, (link) => Rc.W.cardWrite(link, { pin: '1234' })).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
-    ok(c.balance() === 824 && Rc.W.cardOwed().length === 0 && row(Rc, paid.hash).changeState === 'given back' && (await bal(Rc)) === rb + 200,
-       'and a tap with the PIN puts on the 8: the entry says given back, and the receiver still holds 200', JSON.stringify({ refused: rest.refused, card: c.balance(), state: row(Rc, paid.hash).changeState }));
+    ok(c.balance() === 1023 && Rc.W.cardOwed().length === 0 && row(Rc, paid.hash).changeState === 'given back' && (await bal(Rc)) === rb + 1,
+       'and a tap with the PIN puts on the 3: the entry says given back, and the receiver still holds 1', JSON.stringify({ refused: rest.refused, card: c.balance(), state: row(Rc, paid.hash).changeState }));
   }
 
   /* ---- 1b: how long the card is held for a one-piece payment ------------------------- */
@@ -310,7 +312,7 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     const Rl = await funded({ sharedMint: Hh.mint, words: OTHER_WORDS }, 0);
     const c = newCard(Hh);
     await Hh.W.cardSetUp(c, { pin: '1234' });
-    // one piece of 1,024: a payment of 100 gives 924 back, of which the card makes the four largest pieces, 912, itself
+    // one piece of 1,024: a payment of 100 gives 924 back, six pieces, all made by the card itself since 2026-11-26 (the four largest, 912, before)
     await binaryLoad(Hh, c, 1024, { pin: '1234' });
     const real = Rl.mint.handle.bind(Rl.mint);
     // the mint makes the swap and the answer never arrives, and the mint is out of reach after it
@@ -335,7 +337,7 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     await Rl.W.recoverSwaps();
     await settle();
     // (the card's own change is blinded by the card, and is not this phone's to keep)
-    ok(signedWorth === 1024 && (await bal(Rl)) === signedWorth - 912 && Rl.W.cardTaken().length === 1,
+    ok(signedWorth === 1024 && (await bal(Rl)) === signedWorth - 924 && Rl.W.cardTaken().length === 1,
        'the wallet’s own recovery finds the swap first: what the card signed, less the change it made itself, is in the pile, and the card’s row is still there to be closed', String(await bal(Rl)));
     const rows = await Rl.W.cardSettle();
     await settle();
@@ -350,7 +352,7 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
        && entries[0].grossSats === signedWorth && entries[0].changeState === 'not handed',
        'with one entry, a card’s: 100 kept, the change owed to the card', JSON.stringify(entries.map((e) => [e.memo, e.state, e.sats, e.grossSats, e.changeState])));
     ok(asked(Rl, '/v1/swap') >= 1 && c.balance() === 1024 - signedWorth, 'and the card was not asked for anything again', String(c.balance()));
-    // its next tap takes the change it made itself, with no PIN, and a tap with the PIN the 12 made here
+    // its next tap takes the change it made itself, with no PIN (and a tap with the PIN, which finds nothing more)
     c.tap();
     const back = await Rl.W.cardWrite(c, { change: true }).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     c.tap();
@@ -501,40 +503,40 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     const Rd = await funded({ sharedMint: Hd.mint, words: OTHER_WORDS }, 0);
     const c = newCard(Hd);
     await Hd.W.cardSetUp(c, { pin: '1234' });
-    /* One piece of 1,024: a payment of 200 gives 824 back. The card makes 816 of it itself (512, 256, 32 and 16) in the payment's
-     * own swap; the 8 left is made after it, by a second swap. */
+    /* One piece of 1,024: a payment of 1 gives 1023 back. The card makes 1020 of it itself (512 down to 4) in the payment's
+     * own swap; the 3 left is made after it, by a second swap. */
     await binaryLoad(Hd, c, 1024, { pin: '1234' });
     // the payment's swap goes through; the one that makes the rest of its change is refused
     let swaps = 0;
     Rd.fate = (m) => { if (/\/v1\/swap$/.test(String(m.url || ''))) { swaps += 1; if (swaps === 2) return JSONERR(11000, 'not now'); } return null; };
-    const paid = await tap(Rd, c, (link) => Rd.W.cardPay(link, { sats: 200, pin: '1234' }));
+    const paid = await tap(Rd, c, (link) => Rd.W.cardPay(link, { sats: 1, pin: '1234' }));
     Rd.fate = null;
     await settle();
     const due = Rd.W.cardDue();
     const own0 = Rd.W.cardOwed();
-    /* (the change the result says is what the next tap can take: the card's own 816, which it finishes with no PIN; the 8 not made is
+    /* (the change the result says is what the next tap can take: the card's own 1020, which it finishes with no PIN; the 3 not made is
      * due, and is made at the next connection) */
-    ok(paid.sats === 200 && paid.change && !paid.change.unmade && paid.change.written === false && paid.change.sats === 816 && allChange(own0, c.key) && sum(own0) === 816
-       && due.length === 1 && due[0].sats === 8 && due[0].card === c.key,
-       'a payment whose change the mint did not make stands: the card’s own 816 is owed to it and is what its next tap takes, and the 8 is written down as due to the card',
+    ok(paid.sats === 1 && paid.change && !paid.change.unmade && paid.change.written === false && paid.change.sats === 1020 && allChange(own0, c.key) && sum(own0) === 1020
+       && due.length === 1 && due[0].sats === 3 && due[0].card === c.key,
+       'a payment whose change the mint did not make stands: the card’s own 1020 is owed to it and is what its next tap takes, and the 3 is written down as due to the card',
        JSON.stringify({ change: paid.change, owed: own0.map((r) => [r.kind, r.sats]), due }));
     const e0 = row(Rd, paid.hash);
-    ok((await bal(Rd)) === 208 && e0.sats === 208 && e0.changeState === 'never sent',
-       'until it is made the receiver holds the 8, and its entry says what it holds', JSON.stringify({ bal: await bal(Rd), sats: e0.sats, state: e0.changeState }));
+    ok((await bal(Rd)) === 4 && e0.sats === 4 && e0.changeState === 'never sent',
+       'until it is made the receiver holds 4 (the 1 and the 3), and its entry says what it holds', JSON.stringify({ bal: await bal(Rd), sats: e0.sats, state: e0.changeState }));
     // the next connection
     const tried = await Rd.W.cardDueRetry();
     await settle();
     const e1 = row(Rd, paid.hash);
     const owed = Rd.W.cardOwed();
-    ok(tried.length === 1 && tried[0].state === 'made' && Rd.W.cardDue().length === 0 && allChange(owed, c.key) && sum(owed) === 824,
+    ok(tried.length === 1 && tried[0].state === 'made' && Rd.W.cardDue().length === 0 && allChange(owed, c.key) && sum(owed) === 1023,
        'the next connection makes it, owed to the card like any change', JSON.stringify({ tried, owed: owed.map((r) => [r.kind, r.sats]) }));
-    ok((await bal(Rd)) === 200 && e1.sats === 200 && e1.changeState === 'not handed',
-       'and the receiver is back to the 200 it was paid, its entry the same', JSON.stringify({ bal: await bal(Rd), sats: e1.sats, state: e1.changeState }));
+    ok((await bal(Rd)) === 1 && e1.sats === 1 && e1.changeState === 'not handed',
+       'and the receiver is back to the 1 it was paid, its entry the same', JSON.stringify({ bal: await bal(Rd), sats: e1.sats, state: e1.changeState }));
     const back = await tap(Rd, c, (link) => Rd.W.cardWrite(link, { change: true })).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
-    ok(c.balance() === 816 && sum(Rd.W.cardOwed()) === 8, 'and the card’s next tap receives what it made itself, with no PIN', JSON.stringify({ refused: back.refused, card: c.balance() }));
+    ok(c.balance() === 1020 && sum(Rd.W.cardOwed()) === 3, 'and the card’s next tap receives what it made itself, with no PIN', JSON.stringify({ refused: back.refused, card: c.balance() }));
     const back2 = await tap(Rd, c, (link) => Rd.W.cardWrite(link, { pin: '1234' })).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
-    ok(c.balance() === 824 && Rd.W.cardOwed().length === 0 && row(Rd, paid.hash).changeState === 'given back',
-       'and a tap with the PIN the 8 made here: the entry says given back', JSON.stringify({ refused: back2.refused, card: c.balance() }));
+    ok(c.balance() === 1023 && Rd.W.cardOwed().length === 0 && row(Rd, paid.hash).changeState === 'given back',
+       'and a tap with the PIN the 3 made here: the entry says given back', JSON.stringify({ refused: back2.refused, card: c.balance() }));
     ok((await Rd.W.cardDueRetry()).length === 0, 'with nothing left to try');
   }
 
@@ -544,7 +546,7 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     const Rd = await funded({ sharedMint: Hd.mint, words: OTHER_WORDS }, 0);
     const c = newCard(Hd);
     await Hd.W.cardSetUp(c, { pin: '1234' });
-    // one piece of 1,024, as above: the card makes 816 of the 824 itself, and the 8 is the second swap's
+    // one piece of 1,024, as above: the card makes 1020 of the 1023 itself, and the 3 is the second swap's
     await binaryLoad(Hd, c, 1024, { pin: '1234' });
     const real = Rd.mint.handle.bind(Rd.mint);
     let swaps = 0;
@@ -558,15 +560,15 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
       Rd.deaf = true;
       return '0\n';
     };
-    const paid = await tap(Rd, c, (link) => Rd.W.cardPay(link, { sats: 200, pin: '1234' }));
+    const paid = await tap(Rd, c, (link) => Rd.W.cardPay(link, { sats: 1, pin: '1234' }));
     Rd.fate = null;
     await settle();
-    ok(paid.sats === 200 && paid.change && !paid.change.unmade && paid.change.sats === 816 && Rd.W.cardDue().length === 1 && Rd.W.cardDue()[0].sats === 8
-       && allChange(Rd.W.cardOwed(), c.key) && sum(Rd.W.cardOwed()) === 816,
+    ok(paid.sats === 1 && paid.change && !paid.change.unmade && paid.change.sats === 1020 && Rd.W.cardDue().length === 1 && Rd.W.cardDue()[0].sats === 3
+       && allChange(Rd.W.cardOwed(), c.key) && sum(Rd.W.cardOwed()) === 1020,
        'a payment whose change answer was lost stands: the card’s own change is owed to it, and the rest is due', JSON.stringify({ change: paid.change, due: Rd.W.cardDue() }));
     ok(row(Rd, paid.hash).changeState === 'making', 'and its entry is left for the recovery to finish', row(Rd, paid.hash).changeState);
     const early = await Rd.W.cardDueRetry();
-    ok(early.length === 1 && early[0].state === 'waiting' && sum(Rd.W.cardOwed()) === 816, 'while the swap is still being asked about, nothing is made twice', JSON.stringify(early));
+    ok(early.length === 1 && early[0].state === 'waiting' && sum(Rd.W.cardOwed()) === 1020, 'while the swap is still being asked about, nothing is made twice', JSON.stringify(early));
     Rd.deaf = false;
     await Rd.W.recoverSwaps();
     await settle();
@@ -574,12 +576,12 @@ const JSONERR = (code, detail) => '400\n' + JSON.stringify({ code, detail });
     await settle();
     const owed = Rd.W.cardOwed();
     const tags = Rd.W.tagsFor(paid.hash) || {};
-    ok(tried.length === 1 && tried[0].state === 'made' && allChange(owed, c.key) && sum(owed) === 824 && !tags.changeToken && !tags.owedChange,
+    ok(tried.length === 1 && tried[0].state === 'made' && allChange(owed, c.key) && sum(owed) === 1023 && !tags.changeToken && !tags.owedChange,
        'the recovery finds the change, and it is owed to the card, not left as a code on the payment', JSON.stringify({ tried, owed: owed.map((r) => [r.kind, r.sats]), tags }));
-    ok((await bal(Rd)) === 200 && row(Rd, paid.hash).sats === 200, 'the receiver holds the 200 it was paid', String(await bal(Rd)));
+    ok((await bal(Rd)) === 1 && row(Rd, paid.hash).sats === 1, 'the receiver holds the 1 it was paid', String(await bal(Rd)));
     const back = await tap(Rd, c, (link) => Rd.W.cardWrite(link, { change: true })).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
     const back2 = await tap(Rd, c, (link) => Rd.W.cardWrite(link, { pin: '1234' })).then((x) => x, (e) => ({ refused: (e && e.card) || (e && e.message) }));
-    ok(c.balance() === 824 && Rd.W.cardOwed().length === 0, 'and the card’s next taps receive it, the 8 made here under the PIN', JSON.stringify({ card: c.balance(), refused: back.refused || back2.refused }));
+    ok(c.balance() === 1023 && Rd.W.cardOwed().length === 0, 'and the card’s next taps receive it, the 3 made here under the PIN', JSON.stringify({ card: c.balance(), refused: back.refused || back2.refused }));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-release check(s) failed' : 'all flashcard-release checks pass'));

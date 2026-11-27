@@ -57,8 +57,9 @@ const SELECT = '00a404000bf04341534855434152440100';
 const sw = (r) => String(r).slice(-4);
 const hexOf = (pin) => Buffer.from(pin, 'latin1').toString('hex');
 const two = (n) => ('0' + (n & 255).toString(16)).slice(-2);
-// what a card paid 200 from one piece of 1,024 holds once all the change it made for itself is on it (512 + 256 + 32 + 16)
-const WHOLE = 816;
+/* what a card paid 200 from one piece of 1,024 holds once all the change it made for itself is on it: all of the 824 since 2026-11-26
+ * (512 + 256 + 32 + 16 + 8, the card's eight openings at the most), where it made the four largest (816) and the till the 8 before */
+const WHOLE = 824;
 const ins = (c) => c.sent.filter((a) => a.slice(0, 2) === 'b0').map((a) => a.slice(2, 4));
 
 // an owner key of this test's own (P-256), to prove ownership to the model with directly
@@ -424,7 +425,8 @@ function showFor(ctx, keyset, k, amount, K) {
     c.tap();
     const look = await H.W.cardLook(c, { mine: true, change: true }).finally(() => { Object.defineProperty(P, 'keyChain', chain); P.ensureOperableKeysets = ensure; });
     const opens = (look.owes && look.owes.openings) || [];
-    ok(opens.length === 4 && opens.every((x) => !x.giveUp), 'the mint’s keys not fetched in this tap: no honest opening may be given up', JSON.stringify(opens));
+    // (five openings since 2026-11-26: the card makes all five pieces of the 824; four before)
+    ok(opens.length === 5 && opens.every((x) => !x.giveUp), 'the mint’s keys not fetched in this tap: no honest opening may be given up', JSON.stringify(opens));
     c.tap();
     await H.W.cardLook(c, { mine: true, change: true });
     ok(c.balance() === WHOLE, 'and with the keys back the next read puts every piece on: the card is whole', c.balance() + ' of ' + WHOLE);
