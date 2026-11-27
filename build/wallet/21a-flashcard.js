@@ -120,6 +120,8 @@
     _cardChangeRoom: function (card) { return cardChangeRoom(wallet, card, []); },
     // (the most change pieces a payment with no route may leave: eight with no change open, four else, `cardOfflineMost`)
     _cardOfflineMost: function (card) { return cardOfflineMost(card); },
+    // (a payment's change made here, cut for `card` as `cardChangeCut` cuts it: tests/flashcard-topup-fill.js holds it to the change tap's pieces)
+    _cardChangeCut: function (card, sats) { return cardChangeCut(wallet, sats, card, []); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)

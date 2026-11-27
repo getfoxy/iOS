@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Simu hii iko nje ya mtandao na haina vipande vya {0} vinavyotengeneza {1} kamili. Hakuna kilichotumwa.",
     "g_this_phone_is_offline_and_its_0_c74": "Simu hii iko nje ya mtandao na {0} yake haiwezi kutengeneza {1}. Hakuna kilichotumwa.",
     "g_this_phone_is_offline_and_this_card_636": "Simu hii iko nje ya mtandao, na kadi hii haiwezi kutengeneza {0} na chenji yake kwa vipande 4 au pungufu. Lipa kiasi kingine, au ulipe simu hii ikiwa mtandaoni.",
+    "g_this_phone_is_offline_and_this_card_u67": "Simu hii iko nje ya mtandao, na kadi hii haiwezi kutengeneza {0} na chenji yake kwa vipande {1} au pungufu. Lipa kiasi kingine, au ulipe simu hii ikiwa mtandaoni.",
     "g_this_phone_is_offline_so_at_0_95l": "Simu hii iko nje ya mtandao, kwa hiyo kwenye {0} inaweza kupokea ecash iliyofungwa kwake tu. Jaribu tena simu yoyote ikiwa mtandaoni.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Simu hii iko nje ya mtandao, kwa hiyo haiwezi kutoa chenji, na kadi hii haina vipande vinavyotengeneza {0} kamili. Lipa kiasi inachoweza kutengeneza, au ulipe simu hii ikiwa mtandaoni.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Simu hii iko nje ya mtandao. Kadi hulipa {0} na kurudishiwa {1} simu hii ikiwa mtandaoni.",

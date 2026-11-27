@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Ce téléphone est hors ligne et n'a pas de pièces {0} qui font exactement {1}. Rien n'a été envoyé.",
     "g_this_phone_is_offline_and_its_0_c74": "Ce téléphone est hors ligne et son {0} ne peut pas faire {1}. Rien n'a été envoyé.",
     "g_this_phone_is_offline_and_this_card_636": "Ce téléphone est hors ligne, et cette carte ne peut pas faire {0} avec sa monnaie en 4 pièces ou moins. Payez un autre montant, ou payez quand ce téléphone sera en ligne.",
+    "g_this_phone_is_offline_and_this_card_u67": "Ce téléphone est hors ligne, et cette carte ne peut pas faire {0} avec sa monnaie en {1} pièces ou moins. Payez un autre montant, ou payez quand ce téléphone sera en ligne.",
     "g_this_phone_is_offline_so_at_0_95l": "Ce téléphone est hors ligne, il ne peut donc prendre à {0} que de l'ecash verrouillé pour lui. Réessayez quand l'un des téléphones sera en ligne.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Ce téléphone est hors ligne, il ne peut donc pas rendre de monnaie, et cette carte ne contient pas de pièces qui font exactement {0}. Payez un montant qu'elle peut faire, ou payez quand ce téléphone sera en ligne.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Ce téléphone est hors ligne. La carte paie {0} et en récupère {1} une fois ce téléphone en ligne.",

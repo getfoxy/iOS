@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Telefon ini luar talian dan tiada kepingan {0} yang membentuk {1} dengan tepat. Tiada apa-apa dihantar.",
     "g_this_phone_is_offline_and_its_0_c74": "Telefon ini luar talian dan {0}-nya tidak dapat membentuk {1}. Tiada apa-apa dihantar.",
     "g_this_phone_is_offline_and_this_card_636": "Telefon ini luar talian, dan kad ini tidak dapat membuat {0} dengan wang bakinya dalam 4 kepingan atau kurang. Bayar amaun lain, atau bayar apabila telefon ini dalam talian.",
+    "g_this_phone_is_offline_and_this_card_u67": "Telefon ini luar talian, dan kad ini tidak dapat membuat {0} dengan wang bakinya dalam {1} kepingan atau kurang. Bayar amaun lain, atau bayar apabila telefon ini dalam talian.",
     "g_this_phone_is_offline_so_at_0_95l": "Telefon ini luar talian, jadi di {0} ia hanya boleh menerima ecash yang dikunci kepadanya. Cuba lagi apabila salah satu telefon dalam talian.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Telefon ini luar talian, jadi ia tidak dapat memberi wang baki, dan kad ini tidak menyimpan kepingan yang membentuk {0} dengan tepat. Bayar amaun yang boleh dibentuknya, atau bayar apabila telefon ini dalam talian.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Telefon ini luar talian. Kad membayar {0} dan mendapat {1} kembali sebaik telefon ini dalam talian.",

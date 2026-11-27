@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Este telemóvel está offline e não tem peças de {0} que façam {1} exatamente. Nada foi enviado.",
     "g_this_phone_is_offline_and_its_0_c74": "Este telemóvel está offline e os seus {0} não conseguem fazer {1}. Nada foi enviado.",
     "g_this_phone_is_offline_and_this_card_636": "Este telemóvel está offline, e este cartão não consegue fazer {0} com o seu troco em 4 peças ou menos. Pague outro montante, ou pague quando este telemóvel estiver online.",
+    "g_this_phone_is_offline_and_this_card_u67": "Este telemóvel está offline, e este cartão não consegue fazer {0} com o seu troco em {1} peças ou menos. Pague outro montante, ou pague quando este telemóvel estiver online.",
     "g_this_phone_is_offline_so_at_0_95l": "Este telemóvel está offline, por isso em {0} só pode receber ecash bloqueado a ele. Tente de novo quando um dos telemóveis estiver online.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Este telemóvel está offline, por isso não pode dar troco, e este cartão não tem peças que façam exatamente {0}. Pague um montante que ele consiga fazer, ou pague quando este telemóvel estiver online.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Este telemóvel está offline. O cartão paga {0} e recebe {1} de volta quando este telemóvel estiver online.",

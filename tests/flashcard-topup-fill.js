@@ -10,10 +10,15 @@
  *   2  a top-up onto a full drawer: only the pieces the money needs (its powers of two), nothing added for the sake of it;
  *   3  a top-up at a mint that charges for each piece: the lean cut, the five seconds as before;
  *   4  never past the card's free places (less the twelve a load keeps back): a card with 40 free is cut to 28;
- *   5  a top-up that teaches the card a keyset: its 45 less the pieces the teaching's time would have been.
- * Cases 1, 4 and 5 fail on acba4461 (a top-up held to the five seconds); 2 and 3 are the guards of the rule.
+ *   5  a top-up that teaches the card a keyset: its 45 less the pieces the teaching's time would have been;
+ *   6  the card's own count of loads left today is a ceiling;
+ *   7  change cut here on a deep card stays within the change tap's pieces (never a top-up's long tap);
+ *   8  a payment's tap writes its own change and not a top-up cut short (that is the person's own tap, which then puts it on);
+ *   9  a card this phone has timed: the write's plan carries its own time a piece, for the screen's bar.
+ * Cases 1, 4 and 5 fail on acba4461 (a top-up held to the five seconds); 2 and 3 are the guards of the rule; 5's teaching, 6, 7, 8 and 9
+ * fail on d92145b4 (review of b5/drawer-fill).
  */
-const { funded, newCard } = require('./flashcard-kit');
+const { funded, newCard, settle } = require('./flashcard-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -109,19 +114,93 @@ async function topUp(H, card, unit, amount) {
        'forty places free: no more than the 28 a load may fill (twelve kept back), and more than the five seconds held', String(made.pieces));
   }
 
-  /* ---- 5: a top-up that teaches keeps the teaching's time -------------------------------------------------------------------- */
+  /* ---- 5: a top-up that teaches keeps the teaching's time (review of b5/drawer-fill: the teaching branch is run, not only the taught one) - */
   {
     const H = await funded({ realTapCosts: true }, 3000);
-    const un = newCard(H, undefined, { teachNoEntry: false });
+    const un = newCard(H);
     await H.W.cardSetUp(un, { pin: '5555', recoverable: true });
     await H.W.cardAdd(un, { sats: 300, pin: '5555' });
     un.tap();
     const seen = await H.W.cardLook(un, { mine: true, short: true });
-    const teach = H.W.cardTapCap(seen, 'load') < H.W.cardTapBudget().load;
-    const cap = typeof H.W.cardTopUpCap === 'function' ? H.W.cardTopUpCap(seen) : 0;
     const B5 = H.W.cardTapBudget();
-    ok(cap > B5.load && (teach ? cap === 45 - Math.ceil(B5.teachMs / B5.provedPieceMs) : cap === 45),
-       'a top-up that also teaches: 45 pieces less the teaching’s ' + Math.ceil(B5.teachMs / B5.provedPieceMs), String(cap) + (teach ? ' (teaching)' : ' (nothing to teach)'));
+    const keysets = Array.isArray(seen.keysets) ? seen.keysets : [];
+    // the card's table as read (its keyset taught), and the same table with that keyset not taught yet: the tap that teaches it
+    const taught = Object.assign({}, seen, { keysets: keysets.map((e) => Object.assign({}, e, { keys: true })) });
+    const untaught = Object.assign({}, seen, { keysets: keysets.map((e) => Object.assign({}, e, { keys: false })) });
+    const less = Math.ceil(B5.teachMs / B5.provedPieceMs);
+    const capT = typeof H.W.cardTopUpCap === 'function' ? H.W.cardTopUpCap(taught) : 0;
+    const capU = typeof H.W.cardTopUpCap === 'function' ? H.W.cardTopUpCap(untaught) : 0;
+    ok(keysets.length > 0 && H.W.cardTapCap(untaught, 'load') < H.W.cardTapCap(taught, 'load') && capT === 45 && capU === 45 - less,
+       'a top-up that also teaches a keyset: 45 pieces less the teaching’s ' + less + ', 45 where nothing is taught', JSON.stringify({ taught: capT, untaught: capU }));
+
+    /* ---- 6: the card's own count of loads left today is a ceiling (review of b5/drawer-fill: 5 left was asked for 17) -------------- */
+    const five = Object.assign({}, taught, { info: Object.assign({}, taught.info, { loadsLeft: 5 }) });
+    const none = Object.assign({}, taught, { info: Object.assign({}, taught.info, { loadsLeft: 0 }) });
+    ok(H.W.cardTopUpCap(five) === 5 && H.W.cardTopUpCap(none) === 45, 'a card with 5 loads left today is asked for 5 at the most; one that did not say (0), the 45',
+       JSON.stringify({ five: H.W.cardTopUpCap(five), none: H.W.cardTopUpCap(none) }));
+  }
+
+  /* ---- 7: change keeps the change tap's pieces (review of b5/drawer-fill: no check stopped the long tap being given to change) -------- */
+  {
+    const H = await funded({ realTapCosts: true }, 3000);
+    const B7 = H.W.cardTapBudget();
+    const deep = { key: '02' + 'ab'.repeat(32), info: { shaped: true, ownChange: true, wide: true, many: true, empty: 100, spent: 0, slots: 128 }, record: { unit: 'sat' }, pieces: [] };
+    const bad = [];
+    for (const back of [5000, 20000, 3000, 1023]) {
+      const cut = typeof H.W._cardChangeCut === 'function' ? H.W._cardChangeCut(deep, back) : null;
+      if (!cut || sum(cut) !== back || cut.length > B7.change) bad.push(back + ': ' + (cut ? cut.length : 'none'));
+    }
+    ok(!bad.length, 'change on a deep card, cut here, stays within the change tap’s ' + B7.change + ' pieces, not a top-up’s 45', bad.join('; '));
+  }
+
+  /* ---- 8: a payment's tap does not finish a top-up that was cut short (review of b5/drawer-fill) ----------------------------------- */
+  {
+    const H = await funded({ realTapCosts: true }, 80000);
+    const B8 = H.W.cardTapBudget();
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 1, pin: '1234' });
+    card.tap();
+    await H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 20000);
+    // lifted five pieces into the long tap: the other forty stay owed
+    card.tap();
+    card.leaveBefore('30', 6);
+    const gone = await H.W.cardWrite(card, { pin: '1234' }).then(() => null, (e) => e);
+    // (a row a write began on goes on only once the mint has been asked about it, after a tap: `cardOwedDoubted`)
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    await settle(); await new Promise((r) => setTimeout(r, 300)); await settle();
+    const before = card.balance();
+    // a payment with the PIN whose change is partly made here, the sheet kept open (`hold`): its change goes on in the same tap
+    card.tap();
+    const paid = await H.W.cardPay(card, { sats: 3074, pin: '1234', hold: true }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    const afterPay = card.balance();
+    const owedLoad = JSON.parse(H.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.kind === 'load').length;
+    ok(gone && gone.card === 'gone' && paid.sats === 3074 && paid.change && paid.change.written === true && afterPay === before - 3074 && owedLoad === 1,
+       'a payment’s tap writes its own change and not the forty pieces of a top-up cut short: those wait for the person’s own tap',
+       JSON.stringify({ gone: gone && gone.card, before, afterPay, change: paid.change, owedLoad }));
+    // and the person's own tap (RECEIVE, with the PIN) puts them on
+    card.tap();
+    await H.W.cardLook(card, { mine: true });
+    await settle(); await new Promise((r) => setTimeout(r, 300)); await settle();
+    card.tap();
+    const plans = [];
+    await H.W.cardWrite(card, { pin: '1234', progress: (p) => { if (p && p.step === 'plan') plans.push(p); } }).catch((e) => e);
+    ok(card.balance() === 20001 - 3074 && plans.length > 0 && plans[0].n > B8.load, 'and the person’s own tap puts the rest on, in one long tap',
+       JSON.stringify({ bal: card.balance(), n: plans[0] && plans[0].n }));
+
+    /* ---- 9: a card this phone has timed is paced at its own time a piece (review of b5/drawer-fill: a slow card's long tap) ------ */
+    const times = JSON.parse(H.storage.getItem('foxy.flashcard.piecetimes') || '{}');
+    times[card.key] = [250];
+    H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify(times));
+    card.tap();
+    await H.W.cardPrepare(await H.W.cardLook(card, { mine: true, short: true }), 5000);
+    card.tap();
+    const plans9 = [];
+    await H.W.cardWrite(card, { pin: '1234', progress: (p) => { if (p && p.step === 'plan') plans9.push(p); } }).catch((e) => e);
+    ok(plans9.length > 0 && plans9[0].pieceMs === 275, 'a card timed at 250 ms a piece: the write’s plan says its own 275 ms (a tenth more), for the screen’s bar',
+       JSON.stringify(plans9[0] || null));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');

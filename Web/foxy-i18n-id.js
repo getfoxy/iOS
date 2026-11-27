@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Ponsel ini offline dan tidak punya potongan {0} yang pas membentuk {1}. Tidak ada yang dikirim.",
     "g_this_phone_is_offline_and_its_0_c74": "Ponsel ini offline dan {0}-nya tidak bisa membentuk {1}. Tidak ada yang dikirim.",
     "g_this_phone_is_offline_and_this_card_636": "Ponsel ini offline, dan kartu ini tidak bisa membuat {0} dengan kembaliannya dalam 4 potongan atau kurang. Bayar jumlah lain, atau bayar saat ponsel ini online.",
+    "g_this_phone_is_offline_and_this_card_u67": "Ponsel ini offline, dan kartu ini tidak bisa membuat {0} dengan kembaliannya dalam {1} potongan atau kurang. Bayar jumlah lain, atau bayar saat ponsel ini online.",
     "g_this_phone_is_offline_so_at_0_95l": "Ponsel ini offline, jadi di {0} hanya bisa menerima ecash yang terkunci kepadanya. Coba lagi saat salah satu ponsel online.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Ponsel ini offline, jadi tidak bisa memberi kembalian, dan kartu ini tidak punya potongan yang pas membentuk {0}. Bayar jumlah yang bisa dibentuk, atau bayar saat ponsel ini online.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Ponsel ini offline. Kartu membayar {0} dan mendapat {1} kembali setelah ponsel ini online.",

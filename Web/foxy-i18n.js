@@ -550,6 +550,7 @@
     ["g_the_mint_refused_it_and_the_card_w8q","The mint refused it, and the card had already signed for it, so {0} can’t go back onto the card. It comes back to the card’s owner after its date.","t"],
     ["g_this_phone_is_offline_and_this_card_636","This phone is offline, and this card can’t make {0} with its change in 4 pieces or fewer. Pay another amount, or pay when this phone is online.","t"],
     ["g_the_0_payments_you_accepted_at_risk_5lx","The {0} payments you accepted at risk have been claimed.<br><strong>{1}</strong> and <strong>{2}</strong> is now yours and nobody else can spend it.","ttt"],
+    ["g_this_phone_is_offline_and_this_card_u67","This phone is offline, and this card can’t make {0} with its change in {1} pieces or fewer. Pay another amount, or pay when this phone is online.","tt"],
     ["g_to_pay_this_the_card_would_have_9es","To pay this the card would have to be held for {0} seconds, which is longer than a tap lasts. Its per tap limit is {1}: take {2} or less at a time.","ttt"],
     ["g_the_smallest_you_can_make_is_0_923","The smallest you can make is {0} sats for a {1}-sat payment. You are both offline, so they cannot give you the extra {2} sats back — they keep it.","ttt"],
     ["g_the_payment_you_accepted_at_risk_has_ovo","The payment you accepted at risk has been claimed.<br><strong>{0}</strong> and <strong>{1}</strong> is now yours and nobody else can spend it.","tt"],

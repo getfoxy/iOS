@@ -262,6 +262,16 @@ async function payOffline(R, card, sats, o) {
     ok(first.kept === true && first.change && first.change.amount === 8 && then.refused === 'inexact' && then.error.offlineChange === true && then.error.full === false
        && fourThen.kept === true && fourThen.change && fourThen.change.amount === 15,
        'with one change open: five pieces refused, four (15 of change) still taken', JSON.stringify({ first: first.change, then: then.refused, four: fourThen.change || fourThen.refused }));
+    /* the refusal says the count this payment had (review of b5/drawer-fill: it said four whatever it was): eight with none open, four
+     * with one open, and three with five of the eight openings taken (2,048 paying 2,017 leaves 31 in five pieces, then 1,024 paying 1,009) */
+    const said = (e) => { const m = /with its change in (\d+) pieces or fewer/.exec((e && e.message) || ''); return m ? Number(m[1]) : null; };
+    const W6h = await world({ binary: 3072 });
+    const fiveOpen = await payOffline(W6h.R, W6h.card, 2017);
+    const three = await payOffline(W6h.R, W6h.card, 1009);
+    ok(said(nine.error) === 8 && said(then.error) === 4 && fiveOpen.kept === true && fiveOpen.change && fiveOpen.change.amount === 31
+       && three.refused === 'inexact' && three.error.full === false && said(three.error) === 3,
+       'the refusal says the real count: 8 with none open, 4 with one open, 3 with five of the eight taken',
+       JSON.stringify({ nine: said(nine.error), one: said(then.error), five: said(three.error), msg: three.error && three.error.message }));
     // the rule itself: eight only where this tap counted no change open; four where it counted some, or did not count them
     const most = W6g.R.W._cardOfflineMost;
     ok(typeof most === 'function' && most({ openingsN: 0 }) === 8 && most({ openingsN: 1 }) === 4 && most({ info: { changeOwed: true } }) === 4 && most({ info: {} }) === 4 && most(null) === 4,

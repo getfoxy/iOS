@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Ekwentị a nweghị ịntanetị, enweghịkwa iberibe {0} na-eme {1} kpọmkwem. E zigaghị ihe ọ bụla.",
     "g_this_phone_is_offline_and_its_0_c74": "Ekwentị a nweghị ịntanetị, {0} ya enweghịkwa ike ime {1}. E zigaghị ihe ọ bụla.",
     "g_this_phone_is_offline_and_this_card_636": "Ekwentị a nweghị ịntanetị, kaadị a enweghịkwa ike ime {0} na ego fọdụrụ ya n'iberibe 4 ma ọ bụ ole na ole. Kwụọ ego ọzọ, ma ọ bụ kwụọ mgbe ekwentị a nọ n'ịntanetị.",
+    "g_this_phone_is_offline_and_this_card_u67": "Ekwentị a nweghị ịntanetị, kaadị a enweghịkwa ike ime {0} na ego fọdụrụ ya n'iberibe {1} ma ọ bụ ole na ole. Kwụọ ego ọzọ, ma ọ bụ kwụọ mgbe ekwentị a nọ n'ịntanetị.",
     "g_this_phone_is_offline_so_at_0_95l": "Ekwentị a nweghị ịntanetị, ya mere na {0} ọ nwere ike iwere naanị ecash ekpuchiri ya. Nwaa ọzọ mgbe ekwentị ọ bụla nọ n'ịntanetị.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Ekwentị a nweghị ịntanetị, ya mere ọ pụghị inye ego fọdụrụ, kaadị a anaghịkwa ejide iberibe na-eme {0} kpọmkwem. Kwụọ ego ọ nwere ike ime, ma ọ bụ kwụọ mgbe ekwentị a nọ n'ịntanetị.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Ekwentị a nweghị ịntanetị. Kaadị na-akwụ {0} ma nata {1} azụ ozugbo ekwentị a nọ n'ịntanetị.",

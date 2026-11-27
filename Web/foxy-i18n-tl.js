@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Offline ang phone na ito at walang {0} na pirasong eksaktong bumubuo ng {1}. Walang naipadala.",
     "g_this_phone_is_offline_and_its_0_c74": "Offline ang phone na ito at hindi mabuo ng {0} nito ang {1}. Walang naipadala.",
     "g_this_phone_is_offline_and_this_card_636": "Offline ang phone na ito, at hindi mabuo ng card na ito ang {0} kasama ang sukli nito sa 4 na piraso o mas kaunti. Magbayad ng ibang halaga, o magbayad kapag online na ang phone na ito.",
+    "g_this_phone_is_offline_and_this_card_u67": "Offline ang phone na ito, at hindi mabuo ng card na ito ang {0} kasama ang sukli nito sa {1} na piraso o mas kaunti. Magbayad ng ibang halaga, o magbayad kapag online na ang phone na ito.",
     "g_this_phone_is_offline_so_at_0_95l": "Offline ang phone na ito, kaya sa {0} ay ang ecash na naka-lock lang dito ang matatanggap nito. Subukan ulit kapag online ang alinmang phone.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Offline ang phone na ito, kaya hindi ito makapagbigay ng sukli, at walang hawak na mga pirasong eksaktong bumubuo ng {0} ang card na ito. Magbayad ng halagang kaya nito, o magbayad kapag online na ang phone na ito.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Offline ang phone na ito. Nagbabayad ang card ng {0} at makakakuha ng {1} pabalik kapag online na ang phone na ito.",

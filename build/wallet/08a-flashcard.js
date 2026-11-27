@@ -5909,7 +5909,7 @@
   /* Where this phone could not read which openings are owed in this tap (the card owes change and GET_CHANGE was not answered): the
    * four of before, which a card owing four still had room for. */
   var CARD_CHANGE_PIECES_UNREAD = 4;
-  /* And with no route (the keeper's decision 4 = A, and its words, CARD_OFFLINE_NO_CHANGE: "in 4 pieces or fewer"): four, as it was.
+  /* And with no route (the keeper's decision 4 = A, and its words, CARD_OFFLINE_NO_CHANGE: "in {n} pieces or fewer"): four, as it was.
    * A till with no route makes none of it itself, so this is a choice of which payments it takes, not of a PIN. */
   var CARD_OFFLINE_CHANGE_PIECES = 4;
   /* The keeper's rule (2026-11-27): "Right up to 8 when nothing else is open sounds good." Where the card has no change open at all, as this
@@ -6175,16 +6175,36 @@
    * guaranteed payments offline." A top-up of a deep card at a mint that does not charge for each piece is one long tap as a first load
    * is: up to CARD_FIRST_LOAD_PIECES pieces (about 0.23 s each by the budget, 45 in about 11 s with the tap's own second; 7.8 s measured on
    * a card), less the pieces whose time the tap spends teaching keysets the card was not taught (`cardTeachCount`, CARD_TEACH_MS each), so
-   * that such a tap is no longer than a top-up of 45 that teaches nothing. Never fewer than the five seconds hold, and never more than the
-   * pieces the card says it still loads today (`info.loadsLeft`, where it said so). What the pieces are is the cut's (`cardStockCut`: the
+   * that such a tap is no longer than a top-up of 45 that teaches nothing, and never fewer than the five seconds hold; but never more than
+   * the pieces the card says it still loads today (`info.loadsLeft`, where it said so: 0 is a card that did not say), even where that is
+   * fewer than the five seconds hold (review of b5/drawer-fill: a card with 5 loads left was asked for 17, and refused the rest). What the pieces are is the cut's (`cardStockCut`: the
    * whole sets back first, then the small stock, then the deep drawer a whole set at a time, the rest in as few pieces as it can be); a
    * drawer already full takes only what the money needs. The free places (`cardRoomFor`) bound it as before. */
   function cardTapTopUp(card) {
     var five = cardTapCap(card, 'load');
     var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card) * CARD_TEACH_MS / cardProvedMs(card));
     var left = Math.floor(Number(card && card.info && card.info.loadsLeft) || 0);
-    if (left > 0) n = Math.min(n, Math.max(left, five));
-    return Math.max(five, n);
+    n = Math.max(five, n);
+    return left > 0 ? Math.max(1, Math.min(n, left)) : n;
+  }
+  /* The owed rows a payment's own tap writes (with the PIN, its change made here): the payment's own (`forHash`) and the card's own change
+   * whole, and of the rest (a top-up cut short, money for the card) only what fits a load's five seconds (`cardTapCap`), oldest first.
+   * A top-up's long tap is the person's own, on RECEIVE: a payment's tap is never made one (review of b5/drawer-fill: up to about 44 pieces
+   * of a top-up lifted early were written in the payment's tap). What is left waits for that tap. */
+  function cardPayTapRows(card, forHash) {
+    var cap = cardTapCap(card, 'load'), used = 0, out = [], onCard = {};
+    ((card && card.slots) || []).forEach(function (x) { if (x && x.state === 'unspent' && x.nonce) onCard[x.nonce] = true; });
+    cardStore(CARD_OWED).forEach(function (r) {
+      if (!r || !card || r.card !== card.key || r.stuck) return;
+      if (r.forHash === forHash || Array.isArray(r.blind)) { out.push(r.id); return; }
+      // (whole rows only, by the pieces of them not on the card yet, as `cardWriteOwed` counts them)
+      var n = 0;
+      try { n = cardPiecesOf(r.token, card).filter(function (p) { return !onCard[p.nonce]; }).length; } catch (e) { n = 0; }
+      if (used + n > cap) return;
+      used += n;
+      out.push(r.id);
+    });
+    return out;
   }
   /* The most pieces one tap writes onto `card` within its five seconds: a load (`kind` 'load') or a payment's change ('change'), each less
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
@@ -7381,7 +7401,11 @@
      * (`cardTeachCount`), so the screen's bar can be paced over the time the whole write will take (CARD_BAR_*) */
     var teachDue = 0;
     try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card) : 0; } catch (eT) { teachDue = 0; }
-    tell({ step: 'plan', n: toWrite, teach: teachDue });
+    /* (`pieceMs`: this card's own time a piece where this phone has timed it, `cardPieceMeasured`, so a slow card's long tap is paced as it
+     * is; 0 where not, and the screen keeps its measured CARD_BAR_PIECE_MS: review of b5/drawer-fill) */
+    var ownMs = 0;
+    try { ownMs = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key, cardIs31(card) ? CARD_PIECE_LEAST_31 : CARD_PIECE_LEAST) : 0; } catch (eM) { ownMs = 0; }
+    tell({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs });
     var done = [], left = heldForPin.slice(), sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
     // (a card of 1.23 written in both units in one tap: what went on in each, never added across them)
     var byUnit = /** @type {Object<string, number>} */ ({});
@@ -10824,9 +10848,15 @@
    * the payment is an exact set or nothing, as before. */
   var CARD_OFFLINE_CHANGE = true;
   // the refusals of a payment with no route where change could have been made, in the app's words (new: for the keeper)
-  var CARD_OFFLINE_NO_CHANGE = function (amount) {
-    return 'This phone is offline, and this card can’t make ' + amount + ' with its change in 4 pieces or fewer. Pay another amount, or pay when this phone is online.';
+  /* `most`: the change pieces this payment could have had (`cardOfflineMost`, less the openings already in use): eight, four, or fewer
+   * where most of its openings are taken (review of b5/drawer-fill: the line said four whatever the count) */
+  var CARD_OFFLINE_NO_CHANGE = function (amount, most) {
+    return 'This phone is offline, and this card can’t make ' + amount + ' with its change in ' + most + ' pieces or fewer. Pay another amount, or pay when this phone is online.';
   };
+  // the change pieces a payment with no route may leave on `card`, as the refusal says them
+  function cardOfflineSaidMost(card) {
+    return Math.max(1, Math.min(cardOfflineMost(card), CARD_CHANGE_MOST - (Number(card && card.openingsN) || 0)));
+  }
   var CARD_OFFLINE_NO_ROOM = 'This card has no room for more change until it gets the change it’s owed. Pay an amount it can make exactly, or pay when this phone is online.';
   var CARD_OFFLINE_FRESH_S = 7 * 24 * 3600;
   // how many changes above the least are looked at for one the card makes in few enough outputs
@@ -14047,7 +14077,7 @@
         if (card.offlineChange) {
           // (every opening taken by change still owed to it: said as that, `cardOfflineRoom`)
           var full = Number(card.openingsN) >= CARD_CHANGE_MOST;
-          throw cardError('inexact', full ? CARD_OFFLINE_NO_ROOM : CARD_OFFLINE_NO_CHANGE(cardSaid(want, cu)), { balance: card.balance, cardUnit: cu, offlineChange: true, full: full });
+          throw cardError('inexact', full ? CARD_OFFLINE_NO_ROOM : CARD_OFFLINE_NO_CHANGE(cardSaid(want, cu), cardOfflineSaidMost(card)), { balance: card.balance, cardUnit: cu, offlineChange: true, full: full });
         }
         throw cardError('inexact','This phone is offline, so it cannot give change, and this card does not hold pieces that make exactly '
           + cardSaid(want, cu) + '. Pay an amount it can make, or pay when this phone is online.', { balance: card.balance, cardUnit: cu });
@@ -14604,7 +14634,7 @@
            * stands. Not read again first: choosing the applet again ends the
            * session the PIN was verified in, and what was read at the start
            * of the tap is still what is on the card but for what it spent. */
-          return cardWriteOwed(t, card, o.progress).then(function (wrote) {
+          return cardWriteOwed(t, card, o.progress, cardPayTapRows(card, row.id)).then(function (wrote) {
             result.change = said(total, { written: wrote.left.length === 0 });
           }, function () {
             result.change = said(total, { written: false });

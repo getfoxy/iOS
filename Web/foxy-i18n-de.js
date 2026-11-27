@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Dieses Telefon ist offline und hat keine {0}-Stücke, die genau {1} ergeben. Nichts wurde gesendet.",
     "g_this_phone_is_offline_and_its_0_c74": "Dieses Telefon ist offline, und sein {0} kann {1} nicht ergeben. Nichts wurde gesendet.",
     "g_this_phone_is_offline_and_this_card_636": "Dieses Telefon ist offline, und diese Karte kann {0} mit ihrem Wechselgeld in 4 Stücken oder weniger nicht ergeben. Zahle einen anderen Betrag oder zahle, wenn dieses Telefon online ist.",
+    "g_this_phone_is_offline_and_this_card_u67": "Dieses Telefon ist offline, und diese Karte kann {0} mit ihrem Wechselgeld in {1} Stücken oder weniger nicht ergeben. Zahle einen anderen Betrag oder zahle, wenn dieses Telefon online ist.",
     "g_this_phone_is_offline_so_at_0_95l": "Dieses Telefon ist offline, deshalb kann es bei {0} nur Ecash annehmen, das an es gebunden ist. Versuche es noch einmal, wenn eines der Telefone online ist.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Dieses Telefon ist offline, deshalb kann es kein Wechselgeld geben, und diese Karte hält keine Stücke, die genau {0} ergeben. Zahle einen Betrag, den sie ergeben kann, oder zahle, wenn dieses Telefon online ist.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Dieses Telefon ist offline. Die Karte zahlt {0} und bekommt {1} zurück, sobald dieses Telefon online ist.",

@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì, kò sì ní àwọn ẹ̀yà {0} tó ń ṣe {1} ní pípé. A kò fi nǹkan ránṣẹ́.",
     "g_this_phone_is_offline_and_its_0_c74": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì, {0} rẹ̀ kò sì lè ṣe {1}. A kò fi nǹkan ránṣẹ́.",
     "g_this_phone_is_offline_and_this_card_636": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì, káàdì yìí kò sì lè ṣe {0} pẹ̀lú ṣẹ́ńjì rẹ̀ ní ẹ̀yà 4 tàbí díẹ̀. San iye mìíràn, tàbí san nígbà tí fóònù yìí bá wà lórí íńtánẹ́ẹ̀tì.",
+    "g_this_phone_is_offline_and_this_card_u67": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì, káàdì yìí kò sì lè ṣe {0} pẹ̀lú ṣẹ́ńjì rẹ̀ ní ẹ̀yà {1} tàbí díẹ̀. San iye mìíràn, tàbí san nígbà tí fóònù yìí bá wà lórí íńtánẹ́ẹ̀tì.",
     "g_this_phone_is_offline_so_at_0_95l": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì, nítorí náà ní {0} ó lè gba ecash tí a tì mọ́ ọ nìkan. Gbìyànjú lẹ́ẹ̀kan sí i nígbà tí èyíkéyìí nínú àwọn fóònù bá wà lórí íńtánẹ́ẹ̀tì.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì, nítorí náà kò lè fún ṣẹ́ńjì, káàdì yìí kò sì ní àwọn ẹ̀yà tó ń ṣe {0} ní pípé. San iye tó lè ṣe, tàbí san nígbà tí fóònù yìí bá wà lórí íńtánẹ́ẹ̀tì.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Fóònù yìí wà láìsí íńtánẹ́ẹ̀tì. Káàdì ń san {0} ó sì gba {1} padà nígbà tí fóònù yìí bá wà lórí íńtánẹ́ẹ̀tì.",

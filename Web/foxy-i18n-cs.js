@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Tento telefon je offline a nemá kusy {0}, které dávají přesně {1}. Nic nebylo odesláno.",
     "g_this_phone_is_offline_and_its_0_c74": "Tento telefon je offline a jeho {0} nedají {1}. Nic nebylo odesláno.",
     "g_this_phone_is_offline_and_this_card_636": "Tento telefon je offline a tato karta nemůže vytvořit {0} se svými drobnými ve 4 kusech nebo méně. Zaplaťte jinou částku, nebo zaplaťte, až bude tento telefon online.",
+    "g_this_phone_is_offline_and_this_card_u67": "Tento telefon je offline a tato karta nemůže vytvořit {0} se svými drobnými ve {1} kusech nebo méně. Zaplaťte jinou částku, nebo zaplaťte, až bude tento telefon online.",
     "g_this_phone_is_offline_so_at_0_95l": "Tento telefon je offline, proto u {0} může přijmout jen ecash zamčený k němu. Zkuste to znovu, až bude online kterýkoli z telefonů.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Tento telefon je offline, proto nemůže vracet drobné, a tato karta nedrží kusy, které dávají přesně {0}. Zaplaťte částku, kterou lze vytvořit, nebo zaplaťte, až bude tento telefon online.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Tento telefon je offline. Karta zaplatí {0} a dostane {1} zpět, až bude tento telefon online.",

@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Điện thoại này đang ngoại tuyến và không có các mảnh {0} nào tạo thành đúng {1}. Chưa gửi gì cả.",
     "g_this_phone_is_offline_and_its_0_c74": "Điện thoại này đang ngoại tuyến và {0} của nó không tạo được {1}. Chưa gửi gì cả.",
     "g_this_phone_is_offline_and_this_card_636": "Điện thoại này đang ngoại tuyến, và thẻ này không tạo được {0} với tiền thừa của nó trong 4 mảnh hoặc ít hơn. Hãy trả số tiền khác, hoặc trả khi điện thoại này trực tuyến.",
+    "g_this_phone_is_offline_and_this_card_u67": "Điện thoại này đang ngoại tuyến, và thẻ này không tạo được {0} với tiền thừa của nó trong {1} mảnh hoặc ít hơn. Hãy trả số tiền khác, hoặc trả khi điện thoại này trực tuyến.",
     "g_this_phone_is_offline_so_at_0_95l": "Điện thoại này đang ngoại tuyến, nên tại {0} nó chỉ nhận được ecash khóa vào nó. Hãy thử lại khi một trong hai điện thoại trực tuyến.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Điện thoại này đang ngoại tuyến, nên không trả được tiền thừa, và thẻ này không giữ các mảnh tạo thành đúng {0}. Hãy trả số tiền nó tạo được, hoặc trả khi điện thoại này trực tuyến.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Điện thoại này đang ngoại tuyến. Thẻ trả {0} và nhận lại {1} khi điện thoại này trực tuyến.",

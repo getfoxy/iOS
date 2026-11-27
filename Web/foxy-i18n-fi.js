@@ -3579,6 +3579,7 @@
     "g_this_phone_is_offline_and_has_no_2wi": "Tämä puhelin on offline-tilassa, eikä sillä ole {0} paloja, jotka tekevät tasan {1}. Mitään ei lähetetty.",
     "g_this_phone_is_offline_and_its_0_c74": "Tämä puhelin on offline-tilassa, ja sen {0} ei voi muodostaa summaa {1}. Mitään ei lähetetty.",
     "g_this_phone_is_offline_and_this_card_636": "Tämä puhelin on offline-tilassa, eikä tämä kortti voi tehdä summaa {0} vaihtorahallaan enintään 4 palassa. Maksa toinen summa tai maksa, kun tämä puhelin on online-tilassa.",
+    "g_this_phone_is_offline_and_this_card_u67": "Tämä puhelin on offline-tilassa, eikä tämä kortti voi tehdä summaa {0} vaihtorahallaan enintään {1} palassa. Maksa toinen summa tai maksa, kun tämä puhelin on online-tilassa.",
     "g_this_phone_is_offline_so_at_0_95l": "Tämä puhelin on offline-tilassa, joten mintillä {0} se voi ottaa vain sille lukittua ecashia. Yritä uudelleen, kun jompikumpi puhelin on online-tilassa.",
     "g_this_phone_is_offline_so_it_cannot_7ts": "Tämä puhelin on offline-tilassa, joten se ei voi antaa vaihtorahaa, eikä tällä kortilla ole paloja, jotka tekevät tasan {0}. Maksa summa, jonka se voi tehdä, tai maksa, kun tämä puhelin on online-tilassa.",
     "g_this_phone_is_offline_the_card_pays_ebj": "Tämä puhelin on offline-tilassa. Kortti maksaa {0} ja saa {1} takaisin, kun tämä puhelin on online-tilassa.",
