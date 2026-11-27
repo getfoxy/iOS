@@ -2314,6 +2314,52 @@ What it does not do. It does not show that a piece is unspent: the mint says tha
 no connection checks the proofs of the pieces it is paid with, afresh at every tap (*Paying with no connection*). The card gives the blinding factor to any reader with no PIN, for every piece that has a proof, and the mint can
 tie a piece to the request that made it from `r` (the card repository's 5.9 says so): this phone sends it nowhere.
 
+## Money the mint didn't make, and Cashu Card 3.2
+
+Anybody who has a card's PIN (a till the holder typed it at) can put a piece on the card that no mint signed: a point on the
+curve with no signature behind it, or, on a card that does not test the curve, a C that is no point at all. It is not money,
+and nobody gains by it; the harm is that it can make real money stuck. Cashu Card 3.2 no longer tests the curve in
+`LOAD_PROOF`'s 33-byte form (the keeper's decision, after two red teams: it was a quarter of every load, and a point that is on
+the curve and unsigned is no better money). Its 04 form still tests it. So the phone is the check, by two rules:
+
+- **The phone never hands a card a piece that fails its own check.** Before `cardWriteOwed` sends a row's pieces
+  (`cardLoaderHeld`): a piece whose C is no point (`cardCParses`), or whose mint proof is in the row and does not hold by the
+  mint's keys (`dleqAudit`), is not sent. Its row stays owed, as a row with a twin does. A piece with no proof at all (a mint
+  that gives none) is sent as before: the point test still covers it, and nothing else can.
+- **The phone gives up its own copy of a piece only after its own check of it.** A row is struck off as written only for
+  pieces that passed that check and that the card said it stored. On a lost card's file, a piece is given up for what it is
+  (`upWhy`) only where this phone has seen it fail: its C is no point (`no-point`), or the mint refused a take-back of that one
+  piece alone, as pieces it did not sign, over days (`not-verified`). A 5xx, no answer, or an unreadable answer never gives a
+  piece up, so a phone that is merely offline never reaches it.
+
+**Which form a 3.2 card is sent.** The form probe (PERF-CARD-10, `cardFormPicked`) times one piece in each form on a long
+first write. On the 3.2 chip the 33-byte form takes about 76 ms a piece and the 04 form about 99, so the probe picks the 33-byte
+form, the unchecked one, for that card. The rules above are why that is safe (`tests/flashcard-planted-32.js`).
+
+**The pieces on the file are marked** (`pv` on each piece of `foxy.flashcard.cards`): `own` (this phone put it on), `dleq` (its
+mint proof held here), or `none`. A piece whose C is no point is never filed (`cardRemember`).
+
+**RESTORE LOST CARD with such a piece on the card** (`_cardTakeBackPieces`):
+- it never signs pieces that a waiting take-back row already holds: that row is asked again, so there is at most one row a piece;
+- it sends the vouched pieces (`own`, `dleq`) in one swap a unit and the rest after them;
+- a refusal that names a piece as not the mint's (Nutshell's 400 "The public key could not be parsed or is invalid.", CDK's
+  422 naming an input's C, or "not verified", `keyUnparsed` and `notIssued`) splits a row of more than one piece into halves,
+  each sent again, so one bad piece costs only itself: at most 2n - 1 swaps for a group of n pieces;
+- a piece that is no point is never sent, and is given up with why.
+
+**EMPTY AND RESET with such a piece on the card.** On its owner's phone with the PIN, a piece whose proof fails by keys this
+phone holds is offered the same yes-and-let-go as a piece with no proof. The title is `MONEY THE MINT DIDN’T MAKE`, the line
+"This card holds 8 sats the mint didn’t make. It can’t be spent. Remove it so the card can be emptied?". Nothing is taken before
+the yes, and the yes is for that very set of pieces. A piece whose keys this phone cannot have is not offered it.
+
+**Not done: a payment with no connection.** A phone with no connection that is paid by such a card checks the proof of
+every piece picked for the payment (`cardOfflineProve`) and refuses the whole payment at the first that fails, with "This card
+holds money the mint did not sign. Nothing was taken." It does not pick the payment's pieces again without that piece, so
+while the pick includes it, each try is refused the same way. Nothing is taken from the card.
+
+**What the point test costs.** About 70 microseconds a piece on a Mac (9 ms for a full card of 128 pieces); a point found
+good is kept in memory, so a card's later reads in the same session test only its new pieces.
+
 ## What is kept on the phone
 
 Nine stores, named in `STORAGE.md`: ecash made for a card and not yet written to

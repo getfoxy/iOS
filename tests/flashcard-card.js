@@ -91,7 +91,8 @@ const WAIT_STEP_31 = 2, WAIT_SECOND_31 = 2, HISTORY_ASKINGS_31 = 3, RESET_ASKING
 /* Software 3.2's counts (the card repository's card-3.2-waits branch, D254), where a test asks for it (`version: '3.2'`): 3.1's wire
  * answering 03 02, each held tap and the PIN's wait keeping its seconds on the quicker signature: the claim 5, the history 4, the reset
  * by the PIN 6, the PIN's stretch 22, at most 22,527 owed, and the wait after w wrong tries 11/8 of 2^w rounded up. A payment over its
- * limit waits as 3.1's (the keeper's choice: two a limit's worth). Every other answer is 3.1's. */
+ * limit waits as 3.1's (the keeper's choice: two a limit's worth). And LOAD_PROOF's 33-byte form takes a C with no test of the curve
+ * (only its first byte, 02 or 03); the 04 form keeps its test. Every other answer is 3.1's. */
 const VERSION_32 = '0302';
 const CLAIM_ASKINGS_32 = 5, HISTORY_ASKINGS_32 = 4, RESET_ASKINGS_32 = 6, PIN_STRETCH_32 = 22, PIN_OWED_MOST_32 = 22527;
 const OPENER_AID = 'f04341534855434152444d';
@@ -758,7 +759,10 @@ function makeCard(opts) {
     const at = emptySlot();
     if (at < 0 || !s.paid) return '6a84';
     if (piece.readUInt32BE(77) !== 0 && s.record.refund.slice(0, 2) === '00') return '6a8e';
-    if (whole ? !isFull(whole) : !isCompressed(piece.subarray(44, 77))) return '6a80';
+    /* (3.2, the keeper's decision after two red teams: the 33-byte form's C is no longer held to the curve, only its first byte 02 or 03;
+     * the 04 form keeps its test. The loader is the check of it: 08a-flashcard.js `cardLoaderHeld`) */
+    const shortOk = (b) => (V32 ? (b[0] === 2 || b[0] === 3) : isCompressed(b));
+    if (whole ? !isFull(whole) : !shortOk(piece.subarray(44, 77))) return '6a80';
     if (piece.readUInt32BE(8) === 0 || (proof && proof.every((v) => v === 0))) return '6a80';
     // the table: a keyset entered as the other unit 6A9B; a new keyset the tap may not enter 6A9D; no room 6A9C
     let entry = -1, state = 0;

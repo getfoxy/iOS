@@ -5829,6 +5829,23 @@
     });
   }
 
+  /* The nonces of `pieces` (of the token `token`, `cardPiecesOf`) this phone will not hand a card: a C that is no point, or a mint proof
+   * present that fails by keys this wallet holds. A proof of a keyset whose keys are not here, or none, is not held against it. */
+  function cardLoaderHeld(token, pieces) {
+    var out = [];
+    var byNonce = /** @type {Object<string, any>} */ ({});
+    try {
+      var tok = FoxyWallet.tokenInfo(token);
+      ((tok && tok.proofs) || []).forEach(function (pr) { var parts = cardSecretParts(pr.secret); if (parts && parts.nonce) byNonce[parts.nonce] = pr; });
+    } catch (e) { byNonce = {}; }
+    pieces.forEach(function (piece) {
+      if (!cardCParses(piece.C)) { out.push(piece.nonce); return; }
+      var pr = piece.proof ? byNonce[piece.nonce] : null;
+      if (pr && pr.dleq && wallet && dleqAudit(wallet, [pr]).invalid) out.push(piece.nonce);
+    });
+    return out;
+  }
+
   /* ---- the change a card makes for itself (software 1.12) -----------------------
    *
    * A payment's pieces are rarely worth its price. The difference used to come
@@ -6747,7 +6764,8 @@
     cardWholeCOff[String((card && card.key) || '')] = true;
     console.log('[foxy] card: this card takes only the 33-byte form of a piece (6B00 to the 04 form): sent that from here on');
   }
-  // the piece's 81 bytes with its C whole (113): null where C is no point (it goes in the 33-byte form, and the card says what it says)
+  /* the piece's 81 bytes with its C whole (113): null where C is no point. Such a piece never reaches here from a write (`cardLoaderHeld`
+   * holds it back): a card of 3.2 would take it in the 33-byte form with no test of its C, so the card is no longer the check of it. */
   function cardPieceWhole(piece) {
     var hex = cardPieceBytes(piece);
     try {
@@ -7438,6 +7456,20 @@
            * the card; one it does not was paid with, and the row stays owed until the mint says its pieces are spent (`cardOwedPrune`,
            * which strikes it off then), never closed on the card's 6A94 alone. After a short read the card is listed whole once. */
           var doubted = twins.map(function (piece) { return piece.nonce; });
+          /* The loader's own check, before the card is handed a piece (Cashu Card 3.2 holds a piece sent in the 33-byte form with no test
+           * of its C, and the form probe picks that form on 3.2; red team 2026-11-26 F1): a piece whose C is no point (`cardCParses`), or
+           * whose mint proof is here and does not hold by the mint's keys (`dleqAudit`, its verdict mostly already made at the swap), is
+           * never sent. It stays owed, as a twin does, so this phone gives up its copy of a piece only once it has checked it itself.
+           * A piece with no proof (a mint that gives none) is sent as before. Not the card's own change: its C is worked out here from the
+           * mint's own signature, held to the curve then (`cardLoadChange`). */
+          if (!row.blind && todo.length) {
+            var held = cardLoaderHeld(row.token, todo);
+            if (held.length) {
+              console.warn('[foxy] card: ' + held.length + ' piece(s) owed to it fail this phone\u2019s own check (no point, or a mint proof that does not hold); not sent, still owed');
+              todo = todo.filter(function (piece) { return held.indexOf(piece.nonce) < 0; });
+              held.forEach(function (n) { doubted.push(n); });
+            }
+          }
           // (true where the card lists this piece, 'twin' where it lists its nonce under another C: not this piece, DEP-C2's shape)
           var onCardNow = function (piece) {
             var sameC = function (c) { return !c || !piece.C || String(piece.C).toLowerCase() === c; };
@@ -11653,13 +11685,20 @@
   }
 
   /* Whether a piece's C reads as a point on the curve (33 bytes, or 65), by the library's own reader. Where there is no reader, yes: this
-   * leaves nothing out that it cannot judge. */
+   * leaves nothing out that it cannot judge. About 70 microseconds a piece on a Mac (a square root): a point once found good is kept in
+   * memory (`cardCGood`, at most CARD_C_GOOD_MOST), so a card's read tests only the pieces new to this page. */
+  var CARD_C_GOOD_MOST = 4096;
+  var cardCGood = new Set();
   function cardCParses(C) {
     var CT = window.CashuTS;
     var hex = String(C || '').toLowerCase();
     if (!/^(0[23][0-9a-f]{64}|04[0-9a-f]{128})$/.test(hex)) return false;
+    if (cardCGood.has(hex)) return true;
     if (!CT || typeof CT.pointFromHex !== 'function') return true;
-    try { CT.pointFromHex(hex); return true; } catch (e) { return false; }
+    try { CT.pointFromHex(hex); } catch (e) { return false; }
+    cardCGood.add(hex);
+    if (cardCGood.size > CARD_C_GOOD_MOST) cardCGood.delete(cardCGood.values().next().value);
+    return true;
   }
 
   // the mint a filed piece is at: its own, else (filed before pieces said) its card's row's

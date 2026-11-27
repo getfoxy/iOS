@@ -7,7 +7,8 @@
  *     square root), as a card that skips its curve check would hold.
  *   proof 'none' | 'zeros' | 'random'; keyset: the first eight bytes of its keyset id, as hex (by default the card's first piece's).
  * The stand-in card (as card 3.1) refuses a C that is no point and a proof of zeros, so those are loaded as (b) and their C or proof then
- * replaced in the card's own state. Resolves { nonce, at, C, amount }. */
+ * replaced in the card's own state; `direct: true` sends a (c) C in the command itself, for a card that takes it (3.2's 33-byte form).
+ * Resolves { nonce, at, C, amount, said }. */
 const crypto = require('crypto');
 const P = (1n << 256n) - (1n << 32n) - 977n;
 const modPow = (b, e, m) => { let r = 1n; b %= m; while (e > 0n) { if (e & 1n) r = r * b % m; b = b * b % m; e >>= 1n; } return r; };
@@ -30,22 +31,23 @@ async function plant(ctx, card, o) {
   await card.send('b0400000' + '04' + '31323334');
   const first = card.state.slots.filter((x) => x.status === 1)[0].data;
   const nonce = crypto.randomBytes(32).toString('hex');
-  const Cb = onCurveC(ctx.window);
+  const Cb = o.kind === 'c' && o.direct ? noPointC(Math.random() < 0.5 ? '02' : '03') : onCurveC(ctx.window);
   const amount = o.amount || 8;
   const piece = (o.keyset || first.substr(0, 16)) + u32(amount) + nonce + Cb + first.substr(154, 8);
   const proofHex = o.proof === 'random' || o.proof === 'zeros' ? crypto.randomBytes(96).toString('hex') : null;
   const said = await card.send(proofHex === null ? 'b0300002' + hx(81) + piece + '01' : 'b0300102' + hx(177) + piece + proofHex + '02');
+  if (o.direct && !/9000$/.test(said)) { card.tap(); return { nonce, at: -1, C: Cb, amount, said: said.slice(-4) }; }
   if (!/9000$/.test(said)) throw new Error('plant refused ' + said);
   const at = card.state.slots.findIndex((x) => x.status === 1 && x.data.substr(24, 64) === nonce);
   let C = Cb;
-  if (o.kind === 'c') {
+  if (o.kind === 'c' && !o.direct) {
     C = noPointC(Math.random() < 0.5 ? '02' : '03');
     const d = card.state.slots[at].data;
     card.state.slots[at].data = d.substr(0, 88) + C + d.substr(154);
   }
   if (o.proof === 'zeros' && card.state.dleq) card.state.dleq[at] = '00'.repeat(96);
   card.tap();
-  return { nonce, at, C, amount };
+  return { nonce, at, C, amount, said: said.slice(-4) };
 }
 const snapOf = (c) => { const s = {}; for (let i = 0; i < c.storage.length; i++) { const k = c.storage.key(i); s[k] = c.storage.getItem(k); } return s; };
 const stored = (c, k, d) => { try { const v = JSON.parse(c.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
