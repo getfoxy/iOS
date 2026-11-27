@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "HATARI KUBWA: {0} hizi zimefungwa kwao, kwa hiyo wao tu wanaweza kuzichukua na huwezi kuzirudisha. Waonyeshe tokeni ili kumaliza.",
     "g_high_risk_they_have_seen_these_0_hef": "HATARI KUBWA: wameona {0} hizi na bado wanaweza kuzikomboa. Foxy huzirudisha ikipata mtandao.",
     "g_history_which_clearing_frees_0_xjv": "Historia, ambayo kufuta kunafungua: {0}",
+    "g_hold_to_add_0_change_sq3": "Shikilia kuweka chenji ya {0}",
     "g_hold_to_pay_0_5sc": "Shikilia kulipa {0}",
     "g_how_much_to_send_to_0_j9i": "Tuma kiasi gani kwa {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Tuma kiasi gani kwenye akaunti yako ya {0}?",

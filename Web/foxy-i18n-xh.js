@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "INGOZI ENKULU: ezi-{0} zitshixelwe kubo, ngoko bona kuphela bangazithatha yaye awunakuzithatha ngasemva. Babonise ithokheni ukugqiba.",
     "g_high_risk_they_have_seen_these_0_hef": "INGOZI ENKULU: bazibonile ezi-{0} yaye basenokuziguqula. I-Foxy iyazithatha xa inoqhagamshelo.",
     "g_history_which_clearing_frees_0_xjv": "Imbali, ekukhululayo ukuyicima: {0}",
+    "g_hold_to_add_0_change_sq3": "Bamba ukufaka itshintshi ye-{0}",
     "g_hold_to_pay_0_5sc": "Bamba ukuhlawula {0}",
     "g_how_much_to_send_to_0_j9i": "Ufuna ukuthumela malini ku-{0}?",
     "g_how_much_to_send_to_your_0_9rc": "Ufuna ukuthumela malini kwiakhawunti yakho ye-{0}?",

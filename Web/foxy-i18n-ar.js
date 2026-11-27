@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "خطر مرتفع: هذا الـ {0} مقفل لهم، فهم وحدهم يستطيعون أخذه ولا يمكنك استرداده. أرِهم الرمز للإنهاء.",
     "g_high_risk_they_have_seen_these_0_hef": "خطر مرتفع: لقد رأوا هذا الـ {0} ويستطيعون استرداده. يستعيده Foxy عند توفر اتصال.",
     "g_history_which_clearing_frees_0_xjv": "السجل، الذي يحرّره المسح: {0}",
+    "g_hold_to_add_0_change_sq3": "اضغط باستمرار لإضافة الباقي {0}",
     "g_hold_to_pay_0_5sc": "اضغط باستمرار لدفع {0}",
     "g_how_much_to_send_to_0_j9i": "كم ترسل إلى {0}؟",
     "g_how_much_to_send_to_your_0_9rc": "كم ترسل إلى حسابك في {0}؟",

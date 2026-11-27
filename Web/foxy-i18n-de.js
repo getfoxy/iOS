@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "HOHES RISIKO: Diese {0} sind an sie gebunden, deshalb können nur sie sie nehmen, und du kannst sie nicht zurücknehmen. Zeige ihnen den Token, um abzuschließen.",
     "g_high_risk_they_have_seen_these_0_hef": "HOHES RISIKO: Sie haben diese {0} gesehen und können sie noch einlösen. Foxy nimmt sie zurück, sobald es eine Verbindung hat.",
     "g_history_which_clearing_frees_0_xjv": "Verlauf, den das Löschen freischafft: {0}",
+    "g_hold_to_add_0_change_sq3": "Halten, um {0} Wechselgeld aufzuladen",
     "g_hold_to_pay_0_5sc": "Halten, um {0} zu zahlen",
     "g_how_much_to_send_to_0_j9i": "Wie viel an {0} senden?",
     "g_how_much_to_send_to_your_0_9rc": "Wie viel an dein {0}-Konto senden?",

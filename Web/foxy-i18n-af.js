@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "HOË RISIKO: hierdie {0} is aan hulle gesluit, so net hulle kan dit neem en jy kan dit nie terugneem nie. Wys hulle die token om klaar te maak.",
     "g_high_risk_they_have_seen_these_0_hef": "HOË RISIKO: hulle het hierdie {0} gesien en kan dit nog inwissel. Foxy neem dit terug wanneer dit 'n verbinding het.",
     "g_history_which_clearing_frees_0_xjv": "Geskiedenis, wat skoonmaak vrymaak: {0}",
+    "g_hold_to_add_0_change_sq3": "Hou om {0} kleingeld by te voeg",
     "g_hold_to_pay_0_5sc": "Hou om {0} te betaal",
     "g_how_much_to_send_to_0_j9i": "Hoeveel om aan {0} te stuur?",
     "g_how_much_to_send_to_your_0_9rc": "Hoeveel om na jou {0}-rekening te stuur?",

@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "고위험: 이 {0}은(는) 상대에게 잠겨 있어 상대만 가져갈 수 있고 내가 되찾을 수 없습니다. 토큰을 보여주어 마치세요.",
     "g_high_risk_they_have_seen_these_0_hef": "고위험: 상대가 이 {0}을(를) 보았고 아직 사용할 수 있습니다. 연결되면 Foxy가 되찾습니다.",
     "g_history_which_clearing_frees_0_xjv": "지우면 확보되는 내역: {0}",
+    "g_hold_to_add_0_change_sq3": "{0} 거스름돈을 추가하려면 계속 대고 계세요",
     "g_hold_to_pay_0_5sc": "{0} 결제하려면 계속 대고 계세요",
     "g_how_much_to_send_to_0_j9i": "{0}에게 얼마를 보낼까요?",
     "g_how_much_to_send_to_your_0_9rc": "내 {0} 계정으로 얼마를 보낼까요?",

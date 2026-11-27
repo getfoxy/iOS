@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "HAƊARI MAI GIRMA: waɗannan {0} an kulle su gare su, don haka su kaɗai za su iya karɓa kuma ba za ka iya karɓe su ba. Nuna musu token don kammalawa.",
     "g_high_risk_they_have_seen_these_0_hef": "HAƊARI MAI GIRMA: sun ga waɗannan {0} kuma har yanzu suna iya karɓarsu. Foxy yana karɓe su idan yana da haɗi.",
     "g_history_which_clearing_frees_0_xjv": "Tarihi, wanda share shi yake ba da sarari: {0}",
+    "g_hold_to_add_0_change_sq3": "Riƙe don saka canjin {0}",
     "g_hold_to_pay_0_5sc": "Riƙe don biya {0}",
     "g_how_much_to_send_to_0_j9i": "Nawa za a tura wa {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Nawa za a tura zuwa asusunka na {0}?",

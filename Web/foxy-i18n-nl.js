@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "HOOG RISICO: deze {0} zijn aan hen vergrendeld, dus alleen zij kunnen ze aannemen en jij kunt ze niet terugnemen. Toon hen het token om af te maken.",
     "g_high_risk_they_have_seen_these_0_hef": "HOOG RISICO: ze hebben deze {0} gezien en kunnen ze nog inwisselen. Foxy neemt ze terug zodra het een verbinding heeft.",
     "g_history_which_clearing_frees_0_xjv": "Geschiedenis, die wissen vrijmaakt: {0}",
+    "g_hold_to_add_0_change_sq3": "Houd vast om {0} wisselgeld toe te voegen",
     "g_hold_to_pay_0_5sc": "Houd vast om {0} te betalen",
     "g_how_much_to_send_to_0_j9i": "Hoeveel versturen aan {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Hoeveel versturen naar je {0}-account?",

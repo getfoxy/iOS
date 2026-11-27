@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "ICHILO ELIPHEZULU: lezi {0} zikhiyelwe kubo, ngakho nguyena kuphela ongazithatha futhi awukwazi ukuzibuyisa. Babonise ithokheni ukuze uqedele.",
     "g_high_risk_they_have_seen_these_0_hef": "ICHILO ELIPHEZULU: babone lezi {0} futhi basengazihlenga. I-Foxy iyazibuyisa uma inoxhumo.",
     "g_history_which_clearing_frees_0_xjv": "Umlando, okukhululwa ngokuhlanzwa: {0}",
+    "g_hold_to_add_0_change_sq3": "Bamba ukuze ufake ushintshi ka-{0}",
     "g_hold_to_pay_0_5sc": "Bamba ukuze ukhokhe {0}",
     "g_how_much_to_send_to_0_j9i": "Uthumela malini ku-{0}?",
     "g_how_much_to_send_to_your_0_9rc": "Uthumela malini ku-akhawunti yakho ye-{0}?",

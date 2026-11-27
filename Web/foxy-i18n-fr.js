@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "RISQUE ÉLEVÉ : ces {0} sont verrouillés pour eux, seuls eux peuvent les prendre et vous ne pouvez pas les reprendre. Montrez-leur le jeton pour terminer.",
     "g_high_risk_they_have_seen_these_0_hef": "RISQUE ÉLEVÉ : ils ont vu ces {0} et peuvent encore les encaisser. Foxy les reprend quand il a une connexion.",
     "g_history_which_clearing_frees_0_xjv": "Historique, que l'effacer libère : {0}",
+    "g_hold_to_add_0_change_sq3": "Maintenez pour ajouter {0} de monnaie",
     "g_hold_to_pay_0_5sc": "Maintenez pour payer {0}",
     "g_how_much_to_send_to_0_j9i": "Combien envoyer à {0} ?",
     "g_how_much_to_send_to_your_0_9rc": "Combien envoyer à votre compte {0} ?",

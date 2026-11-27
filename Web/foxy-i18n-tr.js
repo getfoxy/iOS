@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "YÜKSEK RİSK: bu {0} onlara kilitli, bu yüzden yalnızca onlar alabilir ve siz geri alamazsınız. Bitirmek için onlara token'ı gösterin.",
     "g_high_risk_they_have_seen_these_0_hef": "YÜKSEK RİSK: bu {0} tutarını gördüler ve hâlâ tahsil edebilirler. Foxy bağlantı bulunca onları geri alır.",
     "g_history_which_clearing_frees_0_xjv": "Temizlendiğinde açılan geçmiş: {0}",
+    "g_hold_to_add_0_change_sq3": "{0} para üstü eklemek için basılı tutun",
     "g_hold_to_pay_0_5sc": "{0} ödemek için basılı tutun",
     "g_how_much_to_send_to_0_j9i": "{0} için ne kadar gönderilsin?",
     "g_how_much_to_send_to_your_0_9rc": "{0} hesabınıza ne kadar gönderilsin?",

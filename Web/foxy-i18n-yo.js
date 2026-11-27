@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "EWU GÍGA: a tì àwọn {0} wọ̀nyí mọ́ wọn, nítorí náà àwọn nìkan ló lè gbà wọ́n, o kò sì lè gbà wọ́n padà. Fi tókìnì hàn wọ́n láti parí.",
     "g_high_risk_they_have_seen_these_0_hef": "EWU GÍGA: wọ́n ti rí àwọn {0} wọ̀nyí, wọ́n sì lè ṣì gbà wọ́n. Foxy ń gbà wọ́n padà nígbà tó bá ní asopọ̀.",
     "g_history_which_clearing_frees_0_xjv": "Ìtàn, tí pípa rẹ́ ń dá sílẹ̀: {0}",
+    "g_hold_to_add_0_change_sq3": "Dì mú láti fi ṣẹ́ńjì {0} kún",
     "g_hold_to_pay_0_5sc": "Dì mú láti san {0}",
     "g_how_much_to_send_to_0_j9i": "Mélòó ni kí a fi ránṣẹ́ sí {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Mélòó ni kí a fi ránṣẹ́ sí àkọọ́lẹ̀ {0} rẹ?",

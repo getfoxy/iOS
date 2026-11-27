@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "De kaart rekent één bitcoin als {0} bij het toetsen van een betaling aan de limieten.";
 "pat.card_set_mint" = "De kaart bewaart {0} bij {1}, en geld dat niet kan worden uitgegeven gaat terug naar de sleutel van deze telefoon.";
 "pat.card_set_owner" = "Vanaf dan accepteert de kaart alleen opdrachten van de wallet waarvan de sleutel begint met {0}, en niet langer van deze telefoon.";
+"pat.g.Hold to add {0} change" = "Houd vast om {0} wisselgeld toe te voegen";
 "pat.g.Hold to pay {0}" = "Houd vast om {0} te betalen";
 "pat.host_approval_body" = "Foxy heeft dit adres nog niet eerder benaderd. Dit gebeurt bij het toevoegen van een mint, ontvangen van een token of betalen van een webadres of verzoek. Als je niet net een van deze acties deed, tik op Sta niet toe. Toestaan keurt ook subdomeinen zoals pay.{0} goed.";
 "pat.install_build" = "4. Installeer {0}.";

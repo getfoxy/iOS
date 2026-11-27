@@ -31932,7 +31932,7 @@ class Component extends DCLogic {
     // (as long as the last sheet still needs, and no longer: `fcSheetWaitMs`, read before TAP TO CONFIRM's look starts a new tap's)
     const wait = this.fcSheetWaitMs(), gen = this._fcFlowGen;
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
-    if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit); this.fcStage('receive'); }
+    if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit, o && o.only); this.fcStage('receive'); }
     // (the lock or a put-away in the pause: no sheet, and what waits stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
     this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
     this._fcReceiveT = setTimeout(() => {
@@ -31977,11 +31977,24 @@ class Component extends DCLogic {
     return Math.max(0, this.FC_SHEET_SETTLE_MS - since);
   }
 
-  /* What TAP TO CONFIRM is drawn with for a tap that only takes change: the
-   * amount of the payment it is the second tap of, or of the change where
-   * this phone did not take the payment. */
-  fcReceiveLook(paid, sats, unit) {
-    return { look: 'receive', amount: this.fcPrice(paid > 0 ? paid : sats, unit) };
+  /* What TAP TO CONFIRM is drawn with for a tap that only takes change: the change that goes back on the card, never the payment
+   * it is the second tap of (the keeper, 2026-11-27: "You are owed $0.53 in change", and the tap says the $0.53). Where the caller
+   * has no figure for it, what this phone owes cards after paying, in that unit (and that card's alone, `only`, where it is named).
+   * The phone's sheet names it too. `paid` is kept for the callers and not drawn. */
+  fcReceiveLook(paid, sats, unit, only) {
+    let n = Math.round(Number(sats) || 0);
+    if (!(n > 0)) n = this.fcChangeOwed(unit, only);
+    const amount = this.fcPrice(n, unit);
+    return { look: 'receive', amount, sheet: n > 0 ? 'Hold to add ' + amount + ' change' : '' };
+  }
+
+  /* What this phone owes cards of a payment (change, a refund, a put back), in one unit: a change tap's figure where it was given none. */
+  fcChangeOwed(unit, only) {
+    const W = this.fcW();
+    const u = unit === 'usd' ? 'usd' : 'sat';
+    return ((W && W.cardOwed()) || [])
+      .filter((r) => r && (r.kind === 'change' || r.kind === 'refund' || r.kind === 'putback') && (!only || r.card === only) && this.fcUnitOf(r) === u)
+      .reduce((a, r) => a + (Number(this.fcAmt(r)) || 0), 0);
   }
 
   /* The second tap of a payment: RECEIVE. `paid` is what was paid, where
@@ -32322,10 +32335,11 @@ class Component extends DCLogic {
     // (a tap begun: a PIN an earlier NOT ON THE CARD YET held is let go, whatever took it down, `fcNotYet`)
     this.fcNotYetDrop();
     const how = opt.owner ? { owner: true } : opt.change ? { change: true } : { pin };
-    const looks = opt.receive ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit) : {};
+    const looks = opt.receive ? this.fcReceiveLook(Math.round(Number(opt.paid) || 0), Math.round(Number(opt.sats) || 0), opt.unit, opt.only) : {};
     this.fcTap({ flow: opt.receive ? 'change' : 'load',
                  amount: looks.amount || (opt.sats ? this.stageMoney(opt.sats, opt.unit) : ''), look: looks.look || '', lost: !!opt.lost, wrote: !!opt.lost,
-                 sheet: opt.sheet || '',
+                 // (a change tap's sheet names the change, "Hold to add $0.53 change", where no other line was asked for)
+                 sheet: opt.sheet || looks.sheet || '',
                  // (the pieces just made for it, known before the tap: the animation is paced on them, 26h-tap-anim.js `fcAnimFor`)
                  pieces: Number(opt.pieces) || 0,
                  // what went on stays on: the same sheet asks for the card again for the rest
@@ -32651,7 +32665,7 @@ class Component extends DCLogic {
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)
-      this._fcTapO = Object.assign(this.fcReceiveLook(Math.round(Number(o.paid) || 0), Math.round(Number(o.sats) || 0), o.unit), { lost: true, wrote: true });
+      this._fcTapO = Object.assign(this.fcReceiveLook(Math.round(Number(o.paid) || 0), Math.round(Number(o.sats) || 0), o.unit, o.only), { lost: true, wrote: true });
       this.fcStage('receive');
     }
   }
@@ -38291,7 +38305,7 @@ class Component extends DCLogic {
   FC_TAP_FLOWS = {
     pay: { tap: 'TAP TO PAY', contact: 'PAYING', check: 'CHECKING' },
     load: { tap: 'TAP TO LOAD', contact: 'RECEIVING', check: 'CHARGING' },
-    change: { tap: 'TAP FOR CHANGE', contact: 'RECEIVING', check: 'CHARGING' },
+    change: { tap: 'TAP FOR CHANGE', contact: 'ADDING CHANGE', check: 'CHARGING' },
     read: { tap: 'TAP TO READ', contact: 'READING', check: 'VERIFYING' },
     withdraw: { tap: 'TAP TO WITHDRAW', contact: 'WITHDRAWING', check: 'CHECKING' },
     swap: { tap: 'TAP TO SWAP', contact: 'SWAPPING', check: 'CHECKING' },

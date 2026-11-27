@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "Contará um bitcoin como {0} ao verificar um pagamento face aos seus limites.";
 "pat.card_set_mint" = "Guardará {0} em {1} e o dinheiro que não puder gastar regressa à chave deste telemóvel.";
 "pat.card_set_owner" = "A partir daí aceita ordens apenas da carteira cuja chave começa por {0} e deixa de responder a este telemóvel.";
+"pat.g.Hold to add {0} change" = "Mantenha para adicionar {0} de troco";
 "pat.g.Hold to pay {0}" = "Mantenha para pagar {0}";
 "pat.host_approval_body" = "O Foxy não contactou este endereço antes. Isto acontece ao adicionar um mint, receber um token ou pagar um endereço ou pedido web. Se não acabou de fazer uma dessas ações, toque em Não Permitir. Permitir autoriza também subdomínios como pay.{0}.";
 "pat.install_build" = "4. Instale {0}.";

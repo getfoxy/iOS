@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "ALTO RISCO: estes {0} estão bloqueados para eles, então só eles podem recebê-los e você não pode tomá-los de volta. Mostre o token a eles para concluir.",
     "g_high_risk_they_have_seen_these_0_hef": "ALTO RISCO: eles viram estes {0} e ainda podem resgatá-los. O Foxy os recupera quando tiver conexão.",
     "g_history_which_clearing_frees_0_xjv": "Histórico, que ao limpar libera: {0}",
+    "g_hold_to_add_0_change_sq3": "Segure para adicionar {0} de troco",
     "g_hold_to_pay_0_5sc": "Segure para pagar {0}",
     "g_how_much_to_send_to_0_j9i": "Quanto enviar para {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Quanto enviar para sua conta {0}?",

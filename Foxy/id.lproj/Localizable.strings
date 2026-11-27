@@ -188,6 +188,7 @@
 "pat.card_rate_words" = "Kartu akan menghitung satu bitcoin sebagai {0} saat memeriksa pembayaran terhadap batasnya.";
 "pat.card_set_mint" = "Kartu akan menyimpan {0} di {1}, dan uang yang tidak dapat dibelanjakan akan kembali ke kunci ponsel ini.";
 "pat.card_set_owner" = "Mulai saat itu kartu hanya menerima perintah dari dompet yang kuncinya diawali {0}, dan tidak lagi dari ponsel ini.";
+"pat.g.Hold to add {0} change" = "Tahan untuk menambah kembalian {0}";
 "pat.g.Hold to pay {0}" = "Tahan untuk membayar {0}";
 "pat.host_approval_body" = "Foxy belum pernah menghubungi alamat ini sebelumnya. Ini terjadi saat menambah mint, menerima token, atau membayar alamat maupun permintaan web. Jika Anda tidak baru saja melakukannya, ketuk Jangan Izinkan. Mengizinkannya juga mengizinkan subdomain seperti pay.{0}.";
 "pat.install_build" = "4. Pasang {0}.";

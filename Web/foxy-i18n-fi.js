@@ -3172,6 +3172,7 @@
     "g_high_risk_these_0_are_locked_to_ms4": "KORKEA RISKI: nämä {0} on lukittu heille, joten vain he voivat ottaa ne, etkä sinä voi ottaa niitä takaisin. Näytä heille token viimeistelläksesi.",
     "g_high_risk_they_have_seen_these_0_hef": "KORKEA RISKI: he ovat nähneet nämä {0} ja voivat yhä lunastaa ne. Foxy ottaa ne takaisin, kun yhteys on.",
     "g_history_which_clearing_frees_0_xjv": "Historia, jonka tyhjentäminen vapauttaa: {0}",
+    "g_hold_to_add_0_change_sq3": "Pidä paikallaan lisätäksesi {0} vaihtorahaa",
     "g_hold_to_pay_0_5sc": "Pidä paikallaan maksaaksesi {0}",
     "g_how_much_to_send_to_0_j9i": "Kuinka paljon lähetetään kohteelle {0}?",
     "g_how_much_to_send_to_your_0_9rc": "Kuinka paljon lähetetään {0}-tilillesi?",
