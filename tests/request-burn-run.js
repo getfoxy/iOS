@@ -1,0 +1,246 @@
+'use strict';
+/* request-burn-run.js — however request payments are refused, the counters they leave unsigned never reach the gap a restore
+ * from the words gives up at (review of b32/lows-sweep, MEDIUM 1 to 3; backlog 494 a; build/wallet/07-request-delivery.js
+ * REQUEST_RUN_KEY `foxy.req.run`, REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD, REQUEST_RUN_REST_MS,
+ * REQUEST_SPENT_MOST, `requestTurn`, `requestRunReady`, `requestRunHeal`, `requestRunAdd`, `requestRunClear`;
+ * 20-helpers.js `_requestPaid`; 04-lost-answers.js `swapGuard`'s `foxyReserved`).
+ *
+ *     node tests/request-burn-run.js
+ *
+ * The run is read off this phone's own traffic: every /v1/swap it sends adds its outputs to the run, and a swap the mint
+ * signs ends it. The restore walk gives up after RESTORE_GAP (1,000) empty counters in a row.
+ *
+ *   1  sums     the arithmetic the bound rests on: one request swap reserves at most SHAPE_MOST + 53 counters (sixty shaped
+ *               pieces and a safe integer's powers of two); the run is healed before it passes REQUEST_RUN_MOST, and stopped
+ *               at REQUEST_RUN_HARD where nothing can heal it; either, with a session's counter skips (SKIP_BUDGET), stays
+ *               under RESTORE_GAP
+ *   2  burst    twelve forged posts to twelve open requests at once (the reviewer's 12-at-once run: 780 counters with
+ *               nothing signed between): one at a time, the run healed by a swap of the phone's own piece before it passes
+ *               REQUEST_RUN_MOST, so the longest run stays at or under it, and every post is answered 422
+ *   3  race     twenty-five posts of genuine pieces with their DLEQ to ONE request, each spent elsewhere between this
+ *               phone's checkstate and its swap (the reviewer's run: 25 swaps, 1,000 counters, nothing counted): from the
+ *               third "spent" the request takes nothing more, so three swaps at most, and the run stays under the bound
+ *   4  noheal   a phone holding nothing at its mint (no piece to heal with): forged posts over many requests stop being
+ *               swapped once the run would pass REQUEST_RUN_HARD, a real payment by inbox is then answered 422 with no swap
+ *               (nothing taken), a tap still goes through, and a day after the last burn payments by inbox go again
+ *   5  owntwin  this phone's own swap of a payment to a request with a twin, applied at the mint and answered "spent" with
+ *               the outputs not found (a restore that cannot be made): the twin stays closed, so the customer is not asked
+ *               to pay again in the other currency (review LOW 4)
+ *
+ * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet (on
+ * a5e85786, 1 to 5 fail). */
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const SCENARIOS = ['sums', 'burst', 'race', 'noheal', 'owntwin'];
+const LIMIT_MS = 180000;
+
+if (!process.argv[2]) {
+  let failed = 0;
+  for (const name of SCENARIOS) {
+    const r = spawnSync(process.execPath, [__filename, name], { timeout: LIMIT_MS, encoding: 'utf8', env: process.env });
+    process.stdout.write(String(r.stdout || '').split('\n').filter((l) => /^(ok|FAIL) /.test(l)).map((l) => l + '\n').join(''));
+    if (r.error || r.signal) { console.log('FAIL  ' + name + ' — never finished in ' + LIMIT_MS / 1000 + ' s (killed: ' + (r.signal || r.error.code) + ')'); failed += 1; continue; }
+    if (r.status !== 0) { console.log('FAIL  ' + name + ' — exited ' + r.status + (r.stderr ? '\n' + String(r.stderr).slice(-800) : '')); failed += 1; }
+  }
+  console.log(failed ? '\n' + failed + ' scenario(s) failed' : '\nall request-burn-run checks pass');
+  process.exit(failed ? 1 : 0);
+}
+
+const scenario = process.argv[2];
+let failed = 0;
+const ok = (good, name, detail) => {
+  console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
+  if (!good) failed += 1;
+};
+
+if (scenario === 'sums') {
+  const src = fs.readFileSync(process.env.FOXY_WALLET_JS || path.join(__dirname, '..', 'Web', 'foxy-wallet.js'), 'utf8');
+  const num = (name) => {
+    const m = new RegExp('var ' + name + ' = ([^;]+);').exec(src);
+    if (!m) return NaN;
+    const expr = m[1].replace(/\b(SHAPE_MOST)\b/g, () => String(num('SHAPE_MOST'))).replace(/\s*\/\/.*$/, '');
+    return /^[0-9+*\s()]+$/.test(expr) ? Function('return (' + expr + ')')() : NaN;
+  };
+  const SHAPE_MOST = num('SHAPE_MOST'), SWAP = num('REQUEST_SWAP_MOST'), MOST = num('REQUEST_RUN_MOST'), HARD = num('REQUEST_RUN_HARD');
+  const SKIP = num('SKIP_BUDGET'), GAP = num('RESTORE_GAP');
+  const REST = (/var REQUEST_RUN_REST_MS = ([^;]+);/.exec(src) || [])[1];
+  ok(Number.MAX_SAFE_INTEGER.toString(2).length === 53, '1  a safe integer has 53 powers of two');
+  ok(SWAP === SHAPE_MOST + 53, '1  one request swap reserves at most SHAPE_MOST + 53 counters', JSON.stringify({ SWAP, SHAPE_MOST }));
+  ok(SWAP > 0 && SWAP < MOST && MOST <= HARD, '1  a swap fits under the heal line, and the heal line under the stop', JSON.stringify({ SWAP, MOST, HARD }));
+  ok(MOST + SKIP < GAP, '1  healed: REQUEST_RUN_MOST + SKIP_BUDGET < RESTORE_GAP', JSON.stringify({ MOST, SKIP, GAP }));
+  ok(HARD + SKIP < GAP, '1  nothing to heal with: REQUEST_RUN_HARD + SKIP_BUDGET < RESTORE_GAP', JSON.stringify({ HARD, SKIP, GAP }));
+  ok(!!REST && Function('return (' + REST + ')')() <= 24 * 60 * 60 * 1000, '1  the stop ends at most a day after the last burn', String(REST));
+  process.exit(failed ? 1 : 0);
+}
+
+const { loadReal, fakeMint, nativePhone, PHONE_WORDS } = require('./harness');
+const MINT = 'https://m.test';
+const OTHER_WORDS = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
+const SPENT = '400\n' + JSON.stringify({ detail: 'Token already spent.', code: 11001 });
+const settle = async (n) => { for (let i = 0; i < (n || 400); i++) await new Promise((r) => setTimeout(r, 0)); };
+
+let theMint = null;
+/* A page. `track`: its swaps make the run (`ctx.run`, `ctx.longest`). `race`: secrets whose swap is answered "spent" as if
+ * spent elsewhere after the checkstate (the mint is not asked). `lose`: this many of its swaps are applied at the mint and
+ * answered "spent", and its restores fail. */
+function page(words, o) {
+  const opts = o || {};
+  const phone = nativePhone({ words: words || PHONE_WORDS });
+  const seen = [], answers = [];
+  const reply = (w, id, t, e) => setTimeout(() => w.FoxyWallet._scanResult(id, t, e), 0);
+  const ctx = loadReal({
+    bridge: (w, m) => {
+      if (m.action === 'mintRequest') {
+        const where = String(m.url || '').replace(/^https:\/\/m\.test/, '');
+        seen.push(where);
+        if (/\/v1\/swap$/.test(where)) {
+          let body = {};
+          try { body = JSON.parse(m.body || '{}'); } catch (e) { body = {}; }
+          const outs = (body.outputs || []).length;
+          const raced = ctx.race && (body.inputs || []).some((p) => ctx.race.has(p.secret));
+          let out;
+          if (raced) out = SPENT;
+          else {
+            out = theMint.handle(m);
+            if (ctx.lose > 0) { ctx.lose -= 1; out = SPENT; }
+          }
+          const signed = /^200\b/.test(out);
+          if (signed) ctx.signedSwaps += 1; else ctx.refusedSwaps += 1;
+          ctx.run = signed ? 0 : ctx.run + outs;
+          ctx.longest = Math.max(ctx.longest, ctx.run);
+          return reply(w, m.id, out);
+        }
+        if (opts.noRestore && /\/v1\/restore$/.test(where)) return reply(w, m.id, null, 'The request timed out.');
+        return reply(w, m.id, theMint.handle(m));
+      }
+      if (m.action === 'inboxAnswer') { answers.push(m.status + ' ' + m.text); return reply(w, m.id, 'ok'); }
+      const got = phone.answer(w, m);
+      if (!got) return reply(w, m.id, null, 'not in this test');
+      return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
+    },
+    before: (w) => { phone.attach(w); if (!theMint) theMint = fakeMint(w, { p2pk: true }); },
+  });
+  ctx.W._nodeProbeDelay = [86400000, 86400000];
+  Object.assign(ctx, { seen, answers, run: 0, longest: 0, signedSwaps: 0, refusedSwaps: 0, race: null, lose: 0 });
+  ctx.json = (k, d) => { try { const v = JSON.parse(ctx.storage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  return ctx;
+}
+const keysetOf = () => JSON.parse(theMint.handle({ url: MINT + '/v1/keysets', method: 'GET' }).split('\n').slice(1).join('\n')).keysets[0].id;
+function forged(ctx, ks) {
+  const C = ctx.window.CashuTS.pointFromHex(G).multiply(BigInt('0x' + crypto.randomBytes(31).toString('hex')) + 1n).toHex(true);
+  return { id: ks, amount: 32768, secret: crypto.randomBytes(32).toString('hex'), C };
+}
+const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'bigint' ? Number(x) : x)));
+const post = async (ctx, id, proofs, tag, over) => {
+  const a0 = ctx.answers.length, n0 = ctx.seen.length;
+  ctx.W._requestPaid(JSON.stringify({ id, mint: MINT, unit: 'sat', proofs }), 'inbox-' + tag, over);
+  await settle(2500);
+  return { said: ctx.answers.slice(a0), asked: ctx.seen.slice(n0) };
+};
+const swapsIn = (asked) => asked.filter((p) => /\/v1\/swap$/.test(p)).length;
+const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(sats || 120, Object.assign({ purpose: 'receive' }, extra || {}))) || {};
+
+(async () => {
+  const rx = page(undefined, { noRestore: scenario === 'owntwin' });
+  await rx.W.connect(MINT, { remember: true });
+  await rx.W.primeLocks();
+  const ks = keysetOf();
+  const payer = page(OTHER_WORDS);
+  await payer.W.connect(MINT, { remember: true });
+  await payer.W.claim((await payer.W.invoice(20000, '')).hash);
+  const realOf = async (sats, dleq, lockTo) => {
+    const pay = await payer.W.sendToken(sats, Object.assign({ unit: 'sat' }, lockTo ? { lockTo } : {}));
+    const proofs = plain(rx.W.tokenInfo(pay.token).proofs);
+    if (!dleq) proofs.forEach((p) => { delete p.dleq; });
+    return proofs;
+  };
+  // the phone's own money, which a heal swaps (`requestRunHeal`); not for `noheal`
+  if (scenario !== 'noheal') {
+    await rx.W.claim((await rx.W.invoice(2000, '')).hash);
+    await settle(200);
+    rx.run = 0; rx.longest = 0; rx.signedSwaps = 0; rx.refusedSwaps = 0;
+  }
+
+  if (scenario === 'burst') {
+    const ids = [];
+    for (let q = 0; q < 12; q++) ids.push(request(rx).id);
+    const a0 = rx.answers.length;
+    ids.forEach((id, i) => rx.W._requestPaid(JSON.stringify({ id, mint: MINT, unit: 'sat', proofs: [forged(rx, ks)] }), 'inbox-b' + i));
+    for (let k = 0; k < 40 && rx.answers.length - a0 < 12; k++) await settle(1500);
+    const said = rx.answers.slice(a0);
+    ok(said.length === 12 && said.every((s) => /^422 /.test(s)), '2  all twelve forged posts are answered 422', JSON.stringify(said));
+    ok(rx.longest <= 500, '2  the longest run of unsigned counters stays at or under REQUEST_RUN_MOST (500)', 'longest ' + rx.longest + ', refused ' + rx.refusedSwaps + ', signed ' + rx.signedSwaps);
+    ok(rx.signedSwaps >= 1, '2  the run was healed by a swap the mint signed', 'signed ' + rx.signedSwaps);
+    ok(Number(await rx.W.balanceSats()) >= 1990, '2  the phone keeps its money (a heal costs no more than the mint’s fee)', String(await rx.W.balanceSats()));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'race') {
+    const req = request(rx);
+    const pieces = await realOf(512, true);
+    ok(pieces.every((p) => !!p.dleq), '3  genuine pieces, each with its DLEQ');
+    rx.race = new Set(pieces.map((p) => p.secret));
+    let raced = 0, last = [];
+    for (let k = 1; k <= 25; k++) {
+      const r = await post(rx, req.id, pieces, 'r' + k);
+      raced += r.asked.filter((p) => /\/v1\/swap$/.test(p)).length;
+      last = r.said;
+      if (k > 3) ok(swapsIn(r.asked) === 0, '3  post ' + k + ': not swapped', JSON.stringify(r.asked));
+    }
+    ok(raced <= 3, '3  no more than three swaps of the raced pieces', String(raced));
+    ok(last.length === 1 && /^422 /.test(last[0]), '3  the request answers 422, nothing taken', JSON.stringify(last));
+    ok(rx.longest <= 500, '3  the run stays at or under REQUEST_RUN_MOST', 'longest ' + rx.longest);
+    const open = rx.json('foxy.req.open', {})[req.id] || {};
+    ok(Number(open.spent) >= 3, '3  the request counted its "spent" answers', JSON.stringify(open));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'noheal') {
+    ok(Number(await rx.W.balanceSats()) === 0, '4  this phone holds nothing at its mint');
+    let stoppedAt = 0;
+    for (let q = 0; q < 12 && !stoppedAt; q++) {
+      const id = request(rx).id;
+      for (let k = 1; k <= 2 && !stoppedAt; k++) {
+        const r = await post(rx, id, [forged(rx, ks)], 'n' + q + '-' + k);
+        ok(r.said.length === 1 && /^422 /.test(r.said[0]), '4  forged post: 422', JSON.stringify(r.said));
+        if (!swapsIn(r.asked)) stoppedAt = q * 2 + k;
+      }
+    }
+    ok(stoppedAt > 0, '4  forged posts stop being swapped', 'refused swaps ' + rx.refusedSwaps);
+    ok(rx.longest <= 800, '4  the run stays at or under REQUEST_RUN_HARD (800)', 'longest ' + rx.longest);
+    const r1 = await post(rx, request(rx).id, await realOf(120, true), 'real1');
+    ok(r1.said.length === 1 && /^422 /.test(r1.said[0]) && swapsIn(r1.asked) === 0, '4  a real payment by inbox is then answered 422 with no swap',
+      JSON.stringify(r1));
+    const r2 = await post(rx, request(rx).id, await realOf(120, true), 'tap1', 'tap');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '4  a tap still goes through', JSON.stringify(r2.said));
+    // a day after the last burn (`REQUEST_RUN_REST_MS`): moved back by hand
+    const runs = rx.json('foxy.req.run', {});
+    Object.keys(runs).forEach((k) => { runs[k].at = Date.now() - 25 * 3600 * 1000; });
+    rx.storage.setItem('foxy.req.run', JSON.stringify(runs));
+    const r3 = await post(rx, request(rx).id, await realOf(120, true), 'real2');
+    ok(r3.said.length === 1 && /^200/.test(r3.said[0]), '4  a day after the last burn, a payment by inbox lands', JSON.stringify(r3.said));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'owntwin') {
+    const twinText = rx.W.paymentRequest(120, { purpose: 'receive' });
+    const twin = rx.W.decodeRequest(twinText) || {};
+    const req = request(rx, 120, { twin: twinText });
+    const proofs = await realOf(120, true);
+    rx.lose = 1;
+    const r = await post(rx, req.id, proofs, 'own');
+    ok(r.said.length === 1, '5  the payer is answered once', JSON.stringify(r.said));
+    const open = rx.json('foxy.req.open', {});
+    ok(!!open[twin.id] && open[twin.id].twinPaid === req.id, '5  the twin stays closed: its own swap may have taken the payment',
+      JSON.stringify(open[twin.id] || null));
+    ok(rx.json('foxy.cashu.swaps', []).some((s) => s && s.into === 'req-' + req.id), '5  the swap’s record is kept to be finished later');
+    process.exit(failed ? 1 : 0);
+  }
+
+  console.log('FAIL  no scenario ' + scenario);
+  process.exit(1);
+})().catch((e) => { console.log('FAIL  ' + scenario + ' threw: ' + (e && e.stack)); process.exit(1); });
