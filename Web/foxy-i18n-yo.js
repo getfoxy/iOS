@@ -843,6 +843,7 @@
     "card_change_tail": "{0} nínú ṣẹ́ńjì ti padà sórí káàdì. {1} tó kù yóò wọlé pẹ̀lú PIN káàdì náà.",
     "card_needs_fees": "Káàdì náà ní {0}. Èyí nílò {1} pẹ̀lú owó iṣẹ́ mint.",
     "card_tail_kept": "A pa {0} mọ́ fún káàdì yẹn. Yóò wọlé pẹ̀lú PIN, níbí tàbí lórí fóònù ẹni tó ni káàdì.",
+    "card_tail_kept_here": "A pa {0} mọ́ fún káàdì yẹn. Yóò wọlé pẹ̀lú PIN, níbí.",
     "checking": "Ń ṣàyẹ̀wò {0}",
     "connecting_to": "Ń SOPỌ̀ MỌ́ {0}",
     "delete_uc": "PA {0} RẸ́",

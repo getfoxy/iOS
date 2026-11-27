@@ -1052,6 +1052,7 @@
       "card_change_tail": "{0} of the change is already back on the card. The other {1} goes on with the card's PIN.",
       "card_needs_fees": "The card holds {0}. This needs {1} with the mint's fees.",
       "card_tail_kept": "{0} is kept for that card. It goes on with the PIN, here or on the holder's own phone.",
+      "card_tail_kept_here": "{0} is kept for that card. It goes on with the PIN, here.",
       "checking": "Checking {0}",
       "connecting_to": "CONNECTING TO {0}",
       "delete_uc": "DELETE {0}",

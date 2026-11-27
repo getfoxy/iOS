@@ -633,7 +633,10 @@
     this._holdConfirmT = setTimeout(() => this.releaseHeldConfirm('the change took too long'), 12000);
   }
 
-  releaseHeldConfirm(why) {
+  /* `hash`: one payment's (a card payment's REST OF THE CHANGE NEEDS THE PIN, 26f-flashcard.js `fcReleaseConfirm`): only where the hold
+   * is that payment's (or names none), so another payment's PAID or hold, begun meanwhile, is never raised or let go by it. */
+  releaseHeldConfirm(why, hash) {
+    if (hash && this._holdConfirmFor && String(this._holdConfirmFor) !== String(hash)) return;
     clearTimeout(this._holdConfirmT);
     this._holdConfirmUntil = 0;
     this._holdConfirmFor = '';

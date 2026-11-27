@@ -843,6 +843,7 @@
     "card_change_tail": "{0} do troco já voltou para o cartão. Os outros {1} entram com o PIN do cartão.",
     "card_needs_fees": "O cartão tem {0}. Isso precisa de {1} com as taxas do mint.",
     "card_tail_kept": "{0} fica guardado para esse cartão. Entra com o PIN, aqui ou no celular do próprio titular.",
+    "card_tail_kept_here": "{0} fica guardado para esse cartão. Entra com o PIN, aqui.",
     "checking": "Verificando {0}",
     "connecting_to": "CONECTANDO A {0}",
     "delete_uc": "EXCLUIR {0}",

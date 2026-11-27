@@ -843,6 +843,7 @@
     "card_change_tail": "{0} reszty jest już z powrotem na karcie. Pozostałe {1} trafi na kartę z jej PIN-em.",
     "card_needs_fees": "Na karcie jest {0}. Z opłatami mintu potrzeba {1}.",
     "card_tail_kept": "{0} jest zachowane dla tej karty. Trafi na nią z PIN-em, tutaj lub na własnym telefonie posiadacza.",
+    "card_tail_kept_here": "{0} jest zachowane dla tej karty. Trafi na nią z PIN-em, tutaj.",
     "checking": "Sprawdzanie: {0}",
     "connecting_to": "ŁĄCZENIE Z {0}",
     "delete_uc": "USUŃ {0}",

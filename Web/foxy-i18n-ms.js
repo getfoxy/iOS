@@ -843,6 +843,7 @@
     "card_change_tail": "{0} daripada wang baki sudah kembali ke kad. Selebihnya {1} dimuatkan dengan PIN kad.",
     "card_needs_fees": "Baki kad ialah {0}. Ini memerlukan {1} termasuk caj mint.",
     "card_tail_kept": "{0} disimpan untuk kad itu. Ia dimuatkan dengan PIN, di sini atau pada telefon pemegang kad sendiri.",
+    "card_tail_kept_here": "{0} disimpan untuk kad itu. Ia dimuatkan dengan PIN, di sini.",
     "checking": "Menyemak {0}",
     "connecting_to": "MENYAMBUNG KE {0}",
     "delete_uc": "PADAM {0}",

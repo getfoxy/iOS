@@ -19,6 +19,19 @@
  *   9  a dollar card: the figures in cents (the card's words drawn for a dollar tail, with no dollar till flow around them);
  *  10  a holder's own withdrawal with change and no PIN: as before, TAP TO RECEIVE asks the PIN first, then one tap;
  *  11  at a till in point-of-sale mode: the same question, shown at once, and LATER.
+ * The review of 2026-11-26 (REVIEW-card-tail.md):
+ *  12  the same card pays again after an earlier payment's LATER, and this payment's change is all back: no question, and the older
+ *      money keeps its own row (probe F, finding 1);
+ *  13  a card of both balances: the question counts this payment's rows alone, in its own unit, never cents added to sats (finding 1);
+ *  14  the hold runs out with the PIN pad up: nothing over the pad, the drop-off goes quietly, and the PIN tap puts the tail on (probe D, 2);
+ *  15  the same sheet (`fcChangeInSheet`) with a live link and a no-PIN tail: the card is asked for once (never again for a PIN-only tail,
+ *      M1b), the tail kept for the question, its drop-off held; with the payment's PIN, the tail in that tap; an older payment's PIN-only
+ *      rows leave this one's change written (finding 3, and 1);
+ *  16  a holder's withdrawal whose same sheet left a PIN tail: the one question, not TAP TO RECEIVE (`fcWithdrawRun`'s `ch.pinTail`, 3);
+ *  17  a card paying out of this phone (SEND, `fcOutPay`) with no PIN and a tail: the one question once the payment is made, its
+ *      drop-off held (finding 4);
+ *  18  the tail tap lets go its own payment alone: another payment's PAID and drop-off hold begun meanwhile are kept (note 5);
+ *  19  on a phone with drop-offs off, LATER's line says only "here" (note 6).
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
@@ -241,9 +254,9 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 9: a dollar card: cents --------------------------------------------------------------------------------------------- */
   if (want(9)) {
   {
-    const owed0 = till.fcOwed;
-    till.fcOwed = () => [{ key: 'usd-card', unit: 'usd', amount: 37 }];
-    if (till.fcChangeTail) till.fcChangeTail(1200, 'usd', 'usd-card');
+    const W9 = till.fcW(), owed0 = W9.cardOwed;
+    W9.cardOwed = () => owed0.call(W9).concat([{ card: 'usd-card', forHash: 'tx-9', kind: 'change', unit: 'usd', amount: 37, sats: 0 }]);
+    if (till.fcChangeTail) till.fcChangeTail(1200, 'usd', 'usd-card', 'tx-9');
     await settle();
     ok(!!card(till) && up().reason === '$ 12.00 of the change is already back on the card. The other $ 0.37 goes on with the card’s PIN.',
        '9  a dollar card: what is back and what is still to go on, in dollars and cents', card(till) && up().reason);
@@ -253,7 +266,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     padUp().back();
     await settle();
     ok(till.toasts.indexOf('$ 0.37 is kept for that card. It goes on with the PIN, here or on the holder’s own phone.') >= 0, '9  LATER’s line in cents', JSON.stringify(till.toasts.slice(-1)));
-    till.fcOwed = owed0;
+    W9.cardOwed = owed0;
   }
 
   }
@@ -274,6 +287,213 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     ok(handOffs() > posts11 && !card(till) && till.toasts.some((t) => /is kept for that card/.test(t)), '11 its LATER: dropped off at once, with the line');
     till.setState({ till: null });
     await settle();
+  }
+  /* ---- 12: the same card pays again after an earlier payment's LATER; this payment's change all back (probe F) ----------------- */
+  if (want(12)) {
+    const c12 = await aCard(5000);
+    await pay(c12, 100);
+    await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
+    await settle();
+    const first12 = owedSum(c12);
+    press('LATER');
+    await settle();
+    await pay(c12, 50);
+    await until('the second payment over', () => released.length >= 1 && !(till._fcTaps > 0), 20000);
+    await new Promise((res) => setTimeout(res, 300));
+    await settle();
+    ok(!(card(till) && card(till).title === TITLE) && released.length === 1,
+       '12 a second payment whose change is all back: no question (the older tail is not this payment’s)', JSON.stringify({ up: card(till) && up().all, released }));
+    ok(first12 > 0 && owedSum(c12) === first12 && owedTo(c12).every((r) => r.elsewhere),
+       '12 and the older payment’s money keeps its own row, dropped off as its LATER said', JSON.stringify({ first12, now: owedSum(c12) }));
+    while (card(till)) { const k = card(till); till.dismissCard(till._blockedKind); await settle(); if (card(till) === k) break; }
+  }
+  /* ---- 13: a card of both balances: this payment's rows alone, in its unit ----------------------------------------------------- */
+  if (want(13)) {
+    const W13 = till.fcW(), owed0 = W13.cardOwed;
+    const rows13 = [
+      { card: 'two-card', forHash: 'tx-13', kind: 'change', unit: 'sat', amount: 156, sats: 156 },
+      { card: 'two-card', forHash: 'tx-old', kind: 'change', unit: 'sat', amount: 90, sats: 90 },
+      { card: 'two-card', forHash: 'tx-old2', kind: 'change', unit: 'usd', amount: 40, sats: 0 },
+      { card: 'two-card', forHash: 'tx-13u', kind: 'change', unit: 'usd', amount: 37, sats: 0 },
+    ];
+    W13.cardOwed = () => owed0.call(W13).concat(rows13);
+    till.fcChangeTail(14, 'sat', 'two-card', 'tx-13');
+    await settle();
+    ok(!!card(till) && up().reason === '₿14 of the change is already back on the card. The other ₿156 goes on with the card’s PIN.',
+       '13 both balances, a sats payment: only its own ₿156 named (not the older ₿90, nor any cents)', card(till) && up().reason);
+    press('LATER');
+    await settle();
+    till.fcChangeTail(1200, 'usd', 'two-card', 'tx-13u');
+    await settle();
+    ok(!!card(till) && up().reason === '$ 12.00 of the change is already back on the card. The other $ 0.37 goes on with the card’s PIN.',
+       '13 and a dollar payment of the same card: only its own cents (never sats added to them)', card(till) && up().reason);
+    press('LATER');
+    await settle();
+    W13.cardOwed = owed0;
+  }
+  /* ---- 14: the hold runs out with the PIN pad up (probe D) ---------------------------------------------------------------- */
+  if (want(14)) {
+    const c14 = await aCard(5000);
+    const was = till.FC_HOLD_MS;
+    till.FC_HOLD_MS = 3000;
+    const posts14 = handOffs();
+    await pay(c14, 100);
+    await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
+    press('ENTER PIN');
+    await until('the PIN pad', () => !!pad(till));
+    till.toasts.length = 0;
+    await new Promise((res) => setTimeout(res, 3500));
+    await settle();
+    ok(!!pad(till) && till.toasts.length === 0 && !card(till),
+       '14 the hold runs out with the PIN pad up: the pad stays, nothing over it, no toast', JSON.stringify({ pad: !!pad(till), toasts: till.toasts, up: card(till) && up().all }));
+    ok(handOffs() > posts14, '14 and the drop-off goes, quietly');
+    R.nfc = c14;
+    c14.tap();
+    padUp().type('1234');
+    await until('the tail on the card', () => owedTo(c14).length === 0 && !(till._fcTaps > 0), 20000);
+    await settle();
+    ok(owedTo(c14).length === 0 && c14.balance() === 4160 - 100 && !card(till), '14 the PIN tap then puts the tail on, once', JSON.stringify({ bal: c14.balance(), up: card(till) && up().all }));
+    till.FC_HOLD_MS = was;
+  }
+  /* ---- 15–17: the same-sheet paths, with a wallet that answers as a card would --------------------------------------------- */
+  // a wallet whose card takes `back` with no PIN and keeps the rows (`rows`) for its PIN
+  const fakeW = (rows, back) => {
+    const w = { writes: [], holds: [], rows: rows.slice(),
+      cardOwed: () => w.rows.slice(),
+      cardHandOff: () => true,
+      cardHandOffHold: (h, ms) => { w.holds.push([h, ms]); return true; },
+      cardOutDone: () => {},
+      cardWrite: async (link, o) => {
+        w.writes.push(Object.assign({}, o, { progress: undefined }));
+        if (o.pin) { const n = w.rows.reduce((a, r) => a + r.amount, 0); w.rows = []; return { unit: 'sat', amount: n, sats: n, left: 0 }; }
+        return w.rows.length ? { unit: 'sat', amount: back, sats: back, left: w.rows.length, why: 'pin-needed' } : { unit: 'sat', amount: back, sats: back, left: 0 };
+      } };
+    return w;
+  };
+  const liveLink = () => { const l = { released: false, agains: 0, again: async () => { l.agains += 1; } }; return l; };
+  const withW = async (w, fn) => {
+    const was = till.fcW;
+    till.fcW = () => w;
+    till._fcTailHash = '';
+    try { await fn(); } finally { till.fcW = was; }
+  };
+  // methods of the till stood in for while `fn` runs, put back after
+  const stubbed = async (stubs, fn) => {
+    const had = {};
+    Object.keys(stubs).forEach((k) => { had[k] = Object.prototype.hasOwnProperty.call(till, k) ? { v: till[k] } : null; till[k] = stubs[k]; });
+    try { await fn(); } finally { Object.keys(stubs).forEach((k) => { if (had[k]) till[k] = had[k].v; else delete till[k]; }); }
+  };
+  if (want(15)) {
+    // (a) no PIN, a tail of this payment's: asked for once, the tail kept for the question, its drop-off held from here
+    const w15 = fakeW([{ card: 'k15', forHash: 'tx-15', kind: 'change', unit: 'sat', amount: 156, sats: 156 }], 40);
+    const l15 = liveLink();
+    const r15 = { hash: 'tx-15', change: { amount: 196, sats: 196, card: 'k15', written: false, unmade: false } };
+    await withW(w15, () => till.fcChangeInSheet(l15, () => {}, () => {}, r15, ''));
+    ok(l15.agains === 1 && w15.writes.length === 1 && w15.writes[0].change === true && w15.writes[0].only === 'k15' && !w15.writes[0].pin,
+       '15 the same sheet, no PIN, a PIN-only tail: the card asked for once, written once with no PIN (never asked again, M1b)', JSON.stringify({ agains: l15.agains, writes: w15.writes }));
+    ok(!r15.change.written && JSON.stringify(r15.change.pinTail) === JSON.stringify({ back: 40, unit: 'sat' }) && l15.doneText === 'Done. See the screen.',
+       '15 the tail kept for the question (`pinTail`), and the sheet ends calmly', JSON.stringify({ ch: r15.change, done: l15.doneText }));
+    ok(w15.holds.length === 1 && w15.holds[0][0] === 'tx-15' && w15.holds[0][1] === till.FC_HOLD_MS && till._fcTailHash === 'tx-15',
+       '15 and its drop-off held from there (`fcTailHold`)', JSON.stringify(w15.holds));
+    // (b) the payment's PIN: the tail goes on in the same tap, held to the card that paid
+    const w15b = fakeW([{ card: 'k15', forHash: 'tx-15b', kind: 'change', unit: 'sat', amount: 156, sats: 156 }], 40);
+    const l15b = liveLink();
+    const r15b = { hash: 'tx-15b', change: { amount: 196, sats: 196, card: 'k15', written: false, unmade: false } };
+    await withW(w15b, () => till.fcChangeInSheet(l15b, () => {}, () => {}, r15b, '1234'));
+    ok(l15b.agains === 1 && w15b.writes.length === 2 && w15b.writes[1].pin === '1234' && w15b.writes[1].only === 'k15' && r15b.change.written && !r15b.change.pinTail,
+       '15 with the payment’s PIN: the tail goes on in the same tap, held to that card, nothing left to ask', JSON.stringify({ agains: l15b.agains, writes: w15b.writes, ch: r15b.change }));
+    // (c) what is left for the PIN is an older payment's alone: this payment's change is all on
+    const w15c = fakeW([{ card: 'k15', forHash: 'tx-older', kind: 'change', unit: 'sat', amount: 156, sats: 156 }], 14);
+    const l15c = liveLink();
+    const r15c = { hash: 'tx-15c', change: { amount: 14, sats: 14, card: 'k15', written: false, unmade: false } };
+    await withW(w15c, () => till.fcChangeInSheet(l15c, () => {}, () => {}, r15c, ''));
+    ok(r15c.change.written && !r15c.change.pinTail && w15c.holds.length === 0,
+       '15 an older payment’s PIN-only rows: this payment’s change is written, no tail of its own, nothing held', JSON.stringify({ ch: r15c.change, holds: w15c.holds }));
+    till._fcTailHash = '';
+  }
+  if (want(16)) {
+    const w16 = fakeW([{ card: 'k16', forHash: 'tx-16', kind: 'change', unit: 'sat', amount: 156, sats: 156 }], 40);
+    w16.cardWithdraw = async () => ({ unit: 'sat', amount: 100, sats: 100, hash: 'tx-16', change: { amount: 196, sats: 196, card: 'k16', written: false, unmade: false } });
+    const l16 = liveLink();
+    let waiting16 = 0;
+    await stubbed({ fcTap: (spec, fn) => Promise.resolve().then(() => fn(l16, () => {}, () => {})), fcApprove: () => Promise.resolve(),
+                    fcGone: () => {}, fcWithdrawnScreen: () => {}, fcMoved: () => {}, fcWdCross: () => {}, fcChangeWaiting: () => { waiting16 += 1; } },
+      () => withW(w16, async () => {
+        till.fcWithdrawRun(100, '', 0, undefined, 'sat', { card: 'k16' });
+        await until('the question', () => !!card(till) && card(till).title === TITLE, 5000);
+        await settle();
+        ok(!!card(till) && up().reason === '₿40 of the change is already back on the card. The other ₿156 goes on with the card’s PIN.' && waiting16 === 0 && l16.agains === 1,
+           '16 a holder’s withdrawal whose same sheet left a PIN tail: the one question, not TAP TO RECEIVE', JSON.stringify({ up: card(till) && up().all, waiting16, agains: l16.agains }));
+        press('LATER');
+        await settle();
+      }));
+    till._fcTailHash = '';
+  }
+  if (want(17)) {
+    const w17 = fakeW([{ card: 'k17', forHash: 'tx-17', kind: 'change', unit: 'sat', amount: 156, sats: 156 }], 40);
+    let sent17 = null, waiting17 = 0;
+    const screen17 = till.state.screen;
+    till.toasts.length = 0;
+    await stubbed({ startSendNow: (to, o) => { sent17 = o; }, refreshBalance: () => {}, loadHistory: () => {}, fcChangeWaiting: () => { waiting17 += 1; } },
+      () => withW(w17, async () => {
+        const r17 = { hash: 'tx-17', held: 'held-17', unit: 'sat', amount: 300, change: { amount: 196, sats: 196, card: 'k17', written: false, unmade: false, pinTail: { back: 40, unit: 'sat' } } };
+        till.fcOutPay(r17, { to: 'lnbc1test', key: 'k17', unit: 'sat', quote: {} }, 300);
+        ok(!!sent17 && !card(till), '17 (a card paying out of this phone: the payment goes, nothing asked before it is made)');
+        if (sent17) till.fcOutSettled(sent17, true);
+        await settle();
+        ok(!!card(till) && up().title === TITLE && up().reason === '₿40 of the change is already back on the card. The other ₿156 goes on with the card’s PIN.' && waiting17 === 0,
+           '17 paid, with no PIN and a tail: the one question, not TAP TO RECEIVE for the whole change', JSON.stringify({ up: card(till) && up().all, waiting17 }));
+        ok(w17.holds.some((h) => h[0] === 'tx-17' && h[1] > 0) && !w17.holds.some((h) => h[0] === 'tx-17' && h[1] === 0),
+           '17 and its drop-off held while the question is up', JSON.stringify(w17.holds));
+        press('LATER');
+        await settle();
+        ok(w17.holds.some((h) => h[0] === 'tx-17' && h[1] === 0) && till.toasts.some((t) => /^₿156 is kept for that card/.test(t)), '17 its LATER lets it go, with the line',
+           JSON.stringify({ holds: w17.holds, toasts: till.toasts }));
+      }));
+    till.setState({ screen: screen17 });
+    till._fcTailHash = '';
+    await settle();
+  }
+  /* ---- 18: the tail tap lets go its own payment alone ----------------------------------------------------------------------- */
+  if (want(18)) {
+    const c18 = await aCard(5000);
+    await pay(c18, 100);
+    await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
+    press('ENTER PIN');
+    await until('the PIN pad', () => !!pad(till));
+    // another card payment begins meanwhile: its PAID held, its drop-off held (the real `releaseHeldConfirm` from here)
+    const stub18 = till.releaseHeldConfirm;
+    delete till.releaseHeldConfirm;
+    const announced = [];
+    await stubbed({ announcePayment: (ev) => { announced.push(ev); } }, async () => {
+      till.fcHoldConfirm('tx-other-18');
+      till._heldConfirm = { hash: 'tx-other-18', amount: 1 };
+      R.nfc = c18;
+      c18.tap();
+      padUp().type('1234');
+      await until('the tail on the card', () => owedTo(c18).length === 0 && !(till._fcTaps > 0), 20000);
+      await settle();
+      ok(owedTo(c18).length === 0 && announced.length === 0 && !!till._heldConfirm && till._heldConfirm.hash === 'tx-other-18' && till._holdConfirmFor === 'tx-other-18',
+         '18 the tail tap ends: the other payment’s PAID is still held for it, not raised', JSON.stringify({ announced: announced.length, held: till._heldConfirm, for: till._holdConfirmFor }));
+      ok(R.W.cardHandOffHold('tx-other-18', 0) === true, '18 and its drop-off hold is still on');
+      till._heldConfirm = null;
+      till.fcDropConfirm();
+    });
+    till.releaseHeldConfirm = stub18;
+  }
+  /* ---- 19: drop-offs off: LATER's line says only "here" ------------------------------------------------------------------- */
+  if (want(19)) {
+    const W19 = till.fcW(), owed0 = W19.cardOwed;
+    W19.cardOwed = () => owed0.call(W19).concat([{ card: 'k19', forHash: 'tx-19', kind: 'change', unit: 'sat', amount: 156, sats: 156 }]);
+    W19.cardHandOff(false);
+    till.toasts.length = 0;
+    till.fcChangeTail(40, 'sat', 'k19', 'tx-19');
+    await settle();
+    press('LATER');
+    await settle();
+    ok(till.toasts.indexOf('₿156 is kept for that card. It goes on with the PIN, here.') >= 0, '19 drop-offs off: LATER’s line says only "here"', JSON.stringify(till.toasts));
+    W19.cardHandOff(true);
+    W19.cardOwed = owed0;
   }
   /* ---- 10: a holder's own withdrawal with change, no PIN: the same one question, never TAP TO RECEIVE ------------------------- */
   if (want(10)) {

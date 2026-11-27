@@ -843,6 +843,7 @@
     "card_change_tail": "{0} z drobných je už zpět na kartě. Zbylých {1} se nahraje s PINem karty.",
     "card_needs_fees": "Na kartě je {0}. S poplatky mintu je potřeba {1}.",
     "card_tail_kept": "{0} je uschováno pro tuto kartu. Nahraje se s PINem, tady nebo na vlastním telefonu držitele.",
+    "card_tail_kept_here": "{0} je uschováno pro tuto kartu. Nahraje se s PINem, tady.",
     "checking": "Ověřování: {0}",
     "connecting_to": "PŘIPOJOVÁNÍ K {0}",
     "delete_uc": "SMAZAT {0}",

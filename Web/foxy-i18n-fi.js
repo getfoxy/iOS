@@ -843,6 +843,7 @@
     "card_change_tail": "{0} vaihtorahoista on jo takaisin kortilla. Loput {1} lisätään kortin PINillä.",
     "card_needs_fees": "Kortilla on {0}. Tähän tarvitaan {1} mintin kulujen kanssa.",
     "card_tail_kept": "{0} pidetään tälle kortille. Se lisätään PINillä, täällä tai haltijan omalla puhelimella.",
+    "card_tail_kept_here": "{0} pidetään tälle kortille. Se lisätään PINillä, täällä.",
     "checking": "Tarkistetaan: {0}",
     "connecting_to": "YHDISTETÄÄN: {0}",
     "delete_uc": "POISTA {0}",

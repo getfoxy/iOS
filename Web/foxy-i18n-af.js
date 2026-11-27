@@ -843,6 +843,7 @@
     "card_change_tail": "{0} van die kleingeld is reeds terug op die kaart. Die ander {1} gaan op met die kaart se PIN.",
     "card_needs_fees": "Die kaart hou {0}. Dit vereis {1} met die mint se fooie.",
     "card_tail_kept": "{0} word vir daardie kaart gehou. Dit gaan op met die PIN, hier of op die houer se eie foon.",
+    "card_tail_kept_here": "{0} word vir daardie kaart gehou. Dit gaan op met die PIN, hier.",
     "checking": "Kontroleer {0}",
     "connecting_to": "VERBIND MET {0}",
     "delete_uc": "VEE {0} UIT",

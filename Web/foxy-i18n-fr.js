@@ -843,6 +843,7 @@
     "card_change_tail": "{0} de la monnaie est déjà de retour sur la carte. Les {1} restants s'ajoutent avec le PIN de la carte.",
     "card_needs_fees": "La carte contient {0}. Il faut {1} avec les frais du mint.",
     "card_tail_kept": "{0} est gardé pour cette carte. Il s'ajoute avec le PIN, ici ou sur le téléphone du titulaire.",
+    "card_tail_kept_here": "{0} est gardé pour cette carte. Il s'ajoute avec le PIN, ici.",
     "checking": "Vérification de {0}",
     "connecting_to": "CONNEXION À {0}",
     "delete_uc": "SUPPRIMER {0}",

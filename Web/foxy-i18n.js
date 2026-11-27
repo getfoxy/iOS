@@ -449,6 +449,8 @@
     // (a card's change, the rest of it waiting for the card's PIN: REST OF THE CHANGE NEEDS THE PIN and its LATER, 26f-flashcard.js `fcChangeTail`)
     [/^(.+) of the change is already back on the card\. The other (.+) goes on with the card's PIN\.$/, 'card_change_tail', function (m) { return [m[1], m[2]]; }],
     [/^(.+) is kept for that card\. It goes on with the PIN, here or on the holder's own phone\.$/, 'card_tail_kept', function (m) { return [m[1]]; }],
+    // (the same, on a phone with drop-offs off, where it goes on here alone)
+    [/^(.+) is kept for that card\. It goes on with the PIN, here\.$/, 'card_tail_kept_here', function (m) { return [m[1]]; }],
     [/^Neither balance covers this\. You hold (.+) and (.+?)\.?$/, 'neither_balance', function (m) { return [m[1], m[2]]; }],
     [/^(\d+) of (\d+) shared$/, 'n_of_m_shared', function (m) { return [m[1], m[2]]; }],
     [/^(\d+) of (\d+)$/, 'n_of_m', function (m) { return [m[1], m[2]]; }],

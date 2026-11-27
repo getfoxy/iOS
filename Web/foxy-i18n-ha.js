@@ -843,6 +843,7 @@
     "card_change_tail": "{0} na canjin ya riga ya dawo kan katin. Sauran {1} za a saka shi da PIN ɗin katin.",
     "card_needs_fees": "Katin yana riƙe da {0}. Wannan yana buƙatar {1} tare da kuɗin hidimar mint.",
     "card_tail_kept": "An ajiye {0} don wannan katin. Za a saka shi da PIN, a nan ko a wayar mai katin.",
+    "card_tail_kept_here": "An ajiye {0} don wannan katin. Za a saka shi da PIN, a nan.",
     "checking": "Ana duba {0}",
     "connecting_to": "ANA HAƊAWA DA {0}",
     "delete_uc": "GOGE {0}",

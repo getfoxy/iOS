@@ -843,6 +843,7 @@
     "card_change_tail": "{0} del resto è già di nuovo sulla carta. Gli altri {1} vanno sulla carta con il suo PIN.",
     "card_needs_fees": "La carta contiene {0}. Servono {1} incluse le commissioni del mint.",
     "card_tail_kept": "{0} è tenuto per quella carta. Va sulla carta con il PIN, qui o sul telefono del titolare.",
+    "card_tail_kept_here": "{0} è tenuto per quella carta. Va sulla carta con il PIN, qui.",
     "checking": "Verifica di {0}",
     "connecting_to": "CONNESSIONE A {0}",
     "delete_uc": "ELIMINA {0}",
