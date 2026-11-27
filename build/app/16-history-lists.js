@@ -776,11 +776,17 @@
   /* What a payment is called on its HISTORY card, and wherever else it is listed (home's recent list, a till's session): the
    * note the person wrote, else its QUICK CODE, else the name it had (the keeper, 2026-11-27: "first the quick code or the note
    * added to the transaction"). A swap between this phone's own balances keeps its word: its code would name a payment nobody
-   * else holds. `t` a row of the list, whose `name` is what it was called before. */
+   * else holds. Nor does a title that warns or says how the payment stands (the review of 2026-11-27): the wallet's own words
+   * for what happened to it (`ROW_SAYS`: reclaimed, offline, refused, sent back, not completed, not picked up, written off…),
+   * a lost card's money taken back, or one taken back by this phone. A plain name (an address, a contact, a memo) still gives
+   * way to the code. `t` a row of the list, whose `name` is what it was called before. */
   rowTitle(t) {
     const note = t && t.note && String(t.note).trim();
     if (note) return note;
-    const own = !!t && (t.kind === 'swap' || t.memo === 'swap');
+    // (`ROW_SAYS`: the wallet's memos, matched whole or with more after them, as a pattern and not as words to translate)
+    const ROW_SAYS = /^(swap|reclaimed|ecash, offline|ecash, refused|ecash, sent back|card, not completed|card, offline|not picked up|the same change, scanned again|fee of a payment that did not go|written off|sent back to|merge|opening|mint switch)(?=$|[ ,\u2014])/;
+    const said = String((t && t.memo) || '').trim().toLowerCase();
+    const own = !!t && (t.kind === 'swap' || !!t.lost || !!t.takenBack || ROW_SAYS.test(said));
     return (!own && t.quick) || (t && t.name) || '';
   }
 

@@ -70,7 +70,7 @@ console.log('\n2. the note is what the card says');
   // (and where its name is only the wallet's fallback, its QUICK CODE: tests/quick-code.js)
   /* (the keeper, 2026-11-27: the note, else the QUICK CODE, else what it showed, on every row) */
   ok('a row with a note shows the note; one without its QUICK CODE; one with neither shows what it showed',
-     /if \(note\) return note;\n[^\n]*\n    return \(!own && t\.quick\) \|\| \(t && t\.name\) \|\| '';/.test(app) && /const rowName = \(t\) => this\.rowTitle\(/.test(app) && /name: rowName\(t\),/.test(app));
+     /if \(note\) return note;\n[\s\S]{0,900}?\n    return \(!own && t\.quick\) \|\| \(t && t\.name\) \|\| '';/.test(app) && /const rowName = \(t\) => this\.rowTitle\(/.test(app) && /name: rowName\(t\),/.test(app));
   // the history list's own row, not the home screen's
   const row = /<div style="([^"]*)">\{\{ t\.name \}\}<\/div>/.exec(markup.slice(markup.indexOf('list="{{ g.items }}"')));
   ok('on one line, cut with an ellipsis, so the card is no taller', !!row && /white-space:nowrap/.test(row[1]) && /text-overflow:ellipsis/.test(row[1]) && /overflow:hidden/.test(row[1]), row ? row[1] : 'row not found');

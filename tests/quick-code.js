@@ -540,7 +540,9 @@ async function partE(real) {
   const r = (hash, dir, sats, extra, ago) => Object.assign({ hash, dir, sats, settled: true, state: 'success', mint: MINT, at: NOW - (ago || 60), memo: '' }, extra || {});
   /* Every case of the card's title: [the row, its note, what the title said before, what it says now]. Now (the keeper,
    * 2026-11-27): the note the person wrote, else the payment's QUICK CODE (`OWN`: its own, worked out by the wallet), else what
-   * it said before; a swap between this phone's own balances keeps its word, a code nobody else holds naming nothing. */
+   * it said before; a swap between this phone's own balances keeps its word, a code nobody else holds naming nothing, and so
+   * does a title that warns or says how the payment stands (reclaimed, offline, refused, not completed: the review of
+   * 2026-11-27). */
   const OWN = '(its own QUICK CODE)';
   const cases = [
     ['a Lightning receive, no memo', r('c-ln-in', 'in', 500, { payHash: H1 }), {}, 'Received', code('ln:' + H1)],
@@ -556,13 +558,17 @@ async function partE(real) {
     /* (its memo is the wallet's word "till": THIS SESSION names it by its QUICK CODE so the sale can be told by it at the
      * counter, red team POS-M10, and HISTORY names it the same, so the two lists agree) */
     ['a till’s sale', r('till-0a1b2c3d', 'in', 21, { memo: 'till', till: true, fp: F5 }), {}, 'till', code('ecash:' + F5)],
-    ['ecash taken offline', r('req-scan-' + F6, 'in', 30, { memo: 'ecash, offline', trusted: true, settled: false, state: 'pending' }), {}, 'ecash, offline', OWN],
+    ['ecash taken offline', r('req-scan-' + F6, 'in', 30, { memo: 'ecash, offline', trusted: true, settled: false, state: 'pending' }), {}, 'ecash, offline', 'ecash, offline'],
     ['a shop’s memo', r('c-shop', 'in', 70, { memo: 'Shop order 1042', fp: F1 }), {}, 'Shop order 1042', OWN],
     ['an on-chain payment', r('onchain-p1', 'out', 20000, { network: 'ON-CHAIN' }), { to: 'bc1qxy2kgdyg…x0wlh', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', txid: TX }, 'bc1qxy2kgdyg…x0wlh', code('chain:' + TX)],
     ['an on-chain deposit', r('onchain-q-0', 'in', 15000, { network: 'ON-CHAIN', to: 'on chain' }), { to: 'on chain' }, 'on chain', 'on chain'],
     ['an ecash receive from before fingerprints were kept', r('token-1700000000', 'in', 16, { memo: 'ecash' }), {}, 'ecash', 'ecash'],
     ['a Lightning receive from before payment hashes were kept', r('c-old-ln', 'in', 12, {}), {}, 'Received', 'Received'],
-    ['reclaimed ecash', r('reclaim-1', 'in', 10, { memo: 'reclaimed', fp: F2 }), {}, 'reclaimed', code('ecash:' + F2)],
+    ['reclaimed ecash', r('reclaim-1', 'in', 10, { memo: 'reclaimed', fp: F2 }), {}, 'reclaimed', 'reclaimed'],
+    /* (the review of 2026-11-27: a title that warns or says how the payment stands keeps its words, the code or none) */
+    ['ecash a receiver refused', r('c-refused', 'out', 11, { memo: 'ecash, refused', fp: F3 }), {}, 'ecash, refused', 'ecash, refused'],
+    ['ecash sent back', r('c-sentback', 'in', 13, { memo: 'ecash, sent back', fp: F4 }), {}, 'ecash, sent back', 'ecash, sent back'],
+    ['a card payment not completed', r('c-card-nc', 'in', 14, { memo: 'card, not completed', fp: F5 }), {}, 'Card, not completed', 'Card, not completed'],
     ['a swap between balances', r('c-swap', 'out', 9, { memo: 'swap', bolt11: invoiceWith(sha(rnd())) }), {}, 'swap', 'swap'],
     // its invoice is this phone's own (a TRANSFER, a payment brought home, a crossing, PAY FROM: the wallet's `leg`)
     ['one leg of this phone’s own money moving between mints', r('c-leg', 'out', 8, { bolt11: invoiceWith(sha(rnd())), leg: true }), {}, 'Sent', 'Sent'],
