@@ -65,7 +65,7 @@ const LIFTED = [
   'makeTokenForRequest(go) {', 'ocCancel() {', 'cfRow(label, value, opt) {', 'unitWord(unit) {', 'unitFigure(amount, unit) {',
   'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {',
   'pfReqOpen(req, list, want, fig) {', 'pfSwapSource(req) {', 'pfSwapRate() {', 'pfSwapQuote(e) {', 'pfSwapCost(e, q) {', 'pfSwapFee(q, from) {',
-  'pfSwapText(e, q) {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'pfSwapShow(e, q) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
+  'pfSwapText(e, q) {', 'pfQuotesDone() {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'pfSwapShow(e, q) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
 ];
 const lifted = new Function('return {' + LIFTED.map(method).join(',\n') + '}')();
 
@@ -112,8 +112,9 @@ function phone(o) {
       return { mint, unit: u, amount: q.amount, feeReserve: q.feeReserve, need, have, ok: have >= need, why: have >= need ? '' : 'You hold ' + have + ' there.',
         rate: q.rate || null, quote: { unit: u, amount: q.amount, feeReserve: q.feeReserve, quote: { quote: 'x-' + mint }, bolt11: pr, at: Date.now() } };
     }); },
-    transferQuote: (from, sats, x) => { log.transfers.push({ from, sats, to: x && x.to, land: !!(x && x.land), landing: x && x.landing });
+    transferQuote: (from, sats, x) => { log.transfers.push({ from, sats, to: x && x.to, land: !!(x && x.land), landing: x && x.landing, stillWanted: x && x.stillWanted });
       const a = (opts.transfers || {})[from];
+      if (a === 'wait') return new Promise(() => {});
       return a instanceof Error ? Promise.reject(a) : Promise.resolve({ from, to: x.to, net: sats, feeSats: a == null ? 3 : a }); },
     sendShortfall: (sats, x) => {
       const u = (x && x.unit) || 'sat';
@@ -320,7 +321,7 @@ async function run() {
     const c = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }] });
     ok('a request in dollars: dollars do not cross, no screen', c.pfRequest(Object.assign({}, req, { unit: 'usd', amount: 500 })) === false);
   }
-  console.log('5b. a Cashu request to an onion: the way opened at PAY');
+  console.log('5b. a Cashu request to an onion: the way opened at PAY, and the crossings not chosen asked no further');
   {
     const ONION = { kind: 'onion', target: 'http://' + 'a'.repeat(55) + 'd.onion/x' };
     const req = { id: 'r1o', mints: [HOME], sats: 1000, unit: 'sat', transports: ['post'], delivery: ONION };
@@ -335,6 +336,19 @@ async function run() {
     await wait(20);
     ok('PAY with a crossing: the way to their onion is opened before the crossing starts, once',
       a.log.warms.length === 1 && a.log.warms[0].movesBefore === 0 && a.log.moves.length === 1, JSON.stringify(a.log.warms));
+    const b = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 'wait' } });
+    b.setState({ screen: 'reqOffer', stack: ['home'], req: Object.assign({}, req) });
+    b.pfRequest(b.state.req);
+    await wait(5);
+    const asked = b.log.transfers[0] || {};
+    ok('the other mint’s crossing is quoted with a question it asks before each step', typeof asked.stillWanted === 'function' && asked.stillWanted() === true);
+    b.pfTap(b.pfKey(HOME, 'sat'));
+    b.pfNext();
+    ok('choosing their own mint is not yet PAY: it is still wanted (a reopen could choose it)', asked.stillWanted() === true);
+    b.makeTokenForRequest();
+    await wait(20);
+    ok('PAY from their own mint: that crossing is asked no further', asked.stillWanted() === false);
+    ok('and the payment is made at their mint, with no crossing', b.log.payRequests.length === 1 && b.log.moves.length === 0, JSON.stringify(b.log.payRequests));
     const fail = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 } });
     fail.crossMove = function () { return Promise.reject(new Error('the melt failed (test)')); };
     fail.crossFailed = new Function('return {' + method('crossFailed(e, mine) {') + '}')().crossFailed;

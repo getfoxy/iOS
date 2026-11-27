@@ -1320,6 +1320,8 @@
       }
     }
     this._reqMintOk = null;
+    // PAY: the source is settled, and no other tile's crossing is asked any further (26l-pay-from.js `pfQuotesDone`)
+    if (this.pfQuotesDone) this.pfQuotesDone();
     /* Chosen on PAY FROM: the other balance at this mint (26l-pay-from.js `pfSwapSource`). The swap is made first, and this
      * pass comes back once it has landed (`go.swapped`), to pay from what it brought with nothing more asked. */
     const swapSrc = ((here || !want) && !(go && go.swapped) && this.pfReqSwap) ? this.pfReqSwap(req) : null;
