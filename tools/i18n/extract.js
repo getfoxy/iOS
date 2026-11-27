@@ -77,6 +77,8 @@ function readsAsWords(raw) {
   if (ALLOW_STRINGS.has(s) || looksLikeData(s)) return false;
   if (CODEY.test(s.replace(/<br>/g, ' ').replace(/^< /, '').replace(/ > /g, ' '))) return false;
   if (CSSY.test(s)) return false;
+  // a value made only of numbers and style words ("0 0 auto", "none", "center top"): a style, never words
+  if (/^(?:[-+]?\d*\.?\d+%?|auto|none|inherit|initial|unset|center|top|bottom|left|right|normal|bold|solid|dashed|hidden|visible|block|flex|grid|inline|nowrap|wrap|pre-line|ease|linear|both|forwards|row|column|absolute|relative|fixed|static|transparent|currentColor)(?:\s+(?:[-+]?\d*\.?\d+%?|auto|none|inherit|initial|unset|center|top|bottom|left|right|normal|bold|solid|dashed|hidden|visible|block|flex|grid|inline|nowrap|wrap|pre-line|ease|linear|both|forwards|row|column|absolute|relative|fixed|static|transparent|currentColor))*$/i.test(s)) return false;
   if (/^\[[\w -]+\]/.test(s)) return false;                       // a log prefix: [foxy] ...
   if (/^[Mm]\s?-?\d/.test(s) && /^[MmLlHhVvCcSsQqTtAaZz0-9 .,-]+$/.test(s)) return false;   // an SVG path
   if (/^\([\w-]+:/.test(s)) return false;                         // a media query
@@ -621,6 +623,11 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
     catalog.web.exact[t] = t;
     added.exact.push(t);
   }
+  // a key that is not words after all (a style value, "0 0 auto") and that no pack has yet comes out again
+  const packs = require('./todo').codesOf(catalog).map((c) => require('./todo').loadPack(ROOT, c) || { exact: {} });
+  for (const k of Object.keys(catalog.web.exact)) {
+    if (!readsAsWords(k) && catalog.web.exact[k] === k && !packs.some((p) => p.exact && p.exact[k])) { delete catalog.web.exact[k]; added.dropped = (added.dropped || 0) + 1; }
+  }
   catalog.web.exact = sortObj(catalog.web.exact);
   catalog.web.patterns = sortObj(catalog.web.patterns);
   // the counted words the engine's unit_count pattern knows ("2 taps"), each a singular and plural pair
@@ -639,7 +646,7 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
   if (enChanged) writeStrings(enFile, en);
   require('./todo').write({ root: ROOT, catalog, harvest: H, gen });
   console.log('harvested ' + H.exact.size + ' whole strings, ' + H.joins.size + ' joined strings, ' + H.ios.size + ' native strings');
-  console.log('added ' + added.exact.length + ' exact keys, ' + added.patterns.length + ' patterns, ' + added.ios.length + ' iOS keys');
+  console.log('added ' + added.exact.length + ' exact keys, ' + added.patterns.length + ' patterns, ' + added.ios.length + ' iOS keys' + (added.dropped ? '; took out ' + added.dropped + ' that are not words' : ''));
 }
 const UNITS = { tap: ['tap', 'taps'], piece: ['piece', 'pieces'], token: ['token', 'tokens'] };
 function orderGen(gen) {

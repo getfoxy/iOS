@@ -406,14 +406,16 @@
   /* A value put into a translated sentence. In a right-to-left language (ar, fa, ur) it is wrapped in a first-strong
    * isolate (U+2068 ... U+2069), so an amount, a name or a mint inside an Arabic sentence keeps its own direction and
    * does not pull the words around it ("$ 10.00" keeps its sign on the left). A value already isolated is left as it
-   * is, and left-to-right languages get the value unchanged. */
+   * is, as is one the pack's own template isolates, and left-to-right languages get the value unchanged. */
   function fmt(tpl, args, iso) {
     if (!tpl) return '';
-    return tpl.replace(/\{(\d+)\}/g, function (_, idx) {
+    return tpl.replace(/\{(\d+)\}/g, function (ph, idx, at) {
       var n = Number(idx);
       if (!(n >= 0 && n < args.length && args[n] != null)) return '';
       var v = String(args[n]);
       if (!iso || !v || /^[\u2066-\u2068][\s\S]*\u2069$/.test(v)) return v;
+      // (a pack that isolates the value in its own template, "\u2066{0}\u2069", is left as it is)
+      if (/[\u2066-\u2068]$/.test(tpl.slice(0, at)) && tpl.charAt(at + ph.length) === '\u2069') return v;
       return '\u2068' + v + '\u2069';
     });
   }

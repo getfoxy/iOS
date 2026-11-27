@@ -155,7 +155,25 @@ function write(o) {
     web: nk.web,
     ios: nk.ios,
   };
-  fs.writeFileSync(path.join(dir, 'new-keys.json'), JSON.stringify(doc, null, 1) + '\n');
+  /* The first list went to the translators as it was (commit a747af4a): it is never written over. What changed since
+   * (keys added, or whose English changed, and keys no longer wanted) goes to new-keys-2.json, a second batch. */
+  const first = path.join(dir, 'new-keys.json');
+  if (!fs.existsSync(first)) fs.writeFileSync(first, JSON.stringify(doc, null, 1) + '\n');
+  else {
+    const was = JSON.parse(fs.readFileSync(first, 'utf8'));
+    const second = { _: 'Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).', counts: {}, web: { exact: {}, patterns: {}, units: {} }, ios: { exact: {}, patterns: {} }, dropped: [] };
+    for (const [side, secs] of [['web', ['exact', 'patterns', 'units']], ['ios', ['exact', 'patterns']]]) {
+      for (const sec of secs) {
+        const now = nk[side][sec] || {}, old = (was[side] && was[side][sec]) || {};
+        for (const [k, r] of Object.entries(now)) if (!old[k] || JSON.stringify(old[k].en) !== JSON.stringify(r.en)) second[side][sec][k] = r;
+        for (const k of Object.keys(old)) if (!now[k]) second.dropped.push(k);
+        second.counts[side + '.' + sec] = Object.keys(second[side][sec]).length;
+      }
+    }
+    second.counts.dropped = second.dropped.length;
+    fs.writeFileSync(path.join(dir, 'new-keys-2.json'), JSON.stringify(second, null, 1) + '\n');
+    counts.second = second.counts;
+  }
   fs.writeFileSync(path.join(dir, 'GLOSSARY.md'), glossary(root, catalog));
   return counts;
 }

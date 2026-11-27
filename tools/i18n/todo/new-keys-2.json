@@ -1,0 +1,23 @@
+{
+ "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
+ "counts": {
+  "web.exact": 0,
+  "web.patterns": 0,
+  "web.units": 0,
+  "ios.exact": 0,
+  "ios.patterns": 0,
+  "dropped": 1
+ },
+ "web": {
+  "exact": {},
+  "patterns": {},
+  "units": {}
+ },
+ "ios": {
+  "exact": {},
+  "patterns": {}
+ },
+ "dropped": [
+  "0 0 auto"
+ ]
+}

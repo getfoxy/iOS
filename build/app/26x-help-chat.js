@@ -398,7 +398,8 @@
     if (held) {
       const shortHeld = held.replace(/ with the mint$/i, '').toUpperCase();
       const heldTx = _tx(shortHeld);
-      const iso = (s) => (isRtl && !/\u2066/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
+      // (an amount the translator already isolated, foxy-i18n.js `fmt`, is not isolated twice)
+      const iso = (s) => (isRtl && !/[\u2066\u2068]/.test(s) ? s.replace(/([+\-\u2212]?(?:\$|₿)\s*[\d,.]+(?:\s*(?:SATS?|USD|BTC))?)/gi, '\u2066$1\u2069') : s);
       deltaText = wordTx + ' \u00b7 ' + iso(heldTx);
     }
     return {
