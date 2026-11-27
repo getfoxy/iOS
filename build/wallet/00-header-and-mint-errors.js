@@ -1341,6 +1341,28 @@
     return said.kind === 'not-verified' && said.definite;
   }
 
+  /* The mint could not read a piece's point C at all, so it read the request and did nothing of it (red team 2026-11-26, F1): a
+   * definite refusal of THAT request, never silence. Exactly two answers, and no other:
+   *   Nutshell: HTTP 400, code 0, "The public key could not be parsed or is invalid." (`Proof.C` is a str, and `PublicKey(...)`
+   *     throws before anything is done; its middleware answers any exception it did not name so);
+   *   CDK: HTTP 422 from its JSON reader, in plain text, naming an input's C: "Failed to deserialize the JSON body into the target
+   *     type: inputs[0].C: malformed public key ..." (`err.text`, 22-screen-lock.js, where the body was not JSON).
+   * Not a 5xx, not code 0 in other words, not a 422 that names no input's C, and not no answer: those stay what they were. Read as a
+   * refusal everywhere (`mintRefused`), and by a card's rows as "not verified" is (`cardRefusal`). */
+  function keyUnparsed(e) {
+    if (!e || typeof e !== 'object') return false;
+    var status = Number(e.status || (e.response && e.response.status)) || 0;
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (status === 400 && (e.code === 0 || (body && body.code === 0))) {
+      var said = [e.message, e.detail, body && body.detail, body && body.error].filter(function (t) { return typeof t === 'string'; }).join(' | ');
+      return /\bThe public key could not be parsed or is invalid\b/i.test(said);
+    }
+    if (status === 422 && !body && typeof e.text === 'string') {
+      return /^\s*Failed to deserialize the JSON body into the target type: inputs\[\d+\]\.C: (malformed public key|invalid public key)\b/i.test(e.text);
+    }
+    return false;
+  }
+
   /* How long a mint's refusal of something this phone holds for somebody is asked again before it is set aside: refused
    * NOT_VERIFIED_ASKS times, the first at least NOT_VERIFIED_SPAN_MS before the last. Asked again at each walk that
    * would ask it anyway (a connection, a listen, a settle), never on a clock of its own; set aside by each place's own

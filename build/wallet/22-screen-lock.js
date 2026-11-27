@@ -687,6 +687,9 @@
         if (parsed && typeof parsed.code === 'number' && err.code === undefined) err.code = parsed.code;
         err.status = code;
         err.body = parsed;
+        /* (a refusal whose body is not JSON, CDK's 422 from its JSON reader above all: its first words kept for reading, `keyUnparsed`,
+         * and for nothing a screen says) */
+        if (!parsed && code >= 400 && code < 500 && typeof raw === 'string' && raw) err.text = raw.slice(0, 300);
         throw err;
       }, function (e) {
         // no answer at all — or refused on this side, which classifyAnswer leaves out

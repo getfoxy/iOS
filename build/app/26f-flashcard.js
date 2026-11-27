@@ -1218,7 +1218,8 @@
         reason: 'The mint could not be reached.' + safe }, again),
       /* money on the card that can't be checked and that this phone did not put on it, on its owner's WITHDRAW ALL or RESET: asked whether
        * to let it go, with the amount (08a-flashcard.js, `unchecked-drop`); REMOVE is the yes, for this card, and the same flow again */
-      'unchecked-drop': () => ({ tone: 'ask', title: 'MONEY THIS PHONE CAN\u2019T CHECK', reason: said,
+      // (pieces whose proof failed, and nothing else: money the mint never made, red team 2026-11-26 F3)
+      'unchecked-drop': () => ({ tone: 'ask', title: (e && e.onlyFailed) ? 'MONEY THE MINT DIDN\u2019T MAKE' : 'MONEY THIS PHONE CAN\u2019T CHECK', reason: said,
         retry: 'REMOVE', go: () => { this._fcDropOk = { key: String((e && e.key) || ''), set: String((e && e.set) || ''), at: Date.now() }; if (typeof opt.again === 'function') opt.again(); },
         shut: { label: 'CANCEL', tap: () => { this._fcDropOk = null; } } }),
       // pieces on the card with no proof from the mint, which are never named: nothing was asked of the card (08a-flashcard.js `unprovedRefusal`)

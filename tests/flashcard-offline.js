@@ -606,6 +606,30 @@ const booksGood = (name, ...pages) => {
     ok(fake.refused === 'fake' && /did not sign/.test(fake.error.message) && count(W10b.card, '40') === 0 && paying(W10b.card) === 0 && count(W10b.card, '24') === 0 && W10b.card.balance() === 2000,
        'a card whose pieces do not prove (their C changed): refused as fake, before the PIN, nothing signed', fake.error && fake.error.message);
 
+    /* F4 (review of b5/card-planted, fix 6): one piece that does not prove, among real ones. Its pieces are set aside for this tap and the
+     * payment picked again once without it: it pays from the real pieces, where before every try that picked it was refused as fake. */
+    {
+      const P1 = await world();
+      const live0 = P1.card.state.slots.map((x, i) => (x.status === 1 ? i : -1)).filter((i) => i >= 0);
+      const first = await payOffline(P1.R, P1.card, 592);
+      const picked = live0.filter((i) => P1.card.state.slots[i].status !== 1);
+      const W10d = await world();
+      const live = W10d.card.state.slots.map((x, i) => (x.status === 1 ? i : -1)).filter((i) => i >= 0);
+      const at = picked[0], other = live.filter((i) => picked.indexOf(i) < 0)[0];
+      const sd = W10d.card.state.slots[at];
+      sd.data = sd.data.slice(0, 88) + W10d.card.state.slots[other].data.substr(88, 66) + sd.data.slice(154);
+      const lines = [];
+      const log0 = W10d.R.window.console.log;
+      W10d.R.window.console.log = function () { lines.push(Array.prototype.join.call(arguments, ' ')); return log0.apply(this, arguments); };
+      const again = await payOffline(W10d.R, W10d.card, 592);
+      W10d.R.window.console.log = log0;
+      const proves = lines.filter((l) => /offline, its pieces proved/.test(l));
+      ok(first.kept === true && again.kept === true && again.sats === 592 && proves.length === 2 && / 1 that fail/.test(proves[0]) && / 0 that fail/.test(proves[1])
+         && W10d.card.state.slots[at].status === 1,
+         'F4: a piece that does not prove is set aside and the payment picked again without it: paid from the real pieces, that piece left on the card',
+         JSON.stringify({ refused: again.refused, kept: again.kept, proves: proves.map((l) => l.slice(0, 90)) }));
+    }
+
     // a card whose pieces were loaded with no proofs
     const W10c = await world({ card: { proofRoom: false } });
     const none = await payOffline(W10c.R, W10c.card, 592);

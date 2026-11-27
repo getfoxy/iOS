@@ -24,7 +24,7 @@ const RUN = [
   'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-own-loads',
   'flashcard-offline', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
   'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'hostile-mint',
-  'flashcard-kill', 'flashcard-giveup-unlisted',
+  'flashcard-kill', 'flashcard-giveup-unlisted', 'flashcard-planted-rows', 'flashcard-planted-split', 'flashcard-planted-reset',
 ];
 const NOT_RUN = {
   'flashcard-model': 'replays the 2.3 recording byte for byte; 3.0 has its own replay (flashcard-model-30)',
@@ -43,7 +43,8 @@ const BEAT_MS = Math.max(1, Number(process.env.FOXY_RUNS_BEAT_S) || 60) * 1000;
  * longest first to the part with least so far, by the seconds each took on a 3.1 card (2026-11-24; any other suite counts 40).
  * The weights only balance the parts: every suite is in exactly one part, which is checked here before anything runs. */
 const SECS = { 'hostile-mint': 811, 'flashcard-sigall': 269, 'flashcard-units': 229, 'flashcard-offline': 198, 'flashcard-screens': 177,
-  'card-spent-on-card': 134, 'flashcard-kill': 130, 'till-ui': 112, 'flashcard-claims': 112, 'flashcard-proofs': 102 };
+  'card-spent-on-card': 134, 'flashcard-kill': 130, 'till-ui': 112, 'flashcard-claims': 112, 'flashcard-proofs': 102,
+  'flashcard-planted-rows': 170, 'flashcard-planted-split': 300 };
 function parts(n) {
   const load = Array(n).fill(0), out = Array.from({ length: n }, () => []);
   RUN.map((name, i) => ({ name, i, s: SECS[name] || 40 })).sort((x, y) => y.s - x.s || x.i - y.i).forEach((x) => {

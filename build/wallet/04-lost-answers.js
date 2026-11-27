@@ -39,6 +39,8 @@
      * 500 with 9999 for a bad signature or a keyset it does not know; a proxy's 5xx may follow a mint that did the work.
      * The mint is asked afterwards (NUT-07 on the inputs, NUT-09 on the outputs: `answerLost`). */
     if (status >= 500) return false;
+    // a C the mint could not read as a point: it read the request and did nothing of it (`keyUnparsed`, red team 2026-11-26 F1)
+    if (keyUnparsed(e)) return true;
     /* Nutshell's code 0: any exception it did not name ("failed to acquire database lock", a constraint, a None), on a
      * 400. Read by its words alone, never final on its status (review 2026-11-20, L4). */
     var body = (e.body && typeof e.body === 'object') ? e.body : null;
