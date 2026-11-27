@@ -137,4 +137,45 @@ const tx = (s) => I.tx(s);
   delete global.window;
 }
 
+/* ---------- 5. the delta review of 2026-11-26 ---------- */
+{
+  function method(sig) {
+    const at = APP.indexOf('\n  ' + sig);
+    if (at < 0) throw new Error('missing ' + sig);
+    let i = APP.indexOf('{', at + sig.length - 1), depth = 0;
+    for (; i < APP.length; i++) {
+      if (APP[i] === '{') depth++;
+      else if (APP[i] === '}') { depth--; if (depth === 0) break; }
+    }
+    return APP.slice(at + 3, i + 1);
+  }
+  const lift = (sigs, extra) => Object.assign(new Function('return {' + sigs.map(method).join(',\n') + '}')(), extra || {});
+  global.window = { FoxyI18n: I };
+  // 5a. a card with no name of its own is CARD ··9F0E, Foxy's word: translated in "{0} is waiting to go onto {1}"
+  const a = lift(['fcName(key) {', 'fcOwedWords(fc) {'], {
+    fcNameKept: (k) => (k === 'named' ? 'Swap' : ''), fcSats: (n) => '₿' + n,
+    fcOwed: () => [{ key: 'abcd9f0e', amount: 255, unit: 'sat' }, { key: 'named', amount: 7, unit: 'sat' }],
+  });
+  const rows = a.fcOwedWords({ key: 'other' }).map((r) => tx(r.text));
+  ok(/TARJETA ··9F0E$/.test(rows[0]), '5a: a card with no name: "… a TARJETA ··9F0E" (26f-flashcard.js fcOwedWords)', rows[0]);
+  ok(/ Swap$/.test(rows[1]), '5a: a card named Swap keeps its name', rows[1]);
+  // 5b. "Named on this card before: {0}": an order with no name says "pedido 1042"
+  const b = lift(['shopLeftCard(v) {'], { blockedCard: function (k, o) { this.said = o.reason; } });
+  global.window.FoxyWallet = { shopLeftTold() {} };
+  b.shopLeftCard({ shops: [], owed: [], left: [], before: [{ order: 1042 }, { name: 'Swap', order: 7 }] });
+  const named = tx(String(b.said).split('\n').pop());
+  ok(/pedido 1042, Swap\./.test(named), '5b: "Named on this card before": the order without a name in Spanish, the name as it is (26t-shop-left.js)', named);
+  // 5c. a mint's name with an abbreviation in a blank in the middle of a template
+  for (const name of ['St. John', 'Dr. Ama', 'U.S. Mint', 'A. B. Coffee']) {
+    const t = tx('This card is at ' + name + '. Other mints cost a Lightning fee.');
+    ok(/^Esta tarjeta /.test(t) && t.includes(' ' + name + '.') && !/Other mints/.test(t), '5c: a mint named "' + name + '" in "This card is at {0}. …"', t);
+  }
+  delete global.window;
+  // 5d. the books line of three mints: each mint's paragraph is translated before they are joined
+  ok(/window\.FoxyI18n\.tx\(t\) : t\)\)\(label\(x\.b\) \+ x\.w\.body\)\)\.join\(' '\)/.test(APP), '5d: history’s books line translates each mint’s paragraph before joining (26-render-history-and-contacts.js)');
+  // 5e. a text over 2,000 characters is not remembered; the index has no inherited names
+  ok(/TX_MEMO_LONGEST = 2000/.test(I18N) && /if \(str\.length > TX_MEMO_LONGEST\) return txCore/.test(I18N), '5e: tx does not remember a text over 2,000 characters');
+  ok(tx('constructor of the card') === 'constructor of the card' && tx('toString it') === 'toString it', '5e: a text opening with "constructor" or "toString" goes through the first-word index unharmed');
+}
+
 console.log(passed + ' passed, ' + failed + ' failed');

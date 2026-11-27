@@ -4199,7 +4199,7 @@
       this.blockedCard('fc-none', {
         tone: 'warn', title: owed.length ? 'A DIFFERENT CARD' : 'NOTHING TO WRITE',
         reason: owed.length
-          ? 'Nothing was waiting for this card. ' + this.fcSats(owed[0].amount, owed[0].unit) + ' is waiting for ' + this.fcName(owed[0].key) + '.'
+          ? 'Nothing was waiting for this card. ' + this.fcSats(owed[0].amount, owed[0].unit) + ' is waiting for ' + (this.fcNameKept(owed[0].key) ? this.fcName(owed[0].key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(owed[0].key))) + '.'
           : 'Nothing was waiting for this card.',
       });
       return;
@@ -8609,7 +8609,7 @@
   fcOwedWords(fc) {
     return this.fcOwed().map((r) => ({
       key: r.key,
-      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this card') : this.fcName(r.key)),
+      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this card') : this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))),
       sub: (fc && fc.key === r.key) ? 'Press here, then tap it.' : 'Press here, then tap that card.',
     }));
   }

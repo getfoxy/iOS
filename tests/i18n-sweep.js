@@ -84,7 +84,6 @@ const KNOWN = [
   [/tokens you sent, .* have not been claimed/, 'restore check: a list sentence pushed piece by piece (14-reconcile-seed-restore.js)'],
   [/^< \$ [\d.]+ (?:given )?back$/, 'txDetail change line: "< " + figure + a word chosen two functions away'],
   [/^A per tap limit is the most this card pays/, 'fcLimits: the explanation and its figures joined over several lines of code'],
-  [/^(?:\u27e6At \u27e7)?At Minibits.*more is here than they explain/, 'history audit: one paragraph per mint, joined with the mint name in front'],
   [/^CASHU-MINT-OF-THE-NORTHERN-VALLEY$/, 'a mint\u2019s own long name (data of the view)'],
   [/^Claiming at a new mint$/, 'loader: the words are made from a word and a mint place in the loader code'],
   [/^For \$ [\d.,]+ at \$ [\d.,]+, this phone\u2019s price, seen /, 'reqOffer: figure, price and age joined across functions'],

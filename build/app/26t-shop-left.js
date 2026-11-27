@@ -25,7 +25,7 @@
     if (v.left.length) lines.push('Back to you whole: ' + v.left.map((x) => 'order ' + x.order + ' ' + amount(x)).join(', ')
       + '. Its collaborators’ shares are in it: pay them by hand, from the old orders page.');
     const before = v.before || [];
-    if (before.length) lines.push('Named on this card before: ' + before.map((x) => x.name || 'order ' + x.order).join(', ')
+    if (before.length) lines.push('Named on this card before: ' + before.map((x) => x.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('order ' + x.order)).join(', ')
       + '. If you paid them then, do not pay them again.');
     this.blockedCard('shopLeft', {
       tone: 'warn', title: 'SHOP SALES', reason: lines.join('\n'), long: true,

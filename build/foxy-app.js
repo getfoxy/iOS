@@ -21613,7 +21613,9 @@ class Component extends DCLogic {
         auditShow = bad[0].b.A.toShow;
       } else if (bad.length) {
         auditTitle = bad.some((x) => x.w.title === 'DOES NOT ADD UP') ? 'DOES NOT ADD UP' : bad[0].w.title;
-        auditBody = bad.map((x) => label(x.b) + x.w.body).join(' ');
+        // (each mint's paragraph put in the person's language on its own, before they are joined: one line of every mint's
+        // sentences would be longer than the translator takes)
+        auditBody = bad.map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.body)).join(' ');
         const act = bad.filter((x) => x.w.action)[0];
         if (act) { auditAction = true; showChange = act.w.showChange; auditShow = act.b.A.toShow; }
       } else if (plain && shownBooks.length === 1) {
@@ -21628,7 +21630,7 @@ class Component extends DCLogic {
           auditTitle = 'ADDS UP';
           // under a filter, only what it shows is claimed
           auditBody = [narrowed ? 'Every balance shown is accounted for by the payments above.' : 'Every balance is accounted for by the payments above.']
-            .concat(shownBooks.filter((x) => x.w.extra).map((x) => label(x.b) + x.w.extra)).join(' ');
+            .concat(shownBooks.filter((x) => x.w.extra).map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.extra))).join(' ');
         }
       }
     }
@@ -32598,7 +32600,7 @@ class Component extends DCLogic {
       this.blockedCard('fc-none', {
         tone: 'warn', title: owed.length ? 'A DIFFERENT CARD' : 'NOTHING TO WRITE',
         reason: owed.length
-          ? 'Nothing was waiting for this card. ' + this.fcSats(owed[0].amount, owed[0].unit) + ' is waiting for ' + this.fcName(owed[0].key) + '.'
+          ? 'Nothing was waiting for this card. ' + this.fcSats(owed[0].amount, owed[0].unit) + ' is waiting for ' + (this.fcNameKept(owed[0].key) ? this.fcName(owed[0].key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(owed[0].key))) + '.'
           : 'Nothing was waiting for this card.',
       });
       return;
@@ -37008,7 +37010,7 @@ class Component extends DCLogic {
   fcOwedWords(fc) {
     return this.fcOwed().map((r) => ({
       key: r.key,
-      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this card') : this.fcName(r.key)),
+      text: this.fcSats(r.amount, r.unit) + ' is waiting to go onto ' + ((fc && fc.key === r.key) ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('this card') : this.fcNameKept(r.key) ? this.fcName(r.key) : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.fcName(r.key))),
       sub: (fc && fc.key === r.key) ? 'Press here, then tap it.' : 'Press here, then tap that card.',
     }));
   }
@@ -46023,7 +46025,7 @@ class Component extends DCLogic {
     if (v.left.length) lines.push('Back to you whole: ' + v.left.map((x) => 'order ' + x.order + ' ' + amount(x)).join(', ')
       + '. Its collaborators’ shares are in it: pay them by hand, from the old orders page.');
     const before = v.before || [];
-    if (before.length) lines.push('Named on this card before: ' + before.map((x) => x.name || 'order ' + x.order).join(', ')
+    if (before.length) lines.push('Named on this card before: ' + before.map((x) => x.name || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('order ' + x.order)).join(', ')
       + '. If you paid them then, do not pay them again.');
     this.blockedCard('shopLeft', {
       tone: 'warn', title: 'SHOP SALES', reason: lines.join('\n'), long: true,

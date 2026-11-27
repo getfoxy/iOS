@@ -1427,7 +1427,8 @@
    * has a sentence end there too: the blank starts the template or follows a sentence end (or a colon), and it ends the
    * template or a new sentence follows it ("{0}Only this phone", "yet. {2} Foxy tries again", "They said: {0}").
    * Anywhere else ("Up to {0} leaves {1}.") the value cannot run across a sentence end and take the next sentence. */
-  var IN_SENTENCE = '(?:(?![.?!]\\s+[A-Z\\u00C0-\\u00DE])[\\s\\S])';
+  // (a short capitalised abbreviation in a name, "St. John", "U.S. Mint", "A. B. Coffee", is not a sentence end)
+  var IN_SENTENCE = '(?:\\b[A-Z][a-z]?\\.\\s+|(?![.?!]\\s+[A-Z\\u00C0-\\u00DE])[\\s\\S])';
   // the longest run of sentences a template has: `sentences` tries no longer run
   var GEN_MAX_SENTENCES = 1;
   // the first word a template opens with, and the specs of each list by it (those that open with a value are under '')
@@ -1465,12 +1466,12 @@
       if (ns > GEN_MAX_SENTENCES) GEN_MAX_SENTENCES = ns;
     }
     var index = function (list) {
-      var by = {}, open = [];
+      var by = Object.create(null), open = [];
       for (var i = 0; i < list.length; i++) {
         if (!list[i].first) { open.push(list[i]); continue; }
         (by[list[i].first] || (by[list[i].first] = [])).push(list[i]);
       }
-      list.byFirst = by; list.open = open; list.merged = {};
+      list.byFirst = by; list.open = open; list.merged = Object.create(null);
     };
     index(GEN_EARLY);
     index(GEN_LATE);
@@ -1479,7 +1480,7 @@
    * with a value. A text whose first word opens no template is tried against the second group alone. */
   function genCandidates(list, core) {
     var fw = FIRST_WORD.exec(core);
-    var w = fw && hasOwn.call(list.byFirst, fw[0]) ? fw[0] : '';
+    var w = fw && list.byFirst[fw[0]] ? fw[0] : '';
     if (!w) return list.open;
     var got = list.merged[w];
     if (got) return got;
@@ -1567,6 +1568,8 @@
     var post = str.slice(start + core.length);
 
     // what this pack made of the same text before (a screen draws its lines again on every render)
+    // (a text over 2,000 characters is not remembered: 600 long texts from a mint would hold a great deal)
+    if (str.length > TX_MEMO_LONGEST) return txCore(str, core, pre, post, pack);
     var memo = pack._memo || (pack._memo = new Map());
     if (memo.has(str)) return memo.get(str);
     var done = txCore(str, core, pre, post, pack);
@@ -1576,6 +1579,7 @@
   }
   // how many texts each pack remembers, the oldest forgotten first
   var TX_MEMO_SIZE = 600;
+  var TX_MEMO_LONGEST = 2000;
   function txCore(str, core, pre, post, pack) {
     var out = txSingle(core, pack);
     if (out !== core) return pre + out + post;
@@ -1604,8 +1608,8 @@
    * taken."), with no key or pattern for the whole: each run of sentences is translated on its own, longest first,
    * so a pattern that spans two sentences still wins. Null when no part of it is known. */
   var SENTENCE_END = /([.?!\u2026:])\s+(?=[A-Z\u00C0-\u024F0-9$\u20bf(\u201c"'])/g;
-  /* A text of more sentences than this is left as it is (no screen of Foxy's joins so many on one line; a mint's long
-   * error text can), and no run is longer than the longest template has sentences: the work stays small and bounded. */
+  /* A text of more sentences than this (13 or more) is left as it is (no screen of Foxy's joins so many on one line; a
+   * mint's long error text can), and no run is longer than the longest template has sentences: the work stays bounded. */
   var SENTENCES_MAX = 12;
   function sentences(core, pack) {
     if (core.length < 12 || core.length > 900) return null;
