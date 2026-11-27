@@ -31934,10 +31934,11 @@ class Component extends DCLogic {
   /* What is owed to cards, in all, in one unit: one figure for a line that names no card. The unit is the one asked for
    * (`unit`, a change tap's), else that of the card on show where something is owed to it, else that of the first card owed:
    * sats and cents are never added together, and a dollar card being tapped is told its own cents. */
-  fcOwedSum(unit) {
-    const owed = this.fcOwed();
+  /* (`key`: that card's alone, the one a PIN is asked for; B4-H07) */
+  fcOwedSum(unit, key) {
+    const owed = this.fcOwed().filter((r) => !key || r.key === key);
     const fc = this.state.fc;
-    const shown = fc && fc.key ? owed.filter((r) => r.key === fc.key)[0] : null;
+    const shown = key ? owed[0] : fc && fc.key ? owed.filter((r) => r.key === fc.key)[0] : null;
     const u = (unit === 'usd' || unit === 'sat') ? unit : shown ? shown.unit : owed.length ? owed[0].unit : 'sat';
     return { unit: u, amount: owed.filter((r) => r.unit === u).reduce((n, r) => n + r.amount, 0) };
   }
@@ -31952,7 +31953,9 @@ class Component extends DCLogic {
     /* (Not what is owed at the mint of a card that has just paid this phone from there, `fcXmPay`: a card's own pieces go on it from any
      * phone, whatever mint the phone is at.) */
     const xmAt = this._fcXmAt || {};
-    const fc0 = this.state.fc;
+    /* (the card on its screen, and only while that screen is up: `back()` leaves `state.fc` as it was, and a PIN typed on another screen was
+     * held to the card last viewed, with its money and another's added together on the pad; outside audit B4-H07) */
+    const fc0 = this.state.screen === 'flashcard' ? this.state.fc : null;
     const owedAll = (W && W.cardOwed()) || [];
     const isAway = (r) => !!(r.mint && here && r.mint !== here && !xmAt[this.fcMintKey(r.mint)]);
     /* Only the money this tap is for: the card on screen's own when it is known, or all of it. Money owed at this mint is written
@@ -31987,8 +31990,8 @@ class Component extends DCLogic {
     if (opt.noPin) { this.fcWriteRun('', opt); return; }
     // (2.3: the card's own change alone, LOAD_CHANGE, goes on with no PIN: the tap asks none)
     if (!opt.pin && this.fcOwedOwnOnly()) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
-    const sum = this.fcOwedSum(opt.unit);
-    const owed = sum.amount;
+    let sum = this.fcOwedSum(opt.unit);
+    let owed = sum.amount;
     /* The PIN typed here is the card on the screen's, where the money waiting is that card's (`forThis`): the write is held to that
      * card (`only`), fixed now, as the pad opens, so the PIN never goes to another card held up, nor to a fake one that would learn it
      * (review of the post-fix follow-ups, 2026-11-23, 2). A card already named (`opt.only`) is kept. */
@@ -31997,6 +32000,8 @@ class Component extends DCLogic {
      * a PIN that names no card, so money waiting for two cards is put on from each card's own screen) */
     const one = forThis.length && forThis.every((r) => r.card && r.card === forThis[0].card) ? forThis[0].card : '';
     const held = opt.only ? opt : mine ? Object.assign({}, opt, { only: fc0.key }) : one ? Object.assign({}, opt, { only: one }) : opt;
+    // (the pad says what goes on that card, and no other card's money beside it; B4-H07)
+    if (held.only) { sum = this.fcOwedSum(opt.unit, held.only); owed = sum.amount; }
     /* No card known for the PIN (money waiting for more than one card, off any card's screen): the card first, then its PIN (the keeper,
      * 2026-11-24). The tap reads the card, and the pad then asks the PIN for that card alone; the write after it is held to it. */
     if (!held.only) {
@@ -32092,8 +32097,10 @@ class Component extends DCLogic {
              * after a payment after all: the PIN is what writes then. */
             /* And a card that wants its PIN where none was given (a card of 1.21 and on wants it for every load, its owner's too): the
              * PIN is asked, and what is waiting for the card is written with it; nothing is made again. */
+            /* (held to the card that refused for want of its PIN, `pinCard`, where the caller named none: the PIN goes to that card alone;
+             * outside audit B4-H07) */
             (e) => ((opt.owner && e && e.card === 'not-owner') || (opt.change && e && e.card === 'pin-needed') || (!pin && e && e.card === 'pin-needed'))
-              ? this.fcWriteAsk(Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false }))
+              ? this.fcWriteAsk(Object.assign({}, opt, { pin: true, owner: false, change: false, noPin: false }, (!opt.only && e && e.pinCard) ? { only: e.pinCard } : {}))
               // (TRY AGAIN on NOT ON THE CARD YET with another card held up: nothing written to it, and the same two choices, `fcNotYet`)
               : ((opt.notYet || opt.receive) && e && e.card === 'wrong-card')
                 ? this.fcNotYet(Object.assign({}, opt, { other: true }, opt.receive ? { notYet: true, changeNotYet: true } : {}), pin)
@@ -32369,7 +32376,14 @@ class Component extends DCLogic {
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause: no sheet, and the rest stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
     this._fcResumeLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
-    this._fcResumeT = setTimeout(() => { this._fcResumeT = null; this._fcResumeLost = null; this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true })); }, 2500);
+    /* (and another card flow begun in the pause, `_fcFlowGen`, as the payment's next sheet and the change tap are held: this sheet is not
+     * opened into a newer tap, which made two sessions overlap; outside audit M23, one road to B4-H06. The rest stays owed to the card.) */
+    const gen = this._fcFlowGen;
+    this._fcResumeT = setTimeout(() => {
+      this._fcResumeT = null; this._fcResumeLost = null;
+      if (gen !== this._fcFlowGen || this._pinLocked) { console.log('[foxy] card: the rest is not asked for again: the lock or another card flow came first'); return; }
+      this.fcWriteAsk(Object.assign({}, o, { sheet: (o.receive || o.change) ? this.FC_STEPS.hold : 'Hold for the rest.', lost: true }));
+    }, 2500);
     // a payment's second tap, which the card left part way through: TAP AGAIN stays up through the pause
     if (o && o.receive) {
       // (some of it went on: that is why the card is asked for again)

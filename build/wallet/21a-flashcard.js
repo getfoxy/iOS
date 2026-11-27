@@ -1800,7 +1800,13 @@
         // what this phone made for a card and is still owed: dropped off for the card's next tap at any Foxy phone once it is let go (`cdHandOffSoon`)
         if (out.left > 0) cdHandOffSoon();
         return out;
-      }, function (e) { cdHandOffSoon(); throw e; });
+      }, function (e) {
+        cdHandOffSoon();
+        /* (a refusal for want of the PIN names the card read in this tap, `pinCard`, so the PIN asked for next is held to that card and its
+         * money alone, never to another card the screen last showed; outside audit B4-H07) */
+        if (e && e.card === 'pin-needed' && before && before.key && !e.pinCard) { try { e.pinCard = before.key; } catch (x) {} }
+        throw e;
+      });
     },
 
     /* Both: read the card, make the pieces, write them (`opts.owner` or `opts.pin`, as `cardWrite`). The figure is `opts.amount` or
@@ -2842,6 +2848,9 @@
         if (/newer look for the card/i.test(why)) throw cardError('cancelled', 'The card was not tapped.', { quiet: true, superseded: true });
         var quiet = /timed out|did not answer|interrupted/i.test(why);
         throw cardError('cancelled', /timed out|did not answer/i.test(why) ? 'No card was tapped.' : 'The card was not tapped.', quiet ? { quiet: true } : undefined);
-      }).then(function (r) { sheetDown(); return r; }, function (e) { if (!(e && e.superseded)) sheetDown(); throw e; });
+      /* (every session counts itself down as it ends, the superseded one too: the newer look that took its place is a session of its own,
+       * counted when it began. Skipped for a superseded one, the count stayed above 0 and every `cardAfter` job waited for a relaunch;
+       * outside audit B4-H06) */
+      }).then(function (r) { sheetDown(); return r; }, function (e) { sheetDown(); throw e; });
     },
 
