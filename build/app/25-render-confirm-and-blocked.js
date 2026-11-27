@@ -354,6 +354,10 @@
         : 'Asked once. After this, change it with the WALLET button before you pay.',
       curBack: pf ? () => this.pfBack() : () => this.back(),
       curClose: pf ? () => this.pfClose() : () => this.setState({ screen: 'home', stack: [] }),
+      /* A receive's question is RECEIVE's first screen (the keeper, 2026-11-27): back, at the top left, is all it has, and it goes home.
+       * Not the till's, whose back would only ask it again (`homeState`): its X stays. */
+      curCloseShown: !(sc === 'currency' && receiving && !cc && !s.till),
+      curCloseRoom: sc === 'currency' && receiving && !cc && !s.till,
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
       // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)

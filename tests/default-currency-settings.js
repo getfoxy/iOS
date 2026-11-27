@@ -256,6 +256,24 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(toasts, [], 'no toast on the way');
   }
 
+  // ---- 2b. RECEIVE's CURRENCY is its first screen: back at the top left, and no X (the keeper, 2026-11-27) ----
+  {
+    const W = twoWallet({ real: realChoice({ hold: 'both' }) });
+    await fresh(W, { open0: false });
+    V().goReceive();
+    await settle();
+    const xIn = (tpl) => { const t = w.document.querySelector('[data-template="' + tpl + '"]'); return t ? t.querySelectorAll('path[d="M6 6l12 12M18 6L6 18"]').length : -1; };
+    eq([A.state.screen, V().curCloseShown, V().curCloseRoom, xIn('currency')], ['currency', false, true, 0], 'CURRENCY for a receive: no X drawn, its room kept');
+    V().curBack();
+    await settle();
+    eq([A.state.screen, A.state.stack, A.walletNow('receive')], ['home', [], ''], 'its back goes home, nothing chosen');
+    // a send's question keeps its X
+    A.setState({ screen: 'currency', stack: ['home'], flow: 'send', currencyFlow: 'send', currencyNext: 'sendConfirm' });
+    await settle();
+    eq([V().curCloseShown, xIn('currency')], [true, 1], 'CURRENCY for a send: its X is still there');
+    await home();
+  }
+
   // ---- 3. WALLET on a send: this payment's only ----------------------------------------------
   {
     const real = realChoice({ hold: 'both' });
