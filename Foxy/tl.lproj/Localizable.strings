@@ -118,8 +118,8 @@
 "TAP TO REVEAL" = "I-TAP PARA MAKITA";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "IPINAPAKITA NG SCREENSHOT NA IYAN ANG SEED MO";
 "Take Face ID off your wallet" = "Alisin ang Face ID sa wallet mo";
-"Tap behind the phone." = "I-tap sa likod ng phone.";
-"Tap the card again." = "I-tap ulit ang card.";
+"Tap behind the phone." = "Idikit sa likod ng phone.";
+"Tap the card again." = "Idikit ulit ang card.";
 "Tap the twelve words back in order." = "I-tap ang labindalawang salita nang sunod-sunod.";
 "Tap to put back signatures." = "I-tap para ibalik ang mga signature.";
 "Tap to reveal" = "I-tap para makita";
@@ -127,7 +127,7 @@
 "That code could not be read.\nHold the camera on it to try again." = "Hindi mabasa ang code na iyon.\nPanatilihing nakatutok ang camera para subukan muli.";
 "That didn't work. Close Foxy and open it again." = "Hindi gumana iyon. Isara ang Foxy at buksan ito muli.";
 "The card pays that much without this phone." = "Kayang magbayad ng card ng hanggang ganyang halaga kahit wala ang teleponong ito.";
-"The card was not tapped." = "Hindi na-tap ang card.";
+"The card was not tapped." = "Hindi nadikit ang card.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Makikita ng mint at ng sinumang babayaran mo ang IP address ng teleponong ito. Patuloy na sinusubukan ng Foxy ang Tor at lilipat dito pagkakonekta.";
 "The next card held to this phone." = "Ang susunod na card na ididikit sa teleponong ito.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "May ilang iniwan ang nakaraang bersyon ng Foxy sa teleponong ito, gaya ng ipinadalang token o lumang invoice. Hindi maabot ng Foxy ang mint mo para suriin ang mga ito. Walang binago o naipadala.";

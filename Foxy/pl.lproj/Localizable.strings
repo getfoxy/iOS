@@ -121,13 +121,13 @@
 "Tap behind the phone." = "Przyłóż z tyłu telefonu.";
 "Tap the card again." = "Przyłóż kartę ponownie.";
 "Tap the twelve words back in order." = "Stuknij dwanaście słów w odpowiedniej kolejności.";
-"Tap to put back signatures." = "Dotknij, aby zwrócić podpisy.";
+"Tap to put back signatures." = "Przyłóż, aby zwrócić podpisy.";
 "Tap to reveal" = "Stuknij, aby odsłonić";
 "That animated code could not be read. Hold the camera on it to try again." = "Nie udało się odczytać tego animowanego kodu. Trzymaj na nim aparat, aby spróbować ponownie.";
 "That code could not be read.\nHold the camera on it to try again." = "Nie udało się odczytać tego kodu.\nTrzymaj na nim aparat, aby spróbować ponownie.";
 "That didn't work. Close Foxy and open it again." = "To nie zadziałało. Zamknij Foxy i otwórz go ponownie.";
 "The card pays that much without this phone." = "Karta może zapłacić tyle bez tego telefonu.";
-"The card was not tapped." = "Nie dotknięto kartą.";
+"The card was not tapped." = "Nie przyłożono karty.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Mint i każdy, komu zapłacisz, zobaczą adres IP tego telefonu. Foxy nadal próbuje połączyć się z Torem i przełączy się na niego, gdy tylko się uda.";
 "The next card held to this phone." = "Następna karta przyłożona do tego telefonu.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Poprzednia wersja Foxy zostawiła na tym telefonie kilka rzeczy, na przykład wysłany token lub starą fakturę. Foxy nie mógł połączyć się z Twoim mintem, aby je sprawdzić. Nic nie zostało zmienione ani wysłane.";
