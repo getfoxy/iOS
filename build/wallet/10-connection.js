@@ -13,10 +13,11 @@
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
     defaultMint: 'https://forge.flashapp.me',
 
-    /* An invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`, PERF-APP-06). OFF:
-     * it must not go out before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are merged, and the
-     * phone refuses it while its own switch (MintPush.enabled) is off too. */
-    MINT_PUSH: false,
+    /* Instant pay: an invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`,
+     * PERF-APP-06). ON, with the phone's own switch (MintPush.enabled), in one commit of their own. The socket only ever
+     * makes the watch ask the mint sooner; the poll keeps its own pace beside it (tests/instant-paid.js). Off is exactly
+     * polling alone. */
+    MINT_PUSH: true,
 
     /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
     RESTORE_AHEAD: 3,

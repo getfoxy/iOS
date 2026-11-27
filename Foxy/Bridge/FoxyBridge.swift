@@ -528,7 +528,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "torRebuild": FoxyBridge.handleTorRebuild,
         "unprotected": FoxyBridge.handleUnprotected,
         "mintRequest": FoxyBridge.handleMintRequest,
-        // a mint quote's state pushed over NUT-17 on the quote's own circuit, off until REL-CONN-01/02 (FoxyBridge+MintPush.swift)
+        // a mint quote's state pushed over NUT-17 on the quote's own circuit, instant pay, behind MintPush.enabled (FoxyBridge+MintPush.swift)
         "mintQuoteSubscribe": FoxyBridge.handleMintQuoteSubscribe,
         "mintQuoteUnsubscribe": FoxyBridge.handleMintQuoteUnsubscribe,
         "hostsKnown": FoxyBridge.handleHostsKnown,
@@ -1450,6 +1450,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         retiringNostrInboxes.forEach { $0.close() }
         retiringNostrInboxes.removeAll()
         closeTillInboxes()
+        // and no mint's quote socket for a page that is gone (instant pay): the next page's watches open their own
+        MintPushes.shared.endAllSilently()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()
         /* and no card session left open for a page that is gone: its sheet is closed, no answer from its card reaches the next page

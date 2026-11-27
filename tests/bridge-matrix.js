@@ -40,7 +40,7 @@ const TILL = read('Foxy/Bridge/FoxyBridge+Till.swift');
 const CASHUID = read('Foxy/Bridge/FoxyBridge+CashuID.swift');
 const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
 const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
-// a mint quote's NUT-17 socket, off until REL-CONN-01/02 (FoxyBridge+MintPush.swift, PERF-APP-06)
+// a mint quote's NUT-17 socket, on (instant pay; FoxyBridge+MintPush.swift, PERF-APP-06)
 const MINTPUSH = read('Foxy/Bridge/FoxyBridge+MintPush.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 

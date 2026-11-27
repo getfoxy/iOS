@@ -151,8 +151,15 @@ const cases = [];
   ok(W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] })) === true
     && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote'] }] })) === false
     && W6.mintPushes(info({ supported: false })) === false && W6.mintPushes(null) === false
-    && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false,
-    'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17 is asked for a socket');
+    && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'usd') === false
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'sat') === true
+    // Forge's /v1/info as published (2026-11-26): sat mint quotes pushed, usd not
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote', 'proof_state', 'bolt11_mint_quote'] },
+      { method: 'bolt11', unit: 'usd', commands: ['bolt11_melt_quote', 'proof_state'] }] }), 'usd') === false
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote', 'proof_state', 'bolt11_mint_quote'] },
+      { method: 'bolt11', unit: 'usd', commands: ['bolt11_melt_quote', 'proof_state'] }] }), 'sat') === true,
+    'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17, for the invoice\'s unit, is asked for a socket (Forge: sat only)');
   const recv = wallet('15-receiving.js');
   ok(/if \(o\.early && age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
     && /if \(mintBusy\(askedMint\(\)\)\) return 5000;\n\s+if \(Date\.now\(\) < fastUntil\) return 1000;\n\s+var age/.test(recv),
@@ -162,7 +169,7 @@ const cases = [];
     'review L1: only the receive screen\'s own invoices ask every second at first; a split bill\'s shares do not');
 }
 
-/* ---- PERF-APP-06: the phone's NUT-17 socket, off until REL-CONN-01/02; what it says is only a reason to ask ---------- */
+/* ---- PERF-APP-06: the phone's NUT-17 socket, on (instant pay); what it says is only a reason to ask ------------- */
 {
   const { loadReal, fakeMint, nativePhone } = require('./harness');
   const WORDS = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
@@ -192,7 +199,8 @@ const cases = [];
     const P = page({ nut17: true });
     const W = P.window.FoxyWallet;
     await W.seedReady(); await W.connect(MINT);
-    ok(W.MINT_PUSH === false, 'PERF-APP-06 the phone\'s NUT-17 socket is off by default (until REL-CONN-01/02 are merged)');
+    ok(W.MINT_PUSH === true, 'instant pay: the phone\'s NUT-17 socket is on by default (build 4)');
+    W.MINT_PUSH = false;
     const inv = await W.invoice(100, '');
     const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
     await wait(50);
@@ -207,7 +215,7 @@ const cases = [];
     await W.seedReady(); await W.connect(MINT);
     const inv = await W.invoice(100, '');
     let paid = 0;
-    const stop = W.watch(inv.hash, () => { paid += 1; }, { pollMs: 60000 });
+    const stop = W.watch(inv.hash, () => { paid += 1; }, { pollMs: 60000, early: true });
     await wait(50);
     const sub = P.asked.find((m) => m.action === 'mintQuoteSubscribe');
     ok(!!sub && sub.quote === inv.hash && sub.url === MINT && typeof sub.circuit === 'string' && sub.circuit.length > 0,
@@ -235,9 +243,79 @@ const cases = [];
     W.MINT_PUSH = true;
     await W.seedReady(); await W.connect(MINT);
     const inv = await W.invoice(100, '');
-    const stop = W.watch(inv.hash, () => {}, { pollMs: 60000 });
+    const stop = W.watch(inv.hash, () => {}, { pollMs: 60000, early: true });
     await wait(50);
     ok(!P.asked.some((m) => m.action === 'mintQuoteSubscribe'), 'PERF-APP-06 a mint that does not say NUT-17 for mint quotes is never asked for a socket');
+    stop();
+  });
+  /* Before the switch (review of b4/pay, M3): only PAID or ISSUED proves the socket; its end (CLOSED, or any word but a
+   * state) puts the poll back to its own pace at once; a push from another mint is not this watch's; the socket is let
+   * go by mint and quote. The page's clock is moved by hand (`Date.now`), its timers are real. */
+  function clocked(P) {
+    const real = P.window.Date.now.bind(P.window.Date);
+    let ahead = 0;
+    P.window.Date.now = () => real() + ahead;
+    return (ms) => { ahead += ms; };
+  }
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    const later = clocked(P);
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    // the receive screen's own invoice (`early`: only such a watch asks for a socket), past its first fifteen seconds
+    const stop = W.watch(inv.hash, () => {}, { early: true });
+    await wait(50);
+    later(16000);
+    const w = W._watches[inv.hash];
+    ok(W._quotePushed(inv.hash, 'UNPAID', MINT) === true && w.works() === false && w.nextWait() === 2000,
+      'M3 an UNPAID push does not prove the socket: the poll keeps its two seconds', JSON.stringify({ works: w.works(), next: w.nextWait() }));
+    ok(W._quotePushed(inv.hash, 'PAID', 'https://other.test') === false && w.works() === false,
+      'M3 a push that names another mint is not this watch\'s');
+    ok(W._quotePushed(inv.hash, 'PAID', MINT) === true && w.works() === true, 'M3 a PAID push proves it');
+    stop();
+    await wait(50);
+    const un = P.asked.find((m) => m.action === 'mintQuoteUnsubscribe');
+    ok(!!un && un.quote === inv.hash && un.url === MINT, 'M3 the socket is let go by mint and quote', JSON.stringify(un));
+  });
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    const later = clocked(P);
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, { early: true });
+    await wait(50);
+    const w = W._watches[inv.hash];
+    W._quotePushed(inv.hash, 'ISSUED', MINT);
+    /* past the kick's twenty seconds: the socket has proved itself, and the watch still asks every two seconds (instant
+     * pay: a socket never slows the poll; it was eight, then thirty, so a socket that then went quiet cost that much) */
+    later(30000);
+    await wait(1300);
+    ok(w.works() === true && w.nextWait() === 2000, 'instant pay: an ISSUED push proves the socket, and the poll keeps its two seconds',
+      JSON.stringify({ works: w.works(), next: w.nextWait() }));
+    const gets = P.quoteGets.length;
+    ok(W._quotePushed(inv.hash, 'CLOSED', MINT) === true && w.works() === false && w.nextWait() === 2000,
+      'M3 the socket\'s end: two seconds still', JSON.stringify({ works: w.works(), next: w.nextWait() }));
+    await wait(2600);
+    ok(P.quoteGets.length > gets, 'M3 and polling goes on at its own pace',
+      String(P.quoteGets.length - gets));
+    stop();
+  });
+  cases.push(async () => {
+    const P = page({ nut17: true });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = true;
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    const stop = W.watch(inv.hash, () => {}, { early: true });
+    await wait(50);
+    const w = W._watches[inv.hash];
+    W._quotePushed(inv.hash, 'PAID', MINT);
+    W._quotePushed(inv.hash, 'gone?', MINT);
+    ok(w.works() === false, 'M3 any word but a state is an end too');
     stop();
   });
 }

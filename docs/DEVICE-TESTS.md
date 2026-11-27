@@ -2865,10 +2865,23 @@ Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android Re
    within about two seconds of the payer's screen; the log shows the invoice asked about about every second (with the
    Tor round trip) for its first fifteen seconds, and no 429 from Forge. Kill and open Foxy with nothing outstanding:
    **Pass:** the till's and the Ecash ID's catch-up start within a second of the connect, not 4.5 to 15 s later.
-3. **NUT-17 socket (PERF-APP-06), only once REL-CONN-01/02 are merged and `MintPush.enabled` and `MINT_PUSH` are
-   turned on together in a test build.** At a mint that lists NUT-17 for bolt11 mint quotes, an invoice paid.
-   **Pass:** a capture shows no traffic but Tor's; PAID follows the mint's push within a second; the socket is gone
-   once paid and after fifteen minutes unpaid; a socket left open past sixty seconds is still read.
+3. **Instant pay (NUT-17 socket, PERF-APP-06), on in build 4, both phones, at Forge (sat) or Minibits.** Each run: the
+   payer's phone and this one side by side; read the time on the payer's "paid" and this phone's PAID, and this phone's
+   log line `watch: invoice paid, seen by socket` (or `by poll`) `, N s after the watch began`. Also look for `watch: the
+   mint's socket is open` when RECEIVE shows the code.
+   a. **Paid at once.** Make an invoice and pay it within ten seconds. **Pass:** PAID within about a second of the
+      payer's "paid", the line says `socket`; no request but Tor's in a capture.
+   b. **Left open two minutes, then paid.** **Pass:** PAID within about a second of the payer's "paid", `socket` (by a
+      poll it would be up to 5 s). If it says `poll` and took longer than 5 s, that is a fail.
+   c. **Wi-Fi off and on while waiting** (20 s off, invoice on screen), then pay. **Pass:** the log shows `the mint's
+      socket ended; polling goes on at its own pace`, polls go on every one or two seconds (not every eight or thirty),
+      a new `socket is open` within about twenty seconds of the network's return, and PAID within a second (`socket`)
+      or within one poll (`poll`).
+   d. **Foxy put away 40 s and brought back while waiting**, then pay. **Pass:** the socket ends when put away (the
+      first line after the return says it ended), polls resume at once on the return, a new `socket is open` follows,
+      and PAID as in c.
+   In every run, **Pass also:** once PAID shows, or RECEIVE is closed, no `socket is open` line comes after it, and with
+   instant pay off (a build with the switch commit reverted) the same runs show `by poll` and the times build 3 gave.
 4. **Scanner (PERF-APP-09).** iPhone: open SCAN and the live pane twenty times. **Pass:** no stutter as the camera
    comes up; an animated token of 10 and 30 parts reads with the percentage climbing smoothly. Then compare the 4K and
    1080p presets at a hand's width on a Pro's lens before any change of preset (the preset is still 4K). Android:
