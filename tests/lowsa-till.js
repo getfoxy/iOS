@@ -172,10 +172,12 @@ function arriveWorld(o) {
     dleqAudit: () => ({ invalid: 0 }), mintSigned: () => true, tillSeenList: () => [], encodeToken: () => 'cashuB',
     tillSeenAdd: () => {}, tillSaleRec: () => ({}), tillSaleFiled: () => {}, tillKeysAsked: {},
     tillKeysAnswered: () => (got) => got,
+    // the code's lock is this phone's words' (review 2 of b32/replace-override, P1: replace-write-off.js holds the rest)
+    tillWordsKnown: () => true,
     FoxyWallet: { receiveToken: () => { calls.taken += 1; return Promise.resolve({ hash: 'h' }); } },
     console: { log() {}, warn() {}, error() {} },
   }, o && o.deps);
-  const T = liftAuto(wallet('08d-till.js'), ['tillArriveOne'], deps);
+  const T = liftAuto(wallet('08d-till.js'), ['tillArriveOne', 'tillListening'], deps);
   const body = { mint: 'https://m.test', unit: 'sat', proofs: [{ id: '00new', amount: 8, secret: 's1', C: 'c' }] };
   return { T, calls, pass, body };
 }
@@ -336,7 +338,7 @@ test('POS-H13 part 4', async () => {
   const live = { id: '0123456789abcdef', exp: Math.floor(Date.now() / 1000) + 3600 };
   const gone = { id: 'fedcba9876543210', exp: Math.floor(Date.now() / 1000) - 9 * 86400 };
   let saved = null; const forgot = [];
-  const P = lift(wallet('08d-till.js'), ['tillPrune'], Object.assign(consts(wallet('08d-till.js'), 'TILL_'), {
+  const P = lift(wallet('08d-till.js'), ['tillPrune', 'tillListening'], Object.assign(consts(wallet('08d-till.js'), 'TILL_'), {
     tillPassRows: () => [old, live, gone], tillInboxRows: () => [{ pass: old.id, body: '{}' }], save: (k, v) => { saved = v; return true; },
     K: { tillPasses: 'p' }, tillForget: (r) => forgot.push(r.id), console: { log() {} },
   }));

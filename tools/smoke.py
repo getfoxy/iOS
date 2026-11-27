@@ -515,6 +515,14 @@ wv_src = open(os.path.join('Foxy', 'FoxyWebView.swift')).read()
 needs = [
     ("'RTCPeerConnection'" in wv_src and 'forMainFrameOnly: false' in wv_src,
      'WebRTC is no longer removed from every frame (its STUN traffic goes around Tor)'),
+    # FOXY-HIGH-26: the script is added before the web view is made, and a frame's first window, which it cannot reach,
+    # stays a named, strict expected failure rather than a silent pass (keeper 2026-11-26: script only for build 3)
+    (0 <= wv_src.find('Self.blockWebRTC(config)') < wv_src.find('WKWebView(frame: .zero, configuration: config)')
+     and 'Reflect.apply' in wv_src[wv_src.find('static let noWebRTC'):]
+     and 'XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP' in open(os.path.join('FoxyTests', 'WebRTCBlockTests.swift')).read(),
+     "the no-WebRTC script is no longer added before the web view is made, lost its captured built-ins, or the frame's-first-window gap is no longer named in WebRTCBlockTests"),
+    ('webView.uiDelegate = self' in wv_src and 'decisionHandler(.deny)' in wv_src,
+     'the page could ask for the camera or microphone again'),
     ('allowsLinkPreview = false' in wv_src, 'link previews are back on the web view'),
     ('-webkit-touch-callout:none' in wv_src, 'the long-press callout and selection menu are back'),
     ('c.options["SafeSocks"] = "1"' in swift_src, 'Tor no longer refuses requests that arrive as bare IP addresses (SafeSocks)'),
@@ -2789,6 +2797,11 @@ else:
         ('ws://' not in nostr_code, 'NostrDelivery names a ws:// relay: the wrap would go to it unencrypted'),
         (relays_fn and 'url.scheme == "wss"' in relays_fn.group(0),
          'NostrDelivery.relays no longer keeps only wss relays, so a request could name ws:// or http://'),
+        # nothing is asked about a request's relays (keeper, 2026-11-26), so what holds them is here
+        (relays_fn and 'relayProblem(url) == nil' in relays_fn.group(0) and 'mostStrangers' in relays_fn.group(0),
+         'NostrDelivery.relays no longer refuses LAN and IP relays and malformed onions, or no longer caps the relays Foxy does not ship'),
+        (re.search(r'guard let \w+ = connect\(\w+, MintCircuit\.label\(nil\)\)\s*else', nostr_code),
+         'NostrDelivery no longer asks for each relay on a fresh circuit of its own'),
         (named and all(n.startswith('wss://') for n in named),
          'a relay Foxy falls back to is not wss: ' + ', '.join(n for n in named if not n.startswith('wss://'))[:120]),
     ]

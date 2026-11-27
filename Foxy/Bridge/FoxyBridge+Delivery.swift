@@ -331,13 +331,12 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That request names no Nostr address.")
             return
         }
-        /* The relays (DeliveryRules.relaysToTry): every one the request names, as in 2.1, while `gateRelays` is off (build 3, the
-         * keeper's default). Switched on: the ones Foxy ships and the ones the person allowed, the others left out; a request naming
-         * none of those asks about its first relay, in the alert a new website gets (HostApprovals), before anything is sent. */
-        let pick = { DeliveryRules.relaysToTry(listed, shipped: NostrDelivery.fallbackRelays, isApproved: HostApprovals.isApproved) }
+        /* The relays: every one the request names, nothing asked (keeper, 2026-11-26), as NostrDelivery.relays keeps them: wss
+         * public names and v3 onions only, at most three hosts Foxy does not ship, each over Tor on its own circuit. None
+         * named: Foxy's own. */
         let go: ([String]) -> Void = { [weak self] relays in
-            // (none named, gate off: NostrDelivery's own relays, as before)
-            guard !relays.isEmpty || !DeliveryRules.gateRelays else {
+            // named, but none Foxy will open a socket to (ws://, an IP, a LAN name, a malformed .onion): nothing is sent
+            guard relays.isEmpty || !NostrDelivery.relays(relays).isEmpty else {
                 self?.resolve(id: id, text: nil, error: "That request names no relay Foxy can reach.")
                 return
             }
@@ -358,12 +357,7 @@ extension FoxyBridge {
                 }
             }
         }
-        let first = pick()
-        guard let ask = first.ask else { go(first.send); return }
-        DeliveryRules.askBeforePosting(host: ask, shown: HostApprovals.normal(ask), isApproved: HostApprovals.isApproved,
-                                       ask: { h, done in HostApprovals.ask(h, on: self.presenter, done) },
-                                       send: { go(pick().send) },
-                                       refuse: { [weak self] words in self?.resolve(id: id, text: nil, error: words) })
+        go(listed)
     }
 
     /// {url, body, circuit}: "status\nbody" from the other phone, or an error

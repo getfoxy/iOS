@@ -105,7 +105,7 @@ answer for a third of them.
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one ; also ASK FOXY's two requests, to `https://getfoxy.io/api/chat/challenge` and `/api/chat/ask` (`build/app/26x-help-chat.js`): the page sends only the question (and `from`, and a solved puzzle), on a circuit of that question's own, never while `routeOpen()` is false; with `foxyKeepCircuit` the wallet never asks a 429 again, and the chat asks once more, on the same circuit, only after checking again that the question is still wanted and `routeOpen()` |
 | `mintQuoteSubscribe` | route | (PERF-APP-06; the page sends a mint url, a quote id and the quote's circuit) refused before anything opens while `MintPush.enabled` is off, which it is until REL-CONN-01/02 are merged (PERF-APP-06); on: `wss` to the mint's own host at `/v1/ws` over Tor alone (`Route.startSocket`), a host already approved (never asked about), a quote id of letters, digits, `-` and `_`, on the quote's own circuit; at most four at once, fifteen minutes each, 16 KB a frame; only `FoxyWallet._quotePushed(quote, state)` reaches the page, and the page only asks the mint over HTTP on it |
 | `mintQuoteUnsubscribe` | — | closes the quote's socket, if one is open; nothing else |
-| `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (ten or more list words within any 40, counting four-letter prefixes and words one letter off, `SeedPhraseShape`), reads as a clipboard with nothing on it |
+| `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; an ask made while Foxy is not yet in front after a focus given back (Face ID's sheet) waits for it, three seconds at most and one ask at most (a second is answered empty at once), and the whole guard is asked again in front before the read; it is answered empty if the time runs out, Foxy goes to the background or the page goes, and is never held after a trip to the background, while a Face ID prompt of Foxy's is out, or after one answered no (the lock may still be up); what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (ten or more list words within any 40, counting four-letter prefixes and words one letter off, `SeedPhraseShape`), reads as a clipboard with nothing on it |
 | `copy` | expiry | a sensitive copy is device-only and expires after 120 s; an empty string copies nothing |
 | `biometric` | reasons | one of three fixed reasons; the page cannot write its own |
 | `seedStatus` | seed queue | reads whether a seed exists |
@@ -149,7 +149,7 @@ answer for a third of them.
 | `inboxOpen` | onion inbox | an onion address with a key Tor makes and discards (`NEW:ED25519-V3`, `DiscardPK`), forwarding to a listener on 127.0.0.1 only; refused unless Tor is up. It accepts one thing: a POST to a path of 128 random bits, with a Content-Length of at most 256 kB, no chunked body, four connections at a time and 30 s to send |
 | `inboxClose` | — | ends the address (`DEL_ONION`) and the listener |
 | `inboxAnswer` | answer limits | answers a payment that arrived: status 200, 409 or 422 only, and 300 characters of text, to a payment still waiting |
-| `nostrSend` | nostr only | a payment wrapped for the receiver's key (NIP-17/59, signed by keys made for that payment and forgotten) and published to at most five `wss` relays their request names, each over Tor on its own circuit; never the open connection. Foxy also *listens* on relays while a payment request is on screen — see `inboxOpen` |
+| `nostrSend` | nostr only | a payment wrapped for the receiver's key (NIP-17/59, signed by keys made for that payment and forgotten) and published to at most five `wss` relays their request names, each over Tor on its own fresh circuit; never the open connection. Nothing is asked about a relay (keeper, 2026-11-26), so the relays are held instead: a public name or a v3 onion address only (no IP literal, localhost, one-label or local-network name, no `.onion` that is not 56 base32 characters, no user in the address, nothing outside printable ASCII, at most 256 bytes), the host exactly as written (no bracket, percent sign or empty label, and no trailing dot on an onion, which Tor would read as an ordinary name and have an exit look up), a port, if any, of digits from 1 to 65535, and at most three hosts that Foxy does not ship, counted by host, an onion among them (`NostrDelivery.relays`, RelayOpenTests). An onion relay is `wss`, as every relay and as before 2026-11-26 (the keeper allowed them again the same day), and Tor is the only way to it: `Route.startSocket` refuses an `.onion` while Tor is not running. Foxy also *listens* on relays while a payment request is on screen — see `inboxOpen` |
 | `tillKeyMake` | till id | makes a Nostr key for one cashier code (`NostrCrypto.newKey`), keeps its 32 bytes in the Keychain under `till.nostr.<id>` (readable when unlocked, this device only), and answers the nprofile; the id must be 16 hex characters before the Keychain is touched; an id that already has a key gets the same one back |
 | `tillKeyDrop` | till id | deletes that code's key and closes its inbox |
 | `tillInboxOpen` | till id + till window | listens on at most eight codes' keys for NIP-17 gift wraps (kinds 1059) over Tor, from the `since` the page names (the oldest listened code's start less NIP-59's two days) when it is a number inside the last twelve days, else five days back, closing the previous set first; a code with no key in the Keychain is skipped; each wrap is opened once and handed to the page as `_tillArrived(id, body)` |
@@ -498,7 +498,12 @@ What bounds the bridge:
   This stops a script; it does not stop native code already inside the process.
 - **Two ways out do not ask.** `onionPost` and `nostrSend` take no Allow:
   they rely on checks of the payload's shape and on size caps instead (the
-  action table above), not on `HostApprovals`. And a page that had been got at can
+  action table above), not on `HostApprovals`. A payment request's relays are
+  not asked about either (keeper, 2026-11-26: the alert's words were a mint's
+  and a website's, and paying another wallet would stop on it): each is a wss
+  public name or a v3 onion address, never the phone's own network, at most
+  three hosts Foxy does not ship per request, each reached only over Tor on a
+  circuit of its own. Mints and websites still ask. And a page that had been got at can
   melt the wallet's money to an invoice of its own through a mint it already
   uses, with no new host at all. So approvals stop a script sending what the
   page holds to a web host of its own; they do not keep the money safe from a
@@ -735,9 +740,28 @@ proxy, all outside Tor. Before, one Snowflake fallback on a bad network made
 Snowflake the first choice on every later launch, anywhere.
 
 **Closed after the IP review.** Each is guarded by smoke check 17b.
-- WebRTC is removed from every frame before the page's own script runs. Its
-  STUN traffic is UDP that neither the content rule list nor the page policy
+- WebRTC is removed from every frame the script reaches, before the page's
+  own script runs; not from every frame (see the known gap below). Its STUN
+  traffic is UDP that neither the content rule list nor the page policy
   sees, so script in the page could otherwise learn the phone's IP address.
+  The script takes every built-in it calls before the page runs, so a page
+  that replaces them cannot turn it off, and it is carried into any frame
+  read through contentWindow or contentDocument. A camera or microphone
+  request is refused without a prompt.
+  **Known gap (FOXY-HIGH-26):** on iOS a new frame keeps WebRTC for its whole
+  life, not only its first moments. WebKit runs no document-start script in a
+  frame's first window, and in Foxy a frame never leaves that window: the app
+  cancels the navigation of a srcdoc or src= frame (it allows only its own
+  page), and the page policy refuses blob: and data: frames. Script in the
+  page can read that window as `frames[n]`, or by the frame's name, whenever
+  it likes, and take a working RTCPeerConnection from it; there is no race to
+  win. So a page that has been tampered with could send UDP outside Tor and
+  learn the phone's IP address; neither the page policy nor the dead-end proxy
+  stops it. WebKit's own switch would close it but is not public WebKit, so
+  the keeper left it out of build 3 (2026-11-26, App Store review risk). The
+  control is the pinned page hash: only the page Foxy ships runs, and it uses
+  no frames and no WebRTC. WebRTCBlockTests keeps the gap as strict expected
+  failures, with frame navigations cancelled as the app cancels them.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so

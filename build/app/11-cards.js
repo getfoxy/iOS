@@ -697,8 +697,10 @@
       'Tokens you sent, not yet claimed: ' + mb(r.sent) + (sent ? ' (' + sent + ')' : ''),
       'Loads on your cards, kept to take a lost card back: ' + mb(r.cardLoads) + (loads ? ' (' + loads + ')' : ''),
       'History, which clearing frees: ' + mb(r.clearable),
-      'Your ecash and its records: ' + mb(r.money),
-      'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
+      'Your ecash and its records: ' + mb(r.money)]
+      // cashier payments written off at a Seed Replace (98a-replace-write-off.js), named where there are any
+      .concat(Number(r.writtenOff) > 0 ? ['Money written off when you replaced your words: ' + mb(r.writtenOff)] : [])
+      .concat(['Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)]).join('\n');
     /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
      * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
     const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;

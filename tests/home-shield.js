@@ -229,6 +229,54 @@ const STATES = [
   await settle();
   ok(V().shieldState === 'securing', 'before the wallet is up: SECURING, never a claim', V().shieldState);
 
+  // (the app's `captiveNow()` decides it, from `FoxyWallet.privacy().captive` over a state with no route; `captiveCard()` is the tap's card)
+  // ---- 2b. Wi-Fi that wants a sign-in (`captive`, which only Android sends): the same pill, one more word ------------------
+  {
+    for (const [name, r, word] of [
+      ['connecting', ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true, captive: true }), 'SIGN IN TO WI-FI'],
+      ['Tor given up', ROUTE({ tor: 'failed', progress: 0, offline: true, captive: true }), 'SIGN IN TO WI-FI'],
+      // connected: a Wi-Fi that has let Tor through needs no words, however the flag stands
+      ['Tor up', ROUTE({ captive: true }), ''],
+      // Tor up while its circuits are rebuilt (a stale flag, Android has not cleared it yet): never the sign-in words
+      ['Tor up, circuits rebuilding', ROUTE({ captive: true, offline: false }), ''],
+      ['Tor up, kept offline', ROUTE({ captive: true, offline: true }), ''],
+      // a field that is absent, or false, changes nothing
+      ['absent, connecting', ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true }), 'CONNECTING'],
+      ['false, connecting', ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true, captive: false }), 'CONNECTING'],
+    ]) {
+      route = r;
+      rebuilding = /rebuilding/.test(name);
+      await home(false);
+      const pill = pillEl();
+      const got = pill ? pill.textContent.trim() : '';
+      if (word === '') ok(got.indexOf('SIGN IN') < 0, 'captive, ' + name + ': the price pill does not say it', got);
+      else ok(got === word, 'captive, ' + name + ': the price pill says ' + word, got);
+    }
+    rebuilding = false;
+    route = ROUTE({ tor: 'connecting', progress: 0, everUp: false, offline: true, captive: true });
+    await home(false);
+    ok(V().deltaInk === '#E6D8A8', 'captive: the same amber as OFFLINE', JSON.stringify(V().deltaInk));
+    let left = 0;
+    w.FoxyGate = { leaveOffline: () => { left += 1; } };
+    pillEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    const t = A._blockedEl ? A._blockedEl.textContent : '';
+    ok(A._blockedKind === 'torConnection' && /This Wi-Fi may need you to sign in\. Open your browser\./.test(t) && left === 0,
+      'captive: the tap opens the connection card with the sign-in line, and does not try Tor again', A._blockedKind + ' / ' + t.slice(0, 120) + ' / ' + left);
+    if (A._blockedEl) { A._blockedEl.remove(); A._blockedEl = null; A._blockedKind = null; }
+    delete w.FoxyGate;
+    ok(A.captiveNow() === true, 'captive: captiveNow() is true while no route is open');
+    route = ROUTE({ captive: true });
+    ok(A.captiveNow() === false, 'captive: captiveNow() is false once Tor is up');
+    A.captiveCard();
+    ok(A._blockedKind === 'torConnection' && /sign in/.test(A._blockedEl ? A._blockedEl.textContent : ''), 'captive: captiveCard() draws the connection card');
+    if (A._blockedEl) { A._blockedEl.remove(); A._blockedEl = null; A._blockedKind = null; }
+    // and the wallet's record keeps the field, and says false where the native side never sent it (iOS)
+    const real = fs.readFileSync(path.join(ROOT, 'build', 'wallet', '11-routing.js'), 'utf8');
+    ok(/captive: !!next\.captive,/.test(real) && /captive: !!privacy\.captive,/.test(real),
+      '`captive` is on both lists in 11-routing.js (the whitelist and the copy), as a boolean');
+  }
+
   // ---- 2. the tap is the banner's ----------------------------------------------------------------
   ok(/data-foxy-delta-pill data-route="\{\{ routeState \}\}" sc-camel-on-click="\{\{ deltaTap \}\}"/.test(markup)
     && /sc-camel-on-click="\{\{ helpOpen \}\}" role="button" aria-label="Ask Foxy" data-help-button/.test(markup),

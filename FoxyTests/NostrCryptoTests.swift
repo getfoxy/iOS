@@ -261,11 +261,13 @@ final class NostrCryptoTests: XCTestCase {
     }
 
     func testTheRelaysAPaymentGoesTo() {
-        // a request's own relays, at most five, wss only
+        // a request's own relays, at most five, wss only, at most three Foxy does not ship (RelayOpenTests)
         let listed = ["wss://relay.one", "ws://relay.two", "https://relay.three", "wss://relay.one",
-                      "wss://a", "wss://b", "wss://c", "wss://d", "wss://e"]
+                      "wss://a", "wss://relay.damus.io", "wss://b.example", "wss://relay.primal.net", "wss://c.example",
+                      "wss://relay.minibits.cash", "wss://d.example"]
         let urls = NostrDelivery.relays(listed).map { $0.absoluteString }
-        XCTAssertEqual(urls, ["wss://relay.one", "wss://a", "wss://b", "wss://c", "wss://d"])
+        XCTAssertEqual(urls, ["wss://relay.one", "wss://relay.damus.io", "wss://b.example", "wss://relay.primal.net",
+                              "wss://c.example"])
         // none named: Foxy's fallbacks, which are where these wallets listen
         XCTAssertEqual(NostrDelivery.relays([]).map { $0.absoluteString }, NostrDelivery.fallbackRelays)
     }
