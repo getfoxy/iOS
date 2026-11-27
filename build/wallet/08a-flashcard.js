@@ -5860,7 +5860,9 @@
    * `cardChangeRoom`), largest first; only what is past that is made here and needs the PIN. Four was this phone's own choice, for
    * speed, never the card's: each piece is about 0.2 to 0.4 s of the pay tap and about 1 s of the change tap on a phone. What keeps
    * the change tap short now is the choice of the paying pieces (`cardFewChange`): the set whose change is the fewest pieces. */
-  var CARD_CHANGE_PIECES = CARD_CHANGE_MOST;
+  /* (the keeper, 2026-11-27 00:05, "Go ahead with 6 change pieces": six at the most, not the card's eight. A change tap writes each at about
+   * 1.05 s on an iPhone 14 Pro: six is about 7.1 s, eight 9.2 s. The card's eight openings, CARD_CHANGE_MOST, still count what is owed.) */
+  var CARD_CHANGE_PIECES = 6;
   /* Where this phone could not read which openings are owed in this tap (the card owes change and GET_CHANGE was not answered): the
    * four of before, which a card owing four still had room for. */
   var CARD_CHANGE_PIECES_UNREAD = 4;

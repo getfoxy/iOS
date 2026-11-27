@@ -344,7 +344,7 @@ async function pay(R, card, asks, o) {
 
   /* ---- 7: change this phone makes (more pieces than the card makes), and change too small to come back ----------------------- */
   if (want(7)) {
-    /* (a cent from a card of 512: 511 back, nine pieces; the card makes the eight largest itself, and this phone the last cent. Until
+    /* (a cent from a card of 512: 511 back, nine pieces; the card makes the six largest itself (eight until the keeper's six of 2026-11-27), and this phone the last 7 cents. Until
      * 2026-11-26 a card of 128 and 127 back, seven pieces, of which the card made four: it now makes all seven) */
     const { H, R, card } = await world({ binary: 512, rUsd: 500 });
     const usd0 = sum(usdPile(R));
