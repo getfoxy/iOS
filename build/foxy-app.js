@@ -4301,7 +4301,7 @@ class Component extends DCLogic {
   openRequest(text, opts) {
     const W = window.FoxyWallet;
     // another request read: the way opened for the last pay screen goes first (S4, `reqEarlyWatch`)
-    this.reqEarlyEnd('another request');
+    if (this.reqEarlyEnd) this.reqEarlyEnd('another request');
     const req = W.decodeRequest(text);
     if (req && opts && opts.viaTap) req.viaTap = true;
     /* Whether the phone that made this request has a route, as it said in its
