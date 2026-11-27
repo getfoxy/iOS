@@ -2358,10 +2358,11 @@ of it if it is real (RESTORE LOST CARD, or "it’s lost"), since a proof that fa
 the yes, and the yes is for that very set of pieces. A piece whose keys this phone cannot have is not offered it. A plain WITHDRAW ALL
 asks nothing new: it takes the real money off and leaves such a piece on the card, which then reads `Not Verified`.
 
-**Not done: a payment with no connection.** A phone with no connection that is paid by such a card checks the proof of
-every piece picked for the payment (`cardOfflineProve`) and refuses the whole payment at the first that fails, with "This card
-holds money the mint did not sign. Nothing was taken." It does not pick the payment's pieces again without that piece, so
-while the pick includes it, each try is refused the same way. Nothing is taken from the card.
+**A payment with no connection.** A phone with no connection that is paid by such a card checks the proof of every piece
+picked for the payment (`cardOfflineProve`). The pieces that fail are set aside for that tap, as they are online, and the payment
+is picked again once without them (one more `GET_DLEQ` for every two new pieces). Only where the pick again fails too, or the rest
+holds too little, is it refused with "This card holds money the mint did not sign. Nothing was taken." Nothing is taken from the
+card either way.
 
 **What the point test costs.** About 70 microseconds a piece on a Mac (9 ms for a full card of 128 pieces); a point found
 good is kept in memory, so a card's later reads in the same session test only its new pieces.

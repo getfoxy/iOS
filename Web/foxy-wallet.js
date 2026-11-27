@@ -19220,7 +19220,7 @@
       })(list.slice(from, from + 2));
     }
     return walk.then(function () {
-      var proven = 0, none = 0, away = 0, fake = 0, odd = 0, near = 0;
+      var proven = 0, none = 0, away = 0, fake = 0, odd = 0, near = 0, fakes = /** @type {any[]} */ ([]);
       // (the card's own phone, being paid by it, holds it to its own margin, as `cardUsable` did)
       var floor = cardOfflineNow(card, true) + (cardMine(card) ? cardOwnMargin() : cardDateMargin());
       read.forEach(function (x) {
@@ -19235,7 +19235,7 @@
         if (!key) { away += 1; return; }
         /* Of the card's own unit: a piece of sats on a dollar card (or of dollars on a bitcoin card) is a card that was written
          * wrong, and its money is not what it says. Refused as money the mint did not sign for it. */
-        if (String((ks && ks.unit) || 'sat') !== String((card.record && card.record.unit) || 'sat')) { fake += 1; return; }
+        if (String((ks && ks.unit) || 'sat') !== String((card.record && card.record.unit) || 'sat')) { fake += 1; fakes.push(p); return; }
         /* The lock is the card's own and the one signature's: that is what makes the signature to come this phone's alone.
          * It and the date below cannot fail as the pieces are read today (the secret is made from the card's key, and
          * `cardFill` held each place's date to the margin already); they are here so that a change to either of those
@@ -19247,12 +19247,13 @@
         var good = false;
         try { good = !!CT && CT.hasValidDleq({ id: id, amount: satsOf(p.amount), C: String(p.C), secret: String(p.secret), dleq: d }, ks, { require: true }) === true; }
         catch (e2) { good = false; }
-        if (good) proven += 1; else fake += 1;
+        if (good) proven += 1; else { fake += 1; p.dleqRead = x.d; fakes.push(p); }
       });
       console.log('[foxy] card: offline, its pieces proved: ' + proven + ' of ' + read.length + ' proven, ' + none + ' with no proof, ' + away
         + ' with no keys here, ' + odd + ' not locked as a card locks, ' + near + ' too near their date, ' + fake + ' that fail, in '
         + (Date.now() - began) + ' ms (' + Math.ceil(read.length / 2) + ' more command(s) to the card)');
-      if (fake) throw cardError('fake', 'This card holds money the mint did not sign. Nothing was taken.');
+      // (`pieces`: those that failed, for the payment to set aside and pick again without, once, `cardPay`)
+      if (fake) throw cardError('fake', 'This card holds money the mint did not sign. Nothing was taken.', { pieces: fakes });
       if (near) throw cardError('renew', CARD_OFFLINE_NEAR, { stale: near });
       if (proven !== list.length || !list.length) {
         throw cardError('offline-unproven', 'This card cannot prove its money to a phone that is offline. Take this payment when this phone is online.',
@@ -28735,6 +28736,8 @@
       }
       return cardError('unproved', 'This card\u2019s money can\u2019t be checked, so nothing was taken.', { unproved: unprovedN, cardUnit: cu });
     };
+    // (with no route: whether this tap has set aside pieces that did not prove and picked again, which it does once)
+    var offlineAside = false;
     var asideNow = function (bad) {
       var gone = /** @type {Object<string, any>} */ ({});
       bad.forEach(function (p) { gone[String(p.slot)] = p; });
@@ -29267,7 +29270,19 @@
       /* A payment held from an earlier tap and whole already (`picked` empty) signs nothing new, so there is nothing new to
        * prove: what it holds was proved before the card was asked for it (`proved` on its row, held to above). */
       return cardFill(t, card, picked, w).then(function () {
-        if (offline) return (picked && picked.length) ? cardOfflineProve(t, card, picked, w).then(function (n) { card.offlineProven = n; }) : undefined;
+        /* With no route, a piece that does not prove is set aside for this tap (`asideNow`, as online) and the payment picked again
+         * without it, once: one planted piece no longer refuses every payment that picks it (F4, review of b5/card-planted). Refused as
+         * fake where the pick again fails too, or the rest holds too little. */
+        if (offline) {
+          if (!(picked && picked.length)) return undefined;
+          return cardOfflineProve(t, card, picked, w).then(function (n) { card.offlineProven = n; }, function (e) {
+            if (!(e && e.card === 'fake' && Array.isArray(e.pieces) && e.pieces.length && !offlineAside)) throw e;
+            offlineAside = true;
+            asideNow(e.pieces);
+            console.log('[foxy] card: offline, ' + e.pieces.length + ' piece(s) that do not prove put aside; the payment is picked again without them');
+            return Promise.resolve().then(pickNow).then(null, function (e2) { throw (e2 && e2.card === 'not-enough') ? e : e2; });
+          });
+        }
         /* Online: the pieces chosen held to the mint's keys before the PIN. One that fails is put aside and the set chosen again
          * from what is left, which pays if it covers the payment and is refused as any card that holds too little is if not. */
         return cardPayProve(t, card, picked, w, provedSlots, provedGood).then(function (r) {
@@ -66000,4 +66015,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ab6ca21b052d47ea8ef4a78a69fd282539e206bda6c04096130ad7f53ae7a293';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a64a77b2793d2431a59acdae8370d1cb90251ace37958bbc7a674da550c1381c';
