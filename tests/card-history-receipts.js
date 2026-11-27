@@ -5,7 +5,7 @@
  *
  * A card's HISTORY was this phone's rows for the card alone: eight payments tapped at a shop's phone were missing from it,
  * although all eight receipts were kept on this phone (Local/reports/build4/PHONE-LOGS-2026-11-26-evening.md, b). Now a card this
- * phone owns has its receipts in its list too, those that are not this phone's own payments, as "Paid at another phone"
+ * phone owns has its receipts in its list too, those that are not this phone's own payments, as "Paid on this card"
  * (build/app/26v-card-receipts.js). Which receipts are this phone's: the hash of the message the card signed, which this phone
  * writes down for every message it asks a card to sign (the wallet's `cardSignedHere`).
  *
@@ -163,14 +163,14 @@ const cardState = (key, history, fc) => ({ screen: 'history', stack: ['home', 'f
     const L = cardList(a, s);
     const names = said(L.rows);
     const other = L.rows.filter((r) => r.cardReceipt);
-    ok(other.length === 2 && other.every((r) => r.name === 'Paid at another phone') && other.some((r) => /^−₿ 7\d\d$/.test(r.amtText)) && other.some((r) => /^−₿ 1\d\d$/.test(r.amtText)),
-       'the two payments made at the other phone are in the card’s list, "Paid at another phone", in sats, minus', names);
+    ok(other.length === 2 && other.every((r) => r.name === 'Paid on this card') && other.some((r) => /^−₿ 7\d\d$/.test(r.amtText)) && other.some((r) => /^−₿ 1\d\d$/.test(r.amtText)),
+       'the two payments made at the other phone are in the card’s list, "Paid on this card", in sats, minus', names);
     ok(L.rows.filter((r) => !r.cardReceipt && r.name === 'Paid').length === 2 && L.rows.filter((r) => /^−₿ 3\d\d$/.test(r.amtText)).length === 1 && L.rows.filter((r) => /^−₿ 2\d\d$/.test(r.amtText)).length === 1,
        'the two made at this phone are there once each: their own rows, and their receipts not again', names);
     ok(L.rows.some((r) => r.name === 'Added' && r.amtText === '+₿ 3000'), 'the load is there as it was', names);
     ok(other.every((r, i) => i === 0 || other[i - 1].atMs >= r.atMs) && other[0].atMs > 0, 'in one list, newest first', JSON.stringify(other.map((r) => r.atMs)));
     ok(other.every((r) => r.balText === '' && r.line2 && r.line2 === r.metaTime && !r.line3), 'with the time under it, and no balance', JSON.stringify(other.map((r) => [r.line2, r.line3, r.balText])));
-    ok(L.v.histCardFootShown === true && L.v.histCardFoot === 'Tap the card here to bring in payments made at other phones.', 'the foot line says where they come from', L.v.histCardFoot);
+    ok(L.v.histCardFootShown === true && L.v.histCardFoot === 'Tap the card here to bring in its latest payments.', 'the foot line says where they come from', L.v.histCardFoot);
     // read twice
     card.tap();
     await H.W.cardLook(card, { mine: true });
@@ -317,7 +317,7 @@ const cardState = (key, history, fc) => ({ screen: 'history', stack: ['home', 'f
     const d = a.renderTxDetail({ s: a.state, sc: 'txDetail', tx: a.state.tx });
     ok(d.txFull === false && d.txSent === '−₿ 2839' && d.txSentLabel === 'SENT' && d.txTime === a.state.tx.stamp && /\d/.test(d.txTime),
        'it says the amount and the time', d.txSent + ' at ' + d.txTime);
-    ok(d.txCardShow === true && d.txCardLine === 'Read from the card’s own record.', 'and one line: where it is from', d.txCardLine);
+    ok(d.txCardShow === true && d.txCardLine === 'Shown from the card’s own record.', 'and one line: where it is from', d.txCardLine);
     ok(!d.txHasToken && !d.txCanReclaim && !d.txAtRisk && !d.txCardTapShow && !d.txHasAudit && !d.txHasReceipt && !d.txHasQuick && !d.txHasPaymentId,
        'and nothing that moves money, copies or writes: no token, no RECLAIM, no CLAIM NOW, no TAP CARD, no record');
     const before = JSON.stringify(a.state);

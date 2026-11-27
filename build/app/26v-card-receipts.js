@@ -3,7 +3,7 @@
    * A card's HISTORY (`fcHistory`) is this phone's rows for the card. A payment the card made at somebody else's phone has no
    * row here, but the card kept a receipt of it (the last sixteen), and this phone keeps what it reads at each tap as the
    * card's owner (the wallet's `cardReceiptsRead`, two hundred at the most). Those that are not this phone's own payments are
-   * shown in the list too, by time, as "Paid at another phone".
+   * shown in the list too, by time, as "Paid on this card".
    *
    * Which are this phone's: a receipt holds the SHA-256 of the message the card signed, and this phone writes down the same
    * hash of every message it asks the card to sign (the wallet's `cardSignedHere`: its own notes, the swaps still open, the
@@ -109,7 +109,7 @@
     }).filter((g) => g.items.length);
   }
 
-  /* How a receipt's row reads in the card's list: "Paid at another phone", the amount in the receipt's own unit, its time, and
+  /* How a receipt's row reads in the card's list: "Paid on this card", the amount in the receipt's own unit, its time, and
    * no balance. `two`: a card of both currencies, whose rows are signed as `histRowTwo`'s. */
   fcReceiptLook(t, two) {
     const _tx = (w) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(w) : w);
@@ -117,7 +117,7 @@
     return {
       // (what the row is, for the list's own use: a receipt, in its unit, at its time)
       cardReceipt: true, rUnit: u, atMs: t.atMs,
-      name: _tx('Paid at another phone'),
+      name: _tx('Paid on this card'),
       initial: u === 'usd' ? '$' : '₿',
       amtText: (two ? '- ' : '−') + this.unitFigure(t.rAmount, u),
       amtSub: '',
@@ -147,7 +147,7 @@
       txSent: '−' + this.unitFigure(tx.rAmount, u),
       txTime: tx.stamp || '—',
       txCardShow: true,
-      txCardLine: 'Read from the card’s own record.',
+      txCardLine: 'Shown from the card’s own record.',
       txCardBg: 'var(--surface)',
       txCardEdge: 'rgba(var(--ink-rgb),.12)',
       txCardInk: 'rgba(var(--ink-rgb),.55)',
@@ -165,5 +165,5 @@
   fcReceiptFoot(st) {
     const s = st || this.state || {};
     const key = String(s.histCard || '');
-    return (key && this.fcReceiptsHere(s.fc, key)) ? 'Tap the card here to bring in payments made at other phones.' : '';
+    return (key && this.fcReceiptsHere(s.fc, key)) ? 'Tap the card here to bring in its latest payments.' : '';
   }

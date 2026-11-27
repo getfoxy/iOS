@@ -3191,8 +3191,8 @@
  },
  "history, a card’s own, with the mint’s word and money waiting at its top": {
   "file": "686-history-a-card-s-own-with-the-mint-s-word-and-money-waiting-at-its-top.html",
-  "markup": "4bd60d729f70c67906e546528c21b1caf9ed02b73f5a93704c0b296d5c4d106e",
-  "vals": "1fbbbb13b6f2b280dc722a47354b7f4613d8b1085a9b57347a9cc798d8c3d591"
+  "markup": "f96e9ce4cd84ad366d83aec7dd425a97d1d1959fff567a8813065857fcbfe515",
+  "vals": "76cdc69a7d72350b5c099b90ea4aac846400605bdee489e7ea84ac040de96687"
  },
  "history, another mint shown, its books adding up at the end": {
   "file": "716-history-another-mint-shown-its-books-adding-up-at-the-end.html",
@@ -3256,32 +3256,32 @@
  },
  "history, a card’s own of both currencies, no tabs": {
   "file": "805-history-a-card-s-own-of-both-currencies-no-tabs.html",
-  "markup": "c8b08d5edf9740102d05dda4c5c473055afd2c04b4b785da473174f090fcf3e6",
-  "vals": "b4996ffb4888b69c575f5ee16bcb14210c053f8d90dbe6a38c26059f81a1d0f5"
+  "markup": "2bac0411358b70100ba84585703adaf2e68387ef4490a0627724774dfe50acdb",
+  "vals": "15c48196bbfb7b527e79fab46d6d9a700b2e372114cf63c62435bdd785d2d66a"
  },
  "history, a card’s own, a filter on: dollars alone, its books kept": {
   "file": "806-history-a-card-s-own-a-filter-on-dollars-alone-its-books-kept.html",
-  "markup": "73a138cf5f69243fddd7929ed9041416b80aad25a419766b9badc9ecc6ef2598",
-  "vals": "d66979f62d61448ee2cfdce68569548aec4cc41c7b82146cc064c1c671f40388"
+  "markup": "ff793fdc41b92d1fdfa456f5411ab8e881147a51f9c09b6cd6d4252b78dacfd0",
+  "vals": "49ab9f0c5cc63b33fd844b95fd2045889696c6edec9558b2589035b407b6130e"
  },
  "history, a card’s own, its filter panel": {
   "file": "807-history-a-card-s-own-its-filter-panel.html",
-  "markup": "759ce4129893d0a002e73d37c68c58c4c668ec17cfd2d24b81d7fa8780a821af",
-  "vals": "21286a67836d29306411ba9ac8576d4d2543dc27e3b44adfae3cc6a2ac9a4eba"
+  "markup": "b3331098a41eac5fdf070fe9d40fd62e7b08e0f157a304491b51ef8837d708e6",
+  "vals": "8f49e9abe796634b6266be6b7cc34140a60ed5378d93acb14ed0fbe41f3c12d7"
  },
  "history, a card’s own, a search": {
   "file": "808-history-a-card-s-own-a-search.html",
-  "markup": "a88afb7d77854bc125d5712e83504a7a761bf2be9cbb0b2f4a57631601509c32",
-  "vals": "86bb2f69802a418f3fe97619ba78e55e272a7f478aced8d100f3c6a0ef0467a3"
+  "markup": "4a1c8d18d40a8a110b2201f16020d8417d357d57fe2b6d3e7d2ab1b7b7ceb8ec",
+  "vals": "f639d8b142ab127bfdcf6d7b4b4f10f8213f145cdf7fda3d66749ff4321accba"
  },
  "history, a card’s own, with payments made at another phone": {
   "file": "817-history-a-card-s-own-with-payments-made-at-another-phone.html",
-  "markup": "ede6a3a65d5ab4566b97a49a760540242bf1593c8d5a12be2f423ae286af1ba8",
-  "vals": "521689c743b476eb5bb7d328d6d5b2e02e3dbd9bda2feff01abc1e6e3619b1cc"
+  "markup": "f0fa564cd11d5fee744344d218c7229ba484b536f4e19da9956ec49cb249590f",
+  "vals": "060b33393e70858108e728096185eb1c7a8a4dc84323cbaa227d184377632b09"
  },
  "txDetail, a card’s receipt of a payment at another phone": {
   "file": "818-txdetail-a-card-s-receipt-of-a-payment-at-another-phone.html",
-  "markup": "0b436fe7312bcd6b290a0a8d75520eb523933daeb2c6115031f464817fb6bf48",
-  "vals": "70971f066e1adc66f700f65e1b723931e2bfbe76da724c7bdc35f070385cf4b7"
+  "markup": "1490ea1a1357a30efd6920a0d32edf2c0f44885bbbb06418bd15e09b02dfde1c",
+  "vals": "c0aedd5c35bff3144ffc4917e97d9409010d9edede63d21d20416b53ff1b62c9"
  }
 }

@@ -1905,7 +1905,7 @@ them with the log.
   copies them as text, for whoever has to be shown.
 - **Receipts in the card's HISTORY.** On the phone that owns the card, its
   HISTORY lists this phone's own rows for it and, by time, the kept receipts
-  of payments made at other phones ("Paid at another phone"; their detail
+  of payments made at other phones ("Paid on this card"; their detail
   says the amount and the time, read from the card's own record, and has no
   button). A receipt is this phone's own payment when its hash is one this
   phone wrote down as it asked the card to sign (`foxy.flashcard.signedhere`,
