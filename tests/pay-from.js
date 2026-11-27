@@ -426,6 +426,34 @@ async function run() {
     const off = phone({ piles, early: true, offline: true });
     off.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
     ok('nor offline', off.log.earlies.length === 0);
+    {
+      // 5c (review of b5/page-mediums, M01): while Tor is coming up neither payer opens it, and both open at the update Tor's
+      // arrival makes: CHECKING… (can afford) and NOT ENOUGH (cannot) look alike to the receiver
+      const at = {};
+      for (const [who, amount] of [['can afford', 5000], ['cannot afford', 300]]) {
+        let coming = true;
+        const p = phone({ piles: [{ mint: HOME, unit: 'sat', amount }], early: true });
+        p.connecting = () => coming;
+        p.W.routeComing = () => coming;
+        p.setState({ balSats: amount, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+        const during = p.log.earlies.length;
+        coming = false;
+        p.setState({ routeAt: 1 });
+        at[who] = [during, p.log.earlies.length];
+      }
+      ok('5c: Tor coming up, no payer opens the way; the update Tor\u2019s arrival makes opens it for both',
+        JSON.stringify(at['can afford']) === '[0,1]' && JSON.stringify(at['cannot afford']) === '[0,1]', JSON.stringify(at));
+      // a way that did not open (no route: an empty name) is not recorded as opened, and the next update tries again
+      const e = phone({ piles, early: true });
+      const real = e.W.onionEarly;
+      let n = 0;
+      e.W.onionEarly = function (req) { n += 1; return n === 1 ? '' : real(req); };
+      e.setState({ balSats: 5000, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+      const first = !!e._reqEarly;
+      e.setState({ routeAt: 2 });
+      ok('5c: an empty name is not recorded as opened; the next update opens it', !first && n === 2 && !!e._reqEarly && e._reqEarly.name === 'e1',
+        JSON.stringify({ first, n, rec: e._reqEarly }));
+    }
     const b = phone({ piles, early: true });
     b.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: reqO });
     b.setState({ screen: 'reqOffer', req: Object.assign({}, reqO, { id: 'r5d' }) });
