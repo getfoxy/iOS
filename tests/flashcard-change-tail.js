@@ -32,6 +32,9 @@
  *      drop-off held (finding 4);
  *  18  the tail tap lets go its own payment alone: another payment's PAID and drop-off hold begun meanwhile are kept (note 5);
  *  19  on a phone with drop-offs off, LATER's line says only "here" (note 6).
+ *  20  a change tap the card answers pin-needed with no payment known (the hold run out): the question, with all owed to that card
+ *      in that unit (delta review D1);
+ *  21  the same with the payment named: its own rows alone, an older tail untouched; and TAP TO RECEIVE and the change tap carry it.
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
 const { nativePhone } = require('./harness');
@@ -494,6 +497,50 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     ok(till.toasts.indexOf('₿156 is kept for that card. It goes on with the PIN, here.') >= 0, '19 drop-offs off: LATER’s line says only "here"', JSON.stringify(till.toasts));
     W19.cardHandOff(true);
     W19.cardOwed = owed0;
+  }
+  /* ---- 20–21: a change tap that says pin-needed, with no payment known and with one (delta review D1) ----------------------- */
+  if (want(20) || want(21)) {
+    const c20 = await aCard(5000);
+    await pay(c20, 100);
+    await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
+    await settle();
+    const tail20 = owedSum(c20);
+    press('LATER');
+    await settle();
+    // (the hold run out or let go: no payment known to this phone any more)
+    till._fcTailHash = '';
+    till.toasts.length = 0;
+    till.fcPinTail({ card: { key: c20.key } }, { receive: true }, 7, 'sat');
+    await settle();
+    ok(tail20 > 0 && !!card(till) && up().reason === '₿7 of the change is already back on the card. The other ₿' + tail20 + ' goes on with the card’s PIN.' && !till.toasts.some((t) => /of change is back on the card/.test(t)),
+       '20 no payment known, the card says its PIN is wanted: the question, with all that is owed to it', JSON.stringify({ tail20, up: card(till) && up().all, toasts: till.toasts }));
+    press('LATER');
+    await settle();
+    // the same with the payment named: its own rows alone, the older tail untouched
+    const W21 = till.fcW(), owed0 = W21.cardOwed;
+    W21.cardOwed = () => owed0.call(W21).concat([{ card: c20.key, forHash: 'tx-21', kind: 'change', unit: 'sat', amount: 30, sats: 30 }]);
+    till.fcPinTail({ card: { key: c20.key } }, { receive: true, forHash: 'tx-21' }, 7, 'sat');
+    await settle();
+    ok(!!card(till) && up().reason === '₿7 of the change is already back on the card. The other ₿30 goes on with the card’s PIN.',
+       '21 with the payment named: its own ₿30 alone', card(till) && up().reason);
+    press('LATER');
+    await settle();
+    W21.cardOwed = owed0;
+    ok(owedSum(c20) === tail20 && owedTo(c20).every((r) => r.elsewhere), '21 and the older tail is untouched, still owed to the card');
+    // the payment carried into the change tap: TAP CARD on TAP TO RECEIVE, and the tap after a payment
+    const asked = [];
+    await stubbed({ fcWriteAsk: (o) => { asked.push(o); }, fcWriteRun: (pin, o) => { asked.push(o); }, fcOwedAfterPaying: () => true }, async () => {
+      till.fcChangeWaiting(196, 0, 'sat', '', '', 'tx-21w');
+      await settle();
+      press('TAP CARD');
+      await settle();
+      till.fcReceiveNow(196, 300, { unit: 'sat', forHash: 'tx-21r' });
+      await until('the change tap asked', () => asked.length >= 2, 5000);
+    });
+    ok(asked.length === 2 && asked[0].forHash === 'tx-21w' && asked[1].forHash === 'tx-21r',
+       '21 TAP TO RECEIVE’s TAP CARD and the change tap carry the payment', JSON.stringify(asked.map((o) => o.forHash)));
+    till.hideStage && till.hideStage('card');
+    await settle();
   }
   /* ---- 10: a holder's own withdrawal with change, no PIN: the same one question, never TAP TO RECEIVE ------------------------- */
   if (want(10)) {

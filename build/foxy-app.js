@@ -30625,7 +30625,7 @@ class Component extends DCLogic {
         /* (the card's own change went on in that sheet, and the rest waits for its PIN, `fcChangeInSheet`'s `pinTail`: no second sheet, which
          * could put nothing on with no PIN; the payment's confirmation now, and the one question over it, `fcChangeTail`) */
         if (receiving && ch.pinTail) { this.hideStage('card'); this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash); }
-        else if (receiving) this.fcReceiveNow(owe, paid, Object.assign({ unit }, (pin && ch.card) ? { paidPin: pin, only: ch.card } : {}));
+        else if (receiving) this.fcReceiveNow(owe, paid, Object.assign({ unit }, (pin && ch.card) ? { paidPin: pin, only: ch.card } : {}, r && r.hash ? { forHash: r.hash } : {}));
         /* Change an earlier payment left owed to the card, read in this tap and asked of the mint with the card gone (`r.pickup`): where this
          * payment has change of its own, its change tap writes that too (what the mint has answered by then); where it has none, a short
          * ADDING CHANGE tap of its own, once the mint has answered. */
@@ -31641,7 +31641,9 @@ class Component extends DCLogic {
         return;
       }
       this.fcWriteRun('', Object.assign({ change: true, receive: !putBack, paid: p, sats: n,
-                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {}));
+                                          sheet: putBack ? 'Tap to put back signatures.' : '' }, unit ? { unit } : {}, (o && o.paidPin && o.only) ? { paidPin: o.paidPin, only: o.only } : {},
+                                          // (the payment it is the change of, where known: its own rows named, `fcChangeTail`)
+                                          (o && o.forHash) ? { forHash: String(o.forHash) } : {}));
     }, wait);
   }
 
@@ -31677,14 +31679,15 @@ class Component extends DCLogic {
    * this phone was the till; a holder's own withdrawal with change has none. */
   /* `paidPin`, `only`: the PIN typed for the payment and the key of the card that paid; the PIN is carried only with the key, and the
    * tap is held to that card (`fcWriteRun`). */
-  fcChangeWaiting(sats, paid, unit, paidPin, only) {
+  // (`forHash`: the payment, where known, carried into its tap, `fcChangeTail`)
+  fcChangeWaiting(sats, paid, unit, paidPin, only, forHash) {
     const p = Math.round(Number(paid) || 0);
     this.blockedCard('fc-change', {
       tone: 'warn', title: 'TAP TO RECEIVE',
       reason: (p > 0 ? 'Paid ' + this.fcSats(p, unit) + '. ' : 'The money is off the card. ')
         + 'Tap the card again to receive its ' + this.fcSats(sats, unit) + ' of change. ' + this.fcNoPinWords(),
       chip: (p > 0 ? 'Tap 2 of 2. ' : '') + 'The change is kept for that card and no other.',
-      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, (paidPin && only) ? { paidPin, only } : {})),
+      retry: 'TAP CARD', go: () => this.fcWriteAsk(Object.assign({ paid: p, receive: true }, unit === 'usd' ? { unit } : {}, (paidPin && only) ? { paidPin, only } : {}, forHash ? { forHash: String(forHash) } : {})),
       shut: { label: 'LATER', tap: () => this.fcReleaseConfirm('the change is left for later') },
     });
   }
@@ -31719,11 +31722,12 @@ class Component extends DCLogic {
   fcChangeTail(back, unit, key, hash) {
     const u = unit === 'usd' ? 'usd' : 'sat';
     /* (this payment's own rows alone, by its entry (`forHash`), in its own unit: what an older payment left owed to the card keeps its
-     * own row and its own TAP CARD in history and is not named here, and sats are never added to cents; review of 2026-11-26, 1) */
+     * own row and its own TAP CARD in history and is not named here, and sats are never added to cents; review of 2026-11-26, 1. With
+     * no payment known, every row owed to that card in that unit, as before: the card said its PIN is wanted, and it is asked; delta D1) */
     const h = String(hash || this._fcTailHash || '');
     const W = this.fcW();
     const rest = ((W && W.cardOwed && W.cardOwed()) || [])
-      .filter((x) => x && h && x.card === key && String(x.forHash || '') === h && this.fcUnitOf(x) === u)
+      .filter((x) => x && x.card === key && this.fcUnitOf(x) === u && (!h || String(x.forHash || '') === h))
       .reduce((n, x) => n + this.fcAmt(x), 0);
     const ru = u;
     // (nothing left after all: the change is back, said as a change tap says it)
@@ -33632,7 +33636,7 @@ class Component extends DCLogic {
         /* (the card's own change went on in the withdrawal's sheet and the rest waits for its PIN: asked once, as after a payment,
          * `fcChangeTail`, not TAP TO RECEIVE, whose tap with no PIN would put nothing on) */
         if (ch && ch.pinTail && !ch.written) this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash);
-        else if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card);
+        else if (ch && !ch.written && !ch.unmade && this.fcAmt(ch) > 0) this.fcChangeWaiting(this.fcAmt(ch), 0, u, pin, ch.card, r.hash);
       }, (e) => {
         if (this.fcCheckFirst(e, () => this.fcWithdrawRun(sats, pin, before, again, unit, f))) return;
         absorb(e);
@@ -36620,7 +36624,7 @@ class Component extends DCLogic {
     if (!paid) { this._fcPaidOff = null; if (o.pinTail) this.fcTailLetGo('the payment from the card was not made', o.tailHash); return; }
     // (the tail: held again for the question's time, which the payment's own may have used up, and asked once, `fcChangeTail`)
     if (o.pinTail && this.fcOwedAfterPaying()) { this.fcTailHold(o.tailHash); this.fcChangeTail(o.pinTail.back, o.pinTail.unit, o.tailCard, o.tailHash); }
-    else if (o.change > 0 && this.fcOwedAfterPaying()) this.fcChangeWaiting(o.change, 0, o.unit);
+    else if (o.change > 0 && this.fcOwedAfterPaying()) this.fcChangeWaiting(o.change, 0, o.unit, '', '', o.tailHash);
     else if (o.changeLater > 0) this.fcChangeLater(o.changeLater, 0, o.unit);
   }
 
