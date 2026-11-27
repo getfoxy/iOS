@@ -542,6 +542,17 @@ function onePlace(R, key, oldWords, label) {
     return { K, pass, plan, rows, other, real };
   }
   {
+    /* B4-H08: a drain while the page's own Replace is in flight (the phone's alert up) holds the record's rows: it starts no
+     * take of a row inside the `replacing` record. It held nothing while busy, and a take begun then was cut out of the record. */
+    const { K, plan, rows, other } = await realTill();
+    let at = -1;
+    K.phone.hooks.adopt = () => { at = K.dead.asked; K.W.tillListen(); return false; };
+    await threw(() => K.W.adoptScan(rows, { candidate: other, overwrite: true, writeOff: plan.keys }));
+    await wait(150);
+    ok(at >= 0 && K.dead.asked === at && read(K, 'foxy.till.inbox', []).length === 1,
+      'B4-H08: a drain under the Replace alert starts no take of a row the write-off holds', 'TILLM asked ' + (K.dead.asked - at) + ' times');
+  }
+  {
     // kept words take it in once the mint answers: killed at the alert, relaunched on the old words, the mint back
     const { K, plan, rows, other, real } = await realTill();
     let items = null;
