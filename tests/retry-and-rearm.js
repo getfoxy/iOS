@@ -118,6 +118,13 @@ check('letting it go stops the payer and listens again after a moment',
 }
 
 check('an offer taken has its fifteen seconds on a clock of their own', /_tapGotT = setTimeout\([\s\S]{0,80}syncTap\(\)/.test(offered));
+{
+  // M22: an offer refused before it was taken set no mark, and its listen was stopped: tapGaveNothing listens again
+  const gave = eval('({' + body(app, 'tapGaveNothing(why) {', 'tapGaveNothing') + '})').tapGaveNothing;
+  let asked = 0;
+  gave.call({ state: {}, setState() {}, syncTap() { asked++; }, _tapGot: false, _tapKeep: false }, 'their offer could not be read');
+  check('an offer refused before it was taken asks syncTap to listen again (M22)', asked === 1, 'syncTap asked ' + asked);
+}
 check('the person\'s own CANCEL does not double the wait before the next listen',
   /_tapUserCancelled = true/.test(app) && /if \(this\._tapUserCancelled\) \{ this\._tapUserCancelled = false; this\._tapReArm = 1000; \}/.test(ended));
 check('a link that came to nothing leaves no screen saying it is connecting',

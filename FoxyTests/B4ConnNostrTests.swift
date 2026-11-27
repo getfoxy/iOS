@@ -257,6 +257,34 @@ final class B4ConnNostrTests: XCTestCase {
         XCTAssertEqual(wires[relay]?.count, count, "asked again after the inbox closed")
     }
 
+    /// B4-H04: an inbox whose every relay went is in its wait, not closed: it says so (`waitsForARelay`, what the bridge reuses
+    /// rather than closing it), its nprofile is the same and its key unwiped, and the route coming back asks each relay again.
+    func testAnInboxWhoseRelaysAllWentStillWaitsWithItsKey() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.reconnects = true
+        inbox.reconnectBase = 30
+        inbox.reconnectMost = 60
+        var wires: [Wire] = []
+        inbox.connect = { _, _ in let w = Wire(); wires.append(w); return w }
+        XCTAssertFalse(inbox.waitsForARelay, "not before its open answered")
+        var ok: Bool?
+        inbox.open { ok = $0 }
+        XCTAssertTrue(waitFor(2) { ok == true })
+        let handed = try XCTUnwrap(inbox.nprofile)
+        let first = wires.count
+        XCTAssertTrue(waitFor(2) { wires.allSatisfy { $0.reader != nil } })
+        wires.forEach { $0.die() }
+        drain()
+        XCTAssertFalse(inbox.isOpen, "no relay listens")
+        XCTAssertTrue(inbox.waitsForARelay, "but it waits to ask again, its code out")
+        XCTAssertEqual(inbox.nprofile, handed, "the same key")
+        inbox.routeCameBack()
+        XCTAssertTrue(waitFor(2) { wires.count == first * 2 }, "each relay asked again at once")
+        inbox.close()
+        XCTAssertFalse(inbox.waitsForARelay)
+    }
+
     /// An inbox that does not reconnect (a one-off look) lets a relay that goes stay gone.
     func testAOneOffLookDoesNotAskAgain() throws {
         let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))

@@ -83,6 +83,13 @@ extension FoxyBridge {
     private func openNostrInbox(_ done: @escaping (String?) -> Void) {
         // open: a relay listens on it (NostrInbox.isOpen)
         if let open = nostrInbox, open.isOpen, let nprofile = open.nprofile { done(nprofile); return }
+        /* every relay in its wait to be asked again: the same key, asked again now, never closed here. Closing it wiped the key an
+         * earlier code still names, and a payment sent to it in those seconds was stranded at the relays (B4-H04) */
+        if let waiting = nostrInbox, waiting.waitsForARelay, let nprofile = waiting.nprofile {
+            waiting.routeCameBack()
+            done(nprofile)
+            return
+        }
         /* still opening: this call waits for that open's answer, rather than being handed a key no relay listens on yet, or closing
          * it and leaving the first call's request naming a key that is gone (FOXY-HIGH-21, REL-CONN-26) */
         if let opening = nostrInboxOpening, opening.inbox === nostrInbox {

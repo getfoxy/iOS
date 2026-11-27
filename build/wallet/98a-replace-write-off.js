@@ -491,7 +491,7 @@
    * (the phone not saying which words it has). They may be locked to words the phone no longer holds. */
   function writeOffUnsettled() {
     var out = /** @type {Object<string, boolean>} */ ({});
-    if (writeOffBusy) return out;
+    // held while the page's own Replace is in flight too: a take begun then is cut out of the record (B4-H08)
     writtenOffList().forEach(function (r) {
       if (r.state !== 'replacing') return;
       (Array.isArray(r.keys) ? r.keys : []).forEach(function (k) { out[String(k)] = true; });
