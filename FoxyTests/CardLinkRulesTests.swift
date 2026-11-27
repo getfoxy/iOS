@@ -310,3 +310,47 @@ extension CardLinkRulesTests {
         XCTAssertLessThan(next.lowerBound, settled.lowerBound)
     }
 }
+
+// MARK: review of b5/sheet-and-card-lows: the cap, Foxy put away
+
+extension CardLinkRulesTests {
+
+    /// Payment 1's figures: closed at 16.0, the end 2.66 s later (18.66), the cap at 19.0. The open comes the full settle
+    /// after the end (19.16), not at the cap 0.34 s after it, where no log shows a sheet accepted.
+    func testAnEndHeardOpensTheFullSettleAfterItWhateverTheCap() {
+        let closed = 16.0, end = 18.66
+        XCTAssertGreaterThan(end + SheetOpening.settle, closed + SheetOpening.cap, "the race this pins is not there")
+        XCTAssertEqual(SheetOpening.opensAt(closedAt: closed, goneAt: end), end + SheetOpening.settle, accuracy: 1e-9)
+        XCTAssertEqual(SheetOpening.opensAt(closedAt: closed, goneAt: nil), closed + SheetOpening.cap, accuracy: 1e-9)
+        var o = SheetOpening()
+        let a = Session()
+        o.closed(ObjectIdentifier(a), at: closed)
+        o.gone(ObjectIdentifier(a), at: end)
+        guard case .after(let s) = o.wait(at: closed + SheetOpening.cap) else { return XCTFail("opened at the cap after an end") }
+        XCTAssertEqual(s, end + SheetOpening.settle - (closed + SheetOpening.cap), accuracy: 1e-9)
+        let s2 = try? file("Foxy/Flashcard/CardLink.swift")
+        let when = try? part(s2 ?? "", from: "private func openWhenFree() {", to: "private var opening = \"\"")
+        XCTAssertTrue(when?.contains("{ if heard == nil { once.settle(\"its end never came: the cap\") } }") == true,
+                      "the cap settles an open whose end was heard")
+    }
+
+    /// A sheet closed because Foxy was put away is not waited on: iOS often never says it has gone.
+    func testASheetClosedWhenFoxyWasPutAwayIsNotWaitedOn() throws {
+        var o = SheetOpening()
+        let a = Session()
+        o.closed(ObjectIdentifier(a), at: 10, interrupted: true)
+        XCTAssertEqual(o.wait(at: 10.1), .now, "the next sheet waits the cap for an end that may never come")
+        let s = try file("Foxy/Flashcard/CardLink.swift")
+        XCTAssertTrue(s.contains("Self.opening.closed(ObjectIdentifier(session), at: Self.now(), interrupted: reason == .interrupted)"))
+    }
+
+    /// A waiting open ends as interrupted when Foxy is put away, as an open sheet does; it is never opened afterwards.
+    func testAWaitingOpenEndsWhenFoxyIsPutAway() throws {
+        let s = try file("Foxy/Flashcard/CardLink.swift")
+        let when = try part(s, from: "private func openWhenFree() {", to: "private var opening = \"\"")
+        XCTAssertTrue(when.contains("forName: UIApplication.didEnterBackgroundNotification") && when.contains("once.settle(Self.putAway)"))
+        let put = try part(when, from: "guard how != Self.putAway else {", to: "self.open()")
+        XCTAssertTrue(put.contains("self.end(error: nil, text: nil, reason: .interrupted)") && put.contains("gone?()") && put.contains("return"))
+        XCTAssertTrue(when.contains("if let away { NotificationCenter.default.removeObserver(away) }"))
+    }
+}

@@ -137,8 +137,18 @@ struct SheetOpening {
     private var closing: (id: ObjectIdentifier, at: Double)?
     private var goneAt: Double?
 
-    /// Foxy closed the session `id` at `at`.
-    mutating func closed(_ id: ObjectIdentifier, at: Double) { closing = (id, at) }
+    /// Foxy closed the session `id` at `at`. Not marked when Foxy was put away (`interrupted`): iOS often never says that
+    /// sheet has gone, and a sheet begun soon after would wait the whole cap where it could open at once.
+    mutating func closed(_ id: ObjectIdentifier, at: Double, interrupted: Bool = false) {
+        guard !interrupted else { return }
+        closing = (id, at)
+    }
+
+    /// When a sheet waiting on a close at `closedAt` opens: `settle` after the end where it was heard, whatever the cap (the
+    /// end comes 2.65 to 2.70 s after the close, so the cap would cut the settle short); the cap only where it never came.
+    static func opensAt(closedAt: Double, goneAt: Double?) -> Double {
+        goneAt.map { $0 + settle } ?? closedAt + cap
+    }
 
     /// iOS said the session `id` has gone, at `at`. True when it was the one closing: what waits on it may go.
     @discardableResult
