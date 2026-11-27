@@ -305,7 +305,19 @@ final class TorResilienceTests: XCTestCase {
                                            kindChanged: false, sinceLastRestart: nil), .restart)
         let tor = try source("Foxy/Tor/TorService.swift")
         let settled = body(tor, "    private static func handoffSettled(")
-        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt") && settled.contains("handoffRestartAt = Date()"))
+        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt") && settled.contains("handoffRestartAt = ProcessInfo.processInfo.systemUptime"))
+    }
+
+    /// LOW 6 (review of b4/tor-lows): the cool-down is time since start-up, as its wait is (`DispatchTime`), never the wall
+    /// clock: set back, `since` came out negative and the move was put off again every 30 s until the clock caught up.
+    func testTheCoolDownIsTimedSinceStartUpNotByTheWallClock() throws {
+        let tor = try source("Foxy/Tor/TorService.swift")
+        XCTAssertTrue(tor.contains("private static var handoffRestartAt: TimeInterval?"), "kept as time since start-up")
+        let settled = body(tor, "    private static func handoffSettled(")
+        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt.map { ProcessInfo.processInfo.systemUptime - $0 }"))
+        XCTAssertTrue(settled.contains("handoffRestartAt = ProcessInfo.processInfo.systemUptime"))
+        XCTAssertFalse(settled.contains("handoffRestartAt = Date()"), "not the wall clock")
+        XCTAssertFalse(settled.contains("Date().timeIntervalSince($0)"), "not the wall clock")
     }
 
     /// N2 (round 2): Wi-Fi A, then B, then C inside the cool-down: C is not dropped but acted on once the cool-down ends,

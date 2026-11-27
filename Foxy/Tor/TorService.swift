@@ -2023,8 +2023,10 @@ enum TorService {
 
     /// Moves with every move between networks: a later one replaces one still settling.
     private static var handoffGen = 0
-    /// When a move last restarted Tor's connections, for `TorReturn.handoffCoolDown` (review M2).
-    private static var handoffRestartAt: Date?
+    /// When a move last restarted Tor's connections, for `TorReturn.handoffCoolDown` (review M2): time since start-up
+    /// (`systemUptime`), as the wait for its end is, never the wall clock, which a person can set back (review of
+    /// b4/tor-lows, LOW 6: the cool-down then ran on until the clock passed the old restart).
+    private static var handoffRestartAt: TimeInterval?
 
     /* The phone moved from one network to another with Tor up (REL-CONN-08).
      *
@@ -2049,7 +2051,7 @@ enum TorService {
         if first { Route.letJobsGo() }            // the next request opens a new stream; none out is cut
         let waited = Date().timeIntervalSince(began)
         switch TorReturn.onHandoff(ready: ready, parked: parked, hasLink: controller != nil, moneyOut: moneyOut(), waited: waited,
-                                   kindChanged: kindChanged, sinceLastRestart: handoffRestartAt.map { Date().timeIntervalSince($0) }) {
+                                   kindChanged: kindChanged, sinceLastRestart: handoffRestartAt.map { ProcessInfo.processInfo.systemUptime - $0 }) {
         case .nothing:
             if waited >= TorReturn.handoffMoneyWait {
                 print("[foxy] tor: the phone moved to another network; money was out for \(Int(waited))s, so Tor's connections are left as they are")
@@ -2064,7 +2066,7 @@ enum TorService {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { handoffSettled(hg, began: began, first: false, kindChanged: kindChanged) }
         case .restart:
             print("[foxy] tor: the phone moved to another network (\(Route.network)); starting Tor's connections again on it")
-            handoffRestartAt = Date()
+            handoffRestartAt = ProcessInfo.processInfo.systemUptime
             nudge()
         }
     }
