@@ -252,8 +252,10 @@ final class SeedScreenTests: XCTestCase {
             let drawn = { self.texts(in: screen.view).joined(separator: " ") }
             if !startOnQuiz {
                 XCTAssertTrue(drawn().contains("YOUR SEED PHRASE"))
+                // hidden, the button at the foot is TAP TO REVEAL; shown, it is VERIFY WORDS
+                self.button(titled: "TAP TO REVEAL", in: screen.view)?.sendActions(for: .touchUpInside)
                 let verify = self.button(titled: "VERIFY WORDS", in: screen.view)
-                XCTAssertNotNil(verify, "the words have VERIFY WORDS under them")
+                XCTAssertNotNil(verify, "the words have VERIFY WORDS under them once shown")
                 verify?.sendActions(for: .touchUpInside)
             }
             XCTAssertTrue(drawn().contains("Tap the twelve words back in order."), "the quiz, startOnQuiz: \(startOnQuiz)")
@@ -273,14 +275,21 @@ final class SeedScreenTests: XCTestCase {
     }
 
     /// The words' screen, as the keeper asked on 2026-11-27: the title in the
-    /// back button's row, and no DELETE ALL DATA (it is in SETTINGS now).
-    func testTheWordsScreenTitleInTheBackRowAndNoDelete() {
+    /// back button's row; hidden, an eye struck through on the words and TAP TO
+    /// REVEAL at the foot, which shows them as tapping the words does, and is
+    /// then VERIFY WORDS; and no DELETE ALL DATA (it is in SETTINGS now).
+    func testTheWordsScreenTitleRevealButtonAndNoDelete() {
         let list = words("absurd gravity pelican kitchen orbit ribbon marble tunnel velvet sponsor dawn hazard")
         let screen = SeedShowController(words: list, startOnQuiz: false) { _, _, _ in }
         screen.view.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         screen.view.layoutIfNeeded()
         let all = { self.texts(in: screen.view).joined(separator: " ") }
         XCTAssertFalse(all().uppercased().contains("DELETE"), "no delete on the words' screen")
+        XCTAssertNil(button(titled: "VERIFY WORDS", in: screen.view), "nothing to verify before the words are shown")
+        let reveal = button(titled: "TAP TO REVEAL", in: screen.view)
+        XCTAssertNotNil(reveal, "TAP TO REVEAL at the foot while the words are hidden")
+        XCTAssertTrue(images(in: screen.view).contains { $0.image?.description.contains("eye.slash") == true },
+                      "an eye struck through on the hidden words")
         let title = labels(in: screen.view).first { ($0.attributedText?.string ?? "") == "YOUR SEED PHRASE" }
         let back = buttons(in: screen.view).first { $0.accessibilityLabel == FoxyLang.t("Back") }
         XCTAssertNotNil(title)
@@ -290,6 +299,11 @@ final class SeedScreenTests: XCTestCase {
             XCTAssertEqual(t.midY, b.midY, accuracy: 1, "the title is in the back button's row")
             XCTAssertGreaterThanOrEqual(t.minX, b.maxX, "and clear of it")
         }
+        for word in list { XCTAssertFalse(all().lowercased().contains(word), "\(word) is drawn before the reveal") }
+        reveal?.sendActions(for: .touchUpInside)
+        XCTAssertTrue(list.allSatisfy { all().contains($0) }, "TAP TO REVEAL shows the words")
+        XCTAssertNil(button(titled: "TAP TO REVEAL", in: screen.view))
+        XCTAssertNotNil(button(titled: "VERIFY WORDS", in: screen.view), "and the same button is VERIFY WORDS")
     }
 
     private func button(titled title: String, in view: UIView) -> UIButton? {
@@ -298,6 +312,10 @@ final class SeedScreenTests: XCTestCase {
 
     private func labels(in view: UIView) -> [UILabel] {
         ((view as? UILabel).map { [$0] } ?? []) + view.subviews.flatMap { labels(in: $0) }
+    }
+
+    private func images(in view: UIView) -> [UIImageView] {
+        ((view as? UIImageView).map { [$0] } ?? []) + view.subviews.flatMap { images(in: $0) }
     }
 
     private func buttons(in view: UIView) -> [UIButton] {

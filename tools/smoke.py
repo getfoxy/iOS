@@ -2346,7 +2346,8 @@ need34('SeedScreenController', screens32, ['registerForTraitChanges([UITraitScen
 need34('viewWillAppear', body34(screens32, 'override func viewWillAppear('), ['captureChanged()'],
        'a seed screen does not check the capture state as it appears')
 need34('buildWords', body34(screens32, 'private func buildWords()'),
-       ['let box = secretBox()', 'box.content.addSubview(grid)', 'SeedStyle.veil(over: grid, in: box.content)'],
+       # (the words' veil holds the privacy icon in place of its words, `icon: true`, since 2026-11-27: the same veil)
+       ['let box = secretBox()', 'box.content.addSubview(grid)', 'SeedStyle.veil(over: grid, in: box.content, icon: true)'],
        'the words are not hidden while captured and before the reveal')
 need34('buildQuiz', body34(screens32, 'private func buildQuiz()'),
        ['let tilesBox = secretBox()', 'let slotsBox = secretBox()', 'SeedStyle.veil(over: tiles, in: tilesBox.content)'],

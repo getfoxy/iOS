@@ -450,24 +450,38 @@ enum SeedStyle {
 
     /// TAP TO REVEAL over `target`, inside `container`: iOS's blur, a button over
     /// it and the pill. What is under it must be stand-ins, never the words.
-    static func veil(over target: UIView, in container: UIView, onReveal: @escaping () -> Void) {
+    /// `icon`: the pill holds the privacy icon (an eye struck through) in place
+    /// of the words TAP TO REVEAL, which the screen's own button then says (the
+    /// words' screen, the keeper 2026-11-27). The blur and the tap are the same.
+    static func veil(over target: UIView, in container: UIView, icon: Bool = false, onReveal: @escaping () -> Void) {
         let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
         blur.isUserInteractionEnabled = false
         blur.layer.cornerRadius = 15
         blur.clipsToBounds = true
         let veil = UIButton(type: .custom)
         veil.accessibilityLabel = FoxyLang.t("Tap to reveal")
-        let pill = UILabel()
-        pill.attributedText = spaced(FoxyLang.t("TAP TO REVEAL"), size: 16, color: ink, kern: 0.7)
-        pill.textAlignment = .center
-        pill.adjustsFontSizeToFitWidth = true
-        pill.minimumScaleFactor = 0.72
+        let pill: UIView
+        if icon {
+            let eye = UIImageView(image: UIImage(systemName: "eye.slash",
+                                                 withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)))
+            eye.tintColor = ink
+            eye.contentMode = .center
+            pill = eye
+        } else {
+            let words = UILabel()
+            words.attributedText = spaced(FoxyLang.t("TAP TO REVEAL"), size: 16, color: ink, kern: 0.7)
+            words.textAlignment = .center
+            words.adjustsFontSizeToFitWidth = true
+            words.minimumScaleFactor = 0.72
+            pill = words
+        }
         pill.backgroundColor = UIColor.black.withAlphaComponent(0.62)
         pill.layer.cornerRadius = 24
         pill.layer.borderWidth = 1
         pill.layer.borderColor = ink(0.16).cgColor
         pill.clipsToBounds = true
         pill.isUserInteractionEnabled = false
+        pill.accessibilityElementsHidden = true
         [blur, veil, pill].forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview($0)
@@ -483,9 +497,11 @@ enum SeedStyle {
             veil.trailingAnchor.constraint(equalTo: target.trailingAnchor),
             pill.centerXAnchor.constraint(equalTo: target.centerXAnchor),
             pill.centerYAnchor.constraint(equalTo: target.centerYAnchor),
-            pill.heightAnchor.constraint(equalToConstant: 48),
-            pill.widthAnchor.constraint(equalTo: pill.heightAnchor, multiplier: 4.2),
+            pill.heightAnchor.constraint(equalToConstant: icon ? 56 : 48),
+            // the icon in a round pill, the words in a long one
+            pill.widthAnchor.constraint(equalTo: pill.heightAnchor, multiplier: icon ? 1 : 4.2),
         ])
+        if icon { pill.layer.cornerRadius = 28 }
         veil.addAction(UIAction { _ in onReveal() }, for: .touchUpInside)
     }
 
@@ -941,8 +957,14 @@ final class SeedShowController: SeedScreenController {
     }
 
     private func buildWords() {
-        let next = SeedStyle.primaryButton(FoxyLang.t("VERIFY WORDS"))
-        next.addAction(UIAction { [weak self] _ in self?.show(.quiz) }, for: .touchUpInside)
+        /* One button at the foot (the keeper, 2026-11-27): TAP TO REVEAL while
+         * the words are hidden, which does what tapping the hidden words does,
+         * and VERIFY WORDS once they are shown. */
+        let next = SeedStyle.primaryButton(FoxyLang.t(revealed ? "VERIFY WORDS" : "TAP TO REVEAL"))
+        next.addAction(UIAction { [weak self] _ in
+            guard let self else { return }
+            if self.revealed { self.show(.quiz) } else { self.reveal() }
+        }, for: .touchUpInside)
         // the title in the back button's row, no longer under it
         let title = SeedStyle.title(FoxyLang.t("YOUR SEED PHRASE"))
         title.numberOfLines = 1
@@ -994,7 +1016,7 @@ final class SeedShowController: SeedScreenController {
         ])
         if !revealed {
             // the words are not drawn at all until the tap, not only blurred
-            SeedStyle.veil(over: grid, in: box.content) { [weak self] in self?.reveal() }
+            SeedStyle.veil(over: grid, in: box.content, icon: true) { [weak self] in self?.reveal() }
         }
         stack.addArrangedSubview(box)
     }
