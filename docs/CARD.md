@@ -1903,6 +1903,17 @@ them with the log.
   this one among them. So a receipt does not say who took a payment; it lets
   a wallet be shown to be the one that did, or not. COPY RECEIPTS on the log
   copies them as text, for whoever has to be shown.
+- **Receipts in the card's HISTORY.** On the phone that owns the card, its
+  HISTORY lists this phone's own rows for it and, by time, the kept receipts
+  of payments made at other phones ("Paid on this card"; their detail
+  says the amount and the time, read from the card's own record, and has no
+  button). A receipt is this phone's own payment when its hash is one this
+  phone wrote down as it asked the card to sign (`foxy.flashcard.signedhere`,
+  the swaps still open, the payments kept offline, the pieces let go); a
+  receipt from before that list began (`foxy.flashcard.signedsince`) is taken
+  for this phone's row when one of the same unit is within three minutes of
+  it. Display only: no receipt is in the books, a balance, a backup or an
+  export, and only its numbers and hash are read (build/app/26v-card-receipts.js).
 - **Two times, from 1.15.** A receipt is 73 bytes, and from 1.15 77: the card's
   clock (the newest block's time) and, beside it, the time the terminal told
   the card at that tap, a note the card trusts for nothing. The log's entries

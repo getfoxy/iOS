@@ -211,42 +211,42 @@ a Foxy Card, the NFC payment card.
 
 touching a card or phone to the phone.
 
-| Language | "TAP CARD" | "TAP HERE" |
+| Language | "TAP CARD" | "per tap" |
 |---|---|---|
-| Spanish (es) | ACERCA TARJETA | TOCA AQUÍ |
-| Portuguese (Brazil) (pt-BR) | APROXIME O CARTÃO | TOQUE AQUI |
-| Portuguese (Portugal) (pt-PT) | APROXIME O CARTÃO | TOQUE AQUI |
-| French (fr) | APPROCHEZ LA CARTE | TOUCHER ICI |
-| Italian (it) | AVVICINA CARTA | TOCCA QUI |
-| German (de) | KARTE ANHALTEN | HIER TIPPEN |
-| Dutch (nl) | KAART TEGEN TELEFOON | TIK HIER |
-| Russian (ru) | ПРИЛОЖИТЕ КАРТУ | НАЖМИТЕ ЗДЕСЬ |
-| Ukrainian (uk) | ПРИКЛАДІТЬ КАРТКУ | ТОРКНІТЬСЯ ТУТ |
-| Polish (pl) | PRZYŁÓŻ KARTĘ | DOTKNIJ TUTAJ |
-| Czech (cs) | PŘILOŽTE KARTU | KLEPNĚTE SEM |
-| Swedish (sv) | BLIPPA KORTET | TRYCK HÄR |
-| Finnish (fi) | KOSKETA KORTILLA | NAPAUTA TÄSTÄ |
-| Hausa (ha) | TAƁA KATI | DANNA NAN |
-| Yoruba (yo) | FI KÁÀDÌ KÀN | TẸ NÍBÍ |
-| Igbo (ig) | METỤ KAADỊ | PỊA EBE A |
-| Afrikaans (af) | TIK KAART | TIK HIER |
-| Zulu (zu) | THEPHA IKHADI | THEPHA LAPHA |
-| Xhosa (xh) | COFA IKHADI | COFA APHA |
-| Swahili (sw) | GUSA KADI | GUSA HAPA |
-| Japanese (ja) | カードをかざす | ここをタップ |
-| Korean (ko) | 카드 태그 | 여기를 탭 |
-| Mandarin Chinese (Simplified) (zh-Hans) | 轻触卡片 | 轻点此处 |
-| Vietnamese (vi) | CHẠM THẺ | CHẠM VÀO ĐÂY |
-| Thai (th) | แตะบัตร | แตะที่นี่ |
-| Khmer (km) | ប៉ះកាត | ប៉ះទីនេះ |
-| Hindi (hi) | कार्ड सटाएं | यहाँ टैप करें |
-| Indonesian (id) | TEMPEL KARTU | KETUK DI SINI |
-| Malay (ms) | SENTUH KAD | KETIK DI SINI |
-| Tagalog (tl) | IDIKIT ANG CARD | I-TAP DITO |
-| Turkish (tr) | KARTI YAKLAŞTIRIN | BURAYA DOKUNUN |
-| Arabic (ar) | قرّب البطاقة | اضغط هنا |
-| Farsi (Persian) (fa) | کارت را نزدیک کنید | اینجا بزنید |
-| Urdu (ur) | کارڈ ٹیپ کریں | یہاں ٹیپ کریں |
+| Spanish (es) | ACERCA TARJETA | por toque |
+| Portuguese (Brazil) (pt-BR) | APROXIME O CARTÃO | por toque |
+| Portuguese (Portugal) (pt-PT) | APROXIME O CARTÃO | por toque |
+| French (fr) | APPROCHEZ LA CARTE | par contact |
+| Italian (it) | AVVICINA CARTA | per tap |
+| German (de) | KARTE ANHALTEN | pro Tap |
+| Dutch (nl) | KAART TEGEN TELEFOON | per tik |
+| Russian (ru) | ПРИЛОЖИТЕ КАРТУ | за касание |
+| Ukrainian (uk) | ПРИКЛАДІТЬ КАРТКУ | за дотик |
+| Polish (pl) | PRZYŁÓŻ KARTĘ | na dotknięcie |
+| Czech (cs) | PŘILOŽTE KARTU | za přiložení |
+| Swedish (sv) | BLIPPA KORTET | per blippning |
+| Finnish (fi) | KOSKETA KORTILLA | napautuksella |
+| Hausa (ha) | TAƁA KATI | a kowace taɓawa |
+| Yoruba (yo) | FI KÁÀDÌ KÀN | ní ìfi kàn kan |
+| Igbo (ig) | METỤ KAADỊ | kwa metụ |
+| Afrikaans (af) | TIK KAART | per tik |
+| Zulu (zu) | THEPHA IKHADI | ngokuthepha |
+| Xhosa (xh) | COFA IKHADI | ngenkofo |
+| Swahili (sw) | GUSA KADI | kwa mgusano |
+| Japanese (ja) | カードをかざす | 1タップあたり |
+| Korean (ko) | 카드 태그 | 1회 태그당 |
+| Mandarin Chinese (Simplified) (zh-Hans) | 轻触卡片 | 每次轻触 |
+| Vietnamese (vi) | CHẠM THẺ | mỗi lần chạm |
+| Thai (th) | แตะบัตร | ต่อการแตะ |
+| Khmer (km) | ប៉ះកាត | ក្នុងមួយការប៉ះ |
+| Hindi (hi) | कार्ड सटाएं | प्रति टैप |
+| Indonesian (id) | TEMPEL KARTU | per tempel |
+| Malay (ms) | SENTUH KAD | sesentuh |
+| Tagalog (tl) | IDIKIT ANG CARD | kada tap |
+| Turkish (tr) | KARTI YAKLAŞTIRIN | dokunuşta |
+| Arabic (ar) | قرّب البطاقة | لكل تقريب |
+| Farsi (Persian) (fa) | کارت را نزدیک کنید | در لمس |
+| Urdu (ur) | کارڈ ٹیپ کریں | فی ٹیپ |
 
 ## PIN
 
@@ -1101,9 +1101,9 @@ tipping at a till, splitting a bill.
 | Thai (th) | ทิป | ให้ทิป |
 | Khmer (km) | ប្រាក់ធីប | បន្ថែមប្រាក់ធីប |
 | Hindi (hi) | टिप | टिप दें |
-| Indonesian (id) |  | TAMBAH TIP |
-| Malay (ms) |  | TAMBAH TIP |
-| Tagalog (tl) |  | MAGDAGDAG NG TIP |
+| Indonesian (id) | TIP | TAMBAH TIP |
+| Malay (ms) | TIP | TAMBAH TIP |
+| Tagalog (tl) | TIP | MAGDAGDAG NG TIP |
 | Turkish (tr) | BAHŞİŞ | BAHŞİŞ EKLE |
 | Arabic (ar) | إكرامية | إضافة إكرامية |
 | Farsi (Persian) (fa) | انعام | افزودن انعام |

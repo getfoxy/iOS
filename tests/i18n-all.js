@@ -582,6 +582,8 @@ for (const code of targetCodes) {
         cfAmount: '$ 12.34', cfAmountInk: '#f60', cfAmountLabel: 'SENDING', cfRows: [], cfStack: [], cfCtaLabel: 'SEND', cfCtaBg: '#f60', cfCtaInk: '#fff', cfCtaGlow: 'none', cfGo: noop,
         txTotal: '+$ 10.00', txTotalAlt: '₿ 10,000', txSent: '+$ 10.00', txFee: '$ 0.00', txFeeAlt: '0 sats', txStatus: 'CONFIRMED', txStatusInk: '#0f0',
         txTime: '12:00', txNetwork: 'LIGHTNING', txParty: 'Alice', txPartyLabel: 'FROM', txSentLabel: 'RECEIVED', txBack: noop, back: noop,
+        // (a payment's whole screen: a card's receipt has only its amount and time, `txFull` false)
+        txFull: true,
         paidHeadline: '$ 15.00', sentHeadline: '$ 20.00',
         mintRows: [{ name: 'Onion Mint', host: 'abc2345678901234.onion', initial: 'O', tap: noop, bg: '#111', edge: '#222', ink: '#fff', avBg: '#333', avInk: '#fff' }],
         fsFigure: '10', fsChips: [{ label: '$1', tap: noop, edge: '#222', bg: '#111', ink: '#fff' }], fsBack: noop, fsOther: noop, fsNext: noop, fsAlt: noop, fsAltLabel: 'NO LIMIT',

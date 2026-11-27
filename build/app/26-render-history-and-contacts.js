@@ -9,6 +9,7 @@
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: [], histNotes: [], historyEmpty: true, histAuditShown: false, histFabs: false, histFilterOpen: false,
+      histCardFoot: '', histCardFootShown: false,
     };
   }
 
@@ -214,7 +215,10 @@
     /* The cards are drawn only on HISTORY (markup.html, under `isHistory`), and every screen's values are worked out on each
      * render (`renderVals`): off HISTORY no card is made, so a list of every mint's rows costs nothing while the person types
      * an amount or reads home. */
-    const histGroups = (sc !== 'history' ? [] : ofCard ? (s.fresh ? [] : (s.history || [])) : rowsAll).map(g => ({
+    /* A card's own list, with the card's receipts of payments made at other phones put in by time, where this phone owns the
+     * card (26v-card-receipts.js, `fcReceiptMerge`): rows made here for this drawing alone, never in `history` or its books. */
+    const cardSrc = ofCard ? (this.fcReceiptMerge ? this.fcReceiptMerge(s.fresh ? [] : (s.history || []), s) : (s.fresh ? [] : (s.history || []))) : null;
+    const histGroups = (sc !== 'history' ? [] : ofCard ? cardSrc : rowsAll).map(g => ({
       label: g.label,
       /* (HISTORY's search looks at every row, a card's own list's at the card's; the filter's kind is RECEIVED or SENT as the list
        * reads the row: on a card's own list, as it was to the card) */
@@ -318,7 +322,9 @@
                   balText: '' }) : {},
       /* (a swap's row as well: on HISTORY every tile says its currency, and on a card's own list too, a dollar card's every row in
        * dollars) */
-      allMode || ofCard ? { initial: (usdCard || unitOf(t) === 'usd') ? '$' : '\u20bf' } : {})).map(r => Object.assign(r, {
+      allMode || ofCard ? { initial: (usdCard || unitOf(t) === 'usd') ? '$' : '\u20bf' } : {},
+      // (a receipt of the card's, of a payment made at another phone: its own words, figure and detail, `fcReceiptLook`)
+      (t.cardReceipt && this.fcReceiptLook) ? this.fcReceiptLook(t, cardTwo) : {})).map(r => Object.assign(r, {
         line2: r.metaRail || r.metaTime,
         line3: r.metaRail ? r.metaTime : '',
         line2Color: r.metaRail ? r.metaColor : 'rgba(var(--ink-rgb),.45)',
@@ -330,7 +336,7 @@
      * limits, in grey. Rows of this list's own kind, above the payments. */
     const notes = (ofCard && s.fc && s.fc.key === ofCard && typeof this.fcHistNotes === 'function') ? this.fcHistNotes(s.fc) : [];
     /* (the card's rows, whatever the filter leaves out: what its filter's CURRENCY and NETWORK offer) */
-    const cardRows = ofCard ? [].concat(...(s.fresh ? [] : (s.history || [])).map((g) => g.items)).filter(inList) : null;
+    const cardRows = ofCard ? [].concat(...(cardSrc || []).map((g) => g.items)).filter(inList) : null;
     const cardFiltered = !!ofCard && !!this.histFilterCount && this.histFilterCount(s) > 0;
     return {
       historyEmptySub: (ofCard && !cardFiltered) ? 'Nothing has been done with this card on this phone yet.'
@@ -351,6 +357,9 @@
       histScrollRef: this._refHist || (this._refHist = (el) => this.histRef(el)),
       goHistory: () => this.go('history'),
       historyGroups: histGroups,
+      /* (a card this phone owns: where its payments made at other phones come from, at the foot of its list, `fcReceiptFoot`) */
+      histCardFoot: (ofCard && this.fcReceiptFoot) ? this.fcReceiptFoot(s) : '',
+      histCardFootShown: !!(ofCard && this.fcReceiptFoot && this.fcReceiptFoot(s)),
       /* (a card's own rows at the top, its books: what the mint says, money owed, its limits. Never hidden by its filter or its
        * search: they are no payment, and say what no filter should take away) */
       histNotes: notes,
@@ -564,8 +573,11 @@
     const audit = (window.FoxyWallet && window.FoxyWallet.auditTrail && tx.hash)
       ? window.FoxyWallet.auditTrail(tx.hash) : [];
     const txText = String((tx && (tx.token || (tx.dir === 'in' ? tx.changeToken : tx.kept))) || '');
-    return {
+    const vals = {
       isTxDetail: sc === 'txDetail',
+      /* (false for a card's receipt of a payment made at another phone, which says its amount and time and no more:
+       * 26v-card-receipts.js, `fcReceiptDetail`) */
+      txFull: true,
       /* SENT is what the recipient got; TOTAL is what left the wallet. The
        * difference is the fee, and the screen now shows all three rather than
        * two numbers that do not visibly relate. */
@@ -906,6 +918,7 @@
       txFeeAlt: tx.unit ? this.unitLabel(tx.unit) : this.money(tx.fee == null ? 0 : tx.fee, this.txFiat(tx, tx.fee == null ? 0 : tx.fee)).sub,
       txTime: tx.stamp || tx.time || '—',
     };
+    return (tx && tx.cardReceipt && this.fcReceiptDetail) ? Object.assign(vals, this.fcReceiptDetail(tx)) : vals;
   }
 
   /* One row of history at a mint with two balances, as designed:

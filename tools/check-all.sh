@@ -539,6 +539,8 @@ check "history notes"  1 node tests/history-notes.js
 check "history by mint" 1 node tests/history-mint.js
 # HISTORY across every mint: one list, its FILTER and its SEARCH (a receipt or a QUICK CODE), on the phone alone
 check "history, every mint" 1 node tests/history-find.js
+# a card's HISTORY with the card's receipts of payments made at other phones, each payment once, and display only
+check "card history receipts" 1 node tests/card-history-receipts.js
 # a payment's QUICK CODE: the same three words on both sides of every kind of payment (tests/fixtures/quick-code-vectors.json)
 check "quick code"     1 node tests/quick-code.js
 # and the cases a review found the two sides showing different words in (a till's Lightning sale, a payment handed on in part, a killed receive, a leg between mints)
