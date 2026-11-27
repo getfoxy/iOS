@@ -917,6 +917,27 @@ function opening(o) {
     await settle();
   }
   {
+    /* The TAP HERE card's X (the keeper, 2026-11-27, as CONNECT TO PAY's): the card goes and the QR is back, the phone still on the
+     * air; the waves bring the card back */
+    w.localStorage.setItem('foxy.tap.auto', 'off');
+    const W = await fresh(true, invoiceScreen);
+    payable(W);
+    A.tapArm();
+    await settle();
+    const xEl = () => w.document.querySelector('[data-tap-card-x]');
+    ok(V().tapArmedShown === true && !!xEl(), 'TAP pressed: TAP HERE over the code, with an X on it');
+    xEl().dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+    await settle();
+    ok(!V().tapArmedShown && !xEl() && A.state.tapArmed === true && !!w.document.querySelector('[data-req-qr]'),
+      'its X: the card goes, the QR is back, the phone still on the air', JSON.stringify({ card: V().tapArmedShown, armed: A.state.tapArmed }));
+    V().tapArm();
+    await settle();
+    ok(V().tapArmedShown === true && !!xEl(), 'the waves again: TAP HERE is back, with its X');
+    w.localStorage.removeItem('foxy.tap.auto');
+    A.setState({ screen: 'home', stack: [], flow: '', tapArmed: false, tapRecvStage: '' });
+    await settle();
+  }
+  {
     // round 3, R3: iOS refusing, TAP pressed twice on one screen. The stand-in phone is the real one's shape: a receiver
     // reports iOS's answer once, when it is built; one already armed says nothing on a second start
     // (FoxyBridge+Tap.swift `handleTapReceiveStart`, TapLink.swift `arm`); a stop retires it. Each listen is a new payer

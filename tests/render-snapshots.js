@@ -975,7 +975,13 @@ function representative(logic) {
   add('tillTips, ACCEPT TIPS? for a new cashier code, the till’s answer said', at('tillTips', { stack: ['switchMint'],
     tillTipsDef: { on: true, to: 'group', ids: [{ name: 'Ana' }, { name: 'Ben' }] } }));
   add('two balances: CURRENCY before the first receive', at('currency', Object.assign({ currencyFlow: 'receive', currencyNext: 'amount' }, TWO_LIVE), { wallet: TWO() }));
+  // RECEIVE from home: the question is its first screen, no balances shown
+  add('two balances: CURRENCY, a receive from home', at('currency', Object.assign({ flow: 'receive', stack: ['home'], currencyFlow: 'receive', currencyNext: 'amount' },
+    TWO_LIVE), { wallet: TWO() }));
   add('two balances: SET AMOUNT, a dollars receive', at('amount', Object.assign({ flow: 'receive', wallet: 'usd', unit: 'USD', amount: '5.00' }, TWO_LIVE), { wallet: TWO() }));
+  // the same reached from CURRENCY, as a receive is: back to the question, and an X home
+  add('two balances: SET AMOUNT, a dollars receive after CURRENCY', at('amount', Object.assign({ flow: 'receive', wallet: 'usd', unit: 'USD', amount: '5.00',
+    stack: ['home', 'currency'], currencyFlow: 'receive', currencyNext: 'amount' }, TWO_LIVE), { wallet: TWO() }));
   // the same, with sats typed: asked as the cents they are worth, said under them
   add('two balances: SET AMOUNT, a dollars receive typed in sats', at('amount', Object.assign({ flow: 'receive', wallet: 'usd', unit: 'SATS', amount: '1000' }, TWO_LIVE), { wallet: TWO() }));
   add('two balances: RECEIVE INVOICE in dollars', at('confirm', Object.assign({ flow: 'receive', wallet: 'usd', unit: 'USD', amount: '5.00',
@@ -1433,6 +1439,10 @@ function cards() {
   add('stage: 1g card lost, its change still to go on', behind({}, (a) => { link(a, 'connected'); a.fcStage('mint'); link(a, 'lost'); }));
   add('stage: 1a enter pin', behind({}, (a) => { link(a, 'connected'); a.fcTapPin(); }));
   add('stage: 1a tap to pay, no amount', behind({ amount: '' }));
+  // the amount the card is asked for, large over the sheet, and never wrapped or cut: the keeper's $2, and the longest in each currency
+  add('stage: 1a tap to pay, $2', behind({ amount: '$2.00' }));
+  add('stage: 1a tap to pay, a long amount in sats', behind({ amount: '\u20bf1,234,567' }));
+  add('stage: 1a tap to pay, a long amount in dollars', behind({ amount: '$9,999.99' }));
   // the other flows' words, 1a and 1c
   add('stage: 1a tap to load', behind({ flow: 'load', amount: '$1.00' }));
   add('stage: 1c receiving', behind({ flow: 'load', amount: '$1.00' }, (a) => link(a, 'connected')));

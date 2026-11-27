@@ -320,6 +320,9 @@
         : flow === 'receive' ? 'What do you want to receive?' : 'What do you want to send?',
       curCards: cards,
       curCardsFlex: pf ? '0' : '1',
+      /* A receive's question (the keeper, 2026-11-27: "too big, too little margin at the bottom"): each tile a fifth smaller, the room
+       * left under them, a quarter of the tiles' flex, so they take 80% of the height they took. */
+      curRoomShown: sc === 'currency' && receiving && !cc,
       curRowsShown: pf,
       curRows: (pf && this.pfRows) ? this.pfRows(LOOK, SHADOW) : [],
       curNextShown: pf,
@@ -351,6 +354,10 @@
         : 'Asked once. After this, change it with the WALLET button before you pay.',
       curBack: pf ? () => this.pfBack() : () => this.back(),
       curClose: pf ? () => this.pfClose() : () => this.setState({ screen: 'home', stack: [] }),
+      /* A receive's question is RECEIVE's first screen (the keeper, 2026-11-27): back, at the top left, is all it has, and it goes home.
+       * Not the till's, whose back would only ask it again (`homeState`): its X stays. */
+      curCloseShown: !(sc === 'currency' && receiving && !cc && !s.till),
+      curCloseRoom: sc === 'currency' && receiving && !cc && !s.till,
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
       // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)

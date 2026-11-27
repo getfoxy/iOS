@@ -256,6 +256,55 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     eq(toasts, [], 'no toast on the way');
   }
 
+  // ---- 2b. RECEIVE's CURRENCY is its first screen: back at the top left, and no X (the keeper, 2026-11-27) ----
+  {
+    const W = twoWallet({ real: realChoice({ hold: 'both' }) });
+    await fresh(W, { open0: false });
+    V().goReceive();
+    await settle();
+    const xIn = (tpl) => { const t = w.document.querySelector('[data-template="' + tpl + '"]'); return t ? t.querySelectorAll('path[d="M6 6l12 12M18 6L6 18"]').length : -1; };
+    eq([A.state.screen, V().curCloseShown, V().curCloseRoom, xIn('currency')], ['currency', false, true, 0], 'CURRENCY for a receive: no X drawn, its room kept');
+    V().curBack();
+    await settle();
+    eq([A.state.screen, A.state.stack, A.walletNow('receive')], ['home', [], ''], 'its back goes home, nothing chosen');
+    /* SET AMOUNT after it: back is the question again, asked afresh (nothing typed or chosen kept), and an X at the top right goes
+     * home; the edge swipe's back (`back`) is the arrow's */
+    V().goReceive();
+    await settle();
+    A.currencyPick('usd');
+    await settle();
+    eq([A.state.screen, A.state.stack.slice(-1)[0], V().amtCloseShown, V().hideSkip, xIn('entry')], ['amount', 'currency', true, false, 1],
+      'dollars picked: SET AMOUNT with an X at the top right');
+    A.press('5'); await settle();
+    V().amtBack();
+    await settle();
+    eq([A.state.screen, A.state.currencyFlow, A.state.amount, A.walletNow('receive'), xIn('currency')], ['currency', 'receive', '', '', 0],
+      'SET AMOUNT\'s back: CURRENCY again, the 5 typed and the dollars chosen let go');
+    A.currencyPick('sat');
+    await settle();
+    eq([A.state.screen, A.walletNow('receive'), A.state.stack.filter((x) => x === 'currency').length], ['amount', 'sat', 1],
+      'bitcoin picked the second time: SET AMOUNT in it, CURRENCY once behind it');
+    A.back();
+    await settle();
+    eq(A.state.screen, 'currency', 'the edge swipe\'s back off SET AMOUNT is CURRENCY too');
+    V().curBack();
+    await settle();
+    eq([A.state.screen, A.state.stack], ['home', []], 'and back again is home');
+    V().goReceive();
+    await settle();
+    A.currencyPick('sat');
+    await settle();
+    A.press('7'); await settle();
+    V().amtClose();
+    await settle();
+    eq([A.state.screen, A.state.stack, A.walletNow('receive')], ['home', [], ''], 'SET AMOUNT\'s X: home, nothing kept for the next receive');
+    // a send's question keeps its X
+    A.setState({ screen: 'currency', stack: ['home'], flow: 'send', currencyFlow: 'send', currencyNext: 'sendConfirm' });
+    await settle();
+    eq([V().curCloseShown, xIn('currency')], [true, 1], 'CURRENCY for a send: its X is still there');
+    await home();
+  }
+
   // ---- 3. WALLET on a send: this payment's only ----------------------------------------------
   {
     const real = realChoice({ hold: 'both' });
@@ -295,6 +344,9 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     await settle();
     ok(A.state.screen === 'amount' && A.walletNow('receive') === unit, 'holding ' + hold + ': a receive opens SET AMOUNT in ' + unit + ', with no CURRENCY',
       JSON.stringify([A.state.screen, A.walletNow('receive')]));
+    eq([V().amtCloseShown, V().hideSkip], [false, true], 'holding ' + hold + ': no X on that SET AMOUNT, its back goes home');
+    V().amtBack(); await settle();
+    eq(A.state.screen, 'home', 'holding ' + hold + ': and it does');
     await home();
   }
 

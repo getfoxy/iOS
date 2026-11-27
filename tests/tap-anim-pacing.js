@@ -193,6 +193,25 @@ const stageOf = (p) => { const A = p._fcAnim; return A ? (A.done ? 'done' : (p.f
        JSON.stringify({ room, work, ch, foot: top + room, sheetTop }));
     was[name] = { ch, font };
   });
+  /* The amount while the card is asked for (TAP BEHIND PHONE), about 3.5 times its 22 pt (the keeper, 2026-11-27): as large as the width
+   * allows for its letters (`--fa-alen`, .62 em a letter; Chrome draws Sora 800's figures at .55 to .58 em), never past a fifth of the
+   * room, and the whole of TAP BEHIND PHONE with it above the sheet, on one line, for the keeper's $2.00 and the longest amounts. */
+  const big = rule('[data-fa][data-fa-key="intro"] [data-fa-amt]');
+  ok(/font-size:min\(78px, calc\(\(100vw - 32px\) \/ \(var\(--fa-alen, 6\) \* \.62\)\), calc\(var\(--fa-room\) \* \.2\), calc\(var\(--fa-room\) - 200px\)\)/.test(big) && /--fa-alen/.test(anim)
+     && /white-space:nowrap/.test(rule('[data-fa-amt]')), 'the amount asked for is sized by the width, its letters and the room, on one line', big);
+  [['iPhone 14 Pro', 393, 852, 59], ['iPhone 17 Pro', 402, 874, 62], ['iPhone 12 mini', 375, 812, 50], ['iPhone SE', 375, 667, 20]].forEach(([name, w, h, safe]) => {
+    const top = Math.max(20, safe) + 8;
+    const room = h - 412 - top;
+    const title = Math.min(clamp(36, w * 0.115, 54), room * 0.18);
+    ['$2.00', '\u20bf1,234,567', '$9,999.99', '1,234,567 sats'].forEach((amt) => {
+      const px = Math.min(78, (w - 32) / (amt.length * 0.62), room * 0.2, room - 200);
+      // the chevrons (64), the title's two lines and its gap, the line under it (one line of 15 pt at these widths), and the amount with its gap
+      const intro = 64 + 8 + 2 * title + 14 + 15 * 1.3 + clamp(4, room * 0.03, 12) + px * 1.1;
+      ok(intro <= room && amt.length * 0.62 * px <= w - 32 && (amt !== '$2.00' || h < 800 || px >= 22 * 3),
+         name + ', ' + amt + ': ' + px.toFixed(1) + ' pt on one line, TAP BEHIND PHONE ' + Math.round(intro) + ' of the ' + Math.round(room) + ' pt above the sheet',
+         JSON.stringify({ px, intro, room }));
+    });
+  });
   // before: the word clamp(20px, 6.4vw, 34px), the card 46vh less 158 pt (182 pt on the 17 Pro, 25.7 pt type)
   ok(was['iPhone 17 Pro'].ch >= 182 * 1.25 && was['iPhone 17 Pro'].font >= 25.7 * 1.3, 'on the 17 Pro the card is a quarter taller than before and the word a third larger',
      JSON.stringify(was['iPhone 17 Pro']));
