@@ -2748,7 +2748,7 @@
     "delete_uc": "SUPPRIMER {0}",
     "filter_on_many": "Filtre, {0} actifs",
     "filter_on_one": "Filtre, {0} actif",
-    "g_0_1_are_still_waiting_to_finish_0a9": "{0} {1} attendent encore de se terminer, et Foxy garde l'unique moyen de encaisser chacun. Il n'en commencera pas d'autre tant que certains ne sont pas terminés : connectez-vous, laissez-les se terminer, et réessayez.",
+    "g_0_1_are_still_waiting_to_finish_0a9": "{0} {1} attendent encore de se terminer, et Foxy garde l'unique moyen d'encaisser chacun. Il n'en commencera pas d'autre tant que certains ne sont pas terminés : connectez-vous, laissez-les se terminer, et réessayez.",
     "g_0_1_goes_back_on_the_card_bdv": "{0} {1} retournent sur la carte une fois que ce téléphone atteint le mint, et le prochain contact de la carte ici les remet.",
     "g_0_1_goes_back_on_the_card_rhy": "{0} {1} retournent sur la carte : approchez-la pour les remettre.",
     "g_0_1_has_not_been_claimed_e9l": "{0}, {1}, n'a pas été encaissé",

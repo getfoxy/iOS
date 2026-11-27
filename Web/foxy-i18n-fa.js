@@ -3351,7 +3351,7 @@
     "g_that_payment_would_be_0_worth_1_3g0": "آن پرداخت {0} می‌شد، که با قیمت Bitcoin این صندوق {1} می‌ارزد. درخواست برای {2} است.",
     "g_that_payment_would_be_in_0_the_44j": "آن پرداخت به {0} می‌شد؛ درخواست برای {1} است.",
     "g_that_request_asks_for_0_ecash_foxy_29z": "آن درخواست ecash {0} می‌خواهد. Foxy فقط sats و دلار را به‌صورت ecash می‌فرستد.",
-    "g_that_request_asks_for_0_which_foxy_iy4": "آن درخواست {0} می‌خواهد، که Foxy نمی‌تواند با نزدیک‌کردن پرداخت کند.\n",
+    "g_that_request_asks_for_0_which_foxy_iy4": "آن درخواست {0} می‌خواهد، که Foxy نمی‌تواند با نزدیک‌کردن پرداخت کند.",
     "g_that_token_came_to_0_sats_after_5xz": "آن توکن پس از کارمزد مینت {0} sats شد؛ این سهم {1} sats است. در کیف پول شماست، و سهم هنوز بدهکار است.",
     "g_that_token_has_more_pieces_than_0_80u": "آن توکن قطعه‌های بیشتری از آنچه {0} یک‌جا می‌گیرد دارد، پس گرفته نشد.{1}",
     "g_that_token_holds_0_ecash_import_takes_l8j": "آن توکن ecash {0} دارد. وارد کردن فقط sats می‌گیرد؛ به جایش آن را به‌صورت توکن دریافت کنید.",
