@@ -1284,6 +1284,7 @@
     "SHARE": "شیئر کریں",
     "SHARE BETA REPORTS": "بیٹا رپورٹس شیئر کریں",
     "SHARE DROP OFF ID": "ڈراپ آف ID شیئر کریں",
+    "SHARE PROOF": "ثبوت شیئر کریں",
     "SHARE TOKEN": "ٹوکن شیئر کریں",
     "SHARED": "شیئر ہو گیا",
     "SHOP SALES": "دکان کی فروخت",

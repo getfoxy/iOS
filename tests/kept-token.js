@@ -137,7 +137,7 @@ ok(/if TorReturn\.returnFindsRouteUp\(ready: ready, wasParked: wasParked, away: 
 }
 // the pill had a mint half and a balance half; the mint is the card's heading now, at every mint (tests/home-shield.js)
 ok(/goMintHeading: \(\) => this\.goSwitchMint\(\),/.test(read('build/app/23-render-home-and-amount.js'))
-   && /tap: two \? \(\) => this\.goHistoryIn\('sat'\) : \(\) => this\.go\('history'\),/.test(read('build/app/23-render-home-and-amount.js')),
+   && /tap: \(\) => this\.goHistoryIn\('sat'\),/.test(read('build/app/23-render-home-and-amount.js')),
    'the money card: its mint heading to the mints, the balance pill to history');
 {
   const tidy2 = read('build/app/07-history-tokens-mints.js');

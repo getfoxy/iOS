@@ -929,16 +929,30 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(!v.histTabsShown && v.historyGroups[0].items.length === 6 && v.histFCurShown && v.histFCur.map((c) => c.label).join() === 'DOLLARS,BITCOIN',
        'no tabs: both currencies in one list, and the filter offers DOLLARS and BITCOIN');
     eq(v.historyGroups[0].items.map((r) => r.initial).join(''), '$\u20bf$\u20bf$\u20bf', 'each row’s tile says its currency');
+    /* (the keeper, 2026-11-27: a balance's pill opens HISTORY with no filter: every row, both currencies, and no filter on,
+     * whatever filter was on before) */
+    A.setState({ histOffCur: ['usd'], histFilter: 'in', histFrom: '2020-01-01' });
     A.goHistoryIn('usd');
     await settle();
     v = V();
-    ok(A.state.screen === 'history' && v.histFCur.map((c) => c.on).join() === 'true,false' && v.histFilterCount === '1',
-       'opened from the dollar balance: DOLLARS picked, and the filter says it is on', JSON.stringify(v.histFCur.map((c) => c.on)));
+    ok(A.state.screen === 'history' && v.histFCur.map((c) => c.on).join() === 'true,true' && v.histFilterCount === '' && v.historyGroups[0].items.length === 6,
+       'opened from the dollar balance: HISTORY with no filter, every row', JSON.stringify([v.histFCur.map((c) => c.on), v.histFilterCount]));
+    A.back();
+    await settle();
+    A.goHistoryIn('sat');
+    await settle();
+    v = V();
+    ok(v.histFilterCount === '' && v.historyGroups[0].items.length === 6, 'and from the bitcoin balance the same', v.histFilterCount);
+    // DOLLARS alone, picked in the filter
+    v.histFCur[1].tap();
+    await settle();
+    v = V();
     const usdRows = v.historyGroups[0].items;
     eq(usdRows.map((r) => r.amtText), ['- $ 10.00', '+ $ 12.00', '+ $ 40.05'], 'DOLLARS: the dollar rows only, in dollars');
     eq(usdRows[0].amtSub, '₿ 12,230', 'a swap row has the other leg under it');
     eq(usdRows[0].name, 'Swap', 'named Swap');
-    eq(usdRows.map((r) => r.balText), ['BAL $ 42.05', 'BAL $ 52.05', 'BAL $ 40.05'], 'the running balance in dollars');
+    // (no running balance on a row: its mint's name in that place, the keeper, 2026-11-27)
+    ok(usdRows.every((r) => !r.balText && !!r.mintText), 'no running balance in dollars: the mint’s name instead', JSON.stringify(usdRows.map((r) => [r.balText, r.mintText])));
     eq([v.histAuditTitle, v.histAuditBody], ['ADDS UP', 'Every cent of your $ 42.05 is accounted for by the payments above.'], 'the dollars add up on their own tab');
     v.histFCur[1].tap();
     v = V();
@@ -949,7 +963,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const satRows = v.historyGroups[0].items;
     eq(satRows.map((r) => r.amtText), ['+ ₿ 12,230', '- ₿ 2,000', '+ ₿ 39,770'], 'BITCOIN: the bitcoin rows, sats big');
     eq(satRows[0].amtSub, '$ 10.00', 'the swap’s other leg, in dollars');
-    eq(satRows.map((r) => r.balText), ['BAL ₿ 50,000', 'BAL ₿ 37,770', 'BAL ₿ 39,770'], 'the running balance in sats');
+    ok(satRows.every((r) => !r.balText && !!r.mintText), 'nor in sats', JSON.stringify(satRows.map((r) => [r.balText, r.mintText])));
     eq(v.histAuditTitle, 'ADDS UP', 'the bitcoin books add up on theirs');
     // a dollar row off by a cent says so on DOLLARS, and on BITCOIN too: a filter never hides a book that does not add up (M2)
     A.setState({ balUsdCents: 4206, histOffCur: ['sat'] });

@@ -42,7 +42,7 @@ const lift = (src, sig) => {
 };
 const HISTORY_SIGS = ['loadHistory() {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'arrivingNow() {', 'arrivingBucket(unit, mint) {',
                       'topUpFeeSats(mint) {', 'recoveringSats(mint) {', 'txTotalOut(t) {', 'txTotalUnit(t) {', 'txWhen(t) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
-                      'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txWhoPlain(t, meta) {', 'txCardName(t) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histOfCard(st) {', 'histCardHas(t, card) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {'];
+                      'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txWhoPlain(t, meta) {', 'txCardName(t) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'histDayName(d, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histCardHas(t, card) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {'];
 const RENDER_SIGS = ['renderHistory(c) {', 'renderTxDetail(c) {', 'histRowTwo(', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {'];
 // a stored name or memo as shown (26o-cashu-id.js), which txWho and renderTxDetail read through, as the app does: it asks the page's wallet
 const NAME_SIGS = ['legacyName(text) {'];
@@ -217,7 +217,8 @@ async function keptPay(R, k, sats) {
     const au = await auditOf(t);
     ok(R.W.cardKeptWaiting().length === 0 && t.state.screen !== 'paid' && t._paidQueue.length === 0, 'online, it settles, and nothing is announced again', t.state.screen);
     const row = rowOf(t, A.hash), d = detailOf(t, A.hash);
-    ok(row && row.metaRail === '' && row.tileBg === 'var(--ok)' && d.txStatus === 'COMPLETE' && d.txCardShow === false,
+    // (a settled bitcoin row's tile is orange, a dollar row's green: the keeper, 2026-11-27)
+    ok(row && row.metaRail === '' && row.tileBg === '#F2742B' && d.txStatus === 'COMPLETE' && d.txCardShow === false,
        'its row is an ordinary completed receive now', JSON.stringify({ rail: row && row.metaRail, status: d && d.txStatus }));
     ok(RING(R.window).waiting === false, 'and the ring stops');
     ok(au.whole && au.off === 0 && au.usdOff === 0 && au.bal === 592, 'the books add up', JSON.stringify(au));

@@ -237,6 +237,19 @@ async function partA() {
     eq(hashes(W.findPayment(wIn.replace(/ /g, ''))), ['q-in-ln'], 'with no spaces at all');
     eq(hashes(W.findPayment(wIn.toUpperCase().replace(/ /g, ''))), ['q-in-ln'], 'in capitals, with no spaces');
     eq(hashes(W.findPayment(wIn.split(' ').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join(' '))), ['q-in-ln'], 'as Title Case');
+    /* The keeper, 2026-11-27: "typing a quick code into the history search does not find the transaction". The box looks as
+     * a person types, a letter at a time; only the whole code, with its last letter, was looked up as one, so every step on
+     * the way said none matched, even on a card titled with that code. Part of a code, from its third letter, finds every
+     * payment whose code holds it. */
+    const firstTwo = wIn.split(' ').slice(0, 2).join(' ');
+    ok(hashes(W.findPayment(firstTwo)).indexOf('q-in-ln') >= 0, 'part of a QUICK CODE, as it is typed (its first two words), finds the payment', JSON.stringify(W.findPayment(firstTwo)));
+    ok(hashes(W.findPayment(wIn.slice(0, -2))).indexOf('q-in-ln') >= 0, 'and so does the code with its last letters still to come', wIn.slice(0, -2));
+    ok(hashes(W.findPayment(wIn.split(' ').slice(1).join(' ').toUpperCase())).indexOf('q-in-ln') >= 0, 'and its last two words, in capitals');
+    ok(hashes(W.findPayment(wChain.split(' ')[0].slice(0, 3))).indexOf('onchain-plan1') >= 0, 'from its third letter');
+    eq(hashes(W.findPayment(wChain.slice(0, 2))), [], 'but two letters are no part of a code: they would name nearly every payment');
+    ok(hashes(W.findPayment(firstTwo)).every((h) => W.paymentWords(log.filter((r) => r.hash === h)[0]).replace(/ /g, '').indexOf(firstTwo.replace(/ /g, '')) >= 0),
+       'part of a code finds only payments whose code holds it');
+    eq(hashes(W.findPayment('zzzq')), [], 'and letters in no code find nothing');
     const L = W.paymentWordLists();
     eq(W.findPayment(L.feelings[0] + ' ' + L.colors[0]).kind, 'id', 'two words are not a QUICK CODE');
     eq(W.findPayment(L.feelings[0] + ' ' + L.colors[0] + ' dragonzzz').kind, 'id', 'nor three that are not on the lists');
@@ -443,7 +456,9 @@ async function partB() {
   console.log('\nB1. every mint in one list, newest first, titled HISTORY');
   {
     const v = V();
-    eq(names(v), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip', 'Forge lunch'], 'every mint’s rows, in one list, newest first');
+    /* (each card's title is its note, else its QUICK CODE, else its name: the keeper, 2026-11-27. The stand-in wallet gives two
+     * rows a code, `paymentWords` above) */
+    eq(names(v), ['Forge rent', 'brave amber otter', 'Forge dollars', 'Minibits tip', 'brave amber otter'], 'every mint’s rows, in one list, newest first');
     ok(v.histTitle === 'HISTORY' && v.histTitlePlain === true && v.histMintPick === false, 'the title is HISTORY, with no chevron to a mint', JSON.stringify([v.histTitle, v.histMintPick]));
     ok(!w.document.querySelector('[aria-label="Change mint"]'), 'no mint chevron is drawn');
     ok(!v.histTabsShown && !w.document.querySelector('[aria-label="DOLLARS"]'), 'no DOLLARS and BITCOIN tabs: the currency is a filter now');
@@ -457,17 +472,18 @@ async function partB() {
     eq(rows.map((t) => t.initial), ['₿', '₿', '$', '₿', '₿'], 'the round tile says $ for dollars and ₿ for bitcoin');
   }
 
-  console.log('\nB3. the mint’s name on each card only while money is held at more than one mint');
+  console.log('\nB3. the mint’s name on each card, where its running balance was (the keeper, 2026-11-27)');
   {
     const rows = rowsOf(V());
-    ok(/Forge/.test(rows[0].metaTime) && /Minibits/.test(rows[1].metaTime), 'money at two mints: each card names its mint with its time', rows.map((t) => t.metaTime).join(' | '));
+    eq(rows.map((t) => t.mintText), ['Forge', 'Minibits', 'Forge', 'Minibits', 'Forge'], 'money at two mints: each card names its mint, on the right');
+    ok(rows.every((t) => !/Forge|Minibits/.test(t.line2 + t.line3)), 'and not with its date or time', rows.map((t) => t.line2 + ' / ' + t.line3).join(' | '));
     ok(/Minibits/.test(textOf(w)), 'drawn');
     ok(V().histFMintsShown === true, 'and the filter offers the mints');
     W.bal[MB].sat = 0;
     A.setState({ balSats: W.bal[FORGE].sat });
     await settle();
     const one = rowsOf(V());
-    ok(one.every((t) => !/Forge|Minibits/.test(t.metaTime)), 'money at one mint only: no mint names on the cards, whatever the history holds', one.map((t) => t.metaTime).join(' | '));
+    eq(one.map((t) => t.mintText), ['Forge', 'Minibits', 'Forge', 'Minibits', 'Forge'], 'money at one mint only: each card still names its mint');
     W.bal[MB].sat = 6149;
     A.setState({ balSats: W.bal[FORGE].sat });
     await settle();
@@ -498,7 +514,7 @@ async function partB() {
     eq(v.histFNets.map((c) => c.label), ['CASHU', 'LIGHTNING', 'ON CHAIN'], 'network: Cashu, Lightning and on chain');
     v.histFMints[0].tap();               // Forge off
     await settle();
-    eq(names(V()), ['Minibits coffee', 'Minibits tip'], 'Forge unticked: Minibits’ rows only');
+    eq(names(V()), ['brave amber otter', 'Minibits tip'], 'Forge unticked: Minibits’ rows only');
     V().histFMints[1].tap();             // the last one cannot go
     await settle();
     ok(V().histFMints[1].on === true, 'the last mint ticked stays ticked: an empty list is never a choice');
@@ -547,7 +563,7 @@ async function partB() {
     V().histFToInput({ target: { value: D(0) } });
     await settle();
     ok(V().histFilterCount === '1' && V().histActiveShown === true && V().histFFromSet && V().histFToSet, 'FROM and TO set count as one filter, and the list says so');
-    eq(names(V()), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip'], 'a week back to today: all but the older one');
+    eq(names(V()), ['Forge rent', 'brave amber otter', 'Forge dollars', 'Minibits tip'], 'a week back to today: all but the older one');
     V().histFFromClear();
     await settle();
     ok(V().histFilterCount === '1' && names(V()).length === 5 && !V().histFFromSet && V().histFToSet, 'one date taken away, the other stays');
@@ -561,7 +577,7 @@ async function partB() {
     await settle();
     v = V();
     ok(v.histFFrom === D(7 * DAY) && v.histFTo === D(0) && v.histFDateNoteShown === true && /changed places/.test(textOf(w)), 'FROM after TO: swapped, and the panel says so', v.histFFrom + ' ' + v.histFTo + ' ' + v.histFDateNoteShown + ' ' + /changed places/.test(textOf(w)));
-    eq(names(v), ['Forge rent', 'Minibits coffee', 'Forge dollars', 'Minibits tip'], 'and the list is the span between');
+    eq(names(v), ['Forge rent', 'brave amber otter', 'Forge dollars', 'Minibits tip'], 'and the list is the span between');
     V().histFFromInput({ target: { value: D(7 * DAY) } });
     await settle();
     ok(V().histFDateNoteShown === false && !/changed places/.test(textOf(w)), 'the note goes at the next pick');
@@ -624,7 +640,7 @@ async function partB() {
     v.histFindInput({ target: { value: 'two-hits' } });
     await settle();
     v = V();
-    eq(names(v), ['Minibits coffee', 'Forge lunch'], 'two found, at two mints: both listed, newest first');
+    eq(rowsOf(v).map((t) => t.mintText), ['Minibits', 'Forge'], 'two found, at two mints: both listed, newest first');
     ok(v.histFindCount === '2 MATCHES' && A.state.screen === 'history', 'said as 2 MATCHES, and no detail opened');
     v.histFindInput({ target: { value: 'none-hex' } });
     await settle();
@@ -637,7 +653,7 @@ async function partB() {
     V().histFindInput({ target: { value: 'Brave  AMBER otter' } });
     await settle();
     v = V();
-    ok(names(v).join() === 'Minibits coffee,Forge lunch' && v.histFindCount === '2 MATCHES' && A.state.screen === 'history',
+    ok(names(v).join() === 'brave amber otter,brave amber otter' && rowsOf(v).map((t) => t.mintText).join() === 'Minibits,Forge' && v.histFindCount === '2 MATCHES' && A.state.screen === 'history',
        'three words two payments share: both listed, their amounts and dates tell them apart', names(v).join());
     ok(rowsOf(v).every((t) => /^\+/.test(t.amtText) && !!t.metaTime), 'each with its amount and its date');
     V().histFindInput({ target: { value: 'Cheerful Teal Otter' } });
@@ -647,7 +663,7 @@ async function partB() {
        'a QUICK CODE with one payment: listed, never opened on its own (a code names a payment and proves none)', names(v).join() + ' ' + A.state.screen);
     V().histFindInput({ target: { value: 'coffee' } });
     await settle();
-    eq(names(V()), ['Minibits coffee'], 'words find a note');
+    eq(rowsOf(V()).map((t) => t.name + ' at ' + t.mintText), ['brave amber otter at Minibits'], 'words find a note (here the wallet’s name for it, behind its QUICK CODE)');
     W.txs.push(row('to-addr', MB, 'out', 300, NOW - 4 * DAY, { memo: 'pay to satoshi@getfoxy.io' }));
     A.loadHistory();
     await settle();
@@ -680,6 +696,43 @@ async function partB() {
     W.txs.pop();
     A.loadHistory();
     await settle();
+  }
+
+  console.log('\nB5b. a QUICK CODE typed into the box, a letter at a time, against the real wallet');
+  {
+    /* The page and the wallet's own lookup together (part A tests the lookup, B5 the page over a stand-in): each row's code
+     * as its card shows it, typed in as a person types it, and the row in the list at every step from the third letter. */
+    const P2 = rnd();
+    const real = loadReal({ storage: {
+      'foxy.cashu.log': JSON.stringify([
+        row('r-ln-in', FORGE, 'in', 500, NOW - 10, { payHash: rnd() }),
+        row('r-ln-out', FORGE, 'out', 300, NOW - 20, { bolt11: invoiceWith(sha(P2)), preimage: P2 }),
+        row('r-ecash-in', MB, 'in', 64, NOW - 50, { fp: 'abcdefghijklmn' }),
+      ]),
+      'foxy.txmeta': JSON.stringify({ 'r-ecash-in': { note: 'Lunch' } }),
+    } }).W;
+    const rows = await real.transactions(50);
+    const b = await boot({ txs: rows.map((x) => Object.assign({}, x)) });
+    b.W.findPayment = (t) => real.findPayment(t);
+    b.W.paymentWords = (t, m) => real.paymentWords(t, m);
+    b.W.tagsFor = (h) => real.tagsFor(h);
+    b.A.loadHistory();
+    await settle();
+    b.V().histSearchGo();
+    await settle();
+    for (const r of rows) {
+      const code = real.paymentWords(r);
+      // (a drawn row is known by its title: the note, else the code)
+      const title = real.tagsFor(r.hash).note || code;
+      const missed = [];
+      for (let n = 3; n <= code.length; n++) {
+        b.V().histFindInput({ target: { value: code.slice(0, n) } });
+        await settle();
+        if (names(b.V()).indexOf(title) < 0) missed.push(code.slice(0, n));
+      }
+      ok(code && missed.length === 0, r.hash + ': its code (' + code + ') finds it at every letter from the third', missed.slice(0, 3).join(' | '));
+    }
+    b.V().histSearchClose();
   }
 
   console.log('\nB6. the books, across mints and at one');
@@ -739,7 +792,8 @@ async function partB() {
     ok(A.state.histCardKind === 'all' && A.state.histCardOffCur.length === 0 && A.state.histCardFrom === '',
        'opening it clears the card’s own filter, left from before', JSON.stringify([A.state.histCardKind, A.state.histCardOffCur, A.state.histCardFrom]));
     ok(A.state.histFilter === 'in' && A.state.histOffCur.join() === 'usd' && A.state.histFrom === '2020-01-01', 'and leaves HISTORY’s filter as it was');
-    eq(names(v), ['Added', 'Paid', 'Withdrawn', 'Paid'], 'every row of the card’s, in both currencies, in one list, and none of the wallet’s');
+    // (a row's note titles it on a card's own list too: the keeper, 2026-11-27)
+    eq(names(v), ['Added', 'Bakery', 'Withdrawn', 'Paid'], 'every row of the card’s, in both currencies, in one list, and none of the wallet’s');
     eq(rowsOf(v).map((t) => t.initial), ['₿', '₿', '$', '₿'], 'each tile says its currency, as HISTORY’s');
     ok(rowsOf(v)[2].amtText === '- $2.50' || /2\.50/.test(rowsOf(v)[2].amtText), 'a dollar row is said in dollars', rowsOf(v)[2].amtText);
     ok(!v.histTabsShown && !/\bALL\b/.test(textOf(w).replace(/ALL PAYMENTS/g, '')) && !w.document.querySelector('[aria-label="DOLLARS"]'),
@@ -763,7 +817,7 @@ async function partB() {
     v.histFilterDone();
     await settle();
     v = V();
-    eq(names(v), ['Paid', 'Withdrawn', 'Paid'], 'SENT: what left the card, as the card saw it');
+    eq(names(v), ['Bakery', 'Withdrawn', 'Paid'], 'SENT: what left the card, as the card saw it');
     ok(v.histFilterCount === '1' && v.histActiveShown === true && v.histNotes.length === 1 && /Limit on one tap/.test(textOf(w)),
        'the filter is said, and the card’s books stay at the top, never hidden by it');
     v.histFilterClear();
@@ -780,7 +834,7 @@ async function partB() {
     A.histFilterClear();
     A.histDateSet('from', '2026-11-16');
     await settle();
-    eq(names(V()), ['Added', 'Paid'], 'DATE from the 16th: the two rows since');
+    eq(names(V()), ['Added', 'Bakery'], 'DATE from the 16th: the two rows since');
     A.histFilterClear();
     A.histKindFlip('out');
     await settle();
@@ -804,7 +858,7 @@ async function partB() {
     A.histFindSet('bakery');
     await settle();
     v = V();
-    eq(names(v), ['Paid'], 'SEARCH: a note on the card’s row is found');
+    eq(names(v), ['Bakery'], 'SEARCH: a note on the card’s row is found, and titles it');
     ok(v.histFindCount === '1 MATCH' && v.histNotes.length === 1, 'counted, with the books still at the top');
     A.histFindSet('coffee');
     await settle();
@@ -829,7 +883,7 @@ async function partB() {
 
   console.log('\nB8. a payment’s detail names its own mint');
   {
-    const t = rowsOf(V()).filter((x) => x.name === 'Minibits coffee')[0];
+    const t = rowsOf(V()).filter((x) => x.name === 'brave amber otter' && x.mintText === 'Minibits')[0];
     t.open();
     await settle();
     ok(V().txMint === 'Minibits', 'a Minibits payment opened while the wallet is at Forge: Minibits', V().txMint);
@@ -927,8 +981,8 @@ async function partB() {
       await settle();
       const v = b.V();
       eq(v.histFMints.map((c) => c.label), ['TWIN (A.TEST)', 'TWIN (B.TEST)'], 'two mints named Twin: each button says its host');
-      ok(/At Twin \(b\.test\): /.test(v.histAuditBody) && rowsOf(v).some((t) => / · Twin \(a\.test\)$/.test(t.metaTime)),
-         'and so do the books and the cards', v.histAuditBody + ' | ' + rowsOf(v).map((t) => t.metaTime).join());
+      ok(/At Twin \(b\.test\): /.test(v.histAuditBody) && rowsOf(v).some((t) => t.mintText === 'Twin (a.test)'),
+         'and so do the books and the cards', v.histAuditBody + ' | ' + rowsOf(v).map((t) => t.mintText).join());
       b.w.close();
     }
     // P1: a receipt found by SEARCH opens its payment without asking the mint
@@ -994,7 +1048,7 @@ async function partB() {
     one.A.setState({ balUsdCents: 0 });
     await settle();
     const v = one.V();
-    ok(rowsOf(v).every((t) => !/Forge/.test(t.metaTime)), 'no mint names on the cards', rowsOf(v).map((t) => t.metaTime).join(' | '));
+    ok(rowsOf(v).every((t) => t.mintText === 'Forge' && !/Forge/.test(t.metaTime)), 'each card names its mint on the right, as at several (the keeper, 2026-11-27)', rowsOf(v).map((t) => t.mintText).join(' | '));
     v.histFilterGo();
     await settle();
     const p = one.V();
@@ -1003,6 +1057,142 @@ async function partB() {
     p.histFilterDone();
     await settle();
     ok(one.V().histAuditTitle === 'ADDS UP' && /^Every sat of your/.test(one.V().histAuditBody), 'its books read as they always did', one.V().histAuditBody);
+    /* (the review of 2026-11-27: with one balance the bitcoin pill kept HISTORY's filter; it opens with none, as with two) */
+    one.A.setState({ histFilter: 'in', histFrom: '2020-01-01', histOffNet: ['chain'], screen: 'home', stack: [] });
+    await settle();
+    const pills = one.V().homePillRows || [];
+    ok(pills.length === 1 && typeof pills[0].tap === 'function', '(set-up) one balance: one pill', String(pills.length));
+    pills[0].tap();
+    await settle();
+    ok(one.A.state.screen === 'history' && one.V().histFilterCount === '' && one.A.state.histFilter === 'all' && !one.A.state.histFrom,
+       'one balance: its pill opens HISTORY with no filter', JSON.stringify([one.A.state.screen, one.V().histFilterCount, one.A.state.histFilter]));
+  }
+
+  console.log('\nB11. PROOF OF PAYMENT on every payment’s detail, and nothing in it that spends (the keeper, 2026-11-27)');
+  {
+    const PRE = rnd(), PH = sha(PRE), PH_IN = rnd(), TXID = rnd();
+    const INV = invoiceWith(PH);
+    const SECRET = 'piece-secret-' + rnd(), SECRET2 = 'piece-secret-' + rnd(), SIG = '02' + rnd(), SIG2 = '03' + rnd();
+    const TOKEN = 'cashuBo2FteBZodHRwczovL21pbnQubWluaWJpdHMuY2FzaGF1Y3NhdA' + rnd();
+    const yOf = (x) => '02' + sha(Buffer.from(x).toString('hex'));
+    const rowsHere = [
+      row('pf-ln-out', FORGE, 'out', 6000, NOW - 100, { bolt11: INV, preimage: PRE, feeSats: 2 }),
+      row('pf-ln-in', FORGE, 'in', 2000, NOW - 200, { payHash: PH_IN }),
+      row('pf-ec-in', MB, 'in', 512, NOW - 300, { fp: 'zxcvbnmlkjhgfd' }),
+      row('pf-ec-out', MB, 'out', 400, NOW - 400, { settled: false, state: 'pending', memo: 'ecash' }),
+      row('pf-card-in', FORGE, 'in', 1500, NOW - 500, { memo: 'card', card: 'card-key-1', fp: 'poiuytrewqlkjh' }),
+      row('onchain-pf1', FORGE, 'out', 20000, NOW - 600, { network: 'ON-CHAIN' }),
+      row('pf-old-in', FORGE, 'in', 16, NOW - 700, {}),
+      // (the review of 2026-11-27: a proof never proves a payment that did not happen)
+      row('pf-ln-failed', FORGE, 'out', 300, NOW - 800, { bolt11: invoiceWith(sha(rnd())), state: 'failed', settled: false }),
+      row('pf-ec-back', MB, 'out', 250, NOW - 900, { memo: 'ecash', fp: 'qazwsxedcrfvtg' }),
+      row('reclaim-1700000000', MB, 'in', 250, NOW - 950, { memo: 'reclaimed', fp: 'qazwsxedcrfvtg' }),
+      row('pf-ec-refused', MB, 'out', 260, NOW - 990, { memo: 'ecash', fp: 'plmoknijbuhvyg', takenBack: true }),
+    ];
+    const metaHere = {
+      'pf-ec-out': { to: 'ecash', fp: 'mnbvcxzasdfghj', token: TOKEN },
+      'onchain-pf1': { txid: TXID + ':1', address: 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', to: 'bc1qxy2kgdyg…x0wlh' },
+      'pf-ec-back': { to: 'ecash', fp: 'qazwsxedcrfvtg', takenBack: true },
+    };
+    // the record of what each consumed and produced, with its pieces' secrets and signatures in full, as the wallet keeps them
+    const audits = {
+      'pf-ec-in': [{ hash: 'pf-ec-in', mint: MB, inputs: [{ amount: 512, id: '00ad', secret: SECRET, C: SIG }], outputs: [{ amount: 512, id: '00ad', secret: SECRET2, C: SIG2 }], ys: [yOf(SECRET)] }],
+      'pf-ec-out': [{ hash: 'pf-ec-out', mint: MB, inputs: [{ amount: 400, id: '00ad', secret: SECRET2, C: SIG2 }], outputs: [], ys: [yOf(SECRET2)] }],
+      'pf-card-in': [{ hash: 'pf-card-in', mint: FORGE, inputs: [{ amount: 1024, id: '00ff', secret: SECRET + 'c', C: SIG }], outputs: [], ys: [yOf(SECRET + 'c')] }],
+    };
+    const real = loadReal({ storage: { 'foxy.cashu.log': JSON.stringify(rowsHere), 'foxy.txmeta': JSON.stringify(metaHere),
+      'foxy.cashu.audit': JSON.stringify([].concat(...Object.values(audits))) } }).W;
+    const b = await boot({ txs: rowsHere.map((x) => Object.assign({}, x)), tags: metaHere });
+    b.W.paymentWords = (t, m) => real.paymentWords(t, m);
+    b.W.invoiceHash = (i) => real.invoiceHash(i);
+    b.W.auditTrail = (h) => (h ? (audits[h] || []) : []);
+    const shared = [];
+    b.W.share = (t) => { shared.push(t); return true; };
+    b.A.receiptCheck = () => {};
+    b.A.loadHistory();
+    await settle();
+    const proofOf = async (hash) => {
+      const t = [].concat(...b.A.histRowsAll().map((g) => g.items)).find((x) => x.hash === hash);
+      b.A.openTx(t);
+      await settle();
+      const v = b.V();
+      const out = { shown: v.txProofShown, text: v.txProofText, drawn: textOf(b.w), v: v };
+      b.A.back();
+      await settle();
+      return out;
+    };
+    const all = {};
+    for (const r of rowsHere) all[r.hash] = await proofOf(r.hash);
+    const json = (h) => { try { return JSON.parse(all[h].text); } catch (e) { return null; } };
+
+    const lo = json('pf-ln-out');
+    ok(!!lo && lo.network === 'ln' && lo.dir === 'out' && lo.invoice === INV && lo.paymentHash === PH && lo.preimage === PRE && sha(lo.preimage) === lo.paymentHash,
+       'a Lightning payment: the invoice paid, its payment hash and the preimage that hashes to it', all['pf-ln-out'].text);
+    ok(lo && lo.mint === FORGE && lo.amount === 6000 && lo.unit === 'sat' && /^\d{4}-\d\d-\d\dT/.test(lo.at), 'with its mint, amount, unit and time', all['pf-ln-out'].text);
+    const li = json('pf-ln-in');
+    ok(!!li && li.paymentHash === PH_IN && !('preimage' in li) && !('invoice' in li), 'a Lightning receive: its payment hash, which the payer’s preimage hashes to', all['pf-ln-in'].text);
+    const ei = json('pf-ec-in');
+    ok(!!ei && ei.network === 'cashu' && ei.fingerprint === 'zxcvbnmlkjhgfd' && JSON.stringify(ei.ys) === JSON.stringify([yOf(SECRET)]),
+       'an ecash receive: the pieces’ fingerprint and the Y of each piece taken', all['pf-ec-in'].text);
+    const eo = json('pf-ec-out');
+    ok(!!eo && eo.fingerprint === 'mnbvcxzasdfghj' && JSON.stringify(eo.ys) === JSON.stringify([yOf(SECRET2)]), 'an ecash payment not yet claimed: the same, and never its token', all['pf-ec-out'].text);
+    const ci = json('pf-card-in');
+    ok(!!ci && ci.network === 'cashu' && ci.fingerprint === 'poiuytrewqlkjh' && ci.ys.length === 1 && !/card-key/.test(all['pf-card-in'].text), 'a card’s payment: its pieces, as ecash, and not the card', all['pf-card-in'].text);
+    const oc = json('onchain-pf1');
+    ok(!!oc && oc.network === 'chain' && oc.txid === TXID && oc.address === 'bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh', 'on chain: the transaction id and the address', all['onchain-pf1'].text);
+    ok(all['pf-old-in'].shown === false && all['pf-old-in'].text === '', 'a payment that kept nothing that proves it: no section');
+    ['pf-ln-failed', 'pf-ec-back', 'reclaim-1700000000', 'pf-ec-refused'].forEach((h) => ok(all[h].shown === false && all[h].text === '' && !/SHARE PROOF/.test(all[h].drawn),
+      h + ': failed, taken back, or the taking back itself: no PROOF OF PAYMENT and no SHARE PROOF', all[h].text));
+    ok(lo && lo.status === 'paid' && ei && ei.status === 'paid', 'a settled payment’s proof says "status": "paid"', all['pf-ln-out'].text);
+    ok(eo && eo.status === 'pending' && all['pf-ec-out'].v.txProofPending === true && /PROOF OF PAYMENT\s*PENDING/.test(all['pf-ec-out'].drawn),
+       'a pending one says "status": "pending", and PENDING beside the heading', all['pf-ec-out'].text);
+    /* PAYMENT ID (the review of 2026-11-27): a receive's id is the mint's quote id, which at a mint without signed quotes
+     * is money to whoever reads it while the quote is paid and not yet minted. Not shown on a receive; a payment's (a
+     * melt quote's id, a token's own name, `onchain-` and a melt quote's id) mints nothing and is shown. */
+    ok(['pf-ln-in', 'pf-ec-in', 'pf-card-in'].every((h) => all[h].v.txHasPaymentId === false && all[h].drawn.indexOf('PAYMENT ID') < 0 && all[h].drawn.indexOf(h) < 0),
+       'a receive’s detail shows no PAYMENT ID, and nowhere its quote id', ['pf-ln-in', 'pf-ec-in', 'pf-card-in'].map((h) => all[h].v.txHasPaymentId).join());
+    ok(all['pf-ln-out'].v.txHasPaymentId === true && all['pf-ln-out'].v.txPaymentId === 'pf-ln-out' && /PAYMENT ID/.test(all['pf-ln-out'].drawn), 'a payment’s still does');
+    ok(all['pf-ln-out'].v.txProofPending === false && !/PROOF OF PAYMENT\s*PENDING/.test(all['pf-ln-out'].drawn), 'and a settled one has no PENDING by it');
+    // the HARD RULE: nothing that spends
+    const texts = Object.values(all).map((x) => x.text).join('\n');
+    const never = [SECRET, SECRET2, SECRET + 'c', SIG, SIG2, TOKEN, 'cashuB', 'cashuA', '"secret"', '"C"', 'witness', 'pf-ln-out', 'pf-ln-in', 'pf-ec-in', 'pf-ec-out', 'pf-card-in', 'onchain-pf1', 'card-key-1'];
+    eq(never.filter((x) => texts.indexOf(x) >= 0), [], 'no proof holds a secret, a signature, a token, a card or the payment’s id (a mint’s quote id)');
+    ok(Object.values(all).every((p) => !p.text || Object.keys(JSON.parse(p.text)).every((k) => ['mint', 'network', 'dir', 'amount', 'unit', 'at', 'status', 'invoice', 'paymentHash', 'preimage', 'fingerprint', 'ys', 'txid', 'address'].indexOf(k) >= 0)),
+       'and holds only the fields it names');
+    // drawn, and shared
+    ok(/PROOF OF PAYMENT/.test(all['pf-ln-in'].drawn) && /SHARE PROOF/.test(all['pf-ln-in'].drawn) && all['pf-ln-in'].drawn.indexOf(PH_IN) >= 0, 'drawn on the detail: PROOF OF PAYMENT, the record, and SHARE PROOF');
+    {
+      const t = [].concat(...b.A.histRowsAll().map((g) => g.items)).find((x) => x.hash === 'pf-ec-in');
+      b.A.openTx(t);
+      await settle();
+      b.V().txShareProof();
+      ok(shared.length === 1 && shared[0] === b.V().txProofText, 'SHARE PROOF hands the record to the phone’s share sheet');
+      b.W.share = () => false;
+      const copied = [];
+      b.A.copyText = (x) => { copied.push(x); return true; };
+      b.A._toasts = [];
+      b.V().txShareProof();
+      ok(copied[0] === b.V().txProofText && b.A._toasts.indexOf('Proof of payment copied') >= 0, 'and where there is no share sheet, copies it and says so');
+      b.A.back();
+      await settle();
+    }
+    // the other side: the proof pasted into its own HISTORY's search finds its row of the same payment
+    const other = loadReal({ storage: {
+      'foxy.cashu.log': JSON.stringify([
+        row('their-ln-in', FORGE, 'in', 6000, NOW - 90, { payHash: PH }),
+        row('their-ec-out', MB, 'out', 512, NOW - 290, { fp: 'zxcvbnmlkjhgfd' }),
+        row('their-ec-in', MB, 'in', 400, NOW - 390, {}),
+        row('their-other', FORGE, 'in', 1, NOW - 900, { payHash: rnd() }),
+      ]),
+      'foxy.cashu.audit': JSON.stringify([{ hash: 'their-ec-in', mint: MB, slim: true, ys: [yOf(SECRET2)] }]),
+    } }).W;
+    const found = (t) => other.findPayment(t);
+    ok(found(all['pf-ln-out'].text).kind === 'proof' && found(all['pf-ln-out'].text).hits.map((h) => h.hash).join() === 'their-ln-in',
+       'the payer’s Lightning proof, pasted at the receiver: its receive', JSON.stringify(found(all['pf-ln-out'].text)));
+    eq(found(all['pf-ec-in'].text).hits.map((h) => h.hash), ['their-ec-out'], 'the receiver’s ecash proof, pasted at the payer: its payment, by the fingerprint');
+    eq(found(all['pf-ec-out'].text).hits.map((h) => h.hash), ['their-ec-in'], 'and by the pieces’ Ys where the entry kept no fingerprint');
+    eq(found(all['onchain-pf1'].text).hits, [], 'a proof of nothing here finds nothing');
+    eq(found('{"note":"hello"}').kind, 'id', 'JSON that is no proof is read as anything else is');
   }
 }
 
@@ -1091,6 +1281,33 @@ async function partC() {
     const bound = n <= 500 ? 500 : 5000;
     ok(Math.max(tAll, tF, tS) < bound, n + ' entries: drawing the list, filtered or searched, under ' + bound + ' ms', PERF[PERF.length - 1]);
     w.close();
+  }
+
+  console.log('\nC3. part of a QUICK CODE typed over 500 entries from older builds, each keeping only its token (the review of 2026-11-27)');
+  {
+    /* Such an entry's code is made from its token's pieces (`fpOfText`): read once and remembered. The memory let go at 300
+     * while the list keeps 500, so every keystroke read every token again (190 to 890 ms each on a Mac). */
+    const n = 500;
+    const log = [], meta = {};
+    const mk = (CT, i) => CT.getEncodedToken({ mint: MINT, unit: 'sat', proofs: [{ amount: 1, secret: 'old-' + i + '-' + rnd(), C: '02' + rnd(), id: '009a1f293253e41e' }] });
+    const ctx0 = page({ mintToo: false });
+    for (let i = 0; i < n; i++) {
+      log.push({ hash: 'old-' + i, dir: 'out', sats: 10 + i, mint: MINT, settled: true, state: 'success', at: NOW - i * 600, memo: 'ecash' });
+      meta['old-' + i] = { to: 'ecash', token: mk(ctx0.window.CashuTS, i) };
+    }
+    ctx0.window.close();
+    const ctx = page({ mintToo: false, storage: { 'foxy.cashu.log': JSON.stringify(log), 'foxy.txmeta': JSON.stringify(meta) } });
+    const W = ctx.W;
+    const code = W.paymentWords(log[n - 1], meta['old-' + (n - 1)]);
+    ok(/^[a-z]+ [a-z]+ [a-z]+$/.test(code), '(set-up) the oldest entry has a code, from its token', code);
+    W.findPayment(code.slice(0, 3));                  // the box opened and the first letters typed: each token read once
+    const each = [];
+    for (let k = 4; k <= code.length; k++) each.push(timed(() => W.findPayment(code.slice(0, k)), 1));
+    const worst = Math.max(...each);
+    PERF.push(n + ' entries keeping only a token, part of a code typed (ms a keystroke): worst ' + worst.toFixed(1) + ', mean ' + (each.reduce((a, b) => a + b, 0) / each.length).toFixed(1));
+    ok(W.findPayment(code).hits.some((h) => h.hash === 'old-' + (n - 1)), n + ' entries keeping only a token: the oldest found by its code');
+    ok(worst < 60, n + ' entries keeping only a token: every keystroke under 60 ms', PERF[PERF.length - 1]);
+    ctx.window.close();
   }
   PERF.forEach((l) => console.log('      ' + l));
 }

@@ -221,7 +221,8 @@ const names = (v) => [].concat(...(v.historyGroups || []).map((g) => g.items.map
     ok(v.histAuditEnd === true && v.histAuditTop === false && /payments above\./.test(v.histAuditBody), 'adding up, the books are at the end, and name the payments above them', v.histAuditBody);
     ok(pos('ADDS UP') > pos('Minibits tip') && pos('Minibits tip') > 0, 'drawn after the last row', String([pos('ADDS UP'), pos('Minibits tip')]));
     const rows = [].concat(...v.historyGroups.map((g) => g.items));
-    ok(rows.every((r) => /BAL/.test(r.balText)) && /6,149/.test(rows[0].balText), 'each row’s running balance is that mint’s', rows.map((r) => r.balText).join(' | '));
+    // (no running balance on a row now: its mint's name in that place, the keeper, 2026-11-27)
+    ok(rows.every((r) => r.mintText === 'Minibits' && !r.balText), 'each row names that mint, where its running balance was', rows.map((r) => r.mintText).join(' | '));
   }
 
   // ---- 4. Minibits off by 51: the books at the top, red, with the figure ------------------------------------------

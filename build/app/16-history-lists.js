@@ -773,6 +773,48 @@
     if (now - d < 86400000) return this.txClock(d);
     return this.txDay(d, now) + ' ' + this.txClock(d);
   }
+  /* What a payment is called on its HISTORY card, and wherever else it is listed (home's recent list, a till's session): the
+   * note the person wrote, else its QUICK CODE, else the name it had (the keeper, 2026-11-27: "first the quick code or the note
+   * added to the transaction"). A swap between this phone's own balances keeps its word: its code would name a payment nobody
+   * else holds. Nor does a title that warns or says how the payment stands (the review of 2026-11-27): the wallet's own words
+   * for what happened to it (`ROW_SAYS`: reclaimed, offline, refused, sent back, not completed, not picked up, written off…),
+   * a lost card's money taken back, or one taken back by this phone. A plain name (an address, a contact, a memo) still gives
+   * way to the code. `t` a row of the list, whose `name` is what it was called before. */
+  rowTitle(t) {
+    const note = t && t.note && String(t.note).trim();
+    if (note) return note;
+    // (`ROW_SAYS`: the wallet's memos, matched whole or with more after them, as a pattern and not as words to translate)
+    const ROW_SAYS = /^(swap|reclaimed|ecash, offline|ecash, refused|ecash, sent back|card, not completed|card, offline|not picked up|the same change, scanned again|fee of a payment that did not go|written off|sent back to|merge|opening|mint switch)(?=$|[ ,\u2014])/;
+    const said = String((t && t.memo) || '').trim().toLowerCase();
+    const own = !!t && (t.kind === 'swap' || !!t.lost || !!t.takenBack || ROW_SAYS.test(said));
+    return (!own && t.quick) || (t && t.name) || '';
+  }
+
+  /* A HISTORY card's date and time, a line each (the keeper, 2026-11-27): the date as the list's headings say it, TODAY or
+   * YESTERDAY, and before that the month and day (`txDay`); the time as the phone's clock says it (`txClock`). A row that
+   * kept no moment (`atMs`) has its time line as it was, and no date. */
+  histWhen(t, now) {
+    const ms = Number(t && t.atMs);
+    if (!(ms > 0)) return { day: '', clock: String((t && t.time) || '') };
+    const d = new Date(ms);
+    const n = now || new Date();
+    const y = new Date(n.getTime() - 86400000);
+    const day = d.toDateString() === n.toDateString() ? 'TODAY' : d.toDateString() === y.toDateString() ? 'YESTERDAY' : this.histDayName(d, n);
+    return { day: day, clock: this.txClock(d) };
+  }
+  /* A day before yesterday on a HISTORY card: the month's short name and the day, in the person's language and its order
+   * ("Nov 25", "25. Nov.", "25 nov."), the year only when it is not this one (the review of 2026-11-27: MM/DD read as a day
+   * first in de, fr, es and the rest). The app has no month names of its own in every language, so the phone's own date
+   * words in Foxy's language; where those cannot be had, the month and day in figures, as before (`txDay`). */
+  histDayName(d, now) {
+    const n = now || new Date();
+    let lang = 'en';
+    try { lang = (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.lang && window.FoxyI18n.lang()) || 'en'; } catch (e) { lang = 'en'; }
+    const o = d.getFullYear() !== n.getFullYear() ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' };
+    try { return d.toLocaleDateString(lang, o); } catch (e) {
+      try { return d.toLocaleDateString('en', o); } catch (e2) { return this.txDay(d, n); }
+    }
+  }
   /* The date and the time, always: the detail screen has the room. */
   txStamp(d, now) {
     return this.txDay(d, now || new Date()) + ' ' + this.txClock(d);
@@ -1027,6 +1069,9 @@
           /* Refused over the link with nothing sent back, or locked to a
            * phone that then refused it: seen by them, not safe yet. */
           highRisk: !!t.highRisk,
+          /* Taken back by this phone: ecash a receiver refused (the wallet's `takenBack`), or a token taken back from its
+           * detail (`reclaimFromTx`). Its money never went: the detail has no PROOF OF PAYMENT (`txProof`). */
+          takenBack: !!(t.takenBack || meta.takenBack),
           /* Paid to a till that took it for its keeper as no sale, and said so (the wallet's `afterRefusal`, `tillKept`):
            * gone to the keeper, theirs to give back, and not a payment that went through (review 2, round 2, M-a). */
           tillKept: !!t.tillKept,
@@ -1058,6 +1103,11 @@
            * until the mint has broadcast — it answers `outpoint: null` before
            * that — and empty for every other rail. */
           txid: meta.txid || '',
+          /* For the detail's PROOF OF PAYMENT (`txProof`): the invoice a payment paid, the fingerprint of the ecash pieces paid
+           * (09a-payment-words.js), and the address an on-chain payment went to. None of them spends anything. */
+          bolt11: typeof t.bolt11 === 'string' ? t.bolt11 : '',
+          fp: (typeof t.fp === 'string' && t.fp) || (typeof meta.fp === 'string' && meta.fp) || '',
+          address: typeof meta.address === 'string' ? meta.address : '',
           /* A Lightning payment's preimage, when the mint gave one: the proof
            * that the invoice was paid, for the detail screen. */
           preimage: t.preimage || '',
@@ -1310,8 +1360,8 @@
         // five hundred is the most kept; fewer means this is every entry there is
         historyComplete: all.length < 500,
         txs: buckets.TODAY.concat(buckets.YESTERDAY).slice(0, 3).map(t => ({
-          // the name its HISTORY card shows (26-render-history-and-contacts.js): the note, its QUICK CODE in place of a fallback, or the name
-          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
+          // the name its HISTORY card shows (`rowTitle`): the note, else its QUICK CODE, else the name
+          name: this.rowTitle(t), dir: t.dir, sats: t.sats, time: t.time, rail: 'LIGHTNING', fee: t.fee || 0,
           // what the detail screen names the network by
           hash: t.hash, memo: t.memo,
         })),

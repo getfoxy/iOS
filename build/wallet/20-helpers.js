@@ -733,9 +733,10 @@
      *                 a token this phone made and still keeps the text or fingerprint of, and the public value of each
      *                 piece a payment kept (`ys`, the audit trail); ecash taken before entries kept a fingerprint is told
      *                 by `taken`, the record of ecash this phone swapped in
-     *   anything else as a payment's own id, exactly
-     * { kind, hits: [{ hash, mint, dir }], taken: { at, sats } | null }, newest first. `kind` is 'empty', 'words', 'invoice',
-     * 'hex', 'token' or 'id'.
+     *   anything else as a payment's own id, exactly; and letters, from the third, as part of a payment's three words
+     *   a proof     a PROOF OF PAYMENT another Foxy shared (JSON): by each part it holds, as above, and its ecash pieces' Ys
+     * { kind, hits: [{ hash, mint, dir }], taken: { at, sats } | null }, newest first. `kind` is 'empty', 'proof', 'words',
+     * 'invoice', 'hex', 'token' or 'id'.
      *
      * Read from this phone's own records and nothing else: no mint, no relay and no network is asked, and nothing is
      * written. The text is not kept and not logged. */
@@ -757,6 +758,46 @@
         try { return /^[0-9a-f]{64}$/.test(hex) ? hexOf(sha256(Array.prototype.slice.call(bytesOfHex(hex)))) : ''; } catch (e) { return ''; }
       };
       var billHash = function (r) { return (r && typeof r.bolt11 === 'string' && r.bolt11) ? invoicePaymentHash(r.bolt11) : ''; };
+      /* A PROOF OF PAYMENT another Foxy shared (the detail's SHARE PROOF, 26-render-history-and-contacts.js `txProof`): a JSON
+       * record of what proves the payment. Each part is looked up as it would be pasted on its own (its preimage, payment
+       * hash, invoice or transaction id), and its ecash by the fingerprint of the pieces and the value a mint knows each piece
+       * by (`ys`). Nothing in it can spend, and nothing here spends or changes anything. */
+      if (/^\{[\s\S]*\}$/.test(raw) && raw.length <= 20000) {
+        var pr = null;
+        try { pr = JSON.parse(raw); } catch (e) { pr = null; }
+        var str = function (v) { return typeof v === 'string' ? v.trim() : ''; };
+        if (pr && typeof pr === 'object' && !Array.isArray(pr)
+            && (str(pr.preimage) || str(pr.paymentHash) || str(pr.invoice) || str(pr.txid) || str(pr.fingerprint) || Array.isArray(pr.ys))) {
+          out.kind = 'proof';
+          var byRow = {};
+          rows.forEach(function (r) { if (r && typeof r.hash === 'string' && !byRow[r.hash]) byRow[r.hash] = r; });
+          [str(pr.preimage), str(pr.paymentHash), str(pr.invoice), str(pr.txid)].forEach(function (part) {
+            if (!part || part.charAt(0) === '{') return;
+            FoxyWallet.findPayment(part).hits.forEach(function (h) { if (byRow[h.hash]) hit(byRow[h.hash]); });
+          });
+          var fpr = str(pr.fingerprint);
+          if (/^[0-9a-z]{14}$/.test(fpr)) {
+            rows.forEach(function (r) {
+              if (!r || typeof r.hash !== 'string') return;
+              var m = tags[r.hash] || {};
+              if (r.fp === fpr || m.fp === fpr || (r.hash.length > fpr.length && r.hash.slice(-fpr.length) === fpr)) hit(r);
+            });
+          }
+          var wantY = {};
+          (Array.isArray(pr.ys) ? pr.ys : []).forEach(function (y) { if (typeof y === 'string' && /^0[23][0-9a-fA-F]{64}$/.test(y)) wantY[y.toLowerCase()] = true; });
+          if (Object.keys(wantY).length) {
+            (load(K.audit, []) || []).forEach(function (a) {
+              if (!a || !byRow[a.hash]) return;
+              if ((Array.isArray(a.ys) ? a.ys : []).some(function (y) { return !!wantY[String(y || '').toLowerCase()]; })) hit(byRow[a.hash]);
+            });
+          }
+          // newest first, as the log is
+          var at = {};
+          rows.forEach(function (r, i) { if (r && typeof r.hash === 'string' && at[r.hash] === undefined) at[r.hash] = i; });
+          out.hits.sort(function (a, b) { return at[a.hash] - at[b.hash]; });
+          return out;
+        }
+      }
       var named = wordsAsked(raw);
       if (named) {
         out.kind = 'words';
@@ -837,6 +878,19 @@
       }
       out.kind = 'id';
       rows.forEach(function (r) { if (r && r.hash === raw) hit(r); });
+      /* And part of a QUICK CODE, as it is being typed (the keeper, 2026-11-27: "typing a quick code into the history search
+       * does not find the transaction"): the box looks at every letter, and only a whole code was ever looked up, so each step
+       * on the way said nothing matched, even beside a card titled with that code. Letters alone, from the third, in any case
+       * and with or without spaces: every payment whose code holds them, for the person to tell apart. Still the person's own
+       * search and nothing more (09a-payment-words.js): 'id', so the page goes on finding notes and addresses too. */
+      var part = String(raw).toLowerCase().replace(/\s+/g, '');
+      if (part.length >= 3 && part.length <= 60 && /^[a-z]+$/.test(part)) {
+        rows.forEach(function (r) {
+          var w = '';
+          try { w = wordsOf(wordsInputOf(r, r && tags[r.hash])); } catch (e) { w = ''; }
+          if (w && w.replace(/ /g, '').indexOf(part) >= 0) hit(r);
+        });
+      }
       return out;
     },
 

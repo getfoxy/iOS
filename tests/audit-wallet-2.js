@@ -642,7 +642,8 @@ test('HIST', () => {
   if (loop) new Function('books', 'balRow', 'twoAt', 'flagged', loop[0])(books, balRow, twoAt, flagged);
   ok(!!loop && !balRow.has(usdRow) && balRow.get(satRow) === 700, 'HIST: a dollar row at a mint of one currency gets no bitcoin balance', JSON.stringify([...balRow.values()]));
   const src = read('build/app/26-render-history-and-contacts.js');
-  ok(/balText: \(ofCard \|\| \(allMode && unitOf\(t\) === 'usd' && !balRow\.has\(t\)\)\) \? ''/.test(src), 'HIST: and its row shows no BAL line');
+  // (no row shows a BAL line any more: the keeper, 2026-11-27, put the mint's name in its place)
+  ok(!/balText: [^\n]*'BAL '/.test(src), 'HIST: and its row shows no BAL line');
 });
 
 (async () => {

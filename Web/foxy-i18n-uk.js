@@ -1284,6 +1284,7 @@
     "SHARE": "ПОДІЛИТИСЯ",
     "SHARE BETA REPORTS": "НАДСИЛАТИ ЗВІТИ БЕТА",
     "SHARE DROP OFF ID": "ПОДІЛИТИСЯ ID ПЕРЕДАЧІ",
+    "SHARE PROOF": "ПОДІЛИТИСЯ ПІДТВЕРДЖЕННЯМ",
     "SHARE TOKEN": "ПОДІЛИТИСЯ ТОКЕНОМ",
     "SHARED": "НАДІСЛАНО",
     "SHOP SALES": "ПРОДАЖІ",

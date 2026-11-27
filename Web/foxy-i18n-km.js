@@ -1284,6 +1284,7 @@
     "SHARE": "ចែករំលែក",
     "SHARE BETA REPORTS": "ចែករំលែករបាយការណ៍បេតា",
     "SHARE DROP OFF ID": "ចែករំលែក ID ទទួលប្រាក់",
+    "SHARE PROOF": "ចែករំលែកភស្តុតាង",
     "SHARE TOKEN": "ចែករំលែកថូខឹន",
     "SHARED": "បានចែករំលែក",
     "SHOP SALES": "ការលក់ក្នុងហាង",

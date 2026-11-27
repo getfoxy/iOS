@@ -1126,14 +1126,15 @@
             amtColor: 'rgba(var(--ink-rgb),.7)',
             amtText: '−' + (t.unit ? this.unitMoney(t.amount, t.unit) : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).main),
             amtSub: t.unit ? this.unitLabel(t.unit) + ' ecash' : this.money(this.txTotalOut(t), this.txFiat(t, this.txTotalOut(t))).sub,
-            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500', open: () => {},
+            balText: '', line2: t.time, line3: '', line2Color: 'rgba(var(--ink-rgb),.45)', line2Weight: '500',
+            line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500', open: () => {},
           };
         }
         return {
-          // the name its HISTORY card gives it: the note, its QUICK CODE where the name is only the wallet's fallback, or the name
+          // the name its HISTORY card gives it (`rowTitle`): the note, else its QUICK CODE, else the name
           /* (a till's own row, which says only "till" by its memo, is one of those: `txWhoPlain`, red team 2026-11-22, POS-M10) */
-          name: ((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'Received',
-          initial: String(((t.note && String(t.note).trim()) || (t.whoPlain && t.quick) || t.name) || 'R').slice(0, 1).toUpperCase(),
+          name: this.rowTitle(t) || 'Received',
+          initial: String(this.rowTitle(t) || 'R').slice(0, 1).toUpperCase(),
           cardBg: 'var(--surface)', cardEdge: '1.5px', cardSpin: 'none',
           tileBg: waiting || held ? amber : ok,
           stroke: waiting || held ? amber : 'rgba(var(--ok-rgb),.7)',
@@ -1146,6 +1147,8 @@
           line3: rail ? t.time + where(t) + (tipWords ? ' · ' + tipWords : '') : '',
           line2Color: rail ? (waiting || held ? amber : 'rgba(var(--ink-rgb),.5)') : 'rgba(var(--ink-rgb),.45)',
           line2Weight: rail ? '600' : '500',
+          // (HISTORY's third line, which a till's list words as it always did)
+          line3Color: 'rgba(var(--ink-rgb),.45)', line3Weight: '500',
           open: () => {},
         };
       }),

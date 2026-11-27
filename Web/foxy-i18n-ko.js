@@ -1284,6 +1284,7 @@
     "SHARE": "공유",
     "SHARE BETA REPORTS": "베타 리포트 공유",
     "SHARE DROP OFF ID": "수령용 ID 공유",
+    "SHARE PROOF": "증명 공유",
     "SHARE TOKEN": "토큰 공유",
     "SHARED": "공유됨",
     "SHOP SALES": "매장 매출",

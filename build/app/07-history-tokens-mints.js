@@ -3030,7 +3030,7 @@
 
   /* Pull back a token that never landed. Whoever swaps first wins, so this
    * fails cleanly if the other person already claimed it. */
-  reclaimFromTx(token) {
+  reclaimFromTx(token, hash) {
     const W = window.FoxyWallet;
     if (!token || this.state.txReclaiming) return;
     this.setState({ txReclaiming: true });
@@ -3044,6 +3044,8 @@
       const home = this.homeAgain ? this.homeAgain() : null;
       if (home) home.then(() => this.walletReady({ name: this.mintHost ? this.mintHost() : r.host }));
       else this.walletReady({ name: r.host });
+      // its payment never went: marked so, and its detail has no PROOF OF PAYMENT (`txProof`)
+      if (hash && W.tag) W.tag(hash, { takenBack: true });
       this.toast('Took back ' + this.group(r.sats) + ' sats');
       this.loadHistory();
     }).catch(e => {
