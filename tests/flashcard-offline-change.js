@@ -237,11 +237,35 @@ async function payOffline(R, card, sats, o) {
     const W6c = await world();
     const four = await payOffline(W6c.R, W6c.card, 1009);
     ok(four.kept === true && four.change && four.change.amount === 15 && count(W6c.card, '26') === 4, 'change of 15 is four pieces (decision 4): taken', JSON.stringify({ change: four.change, refused: four.refused }));
-    // 1,024 pays 993: change 31 is five pieces: refused, nothing signed
+    /* (re-pinned 2026-11-27 on purpose, the keeper's "Right up to 8 when nothing else is open": change of five pieces was refused here, four
+     * the most; with no change open on the card it is eight, and with any open still four, below) */
+    // 1,024 pays 993: change 31 is five pieces, with nothing open on the card: taken, the card makes all five
     const W6d = await world();
     const five = await payOffline(W6d.R, W6d.card, 993);
-    ok(five.refused === 'inexact' && five.error.offlineChange === true && count(W6d.card, '24') === 0 && W6d.card.balance() === 1024 && W6d.R.W.cardKeptWaiting().length === 0,
-       'change that would be five pieces is refused, before the card signs anything', five.error && five.error.message);
+    ok(five.kept === true && five.change && five.change.amount === 31 && count(W6d.card, '26') === 5 && pending(W6d.card).length === 5,
+       'change of 31, five pieces, with no change open on the card: taken, all five made by the card', JSON.stringify({ change: five.change, refused: five.refused }));
+    // 1,024 pays 769: change 255 is eight pieces, the card's eight openings: taken
+    const W6e = await world();
+    const eight = await payOffline(W6e.R, W6e.card, 769);
+    ok(eight.kept === true && eight.change && eight.change.amount === 255 && count(W6e.card, '26') === 8 && pending(W6e.card).length === 8,
+       'change of 255, eight pieces, with no change open: taken, the card’s eight openings', JSON.stringify({ change: eight.change, refused: eight.refused }));
+    // 1,024 pays 513: change 511 is nine pieces: refused, nothing signed
+    const W6f = await world();
+    const nine = await payOffline(W6f.R, W6f.card, 513);
+    ok(nine.refused === 'inexact' && nine.error.offlineChange === true && count(W6f.card, '24') === 0 && W6f.card.balance() === 1024 && W6f.R.W.cardKeptWaiting().length === 0,
+       'change that would be nine pieces is refused, before the card signs anything', nine.error && nine.error.message);
+    // one change already open (2,048 paid 2,040 leaves 8, one opening owed): then 1,024 paying 993, change of five pieces, is refused, four the most
+    const W6g = await world({ binary: 3072 });
+    const first = await payOffline(W6g.R, W6g.card, 2040);
+    const then = await payOffline(W6g.R, W6g.card, 993);
+    const fourThen = await payOffline(W6g.R, W6g.card, 1009);
+    ok(first.kept === true && first.change && first.change.amount === 8 && then.refused === 'inexact' && then.error.offlineChange === true && then.error.full === false
+       && fourThen.kept === true && fourThen.change && fourThen.change.amount === 15,
+       'with one change open: five pieces refused, four (15 of change) still taken', JSON.stringify({ first: first.change, then: then.refused, four: fourThen.change || fourThen.refused }));
+    // the rule itself: eight only where this tap counted no change open; four where it counted some, or did not count them
+    const most = W6g.R.W._cardOfflineMost;
+    ok(typeof most === 'function' && most({ openingsN: 0 }) === 8 && most({ openingsN: 1 }) === 4 && most({ info: { changeOwed: true } }) === 4 && most({ info: {} }) === 4 && most(null) === 4,
+       'eight with none open, four with one open, four where the openings were not read', typeof most === 'function' ? [most({ openingsN: 0 }), most({ openingsN: 1 }), most({ info: { changeOwed: true } })].join() : 'none');
   }
 
   /* ---- 7: the mint's rules: NUT-09 for every card (decision 10), keys seen within seven days (decision 6) -------------------------- */

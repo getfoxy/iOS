@@ -118,6 +118,8 @@
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
     // (how many pieces of a payment's change the card is asked to make, by its places and its free openings: tests/flashcard-change-eight.js)
     _cardChangeRoom: function (card) { return cardChangeRoom(wallet, card, []); },
+    // (the most change pieces a payment with no route may leave: eight with no change open, four else, `cardOfflineMost`)
+    _cardOfflineMost: function (card) { return cardOfflineMost(card); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)

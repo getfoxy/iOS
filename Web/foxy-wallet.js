@@ -21212,6 +21212,10 @@
   /* And with no route (the keeper's decision 4 = A, and its words, CARD_OFFLINE_NO_CHANGE: "in 4 pieces or fewer"): four, as it was.
    * A till with no route makes none of it itself, so this is a choice of which payments it takes, not of a PIN. */
   var CARD_OFFLINE_CHANGE_PIECES = 4;
+  /* The keeper's rule (2026-11-27): "Right up to 8 when nothing else is open sounds good." Where the card has no change open at all, as this
+   * tap's read counted it (`card.openingsN` 0), a payment with no route may leave change of up to the card's eight openings
+   * (CARD_CHANGE_MOST); with any open, or where they were not counted, the four above. */
+  var CARD_OFFLINE_CHANGE_ALL = 8;
   // and the card of 1.12, which was asked for eight, cut to fill the gaps in its drawer
   var CARD_CHANGE_PIECES_BEFORE = 8;
 
@@ -26114,7 +26118,8 @@
    *   the mint, as this phone last saw it, proves its signatures (NUT-12) and gives them again by blinded message (NUT-09), for every card
    *     version (the keeper's decision 10 = A): the pickup asks the mint again by B_;
    *   this phone had the mint's keys and fees from the mint itself within CARD_OFFLINE_FRESH_S (the keeper's decision 6 = A, 7 days);
-   * and, for the set chosen, the card makes ALL of the change itself, in no more than CARD_OFFLINE_CHANGE_PIECES outputs (decision 4 = A) and no more
+   * and, for the set chosen, the card makes ALL of the change itself, in no more than CARD_OFFLINE_CHANGE_PIECES outputs (decision 4 = A; eight,
+   * CARD_OFFLINE_CHANGE_ALL, where the card has no change open, the keeper's rule of 2026-11-27, `cardOfflineMost`) and no more
    * than its free openings: a till with no route makes none itself (it could not hand it over), and never falls back to doing so. Otherwise
    * the payment is an exact set or nothing, as before. */
   var CARD_OFFLINE_CHANGE = true;
@@ -26141,18 +26146,37 @@
     if (!(at > 0) || now - at > CARD_OFFLINE_FRESH_S || at > now + 600) return 'stale';
     return '';
   }
-  /* The change outputs the card may make for `set` with no route: its own room (`cardChangeRoom`), four at the most (CARD_OFFLINE_CHANGE_PIECES), and the openings it
-   * has free, from this tap's GET_CHANGE (`card.openingsN`; none known while it owes change is none free). */
+  /* The most change pieces a payment with no route may leave (the keeper's rule of 2026-11-27): eight where this tap counted no change open on
+   * the card, four where it counted some or did not count them. */
+  function cardOfflineMost(card) {
+    var n = card ? card.openingsN : undefined;
+    return (n !== undefined && n !== null && isFinite(Number(n)) && Number(n) === 0) ? CARD_OFFLINE_CHANGE_ALL : CARD_OFFLINE_CHANGE_PIECES;
+  }
+  /* The change outputs the card may make for `set` with no route: four at the most (CARD_OFFLINE_CHANGE_PIECES), eight with none open
+   * (`cardOfflineMost`), the openings it has free, from this tap's GET_CHANGE (`card.openingsN`; none known while it owes change is none
+   * free), and its room as `cardChangeRoom` counts it besides the pieces it is asked for online: the places it will have (`cardRoomFor`)
+   * and the outputs a request to the mint takes. */
   function cardOfflineRoom(w, card, set) {
     var used = Number(card && card.openingsN);
     if (!isFinite(used) || used < 0) used = (card && card.info && card.info.changeOwed) ? CARD_CHANGE_MOST : 0;
-    return Math.max(0, Math.min(cardChangeRoom(w, card, set), CARD_OFFLINE_CHANGE_PIECES, CARD_CHANGE_MOST - used));
+    var except = (set || []).map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
+    var room = cardOfflineMost(card) > CARD_OFFLINE_CHANGE_PIECES
+      ? Math.min(cardIsShaped(card) ? CARD_CHANGE_MOST : CARD_CHANGE_PIECES_BEFORE, cardRoomFor(card, except), Math.max(0, mintArrayCap(w) - CARD_OUTPUTS_MOST))
+      : cardChangeRoom(w, card, set);
+    return Math.max(0, Math.min(room, cardOfflineMost(card), CARD_CHANGE_MOST - used));
+  }
+  /* (3.x, D224) And a payment with no route names its outputs, this phone's for the price and the card's for all of the change, in 16 at
+   * the most (CARD_RECORD_OUT_MOST, `cardRecordFit`): with eight change pieces the price's own may not fit beside them. */
+  function cardOfflineOutsFit(w, card, change, want) {
+    if (!cardIs30(card)) return true;
+    var top = cardMaxPiece(w);
+    return cardPlainPieces(change, top) + Math.max(1, cardBinary(want, top).length) <= CARD_RECORD_OUT_MOST;
   }
   /* The set of one date's pieces that leaves the least change the card can make all of itself with no route, in `many` pieces or fewer:
    * by date, the least change wins, then the fewer pieces, then the earlier date. Null where none does. */
   function cardOfflinePick(w, groups, want, upper, many, card) {
     var top = cardMaxPiece(w), best = /** @type {any} */ (null);
-    var fits = function (set, c) { return c > 0 && cardPlainPieces(c, top) <= cardOfflineRoom(w, card, set); };
+    var fits = function (set, c) { return c > 0 && cardPlainPieces(c, top) <= cardOfflineRoom(w, card, set) && cardOfflineOutsFit(w, card, c, want); };
     groups.forEach(function (g) {
       if (!cardChangeKeyset(w, card, g)) return;
       var budget = { left: CARD_PICK_STEPS };
@@ -26161,7 +26185,7 @@
       var found = fits(base.set, base.change) ? base : null;
       for (var c = base.change + 1, n = 0; !found && n < CARD_OFFLINE_TRIES; c++, n++) {
         if (upper !== null && upper !== undefined && want + c > upper) break;
-        if (cardPlainPieces(c, top) > CARD_OFFLINE_CHANGE_PIECES) continue;
+        if (cardPlainPieces(c, top) > cardOfflineMost(card)) continue;
         var s = /** @type {any} */ (cardExactPick(w, g, want + c, upper, budget));
         if (s && s.length && s.length <= many && cardOverOf(w, s, want) === c && fits(s, c)) found = { set: s, change: c };
         if (budget.left <= 0) break;
@@ -26335,7 +26359,8 @@
   function cardOwnChangeCut(w, card, group, back) {
     var inUse = cardChangeKeyset(w, card, group);
     if (!inUse) return [];
-    var room = cardChangeRoom(w, card, group);
+    // (with no route, the room the pick was made by, `cardOfflineRoom`: up to eight with no change open, the keeper's rule of 2026-11-27)
+    var room = card && card.offlineChange ? cardOfflineRoom(w, card, group) : cardChangeRoom(w, card, group);
     if (!(room >= 1)) return [];
     var except = group.map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
     if (cardIsShaped(card)) return cardRecordFit(w, card, group, back, cardLadder(back, 64, cardMaxPiece(w), null, true).denominations.slice(0, room));
@@ -60368,6 +60393,8 @@
     // how many pieces are held as proved at earlier taps, and the forgetting of them (for the suites)
     // (how many pieces of a payment's change the card is asked to make, by its places and its free openings: tests/flashcard-change-eight.js)
     _cardChangeRoom: function (card) { return cardChangeRoom(wallet, card, []); },
+    // (the most change pieces a payment with no route may leave: eight with no change open, four else, `cardOfflineMost`)
+    _cardOfflineMost: function (card) { return cardOfflineMost(card); },
     _cardProvedCount: function () { return cardProvedOrder.length; },
     _cardProvedReset: function () { cardProvedSet = {}; cardProvedOrder = []; },
     // what a piece held as proved is held by (for the suites)
@@ -66257,4 +66284,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bfb2f56c7561938bab9eae0cf98a8e6389a378dfaff72534c159e8e9364bd749';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '12f0615c2786f9143b43493c7ccf8a7e187f80cc4c2f0f95ba5c90d7b0a63a22';
