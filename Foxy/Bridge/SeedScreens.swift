@@ -883,22 +883,27 @@ final class SeedShowController: SeedScreenController {
 
     private let words: [String]
     private var quiz: SeedQuiz
-    private let answer: (_ verified: Bool, _ deleteAsked: Bool, _ revealed: Bool) -> Void
+    private let answer: (_ verified: Bool, _ revealed: Bool) -> Void
     private var stage: Stage
     /* DELETE ALL DATA is not on this screen any more: it is in the page's
-     * SETTINGS (the keeper, 2026-11-27). The answer's `deleteAsked` is always
-     * false now; the page and the bridge still read it. */
+     * SETTINGS (the keeper, 2026-11-27), and nothing here can ask for it. */
     private var revealed = false
+    /// When TAP TO REVEAL was pressed: the same button is VERIFY WORDS after
+    /// it, and a second tap this soon is the same press, not a VERIFY WORDS
+    /// (`revealPause`). `now` is the clock, which a test can move.
+    private var revealedAt: Date?
+    static let revealPause: TimeInterval = 0.6
+    var now: () -> Date = Date.init
     private let page = UIView()
     private var quizSubtitle: UILabel?
     private var slots: FlowView?
     private var tiles: FlowView?
 
     /// `answer` runs once, on the main queue, after the screen is gone: whether
-    /// the quiz was finished, and (no longer asked here) whether DELETE ALL DATA was held. The words
+    /// the quiz was finished, and whether TAP TO REVEAL was pressed. The words
     /// and the quiz's tiles are both behind TAP TO REVEAL, which is tapped once
     /// per screen.
-    init(words: [String], startOnQuiz: Bool, answer: @escaping (_ verified: Bool, _ deleteAsked: Bool, _ revealed: Bool) -> Void) {
+    init(words: [String], startOnQuiz: Bool, answer: @escaping (_ verified: Bool, _ revealed: Bool) -> Void) {
         self.words = words
         quiz = SeedQuiz(words: words)
         self.answer = answer
@@ -924,7 +929,7 @@ final class SeedShowController: SeedScreenController {
     override func close(animated: Bool = false) {
         let verified = quiz.isComplete
         let revealed = revealed
-        finish(animated: animated) { [answer] in answer(verified, false, revealed) }
+        finish(animated: animated) { [answer] in answer(verified, revealed) }
     }
 
     /// Back from the quiz is back to the words. Somebody who has tapped a wrong
@@ -963,7 +968,13 @@ final class SeedShowController: SeedScreenController {
         let next = SeedStyle.primaryButton(FoxyLang.t(revealed ? "VERIFY WORDS" : "TAP TO REVEAL"))
         next.addAction(UIAction { [weak self] _ in
             guard let self else { return }
-            if self.revealed { self.show(.quiz) } else { self.reveal() }
+            if !self.revealed {
+                self.reveal()
+            } else if let at = self.revealedAt, self.now().timeIntervalSince(at) < Self.revealPause {
+                return
+            } else {
+                self.show(.quiz)
+            }
         }, for: .touchUpInside)
         // the title in the back button's row, no longer under it
         let title = SeedStyle.title(FoxyLang.t("YOUR SEED PHRASE"))
@@ -1023,6 +1034,7 @@ final class SeedShowController: SeedScreenController {
 
     private func reveal() {
         revealed = true
+        revealedAt = now()
         build()
     }
 
@@ -1143,7 +1155,7 @@ final class SeedShowController: SeedScreenController {
             guard let self else { return }
             let verified = self.quiz.isComplete
             let revealed = self.revealed
-            self.finish { [answer = self.answer] in answer(verified, false, revealed) }
+            self.finish { [answer = self.answer] in answer(verified, revealed) }
         }, for: .touchUpInside)
         let ring = UIView()
         ring.backgroundColor = SeedStyle.accent.withAlphaComponent(0.16)

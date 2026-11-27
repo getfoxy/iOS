@@ -346,8 +346,8 @@ const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ') : '');
     return said(W, 'wipeDevice').length ? 'it wiped' : null;
   });
 
-  await test('the old hold on the phone\'s seed screen no longer starts a delete: an answer from it opens nothing', async () => {
-    const W = standIn({ showSeedNative: () => Promise.resolve({ verified: false, revealed: true, deleteAsked: false }) });
+  await test('nothing the phone answers opens the delete prompts: not even an answer that still says deleteAsked', async () => {
+    const W = standIn({ showSeedNative: () => Promise.resolve({ verified: false, revealed: true, deleteAsked: true }) });
     await screen(W, {});
     clear();
     await a.showSeedOnPhone(false);

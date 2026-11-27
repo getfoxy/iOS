@@ -250,7 +250,6 @@
     const W = window.FoxyWallet;
     return Promise.resolve().then(() => W.showSeedNative({ verify: !!verify })).then(r => {
       if (verify && r && r.verified) this.toast('Your seed phrase is checked');
-      if (r && r.deleteAsked) this.askDeleteAll(null);
       if (then) then(r);
       return r;
     }).catch(e => {
