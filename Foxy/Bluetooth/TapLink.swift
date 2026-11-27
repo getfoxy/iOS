@@ -84,6 +84,30 @@ enum TapRadio {
     }
 }
 
+/* The offer a payer took, and the one session a payment may be sealed with (external audit B4-H01).
+ *
+ * Once a receiver's offer is in, its four digits are on the payer's screen. A Bluetooth reset, a word that did not get
+ * through, or the payment's clock running out each let that link go and looked again, and the look linked to whatever
+ * Foxy receiver was touching: a new session, whose offer the bridge dropped, so the screen still showed the first code
+ * while `send` sealed the payment to the second phone. Now nothing links again in a listen that has an offer, and a
+ * payment is sealed only with the session that offer came over. Before an offer a reset still looks again (REL-CONN-12). */
+struct TapOffered<Session: AnyObject> {
+    private(set) var taken = false
+    private var session: Session?
+
+    /// The offer came over `session`, and its code went to the page.
+    mutating func take(_ session: Session?) { taken = true; self.session = session }
+
+    /// A new link may start: only while no offer has been taken in this listen.
+    var mayLink: Bool { !taken }
+
+    /// A payment may be sealed with `session`: only the very one the offer came over.
+    func seals(with session: Session?) -> Bool {
+        guard taken, let session, let offered = self.session else { return false }
+        return offered === session
+    }
+}
+
 /* Which side owns the radio, and why it is this way round.
  *
  * The receiver advertises and the payer listens. It has been both ways:
@@ -1286,6 +1310,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     private var lastLogWhy = ""
     private var linked = false
     private var finished = false
+    /// The offer this listen took, and its session: no new link after it, and no payment sealed with another (B4-H01).
+    private var offered = TapOffered<TapSession>()
     private var spoke = false
     private var passedBy = 0
     private var notFoxy = 0
@@ -1391,7 +1417,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     private func scan() {
         // never under a link: one still linked made every later `retry` do nothing (REL-CONN-12)
-        guard let m = manager, m.state == .poweredOn, !finished, !paused, !linked else { return }
+        // and never after an offer: its code is on the screen, and another phone's link would carry the payment (B4-H01)
+        guard let m = manager, m.state == .poweredOn, !finished, !paused, !linked, offered.mayLink else { return }
         giveUp?.invalidate(); giveUp = nil
         outgoing.drop()
         writing = false
@@ -1549,7 +1576,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
          * What the person pressed is the
          * receiver the toast was up for, so that receiver is taken. */
         let pressed = proximity.nearbyDbm - 8
-        guard touching > pressed, !linked, !finished else { return }
+        guard touching > pressed, !linked, !finished, offered.mayLink else { return }
         print("[tap] pay: TAP TO PAY pressed; taking a receiver from \(pressed) dBm")
         proximity.nearDbm = pressed
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
@@ -1559,7 +1586,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     private func judge() {
-        guard !finished, !paused, !nearNow else { return }
+        // every new link starts here (`connect`): none once an offer is in (B4-H01)
+        guard !finished, !paused, !nearNow, offered.mayLink else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let warm = target {
             /* The readings for this one now come over the link. */
@@ -1816,6 +1844,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
               let svc = p.services?.first(where: { $0.uuid == CBUUID(nsuuid: s) }),
               let out = svc.characteristics?.first(where: { $0.uuid == CBUUID(nsuuid: TapCrypto.outCharacteristic(for: s)) })
         else { retry("the doors went away"); return }
+        // no second session in a listen whose offer the page has (B4-H01)
+        guard offered.mayLink else { return }
         letSessionGo()
         if guesses.spent { pause(); return }
         session = TapSession(role: .payer, service: s)
@@ -1899,6 +1929,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        // a phone this payer has moved on from is no reason to drop the one it is on (audit M06)
+        guard p === target else { return }
         retry("could not connect")
     }
 
@@ -1952,6 +1984,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
+        guard p === target else { return }
         guard let s = service,
               let svc = p.services?.first(where: { $0.uuid == CBUUID(nsuuid: s) }) else {
             notFoxy += 1
@@ -1972,6 +2005,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor svc: CBService, error: Error?) {
+        guard p === target else { return }
         if svc.uuid == Self.deviceInformation {
             if let model = svc.characteristics?.first(where: { $0.uuid == Self.modelNumber }) { p.readValue(for: model) }
             else if p === target { modelAbsent = true }
@@ -2078,6 +2112,7 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
                  * payment goes back over this same link (`send`). Scanning
                  * stops — this phone has the receiver it came for. */
                 linked = true
+                offered.take(made)
                 giveUp?.invalidate(); giveUp = nil
                 tick?.invalidate(); tick = nil
                 manager?.stopScan()
@@ -2214,6 +2249,8 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
     }
 
     func peripheral(_ p: CBPeripheral, didWriteValueFor ch: CBCharacteristic, error: Error?) {
+        // a late write from a phone let go is not this link's: its error let this link go and looked again (audit M06)
+        guard p === target else { return }
         writing = false
         if let error {
             print("[tap] pay: a piece would not go —", error.localizedDescription)
@@ -2330,6 +2367,13 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         dispatchPrecondition(condition: .onQueue(.main))
         guard sendDone == nil else { then(.lost("A payment is already going over.")); return }
         guard linked, let made = session, let p = target, p.state == .connected else {
+            then(.lost("That phone is no longer connected."))
+            return
+        }
+        /* Sealed only with the session whose code is on the screen: any other is a phone the person never saw a code
+         * for, and the payment goes the way a lost link's does, to the request's own transport (B4-H01). */
+        guard offered.seals(with: made) else {
+            print("[tap] pay: this link is not the one whose code was shown; not sealing the payment to it")
             then(.lost("That phone is no longer connected."))
             return
         }
