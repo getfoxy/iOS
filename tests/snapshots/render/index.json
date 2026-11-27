@@ -1644,10 +1644,20 @@
   "markup": "a24a8e1ebdbce7812dcf9cf3a2f6516d3dd59e7f111cc27184b2c9acafd625fe",
   "vals": "df2bc37853d14c00ef7bd835dc9afb8e03f8d1a6ab6af91236f1cf9113f997a5"
  },
+ "two balances: CURRENCY, a receive from home": {
+  "file": "823-two-balances-currency-a-receive-from-home.html",
+  "markup": "7a3f522c8dee245b8e1037a21228cb27943a4cf26eaaf2d0a6b96c1860eac318",
+  "vals": "153cf4334c2a40c130c312ce299eef76e09d61d1db05c4d19ac9fa3357cf2e4d"
+ },
  "two balances: SET AMOUNT, a dollars receive": {
   "file": "399-two-balances-set-amount-a-dollars-receive.html",
   "markup": "b0c082cfe40ab5281797f18c10130d07fb6e37ed1bbe41abd85db10a706e0c34",
   "vals": "400517ca01764f8e29484ec5237ed1fb20a61508c505ca3b5a18c65fe4202b43"
+ },
+ "two balances: SET AMOUNT, a dollars receive after CURRENCY": {
+  "file": "819-two-balances-set-amount-a-dollars-receive-after-currency.html",
+  "markup": "b0c082cfe40ab5281797f18c10130d07fb6e37ed1bbe41abd85db10a706e0c34",
+  "vals": "3d8567eda40fcae5871b08ea9e5731cc8bb5a308dfccd96741d825896179c291"
  },
  "two balances: SET AMOUNT, a dollars receive typed in sats": {
   "file": "545-two-balances-set-amount-a-dollars-receive-typed-in-sats.html",
@@ -2562,6 +2572,21 @@
  "stage: 1a tap to pay, no amount": {
   "file": "703-stage-1a-tap-to-pay-no-amount.html",
   "markup": "6d3a0c7dc7ab42eb04583a4192de1ff2c6cf6a15d82492d420e24a0d24d7f6e8",
+  "vals": "e3d8502b8a0998e89f449d845ff164235503f40e11a169f40140d8504c0c4836"
+ },
+ "stage: 1a tap to pay, $2": {
+  "file": "820-stage-1a-tap-to-pay-2.html",
+  "markup": "d09d9e0a57250feca5f6c6002aae36d3e22de95bbe1be76afb52bc955629689e",
+  "vals": "e3d8502b8a0998e89f449d845ff164235503f40e11a169f40140d8504c0c4836"
+ },
+ "stage: 1a tap to pay, a long amount in sats": {
+  "file": "821-stage-1a-tap-to-pay-a-long-amount-in-sats.html",
+  "markup": "2d12f740a40912078c8b6dd79bb07a4ea4a80f28cc93c62ca754b6e7e0ff03d7",
+  "vals": "e3d8502b8a0998e89f449d845ff164235503f40e11a169f40140d8504c0c4836"
+ },
+ "stage: 1a tap to pay, a long amount in dollars": {
+  "file": "822-stage-1a-tap-to-pay-a-long-amount-in-dollars.html",
+  "markup": "e0e947d43ac9e84a3fe6013e5a6abfd4a5c8ca18106461264106e4838174f5cf",
   "vals": "e3d8502b8a0998e89f449d845ff164235503f40e11a169f40140d8504c0c4836"
  },
  "stage: 1a tap to load": {
