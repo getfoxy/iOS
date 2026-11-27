@@ -344,24 +344,25 @@ async function pay(R, card, asks, o) {
 
   /* ---- 7: change this phone makes (more pieces than the card makes), and change too small to come back ----------------------- */
   if (want(7)) {
-    // (a cent from a card of 128: 127 back, seven pieces; the card makes the four largest itself, and this phone the rest)
-    const { H, R, card } = await world({ binary: 128, rUsd: 500 });
+    /* (a cent from a card of 512: 511 back, nine pieces; the card makes the eight largest itself, and this phone the last cent. Until
+     * 2026-11-26 a card of 128 and 127 back, seven pieces, of which the card made four: it now makes all seven) */
+    const { H, R, card } = await world({ binary: 512, rUsd: 500 });
     const usd0 = sum(usdPile(R));
     const got = await pay(R, card, [{ unit: 'usd', amount: 1 }]);
     const e = entryOf(R, got.hash);
     const owed = owedRows(R).filter((r) => r.kind === 'change' && r.token)[0] || {};
     const tok = owed.token ? R.W.tokenInfo(owed.token) : { proofs: [] };
     const own = card.state.openings.filter((x) => x.state !== 'empty').reduce((n, x) => n + Number(x.amount), 0);
-    ok(got.unit === 'usd' && owed.unit === 'usd' && owed.amount > 0 && own > 0 && owed.amount + own === 127 && owed.sats === 0 && tok.unit === 'usd'
+    ok(got.unit === 'usd' && owed.unit === 'usd' && owed.amount > 0 && own > 0 && owed.amount + own === 511 && owed.sats === 0 && tok.unit === 'usd'
        && tok.proofs.every((p) => p.id === R.mint.usdId && /SIG_ALL/.test(p.secret) && /locktime/.test(p.secret)),
        '7: the part of the change made here is in cents, locked to the card with its date and its refund key', JSON.stringify({ owed: { unit: owed.unit, amount: owed.amount }, own, unit: tok.unit }));
-    ok(e.unit === 'usd' && e.amount === 1 && e.grossAmount === 128 && e.changeAmount === 127 && e.changeSats === undefined,
+    ok(e.unit === 'usd' && e.amount === 1 && e.grossAmount === 512 && e.changeAmount === 511 && e.changeSats === undefined,
        '7: the payment’s entry says the change in cents', JSON.stringify({ amount: e.amount, state: e.changeState, change: e.changeAmount, gross: e.grossAmount }));
     void usd0;
     card.tap();
     // (the card's own change goes back with no PIN; what this phone made is a load, which wants it: the till asks for it)
     const back = await R.W.cardWrite(card, { pin: '1234' });
-    ok(back.unit === 'usd' && card.balance() === 127 && owedRows(R).length === 0, '7: and the next tap writes it all', JSON.stringify({ amount: back.amount, card: card.balance() }));
+    ok(back.unit === 'usd' && card.balance() === 511 && owedRows(R).length === 0, '7: and the next tap writes it all', JSON.stringify({ amount: back.amount, card: card.balance() }));
     booksGood('7', H, R);
     // a cent over at a fee mint: too little to come back, and the payment keeps it
     const F = await world({ binary: 101, mintOpts: { usdFeePpk: 100 }, rUsd: 500 });

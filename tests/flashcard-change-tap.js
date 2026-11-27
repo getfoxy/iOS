@@ -53,27 +53,29 @@ const owes = (card) => card.state.openings.some((x) => x.state === 'pending');
   const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
 
   /* ---- 1: a payment with change, and the change written with no PIN ------------------ */
+  /* (2026-11-26: the card makes up to eight pieces of its change, so the price is 1 and the change 1,023, ten pieces: the card's eight,
+   * 1,020, and a tail of 3 the phone makes. The 200 of before left 824, five pieces, which the card now makes all of.) */
   const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234' });
-  await binaryLoad(H, card, 1024, { pin: '1234' });   // one piece: a payment of 200 needs change
+  await binaryLoad(H, card, 1024, { pin: '1234' });   // one piece: a payment of 1 needs change
   card.tap();
-  const paid = await R.W.cardPay(card, { sats: 200, pin: '1234' });
-  ok(paid.sats === 200 && paid.change && paid.change.sats === 824 && paid.change.written === false && (await bal(R)) === 200,
-     'a card of one piece pays 200: the receiver is paid, and 824 of change waits for the card', JSON.stringify(paid.change));
+  const paid = await R.W.cardPay(card, { sats: 1, pin: '1234' });
+  ok(paid.sats === 1 && paid.change && paid.change.sats === 1023 && paid.change.written === false && (await bal(R)) === 1,
+     'a card of one piece pays 1: the receiver is paid, and 1023 of change waits for the card', JSON.stringify(paid.change));
   // (two rows: what the card makes itself, and what this phone made beside it)
-  ok(R.W.cardOwed().every((r) => r.kind === 'change') && R.W.cardOwed().reduce((a, r) => a + r.sats, 0) === 824, 'owed to it, as change',
+  ok(R.W.cardOwed().every((r) => r.kind === 'change') && R.W.cardOwed().reduce((a, r) => a + r.sats, 0) === 1023, 'owed to it, as change',
      JSON.stringify(R.W.cardOwed().map((r) => [r.kind, r.sats])));
   ok(owes(card), 'the card keeps the opening of its change, owed');
 
   card.tap();
   card.sent.length = 0;
-  /* A 2.3 card loads its own change (816 of the 824: the openings it made itself, LOAD_CHANGE) with no PIN, and takes the 8 sats the
+  /* A 2.3 card loads its own change (1020 of the 1023: the openings it made itself, LOAD_CHANGE) with no PIN, and takes the 3 sats the
    * phone made beside it (a plain piece, LOAD_PROOF) only under the PIN: the card refuses it (6982) and the tail stays owed
    * (bc82360d, app-b-REPORT "the change tail needs the PIN on 2.3"). The tap says so (`pin-needed`) and nothing is lost. */
   const wrote = await tried(R.W.cardWrite(card, { change: true }));
-  ok(wrote.sats === 816 && wrote.left === 1 && wrote.why === 'pin-needed' && card.balance() === 816
-     && R.W.cardOwed().length === 1 && R.W.cardOwed()[0].sats === 8,
-     'the next tap writes the card\u2019s own change with no PIN, and the phone\u2019s 8 sat tail stays owed', JSON.stringify({ sats: wrote.sats, left: wrote.left, why: wrote.why, card: card.balance(), owed: R.W.cardOwed().map((r) => r.sats) }));
+  ok(wrote.sats === 1020 && wrote.left === 1 && wrote.why === 'pin-needed' && card.balance() === 1020
+     && R.W.cardOwed().length === 1 && R.W.cardOwed()[0].sats === 3,
+     'the next tap writes the card\u2019s own change with no PIN, and the phone\u2019s 3 sat tail stays owed', JSON.stringify({ sats: wrote.sats, left: wrote.left, why: wrote.why, card: card.balance(), owed: R.W.cardOwed().map((r) => r.sats) }));
   ok(!pinSent(card), 'and no PIN was sent to the card', card.sent.map((a) => a.slice(0, 6)).join(' '));
   ok(!owes(card), 'the opening is let go');
   // LOAD_CHANGE is INS 27; CLEAR_SPENT (31) wants the PIN and is not sent without it; the tail's LOAD_PROOF (30) is tried once and refused
@@ -86,11 +88,11 @@ const owes = (card) => card.state.openings.some((x) => x.state === 'pending');
   const again = await why(R.W.cardWrite(card, { change: true }));
   ok(again === 'pin-needed', 'a tap with no PIN after the change tap is refused: pin-needed', again);
   ok(!card.sent.some((a) => /^b030|^b031/.test(a)), 'and nothing was sent to the card but a read', card.sent.map((a) => a.slice(0, 6)).join(' '));
-  ok(card.balance() === 816 && !owes(card), 'the card is as it was');
+  ok(card.balance() === 1020 && !owes(card), 'the card is as it was');
   // the tail is not lost: the tap with the PIN puts it on
   card.tap();
   const tail = await tried(R.W.cardWrite(card, { pin: '1234' }));
-  ok(card.balance() === 824 && R.W.cardOwed().filter((r) => r.card === card.key).length === 0, 'and the next tap with the PIN puts the 8 sat tail on', JSON.stringify({ card: card.balance(), tail: tail.refused || tail.sats }));
+  ok(card.balance() === 1023 && R.W.cardOwed().filter((r) => r.card === card.key).length === 0, 'and the next tap with the PIN puts the 3 sat tail on', JSON.stringify({ card: card.balance(), tail: tail.refused || tail.sats }));
 
   /* ---- 3: a read between the payment and the change tap leaves the change owed ------- */
   const c2 = newCard(H);

@@ -3,7 +3,8 @@
  *
  *     node tests/flashcard-change-tail.js
  *
- * A card makes four pieces of its own change at the most; the rest (the tail) is made on the till's phone, and a 2.3 card takes it only
+ * A card makes its own change up to the openings it has free (eight at the most since 2026-11-26; four before); the rest (the tail) is
+ * made on the till's phone, and a 2.3 card takes it only
  * with its PIN given in the tap (08a-flashcard.js `cardWriteOwed`, unchanged). The keeper's decision B1: ask once, on the spot.
  *   1  a no-PIN payment whose change has a tail: two taps to PAID (the payment, then the change tap), the change tap's sheet ends with
  *      the tick, no TAP AGAIN look and no sheet that writes nothing; PAID goes up as the card's own change is back; REST OF THE CHANGE
@@ -46,6 +47,11 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 const TITLE = 'REST OF THE CHANGE NEEDS THE PIN';
+/* The prices paid from a card of 4,096 and 64 (2026-11-26: the card makes up to eight pieces of its change, and the pieces are chosen for
+ * the change in the fewest): 65 leaves 4,031 from the 4,096 (eleven pieces) or 4,095 from both (twelve), and 129 leaves 3,967 or 4,031
+ * (eleven each), so either has a tail of three pieces past the card's eight. The 100 and 300 of before leave 3,996 and 3,796, eight
+ * pieces and seven, which the card now makes all of: no tail. */
+const A = 65, B = 129;
 const relay = [];
 // a till whose Nostr posts go to `relay`, and every post is noted in its trace
 const withRelays = (words, holder) => {
@@ -115,18 +121,18 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 1: a no-PIN payment with a tail, the card held through ---------------------------------------------------------------- */
   if (want(1)) {
   const c1 = await aCard(5000);
-  await pay(c1, 100);
+  await pay(c1, A);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
   await settle();
   const tail1 = owedSum(c1);
-  ok(tail1 > 0 && c1.balance() === 4160 - 100 - tail1, '1  paid 100 with no PIN; the card’s own change is back on it, and a tail is still owed to it',
+  ok(tail1 > 0 && c1.balance() === 4160 - A - tail1, '1  paid ' + A + ' with no PIN; the card’s own change is back on it, and a tail is still owed to it',
      JSON.stringify({ card: c1.balance(), tail: tail1 }));
   ok(begins() === 2 && agains() === 0, '1  two taps: the payment, then the change tap (no third sheet)', JSON.stringify(R.sheet));
   ok(R.ends.length === 2 && R.ends.every((e) => e.mark === 'check') && R.ends[1].outcome === 'done' && R.ends[1].text === 'Done. See the screen.',
      '1  the change tap’s sheet ends with the tick, Done. See the screen. (not the "!" and Tap the card again.)', JSON.stringify(R.ends));
   ok(lostLook === 0 && again === 0, '1  never the card-moved-away look, and no TAP AGAIN asked', JSON.stringify({ lostLook, again }));
   ok(released.length === 1, '1  PAID went up once the card’s own change was back (it does not wait for the tail)', JSON.stringify(released));
-  const back1 = 4160 - 100 - tail1 - 64;
+  const back1 = 4160 - A - tail1 - 64;
   ok(up().all === TITLE + ' | ₿' + back1.toLocaleString('en-US') + ' of the change is already back on the card. The other ₿' + tail1 + ' goes on with the card’s PIN. | The change is kept for that card and no other. | ENTER PIN | LATER',
      '1  REST OF THE CHANGE NEEDS THE PIN: what is back, what is still to go on, ENTER PIN and LATER', up().all);
   ok(handOffs() === 0 && owedTo(c1).every((r) => !r.elsewhere), '1  nothing dropped off while the question is up', JSON.stringify({ posts: handOffs(), rows: owedTo(c1).map((r) => r.elsewhere) }));
@@ -150,7 +156,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   const tr2 = R.trace.slice(t2);
   const b2 = tr2.indexOf('begin');
   ok(b2 >= 0 && !tr2.slice(0, b2).some((x) => /^mint /.test(x)), '2  the sheet came up with no asking of the mint first', JSON.stringify(tr2.slice(0, b2 + 1)));
-  ok(begins() === 1 && c1.balance() === 4160 - 100 && c1.sent.some((x) => /^b040/.test(x)), '2  one tap, under the PIN, and the whole change is on the card', JSON.stringify({ sheet: R.sheet, card: c1.balance() }));
+  ok(begins() === 1 && c1.balance() === 4160 - A && c1.sent.some((x) => /^b040/.test(x)), '2  one tap, under the PIN, and the whole change is on the card', JSON.stringify({ sheet: R.sheet, card: c1.balance() }));
   ok(till.toasts.indexOf('₿' + tail1 + ' of change is back on the card.') >= 0 && !card(till), '2  said in passing: the change is back on the card', JSON.stringify(till.toasts));
   ok(handOffs() === 0, '2  and nothing was ever dropped off for it');
 
@@ -158,7 +164,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 3: the PIN tap's sheet cancelled: CHANGE NOT ON THE CARD YET ---------------------------------------------------------- */
   if (want(3)) {
   const c3 = await aCard(5000);
-  await pay(c3, 300);
+  await pay(c3, B);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
   press('ENTER PIN');
   await until('the PIN pad', () => !!pad(till));
@@ -179,7 +185,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   if (want(4)) {
   const c4 = await aCard(5000);
   const posts4 = handOffs();
-  await pay(c4, 300);
+  await pay(c4, B);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
   await settle();
   const tail4 = owedSum(c4);
@@ -198,7 +204,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   const was = till.FC_HOLD_MS;
   till.FC_HOLD_MS = 4000;
   const posts5 = handOffs();
-  await pay(c5, 100);
+  await pay(c5, A);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
   ok(handOffs() === posts5, '5  (nothing dropped off while it is up)');
   await until('the hold to run out', () => !card(till) && handOffs() > posts5, 5000);
@@ -211,11 +217,11 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 6: a payment made with the PIN: unchanged ---------------------------------------------------------------------------- */
   if (want(6)) {
   const c6 = await aCard(0);
-  await pay(c6, 100);
+  await pay(c6, A);
   await until('the PIN pad', () => !!pad(till), 20000);
   R.sheet.length = 0;
   padUp().type('1234');
-  await until('the change on', () => c6.balance() === 4160 - 100 && !(till._fcTaps > 0), 20000);
+  await until('the change on', () => c6.balance() === 4160 - A && !(till._fcTaps > 0), 20000);
   await settle();
   ok(!card(till) && owedTo(c6).length === 0 && begins() === 2 && released.length >= 1 && lostLook === 0 && again === 0,
      '6  paid with the PIN: the tail goes on in the change tap with that PIN, and nothing is asked', JSON.stringify({ up: card(till) && up().all, sheet: R.sheet, owed: owedSum(c6) }));
@@ -231,7 +237,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     if (/^b027/.test(x) && ++n27 === 2 && !left7) { left7 = true; return Promise.reject(new Error('the tag was lost')); }
     return send7(x);
   };
-  await pay(c7, 100);
+  await pay(c7, A);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
   await settle();
   c7.send = send7;
@@ -245,7 +251,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   if (want(8)) {
   const c8 = await aCard(5000);
   const posts8 = handOffs();
-  await pay(c8, 100);
+  await pay(c8, A);
   await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
   press('ENTER PIN');
   await until('the PIN pad', () => !!pad(till));
@@ -279,7 +285,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     const posts11 = handOffs();
     till.setState({ till: { role: 'cashier' } });
     await settle();
-    await pay(c11, 300);
+    await pay(c11, B);
     await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
     await settle();
     ok(!!card(till) && released.length === 1 && lostLook === 0 && again === 0 && handOffs() === posts11,
@@ -294,7 +300,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 12: the same card pays again after an earlier payment's LATER; this payment's change all back (probe F) ----------------- */
   if (want(12)) {
     const c12 = await aCard(5000);
-    await pay(c12, 100);
+    await pay(c12, A);
     await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
     await settle();
     const first12 = owedSum(c12);
@@ -340,7 +346,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     const was = till.FC_HOLD_MS;
     till.FC_HOLD_MS = 3000;
     const posts14 = handOffs();
-    await pay(c14, 100);
+    await pay(c14, A);
     await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
     press('ENTER PIN');
     await until('the PIN pad', () => !!pad(till));
@@ -355,7 +361,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     padUp().type('1234');
     await until('the tail on the card', () => owedTo(c14).length === 0 && !(till._fcTaps > 0), 20000);
     await settle();
-    ok(owedTo(c14).length === 0 && c14.balance() === 4160 - 100 && !card(till), '14 the PIN tap then puts the tail on, once', JSON.stringify({ bal: c14.balance(), up: card(till) && up().all }));
+    ok(owedTo(c14).length === 0 && c14.balance() === 4160 - A && !card(till), '14 the PIN tap then puts the tail on, once', JSON.stringify({ bal: c14.balance(), up: card(till) && up().all }));
     till.FC_HOLD_MS = was;
   }
   /* ---- 15–17: the same-sheet paths, with a wallet that answers as a card would --------------------------------------------- */
@@ -460,7 +466,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 18: the tail tap lets go its own payment alone ----------------------------------------------------------------------- */
   if (want(18)) {
     const c18 = await aCard(5000);
-    await pay(c18, 100);
+    await pay(c18, A);
     await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
     press('ENTER PIN');
     await until('the PIN pad', () => !!pad(till));
@@ -501,7 +507,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
   /* ---- 20–21: a change tap that says pin-needed, with no payment known and with one (delta review D1) ----------------------- */
   if (want(20) || want(21)) {
     const c20 = await aCard(5000);
-    await pay(c20, 100);
+    await pay(c20, A);
     await until('the question over PAID', () => !!card(till) && card(till).title === TITLE, 20000);
     await settle();
     const tail20 = owedSum(c20);
@@ -556,7 +562,7 @@ const handOffs = () => relay.filter((e) => { try { return JSON.parse(e.body).typ
     const s0 = H.sheet.length, e0 = H.ends.length;
     const owed10 = () => H.W.cardOwed().filter((r) => r.card === c10.key);
     c10.tap();
-    a.fcWithdrawRun(100, '');
+    a.fcWithdrawRun(A, '');
     await until('the change tap asked for', () => !!card(a), 20000);
     await settle();
     const sheet10 = H.sheet.slice(s0);

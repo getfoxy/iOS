@@ -492,6 +492,8 @@ async function world(o) {
   }
 
   /* ---- 11: change comes back to a card paid with no PIN, and a signature the card gave as it left is asked for again ------- */
+    /* (2026-11-26: 65, whose change from the 4,096 is 4,031, eleven pieces: the card makes eight and the till's phone the other three, which
+     * wait for the PIN. The 100 of before left 3,996, eight pieces, which the card now makes all of.) */
   {
     const { H, R, card } = await world({ sats: 0 });
     await binaryLoad(H, card, 4160, { pin: '1234' });
@@ -499,15 +501,15 @@ async function world(o) {
     await H.W.cardSetLimit(card, { noPin: 5000 });
     card.tap();
     card.sent.length = 0;
-    const p100 = await burned(card, () => R.W.cardPay(card, { sats: 100, keepSheet: true }));
+    const p100 = await burned(card, () => R.W.cardPay(card, { sats: 65, keepSheet: true }));
     const paid = p100.r;
-    ok(paid.sats === 100 && count(card, '40') === 0 && paid.change && paid.change.sats > 0 && p100.own > 0, 'a payment of 100 from a piece of 4,096 with no PIN: the card makes change', JSON.stringify(paid.change));
+    ok(paid.sats === 65 && count(card, '40') === 0 && paid.change && paid.change.sats > 0 && p100.own > 0, 'a payment of 65 from a piece of 4,096 with no PIN: the card makes change', JSON.stringify(paid.change));
     ok(p100.whole === 4096 && card.state.noPinSpent === 4096, 'and the allowance counts the whole piece, its change among it: change is the card’s only once it is written back',
        card.state.noPinSpent + ' of pieces ' + p100.whole);
     card.tap();
     card.sent.length = 0;
     const back = await R.W.cardWrite(card, { change: true }).then((r) => r, (e) => ({ no: e }));
-    ok(!back.no && back.sats === p100.own && card.balance() === 4160 - 100 - (paid.change.sats - p100.own) && count(card, '40') === 0,
+    ok(!back.no && back.sats === p100.own && card.balance() === 4160 - 65 - (paid.change.sats - p100.own) && count(card, '40') === 0,
        'and the tap after it writes the change back on the card with no PIN: the card’s own change wants none', back.no ? String(back.no.message) : String(card.balance()));
     // the part of the change made on the till's phone goes on as a load, which wants the PIN: it stays owed to the card, whole
     const rest = R.W.cardOwed().filter((x) => x.card === card.key);

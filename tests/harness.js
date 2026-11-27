@@ -461,7 +461,8 @@ function fakeMint(w, opts) {
   // o.fill: the byte its key seed is made of, for mints with keysets of their own; o.seed: the 64-byte seed itself, as hex
   // (a mint another program's tests stood up, its keys given in a fixture: tests/engine-share.js)
   const keySeed = o.seed ? w.Uint8Array.from(Buffer.from(String(o.seed), 'hex')) : new w.Uint8Array(64).fill(o.fill || 7);
-  let pair = C.createNewMintKeys(16, keySeed, { versionByte: o.versionByte || 0 });
+  // (o.keyBits: how many sizes its sat keyset has, 16 (1 to 32,768) where not given; 17 reaches 65,536, as forge.flashapp.me does)
+  let pair = C.createNewMintKeys(Number(o.keyBits) > 0 ? Number(o.keyBits) : 16, keySeed, { versionByte: o.versionByte || 0 });
   let id = pair.keysetId;
   const hex = (b) => Buffer.from(Array.from(b)).toString('hex');
   let pubs = {};

@@ -153,16 +153,18 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
     ok(!bad, seqs + ' sequences, ' + pays + ' payments: 3 (dollars below $20.44), 4 (from $20.44) and 3 (bitcoin) prices in a row, each up to a set’s sum, every one exact with no route (' + dropped + ' loads one set short, the 45 pieces too few for the rest)', bad);
   }
 
-  /* ---- 5: which pieces pay: exact, least change, sets kept ----------------------------------------------------------------------- */
+  /* ---- 5: which pieces pay: exact, least change (the fewest change pieces only past the free openings), sets kept ----------------------------------------------------------------------- */
   {
-    // every subset of `list` (amounts): the best by the rule, as [change, whole sets kept, pieces, set pieces kept]
-    const brute = (list, want, ppk, u) => {
+    /* every subset of `list` (amounts): the best by the rule, as [pieces of change where they count, change, whole sets kept, pieces, set
+     * pieces kept]. (2026-11-26, review of b4/card-change-8: the least change, as the keeper's rule of 2026-11-21, where the card makes all
+     * of it itself with its `free` openings; past them, where the rest would need the PIN, the change in the fewest pieces first.) */
+    const brute = (list, want, ppk, u, free) => {
       const held = {};
       list.forEach((a) => { held[a] = (held[a] || 0) + 1; });
       const plan = [];
       for (let d = 1; d <= SET_TOP[u]; d *= 2) plan.push(d);
       const count = u === 'usd' ? 4 : 3;
-      let best = null;
+      const all = [];
       const n = list.length;
       for (let m = 1; m < (1 << n); m++) {
         let s = 0, k = 0;
@@ -173,44 +175,57 @@ const shapedIn = (unit) => ({ info: { shaped: true, ownChange: true, wide: true,
         if (ch < 0) continue;
         let wh = Infinity, pc = 0;
         plan.forEach((d) => { const left = Math.min(count, (held[d] || 0) - (used[d] || 0)); wh = Math.min(wh, left); pc += left; });
-        const key = [ch, -wh, k, -pc];
+        all.push([ch, -wh, k, -pc]);
+      }
+      if (!all.length) return null;
+      const least = Math.min(...all.map((x) => x[0]));
+      const few = bits(least) > free;
+      let best = null;
+      all.forEach((x) => {
+        const key = [few && x[0] > 0 ? bits(x[0]) : 0].concat(x);
         const at = best ? key.findIndex((v, i) => v !== best[i]) : -1;
         if (!best || (at >= 0 && key[at] < best[at])) best = key;
-      }
+      });
+      best.few = few;
       return best;
     };
-    const keyOf = (got, list, want, ppk, u) => {
+    const keyOf = (got, list, want, ppk, u, few) => {
       const held = {}, used = {};
       list.forEach((a) => { held[a] = (held[a] || 0) + 1; });
       got.forEach((p) => { used[p.amount] = (used[p.amount] || 0) + 1; });
       const count = u === 'usd' ? 4 : 3;
       let wh = Infinity, pc = 0;
       for (let d = 1; d <= SET_TOP[u]; d *= 2) { const left = Math.min(count, (held[d] || 0) - (used[d] || 0)); wh = Math.min(wh, left); pc += left; }
-      return [sum(got.map((p) => p.amount)) - Math.ceil(got.length * ppk / 1000) - want, -wh, got.length, -pc];
+      const ch = sum(got.map((p) => p.amount)) - Math.ceil(got.length * ppk / 1000) - want;
+      return [few && ch > 0 ? bits(ch) : 0, ch, -wh, got.length, -pc];
     };
-    for (const ppk of [0, 100, 1000]) {
+    // (`free`: the card's free openings, eight, or two with six owed from a payment before: past them the fewest pieces of change count)
+    for (const free of [8, 2]) for (const ppk of [0, 100, 1000]) {
       for (const u of ['usd', 'sat']) {
-        const r = rng(ppk * 7 + (u === 'usd' ? 1 : 2));
-        let bad = '', exact = 0, change = 0, ties = 0, n = 0;
+        const r = rng(ppk * 7 + (u === 'usd' ? 1 : 2) + free * 1000);
+        let bad = '', exact = 0, change = 0, fewN = 0, n = 0;
         const sizes = u === 'usd' ? [1, 2, 4, 8, 16, 32, 64, 128, 256, 512] : [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096];
+        const card = Object.assign(shapedIn(u), free < 8 ? { openingsN: 8 - free } : {});
+        if (free < 8) card.info.changeOwed = true;
         for (let i = 0; i < 700 && !bad; i++) {
           const len = 4 + Math.floor(r() * 9);
           const list = [];
           for (let j = 0; j < len; j++) list.push(sizes[Math.floor(Math.pow(r(), 1.6) * sizes.length)]);
           const total = sum(list);
           const want = 1 + Math.floor(r() * Math.max(1, total - 2));
-          const best = brute(list, want, ppk, u);
-          const got = W.cardPickAll(mintAt(ppk), asPool(list), want, null, shapedIn(u), null, false, true);
+          const best = brute(list, want, ppk, u, free);
+          const got = W.cardPickAll(mintAt(ppk), asPool(list), want, null, card, null, false, true);
           if (!best) { if (got) bad = 'paid what nothing pays: ' + list.join(' ') + ' for ' + want; continue; }
           if (!got) { bad = list.join(' ') + ' for ' + want + ': nothing, where ' + JSON.stringify(best); break; }
-          const k = keyOf(got, list, want, ppk, u);
-          if (k.join() !== best.join()) { bad = list.join(' ') + ' for ' + want + ' (fee ' + ppk + '): ' + JSON.stringify(k) + ', best ' + JSON.stringify(best); break; }
+          const k = keyOf(got, list, want, ppk, u, best.few);
+          if (k.join() !== best.join()) { bad = list.join(' ') + ' for ' + want + ' (fee ' + ppk + ', ' + free + ' free): ' + JSON.stringify(k) + ', best ' + JSON.stringify(best); break; }
           n++;
-          if (best[0] === 0) exact++; else change++;
-          if (got.length > 1) ties++;
+          if (best[1] === 0) exact++; else change++;
+          if (best.few) fewN++;
         }
-        ok(!bad, (ppk ? 'a mint that charges ' + ppk + ' ppk, ' : 'a mint that charges nothing, ') + (u === 'usd' ? 'a dollar card' : 'a bitcoin card') + ': '
-           + n + ' random drawers held to every subset: exact where one is (' + exact + '), else the least change (' + change + '), then the sets kept, then the fewest pieces, then the sets’ pieces kept', bad);
+        ok(!bad, (ppk ? 'a mint that charges ' + ppk + ' ppk, ' : 'a mint that charges nothing, ') + (u === 'usd' ? 'a dollar card' : 'a bitcoin card') + ', ' + free + ' openings free: '
+           + n + ' random drawers held to every subset: exact where one is (' + exact + '), else the least change (' + change + '), and only where that is more pieces than the free openings the fewest pieces of change first (' + fewN + '), then the sets kept, then the fewest pieces, then the sets’ pieces kept', bad);
+        if (free < 8 && !bad) ok(fewN > 20, '  and the fewest-pieces road is taken often enough to be held (' + fewN + ')');
       }
     }
     // a tie kept: two ways to pay 3 cents exactly, one that breaks a whole set and one that uses a spare
