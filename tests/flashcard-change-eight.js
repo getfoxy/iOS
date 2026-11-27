@@ -10,7 +10,8 @@
  *   1  tonight's two payments, with the card's own pieces as the phone's log listed them: 7,299 is paid with 65,536 + 128 + 2 + 1
  *      (change 58,368, four pieces, where the 65,536 alone left 58,237, eleven: past the card's eight openings); 1,215 keeps its
  *      least-change set, 16,384 alone (15,169, seven pieces, which the card makes all of with its eight; review of b4/card-change-8); both
- *      end PAID right after the change tap, two taps, no PIN sent, no question;
+ *      end PAID with the change on in the same tap (one tap since 2026-11-27, the card held for its change; two before), no PIN sent,
+ *      no question;
  *   2  change of 5, 6, 7 and 8 pieces from a card of one 4,096: the card makes all of it, PAID after the change tap, no question;
  *   3  change of 11 pieces (65 from the 4,096): the card's eight and a tail of three for the PIN: the PIN asked as the card is let go,
  *      and the one change tap puts all of it on with that PIN (re-pinned on purpose, the keeper 2026-11-27: "right now it's confusing
@@ -101,8 +102,10 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
     await new Promise((res) => setTimeout(res, 200));
     await settle();
     const q = !!card(till) && card(till).title === TITLE;
-    ok(released.length === 1 && !q && owedTo(c).length === 0 && c.balance() === held - price && begins() === 2 && !pinSent(c),
-       label + ': PAID after the change tap, two taps, no question, no PIN, the whole change on the card',
+    /* (one tap since 2026-11-27: the card made all of the change, so it is held while the mint answers and its change goes on in the
+     * same sheet, 26f-flashcard.js `fcHoldAfter`; two taps before, the change tap after the card was let go) */
+    ok(released.length === 1 && !q && owedTo(c).length === 0 && c.balance() === held - price && begins() === 1 && !pinSent(c),
+       label + ': PAID with its change on in the one tap, no question, no PIN, the whole change on the card',
        JSON.stringify({ released, question: q, owed: owedTo(c).map((r) => r.amount || r.sats), card: c.balance(), want: held - price, taps: begins(), pin: pinSent(c) }));
     while (card(till)) { const k = card(till); till.dismissCard(till._blockedKind); await settle(); if (card(till) === k) break; }
   };

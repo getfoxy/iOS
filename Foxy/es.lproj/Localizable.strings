@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Contará un bitcoin como {0} al revisar un pago contra sus límites.";
 "pat.card_set_mint" = "Guardará {0} en {1}, y el dinero que no pueda gastar volverá a la llave de este teléfono.";
 "pat.card_set_owner" = "A partir de entonces solo aceptará órdenes de la billetera cuya llave empieza por {0}, y ya no de este teléfono.";
+"pat.g.Adding {0} change: {1} of {2}" = "Añadiendo {0} de cambio: {1} de {2}";
 "pat.g.Hold to pay {0}" = "Mantén para pagar {0}";
+"pat.g.Keep holding. Adding {0} change." = "Sigue manteniendo. Añadiendo {0} de cambio.";
+"pat.g.Paying {0}" = "Pagando {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Pagando {0}. Sobre el límite por toque";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Pagando {0}. Sobre el límite por toque ×{1}";
 "pat.host_approval_body" = "Foxy no ha contactado esta dirección antes. Ocurre al agregar un mint, recibir un token o pagar una dirección o solicitud web. Si no acabas de hacer una de esas acciones, toca No permitir. Permitirlo también autoriza subdominios como pay.{0}.";
 "pat.install_build" = "4. Instala {0}.";
 "pat.leave_prev_title" = "¿Dejar {0} en la versión anterior?";

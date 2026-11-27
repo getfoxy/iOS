@@ -711,6 +711,8 @@
     return after(() => W.cardSession((o && o.sheet) || this.FC_STEPS.hold, (link) => {
       const on = (step, info) => {
         if (this.fcTapLogStep) this.fcTapLogStep(step, info, link);
+        // (a card held for its change in this tap: noted before the screen is drawn, `fcHoldStep`)
+        this.fcHoldStep(step, info);
         const line = this.FC_STEPS[step];
         if (line === undefined) return;
         // the bar behind the sheet moves with the card's work (26h-tap-screen.js, `fcTapBar`)
@@ -726,7 +728,8 @@
         /* 'checking' and 'making' are said whether or not the sheet is still up: with it kept for the change the card is
          * still there, and the screen is told it is (mint, change), not that it can go. */
         this.fcStage(!link.released && step === 'checking' ? 'mint' : !link.released && step === 'making' ? 'change' : step);
-        if (!link.released) link.say(line);
+        // (or the part of the hold the tap is in, where a card may be held for its change: `fcHoldSay`)
+        if (!link.released && !this.fcHoldSay(link, step, info)) link.say(line);
         const paying = !!(this._fcTapO && this._fcTapO.paying);
         /* The card's part is over. The mint's work can take as long as Tor does
          * (this screen is not the sheet, which iOS ends after a minute), and what
@@ -736,7 +739,8 @@
          * for another amount): the page asks for three buzzes, so that whoever holds the card would know a second tap is
          * coming (the card has been let go, `cardLetGo`, and its change is asked for when the mint has answered). Nothing else in the
          * app asks for three. */
-        if ((step === 'checking' || step === 'mint') && info && info.change) this.fcChangeBuzz();
+        // (not for a card held for its change: there is no second tap)
+        if ((step === 'checking' || step === 'mint') && info && info.change && !info.hold) this.fcChangeBuzz();
         if (step === 'checking') {
           // (only for a screen that is up: one CLOSE took down leaves no timer behind to take down a later tap's)
           if (this.stageUp('card')) {
@@ -758,6 +762,8 @@
       let saidAt = 0;
       const progress = (p) => {
         if (this.fcTapLogProgress) this.fcTapLogProgress(p);
+        // (a payment's plan: whether its change could be made in this tap, `fcHoldProgress`)
+        this.fcHoldProgress(p);
         if (p && Object.prototype.hasOwnProperty.call(p, 'design')) this.fcTapSeen(p.design);
         // the bar behind the sheet moves with the piece or the wait (26h-tap-screen.js), and the animation is paced by the plan (26h-tap-anim.js)
         this.fcAnimHook('fcAnimProgress', p);
@@ -773,7 +779,8 @@
           if (i > 1 && i < n && now - saidAt < this.FC_SAY_EVERY_MS) return;
           saidAt = now;
         }
-        link.say(text);
+        // (the part of the hold the tap is in, where a card may be held for its change: `fcHoldSayWork`)
+        if (!this.fcHoldSayWork(link, p, text)) link.say(text);
       };
       on('reading');
       return fn(link, on, progress);
@@ -2240,14 +2247,18 @@
                   * owner's next read) */
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
+                 // (one tap for the payment and its change where the card makes all of it: the wallet's say, by the cap, `fcHoldThrough`)
+                 const holdMs = this.fcHoldThrough({ offline, send, btcHold, xmHold, xm, away, pickupFirst });
+                 if (holdMs > 0 && this._fcTapO) this._fcTapO.holdThrough = true;
                  return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                                                      holdMs > 0 ? { holdThrough: holdMs } : {},
                                                       pinCard ? { only: pinCard } : {},
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
                                                         : btcHold ? { holdFor: true, holdKeep: true, only: terms.key }
                                                         : xmHold ? { holdFor: true, only: terms.key, feeMost: Math.max(0, Number(terms.cardFee) || 0) } : {}))
-                   .then((r) => this.fcChangeInSheet(link, on, progress, r, pin), (e) => {
+                   .then((r) => this.fcHoldAfter(link, on, progress, r, pin), (e) => {
                      // a card whose money is at another mint: the read is the news, said on the screen that follows; the sheet ends with a tick, not in red
                      if (e && e.card === 'other-mint' && !send && !share && !xm) e.sheetText = 'Card read';
                      return this.fcPutBackInSheet(link, on, progress, e, pin);
@@ -3913,6 +3924,126 @@
       });
     }, () => { throw e; });
     return once('Payment did not go through.');
+  }
+
+  /* ---- one tap for a payment and its change (the keeper, 2026-11-27: "Let's do it right") -------------------------------------------
+   *
+   * Where the card makes all of a payment's change itself (no tail, nothing that wants the PIN), the till online and the payment not kept
+   * offline, the card is not let go as it signs: the same sheet stays up, the swap goes to the mint at once, and its change goes on in the
+   * same tap once the mint answers (08a-flashcard.js `cardHoldFits`, `cardHoldSwap`, `cardHoldWrite`). The phone's log of 2026-11-27: the
+   * mint answered 0.6 to 1.3 s after the card was let go, and the change was on the card 6 to 8 s after it, for the closing of one sheet
+   * (~2.65 s), the wait for it (~1.9 s), iOS refusing the next once, and the card brought back. The sheet and the screen say which part of
+   * the hold it is in, one at a time: "Paying $10.00" while the card pays (its limit's waits among it), then "Adding $0.53 change" (and
+   * "i of n" as each piece goes on), with the screen in contact saying ADDING CHANGE over the change's amount.
+   *
+   * FC_HOLD_THROUGH_MS is the cap on the wait for the mint with the card held: 3,000 ms. The answers measured came in 0.6 to 1.3 s; the cap
+   * is more than twice the slowest, so a mint as it was measured is never cut off, and a mint slower than that costs the holder at most
+   * three seconds more than today's flow, which then takes over unchanged (the card let go with CHECKING, the change tap when the mint has
+   * answered). The wallet holds no card past 8 s whatever is asked, and begins no hold that would not fit in iOS's minute. */
+  FC_HOLD_THROUGH_MS = 3000;
+
+  /* The cap to ask the wallet to hold this payment's card by, or 0 for today's two taps: online, a payment to this phone (not a card paying
+   * out of it, `send`; not one held for this phone's own invoice at a melt, `btcHold`, or at another mint, `xmHold`, `xm`; not taken at
+   * another of a till's mints, `away`, whose way home follows the change tap; nor the pickup order's write-first tap, `pickupFirst`). The
+   * wallet says the rest: change the card made all of, and room in the sheet's minute. */
+  fcHoldThrough(o) {
+    const x = o || {};
+    if (x.offline || x.send || x.btcHold || x.xmHold || x.xm || x.away || x.pickupFirst) return 0;
+    if (this._pinLocked || this._putAway) return 0;
+    return Math.max(0, Math.round(Number(this.FC_HOLD_THROUGH_MS) || 0));
+  }
+
+  /* A step of the tap (`fcTap`'s `on`): the card held for its change (`mint` with `hold`): the change's figure kept for the sheet and the
+   * screen, and the payment's PAYMENT RECEIVED and the drop-off of its change held from here, as from the card's let-go (`fcHoldConfirm`),
+   * so neither goes out while the same payment still holds its card. Let go at the cap (`checking`): today's flow from there. */
+  fcHoldStep(step, info) {
+    const o = this._fcTapO;
+    if (!o || !info) return;
+    if (step === 'mint' && info.hold) {
+      o.held = { amount: this.fcPrice(info.back, info.unit === 'usd' ? 'usd' : 'sat'), hash: String(info.hash || ''), at: Date.now() };
+      console.log('[foxy] card: held for its change in this tap; ' + this.fcPrice(info.back, info.unit === 'usd' ? 'usd' : 'sat') + ' of change');
+      if (o.paying) this.fcHoldConfirm(info.hash);
+    }
+    if (step === 'checking' && o.held) {
+      o.heldLetGo = true;
+      console.log('[foxy] card: let go after ' + (Date.now() - o.held.at) + ' ms held; its change goes on at the change tap');
+    }
+  }
+
+  // a report of the wallet's work: a payment's plan says change is coming, and the sheet says "Paying" until it is being added
+  fcHoldProgress(p) {
+    const o = this._fcTapO;
+    if (o && o.holdThrough && p && p.step === 'payplan') o.payChange = !!p.change;
+  }
+
+  /* The sheet's line for a step, in the part of the hold the tap is in, said here: "Paying $10.00" while the card signs, "Keep holding.
+   * Adding $0.53 change." once it has signed and is held. Answers whether it said it; any other tap, and any other step, has the line it
+   * always had (`FC_STEPS`). */
+  fcHoldSay(link, step, info) {
+    const o = this._fcTapO;
+    if (!o || !link) return false;
+    if (step === 'mint' && info && info.hold && o.held) { link.say('Keep holding. Adding ' + o.held.amount + ' change.'); return true; }
+    if (step === 'signing' && o.holdThrough && o.payChange && !o.held && o.amount) { link.say('Paying ' + o.amount); return true; }
+    return false;
+  }
+
+  /* The sheet's line for a report of the card's work (`fcProgressText`'s `text`), in the part of the hold the tap is in, said here: while
+   * the card pays, "Paying $10.00", or "Paying $10.00. Over per tap limit" (×2, ...) while its limit makes it wait; once it is held,
+   * "Adding $0.53 change: 2 of 3" for each piece. Only one part is said at a time. Answers whether it said it. */
+  fcHoldSayWork(link, p, text) {
+    const o = this._fcTapO;
+    if (!o || !o.holdThrough || !p || !link || !text) return false;
+    if (o.held && !o.heldLetGo) {
+      const i = Math.round(Number(p.i)), n = Math.round(Number(p.n));
+      if (p.step === 'writing' && i > 0 && n > 0) { link.say('Adding ' + o.held.amount + ' change: ' + i + ' of ' + n); return true; }
+      return false;
+    }
+    if (o.held || !o.payChange || !o.amount) return false;
+    const m = /^Over per tap limit(?: x(\d+))?$/.exec(String(text));
+    const level = (m && m[1]) ? Math.round(Number(m[1])) : 0;
+    // (the level as the card's own line says it, "x2", written ×2: a sentence a translator is handed whole)
+    if (level > 1) link.say('Paying ' + o.amount + '. Over per tap limit \u00d7' + level);
+    else if (m) link.say('Paying ' + o.amount + '. Over per tap limit');
+    else link.say('Paying ' + o.amount);
+    return true;
+  }
+
+  /* The screen in contact while the card is held for its change: ADDING CHANGE, over the change's figure (26h-tap-screen.js `fcTapSpec`). */
+  fcHoldSpec(spec, k) {
+    const o = this._fcTapO;
+    if (!o || !o.held || o.heldLetGo || !spec || !k || k.scheme !== '1c') return spec;
+    if (!this.fcTapState().signed) return spec;
+    spec.title = 'ADDING CHANGE';
+    spec.amount = o.held.amount;
+    spec.amountSub = '';
+    return spec;
+  }
+
+  /* The card left while it was held (the phone's link says so): not CARD LOST. The payment is made, and what of the change went on is on;
+   * the rest is asked for in the same sheet (TAP FOR CHANGE), as the change tap asks for it (`fcHoldAfter`). Answers whether it was so. */
+  fcHoldLost(t) {
+    const o = this._fcTapO;
+    if (!o || !o.held || o.heldLetGo || !t || !t.signed) return false;
+    t.connected = false;
+    t.lost = false;
+    return true;
+  }
+
+  /* The pay tap's end, where the card was held (`ch.held`): its change on, the tap is over; cut short (the card lifted part way, or before any
+   * of it), what is left is asked for in the same sheet as the change tap asks for it (`fcChangeInSheet`), with no PIN: there is no tail.
+   * Not with the app locked or put away: the sheet ends, and today's change tap takes the rest once Foxy is open again. Any other tap goes
+   * on as it always did. */
+  fcHoldAfter(link, on, progress, r, pin) {
+    const ch = r && r.change;
+    if (!(ch && ch.held)) return this.fcChangeInSheet(link, on, progress, r, pin);
+    console.log('[foxy] card: change ' + (ch.written ? 'on' : 'cut short') + ' in the held tap, ' + (Number(ch.holdMs) || 0) + ' ms from the mint’s answer to the write’s last');
+    if (ch.written) { link.doneText = 'Done. See the screen.'; return Promise.resolve(r); }
+    if (this._pinLocked || this._putAway) return Promise.resolve(r);
+    const t = this.fcTapState();
+    t.lost = false;
+    // (what is left of it, said as what is left)
+    if (this._fcTapO && this._fcTapO.held) this._fcTapO.held.amount = this.fcPrice(this.fcAmt(ch), this.fcUnitOf(ch));
+    return this.fcChangeInSheet(link, on, progress, r, '');
   }
 
   /* A card payment's PAYMENT RECEIVED (announcePayment, 12-receive.js) waits

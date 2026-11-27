@@ -244,6 +244,8 @@
     /* Only a card that was in the field can be lost. The phone's link says `lost` too when iOS ends a sheet no card came near
      * (its own Cancel, its minute run out), and that is no card lost: the screen stays as it was, and the tap ends silent. */
     if (!t.connected && !t.touched) return;
+    // (a card held for its change that leaves: the payment is made, and the rest is asked for, not CARD LOST, 26f-flashcard.js `fcHoldLost`)
+    if (this.fcHoldLost && this.fcHoldLost(t)) { if (this.stageUp('card')) this.fcTapDraw(); return; }
     t.lost = true;
     t.connected = false;
     if (this.stageUp('card')) this.fcTapDraw();
@@ -391,6 +393,8 @@
     if (k.scheme === '1c') spec.bar = Math.max(0.04, t.bar || 0);
     spec.plain = close;
     spec.title = k.scheme === '1c' ? (t.forChange ? this.FC_TAP_FLOWS.change.contact : f.contact) : (k.key === 'still' ? 'STILL ' : '') + f.check;
+    // (a card held for its change in the pay tap: ADDING CHANGE, 26f-flashcard.js `fcHoldSpec`)
+    if (this.fcHoldSpec) this.fcHoldSpec(spec, k);
     return spec;
   }
 

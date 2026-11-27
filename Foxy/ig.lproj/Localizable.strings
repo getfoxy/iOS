@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Ọ ga-agụ otu bitcoin dị ka {0} mgbe ọ na-elele ịkwụ ụgwọ n'oke ya.";
 "pat.card_set_mint" = "Ọ ga-ejide {0} na {1}, ego ọ na-enweghị ike imefu ga-alaghachi na mkpịsị ugodi nke ekwentị a.";
 "pat.card_set_owner" = "Site mgbe ahụ gaa n'ihu ọ na-anata iwu naanị n'akpa ego nke mkpịsị ugodi ya malitere na {0}, ọ bụghịkwa n'ekwentị a ọzọ.";
+"pat.g.Adding {0} change: {1} of {2}" = "Na-etinye ego fọdụrụ {0}: {1} n'ime {2}";
 "pat.g.Hold to pay {0}" = "Jide ka ịkwụ {0}";
+"pat.g.Keep holding. Adding {0} change." = "Na-aga n'ihu na-ejide. Na-etinye ego fọdụrụ {0}.";
+"pat.g.Paying {0}" = "Na-akwụ {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Na-akwụ {0}. Karịrị oke metụ";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Na-akwụ {0}. Karịrị oke metụ ×{1}";
 "pat.host_approval_body" = "Foxy ejikọtabeghị na adreesị a mbụ. Nke a na-eme mgbe ị na-etinye mint, na-anata token, ma ọ bụ na-akwụ adreesị weebụ ma ọ bụ arịrịọ. Ọ bụrụ na ị meghị otu n'ime ndị ahụ ugbu a, pịa Ekwekwala. Ikwe ya na-ekwekwa mpaghara ngalaba dị ka pay.{0}.";
 "pat.install_build" = "4. Wụnye {0}.";
 "pat.leave_prev_title" = "Hapụ {0} n'ụdị gara aga?";

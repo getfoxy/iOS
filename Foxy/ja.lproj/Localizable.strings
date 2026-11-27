@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "上限チェック時、1ビットコインを{0}として計算します。";
 "pat.card_set_mint" = "{1}で{0}を保管し、使用できなかった残高はこの端末自身の鍵に戻ります。";
 "pat.card_set_owner" = "以後、鍵が{0}で始まるウォレットからの指示のみを受け付け、この端末からは操作できなくなります。";
+"pat.g.Adding {0} change: {1} of {2}" = "おつり{0}を追加中（{2}個中{1}個目）";
 "pat.g.Hold to pay {0}" = "長押しして{0}を支払う";
+"pat.g.Keep holding. Adding {0} change." = "そのまま長押ししてください。おつり{0}を追加中です。";
+"pat.g.Paying {0}" = "{0}を支払い中";
+"pat.g.Paying {0}. Over per tap limit" = "{0}を支払い中。1回あたりの上限を超過";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "{0}を支払い中。1回あたりの上限を超過 ×{1}";
 "pat.host_approval_body" = "Foxyがこのアドレスに接続するのは初めてです。Mintの追加、トークンの受け取り、Webアドレスやリクエストへの支払い時に発生します。心当たりがない場合は「許可しない」をタップしてください。許可すると pay.{0} などのサブドメインも許可されます。";
 "pat.install_build" = "4. {0}をインストールします。";
 "pat.leave_prev_title" = "{0}を旧バージョンに残しますか？";

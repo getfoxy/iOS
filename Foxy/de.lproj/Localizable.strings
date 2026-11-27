@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Sie rechnet einen Bitcoin als {0}, wenn sie eine Zahlung gegen ihre Limits prüft.";
 "pat.card_set_mint" = "Sie hält {0} bei {1}, und Geld, das sie nicht ausgeben kann, geht zurück an den Schlüssel dieses Telefons.";
 "pat.card_set_owner" = "Ab dann nimmt sie Befehle nur noch von der Wallet an, deren Schlüssel mit {0} beginnt, und nicht mehr von diesem Telefon.";
+"pat.g.Adding {0} change: {1} of {2}" = "{0} Wechselgeld wird geladen: {1} von {2}";
 "pat.g.Hold to pay {0}" = "Halten, um {0} zu zahlen";
+"pat.g.Keep holding. Adding {0} change." = "Weiter halten. {0} Wechselgeld wird geladen.";
+"pat.g.Paying {0}" = "{0} wird gezahlt";
+"pat.g.Paying {0}. Over per tap limit" = "{0} wird gezahlt. Über dem Limit pro Tap";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "{0} wird gezahlt. Über dem Limit pro Tap ×{1}";
 "pat.host_approval_body" = "Foxy hat diese Adresse zuvor noch nicht kontaktiert. Das passiert beim Hinzufügen eines Mints, beim Empfangen eines Tokens oder beim Bezahlen einer Webadresse oder Anfrage. Wenn du das gerade nicht selbst ausgelöst hast, tippe auf Nicht erlauben. Durch das Erlauben werden auch Subdomains wie pay.{0} erlaubt.";
 "pat.install_build" = "4. Installiere {0}.";
 "pat.leave_prev_title" = "{0} in der vorherigen Version lassen?";

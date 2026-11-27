@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Det räknar en bitcoin som {0} när en betalning kontrolleras mot gränserna.";
 "pat.card_set_mint" = "Det kommer att hålla {0} hos {1}, och pengar som inte kan spenderas går tillbaka till den här telefonens egen nyckel.";
 "pat.card_set_owner" = "Därefter tar det bara emot kommandon från plånboken vars nyckel börjar med {0}, och inte längre från den här telefonen.";
+"pat.g.Adding {0} change: {1} of {2}" = "Laddar {0} i växel: {1} av {2}";
 "pat.g.Hold to pay {0}" = "Håll för att betala {0}";
+"pat.g.Keep holding. Adding {0} change." = "Fortsätt hålla. Laddar {0} i växel.";
+"pat.g.Paying {0}" = "Betalar {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Betalar {0}. Över gränsen per blippning";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Betalar {0}. Över gränsen per blippning ×{1}";
 "pat.host_approval_body" = "Foxy har inte kontaktat den här adressen tidigare. Det händer när du lägger till en mint, tar emot en token eller betalar till en webbadress eller betalningsbegäran. Om du inte nyss gjorde något av det, tryck på Tillåt inte. Om du tillåter det tillåts även underdomäner som pay.{0}.";
 "pat.install_build" = "4. Installera {0}.";
 "pat.leave_prev_title" = "Lämna {0} i den tidigare versionen?";

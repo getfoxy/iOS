@@ -268,6 +268,28 @@ function pinBeforeChangeViews() {
   return v;
 }
 
+/* One tap for a payment and its change (the keeper, 2026-11-27): the card held while the mint answers, its change written in the same
+ * sheet (26f-flashcard.js `fcHoldStep`, `fcHoldSpec`): ADDING CHANGE in contact over the change's figure; and the card lifted while held,
+ * which asks for it again (TAP FOR CHANGE), never CARD LOST. Last, so that the views before keep their numbers. */
+function holdThroughViews() {
+  const v = [];
+  const add = (label, call, over) => v.push([label, Object.assign({ wallet: true, state: Object.assign({ screen: 'confirm', stack: ['home'] }, LIVE), call }, over || {})]);
+  const held = (fn) => (a) => {
+    a.FC_TAP_REMOVE_MS = 3600 * 1000;
+    a._fcTapO = { amount: '\u20bf4,089', flow: 'pay', holdThrough: true, payChange: true };
+    a.fcStage('hold');
+    a.fcTapEvent({ stage: 'connected', text: '' });
+    a.fcHoldStep('mint', { hold: true, hash: 'tx-held', change: true, tail: 0, back: 7, unit: 'sat' });
+    // (as the tap's own step does it: the animation told the card signed with its change coming, 26h-tap-anim.js)
+    a.fcAnimHook('fcAnimReleased', true);
+    a.fcStage('mint');
+    if (fn) fn(a);
+  };
+  add('stage: 1c adding change, the card held for it in the pay tap', held());
+  add('stage: 1a tap for change, the card lifted while held', held((a) => { a.fcTapEvent({ stage: 'lost', text: '' }); }));
+  return v;
+}
+
 /* A card's HISTORY on the phone that owns it, with the card's receipts of payments made at other phones put in by time ("Paid at
  * another phone": 26v-card-receipts.js), one in sats and one in dollars, and this phone's own payment once; and a receipt's
  * detail: the amount, the time and its one line. Last, so that the views before keep their numbers. */
@@ -1756,7 +1778,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Ele contará um bitcoin como {0} ao verificar um pagamento em relação aos limites.";
 "pat.card_set_mint" = "Ele guardará {0} em {1}, e o dinheiro que não puder gastar volta para a chave deste celular.";
 "pat.card_set_owner" = "A partir de então, ele aceita ordens apenas da carteira cuja chave começa com {0}, e não mais deste celular.";
+"pat.g.Adding {0} change: {1} of {2}" = "Adicionando {0} de troco: {1} de {2}";
 "pat.g.Hold to pay {0}" = "Segure para pagar {0}";
+"pat.g.Keep holding. Adding {0} change." = "Continue segurando. Adicionando {0} de troco.";
+"pat.g.Paying {0}" = "Pagando {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Pagando {0}. Acima do limite por toque";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Pagando {0}. Acima do limite por toque ×{1}";
 "pat.host_approval_body" = "O Foxy nunca se conectou a este endereço antes. Isso acontece ao adicionar um mint, receber um token ou pagar um endereço ou solicitação web. Se você não acabou de fazer uma dessas ações, toque em Não Permitir. Permitir também autoriza subdomínios como pay.{0}.";
 "pat.install_build" = "4. Instale {0}.";
 "pat.leave_prev_title" = "Deixar {0} na versão anterior?";

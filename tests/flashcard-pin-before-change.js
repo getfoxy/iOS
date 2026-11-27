@@ -13,7 +13,7 @@
  *   2  the same with the PIN typed only after the mint has answered: the change tap waits for it, then the same one tap;
  *   3  the pad backed out of: the change tap puts the card's own 4,024 on with no PIN, the 7 is kept for the card, with the words LATER
  *      says, and no question; two taps;
- *   4  change in eight pieces (255 from 4,096): no pad, no PIN, two taps, all of it on;
+ *   4  change in eight pieces (255 from 4,096): no pad, no PIN, all of it on in one tap (the card held for its change, 2026-11-27);
  *   5  an exact payment (a 4,096 paying 4,096): no pad, one tap;
  *   6  a wrong PIN: the card's own change goes on in the change tap, the tail stays owed to the card and nothing is lost, and the card's
  *      PIN is asked for again (its pad) for the rest; the right PIN then puts it on in one more tap.
@@ -140,8 +140,9 @@ const NONE = { title: '', sub: '', cta: '', type() {}, back() {} };
     await until('4  PAID', () => released.length >= 1 && !(till._fcTaps > 0), 30000);
     await new Promise((res) => setTimeout(res, 150));
     await settle();
-    ok(padAt < 0 && begins() === 2 && c.balance() === 255 && owedTo(c).length === 0 && !pinSent(c) && !question(),
-       '4  change of 255, eight pieces, all made by the card: no pad, no PIN, two taps', JSON.stringify({ padAt, taps: begins(), card: c.balance(), pin: pinSent(c) }));
+    // (one tap since 2026-11-27: the card made all of it, so it is held for its change in the same sheet, 26f-flashcard.js `fcHoldAfter`)
+    ok(padAt < 0 && begins() === 1 && c.balance() === 255 && owedTo(c).length === 0 && !pinSent(c) && !question(),
+       '4  change of 255, eight pieces, all made by the card: no pad, no PIN, one tap', JSON.stringify({ padAt, taps: begins(), card: c.balance(), pin: pinSent(c) }));
     await clear();
   }
 

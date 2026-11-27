@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Se laskee yhden bitcoinin arvoksi {0} tarkistaessaan maksua rajojaan vasten.";
 "pat.card_set_mint" = "Se säilyttää {0} mintissä {1}, ja rahat, joita se ei voi käyttää, palaavat tämän puhelimen omalle avaimelle.";
 "pat.card_set_owner" = "Tästä eteenpäin se ottaa komentoja vain lompakolta, jonka avain alkaa merkeillä {0}, eikä enää tältä puhelimelta.";
+"pat.g.Adding {0} change: {1} of {2}" = "Lisätään vaihtorahaa {0}: {1}/{2}";
 "pat.g.Hold to pay {0}" = "Pidä paikallaan maksaaksesi {0}";
+"pat.g.Keep holding. Adding {0} change." = "Pidä paikallaan. Lisätään vaihtorahaa {0}.";
+"pat.g.Paying {0}" = "Maksetaan {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Maksetaan {0}. Yli kosketuskohtaisen rajan";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Maksetaan {0}. Yli kosketuskohtaisen rajan ×{1}";
 "pat.host_approval_body" = "Foxy ei ole aiemmin ottanut yhteyttä tähän osoitteeseen. Näin tapahtuu, kun lisäät mintin, vastaanotat tokenin tai maksat verkko-osoitteeseen tai maksupyyntöön. Jos et juuri tehnyt mitään näistä, napauta Älä salli. Salliminen sallii myös aliverkkotunnukset, kuten pay.{0}.";
 "pat.install_build" = "4. Asenna {0}.";
 "pat.leave_prev_title" = "Jätetäänkö edelliseen versioon: {0}?";

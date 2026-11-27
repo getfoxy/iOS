@@ -616,6 +616,10 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await binaryLoad(HC, c5, 1024, { pin: '1234' });
       till2.state.screen = 'confirm';
       till2.asking = 192;
+      /* (the change tap's own screens: the card let go as it signs, as for a tail or a mint past the cap. A card that makes all of its change
+       * is held for it in the pay tap since 2026-11-27, and a lift there is tests/flashcard-hold-through.js's) */
+      const hold5 = till2.FC_HOLD_THROUGH_MS;
+      till2.FC_HOLD_THROUGH_MS = 0;
       RT.nfc = c5;
       let taps = 0;
       const tap5 = c5.tap;
@@ -632,6 +636,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       await until('the change to be back on the card after two tries', () => till2.state.screen === 'home' && RT.W.cardOwed().filter((r) => r.card === c5.key).length === 0 && !stage(RT) && c5.balance() === 832);
       await settle();
       c5.tap = tap5;
+      till2.FC_HOLD_THROUGH_MS = hold5;
       const lines5 = RT.sheet.filter((x) => /^(begin|again|end|error):/.test(x));
       seen5.stop();
       // (the card is let go at once with the payment's own sheet, REMOVE then CHECKING, and its change is asked for with a sheet of its own)
@@ -2829,7 +2834,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
        'the collecting screen ticks it from the same list it ticks the others from', shares('spWaiting').spWaitRows.map((r) => r.status).join());
 
     // one share to a tap: nothing came up for the next payer by itself, and the paid one has no CARD
-    ok(begins() === 3, 'it took the tap, the tap again for the PIN, and the change tap (the card is let go once it has signed), and no sheet came up for the next share', String(begins()));
+    // (two since 2026-11-27: the card made all of its change, so the PIN tap held it and put its change on; three before, with a change tap)
+    ok(begins() === 2, 'it took the tap and the tap again for the PIN, its change on in that tap (the card held for it), and no sheet came up for the next share', String(begins()));
     bill.setState({ spIdx: 0 });
     v = shares();
     ok(v.spCardShown === false && v.spButtonsW === '300px' && v.spPayerIsQr === true, 'a share that is paid has no CARD, and its row is as wide as it was');
@@ -2855,8 +2861,8 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
     await settle();
     ok(rows().every((r) => r.paid) && RB.W.splitRecord().done === true && bill.spPaidArr().every(Boolean) && watched.every((w) => w.stopped),
        'TRY AGAIN paid the same share, and with every share paid the screen is EVERYONE HAS PAID', bill.state.screen);
-    ok(begins() === 6 && (await RB.W.balanceSats()) === 200 && raised.length === 0 && cb.balance() === 1800,
-       'each share was its own tap (the first took a change tap too; the second took the first tap, the wrong PIN, the right one and the change tap): 200 paid, the card’s change back, and nothing announced',
+    ok(begins() === 5 && (await RB.W.balanceSats()) === 200 && raised.length === 0 && cb.balance() === 1800,
+       'each share was its own tap (the first its tap and the PIN’s; the second the first tap, the wrong PIN and the right one, each change on in the PIN’s tap): 200 paid, the card’s change back, and nothing announced',
        JSON.stringify({ sheets: begins(), till: await RB.W.balanceSats(), card: cb.balance(), raised: raised.length }));
 
     /* a card that holds too little: refused as at the receive screen, before the PIN, and nothing is ticked */

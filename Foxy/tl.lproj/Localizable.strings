@@ -188,7 +188,12 @@
 "pat.card_rate_words" = "Ituturing nitong {0} ang isang bitcoin kapag sinusuri ang bayad laban sa mga limit nito.";
 "pat.card_set_mint" = "Hahawak ito ng {0} sa {1}, at babalik sa sariling susi ng teleponong ito ang perang hindi nito magagastos.";
 "pat.card_set_owner" = "Mula ngayon, sa wallet lang na nagsisimula ang susi sa {0} ito tatanggap ng utos, at hindi na sa teleponong ito.";
+"pat.g.Adding {0} change: {1} of {2}" = "Inilalagay ang sukling {0}: {1} sa {2}";
 "pat.g.Hold to pay {0}" = "Hawakan para bayaran ang {0}";
+"pat.g.Keep holding. Adding {0} change." = "Ituloy ang paghawak. Inilalagay ang sukling {0}.";
+"pat.g.Paying {0}" = "Binabayaran ang {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Binabayaran ang {0}. Lagpas sa limit kada pagdikit";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Binabayaran ang {0}. Lagpas sa limit kada pagdikit ×{1}";
 "pat.host_approval_body" = "Hindi pa nakakonekta ang Foxy sa address na ito dati. Nangyayari ito kapag nagdadagdag ng mint, tumatanggap ng token, o nagbabayad sa isang web address o request. Kung hindi mo iyon ginawa ngayon lang, i-tap ang Huwag Payagan. Ang pagpayag dito ay nagpapahintulot din sa mga subdomain gaya ng pay.{0}.";
 "pat.install_build" = "4. I-install ang {0}.";
 "pat.leave_prev_title" = "Iwanan ang {0} sa nakaraang bersyon?";

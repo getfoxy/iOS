@@ -3318,5 +3318,15 @@
   "file": "826-stage-1a-tap-for-change-with-the-pin-typed-before-it.html",
   "markup": "b01d4d595e5ac25c850d97de8bb80b14d4b753d42dccdf174083f3d0c3bad4b4",
   "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
+ },
+ "stage: 1c adding change, the card held for it in the pay tap": {
+  "file": "827-stage-1c-adding-change-the-card-held-for-it-in-the-pay-tap.html",
+  "markup": "106cdf383b4d2dcb71f89b3e942b2bf3afd670633821feef92db7adf260327be",
+  "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
+ },
+ "stage: 1a tap for change, the card lifted while held": {
+  "file": "828-stage-1a-tap-for-change-the-card-lifted-while-held.html",
+  "markup": "ba2fea6c6e5ad6e10a5d7f32231b4e51a029cd49c63896f2762e8a0e34717676",
+  "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
  }
 }
