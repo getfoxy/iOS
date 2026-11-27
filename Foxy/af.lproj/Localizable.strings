@@ -7,6 +7,7 @@
 "Allow" = "Laat toe";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "'n Ouer Foxy op hierdie iPhone het hierdie beursie se woorde in die app gehou. Stoor dit slegs as jy self hierdie beursie gemaak het. Enigiemand wat vir jou 'n beursie se woorde gegee het, kan alles vat wat dit ontvang.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Enigiemand wat daardie foto sien, kan die geld vat. Vee dit uit Foto's uit, dan uit Onlangs Uitgevee, en van oral waarheen dit reeds gesinkroniseer is.";
+"Asking the mint" = "Vra die mint";
 "BACKED UP" = "GERUGSTEUN";
 "Back" = "Terug";
 "CHECK" = "KONTROLEER";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "Vee hierdie beursie se saad uit?";
 "Don't Allow" = "Moenie toelaat nie";
 "Done" = "Klaar";
+"Done. See the screen." = "Klaar. Kyk na die skerm.";
+"Enter the card’s PIN on the screen." = "Tik die kaart se PIN op die skerm in.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "FOXY KON NIE BY JOU MINT KONTROLEER NIE";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "Foxy kon nie sy gestoorde beursie oopmaak nie.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "Gee hierdie kaart se kleingeld op?";
 "HOLD TO DELETE ALL DATA" = "HOU IN OM ALLE DATA UIT TE VEE";
 "Hidden while the screen is recorded or shared" = "Versteek terwyl die skerm opgeneem of gedeel word";
+"Hold for the rest." = "Hou vir die res.";
 "Hold one card to the top of the phone" = "Hou een kaart teen die bokant van die foon";
 "Hold the card here again" = "Hou die kaart weer hier";
 "Hold the card to the top of the phone" = "Hou die kaart teen die bokant van die foon";
+"Hold to finish paying" = "Hou om klaar te betaal";
 "If it stops again, you can reach it in the previous version:" = "As dit weer stop, kan jy dit in die vorige weergawe bereik:";
 "If it stops again, you can reach them in the previous version:" = "As dit weer stop, kan jy hulle in die vorige weergawe bereik:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "Dit keer terug na hoe dit gekom het, met 'n nuwe sleutel, en hierdie foon besit dit nie meer nie.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Sy limiet word tydelik gelig vir die geld wat daarvan afgehaal word, en dan teruggesit soos dit was.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Sy limiet word tydelik gelig vir hierdie onttrekking sodat dit vir die volle bedrag kan teken, en dan teruggesit soos dit was.";
 "Its limits won't change." = "Sy limiete sal nie verander nie.";
+"Keep holding." = "Hou aan hou.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Hou daardie twaalf woorde op 'n veilige plek. Dit is die enigste pad terug.";
 "LEAVE IT THERE" = "LOS DIT DAAR";
 "LOOK FOR BALANCES" = "SOEK VIR SALDO'S";
@@ -60,6 +66,7 @@
 "Leave them there" = "Los hulle daar";
 "Lift" = "Lig limiet";
 "Lift this card's limit?" = "Lig hierdie kaart se limiet?";
+"Limit reached. Enter the PIN on the screen." = "Limiet bereik. Tik die PIN op die skerm in.";
 "Move" = "Skuif";
 "Move a card to another mint" = "Skuif 'n kaart na 'n ander mint";
 "Move this card to another mint?" = "Skuif hierdie kaart na 'n ander mint?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Maak jou beursie oop";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "Orbot is aan, so dit gaan vir eers deur Orbot se Tor. As Orbot stop, sal die mint en enigiemand wat jy betaal hierdie foon se IP-adres sien. Foxy hou aan om sy eie Tor te probeer en skakel daarna oor sodra dit verbind.";
 "Paste" = "Plak";
+"Payment did not go through." = "Betaling het nie deurgegaan nie.";
 "Point at the code" = "Mik na die kode";
 "Put Face ID in front of your wallet" = "Skakel Face ID voor jou beursie aan";
+"Putting change back on the card" = "Sit kleingeld terug op die kaart";
 "RESTORE A WALLET" = "HERSTEL 'N BEURSIE";
 "Reading the card" = "Lees die kaart";
 "Replace" = "Vervang";
@@ -101,7 +110,7 @@
 "Scan an Ecash ID" = "Skandeer 'n Ecash ID";
 "Scan an ecash token" = "Skandeer 'n ecash-token";
 "Scan the mint address" = "Skandeer die mint-adres";
-"See the screen." = "Kyk op die skerm.";
+"See the screen." = "Kyk na die skerm.";
 "Show your wallet's seed" = "Wys jou beursie se saad";
 "Start empty" = "Begin leeg";
 "Start with an empty wallet?" = "Begin met 'n leë beursie?";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "TIK OM TE WYS";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "DAARDIE SKERMFOTO WYS JOU SAAD";
 "Take Face ID off your wallet" = "Haal Face ID van jou beursie af";
+"Tap behind the phone." = "Tik agter die foon.";
+"Tap the card again." = "Tik die kaart weer.";
 "Tap the twelve words back in order." = "Tik die twaalf woorde in volgorde terug.";
+"Tap to put back signatures." = "Tik om handtekeninge terug te sit.";
 "Tap to reveal" = "Tik om te wys";
 "That animated code could not be read. Hold the camera on it to try again." = "Daardie geanimeerde kode kon nie gelees word nie. Hou die kamera daarop om weer te probeer.";
 "That code could not be read.\nHold the camera on it to try again." = "Daardie kode kon nie gelees word nie.\nHou die kamera daarop om weer te probeer.";
 "That didn't work. Close Foxy and open it again." = "Dit het nie gewerk nie. Maak Foxy toe en maak dit weer oop.";
 "The card pays that much without this phone." = "Die kaart betaal soveel sonder hierdie foon.";
+"The card was not tapped." = "Die kaart is nie getik nie.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Die mint, en enigiemand wat jy betaal, sal hierdie foon se IP-adres sien. Foxy hou aan om Tor te probeer en skakel daarna oor sodra dit verbind.";
 "The next card held to this phone." = "Die volgende kaart wat teen hierdie foon gehou word.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Die vorige weergawe van Foxy het 'n paar dinge op hierdie foon gelos, soos 'n token wat jy gestuur het of 'n ou faktuur. Foxy kon nie jou mint bereik om dit na te gaan nie. Niks is verander of gestuur nie.";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "Ontsluit Foxy";
 "VERIFY" = "VERIFIEER";
 "VERIFY WORDS" = "VERIFIEER WOORDE";
+"Wrong PIN. Try again on the screen." = "Verkeerde PIN. Probeer weer op die skerm.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "JOU GELD IS IN DIE VORIGE WEERGAWE";
 "YOUR SEED PHRASE" = "JOU SAADFRASE";
 "Yes" = "Ja";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "Dit sal een bitcoin as {0} tel wanneer dit 'n betaling teen sy limiete nagaan.";
 "pat.card_set_mint" = "Dit sal {0} by {1} hou, en geld wat dit nie kan spandeer nie gaan terug na hierdie foon se eie sleutel.";
 "pat.card_set_owner" = "Van toe af aanvaar dit slegs opdragte van die beursie waarvan die sleutel begin met {0}, en nie meer van hierdie foon nie.";
+"pat.g.Hold to pay {0}" = "Hou om {0} te betaal";
 "pat.host_approval_body" = "Foxy het nog nie voorheen hierdie adres gekontak nie. Dit gebeur wanneer jy 'n mint byvoeg, 'n token ontvang, of 'n webadres of versoek betaal. As jy nie pas een daarvan gedoen het nie, tik Moenie toelaat nie. Deur dit toe te laat, word subdomeine soos pay.{0} ook toegelaat.";
 "pat.install_build" = "4. Installeer {0}.";
 "pat.leave_prev_title" = "Los {0} in die vorige weergawe?";

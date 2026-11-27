@@ -6,6 +6,8 @@
  *   node tools/i18n/apply.js <code> <file.json> [<file2.json> ...] --check   check only; exit 1 and list every problem
  *   ... --partial                                                            write what is there; a key still missing
  *                                                                            is listed, not refused (a batch in parts)
+ *   ... --skip-refused                                                       a line that fails a check is listed and
+ *                                                                            left out, the rest written (nothing is mended)
  *
  * The file is flat: { key: translation }. A key is the English itself for a web or iOS exact string (one entry where
  * the same English is both), the pattern key for a web pattern ("g_pay_0_from_1x2") or an iOS one ("pat.g.Hold to
@@ -55,21 +57,31 @@ function check(code, file, opts) {
   for (const [k, v] of Object.entries(file)) { const u = unitName(k, v); if (u && !k.startsWith('unit:')) { file['unit:' + u] = v; delete file[k]; } }
   for (const k of wants.keys()) if (!Object.prototype.hasOwnProperty.call(file, k)) missing.push(k);
   if (!o.partial) for (const k of missing) problems.push('missing: ' + JSON.stringify(k));
+  const before = () => problems.length;
+  const badKeys = new Set();
   for (const [k, v] of Object.entries(file)) {
     if (k === '_same') continue;
     if (!known(k)) { unknown.push(k); delete file[k]; continue; }
+    const n0 = before();
+    checkOne(k, v);
+    if (problems.length > n0) badKeys.add(k);
+  }
+  function checkOne(k, v) {
     const en = enOf(k);
     if (k.startsWith('unit:')) {
       if (!Array.isArray(v) || v.length !== 2 || !v[0] || !v[1] || typeof v[0] !== 'string' || typeof v[1] !== 'string') problems.push('a unit is [one, many]: ' + JSON.stringify(k));
-      continue;
+      return;
     }
-    if (typeof v !== 'string' || !v.trim()) { problems.push('empty: ' + JSON.stringify(k)); continue; }
+    if (typeof v !== 'string' || !v.trim()) { problems.push('empty: ' + JSON.stringify(k)); return; }
     if (placeholders(v) !== placeholders(en)) problems.push('placeholders differ (' + (placeholders(en) || 'none') + ' wanted, ' + (placeholders(v) || 'none') + ' given): ' + JSON.stringify(k));
     if (tags(v) !== tags(en) || /<script|javascript:|on\w+\s*=/i.test(v)) problems.push('markup added or lost: ' + JSON.stringify(k));
     if (v === en && !same.has(k) && X.wordsOf(en).length) problems.push('left in English (list it in "_same" if that is right): ' + JSON.stringify(k));
     if (RTL.has(code) && /\?\s*$/.test(en) && !/؟\s*$/.test(v)) problems.push('a question ends with ؟ in ' + code + ': ' + JSON.stringify(k));
   }
-  return { problems, catalog, wants, known, missing, unknown };
+  // --skip-refused: the lines refused are listed and left out; the rest is written
+  const refused = o.skipRefused ? problems.filter((p) => !/^missing: /.test(p)) : [];
+  if (o.skipRefused) { for (const k of badKeys) delete file[k]; problems.length = 0; if (!o.partial) for (const k of missing) problems.push('missing: ' + JSON.stringify(k)); }
+  return { problems, catalog, wants, known, missing, unknown, refused };
 }
 
 function packPath(root, code) { return path.join(root, 'Web', 'foxy-i18n-' + code + '.js'); }
@@ -116,7 +128,12 @@ function main() {
     if (Array.isArray(one._same)) file._same = (file._same || []).concat(one._same);
     for (const [k, v] of Object.entries(one)) if (k !== '_same') file[k] = v;
   }
-  const res = check(code, file, { partial });
+  const skipRefused = process.argv.includes('--skip-refused');
+  const res = check(code, file, { partial, skipRefused });
+  if (res.refused.length) {
+    console.log('refused and left out: ' + res.refused.length + ' lines');
+    for (const p of res.refused) console.log('  ' + p);
+  }
   if (res.unknown && res.unknown.length) {
     console.log('note: ' + res.unknown.length + ' keys the catalog no longer has, skipped: ' + res.unknown.slice(0, 20).map((k) => JSON.stringify(k)).join(', ') + (res.unknown.length > 20 ? ' ...' : ''));
   }

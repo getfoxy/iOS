@@ -1,0 +1,945 @@
+{
+ "_": "Lines apply.js refused and left out of batch 1, by language: send back to the translator (or list the key in \"_same\" where the English is right).",
+ "refused": {
+  "af": [
+   {
+    "key": "AS BITCOIN",
+    "why": "left in English"
+   },
+   {
+    "key": "Bitcoin → dollars",
+    "why": "left in English"
+   },
+   {
+    "key": "Dollars → bitcoin",
+    "why": "left in English"
+   },
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "Filter",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LANDING",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "MYSELF",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_modules_4bz",
+    "why": "left in English"
+   },
+   {
+    "key": "g_dollars_0_eow",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   },
+   {
+    "key": "g_open_0_cdu",
+    "why": "left in English"
+   }
+  ],
+  "ar": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "GREEN",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tor_0_tunnel_no_orbot_1_m7l",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tor_0_tunnel_yes_orbot_1_n1x",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tor_0_was_up_tunnel_no_orbot_96q",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tor_0_was_up_tunnel_yes_orbot_jpg",
+    "why": "left in English"
+   }
+  ],
+  "cs": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   }
+  ],
+  "de": [
+   {
+    "key": "Filter",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LIMITS",
+    "why": "left in English"
+   },
+   {
+    "key": "LIVE",
+    "why": "left in English"
+   },
+   {
+    "key": "Minute",
+    "why": "left in English"
+   },
+   {
+    "key": "Name",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   }
+  ],
+  "es": [
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   }
+  ],
+  "fi": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LIVE",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   }
+  ],
+  "fr": [
+   {
+    "key": "Bitcoin → dollars",
+    "why": "left in English"
+   },
+   {
+    "key": "Dollars → bitcoin",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "Minute",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "via tor",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_modules_4bz",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_dollars_0_eow",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   },
+   {
+    "key": "g_page_0_anr",
+    "why": "left in English"
+   }
+  ],
+  "ha": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_block_0_p6d",
+    "why": "left in English"
+   }
+  ],
+  "hi": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "No PIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "id": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "TIP",
+    "why": "left in English"
+   },
+   {
+    "key": "TRANSFER",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tip_0_1_6kh",
+    "why": "left in English"
+   },
+   {
+    "key": "g_transfer_0_o5v",
+    "why": "left in English"
+   }
+  ],
+  "ig": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "it": [
+   {
+    "key": "per tap",
+    "why": "left in English"
+   },
+   {
+    "key": "via tor",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_sec_1e0",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tor_0_tunnel_no_orbot_1_m7l",
+    "why": "left in English"
+   }
+  ],
+  "ja": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "GREEN",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "TAKING<br>IT BACK",
+    "why": "markup added or lost"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "km": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "ms": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "TIP",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tip_0_1_6kh",
+    "why": "left in English"
+   }
+  ],
+  "nl": [
+   {
+    "key": "Bitcoin → dollars",
+    "why": "left in English"
+   },
+   {
+    "key": "Dollars → bitcoin",
+    "why": "left in English"
+   },
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "Filter",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LIVE",
+    "why": "left in English"
+   },
+   {
+    "key": "LOGS",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "per sec",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_modules_4bz",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_sec_1e0",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_dollars_0_eow",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   }
+  ],
+  "pl": [
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   }
+  ],
+  "pt-BR": [
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   }
+  ],
+  "pt-PT": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "via tor",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   }
+  ],
+  "ru": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "TAKING<br>IT BACK",
+    "why": "markup added or lost"
+   }
+  ],
+  "sv": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "Filter",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LIVE",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_block_0_p6d",
+    "why": "left in English"
+   },
+   {
+    "key": "g_order_0_1_75p",
+    "why": "left in English"
+   },
+   {
+    "key": "g_order_0_9me",
+    "why": "left in English"
+   }
+  ],
+  "sw": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "TAKING<br>IT BACK",
+    "why": "markup added or lost"
+   },
+   {
+    "key": "g_block_0_p6d",
+    "why": "left in English"
+   }
+  ],
+  "th": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "GREEN",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "tl": [
+   {
+    "key": "Cash",
+    "why": "left in English"
+   },
+   {
+    "key": "Cashier",
+    "why": "left in English"
+   },
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "Filter",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LIVE",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "TIP",
+    "why": "left in English"
+   },
+   {
+    "key": "TRANSFER",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_fee_ldl",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_fee_mby",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_fee_wux",
+    "why": "left in English"
+   },
+   {
+    "key": "g_0_modules_4bz",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   },
+   {
+    "key": "g_bal_0_rth",
+    "why": "left in English"
+   },
+   {
+    "key": "g_block_0_p6d",
+    "why": "left in English"
+   },
+   {
+    "key": "g_card_0_qjc",
+    "why": "left in English"
+   },
+   {
+    "key": "g_cashier_code_0_kfm",
+    "why": "left in English"
+   },
+   {
+    "key": "g_fee_0_3ri",
+    "why": "left in English"
+   },
+   {
+    "key": "g_fee_0_u4u",
+    "why": "left in English"
+   },
+   {
+    "key": "g_market_0_imc",
+    "why": "left in English"
+   },
+   {
+    "key": "g_minimum_0_ned",
+    "why": "left in English"
+   },
+   {
+    "key": "g_order_0_1_75p",
+    "why": "left in English"
+   },
+   {
+    "key": "g_order_0_9me",
+    "why": "left in English"
+   },
+   {
+    "key": "g_page_0_anr",
+    "why": "left in English"
+   },
+   {
+    "key": "g_tip_0_1_6kh",
+    "why": "left in English"
+   }
+  ],
+  "tr": [
+   {
+    "key": "TRANSFER",
+    "why": "left in English"
+   }
+  ],
+  "uk": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "GREEN",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "ur": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ],
+  "vi": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   }
+  ],
+  "xh": [
+   {
+    "key": "TAKING<br>IT BACK",
+    "why": "markup added or lost"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   }
+  ],
+  "yo": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "GOLD",
+    "why": "left in English"
+   },
+   {
+    "key": "GREEN",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "LIVE",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "SEA",
+    "why": "left in English"
+   },
+   {
+    "key": "SKY",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   },
+   {
+    "key": "g_auto_0_1_7z2",
+    "why": "left in English"
+   }
+  ],
+  "zh-Hans": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   }
+  ],
+  "zu": [
+   {
+    "key": "EMBER",
+    "why": "left in English"
+   },
+   {
+    "key": "INDIGO",
+    "why": "left in English"
+   },
+   {
+    "key": "MENU › SECURITY › RESTORE LOST CARD",
+    "why": "left in English"
+   },
+   {
+    "key": "ON CHAIN",
+    "why": "left in English"
+   },
+   {
+    "key": "ROSE",
+    "why": "left in English"
+   },
+   {
+    "key": "VIOLET",
+    "why": "left in English"
+   }
+  ]
+ }
+}

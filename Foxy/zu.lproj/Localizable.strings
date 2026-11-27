@@ -7,6 +7,7 @@
 "Allow" = "Vumela";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "Inguqulo endala ye-Foxy kule iPhone yayigcine amagama alesi sikhwama ngaphakathi ku-app. Walondoloze kuphela uma wazenzela wena lesi sikhwama. Noma ubani okunikeze amagama esikhwama angathatha konke esikwamukelayo.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Noma ubani obona leso sithombe angathatha imali. Sisuse ku-Photos, bese usisusa ku-Recently Deleted, nakunoma iyiphi indawo esivele savumelaniswa kuyo.";
+"Asking the mint" = "Kubuzwa i-mint";
 "BACKED UP" = "KULONDOLOZIWE";
 "Back" = "Emuva";
 "CHECK" = "HLOLA";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "Susa imbewu yalesi sikhwama?";
 "Don't Allow" = "Ungavumeli";
 "Done" = "Kuqediwe";
+"Done. See the screen." = "Kuqediwe. Bheka isikrini.";
+"Enter the card’s PIN on the screen." = "Faka i-PIN yekhadi esikrinini.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "I-FOXY AYIKWAZANGA UKUHLOLA NE-MINT YAKHO";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "I-Foxy ayikwazanga ukuvula isikhwama sayo esilondoloziwe.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "Yekela ushintshi waleli khadi?";
 "HOLD TO DELETE ALL DATA" = "BAMBA USUSE YONKE IDATHA";
 "Hidden while the screen is recorded or shared" = "Kufihliwe ngenkathi isikrini siqoshwa noma kwabelwana ngaso";
+"Hold for the rest." = "Bamba ngaleso sikhathi esisele.";
 "Hold one card to the top of the phone" = "Sondeza ikhadi elilodwa engxenyeni engenhla yefoni";
 "Hold the card here again" = "Sondeza ikhadi lapha futhi";
 "Hold the card to the top of the phone" = "Sondeza ikhadi engxenyeni engenhla yefoni";
+"Hold to finish paying" = "Bamba ukuze uqedele ukukhokha";
 "If it stops again, you can reach it in the previous version:" = "Uma ima futhi, ungakufinyelela enguqulweni edlule:";
 "If it stops again, you can reach them in the previous version:" = "Uma ima futhi, ungazifinyelela enguqulweni edlule:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "Libuyela esimweni esasiyiso ekuqaleni, linokhiye omusha, futhi le foni ayiseyona umnikazi walo.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Umkhawulo walo ususwa okwesikhashana ngemali ephuma kulo, bese ubuyiselwa njengoba ubunjalo.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Umkhawulo walo ususwa okwesikhashana ngalokhu kukhipha, ukuze lisayinele lonke inani, bese ubuyiselwa njengoba ubunjalo.";
 "Its limits won't change." = "Imikhawulo yalo ngeke ishintshe.";
+"Keep holding." = "Qhubeka ubambe.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Gcina lawo magama ayi-12 endaweni ephephile. Iwona kuphela indlela yokubuya.";
 "LEAVE IT THERE" = "KUYEKE LAPHO";
 "LOOK FOR BALANCES" = "BHEKA AMABHALANSI";
@@ -60,6 +66,7 @@
 "Leave them there" = "Ziyeke lapho";
 "Lift" = "Susa okwesikhashana";
 "Lift this card's limit?" = "Susa okwesikhashana umkhawulo waleli khadi?";
+"Limit reached. Enter the PIN on the screen." = "Umkhawulo ufinyelelwe. Faka i-PIN esikrinini.";
 "Move" = "Yisa";
 "Move a card to another mint" = "Yisa ikhadi kwenye i-mint";
 "Move this card to another mint?" = "Yisa leli khadi kwenye i-mint?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Vula isikhwama sakho";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "I-Orbot ivuliwe, ngakho lokhu kudlula ku-Tor ye-Orbot okwamanje. Uma i-Orbot ima, i-mint nanoma ubani omkhokhelayo uzobona ikheli le-IP lale foni. I-Foxy iqhubeka izama eyayo i-Tor futhi ishintshele kuyo ngokushesha nje uma ixhuma.";
 "Paste" = "Namathisela";
+"Payment did not go through." = "Inkokhelo ayidlulanga.";
 "Point at the code" = "Khomba kukhodi";
 "Put Face ID in front of your wallet" = "Vikela isikhwama sakho nge-Face ID";
+"Putting change back on the card" = "Kubuyiselwa ushintshi ekhadini";
 "RESTORE A WALLET" = "BUYISELA ISIKHWAMA";
 "Reading the card" = "Kufundwa ikhadi";
 "Replace" = "Shintsha";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "THEPHA UBONISE";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "LESO SITHOMBE SESIKRINI SIBONISA IMBEWU YAKHO";
 "Take Face ID off your wallet" = "Khipha i-Face ID esikhwameni sakho";
+"Tap behind the phone." = "Thepha ngemuva kwefoni.";
+"Tap the card again." = "Thepha ikhadi futhi.";
 "Tap the twelve words back in order." = "Thepha amagama ayi-12 ngokulandelana kwawo.";
+"Tap to put back signatures." = "Thepha ukuze ubuyisele izisayindo.";
 "Tap to reveal" = "Thepha ubonise";
 "That animated code could not be read. Hold the camera on it to try again." = "Leyo khodi enyakazayo ayikwazanga ukufundeka. Gcina ikhamera ikhombe kuyo ukuze uzame futhi.";
 "That code could not be read.\nHold the camera on it to try again." = "Leyo khodi ayikwazanga ukufundeka.\nGcina ikhamera ikhombe kuyo ukuze uzame futhi.";
 "That didn't work. Close Foxy and open it again." = "Lokho akusebenzanga. Vala i-Foxy bese uyivula futhi.";
 "The card pays that much without this phone." = "Ikhadi likhokha lelo nani ngaphandle kwale foni.";
+"The card was not tapped." = "Ikhadi alithephiwe.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "I-mint, nanoma ubani omkhokhelayo, uzobona ikheli le-IP lale foni. I-Foxy iqhubeka izama i-Tor futhi ishintshele kuyo ngokushesha nje uma ixhuma.";
 "The next card held to this phone." = "Ikhadi elilandelayo elisondezwa kule foni.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Inguqulo edlule ye-Foxy ishiye izinto ezimbalwa kule foni, njengethokheni oyithumele noma i-invoyisi endala. I-Foxy ayikwazanga ukufinyelela i-mint yakho ukuze izihlole. Akukho okushintshiwe noma okuthunyelwe.";
@@ -141,7 +154,7 @@
 "To reach them now, go back to the previous version:" = "Ukuze uzifinyelele manje, buyela enguqulweni edlule:";
 "To reach them, go back to the previous version:" = "Ukuze uzifinyelele, buyela enguqulweni edlule:";
 "To see your Ecash IDs" = "Ukubona ama-Ecash ID akho";
-"To set a PIN" = "Ukusetha i-PIN";
+"To set a PIN" = "Ukuze usethe i-PIN";
 "To show the cashier codes" = "Ukubonisa amakhodi kakheshiya";
 "To use this mint" = "Ukusebenzisa le mint";
 "To work a till at a new mint" = "Ukusebenza etilini ku-mint entsha";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "Vula i-Foxy";
 "VERIFY" = "QINISEKISA";
 "VERIFY WORDS" = "QINISEKISA AMAGAMA";
+"Wrong PIN. Try again on the screen." = "I-PIN engalungile. Zama futhi esikrinini.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "IMALI YAKHO ISENGUQULWENI EDLULE";
 "YOUR SEED PHRASE" = "UMUSHO WAKHO WEMBEWU";
 "Yes" = "Yebo";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "Lizobala i-bitcoin eyodwa njenge-{0} uma lihlola inkokhelo kuqhathaniswa nemikhawulo yalo.";
 "pat.card_set_mint" = "Lizobamba {0} ku-{1}, futhi imali elingakwazi ukuyisebenzisa izobuyela kukhiye wale foni.";
 "pat.card_set_owner" = "Kusukela lapho lizothatha imiyalo kuphela esikhwameni esinokhiye oqala ngo-{0}, hhayi kule foni futhi.";
+"pat.g.Hold to pay {0}" = "Bamba ukuze ukhokhe {0}";
 "pat.host_approval_body" = "I-Foxy ayikaze ixhume kuleli kheli ngaphambilini. Lokhu kwenzeka uma wengeza i-mint, wamukela ithokheni, noma ukhokhela ikheli lewebhu noma isicelo. Uma ungakwenzanga lokho manje, thepha okuthi Ungavumeli. Ukukuvumela kuphinde kuvumele ama-subdomain afana no-pay.{0}.";
 "pat.install_build" = "4. Faka {0}.";
 "pat.leave_prev_title" = "Shiya {0} enguqulweni edlule?";

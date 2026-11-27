@@ -7,6 +7,7 @@
 "Allow" = "Tillåt";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "En äldre version av Foxy på den här iPhonen sparade plånbokens ord i appen. Spara dem bara om du själv skapade den här plånboken. Den som gav dig en plånboks ord kan ta allt som plånboken tar emot.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Alla som ser den bilden kan ta pengarna. Radera den från Bilder, sedan från Senast raderade och från alla platser dit den redan har synkroniserats.";
+"Asking the mint" = "Frågar minten";
 "BACKED UP" = "SÄKERHETSKOPIERAD";
 "Back" = "Tillbaka";
 "CHECK" = "KONTROLLERA";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "Radera den här plånbokens seed?";
 "Don't Allow" = "Tillåt inte";
 "Done" = "Klar";
+"Done. See the screen." = "Klart. Se skärmen.";
+"Enter the card’s PIN on the screen." = "Ange kortets PIN på skärmen.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "FOXY KUNDE INTE KONTROLLERA MED DIN MINT";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "Foxy kunde inte öppna den sparade plånboken.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "Avstå det här kortets växel?";
 "HOLD TO DELETE ALL DATA" = "HÅLL INNE FÖR ATT RADERA ALLT";
 "Hidden while the screen is recorded or shared" = "Dolt medan skärmen spelas in eller delas";
+"Hold for the rest." = "Håll för resten.";
 "Hold one card to the top of the phone" = "Håll ett kort mot telefonens ovansida";
 "Hold the card here again" = "Håll kortet här igen";
 "Hold the card to the top of the phone" = "Håll kortet mot telefonens ovansida";
+"Hold to finish paying" = "Håll för att slutföra betalningen";
 "If it stops again, you can reach it in the previous version:" = "Om det stannar igen kan du komma åt det i den tidigare versionen:";
 "If it stops again, you can reach them in the previous version:" = "Om det stannar igen kan du komma åt dem i den tidigare versionen:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "Det återgår till hur det levererades, med en ny nyckel, och den här telefonen äger det inte längre.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Dess gräns lyfts tillfälligt för pengarna som tas ut från det och återställs sedan som tidigare.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Dess gräns lyfts tillfälligt för det här uttaget så att det signerar hela beloppet, och återställs sedan som tidigare.";
 "Its limits won't change." = "Dess gränser ändras inte.";
+"Keep holding." = "Fortsätt hålla.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Förvara de tolv orden på en säker plats. De är den enda vägen tillbaka.";
 "LEAVE IT THERE" = "LÄMNA DET DÄR";
 "LOOK FOR BALANCES" = "SÖK EFTER SALDON";
@@ -60,6 +66,7 @@
 "Leave them there" = "Lämna dem där";
 "Lift" = "Lyft gräns";
 "Lift this card's limit?" = "Lyfta det här kortets gräns?";
+"Limit reached. Enter the PIN on the screen." = "Gränsen nådd. Ange PIN på skärmen.";
 "Move" = "Flytta";
 "Move a card to another mint" = "Flytta ett kort till en annan mint";
 "Move this card to another mint?" = "Flytta det här kortet till en annan mint?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Öppna din plånbok";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "Orbot är på, så detta går via Orbots Tor tills vidare. Om Orbot stannar kommer minten och alla du betalar att se den här telefonens IP-adress. Foxy fortsätter försöka med sin egen Tor och byter till den så snart den ansluter.";
 "Paste" = "Klistra in";
+"Payment did not go through." = "Betalningen gick inte igenom.";
 "Point at the code" = "Rikta kameran mot koden";
 "Put Face ID in front of your wallet" = "Skydda din plånbok med Face ID";
+"Putting change back on the card" = "Lägger växeln tillbaka på kortet";
 "RESTORE A WALLET" = "ÅTERSTÄLL EN PLÅNBOK";
 "Reading the card" = "Läser kortet";
 "Replace" = "Ersätt";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "TRYCK FÖR ATT VISA";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "DEN SKÄRMBILDEN VISAR DIN SEED";
 "Take Face ID off your wallet" = "Ta bort Face ID från din plånbok";
+"Tap behind the phone." = "Blippa bakom telefonen.";
+"Tap the card again." = "Blippa kortet igen.";
 "Tap the twelve words back in order." = "Tryck på de tolv orden i rätt ordning.";
+"Tap to put back signatures." = "Blippa för att lägga tillbaka signaturer.";
 "Tap to reveal" = "Tryck för att visa";
 "That animated code could not be read. Hold the camera on it to try again." = "Den animerade koden kunde inte läsas. Håll kameran riktad mot den för att försöka igen.";
 "That code could not be read.\nHold the camera on it to try again." = "Koden kunde inte läsas.\nHåll kameran riktad mot den för att försöka igen.";
 "That didn't work. Close Foxy and open it again." = "Det fungerade inte. Stäng Foxy och öppna appen igen.";
 "The card pays that much without this phone." = "Kortet kan betala så mycket utan den här telefonen.";
+"The card was not tapped." = "Kortet blippades inte.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Minten, och alla du betalar, kommer att se den här telefonens IP-adress. Foxy fortsätter försöka ansluta till Tor och byter till det så snart det ansluter.";
 "The next card held to this phone." = "Nästa kort som hålls mot den här telefonen.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Den tidigare versionen av Foxy lämnade kvar några saker på den här telefonen, som en token du skickat eller en gammal faktura. Foxy kunde inte nå din mint för att kontrollera dem. Inget ändrades eller skickades.";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "Lås upp Foxy";
 "VERIFY" = "VERIFIERA";
 "VERIFY WORDS" = "VERIFIERA ORD";
+"Wrong PIN. Try again on the screen." = "Fel PIN. Försök igen på skärmen.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "DINA PENGAR FINNS I DEN TIDIGARE VERSIONEN";
 "YOUR SEED PHRASE" = "DIN SEEDFRAS";
 "Yes" = "Ja";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "Det räknar en bitcoin som {0} när en betalning kontrolleras mot gränserna.";
 "pat.card_set_mint" = "Det kommer att hålla {0} hos {1}, och pengar som inte kan spenderas går tillbaka till den här telefonens egen nyckel.";
 "pat.card_set_owner" = "Därefter tar det bara emot kommandon från plånboken vars nyckel börjar med {0}, och inte längre från den här telefonen.";
+"pat.g.Hold to pay {0}" = "Håll för att betala {0}";
 "pat.host_approval_body" = "Foxy har inte kontaktat den här adressen tidigare. Det händer när du lägger till en mint, tar emot en token eller betalar till en webbadress eller betalningsbegäran. Om du inte nyss gjorde något av det, tryck på Tillåt inte. Om du tillåter det tillåts även underdomäner som pay.{0}.";
 "pat.install_build" = "4. Installera {0}.";
 "pat.leave_prev_title" = "Lämna {0} i den tidigare versionen?";

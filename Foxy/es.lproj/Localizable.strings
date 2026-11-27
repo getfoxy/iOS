@@ -7,6 +7,7 @@
 "Allow" = "Permitir";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "Una versión anterior de Foxy en este iPhone guardaba estas palabras dentro de la app. Guárdalas solo si tú creaste esta billetera. Quien te haya dado las palabras de una billetera puede llevarse todo lo que reciba.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Quien vea esa imagen puede llevarse tu dinero. Elimínala de Fotos, de Eliminado y de cualquier lugar donde se haya sincronizado.";
+"Asking the mint" = "Preguntando al mint";
 "BACKED UP" = "RESPALDADA";
 "Back" = "Atrás";
 "CHECK" = "COMPROBAR";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "¿Eliminar la semilla de esta billetera?";
 "Don't Allow" = "No permitir";
 "Done" = "Listo";
+"Done. See the screen." = "Listo. Mira la pantalla.";
+"Enter the card’s PIN on the screen." = "Ingresa el PIN de la tarjeta en la pantalla.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "FOXY NO PUDO COMPROBAR CON TU MINT";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "Foxy no pudo abrir la billetera guardada.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "¿Renunciar al cambio de esta tarjeta?";
 "HOLD TO DELETE ALL DATA" = "MANTÉN PARA BORRAR TODO";
 "Hidden while the screen is recorded or shared" = "Oculto mientras se graba o comparte la pantalla";
+"Hold for the rest." = "Mantén para el resto.";
 "Hold one card to the top of the phone" = "Acerca una sola tarjeta a la parte superior del teléfono";
 "Hold the card here again" = "Vuelve a acercar la tarjeta aquí";
 "Hold the card to the top of the phone" = "Acerca la tarjeta a la parte superior del teléfono";
+"Hold to finish paying" = "Mantén para terminar de pagar";
 "If it stops again, you can reach it in the previous version:" = "Si vuelve a detenerse, puedes acceder a eso en la versión anterior:";
 "If it stops again, you can reach them in the previous version:" = "Si vuelve a detenerse, puedes acceder a ellos en la versión anterior:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "Vuelve a su estado original con una nueva llave y este teléfono deja de ser su dueño.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Se suspende temporalmente su límite para el dinero que sale de ella, y luego vuelve a como estaba.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Se suspende temporalmente su límite para este retiro para firmar el monto completo, y luego vuelve a como estaba.";
 "Its limits won't change." = "Sus límites no cambiarán.";
+"Keep holding." = "Sigue manteniendo.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Guarda esas doce palabras en un lugar seguro. Son la única forma de volver.";
 "LEAVE IT THERE" = "DEJARLO AHÍ";
 "LOOK FOR BALANCES" = "BUSCAR SALDOS";
@@ -60,6 +66,7 @@
 "Leave them there" = "Dejarlos ahí";
 "Lift" = "Quitar límite";
 "Lift this card's limit?" = "¿Quitar temporalmente el límite de esta tarjeta?";
+"Limit reached. Enter the PIN on the screen." = "Límite alcanzado. Ingresa el PIN en la pantalla.";
 "Move" = "Mover";
 "Move a card to another mint" = "Mover una tarjeta a otro mint";
 "Move this card to another mint?" = "¿Mover esta tarjeta a otro mint?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Abrir tu billetera";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "Orbot está activo, así que esto pasa por el Tor de Orbot por ahora. Si Orbot se detiene, el mint y cualquiera a quien pagues verán la IP de este teléfono. Foxy sigue intentando su propio Tor y cambiará a él en cuanto conecte.";
 "Paste" = "Pegar";
+"Payment did not go through." = "El pago no se completó.";
 "Point at the code" = "Apunta al código";
 "Put Face ID in front of your wallet" = "Activar Face ID en tu billetera";
+"Putting change back on the card" = "Devolviendo el cambio a la tarjeta";
 "RESTORE A WALLET" = "RESTAURAR BILLETERA";
 "Reading the card" = "Leyendo la tarjeta";
 "Replace" = "Reemplazar";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "TOCA PARA REVELAR";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "ESA CAPTURA MUESTRA TU SEMILLA";
 "Take Face ID off your wallet" = "Quitar Face ID de tu billetera";
+"Tap behind the phone." = "Toca detrás del teléfono.";
+"Tap the card again." = "Acerca la tarjeta de nuevo.";
 "Tap the twelve words back in order." = "Toca las doce palabras en orden.";
+"Tap to put back signatures." = "Toca para devolver las firmas.";
 "Tap to reveal" = "Toca para revelar";
 "That animated code could not be read. Hold the camera on it to try again." = "No se pudo leer ese código animado. Mantén la cámara encima para reintentar.";
 "That code could not be read.\nHold the camera on it to try again." = "No se pudo leer ese código.\nMantén la cámara encima para reintentar.";
 "That didn't work. Close Foxy and open it again." = "Eso no funcionó. Cierra Foxy y ábrelo de nuevo.";
 "The card pays that much without this phone." = "La tarjeta puede pagar esa cantidad sin este teléfono.";
+"The card was not tapped." = "No se acercó la tarjeta.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "El mint y cualquiera a quien pagues verán la IP de este teléfono. Foxy sigue intentando Tor y cambiará a él en cuanto conecte.";
 "The next card held to this phone." = "La próxima tarjeta acercada a este teléfono.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "La versión anterior de Foxy dejó algunas cosas en este teléfono, como un token que enviaste o una factura antigua. Foxy no pudo comunicarse con tu mint para revisarlas. No se cambió ni se envió nada.";
@@ -141,7 +154,7 @@
 "To reach them now, go back to the previous version:" = "Para acceder a ellos ahora, vuelve a la versión anterior:";
 "To reach them, go back to the previous version:" = "Para acceder a ellos, vuelve a la versión anterior:";
 "To see your Ecash IDs" = "Para ver tus Ecash IDs";
-"To set a PIN" = "Para configurar un PIN";
+"To set a PIN" = "Para poner un PIN";
 "To show the cashier codes" = "Para mostrar los códigos de cajero";
 "To use this mint" = "Para usar este mint";
 "To work a till at a new mint" = "Para usar una caja en un nuevo mint";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "Desbloquear Foxy";
 "VERIFY" = "VERIFICAR";
 "VERIFY WORDS" = "VERIFICAR PALABRAS";
+"Wrong PIN. Try again on the screen." = "PIN incorrecto. Inténtalo de nuevo en la pantalla.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "TU DINERO ESTÁ EN LA VERSIÓN ANTERIOR";
 "YOUR SEED PHRASE" = "TU FRASE SEMILLA";
 "Yes" = "Sí";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "Contará un bitcoin como {0} al revisar un pago contra sus límites.";
 "pat.card_set_mint" = "Guardará {0} en {1}, y el dinero que no pueda gastar volverá a la llave de este teléfono.";
 "pat.card_set_owner" = "A partir de entonces solo aceptará órdenes de la billetera cuya llave empieza por {0}, y ya no de este teléfono.";
+"pat.g.Hold to pay {0}" = "Mantén para pagar {0}";
 "pat.host_approval_body" = "Foxy no ha contactado esta dirección antes. Ocurre al agregar un mint, recibir un token o pagar una dirección o solicitud web. Si no acabas de hacer una de esas acciones, toca No permitir. Permitirlo también autoriza subdominios como pay.{0}.";
 "pat.install_build" = "4. Instala {0}.";
 "pat.leave_prev_title" = "¿Dejar {0} en la versión anterior?";

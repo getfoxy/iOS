@@ -7,6 +7,7 @@
 "Allow" = "Cho phép";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "Phiên bản Foxy cũ trên iPhone này đã lưu các từ của ví trong ứng dụng. Chỉ lưu lại nếu chính bạn tự tạo ví này. Bất kỳ ai đưa cho bạn các từ của một ví đều có thể lấy toàn bộ tiền mà ví đó nhận được.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Bất kỳ ai thấy ảnh đó đều có thể lấy tiền của bạn. Hãy xóa ảnh khỏi mục Ảnh, xóa tiếp trong Đã xóa gần đây và ở mọi nơi ảnh đã đồng bộ.";
+"Asking the mint" = "Đang hỏi Mint";
 "BACKED UP" = "ĐÃ SAO LƯU";
 "Back" = "Quay lại";
 "CHECK" = "KIỂM TRA";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "Xóa hạt giống của ví này?";
 "Don't Allow" = "Không cho phép";
 "Done" = "Xong";
+"Done. See the screen." = "Xong. Xem màn hình.";
+"Enter the card’s PIN on the screen." = "Nhập PIN của thẻ trên màn hình.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "FOXY KHÔNG THỂ KIỂM TRA VỚI MINT";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "Foxy không thể mở ví đã lưu.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "Từ bỏ tiền thừa của thẻ này?";
 "HOLD TO DELETE ALL DATA" = "GIỮ ĐỂ XÓA TOÀN BỘ DỮ LIỆU";
 "Hidden while the screen is recorded or shared" = "Đang ẩn khi màn hình được ghi hoặc chia sẻ";
+"Hold for the rest." = "Giữ để hoàn tất phần còn lại.";
 "Hold one card to the top of the phone" = "Chỉ áp một thẻ vào cạnh trên điện thoại";
 "Hold the card here again" = "Áp thẻ vào đây một lần nữa";
 "Hold the card to the top of the phone" = "Áp thẻ vào cạnh trên điện thoại";
+"Hold to finish paying" = "Giữ để trả xong";
 "If it stops again, you can reach it in the previous version:" = "Nếu lại bị dừng, bạn có thể truy cập mục này ở phiên bản trước:";
 "If it stops again, you can reach them in the previous version:" = "Nếu lại bị dừng, bạn có thể truy cập các mục này ở phiên bản trước:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "Thẻ trở về trạng thái ban đầu với khóa mới và điện thoại này không còn sở hữu thẻ nữa.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Hạn mức được tạm gỡ cho khoản tiền rút ra khỏi thẻ, sau đó đặt lại như cũ.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Hạn mức được tạm gỡ cho lần rút này để thẻ ký toàn bộ số tiền, sau đó đặt lại như cũ.";
 "Its limits won't change." = "Các hạn mức của thẻ sẽ không thay đổi.";
+"Keep holding." = "Tiếp tục giữ.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Hãy giữ 12 từ đó ở nơi an toàn. Chúng là cách duy nhất để khôi phục ví.";
 "LEAVE IT THERE" = "ĐỂ YÊN ĐÓ";
 "LOOK FOR BALANCES" = "TÌM SỐ DƯ";
@@ -60,6 +66,7 @@
 "Leave them there" = "Để yên đó";
 "Lift" = "Gỡ tạm";
 "Lift this card's limit?" = "Tạm gỡ hạn mức của thẻ này?";
+"Limit reached. Enter the PIN on the screen." = "Đã đến hạn mức. Nhập PIN trên màn hình.";
 "Move" = "Chuyển";
 "Move a card to another mint" = "Chuyển thẻ sang Mint khác";
 "Move this card to another mint?" = "Chuyển thẻ này sang Mint khác?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Mở ví của bạn";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "Orbot đang bật nên tạm thời kết nối đi qua Tor của Orbot. Nếu Orbot dừng lại, Mint và bất kỳ ai bạn thanh toán sẽ thấy địa chỉ IP của điện thoại này. Foxy vẫn tiếp tục thử kết nối Tor riêng và sẽ tự chuyển sang ngay khi kết nối được.";
 "Paste" = "Dán";
+"Payment did not go through." = "Thanh toán không thành công.";
 "Point at the code" = "Hướng camera vào mã";
 "Put Face ID in front of your wallet" = "Bật bảo vệ Face ID cho ví";
+"Putting change back on the card" = "Đang nạp tiền thừa lại vào thẻ";
 "RESTORE A WALLET" = "KHÔI PHỤC VÍ";
 "Reading the card" = "Đang đọc thẻ";
 "Replace" = "Thay thế";
@@ -101,7 +110,7 @@
 "Scan an Ecash ID" = "Quét Ecash ID";
 "Scan an ecash token" = "Quét token ecash";
 "Scan the mint address" = "Quét địa chỉ Mint";
-"See the screen." = "Xem trên màn hình.";
+"See the screen." = "Xem màn hình.";
 "Show your wallet's seed" = "Hiển thị hạt giống ví";
 "Start empty" = "Tạo ví trống";
 "Start with an empty wallet?" = "Bắt đầu với ví trống?";
@@ -109,12 +118,16 @@
 "TAP TO REVEAL" = "CHẠM ĐỂ HIỂN THỊ";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "ẢNH CHỤP MÀN HÌNH ĐÓ CHỨA HẠT GIỐNG CỦA BẠN";
 "Take Face ID off your wallet" = "Tắt Face ID cho ví của bạn";
+"Tap behind the phone." = "Chạm vào mặt sau điện thoại.";
+"Tap the card again." = "Chạm thẻ lần nữa.";
 "Tap the twelve words back in order." = "Chạm lại 12 từ theo đúng thứ tự.";
+"Tap to put back signatures." = "Chạm để nạp lại chữ ký.";
 "Tap to reveal" = "Chạm để hiển thị";
 "That animated code could not be read. Hold the camera on it to try again." = "Không đọc được mã động đó. Giữ camera hướng vào mã để thử lại.";
 "That code could not be read.\nHold the camera on it to try again." = "Không đọc được mã đó.\nGiữ camera hướng vào mã để thử lại.";
 "That didn't work. Close Foxy and open it again." = "Không thành công. Hãy đóng Foxy rồi mở lại.";
 "The card pays that much without this phone." = "Thẻ có thể thanh toán đến mức đó mà không cần điện thoại này.";
+"The card was not tapped." = "Chưa chạm thẻ.";
 "The mint, and anyone you pay, will see this phone's IP address. Foxy keeps trying Tor and switches to it as soon as it connects." = "Mint và bất kỳ ai bạn thanh toán sẽ thấy địa chỉ IP của điện thoại này. Foxy vẫn tiếp tục thử kết nối Tor và sẽ chuyển sang ngay khi kết nối được.";
 "The next card held to this phone." = "Áp dụng cho thẻ tiếp theo chạm vào điện thoại này.";
 "The previous version of Foxy left a few things on this phone, like a token you sent or an old invoice. Foxy couldn't reach your mint to check them. Nothing was changed or sent." = "Phiên bản Foxy trước để lại vài mục trên điện thoại này, như token bạn đã gửi hoặc hóa đơn cũ. Foxy không thể kết nối tới Mint để kiểm tra chúng. Không có gì bị thay đổi hay gửi đi.";
@@ -141,7 +154,7 @@
 "To reach them now, go back to the previous version:" = "Để truy cập ngay, hãy quay lại phiên bản trước:";
 "To reach them, go back to the previous version:" = "Để truy cập, hãy quay lại phiên bản trước:";
 "To see your Ecash IDs" = "Để xem các Ecash ID của bạn";
-"To set a PIN" = "Để đặt mã PIN";
+"To set a PIN" = "Để đặt PIN";
 "To show the cashier codes" = "Để hiển thị mã thu ngân";
 "To use this mint" = "Để sử dụng Mint này";
 "To work a till at a new mint" = "Để mở quầy thu ngân ở Mint mới";
@@ -151,6 +164,7 @@
 "Unlock Foxy" = "Mở khóa Foxy";
 "VERIFY" = "XÁC MINH";
 "VERIFY WORDS" = "XÁC MINH CÁC TỪ";
+"Wrong PIN. Try again on the screen." = "Sai PIN. Hãy thử lại trên màn hình.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "TIỀN CỦA BẠN NẰM Ở PHIÊN BẢN TRƯỚC";
 "YOUR SEED PHRASE" = "CỤM TỪ HẠT GIỐNG";
 "Yes" = "Có";
@@ -174,6 +188,7 @@
 "pat.card_rate_words" = "Thẻ sẽ tính một bitcoin bằng {0} khi kiểm tra giao dịch theo hạn mức.";
 "pat.card_set_mint" = "Thẻ sẽ giữ {0} tại {1}, và số tiền không thể chi tiêu sẽ quay về khóa của điện thoại này.";
 "pat.card_set_owner" = "Từ đó trở đi thẻ chỉ nhận lệnh từ ví có khóa bắt đầu bằng {0} và không còn nhận lệnh từ điện thoại này.";
+"pat.g.Hold to pay {0}" = "Giữ để trả {0}";
 "pat.host_approval_body" = "Foxy chưa từng kết nối đến địa chỉ này trước đây. Việc này xảy ra khi thêm Mint, nhận token hoặc thanh toán một địa chỉ hay yêu cầu web. Nếu bạn vừa không thực hiện thao tác nào trong số đó, hãy chạm Không cho phép. Cho phép cũng sẽ cấp quyền cho các tên miền phụ như pay.{0}.";
 "pat.install_build" = "4. Cài đặt {0}.";
 "pat.leave_prev_title" = "Để lại {0} ở phiên bản trước?";

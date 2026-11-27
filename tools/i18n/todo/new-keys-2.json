@@ -6,7 +6,8 @@
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
-  "dropped": 56
+  "dropped": 62,
+  "recheck": 2
  },
  "web": {
   "exact": {
@@ -1165,8 +1166,14 @@
  "dropped": [
   "(key held)",
   "0 0 auto",
+  "Cash App",
+  "Coinos",
+  "English",
+  "Flash",
   "It is kept at this many dollars: this phone sets the card again when the price has moved.",
+  "NFD",
   "Shown as a guest: nothing of it is kept on this phone.",
+  "Testnut",
   "The payment you accepted at risk has",
   "The rest of the card’s change goes on at your phone, the next time you add money to the card there.",
   "The rest of the card’s change goes on at your phone. Open the card there and tap FINISH THIS CHANGE.",
@@ -1219,5 +1226,11 @@
   "g_you_are_0_1_less_in_terms_gxu",
   "g_you_are_0_1_more_in_terms_iwu",
   "g_you_are_0_the_same_in_terms_1xi"
- ]
+ ],
+ "recheck": {
+  "yo": [
+   "MAKE IT SAFE NOW",
+   "Making it safe…"
+  ]
+ }
 }

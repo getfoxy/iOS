@@ -171,6 +171,9 @@ function write(o) {
       }
     }
     second.counts.dropped = second.dropped.length;
+    // lines a translator asked to see again, by language (tools/i18n/todo/recheck.json, kept by hand)
+    const rc = path.join(dir, 'recheck.json');
+    if (fs.existsSync(rc)) { second.recheck = JSON.parse(fs.readFileSync(rc, 'utf8')); second.counts.recheck = Object.values(second.recheck).reduce((a, l) => a + l.length, 0); }
     fs.writeFileSync(path.join(dir, 'new-keys-2.json'), JSON.stringify(second, null, 1) + '\n');
     counts.second = second.counts;
   }

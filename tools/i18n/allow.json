@@ -93,7 +93,9 @@
   "getfoxy.io",
   "getfoxy.io/terms",
   "getfoxy.io/privacy",
-  "name@email.com"
+  "name@email.com",
+  "Cash App",
+  "English"
  ],
  "words": [
   "foxy",
@@ -187,6 +189,10 @@
   "btcpay",
   "nutroot",
   "bech32",
-  "utxo"
+  "utxo",
+  "testnut",
+  "coinos",
+  "flash",
+  "nfd"
  ]
 }
