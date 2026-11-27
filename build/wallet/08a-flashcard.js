@@ -10508,10 +10508,16 @@
    * The search: every change of 1, 2, ... pieces (powers of two, ascending, Gosper's walk over the numbers of that many bits), fewer
    * than `least`'s, each tried first by a quick test that some set of the pool comes to the price and it (pieces of powers of two:
    * largest first, as many of each as fit, says it exactly) and then found by `cardExactPick` with the fee on its own pieces counted;
-   * the first found is the answer. Not more than CARD_FEW_CHANGE_TRIES changes are walked (a few milliseconds), and not past
+   * the first found is the answer. A pool of few sums (CARD_FEW_CHANGE_SUMS: one large piece and a few small, the drained card this is
+   * for) has every sum it makes looked at instead. Not more than CARD_FEW_CHANGE_TRIES changes are walked (about 50 ms on a laptop, where
+   * the walk finds nothing), CARD_FEW_CHANGE_ASKS sets looked for, and not past
    * 2^CARD_FEW_CHANGE_BITS; where none is found `least` stands. Held to `upper` (the day's limit, the no-PIN allowance) and `many`
    * pieces as every set is. */
-  var CARD_FEW_CHANGE_TRIES = 60000, CARD_FEW_CHANGE_BITS = 30;
+  var CARD_FEW_CHANGE_TRIES = 20000, CARD_FEW_CHANGE_BITS = 30;
+  // (and the sets looked for at most: at a mint that charges by the piece, a change some set comes to may be charged another fee)
+  var CARD_FEW_CHANGE_ASKS = 64;
+  // (a pool of no more sums than this is looked at whole, every sum it makes, rather than walked)
+  var CARD_FEW_CHANGE_SUMS = 4096;
   function cardFewChange(w, pool, want, upper, many, least, budget) {
     var top = cardMaxPiece(w);
     var have = cardPlainPieces(least.change, top);
@@ -10532,17 +10538,57 @@
     if (!(maxC >= 1)) return least;
     var bits = 0;
     while (bits < CARD_FEW_CHANGE_BITS && Math.pow(2, bits) <= maxC) bits += 1;
-    var tries = 0;
+    // (`cardPlainPieces` without building the pieces: one for each bit, and as many of the mint's largest as fit above it)
+    var big = (top > 0 && (top & (top - 1)) === 0) ? top : 0;
+    var plainOf = function (n) {
+      var q = big ? Math.floor(n / big) : 0, rest = n - q * big, b = 0;
+      while (rest > 0) { b += rest & 1; rest = Math.floor(rest / 2); }
+      return q + b;
+    };
+    if (top > 0 && !big) plainOf = function (n) { return cardPlainPieces(n, top); };
+    var tries = 0, asked = 0;
+    // a set that comes to the price and exactly `x` over it, of `many` pieces or fewer, the fee on its own pieces counted
+    var setFor = function (x) {
+      asked += 1;
+      var set = /** @type {any} */ (cardExactPick(w, list, want + x, upper, budget));
+      return (set && set.length && set.length <= many && cardOverOf(w, set, want) === x) ? set : null;
+    };
+    /* A pool with few sums (a card of a few pieces: one large one and some small, the drained drawer this is for): every sum it makes,
+     * each change it may leave (less any fee), the fewest pieces first. Else the walk below. */
+    var sums = 1;
+    sizes.forEach(function (a) { sums *= count[a] + 1; });
+    if (sums <= CARD_FEW_CHANGE_SUMS) {
+      var all = [0];
+      sizes.forEach(function (a) {
+        var more = [];
+        all.forEach(function (t) { for (var k = 0; k <= count[a]; k++) more.push(t + k * a); });
+        all = more;
+      });
+      var seen = {}, cands = [];
+      all.forEach(function (t) {
+        for (var f = 0; f <= feeMost; f++) {
+          var x = t - f - want;
+          if (x >= 1 && x <= maxC && !seen[x]) { seen[x] = true; var n = plainOf(x); if (n < have) cands.push({ x: x, n: n }); }
+        }
+      });
+      cands.sort(function (a, b) { return a.n - b.n || a.x - b.x; });
+      for (var j = 0; j < cands.length; j++) {
+        if (asked >= CARD_FEW_CHANGE_ASKS || (budget && budget.left <= 0)) break;
+        var one = setFor(cands[j].x);
+        if (one) return { set: one, change: cands[j].x };
+      }
+      return least;
+    }
     for (var p = 1; p < have && p <= bits; p++) {
       var x = Math.pow(2, p) - 1;
       while (x <= maxC) {
-        if (++tries > CARD_FEW_CHANGE_TRIES || (budget && budget.left <= 0)) return least;
-        if (cardPlainPieces(x, top) === p) {
+        if (++tries > CARD_FEW_CHANGE_TRIES || asked > CARD_FEW_CHANGE_ASKS || (budget && budget.left <= 0)) return least;
+        if (plainOf(x) === p) {
           var can = false;
           for (var f = 0; f <= feeMost && !can; f++) can = want + x + f <= total && reach(want + x + f);
           if (can) {
-            var set = /** @type {any} */ (cardExactPick(w, list, want + x, upper, budget));
-            if (set && set.length && set.length <= many && cardOverOf(w, set, want) === x) return { set: set, change: x };
+            var set = setFor(x);
+            if (set) return { set: set, change: x };
           }
         }
         // the next number of p bits (Gosper's hack; below 2^30, so 32-bit integers hold it)
@@ -10917,10 +10963,9 @@
     if (!isFinite(fee) || fee < 0) fee = 0;
     var net = sumProofs(group) - fee, top = cardMaxPiece(w), out = cut.slice();
     var made = function () { return out.reduce(function (n, a) { return n + a; }, 0); };
-    // (this phone's outputs as a SEND from the card cuts them too, the price and the rest apart: the larger of the two counts)
-    var want = net - back;
-    var mine = function () { return Math.max(1, cardBinary(net - made(), top).length, cardBinary(want, top).length + cardBinary(Math.max(0, net - made() - want), top).length); };
-    while (out.length && out.length + mine() > CARD_RECORD_OUT_MOST) out.pop();
+    /* (a SEND from the card cuts this phone's outputs as the price and the rest apart, `cardSwapPlan`'s `exact`: where that with the card's is
+     * more than 16, the swap is cut as any other and the payment holds what comes in, as it does where the mint takes too few outputs) */
+    while (out.length && out.length + Math.max(1, cardBinary(net - made(), top).length) > CARD_RECORD_OUT_MOST) out.pop();
     return out;
   }
 

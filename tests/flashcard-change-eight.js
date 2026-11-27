@@ -16,10 +16,13 @@
  *      for the PIN; the room counts free places and openings (`_cardChangeRoom`): three places free is three, openings not read while
  *      some are owed is four;
  *   5  a dollar card: 2,048 cents paying 1,793 leaves 255 cents, eight pieces, all made by the card and put on with no PIN;
- *   6  the search is quick on a full card of 128 pieces.
+ *   6  the search is quick on a full card of 128 pieces;
+ *   7  a card of 3.x names 16 outputs at the most in a payment that makes its change (D224): 1,023 from a 65,536 is ten outputs of this
+ *      phone's and seven of the card's, so the card makes six and its 1 sat goes with this phone's (1,024, one output); a 2.3 card all
+ *      seven. Never the shape the card refuses at SIGN (6AA0), which would begin the payment again with all of its change made here.
  * Every case fails on d0deb8bb (four pieces at the most, the least change).
  */
-const { funded, newCard, binaryLoad, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { appOn, until, card, settle } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -150,7 +153,8 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
     const wrote = await R.W.cardWrite(c, { change: true }).then((w) => w, (e) => ({ refused: e && e.card }));
     ok(wrote.why === 'pin-needed' && c.balance() === 3 + 252 && owedTo(c).reduce((a, r) => a + (Number(r.sats) || 0), 0) === 3,
        '4  the change tap puts the eight on with no PIN; the 2 + 1 the phone made wait for it', JSON.stringify({ why: wrote.why || wrote.refused, card: c.balance(), owed: owedTo(c).map((r) => r.sats) }));
-    const room = (info, extra) => W._cardChangeRoom(Object.assign({ info: Object.assign({ shaped: true, ownChange: true, wide: true, many: true, spent: 0, slots: 128 }, info), record: { unit: 'sat' } }, extra || {}));
+    // (none on d0deb8bb: -1 there, a FAIL and not a throw, so the cases after it still run)
+    const room = (info, extra) => !W._cardChangeRoom ? -1 : W._cardChangeRoom(Object.assign({ info: Object.assign({ shaped: true, ownChange: true, wide: true, many: true, spent: 0, slots: 128 }, info), record: { unit: 'sat' } }, extra || {}));
     ok(room({ empty: 100 }) === 8 && room({ empty: 7 }) === 3 && room({ empty: 100, changeOwed: true }, { openingsN: 3 }) === 5
        && room({ empty: 100, changeOwed: true }) === 4 && room({ empty: 100, changeOwed: false }, { openingsN: 0 }) === 8,
        '4  the room: eight with places and openings free; three with seven places free (four kept); five with three openings owed; four where they are owed and were not read',
@@ -191,6 +195,23 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
       worst = Math.max(worst, Date.now() - t);
     }
     ok(worst < 300, '6  a card of 128 pieces: the slowest of sixty picks ' + worst + ' ms');
+  }
+
+  /* ---- 7: 3.x, sixteen outputs at the most --------------------------------------------------------------------------------- */
+  {
+    const c = await aCard([65536]);
+    c.tap();
+    c.sent.length = 0;
+    const paid = await R.W.cardPay(c, { sats: 1023, pin: '1234' }).then((r) => r, (e) => ({ refused: e && (e.card || e.message) }));
+    const asked = c.sent.filter((a) => a.slice(0, 4) === 'b026').length;
+    const begun = c.sent.filter((a) => a.slice(0, 4) === 'b022' && a.slice(4, 6) !== '03').length;
+    const rows = owedTo(c);
+    // (the card's own change, one row, and the phone's 1 sat, another, by amount: a 3.x card's own change row is not kept by its blinded messages)
+    const amts = rows.map((r) => r.sats).sort((a, b) => b - a).join('+');
+    const three = /^3\./.test(CARD_V);
+    ok(paid.sats === 1023 && asked === (three ? 6 : 7) && begun === 1 && amts === (three ? '64512+1' : '64513'),
+       '7  1,023 from 65,536 (' + CARD_V + '): the card makes ' + (three ? 'six pieces of the change, and its 1 sat goes with this phone’s outputs (16 at the most)' : 'all seven pieces of the change') + ', begun once',
+       JSON.stringify({ refused: paid.refused, asked, begun, amts }));
   }
 
   console.log(failed ? '\n' + failed + ' FAILED' : '\nflashcard-change-eight: all passed');

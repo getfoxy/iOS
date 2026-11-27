@@ -1581,6 +1581,17 @@ What it means for the holder:
   none when all is back. An output the card no longer lists and does not hold (it
   was wiped and set up again) cannot be finished: the row is kept, marked, and
   left out of what the screen says is owed.
+- **Since 2026-11-26: all of it, up to the openings the card has free** (eight
+  less those still owed from an earlier payment, as this tap's `GET_CHANGE` lists
+  them; four where they were not read), largest first, and on a 3.x card no more
+  than leave the payment at 16 outputs with this phone's. And the set paid with is
+  the one whose change is the fewest pieces, then the least change (`cardFewChange`):
+  each piece of change is about 0.3 s of the pay tap and 1 s of the change tap on a
+  phone, a piece paid about 8 ms. 7,299 sats from a card of 65,536 and small pieces
+  is 65,536 + 128 + 2 + 1, change 58,368 in four pieces (the 65,536 alone left
+  58,237, eleven). With no route it is still four (CARD_OFFLINE_CHANGE_PIECES). Only
+  change past the free openings is made by the till, and needs the PIN. What
+  follows is the rule from 1.13 until then.
 - **Four pieces at most, from 1.13** (eight, from 1.12 to 1.13), and the card
   keeps openings for eight, of which the change not yet written back counts.
   Each piece costs the card about half a second of its own work over NFC (its
