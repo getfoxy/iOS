@@ -106,7 +106,53 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         // (a sheet before this one on the same link whose end was never seen is written first)
         writeClock(why: "a new sheet opened", seen: false)
         if Self.clocked { clock.open() }
-        open()
+        openWhenFree()
+    }
+
+    /* The sheet opened once the last one has gone (`SheetOpening`): at once when nothing is going down, with no trip through
+     * the main queue. Said with how long it waited, so a phone's log shows whether the change sheet is still refused. */
+    private static var opening = SheetOpening()
+    private static var waitingForGone: [() -> Void] = []
+    private static func now() -> Double { Double(DispatchTime.now().uptimeNanoseconds) / 1e9 }
+    private static let putAway = "Foxy was put away"
+    private func openWhenFree() {
+        let asked = Self.now()
+        var heard: Double?
+        var away: NSObjectProtocol?
+        let once = CardOnce<String> { [weak self] how in
+            if let away { NotificationCenter.default.removeObserver(away) }
+            guard let self, self.found != nil, self.session == nil else { return }
+            print("[card] sheet: waited \(Int(((Self.now() - asked) * 1000).rounded())) ms for the last sheet to go (\(how))")
+            guard how != Self.putAway else {
+                // Foxy put away while it waited: ended as an open sheet is (`wentAway`), never opened for a page no longer asking
+                self.end(error: nil, text: nil, reason: .interrupted)
+                let gone = self.onGone
+                self.onGone = nil
+                gone?()
+                return
+            }
+            self.open()
+        }
+        let wait = Self.opening.wait(at: asked)
+        if wait != .now {
+            away = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+                once.settle(Self.putAway)
+            }
+        }
+        switch wait {
+        case .now: open()
+        case .after(let s):
+            DispatchQueue.main.asyncAfter(deadline: .now() + s) { once.settle("its end was heard before") }
+        case .untilGone(let left):
+            Self.waitingForGone.append {
+                heard = Self.now()
+                DispatchQueue.main.asyncAfter(deadline: .now() + SheetOpening.settle) {
+                    once.settle("its end came \(Int(((heard ?? asked) - asked) * 1000)) ms in")
+                }
+            }
+            // the cap only for an end never heard: one heard opens the full settle after it, whatever the cap (`SheetOpening.opensAt`)
+            DispatchQueue.main.asyncAfter(deadline: .now() + left) { if heard == nil { once.settle("its end never came: the cap") } }
+        }
     }
 
     /* A sheet iOS refuses as it opens is opened again, a moment later, up to
@@ -150,6 +196,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         card = nil
         // a connect or a batch of the last look is not this one's (FOXY-HIGH-22)
         look.next()
+        // a command still out to the last card is answered lost now, not after its 10 s wait (B4-H02)
+        settlePending()
         // a wait this one takes the place of is answered, not left for ever (REL-CONN-42)
         if let older = self.found { self.found = nil; older(.superseded) }
         self.found = found
@@ -297,6 +345,9 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
              * the next sheet opened (red team 2026-11-22 NFC-M4) */
             if Self.openLink === self { Self.openLink = nil }
         }
+        // a sheet asked for from here waits for this one's end (`openWhenFree`)
+        // (not when Foxy is put away: iOS often never says that sheet has gone, and the next would wait the whole cap)
+        Self.opening.closed(ObjectIdentifier(session), at: Self.now(), interrupted: reason == .interrupted)
         if let error, !error.isEmpty {
             onProgress?("end", error)
             session.invalidate(errorMessage: error)
@@ -345,6 +396,12 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
 
     private func invalidated(_ session: NFCTagReaderSession, _ error: Error) {
         print("[card] sheet: ended — \(error.localizedDescription)")
+        // the sheet waiting for this one to go may go (`openWhenFree`)
+        if Self.opening.gone(ObjectIdentifier(session), at: Self.now()) {
+            let waiting = Self.waitingForGone
+            Self.waitingForGone = []
+            waiting.forEach { $0() }
+        }
         if Self.openLink === self { Self.openLink = nil }
         // let go of last, below: the link must live to the end of this
         let keep = kept

@@ -583,7 +583,8 @@ for the Swift and the JavaScript stand-in alike):
   so no counter is used twice.
 - **A copy a build that moved the store made** (a file at stage 0 or 1 with no
   hint, whole or damaged): kept aside, never deleted, and a new file is made as on
-  a new phone. A file at stage 2 is the wallet: it opens, and stage 3 is committed.
+  a new phone. A file at stage 2 is treated as the wallet only once it opens (stage 3 is then committed);
+  until then the rule for a file that has been the wallet (stage 3 reached, or its hint) applies, as above.
 - **A damaged file, or a file missing under its hint**, is never a new phone's
   empty wallet: the stop "Restore with your words" with START EMPTY. A damaged
   file is renamed `wallet.bad-<unix time>.sqlite` (its log beside it, under a forced

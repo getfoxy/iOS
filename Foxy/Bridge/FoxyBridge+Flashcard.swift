@@ -111,9 +111,11 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                 return
             }
+            // the tap it was asked in: a command that waited is not sent to a card looked for since (B4-H02)
+            let queuedTap = self.cardTap
             // nothing goes to the card beside a batch out on it: this waits for the batch's answer (review of b4/radio M2)
             held.whenIdle {
-                guard let link = self.cardLink, link === held else {
+                guard let link = self.cardLink, link === held, self.cardTap == queuedTap else {
                     self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
@@ -226,9 +228,11 @@ extension FoxyBridge {
                 self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                 return
             }
+            // the tap it was asked in: a command that waited is not sent to a card looked for since (B4-H02)
+            let queuedTap = self.cardTap
             // nothing goes to the card beside a batch out on it: this waits for the batch's answer (review of b4/radio M2)
             held.whenIdle {
-                guard let link = self.cardLink, link === held else {
+                guard let link = self.cardLink, link === held, self.cardTap == queuedTap else {
                     self.resolve(id: id, text: nil, error: CardLinkError.lost.words)
                     return
                 }
