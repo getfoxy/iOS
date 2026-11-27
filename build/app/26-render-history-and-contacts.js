@@ -141,7 +141,9 @@
         auditShow = bad[0].b.A.toShow;
       } else if (bad.length) {
         auditTitle = bad.some((x) => x.w.title === 'DOES NOT ADD UP') ? 'DOES NOT ADD UP' : bad[0].w.title;
-        auditBody = bad.map((x) => label(x.b) + x.w.body).join(' ');
+        // (each mint's paragraph put in the person's language on its own, before they are joined: one line of every mint's
+        // sentences would be longer than the translator takes)
+        auditBody = bad.map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.body)).join(' ');
         const act = bad.filter((x) => x.w.action)[0];
         if (act) { auditAction = true; showChange = act.w.showChange; auditShow = act.b.A.toShow; }
       } else if (plain && shownBooks.length === 1) {
@@ -156,7 +158,7 @@
           auditTitle = 'ADDS UP';
           // under a filter, only what it shows is claimed
           auditBody = [narrowed ? 'Every balance shown is accounted for by the payments above.' : 'Every balance is accounted for by the payments above.']
-            .concat(shownBooks.filter((x) => x.w.extra).map((x) => label(x.b) + x.w.extra)).join(' ');
+            .concat(shownBooks.filter((x) => x.w.extra).map((x) => ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(label(x.b) + x.w.extra))).join(' ');
         }
       }
     }
@@ -176,7 +178,8 @@
     const swapLeg = (t) => t.kind === 'swap';
     const dirOf = (t) => (!ofCard ? t.dir : t.fromCard === ofCard ? t.dir : (t.dir === 'in' ? 'out' : 'in'));
     const unfinished = (t) => !!ofCard && t.memo === 'card, not completed';
-    const cardName = (t) => (t.fromCard === ofCard ? 'Paid'
+    // (Foxy's own words for the row, which the list shows as it shows a name: in the person's language here)
+    const cardName = (t) => ((w) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(w) : w))(t.fromCard === ofCard ? 'Paid'
       : t.dir !== 'in' ? 'Added' : t.memo === 'from card' ? 'Withdrawn' : unfinished(t) ? 'Not completed' : 'Paid');
     const cardRail = (t) => {
       if (unfinished(t)) return t.changeState === 'given back' ? 'Put back on the card' : 'To go back on the card';
@@ -964,7 +967,7 @@
     }
     if (swap) {
       return Object.assign(out, {
-        name: 'Swap', initial: 'S',
+        name: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Swap'), initial: 'S',
         metaRail: (usd ? (t.dir === 'in' ? 'Bitcoin \u2192 dollars' : 'Dollars \u2192 bitcoin')
           : (t.dir === 'in' ? 'Dollars \u2192 bitcoin' : 'Bitcoin \u2192 dollars')),
         metaTime: 'At the mint\u2019s rate \u00b7 ' + t.time,

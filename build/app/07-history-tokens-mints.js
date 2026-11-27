@@ -2174,7 +2174,7 @@
           tone: 'warn',
           title: 'NOT BACK HOME YET',
           reason: 'Foxy could not get back to ' + (this.mintNameOf(back) || back.replace(/^https?:\/\//, ''))
-            + '. You are on ' + (this.mintNameOf(here) || here.replace(/^https?:\/\//, '') || 'their mint')
+            + '. You are on ' + (this.mintNameOf(here) || here.replace(/^https?:\/\//, '') || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('their mint'))
             + ' until the next connection.',
         });
       });
@@ -2525,7 +2525,7 @@
       this.blockedCard('offlineOtherMint', {
         tone: 'warn',
         title: 'HIGH RISK \u2014 YOU\u2019RE OFFLINE',
-        reason: 'This ecash is from ' + (this.mintNameOf(mint) || 'another mint')
+        reason: 'This ecash is from ' + (this.mintNameOf(mint) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint'))
           + ', not your mint. Offline, Foxy cannot check it or bring it home, so it was not accepted. '
           + 'Reconnect and scan it again.',
       });

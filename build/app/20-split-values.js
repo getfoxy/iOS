@@ -223,10 +223,10 @@
       const isC = sl && sl.type === 'contact';
       const off = s.spShares != null && sh[i] !== this.spEven()[i];
       return {
-        name: isLeader ? 'You' : (isC ? sl.name : 'Payer ' + (i + 1)),
+        name: isLeader ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('You') : (isC ? sl.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Payer ' + (i + 1))),
         sub: isLeader ? 'The rest of the bill' : (off ? 'Custom amount' : 'Even share'),
         subInk: off ? 'var(--acc-ink)' : 'rgba(var(--ink-rgb),.42)',
-        ini: isLeader ? 'YOU' : (isC ? sl.ini : String(i + 1)),
+        ini: isLeader ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOU') : (isC ? sl.ini : String(i + 1)),
         avBg: isLeader ? 'rgba(var(--acc-rgb),.18)' : (isC ? 'var(--acc)' : 'var(--chip)'),
         avInk: isLeader ? 'var(--acc-ink)' : (isC ? '#fff' : 'rgba(var(--ink-rgb),.55)'),
         avRadius: (isC || isLeader) ? '50%' : '14px',
@@ -267,8 +267,8 @@
 
     v.spEditOpen = (s.spEditIdx != null && s.spEditIdx >= 0);
     const eSlot = s.spEditIdx > 0 ? slots[s.spEditIdx - 1] : null;
-    v.spEditName = s.spEditIdx === 0 ? 'YOUR SHARE'
-      : (eSlot && eSlot.type === 'contact' ? eSlot.name : 'PAYER ' + ((s.spEditIdx || 0) + 1));
+    v.spEditName = s.spEditIdx === 0 ? ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('YOUR SHARE')
+      : (eSlot && eSlot.type === 'contact' ? eSlot.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('PAYER ' + ((s.spEditIdx || 0) + 1)));
     v.spEditDisp = this.spMoney(parseInt(s.spEditBuf || '0', 10));
     // the same eleven cells, the same cents, the same blank where a decimal
     // point used to be drawn and ignored
@@ -431,7 +431,7 @@
       const isC = sl.type === 'contact';
       const done = paid[i];
       return {
-        name: isC ? sl.name : 'Payer ' + (i + 2),
+        name: isC ? sl.name : ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('Payer ' + (i + 2)),
         ini: isC ? sl.ini : String(i + 2),
         pending: !done,
         avBg: done ? 'var(--acc)' : 'var(--chip)',

@@ -3592,7 +3592,7 @@
     if (!routeOpen()) return Promise.reject(new Error('Paying an Ecash ID needs a connection. Nothing was sent.'));
     // as a till checks before it makes a code (08d-till.js): a mint that does not honour a lock would let anyone spend it
     if (!tillMintLocks(mintUrl)) {
-      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : 'This mint') + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
+      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : fallbackWord('This mint')) + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
     }
     if (cidPaying) return Promise.reject(new Error('A payment to a contact is being made. Try again in a moment.'));
     var rowId = 'cid' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 8);

@@ -773,6 +773,9 @@
   var mintUrl = '';
 
   function hostOf(u) { return String(u || '').replace(/^https?:\/\//, ''); }
+  /* One of Foxy's own words that stands in a sentence where a mint's name would ('The mint' when it has none), in the
+   * person's language where it is written: the screen keeps the sentence's name as it is. English is unchanged. */
+  function fallbackWord(t) { return typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t; }
 
   /* A mint that has just turned a request away as too many (429), and for
    * how long Foxy goes easy on it.
@@ -2147,7 +2150,7 @@
       var said = quoteAmountOf(q);
       if (said && Math.abs(said - Math.round(Number(amount) || 0)) > QUOTE_ROUNDING) {
         console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' and its quote is for ' + said);
-        throw new Error((host || 'The mint') + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
+        throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
       }
       /* The invoice names the mint's node (05-paying-this-mint.js) — but only
        * a sat invoice. A mint with a dollar balance can have its dollar
@@ -2166,7 +2169,7 @@
         try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
         if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
           console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
-          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+          throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
             + ' asked for. Nothing was paid.');
         }
       }

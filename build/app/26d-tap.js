@@ -3891,7 +3891,7 @@
   tapWrongMint(offer) {
     const W = window.FoxyWallet;
     const theirs = (offer && offer.mints || []).map(m => String(m).replace(/\/+$/, ''));
-    const name = (u) => this.mintNameOf(u) || String(u).replace(/^https?:\/\//, '') || 'their mint';
+    const name = (u) => this.mintNameOf(u) || String(u).replace(/^https?:\/\//, '') || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('their mint');
     const held = theirs.filter(m => W.balanceAt && W.balanceAt(m) > 0);
     const mine = this.mintNameOf(W.mintUrl) || String(W.mintUrl || '').replace(/^https?:\/\//, '');
     const asked = theirs.length ? name(theirs[0]) : 'their mint';
@@ -3901,10 +3901,10 @@
       title: 'A DIFFERENT MINT',
       reason: held.length
         ? 'They can only be paid ecash from ' + asked + ', and Foxy is paying from '
-          + (mine || 'another mint') + '. You do hold money at ' + name(held[0])
+          + (mine || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '. You do hold money at ' + name(held[0])
           + ' \u2014 switch to it and tap again.'
         : 'They can only be paid ecash from ' + asked + ', and you hold nothing there. '
-          + 'Foxy is paying from ' + (mine || 'another mint') + '.',
+          + 'Foxy is paying from ' + (mine || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('another mint')) + '.',
       chip: held.length
         ? 'Nothing was sent.'
         : 'Nothing was sent. With a connection, Foxy could pay them over Lightning instead.',

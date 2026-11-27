@@ -1957,7 +1957,7 @@
      * till's mints asking first was told no, and its ecash was never made. */
     var atListed = !!at && Array.isArray(open.mints) && open.mints.some(function (m) { return canonicalMint(String(m || '')) === canonicalMint(at); });
     if (!at || !(atListed || (at === here && at === open.mint))) {
-      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || 'another mint') + '.');
+      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || fallbackWord('another mint')) + '.');
     }
     /* The unit first: a request names its unit, and a payment in the other
      * one is a different amount of money altogether. An intent that names no

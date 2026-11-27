@@ -774,6 +774,9 @@
   var mintUrl = '';
 
   function hostOf(u) { return String(u || '').replace(/^https?:\/\//, ''); }
+  /* One of Foxy's own words that stands in a sentence where a mint's name would ('The mint' when it has none), in the
+   * person's language where it is written: the screen keeps the sentence's name as it is. English is unchanged. */
+  function fallbackWord(t) { return typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.tx ? window.FoxyI18n.tx(t) : t; }
 
   /* A mint that has just turned a request away as too many (429), and for
    * how long Foxy goes easy on it.
@@ -2148,7 +2151,7 @@
       var said = quoteAmountOf(q);
       if (said && Math.abs(said - Math.round(Number(amount) || 0)) > QUOTE_ROUNDING) {
         console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' and its quote is for ' + said);
-        throw new Error((host || 'The mint') + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
+        throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + said + ', not the ' + amount + ' asked for. Nothing was paid.');
       }
       /* The invoice names the mint's node (05-paying-this-mint.js) — but only
        * a sat invoice. A mint with a dollar balance can have its dollar
@@ -2167,7 +2170,7 @@
         try { msat = FoxyWallet.msatOf(q && q.request); } catch (eM) { msat = null; }
         if (msat && Math.abs(msat - Math.round(Number(amount) || 0) * 1000) > 1000) {
           console.warn('[foxy] asked ' + (host || 'the mint') + ' for an invoice for ' + amount + ' sats and it is made out for ' + (msat / 1000));
-          throw new Error((host || 'The mint') + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
+          throw new Error((host || fallbackWord('The mint')) + ' made its invoice for ' + Math.round(msat / 1000) + ' sats, not the ' + amount
             + ' asked for. Nothing was paid.');
         }
       }
@@ -13315,7 +13318,7 @@
      * till's mints asking first was told no, and its ecash was never made. */
     var atListed = !!at && Array.isArray(open.mints) && open.mints.some(function (m) { return canonicalMint(String(m || '')) === canonicalMint(at); });
     if (!at || !(atListed || (at === here && at === open.mint))) {
-      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || 'another mint') + '.');
+      return no('This phone takes that payment at ' + hostOf(open.mint || here) + ', not at ' + (hostOf(at) || fallbackWord('another mint')) + '.');
     }
     /* The unit first: a request names its unit, and a payment in the other
      * one is a different amount of money altogether. An intent that names no
@@ -28877,7 +28880,8 @@
       if (held && rest > 0 && (!picked || !picked.length)) {
         var heldNow = held;
         return cardHeldRelease(heldNow, offline ? null : w).then(function (back) {
-          throw cardError('not-enough', 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + (cu === 'sat' ? rest + ' of this payment were' : moneyWords(rest, cu) + ' of this payment was') + ' still to pay.'
+          throw cardError('not-enough', (cu === 'sat' ? 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + rest + ' of this payment were still to pay.'
+              : 'The card holds ' + cardSaid(card.balance, cu) + ', and ' + moneyWords(rest, cu) + ' of this payment was still to pay.')
             + (tornSats > 0 ? ' ' + cardSaid(tornSats, cu) + ' it signed as it was taken away never reached this phone.' : ''),
             { balance: card.balance, still: rest, held: heldWorth, torn: tornSats, letGo: back, cardUnit: cu });
         });
@@ -29359,7 +29363,8 @@
       console.warn('[foxy] card: the card signed for ' + some.length + ' of ' + picked.length + ' pieces and left; what it signed goes back to it');
       var signedHere = some.map(function (pr) { var parts = cardSecretParts(pr.secret); return parts ? parts.nonce : ''; });
       return cardReturn(back, card, w, signedHere).then(function (made) {
-        if (made) throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid, and ' + (cu === 'sat' ? sumProofs(some) + ' sats are' : moneyWords(sumProofs(some), cu) + ' is') + ' waiting to go back on it.', { owed: sumProofs(some), made: true, cardUnit: cu });
+        if (made) throw cardError('interrupted', cu === 'sat' ? 'The card was taken away too soon. Nothing was paid, and ' + sumProofs(some) + ' sats are waiting to go back on it.'
+          : 'The card was taken away too soon. Nothing was paid, and ' + moneyWords(sumProofs(some), cu) + ' is waiting to go back on it.', { owed: sumProofs(some), made: true, cardUnit: cu });
         throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid; what it signed for will go back to it when the mint answers.', { owed: sumProofs(some), made: false, cardUnit: cu });
       }, function () {
         throw cardError('interrupted', 'The card was taken away too soon. Nothing was paid; what it signed for will go back to it when the mint answers.', { owed: sumProofs(some), made: false, cardUnit: cu });
@@ -38567,7 +38572,7 @@
     if (!routeOpen()) return Promise.reject(new Error('Paying an Ecash ID needs a connection. Nothing was sent.'));
     // as a till checks before it makes a code (08d-till.js): a mint that does not honour a lock would let anyone spend it
     if (!tillMintLocks(mintUrl)) {
-      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : 'This mint') + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
+      return Promise.reject(new Error((mintUrl ? hostOf(canonicalMint(mintUrl)) : fallbackWord('This mint')) + ' does not say it honours a lock (NUT-11), so a contact cannot be paid from it. Nothing was sent.'));
     }
     if (cidPaying) return Promise.reject(new Error('A payment to a contact is being made. Try again in a moment.'));
     var rowId = 'cid' + Date.now().toString(36) + hexOf(window.CashuTS.createRandomSecretKey()).slice(0, 8);
@@ -49529,7 +49534,8 @@
           if (!hold || hold.kind !== 'card out' || !(hold.proofs || []).length) throw unsent('The card\u2019s pieces for this payment are not here any more. Nothing was paid.');
           if (canonicalMint(hold.mint) !== canonicalMint(at)) throw unsent('The card\u2019s pieces are at another mint than this payment. Nothing was paid.');
           var heldWorth = sumProofs(hold.proofs) - feeForInputs(w, hold.proofs.length);
-          if (heldWorth < owed) throw unsent('The fee went up while the card was read, so the card\u2019s ' + (unit === 'sat' ? sumProofs(hold.proofs) + ' sats do' : moneyWords(sumProofs(hold.proofs), unit) + ' does') + ' not cover it. Nothing was paid.');
+          if (heldWorth < owed) throw unsent(unit === 'sat' ? 'The fee went up while the card was read, so the card\u2019s ' + sumProofs(hold.proofs) + ' sats do not cover it. Nothing was paid.'
+            : 'The fee went up while the card was read, so the card\u2019s ' + moneyWords(sumProofs(hold.proofs), unit) + ' does not cover it. Nothing was paid.');
         }
         var have = heldId ? hold.proofs.slice() : proofs(at, unit);
         // the split itself costs this mint's input fee, on top of the melt
@@ -50620,12 +50626,12 @@
          * refused here, before the confirmation shows it and before anything is split or sent. */
         if (!sameAddress(q && q.request, to)) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' to pay ' + shortAddress(to) + ' and its quote pays ' + shortAddress(q && q.request));
-          throw new Error((host || 'The mint') + ' sent a quote for a different address. Nothing was paid.');
+          throw new Error((host || fallbackWord('The mint')) + ' sent a quote for a different address. Nothing was paid.');
         }
         var said = satsOf(q.amount);
         if (said !== want) {
           console.warn('[foxy] on chain: asked ' + (host || 'the mint') + ' for a quote for ' + want + ' and its quote is for ' + said);
-          throw new Error((host || 'The mint') + ' quoted ' + said.toLocaleString() + ' sats, not the '
+          throw new Error((host || fallbackWord('The mint')) + ' quoted ' + said.toLocaleString() + ' sats, not the '
             + want.toLocaleString() + ' asked for. Nothing was paid.');
         }
         var options = (q.fee_options || []).map(function (o) {
@@ -50637,7 +50643,7 @@
         }).sort(function (a, b) { return a.blocks - b.blocks || a.fee - b.fee; });
         if (!options.length) throw new Error('The mint offered no fee for that payment.');
         // one fee to a number: the number is all the melt names, so two fees under one are two prices for one choice
-        if (feeIndexTwice(options)) throw new Error((host || 'The mint') + ' listed two fee choices under the same number. Nothing was paid.');
+        if (feeIndexTwice(options)) throw new Error((host || fallbackWord('The mint')) + ' listed two fee choices under the same number. Nothing was paid.');
         return {
           quote: q, id: q.quote, address: bitcoinAddress(to) || to,
           sats: want,
@@ -65584,4 +65590,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '20781eea0f9fc871219ce8ddca370a5851ba083cb78845f0c2eba989e8a0782b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5a00852d4d802c389c61ff94e6b24cb5c4cb8795abf73f772a6b6daf1f3ce70f';
