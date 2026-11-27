@@ -436,6 +436,8 @@ check "flashcard vectors of software 3.0, kept by 3.1" 1 node tests/flashcard-ve
 check "flashcard name and labels" 1 node tests/flashcard-select.js
 # 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
+# 3.2 (the card program's D254): its raised wait counts, the caps on its "not yet" and keep-holding answers, a 3.1 card unchanged
+check "flashcard 3.2: the wait counts and their caps" 1 node tests/flashcard-wait-32.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
 check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.1)" 1 node tests/flashcard-two-tap.js
 # (its four parts run here when not keeping going: card_runs, above)
