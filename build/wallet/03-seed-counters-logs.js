@@ -1912,14 +1912,20 @@
    * said nothing asked again beside it on another circuit after 4.5 seconds at least. */
   var POLL_EARLY_MS = 15000;
   var POLL_HEDGE_LEAST_MS = 4500;
+  /* Its NUT-17 socket (`pushStart`): tried at most three times a watch, each try at least twenty seconds after the one
+   * before, and only from a poll's pass (no clock of its own), so a socket that keeps failing or ending cannot loop. */
+  var PUSH_TRIES = 3;
+  var PUSH_GAP_MS = 20000;
 
   /* Whether a mint says it pushes a mint quote's state over NUT-17 (`watch`'s `pushStart`): bolt11 mint quotes, in its info. */
-  function mintPushes(w) {
+  /* `unit`, when given: listed for that unit (Forge lists its sat quotes, not its usd ones), or for no unit named. */
+  function mintPushes(w, unit) {
     try {
       var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
       var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
       return list.some(function (e) {
-        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0;
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0
+          && (!unit || !e.unit || e.unit === unit);
       });
     } catch (e) { return false; }
   }

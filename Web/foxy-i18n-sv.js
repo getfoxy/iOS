@@ -1192,6 +1192,7 @@
     "RESET": "ÅTERSTÄLL",
     "RESET CARD": "ÅTERSTÄLL KORT",
     "RESETTING": "ÅTERSTÄLLER",
+    "REST OF THE CHANGE NEEDS THE PIN": "RESTEN AV VÄXELN BEHÖVER PIN",
     "RESTART TOR": "STARTA OM TOR",
     "RESTARTING TOR CIRCUITS": "STARTAR OM TOR-KRETSAR",
     "RESTORE": "ÅTERSTÄLL",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "CA {0}",
+    "card_change_tail": "{0} av växeln är redan tillbaka på kortet. Resterande {1} läggs på med kortets PIN.",
     "card_needs_fees": "Kortet har {0}. Detta kräver {1} med mintens avgifter.",
+    "card_tail_kept": "{0} sparas för det kortet. Det läggs på med PIN, här eller på innehavarens egen telefon.",
+    "card_tail_kept_here": "{0} sparas för det kortet. Det läggs på med PIN, här.",
     "checking": "Kontrollerar {0}",
     "connecting_to": "ANSLUTER TILL {0}",
     "delete_uc": "RADERA {0}",

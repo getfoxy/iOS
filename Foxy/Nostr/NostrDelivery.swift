@@ -69,7 +69,9 @@ enum NostrDelivery {
     /// running, so never the open connection), or a test's stand-in.
     static var connect: (URL, String) -> NostrRelaySocket? = { url, circuit in
         guard let socket = Route.startSocket(url, circuit: circuit) else { return nil }
-        return URLSessionRelaySocket(task: socket.task, session: socket.session)
+        /* No keepalive ping on a publish: its first would come past `patience`, after the socket has ended, so none is
+         * ever sent (neither parent of the build 3 join pinged a publish; review of the join, finding 1). */
+        return URLSessionRelaySocket(task: socket.task, session: socket.session, pingEvery: 60...60)
     }
 
     struct Result {

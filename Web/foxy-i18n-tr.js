@@ -1192,6 +1192,7 @@
     "RESET": "SIFIRLA",
     "RESET CARD": "KARTI SIFIRLA",
     "RESETTING": "SIFIRLANIYOR",
+    "REST OF THE CHANGE NEEDS THE PIN": "PARA ÜSTÜNÜN KALANI İÇİN PIN GEREKİYOR",
     "RESTART TOR": "TOR'U YENİDEN BAŞLAT",
     "RESTARTING TOR CIRCUITS": "TOR DEVRELERİ YENİDEN BAŞLATILIYOR",
     "RESTORE": "GERİ YÜKLE",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "YAKLAŞIK {0}",
+    "card_change_tail": "Para üstünün {0} kadarı karta geri döndü. Kalan {1} kartın PIN'i ile yüklenir.",
     "card_needs_fees": "Kartta {0} var. Mint ücretleriyle birlikte {1} gerekiyor.",
+    "card_tail_kept": "{0} o kart için saklanıyor. Burada ya da kart sahibinin kendi telefonunda PIN ile yüklenir.",
+    "card_tail_kept_here": "{0} o kart için saklanıyor. Burada PIN ile yüklenir.",
     "checking": "{0} kontrol ediliyor",
     "connecting_to": "BAĞLANILIYOR: {0}",
     "delete_uc": "{0} ÖĞESİNİ SİL",

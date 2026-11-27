@@ -1192,6 +1192,7 @@
     "RESET": "I-RESET",
     "RESET CARD": "I-RESET ANG CARD",
     "RESETTING": "NIRI-RESET",
+    "REST OF THE CHANGE NEEDS THE PIN": "KAILANGAN NG PIN ANG NATITIRANG SUKLI",
     "RESTART TOR": "I-RESTART ANG TOR",
     "RESTARTING TOR CIRCUITS": "ISINUSULONG ULIT ANG MGA TOR CIRCUIT",
     "RESTORE": "I-RESTORE",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "HUMIGIT-KUMULANG {0}",
+    "card_change_tail": "Nakabalik na sa card ang {0} ng sukli. Ang natitirang {1} ay ilalagay gamit ang PIN ng card.",
     "card_needs_fees": "May {0} ang card. Kailangan ng {1} kasama ang fee ng mint.",
+    "card_tail_kept": "Nakatabi ang {0} para sa card na iyon. Ilalagay ito gamit ang PIN, dito o sa sariling phone ng may-ari ng card.",
+    "card_tail_kept_here": "Nakatabi ang {0} para sa card na iyon. Ilalagay ito gamit ang PIN, dito.",
     "checking": "Sinusuri ang {0}",
     "connecting_to": "KUMOKONEKTA SA {0}",
     "delete_uc": "BURAHIN ANG {0}",

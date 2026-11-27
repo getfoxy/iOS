@@ -2865,10 +2865,23 @@ Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android Re
    within about two seconds of the payer's screen; the log shows the invoice asked about about every second (with the
    Tor round trip) for its first fifteen seconds, and no 429 from Forge. Kill and open Foxy with nothing outstanding:
    **Pass:** the till's and the Ecash ID's catch-up start within a second of the connect, not 4.5 to 15 s later.
-3. **NUT-17 socket (PERF-APP-06), only once REL-CONN-01/02 are merged and `MintPush.enabled` and `MINT_PUSH` are
-   turned on together in a test build.** At a mint that lists NUT-17 for bolt11 mint quotes, an invoice paid.
-   **Pass:** a capture shows no traffic but Tor's; PAID follows the mint's push within a second; the socket is gone
-   once paid and after fifteen minutes unpaid; a socket left open past sixty seconds is still read.
+3. **Instant pay (NUT-17 socket, PERF-APP-06), on in build 4, both phones, at Forge (sat) or Minibits.** Each run: the
+   payer's phone and this one side by side; read the time on the payer's "paid" and this phone's PAID, and this phone's
+   log line `watch: invoice paid, seen by socket` (or `by poll`) `, N s after the watch began`. Also look for `watch: the
+   mint's socket is open` when RECEIVE shows the code.
+   a. **Paid at once.** Make an invoice and pay it within ten seconds. **Pass:** PAID within about a second of the
+      payer's "paid", the line says `socket`; no request but Tor's in a capture.
+   b. **Left open two minutes, then paid.** **Pass:** PAID within about a second of the payer's "paid", `socket` (by a
+      poll it would be up to 5 s). If it says `poll` and took longer than 5 s, that is a fail.
+   c. **Wi-Fi off and on while waiting** (20 s off, invoice on screen), then pay. **Pass:** the log shows `the mint's
+      socket ended; polling goes on at its own pace`, polls go on every one or two seconds (not every eight or thirty),
+      a new `socket is open` within about twenty seconds of the network's return, and PAID within a second (`socket`)
+      or within one poll (`poll`).
+   d. **Foxy put away 40 s and brought back while waiting**, then pay. **Pass:** the socket ends when put away (the
+      first line after the return says it ended), polls resume at once on the return, a new `socket is open` follows,
+      and PAID as in c.
+   In every run, **Pass also:** once PAID shows, or RECEIVE is closed, no `socket is open` line comes after it, and with
+   instant pay off (a build with the switch commit reverted) the same runs show `by poll` and the times build 3 gave.
 4. **Scanner (PERF-APP-09).** iPhone: open SCAN and the live pane twenty times. **Pass:** no stutter as the camera
    comes up; an animated token of 10 and 30 parts reads with the percentage climbing smoothly. Then compare the 4K and
    1080p presets at a hand's width on a Pro's lens before any change of preset (the preset is still 4K). Android:
@@ -2876,6 +2889,29 @@ Tested in code and on the Mac only (B4Conn*Tests, tests/b4-conn-*.js; Android Re
    white-on-black one still read (every fourth frame is read whole).
 5. **Ecash ID inbox (PERF-APP-05).** With a week of IDs, open MY FOXY IDS on both phones. **Pass:** no freeze while
    the inbox opens; a payment to an ID arrives once, also when two relays send it.
+6. **A scanned Cashu request, PAY to PAID (S1, S4, S7).** The 14 Pro shows a request in sats at a mint the 17 Pro
+   holds enough at; the 17 Pro scans it. Read the time from PAY to PAID on the 17 Pro's log (`pay steps: made in …
+   ms in all`). Five times on build 4 before this change, five times after; then once more after waiting 30 s on the
+   pay screen before PAY. **Pass:** the median after is well under the median before (about 9 s before, about 3 s
+   expected); the log shows `opening the way to their phone now (the pay screen opened)` as the screen comes up, `the
+   way to their phone is open, … ms after it began`, then at PAY either `the payment goes on the way opened ahead` or,
+   after the 30 s wait, `no longer good; a new stream on its circuit`; the payment arrives every time. Back out of one
+   pay screen without paying: **Pass:** `let go, nothing sent (the pay screen was left)`, and the 14 Pro shows no
+   payment. With two balances at two mints, pay from the same mint on PAY FROM: **Pass:** no `mint/quote` or `melt
+   quote` at the other mint after PAY (`no longer asked: PAY went from another balance`). Then the receiver in airplane
+   mode with its Nostr inbox named: **Pass:** the payment still goes to the Nostr inbox, as before.
+7. **A request as one still code (S3).** Measured first: Foxy's usual request (its onion and its Nostr profile with three
+   relays) is too long for one code even as creqB (622 characters, 89 modules at M), so it is still animated; the still
+   code comes up when the request names its onion alone (a receive while no relay answers, about 406 characters, 73
+   modules). To make one on purpose, turn on airplane mode, wait for Tor to come back over Wi-Fi with the relays still
+   down, then RECEIVE, CASHU, 1,000 sats; the log says `qr: the request as one still code: creqB at level M, … modules`
+   and `shows … from request as creqB`, and the TAP disc is a little smaller. The 17 Pro shows it, the 14 Pro scans it
+   from PAY in SCAN, at arm's length and close; then the other way round. **Pass:** the pay screen opens each time; time
+   from pointing the camera to the pay screen, against the same request animated (`REQ_QR_STILL = false` build, or the
+   usual request): the still code should be about 1.6 s, the animated one about 3 s. Then a request with a long note
+   or two mints: **Pass:** it animates as before (`too long, so it is animated`). Pay one of each to the end. COPY and
+   SHARE on the still one paste as `creqA…`. If a still code scans badly, set `REQ_QR_STILL = false`
+   (build/app/07-history-tokens-mints.js): everything is drawn as before.
 
 ### J3. Launch and screen speed (build 4, 2026-11-26) — needs a phone
 

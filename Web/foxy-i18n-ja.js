@@ -1192,6 +1192,7 @@
     "RESET": "リセット",
     "RESET CARD": "カードをリセット",
     "RESETTING": "リセット中",
+    "REST OF THE CHANGE NEEDS THE PIN": "残りのおつりにはPINが必要です",
     "RESTART TOR": "Torを再起動",
     "RESTARTING TOR CIRCUITS": "Tor回線を再起動中",
     "RESTORE": "復元",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "約{0}",
+    "card_change_tail": "おつりのうち{0}はカードに戻りました。残りの{1}はカードのPINで追加されます。",
     "card_needs_fees": "カード残高は{0}です。Mint手数料を含め{1}が必要です。",
+    "card_tail_kept": "{0}はそのカード用に保管されています。PINを使って、ここかカード所有者自身の電話で追加されます。",
+    "card_tail_kept_here": "{0}はそのカード用に保管されています。PINを使って、ここで追加されます。",
     "checking": "{0}を確認中",
     "connecting_to": "{0}に接続中",
     "delete_uc": "{0}を削除",

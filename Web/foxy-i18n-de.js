@@ -1192,6 +1192,7 @@
     "RESET": "ZURÜCKSETZEN",
     "RESET CARD": "KARTE ZURÜCKSETZEN",
     "RESETTING": "ZURÜCKSETZEN",
+    "REST OF THE CHANGE NEEDS THE PIN": "REST DES WECHSELGELDS BRAUCHT DIE PIN",
     "RESTART TOR": "TOR NEU STARTEN",
     "RESTARTING TOR CIRCUITS": "TOR-VERBINDUNGEN WERDEN NEU GESTARTET",
     "RESTORE": "WIEDERHERSTELLEN",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "CA. {0}",
+    "card_change_tail": "{0} des Wechselgelds ist schon wieder auf der Karte. Die übrigen {1} kommen mit der PIN der Karte drauf.",
     "card_needs_fees": "Die Karte hält {0}. Mit Mint-Gebühren werden {1} benötigt.",
+    "card_tail_kept": "{0} ist für diese Karte aufbewahrt. Es kommt mit der PIN drauf, hier oder auf dem eigenen Telefon des Inhabers.",
+    "card_tail_kept_here": "{0} ist für diese Karte aufbewahrt. Es kommt mit der PIN drauf, hier.",
     "checking": "Prüfe {0}",
     "connecting_to": "VERBINDE MIT {0}",
     "delete_uc": "{0} LÖSCHEN",

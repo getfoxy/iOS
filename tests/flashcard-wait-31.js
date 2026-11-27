@@ -36,7 +36,7 @@ const infoHex = (v) => v + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03'
     const i32 = W.cardParse.info(infoHex('0302'));
     const i39 = W.cardParse.info(infoHex('0309'));
     ok(i32.waitMore === 2 && i32.waitSecond === 2 && i32.firstPinGiven === true && i31.firstPinGiven === true && i39.firstPinGiven === true && !i30.firstPinGiven,
-       'a later minor (3.2, 3.9): 3.1’s waits, the safest known, and no VERIFY_PIN after its first PIN, as 3.1 (D232; 3.0 still sends one)', JSON.stringify([i32.waitMore, i32.firstPinGiven, i39.firstPinGiven, i30.firstPinGiven]));
+       'a later minor (3.2, 3.9): 3.1’s payment waits, and no VERIFY_PIN after its first PIN, as 3.1 (D232; 3.0 still sends one; 3.2’s holds: flashcard-wait-32.js)', JSON.stringify([i32.waitMore, i32.firstPinGiven, i39.firstPinGiven, i30.firstPinGiven]));
     ok(i31.holds && i31.holds.claim === 4 && i31.holds.history === 3 && i31.holds.reset === 7, 'and its held taps: the claim 4, the history 3, the reset 7 with the history’s', JSON.stringify(i31.holds));
     const s31 = (limit, leaves, made, second) => W.cardWaitSigns(limit, leaves, made, second, true, i31.waitOver, i31.waitMore, i31.waitFloor, { second: i31.waitSecond, half: i31.waitHalf });
     const s30 = (limit, leaves, made, second) => W.cardWaitSigns(limit, leaves, made, second, true, i30.waitOver, i30.waitMore, i30.waitFloor, { second: i30.waitSecond, half: i30.waitHalf });

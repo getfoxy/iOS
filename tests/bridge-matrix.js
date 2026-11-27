@@ -40,7 +40,7 @@ const TILL = read('Foxy/Bridge/FoxyBridge+Till.swift');
 const CASHUID = read('Foxy/Bridge/FoxyBridge+CashuID.swift');
 const STORE = read('Foxy/Bridge/FoxyBridge+Store.swift');
 const CARDMAIL = read('Foxy/Bridge/FoxyBridge+CardMail.swift');
-// a mint quote's NUT-17 socket, off until REL-CONN-01/02 (FoxyBridge+MintPush.swift, PERF-APP-06)
+// a mint quote's NUT-17 socket, on (instant pay; FoxyBridge+MintPush.swift, PERF-APP-06)
 const MINTPUSH = read('Foxy/Bridge/FoxyBridge+MintPush.swift');
 const DOC = read('docs/THREAT-MODEL.md');
 
@@ -70,7 +70,8 @@ const TOKENS = {
   'name field': /NameFieldRules\.look\(/,
   // payment requests paid over Tor (FoxyBridge+Delivery.swift)
   'onion inbox': /OnionInbox \{/,
-  'onion only': /OnionPost\.send/,
+  // (`open`: the connection ahead of a payment, by the same onion checks as `send`)
+  'onion only': /OnionPost\.(send|open)\(/,
   'answer limits': /\[200, 409, 422\]\.contains/,
   'nostr only': /NostrDelivery\.send/,
   // the till (FoxyBridge+Till.swift): a cashier code's id is checked for shape before the Keychain is touched

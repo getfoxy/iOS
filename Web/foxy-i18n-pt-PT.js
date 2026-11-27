@@ -1192,6 +1192,7 @@
     "RESET": "REPOR",
     "RESET CARD": "REPOR CARTÃO",
     "RESETTING": "A REPOR",
+    "REST OF THE CHANGE NEEDS THE PIN": "O RESTO DO TROCO PRECISA DO PIN",
     "RESTART TOR": "REINICIAR TOR",
     "RESTARTING TOR CIRCUITS": "A REINICIAR OS CIRCUITOS TOR",
     "RESTORE": "RESTAURAR",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "CERCA DE {0}",
+    "card_change_tail": "{0} do troco já voltou ao cartão. Os restantes {1} entram com o PIN do cartão.",
     "card_needs_fees": "O cartão tem {0}. Isto requer {1} com as comissões do mint.",
+    "card_tail_kept": "{0} fica guardado para esse cartão. Entra com o PIN, aqui ou no telemóvel do próprio titular.",
+    "card_tail_kept_here": "{0} fica guardado para esse cartão. Entra com o PIN, aqui.",
     "checking": "A verificar {0}",
     "connecting_to": "A LIGAR A {0}",
     "delete_uc": "APAGAR {0}",

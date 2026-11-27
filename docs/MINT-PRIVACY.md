@@ -28,6 +28,7 @@ names everything linked to it.
 |---|---|---|
 | Connect | GET info, keysets, keys | that someone uses the mint |
 | Receive by Lightning | quote, polls, mint | the amount, the invoice it made, a one-time NUT-20 key, new blinded outputs |
+| Instant pay (a mint listing NUT-17 for the invoice's unit) | beside the polls, one `wss` socket to the mint's `/v1/ws` over Tor, on the invoice's own circuit (its polls' and its claim's, already tied by the quote id), subscribed to that one quote; pings every 22–28 s; at most three a watch | what the polls already show (the quote, when the receive screen opens and closes, Foxy put away), more exactly: the socket's start and end are to the second, where polls are to the second or five; a client that holds a socket and polls together, which few wallets do; and a connection the mint can time round trips on whenever it likes. Not the wallet's other traffic: its circuit is the invoice's alone |
 | Receive a token | checkstate, swap | the token's proofs (amounts, secrets), new blinded outputs |
 | Send a token | swap | inputs taken from the pile, blinded outputs for the token and the change |
 | A swap that has said nothing for 12 s | checkstate of the swap's inputs on another circuit, again every 5 s on another (a dozen at most), then a restore on the one that found them spent | the swap's inputs' fingerprints (Ys) from other exits than the swap's, and the blinded outputs it reserved |

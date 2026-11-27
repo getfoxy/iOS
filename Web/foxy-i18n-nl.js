@@ -1192,6 +1192,7 @@
     "RESET": "RESETTEN",
     "RESET CARD": "KAART RESETTEN",
     "RESETTING": "RESETTEN",
+    "REST OF THE CHANGE NEEDS THE PIN": "REST VAN HET WISSELGELD HEEFT DE PIN NODIG",
     "RESTART TOR": "TOR HERSTARTEN",
     "RESTARTING TOR CIRCUITS": "TOR-ROUTES WORDEN HERSTART",
     "RESTORE": "HERSTELLEN",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "ONGEVEER {0}",
+    "card_change_tail": "{0} van het wisselgeld staat al weer op de kaart. De overige {1} gaat erop met de PIN van de kaart.",
     "card_needs_fees": "Op de kaart staat {0}. Dit vereist {1} inclusief mint-kosten.",
+    "card_tail_kept": "{0} wordt voor die kaart bewaard. Het gaat erop met de PIN, hier of op de eigen telefoon van de houder.",
+    "card_tail_kept_here": "{0} wordt voor die kaart bewaard. Het gaat erop met de PIN, hier.",
     "checking": "{0} controleren",
     "connecting_to": "VERBINDEN MET {0}",
     "delete_uc": "{0} WISSEN",

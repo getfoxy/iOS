@@ -1192,6 +1192,7 @@
     "RESET": "RESTABLECER",
     "RESET CARD": "RESTABLECER TARJETA",
     "RESETTING": "RESTABLECIENDO",
+    "REST OF THE CHANGE NEEDS THE PIN": "EL RESTO DEL CAMBIO NECESITA EL PIN",
     "RESTART TOR": "REINICIAR TOR",
     "RESTARTING TOR CIRCUITS": "REINICIANDO CIRCUITOS TOR",
     "RESTORE": "RESTAURAR",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "APROX. {0}",
+    "card_change_tail": "{0} del cambio ya está de vuelta en la tarjeta. Los otros {1} se cargan con el PIN de la tarjeta.",
     "card_needs_fees": "La tarjeta tiene {0}. Esto requiere {1} con comisiones del mint.",
+    "card_tail_kept": "{0} se guarda para esa tarjeta. Se carga con el PIN, aquí o en el teléfono del titular.",
+    "card_tail_kept_here": "{0} se guarda para esa tarjeta. Se carga con el PIN, aquí.",
     "checking": "Comprobando {0}",
     "connecting_to": "CONECTANDO A {0}",
     "delete_uc": "ELIMINAR {0}",

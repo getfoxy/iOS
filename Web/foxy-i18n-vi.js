@@ -1192,6 +1192,7 @@
     "RESET": "ĐẶT LẠI",
     "RESET CARD": "ĐẶT LẠI THẺ",
     "RESETTING": "ĐANG ĐẶT LẠI",
+    "REST OF THE CHANGE NEEDS THE PIN": "PHẦN TIỀN THỪA CÒN LẠI CẦN MÃ PIN",
     "RESTART TOR": "KHỞI ĐỘNG LẠI TOR",
     "RESTARTING TOR CIRCUITS": "ĐANG KHỞI ĐỘNG LẠI MẠCH TOR",
     "RESTORE": "KHÔI PHỤC",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "KHOẢNG {0}",
+    "card_change_tail": "{0} tiền thừa đã trở lại thẻ. {1} còn lại sẽ được nạp bằng mã PIN của thẻ.",
     "card_needs_fees": "Thẻ đang có {0}. Cần {1} đã gồm phí của Mint.",
+    "card_tail_kept": "{0} được giữ cho thẻ đó. Sẽ được nạp bằng mã PIN, tại đây hoặc trên điện thoại riêng của chủ thẻ.",
+    "card_tail_kept_here": "{0} được giữ cho thẻ đó. Sẽ được nạp bằng mã PIN, tại đây.",
     "checking": "Đang kiểm tra {0}",
     "connecting_to": "ĐANG KẾT NỐI {0}",
     "delete_uc": "XÓA {0}",

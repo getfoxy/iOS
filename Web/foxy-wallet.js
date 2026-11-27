@@ -6289,14 +6289,20 @@
    * said nothing asked again beside it on another circuit after 4.5 seconds at least. */
   var POLL_EARLY_MS = 15000;
   var POLL_HEDGE_LEAST_MS = 4500;
+  /* Its NUT-17 socket (`pushStart`): tried at most three times a watch, each try at least twenty seconds after the one
+   * before, and only from a poll's pass (no clock of its own), so a socket that keeps failing or ending cannot loop. */
+  var PUSH_TRIES = 3;
+  var PUSH_GAP_MS = 20000;
 
   /* Whether a mint says it pushes a mint quote's state over NUT-17 (`watch`'s `pushStart`): bolt11 mint quotes, in its info. */
-  function mintPushes(w) {
+  /* `unit`, when given: listed for that unit (Forge lists its sat quotes, not its usd ones), or for no unit named. */
+  function mintPushes(w, unit) {
     try {
       var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
       var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
       return list.some(function (e) {
-        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0;
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_mint_quote') >= 0
+          && (!unit || !e.unit || e.unit === unit);
       });
     } catch (e) { return false; }
   }
@@ -14874,12 +14880,95 @@
     return Math.round(base * (0.75 + (b[0] / 255) * 0.5));
   }
 
+  /* The way to the receiver's onion, opened the moment PAY is pressed (`onionWarm`), beside the mint's work.
+   *
+   * Measured on two phones (2026-11-26): the token was made in 0.6 s at the same mint, in 5.3 s across two, and only then
+   * did Tor start on the receiver's phone, and took 6 to 10 s more to reach it. Opened at PAY, the two run side by side,
+   * and the payment goes on the connection Tor has made (OnionPost.Warm) or, where their phone has let that go, on a new
+   * stream with the same circuit's name, the rendezvous already made. Nothing is contacted before PAY; nothing of the
+   * payment goes on it before the payment is made; a payment that fails or is stopped first lets it go, nothing sent
+   * (`onionCool`), and the phone lets it go by itself after 90 s. Everything else about the delivery is as it was: the
+   * budget, the retry, what a failure means, and the Nostr fallback where it was allowed. Only for a request that names
+   * an onion and did not come over a tap (a tap's payment goes over the link it came on). One at a time. */
+  var onionWarmNow = null;
+  function onionWarm(req, why) {
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap || typeof d.target !== 'string' || !d.target) return null;
+    if (!routeOpen()) return null;
+    if (onionWarmNow && onionWarmNow.target === d.target && Date.now() - onionWarmNow.at < 80000) {
+      if (onionWarmNow.early && !onionWarmNow.paid) {
+        onionWarmNow.paid = true;
+        console.log('[foxy] pay steps: PAY finds the way opened when the pay screen came up, ' + (Date.now() - onionWarmNow.at) + ' ms ago');
+      }
+      return onionWarmNow;
+    }
+    onionCool('another payment');
+    var b = new Uint8Array(16);
+    try { (window.crypto || window.msCrypto).getRandomValues(b); } catch (e) { return null; }
+    var w = { target: d.target, name: hexOf(b), at: Date.now() };
+    onionWarmNow = w;
+    console.log('[foxy] pay steps: opening the way to their phone now (' + (why || 'PAY') + ')');
+    bridgeAsk('onionOpen', { url: w.target, warm: w.name }, 45000).then(function () {
+      console.log('[foxy] pay steps: the way to their phone is open, ' + (Date.now() - w.at) + ' ms after it began');
+    }, function (e) {
+      console.log('[foxy] pay steps: the way to their phone did not open ahead (' + ((e && e.message) || e) + '); the payment asks again as ever');
+    });
+    return w;
+  }
+
+  /* S4, the keeper's 2026-11-26: the way to the receiver's onion opened when the pay screen comes up for a request it
+   * can pay, not only at PAY, so the rendezvous is made while the person reads the screen (same mint: about 9 s from PAY
+   * to PAID before). The connection alone: nothing of the payment, no request line, nothing of this wallet. Their phone
+   * learns that someone has the code open, and when; not who (docs/THREAT-MODEL.md). One at a time: a new pay screen
+   * lets the old one go first. Let go after `ONION_EARLY_LIFE_MS` if PAY has not come, and by the screen on every way
+   * out (07-history-tokens-mints.js `reqEarlyWatch`). PAY hands it on as it hands S1's (`onionWarm`, same address): fresh,
+   * the payment goes on it; stale or ended, on a new stream under its circuit name (OnionPost.warmFresh). False here
+   * switches it off: the way opens at PAY only, as S1. */
+  var ONION_EARLY_AT_SCREEN = true;
+  var ONION_EARLY_LIFE_MS = 60000;
+  function onionEarly(req, lifeMs) {
+    if (!ONION_EARLY_AT_SCREEN) return '';
+    var d = req && req.delivery;
+    if (!d || d.kind !== 'onion' || req.viaTap) return '';
+    onionCool('a new pay screen');
+    var w = onionWarm(req, 'the pay screen opened');
+    if (!w) return '';
+    w.early = true;
+    var life = lifeMs > 0 ? lifeMs : ONION_EARLY_LIFE_MS;
+    setTimeout(function () {
+      if (onionWarmNow === w && !w.paid) onionCool('no PAY within ' + Math.round(life / 1000) + ' s of the pay screen', w.name);
+    }, life);
+    return w.name;
+  }
+
+  /* The way opened ahead, let go with nothing sent: the payment failed or was stopped before it was made. With `name`,
+   * only that one (a screen letting its own go never ends a payment's). */
+  function onionCool(why, name) {
+    var w = onionWarmNow;
+    if (!w || (name && w.name !== name)) return;
+    onionWarmNow = null;
+    bridgeAsk('onionDrop', { warm: w.name }, 5000).catch(function () {});
+    if (why) console.log('[foxy] pay steps: the way opened to their phone is let go, nothing sent (' + why + ')');
+  }
+
+  /* The way opened ahead for `target`, handed to its payment once. */
+  function onionWarmFor(target) {
+    var w = onionWarmNow;
+    if (!w || w.target !== target) return '';
+    onionWarmNow = null;
+    return w.name;
+  }
+
   function deliverToOnion(target, body) {
     var started = Date.now();
     var tries = 0;
+    var warm = onionWarmFor(target);
     function attempt() {
       var left = Math.max(ONION_REACH_MS - (Date.now() - started), 3000);
-      return bridgeAsk('onionPost', { url: target, body: body, timeout: left },
+      var ask = { url: target, body: body, timeout: left };
+      // the way opened at PAY, on the first try only (`onionWarm`)
+      if (warm && tries === 0) ask.warm = warm;
+      return bridgeAsk('onionPost', ask,
                        Math.max(ONION_BRIDGE_LEAST_MS, left + ONION_ANSWER_MS + ONION_SLACK_MS)).then(function (text) {
         var s = String(text || '');
         var nl = s.indexOf('\n');
@@ -15595,10 +15684,16 @@
     var info = cardInfoRead(hex);
     // 3.1 and on (D228): the per second limit made true, and the held taps of a card with no owner shorter (D229)
     var v = String(info.version).split('.');
-    // (a later minor, 3.2 and on: 3.1's waits, the safest known)
     if (Number(v[0]) === 3 && Number(v[1]) >= 1) {
       info.waitOver = CARD_WAIT_STEP_31; info.waitMore = CARD_WAIT_STEP_31; info.waitSecond = CARD_WAIT_SECOND_31; info.waitHalf = true;
       info.holds = CARD_HOLD_ASKINGS_31;
+      /* 3.2 (the card program's D254, each held tap and the PIN's wait keeping its seconds on 3.2's quicker signature) and a later minor,
+       * the safest known: 3.2's held askings, and the cap on its PIN's keep-holding answers raised with them (`pinWaitMost`). A payment
+       * over its limit waits as on 3.1 (the keeper's choice: two a limit's worth, WAIT_SIGNS_MOST 508), so its counts and cap are 3.1's. */
+      if (Number(v[1]) >= 2) {
+        info.holds = CARD_HOLD_ASKINGS_32;
+        info.pinWaitMost = CARD_PIN_WAIT_MOST_32;
+      }
       /* (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it.
        * Every minor from 3.1 on: a later minor adds and takes nothing away (D205), and 3.2 keeps it. It was 3.1 only, so a 3.2 card
        * was sent a VERIFY_PIN it did not need after its first SET_PIN.) */
@@ -17318,6 +17413,9 @@
    * holding. The same VERIFY_PIN is sent again while the card answers so, up to CARD_PIN_WAIT_MOST askings in a tap; a longer wait goes on
    * at the next tap.) */
   var CARD_PIN_WAIT_MOST = 80;
+  /* (a 3.2 card's, `info.pinWaitMost`: the same seconds a tap and the same stretches, its stretch 22 askings where 3.1's is 16 (D254):
+   * 80 × 22 / 16 = 110; one stretch is at most 23 answers of 6A98, the last the one that writes it down) */
+  var CARD_PIN_WAIT_MOST_32 = 110;
   function cardVerify(t, card, pinHex) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
     if (!pinHex) return Promise.resolve();
@@ -17326,7 +17424,7 @@
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */
-      return cardHoldOn(t, apdu, null, 'its PIN', CARD_PIN_WAIT_MOST).then(null, function (e) {
+      return cardHoldOn(t, apdu, null, 'its PIN', Math.max(CARD_PIN_WAIT_MOST, Number(card && card.info && card.info.pinWaitMost) || 0)).then(null, function (e) {
         // (`wrong`: the wrong tries in a row the card counted, 63CX: three forget a factory card's PIN, `cardFactoryPin`)
         if (e && e.card === 'wrong-pin') throw cardError('wrong-pin', 'Wrong PIN. The next try waits a little longer.', { waits: true, wrong: Number(e.tries) || 0 });
         throw e;
@@ -20329,6 +20427,9 @@
   /* Software 3.1 (D229, the keeper's "a person must not hold a card longer than the protection needs"): a card with no owner's history held
    * for 3 askings (about 1.5 s), its reset by the PIN 4 more (7 in all, about 3.5 s); the claim as it was (`info.holds`). */
   var CARD_HOLD_ASKINGS_31 = { claim: 4, history: 3, reset: 7 };
+  /* Software 3.2 (D254): CLAIM_ASKINGS 5, HISTORY_ASKINGS 4 and RESET_ASKINGS 6, so the reset by the PIN 4 + 6 = 10 with the history's.
+   * Each asking is quicker, so the seconds are 3.1's: still said at CARD_HOLD_ASKING_MS_31. */
+  var CARD_HOLD_ASKINGS_32 = { claim: 5, history: 4, reset: 10 };
   function cardTapLoad() { return Math.floor((CARD_TAP_MS - cardLoadOwnMs()) / cardProvedMs()); }
   var CARD_TAP_CHANGE = Math.floor((CARD_CHANGE_TAP_MS - CARD_PAY_OWN_MS) / CARD_PIECE_MS);
   /* and a write with the PIN that also teaches the card its mint's keys (`cardTeachKeys`): CARD_TEACH_MS for each keyset taught, one of
@@ -40199,8 +40300,45 @@
     var now = Date.now();
     return cardStore(CARD_OWED).filter(function (r) {
       if (!r || r.stuck || Array.isArray(r.blind) || typeof r.token !== 'string' || !CD_HEX33.test(String(r.card || ''))) return false;
+      // (a payment's change still asked of its card on this phone: not dropped off until that flow lets it go, `cdHandOffHold`)
+      if (cdHandOffHeldNow(r)) return false;
       return now - (Number(r.handedAt) || 0) >= CD_HANDOFF_AGAIN_MS;
     });
+  }
+  /* The rows of a payment whose flow is still asking for its card here (the change tap, then REST OF THE CHANGE NEEDS THE PIN): not
+   * dropped off while it does, so that a PIN tap made straight away writes them with no asking of the mint first (a row dropped off is
+   * written only with the mint's fresh UNSPENT, `cardWriteOwed`). In memory alone, by the payment's entry (`forHash`), and never for
+   * longer than CD_HANDOFF_HOLD_MOST, the app's own hold of a card payment's confirmation (26f-flashcard.js FC_HOLD_MS): a restart
+   * forgets it, and the drop-off goes out as it always did. Let go (`ms` 0) or run out, the drop-off is posted at once (`cdHandOffSoon`).
+   * The card-tail fix, 2026-11-26 (F2 of the review of that day). */
+  var CD_HANDOFF_HOLD_MOST = 150000;
+  var cdHandOffHeld = /** @type {Object<string, number>} */ ({});
+  var cdHandOffHeldT = /** @type {Object<string, any>} */ ({});
+  function cdHandOffHold(forHash, ms) {
+    var h = String(forHash || '');
+    if (!h) return false;
+    clearTimeout(cdHandOffHeldT[h]);
+    delete cdHandOffHeldT[h];
+    var n = Math.min(CD_HANDOFF_HOLD_MOST, Math.max(0, Math.round(Number(ms) || 0)));
+    if (!(n > 0)) {
+      var was = Number(cdHandOffHeld[h]) > 0;
+      delete cdHandOffHeld[h];
+      if (was) cdHandOffSoon();
+      return was;
+    }
+    cdHandOffHeld[h] = Date.now() + n;
+    cdHandOffHeldT[h] = setTimeout(function () {
+      delete cdHandOffHeldT[h];
+      if (!(Number(cdHandOffHeld[h]) > 0)) return;
+      delete cdHandOffHeld[h];
+      console.log('[foxy] card: the hold on a payment\u2019s change ran out; what is still owed to the card is dropped off');
+      cdHandOffSoon();
+    }, n);
+    return true;
+  }
+  function cdHandOffHeldNow(r) {
+    var until = r && r.forHash ? Number(cdHandOffHeld[String(r.forHash)]) || 0 : 0;
+    return until > Date.now();
   }
   function cdHandOffSoon() {
     if (!CARD_HANDOFF) return;
@@ -44085,10 +44223,11 @@
     /* Where a fresh install points itself. Nothing asks; boot just connects. Forge, which issues dollars as well as bitcoin. */
     defaultMint: 'https://forge.flashapp.me',
 
-    /* An invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`, PERF-APP-06). OFF:
-     * it must not go out before the relay sockets' keepalives (REL-CONN-01/02, branch b4/connections) are merged, and the
-     * phone refuses it while its own switch (MintPush.enabled) is off too. */
-    MINT_PUSH: false,
+    /* Instant pay: an invoice's watch asks the phone for a NUT-17 socket to its mint over Tor (`watch`'s `pushStart`,
+     * PERF-APP-06). ON, with the phone's own switch (MintPush.enabled), in one commit of their own. The socket only ever
+     * makes the watch ask the mint sooner; the poll keeps its own pace beside it (tests/instant-paid.js). Off is exactly
+     * polling alone. */
+    MINT_PUSH: true,
 
     /* A restore walk's batches asked at once ahead of the one read (`walkKeyset`, PERF-APP-11). */
     RESTORE_AHEAD: 3,
@@ -46592,6 +46731,17 @@
        * a card is held up: each waits until no card is held, `cardWhenFree`, so no mint is asked while one is (the keeper's rule of
        * 2026-11-21; M3). Never for a quote a card's own flow asks while it holds the card, which would wait on itself.) */
       var free = function (v) { return opts.notWhileHeld ? cardWhenFree(function () { return v; }) : v; };
+      /* (`o.stillWanted`: a quote for a PAY FROM tile, asked no further once PAY has been pressed for another source: an
+       * invoice at the far mint and a melt quote at this one were made for a crossing that would never be made, on new
+       * circuits, while the payment went (2026-11-26). Asked before each of the two; a quote stopped rejects `foxyNotWanted`.) */
+      var wanted = function (v) {
+        if (typeof opts.stillWanted === 'function' && !opts.stillWanted()) {
+          var nw = /** @type {any} */ (new Error('That crossing is no longer wanted: the payment is made from another balance.'));
+          nw.foxyNotWanted = true;
+          throw nw;
+        }
+        return v;
+      };
       return Promise.resolve(free(null)).then(function () {
         return Promise.all([
           withTimeout(src.loadMint(), 25000, hostOf(from)),
@@ -46599,6 +46749,7 @@
         ]);
       })
         .then(function () { return free(null); })
+        .then(wanted)
         .then(function () {
           if (tu !== 'sat') {
             var sets = [];
@@ -46689,6 +46840,7 @@
           }, function () { return shared[key] && shared[key] !== had ? shared[key] : mine(); });
         })
         .then(free)
+        .then(wanted)
         .then(function (mq) {
           return withTimeout(onRoad(src, srcRoad).createMeltQuoteBolt11(mq.request), 25000,
                              hostOf(from) + ' melt quote').then(function (xq) {
@@ -47492,14 +47644,33 @@
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
       var mine = {
-        /* The phone's socket said this quote's state (`_quotePushed`): it works, so the poll slows, and a paid one is
-         * asked about now, over HTTP, before anything is claimed. */
-        pushed: function (state) {
+        /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
+         * that names another is not this watch's). It never slows the poll, which keeps its own pace beside the socket
+         * whatever the socket says or does not say (instant pay): a socket that opens and then hears nothing, or says
+         * PAID for an invoice the mint has not settled, costs nothing; it can only make a payment seen sooner. A PAID or
+         * ISSUED is a reason to ask the mint now, over HTTP, before anything is claimed (`kick`). Any other word is the
+         * socket's end (`CLOSED`: the mint's, the frame cap's, the keepalive's, a refused subscribe, the fifteen minutes',
+         * Foxy put away): it may be tried again from a later poll (`pushStart`'s rule). */
+        pushed: function (state, mint) {
           if (done || halted) return false;
-          socketWorks = true;
-          if (state === 'PAID' || state === 'ISSUED') return mine.kick(20000);
+          if (mint !== undefined && (!pushAt || canonicalMint(String(mint)) !== canonicalMint(pushAt))) return false;
+          if (state === 'PAID' || state === 'ISSUED') {
+            socketWorks = true;
+            var idle = !asking;
+            var kicked = mine.kick(20000);
+            // the question this started is the socket's: its PAID is logged as seen by the socket (`seenBy`)
+            if (idle && asking) pushLed = true;
+            return kicked;
+          }
+          if (state === 'UNPAID') return true;
+          if (unsub || pushOut) console.log('[foxy] watch: the mint\u2019s socket ended; polling goes on at its own pace');
+          socketWorks = false;
+          unsub = null;
           return true;
         },
+        // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
+        works: function () { return socketWorks; },
+        nextWait: function () { return nextDelay(); },
         kick: function (ms, ko) {
           if (done || halted) return false;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
@@ -47539,12 +47710,9 @@
          * quotes (Forge) tells nobody when it is paid: asked every two
          * seconds for its whole life, so the claim comes while it can. */
         if (unitQ !== 'sat' && age < 70000) return 2000;
-        // Only back off once the socket has actually DELIVERED something.
-        // Registering a subscription is not evidence it works — over Tor or a
-        // VPN the handshake can succeed and no message ever arrive, and the
-        // old code slowed polling to 8s on that false signal, which is what
-        // made a receive take 20 seconds to confirm.
-        if (socketWorks) return age < 120000 ? 8000 : 30000;
+        /* Never slower for a socket (instant pay): a socket's word, even PAID or ISSUED, is the mint's word only once the
+         * mint says it over HTTP, and a socket that has said something may go quiet the next moment. The old back-off to
+         * eight and thirty seconds made a forged or early PAID, or a socket that went silent, cost up to half a minute. */
         // two seconds to two minutes, five to five, ten to fifteen, then thirty (five was ten from two minutes on)
         return age < 120000 ? 2000 : age < 300000 ? 5000 : age < 900000 ? 10000 : 30000;
       }
@@ -47554,6 +47722,12 @@
        * landed between creating the quote and subscribing is not missed. */
       var unsub = null;
       var socketWorks = false;
+      // the mint the socket was asked for (`pushStart`): a push is read only from it
+      var pushAt = '';
+      // the socket's tries (`pushStart`): how many, when the last began, and whether one is being opened now
+      var pushTries = 0, pushLast = 0, pushOut = false;
+      // the question out now was started by the socket's PAID (`pushed`), for the log line that says which saw it
+      var pushLed = false;
       var claimFails = 0;
       // the slow claims after the three fast ones (REL-CONN-36): how many, and how long each waits
       var CLAIM_SLOW_TRIES = 5;
@@ -47571,23 +47745,54 @@
        * Polling below does the same job a few seconds slower.
        *
        * The phone's own socket instead (PERF-APP-06, `mintQuoteSubscribe`): over Tor only, on this invoice's own circuit,
-       * to a mint that says it takes NUT-17 for mint quotes. OFF (`MINT_PUSH`) until the relay sockets' keepalives
-       * (REL-CONN-01/02, b4/connections) are in: without them iOS ends such a socket at sixty seconds and Android's
-       * labels crowd the mint's pool. What it says is never taken as paid: it only asks now (`kick`), and the mint is
-       * asked over HTTP before anything is claimed. Polling goes on beside it, slower once it has said something. */
+       * to a mint that says it takes NUT-17 for mint quotes. Instant pay, on or off by `MINT_PUSH` (with the phone's own
+       * switch): the phone's socket has the relay sockets' keepalives (REL-CONN-01/02), without which iOS ended it at sixty seconds;
+       * Android has no socket for it yet. What it says is never taken as paid: it only asks now (`kick`), and the mint is
+       * asked over HTTP before anything is claimed. Polling goes on beside it at its own pace, never slower.
+       *
+       * Tried when the watch begins, and again only from a poll's pass (no clock of its own) while none is open or being
+       * opened: at most `PUSH_TRIES` a watch, each `PUSH_GAP_MS` after the last began, so a socket that cannot open, is
+       * refused, or keeps ending (Tor rebuilt, the network changed, Foxy put away and back) cannot loop. */
       function pushStart() {
         if (FoxyWallet.MINT_PUSH !== true || !bridged() || halted || done) return;
+        /* Only an invoice a person is waiting on now (`o.early`: the receive screen's, the till's): the phone holds four
+         * sockets at most, and a split bill's shares took all four, so the person's own RECEIVE invoice had none. A share
+         * is asked about by its poll alone, as before instant pay. */
+        if (!o.early) return;
+        if (unsub || pushOut || pushTries >= PUSH_TRIES) return;
+        if (pushTries > 0 && Date.now() - pushLast < PUSH_GAP_MS) return;
+        if (!routeOpen()) return;
         var at = askedMint();
         var view = awayFor() ? awayW : wallet;
-        if (!at || !view || !mintPushes(view)) return;
+        if (!at || !view || !mintPushes(view, unitQ)) return;
         var circuit = circuitFor('quote:' + quoteId);
-        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: String(at), quote: quoteId, circuit: circuit }, 15000)).then(function () {
+        pushAt = String(at);
+        pushTries += 1;
+        pushLast = Date.now();
+        pushOut = true;
+        Promise.resolve(bridgeAsk('mintQuoteSubscribe', { url: pushAt, quote: quoteId, circuit: circuit }, 15000)).then(function () {
+          pushOut = false;
           if (halted || done) { pushStop(); return; }
+          console.log('[foxy] watch: the mint\u2019s socket is open; polling goes on beside it');
           unsub = pushStop;
-        }, function () {});
+        }, function () {
+          pushOut = false;
+          /* Refused, or no answer in fifteen seconds: let go all the same, so a socket the phone opened late is closed
+           * rather than kept to its fifteen minutes. */
+          pushStop();
+          console.log('[foxy] watch: the mint\u2019s socket could not be opened; polling as before');
+        });
       }
+      /* The phone keys its sockets by mint and quote: the same quote id at two mints is two sockets, and one quote watched
+       * twice is one socket. Letting it go here ends the other watch's too, so that watch is told CLOSED, as the phone
+       * would tell it, and may try its own again by its rule (`pushStart`). */
       function pushStop() {
-        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { quote: quoteId }, 15000)).then(null, function () {});
+        var at = pushAt;
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: at, quote: quoteId }, 15000)).then(null, function () {});
+        var other = FoxyWallet._watches ? FoxyWallet._watches[quoteId] : null;
+        if (other && other !== mine && typeof other.pushed === 'function') {
+          try { other.pushed('CLOSED', at); } catch (e) {}
+        }
       }
 
       /* The next pass, from wherever this one ended.
@@ -47679,6 +47884,10 @@
       function poll() {
         if (done || halted) return;
         timer = null;
+        pushLed = false;
+        /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
+         * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
+        try { pushStart(); } catch (e) { pushOut = false; }
         var asked;
         try {
           // every poll of this invoice on one circuit: the quote id links them anyway
@@ -47729,6 +47938,7 @@
         asking = true;
         Promise.resolve(asked).then(function (q) {
           asking = false;
+          if (q.state === 'PAID' || q.state === 'ISSUED') seenBy();
           if (q.state === 'PAID') { settle(); return; }
           if (q.state === 'ISSUED') {
             done = true; stop();
@@ -47755,6 +47965,13 @@
           if (sure) { settle(true); return; }
           again();
         });
+      }
+
+      /* Which saw the payment, and when (instant pay, docs/DEVICE-TESTS.md): the socket's PAID or a poll of the watch's own,
+       * and seconds since the watch began. No quote id. */
+      function seenBy() {
+        console.log('[foxy] watch: invoice paid, seen by ' + (pushLed ? 'socket' : 'poll') + ', '
+          + (Math.round((Date.now() - started) / 100) / 10) + ' s after the watch began');
       }
 
       /* `first()`, and `second()` beside it when the first has said nothing in 4.5 seconds (`_pollHedgeMs` for a suite), or
@@ -47787,16 +48004,16 @@
       }
 
       poll();
-      pushStart();
       return function () { halted = true; stop(); };
     },
 
-    /* The phone's NUT-17 socket for a quote said its state (`mintQuoteSubscribe`, PERF-APP-06): handed to that quote's watch,
-     * which only asks now. Nothing else reads it. */
-    _quotePushed: function (quote, state) {
+    /* The phone's NUT-17 socket for a quote at a mint said its state (`mintQuoteSubscribe`, PERF-APP-06), or that it ended
+     * (`CLOSED`): handed to that quote's watch, which only asks now, and only for the mint it asked about. Nothing else
+     * reads it. */
+    _quotePushed: function (quote, state, mint) {
       var w = FoxyWallet._watches && typeof quote === 'string' ? FoxyWallet._watches[quote] : null;
       if (!w || typeof w.pushed !== 'function') return false;
-      return w.pushed(String(state || ''));
+      return w.pushed(String(state || ''), mint === undefined ? undefined : String(mint));
     },
 
     /* Turn a paid quote into proofs on this device. */
@@ -55608,7 +55825,9 @@
        * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
       if (/^(bitcoin|lightning):/i.test(t)) return t;
       // a link's token= field, where it holds a token or a request
-      var m = /[?&]token=((?:cashu|creq)[AB][A-Za-z0-9\-_=+/]+)/.exec(t);
+      // (and a request either way: creqA, or creqB in one case or the other, a code drawn in QR's alphanumeric mode reading
+      // back as CREQB1…, S3; only these spellings, since bech32 text of one case holds "creqa" or "CREQA" by chance)
+      var m = /[?&]token=((?:cashu[AB]|creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]+)/.exec(t);
       if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
@@ -55618,7 +55837,7 @@
       var found = /cashu[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (found) return found[0];
 
-      var req = /creq[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
+      var req = /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (req) return req[0];
 
       return t.trim();
@@ -55636,7 +55855,7 @@
       if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(t)) return 'lnurl';
       if (/^https:\/\/\S+\/\.well-known\/lnurlp\/\S+$/i.test(t)) return 'lnurl';
       if (/^cashu[AB][A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'token';
-      if (/^creq[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
+      if (/^(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
       // not ours, but people paste them — naming them beats "not a token"
       if (/^fed1[a-z0-9]{20,}$/i.test(t)) return 'fedimint';
       if (/^lno1[a-z0-9]{20,}$/i.test(t)) return 'bolt12';
@@ -56247,6 +56466,31 @@
       var m = /viewBox="0 0 (\d+)/.exec(svg);
       var modules = m ? Number(m[1]) : 0;
       return !(modules > 0) || modules > 80;
+    },
+
+    /* S3 (the keeper's 2026-11-26): the request `text` (creqA, as made) as one still code a camera reads at once, or null.
+     *
+     * Its creqB form (NUT-26: bech32m, upper case, so QR's alphanumeric mode packs it), drawn at level M, where that is
+     * one code of at most 80 modules, quiet zone counted (`qrTooDense`'s line: 3 points each in the 240-point box), and
+     * only where creqB reads back to the very same request (`decodeRequest` of both, field by field). Measured each time:
+     * mints, a note or a long path make it longer. Only what is drawn for a camera: the text copied, shared or handed over
+     * a tap stays creqA, which more wallets read. A Foxy older than this build does not read an upper-case creqB. */
+    reqStillCode: function (text) {
+      var t = String(text || '');
+      var CT = window.CashuTS;
+      if (!/^creqA/.test(t) || !CT || typeof CT.decodePaymentRequest !== 'function') return null;
+      var b = '';
+      try { b = String(CT.decodePaymentRequest(t).toEncodedCreqB() || '').toUpperCase(); } catch (e) { return null; }
+      if (!/^CREQB1[0-9A-Z]+$/.test(b)) return null;
+      var was = FoxyWallet.decodeRequest(t), now = FoxyWallet.decodeRequest(b);
+      if (!was || !now || JSON.stringify(was) !== JSON.stringify(now)) return null;
+      var src = FoxyWallet.qr(b, { ecc: 'M' });
+      if (!src) return null;
+      var m = null;
+      try { m = /viewBox="0 0 (\d+)/.exec(decodeURIComponent(String(src).replace(/^data:image\/svg\+xml;utf8,/, ''))); } catch (e) { m = null; }
+      var modules = m ? Number(m[1]) : 0;
+      if (!(modules > 0) || modules > 80) return null;
+      return { text: b, src: src, modules: modules };
     },
 
     /* Frames of an animated QR code for `text` (06-animated-qr.js):
@@ -58282,6 +58526,10 @@
         console.warn('[foxy] the payment was not made:', lack.why);
         return Promise.reject(new Error(lack.why));
       }
+      /* The way to their phone's onion, opened now, beside the mint's work (`onionWarm`): PAY was pressed, and the token
+       * is about to be made. Let go with nothing sent if the payment is not made (below). */
+      onionWarm(req, 'PAY');
+      var delivering = false;
       step('making');
       /* A key for the change, before anything is paid.
        *
@@ -58401,6 +58649,7 @@
          * is what tells it the difference was meant. */
         if (toFoxy && Number(made.over) > 0 && opts && opts.overpayOk) payment.overpaid = true;
         var body = serialiseBody(payment);
+        delivering = true;
         step('delivering');
         /* Over Bluetooth when this request came over Bluetooth.
          *
@@ -58526,8 +58775,21 @@
           throw carryToken(e, made);
         });
       });
+      }).then(null, function (e) {
+        // not made, or stopped before it went: the way opened to their phone carries nothing, and is let go
+        if (!delivering) onionCool('the payment was not made');
+        throw e;
       });
     },
+
+    /* The way to a request's onion, opened the moment PAY is pressed where the payment starts with work at a mint first
+     * (a crossing, a swap: 07-history-tokens-mints.js `makeTokenForRequest`), and let go, nothing sent, where that work
+     * failed or was stopped (`onionWarm`, `onionCool`, 07-request-delivery.js). */
+    onionWarm: function (req, why) { return !!onionWarm(req, why); },
+    onionCool: function (why, name) { onionCool(why, name); },
+    /* S4: the way opened when the pay screen comes up for a request it can pay (`onionEarly`, 07-request-delivery.js):
+     * its name, or '' where nothing was opened (switched off, no onion, a tap, no route). */
+    onionEarly: function (req, lifeMs) { return onionEarly(req, lifeMs); },
 
     /* One of this phone's own tokens, taken back, whatever it is made of.
      *
@@ -62338,6 +62600,10 @@
           // `link.doneText`: what the sheet ends with, where `fn` has more to say than "done" (the change back on the card)
           /* a tap that left some of what it was for still to do (money still owed to the card, a signature still to come) did not finish it */
           var more = !!(r && typeof r === 'object' && Number(r.left) > 0);
+          /* (but a tap that put on all it could with no PIN, where what is left waits only for the card's PIN (`cardWriteOwed`'s
+           * `pin-needed`), finished: another tap of it would put nothing on, and the screen asks for the PIN. The card-tail fix, F1) */
+          var pinTail = more && r.why === 'pin-needed' && (r.amount > 0 || r.sats > 0);
+          if (pinTail) more = false;
           return bridgeAsk('cardEnd', more ? { outcome: 'tap-again', text: cardEndLine('tap-again') } : { outcome: 'done', text: String(link.doneText || CARD_TICK_LINE) }, 5000).then(function () { cardTimesSay(link.timed); return r; }, function () { return r; });
         }, function (e) {
           // the sheet was ended when the card was let go, and has nothing to say about what came after
@@ -62917,6 +63183,9 @@
      * `cardHandOffWaiting(key)`: what was found for a card, { amount, unit, drops }, put on at its next tap here with the PIN. */
     cardHandOff: function (on) { return cardHandOff(on); },
     cardHandOffPost: function () { return cdHandOffAll(); },
+    /* A payment's change held back from the drop-off while its flow still asks for its card (`cdHandOffHold`): `ms` for how long (at
+     * most the app's confirmation hold), 0 to let it go, which posts it at once. */
+    cardHandOffHold: function (forHash, ms) { return cdHandOffHold(String(forHash || ''), ms); },
     cardHandOffLook: function (cardKey) { return cdHandOffLook(String(cardKey || '')); },
     cardHandOffWaiting: function (cardKey) { var d = cdHandOffDrops(String(cardKey || ''), true); return Object.assign(cdByUnit(d), { drops: d.length }); },
     // the mint asked again, with no card held, right before a sheet that writes such money opens (`cdHandOffFresh`)
@@ -65321,4 +65590,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd5b1c074a9b96c72be592dc69ed175315852bb78d2c3373b0761c6381dbb9ddb';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '5a00852d4d802c389c61ff94e6b24cb5c4cb8795abf73f772a6b6daf1f3ce70f';

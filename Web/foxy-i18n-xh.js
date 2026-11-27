@@ -1192,6 +1192,7 @@
     "RESET": "SETA KWAKHONA",
     "RESET CARD": "SETA IKHADI KWAKHONA",
     "RESETTING": "KUSETWA KWAKHONA",
+    "REST OF THE CHANGE NEEDS THE PIN": "ITSHINTSHI ESELEYO IFUNA I-PIN",
     "RESTART TOR": "QALA I-TOR KWAKHONA",
     "RESTARTING TOR CIRCUITS": "IMIBHEDE YE-TOR IYAQALA KWAKHONA",
     "RESTORE": "BUYISELA",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "MALUNGA NE-{0}",
+    "card_change_tail": "{0} yetshintshi sele ibuyele ekhadini. Enye {1} ifakwa nge-PIN yekhadi.",
     "card_needs_fees": "Ikhadi ligcine {0}. Oku kufuna {1} kuquka imirhumo ye-mint.",
+    "card_tail_kept": "{0} igcinelwe elo khadi. Ifakwa nge-PIN, apha okanye kwifowuni yomnini khadi.",
+    "card_tail_kept_here": "{0} igcinelwe elo khadi. Ifakwa nge-PIN, apha.",
     "checking": "Kukhangelwa {0}",
     "connecting_to": "KUQHAGAMSHELWA KU-{0}",
     "delete_uc": "CIMA {0}",

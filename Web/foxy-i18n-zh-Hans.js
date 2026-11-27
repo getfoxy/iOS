@@ -1192,6 +1192,7 @@
     "RESET": "重置",
     "RESET CARD": "重置卡片",
     "RESETTING": "正在重置",
+    "REST OF THE CHANGE NEEDS THE PIN": "其余找零需要 PIN",
     "RESTART TOR": "重启 Tor",
     "RESTARTING TOR CIRCUITS": "正在重启 Tor 线路",
     "RESTORE": "恢复",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "约 {0}",
+    "card_change_tail": "{0} 找零已退回卡片。其余 {1} 需用卡片 PIN 充入。",
     "card_needs_fees": "卡内余额为 {0}。含铸币厂手续费共需 {1}。",
+    "card_tail_kept": "{0} 为那张卡保留。可在此处或持卡人自己的手机上用 PIN 充入。",
+    "card_tail_kept_here": "{0} 为那张卡保留。可在此处用 PIN 充入。",
     "checking": "正在检查 {0}",
     "connecting_to": "正在连接 {0}",
     "delete_uc": "删除 {0}",

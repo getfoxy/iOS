@@ -121,6 +121,30 @@ check('a request\u2019s animated frame survives the button in its middle',
   rf ? 'ecc ' + REQ_QR.ecc + ', ' + rf.modules + ' modules, the button hides ' + rf.pct.toFixed(1) +
       '% of ' + BUDGET[REQ_QR.ecc] + '%' : 'it does not fit');
 
+/* A request shown as one still creqB code (S3, `reqStillCode`): level M, with the TAP disc over its middle, drawn at
+ * REQ_STILL_DISC points (ring included) over the 228 points the code fills in the 240-point box (6 points of padding).
+ * The longest creqB that passes the 80-module line is the case to hold: 483 characters, version 13 at M. The disc the
+ * other codes get (66) is said beside it, as the reason for the smaller one. */
+const stillDisc = Number((/REQ_STILL_DISC = (\d+);/.exec(app) || [])[1]);
+function discHides(text, ecc, disc) {
+  const t = qrcode(0, ecc); t.addData(text, 'Alphanumeric'); t.make();
+  const n = t.getModuleCount(), size = n + 8, r = (disc / 228) * size / 2, mid = size / 2;
+  let covered = 0;
+  for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
+    if ((col + 4.5 - mid) ** 2 + (row + 4.5 - mid) ** 2 <= r * r) covered++;
+  }
+  return { modules: n, size, pct: covered / (n * n) * 100, pt: 228 / size };
+}
+const B32UP = 'QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L';
+const creqB = (len) => 'CREQB1' + Array.from({ length: len - 6 }, (_, i) => B32UP[(i * 7 + 3) % 32]).join('');
+for (const len of [406, 483]) {
+  const h = discHides(creqB(len), 'M', stillDisc), wide = discHides(creqB(len), 'M', 66);
+  check('a still creqB request of ' + len + ' characters survives its TAP disc', stillDisc > 0 && h.size <= 80 && h.pct <= BUDGET.M / 2,
+    'ecc M, ' + h.modules + ' modules (' + h.size + ' with the quiet zone), a ' + stillDisc + '-point disc hides ' + h.pct.toFixed(1)
+    + '% of 15% (safe under 7.5%); the 66-point disc would hide ' + wide.pct.toFixed(1) + '%');
+  check('and is drawn large enough to see', h.pt >= 2.8, h.pt.toFixed(2) + ' points per module in 228');
+}
+
 /* The token's: nothing is drawn on it, which is what lets it carry the
  * lightest correction. Held to the markup, since a badge put back over a
  * frame at this level is a code that cannot be read. */

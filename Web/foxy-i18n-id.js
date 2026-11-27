@@ -1192,6 +1192,7 @@
     "RESET": "ATUR ULANG",
     "RESET CARD": "ATUR ULANG KARTU",
     "RESETTING": "MENGATUR ULANG",
+    "REST OF THE CHANGE NEEDS THE PIN": "SISA KEMBALIAN PERLU PIN",
     "RESTART TOR": "MULAI ULANG TOR",
     "RESTARTING TOR CIRCUITS": "MEMULAI ULANG SIRKUIT TOR",
     "RESTORE": "PULIHKAN",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "SEKITAR {0}",
+    "card_change_tail": "{0} dari kembalian sudah kembali ke kartu. Sisa {1} masuk dengan PIN kartu.",
     "card_needs_fees": "Saldo kartu {0}. Diperlukan {1} termasuk biaya mint.",
+    "card_tail_kept": "{0} disimpan untuk kartu itu. Masuk dengan PIN, di sini atau di ponsel milik pemegang kartu.",
+    "card_tail_kept_here": "{0} disimpan untuk kartu itu. Masuk dengan PIN, di sini.",
     "checking": "Memeriksa {0}",
     "connecting_to": "MENGHUBUNGKAN KE {0}",
     "delete_uc": "HAPUS {0}",

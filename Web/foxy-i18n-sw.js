@@ -1192,6 +1192,7 @@
     "RESET": "WEKA UPYA",
     "RESET CARD": "WEKA KADI UPYA",
     "RESETTING": "INAWEKA UPYA",
+    "REST OF THE CHANGE NEEDS THE PIN": "CHENJI ILIYOBAKI INAHITAJI PIN",
     "RESTART TOR": "ANZISHA TOR UPYA",
     "RESTARTING TOR CIRCUITS": "INAANZISHA UPYA MZUNGUKO WA TOR",
     "RESTORE": "REJESHA",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "TAKRIBAN {0}",
+    "card_change_tail": "{0} ya chenji tayari imerudi kwenye kadi. {1} iliyobaki inawekwa kwa PIN ya kadi.",
     "card_needs_fees": "Kadi ina {0}. Hii inahitaji {1} pamoja na ada za mint.",
+    "card_tail_kept": "{0} imewekwa kwa ajili ya kadi hiyo. Inawekwa kwa PIN, hapa au kwenye simu ya mwenye kadi mwenyewe.",
+    "card_tail_kept_here": "{0} imewekwa kwa ajili ya kadi hiyo. Inawekwa kwa PIN, hapa.",
     "checking": "Inakagua {0}",
     "connecting_to": "INAUNGANISHA NA {0}",
     "delete_uc": "FUTA {0}",

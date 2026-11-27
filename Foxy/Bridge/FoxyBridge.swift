@@ -57,6 +57,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
     var inbox: OnionInbox?
     /// An address opened ahead of time and given to nobody yet. See warmSpare().
     var spareInbox: OnionInbox?
+    /// The ways to a receiver's onion opened the moment PAY was pressed, by the page's name for each, waiting for their
+    /// payment (`onionOpen`, FoxyBridge+Delivery.swift). Main queue only.
+    var warmOnions: [String: OnionPost.Warm] = [:]
     /// Addresses the screen has finished with that are still answering, because
     /// a payment may be crossing to one of them. See handleInboxClose(hold:).
     var retiringInboxes: [OnionInbox] = []
@@ -525,7 +528,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "torRebuild": FoxyBridge.handleTorRebuild,
         "unprotected": FoxyBridge.handleUnprotected,
         "mintRequest": FoxyBridge.handleMintRequest,
-        // a mint quote's state pushed over NUT-17 on the quote's own circuit, off until REL-CONN-01/02 (FoxyBridge+MintPush.swift)
+        // a mint quote's state pushed over NUT-17 on the quote's own circuit, instant pay, behind MintPush.enabled (FoxyBridge+MintPush.swift)
         "mintQuoteSubscribe": FoxyBridge.handleMintQuoteSubscribe,
         "mintQuoteUnsubscribe": FoxyBridge.handleMintQuoteUnsubscribe,
         "hostsKnown": FoxyBridge.handleHostsKnown,
@@ -548,6 +551,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "inboxClose": FoxyBridge.handleInboxClose,
         "inboxAnswer": FoxyBridge.handleInboxAnswer,
         "onionPost": FoxyBridge.handleOnionPost,
+        // the way to that onion opened at PAY, beside the mint's work, and let go with nothing sent (FoxyBridge+Delivery.swift)
+        "onionOpen": FoxyBridge.handleOnionOpen,
+        "onionDrop": FoxyBridge.handleOnionDrop,
         "httpsPost": FoxyBridge.handleHttpsPost,
         "nostrSend": FoxyBridge.handleNostrSend,
         // The till: the keys a cashier's phone delivers to, and listening on them (FoxyBridge+Till.swift)
@@ -1444,6 +1450,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         retiringNostrInboxes.forEach { $0.close() }
         retiringNostrInboxes.removeAll()
         closeTillInboxes()
+        // and no mint's quote socket for a page that is gone (instant pay): the next page's watches open their own
+        MintPushes.shared.endAllSilently()
         // and nothing held for it at the store's gate is ever run: it is unsent to the records that named it
         storeLink?.pageGone()
         /* and no card session left open for a page that is gone: its sheet is closed, no answer from its card reaches the next page

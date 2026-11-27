@@ -1192,6 +1192,7 @@
     "RESET": "초기화",
     "RESET CARD": "카드 초기화",
     "RESETTING": "초기화 중",
+    "REST OF THE CHANGE NEEDS THE PIN": "남은 거스름돈에는 PIN이 필요합니다",
     "RESTART TOR": "Tor 재시작",
     "RESTARTING TOR CIRCUITS": "Tor 회선 재시작 중",
     "RESTORE": "복구",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "약 {0}",
+    "card_change_tail": "거스름돈 중 {0}은(는) 이미 카드에 돌아왔습니다. 나머지 {1}은(는) 카드 PIN으로 넣습니다.",
     "card_needs_fees": "카드 잔액은 {0}입니다. Mint 수수료 포함 {1} 금액이 필요합니다.",
+    "card_tail_kept": "{0}은(는) 그 카드를 위해 보관됩니다. 여기서 또는 카드 소유자의 휴대폰에서 PIN으로 넣습니다.",
+    "card_tail_kept_here": "{0}은(는) 그 카드를 위해 보관됩니다. 여기서 PIN으로 넣습니다.",
     "checking": "{0} 확인 중",
     "connecting_to": "{0}에 연결 중",
     "delete_uc": "{0} 삭제",

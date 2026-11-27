@@ -1192,6 +1192,7 @@
     "RESET": "SETHA KABUSHA",
     "RESET CARD": "SETHA IKHADI KABUSHA",
     "RESETTING": "KUSETHWA KABUSHA",
+    "REST OF THE CHANGE NEEDS THE PIN": "USHINTSHI OSELE UDINGA I-PIN",
     "RESTART TOR": "QALA I-TOR KABUSHA",
     "RESTARTING TOR CIRCUITS": "KUQALISWA KABUSHA IMIZIMBA YE-TOR",
     "RESTORE": "BUYISELA",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "CISHE {0}",
+    "card_change_tail": "{0} yoshintshi isibuyele ekhadini. Enye {1} ifakwa nge-PIN yekhadi.",
     "card_needs_fees": "Ikhadi liphethe {0}. Lokhu kudinga {1} nezinkokhiso ze-mint.",
+    "card_tail_kept": "{0} igcinelwe lelo khadi. Ifakwa nge-PIN, lapha noma kufoni yomnikazi wekhadi.",
+    "card_tail_kept_here": "{0} igcinelwe lelo khadi. Ifakwa nge-PIN, lapha.",
     "checking": "Kuhlolwa {0}",
     "connecting_to": "KUXHUNYWA KU-{0}",
     "delete_uc": "SUSA {0}",

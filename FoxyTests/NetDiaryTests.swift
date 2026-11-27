@@ -292,9 +292,11 @@ final class NetDiaryTests: XCTestCase {
         let id = "ecashid1AgNlIzuO9oM0GjHpzSncvCYSxfTge7XbrS0ufWT-_AvYlmZtyOXIU-UVU9JX7nrzYmsmyeEdPbEa6ASNFPd48g26cTqHsw"
         let request = "creqA" + String(repeating: "pWFpaGI0NThkN2", count: 3)
         let requestB = "CREQB1" + String(repeating: "QYQQWAR", count: 4)
+        let requestLower = "creqb1" + String(repeating: "qyqqwar", count: 4)
         let profile = "nprofile1qqsrhuxx8l9ex335q7he0f09aej04zpazpl0ne2cgukyawd24mayt8gpp4mhxue69uhhytnc9e3k7mgpz4mhxue69uhkg6nzv9ejuumpv34kytnrdaksjlyr9p"
-        let kept = LogRedaction.redact("[foxy] ecash id \(id) to \(profile) and \(request) \(requestB)")
-        XCTAssertFalse(kept.contains(id) || kept.contains(profile) || kept.contains(request) || kept.contains(requestB), kept)
+        let kept = LogRedaction.redact("[foxy] ecash id \(id) to \(profile) and \(request) \(requestB) \(requestLower)")
+        XCTAssertFalse(kept.contains(id) || kept.contains(profile) || kept.contains(request) || kept.contains(requestB)
+                       || kept.contains(requestLower), kept)
         XCTAssertTrue(kept.contains("<ecash id,") && kept.contains("<nostr profile,") && kept.contains("<payment request,"), kept)
         // an ID string from before the rename (TestFlight builds shared them) goes the same way
         let old = "foxyid1" + id.dropFirst(8)

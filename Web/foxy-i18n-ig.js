@@ -1192,6 +1192,7 @@
     "RESET": "TỌGHARỊA",
     "RESET CARD": "TỌGHARỊA KAADỊ",
     "RESETTING": "NA-ATỌGHARỊ",
+    "REST OF THE CHANGE NEEDS THE PIN": "EGO FỌDỤRỤ NKE FỌRỌ CHỌRỌ PIN",
     "RESTART TOR": "MALITEGHARỊA TOR",
     "RESTARTING TOR CIRCUITS": "NA-AMALITEGHACHI CIRCUIT TOR",
     "RESTORE": "WEGHACHITE",
@@ -2727,7 +2728,10 @@
   },
   "patterns": {
     "about_amt": "IHE DỊ KA {0}",
+    "card_change_tail": "{0} nke ego fọdụrụ alaghachila na kaadị. {1} nke fọdụrụ ga-abanye site na PIN kaadị ahụ.",
     "card_needs_fees": "Kaadị ji {0}. Nke a chọrọ {1} gụnyere ụgwọ ọrụ mint.",
+    "card_tail_kept": "E debere {0} maka kaadị ahụ. Ọ ga-abanye site na PIN, ebe a ma ọ bụ na ekwentị onye nwe kaadị.",
+    "card_tail_kept_here": "E debere {0} maka kaadị ahụ. Ọ ga-abanye site na PIN, ebe a.",
     "checking": "Na-elele {0}",
     "connecting_to": "NA-EJIKỌ NA {0}",
     "delete_uc": "HICHAPỤ {0}",

@@ -504,8 +504,45 @@
     var now = Date.now();
     return cardStore(CARD_OWED).filter(function (r) {
       if (!r || r.stuck || Array.isArray(r.blind) || typeof r.token !== 'string' || !CD_HEX33.test(String(r.card || ''))) return false;
+      // (a payment's change still asked of its card on this phone: not dropped off until that flow lets it go, `cdHandOffHold`)
+      if (cdHandOffHeldNow(r)) return false;
       return now - (Number(r.handedAt) || 0) >= CD_HANDOFF_AGAIN_MS;
     });
+  }
+  /* The rows of a payment whose flow is still asking for its card here (the change tap, then REST OF THE CHANGE NEEDS THE PIN): not
+   * dropped off while it does, so that a PIN tap made straight away writes them with no asking of the mint first (a row dropped off is
+   * written only with the mint's fresh UNSPENT, `cardWriteOwed`). In memory alone, by the payment's entry (`forHash`), and never for
+   * longer than CD_HANDOFF_HOLD_MOST, the app's own hold of a card payment's confirmation (26f-flashcard.js FC_HOLD_MS): a restart
+   * forgets it, and the drop-off goes out as it always did. Let go (`ms` 0) or run out, the drop-off is posted at once (`cdHandOffSoon`).
+   * The card-tail fix, 2026-11-26 (F2 of the review of that day). */
+  var CD_HANDOFF_HOLD_MOST = 150000;
+  var cdHandOffHeld = /** @type {Object<string, number>} */ ({});
+  var cdHandOffHeldT = /** @type {Object<string, any>} */ ({});
+  function cdHandOffHold(forHash, ms) {
+    var h = String(forHash || '');
+    if (!h) return false;
+    clearTimeout(cdHandOffHeldT[h]);
+    delete cdHandOffHeldT[h];
+    var n = Math.min(CD_HANDOFF_HOLD_MOST, Math.max(0, Math.round(Number(ms) || 0)));
+    if (!(n > 0)) {
+      var was = Number(cdHandOffHeld[h]) > 0;
+      delete cdHandOffHeld[h];
+      if (was) cdHandOffSoon();
+      return was;
+    }
+    cdHandOffHeld[h] = Date.now() + n;
+    cdHandOffHeldT[h] = setTimeout(function () {
+      delete cdHandOffHeldT[h];
+      if (!(Number(cdHandOffHeld[h]) > 0)) return;
+      delete cdHandOffHeld[h];
+      console.log('[foxy] card: the hold on a payment\u2019s change ran out; what is still owed to the card is dropped off');
+      cdHandOffSoon();
+    }, n);
+    return true;
+  }
+  function cdHandOffHeldNow(r) {
+    var until = r && r.forHash ? Number(cdHandOffHeld[String(r.forHash)]) || 0 : 0;
+    return until > Date.now();
   }
   function cdHandOffSoon() {
     if (!CARD_HANDOFF) return;
