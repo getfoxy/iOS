@@ -214,6 +214,37 @@ final class OnionWarmTests: XCTestCase {
         XCTAssertEqual(status(r), 200)
         XCTAssertEqual(tor.connects, 2)
         XCTAssertEqual(tor.requests.count, 1)
+        XCTAssertEqual(tor.logins, ["feedfacefeedface", "feedfacefeedface"], "the new stream is under the same circuit name")
+        XCTAssertEqual(warm?.ended, true, "the old connection is let go, nothing sent on it")
+    }
+
+    /// Used only while still connecting or within half a second of connected (review F1): their inbox's five seconds
+    /// began before this phone heard connected, so a payment sent later on that connection could be cut after it went
+    /// ("answer lost", no Nostr). One second after connected, which the first limit of two seconds took, is a new stream
+    /// under the same circuit name; at once after connected, the way opened ahead.
+    func testAWayIsUsedOnlyWithinHalfASecondOfConnecting() throws {
+        XCTAssertLessThanOrEqual(OnionPost.warmFresh, 0.5)
+        let tor = try fake()
+        tor.connectDelay = 0.1
+        let up = expectation(description: "connected")
+        let warm = OnionPost.open(url, circuit: "feedfacefeedface", timeout: 10) { _ in up.fulfill() }
+        wait(for: [up], timeout: 5)
+        Thread.sleep(forTimeInterval: 1.0)
+        let (r, _) = post(warm: warm)
+        XCTAssertEqual(status(r), 200)
+        XCTAssertEqual(tor.connects, 2, "a way connected a second ago carried the payment")
+        XCTAssertEqual(tor.requests.count, 1)
+        XCTAssertEqual(tor.logins, ["feedfacefeedface", "feedfacefeedface"], "the new stream is under the same circuit name")
+        // fresh: posted the moment connected is heard, it goes on the way opened ahead, no second CONNECT
+        let tor2 = try fake()
+        tor2.connectDelay = 0.1
+        let up2 = expectation(description: "connected again")
+        let fresh = OnionPost.open(url, circuit: "0123456789abcdef", timeout: 10) { _ in up2.fulfill() }
+        wait(for: [up2], timeout: 5)
+        let (r2, _) = post(warm: fresh)
+        XCTAssertEqual(status(r2), 200)
+        XCTAssertEqual(tor2.connects, 1, "a fresh way was not used")
+        XCTAssertEqual(tor2.requests.count, 1)
     }
 
     /// Tor could not find their address on the way ahead: the payment is asked as it always was, on a new stream, and

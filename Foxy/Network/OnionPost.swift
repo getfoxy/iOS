@@ -131,12 +131,19 @@ enum OnionPost {
                     circuit: label, timeout: timeout, answerTimeout: answerTimeout, done: done)
     }
 
-    /// How long a way opened ahead may have been connected and still carry the payment: their inbox lets a connection
-    /// that sends nothing go after five seconds (OnionInbox.headPatience), so one older than this is not used, and the
-    /// payment takes a new stream on its circuit instead (no new rendezvous: about one round trip). Two seconds, not
-    /// three: their five are counted from before Tor tells this phone it is connected, and the payment's bytes still
-    /// have to cross the rendezvous; one cut there after the payment went would be "answer lost", with no Nostr after.
-    static let warmFresh: TimeInterval = 2
+    /// How long a way opened ahead may have been connected and still carry the payment: while it is still connecting
+    /// (the payment goes the moment Tor says connected, as a payment's own stream does), or for this long after. Older,
+    /// it is let go and the payment takes a new stream under the same circuit name (the rendezvous is made: about one
+    /// round trip more).
+    ///
+    /// Why half a second: their inbox lets a connection that sends no whole request go five seconds after their Tor
+    /// handed it over (OnionInbox.headPatience), which is before this phone hears connected, and the payment's bytes
+    /// still have to cross the rendezvous after it is sent. So a payment sent `warmFresh` after connected lands about
+    /// `warmFresh` plus one rendezvous round trip into their five seconds. A cut there comes after the payment went: the
+    /// payer reads it as "answer lost", with no retry and no Nostr. At two seconds a round trip over three (mobile Tor
+    /// does that) was enough; at half a second it takes one over four and a half, beyond what a payment's own stream,
+    /// sent at once, already lives with (review F1, 2026-11-26).
+    static let warmFresh: TimeInterval = 0.5
     /// How long a way opened ahead is kept for a payment that has not come to it: then it is let go, nothing sent.
     static let warmLife: TimeInterval = 90
 
