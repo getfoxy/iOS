@@ -638,8 +638,9 @@ async function partE(real) {
   ok(v.txHasQuick === true && v.txQuick === code('ln:' + H1), 'the detail has its QUICK CODE', v.txQuick);
   const dtext = (w.document.getElementById('dc-root') || w.document.body).textContent;
   ok(/QUICK CODE/.test(dtext) && dtext.indexOf(code('ln:' + H1)) >= 0, 'drawn as a row QUICK CODE');
-  ok(dtext.indexOf('QUICK CODE') < dtext.indexOf('PAYMENT ID') && dtext.indexOf('PAYMENT ID') < dtext.indexOf('PAYMENT HASH'),
-     'beside the payment’s own references: above PAYMENT ID and the payment hash');
+  // (a receive shows no PAYMENT ID, its mint's quote id: the review of 2026-11-27)
+  ok(dtext.indexOf('QUICK CODE') < dtext.indexOf('PAYMENT HASH') && dtext.indexOf('PAYMENT ID') < 0,
+     'beside the payment’s own references: above the payment hash');
   v.txCopyQuick();
   ok(copied[copied.length - 1] === code('ln:' + H1) && (A._toasts || []).slice(-1)[0] === 'Quick code copied', 'tapped, it is copied, as the other references are', JSON.stringify(A._toasts));
   A.back ? A.back() : A.setState({ screen: 'history' });

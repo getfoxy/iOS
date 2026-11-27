@@ -1146,6 +1146,12 @@ async function partB() {
     ok(lo && lo.status === 'paid' && ei && ei.status === 'paid', 'a settled payment’s proof says "status": "paid"', all['pf-ln-out'].text);
     ok(eo && eo.status === 'pending' && all['pf-ec-out'].v.txProofPending === true && /PROOF OF PAYMENT\s*PENDING/.test(all['pf-ec-out'].drawn),
        'a pending one says "status": "pending", and PENDING beside the heading', all['pf-ec-out'].text);
+    /* PAYMENT ID (the review of 2026-11-27): a receive's id is the mint's quote id, which at a mint without signed quotes
+     * is money to whoever reads it while the quote is paid and not yet minted. Not shown on a receive; a payment's (a
+     * melt quote's id, a token's own name, `onchain-` and a melt quote's id) mints nothing and is shown. */
+    ok(['pf-ln-in', 'pf-ec-in', 'pf-card-in'].every((h) => all[h].v.txHasPaymentId === false && all[h].drawn.indexOf('PAYMENT ID') < 0 && all[h].drawn.indexOf(h) < 0),
+       'a receive’s detail shows no PAYMENT ID, and nowhere its quote id', ['pf-ln-in', 'pf-ec-in', 'pf-card-in'].map((h) => all[h].v.txHasPaymentId).join());
+    ok(all['pf-ln-out'].v.txHasPaymentId === true && all['pf-ln-out'].v.txPaymentId === 'pf-ln-out' && /PAYMENT ID/.test(all['pf-ln-out'].drawn), 'a payment’s still does');
     ok(all['pf-ln-out'].v.txProofPending === false && !/PROOF OF PAYMENT\s*PENDING/.test(all['pf-ln-out'].drawn), 'and a settled one has no PENDING by it');
     // the HARD RULE: nothing that spends
     const texts = Object.values(all).map((x) => x.text).join('\n');

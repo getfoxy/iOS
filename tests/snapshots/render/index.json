@@ -1231,8 +1231,8 @@
  },
  "txDetail, a payment at risk": {
   "file": "232-txdetail-a-payment-at-risk.html",
-  "markup": "1b53c13a69edb331de00ba93f6bcdbdd70f942186d3eef2ccdf1abb4c4cd1f09",
-  "vals": "89323e90556ebec3330b79ec387b6a7be857e2ab5e8139f164284f61a0864f99"
+  "markup": "9c4df1d32c6f219c13861f71e8549ce734d77a84b0300c90898ed38c91370059",
+  "vals": "349bf6ea5ac22474fc05f981e2491b5397d81f0c8bf387b1f619fece59234e4c"
  },
  "history, an Ecash ID payment waiting at another mint": {
   "file": "759-history-an-ecash-id-payment-waiting-at-another-mint.html",
@@ -1251,13 +1251,13 @@
  },
  "txDetail, a card payment taken offline, waiting for the mint": {
   "file": "459-txdetail-a-card-payment-taken-offline-waiting-for-the-mint.html",
-  "markup": "8c6efd6d9800bac33f1384ca8901e59d037253f5242d17ebe15de0c1d00721fe",
-  "vals": "87893ec4f1021215e0c0afa371c9e2630723852df5016621a97a354939c1724c"
+  "markup": "3ef71224eaf8d124cb366c7a3a54124e5b8c64209d32663837f00e6f8cf95042",
+  "vals": "0819165a61459239869327de43db6056aebb39049448a700157a248d2fb40883"
  },
  "txDetail, a card payment taken offline that did not settle": {
   "file": "460-txdetail-a-card-payment-taken-offline-that-did-not-settle.html",
-  "markup": "f3cc40b971937e719395555313eb4d9b9b4794bfbf34b82997cd1575b05503ab",
-  "vals": "428a24051adcd232f2f44583622e1a04a54fa831c63c4902fe0baf56dd5b0e2c"
+  "markup": "25ab957c2afdfbcdbe938f37cf732b53a3b64a2694ee2f4d7ce25c4d60283bf9",
+  "vals": "afc599f5737df7b610a9f80e95a628eab4a5e89c9539e27b3ac8e80d5fc2a117"
  },
  "home, a card payment waiting for the mint: the ring amber": {
   "file": "461-home-a-card-payment-waiting-for-the-mint-the-ring-amber.html",
@@ -1271,8 +1271,8 @@
  },
  "txDetail, received with change given": {
   "file": "237-txdetail-received-with-change-given.html",
-  "markup": "4bb689175c7d2336df9dd281d907c8863a8e225d86f71246493380edac29b20c",
-  "vals": "c35a2a81151ef97787f56e96eb9e13a98ea798e6c97a5f4f52dd2f0c9e5dced1"
+  "markup": "f28485efd8a0478db8d9d377ed2293fd80a0fafd6d379ec517c5eedee96fcd14",
+  "vals": "7b7b85cff2cda13c5a01b4760b564af660fd23591c9b239a87c95df5e3145dde"
  },
  "txDetail, the change never came": {
   "file": "238-txdetail-the-change-never-came.html",
@@ -1301,8 +1301,8 @@
  },
  "txDetail, received, a note, a token, an audit record": {
   "file": "108-txdetail-received-a-note-a-token-an-audit-record.html",
-  "markup": "a3e0ed713f68a999aa5834d69e01d631fdf1f31746c3c0f8b5ea512f85fdc86b",
-  "vals": "1c0f811cea136613f82fe67ce41141599498bf5892b1cbf8b492174b208491e7"
+  "markup": "3d0f1b0bc943638e34abc5b408e5a6906e71698736fc2e58a4a5d305f660b63f",
+  "vals": "27f2671ebdaf6e433603478053f5c2c11f4eaa012295b20dbb62277b581bee95"
  },
  "txDetail, sent, pending, a fee": {
   "file": "109-txdetail-sent-pending-a-fee.html",
@@ -1316,8 +1316,8 @@
  },
  "txDetail, a Lightning receive with its payment hash": {
   "file": "246-txdetail-a-lightning-receive-with-its-payment-hash.html",
-  "markup": "fc1b10eefa4b281a152d126a059775c1a1cf1dce208aa57d09382c2df1ed4100",
-  "vals": "d73061ae12b62df9593b72d7aae5740c0a0161d80c48c5dc6a2a5ec90b20f5a8"
+  "markup": "ca26003860165fb5ca3e741367fe07c68d3ce6ebdabfa3b8c81b101394a690bc",
+  "vals": "4b8d150979d9d9f87fa843439f3248eaeacd98cafe3afcead082f994261070fa"
  },
  "txDetail, a locked payment with its receipt": {
   "file": "247-txdetail-a-locked-payment-with-its-receipt.html",
@@ -1341,8 +1341,8 @@
  },
  "txDetail, an ecash receive": {
   "file": "112-txdetail-an-ecash-receive.html",
-  "markup": "899184073199c7eeed6ef1cd23c90cc438e5961d158281620d25280f2eb0aca5",
-  "vals": "88d98dfec76676254206fe01f457cfc11e0308d821a193a43190915416a486c7"
+  "markup": "53b38e6a796c31b59efb2fae1a3f71a848e0057f23ae7399824e750b949dc7ec",
+  "vals": "ae46528bd98167502717cd73085288254bfb9c73c7dd9041cafbdb83b1e679a4"
  },
  "contacts, a list": {
   "file": "113-contacts-a-list.html",
@@ -1946,13 +1946,13 @@
  },
  "two balances: a payment swapped into dollars, in detail": {
   "file": "451-two-balances-a-payment-swapped-into-dollars-in-detail.html",
-  "markup": "007b1348623b1047963952f40cd278343a9decdc183a8e0cdf7ae5b22d223d12",
-  "vals": "c2bbc4f5763f8d71dffba3a650cca4d7384c0a0b6e30fe6f7e09ae07deda1db8"
+  "markup": "886c4da7a424b70ac871a3fffd3a551b6ed2f071c2313fa55f3cf7c600f71002",
+  "vals": "361657a4790d306c8b5b5f53584998df55626f0b767bf50bc30835f0e0c0e0b0"
  },
  "two balances: a payment still to be swapped into dollars, in detail": {
   "file": "452-two-balances-a-payment-still-to-be-swapped-into-dollars-in-detail.html",
-  "markup": "177d794ec2b25a45ab3336ab3427aff5340c04a18967617367cce2a1e39c277b",
-  "vals": "d69440dfc1c21294fd1125c00d7a6b28da604520669e2a4aa79b6304ea019e01"
+  "markup": "c18c619e0bbefedd0608077dbb1bbc2c005f575ac35b75c19a34f091d58257ee",
+  "vals": "8294f50e65634d85c6cb9e9d8c26bb77352d41b44450d54e8ed15d43deb3bb25"
  },
  "two balances: history, BITCOIN, sats in the pile to be swapped and sats spent first": {
   "file": "453-two-balances-history-bitcoin-sats-in-the-pile-to-be-swapped-and-sats-spent-first.html",
@@ -1961,8 +1961,8 @@
  },
  "two balances: a payment in the pile to be swapped into dollars, in detail": {
   "file": "454-two-balances-a-payment-in-the-pile-to-be-swapped-into-dollars-in-detail.html",
-  "markup": "91a2692225128618b290e1eda1cef5c40320fb8f70786f4f51c2e18b91e34bab",
-  "vals": "6498692d04e2d1931d93b7e18c43ab6615470e47058f4e2b0926bbb124467a04"
+  "markup": "ff3f6fd1715597cb4f1d1cb7d582a12e9d8ea0ba8207eae283f54023896dce03",
+  "vals": "17c5ca997a60c231ac6743fea30412adfa8035273124f94aa7a1f2e8fd820f66"
  },
  "flashcard, a dollar card": {
   "file": "473-flashcard-a-dollar-card.html",
@@ -2051,13 +2051,13 @@
  },
  "two balances: dollars a card paid for sats, swapped into bitcoin, in detail": {
   "file": "482-two-balances-dollars-a-card-paid-for-sats-swapped-into-bitcoin-in-detail.html",
-  "markup": "5cbc8f6fd95e58402f51acc106b3f851ca27c42f5c4cf50617864304b4db039f",
-  "vals": "8391524f54748b9040c137fd6b96f3f7e87539226a23fdf4d99557431b4bd460"
+  "markup": "d795ee2997b55ead6fcea946eb76fd8bc24b79f764bc8a02e1e0b8f68147b489",
+  "vals": "d09867b4062862eb26dda2f9dd4924354e9684b042274e6495bfca899b049c8e"
  },
  "txDetail, a row kept from a shop collection: plain RECEIVED, no orders": {
   "file": "758-txdetail-a-row-kept-from-a-shop-collection-plain-received-no-orders.html",
-  "markup": "98e08fb2971d2b8e169242e20ebb4b531f17067ddf3049536cd3013dcf6c1cd4",
-  "vals": "ec1a958e99774f5786b005a9da20674788c3bf0db206514401851bbd2abb2f1e"
+  "markup": "c79083c25085fbdb9aff7a47fff1ec14b40f8ee3d45564cea69b30a023acce8c",
+  "vals": "c522a8de6456a3ee0f6003bc75974a9c71fa5877f1fc86c5744e04c3b230d1ed"
  },
  "BANK ACCOUNT: the exchanges": {
   "file": "644-bank-account-the-exchanges.html",

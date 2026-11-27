@@ -653,8 +653,12 @@
         if (!tx.quick) return;
         this.toast(this.copyText(tx.quick) ? 'Quick code copied' : 'Could not copy');
       },
-      txPaymentId: tx.hash || '',
-      txHasPaymentId: !!tx.hash,
+      /* PAYMENT ID on a payment only (the review of 2026-11-27). A receive's id is the mint's quote id, which at a mint
+       * without signed quotes (NUT-20) is money to whoever reads it while the quote is paid and not yet minted. A payment's
+       * mints nothing: a Lightning payment's is its melt quote's id, an on-chain one's `onchain-` and its melt quote's id,
+       * an ecash payment's the token's own name on this phone. */
+      txPaymentId: tx.dir !== 'in' ? (tx.hash || '') : '',
+      txHasPaymentId: tx.dir !== 'in' && !!tx.hash,
       /* The one identifier on this screen an explorer can find.
        *
        * PAYMENT ID is the mint's melt quote id with `onchain-` in front — the
