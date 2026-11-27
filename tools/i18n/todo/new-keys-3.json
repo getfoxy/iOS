@@ -1,0 +1,111 @@
+{
+ "_": "Batch 3: the keys some language does not have yet, after the batches before it were applied (same shape as new-keys.json).",
+ "counts": {
+  "webExact": 11,
+  "webPatterns": 0,
+  "webUnits": 0,
+  "iosExact": 0,
+  "iosPatterns": 0
+ },
+ "web": {
+  "exact": {
+   "Bringing the payment to your mint": {
+    "en": "Bringing the payment to your mint",
+    "note": "a title.",
+    "from": [
+     "build/app/26d-tap.js:3554"
+    ],
+    "missing": "all"
+   },
+   "Checking the card’s money with the mint": {
+    "en": "Checking the card’s money with the mint",
+    "note": "a title.",
+    "from": [
+     "build/app/26f-flashcard.js:6816"
+    ],
+    "missing": "all"
+   },
+   "Claiming": {
+    "en": "Claiming",
+    "note": "a title.",
+    "from": [
+     "build/app/11-cards.js:1087"
+    ],
+    "missing": "all"
+   },
+   "Handing it to the mint": {
+    "en": "Handing it to the mint",
+    "note": "a title.",
+    "from": [
+     "build/app/26b-onchain.js:371",
+     "build/app/26f-flashcard.js:8478"
+    ],
+    "missing": "all"
+   },
+   "Making it safe": {
+    "en": "Making it safe",
+    "note": "a title.",
+    "from": [
+     "build/app/11-cards.js:1114"
+    ],
+    "missing": "all"
+   },
+   "Making the token": {
+    "en": "Making the token",
+    "note": "a title.",
+    "from": [
+     "build/app/07-history-tokens-mints.js:631",
+     "build/app/07-history-tokens-mints.js:727"
+    ],
+    "missing": "all"
+   },
+   "Moving to your mint": {
+    "en": "Moving to your mint",
+    "note": "a title.",
+    "from": [
+     "build/app/07-history-tokens-mints.js:2707",
+     "build/app/07-history-tokens-mints.js:2874"
+    ],
+    "missing": "all"
+   },
+   "Reading the clipboard": {
+    "en": "Reading the clipboard",
+    "note": "a title.",
+    "from": [
+     "build/app/09-melt-paste-switch.js:242"
+    ],
+    "missing": "all"
+   },
+   "Taking back your sats": {
+    "en": "Taking back your sats",
+    "note": "a title.",
+    "from": [
+     "build/app/07-history-tokens-mints.js:3030"
+    ],
+    "missing": "all"
+   },
+   "Taking it": {
+    "en": "Taking it",
+    "note": "a title.",
+    "from": [
+     "build/app/26o-cashu-id.js:303"
+    ],
+    "missing": "all"
+   },
+   "That crossing is no longer wanted: the payment is made from another balance.": {
+    "en": "That crossing is no longer wanted: the payment is made from another balance.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/wallet/14-moving-between-mints.js:322"
+    ],
+    "missing": "all"
+   }
+  },
+  "patterns": {},
+  "units": {}
+ },
+ "ios": {
+  "exact": {},
+  "patterns": {}
+ }
+}

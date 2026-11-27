@@ -105,7 +105,8 @@ function readsAsWords(raw) {
 }
 
 /* ---------- where a literal is used ---------- */
-const SKIP_CALL = /^(?:console\.\w+|require|import|Symbol|RegExp|fetch|setTimeout|setInterval|parseInt|parseFloat|Number|Boolean|JSON\.\w+|Object\.\w+|Array\.\w+|encodeURIComponent|decodeURIComponent|btoa|atob)$|(?:^|\.)(?:querySelector(?:All)?|getElementById|getElementsBy\w+|getAttribute|setAttribute|hasAttribute|removeAttribute|toggleAttribute|addEventListener|removeEventListener|dispatchEvent|createElement|createElementNS|getItem|setItem|removeItem|includes|indexOf|lastIndexOf|startsWith|endsWith|split|replace|replaceAll|match|matchAll|test|search|has|get|delete|closest|matches|postMessage|getPropertyValue|setProperty|removeProperty|log|warn|info|debug|trace|error|fieldLog|flog|logLine|note|noteStep|betaStep|step|mark|track|time|timeEnd|count|assert|localeCompare|padStart|padEnd|charCodeAt|toFixed|bind|apply|call|emit|on|off|once|subscribe|bridgeAsk|post|send|ask|errorOf|gone)$/;
+const SKIP_CALL = /^(?:console\.\w+|require|import|Symbol|RegExp|fetch|setTimeout|setInterval|parseInt|parseFloat|Number|Boolean|JSON\.\w+|Object\.\w+|Array\.\w+|encodeURIComponent|decodeURIComponent|btoa|atob)$|(?:^|\.)(?:querySelector(?:All)?|getElementById|getElementsBy\w+|getAttribute|setAttribute|hasAttribute|removeAttribute|toggleAttribute|addEventListener|removeEventListener|dispatchEvent|createElement|createElementNS|getItem|setItem|removeItem|includes|indexOf|lastIndexOf|startsWith|endsWith|split|replace|replaceAll|match|matchAll|test|search|has|get|delete|closest|matches|postMessage|getPropertyValue|setProperty|removeProperty|log|warn|info|debug|trace|error|fieldLog|flog|logLine|note|noteStep|betaStep|step|mark|track|time|timeEnd|count|assert|localeCompare|padStart|padEnd|charCodeAt|toFixed|bind|apply|call|emit|on|off|once|subscribe|bridgeAsk|post|send|ask|errorOf|gone|fcReleaseConfirm|releaseHeldConfirm|fcTailLetGo|reqEarlyEnd|onionWarm|onionCool)$/;
+// (the last six take a reason only their log line says: "[foxy] confirmation: released (the change is back on the card)")
 const SKIP_KEYS = new Set(['action', 'kind', 'type', 'state', 'screen', 'mode', 'flow', 'route', 'outcome', 'purpose',
   'tone', 'ink', 'id', 'key', 'event', 'phase', 'method', 'icon', 'role', 'dir', 'lang', 'style', 'font', 'card', 'code',
   'className', 'class', 'cls', 'css', 'color', 'bg', 'fg', 'url', 'href', 'src', 'host', 'testid', 'name_', 'status_', 'stage',
@@ -422,6 +423,11 @@ function harvest() {
              * it off again: the sentence before such an ending is a string of its own too. */
             const head = t.replace(STOCK_TAIL, '');
             if (head !== t && /[.?!]$/.test(head) && readsAsWords(head)) add(exact, head, { kind: use.kind, loc: lineOf(node), sink: use.sink + (use.prop ? ':' + use.prop : ''), side: src.side });
+            /* The melt loader takes the dots off its title before it translates it (09-melt-paste-switch.js `showMelt`:
+             * 'Making it safe…' is looked up as "Making it safe"): its title is a string of its own without them. */
+            const call = node.parent && ts.isCallExpression(node.parent) && node.parent.arguments[0] === node ? node.parent.expression.getText(sf) : '';
+            const bare = t.replace(/[\u2026.]+\s*$/, '');
+            if (/\bshowMelt$/.test(call) && bare !== t && readsAsWords(bare)) add(exact, bare, { kind: use.kind, loc: lineOf(node), sink: 'loader title', side: src.side });
             if (nativeOf(node, use)) add(ios, t, { kind: 'native', loc: lineOf(node), side: src.side });
           }
         }
@@ -572,8 +578,13 @@ function whereNote(rec, text) {
 }
 
 /* ---------- main ---------- */
+/* --batch <n>: the translators' lists already sent stay as they went out; what no language has yet goes to
+ * tools/i18n/todo/new-keys-<n>.json, and GLOSSARY.md is not written again */
+let BATCH = null;
 function main() {
   const argv = process.argv.slice(2);
+  if (argv.includes('--batch')) BATCH = Number(argv[argv.indexOf('--batch') + 1]);
+  if (BATCH !== null && !(BATCH >= 3)) throw new Error('--batch takes the number of a batch not sent yet (3 or more)');
   const checkOnly = argv.includes('--check');
   const list = argv.includes('--list');
   const catalog = loadCatalog();
@@ -693,7 +704,7 @@ function apply(catalog, i18nPath, i18nSrc, H, result) {
   for (const k of Object.keys(catalog.ios.exact)) if (!en.has(k)) { en.set(k, k); enChanged = true; }
   for (const [k, v] of Object.entries(catalog.ios.patterns)) if (!en.has(k)) { en.set(k, v); enChanged = true; }
   if (enChanged) writeStrings(enFile, en);
-  require('./todo').write({ root: ROOT, catalog, harvest: H, gen });
+  require('./todo').write({ root: ROOT, catalog, harvest: H, gen, batch: BATCH });
   console.log('harvested ' + H.exact.size + ' whole strings, ' + H.joins.size + ' joined strings, ' + H.ios.size + ' native strings');
   console.log('added ' + added.exact.length + ' exact keys, ' + added.patterns.length + ' patterns, ' + added.ios.length + ' iOS keys' + (added.dropped ? '; took out ' + added.dropped + ' that are not words' : ''));
 }

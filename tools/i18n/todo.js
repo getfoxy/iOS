@@ -158,6 +158,13 @@ function write(o) {
   /* The first list went to the translators as it was (commit a747af4a): it is never written over. What changed since
    * (keys added, or whose English changed, and keys no longer wanted) goes to new-keys-2.json, a second batch. */
   const first = path.join(dir, 'new-keys.json');
+  if (o.batch) {
+    /* a later batch (tools/i18n/extract.js --batch <n>): every key some language lacks now, the lists sent before and
+     * the glossary left as they went out */
+    const later = Object.assign({ _: 'Batch ' + o.batch + ': the keys some language does not have yet, after the batches before it were applied (same shape as new-keys.json).' }, { counts, web: nk.web, ios: nk.ios });
+    fs.writeFileSync(path.join(dir, 'new-keys-' + o.batch + '.json'), JSON.stringify(later, null, 1) + '\n');
+    return counts;
+  }
   if (!fs.existsSync(first)) fs.writeFileSync(first, JSON.stringify(doc, null, 1) + '\n');
   else {
     const was = JSON.parse(fs.readFileSync(first, 'utf8'));
