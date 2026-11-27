@@ -300,7 +300,7 @@
       glow: 'alertGlow 10.4s ease-in-out infinite',
       ringInk: backupRing.ringInk, ringInk2: backupRing.ringInk2, ring: backupRing.ring };
     const walletRows = [
-      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE and VIEW ALL IDS. */
+      /* MY ECASH IDS (26o-cashu-id.js): the screen MY ECASH ID, the code another Foxy adds this one by, with SHARE, and HISTORY for MY IDS. */
       { label: 'MY ECASH IDS', path: MENU_ICON.profile, tap: shut(() => this.cidShow()) },
       { label: 'HISTORY', path: MENU_ICON.history, tap: shut(() => this.go('history')),
         ringInk: v.histRingInk, ringInk2: v.histRingInk2, ring: v.histRing },

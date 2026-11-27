@@ -1,8 +1,8 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 1,
-  "web.patterns": 4,
+  "web.exact": 0,
+  "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
@@ -10,68 +10,8 @@
   "recheck": 2
  },
  "web": {
-  "exact": {
-   "MONEY THE MINT DIDN’T MAKE": {
-    "en": "MONEY THE MINT DIDN’T MAKE",
-    "note": "a title. ALL CAPS: a title or button.",
-    "from": [
-     "build/app/26f-flashcard.js:1222"
-    ],
-    "missing": "all"
-   }
-  },
-  "patterns": {
-   "g_0_on_this_card_failed_its_check_5iq": {
-    "en": "{0} on this card failed its check, and {1} couldn’t be checked. Remove both so the card can be emptied? If it’s real, RESTORE LOST CARD in the menu brings it back after its date.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a sentence that says what went wrong",
-     "{1}": "a sentence that says what went wrong"
-    },
-    "from": [
-     "build/wallet/08a-flashcard.js:14243"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_0_on_this_card_failed_its_check_ajn": {
-    "en": "{0} on this card failed its check, and {1} couldn’t be checked. Remove both so the card can be emptied? If it’s real, it’s lost.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a sentence that says what went wrong",
-     "{1}": "a sentence that says what went wrong"
-    },
-    "from": [
-     "build/wallet/08a-flashcard.js:14243"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_this_card_holds_0_the_mint_didnt_00y": {
-    "en": "This card holds {0} the mint didn’t make. It can’t be spent. Remove it so the card can be emptied? If it’s real, RESTORE LOST CARD in the menu brings it back after its date.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a sentence that says what went wrong"
-    },
-    "from": [
-     "build/wallet/08a-flashcard.js:14239"
-    ],
-    "generated": true,
-    "missing": "all"
-   },
-   "g_this_card_holds_0_the_mint_didnt_ger": {
-    "en": "This card holds {0} the mint didn’t make. It can’t be spent. Remove it so the card can be emptied? If it’s real, it’s lost.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a sentence that says what went wrong"
-    },
-    "from": [
-     "build/wallet/08a-flashcard.js:14239"
-    ],
-    "generated": true,
-    "missing": "all"
-   }
-  },
+  "exact": {},
+  "patterns": {},
   "units": {}
  },
  "ios": {

@@ -239,21 +239,42 @@ restore loses, below).
 
 ## Several IDs
 
-Every visit to MY ECASH ID shows the next fresh ID from the same words, so each
-person given one holds their own, and a holder can count only what they sent.
+A visit to MY ECASH ID shows the last ID it showed again, for as long as no
+payment has come to it; once one has, the next visit shows the next fresh ID
+from the same words (the keeper, 2026-11-27: "Don't generate a new one until a
+payment has been received."). Before that rule every visit showed a fresh one,
+so each person given one held their own and a holder could count only what they
+sent; now an ID shown to two people before either paid is held by both (below).
 Every ID ever shown stays open and keeps taking payments.
+
+**The same ID until it is paid.** At a visit the phone looks at the last ID it
+made, `next - 1` (`cidUnpaidLast`). It is shown again, as an ID reopened from
+its HISTORY is (counted as shown, hot for a week, no counter moved), when its
+row says this phone made or showed it (`c` or `s`) and nothing has been paid to
+it: no `p` on its row (written when a delivery heard on it was money shaped:
+taken, kept, waiting at another mint, or sent back) and no receive in HISTORY
+that names it (`cidRowIx`). Otherwise a new one is made, as below. After a
+restore the last index has no row on this phone (the lost phone may have given
+it out), so the first visit makes a new one. What this gives up: an ID shown to
+two people before either paid is held by both, so MY IDS cannot tell their
+payments apart (the money is safe; each payment is still locked to keys nobody
+saw before), and the two could compare notes and see they were given the same
+code. Naming the ID for one person (NAME THIS ID) and then showing it to another
+has the same effect on what the name says. It asks nothing new of the relays:
+fewer IDs are made, so a listen asks for fewer.
 
 **A visit, and the counter.** A visit is MY ECASH ID opened from home's round
 button or from the menu's MY ECASH IDS. A redraw, a return from SHARE or from the
-background, an ID shown again from its own HISTORY, NAME THIS ID and RENAME are
-not. The phone keeps the next index in `foxy.cid.ids` (`next`), and writes
+background, an ID shown again from its own HISTORY, and a rename are
+not. When a new ID is due, the phone keeps the next index in `foxy.cid.ids` (`next`), and writes
 `next = k + 1`, with when ID k was made on its row (`c`), before it asks for
 ID k's keys and draws the code: an ID shown and then forgotten would
 never be listened to. When storage will not take the write, no new ID is
 shown: the last one written is shown again, and the log says so. A visit where
 nothing was shared still uses its index: a code on a screen can be scanned in a
 second, and nothing proves it was not. A phone that showed its one ID before
-there were several starts at index 1, so ID 0 stays what its contacts hold.
+there were several has ID 0 shown again until it is paid (a receive filed before
+there were several is ID 0's), then index 1.
 
 **Which IDs a listen asks.** Up to fifty IDs, every one at every listen, as the
 one ID always was. Above fifty, ID 0 and every hot one (paid, or shown, in the
@@ -295,8 +316,11 @@ What one listen costs (48 keys a REQ, about 3.3 kB each), from
 | 1,000 | the first of a day, the week after a restore | 2,816 | 9 MB |
 | 1,000 | the first of a day after that | 584 | 1.9 MB |
 
-**CHECK NOW**, under MY ECASH ID, asks every known ID at once, each for its own
-days, and says how many it asked.
+**CHECK NOW** is no longer on MY ECASH ID (the keeper, 2026-11-27): the phone
+listens at every open and every return to the foreground, after every connect,
+and keeps today's REQs of ID 0 and the hot IDs (the one on the screen among
+them) open while Foxy is in front. The wallet's `cashuIdCheckNow` (every known
+ID at once, each for its own days) stays for the tests.
 
 **Against the thirty days.** A dormant ID is asked when its own last finished
 listen is a week old. A phone opened once a week asks it at every open, for
@@ -319,7 +343,7 @@ an ID can go back to its payer before this phone hears it. Each open of Foxy
 in a day adds a listen, and its own share.
 
 **Names, and what each ID received.** The phone cannot know whom an ID went
-to, so the keeper can name it (NAME THIS ID, RENAME, at most forty
+to, so the keeper can name it (the pencil on MY ECASH ID, NAME THIS ID?, at most forty
 characters); one with no name is "Ecash ID 7" wherever it is shown. MY IDS
 lists every ID made on this phone, named or not, newest first, with when it
 was made and what it received. Every payment taken in on an ID has its HISTORY
@@ -563,7 +587,7 @@ use the two as they are.
 
 ## Any wallet
 
-MY ECASH ID shows its code with SHARE and DONE; it has no ANY WALLET button, and
+MY ECASH ID shows its code with SHARE and its X; it has no ANY WALLET button, and
 the screen that button opened is gone, so a wallet that is not a Foxy has no way
 to pay an Ecash ID until something shows the request again. What stays is the wallet's half: for a
 payer whose wallet cannot blind (Minibits, Cashu.me, any wallet that reads a
@@ -791,18 +815,19 @@ needs `d`. The ID key leaking is the words leaking.
 
 MY ECASH ID is the round button at the top left of home (the menu button's
 twin, with a head-and-shoulders drawing) and MY ECASH IDS in the menu's WALLET;
-both open the same screen, and each opening is a visit: the next fresh ID as a QR
-code, a row saying which (A NEW ONE · ECASH ID 7, or NAMED · TIP JAR), NAME
-THIS ID (RENAME once named) with a round ? beside it, SHARE and CHECK NOW side
-by side, DONE, and VIEW ALL IDS under it (Several IDs, above). A name can be given
-before SHARE, and SHARE needs none. NAME THIS ID? (and RENAME) says "Name it as
-you named them in your contacts, and what you send them comes from this ID." The ? says what a name is for: keeping
-track of the payments from the person or group the ID is shared with; without
-one the ID has a number; it can be renamed at any time. Opened from home, DONE
-goes back to home; opened from the menu, back to the menu. With no ID read
-yet, both say NO ECASH ID and why.
+both open the same screen, and each opening is a visit (Several IDs, above). The
+screen is the keeper's of 2026-11-27, in the look of RECEIVE INVOICE: an X at the
+top left that closes it, the title MY ECASH ID, a HISTORY button at the top right,
+the line under them, "Share this with someone, and they can pay you at any time.",
+the code in RECEIVE INVOICE's frame, the ID's name under it ("Ecash ID 7" where
+none was given) with a pencil beside it, and one SHARE at the bottom. While the ID
+is read the same screen shows the loading code, and its X cancels. A name can be
+given before SHARE, and SHARE needs none. The pencil opens NAME THIS ID?, which
+says "Name it as you named them in your contacts, and what you send them comes
+from this ID." Opened from home, the X goes back to home; opened from the menu,
+back to the menu. With no ID read yet, both say NO ECASH ID and why.
 
-VIEW ALL IDS asks the phone's lock first where one is set (Face ID where FACE ID
+HISTORY asks the phone's lock first where one is set (Face ID where FACE ID
 LOCK is on, else the PIN, "To see your Ecash IDs."; nothing is shown before it
 is passed), so a phone in someone else's hands does not read as a list of who
 paid which ID. Then it opens MY IDS, a card listing every ID made on this phone, newest first, four to a

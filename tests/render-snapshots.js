@@ -1365,7 +1365,7 @@ function cards() {
   add('stage: a cashier code again, with END', (a) => a.tillCodeOpen({ id: 'a1', text: 'https://getfoxy.io/till#AAAA', exp: 1793159200, tips: { on: true, to: 'one', names: ['Ana'] } }, 'Front'));
   add('card: END THIS CODE?', (a) => a.tillCodeEndAsk({ id: 'a1' }, 'Front'));
   add('stage: MY ECASH ID', (a) => a.cidShowCode(CID_TEXT));
-  // several IDs: a fresh one at a visit (NAME THIS ID and its ?, SHARE and CHECK NOW, DONE, MY IDS), a named one with RENAME
+  // several IDs (the keeper's layout of 2026-11-27): X, the title and HISTORY; the keeper's words; the code; its name with the pencil; SHARE
   const CID_LIST = [{ index: 7, name: 'Ecash ID 7', named: false, created: Date.UTC(2026, 10, 7, 9, 0), paid: Date.UTC(2026, 10, 8), shown: 0, from: '' },
     { index: 4, name: 'Tip jar', named: true, created: Date.UTC(2026, 10, 4, 18, 30), paid: Date.UTC(2026, 10, 3), shown: 0, from: 'Bob' },
     { index: 0, name: 'Ecash ID 0', named: false, created: 0, paid: 0, shown: 1, from: '' }];
@@ -1377,7 +1377,8 @@ function cards() {
   add('stage: MY ECASH ID, a named one', (a) => a.cidShowCode(CID_TEXT, { index: 4, name: 'Tip jar', fresh: false }), { wallet: CID_W });
   add('stage: MY ECASH ID, one shown again with no name', (a) => a.cidShowCode(CID_TEXT, { index: 7, name: '', fresh: false }), { wallet: CID_W });
   add('card: NAME THIS ID?', (a) => a.cidKeepAsk(CID_TEXT, { index: 12, name: '' }), { wallet: { cashuIdName: () => 'x' } });
-  add('card: NAME THIS ID, what a name is for', (a) => a.cidNameHelp());
+  // a long name (39 characters; at most 40), cut with an ellipsis
+  add('stage: MY ECASH ID, a long name', (a) => a.cidShowCode(CID_TEXT, { index: 9, name: 'The Saturday market stall by the bridge', fresh: false }), { wallet: CID_W });
   add('card: MY IDS', (a) => a.cidListCard(0), { wallet: CID_W });
   add('card: NAME THIS CONTACT?', (a) => a.cidNameAsk(CID_TEXT, ''));
   add('card: NAME THIS CONTACT?, a contact already', (a) => a.cidNameAsk(CID_TEXT, 'Alice'));
