@@ -82,6 +82,10 @@ final class NeonSourceTests: XCTestCase {
         try order(open, "opening.waiters.add(done)", before: "nostrInbox?.close()",
                   "a second open while one is opening waits for it, and closes nothing")
         XCTAssertTrue(open.contains("waiters.forEach { $0(nprofile) }"))
+        // B4-H04: an inbox whose relays are all in their wait is asked again and its key handed out, never closed here
+        try order(open, "if let waiting = nostrInbox, waiting.waitsForARelay, let nprofile = waiting.nprofile {", before: "nostrInbox?.close()",
+                  "an inbox waiting for a relay is reused before anything is closed")
+        XCTAssertTrue(open.contains("waiting.routeCameBack()"))
         XCTAssertTrue(open.contains("guard ok, made.isOpen, let nprofile = made.nprofile else {"))
         let close = try body("func handleInboxClose(", in: text)
         XCTAssertTrue(close.contains("if let going = nostrInbox, hold > 0 {"), "the Nostr key is held as the onion is")

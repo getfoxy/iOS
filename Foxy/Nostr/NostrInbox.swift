@@ -593,6 +593,11 @@ final class NostrInbox {
     /// a payer's gift wrap went to a key nobody held any more (neon audit 2026-11-25, FOXY-HIGH-21, REL-CONN-26).
     var isOpen: Bool { !closed && !live.isEmpty }
 
+    /// Its open answered true (a relay listened, so its nprofile was handed out), it asks again after a relay goes, and it is
+    /// not closed: every relay in its wait to be asked again is no reason to wipe its key (B4-H04). Its wraps wait at the relays.
+    var waitsForARelay: Bool { !closed && reconnects && !oneRelay && answeredOpen }
+    private var answeredOpen = false
+
     /// The relays, by place, whose first REQ went and that are not let go since.
     private var live: Set<Int> = []
 
@@ -652,7 +657,7 @@ final class NostrInbox {
         manyAnswer = done
         let report: (Bool) -> Void = { [weak self] ok in
             guard let self, !self.closed, let waiting = self.manyAnswer else { return }
-            if ok { self.manyAnswer = nil; waiting(true); return }
+            if ok { self.manyAnswer = nil; self.answeredOpen = true; waiting(true); return }
             left -= 1
             if left == 0 { self.manyAnswer = nil; waiting(false) }
         }
