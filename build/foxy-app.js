@@ -3373,8 +3373,23 @@ class Component extends DCLogic {
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0,
     }));
+    /* And how many cashier's payments wait on this phone for the words their code was made under: they hold nothing, and
+     * the screen says they wait (98a-replace-write-off.js `replaceOtherWords`). */
+    const W = window.FoxyWallet;
+    if (W && W.replaceOtherWords) {
+      Promise.resolve().then(() => W.replaceOtherWords()).then(null, () => 0).then((n) => {
+        if (this.state.screen === 'rsConfirm' && this.state.rsPick === row) this.setState({ rsOtherWords: Number(n) || 0 });
+      });
+    }
+  }
+
+  /* THIS MONEY IS LOST. REPLACE ANYWAY: the cashier's payments the screen named, at mints gone for good, written off as the
+   * words are replaced (98a-replace-write-off.js). Only those: the wallet makes the plan again and refuses any other. */
+  adoptRestoreWriteOff() {
+    if (!this.state.rsWriteOff || this.state.rsBusy2) return;
+    this.setState({ rsWriteOffYes: true }, () => this.adoptRestoreMint());
   }
 
   /* Confirmed. The entered phrase becomes this device's seed and EVERY mint
@@ -3412,6 +3427,8 @@ class Component extends DCLogic {
 
     this.setState({ rsBusy2: true, rsPickErr: '' });
     const total = keep.reduce((n, r) => n + r.sats, 0);
+    // the person's yes to writing off what the screen named, and nothing else
+    const writeOff = this.state.rsWriteOffYes && this.state.rsWriteOff ? this.state.rsWriteOff.keys : null;
 
     /* Adopt, wait, and only then connect.
      *
@@ -3421,7 +3438,7 @@ class Component extends DCLogic {
      * the app went on to the mint as if the words had been written. */
     Promise.resolve().then(() =>
       // the seed goes in once, with the first write
-      W.adoptScan(keep, candidate ? { overwrite: true, candidate: candidate } : { overwrite: true })
+      W.adoptScan(keep, candidate ? Object.assign({ overwrite: true, candidate: candidate }, writeOff ? { writeOff: writeOff } : {}) : { overwrite: true })
     ).then(() => {
       console.log('[foxy] adopted', keep.length, 'mints,', total, 'sats');
       /* The words are this phone's from here: a mint answering from now on is written as it lands (above), and one that
@@ -3438,7 +3455,7 @@ class Component extends DCLogic {
     }).then(w => {
       // rsAdopted keeps the scan writing as later mints answer; the rows are
       // left alone so a scan in flight still has somewhere to land
-      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true });
+      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true, rsWriteOff: null, rsWriteOffYes: false });
       // the adopted words are the phone's seed now; their candidate goes once no scan needs it
       if (candidate) {
         this.setState({ rsCandidate: null });
@@ -3456,7 +3473,24 @@ class Component extends DCLogic {
         : 'Restored on ' + row.host)
         + (inUnits.length ? ', and ' + inUnits.map(u => this.unitMoney(u.amount, u.unit)).join(' + ') + ' in other units' : ''));
     }).catch(e => {
-      this.setState({ rsBusy2: false, rsPickErr: W.reason(e) });
+      /* Held by money still settling: where all of it is a cashier's payment at a mint gone for good, the screen offers to
+       * write it off (98a-replace-write-off.js), asked while WORKING still shows. */
+      if (!(e && e.foxySettling) || !W.replaceWriteOffPlan) {
+        this.setState({ rsBusy2: false, rsPickErr: W.reason(e), rsWriteOff: null, rsWriteOffYes: false });
+        return;
+      }
+      Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
+        /* Left while the mint was asked (CANCEL, or back): the buttons are let go all the same, and nothing is offered. They
+         * stayed on WORKING… until a relaunch (review R4). */
+        if (this.state.screen !== 'rsConfirm') {
+          this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
+          return;
+        }
+        // the written-off store full: no offer, and the screen says why (review 2, N4)
+        const full = !!(plan && plan.full);
+        this.setState({ rsBusy2: false, rsPickErr: plan && !full ? '' : W.reason(e), rsWriteOff: plan && !full ? plan : null,
+          rsWriteOffYes: false, rsWriteOffFull: full });
+      });
     });
   }
 
@@ -9802,8 +9836,10 @@ class Component extends DCLogic {
       'Tokens you sent, not yet claimed: ' + mb(r.sent) + (sent ? ' (' + sent + ')' : ''),
       'Loads on your cards, kept to take a lost card back: ' + mb(r.cardLoads) + (loads ? ' (' + loads + ')' : ''),
       'History, which clearing frees: ' + mb(r.clearable),
-      'Your ecash and its records: ' + mb(r.money),
-      'Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)].join('\n');
+      'Your ecash and its records: ' + mb(r.money)]
+      // cashier payments written off at a Seed Replace (98a-replace-write-off.js), named where there are any
+      .concat(Number(r.writtenOff) > 0 ? ['Money written off when you replaced your words: ' + mb(r.writtenOff)] : [])
+      .concat(['Cards: ' + mb(r.cards) + ' · Other: ' + mb(r.other)]).join('\n');
     /* Never from a till: whoever holds the phone there may be the cashier, and the tokens are bearer money, handed to the
      * share sheet with no lock asked (red team 2026-11-22, POS-C3). The keeper saves them once the till is closed. */
     const save = !(this.state && this.state.till) && (sent || loads) && W && W.exportText && W.unclaimedTokensText;
@@ -21585,6 +21621,8 @@ class Component extends DCLogic {
           // paid to a till that took it for its keeper as no sale (`tillKept`): not paid, and the shop has it (a payer's word)
           : t.tillKept ? 'Not paid \u00b7 the shop has it'
           : t.highRisk ? 'HIGH RISK \u00b7 refused, not returned'
+          // a cashier's payment at a mint that had not answered Foxy for two weeks, written off at a Seed Replace (98a-replace-write-off.js)
+          : t.writtenOff ? 'Written off \u00b7 mint didn\u2019t answer'
           : t.failed ? 'Failed' : t.atRisk ? 'AT RISK \u00b7 not settled'
           // paid by a card while this phone was offline: received, and settled with the mint the next time it is online
           : t.cardWaits ? 'Paid by card \u00b7 settles online'
@@ -22048,7 +22086,7 @@ class Component extends DCLogic {
        * then says what that means. "Pending" on its own is what a broadcast
        * says, and a broadcast cannot be taken away from anybody. */
       // FAILED before PENDING: a refused payment taken back is not settled, and is not waiting either
-      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
+      txStatus: tx.tillKept ? 'NOT PAID' : tx.highRisk ? 'HIGH RISK' : tx.atRisk ? 'AT RISK' : tx.writtenOff ? 'WRITTEN OFF' : tx.failed ? 'FAILED' : tx.cardWaits ? 'SETTLES ONLINE' : tx.pending ? 'PENDING' : 'COMPLETE',
       txStatusInk: (tx.atRisk || tx.highRisk) ? 'var(--bad)' : 'var(--ink)',
       /* An over-payment and its change, which are one transaction.
        *
@@ -46864,15 +46902,39 @@ class Component extends DCLogic {
    *   mintDown (a mint not answering)           MINT NOT ANSWERING, the app's own words for it (11-mint-risk.js)
    *   offline, cannot                           OFFLINE, in the banner's amber ink
    *   exposed                                   IP ADDRESS EXPOSED, the banner's own words, in the app's red
+   *   securing, offline, cannot, on a Wi-Fi       SIGN IN TO WI-FI, in the same amber (the route's `captive`, which only Android
+   *                                              sends: its system says the Wi-Fi wants a sign-in), until the app is connected
    *
    * Money pending with the mint is never hidden by it: the state and the held amount share the pill
    * ("OFFLINE · $ 3.20 PENDING", `heldPill`'s words). A state's tap is the shield's old tap (`torBanner`): the connection
    * card, or offline the way back (RETRY). */
+  /* Does the Wi-Fi want a sign-in, with the app not connected yet? The route's `captive` (the platform's own flag, sent only by
+   * Android) over a state in which no route is open: connecting, offline or Tor stopped. Once Tor is up, or with a mint being
+   * switched to, the Wi-Fi has plainly let traffic through and the words would be stale. */
+  captiveNow() {
+    const W = window.FoxyWallet;
+    const p = (W && W.privacy) ? W.privacy() : null;
+    // Tor up (circuits being rebuilt, or kept offline) means traffic is flowing: a flag Android has not cleared yet is stale
+    if (!p || !p.captive || p.tor === 'up') return false;
+    const st = this.shieldVals().shieldState;
+    return st === 'securing' || st === 'offline' || st === 'cannot';
+  }
+
+  captiveCard() {
+    this.blockedCard('torConnection', {
+      tone: 'warn',
+      title: 'SIGN IN TO WI-FI',
+      reason: 'This Wi-Fi may need you to sign in. Open your browser.',
+      chip: 'SIGN IN TO WI-FI',
+    });
+  }
+
   routePillVals(v) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const isRtl = !!(typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.isRtl && window.FoxyI18n.isRtl());
     const st = this.shieldVals().shieldState;
-    const word = (st === 'securing' || st === 'mint') ? 'CONNECTING'
+    const word = this.captiveNow() ? 'SIGN IN TO WI-FI'
+      : (st === 'securing' || st === 'mint') ? 'CONNECTING'
       : st === 'mintDown' ? 'MINT NOT ANSWERING'
       : (st === 'offline' || st === 'cannot') ? 'OFFLINE'
       : st === 'exposed' ? 'IP ADDRESS EXPOSED' : '';
@@ -46890,9 +46952,11 @@ class Component extends DCLogic {
       routeState: st,
       deltaShown: true,
       deltaText,
-      deltaInk: word === 'OFFLINE' ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
+      deltaInk: (word === 'OFFLINE' || word === 'SIGN IN TO WI-FI') ? '#E6D8A8' : word === 'IP ADDRESS EXPOSED' ? 'var(--bad)'
         : word === 'MINT NOT ANSWERING' ? '#E6D8A8' : 'rgba(var(--ink-rgb),.62)',
-      deltaTap: () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
+      // the sign-in word's tap opens its own card: the shield's would try Tor again, which cannot work until the person has signed in
+      deltaTap: word === 'SIGN IN TO WI-FI' ? () => this.captiveCard()
+        : () => { if (v && typeof v.torBanner === 'function') v.torBanner(); },
     };
   }
   /* ---- LANGUAGE (window.FoxyI18n) -----------------------------------------
@@ -47316,6 +47380,9 @@ class Component extends DCLogic {
     /* The twelve words are typed on the phone's own screen: no cells here,
      * and the button asks the phone for them, so it is always ready. */
     const ready = true;
+    // what a Replace would write off, by mint and unit, and whether that is more than one mint (98a-replace-write-off.js)
+    const woMints = (s.rsWriteOff && Array.isArray(s.rsWriteOff.mints)) ? s.rsWriteOff.mints : [];
+    const woSeveral = woMints.map((m) => m.mint).filter((m, i, a) => a.indexOf(m) === i).length > 1;
     return {
       isImportSeed: sc === 'importSeed',
       /* Paste proofs back in.
@@ -47379,7 +47446,52 @@ class Component extends DCLogic {
       rsPickErr: s.rsPickErr || '',
       rsConfirmCta: s.rsBusy2 ? 'WORKING\u2026' : 'REPLACE AND RESTORE',
       rsConfirmGo: () => this.adoptRestoreMint(),
-      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '' }),
+      rsConfirmCancel: () => this.setState({ screen: 'importSeed', rsPick: null, rsPickErr: '', rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0 }),
+      /* Held only by a cashier's payment at a mint that has not answered Foxy for two weeks (06-wallet-boot-and-restore.js
+       * `adoptRestoreMint`): each mint and its money, dollars first, and the one button that writes it off. A payment the
+       * mint's keys could not check is named apart, by count, and counted in no amount (98a-replace-write-off.js
+       * `writeOffPlan`). The words say what the wallet does: kept, the words take it in if the mint answers; replaced, only
+       * those words back on this phone bring it home (`writeOffReconcile`), and ERASE deletes the copy. Written by FOXY. */
+      rsWriteOff: !!s.rsWriteOff,
+      rsNoWriteOff: !s.rsWriteOff,
+      rsWriteOffLead: woSeveral
+        ? 'Some money is waiting at mints that haven\u2019t answered Foxy in over two weeks, not even a moment ago:'
+        : 'Some money is waiting at a mint that hasn\u2019t answered Foxy in over two weeks, not even a moment ago:',
+      rsWriteOffLines: woMints.reduce((out, m) => {
+        if (Number(m.amount) > 0) {
+          if (m.unit !== 'sat') out.push({ text: this.unitMoney(m.amount, m.unit) + ' at ' + m.host });
+          else {
+            const v = this.money(m.amount);
+            out.push({ text: v.main + (v.sub ? ' (' + v.sub + ')' : '') + ' at ' + m.host });
+          }
+        }
+        const n = Number(m.unchecked) || 0;
+        if (n > 0) out.push({ text: (n === 1 ? '1 payment' : n + ' payments') + ' at ' + m.host + ', not checked' });
+        return out;
+      }, []),
+      rsWriteOffTail: (woSeveral
+        ? 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in from each mint that answers again. '
+          + 'Replace them, and each mint\u2019s money is lost unless that mint answers and you put your current words back on this phone. '
+        : 'This money can\u2019t move to your new words. Keep your current words, and Foxy takes it in if the mint answers again. '
+          + 'Replace them, and it\u2019s lost unless the mint answers and you put your current words back on this phone. ')
+        + 'Foxy keeps a copy here for that. Erasing Foxy or deleting the app deletes it. Write your current words down first.'
+        + (woMints.some((m) => Number(m.unchecked) > 0)
+          ? ' Foxy couldn\u2019t check the payments marked not checked, so their amounts may not be real. They aren\u2019t counted above.'
+          : ''),
+      /* Under the settling words: cashier's payments that wait for the words their code was made under (they hold nothing,
+       * 98a-replace-write-off.js `replaceOtherWords`), and why nothing is offered where the written-off store is full. */
+      rsWriteOffNote: [
+        (Number(s.rsOtherWords) || 0) === 1
+          ? '1 cashier payment waits on this phone for the words its code was made with. Foxy takes it in if you put those words back.'
+          : (Number(s.rsOtherWords) || 0) > 1
+            ? Number(s.rsOtherWords) + ' cashier payments wait on this phone for the words their codes were made with. Foxy takes them in if you put those words back.'
+            : '',
+        s.rsWriteOffFull
+          ? 'Foxy can\u2019t offer to write this money off. The space it keeps for money written off at earlier replaces is full. Foxy won\u2019t delete anything to make room.'
+          : '',
+      ].filter(Boolean).join(' '),
+      rsWriteOffCta: s.rsBusy2 ? 'WORKING\u2026' : 'THIS MONEY IS LOST. REPLACE ANYWAY',
+      rsWriteOffGo: () => this.adoptRestoreWriteOff(),
       rsShowSeedFirst: () => this.showSeed(),
       rsCanRetry: !s.rsBusy && (s.rsRows || []).some(r => r.state === 'failed' || r.partial),
       rsNote: s.rsErr || s.rsKept || '',

@@ -366,7 +366,7 @@ test('JS4', () => {
   const now = Date.now();
   const ended = { id: 'p2', exp: Math.floor(now / 1000) - 8 * DAY };
   const rows = [{ pass: 'p2', body: '{"a":1}' }, { pass: 'p2', body: '{"a":2}', unchecked: true }];
-  const T = liftAuto(wallet('08d-till.js'), ['tillInboxWaiting'], {
+  const T = liftAuto(wallet('08d-till.js'), ['tillInboxWaiting', 'tillInboxHolding', 'tillListening'], {
     TILL_LISTEN_AFTER_MS: 7 * DAY * 1000, TILL_INBOX_UNCHECKED_MAX: 10, tillInboxRows: () => rows, tillPassById: (id) => (id === 'p2' ? ended : null) });
   ok(T.tillInboxWaiting() === 1, 'JS4: a till row kept checked past its code\'s week still holds Seed Replace (the unchecked one does not)', String(T.tillInboxWaiting()));
 });

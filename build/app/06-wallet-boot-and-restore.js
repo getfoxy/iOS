@@ -983,8 +983,23 @@
     this.setState(p => ({
       screen: 'rsConfirm',
       stack: p.stack.concat([p.screen]),
-      rsPick: row, rsPickErr: '', rsBusy: false,
+      rsPick: row, rsPickErr: '', rsBusy: false, rsWriteOff: null, rsWriteOffYes: false, rsWriteOffFull: false, rsOtherWords: 0,
     }));
+    /* And how many cashier's payments wait on this phone for the words their code was made under: they hold nothing, and
+     * the screen says they wait (98a-replace-write-off.js `replaceOtherWords`). */
+    const W = window.FoxyWallet;
+    if (W && W.replaceOtherWords) {
+      Promise.resolve().then(() => W.replaceOtherWords()).then(null, () => 0).then((n) => {
+        if (this.state.screen === 'rsConfirm' && this.state.rsPick === row) this.setState({ rsOtherWords: Number(n) || 0 });
+      });
+    }
+  }
+
+  /* THIS MONEY IS LOST. REPLACE ANYWAY: the cashier's payments the screen named, at mints gone for good, written off as the
+   * words are replaced (98a-replace-write-off.js). Only those: the wallet makes the plan again and refuses any other. */
+  adoptRestoreWriteOff() {
+    if (!this.state.rsWriteOff || this.state.rsBusy2) return;
+    this.setState({ rsWriteOffYes: true }, () => this.adoptRestoreMint());
   }
 
   /* Confirmed. The entered phrase becomes this device's seed and EVERY mint
@@ -1022,6 +1037,8 @@
 
     this.setState({ rsBusy2: true, rsPickErr: '' });
     const total = keep.reduce((n, r) => n + r.sats, 0);
+    // the person's yes to writing off what the screen named, and nothing else
+    const writeOff = this.state.rsWriteOffYes && this.state.rsWriteOff ? this.state.rsWriteOff.keys : null;
 
     /* Adopt, wait, and only then connect.
      *
@@ -1031,7 +1048,7 @@
      * the app went on to the mint as if the words had been written. */
     Promise.resolve().then(() =>
       // the seed goes in once, with the first write
-      W.adoptScan(keep, candidate ? { overwrite: true, candidate: candidate } : { overwrite: true })
+      W.adoptScan(keep, candidate ? Object.assign({ overwrite: true, candidate: candidate }, writeOff ? { writeOff: writeOff } : {}) : { overwrite: true })
     ).then(() => {
       console.log('[foxy] adopted', keep.length, 'mints,', total, 'sats');
       /* The words are this phone's from here: a mint answering from now on is written as it lands (above), and one that
@@ -1048,7 +1065,7 @@
     }).then(w => {
       // rsAdopted keeps the scan writing as later mints answer; the rows are
       // left alone so a scan in flight still has somewhere to land
-      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true });
+      this.setState({ rsBusy2: false, rsPick: null, rsAdopted: true, rsWriteOff: null, rsWriteOffYes: false });
       // the adopted words are the phone's seed now; their candidate goes once no scan needs it
       if (candidate) {
         this.setState({ rsCandidate: null });
@@ -1066,6 +1083,23 @@
         : 'Restored on ' + row.host)
         + (inUnits.length ? ', and ' + inUnits.map(u => this.unitMoney(u.amount, u.unit)).join(' + ') + ' in other units' : ''));
     }).catch(e => {
-      this.setState({ rsBusy2: false, rsPickErr: W.reason(e) });
+      /* Held by money still settling: where all of it is a cashier's payment at a mint gone for good, the screen offers to
+       * write it off (98a-replace-write-off.js), asked while WORKING still shows. */
+      if (!(e && e.foxySettling) || !W.replaceWriteOffPlan) {
+        this.setState({ rsBusy2: false, rsPickErr: W.reason(e), rsWriteOff: null, rsWriteOffYes: false });
+        return;
+      }
+      Promise.resolve().then(() => W.replaceWriteOffPlan()).then(null, () => null).then((plan) => {
+        /* Left while the mint was asked (CANCEL, or back): the buttons are let go all the same, and nothing is offered. They
+         * stayed on WORKING… until a relaunch (review R4). */
+        if (this.state.screen !== 'rsConfirm') {
+          this.setState({ rsBusy2: false, rsWriteOff: null, rsWriteOffYes: false });
+          return;
+        }
+        // the written-off store full: no offer, and the screen says why (review 2, N4)
+        const full = !!(plan && plan.full);
+        this.setState({ rsBusy2: false, rsPickErr: plan && !full ? '' : W.reason(e), rsWriteOff: plan && !full ? plan : null,
+          rsWriteOffYes: false, rsWriteOffFull: full });
+      });
     });
   }

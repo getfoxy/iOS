@@ -358,10 +358,12 @@
    *   cardLoads  the text of loads put onto cards, kept until every piece is in the card's file (`cardLoadOnFile`) or the
    *              mint says every piece is spent (`cardLoadsSpent`, after a connect): how a lost card's money is taken back
    *              after its date; `cardTokens` the texts;
-   *   money      the ecash and the records that bring it back; cards the cards' files; reserve; other the rest. */
+   *   money      the ecash and the records that bring it back; cards the cards' files; reserve; other the rest;
+   *   writtenOff cashier payments written off at a Seed Replace (`foxy.replace.writtenoff`, 98a-replace-write-off.js): kept
+   *              by everything but ERASE, and held to WRITTEN_OFF_BYTES_MAX there. */
   function storageReport() {
     var out = { total: 0, cap: storeCap(), reserve: reserveBytes(), clearable: 0, trimmable: 0, sent: 0, sentCount: 0,
-                cardLoads: 0, cardLoadCount: 0, money: 0, cards: 0, other: 0, history: 0,
+                cardLoads: 0, cardLoadCount: 0, money: 0, cards: 0, other: 0, history: 0, writtenOff: 0,
                 sentTokens: /** @type {Array<string>} */ ([]), cardTokens: /** @type {Array<string>} */ ([]) };
     var now = /** @type {Object<string, string>} */ ({});
     try {
@@ -375,6 +377,7 @@
         if (k.indexOf(K.proofs) === 0 || k === K.swaps || k === K.held || k === K.melting || k === K.outtok || k === K.quotes
             || k === K.quotesOld || k === K.onchainOut || k === K.move || k === K.carry) { out.money += b; continue; }
         if (k.indexOf('foxy.flashcard.') === 0) { out.cards += b; continue; }
+        if (k === 'foxy.replace.writtenoff') { out.writtenOff += b; continue; }
         out.other += b;
       }
       var meta = null;

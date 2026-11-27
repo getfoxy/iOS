@@ -517,6 +517,8 @@ check "amount entry"    1 node tests/amount-entry.js
 check "token watch"     1 node tests/token-watch-speed.js
 check "array cap"       1 node tests/array-cap.js
 check "mint health"    1 node tests/mint-health.js
+# Seed Replace past a cashier's payment at a mint gone for good: offered only then, and written off kept (98a-replace-write-off.js)
+check "replace write-off" 1 node tests/replace-write-off.js
 check "rider lines"    1 node tests/rider-lines.js
 check "rider tap"      1 node tests/rider-tap.js
 check "price line"     1 node tests/price-line.js

@@ -131,6 +131,11 @@ final class WebHostController: UIViewController {
             config.websiteDataStore.proxyConfigurations = [deadEnd]
         }
 
+        // No WebRTC in any frame the script reaches, before any of the page's own script runs (blockWebRTC; the known
+        // gap, a frame's first window, is named there). Added before the web view is made, so its first page already
+        // has the script.
+        Self.blockWebRTC(config)
+
         // the page's user-scalable=no is obeyed (no zoom, below)
         config.ignoresViewportScaleLimits = false
         webView = WKWebView(frame: .zero, configuration: config)
@@ -149,6 +154,8 @@ final class WebHostController: UIViewController {
         webView.isOpaque = false
         webView.backgroundColor = Self.splashGreen
         webView.navigationDelegate = self
+        // only to refuse the camera and microphone to the page (WKUIDelegate below)
+        webView.uiDelegate = self
         // a long press shows no link preview, which would load the link outside Tor
         webView.allowsLinkPreview = false
 
@@ -156,18 +163,6 @@ final class WebHostController: UIViewController {
         #if DEBUG
         webView.isInspectable = true
         #endif
-
-        // No WebRTC, in any frame, before any of the page's own script runs.
-        //
-        // The content rule list and the page policy stop every request the page
-        // could make — except WebRTC. A peer connection's STUN traffic is UDP
-        // that neither of them sees, and it goes straight out, not through Tor,
-        // so any hostile script in the page could learn the phone's IP address
-        // with it. The page never uses WebRTC; it is removed, not fenced.
-        config.userContentController.addUserScript(WKUserScript(
-            source: Self.noWebRTC,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: false))
 
         // And no clipboard read of WebKit's own (navigator.clipboard, execCommand('paste')), and no phrase pasted into the
         // page's fields, in any frame, before any of the page's own script runs: every PASTE reads through `clipboard`,
@@ -962,16 +957,89 @@ final class WebHostController: UIViewController {
             + "betaSeen: \(beta && betaSeen), bluetooth: '\(said)'}), writable: false, configurable: false, enumerable: true});"
     }
 
-    /// Removes the page's WebRTC constructors and locks them so a later script
-    /// cannot put them back.
+    /// No WebRTC in any frame the script reaches, before any of the page's own script runs (keeper, 2026-11-26,
+    /// FOXY-HIGH-26).
+    ///
+    /// The content rule list and the page policy stop every request the page could make — except WebRTC. A peer
+    /// connection's STUN traffic is UDP that neither of them sees, and it goes straight out, not through Tor, so any
+    /// hostile script in the page could learn the phone's IP address with it. The page never uses WebRTC, the camera or
+    /// the microphone (the scanner is native); they are removed, not fenced.
+    ///
+    /// The removal is `noWebRTC`, a script at document start in every frame. It takes every built-in it calls before
+    /// the page runs, as Android's does (FOXY-HIGH-26 there), and is carried into a child frame read through
+    /// contentWindow or contentDocument. A camera or microphone request is refused as well (WKUIDelegate below).
+    ///
+    /// KNOWN GAP (FOXY-HIGH-26, keeper 2026-11-26: script only for build 3): WebKit runs no document-start script in a
+    /// frame's first window, and in this app a frame never leaves that window. A srcdoc or src= frame's navigation is
+    /// cancelled (decidePolicyFor allows only the staged .html), and a blob: or data: frame is refused by the page
+    /// policy (frame-src 'none'). So the first window keeps a working RTCPeerConnection for the frame's whole life, not
+    /// only its first moments: a page can read it as `frames[n]`, or by the frame's name, whenever it likes, and take
+    /// the constructor from it. There is no race to win (REVIEW-b32-ios-native R1). Only WebKit's own
+    /// peerConnectionEnabled switch closes that, and it is not public WebKit, so it is left out for App Store review.
+    /// WebRTCBlockTests keeps the gap visible as strict expected failures, with frames cancelled as this app cancels
+    /// them; the pinned page hash stays the control.
+    static func blockWebRTC(_ config: WKWebViewConfiguration) {
+        config.userContentController.addUserScript(WKUserScript(
+            source: noWebRTC,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false))
+    }
+
+    /// Removes the page's WebRTC constructors and navigator.mediaDevices from this frame, locked so a later script
+    /// cannot put them back, and from every child frame read through contentWindow or contentDocument.
+    ///
+    /// Every built-in the guard calls is taken here, before any page script runs, and called through Reflect.apply, so
+    /// a page that replaces Array.prototype.forEach, WeakSet.prototype.has, Object.defineProperty or
+    /// Function.prototype.call cannot turn it off. Descriptors have no prototype, so a page's Object.prototype.get or
+    /// .value cannot spoil them. iOS runs document-start scripts in a plain about:blank frame itself, so unlike
+    /// Android's this needs no load listener.
     static let noWebRTC = """
     (function () {
-      ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate',
-       'RTCSessionDescription', 'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver',
-       'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCCertificate',
-       'RTCPeerConnectionIceEvent', 'RTCDataChannelEvent', 'RTCTrackEvent'].forEach(function (name) {
-        try { Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false }); } catch (e) {}
-      });
+      var apply = Reflect.apply, defineProperty = Object.defineProperty, getDesc = Object.getOwnPropertyDescriptor;
+      var has = WeakSet.prototype.has, add = WeakSet.prototype.add;
+      var names = ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel', 'RTCIceCandidate',
+        'RTCSessionDescription', 'RTCRtpSender', 'RTCRtpReceiver', 'RTCRtpTransceiver',
+        'RTCIceTransport', 'RTCDtlsTransport', 'RTCSctpTransport', 'RTCCertificate',
+        'RTCPeerConnectionIceEvent', 'RTCDataChannelEvent', 'RTCTrackEvent', 'MediaDevices'];
+      var media = ['mediaDevices', 'getUserMedia', 'webkitGetUserMedia'];
+      var frames = ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement'];
+      var gone = { __proto__: null, value: undefined, writable: false, configurable: false };
+      var guarded = new WeakSet();
+      function strip(w) {
+        if (!w) return;
+        try {
+          // by document, not window: a frame that navigates keeps its window object and gets a new document
+          var doc = w.document;
+          if (!doc || apply(has, guarded, [doc])) return;
+          apply(add, guarded, [doc]);
+          var i;
+          for (i = 0; i < names.length; i++) { try { defineProperty(w, names[i], gone); } catch (e) {} }
+          var nav = w.navigator, np = w.Navigator && w.Navigator.prototype;
+          for (i = 0; i < media.length; i++) {
+            if (np) { try { defineProperty(np, media[i], gone); } catch (e) {} }
+            if (nav) { try { defineProperty(nav, media[i], gone); } catch (e) {} }
+          }
+          for (i = 0; i < frames.length; i++) {
+            var c = w[frames[i]], proto = c && c.prototype;
+            if (!proto) continue;
+            var win = getDesc(proto, 'contentWindow');
+            if (win && win.get && win.configurable) {
+              (function (get, en) {
+                defineProperty(proto, 'contentWindow', { __proto__: null, configurable: false, enumerable: en,
+                  get: function () { var x = apply(get, this, []); strip(x); return x; } });
+              }(win.get, win.enumerable));
+            }
+            var d = getDesc(proto, 'contentDocument');
+            if (d && d.get && d.configurable) {
+              (function (get, en) {
+                defineProperty(proto, 'contentDocument', { __proto__: null, configurable: false, enumerable: en,
+                  get: function () { var x = apply(get, this, []); if (x) strip(x.defaultView); return x; } });
+              }(d.get, d.enumerable));
+            }
+          }
+        } catch (e) {}
+      }
+      strip(window);
     }());
     """
 
@@ -1074,14 +1142,27 @@ final class WebHostController: UIViewController {
         // WebRTC: only whether it exists, in this frame and a fresh blank one —
         // never a real peer connection, which would contact a STUN server
         r.push(typeof RTCPeerConnection === 'undefined' ? 'webrtc removed' : 'webrtc AVAILABLE');
+        // read as frames[n]: contentWindow goes through the script's own wrapper, which strips the window, so it would
+        // say removed even if WebKit stopped running the script in a blank frame
         try {
           const f = document.createElement('iframe');
           document.body.appendChild(f);
-          const cw = f.contentWindow;
-          r.push(!cw ? 'blank frame has no window' :
-            (typeof cw.RTCPeerConnection === 'undefined' ? 'webrtc removed in a blank frame' : 'webrtc AVAILABLE in a blank frame'));
+          const bw = frames[frames.length - 1];
+          r.push(!bw ? 'blank frame has no window' :
+            (typeof bw.RTCPeerConnection === 'undefined' ? 'webrtc removed in a blank frame' : 'webrtc AVAILABLE in a blank frame'));
           f.remove();
         } catch (e) { r.push('blank frame refused (' + e.message + ')'); }
+        // a srcdoc frame's first window, read as frames[n], which no document-start script reaches; the app cancels the
+        // frame's navigation, so it keeps that window for its whole life (FOXY-HIGH-26, the known gap)
+        try {
+          const g = document.createElement('iframe');
+          g.srcdoc = '<p>x</p>';
+          document.body.appendChild(g);
+          const w = frames[frames.length - 1];
+          r.push(typeof w.RTCPeerConnection === 'undefined' ? 'webrtc removed in a srcdoc frame' : 'webrtc AVAILABLE in a srcdoc frame');
+          r.push(typeof navigator.mediaDevices === 'undefined' ? 'camera removed' : 'camera AVAILABLE');
+          g.remove();
+        } catch (e) { r.push('srcdoc frame refused (' + e.message + ')'); }
         try { await fetch('https://example.com/?foxy-netblock', { mode: 'no-cors', cache: 'no-store' }); r.push('fetch SENT'); }
         catch (e) { r.push('fetch blocked (' + e.message + ')'); }
         await new Promise(function (ok) {
@@ -2020,6 +2101,16 @@ final class WebHostController: UIViewController {
             }
             print("[foxy] web store excluded from backups, protection completeUnlessOpen (WebKit's salt: until first unlock)")
         }
+    }
+}
+
+/// The page never asks for the camera or the microphone: the scanner is native. A request is refused without a prompt,
+/// from any frame, a frame's first window that the script misses included (blockWebRTC's known gap).
+extension WebHostController: WKUIDelegate {
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        decisionHandler(.deny)
     }
 }
 
