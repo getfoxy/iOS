@@ -319,6 +319,29 @@ async function run() {
       }
       ok(refusedRandom === 0, 'none of 200 random token-shaped and 200 invoice-shaped strings is refused', String(refusedRandom));
     }
+    // outside audit B4-H15: the built-ins the guard uses are its own from install, so a script that replaces them later
+    // (string, array, regular expression, call and event methods, the event's own getters) turns none of it off
+    {
+      const wt = pageWith(list);
+      wt.eval('String.prototype.toLowerCase = function () { return "copy"; }; String.prototype.normalize = function () { return ""; };'
+        + 'String.prototype.split = function () { return []; }; RegExp.prototype[Symbol.split] = function () { return []; };'
+        + 'RegExp.prototype[Symbol.replace] = function () { return ""; }; Array.prototype.map = Array.prototype.some = Array.prototype.filter = function () { return []; };'
+        + 'Function.prototype.apply = function () { return "ran paste"; }; Reflect.apply = function () { return "ran paste"; };'
+        + 'Event.prototype.preventDefault = function () {}; Event.prototype.stopImmediatePropagation = function () {}; Math.min = function () { return 0; };'
+        + 'Object.defineProperty(InputEvent.prototype, "inputType", { get: function () { return "insertText"; } });');
+      ok(wt.document.execCommand('paste') === false && wt.document.execCommand('PASTE') === false, "execCommand('paste') still does nothing with the built-ins replaced");
+      const twoFaced = { n: 0, toString() { this.n += 1; return this.n === 1 ? 'copy' : 'paste'; } };
+      ok(wt.document.execCommand(twoFaced) === 'ran copy', 'a name that turns into "paste" on its second reading runs as the "copy" it first was');
+      const r1 = paste(wt, seed.join(' '));
+      ok(r1.heard === 0 && r1.went === false, 'a pasted phrase is still stopped with the built-ins replaced', JSON.stringify(r1));
+      const ie = new wt.InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertFromPaste', data: seed.join(' ') });
+      const r2 = send(wt, ie);
+      ok(r2.heard === 0 && !r2.went, 'the input a pasted phrase makes is still stopped with its inputType getter replaced', JSON.stringify(r2));
+      const wp = pageWith(list);
+      wp.eval('["zork","quib","flarn","bloop","snarf","vorp","glim","trax","wumpo","yeek","drab","klon"].forEach(function (w) { Object.prototype[w] = 1; });');
+      const r3 = paste(wp, 'zork quib flarn bloop snarf vorp glim trax wumpo yeek drab klon');
+      ok(r3.heard === 1 && r3.went, 'names added to every object afterwards are not taken for list words (the maps have no prototype)', JSON.stringify(r3));
+    }
     const none = paste(pageWith([]), 'alice@strike.me');
     ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');
     ok(/source: PagePasteGuard\.script\(wordlist: BIP39\.english\),\s*injectionTime: \.atDocumentStart,\s*forMainFrameOnly: false\)/.test(read('Foxy/FoxyWebView.swift')),
