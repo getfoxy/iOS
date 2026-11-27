@@ -2613,7 +2613,8 @@
           if (pu === 'sat' && spent) { if (convertGone(p.id, p.proofs, p.mint)) convertTell(p.id); }
           else if (pu === 'sat' && !unsure) convertForget(p.id);
           // and the job it was for: open again when nothing was taken, gone when the ecash was
-          if (!unsure) carryGone(p.id, spent);
+          // (open again where the pieces were someone else's spent ones: the request is open again too, review C B4-H09)
+          if (!unsure) carryGone(p.id, spent && !spentElsewhere);
           /* Said here, not only sent. This is the one refusal that reached the
            * payer without a word in this phone's own diary — so a payment that
            * failed looked, from the log, exactly like one that worked, and the

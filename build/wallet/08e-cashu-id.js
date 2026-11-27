@@ -65,6 +65,9 @@
   var CID_INBOX_BYTES = 1024 * 1024;
   // of those, the rows paid to the ID key itself (`cidInboxKeep`'s `bare`)
   var CID_BARE_INBOX_MAX = 10;
+  /* And ANY WALLET payments kept to be read again (`cidPoolTake`): ten at most, so forged ones posted to its published key cannot
+   * fill the inbox blinded deliveries wait in (review C, B4-H10). */
+  var CID_POOL_INBOX_MAX = 10;
   var CID_BARE_INBOX_BYTES = 256 * 1024;
   /* A delivery kept before any check by the mint's keys (`unchecked`: they could not be had): anybody who knows the ID can post one
    * shaped like money, with a locktime of their choosing, at a listed mint that does not answer. Kept a month at most, as a payment
@@ -912,7 +915,7 @@
    * delivery no room to wait (review of the lows-a fixes, L3). */
   /* `unchecked`: kept before the mint's keys have checked it (RT-JS3): its drop date a month out at the most, whatever its locktime
    * says. The same delivery kept again once checked is a checked row, with its own date. */
-  function cidInboxKeep(key, body, mint, drop, bare, unchecked) {
+  function cidInboxKeep(key, body, mint, drop, bare, unchecked, pool) {
     var rows = cidInboxRows();
     var had = rows.filter(function (r) { return r.key === key; })[0];
     if (had) {
@@ -932,11 +935,15 @@
       var bareBytes = theirs.reduce(function (n, r) { return n + r.body.length; }, 0);
       if (bareBytes + String(body).length > CID_BARE_INBOX_BYTES) throw new Error('the Ecash ID’s inbox holds as much paid to the ID key itself as it keeps');
     }
+    if (pool && rows.filter(function (r) { return r.pool === true; }).length >= CID_POOL_INBOX_MAX) {
+      throw new Error('the Ecash ID’s inbox holds ' + CID_POOL_INBOX_MAX + ' payments from other wallets waiting already');
+    }
     if (rows.length >= CID_INBOX_MAX) throw new Error('the Ecash ID’s inbox holds ' + CID_INBOX_MAX + ' already; the relays still hold this one');
     var bytes = rows.reduce(function (n, r) { return n + r.body.length; }, 0);
     if (bytes + String(body).length > CID_INBOX_BYTES) throw new Error('the Ecash ID’s inbox is full; the relays still hold this one');
     var row = /** @type {any} */ ({ key: key, body: String(body), at: Date.now(), mint: mint, drop: drop });
     if (bare) row.bare = true;
+    if (pool) row.pool = true;
     if (unchecked && !bare) {
       row.unchecked = true;
       row.drop = Math.min(Number(drop) || 0, Date.now() + CID_UNCHECKED_KEEP_S * 1000);
@@ -1382,7 +1389,7 @@
     if (bare) return cidBare({ text: text, got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, opts: o, kw: kw0, loaded: loaded || false });
     /* ANY WALLET's request answered (`cidAnyRequest`): no E anywhere, every piece locked to one of this seed's lock
      * keys, taken as any locked ecash is (`cidPoolTake`). */
-    if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, proofs: proofs, mint: mint, unit: unit, refuse: refuse, kw: kw0 });
+    if (cidPoolShaped(got, proofs)) return cidPoolTake({ got: got, text: text, proofs: proofs, mint: mint, unit: unit, refuse: refuse, kw: kw0 });
     for (var i = 0; i < proofs.length; i++) {
       var no = cidProofProblem(proofs[i]);
       if (no) return Promise.resolve(refuse(no));
@@ -2152,6 +2159,42 @@
     return Object.keys(all).some(function (k) { return k.indexOf(CID_ANY) === 0 && lockPubOf(all[k]) === pub; });
   }
 
+  /* The ANY WALLET row that names `pub` (its key in `foxy.req.lockkeys`), or ''. */
+  function cidPoolRow(pub) {
+    var all = lockKeys();
+    return Object.keys(all).filter(function (k) { return k.indexOf(CID_ANY) === 0 && lockPubOf(all[k]) === pub; })[0] || '';
+  }
+
+  /* ANY WALLET's request takes the request rule (07-request-delivery.js, review of the outside audit C, B4-H10). Its key is
+   * published and listened on for a year, and anyone holding the code can deliver forged pieces locked to it (a real keyset,
+   * an amount it issues, a C on the curve): each went to the swap, was refused, and left its counters unsigned, 65 a delivery
+   * and past the restore gap after about sixteen. Now:
+   *   - its swaps take a turn as a request's do (`requestTurn`, `requestSwapOut`), their refusals add to the run of that mint
+   *     and unit (`requestRunAdd`), a landing ends it (`requestRunClear`), and a heal or the stop come as they do for a request;
+   *   - refusals are counted by the request (`foxy.cid.poolrefused`, by its row): from REQUEST_REFUSED_MOST in the day after
+   *     the last, as a request after its third, only pieces whose mint's signature is proved here (`mintSigned`) go to the swap.
+   * A delivery not swapped for either reason is kept in the inbox (`cidInboxKeep`, a month at most) and read again at each
+   * listen, never dropped: it is locked to this phone, and the relays are not asked for it again. The day's end, a landing at
+   * the request or a heal lets it through. */
+  var CID_POOL_REFUSED = 'foxy.cid.poolrefused';
+  var CID_POOL_REST_MS = 24 * 60 * 60 * 1000;
+  function cidPoolRefusals(row) {
+    var all = load(CID_POOL_REFUSED, {});
+    var r = all && typeof all === 'object' ? all[row] : null;
+    var n = Number(r && r.n), at = Number(r && r.at);
+    if (!(n > 0) || !(at > 0)) return 0;
+    var since = Date.now() - at;
+    return since >= 0 && since < CID_POOL_REST_MS ? n : 0;
+  }
+  function cidPoolRefusedNote(row, clear) {
+    var all = load(CID_POOL_REFUSED, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    if (clear) { if (!all[row]) return; delete all[row]; }
+    else all[row] = { n: cidPoolRefusals(row) + 1, at: Date.now() };
+    Object.keys(all).forEach(function (k) { if (!lockKeys()[k]) delete all[k]; });
+    if (!save(CID_POOL_REFUSED, all)) console.warn('[foxy] ecash id: an ANY WALLET refusal could not be counted; the run of counters still is');
+  }
+
   /* No walk of the seed for a pool delivery whose key no ANY WALLET row names (neon HIGH-04, review of b32/wallet F6): its main
    * user was a sender probing whether a card's refund key or an old request's key is this ID's (the mint's word on the swap
    * told them), and after a restore from the words the requests' own listen keys are gone, so their payments are not heard to
@@ -2184,6 +2227,33 @@
       return Promise.resolve(refuse('it holds an amount ' + hostOf(mint) + ' does not issue'));
     }
     if (!cidPoolNamed(lock) && !cidWalkSpend()) return Promise.resolve(refuse('no request of this phone’s names its key'));
+    var row = cidPoolRow(lock);
+    var poolKey = 'cid:' + piecesFingerprint(proofs);
+    // kept to be read again, not swapped now (`cidPoolRefusals`, the run's stop): it is locked to this phone
+    var later = function (why) {
+      try { cidInboxKeep(poolKey, d.text, mint, Date.now() + CID_BARE_KEEP_S * 1000, false, true, true); }
+      catch (eK) {
+        console.warn('[foxy] ecash id: a payment from another wallet could not be kept to be read again (' + ((eK && eK.message) || eK) + ')');
+        return refuse(why);
+      }
+      console.log('[foxy] ecash id: a payment from another wallet is kept to be read again: ' + why);
+      return 'kept';
+    };
+    if (row && cidPoolRefusals(row) >= REQUEST_REFUSED_MOST && !mintSigned(kwHere || d.kw, proofs)) {
+      return Promise.resolve(later('its request was paid ' + cidPoolRefusals(row) + ' times today with ecash its mint refused, and this one\u2019s signatures cannot be checked here'));
+    }
+    var away = canonicalMint(mintUrl || '') !== mint;
+    // only at the mint the phone is on, with a piece of its own in this unit (`_requestHeal`)
+    var heal = function () { return away ? null : FoxyWallet._requestHeal(unit); };
+    return requestTurn(mint, unit, heal).then(function (ready) {
+      if (ready === 'stop') return later('refused payments left ' + requestRunOf(mint, unit).n + ' counters in a row unsigned at ' + hostOf(mint) + ', and this phone has no piece of its own to end that run with');
+      return requestSwapOut(mint, unit, function () { return cidPoolSwap(d, proofs, row, poolKey); }, true);
+    });
+  }
+
+  // the swap of an ANY WALLET payment, once its turn has come (`cidPoolTake`)
+  function cidPoolSwap(d, proofs, row, poolKey) {
+    var mint = d.mint, unit = d.unit, refuse = d.refuse;
     var hold = cidHold(proofs);
     if (!hold) return Promise.resolve('seen');
     var held = hold;
@@ -2192,7 +2262,12 @@
     var token;
     try { token = encodeToken(mint, cidForMint(proofs, null), unit); }
     catch (e) { held(); return Promise.resolve(refuse('it would not make a token')); }
+    var burnsAt = requestRunBurns, swaps0 = loadSwaps().length;
     return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
+      // signed outputs: the run ends, and so does the request's count of refusals
+      requestRunClear(mint, unit, burnsAt);
+      if (row) cidPoolRefusedNote(row, true);
+      cidInboxDrop(poolKey);
       cidSeenAdd(proofs);
       if (r && r.hash) {
         try { amendTx(r.hash, { memo: memo, cid: 'any' }); } catch (x) {}
@@ -2206,6 +2281,13 @@
       return 'taken';
     }, function (e) {
       var why = String((e && e.message) || e);
+      /* What its swap reserved and the mint signed none of, added to the run (`requestRunAdd`), unless a record of it is kept to be
+       * asked about (an answer lost); and counted on its request (`cidPoolRefusals`). */
+      var burnt = Number(e && e.foxyReserved) || 0;
+      if (loadSwaps().length <= swaps0) {
+        requestRunAdd(mint, unit, burnt);
+        if (row && burnt > 0) cidPoolRefusedNote(row, false);
+      }
       // marked taken (never asked again) only where the mint's NUT-07 says every piece is spent (`spentAtMint`)
       if (!takenAlready(e, /already|spent/i)) return refuse('it was not taken (' + why.slice(0, 120) + ')');
       return spentAtMint(mint, unit, proofs).then(function (gone) {
