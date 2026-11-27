@@ -9,9 +9,14 @@ import Foundation
 ///
 /// What a socket says reaches the page (`said`) only as a state of the one quote it was opened for, each state once, and
 /// as `CLOSED` when it ends for any reason but the page's own unsubscribe or a fresh socket for the same mint and quote:
-/// its error, the mint's close, the keepalive's, the frame cap's or the fifteen minutes'. The page then polls at its own
-/// pace again (review of b4/pay, M3). A mint that sends more than `MintPush.mostFramesASecond` frames in a second is let go
-/// too: each frame it says would be a call into the page.
+/// its error, the mint's close, the keepalive's, the frame cap's, the mint refusing the subscribe, the fifteen minutes', or
+/// Foxy being put away (`endAll`). A socket that stays quiet is kept (a mint may not say the state until it changes): it
+/// costs a ping every half minute and nothing else, as the poll keeps its own pace beside it. The page's poll keeps its own pace
+/// beside the socket throughout, so an end costs nothing (review of b4/pay, M3). A mint that sends more than
+/// `MintPush.mostFramesASecond` frames in a second is let go too: each frame it says would be a call into the page.
+///
+/// Nothing is left running: each socket's clock (the fifteen minutes) is cancelled with it, and its keepalive ends with
+/// the socket (`clocks` counts what is still armed, for a test).
 final class MintPushes {
     static let shared = MintPushes()
 
@@ -23,6 +28,7 @@ final class MintPushes {
         let said: (String) -> Void
         var frames: [TimeInterval] = []
         var told: String?
+        var clocks: [DispatchWorkItem] = []
         init(socket: NostrRelaySocket, said: @escaping (String) -> Void) {
             self.socket = socket
             self.said = said
@@ -63,6 +69,8 @@ final class MintPushes {
 
     /// How many are open (a test reads it).
     var count: Int { open.count }
+    /// How many of the sockets' clocks are still armed (a test reads it): one a socket, none once it has ended.
+    var clocks: Int { open.values.reduce(0) { $0 + $1.clocks.filter { !$0.isCancelled }.count } }
 
     func open(url: URL, quote: String, circuit: String, said: @escaping (String) -> Void, done: @escaping (Bool) -> Void) {
         queue.async {
@@ -81,9 +89,12 @@ final class MintPushes {
                 self.queue.async { if error != nil { self.end(key, only: entry) } }
             }
             self.read(entry, key: key, quote: quote, subId: subId)
-            self.queue.asyncAfter(deadline: .now() + self.longest) { [weak entry] in
+            // the fifteen minutes, cancelled when the socket ends
+            let clock = DispatchWorkItem { [weak entry] in
                 if let entry { self.end(key, only: entry) }
             }
+            entry.clocks.append(clock)
+            self.queue.asyncAfter(deadline: .now() + self.longest, execute: clock)
             done(true)
         }
     }
@@ -99,6 +110,8 @@ final class MintPushes {
                 guard entry.frames.count <= MintPush.mostFramesASecond, text.utf8.count <= MintPush.largestFrame else {
                     return self.end(key, only: entry)
                 }
+                // the subscribe refused: nothing will come of this socket
+                if MintPush.refused(text) { return self.end(key, only: entry) }
                 if let state = MintPush.state(in: text, subId: subId, quote: quote) {
                     if entry.told != state {
                         entry.told = state
@@ -123,6 +136,14 @@ final class MintPushes {
         }
     }
 
+    /// Foxy is being put away or locked: every socket goes, each told to its page as `CLOSED` (the page polls on, and may
+    /// try a socket again once it is back, by its own rule).
+    func endAll() {
+        queue.async {
+            for key in Array(self.open.keys) { self.end(key, tell: true) }
+        }
+    }
+
     /// The socket at `key` ended of itself, if it is still `entry`: told to the page.
     private func end(_ key: String, only entry: Open) {
         guard open[key] === entry else { return }
@@ -131,6 +152,7 @@ final class MintPushes {
 
     private func end(_ key: String, tell: Bool) {
         guard let entry = open.removeValue(forKey: key) else { return }
+        for clock in entry.clocks { clock.cancel() }
         entry.socket.end()
         if tell { entry.said("CLOSED") }
     }

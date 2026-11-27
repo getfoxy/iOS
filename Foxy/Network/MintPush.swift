@@ -53,6 +53,14 @@ enum MintPush {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// Whether a frame is the mint refusing: a JSON-RPC answer with an `error` (the subscribe refused, a kind it does not
+    /// know, too many subscriptions). The socket is then of no use and is let go.
+    static func refused(_ frame: String) -> Bool {
+        guard frame.utf8.count <= largestFrame, let data = frame.data(using: .utf8),
+              let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+        return o["error"] != nil && o["method"] == nil
+    }
+
     /// The state a frame from the mint says for `quote` on `subId`: a NUT-17 notification for that subscription whose
     /// payload is that quote, with a state of UNPAID, PAID or ISSUED. Nil for anything else (an answer to the subscribe,
     /// an error, another quote, a frame too large).

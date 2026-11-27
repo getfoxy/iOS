@@ -200,6 +200,74 @@ final class MintPushesTests: XCTestCase {
         XCTAssertFalse(w.ended)
     }
 
+    /// Instant pay: the mint refusing the subscribe (a JSON-RPC error) ends the socket, told as CLOSED.
+    func testARefusedSubscribeEndsTheSocket() throws {
+        let (p, wires) = pushes()
+        var said: [String] = []
+        XCTAssertEqual(opened(p, mintA, "q1") { said.append($0) }, true)
+        let w = try XCTUnwrap(wires()[mintA.absoluteString]?.first)
+        w.say("{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32601,\"message\":\"unknown kind\"},\"id\":0}")
+        drain()
+        XCTAssertTrue(w.ended)
+        XCTAssertEqual(said, ["CLOSED"])
+        XCTAssertEqual(p.count, 0)
+        XCTAssertFalse(MintPush.refused("{\"jsonrpc\":\"2.0\",\"result\":{\"status\":\"OK\"},\"id\":0}"))
+        XCTAssertFalse(MintPush.refused("not json"))
+    }
+
+    /// Instant pay: a socket that stays quiet is kept (its watch polls beside it at its own pace), with its one clock.
+    func testAQuietSocketIsKeptWithOneClock() throws {
+        let (p, wires) = pushes()
+        var said: [String] = []
+        XCTAssertEqual(opened(p, mintA, "q1") { said.append($0) }, true)
+        let w = try XCTUnwrap(wires()[mintA.absoluteString]?.first)
+        w.say("{\"jsonrpc\":\"2.0\",\"result\":{\"status\":\"OK\"},\"id\":0}")
+        drain(0.2)
+        XCTAssertFalse(w.ended)
+        XCTAssertEqual(said, [])
+        XCTAssertEqual(p.clocks, 1)
+    }
+
+    /// Instant pay (nothing left running): Foxy put away or locked ends every socket, each told as CLOSED, and every clock.
+    func testPutAwayEndsEverySocketAndClock() throws {
+        let (p, wires) = pushes()
+        var said: [String] = []
+        XCTAssertEqual(opened(p, mintA, "q1") { said.append("a:" + $0) }, true)
+        XCTAssertEqual(opened(p, mintB, "q2") { said.append("b:" + $0) }, true)
+        XCTAssertEqual(p.count, 2)
+        XCTAssertEqual(p.clocks, 2)
+        p.endAll()
+        drain()
+        XCTAssertEqual(p.count, 0)
+        XCTAssertEqual(p.clocks, 0)
+        XCTAssertEqual(Set(said), ["a:CLOSED", "b:CLOSED"])
+        XCTAssertTrue(wires().values.flatMap { $0 }.allSatisfy { $0.ended })
+        let host = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        let away = try XCTUnwrap(host.range(of: "@objc private func appEnteredBackground()"))
+        let body = host[away.upperBound...].prefix(4000)
+        XCTAssertTrue(body.contains("MintPushes.shared.endAll()"), "the put-away (and the lock) ends them")
+    }
+
+    /// Instant pay (nothing left running): every way a socket ends cancels its clocks and ends the socket (its keepalive with it).
+    func testEveryEndLeavesNothingArmed() throws {
+        for how in ["paid", "error", "page", "replaced", "flood"] {
+            let (p, wires) = pushes()
+            XCTAssertEqual(opened(p, mintA, "q1") { _ in }, true)
+            let w = try XCTUnwrap(wires()[mintA.absoluteString]?.first)
+            switch how {
+            case "paid": w.say(w.note("q1", "PAID"))
+            case "error": w.die()
+            case "page": p.close(url: mintA, quote: "q1")
+            case "replaced": XCTAssertEqual(opened(p, mintA, "q1") { _ in }, true); p.close(quote: "q1")
+            default: for _ in 0...MintPush.mostFramesASecond { w.say(w.note("q1", "UNPAID")); drain(0.005) }
+            }
+            drain()
+            XCTAssertEqual(p.count, 0, how)
+            XCTAssertEqual(p.clocks, 0, how)
+            XCTAssertTrue(wires()[mintA.absoluteString]?.allSatisfy { $0.ended } ?? false, how)
+        }
+    }
+
     /// Fix 5: the real socket is Tor's or nothing, on the relay sockets' session, with their keepalive.
     func testTheRealSocketIsTheRelaySocketsKind() throws {
         let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Network/MintPushes.swift"), encoding: .utf8)

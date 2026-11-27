@@ -151,8 +151,10 @@ const cases = [];
   ok(W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] })) === true
     && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_melt_quote'] }] })) === false
     && W6.mintPushes(info({ supported: false })) === false && W6.mintPushes(null) === false
-    && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false,
-    'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17 is asked for a socket');
+    && W6.mintPushes({ getMintInfo: () => { throw new Error('no info'); } }) === false
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'usd') === false
+    && W6.mintPushes(info({ supported: true, params: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] }), 'sat') === true,
+    'PERF-APP-06 mintPushes: only a mint listing bolt11_mint_quote under NUT-17, for the invoice\'s unit, is asked for a socket (Forge: sat only)');
   const recv = wallet('15-receiving.js');
   ok(/if \(o\.early && age < POLL_EARLY_MS\) return 1000;/.test(recv) && /askAgainWait\(askedMint\(\), POLL_HEDGE_LEAST_MS\)/.test(recv)
     && /if \(mintBusy\(askedMint\(\)\)\) return 5000;\n\s+if \(Date\.now\(\) < fastUntil\) return 1000;\n\s+var age/.test(recv),
@@ -279,16 +281,17 @@ const cases = [];
     await wait(50);
     const w = W._watches[inv.hash];
     W._quotePushed(inv.hash, 'ISSUED', MINT);
-    // past the kick's twenty seconds: the socket has proved itself, so the watch waits eight seconds a question
+    /* past the kick's twenty seconds: the socket has proved itself, and the watch still asks every two seconds (instant
+     * pay: a socket never slows the poll; it was eight, then thirty, so a socket that then went quiet cost that much) */
     later(30000);
     await wait(1300);
-    ok(w.works() === true && w.nextWait() === 8000, 'M3 an ISSUED push proves it, and the poll slows to eight seconds',
+    ok(w.works() === true && w.nextWait() === 2000, 'instant pay: an ISSUED push proves the socket, and the poll keeps its two seconds',
       JSON.stringify({ works: w.works(), next: w.nextWait() }));
     const gets = P.quoteGets.length;
     ok(W._quotePushed(inv.hash, 'CLOSED', MINT) === true && w.works() === false && w.nextWait() === 2000,
-      'M3 the socket\'s end sets it back: two seconds again', JSON.stringify({ works: w.works(), next: w.nextWait() }));
+      'M3 the socket\'s end: two seconds still', JSON.stringify({ works: w.works(), next: w.nextWait() }));
     await wait(2600);
-    ok(P.quoteGets.length > gets, 'M3 and at once: the eight-second wait it was on is not waited out',
+    ok(P.quoteGets.length > gets, 'M3 and polling goes on at its own pace',
       String(P.quoteGets.length - gets));
     stop();
   });

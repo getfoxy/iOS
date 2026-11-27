@@ -1662,6 +1662,9 @@ final class WebHostController: UIViewController {
          * pointing at nothing, while the request naming it sat on screen
          * looking fine. The page opens a fresh one when it comes back. */
         bridge.closeInboxForBackground()
+        /* And the mints' quote sockets (instant pay, PERF-APP-06): a socket held while suspended is cut anyway, and its
+         * watch polls on at its own pace; the page may open one again once Foxy is back (`watch`'s `pushStart`). */
+        MintPushes.shared.endAll()
         // Tor off the network before iOS suspends Foxy (TorService.backgrounded).
         // The background task holds the moment Tor's answer takes.
         parkRun += 1
