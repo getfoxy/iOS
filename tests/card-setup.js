@@ -6,7 +6,8 @@
  * The keeper's words (2026-11-08): the set-up's tap with no connection said so and went back to the start, every entry lost;
  * it should look at the connection before asking for the tap, say to connect, and let a failed tap be tried again without
  * starting over; the limits' keypad showed sats offline where dollars are the default; the second amount is NO PIN MAXIMUM,
- * three times the no-PIN amount by default, the no-PIN amount $10 and the rate $10 a second; and the tap says TAP TO FINISH.
+ * three times the no-PIN amount by default, the no-PIN amount $10; and the tap says TAP TO FINISH. (The keeper, 2026-11-27: the
+ * rate, MAX PER SECOND, is no longer asked at set-up; a new card has no limit on a payment, and NEXT on NO PIN MAXIMUM is the tap.)
  *
  * Three parts:
  *   the screens   driven as a person drives them (flashcard-ui-kit.js) against the real wallet, a test mint and the model of
@@ -21,8 +22,8 @@
  *                 offline is still in sats. */
 const fs = require('fs');
 const path = require('path');
-const { funded, newCard } = require('./flashcard-kit');
-const { appOn, until, pad, card, settle, speed, named, welcome, watchBehind } = require('./flashcard-ui-kit');
+const { funded, newCard, OTHER_WORDS } = require('./flashcard-kit');
+const { appOn, until, pad, card, settle, named, welcome, watchBehind, limits, speed } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -79,51 +80,40 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     s = amt(a);
     ok(s && s.flow === 'cardSuNoPin' && s.amount === '12.00' && s.dflt,
        'NO PIN AMOUNT changed to $4.00: NO PIN MAXIMUM follows it, $12.00, while it is not typed by hand', JSON.stringify(s));
-    s.type('50.00').next();
-    let sp = speed(a);
-    ok(sp && sp.mode === 'su' && sp.chosen === '$10' && sp.figure === '10',
-       'MAX PER SECOND comes up at $10 a second', JSON.stringify(sp));
-    sp.back();
-    s = amt(a);
-    ok(s && s.flow === 'cardSuNoPin' && s.amount === '50.00', 'back on NO PIN MAXIMUM: the $50.00 typed by hand', JSON.stringify(s));
-    s.back();
-    amt(a).type('6.00').next();
-    s = amt(a);
-    ok(s && s.amount === '50.00', 'and once typed by hand it no longer follows NO PIN AMOUNT ($6.00 does not make it $18.00)', JSON.stringify(s));
-    s.next();
-    ok(a._fcSu && a._fcSu.noPin === Math.round(50 / 60000 * 1e8) && a._fcSu.noPinUsd === 50 && a._fcSu.noPinTxUsd === 6,
-       'NEXT on the figure as it came back keeps it, in dollars for a bitcoin card', JSON.stringify(a._fcSu && [a._fcSu.noPin, a._fcSu.noPinUsd]));
-    speed(a).pick(25);
-
-    // no route: NO CONNECTION, no sheet, every entry kept
+    // (no route from here: NEXT on NO PIN MAXIMUM is the tap now, which waits for a connection, so the steps can be walked back and forth)
     down(H);
     H.sheet.length = 0;
-    speed(a).next();
+    s.type('50.00').next();
     await settle();
     let k = card(a);
-    ok(k && k.title === 'NO CONNECTION' && k.has('TRY AGAIN') && k.has('BACK') && !k.has('CANCEL') && H.sheet.length === 0 && !c.state.owner,
-       'with no route, NEXT on MAX PER SECOND says NO CONNECTION before any tap is asked for: TRY AGAIN and BACK, no sheet opened', k && k.all);
+    ok(k && k.title === 'NO CONNECTION' && k.has('TRY AGAIN') && k.has('BACK') && !k.has('CANCEL') && H.sheet.length === 0 && !c.state.owner && a.state.screen !== 'fcSpeed',
+       'NEXT on NO PIN MAXIMUM is the tap, with no MAX PER SECOND asked: with no route, NO CONNECTION before any tap is asked for, TRY AGAIN and BACK, no sheet opened',
+       (k && k.all) + ' screen ' + a.state.screen);
+    ok(a._fcSuLast && a._fcSuLast.tapLimit === 0 && a._fcSuLast.tapUsd === 0, 'and no limit on a payment chosen', JSON.stringify(a._fcSuLast && [a._fcSuLast.tapLimit, a._fcSuLast.tapUsd]));
     ok(k && k.reason === H.W.routeWords() && k.reason.length > 0, 'in the wallet’s own words for the missing route', k && k.reason);
     k.press('TRY AGAIN');
     await settle();
     k = card(a);
     ok(k && k.title === 'NO CONNECTION' && H.sheet.length === 0, 'TRY AGAIN with the route still down: NO CONNECTION again, still no sheet', k && k.all);
     k.press('BACK');
-    sp = speed(a);
-    ok(sp && sp.mode === 'su' && sp.chosen === '$25' && a._fcSu && a._fcSu.pin === '2580' && a._fcSu.noPinUsd === 50 && a._fcSu.noPinTxUsd === 6,
-       'BACK is MAX PER SECOND again, at the $25 chosen, with the PIN and both amounts kept', JSON.stringify(sp));
-    sp.back();
-    ok(amt(a) && amt(a).amount === '50.00', 'and a step further back, NO PIN MAXIMUM as it was typed');
-    amt(a).next();
-    speed(a).next();
+    s = amt(a);
+    ok(s && s.flow === 'cardSuNoPin' && s.amount === '50.00' && a._fcSu && a._fcSu.pin === '2580' && a._fcSu.noPinUsd === 50,
+       'BACK is NO PIN MAXIMUM again, at the $50.00 typed by hand, with the PIN kept', JSON.stringify(s));
+    s.back();
+    amt(a).type('6.00').next();
+    s = amt(a);
+    ok(s && s.amount === '50.00', 'and once typed by hand it no longer follows NO PIN AMOUNT ($6.00 does not make it $18.00)', JSON.stringify(s));
+    s.next();
     await settle();
+    ok(a._fcSuLast && a._fcSuLast.noPin === Math.round(50 / 60000 * 1e8) && a._fcSuLast.noPinUsd === 50 && a._fcSuLast.noPinTxUsd === 6,
+       'NEXT on the figure as it came back keeps it, in dollars for a bitcoin card', JSON.stringify(a._fcSuLast && [a._fcSuLast.noPin, a._fcSuLast.noPinUsd]));
     k = card(a);
     ok(k && k.title === 'NO CONNECTION', 'NO CONNECTION again');
     // the card tapped beside: the same as BACK, nothing lost
     a._blockedEl.dispatchEvent(new (H.window.Event)('click', { bubbles: false }));
     await settle();
-    ok(!card(a) && speed(a) && speed(a).chosen === '$25' && a._fcSu && a._fcSu.noPinUsd === 50, 'the card tapped beside goes back to MAX PER SECOND too, nothing lost',
-       JSON.stringify(speed(a)));
+    ok(!card(a) && amt(a) && amt(a).flow === 'cardSuNoPin' && amt(a).amount === '50.00' && a._fcSu && a._fcSu.noPinUsd === 50 && a._fcSu.noPinTxUsd === 6,
+       'the card tapped beside goes back to NO PIN MAXIMUM too, nothing lost', JSON.stringify(amt(a)));
 
     // the route back, and lost again between NEXT and the tap: the tap fails in the wallet's words, and comes back with TRY AGAIN
     up(H);
@@ -131,7 +121,7 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     let once = true;
     a.fcTap = (o, fn) => { if (once) { once = false; down(H); } return tap(o, fn); };
     const seen = watchBehind(a, H);
-    speed(a).next();
+    amt(a).next();
     await until('the failed tap’s card', () => !!card(a));
     seen.stop();
     k = card(a);
@@ -143,8 +133,8 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     H.sheet.length = 0;
     k.press('TRY AGAIN');
     await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.ownedHere === true);
-    ok(c.state.pin === hexOf('2580') && c.state.noPinLimit === Math.round(50 / 60000 * 1e8) && c.state.tapLimit === Math.round(25 / 60000 * 1e8),
-       'TRY AGAIN with the route back sets the card up with every entry as chosen: the PIN, $50.00 without it and $25 a second',
+    ok(c.state.pin === hexOf('2580') && c.state.noPinLimit === Math.round(50 / 60000 * 1e8) && c.state.tapLimit === 0,
+       'TRY AGAIN with the route back sets the card up with every entry as chosen: the PIN, $50.00 without it, and no per second limit',
        JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(6 / 60000 * 1e8), unit: 'sat', usd: 6 }) && H.W.cardName(c.key) === 'LUNCH CARD',
        'and NO PIN AMOUNT ($6.00) and the name are kept on this phone', JSON.stringify([H.W.cardNoPinTx(c.key), H.W.cardName(c.key)]));
@@ -168,12 +158,79 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     pad(a).type('1357');
     pad(a).type('1357');
     amt(a).next();
-    amt(a).next();
     H.nfc = null;
-    speed(a).next();
+    amt(a).next();
     await settle();
-    ok(!card(a) && speed(a) && speed(a).chosen === '$10' && a._fcSu && a._fcSu.pin === '1357' && a._fcSu.noPinTxUsd === 10 && a._fcSu.noPinUsd === 30,
-       'the sheet ended with no card: back on MAX PER SECOND, every entry kept ($10.00, $30.00, $10 a second)', JSON.stringify(speed(a)));
+    ok(!card(a) && amt(a) && amt(a).flow === 'cardSuNoPin' && amt(a).amount === '30.00' && a._fcSu && a._fcSu.pin === '1357' && a._fcSu.noPinTxUsd === 10 && a._fcSu.noPinUsd === 30,
+       'the sheet ended with no card: back on NO PIN MAXIMUM, every entry kept ($10.00, $30.00)', JSON.stringify(amt(a)));
+  }
+
+  /* ---- a new card has no per second limit, and pays a large payment with no wait ----------------------------------------
+   * The keeper, 2026-11-27: set-up asks NO PIN AMOUNT and NO PIN MAXIMUM only. A card set up end to end on the screens is written
+   * with no limit on a payment (0, which the card takes as none: its `waitsFor` is 0), and a payment well past the $10 a second the
+   * set-up used to offer, within what it pays without the PIN, is signed with no limit wait. */
+  {
+    const H = await funded({}, 60000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    H.W._routeWaitMs = 0;
+    up(H);
+    const a = appOn(H);
+    a.price = 60000;
+    await a.refreshBalance();
+    const c = newCard(H);
+    H.nfc = c;
+    a.goFlashcard();
+    await until('the new card to be read', () => !!a.state.fc);
+    welcome(a).press('SET UP CARD');
+    named(a).skip();
+    pad(a).type('2468');
+    pad(a).type('2468');
+    // NO PIN AMOUNT $25.00, and NO PIN MAXIMUM as it comes up, three times it ($75.00); NEXT on it is the tap
+    amt(a).type('25.00').next();
+    const max = amt(a);
+    ok(max && max.flow === 'cardSuNoPin' && max.amount === '75.00', 'NO PIN MAXIMUM comes up at three times NO PIN AMOUNT, $75.00', JSON.stringify(max));
+    const seen = watchBehind(a, H);
+    max.next();
+    await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.ownedHere === true);
+    seen.stop();
+    ok(seen.titles().indexOf('MAX PER SECOND') < 0 && seen.titles().split(' > ')[0] === 'TAP TO FINISH',
+       'no MAX PER SECOND on the way: NO PIN MAXIMUM, then TAP TO FINISH', seen.titles());
+    ok(c.state.pin === hexOf('2468') && c.state.tapLimit === 0 && c.state.noPinLimit === Math.round(75 / 60000 * 1e8),
+       'the card is set up with no per second limit (0) and its no PIN maximum', JSON.stringify([c.state.tapLimit, c.state.noPinLimit]));
+    ok(a.state.fc && !(a.state.fc.tap && a.state.fc.tap.limited) && a.fcLimitParts(a.state.fc).label !== 'PER SECOND LIMIT',
+       'and the card’s screen says no per second limit', JSON.stringify(a.fcLimitParts(a.state.fc)));
+    ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(25 / 60000 * 1e8), unit: 'sat', usd: 25 }),
+       'NO PIN AMOUNT, $25.00, kept on this phone', JSON.stringify(H.W.cardNoPinTx(c.key)));
+    // loaded under the PIN, then paid at another phone with no PIN: $24.60, more than two limits' worth at the old $10 a second
+    c.tap();
+    await H.W.cardAdd(c, { sats: 45000, pin: '2468' });
+    c.tap();
+    c.sent.length = 0;
+    const w0 = c.state.waited || 0;
+    const waits = [];
+    const paid = await R.W.cardPay(c, { sats: 41000, progress: (q) => { if (q && q.step === 'waiting') waits.push(q); } }).then((r) => r, (e) => ({ no: e }));
+    const w = (c.state.waited || 0) - w0;
+    ok(!paid.no && paid.sats === 41000 && w === 0 && waits.length === 0 && !c.sent.some((x) => x.slice(2, 4) === '40'),
+       'a payment of 41,000 sats ($24.60) with no PIN is signed at the first asking: no limit wait, no PIN shown to the card',
+       (paid.no ? String(paid.no.message) : '') + ' waited ' + w + ', notes ' + waits.length);
+    // the per second limit is still the owner's to set, in CARD LIMITS, with its CONFIRMATION
+    c.tap();
+    a.fcRead();
+    await until('the card read again', () => a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
+    await settle();
+    a.fcSetLimit();
+    const L = limits(a);
+    ok(L && L.rows[0] === 'PER SECOND LIMIT | How fast the card can pay | NO LIMIT | ', 'CARD LIMITS offers the PER SECOND LIMIT, at NO LIMIT', L && L.rows.join(' / '));
+    L.press('PER SECOND LIMIT');
+    ok(speed(a) && speed(a).mode === 'limit', 'which opens MAX PER SECOND for the card’s limits', JSON.stringify(speed(a)));
+    speed(a).pick(10).next();
+    const spec = a.fcLimitSpec();
+    ok(spec && spec.amountLabel === 'YOU ARE APPLYING A PER SECOND LIMIT OF:' && spec.amount === '$10 / sec', 'and NEXT confirms it: YOU ARE APPLYING A PER SECOND LIMIT OF: $10 / sec',
+       JSON.stringify(spec && [spec.amountLabel, spec.amount]));
+    c.tap();
+    spec.go();
+    await until('the per second limit to be set', () => c.state.tapLimit > 0 && !(a._fcTaps > 0), 8000).catch(() => {});
+    ok(c.state.tapLimit === Math.round(10 / 60000 * 1e8), 'CONFIRM writes it to the card: $10 a second', String(c.state.tapLimit));
   }
 
   /* ---- figures typed offline at an old price are written at the price of the tap ------------------------------------- */
@@ -199,7 +256,6 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     a.price = 30000;
     amt(a).next();
     amt(a).next();
-    speed(a).next();
     await settle();
     return { H, a, c };
   };
@@ -213,8 +269,8 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     card(a).press('TRY AGAIN');
     await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.ownedHere === true, 8000).catch(() => {});
     const at = (d) => Math.round(d / 60000 * 1e8);
-    ok(c.state.noPinLimit === at(30) && c.state.tapLimit === at(10),
-       'TRY AGAIN at 60,000: the card holds $30.00 without its PIN and $10 a second at today’s price, not twice that',
+    ok(c.state.noPinLimit === at(30) && c.state.tapLimit === 0,
+       'TRY AGAIN at 60,000: the card holds $30.00 without its PIN at today’s price, not twice that, and no per second limit',
        JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: at(10), unit: 'sat', usd: 10 }),
        'and NO PIN AMOUNT, $10.00, is kept on this phone at today’s price too', JSON.stringify(H.W.cardNoPinTx(c.key)));
@@ -303,9 +359,8 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     pad(a).type('2580');
     pad(a).type('2580');
     amt(a).next();
-    amt(a).next();
     const typing = a._fcSu;
-    ok(typing && typing.pin === '2580' && speed(a), 'on MAX PER SECOND, the set-up holds the PIN typed');
+    ok(typing && typing.pin === '2580' && amt(a) && amt(a).flow === 'cardSuNoPin', 'on NO PIN MAXIMUM, the set-up holds the PIN typed');
     H.W.pinSet('1111');
     a.pinLock();
     await settle();

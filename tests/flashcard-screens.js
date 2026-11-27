@@ -152,17 +152,15 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   pad(holder).type('1234');
   pad(holder).type('1234');
   setUpPads.stop();
-  /* Then its three amounts on SET AMOUNT (26j-card-wheel.js, `fcSetUpSteps`): NO PIN AMOUNT, NO PIN MAXIMUM and the limit on a payment,
-   * each with SKIP under NEXT. Nothing is read or tapped until the last. */
+  /* Then its two amounts on SET AMOUNT (26j-card-wheel.js, `fcSetUpSteps`): NO PIN AMOUNT and NO PIN MAXIMUM, each with SKIP under
+   * NEXT (the limit on a payment is no longer asked: the keeper, 2026-11-27). Nothing is read or tapped until the last. */
   ok(!pad(holder) && !card(holder) && holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPinTx' && !c.state.owner && H.sheet.length === sheetsBefore,
      'the PIN given twice, what the card pays with no PIN is asked on SET AMOUNT, nothing read or tapped', holder.state.screen + ' ' + holder.state.flow);
   holder.fcSuSkip();
   ok(holder.state.screen === 'amount' && holder.state.flow === 'cardSuNoPin', 'SKIP: NO PIN MAXIMUM', holder.state.flow);
   holder.fcSuSkip();
-  ok(holder.state.screen === 'amount' && holder.state.flow === 'cardSuTap', 'SKIP: the limit on a payment, in sats here (this phone has no price to say a rate in dollars at)', holder.state.flow);
-  holder.fcSuSkip();
-  ok(!pad(holder) && !card(holder) && holder.state.screen === 'flashcard' && !c.state.owner,
-     'SKIP on the last: the tap begins, with no limit and nothing the card pays with no PIN');
+  ok(!pad(holder) && !card(holder) && holder.state.screen === 'flashcard' && holder.state.flow !== 'cardSuTap' && !c.state.owner,
+     'SKIP on the last, NO PIN MAXIMUM: the tap begins, with no limit on a payment asked and nothing the card pays with no PIN', holder.state.flow);
   {
     const ev = setUpPads.events;
     ok(ev[0].kind === 'up' && ev[0].title === 'CREATE A PIN' && ev[0].fade === true, 'the first pad fades in over the card’s screen, as every pad does', JSON.stringify(ev[0]));
