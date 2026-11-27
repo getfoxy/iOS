@@ -411,12 +411,12 @@
     if (Number(v[0]) === 3 && Number(v[1]) >= 1) {
       info.waitOver = CARD_WAIT_STEP_31; info.waitMore = CARD_WAIT_STEP_31; info.waitSecond = CARD_WAIT_SECOND_31; info.waitHalf = true;
       info.holds = CARD_HOLD_ASKINGS_31;
-      /* 3.2 (the card program's D254, each wait keeping its seconds on 3.2's quicker signature) and a later minor, the safest known: 3.2's
-       * counts, and the caps on its "not yet" and keep-holding answers raised with them (`waitPolls`, `pinWaitMost`). 3.1 keeps its own. */
+      /* 3.2 (the card program's D254, each held tap and the PIN's wait keeping its seconds on 3.2's quicker signature) and a later minor,
+       * the safest known: 3.2's held askings, and the cap on its PIN's keep-holding answers raised with them (`pinWaitMost`). A payment
+       * over its limit waits as on 3.1 (the keeper's choice: two a limit's worth, WAIT_SIGNS_MOST 508), so its counts and cap are 3.1's. */
       if (Number(v[1]) >= 2) {
-        info.waitOver = CARD_WAIT_STEP_32; info.waitMore = CARD_WAIT_STEP_32; info.waitSecond = CARD_WAIT_SECOND_32;
         info.holds = CARD_HOLD_ASKINGS_32;
-        info.waitPolls = CARD_WAIT_POLLS_32; info.pinWaitMost = CARD_PIN_WAIT_MOST_32;
+        info.pinWaitMost = CARD_PIN_WAIT_MOST_32;
       }
       /* (D232: the first PIN, set on a card that had none, stands as given for the selection that set it: no VERIFY_PIN after it.
        * Every minor from 3.1 on: a later minor adds and takes nothing away (D205), and 3.2 keeps it. It was 3.1 only, so a 3.2 card
@@ -993,10 +993,6 @@
    * about two seconds, half the holder's rate). */
   var CARD_WAIT_STEP_31 = 2;
   var CARD_WAIT_SECOND_31 = 2;
-  /* Software 3.2 (D254: WAIT_MORE_SIGNS and WAIT_SECOND_SIGNS 3, so N limits' worth wait 3 × (N − 1), 762 at the most): three askings a
-   * limit's worth past the first, and three at the least for a second payment in the tap; the change's credit as 3.1's. */
-  var CARD_WAIT_STEP_32 = 3;
-  var CARD_WAIT_SECOND_32 = 3;
   // the longest a till asks anybody to hold a card for, in seconds: a payment that would wait longer is not begun
   var CARD_WAIT_MOST = 40;
   /* and the most answers of "not yet" a payment is asked through: the most the planning lets through (CARD_WAIT_MOST at `cardWaitSeconds`'
@@ -1004,9 +1000,6 @@
    * wait for the payment (`card.waitSigns`), that, and in time CARD_WAIT_MOST or that wait's seconds, whichever is longer, with room
    * (review of 2809f400: 100 let a till that was not told the limit hold a card for a wait the planning would have refused). */
   var CARD_WAIT_POLLS = 54;
-  /* (a 3.2 card's, `info.waitPolls`: the most the planning lets through for it, 22 limits' worth (`cardWaitUnitsMost` at 3 a step and
-   * CARD_SIGN_SECONDS_31), 3 × 21 = 63 askings, 40 s at 0.63 s an asking, with the 4 of room a planned wait has (`card.waitSigns` + 4)) */
-  var CARD_WAIT_POLLS_32 = 67;
   var CARD_PACE = 'foxy.flashcard.pace';
   // how far the price may move before the card's sats are set again
   var CARD_PACE_DRIFT = 0.02;
@@ -11138,7 +11131,7 @@
              * the slow pace of every card, not a 3.1 card's own, so a 3.1 wait planned under the 40 s cap (63 askings) is not cut off on a
              * J3R452 through a phone: 51 s + 5) */
             var waitSecs = Math.max(CARD_WAIT_MOST, cardWaitSeconds(Number(card && card.waitSigns) || 0)) + 5;
-            var pollsMost = Math.max(CARD_WAIT_POLLS, Number(card && card.info && card.info.waitPolls) || 0, (Number(card && card.waitSigns) || 0) + 4);
+            var pollsMost = Math.max(CARD_WAIT_POLLS, (Number(card && card.waitSigns) || 0) + 4);
             if (polls > pollsMost || (Date.now() - since) / 1000 > waitSecs) {
               if (!claims) { asked = false; cardSwapDrop(plan.id); }
               throw cardError('tap-limit', 'This card would have to be held longer than a tap lasts to pay this. Take it in smaller parts.',

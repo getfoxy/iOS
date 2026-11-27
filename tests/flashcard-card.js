@@ -89,11 +89,11 @@ const VERSION_30 = '0300';
 const VERSION_31 = '0301';
 const WAIT_STEP_31 = 2, WAIT_SECOND_31 = 2, HISTORY_ASKINGS_31 = 3, RESET_ASKINGS_31 = 4;
 /* Software 3.2's counts (the card repository's card-3.2-waits branch, D254), where a test asks for it (`version: '3.2'`): 3.1's wire
- * answering 03 02, each wait keeping its seconds on the quicker signature: three askings a limit's worth past the first and at the least
- * for a second payment, the claim 5, the history 4, the reset by the PIN 6, the PIN's stretch 22, at most 22,527 owed, and the wait
- * after w wrong tries 11/8 of 2^w rounded up. Only the waits: every other answer is 3.1's. */
+ * answering 03 02, each held tap and the PIN's wait keeping its seconds on the quicker signature: the claim 5, the history 4, the reset
+ * by the PIN 6, the PIN's stretch 22, at most 22,527 owed, and the wait after w wrong tries 11/8 of 2^w rounded up. A payment over its
+ * limit waits as 3.1's (the keeper's choice: two a limit's worth). Every other answer is 3.1's. */
 const VERSION_32 = '0302';
-const WAIT_STEP_32 = 3, WAIT_SECOND_32 = 3, CLAIM_ASKINGS_32 = 5, HISTORY_ASKINGS_32 = 4, RESET_ASKINGS_32 = 6, PIN_STRETCH_32 = 22, PIN_OWED_MOST_32 = 22527;
+const CLAIM_ASKINGS_32 = 5, HISTORY_ASKINGS_32 = 4, RESET_ASKINGS_32 = 6, PIN_STRETCH_32 = 22, PIN_OWED_MOST_32 = 22527;
 const OPENER_AID = 'f04341534855434152444d';
 const SLOTS = 128;
 const PAGE_MAX = 255;
@@ -191,8 +191,7 @@ function makeCard(opts) {
   const V31 = SOFTWARE === '3.1' || V32;
   const V30 = SOFTWARE === '3.0' || V31;
   const MY_VERSION = V32 ? VERSION_32 : V31 ? VERSION_31 : V30 ? VERSION_30 : VERSION;
-  // (3.2's counts where it is one, 3.1's otherwise)
-  const STEP_31 = V32 ? WAIT_STEP_32 : WAIT_STEP_31, SECOND_31 = V32 ? WAIT_SECOND_32 : WAIT_SECOND_31;
+  // (3.2's PIN wait where it is one, 3.1's otherwise; its payment waits are 3.1's)
   const STRETCH = V32 ? PIN_STRETCH_32 : PIN_STRETCH, OWED_MOST = V32 ? PIN_OWED_MOST_32 : PIN_OWED_MOST;
   const WAIT_FLOOR = o.legacy ? WAIT_FLOOR_OLD : WAIT_FLOOR_NEW;
   const CLAIM_ASKINGS = V32 ? CLAIM_ASKINGS_32 : o.legacy ? CLAIM_ASKINGS_OLD : CLAIM_ASKINGS_NEW, HISTORY_ASKINGS = V32 ? HISTORY_ASKINGS_32 : V31 ? HISTORY_ASKINGS_31 : o.legacy ? HISTORY_ASKINGS_OLD : HISTORY_ASKINGS_NEW, RESET_ASKINGS = V32 ? RESET_ASKINGS_32 : V31 ? RESET_ASKINGS_31 : o.legacy ? RESET_ASKINGS_OLD : RESET_ASKINGS_NEW;
@@ -585,12 +584,12 @@ function makeCard(opts) {
   const waitsFor = (net, carry, second) => {
     if (V31) {
       // 3.1 (D228, D229): two a limit's worth past the first, a second payment at least two
-      if (s.tapLimit === 0) return second ? SECOND_31 : 0;
-      if (carry) return STEP_31 * (UNITS_MOST - 1);
+      if (s.tapLimit === 0) return second ? WAIT_SECOND_31 : 0;
+      if (carry) return WAIT_STEP_31 * (UNITS_MOST - 1);
       const most1 = s.tapLimit + Math.floor(s.tapLimit / 32);
       const u = most1 > TOP32 || net <= most1 ? 1 : Math.min(UNITS_MOST, Math.ceil(net / s.tapLimit));
-      const w = STEP_31 * (u - 1);
-      return second ? Math.max(w, SECOND_31) : w;
+      const w = WAIT_STEP_31 * (u - 1);
+      return second ? Math.max(w, WAIT_SECOND_31) : w;
     }
     if (s.tapLimit === 0) return second ? WAIT_OVER : 0;
     if (carry) return WAIT_MOST;
@@ -1190,7 +1189,7 @@ function makeCard(opts) {
           pay.waited = past > 0;
           pay.waits = Math.max(0, past + WAIT_FLOOR - 1 - (V31 ? Math.floor(pay.changes / 2) : Math.floor(2 * pay.changes / 3)));
           // 3.1 (D231 as amended 2026-11-22): a second payment's two at the least are waited after the change's credit, whatever its change
-          if (V31 && second) pay.waits = Math.max(SECOND_31, pay.waits);
+          if (V31 && second) pay.waits = Math.max(WAIT_SECOND_31, pay.waits);
         }
         if (pay.waits > 0) {
           pay.waits -= 1;

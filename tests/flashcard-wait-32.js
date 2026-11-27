@@ -1,13 +1,13 @@
 'use strict';
-/* flashcard-wait-32.js — a card of software 3.2 (the card program's D254, branch card-3.2-waits): each wait keeps its seconds on 3.2's
- * quicker signature, so its counts were raised.
+/* flashcard-wait-32.js — a card of software 3.2 (the card program's D254, branch card-3.2-waits): each held tap and the PIN's wait keep
+ * their seconds on 3.2's quicker signature, so their counts were raised; a payment over its limit waits as on 3.1 (the keeper's choice).
  *
  *     node tests/flashcard-wait-32.js
  *
- * The applet's counts (CashuApplet.java at 4bb69f8): WAIT_MORE_SIGNS 3 and WAIT_SECOND_SIGNS 3, so N limits' worth wait 3 × (N − 1),
- * WAIT_SIGNS_MOST 3 × 254 = 762; CLAIM_ASKINGS 5, HISTORY_ASKINGS 4, RESET_ASKINGS 6 (a hold of N askings answers 6A98 N − 1 times);
+ * The applet's counts: WAIT_MORE_SIGNS 2 and WAIT_SECOND_SIGNS 2, as 3.1, so N limits' worth wait 2 × (N − 1), WAIT_SIGNS_MOST
+ * 2 × 254 = 508; CLAIM_ASKINGS 5, HISTORY_ASKINGS 4, RESET_ASKINGS 6 (a hold of N askings answers 6A98 N − 1 times);
  * PIN_STRETCH 22, PIN_OWED_MOST 22,527, and after w wrong tries ceil(11/8 × 2^w) askings owed (w < 14). The phone reads them by the card's
- * version (`cardInfoOf`), plans and caps its waits by them, and leaves a 3.1 card's exactly as they were. The card suites stay on the 3.1
+ * version (`cardInfoOf`), paces and caps its holds by them, plans and caps a 3.2 payment's wait as a 3.1 card's, and leaves a 3.1 card's exactly as they were. The card suites stay on the 3.1
  * model: this one gives the model 3.2's counts (`makeCard({ version: '3.2' })`). */
 const { funded, binaryLoad, settle, OTHER_WORDS } = require('./flashcard-kit');
 const { makeCard } = require('./flashcard-card');
@@ -22,8 +22,8 @@ const section = async (name, fn) => { try { await fn(); } catch (e) { ok(false, 
 const infoHex = (v) => v + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03' + '00' + '01' + '00000000' + '01' + '00000000'.repeat(3) + '00'
   + '00000000'.repeat(3) + '00' + '01' + '00000000' + '01' + '00' + '00' + '00000000' + 'ff' + '03' + '012c';
 
-// the applet's own counts (CashuApplet.java, card-3.2-waits 4bb69f8), written out here so the phone's figures are checked against them
-const A32 = { more: 3, second: 3, unitsMost: 255, claim: 5, history: 4, reset: 6, stretch: 22, owedMost: 22527 };
+// the applet's own counts (CashuApplet.java, card-3.2-waits: the holds and the PIN of 4bb69f8, the payment's waits as 3.1's), written out here
+const A32 = { more: 2, second: 2, unitsMost: 255, claim: 5, history: 4, reset: 6, stretch: 22, owedMost: 22527 };
 const appletWaits = (limit, leaves, outputs, second) => {
   let w;
   if (!(limit > 0)) w = 0;
@@ -60,31 +60,39 @@ const pinAnswers = (owed, stretch) => owed + Math.ceil(owed / stretch) - 1;
   });
 
   await section('a 3.2 card: the applet’s counts', async () => {
-    ok(i32.version === '3.2' && i32.waitOver === 3 && i32.waitMore === 3 && i32.waitSecond === 3 && i32.waitHalf === true && i32.waitFloor === 0,
-       '3.2: three askings for every limit’s worth past the first (WAIT_MORE_SIGNS), three for a second payment (WAIT_SECOND_SIGNS), the credit one for every two outputs',
-       JSON.stringify([i32.waitOver, i32.waitMore, i32.waitSecond, i32.waitHalf]));
+    ok(i32.version === '3.2' && i32.waitOver === 2 && i32.waitMore === 2 && i32.waitSecond === 2 && i32.waitHalf === true && i32.waitFloor === 0 && !('waitPolls' in i32),
+       '3.2: a payment waits as on 3.1, two askings for every limit’s worth past the first, two for a second payment, the credit one for every two outputs, 3.1’s cap',
+       JSON.stringify([i32.waitOver, i32.waitMore, i32.waitSecond, i32.waitHalf, i32.waitPolls]));
     ok(JSON.stringify(i32.holds) === JSON.stringify({ claim: A32.claim, history: A32.history, reset: A32.history + A32.reset }),
        '3.2: its held taps, the claim 5, the history 4, the reset 4 + 6 = 10 with the history’s', JSON.stringify(i32.holds));
-    ok(i33.waitMore === 3 && i33.holds.reset === 10 && i33.waitPolls === 67, 'a later minor (3.3): 3.2’s, the safest known', JSON.stringify([i33.waitMore, i33.holds]));
+    ok(i33.waitMore === 2 && i33.holds.reset === 10 && i33.pinWaitMost === 110, 'a later minor (3.3): 3.2’s, the safest known', JSON.stringify([i33.waitMore, i33.holds, i33.pinWaitMost]));
     const s32 = (l, n, m, sec) => W.cardWaitSigns(l, n, m, sec, true, i32.waitOver, i32.waitMore, i32.waitFloor, { second: i32.waitSecond, half: i32.waitHalf });
     // 1, 2, 5 and 255 limits' worth over the limit: N = 2, 3, 6 and 256 (counted as 255)
-    const over = [[2000, 3], [3000, 6], [6000, 15], [256000, 762]];
+    const over = [[2000, 2], [3000, 4], [6000, 10], [256000, 508]];
     ok(over.every(([n, w]) => s32(1000, n, 0, false) === w && appletWaits(1000, n, 0, false) === w),
-       '3.2: 1, 2, 5 and 255 limits’ worth over wait 3, 6, 15 and 762 (WAIT_SIGNS_MOST), as the applet counts', over.map(([n]) => n + ':' + s32(1000, n, 0, false)).join(' '));
+       '3.2: 1, 2, 5 and 255 limits’ worth over wait 2, 4, 10 and 508 (WAIT_SIGNS_MOST), as on 3.1', over.map(([n]) => n + ':' + s32(1000, n, 0, false)).join(' '));
     const cases = [];
     for (const l of [0, 100, 1000]) for (const n of [50, 100, 103, 104, 199, 200, 201, 1500, 2200, 2300, 30000]) for (const m of [0, 1, 2, 3, 5, 9]) for (const sec of [false, true]) cases.push([l, n, m, sec]);
     const bad = cases.filter(([l, n, m, sec]) => s32(l, n, m, sec) !== appletWaits(l, n, m, sec));
     ok(bad.length === 0, '3.2: the phone’s count is the applet’s for ' + cases.length + ' payments (limit, sum, change outputs, second payment)', JSON.stringify(bad.slice(0, 5)));
-    ok(W._cardWaitSeconds(3, { info: i32 }) === 2 && W._cardWaitSeconds(63, { info: i32 }) === 40 && W._cardWaitSeconds(66, { info: i32 }) === 42,
-       '3.2: its seconds at 0.63 an asking (CARD_SIGN_SECONDS_31 + 0.06): a limit’s worth about 2 s, 21 of them 40 s');
+    ok(W._cardWaitSeconds(62, { info: i32 }) === 40 && W._cardWaitSeconds(64, { info: i32 }) === 41,
+       '3.2: its seconds at 0.63 an asking, as 3.1’s (CARD_SIGN_SECONDS_31 + 0.06)');
     const b32 = W.cardTapBudget(i32);
     ok(b32.holdAskMs === 570 && b32.holdAskings.claim === 5 && b32.holdAskings.history === 4 && b32.holdAskings.reset === 10,
        '3.2: the tap’s bar counts its held askings, 570 ms each', JSON.stringify([b32.holdAskMs, b32.holdAskings]));
   });
 
+  await section('the screens say a 3.2 card’s payment seconds as a 3.1 card’s', async () => {
+    const { appOn } = require('./flashcard-ui-kit');
+    const a = appOn(P, { screen: 'flashcard', stack: ['home'] });
+    a.price = 50000;
+    const says = (info) => { a._fcCard = { info }; return [1, 2, 3, 5].map((n) => a.fcHoldSecs(n)).join() + ' ' + a.fcWaitLine(1000, 'usd', 'usd'); };
+    const s31 = says(i31), s32 = says(i32);
+    a._fcCard = null;
+    ok(s32 === s31 && s32 === '1,2,3,5 It will take 4 seconds to pay $40.00.', 'the hold line and the set-up line: 1, 2, 3 and 5 seconds, and 4 to pay $40.00, on both', s31 + ' / ' + s32);
+  });
+
   await section('the caps on a 3.2 card', async () => {
-    // the planning lets through 22 limits' worth (3 × 21 = 63 askings, 40 s); the cap is that with the planned wait's 4 of room
-    ok(i32.waitPolls === 67 && appletWaits(100, 2200, 0, false) + 4 === 67, 'the payment’s “not yet” cap: 63, the longest the planning lets through, and 4 of room', String(i32.waitPolls));
     // PIN: 3.1's 80 a tap, kept in seconds (22 for 16), 110; and every wait after a wrong try fits it as 3.1's fitted 80
     ok(i32.pinWaitMost === 110, 'the PIN’s keep-holding cap in a tap: 80 × 22 / 16 = 110', String(i32.pinWaitMost));
     const owed = []; for (let w = 0; w <= 15; w++) owed.push(appletOwed(w));
@@ -110,12 +118,12 @@ const pinAnswers = (owed, stretch) => owed + Math.ceil(owed / stretch) - 1;
       return n;
     };
     const n150 = await count(150);
-    ok(n150 === 3, 'one limit’s worth over the limit is 3 answers of “not yet” (3.1: two)', String(n150));
+    ok(n150 === 2, 'one limit’s worth over the limit is 2 answers of “not yet”, as 3.1', String(n150));
   });
 
   /* A phone that pays from the card is not told its limit (said to the holder alone): the card's waits are asked through until the cap,
-   * the most the planning would let through, with room (`info.waitPolls`, 67 on 3.2; CARD_WAIT_POLLS, 54, on 3.1). */
-  await section('a 3.2 card’s wait up to the planning’s most is not cut off, and one past the cap is given up', async () => {
+   * CARD_WAIT_POLLS (54), as for a 3.1 card. */
+  await section('a 3.2 card’s payment waits are a 3.1 card’s, and so is its cap', async () => {
     const H = await funded({}, 9000);
     const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
     const card = makeCard({ window: H.window, key: undefined, version: '3.2' });
@@ -125,28 +133,25 @@ const pinAnswers = (owed, stretch) => owed + Math.ceil(owed / stretch) - 1;
     card.tap();
     await H.W.cardSetLimit(card, { sats: 100, tap: true });
     card.tap();
-    card.state.waited = 0;
-    // 2,200 against 100: 22 limits' worth, 3 × 21 = 63 askings (the planning's most, 40 s at 0.63): waited to its end, past 3.1's 54
-    const open = card.state.openings.map((x) => x.state === 'empty' ? '' : x.nonce);
-    const had = card.balance();
-    const paid = await R.W.cardPay(card, { sats: 2200, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
-    const outs = card.state.openings.filter((x, k) => x.state !== 'empty' && x.nonce !== open[k]).length;
-    const left = had - card.balance();
-    // (what leaves the card is the pieces less the change it makes for itself, and the price's fee on top: about 23 limits' worth here)
-    ok(!paid.no && paid.sats === 2200 && card.state.waited > 54 && card.state.waited <= 67 && card.state.waited % 1 === 0,
-       '2,200 against 100 on a 3.2 card: paid after all of its askings (3 a limit’s worth, less its change’s credit), past 3.1’s cap of 54',
-       (paid.no ? String(paid.no.card) + ' ' + String(paid.no.message) + ' ' : '') + card.state.waited + ' waited, ' + left + ' left the card, ' + outs + ' outputs');
-    if (paid.change && paid.change.sats) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
-    await settle();
-    // 2,500: 25 limits' worth, 72 askings, past the cap: given up at the 68th "not yet", nothing signed
-    card.tap();
+    // 3,000 against 100: 30 limits' worth, 58 askings, past the cap: given up at the 55th "not yet", nothing signed (flashcard-sigall.js's case)
     card.sent.length = 0;
     const before = card.balance();
-    const long = await R.W.cardPay(card, { sats: 2500, pin: '1234' }).then(() => null, (x) => x);
+    const long = await R.W.cardPay(card, { sats: 3000, pin: '1234' }).then(() => null, (x) => x);
     const signs = card.sent.filter((a) => /^b024/.test(a)).length;
-    ok(!!long && long.card === 'tap-limit' && long.paced === true && signs === 68 && card.balance() === before,
-       '2,500 against 100: given up after 67 answers of “not yet” and the one past them, with nothing signed', long ? long.card + ', ' + signs + ' SIGN' : 'paid');
+    ok(!!long && long.card === 'tap-limit' && long.paced === true && signs === 55 && card.balance() === before,
+       '3,000 against 100: given up after 54 answers of “not yet” and the one past them, with nothing signed', long ? long.card + ', ' + signs + ' SIGN' : 'paid');
     await settle();
+    for (const sats of [2200, 2500]) {
+      card.tap();
+      card.state.waited = 0;
+      const paid = await R.W.cardPay(card, { sats, pin: '1234' }).then((r) => r, (e) => ({ no: e }));
+      // (what leaves the card is the pieces less the change it makes for itself: 2 a limit's worth of it, less one for every two outputs)
+      ok(!paid.no && paid.sats === sats && card.state.waited >= 40 && card.state.waited <= 54,
+         sats.toLocaleString('en-US') + ' against 100 on a 3.2 card: paid after its waits of two a limit’s worth, within 3.1’s cap of 54',
+         (paid.no ? String(paid.no.card) + ' ' + String(paid.no.message) + ' ' : '') + card.state.waited + ' waited');
+      if (paid.change && paid.change.sats) { card.tap(); await R.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
+      await settle();
+    }
   });
 
   await section('a 3.2 card’s held taps and its PIN wait, through the phone', async () => {
