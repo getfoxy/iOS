@@ -59,7 +59,7 @@ const SIGS = ['renderHistory(c) {', 'histFindVals(allMode, looking, histGroups, 
   'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {',
   'histManyMints() {', 'histOfCard(st) {', 'histCardHas(t, card) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {',
   'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
-  'txDay(d, now) {', 'txClock(d) {', 'txWhen(t) {', 'histWhen(t, now) {', 'rowTitle(t) {', 'unitFigure(amount, unit) {', 'renderTxDetail(c) {',
+  'txDay(d, now) {', 'txClock(d) {', 'txWhen(t) {', 'histWhen(t, now) {', 'histDayName(d, now) {', 'rowTitle(t) {', 'unitFigure(amount, unit) {', 'renderTxDetail(c) {',
   'fcReceiptsHere(fc, key) {', 'fcReceiptRows(fc, key, rows) {', 'fcReceiptMerge(groups, st) {', 'fcReceiptLook(t, two) {', 'fcReceiptOpen(t) {',
   'fcReceiptDetail(tx) {', 'fcReceiptFoot(st) {'];
 function appWith(W) {

@@ -3276,8 +3276,8 @@
  },
  "history, a card’s own, with payments made at another phone": {
   "file": "817-history-a-card-s-own-with-payments-made-at-another-phone.html",
-  "markup": "1ed72b052526290a3ab9b9979ce3931618717e3bca427540474b54e2329ef1c2",
-  "vals": "ff6ab1e23764cf72db6290b2a9c7f408275895b10a7100e454decee94d611a39"
+  "markup": "ae4b79238411d7e9c1857ed7803289a449eb81410084c4823d4ebd5c71a3f8be",
+  "vals": "5c0381463467893103bb920d5878c6e65a6ab0ca8a38de7d36ddb602a59d492d"
  },
  "txDetail, a card’s receipt of a payment at another phone": {
   "file": "818-txdetail-a-card-s-receipt-of-a-payment-at-another-phone.html",

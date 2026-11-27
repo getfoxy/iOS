@@ -61,6 +61,19 @@ console.log('1. the time, by the phone’s clock');
   ok('with no word from the phone, the page’s own locale decides, and it is still a time', /^\d{1,2}[:.]\d{2}/.test(a.txLabel(at(2026, 10, 4, 13, 45), now)), a.txLabel(at(2026, 10, 4, 13, 45), now));
   ok('nothing says "ago" any more', !/ago'|just now/.test(method('txLabel(d, now) {')));
   ok('the phone says which clock it keeps, before the page runs', /__foxyClock24 = /.test(native) && /fromTemplate: "j"/.test(native) && /atDocumentStart/.test(native));
+  /* A HISTORY card's date line (`histWhen`, the review of 2026-11-27): TODAY, YESTERDAY, else a short month name and the day in
+   * the person's language, the year only in another year; MM/DD read as a day first in de, fr, es and the rest. */
+  {
+    const h = lift(['histWhen(t, now) {', 'histDayName(d, now) {', 'txDay(d, now) {', 'txClock(d) {']);
+    const n = new Date(2026, 10, 27, 15, 0, 0);
+    const day = (lang, y, mo, d) => { global.window = { __foxyClock24: false, FoxyI18n: lang ? { lang: () => lang } : undefined }; return h.histWhen({ atMs: new Date(y, mo - 1, d, 11, 0).getTime() }, n).day; };
+    ok('the card’s date: TODAY and YESTERDAY as they were', day('en', 2026, 11, 27) === 'TODAY' && day('en', 2026, 11, 26) === 'YESTERDAY');
+    ok('before that, the month’s short name and the day, in English', day('en', 2026, 11, 25) === 'Nov 25' && day('', 2026, 3, 5) === 'Mar 5', day('en', 2026, 11, 25) + ', ' + day('', 2026, 3, 5));
+    ok('in the person’s language, in its own order', day('de', 2026, 11, 25) === '25. Nov.' && /^25 nov/.test(day('fr', 2026, 11, 25)), day('de', 2026, 11, 25) + ', ' + day('fr', 2026, 11, 25));
+    ok('the year only in another year', day('en', 2025, 12, 31) === 'Dec 31, 2025', day('en', 2025, 12, 31));
+    ok('and the time on its own line, as the phone’s clock says it', h.histWhen({ atMs: new Date(2026, 10, 25, 13, 5).getTime() }, n).clock === '1:05 PM');
+    global.window = { __foxyClock24: true };
+  }
   ok('rows and the detail screen both take their time from here', /time: this\.txLabel\(d, now\)/.test(app) && /stamp: this\.txStamp\(d, now\)/.test(app) && /txTime: tx\.stamp \|\| tx\.time/.test(app));
 }
 
@@ -161,7 +174,7 @@ console.log('\n5. a card’s own list is the card’s account');
    * money put on the card as a withdrawal. Turned round, each is named for
    * what it was to the card. renderHistory is lifted out, with what it calls
    * stood in for. */
-  const a = lift(['renderHistory(c) {', 'histAuditIn(unit, src) {', 'histAuditUsd(src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
+  const a = lift(['renderHistory(c) {', 'histAuditIn(unit, src) {', 'histAuditUsd(src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'histDayName(d, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
   global.CTA_INK = () => '#fff';
   global.window = { FoxyWallet: {} };
   Object.assign(a, {
@@ -216,7 +229,7 @@ console.log('\n6. a card’s business is in the card’s list, and not in home�
    * in the card's list; the swap's own legs name no card and are in home's, as any swap is. The take-back of a lost card
    * (`lost`) is in home's list too: that card's own list cannot be opened. The books (`histAudit`, lifted for real here) still
    * walk every row, so home still ADDS UP with the card's rows not shown. */
-  const a = lift(['renderHistory(c) {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
+  const a = lift(['renderHistory(c) {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'histDayName(d, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']);
   global.CTA_INK = () => '#fff';
   const KEY = '02mine', OTHER = '02someone';
   global.window = { FoxyWallet: { cardKnownHere: (k) => k === KEY, heldSats: () => 0 } };

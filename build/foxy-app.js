@@ -14657,8 +14657,21 @@ class Component extends DCLogic {
     const d = new Date(ms);
     const n = now || new Date();
     const y = new Date(n.getTime() - 86400000);
-    const day = d.toDateString() === n.toDateString() ? 'TODAY' : d.toDateString() === y.toDateString() ? 'YESTERDAY' : this.txDay(d, n);
+    const day = d.toDateString() === n.toDateString() ? 'TODAY' : d.toDateString() === y.toDateString() ? 'YESTERDAY' : this.histDayName(d, n);
     return { day: day, clock: this.txClock(d) };
+  }
+  /* A day before yesterday on a HISTORY card: the month's short name and the day, in the person's language and its order
+   * ("Nov 25", "25. Nov.", "25 nov."), the year only when it is not this one (the review of 2026-11-27: MM/DD read as a day
+   * first in de, fr, es and the rest). The app has no month names of its own in every language, so the phone's own date
+   * words in Foxy's language; where those cannot be had, the month and day in figures, as before (`txDay`). */
+  histDayName(d, now) {
+    const n = now || new Date();
+    let lang = 'en';
+    try { lang = (typeof window !== 'undefined' && window.FoxyI18n && window.FoxyI18n.lang && window.FoxyI18n.lang()) || 'en'; } catch (e) { lang = 'en'; }
+    const o = d.getFullYear() !== n.getFullYear() ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' };
+    try { return d.toLocaleDateString(lang, o); } catch (e) {
+      try { return d.toLocaleDateString('en', o); } catch (e2) { return this.txDay(d, n); }
+    }
   }
   /* The date and the time, always: the detail screen has the room. */
   txStamp(d, now) {
