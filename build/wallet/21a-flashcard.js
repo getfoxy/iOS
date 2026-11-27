@@ -1512,7 +1512,7 @@
           if (!t || !t.lost || t.superseded || t.card !== cardKey || !t.token) return;
           cardRowNonces(t).forEach(function (n) { inFlight[n] = true; });
         });
-        var due = [], dueNonces = [], later = 0, soonest = 0, noPoint = [];
+        var due = [], dueNonces = [], later = 0, soonest = 0, noPoint = [], noKeyFor = [];
         Object.keys(pieces).forEach(function (nonce) {
           var x = pieces[nonce];
           if (!x || !x.date || x.spent) return;
@@ -1528,9 +1528,23 @@
           /* (a C that is no point: no mint signed it, and a swap that named it is a request no mint can read, so it would hold every
            * other piece of its swap back. Never sent: given up on the file, with why, F1) */
           if (!cardCParses(x.C)) { noPoint.push(nonce); why.noPoint += satsOf(x.amount); return; }
-          try { due.push(cardFiledProof(w, cardKey, row, nonce, x)); dueNonces.push(nonce); }
-          catch (e) { why.unknown += satsOf(x.amount); }
+          var pf = null;
+          try { pf = cardFiledProof(w, cardKey, row, nonce, x); }
+          catch (e) { why.unknown += satsOf(x.amount); return; }
+          /* (an amount the mint's keyset has no key for: no mint signed it, and its swap cannot even be set out ("Undefined key for amount"),
+           * which ended the whole RESTORE and left the real pieces after it. Given up on the file, as a C that is no point is, with why;
+           * counted with those. Review of b5/card-planted, fix 3) */
+          var ksF = null;
+          try { ksF = keysetFor(w, String(pf.id)); } catch (eK) { ksF = null; }
+          if (ksF && ksF.keys && !Object.prototype.hasOwnProperty.call(ksF.keys, String(satsOf(pf.amount)))) {
+            noKeyFor.push(nonce); why.noPoint += satsOf(x.amount); return;
+          }
+          due.push(pf); dueNonces.push(nonce);
         });
+        if (noKeyFor.length) {
+          cardFiledGivenUp(cardKey, noKeyFor, 'no-key');
+          console.warn('[foxy] card: ' + noKeyFor.length + ' piece(s) on a lost card’s file are of an amount its mint has no key for, so no mint signed them; given up, and the rest taken back');
+        }
         if (noPoint.length) {
           cardFiledGivenUp(cardKey, noPoint, 'no-point');
           console.warn('[foxy] card: ' + noPoint.length + ' piece(s) on a lost card’s file are no point on the curve, so no mint signed them; given up, and the rest taken back');

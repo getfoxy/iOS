@@ -11799,7 +11799,8 @@
    * comes back if either now answers (21a-flashcard.js `_cardTakeBackPieces`). */
   var CARD_REFUSED_APART = 24 * 3600 * 1000;
   /* (`why`, where given: a piece given up for what it is, not for what the mint said of its spending, and never asked about again:
-   * 'no-point', its C is no point on the curve, so no mint signed it and no mint can read a swap that names it; 'not-verified', the mint
+   * 'no-point', its C is no point on the curve, so no mint signed it and no mint can read a swap that names it; 'no-key', its amount is
+   * one the mint's keyset has no key for, so no mint signed it either; 'not-verified', the mint
    * refused a take-back of it alone, as pieces it did not sign, over days. Kept on the file, with when and why: red team 2026-11-26 F1) */
   function cardFiledGivenUp(cardKey, nonces, why) {
     if (!nonces.length) return;

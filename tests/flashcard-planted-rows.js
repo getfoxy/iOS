@@ -168,8 +168,33 @@ async function noPointInOldRow() {
   ok(rowsOf(H, card.key).length === 0 && x.upWhy === 'no-point', 'the old row is gone, and the no-point piece given up with why', JSON.stringify([rowsOf(H, card.key).length, x.upWhy]));
 }
 
+/* A planted piece of an amount the mint's keyset has no key for (review of b5/card-planted, fix 3): its swap could not even be set out
+ * ("Undefined key for amount"), which ended the whole RESTORE, so real pieces in the same unsure batch never came back. Now it is given
+ * up in the due pass, as a no-point piece is ('no-key'), and the rest is taken back. */
+async function noKeyAmount() {
+  const { H, card } = await world('b');
+  const big = await plant(H, card, { kind: 'b', proof: 'random', amount: 1 << 20 });
+  card.tap();
+  await H.W.cardLook(card, { mine: true, real: true });
+  // nothing vouched for (an old file, no record of this phone's own loads): the real pieces and the planted ones in one unsure batch
+  const all = stored(H, CARDS, {});
+  Object.values(all[card.key].pieces).forEach((x) => { delete x.pv; });
+  H.storage.setItem(CARDS, JSON.stringify(all));
+  H.storage.removeItem('foxy.flashcard.loaded');
+  H.storage.removeItem('foxy.flashcard.real');
+  const at = clock(H); at(31 * DAY);
+  const b0 = await H.W.balanceSats();
+  const r = await res(H.W.cardTakeBack(card.key));
+  await settle();
+  const x = filedOf(H, card.key)[big.nonce] || {};
+  ok(!r.card && (await H.W.balanceSats()) - b0 === 2000, 'a planted piece of an amount the keyset has no key for: the RESTORE goes on, and the 2,000 come back',
+     JSON.stringify(r.card ? r.message : (await H.W.balanceSats()) - b0));
+  ok(!!x.givenUp && x.upWhy === 'no-key', 'and that piece is given up, with why', JSON.stringify(x));
+}
+
 (async () => {
   const only = process.env.FOXY_ONLY;
+  if (!only || only === 'noKeyAmount') await noKeyAmount();
   for (const mode of ['nutshell', 'cdk422', 'notVerified', 's500', 'none', 'otherZero']) {
     if (!only || only === mode) await longRun(mode);
   }

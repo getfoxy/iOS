@@ -2345,7 +2345,11 @@ mint proof held here), or `none`. A piece whose C is no point is never filed (`c
 - a refusal that names a piece as not the mint's (Nutshell's 400 "The public key could not be parsed or is invalid.", CDK's
   422 naming an input's C, or "not verified", `keyUnparsed` and `notIssued`) splits a row of more than one piece into halves,
   each sent again, so one bad piece costs only itself: at most 2n - 1 swaps for a group of n pieces;
-- a piece that is no point is never sent, and is given up with why.
+- a piece that is no point is never sent, and is given up with why; so is a piece of an amount the mint's keyset has no key for
+  (`no-key`), whose swap could not even be set out and which once ended the whole RESTORE;
+- the seed's counters: the outputs of refused take-backs in a row are counted on the card's file (`cardRefusedRun`), and a row is
+  split only while its halves fit 300 of them (`CARD_REFUSED_OUTS_MOST`); the rest waits, and a row asked again posts the outputs it
+  was made with. A restore from the words stops at a gap of 1,000.
 
 **EMPTY AND RESET with such a piece on the card.** On its owner's phone with the PIN, in EMPTY AND RESET only (`forReset`), a
 piece whose proof fails by keys this phone holds is offered the same yes-and-let-go as a piece with no proof. The title is `MONEY THE MINT DIDN’T MAKE`, the line
