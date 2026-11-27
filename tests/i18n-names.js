@@ -176,6 +176,16 @@ const tx = (s) => I.tx(s);
   // 5e. a text over 2,000 characters is not remembered; the index has no inherited names
   ok(/TX_MEMO_LONGEST = 2000/.test(I18N) && /if \(str\.length > TX_MEMO_LONGEST\) return txCore/.test(I18N), '5e: tx does not remember a text over 2,000 characters');
   ok(tx('constructor of the card') === 'constructor of the card' && tx('toString it') === 'toString it', '5e: a text opening with "constructor" or "toString" goes through the first-word index unharmed');
+  // 5f. outside audit B4-H03: "A. a " repeated made the sentence pattern try every split of the text (1.6 s at 125
+  // characters, 27 s at 145, four times more per ten characters). A mint's error text of that shape must be answered at
+  // once, in each place a value sits: alone before a label, in a blank that ends a sentence, in a blank mid-template.
+  for (const [where, f] of [['before a label', (r) => r + 'FEE x'], ['in "From {0}."', (r) => 'From ' + r + 'x.'],
+    ['in "This card is at {0}. …"', (r) => 'This card is at ' + r + 'x. Other mints cost a Lightning fee. Z'], ['alone', (r) => r]]) {
+    const s = f('A. a '.repeat(26));
+    const t0 = Date.now(); const out = tx(s); const ms = Date.now() - t0;
+    ok(typeof out === 'string' && ms < 500, '5f: "A. a " 26 times ' + where + ' (' + s.length + ' characters) is answered at once', ms + ' ms');
+  }
+  ok(/\\\\s\+\(\?=\[A-Z\\\\u00C0-\\\\u00DE\]\)\|/.test(I18N), '5f: the abbreviation branch of IN_SENTENCE counts only before a capital');
 }
 
 console.log(passed + ' passed, ' + failed + ' failed');
