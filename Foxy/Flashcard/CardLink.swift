@@ -178,6 +178,8 @@ final class NFCCardLink: NSObject, NFCTagReaderSessionDelegate {
         card = nil
         // a connect or a batch of the last look is not this one's (FOXY-HIGH-22)
         look.next()
+        // a command still out to the last card is answered lost now, not after its 10 s wait (B4-H02)
+        settlePending()
         // a wait this one takes the place of is answered, not left for ever (REL-CONN-42)
         if let older = self.found { self.found = nil; older(.superseded) }
         self.found = found

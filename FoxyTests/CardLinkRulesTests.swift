@@ -287,3 +287,26 @@ extension CardLinkRulesTests {
         XCTAssertTrue(retry.contains("self.open()"), "the retry after a refusal is gone")
     }
 }
+
+// MARK: B4-H02: a command that waited for a batch is not sent to a card looked for since
+
+extension CardLinkRulesTests {
+
+    /// Both senders take the tap before `whenIdle` and send only while it is still that tap; the link's `again` answers every
+    /// command still out to the last card at once, not at its 10 s wait.
+    func testAQueuedCommandIsNotSentToACardLookedForSince() throws {
+        let s = try file("Foxy/Bridge/FoxyBridge+Flashcard.swift")
+        for sig in ["func handleCardSend(id: String, body: [String: Any]) {", "func handleCardSendMany(id: String, body: [String: Any]) {"] {
+            let b = try part(s, from: sig, to: "    func handle")
+            let taken = try XCTUnwrap(b.range(of: "let queuedTap = self.cardTap"), "\(sig) reads the tap only once it has waited")
+            let idle = try XCTUnwrap(b.range(of: "held.whenIdle {"))
+            XCTAssertLessThan(taken.lowerBound, idle.lowerBound, "\(sig) takes the tap after it waited")
+            XCTAssertTrue(b.contains("link === held, self.cardTap == queuedTap else {"), "\(sig) sends to a card looked for since")
+        }
+        let link = try file("Foxy/Flashcard/CardLink.swift")
+        let again = try part(link, from: "    func again(text: String, found: @escaping (CardLinkError?) -> Void) {\n        guard let session", to: "restartPolling()")
+        let next = try XCTUnwrap(again.range(of: "look.next()"))
+        let settled = try XCTUnwrap(again.range(of: "settlePending()"), "a command out to the last card waits its 10 s")
+        XCTAssertLessThan(next.lowerBound, settled.lowerBound)
+    }
+}
