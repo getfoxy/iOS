@@ -65,4 +65,4 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26w-card-dropoff.js` | 132 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |
 | `26x-help-chat.js` | 441 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordRun`, `hcRefuseWithEarlier`, `hcAsk`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
-| `27-render-mints-restore-backup.js` | 404 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |
+| `27-render-mints-restore-backup.js` | 411 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

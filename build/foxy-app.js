@@ -47685,8 +47685,10 @@ class Component extends DCLogic {
       : this.mintHost() ? '' : 'Connected to no mint.';
     /* The pencil at the top right while switching (the keeper's words, 2026-11-07): edit mode puts a bin on each tile and a
      * tick where the pencil was; a tile tapped then switches nothing (26s-mint-remove.js). */
-    const editable = MC ? MC.canEdit : sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
+    // plain switching, SWITCH MINT itself: no other job of the list's, and not MY CARDS
+    const switching = !MC && sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
       && !s.bankPick && !s.mrMint;
+    const editable = MC ? MC.canEdit : switching;
     const editing = editable && !!s.mrEdit;
     const FUR = "radial-gradient(120% 84% at 26% 0%,rgba(255,240,220,.26),rgba(255,240,220,0) 62%),"
       + "linear-gradient(168deg,rgba(247,154,60,.62),rgba(232,98,42,.72) 48%,rgba(194,74,27,.78)),url('foxy-fur.webp')";
@@ -47731,7 +47733,8 @@ class Component extends DCLogic {
       /* The mint you are on comes first and looks different. It used to be
        * filtered out, which left the screen showing every mint except the one
        * that matters. */
-      mintRows: L ? L.rows : MC ? MC.rows : (() => {
+      // (a tile with no shadow of its own has none: the till's, MY CARDS', BANK ACCOUNT's and a card's lists)
+      mintRows: (L ? L.rows : MC ? MC.rows : (() => {
         const all = this.allMints();
         const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
         const row = (m, here) => {
@@ -47763,7 +47766,10 @@ class Component extends DCLogic {
             linePad: cardList ? '12px' : '16px',
             nameSize: cardList ? '32px' : '38px', hostSize: cardList ? '16px' : '17px',
             pad: cardList ? '20px 22px' : '24px 22px', radius: cardList ? '26px' : '28px', gap: cardList ? '14px' : '18px',
-            edge: here ? '2px' : '1px',
+            /* SWITCH MINT's tiles are buttons, and look it (the keeper, 2026-11-27: they blended in): the app's raised button, the
+             * edge and shadow of REMOVE FROM MY CARDS and CONNECT TO PHONE. The other jobs of the list keep their flat tiles. */
+            edge: here ? '2px' : switching ? '1.5px' : '1px',
+            sh: switching ? 'inset 0 2px 0 rgba(255,255,255,.14),inset 0 -3px 0 rgba(0,0,0,.16),0 9px 18px rgba(0,0,0,.26)' : 'none',
             // (a mint's history is on this phone: one that cannot be reached is not greyed when it is history that is asked)
             dim: (reach || histPick) ? '1' : '0.4',
             down: !!downText, downText: downText,
@@ -47776,8 +47782,9 @@ class Component extends DCLogic {
             text: busy ? 'CONNECTING\u2026' : pile.text,
             ink: (here || busy) ? 'var(--acc-ink)' : pile.ink,
             busy: busy,
-            bg: here ? 'rgba(var(--acc-rgb),.12)' : 'var(--surface)',
-            border: here ? 'var(--acc)' : 'rgba(var(--ink-rgb),.12)',
+            // (on the fill of the menu's rows, a shade lighter than the screen's own tiles)
+            bg: here ? 'rgba(var(--acc-rgb),.12)' : switching ? 'rgba(var(--ink-rgb),.1)' : 'var(--surface)',
+            border: here ? 'var(--acc)' : switching ? 'rgba(var(--ink-rgb),.16)' : 'rgba(var(--ink-rgb),.12)',
             // tapping the one you are already on should do nothing at all
             tap: editing ? (() => {})
               : histPick ? (() => this.histMintPick(m.url))
@@ -47824,7 +47831,7 @@ class Component extends DCLogic {
         }
         return all.filter(m => this.onMint(m.url)).map(m => row(m, true))
           .concat(all.filter(m => !this.onMint(m.url)).map(m => row(m, false)));
-      })(),
+      })()).map(r => Object.assign({ sh: 'none' }, r)),
       // NEXT under the till's set list: the fur once a mint is ticked, grey and nothing before (26m-till.js, `tillSetNext`)
       // (and under a card's WITHDRAW TO and TRANSFER TO, in fur once a mint it can go to is picked: 26n-card-withdraw-to.js, `fcListNext`)
       tillNextShown: L ? !!L.next.shown : cardList || s.tillPick === 'set',
