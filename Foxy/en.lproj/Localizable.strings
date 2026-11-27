@@ -7,6 +7,7 @@
 "Allow" = "Allow";
 "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives." = "An older Foxy on this iPhone kept this wallet's words in the app. Save them only if you made this wallet yourself. Whoever gave you a wallet's words can take everything it receives.";
 "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced." = "Anyone who sees that picture can take the money. Delete it from Photos, then from Recently Deleted, and from anywhere it has already synced.";
+"Asking the mint" = "Asking the mint";
 "BACKED UP" = "BACKED UP";
 "Back" = "Back";
 "CHECK" = "CHECK";
@@ -29,6 +30,8 @@
 "Delete this wallet's seed?" = "Delete this wallet's seed?";
 "Don't Allow" = "Don't Allow";
 "Done" = "Done";
+"Done. See the screen." = "Done. See the screen.";
+"Enter the card’s PIN on the screen." = "Enter the card’s PIN on the screen.";
 "FOXY COULDN'T CHECK WITH YOUR MINT" = "FOXY COULDN'T CHECK WITH YOUR MINT";
 "Foxy" = "Foxy";
 "Foxy could not open its stored wallet." = "Foxy could not open its stored wallet.";
@@ -43,15 +46,18 @@
 "Give up this card's change?" = "Give up this card's change?";
 "HOLD TO DELETE ALL DATA" = "HOLD TO DELETE ALL DATA";
 "Hidden while the screen is recorded or shared" = "Hidden while the screen is recorded or shared";
+"Hold for the rest." = "Hold for the rest.";
 "Hold one card to the top of the phone" = "Hold one card to the top of the phone";
 "Hold the card here again" = "Hold the card here again";
 "Hold the card to the top of the phone" = "Hold the card to the top of the phone";
+"Hold to finish paying" = "Hold to finish paying";
 "If it stops again, you can reach it in the previous version:" = "If it stops again, you can reach it in the previous version:";
 "If it stops again, you can reach them in the previous version:" = "If it stops again, you can reach them in the previous version:";
 "It goes back to how it came, with a new key, and this phone no longer owns it." = "It goes back to how it came, with a new key, and this phone no longer owns it.";
 "Its limit is lifted for the money that comes off it, then put back as it was." = "Its limit is lifted for the money that comes off it, then put back as it was.";
 "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was." = "Its limit is lifted for this withdrawal, so that it signs for the whole amount, then put back as it was.";
 "Its limits won't change." = "Its limits won't change.";
+"Keep holding." = "Keep holding.";
 "Keep those twelve words somewhere safe. They are the only way back." = "Keep those twelve words somewhere safe. They are the only way back.";
 "LEAVE IT THERE" = "LEAVE IT THERE";
 "LOOK FOR BALANCES" = "LOOK FOR BALANCES";
@@ -60,6 +66,7 @@
 "Leave them there" = "Leave them there";
 "Lift" = "Lift";
 "Lift this card's limit?" = "Lift this card's limit?";
+"Limit reached. Enter the PIN on the screen." = "Limit reached. Enter the PIN on the screen.";
 "Move" = "Move";
 "Move a card to another mint" = "Move a card to another mint";
 "Move this card to another mint?" = "Move this card to another mint?";
@@ -80,8 +87,10 @@
 "Open your wallet" = "Open your wallet";
 "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects." = "Orbot is on, so this goes through Orbot's Tor for now. If Orbot stops, the mint and anyone you pay will see this phone's IP address. Foxy keeps trying its own Tor and switches to it as soon as it connects.";
 "Paste" = "Paste";
+"Payment did not go through." = "Payment did not go through.";
 "Point at the code" = "Point at the code";
 "Put Face ID in front of your wallet" = "Put Face ID in front of your wallet";
+"Putting change back on the card" = "Putting change back on the card";
 "RESTORE A WALLET" = "RESTORE A WALLET";
 "Reading the card" = "Reading the card";
 "Replace" = "Replace";
@@ -109,7 +118,10 @@
 "TAP TO REVEAL" = "TAP TO REVEAL";
 "THAT SCREENSHOT SHOWS YOUR SEED" = "THAT SCREENSHOT SHOWS YOUR SEED";
 "Take Face ID off your wallet" = "Take Face ID off your wallet";
+"Tap behind the phone." = "Tap behind the phone.";
+"Tap the card again." = "Tap the card again.";
 "Tap the twelve words back in order." = "Tap the twelve words back in order.";
+"Tap to put back signatures." = "Tap to put back signatures.";
 "Tap to reveal" = "Tap to reveal";
 "That animated code could not be read. Hold the camera on it to try again." = "That animated code could not be read. Hold the camera on it to try again.";
 "That code could not be read.\nHold the camera on it to try again." = "That code could not be read.\nHold the camera on it to try again.";
@@ -151,6 +163,7 @@
 "Unlock Foxy" = "Unlock Foxy";
 "VERIFY" = "VERIFY";
 "VERIFY WORDS" = "VERIFY WORDS";
+"Wrong PIN. Try again on the screen." = "Wrong PIN. Try again on the screen.";
 "YOUR MONEY IS IN THE PREVIOUS VERSION" = "YOUR MONEY IS IN THE PREVIOUS VERSION";
 "YOUR SEED PHRASE" = "YOUR SEED PHRASE";
 "Yes" = "Yes";
@@ -174,6 +187,7 @@
 "pat.card_rate_words" = "It'll count one bitcoin as {0} when it checks a payment against its limits.";
 "pat.card_set_mint" = "It will hold {0} at {1}, and money it cannot spend goes back to this phone's own key.";
 "pat.card_set_owner" = "From then on it takes orders only from the wallet whose key begins {0}, and no longer from this phone.";
+"pat.g.Hold to pay {0}" = "Hold to pay {0}";
 "pat.host_approval_body" = "Foxy has not contacted this address before. This happens when adding a mint, receiving a token, or paying a web address or request. If you did not just do one of those, tap Don't Allow. Allowing it also allows subdomains such as pay.{0}.";
 "pat.install_build" = "4. Install {0}.";
 "pat.leave_prev_title" = "Leave {0} in the previous version?";
