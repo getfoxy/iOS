@@ -413,7 +413,15 @@ async function run() {
     BAL = 300;
     const short = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 300 }], early: true });
     short.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
-    ok('nor for one the screen refuses (NOT ENOUGH)', short.log.earlies.length === 0, String(short.requestSpec().cta));
+    // M01: opened whatever the balance, so the receiver learns nothing of it; and let go with the screen, as any way off
+    ok('and for one the screen refuses for the balance too (M01: no "can afford it" signal)', short.log.earlies.length === 1
+      && /^(CLOSE|NOT ENOUGH)$/.test(String(short.requestSpec().cta)), String(short.requestSpec().cta));
+    short.requestSpec().close();
+    ok('its way out lets that way go, nothing sent', short.state.screen === 'home' && short.log.cools.length === 1
+      && /#e1$/.test(short.log.cools[0]) && short.log.payRequests.length === 0, JSON.stringify(short.log.cools));
+    const none = phone({ piles, early: true });
+    none.setState({ balSats: 5000, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO, { sats: 0 }) });
+    ok('never for a request with no amount (it is not paid by onion)', none.log.earlies.length === 0, String(none.requestSpec().cta));
     BAL = 5000;
     const off = phone({ piles, early: true, offline: true });
     off.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });

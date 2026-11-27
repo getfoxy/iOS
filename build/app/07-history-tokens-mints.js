@@ -1223,9 +1223,9 @@
    * landed (`offerUp`), and its request with it. */
   /* S4 (the keeper's 2026-11-26): the way to a request's onion, opened while its pay screen offers PAY, so the rendezvous
    * with their phone is made before PAY is pressed (`onionEarly`, 07-request-delivery.js). Watched after every update: on
-   * the offer with PAY live (or PAY FROM, which comes up only where a balance covers it), for a request that names an
+   * the offer with PAY live or refused for the balance (M01; PAY FROM comes up only where a balance covers it), for a request that names an
    * onion and did not come over a tap, it is opened once; any way off (back, CLOSE, another request, another screen, a
-   * refusal on the offer) lets it go, nothing sent. Never for a relay, a web address or a request it cannot pay. Once
+   * refusal on the offer) lets it go, nothing sent. Never for a relay, a web address or a request it would not pay by onion. Once
    * PAY is pressed it is the payment's while it runs (`makeTokenForRequest`, `handed`), and S1's rules hold it; a way off
    * after a PAY that did not go lets it go here too (nothing, once the payment has taken it: `onionCool`'s name). */
   reqEarlyWatch() {
@@ -1246,7 +1246,10 @@
         let sp = null;
         if (drawn && drawn.of === s) sp = drawn.sp;
         else { try { sp = this.requestSpec(); } catch (e) { sp = null; } }
-        payable = !!(sp && sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')));
+        /* M01: whatever the balance. Opened only at PAY, the receiver learnt "this payer can afford it", one answer per
+         * scan; NOT ENOUGH and CLOSE (the offer's only refusals, both for an amount it would pay by onion) open it too,
+         * and leaving them lets it go as any other way off does. */
+        payable = !!(sp && (sp.ctaTone === 'warn' || (sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')))));
       }
       if (payable) key = d.target + '|' + String(req.id || '');
     }
