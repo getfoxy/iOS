@@ -128,8 +128,10 @@ enum OnionPost {
 
     /// How long a way opened ahead may have been connected and still carry the payment: their inbox lets a connection
     /// that sends nothing go after five seconds (OnionInbox.headPatience), so one older than this is not used, and the
-    /// payment takes a new stream on its circuit instead (no new rendezvous: about one round trip).
-    static let warmFresh: TimeInterval = 3
+    /// payment takes a new stream on its circuit instead (no new rendezvous: about one round trip). Two seconds, not
+    /// three: their five are counted from before Tor tells this phone it is connected, and the payment's bytes still
+    /// have to cross the rendezvous; one cut there after the payment went would be "answer lost", with no Nostr after.
+    static let warmFresh: TimeInterval = 2
     /// How long a way opened ahead is kept for a payment that has not come to it: then it is let go, nothing sent.
     static let warmLife: TimeInterval = 90
 
@@ -140,6 +142,8 @@ enum OnionPost {
         let port: UInt16
         /// The circuit name it was opened under: a payment that cannot use it goes on a new stream under the same name.
         let circuit: String
+        /// When it was opened: the oldest is the one let go where too many are open (FoxyBridge `handleOnionOpen`).
+        let openedAt = Date()
         fileprivate let exchange: Exchange
         fileprivate init(host: String, port: UInt16, circuit: String, exchange: Exchange) {
             self.host = host

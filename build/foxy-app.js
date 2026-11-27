@@ -5096,6 +5096,9 @@ class Component extends DCLogic {
     }).catch(e => {
       if (gone()) { endRun(); if (this.lateRunEnded) this.lateRunEnded(req, null, direct, e); return; }
       endRun();
+      /* A way to their onion opened at PAY and not handed to a payment (a crossing made, then a refusal before the token,
+       * a visit that would not connect, a question asked first): let go, nothing sent. Nothing once it was handed. */
+      if (W.onionCool) W.onionCool('the payment did not go');
       this.hideMelt();
       // off the sending animation, whichever way this ends: it is not sending
       this.setState({ reqBusy: false, sendPhase: null });

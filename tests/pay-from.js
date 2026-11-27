@@ -141,7 +141,8 @@ function phone(o) {
     pay: (to, onStage, x) => { log.pays.push({ at: W.mintUrl, to, unit: x && x.unit, quote: x && x.quote });
       return opts.payFails ? Promise.reject(new Error('no route found')) : Promise.resolve({ hash: 'h1', feeSats: 2, amount: 2000, fee: 2 }); },
     payRequest: (req) => { log.payRequests.push({ at: W.mintUrl, sats: req.sats, unit: req.unit, amount: req.amount,
-      held: (opts.piles || []).filter((p) => p.mint === W.mintUrl).map((p) => p.unit + ' ' + p.amount).join(', ') }); return Promise.resolve({ hash: 'h2', confirmed: true }); },
+      held: (opts.piles || []).filter((p) => p.mint === W.mintUrl).map((p) => p.unit + ' ' + p.amount).join(', ') });
+      return opts.payRefuses ? Promise.reject(new Error(opts.payRefuses)) : Promise.resolve({ hash: 'h2', confirmed: true }); },
     pendingMelts: () => [],
     // the way to a request's onion opened at PAY, and let go (07-request-delivery.js `onionWarm`, `onionCool`)
     onionWarm: (req, why) => { log.warms.push({ why, movesBefore: log.moves.length, kind: req && req.delivery && req.delivery.kind }); return true; },
@@ -360,6 +361,19 @@ async function run() {
     fail.makeTokenForRequest();
     await wait(20);
     ok('a crossing that fails lets the way go, nothing sent', fail.log.warms.length === 1 && fail.log.cools.length === 1, JSON.stringify(fail.log.cools));
+    // the crossing made, then the payment refused before its token (their mint's fee, a rule): the way is let go too
+    const no = phone({ piles: [{ mint: HOME, unit: 'sat', amount: 5000 }, { mint: AWAY, unit: 'sat', amount: 3000 }], transfers: { [AWAY]: 3 },
+      payRefuses: 'They cannot take this payment. Nothing was sent.' });
+    no.setState({ screen: 'reqOffer', stack: ['home'], req: Object.assign({}, req) });
+    no.pfRequest(no.state.req);
+    await wait(5);
+    no.pfTap(no.pfKey(AWAY, 'sat'));
+    no.pfNext();
+    no.makeTokenForRequest();
+    await wait(30);
+    ok('a crossing made and its payment refused before the token: the way opened at PAY is let go',
+      no.log.moves.length === 1 && no.log.payRequests.length === 1 && no.log.warms.length === 1 && no.log.cools.length >= 1,
+      JSON.stringify({ moves: no.log.moves.length, pays: no.log.payRequests.length, cools: no.log.cools }));
   }
   console.log('6. a request’s NOT ENOUGH, judged at the mint it is paid from');
   {

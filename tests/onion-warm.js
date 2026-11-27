@@ -35,8 +35,14 @@ function page(o) {
         return reply(w, m.id, 'connected');
       }
       if (m.action === 'onionDrop') { log.push({ a: 'drop', warm: m.warm }); return reply(w, m.id, 'ok'); }
-      if (m.action === 'onionPost') { log.push({ a: 'post', warm: m.warm, url: m.url }); return reply(w, m.id, '200\n{"ok":true}'); }
-      if (m.action === 'nostrSend') return reply(w, m.id, '2');
+      if (m.action === 'onionPost') {
+        log.push({ a: 'post', warm: m.warm, url: m.url });
+        const posts = log.filter((x) => x.a === 'post').length;
+        // `postFails`: what the phone says of the first `postFailsTimes` posts (all of them where not given)
+        if (opts.postFails && posts <= (opts.postFailsTimes || 99)) return reply(w, m.id, null, opts.postFails);
+        return reply(w, m.id, '200\n{"ok":true}');
+      }
+      if (m.action === 'nostrSend') { log.push({ a: 'nostr' }); return reply(w, m.id, '2'); }
       if (m.action === 'inboxClose') return reply(w, m.id, 'ok');
       if (m.action === 'mintRequest') {
         const swap = /\/v1\/swap$/.test(String(m.url || ''));
@@ -62,16 +68,26 @@ async function pay(o) {
   await W.connect(MINT, { remember: true });
   await W.claim((await W.invoice(400, '')).hash);
   const CT = ctx.window.CashuTS;
-  const transports = opts.noOnion ? [{ type: 'nostr', target: 'nprofile1' + 'q'.repeat(60), tags: [['n', '17']] }]
-    : [{ type: 'post', target: ONION }];
-  const text = new CT.PaymentRequest(transports, 'deadbeefcafe0004', 21, 'sat', [MINT], 'x', true).toEncodedRequest();
+  const NOSTR = { type: 'nostr', target: 'nprofile1' + 'q'.repeat(60), tags: [['n', '17']] };
+  const transports = opts.noOnion ? [NOSTR] : opts.withNostr ? [{ type: 'post', target: ONION }, NOSTR] : [{ type: 'post', target: ONION }];
+  const text = new CT.PaymentRequest(transports, 'deadbeefcafe0004', opts.amount || 21, 'sat', [MINT], 'x', true).toEncodedRequest();
   const req = W.decodeRequest(text);
   if (opts.viaTap) req.viaTap = true;
+  await new Promise((r) => setTimeout(r, 20));
+  // read, shown and not yet paid: nothing is opened (`beforePay`)
+  const beforePay = ctx.log.filter((x) => x.a === 'open').length;
   W._armed = true;
   let threw = null, got = null;
   try { got = await W.payRequest(req, () => {}); } catch (e) { threw = e; }
   await new Promise((r) => setTimeout(r, 20));
-  return { ctx, threw, got, log: ctx.log };
+  // a second PAY of the same request, after the first (`again`)
+  let threw2 = null;
+  if (opts.again) {
+    opts.swapFails = false;
+    try { await W.payRequest(req, () => {}); } catch (e) { threw2 = e; }
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  return { ctx, threw, threw2, got, log: ctx.log, beforePay };
 }
 
 (async () => {
@@ -87,12 +103,48 @@ async function pay(o) {
     ok(at('drop') < 0, 'and a way handed to its payment is not let go as well');
   }
   {
+    const { log, beforePay } = await pay();
+    ok(beforePay === 0 && log.filter((x) => x.a === 'open').length === 1, 'a request read and not yet paid opens nothing; PAY opens it once',
+      log.map((x) => x.a).join(' > '));
+  }
+  {
+    const { log, threw, got } = await pay({ withNostr: true, postFails: 'Their phone cannot be reached.' });
+    const open = log.find((x) => x.a === 'open');
+    const posts = log.filter((x) => x.a === 'post');
+    ok(!threw && !!got, 'their onion cannot be reached: the payment still goes', threw && threw.message);
+    ok(posts.length === 1 && !!open && posts[0].warm === open.warm, 'its one post went on the way opened ahead', JSON.stringify(posts));
+    ok(log.some((x) => x.a === 'nostr') && log.findIndex((x) => x.a === 'nostr') > log.findIndex((x) => x.a === 'post'),
+      'and then to their Nostr inbox, as before', log.map((x) => x.a).join(' > '));
+    ok(!!got && got.confirmed === false, 'a relay taking it is still no promise');
+  }
+  {
+    const { log, threw } = await pay({ postFails: 'Their phone could not be reached.', postFailsTimes: 1 });
+    const posts = log.filter((x) => x.a === 'post');
+    ok(!threw && posts.length === 2, 'not reached on the first try: asked again, as before', threw && threw.message);
+    ok(posts.length === 2 && !!posts[0].warm && !posts[1].warm, 'the way opened ahead goes with the first try only', JSON.stringify(posts));
+  }
+  {
+    const { log, threw, threw2 } = await pay({ swapFails: true, again: true });
+    const opens = log.filter((x) => x.a === 'open');
+    const drops = log.filter((x) => x.a === 'drop');
+    const posts = log.filter((x) => x.a === 'post');
+    ok(!!threw && !threw2, 'a PAY that failed at the mint, and a second PAY that goes', (threw2 && threw2.message) || '');
+    ok(opens.length === 2 && opens[0].warm !== opens[1].warm, 'the second PAY opens a way of its own', JSON.stringify(opens));
+    ok(drops.length === 1 && drops[0].warm === opens[0].warm, 'the first one was let go, and only it', JSON.stringify(drops));
+    ok(posts.length === 1 && posts[0].warm === (opens[1] && opens[1].warm), 'and the payment goes on the second', JSON.stringify(posts));
+  }
+  {
     const { log, threw } = await pay({ swapFails: true });
     const open = log.find((x) => x.a === 'open');
     const drop = log.find((x) => x.a === 'drop');
     ok(!!threw, 'a payment whose token is not made fails', threw && threw.message);
     ok(!!drop && !!open && drop.warm === open.warm, 'and the way opened for it is let go', log.map((x) => x.a).join(' > '));
     ok(!log.some((x) => x.a === 'post'), 'and nothing is posted to their phone');
+  }
+  {
+    const { log, threw } = await pay({ amount: 100000 });
+    ok(!!threw && !log.some((x) => x.a === 'open' || x.a === 'post'), 'a payment refused before the mint is asked (not enough) opens nothing',
+      log.map((x) => x.a).join(' > ') || (threw && threw.message));
   }
   {
     const { log, threw } = await pay({ viaTap: true });

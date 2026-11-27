@@ -437,7 +437,7 @@ extension FoxyBridge {
         }
         // one at a time per name, and only a few at all: a page that asked for more lets the oldest go first
         warmOnions.removeValue(forKey: name)?.drop("opened again under its name")
-        if warmOnions.count >= 2, let oldest = warmOnions.keys.sorted().first { warmOnions.removeValue(forKey: oldest)?.drop("too many opened ahead") }
+        if warmOnions.count >= 2, let oldest = warmOnions.min(by: { $0.value.openedAt < $1.value.openedAt })?.key { warmOnions.removeValue(forKey: oldest)?.drop("too many opened ahead") }
         let began = Date()
         let made = OnionPost.open(url, circuit: MintCircuit.label(nil), timeout: 35) { [weak self] failure in
             let ms = Int((Date().timeIntervalSince(began) * 1000).rounded())
