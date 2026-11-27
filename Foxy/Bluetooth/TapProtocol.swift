@@ -76,8 +76,9 @@ enum TapProtocol {
     /// lose a feature silently.
     static func isRequest(_ s: String) -> Bool {
         guard s.utf8.count >= 20, s.utf8.count <= maxPayload else { return false }
-        // creqA as Foxy hands over, or creqB (NUT-26) in either case, as a still code reads back (S3)
-        return s.range(of: "^[Cc][Rr][Ee][Qq][A-Za-z0-9_=+/-]{16,}$", options: .regularExpression) != nil
+        // creqA as Foxy hands over, or creqB (NUT-26) in one case or the other, as a still code reads back (S3); only these
+        // spellings, as the page's unwrap and classify take
+        return s.range(of: "^(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9_=+/-]{15,}$", options: .regularExpression) != nil
     }
 
     /// What the receiver offers, as it goes over the air:

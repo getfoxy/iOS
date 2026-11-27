@@ -99,9 +99,61 @@ for (const [name, text] of [['creqA', short], ['creqB in upper case, as a camera
   const r = W.decodeRequest(W.unwrap(text));
   ok(kind === 'request' && !!r && r.id === a.id && r.sats === a.sats, 'read as the same request: ' + name, String(kind));
 }
+// 4b. R1: ordinary bech32 text of one case holds "creqa" (or "CREQA") by chance; it is never cut down to a request
+{
+  const CH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+  const PAT = [...'creqa'].map((c) => CH.indexOf(c));
+  const words = (hrp, ws) => {
+    const pm = (v) => { const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3]; let c = 1; for (const x of v) { const b = c >> 25; c = ((c & 0x1ffffff) << 5) ^ x; for (let i = 0; i < 5; i++) if ((b >> i) & 1) c ^= G[i]; } return c; };
+    const ex = [...hrp].map((c) => c.charCodeAt(0) >> 5).concat([0], [...hrp].map((c) => c.charCodeAt(0) & 31));
+    const p = pm(ex.concat(ws, [0, 0, 0, 0, 0, 0])) ^ 1;
+    return hrp + '1' + ws.concat([0, 1, 2, 3, 4, 5].map((i) => (p >> (5 * (5 - i))) & 31)).map((x) => CH[x]).join('');
+  };
+  const toWords = (bytes) => { let acc = 0, bits = 0; const d = []; for (const b of bytes) { acc = (acc << 8) | b; bits += 8; while (bits >= 5) { bits -= 5; d.push((acc >> bits) & 31); } } if (bits) d.push((acc << (5 - bits)) & 31); return d; };
+  // 32 bytes as 52 words with "creqa" at words 3 to 7 (the last word's 4 spare bits zero, as a real program's are)
+  const program = () => { const w = [...crypto.randomBytes(52)].map((b) => b & 31); w.splice(3, 5, ...PAT); w[51] &= 16; return w; };
+  /* an LNURL: an https address whose bytes put "creqa" in its bech32. No run of letters and digits can (only "`y", a byte
+   * 0x07 and a letter do), so its path holds one control byte and a backquote, which an address parser takes (it escapes it) and so does
+   * decodeLnurl: the reviewer's probe was such an LNURL. */
+  const lnurl = () => {
+    const alnum = 'abcdefghijklmnopqrstuvwxyz0123456789`' + [...Array(32).keys()].filter((c) => c > 0 && c !== 9 && c !== 10 && c !== 13).map((c) => String.fromCharCode(c)).join('');
+    const bitsP = PAT.flatMap((v) => [4, 3, 2, 1, 0].map((i) => (v >> i) & 1));
+    const head = 'https://example.com/lnurlp/';
+    for (let s = 0; s < 8; s++) {
+      let pad = 0;
+      while ((8 * (head.length + pad) + s) % 5) pad++;
+      const n = Math.ceil((s + 25) / 8), chunk = [];
+      for (let j = 0; j < n; j++) {
+        const c = [...alnum].find((ch) => { const v = ch.charCodeAt(0); for (let k = 0; k < 8; k++) { const at = 8 * j + k - s; if (at >= 0 && at < 25 && ((v >> (7 - k)) & 1) !== bitsP[at]) return false; } return true; });
+        if (!c) { chunk.length = 0; break; }
+        chunk.push(c);
+      }
+      if (chunk.length === n) return words('lnurl', toWords(Buffer.from(head + 'x'.repeat(pad) + chunk.join('') + 'abcdefghijklmnopqrstuvwx')));
+    }
+    return '';
+  };
+  const ln = lnurl();
+  const look = [
+    ['an LNURL', ln, 'lnurl'], ['the same LNURL in capitals', ln.toUpperCase(), 'lnurl'],
+    ['an lnbc invoice', words('lnbc10u', [...crypto.randomBytes(80)].map((b) => b & 31).map((v, i) => (i >= 4 && i < 9 ? PAT[i - 4] : v))), 'invoice'],
+    ['a bc1 address', words('bc', [0].concat(program())), 'address'],
+    ['an npub', words('npub', program()), 'nostr'],
+  ];
+  let lnOk = false;
+  try { lnOk = !!ln && /^https:\/\/example\.com\/lnurlp\//.test(W.decodeLnurl(ln)) && W.decodeLnurl(ln.toUpperCase()) === W.decodeLnurl(ln); } catch (e) { lnOk = false; }
+  ok(lnOk, 'the LNURL made for this is a valid one (decodeLnurl)', ln);
+  for (const [name, text, kind] of look) {
+    ok(/creqa.{20,}/i.test(text), name + ' holds "creqa" with 20 more after it', text);
+    ok(W.classify(text) === kind && W.unwrap(text) === text, name + ' is read as what it is, not as a request',
+      W.classify(text) + ', ' + W.unwrap(text).slice(0, 24));
+    ok(W.unwrap('https://wallet.example/#/?token=' + text) !== text.slice(text.search(/creqa/i)), name + ' behind token= is not cut to a request');
+  }
+}
 const tapSrc = fs.readFileSync(path.join(ROOT, 'Foxy', 'Bluetooth', 'TapProtocol.swift'), 'utf8');
 const tapPat = (/static func isRequest[\s\S]*?range\(of: "([^"]+)"/.exec(tapSrc) || [])[1];
 ok(!!tapPat && [short, still.text, lower].every((t) => new RegExp(tapPat).test(t)), 'the tap’s shape check takes both, in either case', tapPat);
+ok(!!tapPat && ['creqa' + 'q'.repeat(30), 'CREQA' + 'Q'.repeat(30), 'CrEqB1' + 'q'.repeat(30)].every((t) => !new RegExp(tapPat).test(t)),
+  'and only creqA, creqB, CREQB1 and creqb1: not "creqa", "CREQA" or mixed case (R1)');
 ok(W.classify('CASHUB' + 'x'.repeat(40)) === null && W.unwrap('?token=CASHUBabcdefghijklmnopqrstuvwxyz') !== 'CASHUBabcdefghijklmnopqrstuvwxyz',
   'and a token’s own prefix is read as exactly as before');
 // 5. only the code drawn: COPY, SHARE and a tap offer read the creqA text

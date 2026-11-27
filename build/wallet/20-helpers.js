@@ -33,8 +33,9 @@
        * it once paid that token in place of the address and its amount (ONC-M3, QR-M3). */
       if (/^(bitcoin|lightning):/i.test(t)) return t;
       // a link's token= field, where it holds a token or a request
-      // (and a request either way, creqA or creqB, in either case: a code drawn in QR's alphanumeric mode reads back as CREQB1…, S3)
-      var m = /[?&]token=((?:cashu[AB]|[Cc][Rr][Ee][Qq][AaBb])[A-Za-z0-9\-_=+/]+)/.exec(t);
+      // (and a request either way: creqA, or creqB in one case or the other, a code drawn in QR's alphanumeric mode reading
+      // back as CREQB1…, S3; only these spellings, since bech32 text of one case holds "creqa" or "CREQA" by chance)
+      var m = /[?&]token=((?:cashu[AB]|creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]+)/.exec(t);
       if (m) return m[1];
       t = t.replace(/^web\+cashu:\/\//i, '').replace(/^cashu:\/\//i, '').replace(/^cashu:/i, '');
 
@@ -44,7 +45,7 @@
       var found = /cashu[AB][A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (found) return found[0];
 
-      var req = /[Cc][Rr][Ee][Qq][AaBb][A-Za-z0-9\-_=+/]{20,}/.exec(t);
+      var req = /(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}/.exec(t);
       if (req) return req[0];
 
       return t.trim();
@@ -62,7 +63,7 @@
       if (/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(t)) return 'lnurl';
       if (/^https:\/\/\S+\/\.well-known\/lnurlp\/\S+$/i.test(t)) return 'lnurl';
       if (/^cashu[AB][A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'token';
-      if (/^[Cc][Rr][Ee][Qq][A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
+      if (/^(?:creq[AB]|CREQB1|creqb1)[A-Za-z0-9\-_=+/]{20,}$/.test(t)) return 'request';
       // not ours, but people paste them — naming them beats "not a token"
       if (/^fed1[a-z0-9]{20,}$/i.test(t)) return 'fedimint';
       if (/^lno1[a-z0-9]{20,}$/i.test(t)) return 'bolt12';
