@@ -39,7 +39,12 @@ const ok = (good, what) => { console.log((good ? 'ok   ' : 'FAIL ') + what); if 
   ok(clear >= 0 && clear < end.indexOf('guard let session else'), 'M5: an end clears the open sheet first, on every way through');
   const bridge = read('Foxy/Bridge/FoxyBridge+Flashcard.swift');
   const failedBegin = (bridge.match(/link\.begin\(text:[\s\S]*?if let why \{([\s\S]*?)return\n\s*\}/) || [])[1] || '';
-  ok(/self\.cardSessionEnded\(\)/.test(failedBegin) && failedBegin.indexOf('cardSessionEnded') < failedBegin.indexOf('self.resolve('),
+  // (REL-CONN-42 put one early way out in front: a wait that a later look took the place of answers and leaves that look's
+  // session alone. It is checked by itself and left out of the order check, which it broke without any fault in the code.)
+  const superseded = /if why == \.superseded \{ self\.resolve\([^\n]*\); return \}\n/;
+  ok(superseded.test(failedBegin), 'M5: a wait a later look took the place of answers and ends no session');
+  const rest = failedBegin.replace(superseded, '');
+  ok(/self\.cardSessionEnded\(\)/.test(rest) && rest.indexOf('cardSessionEnded') < rest.indexOf('self.resolve('),
     'M5: a sheet that did not open (or met no card) ends the card session begun for it');
 }
 
