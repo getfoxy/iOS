@@ -293,6 +293,7 @@ const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ') : '');
       if (overlays().length !== 1) return 'prompt ' + (i + 1) + ' is not alone: ' + overlays().length;
       if (p.text.indexOf(STEPS[i][0]) < 0 || p.text.indexOf(STEPS[i][1]) < 0) return 'prompt ' + (i + 1) + ' says: ' + p.text;
       if (said(W, 'wipeDevice').length) return 'wiped before prompt ' + (i + 1) + ' was answered';
+      await wait(650);
       p.go.click();
       await wait(30);
     }
@@ -309,7 +310,7 @@ const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ') : '');
         clear();
         deleteRow().tap();
         await wait(30);
-        for (let i = 0; i < stop; i++) { prompt().go.click(); await wait(30); }
+        for (let i = 0; i < stop; i++) { await wait(650); prompt().go.click(); await wait(30); }
         const p = prompt();
         if (!p || p.text.indexOf(STEPS[stop][0]) < 0) return 'not at prompt ' + (stop + 1) + ': ' + (p && p.text);
         if (how === 'DISMISS') p.no.click();
@@ -321,6 +322,29 @@ const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ') : '');
       });
     }
   }
+
+  await test('a fast triple tap on DELETE answers nothing: each card takes DELETE only 600 ms after it appears', async () => {
+    const W = standIn();
+    await screen(W, {});
+    clear();
+    deleteRow().tap();
+    await wait(30);
+    for (let i = 0; i < 3; i++) { const p = prompt(); if (p && p.go) p.go.click(); await wait(80); }
+    let p = prompt();
+    if (!p || p.text.indexOf(STEPS[0][0]) < 0 || overlays().length !== 1) return 'the taps went past the first card: ' + (p && p.text);
+    if (said(W, 'wipeDevice').length) return 'it wiped';
+    await wait(650);
+    prompt().go.click();
+    await wait(30);
+    p = prompt();
+    if (!p || p.text.indexOf(STEPS[1][0]) < 0) return 'DELETE after the pause did not go on: ' + (p && p.text);
+    p.go.click();
+    await wait(30);
+    p = prompt();
+    if (!p || p.text.indexOf(STEPS[1][0]) < 0) return 'the second card took DELETE at once: ' + (p && p.text);
+    clear();
+    return said(W, 'wipeDevice').length ? 'it wiped' : null;
+  });
 
   await test('the old hold on the phone\'s seed screen no longer starts a delete: an answer from it opens nothing', async () => {
     const W = standIn({ showSeedNative: () => Promise.resolve({ verified: false, revealed: true, deleteAsked: false }) });

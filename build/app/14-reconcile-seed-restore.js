@@ -156,6 +156,7 @@
 
   /* DELETE ALL DATA, in SETTINGS under PRIVACY POLICY (the keeper, 2026-11-27; it was held on the phone's seed screen):
    * three prompts, then the wipe, which asks iOS for Face ID or the passcode. `overlay` is removed once it is done. */
+  DELETE_ALL_PAUSE_MS = 600;
   askDeleteAll(overlay) {
     const _tx = (s) => (typeof s === 'string' && typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(s) : s);
     const el = (style, text) => {
@@ -208,7 +209,14 @@
         + 'align-items:center;justify-content:center;font-family:Sora,system-ui,sans-serif;'
         + 'font-size:18px;font-weight:800;color:#fff;cursor:pointer', 'DISMISS');
 
-      go.addEventListener('click', () => { back.remove(); onYes(); });
+      /* DELETE sits at the same place on all three cards: a tap within DELETE_ALL_PAUSE_MS of a card appearing is not taken, so a
+       * fast double or triple tap cannot answer the next card before it has been seen (red team, 2026-11-27) */
+      const shownAt = Date.now();
+      go.addEventListener('click', () => {
+        if (Date.now() - shownAt < this.DELETE_ALL_PAUSE_MS) return;
+        back.remove();
+        onYes();
+      });
       no.addEventListener('click', () => back.remove());
       back.addEventListener('click', (e) => { if (e.target === back) back.remove(); });
       card.appendChild(go);
