@@ -172,7 +172,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     const v = sendVals();
     ok(v.clWdOn === true && v.clEcashOn === false && v.clCardOn === false && v.clPasteOn && v.clContactsOn && v.clTypeOn && typeof v.goWithdraw === 'function',
        'its values: WITHDRAW on, SEND ECASH and FOXY CARD off, PASTE, CONTACTS and TYPE as ever');
-    ok(rowsShown(v).join() === 'WITHDRAW,PASTE,CONTACTS,TYPE', 'the rows a person sees are WITHDRAW, PASTE, CONTACTS and TYPE, in that order', rowsShown(v).join());
+    ok(rowsShown(v).join() === 'WITHDRAW,CONTACTS,TYPE,PASTE', 'the rows a person sees are WITHDRAW, CONTACTS, TYPE and PASTE, in that order', rowsShown(v).join());
     holder.syncPreview();
     ok(camera.length === 1 && camera[0] === pane, 'and the camera is asked for over the screen’s pane, as on any SEND MONEY');
     ok(/data-rail-disc="withdraw"[\s\S]*?M12 19V5m0 0-6 6m6-6 6 6/.test(SEND_HOW) && /data-foxy-cardwd="1"[\s\S]*?M4\.6 5\.5h14\.8/.test(SEND_HOW),
@@ -197,7 +197,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     holder.setState((p) => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', sendFrom: '' }));
     update();
     const v = sendVals();
-    ok(!holder.fcOutMode() && rowsShown(v).join() === 'PASTE,SEND ECASH,CONTACTS,TYPE,FOXY CARD,BANK ACCOUNT', 'home’s SEND is as it was: PASTE, SEND ECASH, CONTACTS, TYPE, FOXY CARD and BANK ACCOUNT', rowsShown(v).join());
+    ok(!holder.fcOutMode() && rowsShown(v).join() === 'CONTACTS,TYPE,SEND ECASH,FOXY CARD,BANK ACCOUNT,PASTE', 'home’s SEND is as it was, in the keeper’s order of 2026-11-27: CONTACTS, TYPE, SEND ECASH, FOXY CARD, BANK ACCOUNT and PASTE', rowsShown(v).join());
   }
 
   /* ---- 4: an invoice pasted in card mode, to the confirmation ------------------------------------------------- */
@@ -466,7 +466,7 @@ const addressServer = (m) => (/^https:\/\/addr\.test\//.test(String(m.url)) ? '2
     ok(holder.state.sendFrom === '' && !holder.fcOutMode(), 'home from SEND MONEY ends card mode');
     holder.setState((p) => ({ screen: 'sendHow', stack: p.stack.concat([p.screen]), flow: 'send', sendFrom: '' }));
     update();
-    ok(rowsShown(sendVals()).join() === 'PASTE,SEND ECASH,CONTACTS,TYPE,FOXY CARD,BANK ACCOUNT', 'and home’s SEND afterwards is this phone’s, with no WITHDRAW', rowsShown(sendVals()).join());
+    ok(rowsShown(sendVals()).join() === 'CONTACTS,TYPE,SEND ECASH,FOXY CARD,BANK ACCOUNT,PASTE', 'and home’s SEND afterwards is this phone’s, with no WITHDRAW', rowsShown(sendVals()).join());
     ok(c.balance() === before && H.W.cardOwed().length === 0 && H.W.cardTaken().length === 0 && outsHeld().length === 0, 'nothing came off the card');
   }
 

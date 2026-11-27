@@ -121,7 +121,7 @@
  },
  "screen sendHow": {
   "file": "023-screen-sendhow.html",
-  "markup": "66ce59d63e840bb178919e65e1e6b75cc54cb3c06fe5c1e8407647fd0053bba2",
+  "markup": "80b9a3e1dee317d1d0e7eee12d46f8e63598398dd4c894fd2839231218b3cb43",
   "vals": "98ea4b234e4a9897b028867dcbb7c3fe64d01828a4f074a39df934aea8fbf45a"
  },
  "screen sendScan": {
@@ -796,12 +796,12 @@
  },
  "sendhow, working offline": {
   "file": "219-sendhow-working-offline.html",
-  "markup": "702bd38f24061b9d6ebc5f3d51db1c9d3a39879b39f331ce8d3ed4b7adf6d86b",
+  "markup": "3ffa29f100a34df79bbebd92daa3be7729b2b2555d93cbac36c50094c8c3e54c",
   "vals": "d563f8f6eaebef461ea9662b85524deb7951e2155a46caca168e13e69a96f35f"
  },
  "sendhow, with a connection": {
   "file": "220-sendhow-with-a-connection.html",
-  "markup": "66ce59d63e840bb178919e65e1e6b75cc54cb3c06fe5c1e8407647fd0053bba2",
+  "markup": "80b9a3e1dee317d1d0e7eee12d46f8e63598398dd4c894fd2839231218b3cb43",
   "vals": "4266e90f571387cc39b28c98f9e89795e1406759344c1e0d35a195fc06baa503"
  },
  "switchMint, working offline, one mint on file": {
@@ -1051,7 +1051,7 @@
  },
  "sendHow, camera on": {
   "file": "079-sendhow-camera-on.html",
-  "markup": "6de30d36470c598312734db01e0534b6004b33aa5a0148c3803eb6c900c6e28b",
+  "markup": "b95ab00b43299624a2778b6335de58aaead0a271ba97d2ade87aba2f8c617d27",
   "vals": "929d3e23d0427c3a7085bdd95e1ae2dd9354a37a117a6ec2b4d8c425d1048b38"
  },
  "sendType, an address being typed": {
