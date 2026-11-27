@@ -3283,5 +3283,15 @@
   "file": "818-txdetail-a-card-s-receipt-of-a-payment-at-another-phone.html",
   "markup": "1490ea1a1357a30efd6920a0d32edf2c0f44885bbbb06418bd15e09b02dfde1c",
   "vals": "c0aedd5c35bff3144ffc4917e97d9409010d9edede63d21d20416b53ff1b62c9"
+ },
+ "card: the PIN for the change tap, asked as the card is let go": {
+  "file": "819-card-the-pin-for-the-change-tap-asked-as-the-card-is-let-go.html",
+  "markup": "887d072c8f129730e78cab529d67237aa0bc065df99c88c73acb11e11da900ad",
+  "vals": "4f8bb444f6ad7894d264425cc6825ce8d78db3f7634135d88a0e630c9342c849"
+ },
+ "stage: 1a tap for change, with the PIN typed before it": {
+  "file": "820-stage-1a-tap-for-change-with-the-pin-typed-before-it.html",
+  "markup": "0c953812a1d25fa4faea64cdc54210510776a40d08caa0eb1ce8597f6a40fbbf",
+  "vals": "4f8bb444f6ad7894d264425cc6825ce8d78db3f7634135d88a0e630c9342c849"
  }
 }

@@ -1338,8 +1338,8 @@ async function world(feePpk, sats, make, o) {
    * 2026-11-26, and since then for as many as it has openings free (eight at the most: the owner's, after the PIN was asked for change of
    * 7 and 11 pieces on a phone). A change that would be more pieces than that has the largest made by the card, and the rest made here
    * after the swap, as change always was. */
-  // (six: the most the card is asked to make, the keeper's of 2026-11-27)
-  for (const [label, make, most, madeSum, tail, split] of [['2.3', card4, 6, 1008, 15, '512 + 256 + 128 + 64 + 32 + 16']]) await section(async () => {
+  // (eight again on purpose: the keeper set six on 2026-11-27 00:05 and changed it back to eight at about 12:35, CARD_CHANGE_PIECES)
+  for (const [label, make, most, madeSum, tail, split] of [['2.3', card4, 8, 1020, 3, '512 + 256 + 128 + 64 + 32 + 16 + 8 + 4']]) await section(async () => {
     const MP = await world(0, 9000, make);
     await binaryLoad(MP.H, MP.card, 2048, { pin: '1234' });            // one piece of 2048
     MP.card.tap();
@@ -1352,7 +1352,7 @@ async function world(feePpk, sats, make, o) {
     const rows = owedRows(MP.R);
     const blind = rows.filter((r) => r.blind), token = rows.filter((r) => r.token);
     ok(paid.sats === 1025 && (await bal(MP.R)) === 1025 && count(MP.card, '26') === most && count(MP.card, '24') === 1 + waitsOf(0, 0, most),
-       label + ': 2048 paying 1025 is 1023 of change, which is ten powers of two: the card is asked for the ' + (most === 8 ? 'eight' : most === 6 ? 'six' : 'four') + ' largest', count(MP.card, '26') + ' change commands, till has ' + (await bal(MP.R)));
+       label + ': 2048 paying 1025 is 1023 of change, which is ten powers of two: the card is asked for the ' + (most === 8 ? 'eight' : 'four') + ' largest', count(MP.card, '26') + ' change commands, till has ' + (await bal(MP.R)));
     ok(blind.length === 1 && blind[0].sats === madeSum && blind[0].blind.length === most && token.length === 1 && token[0].sats === tail && paid.change.sats === 1023 && paid.change.written === false,
        label + ': and the ' + tail + ' sats left are made here after the swap and owed as a token, beside the card’s own', rows.map((r) => r.sats + (r.blind ? ' (the card’s)' : ' (a token)')).join(', '));
     ok(logs.some((l) => new RegExp('the card makes ' + madeSum + ' sats of the change itself, in ' + most + ' pieces \\(' + (split ? split.replace(/\+/g, '\\+') : '[0-9 +]+') + '\\); ' + tail + ' sats more are made here after the swap, at the change tap').test(l)),

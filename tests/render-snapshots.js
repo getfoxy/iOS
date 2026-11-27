@@ -252,6 +252,22 @@ function histFindViews() {
   return v;
 }
 
+/* A no-PIN card payment whose change the card cannot make all of (the keeper, 2026-11-27: one change tap): the card's PIN, asked for the
+ * change tap as the card is let go, over CHECKING (26f-flashcard.js `fcTailPinStart`), then the change tap's screen with the PIN in hand.
+ * Last, so that the views before keep their numbers. */
+function pinBeforeChangeViews() {
+  const v = [];
+  const add = (label, call, over) => v.push([label, Object.assign({ wallet: true, state: Object.assign({ screen: 'confirm', stack: ['home'] }, LIVE), call }, over || {})]);
+  const behind = (o, fn) => (a) => { a.FC_TAP_REMOVE_MS = 3600 * 1000; a._fcTapO = Object.assign({ amount: '\u20bf65', flow: 'pay' }, o || {}); a.fcStage('hold'); if (fn) fn(a); };
+  add('card: the PIN for the change tap, asked as the card is let go', behind({}, (a) => {
+    a.fcTapEvent({ stage: 'connected', text: '' });
+    a.fcStage('checking');
+    a.fcTailPinStart({ hash: 'tx-1', tail: 7, back: 4031, unit: 'sat' });
+  }), { wallet: { cardSession: () => Promise.resolve() } });
+  add('stage: 1a tap for change, with the PIN typed before it', behind({ look: 'receive', flow: '', amount: '\u20bf65' }));
+  return v;
+}
+
 /* A card's HISTORY on the phone that owns it, with the card's receipts of payments made at other phones put in by time ("Paid at
  * another phone": 26v-card-receipts.js), one in sats and one in dollars, and this phone's own payment once; and a receipt's
  * detail: the amount, the time and its one line. Last, so that the views before keep their numbers. */
@@ -1729,7 +1745,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};
