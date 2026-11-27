@@ -13912,10 +13912,12 @@
               // (an owner's own recoverable card: what is let go of comes back by RESTORE CARD after its date, if it is real money)
               var rowF = cardsOnFile()[card.key];
               var back = !!(rowF && rowF.refundKey && card.record && card.record.refundKey === rowF.refundKey);
-              var realSaid = back ? 'If it’s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it’s real, it’s lost.';
+              // (each sentence written whole, with its last part as a choice in place, so the catalog's harvest reads each whole: tools/i18n/extract.js)
               var words = !none.length ? 'This card holds ' + said(failed) + ' the mint didn’t make. It can’t be spent. Remove it so the card can be emptied?'
-                : !failed.length ? 'This card holds ' + said(none) + ' this phone can’t check. It may be from an older load or another phone. Remove it so the card can be emptied? ' + realSaid
-                : said(failed) + ' on this card failed its check, and ' + said(none) + ' couldn’t be checked. Remove both so the card can be emptied? ' + realSaid;
+                : !failed.length ? 'This card holds ' + said(none) + ' this phone can’t check. It may be from an older load or another phone. Remove it so the card can be emptied? '
+                  + (back ? 'If it’s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it’s real, it’s lost.')
+                : said(failed) + ' on this card failed its check, and ' + said(none) + ' couldn’t be checked. Remove both so the card can be emptied? '
+                  + (back ? 'If it’s real, RESTORE LOST CARD in the menu brings it back after its date.' : 'If it’s real, it’s lost.');
               throw cardError('unchecked-drop', words, { amount: sumProofs(drop), key: card.key, set: dropSet, back: back, cardUnit: cu,
                                                          failed: failed.length > 0, onlyFailed: !none.length });
             }
