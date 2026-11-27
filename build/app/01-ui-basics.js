@@ -235,6 +235,11 @@ class Component extends DCLogic {
       }
       this.setState({ req: null, tapQuoteFor: '' });
     }
+    /* Back off a receive's SET AMOUNT to its CURRENCY (`currencyPick`): the question asked afresh, nothing typed or chosen kept, as
+     * RECEIVE opens it (23-render-home-and-amount.js `goReceiveAmount`). */
+    if (st.screen === 'amount' && st.flow === 'receive' && to === 'currency') {
+      this.setState({ amount: '', unit: 'USD', wallet: '', walletAuto: false, walletTapped: false });
+    }
     // off one Ecash ID's own HISTORY (26o-cashu-id.js, `cidIdHistory`): the next HISTORY opened is the whole list
     this.setState(p => {
       const next = p.stack.length
@@ -959,6 +964,9 @@ class Component extends DCLogic {
       screen: s.currencyNext || (flow === 'receive' ? 'amount' : 'sendConfirm') };
     // a dollar balance starts in dollars, exactly; the keypad's swap takes sats as well (`centsTyped`)
     if (unit === 'usd' && s.unit !== 'USD') Object.assign(patch, { unit: 'USD', amount: '' });
+    /* A receive's SET AMOUNT goes back to the question it came from, and its X goes home (the keeper, 2026-11-27;
+     * 23-render-home-and-amount.js `amtCloseShown`). Not the till's, whose SET AMOUNT is its home. */
+    if (flow === 'receive' && patch.screen === 'amount' && !s.till) patch.stack = (s.stack || []).concat(['currency']);
     this.setState(patch);
   }
 

@@ -237,6 +237,11 @@ class Component extends DCLogic {
       }
       this.setState({ req: null, tapQuoteFor: '' });
     }
+    /* Back off a receive's SET AMOUNT to its CURRENCY (`currencyPick`): the question asked afresh, nothing typed or chosen kept, as
+     * RECEIVE opens it (23-render-home-and-amount.js `goReceiveAmount`). */
+    if (st.screen === 'amount' && st.flow === 'receive' && to === 'currency') {
+      this.setState({ amount: '', unit: 'USD', wallet: '', walletAuto: false, walletTapped: false });
+    }
     // off one Ecash ID's own HISTORY (26o-cashu-id.js, `cidIdHistory`): the next HISTORY opened is the whole list
     this.setState(p => {
       const next = p.stack.length
@@ -961,6 +966,9 @@ class Component extends DCLogic {
       screen: s.currencyNext || (flow === 'receive' ? 'amount' : 'sendConfirm') };
     // a dollar balance starts in dollars, exactly; the keypad's swap takes sats as well (`centsTyped`)
     if (unit === 'usd' && s.unit !== 'USD') Object.assign(patch, { unit: 'USD', amount: '' });
+    /* A receive's SET AMOUNT goes back to the question it came from, and its X goes home (the keeper, 2026-11-27;
+     * 23-render-home-and-amount.js `amtCloseShown`). Not the till's, whose SET AMOUNT is its home. */
+    if (flow === 'receive' && patch.screen === 'amount' && !s.till) patch.stack = (s.stack || []).concat(['currency']);
     this.setState(patch);
   }
 
@@ -19520,12 +19528,18 @@ class Component extends DCLogic {
     }));
     // the till's SET AMOUNT: X for the way out, HISTORY at the top right (26m-till.js)
     const tillHere = !!s.till && sc === 'amount' && !!(this.tillIdle && this.tillIdle());
+    // (a receive's SET AMOUNT reached from its CURRENCY: an X at the top right, `amtCloseShown`)
+    const amtX = !tillHere && s.flow === 'receive' && sc === 'amount' && (s.stack || [])[(s.stack || []).length - 1] === 'currency';
     return {
       isAmount: sc === 'amount',
       /* The round button at the top left: back, or in the till its close, which the keeper's lock or the cashier's question
        * stands behind (`tillClose`). */
       amtBack: () => ((this.tillIdle && this.tillIdle()) ? this.tillClose() : this.back()),
       amtBackPath: tillHere ? 'M6 6l12 12M18 6L6 18' : 'M19.5 12H5m0 0 6-6m-6 6 6 6',
+      /* A receive's SET AMOUNT after its CURRENCY (01-ui-basics.js `currencyPick`): back is the question again, and an X at the top
+       * right goes home (the keeper, 2026-11-27). */
+      amtCloseShown: amtX,
+      amtClose: () => this.setState({ screen: 'home', stack: [] }),
       // and its HISTORY, this session's (`tillHistory`), where home's menu would have it
       amtHistShown: tillHere,
       amtHistPath: 'M12 7v5l3.5 2M12 3.5a8.5 8.5 0 1 0 8.5 8.5A8.5 8.5 0 0 0 12 3.5Z',
@@ -19611,7 +19625,7 @@ class Component extends DCLogic {
         : tillHere && this.tillWhereLine ? this.tillWhereLine() : '',
       amountNoteShown: !!(s.flow === 'tillCap' && this.tillCapNote) || !!(tillHere && this.tillWhereLine && this.tillWhereLine()),
       // the space that balances the back button, which the till's HISTORY takes
-      hideSkip: !tillHere,
+      hideSkip: !tillHere && !amtX,
       /* The set-up's max per tap: what the figure typed means in seconds, under it, as it is typed (26j-card-wheel.js, `fcSuAmountLine`). */
       amountLine: this.fcSuAmountLine ? this.fcSuAmountLine() : '',
       amountLineShown: !!(this.fcSuAmountLine && this.fcSuAmountLine()),
