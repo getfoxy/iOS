@@ -1240,8 +1240,12 @@
       let payable = false;
       if (s.screen === 'payFrom') payable = s.payFromFlow === 'req';
       else if (s.screen === 'reqOffer') {
+        /* The offer as this very state drew it (`confirmSpec`): this runs after every update, a key or a tick among them,
+         * and the screen has just worked it out. Made here only where no draw kept it (N4). */
+        const drawn = this._reqSpecDrawn;
         let sp = null;
-        try { sp = this.requestSpec(); } catch (e) { sp = null; }
+        if (drawn && drawn.of === s) sp = drawn.sp;
+        else { try { sp = this.requestSpec(); } catch (e) { sp = null; } }
         payable = !!(sp && sp.ctaTone === 'go' && /^PAY/.test(String(sp.cta || '')));
       }
       if (payable) key = d.target + '|' + String(req.id || '');

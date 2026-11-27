@@ -63,7 +63,7 @@ const LIFTED = [
   'pfReqCrossing(want) {', 'pfTapCross(offer, want, theirs, mine, there) {', 'pfOnchain() {', 'pfOnchainGo(e, shown) {', 'pfOcHome() {',
   'crossComeHome() {', 'startSendNow(to, o) {', 'toConfirm() {', 'requestSpec() {', 'requestHere(req) {', 'requestNeedsRoute(req) {',
   'makeTokenForRequest(go) {', 'ocCancel() {', 'cfRow(label, value, opt) {', 'unitWord(unit) {', 'unitFigure(amount, unit) {',
-  'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {', 'reqEarlyWatch() {', 'reqEarlyEnd(why) {',
+  'money(sats, fiatCents) {', 'usd(v) {', 'group(n) {', 'sendAsk() {', 'confirmSpec() {', 'reqEarlyWatch() {', 'reqEarlyEnd(why) {',
   'pfReqOpen(req, list, want, fig) {', 'pfSwapSource(req) {', 'pfSwapRate() {', 'pfSwapQuote(e) {', 'pfSwapCost(e, q) {', 'pfSwapFee(q, from) {',
   'pfSwapText(e, q) {', 'pfQuotesDone() {', 'pfReqSwap(req) {', 'pfSwapThenPay(req, src, go) {', 'pfSwapShow(e, q) {', 'swapRateOf(r) {', 'pfSwapWant(req) {',
 ];
@@ -431,6 +431,24 @@ async function run() {
     ok('Foxy put away: let go', c.log.cools.length === 1 && /#e1$/.test(c.log.cools[0]));
     c.setState({ note: '' });
     ok('and opened again once it is back on the screen', c.log.earlies.length === 2);
+    {
+      // N4: as the app updates, a new state each time, drawn (confirmSpec) and then watched: the watch reads the offer the
+      // draw made and works out nothing of its own, so twenty keys or ticks on the offer cost twenty offers, not forty
+      const r = phone({ piles });
+      const real = r.requestSpec;
+      let made = 0;
+      r.requestSpec = function () { made += 1; return real.apply(this, arguments); };
+      r.setState = function (u) {
+        this.state = Object.assign({}, this.state, typeof u === 'function' ? u(this.state) : u);
+        if (this.state.screen === 'reqOffer') this.confirmSpec();
+        this.reqEarlyWatch();
+      };
+      r.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
+      const first = made;
+      for (let i = 0; i < 20; i++) r.setState({ note: 'k' + i });
+      ok('the pay screen’s watch works out no offer of its own on each update: 20 updates, 20 offers drawn, none more (N4)',
+        first === 1 && made - first === 20 && r.log.earlies.length === 1, 'offers made ' + made + ', ways opened ' + r.log.earlies.length);
+    }
     const p = phone({ piles, early: true });
     p.setState({ balSats: BAL, screen: 'reqOffer', stack: ['home'], req: Object.assign({}, reqO) });
     p.makeTokenForRequest();
