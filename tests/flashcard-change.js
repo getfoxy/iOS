@@ -22,7 +22,7 @@ const { loadReal } = require('./harness');
 const { makeCard } = require('./flashcard-card');
 const { waitAskings } = require('./flashcard-kit');
 // the software of the run's cards (FOXY_CARD_VERSION, tests/flashcard-30-runs.js), and what they answer when chosen
-const CARD_V = (/^3\.[01]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3'), CARD_V_HEX = ({ '2.3': '0203', '3.0': '0300', '3.1': '0301' })[CARD_V];
+const CARD_V = (/^3\.[012]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3'), CARD_V_HEX = ({ '2.3': '0203', '3.0': '0300', '3.1': '0301', '3.2': '0302' })[CARD_V];
 const { caseKit } = require('./flashcard-card-cases');
 
 let failed = 0;
@@ -335,7 +335,7 @@ const waitsOf = (net, one, made) => waitAskings(net, one, made);
     }
     ok(rows.every((r) => r[2] === r[3] && r[4]), 'every payment waits max(0, W - floor(2 x change / 3)), W none within the limit, else 10 + 4 x (N - 2) (3.1: 2 x (N - 1), one off for every two outputs): the table',
        rows.map((r) => r[0] + '/' + r[1] + ': ' + r[2] + (r[2] === r[3] ? '' : ' (want ' + r[3] + ')')).join(', '));
-    ok(rows.filter((r) => r[1] === 0).map((r) => r[2]).join() === (CARD_V === '3.1' ? '0,2,4,6' : '0,10,14,18'), 'with no change: none within the limit, ' + (CARD_V === '3.1' ? '2 for two limits’ worth, 4 for three, 6 for four (3.1)' : '10 for two limits’ worth, 14 for three, 18 for four'),
+    ok(rows.filter((r) => r[1] === 0).map((r) => r[2]).join() === (/^3\.[12]$/.test(CARD_V) ? '0,2,4,6' : '0,10,14,18'), 'with no change: none within the limit, ' + (/^3\.[12]$/.test(CARD_V) ? '2 for two limits’ worth, 4 for three, 6 for four (3.1)' : '10 for two limits’ worth, 14 for three, 18 for four'),
        rows.filter((r) => r[1] === 0).map((r) => r[2]).join());
     // a thirty-second over the limit is within it
     const c = await newCard([64, 2]);

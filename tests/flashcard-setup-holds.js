@@ -111,7 +111,7 @@ const diff = (a, b, at) => {
     c.sent.length = 0;
     const set = await R.W.cardSetUpFor(c, { pin: '2468', tapLimit: 3000, noPin: 500, price: 60000, only: c.key });
     const list = insOf(c.sent);
-    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === (CARD_V === '3.1' ? 0 : 1) && list.filter((x) => x === '38').length === 5
+    ok(list.filter((x) => x === 'a4').length === 1 && list.filter((x) => x === '15').length === 1 && list.filter((x) => x === '40').length === (/^3\.[12]$/.test(CARD_V) ? 0 : 1) && list.filter((x) => x === '38').length === 5
        && list[list.length - 1] === '01' && list.filter((x) => x === '01').length === 2 && !list.includes('30'),
        '2  the set-up’s tap: one SELECT, its own AUTH (a fresh proof, review M1), one VERIFY (3.1: none, its first SET_PIN stands as the PIN given, D235), its mint’s keys taught, and GET_INFO last; no piece', list.join(' '));
     c.tap();
@@ -412,7 +412,7 @@ const diff = (a, b, at) => {
        '10 timed: the slowest of its writes and a tenth, and the five seconds hold at a full drawer’s 257 ms a piece', JSON.stringify({ each, cap, ms: 1000 + cap * 257 }));
     H.storage.setItem('foxy.flashcard.piecetimes', JSON.stringify({ [c.key]: [40, 50, 60, 70] }));
     // (a 3.1 card's floor is its own, 115 ms: its pieces were written in 139 to 157 ms on a phone, neon audit PERF-CARD-14)
-    const least = CARD_V === '3.1' ? 115 : 170;
+    const least = /^3\.[12]$/.test(CARD_V) ? 115 : 170;
     ok(H.W.cardPieceMs(seen) === least, '10 and never under ' + least + ' ms, however quick a stand-in was', String(H.W.cardPieceMs(seen)));
   }
 

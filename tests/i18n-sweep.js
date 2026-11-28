@@ -60,6 +60,9 @@ const FIXTURE_TEXT = (() => {
 })();
 const FIXTURE_UPPER = FIXTURE_TEXT.map((t) => t.toUpperCase()).filter((t) => !FIXTURE_TEXT.includes(t));
 function leftWords(text) {
+  /* A PROOF OF PAYMENT on a payment's detail (txProofText) is a JSON object for the other side's software to read: its keys
+   * ("network", "status", "preimage") are a format, never Foxy's words, and stay English in every language. */
+  if (/^\s*\{[\s\S]*\}\s*$/.test(text)) { try { const j = JSON.parse(text); if (j && typeof j === 'object' && !Array.isArray(j)) return []; } catch (e) { /* not JSON: read below */ } }
   let t0 = pseudo.unmark(text).replace(/\S+@\S+|https?:\/\/\S+|\b(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*)?|\b(?:lnbc|lntb|cashu[AB]|creq[AB])[\w\u2026]*/gi, ' ');
   for (const p of ALLOWED_PHRASES) t0 = t0.split(p).join(' ');
   for (const f of FIXTURE_TEXT) if (t0.includes(f)) t0 = t0.split(f).join(' ');

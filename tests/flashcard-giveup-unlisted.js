@@ -17,7 +17,7 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
   if (!good) failed += 1;
 };
-const V = (/^3\.[01]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3');
+const V = (/^3\.[012]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3');
 
 (async () => {
   console.log('a card of software ' + V);

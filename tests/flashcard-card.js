@@ -88,7 +88,7 @@ const VERSION_30 = '0300';
  * the held taps of a card with no owner shorter: the history three askings, the reset by the PIN four. */
 const VERSION_31 = '0301';
 const WAIT_STEP_31 = 2, WAIT_SECOND_31 = 2, HISTORY_ASKINGS_31 = 3, RESET_ASKINGS_31 = 4;
-/* Software 3.2's counts (the card repository's card-3.2-waits branch, D254), where a test asks for it (`version: '3.2'`): 3.1's wire
+/* Software 3.2's counts (the card repository's card-3.2-waits branch, D258), where a test asks for it (`version: '3.2'`): 3.1's wire
  * answering 03 02, each held tap and the PIN's wait keeping its seconds on the quicker signature: the claim 5, the history 4, the reset
  * by the PIN 6, the PIN's stretch 22, at most 22,527 owed, and the wait after w wrong tries 11/8 of 2^w rounded up. A payment over its
  * limit waits as 3.1's (the keeper's choice: two a limit's worth). And LOAD_PROOF's 33-byte form takes a C with no test of the curve

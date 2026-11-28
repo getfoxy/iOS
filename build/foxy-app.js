@@ -21894,9 +21894,11 @@ class Component extends DCLogic {
         // (a card's receipt says its moment as a row does: its `atMs`, which `fcReceiptLook` keeps)
         metaDay: this.histWhen(r, nowAt).day, metaTime: this.histWhen(r, nowAt).clock } : {})).map(r => Object.assign(r, {
         /* Three lines on the left (the keeper, 2026-11-27): the name, the date, the time; how the payment stands, where it has
-         * something to say ("Pending", "Failed"), after the time on the third, in its colour. */
+         * something to say ("Pending", "Failed"), after the time on the third, in its colour. The words are translated before
+         * the time is put in front of them: the line as a whole is no key of the catalog, as the words alone are (on the second
+         * line, before 2026-11-27, they were the whole text and the page translated them as drawn: tests/i18n-sweep.js). */
         line2: r.metaDay || '',
-        line3: r.metaRail ? (r.metaTime ? r.metaTime + ' \u00b7 ' : '') + r.metaRail : r.metaTime,
+        line3: r.metaRail ? (r.metaTime ? r.metaTime + ' \u00b7 ' : '') + ((w) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(w) : w))(r.metaRail) : r.metaTime,
         line2Color: 'rgba(var(--ink-rgb),.45)',
         line2Weight: '500',
         line3Color: r.metaRail ? r.metaColor : 'rgba(var(--ink-rgb),.45)',
@@ -30832,7 +30834,7 @@ class Component extends DCLogic {
                  if (holdMs > 0 && this._fcTapO) { this._fcTapO.holdThrough = true; this._fcTapO.pinIn = !!pin; }
                  return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
-                                                      pinCard ? { only: pinCard } : {}, dropKey ? { only: dropKey } : {},
+                                                      pinCard ? { only: pinCard } : {},
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -48493,11 +48495,13 @@ class Component extends DCLogic {
   }
 
   /* The card the paying tap puts what waits for on first (`fcDpShort`), or '': this flow's pickup only, for the card the tap's PIN is
-   * for (`pinCard`), within FC_DP_NEXT_MS, with the app not locked since. Kept for that flow's retries; anything else lets it go. */
+   * for (`pinCard`), within FC_DP_NEXT_MS, with the app not locked since. Kept for that flow's retries; anything else lets it go.
+   * A PIN for no card named takes no pickup either: the drop-off's card is never the card a PIN goes to in place of one (the paying
+   * call names `pinCard` alone, which is then the same key; tests/pin-names-card.js). */
   fcDpTake(pinCard) {
     const d = this._fcDpNext;
     if (!d || !d.key) return '';
-    if (Date.now() - d.at > this.FC_DP_NEXT_MS || d.lockGen !== this._lockGen || this._pinLocked || (pinCard && pinCard !== d.key)) { this.fcDpDrop(); return ''; }
+    if (Date.now() - d.at > this.FC_DP_NEXT_MS || d.lockGen !== this._lockGen || this._pinLocked || !pinCard || pinCard !== d.key) { this.fcDpDrop(); return ''; }
     return d.key;
   }
   fcDpDrop() { this._fcDpNext = null; }

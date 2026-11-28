@@ -328,9 +328,11 @@
         // (a card's receipt says its moment as a row does: its `atMs`, which `fcReceiptLook` keeps)
         metaDay: this.histWhen(r, nowAt).day, metaTime: this.histWhen(r, nowAt).clock } : {})).map(r => Object.assign(r, {
         /* Three lines on the left (the keeper, 2026-11-27): the name, the date, the time; how the payment stands, where it has
-         * something to say ("Pending", "Failed"), after the time on the third, in its colour. */
+         * something to say ("Pending", "Failed"), after the time on the third, in its colour. The words are translated before
+         * the time is put in front of them: the line as a whole is no key of the catalog, as the words alone are (on the second
+         * line, before 2026-11-27, they were the whole text and the page translated them as drawn: tests/i18n-sweep.js). */
         line2: r.metaDay || '',
-        line3: r.metaRail ? (r.metaTime ? r.metaTime + ' \u00b7 ' : '') + r.metaRail : r.metaTime,
+        line3: r.metaRail ? (r.metaTime ? r.metaTime + ' \u00b7 ' : '') + ((w) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(w) : w))(r.metaRail) : r.metaTime,
         line2Color: 'rgba(var(--ink-rgb),.45)',
         line2Weight: '500',
         line3Color: r.metaRail ? r.metaColor : 'rgba(var(--ink-rgb),.45)',

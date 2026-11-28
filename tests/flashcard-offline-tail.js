@@ -324,7 +324,7 @@ async function goOnline(R) {
       loaded += 1;
     }
     const got = await payOffline(R, card, 71);
-    const wideOk = CARD_V !== '3.0' && CARD_V !== '3.1';
+    const wideOk = !/^3\./.test(CARD_V);
     ok(loaded === 40 && got.kept === true && got.change && got.change.amount === (wideOk ? 1 : 57),
        wideOk ? '12 the wider set wins on less change: 36 pieces of 2 leave 1, not the 128’s 57'
               : '12 on 3.x a payment that makes the card’s change names 32 pieces at the most: the 128, 57 of change',

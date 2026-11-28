@@ -35,9 +35,10 @@
 SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
 cd "${FOXY_CHECK_ROOT:-$(dirname "$0")/..}" || exit 1
 
-# Card software 3.1 is the only one in the wild (the keeper, 2026-11-23): every card suite runs on a 3.1 card, the model's default for the run.
+# Card software 3.2 is the card the full check runs (the keeper, 2026-11-27: "just do the 3.2 tests during the full check"): every card
+# suite runs on a 3.2 card, the model's default for the run. The 2.3, 3.0 and 3.1 runners are kept (flashcard-31-runs.js), not run here.
 # The 2.3 and 3.0 suites that only pin those versions' own bytes are not run here (the files are kept: tests/flashcard-30-runs.js, flashcard-model.js, flashcard-vectors.js, flashcard-read23.js ...).
-FOXY_CARD_VERSION=3.1
+FOXY_CARD_VERSION=3.2
 export FOXY_CARD_VERSION
 
 # check NAME LINES COMMAND... — run it, show its last LINES lines, stop if it failed.
@@ -304,14 +305,14 @@ check "type-check finds" 1 node tests/type-check-finds.js
 check "the runner itself" 1 node tests/check-all-runner.js
 # the file → stage map a builder runs before reporting done (tools/affected-suites.js): the stages read are these, --run uses this runner
 check "affected suites map" 1 node tests/affected-suites.js
-# the card suites on a 3.1 card (tests/flashcard-31-runs.js): a card payment cut at every write the till makes, and Foxy launched
+# the card suites on a 3.2 card (tests/flashcard-32-runs.js): a card payment cut at every write the till makes, and Foxy launched
 # again on what was saved, and the rest of the card suites. By far the longest stage (67 minutes alone, 2026-11-24), so it is four
 # parts (FOXY_RUNS_PART), and keeping going they start here, after the last stage that runs alone (the runner itself; a
 # stage that runs alone waits for every one beside it). With FOXY_JOBS=4 the four parts take every slot until the first
 # ends (about 15 minutes), and the other node stages start as each part ends; a larger FOXY_JOBS runs them beside the parts
 card_runs() {
   for part in 1 2 3 4; do
-    check "flashcard suites on a 3.1 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-31-runs.js
+    check "flashcard suites on a 3.2 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-32-runs.js
   done
 }
 if [ -n "$KEEP_GOING" ]; then card_runs; fi
@@ -436,15 +437,15 @@ check "flashcard vectors of software 3.0, kept by 3.1" 1 node tests/flashcard-ve
 check "flashcard name and labels" 1 node tests/flashcard-select.js
 # 3.1 (the card program's D228 to D232): the wait a second a limit, the held taps shorter, and the card never held for the mint
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
-# 3.2 (the card program's D254): its raised hold and PIN counts and the PIN cap, its payment waits as 3.1's, a 3.1 card unchanged
+# 3.2 (the card program's D258): its raised hold and PIN counts and the PIN cap, its payment waits as 3.1's, a 3.1 card unchanged
 check "flashcard 3.2: the hold and PIN counts, the payment waits as 3.1" 1 node tests/flashcard-wait-32.js
 # 3.2: no curve test in the 33-byte form, so the phone is the check: the model, the form probe, F1 there, the loader's own check
 check "flashcard 3.2: a C that is no point, the form probe and the loader's check" 1 node tests/flashcard-planted-32.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
-check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.1)" 1 node tests/flashcard-two-tap.js
+check "flashcard: RENEW, RESET, a re-cut and TRANSFER ask no mint while a card is held (3.2)" 1 node tests/flashcard-two-tap.js
 # (its four parts run here when not keeping going: card_runs, above)
 if [ -z "$KEEP_GOING" ]; then card_runs; fi
-# a card set up before the phone kept its record proves its key once at its withdrawal (cardOwnerNeedsProof), and never again (3.1)
+# a card set up before the phone kept its record proves its key once at its withdrawal (cardOwnerNeedsProof), and never again (3.2)
 check "flashcard: an old card's withdrawal proves it once" 1 node tests/flashcard-old-card-lift.js
 check "my cards" 1 node tests/my-cards.js
 check "my cards after this phone's own taps, with no new read" 1 node tests/flashcard-seen-after.js
@@ -470,9 +471,8 @@ check "flashcard offline change, the tail" 1 node tests/flashcard-offline-tail.j
 # money a phone made for a card and could not write, dropped off for the card and put on by any Foxy phone at its next PIN tap (build 3)
 check "card drop-off by any phone" 1 node tests/card-handback.js
 # who picks up money waiting for a card, and when (the keeper's rules of 2026-11-27): the owner's phone at a connect, a till only where a
-# payment needs it (or after it, for a card with no owner), never offline; delivery switch off and on; a 3.1 card and a 2.3 one
-check "card pickup rules: owner, till, no owner, offline (3.1)" 1 node tests/flashcard-dropoff-pickup.js
-check "card pickup rules: owner, till, no owner, offline (2.3)" 1 env FOXY_CARD_VERSION= node tests/flashcard-dropoff-pickup.js
+# payment needs it (or after it, for a card with no owner), never offline; delivery switch off and on; on the run's 3.2 card
+check "card pickup rules: owner, till, no owner, offline (3.2)" 1 node tests/flashcard-dropoff-pickup.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
 check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js

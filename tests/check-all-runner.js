@@ -34,7 +34,7 @@ ok(spawnSync(process.execPath, [path.join(ROOT, 'tests', 'canary-must-fail.js')]
   const swift = real.indexOf('# the Swift and simulator stages run last and alone');
   const serial = (/SERIAL_STAGES="\n([^"]*)"/.exec(real) || ['', ''])[1].split('\n').filter(Boolean);
   const lone = real.slice(early, swift).split('\n').map((l) => /^\s*check "([^"]+)"\s+\d+\s+(.*)$/.exec(l)).filter(Boolean)
-    .filter(([, name, cmd]) => serial.includes(name) || !/^(env (\S+=\S+ )+)?node (tests\/\S+\.js|tools\/check-integration-vectors\.js)\b/.test(cmd));
+    .filter(([, name, cmd]) => serial.includes(name) || !/^(env (\S+=\S* )+)?node (tests\/\S+\.js|tools\/check-integration-vectors\.js)\b/.test(cmd));
   ok(early > 0 && swift > early, 'check-all.sh starts the card parts early when keeping going, before the Swift stages');
   ok(lone.length === 0, 'and no stage after them runs alone (it would wait for all four parts)', lone.map((m) => m[1]).join(', '));
 }

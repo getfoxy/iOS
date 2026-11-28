@@ -1,5 +1,5 @@
 'use strict';
-/* flashcard-wait-32.js — a card of software 3.2 (the card program's D254, branch card-3.2-waits): each held tap and the PIN's wait keep
+/* flashcard-wait-32.js — a card of software 3.2 (the card program's D258, branch card-3.2-waits): each held tap and the PIN's wait keep
  * their seconds on 3.2's quicker signature, so their counts were raised; a payment over its limit waits as on 3.1 (the keeper's choice).
  *
  *     node tests/flashcard-wait-32.js

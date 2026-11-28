@@ -269,11 +269,13 @@
   }
 
   /* The card the paying tap puts what waits for on first (`fcDpShort`), or '': this flow's pickup only, for the card the tap's PIN is
-   * for (`pinCard`), within FC_DP_NEXT_MS, with the app not locked since. Kept for that flow's retries; anything else lets it go. */
+   * for (`pinCard`), within FC_DP_NEXT_MS, with the app not locked since. Kept for that flow's retries; anything else lets it go.
+   * A PIN for no card named takes no pickup either: the drop-off's card is never the card a PIN goes to in place of one (the paying
+   * call names `pinCard` alone, which is then the same key; tests/pin-names-card.js). */
   fcDpTake(pinCard) {
     const d = this._fcDpNext;
     if (!d || !d.key) return '';
-    if (Date.now() - d.at > this.FC_DP_NEXT_MS || d.lockGen !== this._lockGen || this._pinLocked || (pinCard && pinCard !== d.key)) { this.fcDpDrop(); return ''; }
+    if (Date.now() - d.at > this.FC_DP_NEXT_MS || d.lockGen !== this._lockGen || this._pinLocked || !pinCard || pinCard !== d.key) { this.fcDpDrop(); return ''; }
     return d.key;
   }
   fcDpDrop() { this._fcDpNext = null; }

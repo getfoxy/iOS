@@ -56,7 +56,7 @@ const DAY = 24 * 3600 * 1000;
 const FLOOR = 0;   // (D205: no floor; a payment within its limit is signed at its first SIGN)
 /* (3.1, D230 and D231: 2 x (N - 1), one off for every two pieces of change, a second payment's two at the least; tests/flashcard-kit.js `waitAskings`) */
 const waitsOf = (sats, limit, made, second) => {
-  if (CARD_V === '3.1') return waitAskings(sats, limit, made, second);
+  if (/^3\.[12]$/.test(CARD_V)) return waitAskings(sats, limit, made, second);
   let units = !(limit > 0) || sats <= limit + Math.floor(limit / 32) ? 1 : Math.min(255, Math.ceil(sats / limit));
   if (second && units <= 1) units = 2;
   const over = units <= 1 ? 0 : 10 + 4 * (units - 2);
@@ -284,7 +284,7 @@ async function world(feePpk, sats, make, o) {
     const over = await L.R.W.cardPay(L.card, { sats: 500, pin: '1234', on: (st) => steps.push(st), progress: (p) => { if (p.step === 'waiting') said.push(p.polls); } });
     L.card.send = send0;
     const overWaits = waitsOf(500, 400, ownChange(L.card));
-    ok(over.sats === 500 && (await bal(L.R)) === 1300 && ownChange(L.card) === 0 && overWaits === (CARD_V === '3.1' ? 2 : 10) && count(L.card, '24') === 1 + overWaits,
+    ok(over.sats === 500 && (await bal(L.R)) === 1300 && ownChange(L.card) === 0 && overWaits === (/^3\.[12]$/.test(CARD_V) ? 2 : 10) && count(L.card, '24') === 1 + overWaits,
        'a payment of 500 is made, after the card has been asked ten times to wait, over the limit of 400, which is the first limit’s worth over it', count(L.card, '24') + ' SIGN commands');
     ok(said.join(',') === Array.from({ length: overWaits }, (x, i) => i + 1).join(',') && answers.join(',') === new Array(overWaits).fill('0001').join(','),
        'the card says only "not yet", never how many waits are left, and the screen counts what has been', said.join(',') + ' / ' + answers.join(','));
@@ -976,7 +976,7 @@ async function world(feePpk, sats, make, o) {
     const P = await world(0, 9000);
     const PIN_HEX = '31323334';
     const pinCommands = (card) => card.sent.filter((a) => /^b04[012]/.test(a));
-    ok(P.card.sent.length > 0 && pinCommands(P.card).length >= (CARD_V === '3.1' ? 1 : 2) && pinCommands(P.card).every((a) => a.substr(4, 2) === '01' && a.indexOf(PIN_HEX) < 0),
+    ok(P.card.sent.length > 0 && pinCommands(P.card).length >= (/^3\.[12]$/.test(CARD_V) ? 1 : 2) && pinCommands(P.card).every((a) => a.substr(4, 2) === '01' && a.indexOf(PIN_HEX) < 0),
        'a new card’s PIN is set, and then shown to it, sealed (3.1: its first PIN stands as shown, D234): the PIN is in neither command', pinCommands(P.card).map((a) => a.slice(0, 8)).join(' '));
     P.card.tap();
     await P.H.W.cardAdd(P.card, { sats: 2000, pin: '1234' });
@@ -2006,9 +2006,9 @@ async function world(feePpk, sats, make, o) {
       const second = await SQ.R.W.cardPay(SQ.card, { sats: price, pin: '1234', progress: (q) => { if (q.step === 'waiting') notes.push(q); } });
       const made = count(SQ.card, '26'), taken = count(SQ.card, '24') - 1;
       // (3.1, D230 and D231 as amended: 2 x (N - 1), one off for every two pieces, and a second payment's two at the least after that credit: the wallet says 2)
-      const base = CARD_V === '3.1' ? (limit ? 2 * (Math.ceil(price / limit) - 1) : 0) : limit ? 10 + 4 * (Math.ceil(price / limit) - 2) : 10;
+      const base = /^3\.[12]$/.test(CARD_V) ? (limit ? 2 * (Math.ceil(price / limit) - 1) : 0) : limit ? 10 + 4 * (Math.ceil(price / limit) - 2) : 10;
       // (2.3: and the floor of three every payment waits, under both)
-      const want = CARD_V === '3.1' ? Math.max(2, base - Math.floor(pieces / 2)) : FLOOR + base - credit(pieces), told = CARD_V === '3.1' ? 2 : FLOOR + 10 - credit(pieces);
+      const want = /^3\.[12]$/.test(CARD_V) ? Math.max(2, base - Math.floor(pieces / 2)) : FLOOR + base - credit(pieces), told = /^3\.[12]$/.test(CARD_V) ? 2 : FLOOR + 10 - credit(pieces);
       const ahead = notes.filter((q) => q.ahead === true);
       ok(first.sats === 64 && second.sats === price && made === pieces && taken === want && ahead.length === 1 && ahead[0].second === true && ahead[0].left === told
          && notes.filter((q) => !q.ahead).length === want,

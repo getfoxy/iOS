@@ -32,7 +32,7 @@ const stages = A.stagesOf(text);
   ok(JSON.stringify(named.slice(2)) === JSON.stringify(ours), 'the stages read are the ones check-all runs, in its order (' + ours.length + ')',
     named.slice(2).filter((n) => !ours.includes(n)).concat(ours.filter((n) => !named.includes(n))).join(' | '));
   ok(stages.filter((s) => /^mint codes cdk-old: /.test(s.name)).length === 6, 'the mint-codes loop is read once for each of its values');
-  ok(stages.filter((s) => /^flashcard suites on a 3\.1 card, part [1-4] of 4$/.test(s.name)).length === 4, 'and the card suites as their four parts');
+  ok(stages.filter((s) => /^flashcard suites on a 3\.2 card, part [1-4] of 4$/.test(s.name)).length === 4, 'and the card suites as their four parts');
   ok(stages.find((s) => s.name === 'mint codes cdk: held swap').cmd === 'env FOXY_MINT_CODES=cdk node tests/held-swap.js', 'with its value put in the command');
   ok(stages.every((s) => s.files.length || /native_tests|xcode_tests/.test(s.cmd)), 'every stage but the two Swift ones has a file it runs');
 }
@@ -99,13 +99,13 @@ const stages = A.stagesOf(text);
 // 4b. the card suites: each is a file of the one card part that runs it (the card runner starts them by name)
 {
   const card = require('./flashcard-30-runs.js');
-  const parts = stages.filter((st) => /^flashcard suites on a 3\.1 card, part \d of 4$/.test(st.name));
+  const parts = stages.filter((st) => /^flashcard suites on a 3\.2 card, part \d of 4$/.test(st.name));
   const where = card.RUN.map((n) => parts.filter((st) => st.files.includes('tests/' + n + '.js')).map((st) => st.name));
   ok(parts.length === 4 && where.every((w) => w.length === 1), 'every one of the ' + card.RUN.length + ' card suites is a file of exactly one card part',
     card.RUN.filter((n, i) => where[i].length !== 1).join(', '));
   for (const suite of ['hostile-mint', 'flashcard-claims']) {
     const r = spawnSync(process.execPath, ['tools/affected-suites.js', '--base', 'HEAD', 'tests/' + suite + '.js'], { cwd: ROOT, encoding: 'utf8' });
-    ok(r.status === 0 && /^ {2}flashcard suites on a 3\.1 card, part \d of 4 {2}\[/m.test(r.stdout), 'a change to tests/' + suite + '.js lists its card part', r.stdout);
+    ok(r.status === 0 && /^ {2}flashcard suites on a 3\.2 card, part \d of 4 {2}\[/m.test(r.stdout), 'a change to tests/' + suite + '.js lists its card part', r.stdout);
   }
 }
 // 4c. nothing covers the change: NOT CHECKED, exit 3, unless --allow-empty
