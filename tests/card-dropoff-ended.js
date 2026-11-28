@@ -17,6 +17,7 @@
  *      next read, the books and MY CARDS agree;
  *   7  (M1) a card found to be another phone's ends its Drop Off IDs; one with a live Drop Off ID is not taken off MY CARDS; a card not read
  *      for four weeks has its codes looked into but not renewed, until it is read;
+ *   7b (N1, sign-glitch) one failed owner signature in a read takes the card for nobody else's and ends nothing;
  *   8  (L2) the owner's post of a drop-off to box 0 carries a flag and no tag, and a reader still takes it for a drop-off;
  *   9  (L3) a drop-off made without the mint's proof is posted, filed kept by the owner, and comes back to the owner after its date; one
  *      the mint never signed is taken for no money after eight take-backs the mint refused, and asked about no more.
@@ -50,7 +51,7 @@ const xOf = (w, s) => { if (!xs.has(s)) xs.set(s, w.CashuTS.pointFromHex(G).mult
 
 // ---- the relays ----------------------------------------------------------------------------------------------------------------------
 const relay = [];
-const net = { drop: null, down: {} };
+const net = { drop: null, down: {}, failSign: {} };
 const withRelays = (words, name) => {
   const phone = nativePhone({ words });
   const answer = phone.answer.bind(phone);
@@ -63,6 +64,8 @@ const withRelays = (words, name) => {
       if (!(net.drop && net.drop(name, J(m.body)))) relay.push(e);
       return Promise.resolve(['3', null]);
     }
+    // (the phone's owner signature failing once: a keychain busy, a timeout)
+    if (m.action === 'cardOwnerSign' && net.failSign[name] > 0) { net.failSign[name] -= 1; return Promise.resolve([null, 'The keychain could not be read just now']); }
     if (m.action === 'cardMailLook') {
       if (net.down[name]) return Promise.resolve([null, 'no relay answered']);
       const wanted = {};
@@ -86,7 +89,7 @@ const ended = (who) => (n, j) => n === who && j.type === 'foxy-dropoff-batch' &&
 async function pair(t, opts) {
   const o = opts || {};
   relay.length = 0;
-  net.drop = null; net.down = {};
+  net.drop = null; net.down = {}; net.failSign = {};
   const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS, 'H') }, 20000);
   const S = await funded({ feePpk: 0, sharedMint: H.mint, words: OTHER_WORDS, phone: withRelays(OTHER_WORDS, 'S') }, o.sFunds === undefined ? 20000 : o.sFunds);
   [H, S].forEach((c) => { at(c, t); c.window.__foxyTestHooks = true; c.W._cardProofMs = 0; });
@@ -286,10 +289,15 @@ const ownerRound = async (H) => { await H.W.cardDropPost(); await H.W.cardDropOw
     H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
     const n2 = await H.W.dropOffRenew();
     ok(n2 === 1, '7  read again, it is renewed at once', String(n2));
-    // and a read that finds it another phone's ends its codes
+    // a read where the card's key is not proved, or one only saying "not mine", ends nothing (N1)
     card.tap();
     const look = await H.W.cardLook(card, { mine: true });
-    H.W.cardSeenNote(Object.assign({}, look, { mine: false }));
+    H.W.cardSeenNote(Object.assign({}, look, { mine: false, proved: false, grantSaid: 'refused' }));
+    H.W.cardSeenNote(Object.assign({}, look, { mine: false, grantSaid: undefined }));
+    await settle();
+    ok(look.proved === true && grantsOf(H)[0].state === 'active', '7  a refusal from a card that did not prove its key, or a "not mine" with no refusal, ends nothing', grantsOf(H)[0].state);
+    // and a read where the proved card itself refused this phone's grant ends its codes
+    H.W.cardSeenNote(Object.assign({}, look, { mine: false, grantSaid: 'refused' }));
     await settle();
     const g2 = grantsOf(H)[0];
     at(S, t0 + 29 * DAY + 60);
@@ -297,6 +305,27 @@ const ownerRound = async (H) => { await H.W.cardDropPost(); await H.W.cardDropOw
     ok(g2.state === 'deleted' && st === 'ended' && H.W.dropOffList(key).every((x) => x.state === 'deleted'),
        '7  a read that finds the card another phone’s ends its Drop Off IDs, and the person’s Foxy reads "ended"', JSON.stringify({ state: g2.state, st }));
     ok(mineRow() && mineRow().handed === true && mineRow().removable === true, '7  and then it can be taken off MY CARDS', JSON.stringify(mineRow()));
+  }
+
+  /* ---- 7b (N1, sign-glitch): one failed owner signature ends nothing ----------------------------------------------------------- */
+  {
+    const { H, S, card, tag } = await pair(t0);
+    net.failSign.H = 1;
+    card.tap();
+    let look = null;
+    try { look = await H.W.cardLook(card, { mine: true }); H.W.cardSeenNote(look); } catch (e) { look = { threw: e.card || e.message }; }
+    await settle();
+    const list = H.W.dropOffList(card.key);
+    const seen = H.W.cardSeen(card.key) || {};
+    ok(look && look.mine !== false && look.grantSaid === 'unsigned' && !seen.handed && list.length === 1 && list[0].state === 'active',
+       '7b one failed owner signature: the card is not taken for another phone’s, and its Drop Off ID stays', JSON.stringify({ mine: look && look.mine, said: look && look.grantSaid, handed: seen.handed, list: list.map((x) => x.state) }));
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    let sent = null;
+    try { sent = await S.W.dropIdSend(tag, 100); } catch (e) { sent = e.card; }
+    let own = null;
+    try { own = await H.W.cardDropSend(card.key, 100); } catch (e) { own = e.card; }
+    ok(sent && sent.sent === true && own && !(typeof own === 'string'), '7b after the next good read the person and the owner can still send', JSON.stringify({ sent, own: typeof own === 'string' ? own : 'sent' }));
   }
 
   /* ---- 8 (L2): box 0 carries a flag, not the person's tag ------------------------------------------------------------------------- */

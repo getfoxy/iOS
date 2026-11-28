@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Wannan kuɗin shi ne sauran kuɗin da ke wannan kati. Ba a saka komai a kansa ba.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "An yi wannan kuɗin amma ba yadda kati yake rubutawa ba, don haka ba a tura shi ba. Yana komawa wannan wayar bayan kwanan watansa.",
     "That money was made but not as the card writes it, so it was not sent.": "An yi wannan kuɗin amma ba yadda kati yake rubutawa ba, don haka ba a tura shi ba.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "An yi wannan kuɗin, amma ba a kulle shi yadda kati yake karɓa ba. Ba zai iya shiga kati ba, kuma ba zai iya dawowa gare ka ko ga mai katin ba.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "An yi wannan kuɗin, amma ba yadda kati yake karɓa ba, don haka ba zai iya shiga kati ba. An kulle shi ga kati, don haka ba zai dawo maka ba. Foxy ya tura shi ga mai katin.",
     "That on-chain payment did not go.": "Wannan biya na on-chain bai tafi ba.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Wannan biya na on-chain bai tafi ba. Ba a biya komai daga kati ba.",

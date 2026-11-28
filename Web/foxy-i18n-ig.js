@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Ego ahụ bụ ego ọzọ dị na kaadị a. E tinyeghị ya ihe ọ bụla.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "E mere ego ahụ mana ọ bụghị dị ka kaadị si ede ya, ya mere e zigaghị ya. Ọ na-alaghachi n'ekwentị a mgbe ụbọchị ya gasịrị.",
     "That money was made but not as the card writes it, so it was not sent.": "E mere ego ahụ mana ọ bụghị dị ka kaadị si ede ya, ya mere e zigaghị ya.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "E mere ego ahụ, mana e kpọchighị ya otú kaadị si anabata ya. Ọ pụghị ịga na kaadị, ọ pụghịkwa ịlaghachikwute gị ma ọ bụ onye nwe kaadị.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "E mere ego ahụ, mana ọ bụghị otú kaadị si anabata ya, ya mere ọ pụghị ịga na kaadị. E kpọchiri ya na kaadị, ya mere ọ gaghị alaghachikwute gị. Foxy zigara ya onye nwe kaadị.",
     "That on-chain payment did not go.": "Ịkwụ ụgwọ on-chain ahụ agaghị.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Ịkwụ ụgwọ on-chain ahụ agaghị. A kwụghị ihe ọ bụla site na kaadị.",

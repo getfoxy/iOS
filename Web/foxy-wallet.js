@@ -17669,15 +17669,22 @@
    * costs no PIN tries and changes nothing but that this tap may load with no PIN.
    * Anything but the card saying no (the card leaving, say) is thrown. */
   function cardGrant(t, cardKey) {
+    return cardGrantSaid(t, cardKey).then(function (said) { return said === 'yes'; });
+  }
+  /* The same, saying which no it was: 'yes', 'refused' (the card answered the grant with 6a90 or 6a91) or 'unsigned' (this phone could not
+   * sign the grant: a keychain busy, a bridge timing out, no seed; the card was never asked). Only the card's own no says anything of whose
+   * card it is: a phone that could not sign once is no sign the card is another's (red team 2026-11-27, N1: that one glitch ended every Drop
+   * Off ID of the card for good, `cardSeenNote`). */
+  function cardGrantSaid(t, cardKey) {
     return cardOwned(t, cardKey, 'load', '').then(function (data) {
       return t.ask(cardCommand(CARD_INS.allowLoad, 0, data)).then(function (r) {
         // a card of 2.3 answers the grant given with 6200: nothing written, the grant lasts for the tap
-        if (r.sw === '6200') return true;
-        if (r.sw === '6a91' || r.sw === '6a90') return false;
+        if (r.sw === '6200') return 'yes';
+        if (r.sw === '6a91' || r.sw === '6a90') return 'refused';
         throw cardRefused(r.sw, 'to be loaded');
       });
     }, function (e) {
-      if (e && (e.card === 'no-owner-key')) return false;
+      if (e && (e.card === 'no-owner-key')) { console.warn('[foxy] card: this phone could not sign its grant; the card was not asked'); return 'unsigned'; }
       throw e;
     });
   }
@@ -18933,7 +18940,10 @@
       }
       if (!o.mine || !card.info.owner || card.info.locked) return said(card);
       /* Whether this phone is the owner, and a limit it lifted and did not put back */
-      return cardOwnerPart(t, card, cardGrant(t, card.key), o, mark).then(function (c) { mark('log'); return said(c); });
+      /* (`mine` null where this phone could not sign the grant: nothing is known of whose card it is, and nothing is taken from it,
+       * `cardSeenNote`; `grantSaid` says which) */
+      var granted = cardGrantSaid(t, card.key).then(function (s2) { card.grantSaid = s2; return s2 === 'yes' ? true : (s2 === 'refused' ? false : null); });
+      return cardOwnerPart(t, card, granted, o, mark).then(function (c) { mark('log'); return said(c); });
     });
   }
 
@@ -19763,8 +19773,15 @@
         all[card.key] = kept;
         save(CARD_SEEN, all);
         /* (and its Drop Off IDs end, as at a reset here: the card was reset, or claimed, at another phone, and what people send to its old key
-         * no card will pick up, red team 2026-11-27, M1. At every such read, not only the first: a list kept by an older build is ended too) */
-        try { doCardReset(card.key); } catch (e2) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e2 && e2.message) || e2); }
+         * no card will pick up, red team 2026-11-27, M1. At every such read, not only the first: a list kept by an older build is ended too.
+         * Only on the card's own word, in a read where it proved its key: its record under another refund key, or its refusal of this
+         * phone's grant. Never on this phone failing to sign (`cardGrantSaid` 'unsigned', which leaves `mine` null and never comes here),
+         * a read with no proof, or a device that says the card's key and refuses the grant without proving it, N1) */
+        var rk2 = String(card.record.refundKey || '');
+        var otherKey = !!(row.refundKey && rk2 && rk2 !== row.refundKey);
+        if (card.proved === true && (otherKey || card.grantSaid === 'refused')) {
+          try { doCardReset(card.key); } catch (e2) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e2 && e2.message) || e2); }
+        }
         return true;
       }
       var ru = card.record.unit === 'usd' ? 'usd' : 'sat';
@@ -44539,11 +44556,17 @@
       var rows = doSentRows().concat([out]);
       mustSave(DO_SENT, rows);
       try { amendTx(made.hash, { memo: 'drop off for ' + (row.name || row.label || 'a card') }); } catch (e3) {}
+      /* (made without the mint's proof on its pieces: posted all the same, marked `misfit`, so that the card's owner files it, keeps it off
+       * the card and takes it back after its date; kept here unposted, the owner never heard of it, red team 2026-11-27, L3. Locked not as
+       * the card's keys for that date say (a secret not the card's, too many pieces): no owner's look could ever file it, nor anyone take
+       * it back, so it is kept here, never posted, and said so plainly, N1 recheck) */
+      var problem = cdMadeProblem(x.w, made.token, { key: pick.key, refund: pick.refund }, pick.D);
+      if (problem && problem !== 'proof') {
+        doSentAmend(out.id, { state: 'kept', misfit: true });
+        throw cardError('misfit-kept', 'That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.');
+      }
       setTimeout(function () { doSentPostAll().then(null, function () {}); }, 0);
-      /* (not as the card writes it, or without the mint's proof: posted all the same, marked `misfit`, so that the card's owner files it,
-       * keeps it off the card and takes it back after its date. The money is locked to the card and comes back only to the owner: kept here
-       * unposted, the owner never heard of it, red team 2026-11-27, L3) */
-      if (cdMadeProblem(x.w, made.token, { key: pick.key, refund: pick.refund }, pick.D)) {
+      if (problem) {
         doSentAmend(out.id, { misfit: true });
         throw cardError('misfit-kept', 'That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.');
       }
@@ -67134,4 +67157,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '28264f9e4f4026b8dea9a5dc292b7551fee2d797a91358a9e360e8053101ce17';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '002daed7a21fdec688af20234431008fc598da99378344a133146054043dbecc';

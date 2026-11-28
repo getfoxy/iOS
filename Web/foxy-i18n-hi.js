@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "वह पैसा इस कार्ड की दूसरी करेंसी का है। इस पर कुछ नहीं डाला गया।",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "वह पैसा बन गया था पर वैसा नहीं है जैसा कार्ड लिखता है, इसलिए नहीं भेजा गया। यह उसकी तारीख के बाद इस फ़ोन पर वापस आता है।",
     "That money was made but not as the card writes it, so it was not sent.": "वह पैसा बन गया था पर वैसा नहीं है जैसा कार्ड लिखता है, इसलिए नहीं भेजा गया।",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "वह पैसा बन गया, पर उस तरह लॉक नहीं है जैसे कार्ड लेता है। यह कार्ड पर नहीं जा सकता, और न आपके पास, न कार्ड के मालिक के पास वापस आ सकता है।",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "वह पैसा बन गया, पर उस तरह नहीं जैसे कार्ड लेता है, इसलिए यह कार्ड पर नहीं जा सकता। यह कार्ड पर लॉक है, इसलिए आपके पास वापस नहीं आता। Foxy ने इसे कार्ड के मालिक को भेज दिया।",
     "That on-chain payment did not go.": "वह on-chain भुगतान नहीं गया।",
     "That on-chain payment did not go. Nothing was paid from the card.": "वह on-chain भुगतान नहीं गया। कार्ड से कुछ नहीं चुकाया गया।",

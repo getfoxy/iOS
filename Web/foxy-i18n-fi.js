@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Tuo raha on tämän kortin toista valuuttaa. Sille ei laitettu mitään.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Tuo raha tehtiin, mutta se ei ole sellaista kuin kortti kirjoittaa, joten sitä ei lähetetty. Se palaa tähän puhelimeen päivämääränsä jälkeen.",
     "That money was made but not as the card writes it, so it was not sent.": "Tuo raha tehtiin, mutta ei sellaisena kuin kortti kirjoittaa, joten sitä ei lähetetty.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Tuo raha tehtiin, mutta sitä ei ole lukittu niin kuin kortti sen ottaa. Se ei voi mennä kortille, eikä se voi palata sinulle tai kortin omistajalle.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Tuo raha tehtiin, mutta ei sillä tavalla kuin kortti sen ottaa, joten se ei voi mennä kortille. Se on lukittu korttiin, joten se ei palaa sinulle. Foxy lähetti sen kortin omistajalle.",
     "That on-chain payment did not go.": "Tuo ketjumaksu ei mennyt.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Tuo ketjumaksu ei mennyt. Kortilta ei maksettu mitään.",

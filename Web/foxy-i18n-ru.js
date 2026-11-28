@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Эти деньги в другой валюте этой карты. Ничего не положено.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Эти деньги созданы, но не так, как пишет карта, поэтому не отправлены. Они вернутся на этот телефон после своей даты.",
     "That money was made but not as the card writes it, so it was not sent.": "Эти деньги созданы, но не так, как пишет карта, поэтому не отправлены.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Эти деньги созданы, но привязаны не так, как их принимает карта. Они не могут попасть на карту и не могут вернуться ни к вам, ни к владельцу карты.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Эти деньги созданы, но не так, как их принимает карта, поэтому на карту они попасть не могут. Они привязаны к карте, поэтому к вам не вернутся. Foxy отправил их владельцу карты.",
     "That on-chain payment did not go.": "Этот платёж on-chain не прошёл.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Этот платёж on-chain не прошёл. С карты ничего не оплачено.",

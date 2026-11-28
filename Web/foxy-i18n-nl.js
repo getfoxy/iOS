@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Dat geld is de andere munteenheid op deze kaart. Er is niets op gezet.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Dat geld is gemaakt maar niet zoals de kaart het schrijft, dus het is niet verstuurd. Het komt na zijn datum terug op deze telefoon.",
     "That money was made but not as the card writes it, so it was not sent.": "Dat geld is gemaakt maar niet zoals de kaart het schrijft, dus het is niet verstuurd.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Dat geld is gemaakt, maar het is niet vergrendeld zoals de kaart het aanneemt. Het kan niet op de kaart, en het kan niet terug naar jou of naar de eigenaar van de kaart.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Dat geld is gemaakt, maar niet zoals de kaart het aanneemt, dus het kan niet op de kaart. Het zit vast aan de kaart, dus het komt niet naar jou terug. Foxy heeft het naar de eigenaar van de kaart gestuurd.",
     "That on-chain payment did not go.": "Die on-chain betaling is niet gegaan.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Die on-chain betaling is niet gegaan. Er is niets van de kaart betaald.",

@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "เงินนั้นเป็นอีกสกุลเงินของบัตรนี้ ไม่ได้ใส่อะไรลงบัตร",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "เงินนั้นถูกสร้างแล้วแต่ไม่ตรงกับที่บัตรเขียน จึงไม่ได้ส่ง จะกลับมาที่โทรศัพท์เครื่องนี้หลังวันที่ของมัน",
     "That money was made but not as the card writes it, so it was not sent.": "เงินนั้นถูกสร้างแล้วแต่ไม่ตรงกับที่บัตรเขียน จึงไม่ได้ส่ง",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "เงินนั้นถูกสร้างแล้ว แต่ไม่ได้ล็อกแบบที่บัตรรับ จึงใส่ลงบัตรไม่ได้ และกลับมาหาคุณหรือเจ้าของบัตรไม่ได้",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "เงินนั้นถูกสร้างแล้ว แต่ไม่ใช่แบบที่บัตรรับ จึงใส่ลงบัตรไม่ได้ เงินถูกล็อกไว้กับบัตร จึงไม่กลับมาหาคุณ Foxy ส่งไปให้เจ้าของบัตรแล้ว",
     "That on-chain payment did not go.": "การชำระเงิน on-chain นั้นไม่สำเร็จ",
     "That on-chain payment did not go. Nothing was paid from the card.": "การชำระเงิน on-chain นั้นไม่สำเร็จ ไม่ได้จ่ายอะไรจากบัตร",

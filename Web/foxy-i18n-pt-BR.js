@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Esse dinheiro é a outra moeda deste cartão. Nada foi colocado nele.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Esse dinheiro foi criado, mas não como o cartão o escreve, então não foi enviado. Volta para este celular depois da data dele.",
     "That money was made but not as the card writes it, so it was not sent.": "Esse dinheiro foi criado, mas não como o cartão o escreve, então não foi enviado.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Esse dinheiro foi criado, mas não está travado do jeito que o cartão aceita. Ele não pode ir para o cartão e não pode voltar nem para você nem para o dono do cartão.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Esse dinheiro foi criado, mas não do jeito que o cartão aceita, então não pode ir para o cartão. Ele está travado no cartão, então não volta para você. O Foxy enviou para o dono do cartão.",
     "That on-chain payment did not go.": "Esse pagamento on-chain não saiu.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Esse pagamento on-chain não saiu. Nada foi pago com o cartão.",

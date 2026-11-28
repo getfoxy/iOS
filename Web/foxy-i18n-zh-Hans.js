@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "那笔资金是这张卡片上的另一种币种。未向它放入任何资金。",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "那笔资金已生成，但不是卡片的写法，因此未发送。到期后会回到这部手机。",
     "That money was made but not as the card writes it, so it was not sent.": "那笔资金已生成，但不是卡片的写法，因此未发送。",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "那笔资金已生成，但没有按卡片接受的方式锁定。它无法放到卡片上，也无法回到你或卡片的持有人这里。",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "那笔资金已生成，但不是卡片接受的方式，因此无法放到卡片上。它已锁定到卡片，因此不会回到你这里。Foxy 已将其发送给卡片的持有人。",
     "That on-chain payment did not go.": "那笔链上付款没有发出。",
     "That on-chain payment did not go. Nothing was paid from the card.": "那笔链上付款没有发出。未从卡片支付任何款项。",

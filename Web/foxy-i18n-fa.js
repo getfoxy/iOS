@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "آن پول ارز دیگر این کارت است. چیزی روی آن گذاشته نشد.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "آن پول ساخته شد اما آن‌طور که کارت می‌نویسد نیست، پس فرستاده نشد. بعد از تاریخش به این گوشی برمی‌گردد.",
     "That money was made but not as the card writes it, so it was not sent.": "آن پول ساخته شد اما نه آن‌طور که کارت می‌نویسد، پس فرستاده نشد.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "آن پول ساخته شد، اما آن‌طور که کارت می‌پذیرد قفل نشده است. نمی‌تواند روی کارت برود و نمی‌تواند به شما یا صاحب کارت برگردد.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "آن پول ساخته شد، اما نه آن‌طور که کارت می‌پذیرد، پس نمی‌تواند روی کارت برود. به کارت قفل شده است، پس به شما برنمی‌گردد. Foxy آن را برای صاحب کارت فرستاد.",
     "That on-chain payment did not go.": "آن پرداخت روی شبکه اصلی انجام نشد.",
     "That on-chain payment did not go. Nothing was paid from the card.": "آن پرداخت روی شبکه اصلی انجام نشد. چیزی از کارت پرداخت نشد.",

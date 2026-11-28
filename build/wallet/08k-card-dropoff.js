@@ -1047,11 +1047,17 @@
       var rows = doSentRows().concat([out]);
       mustSave(DO_SENT, rows);
       try { amendTx(made.hash, { memo: 'drop off for ' + (row.name || row.label || 'a card') }); } catch (e3) {}
+      /* (made without the mint's proof on its pieces: posted all the same, marked `misfit`, so that the card's owner files it, keeps it off
+       * the card and takes it back after its date; kept here unposted, the owner never heard of it, red team 2026-11-27, L3. Locked not as
+       * the card's keys for that date say (a secret not the card's, too many pieces): no owner's look could ever file it, nor anyone take
+       * it back, so it is kept here, never posted, and said so plainly, N1 recheck) */
+      var problem = cdMadeProblem(x.w, made.token, { key: pick.key, refund: pick.refund }, pick.D);
+      if (problem && problem !== 'proof') {
+        doSentAmend(out.id, { state: 'kept', misfit: true });
+        throw cardError('misfit-kept', 'That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.');
+      }
       setTimeout(function () { doSentPostAll().then(null, function () {}); }, 0);
-      /* (not as the card writes it, or without the mint's proof: posted all the same, marked `misfit`, so that the card's owner files it,
-       * keeps it off the card and takes it back after its date. The money is locked to the card and comes back only to the owner: kept here
-       * unposted, the owner never heard of it, red team 2026-11-27, L3) */
-      if (cdMadeProblem(x.w, made.token, { key: pick.key, refund: pick.refund }, pick.D)) {
+      if (problem) {
         doSentAmend(out.id, { misfit: true });
         throw cardError('misfit-kept', 'That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.');
       }

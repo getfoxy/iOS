@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "وہ رقم اس کارڈ پر دوسری کرنسی ہے۔ اس پر کچھ نہیں ڈالا گیا۔",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "وہ رقم بنی مگر ویسی نہیں جیسی کارڈ لکھتا ہے، اس لیے نہیں بھیجی گئی۔ یہ اپنی تاریخ کے بعد اس فون پر واپس آ جاتی ہے۔",
     "That money was made but not as the card writes it, so it was not sent.": "وہ رقم بنی مگر ویسی نہیں جیسی کارڈ لکھتا ہے، اس لیے نہیں بھیجی گئی۔",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "وہ رقم بنی، مگر اس طرح لاک نہیں جیسے کارڈ لیتا ہے۔ یہ کارڈ پر نہیں جا سکتی، اور نہ آپ کے پاس نہ کارڈ کے مالک کے پاس واپس آ سکتی ہے۔",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "وہ رقم بنی، مگر اس طرح نہیں جیسے کارڈ لیتا ہے، اس لیے یہ کارڈ پر نہیں جا سکتی۔ یہ کارڈ پر لاک ہے، اس لیے آپ کے پاس واپس نہیں آتی۔ Foxy نے اسے کارڈ کے مالک کو بھیج دیا۔",
     "That on-chain payment did not go.": "وہ آن چین ادائیگی نہیں گئی۔",
     "That on-chain payment did not go. Nothing was paid from the card.": "وہ آن چین ادائیگی نہیں گئی۔ کارڈ سے کچھ ادا نہیں ہوا۔",

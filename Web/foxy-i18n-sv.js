@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Dessa pengar är den andra valutan på det här kortet. Inget lades på det.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Dessa pengar gjordes men är inte som kortet skriver dem, så de skickades inte. De kommer tillbaka till den här telefonen efter sitt datum.",
     "That money was made but not as the card writes it, so it was not sent.": "Dessa pengar gjordes men inte som kortet skriver dem, så de skickades inte.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Pengarna gjordes, men de är inte låsta så som kortet tar emot dem. De kan inte gå till kortet, och de kan inte komma tillbaka till dig eller kortets ägare.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Pengarna gjordes, men inte så som kortet tar emot dem, så de kan inte gå till kortet. De är låsta till kortet, så de kommer inte tillbaka till dig. Foxy skickade dem till kortets ägare.",
     "That on-chain payment did not go.": "Den on-chain-betalningen gick inte iväg.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Den on-chain-betalningen gick inte iväg. Inget betalades från kortet.",

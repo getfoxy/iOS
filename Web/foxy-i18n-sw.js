@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Pesa hizo ni sarafu nyingine kwenye kadi hii. Hakuna kilichowekwa juu yake.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Pesa hizo zilitengenezwa lakini si kama kadi inavyoziandika, kwa hiyo hazikutumwa. Zinarudi kwenye simu hii baada ya tarehe yake.",
     "That money was made but not as the card writes it, so it was not sent.": "Pesa hizo zilitengenezwa lakini si kama kadi inavyoziandika, kwa hiyo hazikutumwa.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Pesa hizo zilitengenezwa, lakini hazijafungwa kwa jinsi kadi inavyozipokea. Haziwezi kuingia kwenye kadi, na haziwezi kurudi kwako wala kwa mmiliki wa kadi.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Pesa hizo zilitengenezwa, lakini si kwa jinsi kadi inavyozipokea, kwa hiyo haziwezi kuingia kwenye kadi. Zimefungwa kwa kadi, kwa hiyo haziwezi kurudi kwako. Foxy imezituma kwa mmiliki wa kadi.",
     "That on-chain payment did not go.": "Malipo hayo ya on-chain hayakwenda.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Malipo hayo ya on-chain hayakwenda. Hakuna kilicholipwa kutoka kwenye kadi.",

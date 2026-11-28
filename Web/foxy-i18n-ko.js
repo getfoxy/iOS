@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "그 돈은 이 카드의 다른 통화입니다. 아무것도 넣지 않았습니다.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "그 돈은 만들어졌지만 카드가 쓰는 방식이 아니어서 보내지 않았습니다. 기한이 지나면 이 휴대폰으로 돌아옵니다.",
     "That money was made but not as the card writes it, so it was not sent.": "그 돈은 만들어졌지만 카드가 쓰는 방식이 아니어서 보내지 않았습니다.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "그 돈은 만들어졌지만 카드가 받는 방식으로 잠겨 있지 않습니다. 카드에 넣을 수 없고, 나에게도 카드 주인에게도 돌아올 수 없습니다.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "그 돈은 만들어졌지만 카드가 받는 방식이 아니어서 카드에 넣을 수 없습니다. 카드에 잠겨 있어서 나에게 돌아오지 않습니다. Foxy가 카드 주인에게 보냈습니다.",
     "That on-chain payment did not go.": "그 온체인 결제가 나가지 않았습니다.",
     "That on-chain payment did not go. Nothing was paid from the card.": "그 온체인 결제가 나가지 않았습니다. 카드에서 결제된 것이 없습니다.",

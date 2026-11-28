@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "O para, bu kartın diğer para birimi. Ona hiçbir şey konmadı.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "O para yapıldı ama kartın yazdığı şekilde değil, bu yüzden gönderilmedi. Tarihinden sonra bu telefona geri döner.",
     "That money was made but not as the card writes it, so it was not sent.": "O para yapıldı ama kartın yazdığı şekilde değil, bu yüzden gönderilmedi.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "O para yapıldı, ama kartın kabul ettiği şekilde kilitlenmedi. Karta giremez ve ne size ne de kartın sahibine geri dönebilir.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "O para yapıldı, ama kartın kabul ettiği şekilde değil, bu yüzden karta giremez. Karta kilitli, bu yüzden size geri dönmez. Foxy onu kartın sahibine gönderdi.",
     "That on-chain payment did not go.": "O zincir üstü ödeme gitmedi.",
     "That on-chain payment did not go. Nothing was paid from the card.": "O zincir üstü ödeme gitmedi. Karttan hiçbir şey ödenmedi.",

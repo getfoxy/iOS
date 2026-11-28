@@ -316,16 +316,16 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     try { await S.W.dropIdSend(tag, 16); } catch (e) { why = e.card; words = e.message; }
     FW.sendToken = real;
     await S.W.dropSentPost();
-    /* (posted all the same since 2026-11-27, so that the owner hears of it, red team L3; the words say money was made: L4. Its locks are
-     * not the card's, so the owner's look files none of it) */
+    /* (its locks are not the card's, so no owner's look could file it, nor anyone take it back: kept, never posted, and said so plainly,
+     * red team 2026-11-27 L3/L4 and its recheck. One made without the mint's proof alone is posted: tests/card-dropoff-ended.js 9) */
     const posted = S.phone.posted.length - before;
     const rows0 = H.W.cardDropRows().length;
     const backH = shift(H, 31 * DAY);
     await H.W.cardDropOwnerLook();
     backH();
     backS();
-    ok(why === 'misfit-kept' && posted > 0 && /was made/.test(words) && !/Nothing was sent/.test(words) && H.W.cardDropRows().length === rows0,
-       '11 money locked with another refund key: the sender is told it was made, it is posted all the same, and the owner files none of it',
+    ok(why === 'misfit-kept' && posted === 0 && /was made/.test(words) && /can’t come back to you or the card’s owner/.test(words) && H.W.cardDropRows().length === rows0,
+       '11 money locked with another refund key: never posted, and the sender is told plainly it can’t come back to them or the owner',
        JSON.stringify({ why, posted, words }));
   }
 

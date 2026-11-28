@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Ang perang iyan ay ang kabilang currency sa card na ito. Walang inilagay rito.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Nagawa ang perang iyan pero hindi ito nakasulat gaya ng pagsulat ng card, kaya hindi ito ipinadala. Babalik ito sa phone na ito pagkatapos ng petsa nito.",
     "That money was made but not as the card writes it, so it was not sent.": "Nagawa ang perang iyan pero hindi gaya ng pagsulat ng card, kaya hindi ito ipinadala.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Nagawa ang perang iyan, pero hindi ito naka-lock sa paraang tinatanggap ng card. Hindi ito mailalagay sa card, at hindi ito makakabalik sa iyo o sa may-ari ng card.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Nagawa ang perang iyan, pero hindi sa paraang tinatanggap ng card, kaya hindi ito mailalagay sa card. Naka-lock ito sa card, kaya hindi ito babalik sa iyo. Ipinadala ito ng Foxy sa may-ari ng card.",
     "That on-chain payment did not go.": "Hindi natuloy ang on-chain na bayad na iyon.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Hindi natuloy ang on-chain na bayad na iyon. Walang nabayaran mula sa card.",

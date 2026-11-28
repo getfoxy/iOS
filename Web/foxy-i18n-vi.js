@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Tiền đó là loại tiền kia trên thẻ này. Chưa nạp gì vào.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Tiền đó đã được tạo nhưng không đúng cách thẻ ghi, nên chưa gửi. Nó trở lại điện thoại này sau ngày của nó.",
     "That money was made but not as the card writes it, so it was not sent.": "Tiền đó đã được tạo nhưng không đúng cách thẻ ghi, nên chưa gửi.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Tiền đó đã được tạo, nhưng không được khóa theo cách thẻ nhận. Nó không thể vào thẻ, và không thể trở lại với bạn hay chủ thẻ.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Tiền đó đã được tạo, nhưng không theo cách thẻ nhận, nên không thể vào thẻ. Nó bị khóa vào thẻ, nên không trở lại với bạn. Foxy đã gửi nó cho chủ thẻ.",
     "That on-chain payment did not go.": "Thanh toán on-chain đó không đi.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Thanh toán on-chain đó không đi. Chưa trả gì từ thẻ.",

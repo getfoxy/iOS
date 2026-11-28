@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Leyo mali yenye isimo sesibalo ekweli khadi. Akukho nto ifakwe kulo.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Leyo mali yenziwe kodwa ayinjengoko ikhadi liyibhala, ngoko ayithunyelwanga. Ibuyela kule foni emva komhla wayo.",
     "That money was made but not as the card writes it, so it was not sent.": "Leyo mali yenziwe kodwa ayinjengoko ikhadi liyibhala, ngoko ayithunyelwanga.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Leyo mali yenziwe, kodwa ayitshixwanga ngendlela ikhadi eliyamkela ngayo. Ayinakungena ekhadini, kwaye ayinakubuyela kuwe okanye kumnini wekhadi.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Leyo mali yenziwe, kodwa ayenziwanga ngendlela ikhadi eliyamkela ngayo, ngoko ayinakungena ekhadini. Itshixelwe ekhadini, ngoko ayibuyeli kuwe. Foxy iyithumele kumnini wekhadi.",
     "That on-chain payment did not go.": "Leyo ntlawulo ye-on-chain ayihambanga.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Leyo ntlawulo ye-on-chain ayihambanga. Akukho nto ihlawulwe ekhadini.",

@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Wang itu ialah mata wang lain pada kad ini. Tiada apa-apa diletakkan padanya.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Wang itu dibuat tetapi bukan seperti cara kad menulisnya, jadi ia tidak dihantar. Ia kembali ke telefon ini selepas tarikhnya.",
     "That money was made but not as the card writes it, so it was not sent.": "Wang itu dibuat tetapi bukan seperti cara kad menulisnya, jadi ia tidak dihantar.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Wang itu dibuat, tetapi tidak dikunci seperti cara kad menerimanya. Ia tidak boleh masuk ke kad, dan tidak boleh kembali kepada anda atau pemilik kad.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Wang itu dibuat, tetapi bukan seperti cara kad menerimanya, jadi ia tidak boleh masuk ke kad. Ia dikunci pada kad, jadi ia tidak kembali kepada anda. Foxy menghantarnya kepada pemilik kad.",
     "That on-chain payment did not go.": "Bayaran on-chain itu tidak pergi.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Bayaran on-chain itu tidak pergi. Tiada apa-apa dibayar daripada kad.",

@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "ប្រាក់នោះជារូបិយប័ណ្ណមួយទៀតលើកាតនេះ។ គ្មានអ្វីត្រូវបានដាក់លើវាទេ។",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "ប្រាក់នោះត្រូវបានបង្កើត ប៉ុន្តែមិនដូចដែលកាតសរសេរទេ ដូច្នេះមិនត្រូវបានផ្ញើទេ។ វាត្រឡប់មកទូរស័ព្ទនេះបន្ទាប់ពីកាលបរិច្ឆេទរបស់វា។",
     "That money was made but not as the card writes it, so it was not sent.": "ប្រាក់នោះត្រូវបានបង្កើត ប៉ុន្តែមិនដូចដែលកាតសរសេរទេ ដូច្នេះមិនត្រូវបានផ្ញើទេ។",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "ប្រាក់នោះត្រូវបានបង្កើត ប៉ុន្តែមិនត្រូវបានចាក់សោតាមរបៀបដែលកាតទទួលទេ។ វាមិនអាចដាក់លើកាតបាន ហើយមិនអាចត្រឡប់មកអ្នក ឬម្ចាស់កាតវិញបានទេ។",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "ប្រាក់នោះត្រូវបានបង្កើត ប៉ុន្តែមិនមែនតាមរបៀបដែលកាតទទួលទេ ដូច្នេះវាមិនអាចដាក់លើកាតបានទេ។ វាត្រូវបានចាក់សោទៅកាត ដូច្នេះវាមិនត្រឡប់មកអ្នកវិញទេ។ Foxy បានផ្ញើវាទៅម្ចាស់កាត។",
     "That on-chain payment did not go.": "ការទូទាត់ on-chain នោះមិនបានទៅទេ។",
     "That on-chain payment did not go. Nothing was paid from the card.": "ការទូទាត់ on-chain នោះមិនបានទៅទេ។ គ្មានអ្វីត្រូវបានបង់ពីកាតទេ។",

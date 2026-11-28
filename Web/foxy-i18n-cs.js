@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Tyto peníze jsou druhá měna na této kartě. Nic na ni nebylo dáno.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "Tyto peníze byly vytvořeny, ale nejsou tak, jak je karta zapisuje, proto nebyly odeslány. Po jejím datu se vrátí do tohoto telefonu.",
     "That money was made but not as the card writes it, so it was not sent.": "Tyto peníze byly vytvořeny, ale ne tak, jak je karta zapisuje, proto nebyly odeslány.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "Ty peníze byly vytvořeny, ale nejsou uzamčeny tak, jak je karta přijímá. Nemohou na kartu a nemohou se vrátit vám ani majiteli karty.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "Ty peníze byly vytvořeny, ale ne tak, jak je karta přijímá, proto na kartu nemohou. Jsou uzamčeny na kartu, proto se vám nevrátí. Foxy je poslal majiteli karty.",
     "That on-chain payment did not go.": "Ta on-chain platba neodešla.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Ta on-chain platba neodešla. Z karty nebylo nic zaplaceno.",

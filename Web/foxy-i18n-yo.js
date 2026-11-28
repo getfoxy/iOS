@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "Owó yẹn jẹ́ owó mìíràn lórí káàdì yìí. A kò fi nǹkan sórí rẹ̀.",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "A ṣe owó yẹn ṣùgbọ́n kò rí bí káàdì ṣe ń kọ ọ́, nítorí náà a kò fi ránṣẹ́. Ó padà sórí fóònù yìí lẹ́yìn ọjọ́ rẹ̀.",
     "That money was made but not as the card writes it, so it was not sent.": "A ṣe owó yẹn ṣùgbọ́n kò rí bí káàdì ṣe ń kọ ọ́, nítorí náà a kò fi ránṣẹ́.",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "A ṣe owó yẹn, ṣùgbọ́n a kò tì í bí káàdì ṣe ń gbà á. Kò lè lọ sórí káàdì, kò sì lè padà sọ́dọ̀ rẹ tàbí sọ́dọ̀ olóhun káàdì.",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "A ṣe owó yẹn, ṣùgbọ́n kì í ṣe bí káàdì ṣe ń gbà á, nítorí náà kò lè lọ sórí káàdì. A ti tì í mọ́ káàdì, nítorí náà kò ní padà sọ́dọ̀ rẹ. Foxy ti fi ránṣẹ́ sí olóhun káàdì.",
     "That on-chain payment did not go.": "Ìsanwó on-chain yẹn kò lọ.",
     "That on-chain payment did not go. Nothing was paid from the card.": "Ìsanwó on-chain yẹn kò lọ. A kò san nǹkan láti káàdì.",

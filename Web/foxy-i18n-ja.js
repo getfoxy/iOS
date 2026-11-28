@@ -1683,6 +1683,7 @@
     "That money is the other currency on this card. Nothing was put on it.": "そのお金はこのカードのもう一方の通貨です。何も入れていません。",
     "That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.": "そのお金は作成されましたが、カードの書き込み形式ではないため、送信していません。期限後にこの端末に戻ります。",
     "That money was made but not as the card writes it, so it was not sent.": "そのお金は作成されましたが、カードの書き込み形式ではないため、送信していません。",
+    "That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.": "そのお金は作成されましたが、カードが受け取れる形でロックされていません。カードには入れられず、あなたにもカードの持ち主にも戻りません。",
     "That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.": "そのお金は作成されましたが、カードが受け取れる形式ではないため、カードには入れられません。カードにロックされているため、あなたには戻りません。Foxyはカードの持ち主に送りました。",
     "That on-chain payment did not go.": "そのオンチェーン支払いは送信されませんでした。",
     "That on-chain payment did not go. Nothing was paid from the card.": "そのオンチェーン支払いは送信されませんでした。カードからは何も支払われていません。",
