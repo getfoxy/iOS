@@ -465,6 +465,8 @@ check "flashcard withdrawal hold: own loads not proved again, log read, six outp
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)
 check "flashcard offline change" 1 node tests/flashcard-offline-change.js
 check "flashcard offline change, screens" 1 node tests/flashcard-offline-change-ui.js
+# and its tail, past the openings the card has free: made by the till once online, owed to the card, capped (the keeper, 2026-11-27)
+check "flashcard offline change, the tail" 1 node tests/flashcard-offline-tail.js
 # money a phone made for a card and could not write, dropped off for the card and put on by any Foxy phone at its next PIN tap (build 3)
 check "card drop-off by any phone" 1 node tests/card-handback.js
 # who picks up money waiting for a card, and when (the keeper's rules of 2026-11-27): the owner's phone at a connect, a till only where a

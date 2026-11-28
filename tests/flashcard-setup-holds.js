@@ -37,7 +37,7 @@
  *      written, and costs one try, said).
  */
 const { funded, newCard, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
-const { appOn, until, pad, card: cardUp, settle, keyIn, welcome, speed, named } = require('./flashcard-ui-kit');
+const { appOn, until, pad, card: cardUp, settle, keyIn, welcome, named } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -155,10 +155,11 @@ const diff = (a, b, at) => {
     if (named(payer)) named(payer).skip();
     await until('the PIN pad', () => !!pad(payer));
     pad(payer).type('8642'); pad(payer).type('8642');
-    while (payer.state.screen === 'amount' && /^cardSuNoPin/.test(String(payer.state.flow))) payer.fcSuSkip();
+    // (SKIP up to NO PIN MAXIMUM, whose SKIP is the tap: the keeper, 2026-11-27, no MAX PER SECOND at set-up)
+    while (payer.state.screen === 'amount' && payer.state.flow === 'cardSuNoPinTx') payer.fcSuSkip();
     const from = R.trace.length;
     if (before) before();
-    if (speed(payer)) speed(payer).skip(); else payer.fcSuSkip();
+    payer.fcSuSkip();
     return from;
   };
   // no mint request while a sheet is up, from `from` on: [ok, the sheets, the mint requests between sheets]

@@ -343,6 +343,10 @@ const MAC = 'https://mint.macadamia.cash';
 const PRICE = 75000;
 const DAY = 86400;
 const NOW = Math.floor(Date.now() / 1000);
+/* The "today" rows sit 10, 20 and 30 minutes back. In the first half hour of the phone's day those minutes belong to
+ * yesterday, and "FROM today" rightly leaves them out; so the steps shrink to fit inside today (the order is kept). */
+const SOD = (() => { const d = new Date(NOW * 1000); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); })();
+const STEP = Math.max(1, Math.min(600, Math.floor((SOD - 1) / 3)));
 const INV_SEEN = invoiceWith(rnd());
 const row = (hash, mint, dir, sats, at, extra) => Object.assign({ hash, mint, dir, sats, settled: true, state: 'success', at, memo: '' }, extra || {});
 function wallet(w, opts) {
@@ -350,9 +354,9 @@ function wallet(w, opts) {
   const bal = o.bal || { [FORGE]: { sat: 25066, usd: 1033 }, [MB]: { sat: 6149, usd: 0 }, [MAC]: { sat: 0, usd: 0 } };
   // newest first, as the wallet keeps them: the mints interleaved
   const txs = o.txs || [
-    row('f-in-1', FORGE, 'in', 20000, NOW - 600, { memo: 'Forge rent', payHash: rnd() }),
-    row('m-in-1', MB, 'in', 6000, NOW - 1200, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
-    row('f-usd-1', FORGE, 'in', 0, NOW - 1800, { unit: 'usd', amount: 1033, memo: 'Forge dollars', fp: 'bbbbbbbbbbbbbb' }),
+    row('f-in-1', FORGE, 'in', 20000, NOW - STEP, { memo: 'Forge rent', payHash: rnd() }),
+    row('m-in-1', MB, 'in', 6000, NOW - 2 * STEP, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
+    row('f-usd-1', FORGE, 'in', 0, NOW - 3 * STEP, { unit: 'usd', amount: 1033, memo: 'Forge dollars', fp: 'bbbbbbbbbbbbbb' }),
     row('m-in-2', MB, 'in', 149, NOW - 3 * DAY, { memo: 'Minibits tip', bolt11: INV_SEEN }),
     row('f-in-2', FORGE, 'in', 5066, NOW - 40 * DAY, { memo: 'Forge lunch', fp: 'cccccccccccccc' }),
   ];
@@ -705,9 +709,9 @@ async function partB() {
     const P2 = rnd();
     const real = loadReal({ storage: {
       'foxy.cashu.log': JSON.stringify([
-        row('r-ln-in', FORGE, 'in', 500, NOW - 10, { payHash: rnd() }),
-        row('r-ln-out', FORGE, 'out', 300, NOW - 20, { bolt11: invoiceWith(sha(P2)), preimage: P2 }),
-        row('r-ecash-in', MB, 'in', 64, NOW - 50, { fp: 'abcdefghijklmn' }),
+        row('r-ln-in', FORGE, 'in', 500, NOW - Math.min(10, STEP), { payHash: rnd() }),
+        row('r-ln-out', FORGE, 'out', 300, NOW - Math.min(20, 2 * STEP), { bolt11: invoiceWith(sha(P2)), preimage: P2 }),
+        row('r-ecash-in', MB, 'in', 64, NOW - Math.min(50, 3 * STEP), { fp: 'abcdefghijklmn' }),
       ]),
       'foxy.txmeta': JSON.stringify({ 'r-ecash-in': { note: 'Lunch' } }),
     } }).W;
@@ -911,8 +915,8 @@ async function partB() {
     }
     {
       const txs = [
-        row('f-in-1', FORGE, 'in', 20000, NOW - 600, { memo: 'Forge rent', payHash: rnd() }),
-        row('m-in-1', MB, 'in', 6000, NOW - 1200, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
+        row('f-in-1', FORGE, 'in', 20000, NOW - STEP, { memo: 'Forge rent', payHash: rnd() }),
+        row('m-in-1', MB, 'in', 6000, NOW - 2 * STEP, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
         row('m-in-2', MB, 'in', 149, NOW - 3 * DAY, { memo: 'Minibits tip', bolt11: INV_SEEN }),
         row('f-in-2', FORGE, 'in', 5066, NOW - 40 * DAY, { memo: 'Forge lunch', fp: 'cccccccccccccc' }),
       ];
@@ -953,9 +957,9 @@ async function partB() {
     // M3: one mint written two ways is one mint
     {
       const txs = [
-        row('f-in-1', FORGE, 'in', 20000, NOW - 600, { memo: 'Forge rent', payHash: rnd() }),
-        row('f-usd-1', FORGE, 'in', 0, NOW - 1800, { unit: 'usd', amount: 1033, memo: 'Forge dollars', fp: 'bbbbbbbbbbbbbb' }),
-        row('m-in-1', MB, 'in', 6000, NOW - 1200, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
+        row('f-in-1', FORGE, 'in', 20000, NOW - STEP, { memo: 'Forge rent', payHash: rnd() }),
+        row('f-usd-1', FORGE, 'in', 0, NOW - 3 * STEP, { unit: 'usd', amount: 1033, memo: 'Forge dollars', fp: 'bbbbbbbbbbbbbb' }),
+        row('m-in-1', MB, 'in', 6000, NOW - 2 * STEP, { memo: 'Minibits coffee', fp: 'aaaaaaaaaaaaaa' }),
         row('m-in-2', 'https://MINT.minibits.cash:443/Bitcoin/', 'in', 149, NOW - 3 * DAY, { memo: 'Minibits tip', bolt11: INV_SEEN }),
         row('f-in-2', FORGE, 'in', 5066, NOW - 40 * DAY, { memo: 'Forge lunch', fp: 'cccccccccccccc' }),
       ];
@@ -975,7 +979,7 @@ async function partB() {
     {
       const A1 = 'https://a.test', B1 = 'https://b.test';
       const b = await boot({ bal: { [FORGE]: { sat: 0, usd: 0 }, [A1]: { sat: 100, usd: 0 }, [B1]: { sat: 7, usd: 0 } },
-        txs: [row('a1', A1, 'in', 100, NOW - 600, { memo: 'from a' }), row('b1', B1, 'in', 5, NOW - 900, { memo: 'from b' })] });
+        txs: [row('a1', A1, 'in', 100, NOW - STEP, { memo: 'from a' }), row('b1', B1, 'in', 5, NOW - 900, { memo: 'from b' })] });
       b.A.mintKnownName = () => 'Twin';
       b.A.forceUpdate();
       await settle();
@@ -988,7 +992,7 @@ async function partB() {
     // P1: a receipt found by SEARCH opens its payment without asking the mint
     {
       const txs = [
-        row('o1', FORGE, 'out', 500, NOW - 600, { memo: 'paid', payHash: rnd() }),
+        row('o1', FORGE, 'out', 500, NOW - STEP, { memo: 'paid', payHash: rnd() }),
         row('f-in-1', FORGE, 'in', 25566, NOW - 900, { memo: 'Forge rent', payHash: rnd() }),
       ];
       const b = await boot({ txs, finds: { 'abc-receipt': { kind: 'hex', hits: [{ hash: 'o1', mint: FORGE, dir: 'out' }], taken: null } },
@@ -1040,7 +1044,7 @@ async function partB() {
   console.log('\nB9. one mint only');
   {
     const one = await boot({ bal: { [FORGE]: { sat: 25066, usd: 0 } }, txs: [
-      row('o-1', FORGE, 'in', 20000, NOW - 600, { memo: 'One rent' }),
+      row('o-1', FORGE, 'in', 20000, NOW - STEP, { memo: 'One rent' }),
       row('o-2', FORGE, 'in', 5066, NOW - 3 * DAY, { memo: 'One lunch' }),
     ] });
     one.W.twoUnits = () => false;
@@ -1081,7 +1085,7 @@ async function partB() {
       row('pf-ec-in', MB, 'in', 512, NOW - 300, { fp: 'zxcvbnmlkjhgfd' }),
       row('pf-ec-out', MB, 'out', 400, NOW - 400, { settled: false, state: 'pending', memo: 'ecash' }),
       row('pf-card-in', FORGE, 'in', 1500, NOW - 500, { memo: 'card', card: 'card-key-1', fp: 'poiuytrewqlkjh' }),
-      row('onchain-pf1', FORGE, 'out', 20000, NOW - 600, { network: 'ON-CHAIN' }),
+      row('onchain-pf1', FORGE, 'out', 20000, NOW - STEP, { network: 'ON-CHAIN' }),
       row('pf-old-in', FORGE, 'in', 16, NOW - 700, {}),
       // (the review of 2026-11-27: a proof never proves a payment that did not happen)
       row('pf-ln-failed', FORGE, 'out', 300, NOW - 800, { bolt11: invoiceWith(sha(rnd())), state: 'failed', settled: false }),

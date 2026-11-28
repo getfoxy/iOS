@@ -30666,7 +30666,9 @@ class Component extends DCLogic {
     this._fcPayNote = null;
     if (!offline || !n || !(n.back > 0)) return '';
     const u = n.unit === 'usd' ? 'usd' : undefined;
-    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.';
+    // (and the tail of it, made by this phone once online and not by the card: said apart, 08a2-offline-tail.js)
+    const tail = Number(n.tail) > 0 ? ' ' + this.fcPrice(n.tail, u) + ' of change goes back to the card once this phone is online.' : '';
+    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.' + tail;
   }
 
   fcPayAsk(sats, offline, resuming, share, send, usd, terms, cardUnit) {
@@ -30896,7 +30898,7 @@ class Component extends DCLogic {
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           // (the card made its own change, which this phone posts when it is online: said in the keeper's words, `fcChangeOffline`)
-          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0); return; }
+          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0, Number(r.change.tail) || 0); return; }
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           awayHome();
           return;
@@ -31899,8 +31901,12 @@ class Component extends DCLogic {
   /* A card paid this phone with no route and made its own change (08a-flashcard.js `cardOfflinePick`): the change is signed by the mint once
    * this phone posts the payment, and goes on at the card's next tap on any Foxy phone. The keeper's words (2026-11-21). */
   /* `date`: the payment's pieces' date (seconds), 0 for undated pieces (a simple card): what happens if this phone never gets back online. */
-  fcChangeOffline(amount, unit, date) {
+  /* `tail`: the part of it this phone makes once online and sends back to the card, and not the card itself (08a2-offline-tail.js): said
+   * to the cashier plainly. */
+  fcChangeOffline(amount, unit, date, tail) {
     const d = Number(date) || 0;
+    const t = Number(tail) || 0;
+    const tailSay = t > 0 ? ' ' + this.fcPrice(t, unit) + ' of change goes back to the card once this phone is online.' : '';
     // (the day its owner can take it back: the pieces' date and the take-back's margin after it, a day)
     const W = this.fcW ? this.fcW() : null;
     const margin = (W && W.cardTakeBackAfterSecs) ? Number(W.cardTakeBackAfterSecs()) || 86400 : 86400;
@@ -31910,7 +31916,8 @@ class Component extends DCLogic {
     this.blockedCard('fc-change-offline', {
       tone: 'warn', title: this.fcPrice(amount, unit) + ' is due in change.',
       reason: 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can\u2019t spend this change until then.' + never,
-      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.',
+      // (the tail, made by this phone and not the card: told to the cashier plainly)
+      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.' + tailSay,
       shut: { label: 'OK' },
     });
   }
@@ -40009,8 +40016,10 @@ class Component extends DCLogic {
    *                      (the wallet's `cardSetNoPinTx`); the card has no such figure, and the phone asks for the PIN above it at
    *                      a tap it reads (`cardNeedsPin`)
    *   NO PIN MAXIMUM     SET AMOUNT for the most the card pays without the PIN, until it next visits its holder's phone: the card's own allowance
-   *   SPEND PER SECOND   "Do you want to limit how much the card pays each second?" YES or NO; YES opens MAX PER SECOND
-   *                      (`fcSpeedOpen`): six figures a second to choose from, and the figure itself to type another on SET AMOUNT
+   *
+   * The limit on a payment (MAX PER SECOND) is not asked (the keeper, 2026-11-27): a new card is written with none, 0, which every
+   * software the phone sets up (2.3, 3.1, 3.2) takes as no limit and no wait (the card program's `waitsFor`). The owner who wants one
+   * sets it in the card's LIMITS (`fcLimitAmount`), on MAX PER SECOND (`fcSpeedOpen`) and its CONFIRMATION, as before.
    *
    * The card holds one limit on a payment, L, which it pays at once, and waits about a second for each further L (software 3.1, the card
    * program's D228: two askings, about 0.95 s on a J3R180, for each limit's worth past the first and no larger first step, so with the payment's
@@ -40040,9 +40049,8 @@ class Component extends DCLogic {
    *
    * NO PIN AMOUNT comes up filled in at $10.00 (FC_SU_NOPIN_DEFAULT_CENTS) where it is typed in dollars, and NO PIN MAXIMUM, the
    * second amount, at three times what NO PIN AMOUNT was given (FC_SU_NOPIN_TIMES: $30.00 for the default), worked out again
-   * whenever NO PIN AMOUNT changes until NO PIN MAXIMUM is typed by hand (`noPinHand`); MAX PER SECOND comes up at $10 a second
-   * (FC_SPEED_FIRST). Each is the figure chosen before where the step is come back to, and the first key typed replaces it
-   * (`amountDefault`). A default set in dollars is kept in dollars for a bitcoin card, as a figure typed in dollars is, so that
+   * whenever NO PIN AMOUNT changes until NO PIN MAXIMUM is typed by hand (`noPinHand`). Each is the figure chosen before where the
+   * step is come back to, and the first key typed replaces it (`amountDefault`). A default set in dollars is kept in dollars for a bitcoin card, as a figure typed in dollars is, so that
    * this phone sets the card again when the price has moved.
    *
    * Every entry is kept until the card is written or the set-up is left on purpose, by the round back buttons. The connection is
@@ -40116,7 +40124,8 @@ class Component extends DCLogic {
   }
 
   /* The amounts are asked straight away, with no question first (the design's rule): NO PIN AMOUNT on SET AMOUNT (one payment), then
-   * NO PIN MAXIMUM (the card's allowance), then the rate on MAX PER SECOND; SKIP under NEXT on each (`fcSuSkip`) sets none. */
+   * NO PIN MAXIMUM (the card's allowance), then the tap; SKIP under NEXT on each (`fcSuSkip`) sets none. (The rate on MAX PER SECOND,
+   * `fcSuTap`, is no longer one of them: the keeper, 2026-11-27, above.) */
   fcSuNoPin() {
     if (!this._fcSu) return;
     // (not for a card set up for its holder: see above)
@@ -40218,17 +40227,17 @@ class Component extends DCLogic {
     const shown = su.shown;
     if (which === 'noPin' && (!this.state.amountDefault || !shown || shown.which !== 'noPin' || shown.amount !== String(this.state.amount) || shown.unit !== this.state.unit)) su.noPinHand = true;
     this.fcSuLeave();
-    if (which === 'tap') this.fcSuGo(); else if (which === 'noPinTx') this.fcSuNoPinDay(); else this.fcSuTap();
+    // (off NO PIN MAXIMUM, the tap: the rate is not asked at set-up, and the card is written with no limit on a payment)
+    if (which === 'noPinTx') this.fcSuNoPinDay(); else this.fcSuGo();
   }
 
-  /* SKIP under NEXT: none of it. No rule on one payment, and on to NO PIN MAXIMUM; no allowance without the PIN, and on to the rate; no
-   * limit on a payment, and on to the tap. */
+  /* SKIP under NEXT: none of it. No rule on one payment, and on to NO PIN MAXIMUM; no allowance without the PIN, and on to the tap. */
   fcSuSkip(which) {
     const su = this._fcSu;
     const w = which || this.fcSuAsking();
     if (!su || !w) return;
     this.fcSuLeave();
-    if (w === 'tap') { su.tapLimit = 0; su.tapUsd = 0; su.tapRate = 0; this.fcSuGo(); } else if (w === 'noPinTx') { su.noPinTx = 0; su.noPinTxUsd = 0; this.fcSuNoPinDay(); } else { su.noPin = 0; su.noPinUsd = 0; su.noPinHand = false; this.fcSuTap(); }
+    if (w === 'tap') { su.tapLimit = 0; su.tapUsd = 0; su.tapRate = 0; this.fcSuGo(); } else if (w === 'noPinTx') { su.noPinTx = 0; su.noPinTxUsd = 0; this.fcSuNoPinDay(); } else { su.noPin = 0; su.noPinUsd = 0; su.noPinHand = false; this.fcSuGo(); }
   }
 
   /* The round back button on SET AMOUNT (01-ui-basics.js, `back`), a step back: off NO PIN AMOUNT, CURRENCY again where it was asked
@@ -40410,15 +40419,15 @@ class Component extends DCLogic {
     return out;
   }
 
-  /* BACK from the set-up's tap: its last step again, MAX PER SECOND at the rate chosen (or SET AMOUNT where the rate is typed), with
-   * every entry as it was. False where there is no set-up to go back to. */
+  /* BACK from the set-up's tap: its last step again, NO PIN MAXIMUM at the figure chosen, with every entry as it was. False where there
+   * is no set-up to go back to. */
   fcSuReturn() {
     const su = this._fcSuLast;
     if (!su) return false;
     this._fcSuLast = null;
     su.was = null;
     this._fcSu = su;
-    this.fcSuTap();
+    this.fcSuNoPinDay();
     return true;
   }
 

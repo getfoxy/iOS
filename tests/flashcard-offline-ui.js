@@ -18,7 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const { funded, newCard, settle, history, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
-const { appOn, until, pad, card, speed } = require('./flashcard-ui-kit');
+const { appOn, until, pad, card } = require('./flashcard-ui-kit');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -466,10 +466,10 @@ async function keptPay(R, k, sats) {
     pad(owner).type('1234');
     const lost = () => !!(card(owner) && card(owner).title === 'IF THE CARD IS LOST');
     const afterPin = !pad(owner) && !lost();
-    // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and NO PIN MAXIMUM on SET AMOUNT, then MAX PER SECOND
+    // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and NO PIN MAXIMUM on SET AMOUNT, whose SKIP is the tap
+    // (no MAX PER SECOND at set-up since the keeper's word of 2026-11-27)
     owner.fcSuSkip();
     owner.fcSuSkip();
-    if (speed(owner)) speed(owner).skip(); else owner.fcSuSkip();
     ok(afterPin && !pad(owner) && !lost(), 'set-up goes from the PIN, through its amounts, to the tap: no IF THE CARD IS LOST', card(owner) && card(owner).title);
     await until('the card to be set up', () => !!k.state.owner && owner.state.fc && owner.state.fc.owner);
     k.tap();
