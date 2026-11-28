@@ -6,7 +6,7 @@ while the card is somewhere else. The money waits, locked to the card, until the
 `Foxy/Bridge/FoxyBridge+CardMail.swift` (the look at the relays). Tests: `tests/card-delivery.js`, `tests/card-delivery-flood.js`,
 `tests/card-delivery-stranger.js`, `tests/card-delivery-off.js`, `tests/card-delivery-copy.js`.
 
-It is all behind one switch, `CARD_DELIVERY` in `08j-card-delivery.js`, off as Foxy ships. With it off no read of a card sends `INBOX`
+It is all behind one switch, `CARD_DELIVERY` in `08j-card-delivery.js`, on as Foxy ships since 2026-11-27 (off before). With it off no read of a card sends `INBOX`
 (a stranger's read sends exactly the commands Build 27's does), no box is looked in, nothing is sent, shared, saved or written, and the
 app shows no SEND FOR PICKUP, no SHARE DROP OFF ID and no MONEY WAITING, and does not take a pasted code. A recovery copy of a send
 (below) is not read and nothing of it is kept. What a build with it on left on file still comes back after its date, and the owner's own
@@ -100,7 +100,8 @@ already on the card loads once (the card answers `6A94`). The reader keeps nothi
 
 A reader looks only when its wallet is at the card's mint.
 
-A drop-off (one the owner's phone checked and posted to box 0 with its tag) must also be in the pieces Foxy makes: powers of two, the fewest for its amount under its
+A drop-off (one the owner's phone checked and posted to box 0 with `drop: 1`; never the person's tag since 2026-11-27, which let anyone who
+read `INBOX` count and follow each person's drop-offs) must also be in the pieces Foxy makes: powers of two, the fewest for its amount under its
 largest piece, and that largest piece at least the smaller of 64 units and the card's day's limit. And it goes on only while it
 leaves 24 more of the card's places free than the owner's own money does (32 in all). So a person can neither fill the card with
 dust nor crowd out the owner's top-ups.
@@ -168,3 +169,9 @@ relays (deleted more than about three weeks before) is not known, and its genera
 
 Deleting a code posts an `ended` batch and renews no more. A person whose Foxy has not heard can still use the dates it holds, four
 weeks at most. The box rests until the last week it gave out has passed before anyone else gets it. Unpicked money goes to the owner.
+What they send from those dates after the delete (or a reset) is filed by the owner's phone all the same, kept off the card, taken back
+after its date, and their Foxy told it is safe (red team 2026-11-27, H1). A person's Foxy sends from a batch more than three days old
+only after a look for a newer one, or an `ended`, has just answered; it posts a drop-off again weekly for at most a year past its date.
+A code is renewed only while its card was read (or a pickup proof heard from it) in the last four weeks, and a read that finds the card
+another phone's ends its codes, as a reset does (M1). Known cost: a person who knows the pieces they sent can ask the mint when they are
+spent, so they learn when the card was loaded or the money came back.

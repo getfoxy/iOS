@@ -122,7 +122,7 @@ async function brokenLoad(S, card, sats) {
   const S = await phoneAt(OTHER_WORDS, 3000, { sharedMint: H.mint });
   const R = await phoneAt(THIRD, 0, { sharedMint: H.mint });
   const R2 = await phoneAt(FOURTH, 0, { sharedMint: H.mint });
-  ok(H.W.cardDeliveryOn() === false && H.W.cardHandOff() === true, '0  as Foxy ships: delivery off, drop-offs for a card on');
+  ok(H.W.cardDeliveryOn() === true && H.W.cardHandOff() === true, '0  as Foxy ships: delivery on (since 2026-11-27), drop-offs for a card on');
   const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
 

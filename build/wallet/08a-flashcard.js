@@ -4458,6 +4458,9 @@
         if (!kept.handed) kept.handed = Date.now();
         all[card.key] = kept;
         save(CARD_SEEN, all);
+        /* (and its Drop Off IDs end, as at a reset here: the card was reset, or claimed, at another phone, and what people send to its old key
+         * no card will pick up, red team 2026-11-27, M1. At every such read, not only the first: a list kept by an older build is ended too) */
+        try { doCardReset(card.key); } catch (e2) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e2 && e2.message) || e2); }
         return true;
       }
       var ru = card.record.unit === 'usd' ? 'usd' : 'sat';
@@ -4510,14 +4513,16 @@
    * 'ready' or 'coming'). Whose card it is no longer matters: a card reset elsewhere still reads as this phone's here.
    * Nor may a card this phone owns go while it may hold money (red team, 2026-11-27): its last read showed any (money that came by tap,
    * a pickup or before a restore is on no file of this phone's), no last read is known (after a restore from the words), or a Drop
-   * Off ID for it is live (people can still send to it). A card another phone owns now (`handed`) is judged by the first two rules alone. */
+   * Off ID for it is live (people can still send to it). A card another phone owns now (`handed`) is judged by the first two rules and
+   * the last alone: its Drop Off IDs are ended as it is found to be another's (`cardSeenNote`), and one still live keeps it on the list
+   * until they are (red team 2026-11-27, M1: taken off with them live, people went on sending to a key no card holds). */
   function cardRemovable(key, rec) {
     if (rec && rec.change) return false;
     if (cardTiedMoney(key)) return false;
+    if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
     if (rec && rec.handed) return true;
     if (!rec) return false;
     if ((Number(rec.sat) || 0) > 0 || (Number(rec.usd) || 0) > 0) return false;
-    if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
     return true;
   }
 
