@@ -583,6 +583,7 @@ check "a cut-off claim never sets money aside" 1 node tests/crit-aside-retry.js
 check "one request cannot burn counters for ever" 1 node tests/crit-request-burn.js
 check "refused request payments never leave a run past the restore gap" 1 node tests/request-burn-run.js
 check "ANY WALLET deliveries never leave a run past the restore gap" 1 node tests/cid-pool-burn.js
+check "forged payments over days and kills: a restore from the words finds every sat" 1 node tests/request-burn-restore.js
 check "a card swap within the mint's array cap" 1 node tests/card-swap-array-cap.js
 check "ecash id, drop boxes" 1 node tests/attack-dropbox-2026-11-06.js
 check "ecash id, written first" 1 node tests/cashu-id-making.js
