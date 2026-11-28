@@ -28,7 +28,7 @@
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['restore', 'kill'];
+const SCENARIOS = ['restore', 'days', 'kill'];
 const LIMIT_MS = 420000;
 
 if (!process.argv[2]) {

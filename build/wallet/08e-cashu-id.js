@@ -2201,7 +2201,8 @@
    * and the relays are not asked for it again. With no room to keep it, its request is asked of the relays again instead
    * (`cidAnyOwe`). The day's end, a landing at the request, a heal, or the hour's pass (`cidPoolPassDue`, one kept row chosen
    * at random) lets it through; one the mint refuses as unverified over days is let go (`cidPoolKeptRefused`; review of
-   * b5/request-burn, fix 1). */
+   * b5/request-burn, fix 1). One that cannot be refused (locked to its key alone with no locktime, its signature proved)
+   * skips the gate and the turn, so it lands while the run is stopped, and ends the run (fix 3). */
   var CID_POOL_REFUSED = 'foxy.cid.poolrefused';
   var CID_POOL_REST_MS = 24 * 60 * 60 * 1000;
   function cidPoolRefusals(row) {
@@ -2270,6 +2271,11 @@
       return 'kept';
     };
     var kwSign = kwHere || d.kw;
+    /* One that cannot be refused, as a request's `held` (20-helpers.js `_requestPaid`): every piece locked to this request's key
+     * alone with no locktime (`onlyLockedTo`), and the mint's signature on it proved here (`mintSigned`). Nobody else can spend
+     * it, so its swap is signed: it neither waits for a turn nor stops, and it ends the run (review of b5/request-burn, fix 3). */
+    var sure = proofs.every(function (x) { return onlyLockedTo(x, lock); }) && mintSigned(kwSign, proofs);
+    if (sure) return cidPoolSwap(d, proofs, row, poolKey);
     if (row && cidPoolRefusals(row) >= REQUEST_REFUSED_MOST && !mintSigned(kwSign, proofs)) {
       if (!d.pass) {
         return Promise.resolve(later('its request was paid ' + cidPoolRefusals(row) + ' times today with ecash its mint refused, and this one\u2019s signatures cannot be checked here'));

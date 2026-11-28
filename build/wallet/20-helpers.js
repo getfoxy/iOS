@@ -2670,10 +2670,10 @@
       return requestTurn(p.mint, pu, heal).then(function (ready) {
         if (ready === 'stop') {
           console.warn('[foxy] a payment for a request was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
-            + hostOf(p.mint) + ' were left unsigned by refused payments, and this phone has no piece of its own to end that run with');
+            + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
           delete FoxyWallet._requestsBeingPaid[p.id];
           tell('failed');
-          answer(422, 'This phone cannot take payments by message right now. Try again tomorrow.');
+          answer(422, 'This phone cannot take payments by message for now. Nothing was taken.');
           return;
         }
         return requestSwapOut(p.mint, pu, function () { return takeIt(false); }, true);

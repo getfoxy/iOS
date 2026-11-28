@@ -1,7 +1,7 @@
 'use strict';
 /* request-burn-run.js — however request payments are refused, the counters they leave unsigned never reach the gap a restore
  * from the words gives up at (review of b32/lows-sweep, MEDIUM 1 to 3; backlog 494 a; build/wallet/07-request-delivery.js
- * REQUEST_RUN_KEY `foxy.req.run`, REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD, REQUEST_RUN_REST_MS,
+ * REQUEST_RUN_KEY `foxy.req.run`, REQUEST_SWAP_MOST, REQUEST_RUN_MOST, REQUEST_RUN_HARD,
  * REQUEST_SPENT_MOST, REQUEST_TURN_MOST_MS, `requestTurn`, `requestSwapOut`, `requestOut`, `requestWaiting`, `requestRuns`,
  * `requestRunKey`, `requestRunOf`, `requestRunMem`, `requestRunBurns`, `requestRunAdd`, `requestRunClear`; 20-helpers.js `_requestPaid`,
  * `_requestHeal`; 04-lost-answers.js `swapGuard`'s `foxyReserved`, `swapBurnt`, `swapBurntInto`, `swapBurntTake`; 99-proof-lock-and-export.js, the lock around `_requestHeal`).
@@ -23,7 +23,9 @@
  *               third "spent" the request takes nothing more, so three swaps at most, and the run stays under the bound
  *   4  noheal   a phone holding nothing at its mint (no piece to heal with): forged posts over many requests stop being
  *               swapped once the run would pass REQUEST_RUN_HARD, a real payment by inbox is then answered 422 with no swap
- *               (nothing taken), a tap still goes through, and a day after the last burn payments by inbox go again
+ *               (nothing taken); a day after the last burn the stop still holds (no clock ends it, review of
+ *               b5/request-burn fix 3), a payment locked to this phone with its DLEQ (`held`) lands and ends the run, and
+ *               payments by inbox go again; stopped again, a tap still goes through
  *   6  honest   what an honest payer pays for all this: a payment by message with no refusal before it asks the mint
  *               only its checkstate and its swap, as before, and lands; after one forged post (a run below the heal line)
  *               the next honest payment still asks only those two, no heal swap, and its landing ends the run; two
@@ -71,13 +73,15 @@ if (scenario === 'sums') {
   };
   const SHAPE_MOST = num('SHAPE_MOST'), SWAP = num('REQUEST_SWAP_MOST'), MOST = num('REQUEST_RUN_MOST'), HARD = num('REQUEST_RUN_HARD');
   const SKIP = num('SKIP_BUDGET'), GAP = num('RESTORE_GAP');
-  const REST = (/var REQUEST_RUN_REST_MS = ([^;]+);/.exec(src) || [])[1];
+  // the stop's own lines in `requestTurn`: past REQUEST_RUN_HARD it answers 'stop', with no clock that lets it go
+  const turn = (/function requestTurn\(mint, unit, heal\) \{[\s\S]*?\n  \}\n/.exec(src) || [''])[0];
   ok(Number.MAX_SAFE_INTEGER.toString(2).length === 53, '1  a safe integer has 53 powers of two');
   ok(SWAP === SHAPE_MOST + 53, '1  one request swap reserves at most SHAPE_MOST + 53 counters', JSON.stringify({ SWAP, SHAPE_MOST }));
   ok(SWAP > 0 && SWAP < MOST && MOST <= HARD, '1  a swap fits under the heal line, and the heal line under the stop', JSON.stringify({ SWAP, MOST, HARD }));
   ok(MOST + SKIP < GAP, '1  healed: REQUEST_RUN_MOST + SKIP_BUDGET < RESTORE_GAP', JSON.stringify({ MOST, SKIP, GAP }));
   ok(HARD + SKIP < GAP, '1  nothing to heal with: REQUEST_RUN_HARD + SKIP_BUDGET < RESTORE_GAP', JSON.stringify({ HARD, SKIP, GAP }));
-  ok(!!REST && Function('return (' + REST + ')')() <= 24 * 60 * 60 * 1000, '1  the stop ends at most a day after the last burn', String(REST));
+  ok(!!turn && /if \(ahead <= REQUEST_RUN_HARD\) return done\('go'\);\s*return done\('stop'\);/.test(turn) && !/Date\.now\(\) - run\.at/.test(turn)
+     && !/REQUEST_RUN_REST_MS/.test(src), '1  past REQUEST_RUN_HARD the stop holds, with no clock that ends it', turn.slice(-300));
   process.exit(failed ? 1 : 0);
 }
 
@@ -220,14 +224,24 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     const r1 = await post(rx, request(rx).id, await realOf(120, true), 'real1');
     ok(r1.said.length === 1 && /^422 /.test(r1.said[0]) && swapsIn(r1.asked) === 0, '4  a real payment by inbox is then answered 422 with no swap',
       JSON.stringify(r1));
-    const r2 = await post(rx, request(rx).id, await realOf(120, true), 'tap1', 'tap');
-    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '4  a tap still goes through', JSON.stringify(r2.said));
-    // a day after the last burn (`REQUEST_RUN_REST_MS`): moved back by hand
+    // a day after the last burn, moved back by hand: the stop still holds (it ended here, and one swap a day passed the gap)
     const runs = rx.json('foxy.req.run', {});
     Object.keys(runs).forEach((k) => { runs[k].at = Date.now() - 25 * 3600 * 1000; });
     rx.storage.setItem('foxy.req.run', JSON.stringify(runs));
     const r3 = await post(rx, request(rx).id, await realOf(120, true), 'real2');
-    ok(r3.said.length === 1 && /^200/.test(r3.said[0]), '4  a day after the last burn, a payment by inbox lands', JSON.stringify(r3.said));
+    ok(r3.said.length === 1 && /^422 /.test(r3.said[0]) && swapsIn(r3.asked) === 0, '4  a day after the last burn the stop still holds: 422, no swap', JSON.stringify(r3));
+    // one that cannot be refused: locked to this request's key alone, no locktime, its DLEQ (`held`)
+    const lr = request(rx);
+    ok(!!lr.lockTo, '4  a request names a lock key', JSON.stringify(lr).slice(0, 200));
+    const r4 = await post(rx, lr.id, await realOf(120, true, lr.lockTo), 'held');
+    ok(r4.said.length === 1 && /^200/.test(r4.said[0]), '4  a payment locked to this phone with its DLEQ lands through the stop', JSON.stringify(r4.said));
+    ok(!Object.keys(rx.json('foxy.req.run', {})).length, '4  and its landing ends the run', JSON.stringify(rx.json('foxy.req.run', {})));
+    const r5 = await post(rx, request(rx).id, await realOf(120, true), 'real3');
+    ok(r5.said.length === 1 && /^200/.test(r5.said[0]), '4  after which a payment by inbox lands again', JSON.stringify(r5.said));
+    // and a tap is never stopped: the attack again, past the stop, then a tap
+    for (let q = 0, swapped = 1; q < 12 && swapped; q++) swapped = swapsIn((await post(rx, request(rx).id, [forged(rx, ks)], 'm' + q)).asked);
+    const r2 = await post(rx, request(rx).id, await realOf(120, true), 'tap1', 'tap');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '4  a tap still goes through', JSON.stringify(r2.said));
     process.exit(failed ? 1 : 0);
   }
 

@@ -121,20 +121,23 @@
    *   - before a swap that could take the run past REQUEST_RUN_MOST, one of this phone's own pieces is swapped first, and
    *     the mint's signature on those outputs ends the run (`_requestHeal`);
    *   - with no piece to do that with, a swap that could take it past REQUEST_RUN_HARD is not made: a payment by message is
-   *     answered 422 with nothing reserved, until REQUEST_RUN_REST_MS after the run's last burn. A tap and a till's request
-   *     are never stopped.
+   *     answered 422 with nothing reserved, until a landing or a heal ends the run. No clock ends it: let go a day after the
+   *     run's last burn, one swap a day passed the gap by day 6 at a mint and unit the phone holds nothing of, the common case
+   *     for dollars (review of b5/request-burn, fix 3). A payment that cannot be refused (locked to this phone alone with no
+   *     locktime, the mint's signature proved: a request's `held`, ANY WALLET's `sure`) never takes a turn, so it still lands,
+   *     and its landing ends the run. A tap and a till's request are never stopped.
    * Healed, the run before a request swap is at most REQUEST_RUN_MOST − REQUEST_SWAP_MOST and after a refusal at most
    * REQUEST_RUN_MOST; with a session's counter skips (SKIP_BUDGET) that stays under RESTORE_GAP, and so does
-   * REQUEST_RUN_HARD with them (tests/request-burn-run.js `sums`). What is left: a phone that holds nothing at that mint,
-   * under attack for days, can pass the gap by one swap for each day after the stop. No wallet-wide "proved only" lock: it
-   * shut out every honest wallet that sends no DLEQ, with no end (review MEDIUM 3).
+   * REQUEST_RUN_HARD with them (tests/request-burn-run.js `sums`), however many days the attack goes on
+   * (tests/request-burn-restore.js `days`). No wallet-wide "proved only" lock: it shut out every honest wallet that sends no
+   * DLEQ, with no end (review MEDIUM 3); the stop is per mint and unit, only where nothing can heal, and only for what could be
+   * refused.
    *
    * One request swap reserves at most SHAPE_MOST shaped pieces and the remainder's powers of two, 53 at most for a safe
    * integer (`shapeOutputs`; `readPayment` holds the amount to one). */
   var REQUEST_SWAP_MOST = SHAPE_MOST + 53;
   var REQUEST_RUN_MOST = 500;
   var REQUEST_RUN_HARD = 800;
-  var REQUEST_RUN_REST_MS = 24 * 60 * 60 * 1000;
   var REQUEST_RUN_KEY = 'foxy.req.run';
   // the run as this page last knew it, per mint and unit: a write the store refuses is still counted for this session
   var requestRunMem = /** @type {Object<string, {n: number, at: number}>} */ ({});
@@ -209,8 +212,8 @@
    * swap out there, this one too, fit under REQUEST_RUN_MOST. Otherwise, with others out, it waits for one to settle,
    * REQUEST_TURN_MOST_MS at most (a swap that never answers holds no turn for longer: it stays counted as out). With none
    * out, or the wait over, `heal()` is asked once (a swap of one of this phone's own pieces, `_requestHeal`); after that it
-   * goes while the run fits under REQUEST_RUN_HARD, and is stopped past it, until REQUEST_RUN_REST_MS after the run's last
-   * burn. A 'go' is counted as out from that moment, and the caller makes its swap inside `requestSwapOut(…, true)`, which
+   * goes while the run fits under REQUEST_RUN_HARD, and is stopped past it, with no clock: until a landing or a heal ends
+   * the run. A 'go' is counted as out from that moment, and the caller makes its swap inside `requestSwapOut(…, true)`, which
    * lets it go when the swap settles. */
   var REQUEST_TURN_MOST_MS = 90000;
   function requestTurn(mint, unit, heal) {
@@ -243,8 +246,7 @@
           return;
         }
         if (ahead <= REQUEST_RUN_HARD) return done('go');
-        var since = Date.now() - run.at;
-        return done(run.at > 0 && since >= 0 && since < REQUEST_RUN_REST_MS ? 'stop' : 'go');
+        return done('stop');
       };
       look();
     });
