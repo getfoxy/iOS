@@ -2711,12 +2711,12 @@
  },
  "anim: pay with change, adding change": {
   "file": "788-anim-pay-with-change-adding-change.html",
-  "markup": "8ca3283ad01c35d420fc63d98b7b793f3377728f64d6347edee8b16dd6aea443",
+  "markup": "60bea673015df4b70a513beed4e7d4e71373192004ea5d5b5f5e918753377aa1",
   "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
  },
  "anim: a change tap of its own, adding change": {
   "file": "789-anim-a-change-tap-of-its-own-adding-change.html",
-  "markup": "f496c270b7e43ba90118add0362327e08aed618210e6aec0b57e88d3806e0af1",
+  "markup": "453ef7690d13f9aedf376e0ea73abe51b852bd016f573a8a184c091b1a1871d6",
   "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
  },
  "anim: a till payment by a card read as OCEAN": {
@@ -2752,16 +2752,6 @@
  "card: change not on the card yet": {
   "file": "802-card-change-not-on-the-card-yet.html",
   "markup": "2467babb7e522d5b1258381eb0f6ae0a2acf654eb1c76edef08cf5d74c7a3685",
-  "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
- },
- "card: rest of the change needs the PIN": {
-  "file": "809-card-rest-of-the-change-needs-the-pin.html",
-  "markup": "240b5a3417f25d67e53abc44c0febb5c57615c01a0d2dffca5bc7e4ac239d251",
-  "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
- },
- "card: rest of the change needs the PIN, a dollar card": {
-  "file": "810-card-rest-of-the-change-needs-the-pin-a-dollar-card.html",
-  "markup": "e7474bf27e60ded1b3bd3bb0e7ba119d1d7fed05bf96730ead5e590efbf6835e",
   "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
  },
  "card: change not on the card yet, another card at try again": {
@@ -3308,11 +3298,6 @@
   "file": "818-txdetail-a-card-s-receipt-of-a-payment-at-another-phone.html",
   "markup": "3e9cd41e6ab9659c7ae227c387f97dfda7b4bc0ae0aa196129b52fcc3616913f",
   "vals": "905894a2116aa20aeae8b1d98152c69c6de52a7f3a77a3900d0747dd4eb1e237"
- },
- "card: the PIN for the change tap, asked as the card is let go": {
-  "file": "825-card-the-pin-for-the-change-tap-asked-as-the-card-is-let-go.html",
-  "markup": "94381b19cc8f958c9f6910ea1f44352c559aae0a67d5b1f8ed62fce42f19c408",
-  "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
  },
  "stage: 1a tap for change, with the PIN typed before it": {
   "file": "826-stage-1a-tap-for-change-with-the-pin-typed-before-it.html",

@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "{1} üzerinde {0} tutacak ve harcayamadığı para bu telefonun kendi anahtarına geri dönecektir.";
 "pat.card_set_owner" = "Bundan sonra yalnızca anahtarı {0} ile başlayan cüzdandan komut alır, artık bu telefondan almaz.";
 "pat.g.Adding {0} change: {1} of {2}" = "{0} para üstü ekleniyor: {2} içinden {1}";
+"pat.g.Hold to add {0} change" = "{0} para üstü eklemek için basılı tutun";
 "pat.g.Hold to pay {0}" = "{0} ödemek için basılı tutun";
 "pat.g.Keep holding. Adding {0} change." = "Basılı tutmaya devam edin. {0} para üstü ekleniyor.";
 "pat.g.Paying {0}" = "{0} ödeniyor";

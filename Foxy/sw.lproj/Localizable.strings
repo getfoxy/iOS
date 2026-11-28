@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Itashikilia {0} kwenye {1}, na pesa isizoweza kutumia zitarudi kwenye ufunguo wa simu hii.";
 "pat.card_set_owner" = "Kuanzia hapo itapokea amri kutoka kwenye pochi yenye ufunguo unaoanza na {0} pekee, na si kutoka simu hii tena.";
 "pat.g.Adding {0} change: {1} of {2}" = "Inaweka chenji ya {0}: {1} kati ya {2}";
+"pat.g.Hold to add {0} change" = "Shikilia kuweka chenji ya {0}";
 "pat.g.Hold to pay {0}" = "Shikilia kulipa {0}";
 "pat.g.Keep holding. Adding {0} change." = "Endelea kushikilia. Inaweka chenji ya {0}.";
 "pat.g.Paying {0}" = "Inalipa {0}";

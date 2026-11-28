@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Ele guardará {0} em {1}, e o dinheiro que não puder gastar volta para a chave deste celular.";
 "pat.card_set_owner" = "A partir de então, ele aceita ordens apenas da carteira cuja chave começa com {0}, e não mais deste celular.";
 "pat.g.Adding {0} change: {1} of {2}" = "Adicionando {0} de troco: {1} de {2}";
+"pat.g.Hold to add {0} change" = "Segure para adicionar {0} de troco";
 "pat.g.Hold to pay {0}" = "Segure para pagar {0}";
 "pat.g.Keep holding. Adding {0} change." = "Continue segurando. Adicionando {0} de troco.";
 "pat.g.Paying {0}" = "Pagando {0}";

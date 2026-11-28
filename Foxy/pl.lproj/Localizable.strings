@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Będzie przechowywać {0} w {1}, a środki, których nie może wydać, wrócą do klucza tego telefonu.";
 "pat.card_set_owner" = "Od tej pory będzie przyjmować polecenia wyłącznie od portfela, którego klucz zaczyna się od {0}, a już nie od tego telefonu.";
 "pat.g.Adding {0} change: {1} of {2}" = "Dodawanie reszty {0}: {1} z {2}";
+"pat.g.Hold to add {0} change" = "Przytrzymaj, aby dodać {0} reszty";
 "pat.g.Hold to pay {0}" = "Przytrzymaj, aby zapłacić {0}";
 "pat.g.Keep holding. Adding {0} change." = "Trzymaj dalej. Dodawanie reszty {0}.";
 "pat.g.Paying {0}" = "Płacenie {0}";

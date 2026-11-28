@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Se säilyttää {0} mintissä {1}, ja rahat, joita se ei voi käyttää, palaavat tämän puhelimen omalle avaimelle.";
 "pat.card_set_owner" = "Tästä eteenpäin se ottaa komentoja vain lompakolta, jonka avain alkaa merkeillä {0}, eikä enää tältä puhelimelta.";
 "pat.g.Adding {0} change: {1} of {2}" = "Lisätään vaihtorahaa {0}: {1}/{2}";
+"pat.g.Hold to add {0} change" = "Pidä paikallaan lisätäksesi {0} vaihtorahaa";
 "pat.g.Hold to pay {0}" = "Pidä paikallaan maksaaksesi {0}";
 "pat.g.Keep holding. Adding {0} change." = "Pidä paikallaan. Lisätään vaihtorahaa {0}.";
 "pat.g.Paying {0}" = "Maksetaan {0}";

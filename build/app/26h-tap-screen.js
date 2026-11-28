@@ -58,7 +58,7 @@
   FC_TAP_FLOWS = {
     pay: { tap: 'TAP TO PAY', contact: 'PAYING', check: 'CHECKING' },
     load: { tap: 'TAP TO LOAD', contact: 'RECEIVING', check: 'CHARGING' },
-    change: { tap: 'TAP FOR CHANGE', contact: 'RECEIVING', check: 'CHARGING' },
+    change: { tap: 'TAP FOR CHANGE', contact: 'ADDING CHANGE', check: 'CHARGING' },
     read: { tap: 'TAP TO READ', contact: 'READING', check: 'VERIFYING' },
     withdraw: { tap: 'TAP TO WITHDRAW', contact: 'WITHDRAWING', check: 'CHECKING' },
     swap: { tap: 'TAP TO SWAP', contact: 'SWAPPING', check: 'CHECKING' },

@@ -1982,6 +1982,8 @@
                  left: wrote.left.length, why: wrote.why || '', taught: wrote.taught || 0, words: wrote.words || '' });
         // (a card of 1.23 written in both units in the tap: the other, apart)
         if (wrote.also) out.also = wrote.also;
+        // (what this write put on, for a change tap's rest, 26f-flashcard.js `fcChangeLeft`)
+        out.wroteAmount = Number(wrote.wroteAmount) || 0;
         // the nonces this write put on the card, in order (a pickup proof names them: 08j-card-delivery.js `cdProve`)
         out.landed = (wrote.pieces || []).map(function (p) { return p && p.nonce; }).filter(Boolean);
         // and the rows it finished, whole (a row whose pieces were on the card already, from a tap cut short, among them)

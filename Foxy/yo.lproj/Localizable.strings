@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Yóò máa gbé {0} pamọ́ ní {1}, owó tí kò bá sì lè ná yóò padà sí kọ́kọ́rọ́ fóònù yìí fúnra rẹ̀.";
 "pat.card_set_owner" = "Láti ìgbà náà lọ, àpò owó tí kọ́kọ́rọ́ rẹ̀ bẹ̀rẹ̀ pẹ̀lú {0} nìkan ni yóò máa gba àṣẹ lọ́wọ́ rẹ̀, kì í ṣe fóònù yìí mọ́.";
 "pat.g.Adding {0} change: {1} of {2}" = "Ń fi ṣẹ́ńjì {0} kún: {1} nínú {2}";
+"pat.g.Hold to add {0} change" = "Dì mú láti fi ṣẹ́ńjì {0} kún";
 "pat.g.Hold to pay {0}" = "Dì mú láti san {0}";
 "pat.g.Keep holding. Adding {0} change." = "Tẹ̀síwájú láti dì mú. Ń fi ṣẹ́ńjì {0} kún.";
 "pat.g.Paying {0}" = "Ń san {0}";

@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Zai ajiye {0} a {1}, kuma kuɗin da ba zai iya kashewa ba zai dawo ga mabuɗin wannan wayar.";
 "pat.card_set_owner" = "Daga lokacin zai karɓi umarni ne kawai daga walat ɗin da mabuɗinsa ke farawa da {0}, ba daga wannan wayar ba kuma.";
 "pat.g.Adding {0} change: {1} of {2}" = "Ana saka canji {0}: {1} daga {2}";
+"pat.g.Hold to add {0} change" = "Riƙe don saka canjin {0}";
 "pat.g.Hold to pay {0}" = "Riƙe don biya {0}";
 "pat.g.Keep holding. Adding {0} change." = "Ci gaba da riƙewa. Ana saka canji {0}.";
 "pat.g.Paying {0}" = "Ana biyan {0}";

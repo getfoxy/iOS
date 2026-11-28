@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Lizobamba {0} ku-{1}, futhi imali elingakwazi ukuyisebenzisa izobuyela kukhiye wale foni.";
 "pat.card_set_owner" = "Kusukela lapho lizothatha imiyalo kuphela esikhwameni esinokhiye oqala ngo-{0}, hhayi kule foni futhi.";
 "pat.g.Adding {0} change: {1} of {2}" = "Kufakwa ushintshi ka-{0}: {1} kwayi-{2}";
+"pat.g.Hold to add {0} change" = "Bamba ukuze ufake ushintshi ka-{0}";
 "pat.g.Hold to pay {0}" = "Bamba ukuze ukhokhe {0}";
 "pat.g.Keep holding. Adding {0} change." = "Qhubeka ubambe. Kufakwa ushintshi ka-{0}.";
 "pat.g.Paying {0}" = "Kukhokhwa u-{0}";

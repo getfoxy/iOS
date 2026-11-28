@@ -13,9 +13,9 @@
  *      end PAID with the change on in the same tap (one tap since 2026-11-27, the card held for its change; two before), no PIN sent,
  *      no question;
  *   2  change of 5, 6, 7 and 8 pieces from a card of one 4,096: the card makes all of it, PAID after the change tap, no question;
- *   3  change of 11 pieces (65 from the 4,096): the card's eight and a tail of three for the PIN: the PIN asked as the card is let go,
- *      and the one change tap puts all of it on with that PIN (re-pinned on purpose, the keeper 2026-11-27: "right now it's confusing
- *      because I tap to get change twice"; before, the card's eight at the change tap, PAID, and the one question for the other three);
+ *   3  change of 11 pieces (65 from the 4,096): the card's eight and a tail of three: one tap puts the card's eight on with no PIN, and
+ *      the tail is dropped off for its next tap with the PIN (re-pinned on purpose, the keeper 2026-11-27: "do not ask for the PIN just
+ *      for change pieces"; before, the PIN asked as the card was let go and one change tap with it);
  *   4  two openings still owed from an earlier payment: the card makes six of an eight-piece change (its free openings), the rest waits
  *      for the PIN; the room counts free places and openings (`_cardChangeRoom`): three places free is three, openings not read while
  *      some are owed is four;
@@ -130,21 +130,22 @@ const HELD_1215 = listed('32768×1 16384×1 256×1 128×1 64×1 32×2 16×1 4×1
     await paidClean('2  change of ' + n + ' pieces (' + (4096 - price) + ' from 4,096)', c, price, 4096);
   }
 
-  /* ---- 3: change of 11 pieces: the card's eight and a tail, the PIN asked before the change tap -------------------------------- */
+  /* ---- 3: change of 11 pieces: the card's eight held on in the pay tap, the tail dropped off with no PIN ---------------------------- */
   {
     const c = await aCard([4096]);
+    till.toasts.length = 0;
     pay(c, 65);
-    // (re-pinned on purpose, the keeper 2026-11-27: the PIN before the change tap, and one change tap; the one question was here before)
+    /* (re-pinned on purpose, the keeper 2026-11-27: "do not ask for the PIN just for change pieces". Before, the PIN pad came up as the card
+     * was let go and one change tap put all 4,031 on with it) */
     let padAt = -1;
-    await until('3  the PIN pad', () => { if (pad(till) && padAt < 0) padAt = begins(); return !!pad(till); });
-    pad(till).type('1234');
-    await until('3  PAID', () => released.length >= 1 && !(till._fcTaps > 0) && c.balance() === 4031, 30000);
+    await until('3  PAID', () => { if (pad(till) && padAt < 0) padAt = begins(); return released.length >= 1 && !(till._fcTaps > 0) && c.balance() === 4024 && till.toasts.length > 0; }, 30000);
     await settle();
     const tail = owedTo(c).reduce((a, r) => a + (Number(r.amount) || Number(r.sats) || 0), 0);
     // 4,031 = 2048 + 1024 + 512 + 256 + 128 + 32 + 16 + 8 (the card's eight, 4,024) + 4 + 2 + 1 (the phone's, 7, which wants the PIN)
-    ok(padAt === 1 && c.balance() === 4031 && tail === 0 && begins() === 2 && pinSent(c) && !(card(till) && card(till).title === TITLE),
-       '3  change of 11 pieces: the PIN asked after the pay tap, then one change tap puts the card’s eight (4,024) and the other 7 on with it, no question',
-       JSON.stringify({ padAt, up: card(till) && card(till).title, card: c.balance(), tail, released, taps: begins() }));
+    ok(padAt < 0 && c.balance() === 4024 && tail === 7 && begins() === 1 && !pinSent(c) && !(card(till) && card(till).title === TITLE)
+       && till.toasts.indexOf('₿7 more change goes on at the card’s next tap with its PIN, on any Foxy phone.') >= 0,
+       '3  change of 11 pieces: one tap puts the card’s eight (4,024) on with no PIN; the other 7 is dropped off for its next tap with the PIN, and said',
+       JSON.stringify({ padAt, up: card(till) && card(till).title, card: c.balance(), tail, released, taps: begins(), toasts: till.toasts }));
     till.setState({ till: null });
     while (card(till)) { const k = card(till); till.dismissCard(till._blockedKind); await settle(); if (card(till) === k) break; }
     await settle();

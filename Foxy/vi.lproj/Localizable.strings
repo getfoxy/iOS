@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Thẻ sẽ giữ {0} tại {1}, và số tiền không thể chi tiêu sẽ quay về khóa của điện thoại này.";
 "pat.card_set_owner" = "Từ đó trở đi thẻ chỉ nhận lệnh từ ví có khóa bắt đầu bằng {0} và không còn nhận lệnh từ điện thoại này.";
 "pat.g.Adding {0} change: {1} of {2}" = "Đang thêm {0} tiền thừa: {1} trên {2}";
+"pat.g.Hold to add {0} change" = "Giữ để thêm {0} tiền thừa";
 "pat.g.Hold to pay {0}" = "Giữ để trả {0}";
 "pat.g.Keep holding. Adding {0} change." = "Tiếp tục giữ. Đang thêm {0} tiền thừa.";
 "pat.g.Paying {0}" = "Đang trả {0}";

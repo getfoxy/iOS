@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "De kaart bewaart {0} bij {1}, en geld dat niet kan worden uitgegeven gaat terug naar de sleutel van deze telefoon.";
 "pat.card_set_owner" = "Vanaf dan accepteert de kaart alleen opdrachten van de wallet waarvan de sleutel begint met {0}, en niet langer van deze telefoon.";
 "pat.g.Adding {0} change: {1} of {2}" = "{0} wisselgeld wordt geladen: {1} van {2}";
+"pat.g.Hold to add {0} change" = "Houd vast om {0} wisselgeld toe te voegen";
 "pat.g.Hold to pay {0}" = "Houd vast om {0} te betalen";
 "pat.g.Keep holding. Adding {0} change." = "Blijf vasthouden. {0} wisselgeld wordt geladen.";
 "pat.g.Paying {0}" = "{0} betalen";

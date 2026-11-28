@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Hahawak ito ng {0} sa {1}, at babalik sa sariling susi ng teleponong ito ang perang hindi nito magagastos.";
 "pat.card_set_owner" = "Mula ngayon, sa wallet lang na nagsisimula ang susi sa {0} ito tatanggap ng utos, at hindi na sa teleponong ito.";
 "pat.g.Adding {0} change: {1} of {2}" = "Inilalagay ang sukling {0}: {1} sa {2}";
+"pat.g.Hold to add {0} change" = "Hawakan para idagdag ang {0} na sukli";
 "pat.g.Hold to pay {0}" = "Hawakan para bayaran ang {0}";
 "pat.g.Keep holding. Adding {0} change." = "Ituloy ang paghawak. Inilalagay ang sukling {0}.";
 "pat.g.Paying {0}" = "Binabayaran ang {0}";

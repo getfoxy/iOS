@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Sie hält {0} bei {1}, und Geld, das sie nicht ausgeben kann, geht zurück an den Schlüssel dieses Telefons.";
 "pat.card_set_owner" = "Ab dann nimmt sie Befehle nur noch von der Wallet an, deren Schlüssel mit {0} beginnt, und nicht mehr von diesem Telefon.";
 "pat.g.Adding {0} change: {1} of {2}" = "{0} Wechselgeld wird geladen: {1} von {2}";
+"pat.g.Hold to add {0} change" = "Halten, um {0} Wechselgeld aufzuladen";
 "pat.g.Hold to pay {0}" = "Halten, um {0} zu zahlen";
 "pat.g.Keep holding. Adding {0} change." = "Weiter halten. {0} Wechselgeld wird geladen.";
 "pat.g.Paying {0}" = "{0} wird gezahlt";

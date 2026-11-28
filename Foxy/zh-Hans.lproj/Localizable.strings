@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "卡片将在 {1} 持有{0}，无法支出的资金将退回此手机的密钥。";
 "pat.card_set_owner" = "此后卡片将仅接受密钥以 {0} 开头的钱包指令，不再受此手机控制。";
 "pat.g.Adding {0} change: {1} of {2}" = "正在充入找零 {0}：第 {1} 笔，共 {2} 笔";
+"pat.g.Hold to add {0} change" = "按住以充入 {0} 找零";
 "pat.g.Hold to pay {0}" = "按住以支付 {0}";
 "pat.g.Keep holding. Adding {0} change." = "请继续按住。正在充入找零 {0}。";
 "pat.g.Paying {0}" = "正在支付 {0}";

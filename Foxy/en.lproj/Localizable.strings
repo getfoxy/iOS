@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "It will hold {0} at {1}, and money it cannot spend goes back to this phone's own key.";
 "pat.card_set_owner" = "From then on it takes orders only from the wallet whose key begins {0}, and no longer from this phone.";
 "pat.g.Adding {0} change: {1} of {2}" = "Adding {0} change: {1} of {2}";
+"pat.g.Hold to add {0} change" = "Hold to add {0} change";
 "pat.g.Hold to pay {0}" = "Hold to pay {0}";
 "pat.g.Keep holding. Adding {0} change." = "Keep holding. Adding {0} change.";
 "pat.g.Paying {0}" = "Paying {0}";

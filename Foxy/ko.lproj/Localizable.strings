@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "{1}에 {0} 자산이 보관되며, 사용하지 못한 금액은 이 휴대폰의 키로 돌아옵니다.";
 "pat.card_set_owner" = "이후부터는 키가 {0}(으)로 시작하는 지갑의 명령만 수락하며, 이 휴대폰에서는 더 이상 제어할 수 없습니다.";
 "pat.g.Adding {0} change: {1} of {2}" = "거스름돈 {0} 추가 중: {2}개 중 {1}번째";
+"pat.g.Hold to add {0} change" = "{0} 거스름돈을 추가하려면 계속 대고 계세요";
 "pat.g.Hold to pay {0}" = "{0} 결제하려면 계속 대고 계세요";
 "pat.g.Keep holding. Adding {0} change." = "계속 대고 계세요. 거스름돈 {0} 추가 중입니다.";
 "pat.g.Paying {0}" = "{0} 결제 중";

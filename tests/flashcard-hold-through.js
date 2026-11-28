@@ -17,7 +17,8 @@
  *      of the change still owed to the card, and put on at a later tap
  *   4  lifted after 1 of 3 pieces: the one stays on, the other two go on when the card is back in the same sheet
  *   5  the mint refuses: the same end as with no hold (the card let go first, the same refusal, the same money)
- *   6  a tail (change of 11 pieces, the card makes 8): not held, today's flow (the PIN pad as the card is let go)
+ *   6  a tail (change of 11 pieces, the card makes 8): with no PIN, held for the card's own change, the tail dropped off with no PIN asked;
+ *      with the PIN, all of it on in the PIN tap (the keeper, 2026-11-27: "do not ask for the PIN just for change pieces")
  *   7  an exact payment: not held, one sheet
  *   8  a payment made with the PIN (no no-PIN allowance): the PIN tap is held, its change on in that tap, no third sheet
  *   9  a payment that waits for the per-second limit, then holds: "Paying ... Over per tap limit" first, then "Adding ... change"
@@ -190,6 +191,7 @@ async function done(w, cond, what) {
     ok(begins(w) === 1 && w.R.sheet.some((x) => /^again: /.test(x)) && c.balance() === 7 && owedTo(w, c).length === 0,
        '3  lifted during the wait: the same sheet asks for it again, and all 7 goes on', JSON.stringify({ sheets: w.R.sheet }));
     ok(!/1g/.test(seen.schemes()) && !/CARD LOST/.test(seen.titles()), '3  and never CARD LOST: the payment is made', seen.titles());
+    ok(w.R.sheet.indexOf('again: Hold to add ₿7 change') >= 0, '3  the sheet asks for the rest as a change tap does: "Hold to add ₿7 change"', JSON.stringify(w.R.sheet.filter((x) => /^again:/.test(x))));
     seen.stop();
     booksGood('3  lifted during the wait', w.R, w.H);
   }
@@ -226,6 +228,8 @@ async function done(w, cond, what) {
     ok(begins(w) === 1 && w.R.sheet.some((x) => /^again: /.test(x)) && c.balance() === 7 && owedTo(w, c).length === 0 && loads === 3,
        '4  lifted after 1 of 3 pieces: that one stays on, the other two go on in the same sheet, none twice', JSON.stringify({ sheets: w.R.sheet, loads, card: c.balance() }));
     ok(!/1g/.test(seen.schemes()), '4  and no CARD LOST for money that went on', seen.schemes());
+    const again4 = w.R.sheet.filter((x) => /^again:/.test(x));
+    ok(again4.length >= 1 && /^again: Hold to add ₿[1-6] change$/.test(again4[0]), '4  and asks for what is still owed, not the whole change', JSON.stringify(again4));
     seen.stop();
     booksGood('4  lifted after 1 of 3', w.R, w.H);
   }
@@ -252,18 +256,29 @@ async function done(w, cond, what) {
        '5  the mint refuses: let go first, and the same end as with no hold (sheet, card, rows, screen)', JSON.stringify({ today, held }));
   }
 
-  /* ---- 6: a tail: today's flow ---------------------------------------------------------------------------------------------- */
+  /* ---- 6: a tail (the keeper, 2026-11-27: no PIN for change pieces) --------------------------------------------------------- */
   {
     const w = await world();
     const c = await aCard(w);
+    mintAfter(w, c, 40);
     pay(w, c, 65);
+    await done(w, () => c.balance() === 4024 && w.till.toasts.length > 0);
+    const rows = owedTo(w, c);
+    ok(begins(w) === 1 && !pad(w.till) && rows.length === 1 && !rows[0].own && (Number(rows[0].sats) || 0) === 7 && !pinSent(c)
+       && says(w).indexOf('Keep holding. Adding ₿4,024 change.') >= 0
+       && w.till.toasts.indexOf('₿7 more change goes on at the card’s next tap with its PIN, on any Foxy phone.') >= 0,
+       '6  change of 11 pieces, the card makes 8, with no PIN: held, its own 4,024 on in one tap, no PIN pad; the 7 owed to the card, dropped off and said',
+       JSON.stringify({ sheets: begins(w), card: c.balance(), rows, says: says(w), toasts: w.till.toasts }));
+    booksGood('6  a tail with no PIN', w.R, w.H);
+    const c2 = await aCard(w, 4096, 0);
+    mintAfter(w, c2, 40);
+    pay(w, c2, 65);
     await until('6  the pad', () => !!pad(w.till));
-    ok(!says(w).some((l) => /Adding/.test(l)) && w.R.ends[0] && w.R.ends[0].outcome === 'released' && begins(w) === 1,
-       '6  change of 11 pieces, the card makes 8: not held, the card let go, the PIN pad up for the one change tap', JSON.stringify({ ends: w.R.ends, says: says(w) }));
     pad(w.till).type('1234');
-    await done(w, () => c.balance() === 4031);
-    ok(begins(w) === 2 && owedTo(w, c).length === 0, '6  and that change tap puts all 4,031 on', JSON.stringify({ sheets: begins(w), card: c.balance() }));
-    booksGood('6  a tail', w.R, w.H);
+    await done(w, () => c2.balance() === 4031);
+    ok(begins(w) === 2 && owedTo(w, c2).length === 0 && says(w).indexOf('Keep holding. Adding ₿4,031 change.') >= 0,
+       '6  the same paid with the PIN: the PIN tap is held and puts all 4,031 on, the tail with that PIN', JSON.stringify({ sheets: begins(w), card: c2.balance(), says: says(w) }));
+    booksGood('6  a tail with the PIN', w.R, w.H);
   }
 
   /* ---- 7: an exact payment -------------------------------------------------------------------------------------------------- */

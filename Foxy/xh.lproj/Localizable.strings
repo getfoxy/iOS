@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Liya kugcina {0} ku-{1}, kwaye imali elingenakuyichitha iya kubuyela kwisitshixo sale fowuni.";
 "pat.card_set_owner" = "Ukususela ngoko liya kuthatha imiyalelo kuphela kwisipaji esinesitshixo esiqala ngo-{0}, hayi kule fowuni kwakhona.";
 "pat.g.Adding {0} change: {1} of {2}" = "Kufakwa itshintshi le-{0}: {1} kwezi-{2}";
+"pat.g.Hold to add {0} change" = "Bamba ukufaka itshintshi ye-{0}";
 "pat.g.Hold to pay {0}" = "Bamba ukuhlawula {0}";
 "pat.g.Keep holding. Adding {0} change." = "Qhubeka ubambe. Kufakwa itshintshi le-{0}.";
 "pat.g.Paying {0}" = "Kuhlawulwa i-{0}";

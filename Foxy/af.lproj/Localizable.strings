@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Dit sal {0} by {1} hou, en geld wat dit nie kan spandeer nie gaan terug na hierdie foon se eie sleutel.";
 "pat.card_set_owner" = "Van toe af aanvaar dit slegs opdragte van die beursie waarvan die sleutel begin met {0}, en nie meer van hierdie foon nie.";
 "pat.g.Adding {0} change: {1} of {2}" = "Laai {0} kleingeld: {1} van {2}";
+"pat.g.Hold to add {0} change" = "Hou om {0} kleingeld by te voeg";
 "pat.g.Hold to pay {0}" = "Hou om {0} te betaal";
 "pat.g.Keep holding. Adding {0} change." = "Hou aan hou. Laai {0} kleingeld.";
 "pat.g.Paying {0}" = "Betaal {0}";

@@ -189,6 +189,7 @@
 "pat.card_set_mint" = "Ọ ga-ejide {0} na {1}, ego ọ na-enweghị ike imefu ga-alaghachi na mkpịsị ugodi nke ekwentị a.";
 "pat.card_set_owner" = "Site mgbe ahụ gaa n'ihu ọ na-anata iwu naanị n'akpa ego nke mkpịsị ugodi ya malitere na {0}, ọ bụghịkwa n'ekwentị a ọzọ.";
 "pat.g.Adding {0} change: {1} of {2}" = "Na-etinye ego fọdụrụ {0}: {1} n'ime {2}";
+"pat.g.Hold to add {0} change" = "Jide ka itinye ego fọdụrụ {0}";
 "pat.g.Hold to pay {0}" = "Jide ka ịkwụ {0}";
 "pat.g.Keep holding. Adding {0} change." = "Na-aga n'ihu na-ejide. Na-etinye ego fọdụrụ {0}.";
 "pat.g.Paying {0}" = "Na-akwụ {0}";

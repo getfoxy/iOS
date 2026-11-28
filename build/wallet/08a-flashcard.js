@@ -7435,6 +7435,8 @@
      * and how long the loading took), and for the real store: the nonces of the pieces that went on and are from the mint itself. A card that
      * says it has no room for proofs (`noRoom`, once, as the answer to a load with one) is sent the rest plain, three to a command. */
     var sentWith = 0, kept = 0, noRoom = false, loadBegan = 0, fresh = [], batches = 0, changeWrote = /** @type {any[]} */ ([]);
+    // (the card's own change written in this write, by nonce, as the card says each is written and before it is proved: `wroteAmount` below)
+    var changeSaid = /** @type {Object<string, number>} */ ({});
     // of the pieces sent with the mint's proof, how many went in the 04 form (D212), and whether the card refused that form in this write
     var wholeSent = 0, wholeFellBack = false;
     // the place of the first piece the card said it kept no proof for (`noRoom`), asked again before the card is noted as having no room
@@ -7507,7 +7509,7 @@
                                 try { if (card.record && card.record.refundKey && cardsOnFile()[card.key]) cardRemember(card, [piece]); } catch (xL) {}
                                 // (said once a piece: at the card's word where it was said then, `toldAt`)
                                 if (!toldAt[piece.nonce]) tell({ step: 'writing', i: written, n: Math.max(toWrite, written) });
-                              }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
+                              }, mend, function (piece) { toldAt[piece.nonce] = true; told += 1; if (piece && piece.nonce) changeSaid[String(piece.nonce)] = satsOf(piece.amount); tell({ step: 'writing', i: written + told, n: Math.max(toWrite, written + told) }); }).then(function (got) { mended += got.mended || 0; refusedMend += got.refused || 0; return got; });
                             })
                           : Promise.resolve({ pieces: cardPiecesOf(row.token, as), stuck: [] });
           /* Begun, once the row fits this card (its mint, its unit, its pieces): from here a tap cut short leaves it owed with some of it
@@ -7773,7 +7775,8 @@
      * among them (`cardTeachKeys`): a keyset is taught before the card is asked to make change in it. Not when the write stopped. */
     var taught = 0;
     walk = walk.then(function () {
-      if (!pinHere || stopped) return null;
+      // (not in a tap that holds its card for a payment's change, `cardHoldWrite`)
+      if (!pinHere || stopped || card.heldNoTeach) return null;
       var more = newly.map(function (p) { return { keyset: p.keyset, unit: p.unit }; });
       return cardTeachKeys(t, card, more).then(function (n) { taught = n; }, function (e) {
         // the card left as it was taught: what was written is on it, and the teaching is done again at the next write with the PIN
@@ -7806,6 +7809,11 @@
       return walkEnd();
     });
     function walkEnd() {
+      /* (what went on in this write, piece by piece, done rows or not: a change tap the card left part way says what is still owed from it,
+       * the rows keeping a row whole until all of it is on, and the card's own change owed until it is proved; 26f-flashcard.js
+       * `fcChangeLeft`. Only what this write put on: a piece an earlier tap wrote, proved now, is not counted again.) */
+      var wroteAmount = newly.reduce(function (n, p) { return n + satsOf(p && p.amount); }, 0)
+        + Object.keys(changeSaid).reduce(function (n, k) { return n + (Number(changeSaid[k]) || 0); }, 0);
       if (written > 0) {
         console.log('[foxy] card: wrote ' + written + ' piece(s), ' + sentWith + ' with the mint\u2019s proof' + (sentWith ? ' (' + kept + ' kept by the card)' : '')
           + ', in ' + (Date.now() - (loadBegan || Date.now())) + ' ms' + (batches ? ', ' + batches + ' list(s) to the phone' : '')
@@ -7820,6 +7828,8 @@
        * at once, as for any write cut short part way. */
       if (stopped && !done.length) {
         if (written > 0 && stopped && typeof stopped === 'object') { try { stopped.wrote = written; } catch (x) {} }
+        // (and what of the change went on, proved or not yet: a change tap's rest, 26f-flashcard.js `fcChangeLeft`)
+        if (wroteAmount > 0 && stopped && typeof stopped === 'object') { try { stopped.wroteAmount = wroteAmount; } catch (x) {} }
         throw stopped;
       }
       var why = stopped || misfit;
@@ -7845,6 +7855,7 @@
       if (also) out.also = also;
       out.pieces = newly;
       out.written = written;
+      out.wroteAmount = wroteAmount;
       // (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js)
       if (tapRows.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
       out.loadMs = loadMs;
@@ -14201,7 +14212,13 @@
        * nothing here is decided by it. */
       try {
         if (typeof o.progress === 'function') {
-          o.progress({ step: 'payplan', change: !o.all && !lift && worth - fee - want > 0,
+          var changePlanned = !o.all && !lift && worth - fee - want > 0;
+          /* (`hold`: this payment's card is to be held for its change, as far as can be said before it signs: asked for, online, a plain
+           * payment, a card that makes its own change, on a sheet of the phone's; the screen says "Paying ..." only then, red team of
+           * 17f11275, L2. The wallet's word after the signature, `cardHoldFits`, is the one that holds it) */
+          var holdPlanned = changePlanned && Math.round(Number(o.holdThrough) || 0) > 0 && !offline && !o.hold && !o.holdFor && !o.swapLater
+            && !!link && typeof link.release === 'function' && !link.released && cardOwnChange(card);
+          o.progress({ step: 'payplan', change: changePlanned, hold: holdPlanned,
                        waitMs: (typeof secs === 'number' && secs > 0) ? secs * 1000 : 0 });
         }
       } catch (ePlan) {}
@@ -14696,6 +14713,8 @@
            * page asks for it in the same sheet or at the change tap, as ever (`held`, `left`). */
           if (holdOn) {
             return cardHoldWrite(t, card, row, o, holdOn).then(function (h) {
+              // (out of room for it: let go, and the change goes on as today's, the change tap)
+              if (h.over) return cardLetGo(link, o, true).then(function () { released = true; on('checking', holdOn.step); result.change = said(total, { written: false }); });
               result.change = said(h.left > 0 ? h.left : total, { written: !(h.left > 0), held: true, wroteNow: h.wrote, holdMs: h.ms });
             });
           }
@@ -14865,15 +14884,25 @@
       var spec = cardSwapFor(((FoxyWallet.tokenInfo(row.token) || {}).proofs) || []);
       pieces = (spec && spec.change && Array.isArray(spec.change.outs)) ? spec.change.outs.length : 0;
     } catch (e) { pieces = 0; }
-    if (!(pieces > 0)) pieces = CARD_CHANGE_MOST;
+    if (!(pieces > 0) && own > 0) pieces = CARD_CHANGE_MOST;
     // (and the tail's, made here: as many as its bits, put on in this tap only with the PIN)
     if (pinIn && tail > 0) { for (var v = tail; v > 0; v = Math.floor(v / 2)) pieces += v % 2; }
     var age = Number(link.begunAt) > 0 ? Date.now() - Number(link.begunAt) : 0;
-    if (age + cap + (pieces + 2) * CARD_HOLD_PIECE_MS > CARD_HOLD_SESSION_MS) {
+    /* (the cap bounds the mint's answer and the card's own part done meanwhile, `cardHoldPrep`, a key shown a piece; then a piece a
+     * CARD_HOLD_PIECE_MS: in iOS's minute, and in CARD_HOLD_MOST_MS from now, the most a card is held. Held to again before the write,
+     * `cardHoldRoom`) */
+    var need = cap + (pieces + 2) * CARD_HOLD_PIECE_MS;
+    if (age + need > CARD_HOLD_SESSION_MS) {
       console.log('[foxy] card: let go, not held for its change: the sheet has been up ' + age + ' ms, and the change might not fit in its minute');
       return false;
     }
-    return { cap: cap, pieces: pieces, prep: null, answeredAt: 0, card: card ? card.key : '' };
+    var squeezed = cap + pieces * CARD_HOLD_PIECE_MS > CARD_HOLD_MOST_MS;
+    if (squeezed) cap = Math.max(1, CARD_HOLD_MOST_MS - pieces * CARD_HOLD_PIECE_MS);
+    if (squeezed && !(cap >= 500)) {
+      console.log('[foxy] card: let go, not held for its change: ' + pieces + ' piece(s) would not fit in the hold\u2019s ' + CARD_HOLD_MOST_MS + ' ms');
+      return false;
+    }
+    return { cap: cap, pieces: pieces, prep: null, answeredAt: 0, card: card ? card.key : '', at: Date.now(), begunAt: Number(link.begunAt) || 0 };
   }
 
   /* The swap raced against the cap with the card held. Resolves what the swap gives, the card held where it answered first (the card's part
@@ -14900,8 +14929,23 @@
         if (timer) { clearTimeout(timer); timer = null; }
         hold.answeredAt = Date.now();
         console.log('[foxy] card: the mint answered ' + (hold.answeredAt - asked) + ' ms after it was asked, the card held');
-        // (the card's own part finished first: one command at a time to a card)
-        hold.prep.then(function () { resolve(got); });
+        /* (the card's own part finished first, one command at a time to a card; and no later than the cap from the ask: a card slow in it
+         * is let go then, and its change goes on as today's, the change tap or the drop-off; red team of 17f11275, M1) */
+        var done = false;
+        var late = /** @type {any} */ (null);
+        late = setTimeout(function () {
+          late = null;
+          if (done) return;
+          done = true;
+          console.log('[foxy] card: its own part of the change write was not done ' + hold.cap + ' ms after the mint was asked; the card is let go');
+          cardLetGo(link, o, true).then(function () { letGo(); resolve(got); });
+        }, Math.max(1, hold.cap - (Date.now() - asked)));
+        hold.prep.then(function () {
+          if (done) return;
+          done = true;
+          if (late) { clearTimeout(late); late = null; }
+          resolve(got);
+        });
       }, function (e) {
         if (over) return;
         over = true;
@@ -14914,10 +14958,10 @@
 
   /* While the mint is asked, the card's part of the change write that does not wait on its answer: GET_CHANGE (the openings, handed to the
    * write as `known`), each opening's key shown to be its keyset's (KEYSET_KEYS P1 = 3, as `cardLoadChange` shows it, noted in
-   * `card.heldShown` so it is not sent again), and with the PIN in this tap the keysets taught and the used places looked at (`cardTeachKeys`,
-   * `cardFreeSpent`: the places of the pieces just signed are not known spent yet, so nothing is freed in this tap, as nothing would be at
-   * the write either). Reads and the card's own keys only: nothing here moves money. Never rejects: what fails here is done again by the
-   * write, as the change tap does it. Resolves the openings, or null. */
+   * `card.heldShown` so it is not sent again). Nothing else: no keyset is taught and no used place freed while a card is held (red team of
+   * 17f11275, M1 and L1; the held write does neither, `cardHoldWrite`). Reads and the card's own keys only: nothing here moves money. Never
+   * rejects: what fails here is done again by the write, as the change tap does it. Bounded by the cap from the mint's ask (`cardHoldSwap`).
+   * Resolves the openings, or null. */
   function cardHoldPrep(t, card) {
     var began = Date.now(), shown = 0, cmds = 0;
     var w = wallet;
@@ -14942,15 +14986,28 @@
         });
       }, Promise.resolve());
     }).then(function () {
-      if (!(t.pinShown || card.pinGiven)) return null;
-      return cardFreeSpent(t, card).then(function () { return cardTeachKeys(t, card, []); });
-    }).then(function () {
       console.log('[foxy] card: while the mint was asked, ' + (openings ? openings.length : 0) + ' opening(s) read and ' + shown + ' key(s) shown, in ' + (Date.now() - began) + ' ms');
       return openings;
     }, function (e) {
       console.log('[foxy] card: its part of the change write while the mint was asked stopped (' + ((e && (e.card || e.message)) || e) + '); the write does it');
       return openings;
     });
+  }
+
+  /* Whether a held write of `ids` fits: from the card's signature no longer than CARD_HOLD_MOST_MS in all, and within iOS's minute
+   * (CARD_HOLD_SESSION_MS from the sheet's start), at CARD_HOLD_PIECE_MS a piece. Said, where it does not. */
+  function cardHoldRoom(hold, ids, row) {
+    var pieces = 0;
+    cardStore(CARD_OWED).forEach(function (r) {
+      if (!r || ids.indexOf(r.id) < 0) return;
+      if (Array.isArray(r.blind)) pieces += r.blind.filter(function (b) { return b && !b.written; }).length;
+      else { try { pieces += ((FoxyWallet.tokenInfo(r.token) || {}).proofs || []).length; } catch (e) { pieces += 1; } }
+    });
+    var now = Date.now(), need = pieces * CARD_HOLD_PIECE_MS;
+    var inHold = now - (Number(hold.at) || now) + need <= CARD_HOLD_MOST_MS;
+    var inSession = !(Number(hold.begunAt) > 0) || now - Number(hold.begunAt) + need <= CARD_HOLD_SESSION_MS;
+    if (!inHold || !inSession) console.log('[foxy] card: ' + pieces + ' piece(s) would not fit ' + (inHold ? 'in the sheet\u2019s minute' : 'in the hold\u2019s ' + CARD_HOLD_MOST_MS + ' ms') + '; the card is let go and they go on as today');
+    return inHold && inSession;
   }
 
   // what of payment `row`'s change is still owed to `card`: its own change and the tail, in the card's unit
@@ -14969,6 +15026,7 @@
     var pinIn = !!(t.pinShown || card.pinGiven);
     hold.ownFirst = true;
     return cardHoldWrite(t, card, row, o, hold).then(function (h) {
+      if (h.over) return cardLetGo(link, o, true).then(function () { letGo(); });
       hold.wentOn = h.wrote;
       var ownLeft = cardBlindOwed(row.id).rows.filter(function (r) { return r.card === card.key && !r.stuck; }).length;
       if (ownLeft > 0) return null;
@@ -14978,6 +15036,8 @@
         return cardLetGo(link, o, true).then(function () { letGo(); });
       }
       var began = Date.now();
+      // (no longer than the cap, nor past CARD_HOLD_MOST_MS from the signature)
+      var tailMs = Math.max(1, Math.min(hold.cap, CARD_HOLD_MOST_MS - (began - (Number(hold.at) || began))));
       hold.tailCap = function (make) {
         var p = make();
         return new Promise(function (resolve, reject) {
@@ -14989,7 +15049,7 @@
             over = true;
             console.log('[foxy] card: the tail was not made in ' + hold.cap + ' ms with the card held; let go, and it goes on at the change tap with the PIN');
             cardLetGo(link, o, true).then(function () { letGo(); resolve(p); });
-          }, Math.max(1, hold.cap - (Date.now() - began)));
+          }, Math.max(1, tailMs - (Date.now() - began)));
           p.then(function (v) { if (over) return; over = true; if (timer) { clearTimeout(timer); timer = null; } resolve(v); },
                  function (e) { if (over) return; over = true; if (timer) { clearTimeout(timer); timer = null; } reject(e); });
         });
@@ -15008,16 +15068,26 @@
     var ids = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && (Array.isArray(r.blind) || (pinIn && r.forHash === row.id)); }).map(function (r) { return r.id; });
     var from = hold.answeredAt || Date.now();
     var leftNow = function () { return cardHoldLeft(card, row); };
+    /* (in a held tap no used place is freed (CLEAR_SPENT) and no keyset taught after the write: the card is held for its change and for no
+     * more; the next tap with the PIN does them, as ever. Red team of 17f11275, L1) */
+    card.spentFreed = Promise.resolve(false);
+    card.heldNoTeach = true;
     return Promise.resolve(hold.prep).then(function (openings) {
+      // (and only where the write fits what is left of the hold and of iOS's minute: else the card's change is today's, `cardHoldRoom`)
+      if (!cardHoldRoom(hold, ids, row)) throw { holdOver: true };
       return cardWriteOwed(t, card, o.progress, ids, Array.isArray(openings) ? openings : undefined);
     }).then(function (wrote) {
       var ms = Date.now() - from;
       console.log('[foxy] card: its change went on in the held tap, ' + (Number(wrote.written) || 0) + ' piece(s) in ' + ms + ' ms after the mint answered');
-      return { left: leftNow(), wrote: satsOf(wrote.amount), ms: ms };
+      return { left: leftNow(), wrote: satsOf(wrote.amount), ms: ms, over: false };
     }, function (e) {
       var ms = Date.now() - from;
+      // (`over`: not begun, the hold out of room: the caller lets the card go, and its change is today's)
+      if (e && e.holdOver) return { left: leftNow(), wrote: 0, ms: ms, over: true };
       console.log('[foxy] card: the held change write stopped after ' + ms + ' ms (' + ((e && (e.card || e.message)) || e) + '); what went on stays on, the rest is owed');
-      return { left: leftNow(), wrote: 0, ms: ms };
+      // (what is left of it: a row stays whole until all of it is on, so what went on is taken off, `wroteAmount`)
+      var wa = Math.max(0, Math.round(Number(e && e.wroteAmount) || 0));
+      return { left: Math.max(0, leftNow() - wa), wrote: wa, ms: ms, over: false };
     });
   }
 
