@@ -2240,8 +2240,10 @@
                   * owner's next read) */
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
-                 return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
-                                                      pinCard ? { only: pinCard } : {},
+                 // (money waiting for the card, put on first in this tap with its PIN where the payment needs it: 26y-dropoff-pickup.js `fcDpShort`)
+                 const dropKey = (!offline && !send && !btcHold && !xmHold && pin && this.fcDpTake) ? this.fcDpTake() : '';
+                 return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                                                      pinCard ? { only: pinCard } : {}, dropKey ? { only: dropKey } : {},
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -2437,6 +2439,10 @@
         /* Not enough on the card, and change an earlier payment left is owed to it (`e.waiting`): fetched now, with the card gone, and paid at
          * a second tap that writes it first (`fcPickupShort`). */
         this._fcPickupNext = false;
+        /* Not enough on the card, and money may be waiting for it (dropped off, or sent): looked for now, with the card gone, and where it
+         * makes the payment enough, put on first in the next tap with the PIN (26y-dropoff-pickup.js `fcDpShort`, the keeper's rules 2 and 3). */
+        if (e && e.card === 'not-enough' && !e.waiting && !offline && !send && !xm && !btcHold && !xmHold && this.fcDpShort
+            && this.fcDpShort(e, this.fcDpNeed(e, sats, asks), (p) => this.fcPayRun(sats, p, offline, false, share, send, usd, terms), () => { this._fcFrom = null; this.fcFailed(e, opt); })) return;
         if (e && e.card === 'not-enough' && e.waiting && !offline) {
           this.fcPickupOnShort(e, () => this.fcPayRun(sats, pin, offline, false, share, send, usd, terms));
           return;
