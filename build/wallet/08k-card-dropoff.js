@@ -1018,9 +1018,9 @@
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     var b = row.batch;
     if (b.state === 'ended') return Promise.reject(cardError('ended', 'The card’s owner ended this Drop Off ID. Nothing was sent.'));
-    if (b.state !== 'active') return Promise.reject(cardError('paused', 'This Drop Off ID is paused. Ask the card’s owner to open Foxy. Nothing was sent.'));
+    if (b.state !== 'active') return Promise.reject(cardError('paused', 'This Drop Off ID is paused. Ask the card’s owner to tap the card on their phone. Nothing was sent.'));
     var pick = /** @type {any} */ (doDateNow(b));
-    if (!pick) return Promise.reject(cardError('expired', 'This Drop Off ID needs renewing. Ask the card’s owner to open Foxy. Nothing was sent.'));
+    if (!pick) return Promise.reject(cardError('expired', 'This Drop Off ID needs renewing. Ask the card’s owner to tap the card on their phone. Nothing was sent.'));
     if (doStale(row)) return Promise.reject(cardError('not-checked', 'Foxy couldn’t check this Drop Off ID is still in use. Try again when you’re online, or ask them to share it again. Nothing was sent.'));
     // (as many a day as the card's owner keeps for one person, `doRoom`: more would not be filed)
     if (doSentRows().filter(function (r) { return r.tag === tag && Number(r.D) === pick.D; }).length >= DO_PER_DATE_MOST) {
