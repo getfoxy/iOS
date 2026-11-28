@@ -29769,7 +29769,7 @@
         if (plan.ask.length) result0Pickup = { card: { key: card.key, info: card.info, record: card.record }, ask: plan.ask };
         /* (one tap for the payment and its change, the keeper 2026-11-27: the card kept in the field while the mint is asked, where it made
          * all of its change itself and nothing more is wanted of it, `cardHoldFits`; let go at the cap or the mint's refusal, `cardHoldSwap`) */
-        holdOn = cardHoldFits(link, o, row, moreRows, letGoAfter, !!result0Pickup, offline, card);
+        holdOn = cardHoldFits(link, o, row, moreRows, letGoAfter, !!result0Pickup, offline, card, !!(t.pinShown || card.pinGiven));
         return holdOn ? null : cardLetGo(link, o, changeComing);
       }).then(function () {
         released = !o.hold && !holdOn;
@@ -29787,6 +29787,8 @@
         var ownNow = rowsNow.reduce(function (n, r) { return n + Math.max(0, Math.round(Number(r.cardChange) || 0)); }, 0);
         var stepInfo = { hash: row.id, change: changeComing, tail: tailNow, back: tailNow + ownNow, unit: cu };
         on(released ? 'checking' : 'mint', holdOn ? Object.assign({ hold: true }, stepInfo) : stepInfo);
+        // (what CHECKING says if a held card is let go later in this call, `cardHoldTail`)
+        if (holdOn) holdOn.step = stepInfo;
         /* (`swapLater`: all of a card that holds both units, kept for the other's signatures: this one's swaps are made once the card is let
          * go, `cardWithdraw`. The row is written down already, so a phone closed before then swaps it as any row left, `cardSettle`.) */
         if (o.swapLater && row.all) {
@@ -29955,7 +29957,15 @@
        * owed to it (`cardOweBack`). The receiver keeps exactly what it asked for;
        * where the change is too small to make, the sat or two over stay with the
        * payment and its entry says so. */
-      return cardOweBack(row, w, card, signedNonces, got, { making: function () { on(released ? 'making' : 'change', { hash: row.id }); } })
+      /* (held, with a tail: the card's own change goes on first, in this tap. With no PIN in the tap the card is let go then, and the tail
+       * is made with no card held and left owed to it, dropped off for its next tap with the PIN once this flow lets it go (the keeper,
+       * 2026-11-27: "do not ask for the PIN just for change pieces"). With the PIN, the tail is made with the card held, no longer than the
+       * cap, and goes on in the same tap: `cardHoldTail`) */
+      var tailFirst = (holdOn && !released && Math.round(Number(row.over) || 0) > 0) ? cardHoldTail(t, link, o, card, row, holdOn, function () { released = true; on('checking', holdOn.step); }) : Promise.resolve();
+      return tailFirst.then(function () {
+        return holdOn && holdOn.tailCap ? holdOn.tailCap(function () { return cardOweBack(row, w, card, signedNonces, got, { ownFirst: !!(holdOn && holdOn.ownFirst), making: function () { on(released ? 'making' : 'change', { hash: row.id }); } }); })
+          : cardOweBack(row, w, card, signedNonces, got, { ownFirst: !!(holdOn && holdOn.ownFirst), making: function () { on(released ? 'making' : 'change', { hash: row.id }); } });
+      })
         .then(function (owe) {
           /* The change the card made for itself (software 1.12) is owed to it already, from the swap's answer; it goes back
            * with whatever was made here. One whose signatures this phone has not heard yet (the answer was lost) is written
@@ -29970,7 +29980,17 @@
           if (!(total > 0) && (owe.unmade || promised > 0)) { result.change = said(owe.unmade ? owe.owed : promised, { written: false, unmade: true }); return null; }
           if (!(total > 0)) return null;
           /* The card has gone: its change waits for the next tap (RECEIVE). */
-          if (released) { result.change = said(total, { written: false }); return null; }
+          if (released) {
+            /* (let go once its own change was on, with no PIN in the tap: the tail stays owed and is dropped off for the card's next tap with
+             * the PIN; no change tap is asked for it, `tailLater`, 26f-flashcard.js `fcChangeTail`) */
+            if (holdOn && holdOn.tailLater) {
+              var tl = cardHoldLeft(card, row);
+              result.change = said(tl > 0 ? tl : total, { written: !(tl > 0), held: true, tailLater: tl > 0, wentOn: holdOn.wentOn || 0 });
+              return null;
+            }
+            result.change = said(total, { written: false });
+            return null;
+          }
           /* Held through the mint's answer (`cardHoldSwap`): the card's own change goes on in this tap, LOAD_CHANGE a piece, everything else
            * the write needs done while the mint worked (`cardHoldPrep`). What did not go on (the card lifted part way) stays owed, and the
            * page asks for it in the same sheet or at the change tap, as ever (`held`, `left`). */
@@ -30126,14 +30146,17 @@
   // what a piece of change is taken to cost in the held tap, for that sum: LOAD_CHANGE and its key shown, ~0.45 to 0.6 s on an iPhone 17 Pro
   var CARD_HOLD_PIECE_MS = 650;
   /* Whether this payment's card is held for its change: online, a plain payment (not a holder's taking-off, a hold for another invoice, a
-   * card kept for a later write), with a sheet of the phone's to keep, change the card made itself and none this phone has to make (no
-   * tail: `row.over`), no other row of the tap, no payment held for another amount to let go, no earlier payment's change to fetch, and room
+   * card kept for a later write), with a sheet of the phone's to keep, change the card made itself (with a tail too, `row.over`: dropped
+   * off with no PIN, put on in the tap with it, `cardHoldTail`), or with the PIN in the tap a tail alone, no other row of the tap, no payment held for another amount to let go, no earlier payment's change to fetch, and room
    * left in the session's minute. Answers { cap, pieces } or false. */
-  function cardHoldFits(link, o, row, moreRows, letGoAfter, pickup, offline, card) {
+  function cardHoldFits(link, o, row, moreRows, letGoAfter, pickup, offline, card, pinIn) {
     var cap = Math.round(Number(o && o.holdThrough) || 0);
     if (!(cap > 0) || offline || !link || typeof link.release !== 'function' || link.released) return false;
     if (o.hold || o.all || o.lift || o.holdFor || o.swapLater || !row || row.all || row.send) return false;
-    if (!(Math.round(Number(row.cardChange) || 0) > 0) || Math.round(Number(row.over) || 0) > 0) return false;
+    /* (the card's own change; or, with the PIN in the tap, a tail alone: all of it goes on in this tap. A tail with no PIN is dropped off,
+     * `cardHoldTail`, so a payment whose change the card made none of, with no PIN, is not held: nothing would go on) */
+    var own = Math.round(Number(row.cardChange) || 0), tail = Math.round(Number(row.over) || 0);
+    if (!(own > 0) && !(pinIn && tail > 0)) return false;
     if ((moreRows && moreRows.length) || (letGoAfter && letGoAfter.length) || pickup) return false;
     cap = Math.min(cap, CARD_HOLD_MOST_MS);
     // the pieces of change the card made: its outputs in the swap's record (`cardSwapFor`), at most CARD_CHANGE_MOST
@@ -30143,6 +30166,8 @@
       pieces = (spec && spec.change && Array.isArray(spec.change.outs)) ? spec.change.outs.length : 0;
     } catch (e) { pieces = 0; }
     if (!(pieces > 0)) pieces = CARD_CHANGE_MOST;
+    // (and the tail's, made here: as many as its bits, put on in this tap only with the PIN)
+    if (pinIn && tail > 0) { for (var v = tail; v > 0; v = Math.floor(v / 2)) pieces += v % 2; }
     var age = Number(link.begunAt) > 0 ? Date.now() - Number(link.begunAt) : 0;
     if (age + cap + (pieces + 2) * CARD_HOLD_PIECE_MS > CARD_HOLD_SESSION_MS) {
       console.log('[foxy] card: let go, not held for its change: the sheet has been up ' + age + ' ms, and the change might not fit in its minute');
@@ -30228,14 +30253,61 @@
     });
   }
 
+  // what of payment `row`'s change is still owed to `card`: its own change and the tail, in the card's unit
+  function cardHoldLeft(card, row) {
+    return cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && r.forHash === row.id; })
+      .reduce(function (n, r) { return n + cardRowAmt(r); }, 0);
+  }
+
+  /* A held payment whose change has a tail (more pieces than the card made itself, made here after the swap): the card's own change written
+   * first, in this tap (`cardHoldWrite`). With no PIN in the tap, the card is let go then (`letGo`: CHECKING), and the tail, made with no
+   * card held, is left owed to it (`hold.tailLater`), its drop-off held by the page's flow until the flow ends: no change tap, and no PIN
+   * asked for it. With the PIN, the card stays, and the tail is made with it held no longer than the cap (`hold.tailCap`): in time, it goes
+   * on in the same tap under that PIN; late, the card is let go and the tail goes on at the change tap with the payment's PIN, as before.
+   * The card lifted part way through its own change: nothing more here; the page asks for the rest in the same sheet. Never rejects. */
+  function cardHoldTail(t, link, o, card, row, hold, letGo) {
+    var pinIn = !!(t.pinShown || card.pinGiven);
+    hold.ownFirst = true;
+    return cardHoldWrite(t, card, row, o, hold).then(function (h) {
+      hold.wentOn = h.wrote;
+      var ownLeft = cardBlindOwed(row.id).rows.filter(function (r) { return r.card === card.key && !r.stuck; }).length;
+      if (ownLeft > 0) return null;
+      if (!pinIn) {
+        hold.tailLater = true;
+        console.log('[foxy] card: its own change is on; let go, and the tail is dropped off for its next tap with the PIN (no PIN asked for change)');
+        return cardLetGo(link, o, true).then(function () { letGo(); });
+      }
+      var began = Date.now();
+      hold.tailCap = function (make) {
+        var p = make();
+        return new Promise(function (resolve, reject) {
+          var over = false;
+          var timer = /** @type {any} */ (null);
+          timer = setTimeout(function () {
+            timer = null;
+            if (over) return;
+            over = true;
+            console.log('[foxy] card: the tail was not made in ' + hold.cap + ' ms with the card held; let go, and it goes on at the change tap with the PIN');
+            cardLetGo(link, o, true).then(function () { letGo(); resolve(p); });
+          }, Math.max(1, hold.cap - (Date.now() - began)));
+          p.then(function (v) { if (over) return; over = true; if (timer) { clearTimeout(timer); timer = null; } resolve(v); },
+                 function (e) { if (over) return; over = true; if (timer) { clearTimeout(timer); timer = null; } reject(e); });
+        });
+      };
+      return null;
+    });
+  }
+
   /* The change written in the held tap, once the mint has answered: the card's own change owed to this card (its rows, `blind`, with no PIN
    * wanted: LOAD_CHANGE), by the change tap's own write (`cardWriteOwed`), with the openings read while the mint was asked. Never rejects:
    * the card lifted part way leaves what went on, on, and the rest owed. Resolves { left, wrote, ms }: what of this payment's change is still
    * owed to the card, what went on, and the ms from the mint's answer to the write's last answer. */
   function cardHoldWrite(t, card, row, o, hold) {
-    var ids = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && Array.isArray(r.blind); }).map(function (r) { return r.id; });
+    // (the card's own change owed to it; and, with the PIN in this tap, this payment's tail as well: `cardHoldTail`)
+    var pinIn = !!(t.pinShown || card.pinGiven);
+    var ids = cardStore(CARD_OWED).filter(function (r) { return r && r.card === card.key && !r.stuck && (Array.isArray(r.blind) || (pinIn && r.forHash === row.id)); }).map(function (r) { return r.id; });
     var from = hold.answeredAt || Date.now();
-    var leftNow = function () { return cardBlindOwed(row.id).rows.filter(function (r) { return r.card === card.key && !r.stuck; }).reduce(function (n, r) { return n + cardRowAmt(r); }, 0); };
+    var leftNow = function () { return cardHoldLeft(card, row); };
     return Promise.resolve(hold.prep).then(function (openings) {
       return cardWriteOwed(t, card, o.progress, ids, Array.isArray(openings) ? openings : undefined);
     }).then(function (wrote) {
@@ -30358,6 +30430,8 @@
     var settledState = !outBack && !outChange && entry && /^(not handed|given back|never came|never sent|came back)$/.test(String(entry.changeState || ''));
     // a retry (`opts.retry`) is of change that was never sent, and is made now (the card's own change, owed beside it, has said 'not handed' already)
     if (settledState && o.retry && (entry.changeState === 'never sent' || viaCard > 0)) settledState = false;
+    // (and a tap that held its card put the card's own change on first, which marks the entry given back: the tail is still to make, `cardHoldTail`)
+    if (settledState && o.ownFirst && viaCard > 0) settledState = false;
     if (already || settledState) return Promise.resolve(answer(0, { owed: owed, kept: false }));
     var back = changeFromPile(w, owed, u);
     if (!(back > 0)) {

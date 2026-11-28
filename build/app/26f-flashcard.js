@@ -2226,9 +2226,9 @@
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
                    on(step, info);
-                   /* (the card let go with a tail planned and no PIN: the PIN for the change tap asked now, while the mint works, `fcTailPinStart`;
-                    * not for a card paying out of this phone, whose change is asked for once that payment is made, `fcOutSettled`) */
-                   if (step === 'checking' && !pin && !send && !offline && info && info.tail > 0 && info.hash) this.fcTailPinStart(info);
+                   /* (the card let go with a tail planned and no PIN: no PIN is asked for change pieces, the keeper 2026-11-27; the card's own change
+                    * goes on with no PIN and the tail is dropped off for its next tap with the PIN, `fcChangeTail`. `fcTailPinStart` is no longer
+                    * asked here) */
                  };
                  /* (a card of software 1.23 that holds both: the currency its holder chose for this payment, `fcPayChoose`; the card it
                   * was chosen for alone, and for a few minutes) */
@@ -2344,11 +2344,15 @@
         if (opt.btc) this.fcBtcHush(r && r.hash);
         const ch = r && r.change;
         const owe = this.fcAmt(ch);
-        const receiving = !!(ch && !ch.written && !ch.unmade && owe > 0);
+        /* (the card's own change on in the held tap and the tail left owed with no PIN, `ch.tailLater`; or, with no PIN, nothing owed for this
+         * payment but a tail: no change tap and no PIN asked for change pieces (the keeper, 2026-11-27), the tail dropped off, `fcChangeTail`) */
+        const tailLater = !!(ch && !ch.written && !ch.unmade && owe > 0 && ch.card
+          && ((ch.held && ch.tailLater) || (!pin && !send && this.fcTailOnly(r && r.hash, ch.card))));
+        const receiving = !!(ch && !ch.written && !ch.unmade && owe > 0) && !tailLater;
         // the change went back in the same sheet: the payment is whole, and its PAYMENT RECEIVED goes up now
         if (ch && ch.written && owe > 0) this.fcReleaseConfirm('the change is back on the card');
         // no change to take after all (too small, or not made): the confirmation is not held for it
-        else if (!receiving) this.fcReleaseConfirm('no change to take');
+        else if (!receiving && !tailLater) this.fcReleaseConfirm('no change to take');
         if (r && r.hash) opt.entry = r.hash;
         this.fcMoved(opt);
         /* Made, and not written back in that sheet (it was dismissed, or the
@@ -2361,7 +2365,8 @@
          * could put nothing on with no PIN; the payment's confirmation now, and the one question over it, `fcChangeTail`) */
         const tailPin = this.fcTailPinFor(r && r.hash);
         if (tailPin && !(receiving && ch.card && !ch.pinTail)) this.fcTailPinDrop(tailPin);
-        if (receiving && ch.pinTail) { this.hideStage('card'); this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash); }
+        if (tailLater) { this.hideStage('card'); this.fcChangeTail(Math.round(Number(ch.wentOn) || 0), unit, ch.card || '', r.hash, true); }
+        else if (receiving && ch.pinTail) { this.hideStage('card'); this.fcChangeTail(ch.pinTail.back, ch.pinTail.unit, ch.card || '', r.hash); }
         /* (the PIN asked as the card was let go, `fcTailPinStart`: the one change tap carries it, and puts the card's own change and the tail on
          * with it; backed out of, the change tap puts the card's own change on and the tail is left for later, with no question) */
         else if (receiving && tailPin && ch.card) {
@@ -3548,60 +3553,26 @@
       this.fcReleaseConfirm('the change is back on the card', h);
       return;
     }
-    console.log('[foxy] card: ' + this.fcSats(back, u) + ' of change is back on the card; ' + this.fcSats(rest, ru) + ' more waits for its PIN, asked once');
-    /* (up for what is left of the hold begun as the card signed, `fcHoldConfirm`, so that the question and the drop-off's hold end
-     * together and neither outlasts FC_HOLD_MS; FC_HOLD_MS where nothing was held) */
-    const left = (this._fcTailHash && this._fcTailHash === h) ? Math.max(0, (Number(this._fcTailHoldUntil) || 0) - Date.now()) : this.FC_HOLD_MS;
-    // (`hash`: the payment whose drop-off is held for it; another payment begun meanwhile holds its own, and LATER lets go only this one)
-    const ask = { key, until: Date.now() + left, hash: h };
-    this._fcTailAsk = ask;
+    /* The rest is plain pieces, which a card takes only with its PIN: no PIN is asked for change pieces (the keeper, 2026-11-27). The
+     * payment's confirmation now, the drop-off of the rest let go with it (posted once no sheet is up, 08j-card-delivery.js
+     * `cdHandOffSoon`), and where it goes on said plainly: the card's next tap with its PIN (a write with the PIN, which puts on what a
+     * phone dropped off for it, `cdRowsForTap`), on any Foxy phone where drop-offs are on, here where they are not. */
+    console.log('[foxy] card: ' + this.fcSats(back, u) + ' of change is back on the card; ' + this.fcSats(rest, ru) + ' more is dropped off for its next tap with the PIN');
+    this._fcTailAsk = null;
     clearTimeout(this._fcTailT);
-    // the payment's confirmation now: the card's own change is back (F3); the drop-off of the rest still held while this is up
     this.fcReleaseConfirm('the card’s own change is back on the card', h);
-    let going = false;
-    const later = () => {
-      if (this._fcTailAsk !== ask) return;
-      this._fcTailAsk = null;
-      clearTimeout(this._fcTailT);
-      this.fcTailLetGo('the rest of the change is left for later', ask.hash);
-      /* (where drop-offs are off, `cardHandOff`, it goes on here alone: the part of the line that is true there; review of 2026-11-26, 6) */
-      const anywhere = !!(W && W.cardHandOff && W.cardHandOff());
-      this.toast(this.fcSats(rest, ru) + (anywhere ? ' is kept for that card. It goes on with the PIN, here or on the holder’s own phone.' : ' is kept for that card. It goes on with the PIN, here.'));
-    };
-    if (later0) { later(); return; }
-    this._fcTailT = setTimeout(() => {
-      if (this._fcTailAsk !== ask) return;
-      /* (ENTER PIN pressed: the pad and the tap after it are the person's now, and nothing comes up over them. The hold running out lets the
-       * drop-off go quietly; the PIN tap writes it as it writes any money dropped off, the mint asked first; review of 2026-11-26, 2) */
-      if (going) { this.fcTailLetGo('the hold ran out with the PIN pad up', ask.hash); return; }
-      console.log('[foxy] card: REST OF THE CHANGE NEEDS THE PIN was not answered; left for later');
-      if (this.dismissCard) this.dismissCard('fc-change-pin');
-      later();
-    }, left);
-    this.blockedCard('fc-change-pin', {
-      tone: 'warn', title: 'REST OF THE CHANGE NEEDS THE PIN',
-      reason: this.fcSats(back, u) + ' of the change is already back on the card. The other ' + this.fcSats(rest, ru) + ' goes on with the card’s PIN.',
-      chip: 'The change is kept for that card and no other.',
-      retry: 'ENTER PIN', go: () => {
-        going = true;
-        this.fcAskPin({
-          title: 'CARD PIN',
-          subtitle: 'To put ' + this.fcBoth(rest, ru) + ' on the card.',
-          cta: 'PUT ' + this.fcPrice(rest, ru) + ' ON CARD',
-          // backed out of: as LATER
-          onBack: () => later(),
-        }, (pin) => {
-          // (the tap from here: whatever ends it lets the drop-off go, `fcReleaseConfirm`, unless CHANGE NOT ON THE CARD YET keeps it asked)
-          if (this._fcTailAsk === ask) this._fcTailAsk = null;
-          clearTimeout(this._fcTailT);
-          // (`forHash`: whatever ends that tap lets go this payment's hold and confirmation alone, `fcReleaseConfirm`)
-          this.fcWriteRun(pin, Object.assign({ only: key, pin: true, tail: true, notYet: true, changeNotYet: true, sats: rest }, ru === 'usd' ? { unit: 'usd' } : {}, h ? { forHash: h } : {}));
-        });
-      },
-      // LATER, a tap outside the card, or taken down: LATER (ENTER PIN's own close runs first, and is told apart by `going`)
-      onClose: () => setTimeout(() => { if (!going) later(); }, 0),
-      shut: { label: 'LATER' },
-    });
+    this.fcTailLetGo('the rest of the change goes on at the card’s next tap with its PIN', h);
+    const anywhere = !!(W && W.cardHandOff && W.cardHandOff());
+    this.toast(anywhere ? this.fcSats(rest, ru) + ' more change goes on at the card’s next tap with its PIN, on any Foxy phone.'
+      : this.fcSats(rest, ru) + ' more change goes on at the card’s next tap here, with its PIN.');
+  }
+
+  /* With no PIN in the payment: every row this phone owes card `key` for payment `hash` is plain pieces (a tail, none of the card's own
+   * change), which no change tap with no PIN could put on. */
+  fcTailOnly(hash, key) {
+    const W = this.fcW();
+    const rows = ((W && W.cardOwed && W.cardOwed()) || []).filter((x) => x && x.card === key && hash && String(x.forHash || '') === String(hash));
+    return rows.length > 0 && rows.every((x) => !x.own);
   }
 
   /* ---- what this phone owes cards -------------------------------------------
@@ -4031,19 +4002,20 @@
 
   /* The pay tap's end, where the card was held (`ch.held`): its change on, the tap is over; cut short (the card lifted part way, or before any
    * of it), what is left is asked for in the same sheet as the change tap asks for it (`fcChangeInSheet`), with no PIN: there is no tail.
-   * Not with the app locked or put away: the sheet ends, and today's change tap takes the rest once Foxy is open again. Any other tap goes
-   * on as it always did. */
+   * Not with the app locked or put away: the sheet ends, and today's change tap takes the rest once Foxy is open again. The card let go once
+   * its own change was on, with the tail dropped off (`tailLater`): over. Any other tap goes on as it always did. */
   fcHoldAfter(link, on, progress, r, pin) {
     const ch = r && r.change;
     if (!(ch && ch.held)) return this.fcChangeInSheet(link, on, progress, r, pin);
     console.log('[foxy] card: change ' + (ch.written ? 'on' : 'cut short') + ' in the held tap, ' + (Number(ch.holdMs) || 0) + ' ms from the mint’s answer to the write’s last');
-    if (ch.written) { link.doneText = 'Done. See the screen.'; return Promise.resolve(r); }
+    if (ch.written || ch.tailLater) { link.doneText = 'Done. See the screen.'; return Promise.resolve(r); }
     if (this._pinLocked || this._putAway) return Promise.resolve(r);
     const t = this.fcTapState();
     t.lost = false;
     // (what is left of it, said as what is left)
     if (this._fcTapO && this._fcTapO.held) this._fcTapO.held.amount = this.fcPrice(this.fcAmt(ch), this.fcUnitOf(ch));
-    return this.fcChangeInSheet(link, on, progress, r, '');
+    // (the payment's own PIN, where it was paid with one, for a tail that goes on with it, held to that card, `fcChangeInSheet`)
+    return this.fcChangeInSheet(link, on, progress, r, pin || '');
   }
 
   /* A card payment's PAYMENT RECEIVED (announcePayment, 12-receive.js) waits
