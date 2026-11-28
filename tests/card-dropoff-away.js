@@ -18,7 +18,7 @@
  */
 const crypto = require('crypto');
 const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
-// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+// (the switch is on as Foxy ships since 2026-11-27; this suite's subject is what it turns on, and it says so, 08j-card-delivery.js `CARD_DELIVERY`)
 cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 
@@ -85,6 +85,11 @@ const at = (ctx, secs) => {
   ctx.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(secs - 600, CHEAP), at: secs * 1000, height: 800000 + (secs % 1000) }));
 };
 
+// the owner's last read of its card as now (`cardSeenNote`'s `at`): a code is renewed only for a card read in the last four weeks (08k `doUnread`)
+const seenNow = (ctx, key) => {
+  const all = JSON.parse(ctx.storage.getItem('foxy.flashcard.seen') || '{}');
+  if (all[key]) { all[key].at = ctx.window.Date.now(); ctx.storage.setItem('foxy.flashcard.seen', JSON.stringify(all)); }
+};
 (async () => {
   const t0 = Math.floor(realNow() / 1000);
   const H = await funded({ feePpk: 0, phone: withRelays(PHONE_WORDS) }, 20000);
@@ -148,8 +153,9 @@ const at = (ctx, secs) => {
     for (let k = 0; k < 7; k++) {
       const t = t0 + 60 * DAY + k * DAY + 7200;
       at(S, t);
-      // (renewed at the owner's Foxy: the code's own four weeks have run out by now)
+      // (renewed at the owner's Foxy: the code's own four weeks have run out by now; its card read now and then, which renewal waits for, M1)
       at(H, t - 3600);
+      seenNow(H, card.key);
       await H.W.dropOffRenew();
       await S.W.dropIdRefresh(tag);
       await S.W.dropIdSend(tag, 200 + k);
@@ -201,6 +207,7 @@ const at = (ctx, secs) => {
     H.W._cashuIdCopyMs = 1;
     const t = t0 + 120 * DAY;
     at(H, t - 3600);
+    seenNow(H, card.key);
     await H.W.dropOffRenew();
     at(S, t);
     await S.W.dropIdRefresh(tag);
