@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Bir ödemeyi limitlerine göre kontrol ederken bir bitcoin'i {0} olarak hesaplar.";
 "pat.card_set_mint" = "{1} üzerinde {0} tutacak ve harcayamadığı para bu telefonun kendi anahtarına geri dönecektir.";
 "pat.card_set_owner" = "Bundan sonra yalnızca anahtarı {0} ile başlayan cüzdandan komut alır, artık bu telefondan almaz.";
+"pat.g.Adding {0} change: {1} of {2}" = "{0} para üstü ekleniyor: {2} içinden {1}";
 "pat.g.Hold to add {0} change" = "{0} para üstü eklemek için basılı tutun";
 "pat.g.Hold to pay {0}" = "{0} ödemek için basılı tutun";
+"pat.g.Keep holding. Adding {0} change." = "Basılı tutmaya devam edin. {0} para üstü ekleniyor.";
+"pat.g.Paying {0}" = "{0} ödeniyor";
+"pat.g.Paying {0}. Over per tap limit" = "{0} ödeniyor. Yaklaştırma başına limit aşıldı";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "{0} ödeniyor. Yaklaştırma başına limit aşıldı ×{1}";
 "pat.host_approval_body" = "Foxy daha önce bu adrese bağlanmadı. Bu durum bir mint eklerken, token alırken veya bir web adresine ya da isteğe ödeme yaparken gerçekleşir. Az önce bunlardan birini yapmadıysanız İzin Verme'ye dokunun. İzin vermeniz pay.{0} gibi alt alan adlarına da izin verir.";
 "pat.install_build" = "4. {0} sürümünü yükleyin.";
 "pat.leave_prev_title" = "{0} önceki sürümde bırakılsın mı?";

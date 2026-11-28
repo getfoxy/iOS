@@ -295,6 +295,11 @@ async function run(delivery) {
     while (most > h1 && !T.W.cardDropCovers(card1.key, most, 'sat').covers) most -= 1;
     ok(most > h1, tag + '2  what waits makes a payment of more than the card holds enough', most + ' ' + h1);
     t.asking = most;
+    // (and that tap is never held for change, b5/hold-through: every hold-through decision with a drop-off to put on answers 0)
+    const holds = [];
+    const ht0 = t.fcHoldThrough.bind(t);
+    t.fcHoldThrough = (x) => { const r = ht0(x); holds.push({ drop: !!(x && x.dropKey), r }); return r; };
+    const sheet0 = T.sheet.length;
     card1.tap();
     t.payByCard();
     await until('the PIN pad', () => !!pad(t));
@@ -306,6 +311,10 @@ async function run(delivery) {
     ok(card1.balance() === h1 + W2 - most && (await T.W.balanceSats()) === tb0 + 100 + most && T.W.cardDropWaiting(card1.key).amount === 0,
        tag + '2  in one tap it went on and the payment was made', JSON.stringify({ card: card1.balance(), till: await T.W.balanceSats() }));
     ok((await books(all, cards, T)) === b2, tag + '2  books off by nothing', (await books(all, cards, T)) + ' vs ' + b2);
+    const said2 = T.sheet.slice(sheet0);
+    ok(holds.some((h) => h.drop) && holds.filter((h) => h.drop).every((h) => h.r === 0) && !said2.some((x) => /Adding .* change|^say: Paying /.test(x)),
+       tag + '2  the tap that puts on what waits and pays is never held for change (no hold, no ADDING CHANGE)', JSON.stringify({ holds, said: said2.filter((x) => /^say:/.test(x)) }));
+    t.fcHoldThrough = ht0;
     T.nfc = null;
   });
 

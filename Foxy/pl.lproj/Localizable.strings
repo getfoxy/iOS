@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Będzie liczyć jednego bitcoina jako {0} przy sprawdzaniu płatności względem limitów.";
 "pat.card_set_mint" = "Będzie przechowywać {0} w {1}, a środki, których nie może wydać, wrócą do klucza tego telefonu.";
 "pat.card_set_owner" = "Od tej pory będzie przyjmować polecenia wyłącznie od portfela, którego klucz zaczyna się od {0}, a już nie od tego telefonu.";
+"pat.g.Adding {0} change: {1} of {2}" = "Dodawanie reszty {0}: {1} z {2}";
 "pat.g.Hold to add {0} change" = "Przytrzymaj, aby dodać {0} reszty";
 "pat.g.Hold to pay {0}" = "Przytrzymaj, aby zapłacić {0}";
+"pat.g.Keep holding. Adding {0} change." = "Trzymaj dalej. Dodawanie reszty {0}.";
+"pat.g.Paying {0}" = "Płacenie {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Płacenie {0}. Ponad limit na zbliżenie";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Płacenie {0}. Ponad limit na zbliżenie ×{1}";
 "pat.host_approval_body" = "Foxy nie łączył się wcześniej z tym adresem. Zdarza się to przy dodawaniu mintu, odbieraniu tokena lub opłacaniu adresu bądź prośby z sieci. Jeśli przed chwilą nie wykonywałeś żadnej z tych czynności, stuknij Nie zezwalaj. Zezwolenie dopuszcza też subdomeny, takie jak pay.{0}.";
 "pat.install_build" = "4. Zainstaluj {0}.";
 "pat.leave_prev_title" = "Pozostawić w poprzedniej wersji: {0}?";

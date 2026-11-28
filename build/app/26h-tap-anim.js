@@ -295,7 +295,9 @@
       return { A, intro: true };
     }
     if (key === 'keep' || key === 'verify') {
-      if (A.kind === 'pay' && A.change && (A.phase === 'prompt' || A.seg >= 2)) {
+      // (a card held for its change in the pay tap, signed: ADDING CHANGE in the same tap, 26f-flashcard.js `fcHoldStep`)
+      const heldNow = !!(key === 'verify' && this._fcTapO && this._fcTapO.held && !this._fcTapO.heldLetGo);
+      if (A.kind === 'pay' && A.change && (A.phase === 'prompt' || A.seg >= 2 || heldNow)) {
         this.fcAnimRun(A, 'tap2', 2, 2, this.fcAnimMs('change', A.plan));
       } else if (A.phase === 'intro' || A.phase === 'tap') {
         // (a payment's first tap is PAYING alone, whatever comes after it)

@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Ia akan mengira satu bitcoin sebagai {0} semasa menyemak bayaran terhadap hadnya.";
 "pat.card_set_mint" = "Ia akan menyimpan {0} di {1}, dan wang yang tidak dapat dibelanjakan akan kembali kepada kunci telefon ini sendiri.";
 "pat.card_set_owner" = "Mulai saat itu ia hanya menerima arahan daripada dompet yang kuncinya bermula dengan {0}, dan bukan lagi daripada telefon ini.";
+"pat.g.Adding {0} change: {1} of {2}" = "Memuatkan wang baki {0}: {1} daripada {2}";
 "pat.g.Hold to add {0} change" = "Tahan untuk menambah wang baki {0}";
 "pat.g.Hold to pay {0}" = "Tahan untuk membayar {0}";
+"pat.g.Keep holding. Adding {0} change." = "Terus tahan. Memuatkan wang baki {0}.";
+"pat.g.Paying {0}" = "Membayar {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Membayar {0}. Melebihi had setiap sentuhan";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Membayar {0}. Melebihi had setiap sentuhan ×{1}";
 "pat.host_approval_body" = "Foxy belum pernah menghubungi alamat ini sebelum ini. Ini berlaku semasa menambah mint, menerima token, atau membayar alamat atau permintaan web. Jika anda tidak baru sahaja melakukannya, ketik Jangan Benarkan. Membenarkannya turut membenarkan subdomain seperti pay.{0}.";
 "pat.install_build" = "4. Pasang {0}.";
 "pat.leave_prev_title" = "Biarkan {0} dalam versi sebelumnya?";

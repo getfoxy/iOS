@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "在对照限额检查付款时，每枚比特币将按 {0} 计算。";
 "pat.card_set_mint" = "卡片将在 {1} 持有{0}，无法支出的资金将退回此手机的密钥。";
 "pat.card_set_owner" = "此后卡片将仅接受密钥以 {0} 开头的钱包指令，不再受此手机控制。";
+"pat.g.Adding {0} change: {1} of {2}" = "正在充入找零 {0}：第 {1} 笔，共 {2} 笔";
 "pat.g.Hold to add {0} change" = "按住以充入 {0} 找零";
 "pat.g.Hold to pay {0}" = "按住以支付 {0}";
+"pat.g.Keep holding. Adding {0} change." = "请继续按住。正在充入找零 {0}。";
+"pat.g.Paying {0}" = "正在支付 {0}";
+"pat.g.Paying {0}. Over per tap limit" = "正在支付 {0}。超过单次贴卡限额";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "正在支付 {0}。超过单次贴卡限额 ×{1}";
 "pat.host_approval_body" = "Foxy 此前未连接过此地址。添加铸币厂、接收代币或支付网页地址或请求时会触发此提示。如果刚才并非你本人操作，请轻点“不允许”。允许此域名也会同时允许其子域名（如 pay.{0}）。";
 "pat.install_build" = "4. 安装 {0}。";
 "pat.leave_prev_title" = "将 {0} 留在旧版本中？";

@@ -1872,6 +1872,9 @@ async function world(feePpk, sats, make, o) {
     const UB = await world(0, 9000);
     await binaryLoad(UB.H, UB.card, 4096, { pin: '1234' });
     const till = appOn(UB.R, { screen: 'confirm' });
+    /* (the card let go as it signs, with its change at a second tap: today's flow for a tail and for a mint past the cap. A card that
+     * makes all of its change is held for it in the same tap since 2026-11-27, with no three buzzes: tests/flashcard-hold-through.js) */
+    till.FC_HOLD_THROUGH_MS = 0;
     const lines = [];
     const text0 = till.fcProgressText.bind(till);
     till.fcProgressText = (p) => { const t = text0(p); if (t) lines.push(t); return t; };

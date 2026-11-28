@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Zai lissafa bitcoin ɗaya a matsayin {0} lokacin da yake duba biya bisa iyakokinsa.";
 "pat.card_set_mint" = "Zai ajiye {0} a {1}, kuma kuɗin da ba zai iya kashewa ba zai dawo ga mabuɗin wannan wayar.";
 "pat.card_set_owner" = "Daga lokacin zai karɓi umarni ne kawai daga walat ɗin da mabuɗinsa ke farawa da {0}, ba daga wannan wayar ba kuma.";
+"pat.g.Adding {0} change: {1} of {2}" = "Ana saka canji {0}: {1} daga {2}";
 "pat.g.Hold to add {0} change" = "Riƙe don saka canjin {0}";
 "pat.g.Hold to pay {0}" = "Riƙe don biya {0}";
+"pat.g.Keep holding. Adding {0} change." = "Ci gaba da riƙewa. Ana saka canji {0}.";
+"pat.g.Paying {0}" = "Ana biyan {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Ana biyan {0}. Fiye da iyaka ta kowace taɓawa";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Ana biyan {0}. Fiye da iyaka ta kowace taɓawa ×{1}";
 "pat.host_approval_body" = "Foxy bai taɓa tuntuɓar wannan adireshin a baya ba. Wannan yana faruwa ne lokacin ƙara mint, karɓar token, ko biyan adireshin yanar gizo ko buƙata. Idan ba ka yi ɗaya daga cikin waɗannan ba yanzu, danna Kar a Amince. Amincewa da shi yana kuma amincewa da ƙananan yankuna kamar pay.{0}.";
 "pat.install_build" = "4. Saka {0}.";
 "pat.leave_prev_title" = "Bar {0} a sigar baya?";

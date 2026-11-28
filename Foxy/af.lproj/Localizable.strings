@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Dit sal een bitcoin as {0} tel wanneer dit 'n betaling teen sy limiete nagaan.";
 "pat.card_set_mint" = "Dit sal {0} by {1} hou, en geld wat dit nie kan spandeer nie gaan terug na hierdie foon se eie sleutel.";
 "pat.card_set_owner" = "Van toe af aanvaar dit slegs opdragte van die beursie waarvan die sleutel begin met {0}, en nie meer van hierdie foon nie.";
+"pat.g.Adding {0} change: {1} of {2}" = "Laai {0} kleingeld: {1} van {2}";
 "pat.g.Hold to add {0} change" = "Hou om {0} kleingeld by te voeg";
 "pat.g.Hold to pay {0}" = "Hou om {0} te betaal";
+"pat.g.Keep holding. Adding {0} change." = "Hou aan hou. Laai {0} kleingeld.";
+"pat.g.Paying {0}" = "Betaal {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Betaal {0}. Oor die per-tik-limiet";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Betaal {0}. Oor die per-tik-limiet ×{1}";
 "pat.host_approval_body" = "Foxy het nog nie voorheen hierdie adres gekontak nie. Dit gebeur wanneer jy 'n mint byvoeg, 'n token ontvang, of 'n webadres of versoek betaal. As jy nie pas een daarvan gedoen het nie, tik Moenie toelaat nie. Deur dit toe te laat, word subdomeine soos pay.{0} ook toegelaat.";
 "pat.install_build" = "4. Installeer {0}.";
 "pat.leave_prev_title" = "Los {0} in die vorige weergawe?";

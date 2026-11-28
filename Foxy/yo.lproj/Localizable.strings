@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Yóò ka bitcoin kan sí {0} nígbà tí ó bá ń ṣàyẹ̀wò ìsanwó pẹ̀lú àwọn ààlà rẹ̀.";
 "pat.card_set_mint" = "Yóò máa gbé {0} pamọ́ ní {1}, owó tí kò bá sì lè ná yóò padà sí kọ́kọ́rọ́ fóònù yìí fúnra rẹ̀.";
 "pat.card_set_owner" = "Láti ìgbà náà lọ, àpò owó tí kọ́kọ́rọ́ rẹ̀ bẹ̀rẹ̀ pẹ̀lú {0} nìkan ni yóò máa gba àṣẹ lọ́wọ́ rẹ̀, kì í ṣe fóònù yìí mọ́.";
+"pat.g.Adding {0} change: {1} of {2}" = "Ń fi ṣẹ́ńjì {0} kún: {1} nínú {2}";
 "pat.g.Hold to add {0} change" = "Dì mú láti fi ṣẹ́ńjì {0} kún";
 "pat.g.Hold to pay {0}" = "Dì mú láti san {0}";
+"pat.g.Keep holding. Adding {0} change." = "Tẹ̀síwájú láti dì mú. Ń fi ṣẹ́ńjì {0} kún.";
+"pat.g.Paying {0}" = "Ń san {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Ń san {0}. Ó ju ààlà ìfi kàn kọ̀ọ̀kan lọ";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Ń san {0}. Ó ju ààlà ìfi kàn kọ̀ọ̀kan lọ ×{1}";
 "pat.host_approval_body" = "Foxy kò tíì kàn sí àdírẹ́ẹ̀sì yìí rí. Èyí máa ń ṣẹlẹ̀ nígbà tí o bá ń fi mint kún, gba tókìnì, tàbí sanwó fún àdírẹ́ẹ̀sì wẹ́ẹ̀bù tàbí ìbéèrè. Tí o kò bá ṣẹ̀ṣẹ̀ ṣe ọ̀kan nínú wọ̀nyí, tẹ Má Fàyè Gbà. Fífàyè gbà á tún ń fàyè gba àwọn àdírẹ́ẹ̀sì abẹ́ rẹ̀ bíi pay.{0}.";
 "pat.install_build" = "4. Fi {0} sí orí fóònù.";
 "pat.leave_prev_title" = "Ṣé kí a fi {0} sílẹ̀ nínú ẹ̀dà tẹ́lẹ̀?";

@@ -1,4 +1,4 @@
-<!-- card: the PIN for the change tap, asked as the card is let go -->
+<!-- stage: 1c adding change, the card held for it in the pay tap -->
 <div id="dc-root">
 <div class="sc-host" data-sc-name="index">
 <div data-shell="1" data-static="1" style="position: fixed; inset: 0px; display: flex; box-sizing: border-box; background: rgb(17, 18, 20); padding: 28px; min-height: 100vh; align-items: center;">
@@ -130,8 +130,8 @@
 </div>
 </div>
 <!-- on document.body -->
-<div id="foxy-stage" data-stage="card" data-tp="1" style="position: fixed; inset: 0px; z-index: 2147483300; overflow: hidden; box-sizing: border-box; font-family: Sora, system-ui, sans-serif; animation: foxyIn .18s ease; background: rgb(255, 255, 255); color: rgb(11, 11, 11);" data-look="remove" data-loop="0" data-anim="1" data-scheme="1d" data-bar="0" data-fa-in="0">
-<div data-fa="1" style="--fa-most: 0.92; --fa-alen: 3;" data-fa-sig="pay|pay|done|1|1|0|done|1100|011|₿65" data-fa-kind="pay" data-fa-key="done" data-fa-change="0" data-fa-prompt="0">
+<div id="foxy-stage" data-stage="card" data-tp="1" style="position: fixed; inset: 0px; z-index: 2147483300; overflow: hidden; box-sizing: border-box; font-family: Sora, system-ui, sans-serif; animation: foxyIn .18s ease; background: rgb(255, 255, 255); color: rgb(11, 11, 11);" data-look="verify" data-loop="0" data-anim="1" data-scheme="1c" data-bar="4" data-fa-in="0">
+<div data-fa="1" style="--fa-most: 0.92; --fa-alen: 6;" data-fa-sig="pay|pay,making,adding|adding|2|0|0|tap2|1420|011|₿4,089" data-fa-kind="pay" data-fa-key="adding" data-fa-change="1" data-fa-prompt="0">
 <div data-fa-intro="">
 <svg data-fa-chev="" viewBox="0 -40 200 230" width="56" height="64" fill="none" stroke-width="18" stroke-linecap="round" stroke-linejoin="round">
 <path style="animation-delay:-0.314s" d="M30 170L100 110L170 170">
@@ -149,9 +149,11 @@
 </div>
 <div data-fa-work="">
 <div data-fa-words="">
-<div data-fa-list="" data-k="pay,done" style="--fa-len: 6; transform: translateY(calc(var(--fa-wh) * -1));">
+<div data-fa-list="" data-k="pay,making,adding,done" style="--fa-len: 13; transform: translateY(calc(var(--fa-wh) * -2));">
 <div data-w="pay">PAYING</div>
-<div data-w="done" data-on="1">DONE</div>
+<div data-w="making">MAKING CHANGE</div>
+<div data-w="adding" data-on="1">ADDING CHANGE</div>
+<div data-w="done">DONE</div>
 </div>
 </div>
 <div data-fa-cardbox="">
@@ -240,11 +242,19 @@
 </div>
 <div data-fa-bars="">
 <i data-fa-seg="" data-s="full">
-<b style="">
+<b>
+</b>
+</i>
+<i data-fa-seg="" data-s="full">
+<b>
+</b>
+</i>
+<i data-fa-seg="" data-s="run">
+<b data-k="2:1420:2" style="animation-duration: 1420ms;">
 </b>
 </i>
 </div>
-<div data-fa-amt="">₿65</div>
+<div data-fa-amt="">₿4,089</div>
 </div>
 <div data-tp-hint="" style="position: absolute; left: 0px; right: 0px; top: 0px; height: 110px; overflow: hidden; pointer-events: none; display: none;">
 <div style="position:absolute;left:0;right:0;top:max(28px, env(safe-area-inset-top));display:flex;flex-direction:column;align-items:center;gap:2px">
@@ -258,11 +268,11 @@
 <div data-tp-body="" style="position:absolute;left:0;right:0;top:0;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center;box-sizing:border-box;padding:calc(max(54px, env(safe-area-inset-top)) + min(130px, 15vh)) 36px 0">
 <div data-tp-art="" style="display:none;flex:none">
 </div>
-<h1 style="margin:0;font-weight:800;font-size:34px;line-height:1.05;letter-spacing:.1em;white-space:nowrap">CHECKING</h1>
-<div data-tap-amount="" style="font-weight:800;font-size:76px;line-height:1;letter-spacing:-.04em;white-space:nowrap">₿65</div>
+<h1 style="margin:0;font-weight:800;font-size:34px;line-height:1.05;letter-spacing:.1em;white-space:nowrap">ADDING CHANGE</h1>
+<div data-tap-amount="" style="font-weight:800;font-size:76px;line-height:1;letter-spacing:-.04em;white-space:nowrap">₿7</div>
 <div data-tap-amount-sub="" style="margin-top: -4px; font-family: Figtree, Sora, system-ui, sans-serif; font-weight: 600; font-size: 19px; opacity: 0.6; display: none;">
 </div>
-<p data-tp-words="" style="margin: 22px 0px 0px; font-family: Figtree, Sora, system-ui, sans-serif; font-weight: 500; font-size: 19px; line-height: 1.45; text-wrap: balance; color: rgb(242, 250, 252); display: none;">
+<p data-tp-words="" style="margin: 22px 0px 0px; font-family: Figtree, Sora, system-ui, sans-serif; font-weight: 500; font-size: 19px; line-height: 1.45; text-wrap: balance; color: rgb(26, 10, 2); display: none;">
 </p>
 <div data-tp-chip="" style="margin-top: 6px; display: none; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px; font-family: Figtree, Sora, system-ui, sans-serif; font-weight: 700; font-size: 15px; background: transparent;">
 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex:none">
@@ -278,10 +288,10 @@
 <span data-tp-move="" style="width: 12px; height: 12px; border-radius: 50%; background: currentcolor; animation: tpDot 0.8s ease-in-out 0.24s infinite;">
 </span>
 </div>
-<div data-tp-bar="" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" style="position: relative; margin-top: 18px; height: 8px; border-radius: 999px; overflow: hidden; display: none;">
+<div data-tp-bar="" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="4" style="position: relative; margin-top: 18px; height: 8px; border-radius: 999px; overflow: hidden;">
 <div style="position:absolute;inset:0;background:currentColor;opacity:.2">
 </div>
-<div data-tp-fill="" style="position: absolute; left: 0px; top: 0px; bottom: 0px; width: 0%; border-radius: 999px; background: currentcolor; transition: width .25s ease;">
+<div data-tp-fill="" style="position: absolute; left: 0px; top: 0px; bottom: 0px; width: 4%; border-radius: 999px; background: currentcolor; transition: width .25s ease;">
 </div>
 </div>
 </div>
@@ -289,72 +299,5 @@
 <div style="height: 58px; border-radius: 999px; box-sizing: border-box; display: none; align-items: center; justify-content: center; font-family: Sora, system-ui, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: 0.08em; cursor: pointer; visibility: hidden; background: rgb(10, 10, 10); color: rgb(255, 255, 255);" data-tp-solid="1">
 </div>
 <div style="height: 58px; border-radius: 999px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; font-family: Sora, system-ui, sans-serif; font-weight: 800; font-size: 17px; letter-spacing: 0.08em; cursor: pointer; border: 2px solid; visibility: visible;" data-stage-button="1">CLOSE</div>
-</div>
-</div>
-<!-- on document.body -->
-<div style="position: fixed; inset: 0px; z-index: 2147483647; background: var(--bg,#050505); display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 56px 26px 26px; box-sizing: border-box; font-family: SatSymbol, Sora, system-ui, sans-serif; animation: foxyIn .16s ease;">
-<div style="flex: 0 0 auto; align-self: stretch; min-height: 52px; display: flex; align-items: center; justify-content: center; padding: 0px 60px; box-sizing: border-box;">
-<div style="min-width: 0px; font-size: 22px; font-weight: 800; letter-spacing: -0.022em; line-height: 1.25; color: var(--ink,#F5F1EC); text-align: center; text-wrap: balance;" data-pin-title="1">CARD PIN</div>
-</div>
-<div style="flex: 0 0 auto; align-self: stretch; height: 1px; margin: 16px -2px 0px; background: rgba(var(--ink-rgb,245,241,236),.1);" data-pin-rule="1">
-</div>
-<div style="flex: 0 0 auto; align-self: stretch; padding: 14px 0px 8px; font-size: 22px; font-weight: 600; letter-spacing: -0.005em; line-height: 1.3; color: var(--ink,#F5F1EC); text-align: center; text-wrap: pretty;" data-pin-sub="1">To put $2.58 (₿4,031) of change on the card.</div>
-<div style="display: flex; gap: 14px; margin-top: 30px; height: 18px; align-items: center;" data-pin-dots="1">
-<div style="width: 14px; height: 14px; border-radius: 50%; background: transparent; border: 2px solid rgba(245, 241, 236, 0.28);">
-</div>
-<div style="width: 14px; height: 14px; border-radius: 50%; background: transparent; border: 2px solid rgba(245, 241, 236, 0.28);">
-</div>
-<div style="width: 14px; height: 14px; border-radius: 50%; background: transparent; border: 2px solid rgba(245, 241, 236, 0.28);">
-</div>
-<div style="width: 14px; height: 14px; border-radius: 50%; background: transparent; border: 2px solid rgba(245, 241, 236, 0.28);">
-</div>
-</div>
-<div style="margin-top: 18px; min-height: 22px; font-size: 16px; font-weight: 700; color: rgb(255, 92, 92); text-align: center;" data-pin-note="1">
-</div>
-<div style="margin-top: auto; display: grid; grid-template-columns: repeat(3,1fr); width: 100%; max-width: 336px; touch-action: manipulation; -webkit-user-select: none; user-select: none;">
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">1</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">2</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">3</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">4</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">5</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">6</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">7</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">8</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">9</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: rgba(245, 241, 236, 0.55); background: transparent;">
-</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: var(--ink,#F5F1EC); background: rgba(245, 241, 236, 0.08);">0</div>
-</div>
-<div style="height: 80px; display: flex; align-items: center; justify-content: center; cursor: pointer;">
-<div style="flex: 1 1 0%; margin: 0px 7px; height: 66px; border-radius: 33px; display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 700; pointer-events: none; transition: background .1s ease; color: rgba(245, 241, 236, 0.55); background: transparent;">⌫</div>
-</div>
-</div>
-<div style="margin-top: 16px; align-self: stretch; margin-left: 2px; margin-right: 2px; height: 60px; border-radius: 30px; display: flex; align-items: center; justify-content: center; font-family: SatSymbol, Sora, sans-serif; font-size: 22px; font-weight: 800; letter-spacing: 0.02em; background-repeat: no-repeat, no-repeat, no-repeat; background-size: auto, auto, 150%; background-position: center center, center center, 50% 34%; white-space: nowrap; background-color: rgba(245, 241, 236, 0.14); background-image: none; box-shadow: none; color: rgba(245, 241, 236, 0.4); cursor: default;" data-pin-cta="1" data-pin-ready="0">PUT $2.58 ON CARD</div>
-<div style="position: absolute; left: 22px; top: 56px; width: 52px; height: 52px; border-radius: 50%; border-top: 1px solid var(--lift-edge,rgba(255,255,255,.14)); box-shadow: inset 0 2px 0 var(--lift-edge,rgba(255,255,255,.14)),inset 0 -3px 0 var(--sink-edge,rgba(0,0,0,.5)),0 8px 16px rgba(0,0,0,.34); box-sizing: border-box; display: flex; align-items: center; justify-content: center; cursor: pointer;" data-pin-back="1" role="button" aria-label="Back">
-<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--ink,#F5F1EC)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-<path d="M19.5 12H5m0 0 6-6m-6 6 6 6">
-</path>
-</svg>
 </div>
 </div>

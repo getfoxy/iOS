@@ -259,12 +259,30 @@ function pinBeforeChangeViews() {
   const v = [];
   const add = (label, call, over) => v.push([label, Object.assign({ wallet: true, state: Object.assign({ screen: 'confirm', stack: ['home'] }, LIVE), call }, over || {})]);
   const behind = (o, fn) => (a) => { a.FC_TAP_REMOVE_MS = 3600 * 1000; a._fcTapO = Object.assign({ amount: '\u20bf65', flow: 'pay' }, o || {}); a.fcStage('hold'); if (fn) fn(a); };
-  add('card: the PIN for the change tap, asked as the card is let go', behind({}, (a) => {
-    a.fcTapEvent({ stage: 'connected', text: '' });
-    a.fcStage('checking');
-    a.fcTailPinStart({ hash: 'tx-1', tail: 7, back: 4031, unit: 'sat' });
-  }), { wallet: { cardSession: () => Promise.resolve() } });
+  /* (the PIN pad for the change tap, asked as the card was let go, is gone: no PIN is asked for change pieces, the keeper 2026-11-27) */
   add('stage: 1a tap for change, with the PIN typed before it', behind({ look: 'receive', flow: '', amount: '\u20bf65' }));
+  return v;
+}
+
+/* One tap for a payment and its change (the keeper, 2026-11-27): the card held while the mint answers, its change written in the same
+ * sheet (26f-flashcard.js `fcHoldStep`, `fcHoldSpec`): ADDING CHANGE in contact over the change's figure; and the card lifted while held,
+ * which asks for it again (TAP FOR CHANGE), never CARD LOST. Last, so that the views before keep their numbers. */
+function holdThroughViews() {
+  const v = [];
+  const add = (label, call, over) => v.push([label, Object.assign({ wallet: true, state: Object.assign({ screen: 'confirm', stack: ['home'] }, LIVE), call }, over || {})]);
+  const held = (fn) => (a) => {
+    a.FC_TAP_REMOVE_MS = 3600 * 1000;
+    a._fcTapO = { amount: '\u20bf4,089', flow: 'pay', holdThrough: true, payChange: true };
+    a.fcStage('hold');
+    a.fcTapEvent({ stage: 'connected', text: '' });
+    a.fcHoldStep('mint', { hold: true, hash: 'tx-held', change: true, tail: 0, back: 7, unit: 'sat' });
+    // (as the tap's own step does it: the animation told the card signed with its change coming, 26h-tap-anim.js)
+    a.fcAnimHook('fcAnimReleased', true);
+    a.fcStage('mint');
+    if (fn) fn(a);
+  };
+  add('stage: 1c adding change, the card held for it in the pay tap', held());
+  add('stage: 1a tap for change, the card lifted while held', held((a) => { a.fcTapEvent({ stage: 'lost', text: '' }); }));
   return v;
 }
 
@@ -1528,8 +1546,7 @@ function cards() {
   // a payment's change tap, its sheet cancelled (`fcNotYet`, `changeNotYet`), and its TRY AGAIN at another card
   add('card: change not on the card yet', (a) => a.fcNotYet({ changeNotYet: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'change', sats: 600 }] } });
   // a no-PIN payment's change tap put the card's own change on, and the rest needs its PIN: asked once, over PAID (`fcChangeTail`, the card-tail fix)
-  add('card: rest of the change needs the PIN', (a) => a.fcChangeTail(3840, 'sat', 'k1', 'tx-1'), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', forHash: 'tx-1', kind: 'change', sats: 156 }] } });
-  add('card: rest of the change needs the PIN, a dollar card', (a) => a.fcChangeTail(1200, 'usd', 'k1', 'tx-1'), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', forHash: 'tx-1', kind: 'change', unit: 'usd', amount: 37, sats: 0 }] } });
+  // (REST OF THE CHANGE NEEDS THE PIN is gone, the keeper 2026-11-27: no PIN for change pieces; the tail's line is a toast, `fcChangeTail`)
   add('card: change not on the card yet, another card at try again', (a) => a.fcNotYet({ changeNotYet: true, other: true }), { wallet: { cardSession: () => Promise.resolve(), cardOwed: () => [{ card: 'k1', kind: 'change', sats: 600 }] } });
   add('stage: 1f tap again, a payment', (a) => a.fcFailed(Object.assign(new Error('Card taken away too soon.'), { card: 'gone', tapAmount: '$15.25' }), { paying: true, taken: true, again() {} }),
     { wallet: { cardSession: () => Promise.resolve() } });
@@ -1756,7 +1773,7 @@ const INSTANCE = ['_lastFee', '_returnTo', '_blockedEl', '_blockedKind', '_cardQ
   const views = [['home (first render)', {}]]
     .concat(screens.map((s) => ['screen ' + s, { state: { screen: s, stack: [] } }]))
     .concat(popups.map((p) => ['popup ' + p, { state: { screen: 'home', stack: [], [p]: true } }]))
-    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews());
+    .concat(representative(logic), cards(), cashuIdViews(), histMintViews(), mintRemoveViews(), histFindViews(), cardHistViews(), cardRcptViews(), pinBeforeChangeViews(), holdThroughViews());
 
   const recorded = fs.existsSync(path.join(DIR, 'index.json'))
     ? JSON.parse(fs.readFileSync(path.join(DIR, 'index.json'), 'utf8')) : {};

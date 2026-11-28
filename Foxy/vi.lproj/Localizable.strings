@@ -188,8 +188,13 @@
 "pat.card_rate_words" = "Thẻ sẽ tính một bitcoin bằng {0} khi kiểm tra giao dịch theo hạn mức.";
 "pat.card_set_mint" = "Thẻ sẽ giữ {0} tại {1}, và số tiền không thể chi tiêu sẽ quay về khóa của điện thoại này.";
 "pat.card_set_owner" = "Từ đó trở đi thẻ chỉ nhận lệnh từ ví có khóa bắt đầu bằng {0} và không còn nhận lệnh từ điện thoại này.";
+"pat.g.Adding {0} change: {1} of {2}" = "Đang thêm {0} tiền thừa: {1} trên {2}";
 "pat.g.Hold to add {0} change" = "Giữ để thêm {0} tiền thừa";
 "pat.g.Hold to pay {0}" = "Giữ để trả {0}";
+"pat.g.Keep holding. Adding {0} change." = "Tiếp tục giữ. Đang thêm {0} tiền thừa.";
+"pat.g.Paying {0}" = "Đang trả {0}";
+"pat.g.Paying {0}. Over per tap limit" = "Đang trả {0}. Vượt hạn mức mỗi lần chạm";
+"pat.g.Paying {0}. Over per tap limit ×{1}" = "Đang trả {0}. Vượt hạn mức mỗi lần chạm ×{1}";
 "pat.host_approval_body" = "Foxy chưa từng kết nối đến địa chỉ này trước đây. Việc này xảy ra khi thêm Mint, nhận token hoặc thanh toán một địa chỉ hay yêu cầu web. Nếu bạn vừa không thực hiện thao tác nào trong số đó, hãy chạm Không cho phép. Cho phép cũng sẽ cấp quyền cho các tên miền phụ như pay.{0}.";
 "pat.install_build" = "4. Cài đặt {0}.";
 "pat.leave_prev_title" = "Để lại {0} ở phiên bản trước?";

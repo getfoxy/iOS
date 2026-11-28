@@ -2754,16 +2754,6 @@
   "markup": "2467babb7e522d5b1258381eb0f6ae0a2acf654eb1c76edef08cf5d74c7a3685",
   "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
  },
- "card: rest of the change needs the PIN": {
-  "file": "809-card-rest-of-the-change-needs-the-pin.html",
-  "markup": "240b5a3417f25d67e53abc44c0febb5c57615c01a0d2dffca5bc7e4ac239d251",
-  "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
- },
- "card: rest of the change needs the PIN, a dollar card": {
-  "file": "810-card-rest-of-the-change-needs-the-pin-a-dollar-card.html",
-  "markup": "e7474bf27e60ded1b3bd3bb0e7ba119d1d7fed05bf96730ead5e590efbf6835e",
-  "vals": "89a0c5b52ed695f553e26c383939674ddcab949e14d4185fdd73e7a4e63154d7"
- },
  "card: change not on the card yet, another card at try again": {
   "file": "803-card-change-not-on-the-card-yet-another-card-at-try-again.html",
   "markup": "c13820c3771fc700c6bf6d53f350be5476e02000deca04c436cd4261e936b8d3",
@@ -3309,14 +3299,19 @@
   "markup": "3e9cd41e6ab9659c7ae227c387f97dfda7b4bc0ae0aa196129b52fcc3616913f",
   "vals": "905894a2116aa20aeae8b1d98152c69c6de52a7f3a77a3900d0747dd4eb1e237"
  },
- "card: the PIN for the change tap, asked as the card is let go": {
-  "file": "825-card-the-pin-for-the-change-tap-asked-as-the-card-is-let-go.html",
-  "markup": "94381b19cc8f958c9f6910ea1f44352c559aae0a67d5b1f8ed62fce42f19c408",
-  "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
- },
  "stage: 1a tap for change, with the PIN typed before it": {
   "file": "826-stage-1a-tap-for-change-with-the-pin-typed-before-it.html",
   "markup": "b01d4d595e5ac25c850d97de8bb80b14d4b753d42dccdf174083f3d0c3bad4b4",
+  "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
+ },
+ "stage: 1c adding change, the card held for it in the pay tap": {
+  "file": "827-stage-1c-adding-change-the-card-held-for-it-in-the-pay-tap.html",
+  "markup": "106cdf383b4d2dcb71f89b3e942b2bf3afd670633821feef92db7adf260327be",
+  "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
+ },
+ "stage: 1a tap for change, the card lifted while held": {
+  "file": "828-stage-1a-tap-for-change-the-card-lifted-while-held.html",
+  "markup": "ba2fea6c6e5ad6e10a5d7f32231b4e51a029cd49c63896f2762e8a0e34717676",
   "vals": "ec23ba44f7f9cd04527ffe65ec327461159a525fd30638bfe08d169785bc791f"
  }
 }

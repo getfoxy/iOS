@@ -2914,6 +2914,8 @@
       var sheetDown = function () { if (down) return; down = true; cardSheetDown(); };
       var link = {
         released: false,
+        // when the sheet was asked for: iOS ends it a minute on, which a card held for its change must fit in (08a-flashcard.js `cardHoldFits`)
+        begunAt: Date.now(),
         // what is true of the card for as long as this sheet is up, and no longer (08a-flashcard.js, `cardProvedHere`)
         one: {},
         // the page's own time for the sheet's commands, for a test build's line of them (`cardTimesSay`): counts and times only
