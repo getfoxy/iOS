@@ -16,7 +16,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { funded, newCard, settle, history, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, settle, history, binaryLoad, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
 const { appOn, until, pad, card } = require('./flashcard-ui-kit');
 
@@ -558,6 +558,76 @@ async function keptPay(R, k, sats) {
     await R.W.claimUnclaimed();
     await settle();
     booksGood('and once it settles', R, H);
+  }
+
+  /* ---- the tail's re-lock: the books add up at every step, the swap's own time among them (Build 29) ----------------------------
+   * A held tail's pieces go into the pile only for the re-lock's send (08a2-offline-tail.js `cardTailMake`): the card's, while the entry
+   * says the price alone. On a phone the audit read off by the tail (2) for the swap's 0.3 s. A held tail (pieces told apart) and one
+   * counted in the pile (not told apart), each with the mint's answer to the re-lock's swap held back while the books are read. */
+  for (const shape of ['held', 'pile']) {
+    const H = await funded({}, 40000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const k = newCard(H);
+    await H.W.cardSetUp(k, { pin: '1234', recoverable: true });
+    await binaryLoad(H, k, 1024, { pin: '1234' });
+    const t = till(R);
+    R.W._cardTailAuto(false);
+    offline(R);
+    k.tap();
+    // (1,024 pays 513: 511 of change, the card makes its eight largest, 1 sat of tail)
+    const got = await R.W.cardPay(k, { sats: 513, pin: '1234', offline: true });
+    const books = async (name) => {
+      const au = await auditOf(t);
+      ok(au.whole && au.off === 0, shape + ' tail: ' + name + ': the app\u2019s books are off by 0', JSON.stringify(au));
+      booksGood(shape + ' tail: ' + name + ': and the page\u2019s', R);
+    };
+    await books('kept');
+    online(R);
+    await R.W.claimUnclaimed();
+    await settle();
+    if (shape === 'pile') {
+      /* (as `cardTailSettled` leaves a tail it cannot tell apart in the pile: its pieces in the pile, the row with no token, and the entry
+       * counting them, `cardTailEntryFix`) */
+      const rd = (key, d) => { try { const v = JSON.parse(R.storage.getItem(key)); return v == null ? d : v; } catch (e) { return d; } };
+      const all = rd('foxy.flashcard.tails', []);
+      const row = all.filter((x) => x.entry === got.hash)[0] || {};
+      const back = row.token ? R.W.tokenInfo(row.token).proofs : [];
+      R.storage.setItem('foxy.cashu.proofs.' + MINT, JSON.stringify(rd('foxy.cashu.proofs.' + MINT, []).concat(back)));
+      row.state = 'pile'; delete row.token;
+      R.storage.setItem('foxy.flashcard.tails', JSON.stringify(all));
+      const log = rd('foxy.cashu.log', []);
+      log.forEach((e) => { if (e && e.hash === got.hash) e.sats = (Number(e.sats) || 0) + (Number(row.n) || 0); });
+      R.storage.setItem('foxy.cashu.log', JSON.stringify(log));
+    }
+    let tail = R.W.cardTails().filter((x) => x.entry === got.hash)[0] || {};
+    ok(tail.state === shape, shape + ' tail: settled, the tail is ' + shape, tail.state);
+    await books('settled, before the re-lock');
+    /* (the card's own change in the payment, 510, signed by the mint in the settling swap for the card: never a fee on its entry or its
+     * HISTORY row; the history said "7,092 fee" of the card's own change, Build 28) */
+    const entry = history(R).filter((x) => x.hash === got.hash)[0] || {};
+    const item = [].concat(...(t.state.history || []).map((g) => g.items || [])).filter((x) => x.hash === got.hash)[0] || {};
+    ok(entry.cardChange === 510 && !(Number(entry.feeSats) > 0) && !(Number(item.fee) > 0) && entry.sats === 513 + (shape === 'pile' ? 1 : 0),
+       shape + ' tail: settled, the card\u2019s own change is no fee on its entry or its row', JSON.stringify({ sats: entry.sats, fee: entry.feeSats, row: item.fee, cc: entry.cardChange }));
+    // the re-lock's swap reaches the mint, and its answer is held back for 3 s: the books are read while it is out
+    let mid = null;
+    R.hang = (m) => ({ reach: true, answerAfter: 3000 });
+    const run = R.W.cardTailRun();
+    await until('the re-lock to be out', () => (R.W.cardTails().filter((x) => x.entry === got.hash)[0] || {}).state === 'making', 3000).catch(() => {});
+    mid = (R.W.cardTails().filter((x) => x.entry === got.hash)[0] || {}).state;
+    ok(mid === 'making', shape + ' tail: the re-lock is out, its swap unanswered', String(mid));
+    await books('mid-swap');
+    await run;
+    R.hang = null;
+    await settle();
+    tail = R.W.cardTails().filter((x) => x.entry === got.hash)[0] || {};
+    ok(tail.state === 'made', shape + ' tail: re-locked to the card', tail.state);
+    await books('re-locked');
+    k.tap();
+    await R.W.cardWrite(k, { pin: '1234' }).then(null, () => null);
+    await R.W.cardTailRun();
+    await settle();
+    ok(k.balance() === 511, shape + ' tail: the card\u2019s next PIN tap puts all 511 on', String(k.balance()));
+    await books('picked up');
   }
 
   failed += until.failed;

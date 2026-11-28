@@ -107,30 +107,41 @@
   /* A long tap's bar paced by the clock: from the moment the card was found (`t.contactAt`) over `total` ms, the time the whole tap is
    * known to take on a phone (the wallet's `cardTapBudget().bar`, measured), so it moves evenly and is not stuck at one end while the card
    * works at the other. What the card reports still moves it (never back), and it stops short of the whole until the tap is done. */
-  fcTapPace(total) {
+  /* `from` (a write in a tap held for a payment's change, Build 29): paced from that time (the mint's answer) and from where the bar is
+   * then, to the end, over `total`; a held write paced from first contact was long past its time and jumped to 95%, and sat there. */
+  fcTapPace(total, from) {
     const t = this.fcTapState();
-    const ms = Math.max(1000, Number(total) || 0);
+    const held = Number(from) > 0;
+    const ms = Math.max(held ? 300 : 1000, Number(total) || 0);
     if (!t.contactAt) t.contactAt = Date.now();
     t.paceTotal = ms;
+    t.paceFrom = held ? Math.min(Date.now(), Number(from)) : 0;
+    t.paceBase = held ? Math.min(this.FC_TAP_BAR_MAX, t.bar || 0) : null;
     // (what the log says of the bar: times and percents only)
-    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact, at ' + Math.round(100 * (t.bar || 0)) + '%');
+    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact' + (held ? ' (' + (Date.now() - t.paceFrom) + ' ms after the mint answered)' : '') + ', at ' + Math.round(100 * (t.bar || 0)) + '%');
     clearInterval(t.paceT);
     const o = this._fcTapO;
     const tick = () => {
       // (gone with its tap: another tap, the card let go, the bar whole, or long past its time)
-      const el = Date.now() - t.contactAt;
+      const el = Date.now() - (t.paceFrom || t.contactAt);
       if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) {
         clearInterval(t.paceT); t.paceT = null;
         console.log('[foxy] card tap: bar ended at ' + Math.round(100 * (t.bar || 0)) + '% after ' + el + ' ms of ' + ms + ' ms (' + (this._fcTapO !== o ? 'another tap' : t.gone ? 'card let go' : (t.bar || 0) >= this.FC_TAP_BAR_MAX ? 'bar full' : 'past its time') + ')');
         return;
       }
       const before = t.bar || 0;
-      this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
+      this.fcTapBar(this.fcTapPaced(t, el / ms));
       // (the animation's own bars are paced by the stylesheet: the family's bar under it is not drawn again each tick, 26h-tap-anim.js)
       if ((t.bar || 0) !== before && this.stageUp('card') && !this.fcAnimHook('fcAnimShown')) this.fcTapDraw();
     };
     t.paceT = setInterval(tick, 100);
     tick();
+  }
+  // where a paced bar is at `share` of its time: from 4% to 95%, or for a held write from where it was then (`fcTapPace`)
+  fcTapPaced(t, share) {
+    const k = Math.max(0, Math.min(1, Number(share) || 0));
+    if (t && t.paceBase !== null && t.paceBase !== undefined) return t.paceBase + (this.FC_TAP_BAR_MAX - t.paceBase) * k;
+    return 0.04 + 0.91 * k;
   }
   fcTapBarBudget() {
     const W = this.fcW && this.fcW();
@@ -175,6 +186,13 @@
       const b = this.fcTapBarBudget();
       const teach = Math.max(0, Math.round(Number(p.teach) || 0));
       const tt = this.fcTapState();
+      // a tap held for a payment's change: its change written from the mint's answer, at the held write's time a piece (CARD_HOLD_PIECE_MS)
+      if (p.held) {
+        const per = Number(p.holdPieceMs) > 0 ? Number(p.holdPieceMs) : 650;
+        tt.pacePiece = { readMs: 0, pieceMs: per };
+        this.fcTapPace(n * per, Number(p.heldAt) > 0 ? Number(p.heldAt) : Date.now());
+        return;
+      }
       // (a card this phone has timed: at its own time a piece, `pieceMs`, so a slow card's long tap is not paced short)
       const each = Number(p.pieceMs) > 0 ? Number(p.pieceMs) : b.pieceMs;
       tt.pacePiece = { readMs: b.readMs, pieceMs: each };
@@ -183,7 +201,7 @@
     else if (p.step === 'writing' && share > 0) {
       const tt = this.fcTapState();
       // (on a paced bar, a piece written is where it falls in the whole time; else its share of the pieces)
-      if (tt.paceTotal && tt.pacePiece) this.fcTapBar(0.04 + 0.91 * Math.min(1, (tt.pacePiece.readMs + i * tt.pacePiece.pieceMs) / tt.paceTotal));
+      if (tt.paceTotal && tt.pacePiece) this.fcTapBar(this.fcTapPaced(tt, (tt.pacePiece.readMs + i * tt.pacePiece.pieceMs) / tt.paceTotal));
       else this.fcTapBar(0.1 + 0.85 * share);
     }
     else if (p.step === 'fetching') this.fcTapBar(0.5);

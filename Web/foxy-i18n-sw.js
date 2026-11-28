@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Haikuwafikia ({0}). Tokeni imehifadhiwa; Foxy inaifuatilia.",
     "g_it_goes_to_0_as_soon_as_fsr": "Inaenda kwa {0} mara tu relay itakapoikubali.",
     "g_it_has_to_settle_before_0_oqk": "Lazima ikamilike kabla ya {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Ina {0}. {1} inasubiri kadi yako. Iongeze sasa kwa PIN ya kadi, kisha ulipe tena. Hakuna kilichochukuliwa.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Ina {0}. {1} inasubiri kadi yako. Iongeze sasa kwa PIN ya kadi, kisha ulipe tena.",
     "g_it_holds_0_ftz": "Ina {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Ina {0} kwa vipande vikubwa kuliko hivyo: kwa PIN yako vinakatwa upya chini ya kikomo kipya, kwa migusano miwili ya kadi.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Ina {0} kwa vipande vikubwa kuliko hivyo. Kwenye kadi inayobeba sarafu zote mbili havikatwi upya: vinabaki kama vilivyo, na kaunta hushikilia kadi muda mrefu zaidi kulipa navyo.",

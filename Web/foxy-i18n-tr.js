@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Onlara ulaşmadı ({0}). Token saklanır; Foxy onu izler.",
     "g_it_goes_to_0_as_soon_as_fsr": "Bir röle kabul eder etmez {0} adresine gider.",
     "g_it_has_to_settle_before_0_oqk": "{0} öncesinde sonuçlanmalı.",
+    "g_it_holds_0_1_is_waiting_for_65h": "{0} tutuyor. {1} kartınızı bekliyor. Kartın PIN’iyle şimdi ekleyin, sonra yeniden ödeyin. Hiçbir şey alınmadı.",
+    "g_it_holds_0_1_is_waiting_for_67g": "{0} tutuyor. {1} kartınızı bekliyor. Kartın PIN’iyle şimdi ekleyin, sonra yeniden ödeyin.",
     "g_it_holds_0_ftz": "{0} tutuyor.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Bundan büyük parçalarda {0} tutuyor: PIN'inizle yeni limite göre, kartın iki yaklaştırmasında yeniden kesilirler.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Bundan büyük parçalarda {0} tutuyor. İki para birimini de tutan kartta yeniden kesilmezler: olduğu gibi kalırlar ve kasa onlarla ödemek için kartı daha uzun tutar.",

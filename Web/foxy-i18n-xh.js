@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Ayizange ifike kubo ({0}). Ithokheni igciniwe; i-Foxy iyayibukela.",
     "g_it_goes_to_0_as_soon_as_fsr": "Iya ku-{0} kamsinya xa i-relay iyamkela.",
     "g_it_has_to_settle_before_0_oqk": "Kufuneka iqinisekiswe phambi kwe-{0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Inayo {0}. {1} ilinde ikhadi lakho. Kongeze ngoku nge-PIN yekhadi, uze uhlawule kwakhona. Akukho nto ithathiweyo.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Inayo {0}. {1} ilinde ikhadi lakho. Kongeze ngoku nge-PIN yekhadi, uze uhlawule kwakhona.",
     "g_it_holds_0_ftz": "Inayo {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Ibamba i-{0} kwiziqwenga ezinkulu kunoko: nge-PIN yakho ziyasikwa kwakhona phantsi komda omtsha, ngokucofa kabini ikhadi.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Ibamba i-{0} kwiziqwenga ezinkulu kunoko. Kwikhadi elibamba zozibini iisimo zesibalo azisikwa kwakhona: zihlala njengoko zinjalo, yaye itili iliphatha ixesha elide ukuhlawula ngazo.",

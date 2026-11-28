@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Bai isa gare su ba ({0}). An ajiye token; Foxy yana kallonsa.",
     "g_it_goes_to_0_as_soon_as_fsr": "Yana tafiya zuwa {0} da zarar relay ya karɓa.",
     "g_it_has_to_settle_before_0_oqk": "Dole ya daidaita kafin {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Yana riƙe da {0}. {1} yana jiran katinka. Ƙara shi yanzu da PIN na katin, sannan ka sake biya. Ba a ɗauki komai ba.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Yana riƙe da {0}. {1} yana jiran katinka. Ƙara shi yanzu da PIN na katin, sannan ka sake biya.",
     "g_it_holds_0_ftz": "Yana riƙe da {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Yana riƙe da {0} a guntaye da suka fi haka girma: da PIN ɗinka ana sake yanka su ƙarƙashin sabuwar iyaka, a taɓawar kati biyu.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Yana riƙe da {0} a guntaye da suka fi haka girma. A kati da yake riƙe da kuɗaɗe biyun ba a sake yanka su: suna nan yadda suke, kuma akwatin kuɗi yana riƙe katin da tsawo don biya da su.",

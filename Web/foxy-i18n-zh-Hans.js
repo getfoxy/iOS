@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "没有送达对方（{0}）。代币已保留；Foxy 在监视它。",
     "g_it_goes_to_0_as_soon_as_fsr": "一有中继肯收，就会发给 {0}。",
     "g_it_has_to_settle_before_0_oqk": "它必须在 {0} 之前结算。",
+    "g_it_holds_0_1_is_waiting_for_65h": "它持有 {0}。有 {1} 在等待你的卡。现在用卡的 PIN 添加，然后再付一次。未收取任何款项。",
+    "g_it_holds_0_1_is_waiting_for_67g": "它持有 {0}。有 {1} 在等待你的卡。现在用卡的 PIN 添加，然后再付一次。",
     "g_it_holds_0_ftz": "它持有 {0}。",
     "g_it_holds_0_in_pieces_larger_than_1ms": "它存有 {0} 的较大部分：输入 PIN 后，它们会按新限额重新生成，需贴卡两次。",
     "g_it_holds_0_in_pieces_larger_than_ycc": "它存有 {0} 个比该限额更大的部分。在同时存放两种币种的卡片上，它们不会被重新生成：保持原样，收银台需要把卡片贴得更久才能用它们付款。",

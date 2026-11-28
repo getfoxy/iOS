@@ -258,6 +258,33 @@
     });
     return out;
   }
+  /* (Build 29) What of the tails out for their re-lock (`making`) is in the pile or held for the re-lock's swap at `mint`, in `unit`: the
+   * pieces a held tail is put back into the pile with, only for the send (`cardTailMake`). The card's and never this phone's, while
+   * its entry says the price alone: the books set them aside, as they do a held tail's (16-history-lists.js `histAudit`). The audit
+   * read off by the tail for the swap's time (2 sats for about 0.3 s on a phone, 2026-11-28). */
+  function cardTailAside(mint, unit) {
+    var u = unitOf(unit) || 'sat';
+    var here = canonicalMint(String(mint || (wallet ? mintOf(wallet) : '')));
+    var making = cardTailRows().filter(function (r) {
+      return r && r.state === 'making' && typeof r.token === 'string' && canonicalMint(String(r.mint || '')) === here && (unitOf(r.unit) || 'sat') === u;
+    });
+    if (!making.length) return 0;
+    var at = /** @type {Object<string, boolean>} */ ({});
+    proofs(here, u).forEach(function (p) { if (p && p.secret) at[p.secret] = true; });
+    var held = load(K.held, {}) || {};
+    Object.keys(held).forEach(function (id) {
+      var h = held[id];
+      if (!h || canonicalMint(String(h.mint || '')) !== here || (unitOf(h.unit) || 'sat') !== u) return;
+      (h.proofs || []).forEach(function (p) { if (p && p.secret) at[p.secret] = true; });
+    });
+    var sum = 0;
+    making.forEach(function (r) {
+      var list = /** @type {Array<any>} */ ([]);
+      try { list = (FoxyWallet.tokenInfo(r.token) || {}).proofs || []; } catch (e) { list = []; }
+      list.forEach(function (p) { if (p && p.secret && at[p.secret]) sum += Math.round(Number(p.amount) || 0); });
+    });
+    return sum;
+  }
   // the mints other than `here` with a tail settled and not locked to its card yet: made there on a visit (`cardAwayMints`)
   function cardTailAwayMints(here) {
     var at = {};
@@ -412,7 +439,7 @@
     }
     if (t.state === 'making') {
       var owedRow = cardStore(CARD_OWED).filter(function (o) { return o && o.offTail && o.forHash === t.entry; })[0];
-      if (owedRow) { cardTailAmend(t.id, { state: 'made', owedId: owedRow.id, token: undefined, made: cardRowAmt(owedRow) }); return null; }
+      if (owedRow) { cardTailEntryFix(t, false); cardTailAmend(t.id, { state: 'made', owedId: owedRow.id, token: undefined, made: cardRowAmt(owedRow) }); return null; }
       var tags = {};
       try { tags = FoxyWallet.tagsFor(t.entry) || {}; } catch (x) { tags = {}; }
       var found = String(tags.changeToken || '');
@@ -476,14 +503,16 @@
       };
       var back = changeFromPile(uw, n, u);
       if (!(back > 0)) { putBack('too small to make'); return null; }
-      // (counted on the entry no more from here, where it was: what leaves the pile is the card's)
-      if (wasPile) cardTailEntryFix(t, false);
+      /* (a tail counted on its entry while in the pile is counted there until its re-lock is made: the pieces are in the pile, or held for
+       * the swap, until then; taken off the entry at the start, the books read off by the tail for the swap's time, Build 29) */
       var dated = !!(lock.refundKey && lock.date);
       return FoxyWallet.sendToken(back, { unit: u, lockTo: String(lock.key), lockUntil: dated ? lock.date : undefined,
                                           refundTo: dated ? String(lock.refundKey) : undefined, sigAll: !!lock.all,
                                           denominations: cardChangeCut(uw, back, null, null),
                                           purpose: 'change', forHash: t.entry, owed: n })
         .then(function (made) {
+          // (what leaves the pile is the card's: counted on the entry no more)
+          if (wasPile) cardTailEntryFix(t, false);
           settleChangeMade(t.entry, n, { sats: cardMade(made), fee: made.fee, back: back });
           return cardTailFiled(t, made.token, made.hash, false);
         }, function (e) {
@@ -504,6 +533,8 @@
       mustSave(CARD_OWED, cardStore(CARD_OWED).concat([Object.assign({ id: id, card: t.card, token: token, kind: 'change', forHash: t.entry, at: Date.now(), offTail: true }, cardFig(u, madeN))]));
     }
     if (recovered) { try { FoxyWallet.tag(t.entry, { changeToken: '', token: '', owedChange: false, handed: '' }); } catch (x0) {} }
+    // (a tail that was counted on its entry while in the pile is the card's now: the entry says the price alone)
+    cardTailEntryFix(t, false);
     try { cardAmend(t.entry, { changeState: 'not handed' }, u); } catch (x1) {}
     cardTailAmend(t.id, { state: 'made', owedId: id, token: undefined, made: madeN, hitch: undefined });
     console.log('[foxy] card: ' + cardSaid(madeN, u) + ' of an offline payment’s change is locked to its card, for its next tap here or on any Foxy phone');

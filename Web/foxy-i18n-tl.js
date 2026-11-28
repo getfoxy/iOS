@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Hindi ito nakarating sa kanila ({0}). Nakatabi ang token; binabantayan ito ng Foxy.",
     "g_it_goes_to_0_as_soon_as_fsr": "Pupunta ito kay {0} sa sandaling tanggapin ito ng isang relay.",
     "g_it_has_to_settle_before_0_oqk": "Dapat itong ma-settle bago ang {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "May laman itong {0}. Naghihintay ang {1} sa card mo. Idagdag ngayon gamit ang PIN ng card, saka magbayad ulit. Walang kinuha.",
+    "g_it_holds_0_1_is_waiting_for_67g": "May laman itong {0}. Naghihintay ang {1} sa card mo. Idagdag ngayon gamit ang PIN ng card, saka magbayad ulit.",
     "g_it_holds_0_ftz": "May laman itong {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Hawak nito ang {0} sa mga pirasong mas malaki riyan: gamit ang PIN mo, ginugupit ulit ang mga ito sa ilalim ng bagong limit, sa dalawang pagdikit ng card.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Hawak nito ang {0} sa mga pirasong mas malaki riyan. Sa card na may hawak na dalawang currency, hindi ginugupit ulit ang mga ito: nananatili sila kung ano sila, at mas matagal hinahawakan ng kaha ang card para magbayad gamit sila.",

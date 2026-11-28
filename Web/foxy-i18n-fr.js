@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Il ne leur est pas parvenu ({0}). Le jeton est gardé ; Foxy le surveille.",
     "g_it_goes_to_0_as_soon_as_fsr": "Il part vers {0} dès qu'un relais le prendra.",
     "g_it_has_to_settle_before_0_oqk": "Il doit être réglé avant {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Elle contient {0}. {1} attend votre carte. Ajoutez-le maintenant avec le PIN de la carte, puis payez à nouveau. Rien n'a été pris.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Elle contient {0}. {1} attend votre carte. Ajoutez-le maintenant avec le PIN de la carte, puis payez à nouveau.",
     "g_it_holds_0_ftz": "Elle contient {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Elle contient {0} en pièces plus grandes que cela : avec votre PIN elles sont retaillées sous le nouveau plafond, en deux contacts de la carte.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Elle contient {0} en pièces plus grandes que cela. Sur une carte qui contient les deux devises elles ne sont pas retaillées : elles restent telles quelles, et une caisse tient la carte plus longtemps pour payer avec.",

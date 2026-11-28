@@ -3423,6 +3423,8 @@
       "g_it_did_not_reach_them_0_the_0iu": "It did not reach them ({0}). The token is kept; Foxy watches it.",
       "g_it_goes_to_0_as_soon_as_fsr": "It goes to {0} as soon as a relay will take it.",
       "g_it_has_to_settle_before_0_oqk": "It has to settle before {0}.",
+      "g_it_holds_0_1_is_waiting_for_65h": "It holds {0}. {1} is waiting for your card. Add it now with the card’s PIN, then pay again. Nothing was taken.",
+      "g_it_holds_0_1_is_waiting_for_67g": "It holds {0}. {1} is waiting for your card. Add it now with the card’s PIN, then pay again.",
       "g_it_holds_0_ftz": "It holds {0}.",
       "g_it_holds_0_in_pieces_larger_than_1ms": "It holds {0} in pieces larger than that: with your PIN they are recut under the new limit, in two taps of the card.",
       "g_it_holds_0_in_pieces_larger_than_ycc": "It holds {0} in pieces larger than that. On a card that holds both currencies they are not recut: they stay as they are, and a till holds the card longer to pay with them.",

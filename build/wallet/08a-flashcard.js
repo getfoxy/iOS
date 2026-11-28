@@ -515,12 +515,14 @@
   /* GET_CARD with P1 = 2: the table of keysets the card holds, a count and nine bytes an entry (the keyset as a piece holds it,
    * and a state byte: 40 in use, 80 the mark, bit 1 the keyset's keys taught (KEYSET_KEYS), bit 0 the unit code, 00 sats or 01
    * dollars). Answers { list: [{ keyset, unit, marked, keys }], of: { keyset: unit } }. Throws where it is not a table. */
+  // the entries a card's keyset table has (3.x, and 1.23's): six
+  var CARD_TABLE_ENTRIES = 6;
   function cardTableOf(hex) {
     var h = String(hex || '').toLowerCase();
     var bad = function () { return new Error('The card’s table of keysets could not be read.'); };
     if (!/^[0-9a-f]*$/.test(h) || h.length < 2) throw bad();
     var n = parseInt(h.substr(0, 2), 16);
-    if (n > 6 || h.length !== 2 + n * 18) throw bad();
+    if (n > CARD_TABLE_ENTRIES || h.length !== 2 + n * 18) throw bad();
     var list = [], of = {};
     for (var k = 0; k < n; k++) {
       var at = 2 + k * 18, state = parseInt(h.substr(at + 16, 2), 16);
@@ -6173,6 +6175,12 @@
     if (!(t.pinShown || card.pinGiven) || !card.record) return Promise.resolve(0);
     var w = wallet;
     if (!w || canonicalMint(mintOf(w)) !== canonicalMint(card.record.mint || '')) return Promise.resolve(0);
+    /* (Build 29) A write that entered a keyset the table as read did not have may have found the table full, and the card then let go of
+     * every entry no unspent piece names (taught bits with them) to make room: one of those let go may be entered again later in the same
+     * write, untaught. The table is read again (about 12 ms) only then, in a tap that teaches anyway. */
+    if (Array.isArray(card.keysets) && card.keysets.length >= CARD_TABLE_ENTRIES && (more || []).some(function (m) {
+      return m && m.keyset && !card.keysets.some(function (e) { return e.keyset === m.keyset; });
+    })) card.keysets = null;
     var table = Array.isArray(card.keysets) ? Promise.resolve() : t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d) {
       card.keysets = cardTableOf(d).list;
     });
@@ -6208,8 +6216,9 @@
 
   /* How many keysets a write with the PIN onto a card now would teach it as well (`cardTeachKeys`): this phone's mint's keysets in use, of
    * each unit the card holds (its record's, and the other on a card of both), that its table does not say were taught, or all of them
-   * where its table was not read. None at another mint than the card's. */
-  function cardTeachCount(card) {
+   * where its table was not read. None at another mint than the card's. `clearing` (a write with the PIN: a load or a top-up): and those a
+   * CLEAR_SPENT still to come in the tap will let go of its table (`cardClearDrops`), taught again in it. */
+  function cardTeachCount(card, clearing) {
     try {
       var w = wallet;
       var whole = card && (card.whole || card);
@@ -6218,11 +6227,26 @@
       var units = cardBoth(whole) ? ['sat', 'usd'] : [whole.record.unit === 'usd' ? 'usd' : 'sat'];
       var at = mintOf(w), sets = keysetsOf(at, w);
       var table = Array.isArray(whole.keysets) ? whole : card;
+      var doomed = clearing ? cardClearDrops(whole, table) : {};
       return keysetIdsFor(w).filter(function (id) {
         var ks = keysetFor(w, id);
-        return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0 && cardKeysetTaught(table, cardShortId(id)) !== true;
+        return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0
+          && (cardKeysetTaught(table, cardShortId(id)) !== true || !!doomed[cardShortId(id)]);
       }).length;
     } catch (e) { return 0; }
+  }
+  /* (Build 29) The entries of a card's keyset table (`table.keysets`, as last read) a CLEAR_SPENT still to come in this tap will let go,
+   * by short ID: where the card has used places and they are not freed yet, every entry no unspent piece on it names (an open change may
+   * keep one, which this counts as let go: a tap sized for one keyset more to teach is only shorter). The card has to be taught those
+   * again in the tap, so a top-up's sizing counts them due (`cardTeachCount`). None where no CLEAR is to come or the table was not read. */
+  function cardClearDrops(whole, table) {
+    var out = /** @type {Object<string, boolean>} */ ({});
+    if (!whole || !table || !Array.isArray(table.keysets) || whole.spentCleared) return out;
+    if (!((Number(whole.info && whole.info.spent) || 0) > 0)) return out;
+    var named = /** @type {Object<string, boolean>} */ ({});
+    (whole.slots || []).forEach(function (x) { if (x && x.state === 'unspent' && x.keyset) named[String(x.keyset).toLowerCase()] = true; });
+    table.keysets.forEach(function (e) { if (e && e.keyset && !named[e.keyset]) out[e.keyset] = true; });
+    return out;
   }
   /* The keeper's rule (2026-11-27): "I want the top up to always be up to 45 pieces so a drawer can get really full and even have more
    * guaranteed payments offline." A top-up of a deep card at a mint that does not charge for each piece is one long tap as a first load
@@ -6235,7 +6259,7 @@
    * drawer already full takes only what the money needs. The free places (`cardRoomFor`) bound it as before. */
   function cardTapTopUp(card) {
     var five = cardTapCap(card, 'load');
-    var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card) * CARD_TEACH_MS / cardProvedMs(card));
+    var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card, true) * CARD_TEACH_MS / cardProvedMs(card));
     var left = Math.floor(Number(card && card.info && card.info.loadsLeft) || 0);
     n = Math.max(five, n);
     return left > 0 ? Math.max(1, Math.min(n, left)) : n;
@@ -6263,7 +6287,7 @@
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
   function cardTapCap(card, kind) {
     var own = kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs();
-    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
+    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card, kind !== 'change') * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
   }
 
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
@@ -7251,6 +7275,12 @@
       if (onFile.length) cardFileUsed(card, onFile);
       return t.want(cardCommand(CARD_INS.clear, 0, '', 1), 'to free its used places').then(function () {
         card.spentCleared = true;
+        /* (Build 29) CLEAR_SPENT also lets go every entry of the card's keyset table that no unspent piece and no open change names, its
+         * taught bit with it: the table read before it is no longer the card's. Forgotten, so that `cardTeachKeys` reads it again (about
+         * 12 ms) and teaches the keyset of the pieces this tap writes; kept, the keyset was taken as taught and the next payments had
+         * no card-made change (all of it dropped off, with no PIN). */
+        card.keysets = null;
+        if (card.whole && card.whole !== card) card.whole.keysets = null;
         // the places are empty: what was read of them in this time in the field is no longer so, and what the mint said of them is done with
         var one = t.link && t.link.one;
         if (one && one.places && one.places.key === card.key) delete one.places;
@@ -7455,12 +7485,15 @@
     /* the plan, said once before anything is written: how many pieces, and how many keysets the card will be taught after them
      * (`cardTeachCount`), so the screen's bar can be paced over the time the whole write will take (CARD_BAR_*) */
     var teachDue = 0;
-    try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card) : 0; } catch (eT) { teachDue = 0; }
+    try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card, true) : 0; } catch (eT) { teachDue = 0; }
     /* (`pieceMs`: this card's own time a piece where this phone has timed it, `cardPieceMeasured`, so a slow card's long tap is paced as it
      * is; 0 where not, and the screen keeps its measured CARD_BAR_PIECE_MS: review of b5/drawer-fill) */
     var ownMs = 0;
     try { ownMs = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key, cardIs31(card) ? CARD_PIECE_LEAST_31 : CARD_PIECE_LEAST) : 0; } catch (eM) { ownMs = 0; }
-    tell({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs });
+    /* (a write in a tap held for a payment's change, `cardHoldWrite`: `held`, the ms the mint answered at, and CARD_HOLD_PIECE_MS a piece,
+     * so the bar is paced from the mint's answer and not from the first contact, Build 29: it jumped to 95% and sat there 2.5 s) */
+    var heldPlan = card.heldNoTeach ? { held: true, heldAt: Number(card.heldFrom) || Date.now(), holdPieceMs: CARD_HOLD_PIECE_MS } : {};
+    tell(Object.assign({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs }, heldPlan));
     var done = [], left = heldForPin.slice(), sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
     // (a card of 1.23 written in both units in one tap: what went on in each, never added across them)
     var byUnit = /** @type {Object<string, number>} */ ({});
@@ -7536,6 +7569,8 @@
           if (row.blind) blindWrote = true;
           var toldAt = /** @type {Object<string, boolean>} */ ({}), told = 0;
           got = row.blind ? openingsOf().then(function (list) {
+                              // (the change write is timed too: the log said "in 0 ms" of a held tap's four pieces, Build 28)
+                              if (!loadBegan) loadBegan = Date.now();
                               return cardLoadChange(t, card, row, list, function (piece) {
                                 onCard[piece.nonce] = true; written += 1; sentWith += 1; kept += 1; fresh.push(piece.nonce);
                                 // (its own change, from this phone's own swap: on this phone's record of what it put on the card, `cardLoadedNote`)
@@ -11198,6 +11233,25 @@
     return out;
   }
 
+  /* (Build 29) Why a payment that has change asks none of it of the card, for its one line in the log (`cardSignGroup`): no proof of the
+   * signatures from the mint, the keyset in use not taught to the card (or its table not read and the pieces in another), no opening
+   * free, or else the payment's shape (another unit, or no output left for the card in one request). Words only, nothing secret. */
+  function cardNoChangeWhy(w, card, group, plain) {
+    try {
+      if (plain) return 'the card refused to make it, and the payment was begun again';
+      if (!cardMintProves(w)) return 'no proof of its signatures from the mint';
+      if (cardIs30(card) && !cardMintRestores(w)) return 'the mint does not say it gives its signatures again';
+      var inUse = '';
+      try { inUse = String(w.getOutputKeyset().id).toLowerCase(); } catch (e0) { inUse = ''; }
+      var taught = inUse ? cardKeysetTaught(card, cardShortId(inUse)) : null;
+      if (inUse && taught === false) return 'the mint\u2019s keyset in use is not taught to the card';
+      if (!cardChangeKeyset(w, card, group)) return taught === null ? 'its table was not read and its pieces are in another keyset' : 'the payment\u2019s shape: its pieces are of another unit';
+      var room = card && card.offlineChange ? cardOfflineRoom(w, card, group) : cardChangeRoom(w, card, group);
+      if (!(room >= 1)) return 'no opening free on the card';
+      return 'the payment\u2019s shape: no output is left for the card in one request';
+    } catch (e) { return 'not known'; }
+  }
+
   /* The keyset a payment's change is made in by the card: the mint's in use (this phone's outputs are in it), of the pieces' unit, and one
    * the card holds and was taught (its table, `cardKeysetTaught`; where the table was not read, one the pieces are in, which the card holds,
    * and SPEND_ALL_CHANGE says the rest, `cardChangeRefusal`). '' where none: the change is made here after the swap (`cardOweBack`). */
@@ -11367,7 +11421,7 @@
         console.log('[foxy] card: ' + (plan.change.length
           ? 'the card makes ' + plan.cardChange + ' sats of the change itself, in ' + plan.change.length + ' piece' + (plan.change.length === 1 ? '' : 's')
             + ' (' + plan.change.map(function (c) { return c.amount; }).join(' + ') + ')'
-          : 'no change is asked of the card')
+          : 'no change is asked of the card (' + cardNoChangeWhy(w, card, group, plain) + ')')
           + (tail > 0 ? '; ' + tail + ' sat' + (tail === 1 ? '' : 's') + ' more ' + (tail === 1 ? 'is' : 'are') + ' made here after the swap, at the change tap' : ''));
       }
       /* (3.0, the card program's D224: a payment that makes the card's own change is refused 6AA0 at SIGN where it names more than 32
@@ -15164,6 +15218,8 @@
      * more; the next tap with the PIN does them, as ever. Red team of 17f11275, L1) */
     card.spentFreed = Promise.resolve(false);
     card.heldNoTeach = true;
+    // (when the mint answered: the write's plan paces the screen's bar from it, `cardWriteOwed`)
+    card.heldFrom = from;
     return Promise.resolve(hold.prep).then(function (openings) {
       // (and only where the write fits what is left of the hold and of iOS's minute: else the card's change is today's, `cardHoldRoom`)
       if (!cardHoldRoom(hold, ids, row)) throw { holdOver: true };

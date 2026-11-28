@@ -462,6 +462,8 @@ check "name card keyboard" 1 node tests/name-keyboard.js
 check "flashcard whole C (LOAD_PROOF 04 form, D212)" 1 node tests/flashcard-whole-c.js
 check "neon audit: the card speed wins on the host (PERF-CARD-10, 12, 14)" 1 node tests/neon-card-speed.js
 check "flashcard owner after a write (no second read)" 1 node tests/flashcard-owner-after.js
+# a PIN tap's CLEAR lets the card's keyset table go: the keyset is taught again in the tap, payments on the owner's own phone (Build 29)
+check "flashcard change after a CLEAR (table read again, keyset taught)" 1 node tests/flashcard-change-cleared.js
 check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)
 check "flashcard offline change" 1 node tests/flashcard-offline-change.js

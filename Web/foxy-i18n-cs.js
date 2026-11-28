@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Nedorazilo to k nim ({0}). Token je uchován; Foxy ho sleduje.",
     "g_it_goes_to_0_as_soon_as_fsr": "Jde to k {0}, jakmile to nějaký relay přijme.",
     "g_it_has_to_settle_before_0_oqk": "Musí se to vypořádat před {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Obsahuje {0}. {1} čeká na vaši kartu. Přidejte to teď s PINem karty a pak zaplaťte znovu. Nic nebylo vzato.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Obsahuje {0}. {1} čeká na vaši kartu. Přidejte to teď s PINem karty a pak zaplaťte znovu.",
     "g_it_holds_0_ftz": "Obsahuje {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Drží {0} v kusech většího než toto: s vaším PINem se přeřežou pod nový limit, ve dvou přiloženích karty.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Drží {0} v kusech většího než toto. Na kartě, která drží obě měny, se nepřeřezávají: zůstávají, jak jsou, a pokladna drží kartu déle, aby jimi zaplatila.",

@@ -551,6 +551,50 @@ async function run(delivery) {
     const w = await T3.W.cardDropLook(card1.key);
     ok((T3.holder.looks || 0) === looks0 && w.amount === 0, tag + '4  with no route no look is made, and nothing is offered');
   });
+
+  /* ---- 1c: the owner's own phone, a payment more than the card holds (Build 29; last, so its tap and its clock leave the other parts alone) -------------------------------------------------- *
+   * Not picked up in the payment (rule 1: the owner's own flows), but the refusal says money waits for the card and offers ADD IT NOW, the
+   * owner's path: it said only "It holds ₿21". */
+  await section(tag + '1c owner short', async () => {
+    const cardO = newCard(H);
+    await H.W.cardSetUp(cardO, { pin: '1234', recoverable: true });
+    await loadCard(H, cardO, 40, '1234');
+    cardO.tap();
+    H.W.cardSeenNote(await H.W.cardLook(cardO, { mine: true }));
+    const cardsO = [cardO, card1, card2];
+    await brokenLoad(S, cardO, 300);
+    const a = app(H, { screen: 'home' });
+    H.window.Date.now = ((real) => () => real() + 31 * 60 * 1000)(H.window.Date.now.bind(H.window.Date));
+    H.W._cardDropOnConnect();
+    await famUp(a, 'MONEY WAITING');
+    fam(a).press('LATER');
+    await settle();
+    const waits = H.W.cardDropWaiting(cardO.key).amount;
+    const has = cardO.balance();
+    const b0 = await books(all, cardsO, H);
+    ok(waits >= 300 && has === 40, tag + '1c  money waits for the owner’s card, and it holds 40', JSON.stringify({ waits, has }));
+    a.state.screen = 'confirm';
+    a.asking = has + 100;
+    H.nfc = cardO;
+    cardO.tap();
+    a.payByCard();
+    await until('the refusal', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));
+    const c = upCard(a);
+    ok(!pad(a) && c && /^It holds ₿40\. ₿\d+ is waiting for your card\. Add it now with the card’s PIN, then pay again\./.test(c.reason || '') && c.has('ADD IT NOW') && c.has('CLOSE'),
+       tag + '1c  the refusal says money waits for the card, with ADD IT NOW; no PIN asked, nothing picked up in the payment', c && (c.all || c.reason));
+    ok(cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits && (await books(all, cardsO, H)) === b0,
+       tag + '1c  nothing was taken or put on; books off by nothing');
+    c.press('ADD IT NOW');
+    await until('the PIN pad', () => !!pad(a));
+    ok(/^To put ₿/.test(pad(a).sub), tag + '1c  ADD IT NOW asks the card’s PIN to put it on (the owner’s own path)', pad(a).sub);
+    cardO.tap();
+    pad(a).type('1234');
+    await until('ON THE CARD', () => a.state.screen === 'paid');
+    await settle(); await settle();
+    H.nfc = null;
+    ok(a.state.paidSays === 'ON THE CARD' && cardO.balance() > has && (await books(all, cardsO, H)) === b0,
+       tag + '1c  the tap puts it on: ON THE CARD; books off by nothing', JSON.stringify({ says: a.state.paidSays, card: cardO.balance() }));
+  });
 }
 
 (async () => {

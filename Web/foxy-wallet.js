@@ -15819,12 +15819,14 @@
   /* GET_CARD with P1 = 2: the table of keysets the card holds, a count and nine bytes an entry (the keyset as a piece holds it,
    * and a state byte: 40 in use, 80 the mark, bit 1 the keyset's keys taught (KEYSET_KEYS), bit 0 the unit code, 00 sats or 01
    * dollars). Answers { list: [{ keyset, unit, marked, keys }], of: { keyset: unit } }. Throws where it is not a table. */
+  // the entries a card's keyset table has (3.x, and 1.23's): six
+  var CARD_TABLE_ENTRIES = 6;
   function cardTableOf(hex) {
     var h = String(hex || '').toLowerCase();
     var bad = function () { return new Error('The card’s table of keysets could not be read.'); };
     if (!/^[0-9a-f]*$/.test(h) || h.length < 2) throw bad();
     var n = parseInt(h.substr(0, 2), 16);
-    if (n > 6 || h.length !== 2 + n * 18) throw bad();
+    if (n > CARD_TABLE_ENTRIES || h.length !== 2 + n * 18) throw bad();
     var list = [], of = {};
     for (var k = 0; k < n; k++) {
       var at = 2 + k * 18, state = parseInt(h.substr(at + 16, 2), 16);
@@ -21477,6 +21479,12 @@
     if (!(t.pinShown || card.pinGiven) || !card.record) return Promise.resolve(0);
     var w = wallet;
     if (!w || canonicalMint(mintOf(w)) !== canonicalMint(card.record.mint || '')) return Promise.resolve(0);
+    /* (Build 29) A write that entered a keyset the table as read did not have may have found the table full, and the card then let go of
+     * every entry no unspent piece names (taught bits with them) to make room: one of those let go may be entered again later in the same
+     * write, untaught. The table is read again (about 12 ms) only then, in a tap that teaches anyway. */
+    if (Array.isArray(card.keysets) && card.keysets.length >= CARD_TABLE_ENTRIES && (more || []).some(function (m) {
+      return m && m.keyset && !card.keysets.some(function (e) { return e.keyset === m.keyset; });
+    })) card.keysets = null;
     var table = Array.isArray(card.keysets) ? Promise.resolve() : t.want(cardCommand(CARD_INS.card, 2, '', 0), 'to give its table of keysets').then(function (d) {
       card.keysets = cardTableOf(d).list;
     });
@@ -21512,8 +21520,9 @@
 
   /* How many keysets a write with the PIN onto a card now would teach it as well (`cardTeachKeys`): this phone's mint's keysets in use, of
    * each unit the card holds (its record's, and the other on a card of both), that its table does not say were taught, or all of them
-   * where its table was not read. None at another mint than the card's. */
-  function cardTeachCount(card) {
+   * where its table was not read. None at another mint than the card's. `clearing` (a write with the PIN: a load or a top-up): and those a
+   * CLEAR_SPENT still to come in the tap will let go of its table (`cardClearDrops`), taught again in it. */
+  function cardTeachCount(card, clearing) {
     try {
       var w = wallet;
       var whole = card && (card.whole || card);
@@ -21522,11 +21531,26 @@
       var units = cardBoth(whole) ? ['sat', 'usd'] : [whole.record.unit === 'usd' ? 'usd' : 'sat'];
       var at = mintOf(w), sets = keysetsOf(at, w);
       var table = Array.isArray(whole.keysets) ? whole : card;
+      var doomed = clearing ? cardClearDrops(whole, table) : {};
       return keysetIdsFor(w).filter(function (id) {
         var ks = keysetFor(w, id);
-        return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0 && cardKeysetTaught(table, cardShortId(id)) !== true;
+        return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0
+          && (cardKeysetTaught(table, cardShortId(id)) !== true || !!doomed[cardShortId(id)]);
       }).length;
     } catch (e) { return 0; }
+  }
+  /* (Build 29) The entries of a card's keyset table (`table.keysets`, as last read) a CLEAR_SPENT still to come in this tap will let go,
+   * by short ID: where the card has used places and they are not freed yet, every entry no unspent piece on it names (an open change may
+   * keep one, which this counts as let go: a tap sized for one keyset more to teach is only shorter). The card has to be taught those
+   * again in the tap, so a top-up's sizing counts them due (`cardTeachCount`). None where no CLEAR is to come or the table was not read. */
+  function cardClearDrops(whole, table) {
+    var out = /** @type {Object<string, boolean>} */ ({});
+    if (!whole || !table || !Array.isArray(table.keysets) || whole.spentCleared) return out;
+    if (!((Number(whole.info && whole.info.spent) || 0) > 0)) return out;
+    var named = /** @type {Object<string, boolean>} */ ({});
+    (whole.slots || []).forEach(function (x) { if (x && x.state === 'unspent' && x.keyset) named[String(x.keyset).toLowerCase()] = true; });
+    table.keysets.forEach(function (e) { if (e && e.keyset && !named[e.keyset]) out[e.keyset] = true; });
+    return out;
   }
   /* The keeper's rule (2026-11-27): "I want the top up to always be up to 45 pieces so a drawer can get really full and even have more
    * guaranteed payments offline." A top-up of a deep card at a mint that does not charge for each piece is one long tap as a first load
@@ -21539,7 +21563,7 @@
    * drawer already full takes only what the money needs. The free places (`cardRoomFor`) bound it as before. */
   function cardTapTopUp(card) {
     var five = cardTapCap(card, 'load');
-    var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card) * CARD_TEACH_MS / cardProvedMs(card));
+    var n = CARD_FIRST_LOAD_PIECES - Math.ceil(cardTeachCount(card, true) * CARD_TEACH_MS / cardProvedMs(card));
     var left = Math.floor(Number(card && card.info && card.info.loadsLeft) || 0);
     n = Math.max(five, n);
     return left > 0 ? Math.max(1, Math.min(n, left)) : n;
@@ -21567,7 +21591,7 @@
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
   function cardTapCap(card, kind) {
     var own = kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs();
-    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
+    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card, kind !== 'change') * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
   }
 
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
@@ -22555,6 +22579,12 @@
       if (onFile.length) cardFileUsed(card, onFile);
       return t.want(cardCommand(CARD_INS.clear, 0, '', 1), 'to free its used places').then(function () {
         card.spentCleared = true;
+        /* (Build 29) CLEAR_SPENT also lets go every entry of the card's keyset table that no unspent piece and no open change names, its
+         * taught bit with it: the table read before it is no longer the card's. Forgotten, so that `cardTeachKeys` reads it again (about
+         * 12 ms) and teaches the keyset of the pieces this tap writes; kept, the keyset was taken as taught and the next payments had
+         * no card-made change (all of it dropped off, with no PIN). */
+        card.keysets = null;
+        if (card.whole && card.whole !== card) card.whole.keysets = null;
         // the places are empty: what was read of them in this time in the field is no longer so, and what the mint said of them is done with
         var one = t.link && t.link.one;
         if (one && one.places && one.places.key === card.key) delete one.places;
@@ -22759,12 +22789,15 @@
     /* the plan, said once before anything is written: how many pieces, and how many keysets the card will be taught after them
      * (`cardTeachCount`), so the screen's bar can be paced over the time the whole write will take (CARD_BAR_*) */
     var teachDue = 0;
-    try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card) : 0; } catch (eT) { teachDue = 0; }
+    try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card, true) : 0; } catch (eT) { teachDue = 0; }
     /* (`pieceMs`: this card's own time a piece where this phone has timed it, `cardPieceMeasured`, so a slow card's long tap is paced as it
      * is; 0 where not, and the screen keeps its measured CARD_BAR_PIECE_MS: review of b5/drawer-fill) */
     var ownMs = 0;
     try { ownMs = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key, cardIs31(card) ? CARD_PIECE_LEAST_31 : CARD_PIECE_LEAST) : 0; } catch (eM) { ownMs = 0; }
-    tell({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs });
+    /* (a write in a tap held for a payment's change, `cardHoldWrite`: `held`, the ms the mint answered at, and CARD_HOLD_PIECE_MS a piece,
+     * so the bar is paced from the mint's answer and not from the first contact, Build 29: it jumped to 95% and sat there 2.5 s) */
+    var heldPlan = card.heldNoTeach ? { held: true, heldAt: Number(card.heldFrom) || Date.now(), holdPieceMs: CARD_HOLD_PIECE_MS } : {};
+    tell(Object.assign({ step: 'plan', n: toWrite, teach: teachDue, pieceMs: ownMs }, heldPlan));
     var done = [], left = heldForPin.slice(), sats = 0, back = 0, change = 0, refund = 0, stopped = null, misfit = null, mended = 0, refusedMend = 0;
     // (a card of 1.23 written in both units in one tap: what went on in each, never added across them)
     var byUnit = /** @type {Object<string, number>} */ ({});
@@ -22840,6 +22873,8 @@
           if (row.blind) blindWrote = true;
           var toldAt = /** @type {Object<string, boolean>} */ ({}), told = 0;
           got = row.blind ? openingsOf().then(function (list) {
+                              // (the change write is timed too: the log said "in 0 ms" of a held tap's four pieces, Build 28)
+                              if (!loadBegan) loadBegan = Date.now();
                               return cardLoadChange(t, card, row, list, function (piece) {
                                 onCard[piece.nonce] = true; written += 1; sentWith += 1; kept += 1; fresh.push(piece.nonce);
                                 // (its own change, from this phone's own swap: on this phone's record of what it put on the card, `cardLoadedNote`)
@@ -26502,6 +26537,25 @@
     return out;
   }
 
+  /* (Build 29) Why a payment that has change asks none of it of the card, for its one line in the log (`cardSignGroup`): no proof of the
+   * signatures from the mint, the keyset in use not taught to the card (or its table not read and the pieces in another), no opening
+   * free, or else the payment's shape (another unit, or no output left for the card in one request). Words only, nothing secret. */
+  function cardNoChangeWhy(w, card, group, plain) {
+    try {
+      if (plain) return 'the card refused to make it, and the payment was begun again';
+      if (!cardMintProves(w)) return 'no proof of its signatures from the mint';
+      if (cardIs30(card) && !cardMintRestores(w)) return 'the mint does not say it gives its signatures again';
+      var inUse = '';
+      try { inUse = String(w.getOutputKeyset().id).toLowerCase(); } catch (e0) { inUse = ''; }
+      var taught = inUse ? cardKeysetTaught(card, cardShortId(inUse)) : null;
+      if (inUse && taught === false) return 'the mint\u2019s keyset in use is not taught to the card';
+      if (!cardChangeKeyset(w, card, group)) return taught === null ? 'its table was not read and its pieces are in another keyset' : 'the payment\u2019s shape: its pieces are of another unit';
+      var room = card && card.offlineChange ? cardOfflineRoom(w, card, group) : cardChangeRoom(w, card, group);
+      if (!(room >= 1)) return 'no opening free on the card';
+      return 'the payment\u2019s shape: no output is left for the card in one request';
+    } catch (e) { return 'not known'; }
+  }
+
   /* The keyset a payment's change is made in by the card: the mint's in use (this phone's outputs are in it), of the pieces' unit, and one
    * the card holds and was taught (its table, `cardKeysetTaught`; where the table was not read, one the pieces are in, which the card holds,
    * and SPEND_ALL_CHANGE says the rest, `cardChangeRefusal`). '' where none: the change is made here after the swap (`cardOweBack`). */
@@ -26671,7 +26725,7 @@
         console.log('[foxy] card: ' + (plan.change.length
           ? 'the card makes ' + plan.cardChange + ' sats of the change itself, in ' + plan.change.length + ' piece' + (plan.change.length === 1 ? '' : 's')
             + ' (' + plan.change.map(function (c) { return c.amount; }).join(' + ') + ')'
-          : 'no change is asked of the card')
+          : 'no change is asked of the card (' + cardNoChangeWhy(w, card, group, plain) + ')')
           + (tail > 0 ? '; ' + tail + ' sat' + (tail === 1 ? '' : 's') + ' more ' + (tail === 1 ? 'is' : 'are') + ' made here after the swap, at the change tap' : ''));
       }
       /* (3.0, the card program's D224: a payment that makes the card's own change is refused 6AA0 at SIGN where it names more than 32
@@ -30468,6 +30522,8 @@
      * more; the next tap with the PIN does them, as ever. Red team of 17f11275, L1) */
     card.spentFreed = Promise.resolve(false);
     card.heldNoTeach = true;
+    // (when the mint answered: the write's plan paces the screen's bar from it, `cardWriteOwed`)
+    card.heldFrom = from;
     return Promise.resolve(hold.prep).then(function (openings) {
       // (and only where the write fits what is left of the hold and of iOS's minute: else the card's change is today's, `cardHoldRoom`)
       if (!cardHoldRoom(hold, ids, row)) throw { holdOver: true };
@@ -31756,6 +31812,33 @@
     });
     return out;
   }
+  /* (Build 29) What of the tails out for their re-lock (`making`) is in the pile or held for the re-lock's swap at `mint`, in `unit`: the
+   * pieces a held tail is put back into the pile with, only for the send (`cardTailMake`). The card's and never this phone's, while
+   * its entry says the price alone: the books set them aside, as they do a held tail's (16-history-lists.js `histAudit`). The audit
+   * read off by the tail for the swap's time (2 sats for about 0.3 s on a phone, 2026-11-28). */
+  function cardTailAside(mint, unit) {
+    var u = unitOf(unit) || 'sat';
+    var here = canonicalMint(String(mint || (wallet ? mintOf(wallet) : '')));
+    var making = cardTailRows().filter(function (r) {
+      return r && r.state === 'making' && typeof r.token === 'string' && canonicalMint(String(r.mint || '')) === here && (unitOf(r.unit) || 'sat') === u;
+    });
+    if (!making.length) return 0;
+    var at = /** @type {Object<string, boolean>} */ ({});
+    proofs(here, u).forEach(function (p) { if (p && p.secret) at[p.secret] = true; });
+    var held = load(K.held, {}) || {};
+    Object.keys(held).forEach(function (id) {
+      var h = held[id];
+      if (!h || canonicalMint(String(h.mint || '')) !== here || (unitOf(h.unit) || 'sat') !== u) return;
+      (h.proofs || []).forEach(function (p) { if (p && p.secret) at[p.secret] = true; });
+    });
+    var sum = 0;
+    making.forEach(function (r) {
+      var list = /** @type {Array<any>} */ ([]);
+      try { list = (FoxyWallet.tokenInfo(r.token) || {}).proofs || []; } catch (e) { list = []; }
+      list.forEach(function (p) { if (p && p.secret && at[p.secret]) sum += Math.round(Number(p.amount) || 0); });
+    });
+    return sum;
+  }
   // the mints other than `here` with a tail settled and not locked to its card yet: made there on a visit (`cardAwayMints`)
   function cardTailAwayMints(here) {
     var at = {};
@@ -31910,7 +31993,7 @@
     }
     if (t.state === 'making') {
       var owedRow = cardStore(CARD_OWED).filter(function (o) { return o && o.offTail && o.forHash === t.entry; })[0];
-      if (owedRow) { cardTailAmend(t.id, { state: 'made', owedId: owedRow.id, token: undefined, made: cardRowAmt(owedRow) }); return null; }
+      if (owedRow) { cardTailEntryFix(t, false); cardTailAmend(t.id, { state: 'made', owedId: owedRow.id, token: undefined, made: cardRowAmt(owedRow) }); return null; }
       var tags = {};
       try { tags = FoxyWallet.tagsFor(t.entry) || {}; } catch (x) { tags = {}; }
       var found = String(tags.changeToken || '');
@@ -31974,14 +32057,16 @@
       };
       var back = changeFromPile(uw, n, u);
       if (!(back > 0)) { putBack('too small to make'); return null; }
-      // (counted on the entry no more from here, where it was: what leaves the pile is the card's)
-      if (wasPile) cardTailEntryFix(t, false);
+      /* (a tail counted on its entry while in the pile is counted there until its re-lock is made: the pieces are in the pile, or held for
+       * the swap, until then; taken off the entry at the start, the books read off by the tail for the swap's time, Build 29) */
       var dated = !!(lock.refundKey && lock.date);
       return FoxyWallet.sendToken(back, { unit: u, lockTo: String(lock.key), lockUntil: dated ? lock.date : undefined,
                                           refundTo: dated ? String(lock.refundKey) : undefined, sigAll: !!lock.all,
                                           denominations: cardChangeCut(uw, back, null, null),
                                           purpose: 'change', forHash: t.entry, owed: n })
         .then(function (made) {
+          // (what leaves the pile is the card's: counted on the entry no more)
+          if (wasPile) cardTailEntryFix(t, false);
           settleChangeMade(t.entry, n, { sats: cardMade(made), fee: made.fee, back: back });
           return cardTailFiled(t, made.token, made.hash, false);
         }, function (e) {
@@ -32002,6 +32087,8 @@
       mustSave(CARD_OWED, cardStore(CARD_OWED).concat([Object.assign({ id: id, card: t.card, token: token, kind: 'change', forHash: t.entry, at: Date.now(), offTail: true }, cardFig(u, madeN))]));
     }
     if (recovered) { try { FoxyWallet.tag(t.entry, { changeToken: '', token: '', owedChange: false, handed: '' }); } catch (x0) {} }
+    // (a tail that was counted on its entry while in the pile is the card's now: the entry says the price alone)
+    cardTailEntryFix(t, false);
     try { cardAmend(t.entry, { changeState: 'not handed' }, u); } catch (x1) {}
     cardTailAmend(t.id, { state: 'made', owedId: id, token: undefined, made: madeN, hitch: undefined });
     console.log('[foxy] card: ' + cardSaid(madeN, u) + ' of an offline payment’s change is locked to its card, for its next tap here or on any Foxy phone');
@@ -56477,11 +56564,13 @@
           /* What of the token went to outputs a dollar card made for itself (`opts.toCard`, 08a-flashcard.js): not this
            * phone's, and not the mint's fee either, as on the sat entry below. */
           var toCardU = (opts && Number(opts.toCard) > 0) ? Math.round(Number(opts.toCard)) : 0;
+          // (and a kept payment's card change, said on its entry apart, `opts.cardOwn`: as on the sat entry below)
+          var ownU = (opts && Number(opts.cardOwn) > 0) ? Math.round(Number(opts.cardOwn)) : 0;
           var entryU = /** @type {any} */ ({
             dir: 'in',
             unit: unit,
             amount: recU,
-            feeAmount: Math.max(0, tok.amount - got - toCardU),
+            feeAmount: Math.max(0, tok.amount - got - toCardU - ownU),
             sats: 0,
             feeSats: 0,
             settled: true,
@@ -56514,8 +56603,8 @@
           logTx(entryU, into);
           guard.done();
           console.log('[foxy] took', formatAmount(got, unit), 'of', unitName(unit), 'ecash at', hostOf(tok.mint),
-                      tok.amount !== got + toCardU ? '(' + formatAmount(tok.amount - got - toCardU, unit) + ' to the mint fee)' : '',
-                      toCardU ? '(' + formatAmount(toCardU, unit) + ' went to the card’s own change)' : '');
+                      tok.amount !== got + toCardU + ownU ? '(' + formatAmount(tok.amount - got - toCardU - ownU, unit) + ' to the mint fee)' : '',
+                      (toCardU + ownU) ? '(' + formatAmount(toCardU + ownU, unit) + ' went to the card’s own change)' : '');
           return { sats: null, unit: unit, amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
                    hash: entryU.hash };
         }
@@ -56564,10 +56653,14 @@
          * change (`opts.toCard`, 08a-flashcard.js), which the card made and the mint signed
          * in this swap. That is not in `got` and is not the mint's fee either. */
         var toCard = (opts && Number(opts.toCard) > 0) ? Math.round(Number(opts.toCard)) : 0;
+        /* (Build 29) A card's payment kept with no route and settled by the walk (20-helpers.js): the card's own change in it
+         * (`opts.cardOwn`, the kept record's `cardChange`) is the card's, said on its entry apart (`cardChange`) and never counted
+         * as change here: not the mint's fee either. Its history said "7,092 fee" for the card's own change. */
+        var own = (opts && Number(opts.cardOwn) > 0) ? Math.round(Number(opts.cardOwn)) : 0;
         var entry = {
           dir: 'in',
           sats: recorded,
-          feeSats: Math.max(0, tok.amount - got - toCard),
+          feeSats: Math.max(0, tok.amount - got - toCard - own),
           settled: true,
           state: 'success',
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
@@ -56610,8 +56703,8 @@
         logTx(entry, into);
         guard.done();
         console.log('[foxy] took', got, 'sats of ecash at', hostOf(tok.mint),
-                    tok.amount !== got + toCard ? '(' + (tok.amount - got - toCard) + ' to the mint fee)' : '',
-                    toCard ? '(' + toCard + ' went to the card\u2019s own change)' : '');
+                    tok.amount !== got + toCard + own ? '(' + (tok.amount - got - toCard - own) + ' to the mint fee)' : '',
+                    (toCard + own) ? '(' + (toCard + own) + ' went to the card\u2019s own change)' : '');
         /* `sats` is what stays here where a note's change goes back, as the entry has it: PAID showed
          * what arrived, the change in it (POS-C2). `gross` is what arrived. */
         return { sats: noteOwed > 0 ? recorded : got, gross: got, unit: 'sat', amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
@@ -59375,6 +59468,11 @@
            * entry and what is claimed say the price alone, 08a2-offline-tail.js `cardTailOf`) */
           var tailOff = one.cardKept ? cardTailOf(id) : 0;
           var tailOpts = tailOff > 0 ? (ru === 'sat' ? { changeSats: tailOff } : { changeAmount: tailOff }) : {};
+          /* (and the card's own change in it, signed by the mint in this swap for the card: the card's, never the mint's fee; its entry
+           * says it apart, `cardChange`. Without it the history said a fee of all of it, Build 28) */
+          var ownCC = 0;
+          if (one.cardKept) { try { ownCC = Math.max(0, Math.round(Number((cardKeptRow(id) || {}).cardChange) || 0)); } catch (eCC) { ownCC = 0; } }
+          if (ownCC > 0) tailOpts = Object.assign({ cardOwn: ownCC }, tailOpts);
           try { claim = FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); }
           catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
@@ -61866,7 +61964,7 @@
     _cardProvedKey: function (p) { return cardProvedKey(p); },
     /* How many keysets a write with the PIN onto `card` (as read) would teach it, and the most pieces such a tap writes, a load ('load') or
      * change ('change'), with that teaching's time kept (08a-flashcard.js `cardTeachCount`, `cardTapCap`). */
-    cardTeachCount: function (card) { return cardTeachCount(card); },
+    cardTeachCount: function (card, clearing) { return cardTeachCount(card, !!clearing); },
     /* For the suites only (a page in the app never has them, `CID_TESTS`): whether a card would be asked for change of its own at this
      * phone's mint now (`cardMintProves`), and a mint's pile written again as it stands, with no wallet named, as a pile's own writes are. */
     _cardChangeProves: function () { return CID_TESTS ? cardMintProves(wallet) : null; },
@@ -64445,6 +64543,8 @@
      * tails now, the figure its cap is held to. */
     cardTails: function () { return JSON.parse(JSON.stringify(cardTailRows())); },
     cardTailRun: function () { return cardTailRun(); },
+    // what of the tails out for their re-lock is in the pile or held for its swap, in `unit` at `mint` (the connected one where none): set aside by the books
+    cardTailAside: function (unit, mint) { return cardTailAside(mint, unit || 'sat'); },
     cardTailOwed: function (key, unit) { return cardTailOwedNow(String(key || ''), unit || 'sat'); },
     // (the caps, in a unit, and the suites' switch for the re-lock straight after settling: tests/flashcard-offline-tail.js)
     _cardTailCaps: function (unit, caps) { return caps === undefined ? cardTailCaps(unit || 'sat') : cardTailCapsLay(unit || 'sat', caps); },
@@ -67795,4 +67895,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'af651ff630b6f3075cad1e02d5cb335b838cc8ed418c4d66f997521e171ca82d';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b2689b6e250782bb57efece0b35108226b656729206da1f137beacb543b00726';

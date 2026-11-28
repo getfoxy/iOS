@@ -85,6 +85,33 @@ const ok = (good, name, detail) => {
   ok(steps.every((p, i) => i === 0 || p >= steps[i - 1]) && steps[steps.length - 1] > steps[4] && steps[steps.length - 1] < 100,
      'a payment: the read, the signature asked, each piece of change and each wait of a card that makes its holder wait fill it, short of the whole', JSON.stringify(steps));
 
+  /* A one-tap payment held for its change (Build 29): the change write's plan, after the mint answered, paces the bar from that answer at
+   * the held write's time a piece (`holdPieceMs`), from where the bar was. Paced from first contact it was past its time at once, jumped
+   * to 95% and sat there for the whole write (2.5 s on a phone). */
+  const held = [];
+  // (the paced bar as the tap has it: the animation over it draws its own, so the family's bar is not drawn again each tick)
+  const paced = () => Math.round(100 * ((app.fcTapState && app.fcTapState().bar) || 0));
+  card.tap();
+  await app.fcTap({ flow: 'pay', paying: true, amount: '$1.00' }, async (link, on, progress) => {
+    on('signing');
+    progress({ step: 'change', i: 2, n: 2 });
+    // (the mint asked while the card is held: three seconds after contact)
+    await new Promise((r) => setTimeout(r, 3000));
+    const at = paced();
+    progress({ step: 'plan', n: 4, teach: 0, held: true, heldAt: Date.now(), holdPieceMs: 650 });
+    held.push(['answered', at, paced()]);
+    await new Promise((r) => setTimeout(r, 1300));
+    held.push(['half', paced()]);
+    progress({ step: 'writing', i: 3, n: 4 });
+    held.push(['third piece', paced()]);
+    await new Promise((r) => setTimeout(r, 1500));
+    held.push(['past its time', paced()]);
+    return {};
+  }).catch(() => null);
+  const h0 = held[0] || [], h1 = held[1] || [], h3 = held[3] || [];
+  ok(h0[2] < h0[1] + 8 && h1[1] > h0[2] + 10 && h1[1] < 90 && h3[1] >= 90 && h3[1] <= 95,
+     'a held change write: paced from the mint\u2019s answer, from where the bar was, over 650 ms a piece; it does not jump to the end', JSON.stringify(held));
+
   /* The card let go (the work over): no bar; the screen is CHECKING. */
   let after = null;
   card.tap();

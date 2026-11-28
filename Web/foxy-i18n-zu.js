@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Ayizange ifike kubo ({0}). Ithokheni igciniwe; i-Foxy iyayibheka.",
     "g_it_goes_to_0_as_soon_as_fsr": "Iya ku-{0} ngokushesha lapho i-relay izoyamukela.",
     "g_it_has_to_settle_before_0_oqk": "Kufanele iqedwe ngaphambi kuka-{0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Inalo {0}. {1} ilinde ikhadi lakho. Kwengeze manje nge-PIN yekhadi, bese ukhokha futhi. Akukho okuthathiwe.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Inalo {0}. {1} ilinde ikhadi lakho. Kwengeze manje nge-PIN yekhadi, bese ukhokha futhi.",
     "g_it_holds_0_ftz": "Inalo {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Iphethe {0} ezingcezwini ezinkulu kunalokho: nge-PIN yakho zihlukaniswa kabusha ngaphansi komkhawulo omusha, ngokuthepha kabili kwekhadi.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Iphethe {0} ezingcezwini ezinkulu kunalokho. Ekhadini eliphethe zombili izimali azihlukaniswa kabusha: zihlala njengoba zinjalo, futhi itili lilibamba isikhathi eside ukuze likhokhe ngazo.",

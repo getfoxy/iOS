@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Ọ rutebeghị ha ({0}). A na-edebe token ahụ; Foxy na-eleba ya anya.",
     "g_it_goes_to_0_as_soon_as_fsr": "Ọ na-aga {0} ozugbo relay ga-anata ya.",
     "g_it_has_to_settle_before_0_oqk": "Ọ ga-emezurịrị tupu {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "O nwere {0}. {1} na-eche kaadị gị. Tinye ya ugbu a site na PIN kaadị ahụ, wee kwụọ ọzọ. E weghị ihe ọ bụla.",
+    "g_it_holds_0_1_is_waiting_for_67g": "O nwere {0}. {1} na-eche kaadị gị. Tinye ya ugbu a site na PIN kaadị ahụ, wee kwụọ ọzọ.",
     "g_it_holds_0_ftz": "O nwere {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Ọ na-ejide {0} n'iberibe karịrị nke ahụ: na PIN gị a na-agbanwe ha n'okpuru oke ọhụrụ, n'ime metụ abụọ nke kaadị.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Ọ na-ejide {0} n'iberibe karịrị nke ahụ. Na kaadị na-ejide ego abụọ ahụ, a naghị agbanwe ha: ha na-anọ ka ha dị, igbe ego na-ejikwa kaadị ogologo oge ịkwụ ha.",

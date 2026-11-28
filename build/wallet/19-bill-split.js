@@ -1319,11 +1319,13 @@
           /* What of the token went to outputs a dollar card made for itself (`opts.toCard`, 08a-flashcard.js): not this
            * phone's, and not the mint's fee either, as on the sat entry below. */
           var toCardU = (opts && Number(opts.toCard) > 0) ? Math.round(Number(opts.toCard)) : 0;
+          // (and a kept payment's card change, said on its entry apart, `opts.cardOwn`: as on the sat entry below)
+          var ownU = (opts && Number(opts.cardOwn) > 0) ? Math.round(Number(opts.cardOwn)) : 0;
           var entryU = /** @type {any} */ ({
             dir: 'in',
             unit: unit,
             amount: recU,
-            feeAmount: Math.max(0, tok.amount - got - toCardU),
+            feeAmount: Math.max(0, tok.amount - got - toCardU - ownU),
             sats: 0,
             feeSats: 0,
             settled: true,
@@ -1356,8 +1358,8 @@
           logTx(entryU, into);
           guard.done();
           console.log('[foxy] took', formatAmount(got, unit), 'of', unitName(unit), 'ecash at', hostOf(tok.mint),
-                      tok.amount !== got + toCardU ? '(' + formatAmount(tok.amount - got - toCardU, unit) + ' to the mint fee)' : '',
-                      toCardU ? '(' + formatAmount(toCardU, unit) + ' went to the card’s own change)' : '');
+                      tok.amount !== got + toCardU + ownU ? '(' + formatAmount(tok.amount - got - toCardU - ownU, unit) + ' to the mint fee)' : '',
+                      (toCardU + ownU) ? '(' + formatAmount(toCardU + ownU, unit) + ' went to the card’s own change)' : '');
           return { sats: null, unit: unit, amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
                    hash: entryU.hash };
         }
@@ -1406,10 +1408,14 @@
          * change (`opts.toCard`, 08a-flashcard.js), which the card made and the mint signed
          * in this swap. That is not in `got` and is not the mint's fee either. */
         var toCard = (opts && Number(opts.toCard) > 0) ? Math.round(Number(opts.toCard)) : 0;
+        /* (Build 29) A card's payment kept with no route and settled by the walk (20-helpers.js): the card's own change in it
+         * (`opts.cardOwn`, the kept record's `cardChange`) is the card's, said on its entry apart (`cardChange`) and never counted
+         * as change here: not the mint's fee either. Its history said "7,092 fee" for the card's own change. */
+        var own = (opts && Number(opts.cardOwn) > 0) ? Math.round(Number(opts.cardOwn)) : 0;
         var entry = {
           dir: 'in',
           sats: recorded,
-          feeSats: Math.max(0, tok.amount - got - toCard),
+          feeSats: Math.max(0, tok.amount - got - toCard - own),
           settled: true,
           state: 'success',
           memo: (opts && typeof opts.memo === 'string' && opts.memo) || 'ecash',
@@ -1452,8 +1458,8 @@
         logTx(entry, into);
         guard.done();
         console.log('[foxy] took', got, 'sats of ecash at', hostOf(tok.mint),
-                    tok.amount !== got + toCard ? '(' + (tok.amount - got - toCard) + ' to the mint fee)' : '',
-                    toCard ? '(' + toCard + ' went to the card\u2019s own change)' : '');
+                    tok.amount !== got + toCard + own ? '(' + (tok.amount - got - toCard - own) + ' to the mint fee)' : '',
+                    (toCard + own) ? '(' + (toCard + own) + ' went to the card\u2019s own change)' : '');
         /* `sats` is what stays here where a note's change goes back, as the entry has it: PAID showed
          * what arrived, the change in it (POS-C2). `gross` is what arrived. */
         return { sats: noteOwed > 0 ? recorded : got, gross: got, unit: 'sat', amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,

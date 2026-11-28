@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Não chegou a eles ({0}). O token fica guardado; o Foxy o acompanha.",
     "g_it_goes_to_0_as_soon_as_fsr": "Vai para {0} assim que um relay aceitar.",
     "g_it_has_to_settle_before_0_oqk": "Precisa liquidar antes de {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Contém {0}. {1} está esperando seu cartão. Adicione agora com o PIN do cartão e pague de novo. Nada foi recebido.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Contém {0}. {1} está esperando seu cartão. Adicione agora com o PIN do cartão e pague de novo.",
     "g_it_holds_0_ftz": "Contém {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Guarda {0} em peças maiores que isso: com seu PIN elas são recortadas sob o novo limite, em dois toques do cartão.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Guarda {0} em peças maiores que isso. Em um cartão que guarda as duas moedas elas não são recortadas: ficam como estão, e um caixa segura o cartão por mais tempo para pagar com elas.",

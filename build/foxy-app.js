@@ -14505,11 +14505,15 @@ class Component extends DCLogic {
      * on no row until the mint answers, so on its way, as money arriving is (`W.meltingIn`). The audit read "off by" the
      * melt for as long as the mint took, and the ring went red for a payment that was only slow. */
     const melting = this.meltingIn ? this.meltingIn('sat', at) : 0;
-    const off = whole ? Math.round(run) + held + back + fees + melting : 0;
+    /* And an offline payment's tail out for its re-lock: its pieces are put in the pile only for the send, and are the card's, while
+     * the entry says the price alone; set aside, as a held tail is (08a2-offline-tail.js `cardTailAside`; off by 2 for 0.3 s, Build 28). */
+    let aside = 0;
+    try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('sat', at)) || 0); } catch (e) { aside = 0; }
+    const off = whole ? Math.round(run) + held + back + fees + melting - aside : 0;
     /* Said in the log when it changes, with what it was worked out from: a
      * card that says DOES NOT ADD UP and a diary that cannot say why is a
      * report nobody can act on. */
-    const sig = [balNow, off, dueChange, toShowCount, seen.in, seen.out, seen.skipped, arriving.amount, melting].join('|');
+    const sig = [balNow, off, dueChange, toShowCount, seen.in, seen.out, seen.skipped, arriving.amount, melting, aside].join('|');
     // (another mint's books, shown on HISTORY, are not the wallet's: the log follows the connected mint's)
     if (whole && !src && sig !== this._auditSig) {
       this._auditSig = sig;
@@ -14517,6 +14521,7 @@ class Component extends DCLogic {
         + ', ' + seen.out + ' out for ' + seen.outSats + ', ' + seen.skipped + ' not counted (' + seen.skippedSats
         + ' sats: pending, failed, at risk, a bill, another unit); arriving ' + arriving.amount + ' ('
         + arriving.count + ' being swapped in, ' + seen.arriving + ' with an entry); with the mint in a melt ' + melting
+        + (aside ? '; a card\u2019s tail out for its re-lock ' + aside : '')
         + '; change due here ' + dueChange
         + ', change to hand over ' + toShowSats);
       /* And when it does not add up, the rows it was worked out from, newest
@@ -14591,8 +14596,11 @@ class Component extends DCLogic {
     try { back = Math.round(Number(W0 && W0.recoveringIn && W0.recoveringIn('usd', at)) || 0); } catch (e) { back = 0; }
     // and a melt still with the mint, in dollars, that no swap's held figure already names (`histAudit`, `W.meltingIn`)
     const melting = this.meltingIn ? this.meltingIn('usd', at) : 0;
-    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting : 0;
-    const sig = [balNow, off, arriving.amount, melting].join('|');
+    // (and a dollar card's tail out for its re-lock, `histAudit`)
+    let aside = 0;
+    try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('usd', at)) || 0); } catch (e) { aside = 0; }
+    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside : 0;
+    const sig = [balNow, off, arriving.amount, melting, aside].join('|');
     if (whole && !src && sig !== this._auditSigUsd) {
       this._auditSigUsd = sig;
       console.log('[foxy] audit (dollars): balance ' + balNow + ' cents, off by ' + off + '; arriving ' + arriving.amount + ' cents'
@@ -29752,8 +29760,14 @@ class Component extends DCLogic {
         chip: e.tries === 1 ? 'One more wrong PIN blocks this card for good.' : '' }, again),
       'blocked': () => ({ title: 'CARD BLOCKED',
         reason: 'Too many wrong PINs. This card can no longer pay until its owner sets a new PIN on it.' }),
-      'not-enough': () => ({ tone: 'warn', title: 'NOT ENOUGH ON THE CARD',
-        reason: 'It holds ' + this.fcSats(e.balance, u) + '.' + safe }),
+      /* (on its owner's phone with money waiting for it: said, with ADD IT NOW, the owner's own path to put it on; the payment is then
+       * made again, 26y-dropoff-pickup.js `fcDpShort`) */
+      'not-enough': () => ((e && e.ownWaiting && e.ownWaiting.amount > 0 && this.fcDpOwnerRun)
+        ? { tone: 'warn', title: 'NOT ENOUGH ON THE CARD',
+            reason: 'It holds ' + this.fcSats(e.balance, u) + '. ' + this.fcPriceAll(e.ownWaiting.amount, e.ownWaiting.unit, e.ownWaiting.also) + ' is waiting for your card. Add it now with the card’s PIN, then pay again.' + safe,
+            retry: 'ADD IT NOW', go: () => this.fcDpOwnerRun(e.ownWaiting.key), shut: { label: 'CLOSE' } }
+        : { tone: 'warn', title: 'NOT ENOUGH ON THE CARD',
+            reason: 'It holds ' + this.fcSats(e.balance, u) + '.' + safe }),
       'other-mint': () => ({ tone: 'warn', title: 'A DIFFERENT MINT', reason: said }),
       /* A card asked for the other kind of money than it holds, said before any PIN or signature. A dollar card at a till
        * taking bitcoin; a bitcoin card at a till taking dollars (`satsNo` says why it was not asked for its sats); and either,
@@ -38555,30 +38569,41 @@ class Component extends DCLogic {
   /* A long tap's bar paced by the clock: from the moment the card was found (`t.contactAt`) over `total` ms, the time the whole tap is
    * known to take on a phone (the wallet's `cardTapBudget().bar`, measured), so it moves evenly and is not stuck at one end while the card
    * works at the other. What the card reports still moves it (never back), and it stops short of the whole until the tap is done. */
-  fcTapPace(total) {
+  /* `from` (a write in a tap held for a payment's change, Build 29): paced from that time (the mint's answer) and from where the bar is
+   * then, to the end, over `total`; a held write paced from first contact was long past its time and jumped to 95%, and sat there. */
+  fcTapPace(total, from) {
     const t = this.fcTapState();
-    const ms = Math.max(1000, Number(total) || 0);
+    const held = Number(from) > 0;
+    const ms = Math.max(held ? 300 : 1000, Number(total) || 0);
     if (!t.contactAt) t.contactAt = Date.now();
     t.paceTotal = ms;
+    t.paceFrom = held ? Math.min(Date.now(), Number(from)) : 0;
+    t.paceBase = held ? Math.min(this.FC_TAP_BAR_MAX, t.bar || 0) : null;
     // (what the log says of the bar: times and percents only)
-    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact, at ' + Math.round(100 * (t.bar || 0)) + '%');
+    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact' + (held ? ' (' + (Date.now() - t.paceFrom) + ' ms after the mint answered)' : '') + ', at ' + Math.round(100 * (t.bar || 0)) + '%');
     clearInterval(t.paceT);
     const o = this._fcTapO;
     const tick = () => {
       // (gone with its tap: another tap, the card let go, the bar whole, or long past its time)
-      const el = Date.now() - t.contactAt;
+      const el = Date.now() - (t.paceFrom || t.contactAt);
       if (this._fcTapO !== o || t.gone || (t.bar || 0) >= this.FC_TAP_BAR_MAX || el > 3 * ms) {
         clearInterval(t.paceT); t.paceT = null;
         console.log('[foxy] card tap: bar ended at ' + Math.round(100 * (t.bar || 0)) + '% after ' + el + ' ms of ' + ms + ' ms (' + (this._fcTapO !== o ? 'another tap' : t.gone ? 'card let go' : (t.bar || 0) >= this.FC_TAP_BAR_MAX ? 'bar full' : 'past its time') + ')');
         return;
       }
       const before = t.bar || 0;
-      this.fcTapBar(0.04 + 0.91 * Math.min(1, el / ms));
+      this.fcTapBar(this.fcTapPaced(t, el / ms));
       // (the animation's own bars are paced by the stylesheet: the family's bar under it is not drawn again each tick, 26h-tap-anim.js)
       if ((t.bar || 0) !== before && this.stageUp('card') && !this.fcAnimHook('fcAnimShown')) this.fcTapDraw();
     };
     t.paceT = setInterval(tick, 100);
     tick();
+  }
+  // where a paced bar is at `share` of its time: from 4% to 95%, or for a held write from where it was then (`fcTapPace`)
+  fcTapPaced(t, share) {
+    const k = Math.max(0, Math.min(1, Number(share) || 0));
+    if (t && t.paceBase !== null && t.paceBase !== undefined) return t.paceBase + (this.FC_TAP_BAR_MAX - t.paceBase) * k;
+    return 0.04 + 0.91 * k;
   }
   fcTapBarBudget() {
     const W = this.fcW && this.fcW();
@@ -38623,6 +38648,13 @@ class Component extends DCLogic {
       const b = this.fcTapBarBudget();
       const teach = Math.max(0, Math.round(Number(p.teach) || 0));
       const tt = this.fcTapState();
+      // a tap held for a payment's change: its change written from the mint's answer, at the held write's time a piece (CARD_HOLD_PIECE_MS)
+      if (p.held) {
+        const per = Number(p.holdPieceMs) > 0 ? Number(p.holdPieceMs) : 650;
+        tt.pacePiece = { readMs: 0, pieceMs: per };
+        this.fcTapPace(n * per, Number(p.heldAt) > 0 ? Number(p.heldAt) : Date.now());
+        return;
+      }
       // (a card this phone has timed: at its own time a piece, `pieceMs`, so a slow card's long tap is not paced short)
       const each = Number(p.pieceMs) > 0 ? Number(p.pieceMs) : b.pieceMs;
       tt.pacePiece = { readMs: b.readMs, pieceMs: each };
@@ -38631,7 +38663,7 @@ class Component extends DCLogic {
     else if (p.step === 'writing' && share > 0) {
       const tt = this.fcTapState();
       // (on a paced bar, a piece written is where it falls in the whole time; else its share of the pieces)
-      if (tt.paceTotal && tt.pacePiece) this.fcTapBar(0.04 + 0.91 * Math.min(1, (tt.pacePiece.readMs + i * tt.pacePiece.pieceMs) / tt.paceTotal));
+      if (tt.paceTotal && tt.pacePiece) this.fcTapBar(this.fcTapPaced(tt, (tt.pacePiece.readMs + i * tt.pacePiece.pieceMs) / tt.paceTotal));
       else this.fcTapBar(0.1 + 0.85 * share);
     }
     else if (p.step === 'fetching') this.fcTapBar(0.5);
@@ -48443,7 +48475,14 @@ class Component extends DCLogic {
     if (!W || !W.cardDropLook || !W.cardDropPay || !dc || !dc.key || (this.offlineNow && this.offlineNow())) return false;
     // (the owner's own phone: its own flows, rule 1)
     const who = W.cardDropOwner ? W.cardDropOwner(dc.key) : '';
-    if (who === 'mine') return false;
+    /* (Build 29) Not picked up in the payment here either, but its refusal says that money waits for the card and offers ADD IT NOW, the
+     * owner's own path (`fcDpOwnerRun`); the payment is then made again. It said only "It holds ₿21". Never over a till (POS-H4): whoever
+     * holds the phone there may be the cashier. */
+    if (who === 'mine') {
+      const ow = (!(this.state && this.state.till) && W.cardDropWaiting) ? W.cardDropWaiting(dc.key) : null;
+      if (ow && ow.amount > 0) e.ownWaiting = { key: dc.key, amount: ow.amount, unit: ow.unit === 'usd' ? 'usd' : 'sat', also: ow.also || [] };
+      return false;
+    }
     const tried = this._fcDpTried;
     if (tried && tried.key === dc.key && Date.now() - tried.at < this.FC_DP_TRIED_MS) { this._fcDpTried = null; this.fcDpDrop(); return false; }
     const cu = e.cardUnit === 'usd' ? 'usd' : (dc.unit === 'usd' ? 'usd' : 'sat');

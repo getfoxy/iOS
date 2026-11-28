@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Nó không đến được họ ({0}). Token được giữ; Foxy tiếp tục kiểm tra nó.",
     "g_it_goes_to_0_as_soon_as_fsr": "Nó đến {0} ngay khi relay nhận.",
     "g_it_has_to_settle_before_0_oqk": "Nó phải quyết toán trước {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Thẻ có {0}. {1} đang chờ thẻ của bạn. Thêm ngay bằng mã PIN của thẻ, rồi thanh toán lại. Chưa lấy gì.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Thẻ có {0}. {1} đang chờ thẻ của bạn. Thêm ngay bằng mã PIN của thẻ, rồi thanh toán lại.",
     "g_it_holds_0_ftz": "Thẻ có {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Nó giữ {0} ở các mảnh lớn hơn thế: với PIN của bạn, chúng được cắt lại theo hạn mức mới, trong hai lần chạm thẻ.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Nó giữ {0} ở các mảnh lớn hơn thế. Trên thẻ giữ cả hai loại tiền, chúng không được cắt lại: chúng giữ nguyên, và quầy giữ thẻ lâu hơn để trả bằng chúng.",

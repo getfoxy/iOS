@@ -1695,6 +1695,11 @@
            * entry and what is claimed say the price alone, 08a2-offline-tail.js `cardTailOf`) */
           var tailOff = one.cardKept ? cardTailOf(id) : 0;
           var tailOpts = tailOff > 0 ? (ru === 'sat' ? { changeSats: tailOff } : { changeAmount: tailOff }) : {};
+          /* (and the card's own change in it, signed by the mint in this swap for the card: the card's, never the mint's fee; its entry
+           * says it apart, `cardChange`. Without it the history said a fee of all of it, Build 28) */
+          var ownCC = 0;
+          if (one.cardKept) { try { ownCC = Math.max(0, Math.round(Number((cardKeptRow(id) || {}).cardChange) || 0)); } catch (eCC) { ownCC = 0; } }
+          if (ownCC > 0) tailOpts = Object.assign({ cardOwn: ownCC }, tailOpts);
           try { claim = FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); }
           catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }

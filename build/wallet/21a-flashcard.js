@@ -128,7 +128,7 @@
     _cardProvedKey: function (p) { return cardProvedKey(p); },
     /* How many keysets a write with the PIN onto `card` (as read) would teach it, and the most pieces such a tap writes, a load ('load') or
      * change ('change'), with that teaching's time kept (08a-flashcard.js `cardTeachCount`, `cardTapCap`). */
-    cardTeachCount: function (card) { return cardTeachCount(card); },
+    cardTeachCount: function (card, clearing) { return cardTeachCount(card, !!clearing); },
     /* For the suites only (a page in the app never has them, `CID_TESTS`): whether a card would be asked for change of its own at this
      * phone's mint now (`cardMintProves`), and a mint's pile written again as it stands, with no wallet named, as a pile's own writes are. */
     _cardChangeProves: function () { return CID_TESTS ? cardMintProves(wallet) : null; },
@@ -2707,6 +2707,8 @@
      * tails now, the figure its cap is held to. */
     cardTails: function () { return JSON.parse(JSON.stringify(cardTailRows())); },
     cardTailRun: function () { return cardTailRun(); },
+    // what of the tails out for their re-lock is in the pile or held for its swap, in `unit` at `mint` (the connected one where none): set aside by the books
+    cardTailAside: function (unit, mint) { return cardTailAside(mint, unit || 'sat'); },
     cardTailOwed: function (key, unit) { return cardTailOwedNow(String(key || ''), unit || 'sat'); },
     // (the caps, in a unit, and the suites' switch for the re-lock straight after settling: tests/flashcard-offline-tail.js)
     _cardTailCaps: function (unit, caps) { return caps === undefined ? cardTailCaps(unit || 'sat') : cardTailCapsLay(unit || 'sat', caps); },

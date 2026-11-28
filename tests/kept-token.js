@@ -340,7 +340,7 @@ ok(/var owed = Math\.max\(0, paid - asked - \(Number\(p\.inFee\) \|\| 0\)\);\n  
    'the fee a payer adds for the receiver is fee, not change');
 ok(/topUpFees: 'foxy\.cashu\.topupfees'/.test(read('build/wallet/00-header-and-mint-errors.js'))
    && /topUpFeeSats: function \((mint)?\) \{/.test(read('build/wallet/22-screen-lock.js'))
-   && /const off = whole \? Math\.round\(run\) \+ held \+ back \+ fees \+ melting : 0;/.test(read('build/app/16-history-lists.js')),
+   && /const off = whole \? Math\.round\(run\) \+ held \+ back \+ fees \+ melting - aside : 0;/.test(read('build/app/16-history-lists.js')),
    'the fees top-ups cost are written down and the audit counts them');
 ok(/if \(!this\._lockedOnce && this\.pinLock\) this\.pinLock\(\);/.test(read('build/app/06-wallet-boot-and-restore.js')),
    'a cold launch asks for the PIN once the wallet can say one is set');

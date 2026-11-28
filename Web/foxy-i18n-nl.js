@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Het bereikte hen niet ({0}). Het token wordt bewaard; Foxy houdt het in de gaten.",
     "g_it_goes_to_0_as_soon_as_fsr": "Het gaat naar {0} zodra een relay het aanneemt.",
     "g_it_has_to_settle_before_0_oqk": "Het moet vóór {0} worden afgewikkeld.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Er staat {0} op. {1} wacht op je kaart. Voeg het nu toe met de pincode van de kaart en betaal dan opnieuw. Er is niets genomen.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Er staat {0} op. {1} wacht op je kaart. Voeg het nu toe met de pincode van de kaart en betaal dan opnieuw.",
     "g_it_holds_0_ftz": "Er staat {0} op.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Het bevat {0} in stukken die groter zijn dan dat: met je pincode worden ze onder de nieuwe limiet opnieuw gesneden, in twee keer dat de kaart tegen de telefoon wordt gehouden.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Het bevat {0} in stukken die groter zijn dan dat. Op een kaart die beide munteenheden bevat worden ze niet opnieuw gesneden: ze blijven zoals ze zijn, en een kassa houdt de kaart langer vast om ermee te betalen.",

@@ -345,6 +345,18 @@ function books(ctx) {
     if (!h) return;
     add(holds, h.unit && h.unit !== 'sat' ? bookMint(h.mint) + '@' + h.unit : h.mint, sum(h.proofs));
   });
+  /* An offline payment's tail out for its re-lock (`making`): its pieces are in the pile, or held for the swap, only for the send, and
+   * are the card's; its entry says the price alone. Set aside as the app's books set it aside (`W.cardTailAside`, Build 29). */
+  const seenTail = {};
+  (stored(ctx, 'foxy.flashcard.tails', []) || []).forEach((r) => {
+    if (!r || r.state !== 'making' || !ctx.W || typeof ctx.W.cardTailAside !== 'function') return;
+    const u = r.unit && r.unit !== 'sat' ? r.unit : 'sat', key = bookMint(r.mint) + '|' + u;
+    if (seenTail[key]) return;
+    seenTail[key] = true;
+    let n = 0;
+    try { n = Math.round(Number(ctx.W.cardTailAside(u, r.mint)) || 0); } catch (e) { n = 0; }
+    if (n) add(holds, u !== 'sat' ? bookMint(r.mint) + '@' + u : r.mint, -n);
+  });
   /* A payout on chain whose melt the mint has not answered (SENDING, UNKNOWN): its proofs are in its record until the mint
    * says what it did (16a-onchain.js). Its entry has already said the amount went and no more, so what of the record is
    * more than the amount (the reserve, and the mint's fee on the pieces) is still here: counted, so an entry that says the

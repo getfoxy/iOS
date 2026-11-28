@@ -640,11 +640,15 @@
      * on no row until the mint answers, so on its way, as money arriving is (`W.meltingIn`). The audit read "off by" the
      * melt for as long as the mint took, and the ring went red for a payment that was only slow. */
     const melting = this.meltingIn ? this.meltingIn('sat', at) : 0;
-    const off = whole ? Math.round(run) + held + back + fees + melting : 0;
+    /* And an offline payment's tail out for its re-lock: its pieces are put in the pile only for the send, and are the card's, while
+     * the entry says the price alone; set aside, as a held tail is (08a2-offline-tail.js `cardTailAside`; off by 2 for 0.3 s, Build 28). */
+    let aside = 0;
+    try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('sat', at)) || 0); } catch (e) { aside = 0; }
+    const off = whole ? Math.round(run) + held + back + fees + melting - aside : 0;
     /* Said in the log when it changes, with what it was worked out from: a
      * card that says DOES NOT ADD UP and a diary that cannot say why is a
      * report nobody can act on. */
-    const sig = [balNow, off, dueChange, toShowCount, seen.in, seen.out, seen.skipped, arriving.amount, melting].join('|');
+    const sig = [balNow, off, dueChange, toShowCount, seen.in, seen.out, seen.skipped, arriving.amount, melting, aside].join('|');
     // (another mint's books, shown on HISTORY, are not the wallet's: the log follows the connected mint's)
     if (whole && !src && sig !== this._auditSig) {
       this._auditSig = sig;
@@ -652,6 +656,7 @@
         + ', ' + seen.out + ' out for ' + seen.outSats + ', ' + seen.skipped + ' not counted (' + seen.skippedSats
         + ' sats: pending, failed, at risk, a bill, another unit); arriving ' + arriving.amount + ' ('
         + arriving.count + ' being swapped in, ' + seen.arriving + ' with an entry); with the mint in a melt ' + melting
+        + (aside ? '; a card\u2019s tail out for its re-lock ' + aside : '')
         + '; change due here ' + dueChange
         + ', change to hand over ' + toShowSats);
       /* And when it does not add up, the rows it was worked out from, newest
@@ -726,8 +731,11 @@
     try { back = Math.round(Number(W0 && W0.recoveringIn && W0.recoveringIn('usd', at)) || 0); } catch (e) { back = 0; }
     // and a melt still with the mint, in dollars, that no swap's held figure already names (`histAudit`, `W.meltingIn`)
     const melting = this.meltingIn ? this.meltingIn('usd', at) : 0;
-    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting : 0;
-    const sig = [balNow, off, arriving.amount, melting].join('|');
+    // (and a dollar card's tail out for its re-lock, `histAudit`)
+    let aside = 0;
+    try { aside = Math.round(Number(W0 && W0.cardTailAside && W0.cardTailAside('usd', at)) || 0); } catch (e) { aside = 0; }
+    const off = whole ? Math.round(run) - Math.max(0, arriving.amount - arrivingSeen) + held + back + melting - aside : 0;
+    const sig = [balNow, off, arriving.amount, melting, aside].join('|');
     if (whole && !src && sig !== this._auditSigUsd) {
       this._auditSigUsd = sig;
       console.log('[foxy] audit (dollars): balance ' + balNow + ' cents, off by ' + off + '; arriving ' + arriving.amount + ' cents'

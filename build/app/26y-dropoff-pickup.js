@@ -217,7 +217,14 @@
     if (!W || !W.cardDropLook || !W.cardDropPay || !dc || !dc.key || (this.offlineNow && this.offlineNow())) return false;
     // (the owner's own phone: its own flows, rule 1)
     const who = W.cardDropOwner ? W.cardDropOwner(dc.key) : '';
-    if (who === 'mine') return false;
+    /* (Build 29) Not picked up in the payment here either, but its refusal says that money waits for the card and offers ADD IT NOW, the
+     * owner's own path (`fcDpOwnerRun`); the payment is then made again. It said only "It holds ₿21". Never over a till (POS-H4): whoever
+     * holds the phone there may be the cashier. */
+    if (who === 'mine') {
+      const ow = (!(this.state && this.state.till) && W.cardDropWaiting) ? W.cardDropWaiting(dc.key) : null;
+      if (ow && ow.amount > 0) e.ownWaiting = { key: dc.key, amount: ow.amount, unit: ow.unit === 'usd' ? 'usd' : 'sat', also: ow.also || [] };
+      return false;
+    }
     const tried = this._fcDpTried;
     if (tried && tried.key === dc.key && Date.now() - tried.at < this.FC_DP_TRIED_MS) { this._fcDpTried = null; this.fcDpDrop(); return false; }
     const cu = e.cardUnit === 'usd' ? 'usd' : (dc.unit === 'usd' ? 'usd' : 'sat');

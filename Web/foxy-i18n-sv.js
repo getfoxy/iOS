@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Det nådde inte dem ({0}). Token behålls; Foxy bevakar den.",
     "g_it_goes_to_0_as_soon_as_fsr": "Det går till {0} så fort ett relä tar emot det.",
     "g_it_has_to_settle_before_0_oqk": "Det måste avslutas före {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Det innehåller {0}. {1} väntar på ditt kort. Lägg till det nu med kortets PIN och betala sedan igen. Inget togs.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Det innehåller {0}. {1} väntar på ditt kort. Lägg till det nu med kortets PIN och betala sedan igen.",
     "g_it_holds_0_ftz": "Det innehåller {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Det håller {0} i delar större än så: med din PIN skärs de om under den nya gränsen, i två blippningar av kortet.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Det håller {0} i delar större än så. På ett kort som håller båda valutorna skärs de inte om: de förblir som de är, och en kassa håller kortet längre för att betala med dem.",

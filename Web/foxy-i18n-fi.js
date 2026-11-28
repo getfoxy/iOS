@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Se ei tavoittanut heitä ({0}). Token säilytetään; Foxy seuraa sitä.",
     "g_it_goes_to_0_as_soon_as_fsr": "Se menee kohteelle {0}, heti kun välittäjä ottaa sen.",
     "g_it_has_to_settle_before_0_oqk": "Sen täytyy vahvistua ennen kuin {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Siinä on {0}. {1} odottaa korttiasi. Lisää se nyt kortin PIN-koodilla ja maksa sitten uudelleen. Mitään ei otettu.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Siinä on {0}. {1} odottaa korttiasi. Lisää se nyt kortin PIN-koodilla ja maksa sitten uudelleen.",
     "g_it_holds_0_ftz": "Siinä on {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Siinä on {0} tuota suuremmissa paloissa: PIN-koodillasi ne leikataan uudelleen uuden rajan alle kahdella kortin kosketuksella.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Siinä on {0} tuota suuremmissa paloissa. Kortilla, joka pitää molempia valuuttoja, niitä ei leikata uudelleen: ne pysyvät sellaisina kuin ovat, ja kassa pitää korttia pidempään maksaakseen niillä.",

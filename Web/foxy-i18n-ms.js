@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Ia tidak sampai kepada mereka ({0}). Token disimpan; Foxy mengawasinya.",
     "g_it_goes_to_0_as_soon_as_fsr": "Ia pergi kepada {0} sebaik geganti menerimanya.",
     "g_it_has_to_settle_before_0_oqk": "Ia mesti diselesaikan sebelum {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Ia menyimpan {0}. {1} menunggu kad anda. Tambah sekarang dengan PIN kad, kemudian bayar semula. Tiada apa-apa diambil.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Ia menyimpan {0}. {1} menunggu kad anda. Tambah sekarang dengan PIN kad, kemudian bayar semula.",
     "g_it_holds_0_ftz": "Ia menyimpan {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Ia menyimpan {0} dalam kepingan yang lebih besar daripada itu: dengan PIN anda ia dipotong semula di bawah had baharu, dalam dua sentuhan kad.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Ia menyimpan {0} dalam kepingan yang lebih besar daripada itu. Pada kad yang menyimpan kedua-dua mata wang ia tidak dipotong semula: ia kekal seperti sedia ada, dan kaunter tunai memegang kad lebih lama untuk membayar dengannya.",

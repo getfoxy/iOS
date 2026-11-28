@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Kò dé ọ̀dọ̀ wọn ({0}). A pa tókìnì náà mọ́; Foxy ń ṣọ́ ọ.",
     "g_it_goes_to_0_as_soon_as_fsr": "Ó lọ sọ́dọ̀ {0} ní kété tí relay bá gbà á.",
     "g_it_has_to_settle_before_0_oqk": "Ó gbọ́dọ̀ parí ṣáájú {0}.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Ó ní {0}. {1} ń dúró de káàdì rẹ. Fi kún un báyìí pẹ̀lú PIN káàdì náà, lẹ́yìn náà san lẹ́ẹ̀kan sí i. A kò gbà nǹkan.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Ó ní {0}. {1} ń dúró de káàdì rẹ. Fi kún un báyìí pẹ̀lú PIN káàdì náà, lẹ́yìn náà san lẹ́ẹ̀kan sí i.",
     "g_it_holds_0_ftz": "Ó ní {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Ó ní {0} nínú àwọn ẹ̀yà tó tóbi ju ìyẹn lọ: pẹ̀lú PIN rẹ a tún wọn gé lábẹ́ ààlà tuntun, ní ìfi kàn káàdì méjì.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Ó ní {0} nínú àwọn ẹ̀yà tó tóbi ju ìyẹn lọ. Lórí káàdì tó ń mú owó méjèèjì a kò tún wọn gé: wọ́n wà bí wọ́n ṣe wà, àpótí owó sì ń dì káàdì mú pẹ́ láti san pẹ̀lú wọn.",

@@ -3214,6 +3214,8 @@
     "g_it_did_not_reach_them_0_the_0iu": "Dit het hulle nie bereik nie ({0}). Die token word gehou; Foxy hou dit dop.",
     "g_it_goes_to_0_as_soon_as_fsr": "Dit gaan na {0} sodra 'n relay dit sal neem.",
     "g_it_has_to_settle_before_0_oqk": "Dit moet voor {0} vereffen.",
+    "g_it_holds_0_1_is_waiting_for_65h": "Dit hou {0}. {1} wag vir jou kaart. Voeg dit nou by met die kaart se PIN en betaal dan weer. Niks is geneem nie.",
+    "g_it_holds_0_1_is_waiting_for_67g": "Dit hou {0}. {1} wag vir jou kaart. Voeg dit nou by met die kaart se PIN en betaal dan weer.",
     "g_it_holds_0_ftz": "Dit hou {0}.",
     "g_it_holds_0_in_pieces_larger_than_1ms": "Dit hou {0} in stukke groter as dit: met jou PIN word hulle onder die nuwe limiet herskep, in twee tikke van die kaart.",
     "g_it_holds_0_in_pieces_larger_than_ycc": "Dit hou {0} in stukke groter as dit. Op 'n kaart wat albei muntehede hou, word hulle nie herskep nie: hulle bly soos hulle is, en 'n kas hou die kaart langer om daarmee te betaal.",
