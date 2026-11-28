@@ -150,6 +150,8 @@
     /* And whether such a till lets the card make its own change (08a-flashcard.js `cardOfflineChangeBar`): the switch, and why it would not
      * for the mint this phone is at now ('' where it would: 'off', 'card', 'no-proof', 'no-restore', 'stale'). */
     cardOfflineChange: function (on) { return cardOfflineChangeOn(on); },
+    // (and the tail of such change, made here once online and owed to the card: 08a2-offline-tail.js; off, refused as before)
+    cardOfflineTail: function (on) { return cardOfflineTailOn(on); },
     cardOfflineChangeWhy: function () { try { return cardOfflineChangeBar(needLocal(), { info: { ownChange: true, shaped: true } }); } catch (e) { return 'no-mint'; } },
     cardOnline: function () { return routeOpen(); },
     // how long after a piece's date its card's owner can take it back, in seconds (`cardTakeBackAfter`: a day, scaled in a test build's hold)
@@ -2700,6 +2702,19 @@
     /* Change due to cards that could not be made when they paid, made now
      * where it can be (`cardDueRetry`): [{ forHash, state, sats }]. */
     cardDueRetry: function () { return cardDueRetry(); },
+    /* The tails of offline card payments' change, owed back to their cards (08a2-offline-tail.js): each row as it is, and the step that
+     * moves them on (set aside at settling, locked to the card, dropped off). `cardTailOwed(key, unit)`: what this phone owes one card in
+     * tails now, the figure its cap is held to. */
+    cardTails: function () { return JSON.parse(JSON.stringify(cardTailRows())); },
+    cardTailRun: function () { return cardTailRun(); },
+    cardTailOwed: function (key, unit) { return cardTailOwedNow(String(key || ''), unit || 'sat'); },
+    // (the caps, in a unit, and the suites' switch for the re-lock straight after settling: tests/flashcard-offline-tail.js)
+    _cardTailCaps: function (unit, caps) { return caps === undefined ? cardTailCaps(unit || 'sat') : cardTailCapsLay(unit || 'sat', caps); },
+    _cardTailAuto: function (on) { return cardTailAutoOn(on); },
+    // (the order of the offline candidates, { change, tail, pieces }: below 0 where the first is the better, `cardOfflineOrder`)
+    _cardOfflineOrder: function (a, b) { return cardOfflineOrder(a, b); },
+    _cardOfflineBest: function (list) { return cardOfflineBest(list); },
+    _cardOfflineTapMs: function (pieces, outs) { return cardOfflineTapMs(pieces, outs); },
     /* What is due: [{ forHash, card, sats }]. */
     cardDue: function () {
       return cardStore(CARD_DUE).map(function (d) { return Object.assign({ forHash: d.forHash, card: d.card }, cardGot(cardRowUnit(d), Math.round(Number(d.owed) || 0))); });

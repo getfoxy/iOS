@@ -3,7 +3,8 @@
    * The owner of a card gives a person a Drop Off ID: a code the person pastes into their own Foxy, which lets them drop off money for
    * that card and nothing more (docs/CARD-DELIVERY.md, "Drop Off IDs"). The rules chosen for it: one code per person, each
    * with its own box (1 to 8) and its own date each day, one date a day, up to eight people a card, the code holding the whole first
-   * four weeks of keys, the person sees only "sent", a code nobody has used keeps renewing until the owner deletes it, and a phone
+   * four weeks of keys, the person sees only "sent", a code nobody has used keeps renewing until the owner deletes it (while its card is
+   * read at least every four weeks, `doUnread`), and a phone
    * restored without its list finds each person again by their box.
    *
    * What the code holds, signed by the owner's grant key O: the card's keys for the person's dates (P + t·G and R + u·G, never t, u, c
@@ -71,12 +72,26 @@
   /* A person's drop-offs in one box and week the owner's look keeps (`cdMail`'s cap for one tag there): their own Foxy posts at most
    * DO_PER_DATE_MOST a date, each to the weeks its pickup touches. */
   var DO_BOX_TAG_MOST = 40;
-  /* Whether a grant's mark still counts for a drop-off of date D: always for a code in use; for a deleted one whose "ended" is out, only for
-   * a date it could have been given before the delete (sent then, read now for its take-back), never for one sent after it. */
-  function doMarkStill(grant, D) {
+  /* Whether a grant's mark still counts for a drop-off of date D: always for a code in use; for a deleted one whose "ended" is out, for a
+   * date it could have been given before the delete (sent then, read now for its take-back), and for any date of that person's (`doIsDateOf`,
+   * with `cHex` the card secret it was made under) no later than the last date its batches ever gave (`doLastDate`). The person's Foxy may
+   * not have heard the "ended" (a relay lost it, the owner's phone was offline after the delete or the reset) and sends from its last batch:
+   * that money is locked to the card and comes back only to the owner, so it is filed, kept off the card, taken back after its date, and the
+   * sender told it is safe (red team 2026-11-27, H1: it was dropped here, never filed, and its sender's Foxy posted it again for good). */
+  function doMarkStill(grant, D, cHex) {
     if (!grant || grant.state !== 'deleted' || !(Number(grant.endedAt) > 0)) return true;
     // (a date is the first of the person's at least the hold away, at its own second of its day: up to two days past the hold)
-    return Number(D) <= Math.floor((Number(grant.deletedAt) || 0) / 1000) + cardHoldSecs() + 2 * 86400 + 60;
+    if (Number(D) <= Math.floor((Number(grant.deletedAt) || 0) / 1000) + cardHoldSecs() + 2 * 86400 + 60) return true;
+    if (!cHex || !Number.isSafeInteger(Number(D)) || Number(D) > doLastDate(grant)) return false;
+    try { return doIsDateOf(cHex, grant, Number(D)); } catch (e) { return false; }
+  }
+  /* The last date a grant's batches ever gave (`lastD`, kept at every share and renewal); for a row kept before it was (or one rebuilt from a
+   * copy of the list, or heard again after a restore), the last a batch whose last week is `lastWeek` can give: a batch's weeks reach the week
+   * of its last date less the margin (`doBatchFor`). */
+  function doLastDate(grant) {
+    var d = Number(grant && grant.lastD) || 0;
+    if (d > 0) return d;
+    return (Number(grant && grant.lastWeek) + 1) * CD_WEEK + cardDateMargin();
   }
   function doMarkOk(m, P) {
     if (!CD_SIG.test(String(m.mark || ''))) return false;
@@ -359,6 +374,9 @@
     return { batch: b, o: o, g: doCodeSecret(o) };
   }
 
+  // the last of a batch's dates (0 for one with none)
+  function doBatchLastD(b) { return (b && Array.isArray(b.dates) ? b.dates : []).reduce(function (m, d) { return Math.max(m, Number(d && d[0]) || 0); }, 0); }
+
   // a batch posted to the person's renewals key for this week and the next
   function doBatchPost(gSecret, batch) {
     if (!routeOpen()) return Promise.resolve(0);
@@ -435,9 +453,10 @@
     if (gen >= DO_GENS) throw cardError('full', 'This card has given out too many Drop Off IDs. Reset it to start again.');
     var o = doGrantKey(k.c, j, gen);
     var g = doCodeSecret(o);
-    var grant = { id: doTag(g), card: cardKey, j: j, gen: gen, name: who, at: Date.now(), state: 'active', seq: 1, batchAt: Date.now(), lastWeek: 0 };
+    var grant = /** @type {any} */ ({ id: doTag(g), card: cardKey, j: j, gen: gen, name: who, at: Date.now(), state: 'active', seq: 1, batchAt: Date.now(), lastWeek: 0 });
     var made = doBatchFor(grant, k, 'active', 1);
     grant.lastWeek = made.batch.weeks.length ? made.batch.weeks[made.batch.weeks.length - 1][0] : week;
+    grant.lastD = doBatchLastD(made.batch);
     doGrantPut(grant);
     var code = DO_PREFIX + doB64(JSON.stringify({ v: 1, g: g, O: cdXOnly(BigInt('0x' + o)), label: String(label || cardNameOf(cardKey) || '').slice(0, 24), batch: made.batch }));
     setTimeout(function () { doBatchPost(g, made.batch).then(null, function () {}); }, 0);
@@ -504,6 +523,18 @@
    * code here too, for good; one with a newer renewal than this phone's (another phone's) is renewed above it. A look that does not answer
    * leaves everything as it was, to be tried at the next connect. Resolves how many codes were renewed. */
   var DO_ENDED_MS = 52 * 7 * 24 * 3600 * 1000;
+  /* A grant whose card this phone has not read for DO_UNREAD_MS (its last read, `cardSeenNote`, or the grant's own making where there is no
+   * read since): not renewed until the card is read again, so a card reset or claimed at another phone, whose key no card holds any more,
+   * stops taking drop-offs within the four weeks of the person's last batch (red team 2026-11-27, M1). A pickup proof the card's own key
+   * signed (`heardAt`, 08j-card-delivery.js `cdProofArrived`) says a card holds that key as well as a read does. Nothing is ended: the next
+   * read of the card renews it at once (its batch is old by then). */
+  var DO_UNREAD_MS = 28 * 24 * 3600 * 1000;
+  function doUnread(r) {
+    var seen = cardSeenAll()[r.card];
+    var last = Math.max(Number(seen && seen.at) || 0, Number(r.at) || 0);
+    cdRows().forEach(function (x) { if (x.card === r.card) last = Math.max(last, Number(x.heardAt) || 0); });
+    return Date.now() - last >= DO_UNREAD_MS;
+  }
   function doRenewAll() {
     if (!CARD_DELIVERY) return Promise.resolve(0);
     var nowMs = Date.now();
@@ -534,11 +565,14 @@
               // (above a renewal heard from another phone, so that the person's Foxy reads "ended" whichever it heard)
               return doEndPost(cur, heard.state === 'ended' ? seq : seq + 1).then(function () { return n; }, function () { return n; });
             }
+            // (its card not read for four weeks: looked into as ever, for an "ended", but not renewed until it is read, `doUnread`)
+            if (doUnread(cur)) { console.log('[foxy] card: a Drop Off ID is not renewed: its card has not been read for four weeks'); return n; }
             // (only the phone whose words own the card renews it: the c must be trusted now, `doOwnerKeys`)
             return doOwnerKeys(g0.card).then(function (k2) {
               var made = doBatchFor(cur, k2, 'active', seq + 1);
               var lastWeek = made.batch.weeks.length ? made.batch.weeks[made.batch.weeks.length - 1][0] : cur.lastWeek;
-              doGrantPut(Object.assign({}, cur, { seq: seq + 1, batchAt: Date.now(), held: false, lastWeek: Math.max(Number(cur.lastWeek) || 0, lastWeek) }));
+              doGrantPut(Object.assign({}, cur, { seq: seq + 1, batchAt: Date.now(), held: false, lastWeek: Math.max(Number(cur.lastWeek) || 0, lastWeek),
+                                                  lastD: Math.max(Number(cur.lastD) || 0, doBatchLastD(made.batch)) }));
               return doBatchPost(made.g, made.batch).then(function () { return n + 1; });
             });
           });
@@ -589,6 +623,7 @@
     return x.length === y.length && x.every(function (n, i) { return n === y[i]; });
   }
   var DO_PER_DATE = 2;
+  var DO_NO_PROOF = 'it came without the mint’s proof';
   function doIncoming(cardKey, j, m) {
     var file = cardsOnFile()[cardKey];
     var held = cardSecretsHeld[cardKey];
@@ -730,6 +765,11 @@
       return why;
     }).then(function (why) {
       var unasked = CD_UNANSWERED.indexOf(why) >= 0;
+      /* (pieces the card's for that date, by every secret, that came without the mint's proof (a sender's Foxy posts what it made that way
+       * all the same, marked `misfit`, red team 2026-11-27, L3): never on the card, never shown as money, but filed 'kept' so the mint
+       * itself judges them at the take-back after their date, a few tries at the most, `cdTakeBack`. As few as wait for the mint's word) */
+      var noProof = why === 'the mint’s proof does not hold' && m.misfit === 1 && !doWaitRoom(grant);
+      if (noProof) { keep = DO_NO_PROOF; why = ''; }
       if (why && !unasked) {
         console.log('[foxy] card: a drop-off was refused: ' + why);
         if (why === CD_SPENT_ALL) return 'spent';
@@ -763,7 +803,7 @@
                  // (checked and going on the card: posted to box 0, with the owner's mark, for readers: 08j-card-delivery.js `cdPostAll`)
                  at: cdNow(), weeks: weeks, token: token, nonces: idx.map(function (i) { return nonces[i]; }), key: keys.key, refund: keys.refund,
                  state: state, why: why2 || undefined, posted: {}, tries: 0, incoming: true, checked: !unasked, checkedAt: unasked ? 0 : Date.now(),
-                 from: grant ? grant.id : '',
+                 from: grant ? grant.id : '', noProof: noProof || undefined,
                  // (not answered for: asked again after a pause, 08j-card-delivery.js `cdRecheck`)
                  checks: 0, nextCheck: unasked ? cdRecheckLater(0) : 0, copyAt: Date.now() + cidCopyDelay() };
       };
@@ -937,7 +977,10 @@
         if (!j || best.state === 'ended' || !doBatchOk(j, row.O, row.g)) return;
         if (j.state === 'ended' || Number(j.seq) > Number(best.seq)) best = j;
       });
-      if (best !== row.batch) doIdPut(Object.assign({}, row, { batch: best }));
+      // (`heardAt`: when a look last answered whole, what `doSend` asks of a batch some days old)
+      var answered = !!(bodies && bodies.answered);
+      var cur = doIds().filter(function (x) { return x.tag === tag; })[0] || row;
+      if (best !== row.batch || answered) doIdPut(Object.assign({}, cur, best !== row.batch ? { batch: best } : {}, answered ? { heardAt: Date.now() } : {}));
       return best.state;
     });
   }
@@ -960,15 +1003,25 @@
 
   /* A drop-off: `amount` in the card's unit, from this phone's money at the card's mint, locked to the card's keys for the person's
    * date and filed in their box for every week its pickup window touches. Resolves { amount, unit, sent: true }. */
+  /* (a batch more than a few days old is sent from only where a look for a newer one, or an "ended", answered just now (`doRefresh`, asked
+   * here where the app has not just asked it): otherwise the code may have been deleted, or the card reset, without this phone hearing it,
+   * red team 2026-11-27, H1) */
+  function doStale(row) { return cdNow() - (Number(row.batch && row.batch.issued) || 0) > DO_STALE_SECS && !(Date.now() - (Number(row.heardAt) || 0) < DO_HEARD_FRESH_MS); }
   function doSend(tag, amount) {
     if (!CARD_DELIVERY) return Promise.reject(cdOffError('Drop Off IDs are not in this version of Foxy. Nothing was sent.'));
+    var row0 = doIds().filter(function (x) { return x.tag === tag; })[0];
+    if (!row0) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
+    return (doStale(row0) && routeOpen() ? doRefresh(tag).then(null, function () { return null; }) : Promise.resolve(null)).then(function () { return doSendNow(tag, amount); });
+  }
+  function doSendNow(tag, amount) {
     var row = doIds().filter(function (x) { return x.tag === tag; })[0];
     if (!row) return Promise.reject(cardError('unknown', 'That Drop Off ID is not saved here.'));
     var b = row.batch;
     if (b.state === 'ended') return Promise.reject(cardError('ended', 'The card’s owner ended this Drop Off ID. Nothing was sent.'));
-    if (b.state !== 'active') return Promise.reject(cardError('paused', 'This Drop Off ID is paused. Ask the card’s owner to open Foxy. Nothing was sent.'));
+    if (b.state !== 'active') return Promise.reject(cardError('paused', 'This Drop Off ID is paused. Ask the card’s owner to tap the card on their phone. Nothing was sent.'));
     var pick = /** @type {any} */ (doDateNow(b));
-    if (!pick) return Promise.reject(cardError('expired', 'This Drop Off ID needs renewing. Ask the card’s owner to open Foxy. Nothing was sent.'));
+    if (!pick) return Promise.reject(cardError('expired', 'This Drop Off ID needs renewing. Ask the card’s owner to tap the card on their phone. Nothing was sent.'));
+    if (doStale(row)) return Promise.reject(cardError('not-checked', 'Foxy couldn’t check this Drop Off ID is still in use. Try again when you’re online, or ask them to share it again. Nothing was sent.'));
     // (as many a day as the card's owner keeps for one person, `doRoom`: more would not be filed)
     if (doSentRows().filter(function (r) { return r.tag === tag && Number(r.D) === pick.D; }).length >= DO_PER_DATE_MOST) {
       return Promise.reject(cardError('today-full', 'That is ' + DO_PER_DATE_MOST + ' drop-offs for this card today. Try again tomorrow. Nothing was sent.'));
@@ -994,16 +1047,27 @@
       var rows = doSentRows().concat([out]);
       mustSave(DO_SENT, rows);
       try { amendTx(made.hash, { memo: 'drop off for ' + (row.name || row.label || 'a card') }); } catch (e3) {}
-      // as the card writes it, with the mint's proof: otherwise kept here, never filed (it goes to the card's owner after its date)
-      if (cdMadeProblem(x.w, made.token, { key: pick.key, refund: pick.refund }, pick.D)) {
-        mustSave(DO_SENT, doSentRows().map(function (r) { return r.id === out.id ? Object.assign({}, r, { state: 'kept' }) : r; }));
-        throw cardError('misfit-kept', 'That money was made but not as the card writes it, so it was not sent.');
+      /* (made without the mint's proof on its pieces: posted all the same, marked `misfit`, so that the card's owner files it, keeps it off
+       * the card and takes it back after its date; kept here unposted, the owner never heard of it, red team 2026-11-27, L3. Locked not as
+       * the card's keys for that date say (a secret not the card's, too many pieces): no owner's look could ever file it, nor anyone take
+       * it back, so it is kept here, never posted, and said so plainly, N1 recheck) */
+      var problem = cdMadeProblem(x.w, made.token, { key: pick.key, refund: pick.refund }, pick.D);
+      if (problem && problem !== 'proof') {
+        doSentAmend(out.id, { state: 'kept', misfit: true });
+        throw cardError('misfit-kept', 'That money was made, but it isn’t locked the way the card takes it. It can’t go on the card, and it can’t come back to you or the card’s owner.');
       }
       setTimeout(function () { doSentPostAll().then(null, function () {}); }, 0);
+      if (problem) {
+        doSentAmend(out.id, { misfit: true });
+        throw cardError('misfit-kept', 'That money was made, but not the way the card takes it, so it can’t go on the card. It is locked to the card, so it doesn’t come back to you. Foxy sent it to the card’s owner.');
+      }
       return { amount: out.amount, unit: unit, sent: true };
     });
   }
 
+  // (a batch older than this is sent from only after a look that answered within DO_HEARD_FRESH_MS, `doSend`)
+  var DO_STALE_SECS = 3 * 86400;
+  var DO_HEARD_FRESH_MS = 15 * 60 * 1000;
   var DO_TOO_SMALL = 'That’s too small to send to this card. The mint’s fee would take all of it. Nothing was sent. Try a larger amount.';
   function doSentRows() {
     var l = load(DO_SENT, []);
@@ -1018,6 +1082,7 @@
    * and posted again weekly, until the owner's phone says it holds it safe (its word at k(W), signed by O: `doAckAll`), or the mint says
    * every piece of it is spent (asked at most once a week, at the card's mint). Only then is it let go, a week on. */
   var DO_POST_AFTER = 3 * 604800;
+  var DO_POST_MOST_SECS = 52 * 604800;
   var DO_SENT_DONE_MS = 7 * 24 * 3600 * 1000;
   var DO_SPENT_ASK_MS = 7 * 24 * 3600 * 1000;
   function doSentKeys(r) {
@@ -1042,10 +1107,16 @@
     var all = doSentRows();
     var keepRows = all.filter(function (r) {
       if (r.state === 'got' || r.state === 'spent') return now - (Number(r.doneAt) || 0) < DO_SENT_DONE_MS;
-      if (r.state === 'sent') return true;
+      // (one posted no more, `DO_POST_MOST_SECS`, is kept with its token: it is the only copy this phone has of that money)
+      if (r.state === 'sent' || r.state === 'unheard') return true;
       return Number(r.D) + cardTakeBackAfter() + DO_POST_AFTER + 7 * 86400 > secs;
     });
-    if (keepRows.length !== all.length) save(DO_SENT, keepRows);
+    /* (nothing is posted for good: a drop-off the owner's phone has not said it holds by DO_POST_MOST_SECS past its date is posted no more,
+     * 'unheard', red team 2026-11-27, H1. The owner's look reaches a(W) for that long after a delete, `doAgainLooked`) */
+    var stale = false;
+    keepRows.forEach(function (r) { if (r.state === 'sent' && Number(r.D) + DO_POST_MOST_SECS < secs) { r.state = 'unheard'; r.doneAt = now; stale = true; } });
+    if (stale) console.log('[foxy] card: a drop-off the card’s owner never said it holds is posted no more');
+    if (keepRows.length !== all.length || stale) save(DO_SENT, keepRows);
     var due = keepRows.filter(function (r) { return r.state === 'sent'; });
     if (!due.length || !routeOpen()) return Promise.resolve(0);
     // (the closed ones not yet posted again this week: first the owner's word is looked for, then the mint's)
@@ -1074,6 +1145,8 @@
           return weeks.reduce(function (ch, w) {
             return ch.then(function () {
               var m = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: w[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
+              // (made not as the card writes it: the owner files it kept off the card, `doFile`)
+              if (r.misfit) m.misfit = 1;
               m.sig = cdSign(m, w[2]);
               // (and the person's own mark, from their code: the owner keeps nothing in their box without it, `doMark`)
               var kk = doSentKeys(r);
@@ -1090,6 +1163,7 @@
             var box = (r.weeks || []).concat(r.later || [])[0];
             if (!k || !box) return null;
             var d = /** @type {any} */ ({ v: 1, type: CD_TYPE, W: box[0], j: r.j, id: r.id, D: Number(r.D), token: r.token, tag: r.tag });
+            if (r.misfit) d.misfit = 1;
             d.sig = cdSign(d, box[2]);
             d.mark = doMark(d, k.g);
             var a = doAgainKey(k.g, thisWeek);

@@ -203,20 +203,21 @@ payment (`THREAT-MODEL.md` §1).
    this phone's seed phrase holds its money; and a card is cash, so whoever has it and its PIN has what is on it, and a
    lost card's money is gone.
 
-No daily limit is asked for and none is set. The holder's two numbers (NO PIN MAXIMUM and the limit on one payment) are
-asked, with SKIP for none.
+No daily limit is asked for and none is set. Of the holder's two numbers, NO PIN MAXIMUM is asked, with SKIP for none; the
+limit on one payment is not asked and is written as none (it is set later in LIMITS).
 
 ### Software 1.21 and on: the steps, their defaults, and no connection
 
 A card of 1.21 and on holds no money without a PIN, so its set-up asks, in order (`build/app/26j-card-wheel.js`): NAME CARD,
-CREATE A PIN and RE-ENTER PIN, CURRENCY (at a mint with two balances), then three amounts on SET AMOUNT and MAX PER SECOND,
-then one tap, whose screen behind Apple's sheet is titled **TAP TO FINISH**.
+CREATE A PIN and RE-ENTER PIN, CURRENCY (at a mint with two balances), then two amounts on SET AMOUNT, then one tap, whose
+screen behind Apple's sheet is titled **TAP TO FINISH**. The limit on one payment (MAX PER SECOND) is not asked (the
+keeper, 2026-11-27): a new card is written with none, 0, which the card takes as no limit and no wait on every software
+the phone sets up (2.3, 3.1, 3.2). An owner who wants one sets it in the card's LIMITS, PER SECOND LIMIT.
 
 | Step | Asks | Comes up at |
 | --- | --- | --- |
 | NO PIN AMOUNT | `What is the most this card should pay in one transaction without asking for your PIN?` | $10.00 |
 | NO PIN MAXIMUM | `What’s the most this card should pay in total before asking for a PIN?` (it fills again when the card next visits its holder's phone) | three times NO PIN AMOUNT ($30.00 for the default) |
-| MAX PER SECOND | the rate, six figures to choose from | $10 a second |
 
 NO PIN MAXIMUM follows NO PIN AMOUNT (going back and changing it changes the default) until it is typed by hand; then it
 keeps what was typed. Each default is in dollars, the keeper's default currency, and is kept as dollars for a bitcoin card
@@ -229,8 +230,8 @@ The tap needs the mint, so the route is looked at before TAP TO FINISH is shown 
 reconnect.`, or `Foxy is securing its connection. Try again in a moment.` while one is on its way, which is waited for a
 few seconds first), with **TRY AGAIN** and **BACK**, and no sheet is opened. A tap that fails for any reason, the route
 lost between NEXT and the tap among them, or a sheet ended with no card, comes back to the same choice: TRY AGAIN runs the
-tap again with every entry as it was, and BACK (or a tap beside the card) is MAX PER SECOND again with the rate, both
-amounts, the PIN and the name kept. Nothing goes back to the start; the entries are dropped only when the card is written
+tap again with every entry as it was, and BACK (or a tap beside the card) is NO PIN MAXIMUM again with both amounts, the
+PIN and the name kept. Nothing goes back to the start; the entries are dropped only when the card is written
 or the round back buttons are walked out of the set-up on purpose.
 
 Figures typed in dollars offline were turned into sats at the last price this phone saw, of any age. They are worked out

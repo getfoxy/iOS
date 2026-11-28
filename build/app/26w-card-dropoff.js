@@ -116,8 +116,12 @@
     if (!(sats > 0)) { this.toast('Type an amount first.', true); return; }
     // (one send at a time: NEXT pressed again while this one is on its way sends nothing more, red team P2-M14)
     if (this._dropBusy) return;
-    this._dropBusy = true;
-    const free = () => { this._dropBusy = false; };
+    /* (this send's own mark, let go when it settles or after FC_DROP_BUSY_MS with no answer, as SEND FOR PICKUP's is: a look or a send that
+     * never answers cannot leave NEXT doing nothing for good, red team 2026-11-27, L4) */
+    const mine = {};
+    this._dropBusy = mine;
+    const free = () => { clearTimeout(t); if (this._dropBusy === mine) this._dropBusy = null; };
+    const t = setTimeout(free, this.FC_DROP_BUSY_MS || 120000);
     Promise.resolve(W.dropIdRefresh ? W.dropIdRefresh(to.tag).catch(() => null) : null).then(() => W.dropIdSend(to.tag, sats)).then((r) => {
       free();
       this._dropTo = null;
@@ -127,6 +131,14 @@
       if (this.refreshBalance) this.refreshBalance();
     }, (e) => {
       free();
+      /* (money made but not the way the card takes it: sent to the card's owner all the same, so not "Nothing was sent", L4) */
+      if (e && e.card === 'misfit-kept') {
+        this._dropTo = null;
+        this.fcLeaveAmount();
+        if (this.refreshBalance) this.refreshBalance();
+        this.blockedCard('dropSend', { tone: 'warn', title: 'NOT FOR THE CARD', reason: String(e.message || ''), shut: { label: 'OK' } });
+        return;
+      }
       this.blockedCard('dropSend', { tone: 'warn', title: 'NOT SENT', reason: String((e && e.message) || 'That did not work. Nothing was sent.'), shut: { label: 'OK' } });
     });
   }

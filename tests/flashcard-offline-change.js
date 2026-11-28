@@ -249,13 +249,18 @@ async function payOffline(R, card, sats, o) {
     const eight = await payOffline(W6e.R, W6e.card, 769);
     ok(eight.kept === true && eight.change && eight.change.amount === 255 && count(W6e.card, '26') === 8 && pending(W6e.card).length === 8,
        'change of 255, eight pieces, with no change open: taken, the card’s eight openings', JSON.stringify({ change: eight.change, refused: eight.refused }));
-    // 1,024 pays 513: change 511 is nine pieces: refused, nothing signed
+    /* (re-pinned 2026-11-27 on purpose, the keeper's "build out the more than 8 drop off": change past the card's openings is no longer
+     * refused, its tail is made by the till once online, tests/flashcard-offline-tail.js. These refusals stand with that switched off, and
+     * each is held below to the tail's taking it with it on) */
+    // 1,024 pays 513: change 511 is nine pieces: refused, nothing signed (the tail switched off)
     const W6f = await world();
+    W6f.R.W.cardOfflineTail(false);
     const nine = await payOffline(W6f.R, W6f.card, 513);
     ok(nine.refused === 'inexact' && nine.error.offlineChange === true && count(W6f.card, '24') === 0 && W6f.card.balance() === 1024 && W6f.R.W.cardKeptWaiting().length === 0,
        'change that would be nine pieces is refused, before the card signs anything', nine.error && nine.error.message);
     // one change already open (2,048 paid 2,040 leaves 8, one opening owed): then 1,024 paying 993, change of five pieces, is refused, four the most
     const W6g = await world({ binary: 3072 });
+    W6g.R.W.cardOfflineTail(false);
     const first = await payOffline(W6g.R, W6g.card, 2040);
     const then = await payOffline(W6g.R, W6g.card, 993);
     const fourThen = await payOffline(W6g.R, W6g.card, 1009);
@@ -266,12 +271,25 @@ async function payOffline(R, card, sats, o) {
      * with one open, and three with five of the eight openings taken (2,048 paying 2,017 leaves 31 in five pieces, then 1,024 paying 1,009) */
     const said = (e) => { const m = /with its change in (\d+) pieces or fewer/.exec((e && e.message) || ''); return m ? Number(m[1]) : null; };
     const W6h = await world({ binary: 3072 });
+    W6h.R.W.cardOfflineTail(false);
     const fiveOpen = await payOffline(W6h.R, W6h.card, 2017);
     const three = await payOffline(W6h.R, W6h.card, 1009);
     ok(said(nine.error) === 8 && said(then.error) === 4 && fiveOpen.kept === true && fiveOpen.change && fiveOpen.change.amount === 31
        && three.refused === 'inexact' && three.error.full === false && said(three.error) === 3,
        'the refusal says the real count: 8 with none open, 4 with one open, 3 with five of the eight taken',
        JSON.stringify({ nine: said(nine.error), one: said(then.error), five: said(three.error), msg: three.error && three.error.message }));
+    // with the tail on (as shipped): the same three are taken, the card's largest pieces in its openings and the rest owed to it
+    const T9 = await world();
+    const nineT = await payOffline(T9.R, T9.card, 513);
+    const T5 = await world({ binary: 3072 });
+    await payOffline(T5.R, T5.card, 2040);
+    const fiveT = await payOffline(T5.R, T5.card, 993);
+    const T3 = await world({ binary: 3072 });
+    await payOffline(T3.R, T3.card, 2017);
+    const threeT = await payOffline(T3.R, T3.card, 1009);
+    ok(nineT.kept && nineT.change.tail === 1 && fiveT.kept && fiveT.change.tail === 1 && threeT.kept && threeT.change.tail === 1,
+       'with the tail on, the three are taken: the card makes its largest pieces, and 1 sat of each is owed to it',
+       JSON.stringify([nineT.change || nineT.refused, fiveT.change || fiveT.refused, threeT.change || threeT.refused]));
     // the rule itself: eight only where this tap counted no change open; four where it counted some, or did not count them
     const most = W6g.R.W._cardOfflineMost;
     ok(typeof most === 'function' && most({ openingsN: 0 }) === 8 && most({ openingsN: 1 }) === 4 && most({ info: { changeOwed: true } }) === 4 && most({ info: {} }) === 4 && most(null) === 4,
@@ -306,6 +324,8 @@ async function payOffline(R, card, sats, o) {
   {
     // 2,048 + 1,024 + ... : binary 7,936 (4096+2048+1024+512+256): pay 4,090 (change 6: 4+2), 2,040 (8), then 1,020 needs change 4
     const W8 = await world({ binary: 7936 });
+    // (the tail switched off: this is the card's openings alone; with it on, the last payment is taken below, re-pinned 2026-11-27)
+    W8.R.W.cardOfflineTail(false);
     const p1 = await payOffline(W8.R, W8.card, 4090);
     const p2 = await payOffline(W8.R, W8.card, 2047);
     const p3 = await payOffline(W8.R, W8.card, 1017);
@@ -317,6 +337,11 @@ async function payOffline(R, card, sats, o) {
        'and never more change outputs than the card’s eight openings: the fourth is taken only where they still fit', JSON.stringify({ used, p4: p4.refused || 'kept' }));
     const p5 = await payOffline(W8.R, W8.card, 250);
     ok(p5.refused === 'inexact' && p5.error.full === (used === 8) && pending(W8.card).length === used, 'with its openings full, a payment that needs change is refused', JSON.stringify({ refused: p5.refused, msg: p5.error && p5.error.message }));
+    // with the tail on: the change, none of it the card's (no opening free), is all tail and owed to the card, within the cap
+    W8.R.W.cardOfflineTail(true);
+    const p5t = await payOffline(W8.R, W8.card, 250);
+    ok(p5t.kept === true && p5t.change && p5t.change.tail === p5t.change.amount && p5t.change.tail <= 256 && pending(W8.card).length === used,
+       'with the tail on, the same payment is taken: all of its change owed to the card, no opening used', JSON.stringify({ change: p5t.change, refused: p5t.refused }));
     booksGood('the books add up', W8.R);
   }
 

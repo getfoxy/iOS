@@ -417,6 +417,41 @@ async function done(w, cond, what) {
        JSON.stringify({ hash: hash.slice(0, 12), handOff: w.handOff.map((x) => [x.h.slice(0, 12), x.ms]), mintAt: mark.at }));
   }
 
+  /* ---- 14: a tail with no PIN, the card lifted part way through its own change (re-review of b9fab9c3, N2, N3, N4) ----------------- */
+  {
+    const w = await world();
+    w.till.FC_HOLD_THROUGH_MS = 1000;
+    const c = await aCard(w);
+    // the tail's own swap (the second ask of the mint) slow: 4 s; the card gone at its second LOAD_CHANGE and never back
+    let swaps = 0;
+    w.R.hang = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) && ++swaps === 2 ? { reach: true, answerAfter: 4000 } : null);
+    const send0 = c.send.bind(c);
+    let n27 = 0;
+    c.send = (a) => { if (/^b027/i.test(a) && ++n27 === 2) { w.R.nfc = null; return Promise.reject(new Error('gone')); } return send0(a); };
+    const endAt = [];
+    const push0 = w.R.ends.push.bind(w.R.ends);
+    w.R.ends.push = (x) => { endAt.push(Date.now()); return push0(x); };
+    const at = Date.now();
+    pay(w, c, 65);
+    await done(w, () => w.R.ends.length >= 1 && !(w.till._fcTaps > 0), 'the held tap over');
+    await wait(4500);
+    await settle();
+    c.send = send0;
+    const held = w.R.heldMint.filter((p) => p === '/v1/swap').length;
+    const againLine = w.R.sheet.filter((x) => /^again:/.test(x))[0] || '';
+    const own = owedTo(w, c).filter((r) => r.own).reduce((n, r) => n + (Number(r.sats) || 0), 0);
+    const tail = owedTo(w, c).filter((r) => !r.own).reduce((n, r) => n + (Number(r.sats) || 0), 0);
+    ok(endAt.length >= 1 && endAt[0] - at < 3000 && held <= 2 && c.balance() === 2048 && tail === 7,
+       '14 lifted part way through its own change, the tail’s swap slow: the card let go within the cap, never held for the tail’s 4 s; the 7 still owed',
+       JSON.stringify({ endMs: endAt[0] - at, heldSwaps: held, card: c.balance(), own, tail }));
+    ok(againLine === 'again: Hold to add ₿' + (4024 - 2048).toLocaleString('en-US') + ' change' || againLine === '',
+       '14 and the rest asked for (if at all) is only what goes on with no PIN, never the tail', againLine);
+    ok(!pad(w.till) && !w.till.toasts.some((t) => /CHANGE NOT MADE|did not make/.test(t)) && !(card(w.till) && /NOT MADE/.test(card(w.till).title)),
+       '14 no PIN pad, and the change on the card never said as not made', JSON.stringify({ up: card(w.till) && card(w.till).all, toasts: w.till.toasts }));
+    booksGood('14 lifted with a tail', w.R, w.H);
+    w.R.hang = null;
+  }
+
   /* ---- 13: the stand-in's timings ------------------------------------------------------------------------------------------- */
   {
     // the field log's costs (iPhone 17 Pro, Cashu Card 3.2): LOAD_CHANGE ~0.5 s, KEYSET_KEYS/3 ~66 ms, a read ~60 ms; the mint at 1 s

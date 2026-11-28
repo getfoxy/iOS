@@ -30,7 +30,7 @@
  */
 const crypto = require('crypto');
 const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
-// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+// (the switch is on as Foxy ships since 2026-11-27; this suite's subject is what it turns on, and it says so, 08j-card-delivery.js `CARD_DELIVERY`)
 cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 
@@ -155,6 +155,11 @@ const unsnap = (ctx, o) => {
 };
 // a person's own mark on a message for their box (a build before it had none: the message goes without)
 const markWith = (ctx, g, m) => (ctx.W._dropOffMark ? ctx.W._dropOffMark(g, m) : undefined);
+// the owner's last read of its card as now (`cardSeenNote`'s `at`), as a read does (08k-card-dropoff.js `doUnread`)
+const seenNow = (ctx, key) => {
+  const all = J(ctx.storage.getItem('foxy.flashcard.seen') || '{}');
+  if (all[key]) { all[key].at = ctx.window.Date.now(); ctx.storage.setItem('foxy.flashcard.seen', JSON.stringify(all)); }
+};
 const grantsOf = (ctx) => J(ctx.storage.getItem('foxy.card.dropoff') || '[]');
 const sentOf = (ctx) => J(ctx.storage.getItem('foxy.dropsent') || '[]');
 
@@ -318,7 +323,8 @@ async function pair(t, o) {
     unsnap(H, before);
     net.hold = (e) => J(e.body).type === 'foxy-dropoff-batch' && J(e.body).state === 'ended';
     let r4 = 0;
-    for (let k = 0; k < 2; k++) { t += 8 * DAY; at(H, t); r4 += await H.W.dropOffRenew(); }
+    // (its card read now and then: a code is renewed only for a card read in the last four weeks, 2026-11-27 M1)
+    for (let k = 0; k < 2; k++) { t += 8 * DAY; at(H, t); seenNow(H, card.key); r4 += await H.W.dropOffRenew(); }
     at(S, t);
     const st4 = await S.W.dropIdRefresh(nTag);
     net.hold = null;
@@ -445,12 +451,13 @@ async function pair(t, o) {
   /* ---- 6 (NEW-6): the switch ---------------------------------------------------------------------------------------------------- */
   {
     // (the page as it ships: it never said it was a test's as it loaded)
+    // (on as Foxy ships since 2026-11-27: what such code could do now is turn it off)
     const H = await funded({ feePpk: 0, release: true, phone: withRelays(PHONE_WORDS) }, 0);
-    H.W._cardDelivery(true);
+    H.W._cardDelivery(false);
     const alone = H.W.cardDeliveryOn();
     H.window.__foxyTestHooks = true;
-    H.W._cardDelivery(true);
-    ok(alone === false && H.W.cardDeliveryOn() === false, '6  page code in a shipped page cannot turn the switch on, even setting the test flag first',
+    H.W._cardDelivery(false);
+    ok(alone === true && H.W.cardDeliveryOn() === true, '6  page code in a shipped page cannot turn the switch off, even setting the test flag first',
        JSON.stringify({ alone, after: H.W.cardDeliveryOn() }));
   }
 

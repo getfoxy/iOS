@@ -2099,7 +2099,9 @@
     this._fcPayNote = null;
     if (!offline || !n || !(n.back > 0)) return '';
     const u = n.unit === 'usd' ? 'usd' : undefined;
-    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.';
+    // (and the tail of it, made by this phone once online and not by the card: said apart, 08a2-offline-tail.js)
+    const tail = Number(n.tail) > 0 ? ' ' + this.fcPrice(n.tail, u) + ' of change goes back to the card once this phone is online.' : '';
+    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.' + tail;
   }
 
   fcPayAsk(sats, offline, resuming, share, send, usd, terms, cardUnit) {
@@ -2248,7 +2250,7 @@
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
                  // (one tap for the payment and its change where the card makes all of it: the wallet's say, by the cap, `fcHoldThrough`)
-                 const holdMs = this.fcHoldThrough({ offline, send, btcHold, xmHold, xm, away, pickupFirst });
+                 const holdMs = this.fcHoldThrough({ offline, send, btcHold, xmHold, xm, away, pickupFirst, dropKey: (terms && terms.dropKey) || this._fcDropKey || '' });
                  if (holdMs > 0 && this._fcTapO) { this._fcTapO.holdThrough = true; this._fcTapO.pinIn = !!pin; }
                  return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
@@ -2331,7 +2333,7 @@
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           // (the card made its own change, which this phone posts when it is online: said in the keeper's words, `fcChangeOffline`)
-          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0); return; }
+          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0, Number(r.change.tail) || 0); return; }
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           awayHome();
           return;
@@ -3337,8 +3339,12 @@
   /* A card paid this phone with no route and made its own change (08a-flashcard.js `cardOfflinePick`): the change is signed by the mint once
    * this phone posts the payment, and goes on at the card's next tap on any Foxy phone. The keeper's words (2026-11-21). */
   /* `date`: the payment's pieces' date (seconds), 0 for undated pieces (a simple card): what happens if this phone never gets back online. */
-  fcChangeOffline(amount, unit, date) {
+  /* `tail`: the part of it this phone makes once online and sends back to the card, and not the card itself (08a2-offline-tail.js): said
+   * to the cashier plainly. */
+  fcChangeOffline(amount, unit, date, tail) {
     const d = Number(date) || 0;
+    const t = Number(tail) || 0;
+    const tailSay = t > 0 ? ' ' + this.fcPrice(t, unit) + ' of change goes back to the card once this phone is online.' : '';
     // (the day its owner can take it back: the pieces' date and the take-back's margin after it, a day)
     const W = this.fcW ? this.fcW() : null;
     const margin = (W && W.cardTakeBackAfterSecs) ? Number(W.cardTakeBackAfterSecs()) || 86400 : 86400;
@@ -3348,7 +3354,8 @@
     this.blockedCard('fc-change-offline', {
       tone: 'warn', title: this.fcPrice(amount, unit) + ' is due in change.',
       reason: 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can\u2019t spend this change until then.' + never,
-      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.',
+      // (the tail, made by this phone and not the card: told to the cashier plainly)
+      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.' + tailSay,
       shut: { label: 'OK' },
     });
   }
@@ -3686,7 +3693,7 @@
     if (!opt.pin && this.fcOwedOwnOnly()) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
     /* (a change tap where some of it is the card's own change: no PIN is asked for change pieces (the keeper, 2026-11-27); its own goes on
      * with none, and the rest is dropped off for its next tap with the PIN, `fcChangeTail`) */
-    if (!opt.pin && opt.receive && this.fcOwedHasOwn(opt.only)) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
+    if (!opt.pin && opt.receive && this.fcOwedHasOwn(opt.only || (fc0 && fc0.key) || '')) { this.fcWriteRun('', Object.assign({}, opt, { change: true })); return; }
     let sum = this.fcOwedSum(opt.unit);
     let owed = sum.amount;
     /* The PIN typed here is the card on the screen's, where the money waiting is that card's (`forThis`): the write is held to that
@@ -3974,7 +3981,9 @@
    * wallet says the rest: change the card made all of, and room in the sheet's minute. */
   fcHoldThrough(o) {
     const x = o || {};
-    if (x.offline || x.send || x.btcHold || x.xmHold || x.xm || x.away || x.pickupFirst) return 0;
+    /* (`dropKey`: a tap that picks up money dropped off for the card (b5/dropoff-pickup) never rides a held tap: its write is its own, under the
+     * PIN, with the mint's fresh word asked first with no card held; red team of b9fab9c3, 5) */
+    if (x.offline || x.send || x.btcHold || x.xmHold || x.xm || x.away || x.pickupFirst || x.dropKey) return 0;
     if (this._pinLocked || this._putAway) return 0;
     return Math.max(0, Math.round(Number(this.FC_HOLD_THROUGH_MS) || 0));
   }
@@ -4079,8 +4088,10 @@
     const rest = () => {
       // (the first time, what the held write left, `ch`; later, with no PIN, the card's own change alone: a tail is dropped off, never asked for)
       const W = this.fcW();
-      const own = first ? this.fcAmt(ch) : pin ? 0 : ((W && W.cardOwed && W.cardOwed()) || []).filter((x) => x && x.own && x.card === ch.card && this.fcUnitOf(x) === (u || 'sat'))
+      /* (with no PIN, never the tail: only what goes on with none, the card's own change left, `ch.ownLeft`; re-review of b9fab9c3, N4) */
+      const ownRows = () => ((W && W.cardOwed && W.cardOwed()) || []).filter((x) => x && x.own && x.card === ch.card && this.fcUnitOf(x) === (u || 'sat'))
         .reduce((n, x) => n + (Number(this.fcAmt(x)) || 0), 0);
+      const own = first ? (pin ? this.fcAmt(ch) : (ch.ownLeft !== undefined ? Math.round(Number(ch.ownLeft) || 0) : ownRows())) : pin ? 0 : ownRows();
       first = false;
       const lk = this.fcReceiveLook(0, own, u, ch.card || undefined);
       if (this._fcTapO && this._fcTapO.held && lk.amount) { this._fcTapO.held.amount = lk.amount; this._fcTapO.amount = lk.amount; }

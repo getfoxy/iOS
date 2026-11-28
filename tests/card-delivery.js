@@ -15,7 +15,7 @@
  */
 const crypto = require('crypto');
 const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS, MINT2 } = require('./flashcard-kit');
-// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+// (the switch is on as Foxy ships since 2026-11-27; this suite's subject is what it turns on, and it says so, 08j-card-delivery.js `CARD_DELIVERY`)
 cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 

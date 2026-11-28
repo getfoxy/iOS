@@ -24,9 +24,6 @@
  * is of exact pieces (the change a card makes for itself, mended or given up, is tests/flashcard-mend.js). */
 const crypto = require('crypto');
 const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX, historyHold, resetHold } = require('./flashcard-kit');
-// the seconds the line says four limits' worth holds a card: the tap's own work, then the wait past the limit (2.3, 3.0: 13; 3.1: 2 askings a limit's worth past the first, about 4)
-// (a phone with no card read yet says 10 and 4, the 3.0 numbers, as `fcWaitOver` does for a card not read: those lines stay 13)
-const SECS = CARD_V === '3.1' ? 4 : 13;
 const HH = historyHold();
 const { appOn, until, pad, card, vals, settle, keyIn, welcome, limits, speed, named, restore } = require('./flashcard-ui-kit');
 // the card's limit as its face had it, which its HISTORY says now (26f-flashcard.js, `fcLimitWords`, `fcHistNotes`)
@@ -398,43 +395,21 @@ function amt(a) {
     s = amt(holder);
     ok(s && s.flow === 'cardSuNoPinTx' && s.amount === '3.00' && holder.state.stack.slice(-1)[0] === 'flashcard', '24HR LIMIT’s round back button is NO PIN AMOUNT again, with the $3.00 chosen filled in', JSON.stringify(s));
     amt(holder).type('3.00').next();
-    amt(holder).type('5.00').next();
-    let sp = speed(holder);
-    ok(!amt(holder) && !card(holder) && sp && sp.mode === 'su' && sp.figure === '10' && sp.chosen === '$10' && sp.chips === '$1,$2,$5,$10,$25,$50' && sp.alt === 'SKIP' && holder.state.stack.slice(-1)[0] === 'flashcard',
-       'NEXT carries it on to MAX PER SECOND, no question first: $10 a second chosen, of $1 $2 $5 $10 $25 $50, SKIP under NEXT', JSON.stringify(sp));
-    sp.back();
-    s = amt(holder);
-    ok(!speed(holder) && s && s.flow === 'cardSuNoPin' && s.amount === '5.00' && holder.state.amountDefault === true && holder.state.stack.slice(-1)[0] === 'flashcard' && holder._fcSu,
-       'its round back button is 24HR LIMIT again, over the card’s screen, with the $5.00 chosen filled in', JSON.stringify(s));
-    amt(holder).type('5.00').next();
-    sp = speed(holder);
-    ok(sp.pick(25).figure === '25' && speed(holder).chosen === '$25' && sp.pick(5).chosen === '$5', 'a chip pressed is the figure, and the chip that is orange');
-    speed(holder).other();
-    s = amt(holder);
-    ok(s && s.flow === 'cardSuTap' && s.unit === 'USD' && s.amount === '' && s.line === '' && holder.state.stack.slice(-1)[0] === 'fcSpeed',
-       'the figure opens SET AMOUNT for another rate, empty, with no line before a figure', JSON.stringify(s));
-    ok(amt(holder).type('10.00').line === 'It will take ' + SECS + ' seconds to pay $40.00.', 'typed, the line under it says the seconds a payment of four limits holds a card of 2.3: the tap\u2019s own work, then the wait past the limit', amt(holder).line);
-    ok(amt(holder).type('20.00').line === 'It will take ' + SECS + ' seconds to pay $80.00.', 'and follows the figure as it is typed', amt(holder).line);
-    amt(holder).back();
-    sp = speed(holder);
-    ok(!amt(holder) && sp && sp.mode === 'su' && sp.chosen === '$5' && holder.state.stack.slice(-1)[0] === 'flashcard' && holder.state.flow !== 'cardSuTap',
-       'its round back button is MAX PER SECOND again, where it came from, at the rate it showed', JSON.stringify([sp, holder.state.stack]));
-    speed(holder).back();
-    ok(amt(holder) && amt(holder).flow === 'cardSuNoPin', 'and MAX PER SECOND’s is 24HR LIMIT again');
-    amt(holder).type('5.00').next();
+    // (the keeper, 2026-11-27: no MAX PER SECOND at set-up; NEXT on NO PIN MAXIMUM is the tap, and the card has no limit on a payment)
     c.tap();
     H.sheet.length = 0;
-    speed(holder).next();
+    amt(holder).type('5.00').next();
+    ok(!speed(holder) && !amt(holder), 'NEXT on NO PIN MAXIMUM carries it on to the tap: no MAX PER SECOND', JSON.stringify([holder.state.screen, holder.state.flow]));
     await until('the card to be set up', () => !!c.state.owner && holder.state.fc && holder.state.fc.ownedHere === true);
-    ok(c.state.pin === hexOf('2580') && c.state.noPinLimit === Math.round(5 / 60000 * 1e8) && c.state.tapLimit === Math.round(10 / 60000 * 1e8) && c.state.record.limit === 0,
-       'one tap wrote the PIN, the amount without it and the limit on one payment in sats at the price (MAX PER SECOND come back to at its $10 default: $10), and no daily limit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
+    ok(c.state.pin === hexOf('2580') && c.state.noPinLimit === Math.round(5 / 60000 * 1e8) && c.state.tapLimit === 0 && c.state.record.limit === 0,
+       'one tap wrote the PIN and the amount without it in sats at the price, no limit on one payment, and no daily limit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(3 / 60000 * 1e8), unit: 'sat', usd: 3 }) && c.state.noPinLimit !== Math.round(3 / 60000 * 1e8) && c.state.tapLimit !== Math.round(3 / 60000 * 1e8),
        'and NO PIN AMOUNT, $3.00 for one payment, is kept on this phone and not on the card, which has no such figure', JSON.stringify(H.W.cardNoPinTx(c.key)));
     ok(H.sheet.filter((x) => x === 'say: Keep holding.').length >= (CARD_V !== '2.3' ? 1 : 4) && holder.toasts.indexOf('The card is set up.') >= 0,
        'the sheet said Keep holding at every asking of the claim, and the screen said it is set up', String(H.sheet.filter((x) => x === 'say: Keep holding.').length));
     v = vals(holder);
-    ok(v.fcUsable && !v.fcGuest && limitOf(holder) === 'PER SECOND LIMIT $10' && v.fcLimitLine === undefined && !welcome(holder) && v.fcNoPinShown === undefined && /^No PIN up to \$5\.00 · \$[\d,.]+ left$/.test(limitsSub(v)) && v.fcDayShown === undefined,
-       'its limit as a rate, in its HISTORY and not on its screen, the no PIN limit and what is left of it under LIMITS in its menu, nothing of a day, and no welcome', [limitOf(holder), limitsSub(v)].join(' | '));
+    ok(v.fcUsable && !v.fcGuest && limitOf(holder) === '' && v.fcLimitLine === undefined && !welcome(holder) && v.fcNoPinShown === undefined && /^No PIN up to \$5\.00 · \$[\d,.]+ left$/.test(limitsSub(v)) && v.fcDayShown === undefined,
+       'no per second limit said, the no PIN limit and what is left of it under LIMITS in its menu, nothing of a day, and no welcome', [limitOf(holder), limitsSub(v)].join(' | '));
     ok(menuOf(v) === 'HISTORY,RENAME CARD,LIMITS,CHANGE PIN,TRANSFER,RESET' && v.fcMenuShown === true && v.fcCloseShown === false,
        'the MENU at the top right, in place of the close button, holds HISTORY, RENAME CARD, LIMITS, CHANGE PIN, TRANSFER and RESET, in that order: no RESTORE, a card being read is not lost', menuOf(v));
     ok(H.W.cardName(c.key) === 'LUNCH CARD' && H.W.cardsKnown()[c.key].name === 'LUNCH CARD' && v.fcTitle === 'LUNCH CARD' && v.fcVerifiedShown === undefined && !!holder.fcVerifiedWords(holder.state.fc)[0],
@@ -475,9 +450,7 @@ function amt(a) {
     ok(amt(holder) && amt(holder).flow === 'cardSuNoPin' && holder._fcSu && holder._fcSu.noPinTx === 0 && holder._fcSu.noPinTxUsd === 0,
        'SKIP on NO PIN AMOUNT: no figure for one payment, and on to 24HR LIMIT', JSON.stringify(holder._fcSu && [holder._fcSu.noPinTx, holder._fcSu.noPinTxUsd]));
     amt(holder).skip();
-    ok(!amt(holder) && speed(holder) && speed(holder).mode === 'su' && holder._fcSu && holder._fcSu.noPin === 0 && holder._fcSu.noPinUsd === 0,
-       'SKIP on 24HR LIMIT: no allowance, and on to MAX PER SECOND', JSON.stringify(holder._fcSu && [holder._fcSu.noPin, holder._fcSu.noPinUsd]));
-    speed(holder).skip();
+    ok(!amt(holder) && !speed(holder), 'SKIP on 24HR LIMIT: no allowance, and on to the tap, with no MAX PER SECOND', JSON.stringify([holder.state.screen, holder.state.flow]));
     await until('the second card to be set up', () => !!n.state.owner && holder.state.fc && holder.state.fc.key === n.key && holder.state.fc.ownedHere === true);
     ok(n.state.tapLimit === 0 && n.state.noPinLimit === 0 && limitOf(holder) === 'NO LIMIT',
        'SKIP and SKIP: a card set up in one tap with no limits', limitOf(holder));
@@ -530,13 +503,8 @@ function amt(a) {
     amt(a).skip();
     ok(amt(a).unit === 'USD' && amt(a).cardUnit === 'sat', 'a bitcoin card’s SET AMOUNT opens in dollars, for sats', JSON.stringify(amt(a)));
     amt(a).type('2000', 'SATS').next();
-    speed(a).other();
-    ok(amt(a).flow === 'cardSuTap' && amt(a).type('10000', 'SATS').line === 'It will take 13 seconds to pay ₿ 40,000.', 'another rate, swapped to sats: the seconds line is in sats', amt(a).line);
-    ok(amt(a).type('20000', 'SATS').line === 'It will take 13 seconds to pay ₿ 80,000.', 'and follows the figure in sats', amt(a).line);
-    ok(amt(a).type('10.00', 'USD').line === 'It will take 13 seconds to pay $40.00.', 'swapped back, the line is in dollars', amt(a).line);
-    amt(a).type('50000', 'SATS').next();
-    ok(chose && chose.noPin === 2000 && chose.noPinUsd === 0 && chose.tapLimit === 50000 && chose.tapUsd === 0 && a.state.screen === 'flashcard',
-       'what the card is sent is one second of the sats typed a second, and no dollars are kept for figures typed in sats', JSON.stringify(chose));
+    ok(chose && chose.noPin === 2000 && chose.noPinUsd === 0 && chose.tapLimit === 0 && chose.tapUsd === 0 && a.state.screen === 'flashcard' && !speed(a),
+       'typed in sats, the card is sent those sats and no dollars are kept for them; NEXT is the tap, with no limit on a payment', JSON.stringify(chose));
     // typed in dollars, a bitcoin card is sent their sats, and the dollars are kept, as LIMITS keeps them
     chose = null;
     a.fcSetUpSteps({ unit: 'sat', run: (c) => { chose = c; } });
@@ -544,9 +512,8 @@ function amt(a) {
     // (NO PIN AMOUNT, the figure for one payment, skipped: this part is about the units of the card's own figures)
     amt(a).skip();
     amt(a).type('2.00').next();
-    speed(a).pick(10).next();
-    ok(chose && chose.noPin === Math.round(2 / 60000 * 1e8) && chose.noPinUsd === 2 && chose.tapLimit === Math.round(10 / 60000 * 1e8) && chose.tapUsd === 10 && a.state.screen === 'flashcard',
-       'in dollars: their sats at the price, and the dollars kept; $10 a second is a limit of $10', JSON.stringify(chose));
+    ok(chose && chose.noPin === Math.round(2 / 60000 * 1e8) && chose.noPinUsd === 2 && chose.tapLimit === 0 && chose.tapUsd === 0 && a.state.screen === 'flashcard',
+       'in dollars: their sats at the price, and the dollars kept', JSON.stringify(chose));
     // a dollar card: dollars and nothing else, price or not
     chose = null;
     a.fcSetUpSteps({ unit: 'usd', run: (c) => { chose = c; } });
@@ -555,19 +522,14 @@ function amt(a) {
     amt(a).skip();
     ok(amt(a).unit === 'USD' && amt(a).cardUnit === 'usd', 'a dollar card’s SET AMOUNT is in dollars, for cents', JSON.stringify(amt(a)));
     amt(a).type('2.00').next();
-    ok(speed(a) && speed(a).chosen === '$10', 'its rate on MAX PER SECOND, in dollars, at $10 a second');
-    speed(a).other();
-    ok(amt(a).type('10.00').line === 'It will take 13 seconds to pay $40.00.', 'another rate too, its seconds line in dollars', amt(a).line);
-    amt(a).next();
-    ok(chose && chose.noPin === 200 && chose.tapLimit === 1000 && chose.noPinUsd === 0 && chose.tapUsd === 0, 'and the card is sent cents, one second of the rate', JSON.stringify(chose));
+    ok(chose && chose.noPin === 200 && chose.tapLimit === 0 && chose.noPinUsd === 0 && chose.tapUsd === 0 && !speed(a), 'and the card is sent cents, with no MAX PER SECOND asked', JSON.stringify(chose));
     chose = null;
     a.fcSetUpSteps({ unit: 'usd', run: (c) => { chose = c; } });
     pad(a).type('2580'); pad(a).type('2580');
     // (NO PIN AMOUNT, the figure for one payment, skipped: this part is about the units of the card's own figures)
     amt(a).skip();
     amt(a).skip();
-    speed(a).next();
-    ok(chose && chose.noPin === 0 && chose.tapLimit === 1000 && chose.tapUsd === 0, 'NEXT on $10 a second: a limit of $10.00, in cents', JSON.stringify(chose));
+    ok(chose && chose.noPin === 0 && chose.tapLimit === 0 && chose.tapUsd === 0 && !speed(a), 'SKIP and SKIP: no limits at all', JSON.stringify(chose));
     a.price = 0;
     a.fcSetUpSteps({ unit: 'usd', run: () => {} });
     pad(a).type('2580'); pad(a).type('2580');
@@ -597,37 +559,8 @@ function amt(a) {
     amt(a).skip();
     ok(amt(a).unit === 'SATS' && amt(a).cardUnit === 'sat', 'a bitcoin card with no price: SET AMOUNT in sats', JSON.stringify(amt(a)));
     amt(a).type('500', 'SATS').next();
-    ok(!speed(a) && amt(a) && amt(a).flow === 'cardSuTap' && amt(a).amount === '' && a.state.stack.slice(-1)[0] === 'flashcard',
-       'its rate cannot be said in dollars: typed on SET AMOUNT, over the card’s screen, with no MAX PER SECOND', JSON.stringify([a.state.screen, a.state.stack]));
-    amt(a).back();
-    ok(amt(a) && amt(a).flow === 'cardSuNoPin' && amt(a).amount === '500' && a.state.unit === 'SATS' && a.state.amountDefault === true && a.state.stack.slice(-1)[0] === 'flashcard' && a._fcSu,
-       'the rate typed with no MAX PER SECOND behind it: its round back button is 24HR LIMIT again, with the ₿500 chosen filled in (no price, so no $30.00 default)', JSON.stringify([a.state.screen, a.state.flow, a.state.amount, a.state.unit]));
-    amt(a).type('500', 'SATS').next();
-    amt(a).type('900', 'SATS').skip();
-    ok(chose && chose.noPin === 500 && chose.tapLimit === 0 && chose.tapUsd === 0 && !a._fcSu && a.state.screen === 'flashcard' && !amt(a),
-       'SKIP on the rate typed: no limit on a payment, the figure typed and not taken, and on to the tap; the no-PIN amount kept', JSON.stringify(chose));
-    // and SKIP on the rate typed from MAX PER SECOND, at a price
-    a.price = 60000;
-    chose = null;
-    a.fcSetUpSteps({ unit: 'sat', run: (c) => { chose = c; } });
-    pad(a).type('2580'); pad(a).type('2580');
-    // (NO PIN AMOUNT, the figure for one payment, skipped: this part is about the units of the card's own figures)
-    amt(a).skip();
-    amt(a).type('3.00').next();
-    speed(a).other();
-    amt(a).type('7.00').skip();
-    ok(chose && chose.noPin === Math.round(3 / 60000 * 1e8) && chose.noPinUsd === 3 && chose.tapLimit === 0 && chose.tapUsd === 0 && a.state.screen === 'flashcard' && !speed(a) && !amt(a),
-       'SKIP on the rate typed from MAX PER SECOND: no limit either, and the card’s screen as it was', JSON.stringify([chose, a.state.screen]));
-    // SKIP on MAX PER SECOND itself, with an allowance typed: the allowance, and no limit
-    chose = null;
-    a.fcSetUpSteps({ unit: 'usd', run: (c) => { chose = c; } });
-    pad(a).type('2580'); pad(a).type('2580');
-    // (NO PIN AMOUNT, the figure for one payment, skipped: this part is about the units of the card's own figures)
-    amt(a).skip();
-    amt(a).type('4.00').next();
-    speed(a).pick(25).skip();
-    ok(chose && chose.noPin === 400 && chose.tapLimit === 0 && chose.tapUsd === 0 && a.state.screen === 'flashcard' && !speed(a),
-       'SKIP on MAX PER SECOND: no limit, the chip chosen not taken, and the no-PIN amount kept', JSON.stringify(chose));
+    ok(chose && chose.noPin === 500 && chose.tapLimit === 0 && chose.tapUsd === 0 && !a._fcSu && a.state.screen === 'flashcard' && !amt(a) && !speed(a),
+       'NEXT is the tap: no rate typed on SET AMOUNT either, no limit on a payment, the no-PIN amount kept', JSON.stringify(chose));
   }
 
   /* ---- B6: SEND > FOXY CARD to a new card: this phone sets it up for its holder, and does not own it -------------------- */
@@ -671,12 +604,10 @@ function amt(a) {
     welcome(payer).press('SET UP CARD');
     named(payer).type('Mum').next();
     pad(payer).type('8642'); pad(payer).type('8642');
-    amt(payer).type('2.00').next();
-    ok(speed(payer) && speed(payer).mode === 'su' && payer.state.stack.slice(-1)[0] === 'fcWelcome', 'NEXT is MAX PER SECOND, over the welcome', JSON.stringify(payer.state.stack));
     cash.tap();
-    speed(payer).skip();
-    ok(payer.state.flow === 'cardSend' && payer.state.amount === '1500' && payer.state.unit === 'SATS',
-       'SKIP puts SEND’s figure back as it was, and goes on to the tap', JSON.stringify([payer.state.screen, payer.state.flow, payer.state.amount]));
+    amt(payer).type('2.00').next();
+    ok(!speed(payer) && payer.state.flow === 'cardSend' && payer.state.amount === '1500' && payer.state.unit === 'SATS',
+       'NEXT asks no MAX PER SECOND: it puts SEND’s figure back as it was, and goes on to the tap', JSON.stringify([payer.state.screen, payer.state.flow, payer.state.amount]));
     await until('the money to be on the card', () => cash.balance() === 1500 && payer.state.screen === 'paid');
     ok(!cash.state.owner && cash.state.record.refund === '00'.repeat(33) && cash.state.pin === hexOf('8642') && cash.state.noPinLimit === Math.round(2 / 60000 * 1e8) && cash.state.tapLimit === 0,
        'one tap: the holder’s PIN, no owner, no refund key, a no-PIN amount of $2.00 in 24 hours, and the 1,500 under the PIN', JSON.stringify([cash.state.noPinLimit, cash.balance()]));
@@ -984,15 +915,15 @@ function amt(a) {
        'a card another phone set up for its holder is not set up again here: money goes on it with its PIN');
 
     // the screens: SEND > FOXY CARD, cut before the holder's numbers, TRY AGAIN writes them and then the money
-    // SET AMOUNT for the first, $2.00 without the PIN in 24 hours (NO PIN AMOUNT, this phone's own, skipped), and $10 a second on MAX PER SECOND for the second ($30.00 on one payment)
+    // SET AMOUNT for the one figure, $2.00 without the PIN in 24 hours (NO PIN AMOUNT, this phone's own, skipped), whose NEXT is the tap
+    // (the keeper, 2026-11-27: no MAX PER SECOND at set-up, so a holder's card is written with no limit on a payment)
     const wheelSet = (a) => {
-      if (speed(a)) { speed(a).pick(10).next(); return; }
       if (amt(a).flow === 'cardSuNoPinTx') amt(a).skip();
       amt(a).type('2.00', 'USD').next();
     };
-    // SKIP on the no-PIN amounts (one for a holder's card, 24HR LIMIT; two for this phone's own), then on the limit
+    // SKIP on the no-PIN amounts (one for a holder's card, 24HR LIMIT; two for this phone's own), the last of which is the tap
     const skipNoPin = (a) => { while (amt(a) && /^cardSuNoPin/.test(amt(a).flow)) amt(a).skip(); };
-    const skipBoth = (a) => { skipNoPin(a); (speed(a) || amt(a)).skip(); };
+    const skipBoth = skipNoPin;
     // every new card is met by WELCOME TO YOUR FOXY CARD, whose SET UP CARD is the set-up's first pad
     const throughWelcome = async (a, what) => {
       await until(what + ', after the welcome', () => !!welcome(a));
@@ -1011,17 +942,17 @@ function amt(a) {
     keyIn(payer, 1500); pinAhead(payer);
     await throughWelcome(payer, 'the set-up pad');
     pad(payer).type('8642'); pad(payer).type('8642');
-    wheelSet(payer); wheelSet(payer);
+    wheelSet(payer);
     u1.tap();
     u1.leaveBefore('33', 1);
     await until('the failure card', () => !!card(payer) && /AGAIN/.test(card(payer).all));
-    ok(u1.state.tapLimit === 0 && u1.balance() === 0 && R.W.cardOwed().length === 0, 'cut before the holder’s numbers: nothing set, nothing made');
+    ok(u1.state.noPinLimit === 0 && u1.state.tapLimit === 0 && u1.balance() === 0 && R.W.cardOwed().length === 0, 'cut before the holder’s numbers: nothing set, nothing made');
     u1.tap();
     card(payer).press('TRY AGAIN');
     await until('the money on the card', () => u1.balance() === 1500);
     await settle();
-    ok(u1.state.tapLimit === Math.round(10 / 60000 * 1e8) && u1.state.noPinLimit === Math.round(2 / 60000 * 1e8) && !u1.state.owner && !ins(u1).includes('43'),
-       'TRY AGAIN takes the set-up up again: the holder’s two numbers are on the card with the money, and still no owner', JSON.stringify([u1.state.tapLimit, u1.state.noPinLimit]));
+    ok(u1.state.tapLimit === 0 && u1.state.noPinLimit === Math.round(2 / 60000 * 1e8) && !u1.state.owner && !ins(u1).includes('43'),
+       'TRY AGAIN takes the set-up up again: the holder’s no-PIN figure is on the card with the money, no limit on a payment, and still no owner', JSON.stringify([u1.state.tapLimit, u1.state.noPinLimit]));
     if (card(payer)) card(payer).press('DONE');
 
     // cut before the record and left: this phone's FOXY CARD screen does not offer to set it up as its own
@@ -1040,7 +971,7 @@ function amt(a) {
     // (BACK, not CANCEL: a set-up's failed tap keeps its entries and goes back to its last step, 26j-card-wheel.js `fcSuKeepCard`)
     ok(card(payer).has('BACK') && !card(payer).has('CANCEL'), 'the failed tap of a holder’s set-up offers TRY AGAIN and BACK', card(payer).all);
     card(payer).press('BACK');
-    ok(!card(payer) && speed(payer) && speed(payer).mode === 'su' && payer._fcSu && payer._fcSu.pin === '8642', 'BACK is MAX PER SECOND again, the holder’s PIN kept', JSON.stringify(speed(payer)));
+    ok(!card(payer) && !speed(payer) && amt(payer) && amt(payer).flow === 'cardSuNoPin' && payer._fcSu && payer._fcSu.pin === '8642', 'BACK is NO PIN MAXIMUM again, the holder’s PIN kept', JSON.stringify(amt(payer)));
     payer.setState({ screen: 'home', stack: [], fc: null });
     u2.tap();
     payer.goFlashcard();
@@ -1077,7 +1008,7 @@ function amt(a) {
     keyIn(payer, 1500); pinAhead(payer);
     await throughWelcome(payer, 'the set-up pad');
     pad(payer).type('8642'); pad(payer).type('8642');
-    skipNoPin(payer); wheelSet(payer);
+    wheelSet(payer);
     u3.tap();
     u3.leaveBefore('33', 1);
     await until('the failure card', () => !!card(payer) && /AGAIN/.test(card(payer).all));
@@ -1090,11 +1021,11 @@ function amt(a) {
     await throughWelcome(payer, 'the PIN pad');
     ok(pad(payer).title === 'CARD PIN' && /set-up was cut short/.test(pad(payer).sub), 'a later send to a card cut before its numbers asks the holder’s PIN once', pad(payer).title + ' / ' + pad(payer).sub);
     pad(payer).type('8642');
-    skipNoPin(payer); wheelSet(payer);
+    wheelSet(payer);
     u3.tap();
     await until('the money on the card', () => u3.balance() === 1500);
     await settle();
-    ok(u3.state.tapLimit === Math.round(10 / 60000 * 1e8) && !u3.state.owner, 'and the holder’s limit is written with the money', String(u3.state.tapLimit));
+    ok(u3.state.noPinLimit === Math.round(2 / 60000 * 1e8) && u3.state.tapLimit === 0 && !u3.state.owner, 'and the holder’s no-PIN figure is written with the money, no limit on a payment', JSON.stringify([u3.state.noPinLimit, u3.state.tapLimit]));
     if (card(payer)) card(payer).press('DONE');
 
     // the card's own log says nothing of a daily limit
