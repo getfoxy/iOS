@@ -202,8 +202,15 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     ok(JSON.stringify(H.W.cardNoPinTx(c.key)) === JSON.stringify({ n: Math.round(25 / 60000 * 1e8), unit: 'sat', usd: 25 }),
        'NO PIN AMOUNT, $25.00, kept on this phone', JSON.stringify(H.W.cardNoPinTx(c.key)));
     // loaded under the PIN, then paid at another phone with no PIN: $24.60, more than two limits' worth at the old $10 a second
+    // (the pieces are cut as the old set-up default, $10 a second, cut them: none above the largest power of two under $10 at the
+    // card's rate, 16,384 sats at 1,666 sats a dollar; the card itself is told no limit)
+    const pieceOf = (x) => parseInt(x.data.substr(16, 8), 16);
+    const biggest = () => Math.max(0, ...c.state.slots.filter((x) => x.status === 1).map(pieceOf));
+    const CAP = 16384;
     c.tap();
     await H.W.cardAdd(c, { sats: 45000, pin: '2468' });
+    ok(c.balance() === 45000 && biggest() > 0 && biggest() <= CAP && c.state.tapLimit === 0,
+       'its first load is cut with no piece above $10 at its rate (16,384 sats), and its limit stays none', 'largest ' + biggest() + ', limit ' + c.state.tapLimit);
     c.tap();
     c.sent.length = 0;
     const w0 = c.state.waited || 0;
@@ -213,6 +220,10 @@ const up = (c) => c.W._privacy({ tor: 'up', progress: 100, everUp: true, unprote
     ok(!paid.no && paid.sats === 41000 && w === 0 && waits.length === 0 && !c.sent.some((x) => x.slice(2, 4) === '40'),
        'a payment of 41,000 sats ($24.60) with no PIN is signed at the first asking: no limit wait, no PIN shown to the card',
        (paid.no ? String(paid.no.message) : '') + ' waited ' + w + ', notes ' + waits.length);
+    // a top-up after it: the same cap
+    c.tap();
+    await H.W.cardAdd(c, { sats: 12000, pin: '2468' });
+    ok(c.balance() === 16000 && biggest() <= CAP && c.state.tapLimit === 0, 'a top-up after it has no piece above that cap either', 'largest ' + biggest() + ', balance ' + c.balance());
     // the per second limit is still the owner's to set, in CARD LIMITS, with its CONFIRMATION
     c.tap();
     a.fcRead();

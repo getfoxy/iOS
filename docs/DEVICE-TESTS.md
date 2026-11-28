@@ -2707,9 +2707,9 @@ only.*
 6. **The log.** `sh tools/pull-device-log.sh`. **Pass:** `the set-up waits for a connection, its entries kept` at steps 3
    and 5, and no `offline, so the keypad is in sats` on the set-up's screens.
 7. **Typed offline, written at today's price.** *A phone whose last price is some hours old.* On a new card, a bitcoin card,
-   go through the set-up in airplane mode with the defaults ($10.00, $30.00, $10 a second): NO CONNECTION. Airplane mode
-   off, wait for the route and for the price under the figures to be current, TRY AGAIN, hold the card. **Pass:** LIMITS in
-   the card's menu shows $30.00 without the PIN and $10 a second at today's price, whatever the price was when it was typed.
+   go through the set-up in airplane mode with the defaults ($10.00, $30.00): NO CONNECTION. Airplane mode off, wait for the
+   route and for the price under the figures to be current, TRY AGAIN, hold the card. **Pass:** LIMITS in the card's menu
+   shows $30.00 without the PIN at today's price, whatever the price was when it was typed, and PER SECOND LIMIT as NO LIMIT.
    With a phone whose price is more than a day old and no fresh one yet (hard to stage: leave the phone offline for a day),
    **Pass:** NO BITCOIN PRICE, TRY AGAIN and BACK, nothing written to the card.
 8. **Another card at TRY AGAIN.** Reach NO CONNECTION on a new card as in step 3, airplane mode off, TRY AGAIN, and hold a
