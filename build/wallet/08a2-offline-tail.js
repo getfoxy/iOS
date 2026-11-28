@@ -149,6 +149,10 @@
   function cardOfflineOrder(a, b) {
     return (a.change - b.change) || (a.tail - b.tail) || (a.pieces - b.pieces);
   }
+  // the best of the offline candidates, each { set, change, tail, pieces } with its real tail (`cardPickShaped`), by `cardOfflineOrder`; null where none
+  function cardOfflineBest(list) {
+    return (list || []).reduce(function (best, x) { return (x && (!best || cardOfflineOrder(x, best) < 0)) ? x : best; }, /** @type {any} */ (null));
+  }
   /* A set of more pieces than CARD_ALL_EASY, offered with no route now that the least change wins across the tiers, only where the card can
    * sign it in one tap: on 3.x, a payment that makes the card's change names 32 pieces at the most (CARD_RECORD_IN_MOST, D224: it is
    * refused 6AA0 at SIGN, and with no route nothing can be begun again); and the pay tap's card time, estimated as its own work
