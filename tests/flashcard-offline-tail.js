@@ -234,9 +234,12 @@ async function goOnline(R) {
     ok(tailOf(R, got.hash).state === 'made' && owedRows(R).some((r) => r.offTail && r.unit === 'usd' && r.amount === 15) && sum(pile(R, 'usd')) === 2040 + 769,
        '7 settled: the 15 cents locked to the card, the dollar pile the two prices', JSON.stringify({ t: tailOf(R, got.hash).state, pile: sum(pile(R, 'usd')) }));
     booksGood('7 settled', R);
-    const B = await world({ usd: true, binary: 10240 });
-    await payOffline(B.R, B.card, 2040, { usd: true });
-    const over = await payOffline(B.R, B.card, 128, { usd: true });
+    /* (a dollar card's top-up pieces are $5.12 at the most since b5/no-rate-at-setup, `cardPieceLimit`: $10.24 goes on as two 512s. 504
+     * from one opens one (8 of change); 4 from the other leaves 508, the card's four 480 and a tail of 28 cents, over the 25) */
+    const B = await world({ usd: true, binary: 1024 });
+    const opened = await payOffline(B.R, B.card, 504, { usd: true });
+    const over = await payOffline(B.R, B.card, 4, { usd: true });
+    ok(opened.kept && opened.change && opened.change.amount === 8, '7 the card opens one change of 8 cents first', JSON.stringify(opened.change || opened.refused));
     ok(over.refused === 'inexact' && over.error.tailCap === 'big' && /more than \$\s?0\.25 of change/.test(over.error.message || ''),
        '7 a dollar tail over 25 cents: refused, said in dollars', over.error && over.error.message);
     booksGood('7 refused', B.R, H);
