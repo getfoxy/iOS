@@ -240,9 +240,10 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
   {
     const { H, holder } = await world();
     /* The set-up's own steps (26j-card-wheel.js, `fcSetUpSteps`): the PIN typed twice, CURRENCY where the mint has two balances, then
-     * its three amounts (NO PIN AMOUNT, NO PIN MAXIMUM, the rate), each passed by SKIP here, and the one tap. */
+     * its two amounts (NO PIN AMOUNT, NO PIN MAXIMUM; no MAX PER SECOND since the keeper's word of 2026-11-27), each passed by SKIP
+     * here, the last of which is the one tap. */
     const pinTwice = (a) => { pad(a).type(PIN); pad(a).type(PIN); };
-    const skipAmounts = (a) => { a.fcSuSkip(); a.fcSuSkip(); if (speed(a)) speed(a).skip(); else a.fcSuSkip(); };
+    const skipAmounts = (a) => { a.fcSuSkip(); a.fcSuSkip(); };
     const k = newCard(H);
     H.nfc = k;
     holder.goFlashcard();

@@ -5616,10 +5616,21 @@
    * where the card is cut deep and its reader knows the limit, which the
    * card says to its owner's phone and to no till; and never above the mint's
    * own largest (`biggest`), which bounds every cut. 0: no such cap. */
+  /* (A card with no limit on one tap, which every card set up since the keeper's word of 2026-11-27 is, as the set-up no longer asks
+   * it: its pieces are cut as the set-up's old default, $10 a second, cut them, CARD_PIECE_CAP_CENTS of the card's own unit, a bitcoin
+   * card's at its rate (`cardRateNow`). For the shape of the pieces only: the card's limit is never told it. With no rate, no cap.) */
+  var CARD_PIECE_CAP_CENTS = 1000;
+  function cardPieceLimit(card) {
+    var tap = Math.floor(Number(card && card.info && card.info.tapLimit) || 0);
+    if (tap > 0) return tap;
+    if (((card && (card.recordUnit || (card.record && card.record.unit))) || '') === 'usd') return CARD_PIECE_CAP_CENTS;
+    var r = Math.round(Number(cardRateNow(card)) || 0);
+    return r > 0 ? Math.floor(CARD_PIECE_CAP_CENTS * r / 100) : 0;
+  }
   function cardLimitCap(card, biggest) {
     var most = Math.max(0, Math.floor(Number(biggest) || 0));
     // (1.23: the limit is cents; the pieces are of the unit loaded, which a sats limit is turned into at the card's rate)
-    var limit = Math.floor(cardCeilBack(card, card && card.info && card.info.tapLimit));
+    var limit = Math.floor(cardCeilBack(card, cardPieceLimit(card)));
     /* (2.3: and never a piece above the day's limit, which the card refuses at LOAD_PROOF, 6A8F: no payment could take it off) */
     var day = Math.floor(cardCeilBack(card, card && card.info && card.info.limit));
     // (no further than 2^31, far past any card's limit: a limit with no end doubled for ever)

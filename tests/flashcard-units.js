@@ -937,11 +937,11 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const setUpAs = async (a, c, i) => {
       await toCurrency(a, c);
       cur(a).curCards[i].tap();
-      // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and 24HR LIMIT on SET AMOUNT, then MAX PER SECOND (or the rate typed)
-      a.fcSuSkip();
+      // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and 24HR LIMIT on SET AMOUNT, the last of which is the tap
+      // (the keeper, 2026-11-27: no MAX PER SECOND at set-up)
       a.fcSuSkip();
       c.tap();
-      if (speed(a)) speed(a).skip(); else a.fcSuSkip();
+      a.fcSuSkip();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
     };
@@ -967,18 +967,14 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       a.fcAmountNext();
       ok(a.state.screen === 'amount' && a.state.flow === 'cardSuNoPin' && a.fcTypedUnit() === (i === 0 ? 'usd' : 'sat'), name + ': NEXT is NO PIN MAXIMUM, in the same unit', a.state.flow);
       a.setState({ amount: '2.00' });
-      a.fcAmountNext();
-      ok(!cardUp(a) && speed(a) && speed(a).chosen === '$10' && speed(a).alt === 'SKIP', name + ': NEXT opens MAX PER SECOND, in dollars, at $10 a second, SKIP under NEXT', JSON.stringify(speed(a)));
-      speed(a).other();
-      a.setState({ amount: '10.00' });
-      ok(a.state.flow === 'cardSuTap' && a.fcSuAmountLine() === 'It will take ' + (CARD_V === '3.1' ? 4 : 13) + ' seconds to pay $40.00.', name + ': its figure, SET AMOUNT for another rate, its seconds under the figure (the tap’s own work, then the wait past the limit)', a.fcSuAmountLine());
       c.tap();
       a.fcAmountNext();
+      ok(!speed(a) && a.state.flow !== 'cardSuTap', name + ': NEXT on NO PIN MAXIMUM is the tap, with no MAX PER SECOND', JSON.stringify([a.state.screen, a.state.flow]));
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
       // (in the card's own unit: cents on a dollar card, sats on a bitcoin card, at 1,000 sats a dollar)
       const k = i === 0 ? 1 : 10;
-      ok(c.state.noPinLimit === 200 * k && c.state.tapLimit === 1000 * k, name + ': NEXT wrote them to the card in the one tap, $2.00 and $10.00 a second ($10.00) in its own unit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
+      ok(c.state.noPinLimit === 200 * k && c.state.tapLimit === 0, name + ': NEXT wrote it to the card in the one tap, $2.00 in its own unit, and no per second limit', JSON.stringify([c.state.noPinLimit, c.state.tapLimit]));
       const tx = a.fcW().cardNoPinTx(c.key);
       ok(!!tx && (i === 0 ? tx.unit === 'usd' && tx.n === 100 : tx.unit === 'sat' && tx.usd === 1), name + ': and $1.00 for one payment, NO PIN AMOUNT, kept on this phone', JSON.stringify(tx));
       // one currency chosen: one pill from the moment set-up ends, the ceiling said with no "both", and ADD FUNDS asks nothing
@@ -1007,9 +1003,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
          'BOTH split between dollars’ blue and bitcoin’s orange, with the $ and the ₿; nothing under the tiles', b.bg);
       b.tap();
       a.fcSuSkip();
-      a.fcSuSkip();
       c.tap();
-      speed(a).skip();
+      a.fcSuSkip();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
       ok(c.state.record.unit === 1 && a.state.fc.unit === 'usd' && (H.W.cardsKnown()[c.key] || {}).hold === 'both' && a.state.fc.only === ''
@@ -1429,9 +1424,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       cur(a).curCards[2].tap();
       a.fcSuSkip();
       a.setState({ amount: '2.00' });
-      a.fcAmountNext();
       c.tap();
-      speed(a).skip();
+      a.fcAmountNext();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
       const v = vals(a);
@@ -1551,11 +1545,11 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
     const setUpAs = async (a, c, i) => {
       await toCurrency(a, c);
       cur(a).curCards[i].tap();
-      // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and 24HR LIMIT on SET AMOUNT, then MAX PER SECOND (or the rate typed)
-      a.fcSuSkip();
+      // SKIP on every amount (26j-card-wheel.js, `fcSuSkip`): NO PIN AMOUNT and 24HR LIMIT on SET AMOUNT, the last of which is the tap
+      // (the keeper, 2026-11-27: no MAX PER SECOND at set-up)
       a.fcSuSkip();
       c.tap();
-      if (speed(a)) speed(a).skip(); else a.fcSuSkip();
+      a.fcSuSkip();
       await until('the card to be set up', () => !!c.state.owner && a.state.fc && a.state.fc.key === c.key && a.state.fc.ownedHere === true && !(a._fcTaps > 0));
       await uiSettle();
     };

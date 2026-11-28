@@ -2692,24 +2692,24 @@ only.*
 1. **The defaults.** FOXY CARD, tap the new card, SET UP CARD, a name, a PIN twice (and DOLLARS or BITCOIN where CURRENCY is
    asked). **Pass:** NO PIN AMOUNT shows `$10.00` (the dollar sign, not ₿); NEXT; the next screen is titled NO PIN MAXIMUM,
    asks `What’s the most this card should pay in total before asking for a PIN?` (`… in 24 hours …` on a card of 1.25) and
-   shows `$30.00`. Back, type $4.00, NEXT: it shows `$12.00`. NEXT: MAX PER SECOND at `$10`.
+   shows `$30.00`. Back, type $4.00, NEXT: it shows `$12.00`. No MAX PER SECOND is asked: NEXT there is the tap.
 2. **Dollars offline.** Back to NO PIN AMOUNT, turn on airplane mode, wait for the banner to say offline, then back once more
    and NEXT again. **Pass:** the keypad is still in dollars, with the price's age under the figure; no ₿.
-3. **No connection before the tap.** Still in airplane mode, go on to MAX PER SECOND, choose $25, NEXT. **Pass:** NO
-   CONNECTION with the offline words, TRY AGAIN and BACK; Apple's sheet does not come up. TRY AGAIN: the same card again.
-   BACK: MAX PER SECOND at $25; back once more: NO PIN MAXIMUM as typed.
-4. **Connection back.** Airplane mode off, wait for the route (the banner goes), NEXT on MAX PER SECOND. **Pass:** the screen
-   behind the sheet says TAP TO FINISH; hold the card; the card is set up with the name, the PIN, $25 a second and the no PIN
-   figures chosen (LIMITS in its menu shows them).
+3. **No connection before the tap.** Still in airplane mode, go on to NO PIN MAXIMUM, NEXT. **Pass:** NO CONNECTION with
+   the offline words, TRY AGAIN and BACK; Apple's sheet does not come up. TRY AGAIN: the same card again. BACK: NO PIN
+   MAXIMUM as typed.
+4. **Connection back.** Airplane mode off, wait for the route (the banner goes), NEXT on NO PIN MAXIMUM. **Pass:** the
+   screen behind the sheet says TAP TO FINISH; hold the card; the card is set up with the name, the PIN and the no PIN
+   figures chosen, and LIMITS in its menu shows PER SECOND LIMIT as NO LIMIT.
 5. **Lost between NEXT and the tap.** On a second new card, run steps 1 and 4 but turn on airplane mode while the sheet is
    up, before holding the card. **Pass:** NO CONNECTION (or the sheet's own failure) with TRY AGAIN and BACK, never the
    card's first screen; airplane mode off, TRY AGAIN, hold the card: set up as chosen, nothing typed twice.
 6. **The log.** `sh tools/pull-device-log.sh`. **Pass:** `the set-up waits for a connection, its entries kept` at steps 3
    and 5, and no `offline, so the keypad is in sats` on the set-up's screens.
 7. **Typed offline, written at today's price.** *A phone whose last price is some hours old.* On a new card, a bitcoin card,
-   go through the set-up in airplane mode with the defaults ($10.00, $30.00, $10 a second): NO CONNECTION. Airplane mode
-   off, wait for the route and for the price under the figures to be current, TRY AGAIN, hold the card. **Pass:** LIMITS in
-   the card's menu shows $30.00 without the PIN and $10 a second at today's price, whatever the price was when it was typed.
+   go through the set-up in airplane mode with the defaults ($10.00, $30.00): NO CONNECTION. Airplane mode off, wait for the
+   route and for the price under the figures to be current, TRY AGAIN, hold the card. **Pass:** LIMITS in the card's menu
+   shows $30.00 without the PIN at today's price, whatever the price was when it was typed, and PER SECOND LIMIT as NO LIMIT.
    With a phone whose price is more than a day old and no fresh one yet (hard to stage: leave the phone offline for a day),
    **Pass:** NO BITCOIN PRICE, TRY AGAIN and BACK, nothing written to the card.
 8. **Another card at TRY AGAIN.** Reach NO CONNECTION on a new card as in step 3, airplane mode off, TRY AGAIN, and hold a
