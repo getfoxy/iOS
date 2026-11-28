@@ -520,15 +520,16 @@ function appWith(methods, own) {
 }
 
 /* ---- POS-M5: the keeper's till lists no personal receives, and a cashier's stranded row says so ------------------ */
+// (THIS SESSION names a row as its HISTORY card does since 2026-11-27, `rowTitle`: each till below is given it)
 test('POS-M5', () => {
   const now = Date.now();
   const row = (x) => Object.assign({ dir: 'in', atMs: now, sats: 10, time: 'now', name: 'x', hash: 'h' + Math.random() }, x);
-  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'keeper', tillMintsNow: () => [] });
+  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText'], ['16-history-lists.js', 'rowTitle']], { tillRole: () => 'keeper', tillMintsNow: () => [] });
   const k = keeper.tillHistory({ s: { till: { since: now - 1000 }, history: [{ label: 'TODAY', items: [row({ name: 'sale' }), row({ name: 'alice', ownWay: true })] }] }, sc: {} });
   const names = JSON.stringify(k).match(/"name":"[^"]*"/g) || [];
   ok(names.some((n) => /sale/.test(n)) && !names.some((n) => /alice/.test(n)), 'POS-M5 the keeper’s till lists its sales, not a payment to its own Ecash ID', JSON.stringify(names));
   ok(/ownWay: !!t\.cid \|\|/.test(app('16-history-lists.js')) && /tillStranded: !!t\.tillStranded/.test(app('16-history-lists.js')), 'POS-M5 HISTORY’s rows carry both marks');
-  const cashier = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
+  const cashier = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText'], ['16-history-lists.js', 'rowTitle']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
   const c = cashier.tillHistory({ s: { till: { since: now - 1000 }, history: [{ label: 'TODAY', items: [row({ till: true, tillStranded: true })] }] }, sc: {} });
   ok(/NOT SENT · KEPT FOR THE KEEPER/.test(JSON.stringify(c)) && !/SENDING…/.test(JSON.stringify(c)), 'POS-M5 a cashier’s stranded row says it was not sent and is kept, not SENDING…');
   const cRow = (((c.groups || c.history || [])[0] || {}).items || [])[0] || JSON.parse((JSON.stringify(c).match(/\{"name"[^{}]*\}/) || ['{}'])[0]);
@@ -614,7 +615,7 @@ test('POS-M10', () => {
   const old = L.tillLateFor({ pass: 'p', exp: 1, cm: ['https://m.test'] }, 'https://m.test', null, 0);
   ok(late && late.unit === 'usd' && old && old.unit === 'both', 'POS-M10 a late token is held to the unit its code took', JSON.stringify([late && late.unit, old && old.unit]));
   ok(/row\.pu = pass\.unit/.test(fnSrc(wallet('08d-till.js'), 'tillIssuedKeep')), 'POS-M10 a sale’s note keeps what its code took');
-  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText'], ['16-history-lists.js', 'txWhoPlain']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
+  const keeper = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText'], ['16-history-lists.js', 'rowTitle'], ['16-history-lists.js', 'txWhoPlain']], { tillRole: () => 'cashier', tillMintsNow: () => [] });
   // (the row as `loadHistory` makes it: its `whoPlain` from `txWhoPlain`, which HISTORY's card reads too)
   const plain = keeper.txWhoPlain({ dir: 'in', till: true, memo: 'till' }, {});
   ok(plain === true, 'POS-M10 HISTORY too names a till’s own sale (memo "till") by its QUICK CODE', String(plain));
@@ -634,7 +635,7 @@ test('POS-L3', () => {
 
 /* ---- SPL-H10: a split's share paid while the till is open is not the shop's, and does not take the till's screen ---- */
 test('SPL-H10', () => {
-  const k = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText']], { tillRole: () => 'keeper', tillMintsNow: () => [] });
+  const k = appWith([['26m-till.js', 'tillHistory'], ['26m-till.js', 'tillSaleRowText'], ['16-history-lists.js', 'rowTitle']], { tillRole: () => 'keeper', tillMintsNow: () => [] });
   global.window = { FoxyWallet: { splitPending: () => ({ rows: [{ hash: 'req-sp1' }] }) } };
   const h = k.tillHistory({ s: { till: { since: 0 }, history: [{ label: 'TODAY', items: [
     { dir: 'in', atMs: 1, name: 'sale', hash: 'inv1', time: 'now' },

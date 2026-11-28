@@ -398,7 +398,8 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
     const shown = (V().historyGroups || V().history || []);
     const flat = [].concat(...shown.map((g) => g.items || []));
     const tile = flat.find((t) => /Carol/.test(String(t.name)));
-    ok(!!tile && tile.line2 === 'At ' + at + ' \u00b7 tap to decide', 'its line: At ' + at + ' · tap to decide', JSON.stringify(tile && { l2: tile.line2, l3: tile.line3 }));
+    // (its date on the second line and its time on the third, how it stands after the time: the HISTORY rows of 2026-11-27)
+    ok(!!tile && tile.line2 === 'TODAY' && / \u00b7 At /.test(tile.line3) && tile.line3.endsWith(' \u00b7 At ' + at + ' \u00b7 tap to decide'), 'its line: At ' + at + ' · tap to decide, after its time', JSON.stringify(tile && { l2: tile.line2, l3: tile.line3 }));
     if (tile) tile.open();
     await settle();
     ok(/PAID AT ANOTHER MINT/.test(card()) && /Carol sent you 5 sats/.test(card()), 'tapped, the card again', card());
