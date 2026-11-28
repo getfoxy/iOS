@@ -309,9 +309,13 @@ check "affected suites map" 1 node tests/affected-suites.js
 # parts (FOXY_RUNS_PART), and keeping going they start here, after the last stage that runs alone (the runner itself; a
 # stage that runs alone waits for every one beside it). With FOXY_JOBS=4 the four parts take every slot until the first
 # ends (about 15 minutes), and the other node stages start as each part ends; a larger FOXY_JOBS runs them beside the parts
+# and the same suites again on a 3.2 card (tests/flashcard-32-runs.js; the keeper, 2026-11-27: card suites run on 3.1 and 3.2), four parts too
 card_runs() {
   for part in 1 2 3 4; do
     check "flashcard suites on a 3.1 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-31-runs.js
+  done
+  for part in 1 2 3 4; do
+    check "flashcard suites on a 3.2 card, part $part of 4" 1 env FOXY_RUNS_PART=$part/4 node tests/flashcard-32-runs.js
   done
 }
 if [ -n "$KEEP_GOING" ]; then card_runs; fi
@@ -470,9 +474,10 @@ check "flashcard offline change, the tail" 1 node tests/flashcard-offline-tail.j
 # money a phone made for a card and could not write, dropped off for the card and put on by any Foxy phone at its next PIN tap (build 3)
 check "card drop-off by any phone" 1 node tests/card-handback.js
 # who picks up money waiting for a card, and when (the keeper's rules of 2026-11-27): the owner's phone at a connect, a till only where a
-# payment needs it (or after it, for a card with no owner), never offline; delivery switch off and on; a 3.1 card and a 2.3 one
+# payment needs it (or after it, for a card with no owner), never offline; delivery switch off and on; a 3.1 card and a 3.2 one (no 2.3
+# card suites: the keeper, 2026-11-23)
 check "card pickup rules: owner, till, no owner, offline (3.1)" 1 node tests/flashcard-dropoff-pickup.js
-check "card pickup rules: owner, till, no owner, offline (2.3)" 1 env FOXY_CARD_VERSION= node tests/flashcard-dropoff-pickup.js
+check "card pickup rules: owner, till, no owner, offline (3.2)" 1 env FOXY_CARD_VERSION=3.2 node tests/flashcard-dropoff-pickup.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
 check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js

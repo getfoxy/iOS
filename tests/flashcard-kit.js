@@ -431,8 +431,8 @@ const history = (c) => JSON.parse(c.storage.getItem('foxy.cashu.log') || '[]');
 /* The software of the run's cards (tests/flashcard-card.js: FOXY_CARD_VERSION=3.0 makes every card 3.0, tests/flashcard-30-runs.js), what
  * they answer when chosen, and whether the run's cards are held to the claim rules (`cardKeepsClaims`: a payment let go after SIGN keeps
  * its claim, asked for by digest at the card's later taps). For the few checks that are of one software's own words. */
-const CARD_V = (/^3\.[01]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3');
-const CARD_V_HEX = ({ '2.3': '0203', '3.0': '0300', '3.1': '0301' })[CARD_V];
+const CARD_V = (/^3\.[012]$/.test(process.env.FOXY_CARD_VERSION || '') ? process.env.FOXY_CARD_VERSION : '2.3');
+const CARD_V_HEX = ({ '2.3': '0203', '3.0': '0300', '3.1': '0301', '3.2': '0302' })[CARD_V];
 const CLAIMS = true;
 // and whether a signature asked of the card and never seen is asked for by its digest, "lost" never final (`cardAsksByDigest`): every card
 const BY_DIGEST = true;
@@ -444,19 +444,22 @@ const CHANGE_KEPT = true;
  * the askings of "not yet" a payment of `net` waits under a limit on one payment of `one` (0: none) with `made` change outputs, `second` a second
  * payment in the same tap. 2.3, 3.0: none within the limit (a thirty-second over counts as within), else 10 + 4 x (N - 2) for N limits' worth,
  * less two for every three outputs. 3.1: 2 x (N - 1), less one for every two outputs, a second payment's two at the least after the credit.
- * `historyHold()` the askings a card with no owner holds its history (7; 3.1: 3), `resetHold()` the PIN's reset after it (17; 3.1: 4). */
+ * `historyHold()` the askings a card with no owner holds its history (7; 3.1: 3; 3.2: 4), `resetHold()` the PIN's reset after it (17; 3.1: 4;
+ * 3.2: 6). 3.2 waits for a payment as 3.1 (tests/flashcard-wait-32.js), so a check of 3.1's waits holds for 3.2 too. */
 const waitAskings = (net, one, made, second) => {
   const within = !one || net <= one + Math.floor(one / 32), N = within ? 1 : Math.ceil(net / one), m = made || 0;
-  if (CARD_V === '3.1') { const w = Math.max(0, 2 * (N - 1) - Math.floor(m / 2)); return second ? Math.max(2, w) : w; }
+  if (/^3\.[12]$/.test(CARD_V)) { const w = Math.max(0, 2 * (N - 1) - Math.floor(m / 2)); return second ? Math.max(2, w) : w; }
   const w = Math.max(0, (N <= 1 ? 0 : 10 + 4 * (N - 2)) - Math.floor(2 * m / 3));
   return second ? Math.max(10, w) : w;
 };
-const historyHold = () => (CARD_V === '3.1' ? 3 : 7);
-const resetHold = () => (CARD_V === '3.1' ? 4 : 17);
+const historyHold = () => (CARD_V === '3.2' ? 4 : CARD_V === '3.1' ? 3 : 7);
+const resetHold = () => (CARD_V === '3.2' ? 6 : CARD_V === '3.1' ? 4 : 17);
+// the askings a claim is held for on 3.1 and on (4; 3.2: 5, its CLAIM_ASKINGS)
+const claimHold = () => (CARD_V === '3.2' ? 5 : 4);
 
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
 module.exports = { wordFirst, renewTaps, recutTaps, transferTaps, inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, cardDeliveryOff, heightOf, page, funded, newCard, binaryLoad, settle,
                     history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS, EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT,
-                    BY_DIGEST, waitAskings, historyHold, resetHold };
+                    BY_DIGEST, waitAskings, historyHold, resetHold, claimHold };

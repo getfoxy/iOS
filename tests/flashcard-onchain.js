@@ -638,7 +638,7 @@ const uri = (sats) => 'bitcoin:' + ADDRESS + '?amount=' + (sats / 1e8).toFixed(8
     // 700 a tap against 10,064: fifteen limits' worth, as $300 against a $20 limit; ten askings and four for each after the first: 62, too long to hold
     // (3.1: two askings for each limit's worth after the first, so it takes a limit of 300, 34 limits' worth, 66 askings, for it to be too long)
     c.tap();
-    await H.W.cardSetLimit(c, { sats: CARD_V === '3.1' ? 300 : 700, tap: true });
+    await H.W.cardSetLimit(c, { sats: /^3\.[12]$/.test(CARD_V) ? 300 : 700, tap: true });
     await toCard();
     const before = c.balance();
     await toConfirm(uri(10000));

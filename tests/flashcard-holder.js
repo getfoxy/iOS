@@ -23,7 +23,7 @@
  * first with the screen's swap to sats, the card sent cents or sats as before. No card in this suite makes change: every payment here
  * is of exact pieces (the change a card makes for itself, mended or given up, is tests/flashcard-mend.js). */
 const crypto = require('crypto');
-const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX, historyHold, resetHold } = require('./flashcard-kit');
+const { funded, newCard, why, OTHER_WORDS, MINT, CARD_V, CARD_V_HEX, historyHold, resetHold, claimHold } = require('./flashcard-kit');
 const HH = historyHold();
 const { appOn, until, pad, card, vals, settle, keyIn, welcome, limits, speed, named, restore } = require('./flashcard-ui-kit');
 // the card's limit as its face had it, which its HISTORY says now (26f-flashcard.js, `fcLimitWords`, `fcHistNotes`)
@@ -189,7 +189,7 @@ function amt(a) {
     ok(made.info.owner && made.mine === true && c.state.tapLimit === 2000 && c.state.noPinLimit === 400 && c.state.record.limit === 0,
        'set up with its two numbers: its owner is this phone, its limit on one payment 2,000 and its no-PIN allowance 400, and no daily limit');
     const claims = c.sent.filter((a) => /^b0430000/.test(a)).length;
-    ok(tail.slice(0, CARD_V === '3.1' ? 4 : 5).join() === (CARD_V === '3.1' ? '41,32,33,43' : '41,40,32,33,43') && claims === (CARD_V !== '2.3' ? 1 : 4) && held.length === (CARD_V !== '2.3' ? 1 : 4),
+    ok(tail.slice(0, /^3\.[12]$/.test(CARD_V) ? 4 : 5).join() === (/^3\.[12]$/.test(CARD_V) ? '41,32,33,43' : '41,40,32,33,43') && claims === (CARD_V !== '2.3' ? 1 : 4) && held.length === (CARD_V !== '2.3' ? 1 : 4),
        'in the order PIN, PIN shown, record, SET_LIMIT’s PIN form, then four askings of the claim, each told to the screen', tail.join());
     ok(H.W.cardPaceUsd(c.key) === 1.2 && H.W.cardNoPinUsd(c.key) === 0.25, 'and the dollars they were chosen in are kept, so the sats follow the price');
     const none = card4(H);
@@ -295,7 +295,7 @@ function amt(a) {
     const claimAsked = c.sent.slice(claimFrom).filter((a) => /^b0430000/.test(a)).length;
     // 3.1: the reset held for 4, the claim for all 4 askings (the card had a PIN before its reset: D234, with D236's hadPin), the history 3
     ok(mineNow.mine === true && !!c.state.owner && c.sent.some((a) => /^b05100ad/.test(a))
-       && (CARD_V === '3.1' ? held.length === resetHold() + 4 + historyHold() && claimAsked === 4 : held.length >= 6),
+       && (/^3\.[12]$/.test(CARD_V) ? held.length === resetHold() + claimHold() + historyHold() && claimAsked === claimHold() : held.length >= 6),
        'emptied, it is tied to the phone: reset by its PIN, held for, then claimed in its first set-up (3.1: the claim held for all four askings)', JSON.stringify([held.length, claimAsked, !!c.state.owner]));
     ok(c.state.pin === hexOf('5555') && c.state.record.mint === was.mint && c.state.record.unit === was.unit && c.state.record.design === was.design,
        'set up again under the same PIN, at the mint, in the unit and the design it had', JSON.stringify([c.state.record.mint, c.state.record.unit, c.state.record.design]));
@@ -687,7 +687,7 @@ function amt(a) {
     // 3.1: the reset 4, the claim's 4 askings (a card that had a PIN before its reset keeps the full claim: D234, D236), the history 3, and one more
     const keepSaid = G.sheet.filter((x) => x === 'say: Keep holding.').length;
     const tieClaims = cash.sent.slice(tieFrom).filter((a) => /^b0430000/.test(a)).length;
-    ok(!!cash.state.owner && (CARD_V === '3.1' ? keepSaid === resetHold() + 4 + historyHold() + 1 && tieClaims === 4 : keepSaid >= 20) && friend.toasts.indexOf('Connected to this phone.') >= 0
+    ok(!!cash.state.owner && (/^3\.[12]$/.test(CARD_V) ? keepSaid === resetHold() + claimHold() + historyHold() + 1 && tieClaims === claimHold() : keepSaid >= 20) && friend.toasts.indexOf('Connected to this phone.') >= 0
        && v.fcUsable && !v.fcGuest && friend.state.fc.recoverable,
        'the claim, Keep holding at every asking: this phone owns the card now, with its own key in it, and its screen is an owner’s', JSON.stringify([keepSaid, tieClaims, friend.toasts.slice(-1)[0]]));
   }
