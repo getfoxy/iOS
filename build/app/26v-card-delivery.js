@@ -111,6 +111,8 @@
     const W = this.fcW ? this.fcW() : null;
     // (money another phone dropped off for the card, `cardHandOff`, is offered whatever the delivery switch says)
     const on = !!(W && ((W.cardDeliveryOn && W.cardDeliveryOn() === true) || (ev && ev.handoff && W.cardHandOff && W.cardHandOff())));
+    // (who may pick it up, and when: the keeper's rules of 2026-11-27, 26y-dropoff-pickup.js `fcDpOffer`; before the busy check, which it waits out)
+    if (ev && ev.amount > 0 && on && this.fcDpOffer && this.fcDpOffer(ev)) return;
     if (!ev || !(ev.amount > 0) || this.cardFlowBusy && this.cardFlowBusy() || !on) return;
     // not over a till: offered once it ends (11-cards.js `tillLater`, red team 2026-11-22, POS-H6)
     if (this.state && this.state.till && this.tillLater) { this.tillLater('pickup:' + String(ev.card || ''), () => this.fcPickupOffer(ev)); return; }

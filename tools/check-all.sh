@@ -469,6 +469,10 @@ check "flashcard offline change, screens" 1 node tests/flashcard-offline-change-
 check "flashcard offline change, the tail" 1 node tests/flashcard-offline-tail.js
 # money a phone made for a card and could not write, dropped off for the card and put on by any Foxy phone at its next PIN tap (build 3)
 check "card drop-off by any phone" 1 node tests/card-handback.js
+# who picks up money waiting for a card, and when (the keeper's rules of 2026-11-27): the owner's phone at a connect, a till only where a
+# payment needs it (or after it, for a card with no owner), never offline; delivery switch off and on; a 3.1 card and a 2.3 one
+check "card pickup rules: owner, till, no owner, offline (3.1)" 1 node tests/flashcard-dropoff-pickup.js
+check "card pickup rules: owner, till, no owner, offline (2.3)" 1 env FOXY_CARD_VERSION= node tests/flashcard-dropoff-pickup.js
 check "flashcard wrong-unit words" 1 node tests/flashcard-wrong-unit-words.js
 check "flashcard first load in whole sets, and the pieces a card pays with" 1 node tests/flashcard-sets.js
 check "flashcard change: all of it made by the card up to its free openings, paid with the fewest pieces of change" 1 node tests/flashcard-change-eight.js

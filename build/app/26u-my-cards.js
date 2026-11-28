@@ -84,6 +84,9 @@
     // change the mint has signed for the card and this phone holds: written at the card's next tap (the pickup order, 2026-11-21)
     const W = this.fcW && this.fcW();
     if (W && W.cardInHand && W.cardInHand(row.key) > 0) return { rank: 4, text: this.FC_CHANGE_WAITING_TILE, ink: '#F7931A' };
+    // money dropped off or sent for it, waiting for its PIN (26y-dropoff-pickup.js `fcDpTileWarn`)
+    const dw = this.fcDpTileWarn ? this.fcDpTileWarn(row.key) : null;
+    if (dw) return dw;
     return null;
   }
 
@@ -190,7 +193,9 @@
    * screen up to date (`fcRead`). CANCEL on the sheet leaves the screen as last seen; another card tapped shows that card. A card that
    * is another phone's now (`handed`) gets no sheet. A card with no record (after a restore from the words) has nothing to show, and
    * asks for the card instead. */
-  myCardOpen(key) {
+  myCardOpen(key, noNotice) {
+    // (money waiting for it: offered first, ADD IT NOW or LATER, and LATER comes on here, 26y-dropoff-pickup.js `fcDpTileTap`)
+    if (!noNotice && this.fcDpTileTap && this.fcDpTileTap(key)) return;
     const W = this.fcW ? this.fcW() : null;
     let row = null;
     try { row = (W && W.cardsMine ? W.cardsMine() : []).filter((r) => r.key === key)[0] || null; } catch (e) { row = null; }
