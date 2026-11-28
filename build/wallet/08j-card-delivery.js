@@ -678,7 +678,7 @@
   /* The look: the card's boxes of CD_HANDOFF_WEEKS weeks, every message held to its box's key as it arrives (`cdMail`), read and
    * checked (`cdHandOffCheck`). Resolves { amount, unit, drops }. */
   // a look in flight, by card: a second asked for meanwhile is the same one (08l-dropoff-pickup.js `cdpLook`)
-  var cdHandLooking = /** @type {Object<string, Promise<any>>} */ ({});
+  var cdHandLooking = /** @type {Object<string, Promise<any>|undefined>} */ ({});
   function cdHandOffLook(cardKey) {
     if (cdHandLooking[cardKey]) return cdHandLooking[cardKey];
     var run = cdHandOffLookNow(cardKey);
@@ -1448,7 +1448,7 @@
    * Resolves { amount, unit, drops } of what may go on at the next tap with the PIN, kept for this session (`cdFound`). A look that met
    * a bound (`capped`) is not made again for that card for CD_LOOK_CAPPED_MS. */
   // a look in flight, by card (as `cdHandLooking`)
-  var cdPickLooking = /** @type {Object<string, Promise<any>>} */ ({});
+  var cdPickLooking = /** @type {Object<string, Promise<any>|undefined>} */ ({});
   function cdPickupLook(cardKey) {
     if (cdPickLooking[cardKey]) return cdPickLooking[cardKey];
     var run = cdPickupLookNow(cardKey);

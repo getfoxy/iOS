@@ -54,7 +54,7 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
   ok(Number((/ended at (\d+)%/.exec(bar[1] || '') || [])[1]) > 0, 'and the bar had moved by then');
 
   // ---- MY CARDS ----
-  const OPEN = make(lift('26u-my-cards.js', 'myCardOpen(key) {'));
+  const OPEN = make(lift('26u-my-cards.js', 'myCardOpen(key, noNotice) {'));
   const row = { key: SECRET, mint: MINT, seen: { unit: 'sat', sat: SATS, usd: USDC, at: 1, date: 2 } };
   const run = async (how) => {
     logs.length = 0;

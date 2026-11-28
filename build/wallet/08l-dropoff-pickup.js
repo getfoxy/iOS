@@ -13,7 +13,7 @@
    *   4. no look, and so no pickup, with no route (`routeOpen`). */
 
   // a look in flight for a card, so that the app's look and the one after the sheet are one (`cdpLook`)
-  var cdpLooking = /** @type {Object<string, Promise<any>>} */ ({});
+  var cdpLooking = /** @type {Object<string, Promise<any>|undefined>} */ ({});
 
   // whether this phone owns the card: its holder (`cardHolderOf`) of a card not handed on since, nor taken off its list
   function cdpMine(key) {
@@ -161,7 +161,7 @@
   /* A payment refused for want of money on the card: which card, and whether it has an owner, on the refusal (`dropCard`), for the app to
    * look for money waiting for it with the card gone (`cdpLook`). Read from the tap's own read (`cardTakeSeen`); nothing asked of anybody. */
   // what a short payment's read saw on the card, by date (one payment spends the pieces of one date: `two-dates`), for `cdpCovers`
-  var cdpShortSeen = /** @type {Object<string, {at: number, unit: string, byDate: Object<string, number>}>} */ ({});
+  var cdpShortSeen = /** @type {Object<string, {at: number, unit: string, byDate: Object<string, number>, nDate?: Object<string, number>}>} */ ({});
   function cdpNoteShort(link, e) {
     if (!(e && e.card === 'not-enough')) return;
     try {
@@ -171,7 +171,7 @@
       // (the unit the payment was asked of the card in: a card of both units pays from one, red team L7)
       var unit = unitOf(e.cardUnit) || (c.record && c.record.unit) || 'sat';
       e.dropCard = { key: c.key, owner: !!(c.info && c.info.owner), unit: unit };
-      var byDate = {}, nDate = {};
+      var byDate = /** @type {Object<string, number>} */ ({}), nDate = /** @type {Object<string, number>} */ ({});
       (c.pieces || []).forEach(function (p) {
         if (!p || p.spent || p.gone || ((p.unit && unitOf(p.unit)) || (c.record && c.record.unit) || 'sat') !== unit) return;
         var d = String(Number(p.date) || 0);
