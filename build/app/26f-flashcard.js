@@ -2249,12 +2249,16 @@
                   * owner's next read) */
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
-                 // (one tap for the payment and its change where the card makes all of it: the wallet's say, by the cap, `fcHoldThrough`)
-                 const holdMs = this.fcHoldThrough({ offline, send, btcHold, xmHold, xm, away, pickupFirst, dropKey: (terms && terms.dropKey) || this._fcDropKey || '' });
+                 // (money waiting for the card, put on first in this tap with its PIN where the payment needs it: 26y-dropoff-pickup.js `fcDpShort`)
+                 /* (b5/hold-through merge: compute `dropKey` before the hold-through decision, and hold through nothing where it is set, so a
+                  * pickup, a payment and a hold never fall in one contact; red team L1) */
+                 const dropKey = (!offline && !send && !btcHold && !xmHold && pin && this.fcDpTake) ? this.fcDpTake(pinCard) : '';
+                 // (one tap for the payment and its change where the card makes all of it: the wallet's say, by the cap; never with `dropKey`, `fcHoldThrough`)
+                 const holdMs = this.fcHoldThrough({ offline, send, btcHold, xmHold, xm, away, pickupFirst, dropKey });
                  if (holdMs > 0 && this._fcTapO) { this._fcTapO.holdThrough = true; this._fcTapO.pinIn = !!pin; }
-                 return (pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
+                 return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       holdMs > 0 ? { holdThrough: holdMs } : {},
-                                                      pinCard ? { only: pinCard } : {},
+                                                      pinCard ? { only: pinCard } : {}, dropKey ? { only: dropKey } : {},
                                                       picked ? { kept: true } : {},
                                                       from ? { from: from.unit, fromKey: from.key } : {},
                                                       send ? { holdFor: true, only: send.key }
@@ -2395,6 +2399,8 @@
       }, (e) => {
         // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
         this._fcPickupNext = false;
+        // (and a short payment's pickup is this flow's alone: kept only for a wrong PIN's TRY AGAIN, 26y-dropoff-pickup.js `fcDpAfterError`)
+        if (this.fcDpAfterError) this.fcDpAfterError(e);
         // (not paid: a PIN asked for its change tap as the card was let go is asked no more, `fcTailPinStart`)
         if (this._fcTailPin) this.fcTailPinDrop(this._fcTailPin);
         // not paid: nothing of this payment's is held back (a hold begun as the mint was asked is let go)
@@ -2457,6 +2463,10 @@
         /* Not enough on the card, and change an earlier payment left is owed to it (`e.waiting`): fetched now, with the card gone, and paid at
          * a second tap that writes it first (`fcPickupShort`). */
         this._fcPickupNext = false;
+        /* Not enough on the card, and money may be waiting for it (dropped off, or sent): looked for now, with the card gone, and where it
+         * makes the payment enough, put on first in the next tap with the PIN (26y-dropoff-pickup.js `fcDpShort`, the keeper's rules 2 and 3). */
+        if (e && e.card === 'not-enough' && !e.waiting && !offline && !send && !xm && !btcHold && !xmHold && !away && this.fcDpShort
+            && this.fcDpShort(e, this.fcDpNeed(e, sats, asks), (p) => this.fcPayRun(sats, p, offline, false, share, send, usd, terms), () => { this._fcFrom = null; this.fcFailed(e, opt); })) return;
         if (e && e.card === 'not-enough' && e.waiting && !offline) {
           this.fcPickupOnShort(e, () => this.fcPayRun(sats, pin, offline, false, share, send, usd, terms));
           return;
@@ -3981,7 +3991,7 @@
    * wallet says the rest: change the card made all of, and room in the sheet's minute. */
   fcHoldThrough(o) {
     const x = o || {};
-    /* (`dropKey`: a tap that picks up money dropped off for the card (b5/dropoff-pickup) never rides a held tap: its write is its own, under the
+    /* (`dropKey`: a tap that puts on money waiting for the card first (26y-dropoff-pickup.js `fcDpTake`, `cardDropPay`) is never held for change: its write is its own, under the
      * PIN, with the mint's fresh word asked first with no card held; red team of b9fab9c3, 5) */
     if (x.offline || x.send || x.btcHold || x.xmHold || x.xm || x.away || x.pickupFirst || x.dropKey) return 0;
     if (this._pinLocked || this._putAway) return 0;

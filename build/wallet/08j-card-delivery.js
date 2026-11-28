@@ -657,7 +657,8 @@
     (card.keysets || []).forEach(function (x) { if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
     cdHandSeen[card.key] = { at: Date.now(), onCard: onCard, sets: sets,
       card: { key: card.key, record: { mint: canonicalMint(card.record.mint), unit: card.record.unit || 'sat', refundKey: String(card.record.refundKey || '').toLowerCase() },
-              info: { units: !!card.info.units, limit: Number(card.info.limit) || 0 } } };
+              // (whether the card has an owner, for who may pick up what waits for it: 08l-dropoff-pickup.js `cdpOwner`)
+              info: { units: !!card.info.units, limit: Number(card.info.limit) || 0, owner: !!card.info.owner } } };
     cdHandLookSoon(card.key);
   }
   function cdHandLookSoon(cardKey) {
@@ -676,7 +677,17 @@
   }
   /* The look: the card's boxes of CD_HANDOFF_WEEKS weeks, every message held to its box's key as it arrives (`cdMail`), read and
    * checked (`cdHandOffCheck`). Resolves { amount, unit, drops }. */
+  // a look in flight, by card: a second asked for meanwhile is the same one (08l-dropoff-pickup.js `cdpLook`)
+  var cdHandLooking = /** @type {Object<string, Promise<any>>} */ ({});
   function cdHandOffLook(cardKey) {
+    if (cdHandLooking[cardKey]) return cdHandLooking[cardKey];
+    var run = cdHandOffLookNow(cardKey);
+    cdHandLooking[cardKey] = run;
+    var done = function () { if (cdHandLooking[cardKey] === run) delete cdHandLooking[cardKey]; };
+    run.then(done, done);
+    return run;
+  }
+  function cdHandOffLookNow(cardKey) {
     var seen = cdHandSeen[cardKey];
     var none = { amount: 0, unit: '', drops: [] };
     if (!CARD_HANDOFF || !seen || !routeOpen() || cardSheetUp()) return Promise.resolve(none);
@@ -1436,10 +1447,21 @@
   /* A look in the boxes of a card whose inbox names a tap read (`cdInboxSeen`), and every delivery found checked (`cdCheckAll`).
    * Resolves { amount, unit, drops } of what may go on at the next tap with the PIN, kept for this session (`cdFound`). A look that met
    * a bound (`capped`) is not made again for that card for CD_LOOK_CAPPED_MS. */
+  // a look in flight, by card (as `cdHandLooking`)
+  var cdPickLooking = /** @type {Object<string, Promise<any>>} */ ({});
   function cdPickupLook(cardKey) {
+    if (cdPickLooking[cardKey]) return cdPickLooking[cardKey];
+    var run = cdPickupLookNow(cardKey);
+    cdPickLooking[cardKey] = run;
+    var done = function () { if (cdPickLooking[cardKey] === run) delete cdPickLooking[cardKey]; };
+    run.then(done, done);
+    return run;
+  }
+  function cdPickupLookNow(cardKey) {
     var seen = cdInboxSeen[cardKey];
     if (!CARD_DELIVERY || !seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
-    if (!routeOpen()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
+    // (and never while a card's sheet is up: no look overlaps a paying tap, red team L3)
+    if (!routeOpen() || cardSheetUp()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     var card = seen.card;
     // (box 0 alone, held to the owner's mark: what the owner sent, and the drop-offs it checked and posted there)
     var A = cdOwnerPub(card && card.record && card.record.refundKey);
@@ -2532,7 +2554,9 @@
   // every connect: posted again where due, the owner's box looked in, and what was not picked up taken back
   function cdOnConnect() {
     // (money made for a card and not on it: dropped off for any Foxy phone, whatever the delivery switch, `cdHandOffAll`)
-    return cdHandOffAll().then(null, function () { return 0; }).then(cdOnConnectRest);
+    /* (and then the owner's phone looks in the boxes of the cards it owns, and says what waits: 08l-dropoff-pickup.js `cdpOwnedSoon`,
+     * the keeper's rule 1 of 2026-11-27) */
+    return cdHandOffAll().then(null, function () { return 0; }).then(cdOnConnectRest).then(function (x) { cdpOwnedSoon(); return x; });
   }
   function cdOnConnectRest() {
     // (switched off: what a build with it on left here still comes back after its date, and nothing else is done or written)

@@ -955,6 +955,7 @@
     ["g_the_keys_of_a_keyset_of_0_pst","the keys of a keyset of {0} it is in did not come","r"],
     ["g_the_smallest_you_can_make_is_0_krg","The smallest you can make is {0} for a {1} payment. {2}","ttt"],
     ["g_this_card_is_at_0_pick_the_lm5","This card is at {0}. Pick the mint to move it to.","r"],
+    ["g_to_put_0_waiting_for_this_card_zkf","To put {0} waiting for this card on it, then pay.","t"],
     ["g_your_price_is_0_a_bitcoin_which_b82","Your price is $ {0} a bitcoin, which makes it ₿ {1}.","tt"],
     ["g_0_and_its_outputs_could_not_be_u3f","{0} (and its outputs could not be asked about: {1})","tt"],
     ["g_0_invoices_that_can_still_be_paid_8si","{0} invoices that can still be paid or collected","t"],
