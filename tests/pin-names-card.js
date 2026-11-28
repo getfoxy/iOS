@@ -420,6 +420,22 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
     ok(b.stale.length === 1, 'an exception that matches no call any more is caught', b.stale.join(', '));
   }
 
+  /* 4. the paying tap's pickup (26y-dropoff-pickup.js `fcDpTake`), run: a PIN for no card, or for another card, takes no pickup and
+   * drops it, so the drop-off's card is never the card a PIN goes to in place of the one it was typed for (build 4's full check) */
+  {
+    const src = fs.readFileSync(path.join(ROOT, 'build/app/26y-dropoff-pickup.js'), 'utf8');
+    const at = src.indexOf('\n  fcDpTake(pinCard) {');
+    const end = src.indexOf('\n  }\n', at);
+    ok(at > 0 && end > at, 'fcDpTake is found in 26y-dropoff-pickup.js');
+    const C = new Function('return class { ' + src.slice(at, end + 4) + ' fcDpDrop() { this._fcDpNext = null; } }')();
+    const app = (key) => Object.assign(new C(), { FC_DP_NEXT_MS: 60000, _lockGen: 1, _pinLocked: false, _fcDpNext: { key, at: Date.now(), lockGen: 1 } });
+    const none = app('A'), other = app('A'), same = app('A');
+    const r = [none.fcDpTake(''), other.fcDpTake('B'), same.fcDpTake('A')];
+    ok(r[0] === '' && none._fcDpNext === null, 'fcDpTake: a PIN with no card named takes no pickup, and lets it go', JSON.stringify([r[0], none._fcDpNext]));
+    ok(r[1] === '' && other._fcDpNext === null, 'fcDpTake: a PIN for card B takes no pickup waiting for card A, and lets it go', JSON.stringify([r[1], other._fcDpNext]));
+    ok(r[2] === 'A' && !!same._fcDpNext, 'fcDpTake: a PIN for card A takes the pickup for card A, kept for its retries', JSON.stringify([r[2], same._fcDpNext]));
+  }
+
   console.log(failed ? '\n' + failed + ' FAILED' : '\nall passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + (e && e.stack || e)); process.exit(1); });
