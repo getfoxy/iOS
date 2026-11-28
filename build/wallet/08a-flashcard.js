@@ -2365,15 +2365,22 @@
    * costs no PIN tries and changes nothing but that this tap may load with no PIN.
    * Anything but the card saying no (the card leaving, say) is thrown. */
   function cardGrant(t, cardKey) {
+    return cardGrantSaid(t, cardKey).then(function (said) { return said === 'yes'; });
+  }
+  /* The same, saying which no it was: 'yes', 'refused' (the card answered the grant with 6a90 or 6a91) or 'unsigned' (this phone could not
+   * sign the grant: a keychain busy, a bridge timing out, no seed; the card was never asked). Only the card's own no says anything of whose
+   * card it is: a phone that could not sign once is no sign the card is another's (red team 2026-11-27, N1: that one glitch ended every Drop
+   * Off ID of the card for good, `cardSeenNote`). */
+  function cardGrantSaid(t, cardKey) {
     return cardOwned(t, cardKey, 'load', '').then(function (data) {
       return t.ask(cardCommand(CARD_INS.allowLoad, 0, data)).then(function (r) {
         // a card of 2.3 answers the grant given with 6200: nothing written, the grant lasts for the tap
-        if (r.sw === '6200') return true;
-        if (r.sw === '6a91' || r.sw === '6a90') return false;
+        if (r.sw === '6200') return 'yes';
+        if (r.sw === '6a91' || r.sw === '6a90') return 'refused';
         throw cardRefused(r.sw, 'to be loaded');
       });
     }, function (e) {
-      if (e && (e.card === 'no-owner-key')) return false;
+      if (e && (e.card === 'no-owner-key')) { console.warn('[foxy] card: this phone could not sign its grant; the card was not asked'); return 'unsigned'; }
       throw e;
     });
   }
@@ -3629,7 +3636,10 @@
       }
       if (!o.mine || !card.info.owner || card.info.locked) return said(card);
       /* Whether this phone is the owner, and a limit it lifted and did not put back */
-      return cardOwnerPart(t, card, cardGrant(t, card.key), o, mark).then(function (c) { mark('log'); return said(c); });
+      /* (`mine` null where this phone could not sign the grant: nothing is known of whose card it is, and nothing is taken from it,
+       * `cardSeenNote`; `grantSaid` says which) */
+      var granted = cardGrantSaid(t, card.key).then(function (s2) { card.grantSaid = s2; return s2 === 'yes' ? true : (s2 === 'refused' ? false : null); });
+      return cardOwnerPart(t, card, granted, o, mark).then(function (c) { mark('log'); return said(c); });
     });
   }
 
@@ -4458,6 +4468,16 @@
         if (!kept.handed) kept.handed = Date.now();
         all[card.key] = kept;
         save(CARD_SEEN, all);
+        /* (and its Drop Off IDs end, as at a reset here: the card was reset, or claimed, at another phone, and what people send to its old key
+         * no card will pick up, red team 2026-11-27, M1. At every such read, not only the first: a list kept by an older build is ended too.
+         * Only on the card's own word, in a read where it proved its key: its record under another refund key, or its refusal of this
+         * phone's grant. Never on this phone failing to sign (`cardGrantSaid` 'unsigned', which leaves `mine` null and never comes here),
+         * a read with no proof, or a device that says the card's key and refuses the grant without proving it, N1) */
+        var rk2 = String(card.record.refundKey || '');
+        var otherKey = !!(row.refundKey && rk2 && rk2 !== row.refundKey);
+        if (card.proved === true && (otherKey || card.grantSaid === 'refused')) {
+          try { doCardReset(card.key); } catch (e2) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e2 && e2.message) || e2); }
+        }
         return true;
       }
       var ru = card.record.unit === 'usd' ? 'usd' : 'sat';
@@ -4510,14 +4530,16 @@
    * 'ready' or 'coming'). Whose card it is no longer matters: a card reset elsewhere still reads as this phone's here.
    * Nor may a card this phone owns go while it may hold money (red team, 2026-11-27): its last read showed any (money that came by tap,
    * a pickup or before a restore is on no file of this phone's), no last read is known (after a restore from the words), or a Drop
-   * Off ID for it is live (people can still send to it). A card another phone owns now (`handed`) is judged by the first two rules alone. */
+   * Off ID for it is live (people can still send to it). A card another phone owns now (`handed`) is judged by the first two rules and
+   * the last alone: its Drop Off IDs are ended as it is found to be another's (`cardSeenNote`), and one still live keeps it on the list
+   * until they are (red team 2026-11-27, M1: taken off with them live, people went on sending to a key no card holds). */
   function cardRemovable(key, rec) {
     if (rec && rec.change) return false;
     if (cardTiedMoney(key)) return false;
+    if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
     if (rec && rec.handed) return true;
     if (!rec) return false;
     if ((Number(rec.sat) || 0) > 0 || (Number(rec.usd) || 0) > 0) return false;
-    if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
     return true;
   }
 

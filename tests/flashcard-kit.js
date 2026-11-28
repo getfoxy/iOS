@@ -220,6 +220,8 @@ function page(o) {
   if (mintInTap) ctx.W._cardFetchWait = 15000;
   // money sent to a card for pickup and Drop Off IDs, for the suites whose subject they are (`cardDeliveryOn`)
   if (deliveryOn && ctx.W._cardDelivery) ctx.W._cardDelivery(true);
+  // (and off, for the suite whose subject is a build with it off: tests/card-delivery-off.js, `cardDeliveryOff`)
+  if (deliveryOff && ctx.W._cardDelivery) ctx.W._cardDelivery(false);
   /* A load's tap is costed as it was before 2026-11-14 (1.8 s of its own and 110 ms a piece), so that the suites whose subject is a drawer cut
    * as it was cut hold; the suite whose subject is the time a tap takes asks for the measured costs (`realTapCosts`). */
   if (!opts.realTapCosts) ctx.W._tapCosts = { loadOwn: 1800, provedPiece: 110 };
@@ -262,9 +264,13 @@ let tapUncapped = false;
 const deepFirstLoads = (depth) => { firstDepth = depth === undefined ? 8 : depth; };
 const uncappedTaps = () => { tapUncapped = true; };
 /* `cardDeliveryOn()`  every page made from here on has the switch for money sent to a card for pickup and Drop Off IDs on
- *                      (08j-card-delivery.js `CARD_DELIVERY`, off as Foxy ships): the suites whose subject they are. */
+ *                      (08j-card-delivery.js `CARD_DELIVERY`, on as Foxy ships since 2026-11-27): the suites whose subject they are
+ *                      say so, whatever the default.
+ * `cardDeliveryOff()` every page made from here on has it off (a page with the test hooks): what a build with it off does. */
 let deliveryOn = false;
-const cardDeliveryOn = () => { deliveryOn = true; };
+let deliveryOff = false;
+const cardDeliveryOn = () => { deliveryOn = true; deliveryOff = false; };
+const cardDeliveryOff = () => { deliveryOff = true; deliveryOn = false; };
 /* `mintInTap()`  every page made from here on waits for the mint's word on a card's change in the tap, up to 15 s, as before
  *                 2026-11-21 (the keeper: the card is never held for the network, CARD_FETCH_WAIT 0): the suites whose subject is
  *                 what is written once the mint's answer is in hand. tests/flashcard-pickup.js holds the default. */
@@ -451,6 +457,6 @@ const resetHold = () => (CARD_V === '3.1' ? 4 : 17);
 /* What a call rejected with: its `card` kind, or its message. */
 const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
 
-module.exports = { wordFirst, renewTaps, recutTaps, transferTaps, inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, heightOf, page, funded, newCard, binaryLoad, settle,
+module.exports = { wordFirst, renewTaps, recutTaps, transferTaps, inTapMint, endMarks, endMark, deepFirstLoads, uncappedTaps, cardDeliveryOn, cardDeliveryOff, heightOf, page, funded, newCard, binaryLoad, settle,
                     history, why, MINT, MINT2, MINT3, OTHER_WORDS, PHONE_WORDS, EXPLORERS, CHEAP, mineHeader, hashOfHeader, tipIs, sha256d, targetOfBits, CARD_V, CARD_V_HEX, CLAIMS, CHANGE_KEPT,
                     BY_DIGEST, waitAskings, historyHold, resetHold };

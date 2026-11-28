@@ -14,7 +14,7 @@
  */
 const crypto = require('crypto');
 const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
-// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+// (the switch is on as Foxy ships since 2026-11-27; this suite's subject is what it turns on, and it says so, 08j-card-delivery.js `CARD_DELIVERY`)
 cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 
@@ -166,8 +166,11 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     ok(before0.amount === 0, '4  a reader offers nothing the owner’s Foxy has not checked', String(before0.amount));
     await H.W.cardDropOwnerLook();
     await H.W.cardDropPost();
-    const mark = H.phone.posted.map((p) => J(p.body)).filter((j) => j.type === 'foxy-card-drop' && j.j === 0 && j.tag === tag);
-    ok(mark.length >= 1 && mark.every((j) => /^[0-9a-f]{128}$/.test(String(j.own || ''))), '4  the owner’s Foxy, once it checked it, posts it to box 0 with its mark and the tag', String(mark.length));
+    /* (with a plain flag, `drop`, and nothing of whom it came from: the tag let a reader count and follow each person, red team 2026-11-27,
+     * L2) */
+    const mark = H.phone.posted.map((p) => J(p.body)).filter((j) => j.type === 'foxy-card-drop' && j.j === 0 && j.drop === 1);
+    ok(mark.length >= 1 && mark.every((j) => /^[0-9a-f]{128}$/.test(String(j.own || '')) && j.tag === undefined),
+       '4  the owner’s Foxy, once it checked it, posts it to box 0 with its mark and a drop-off’s flag, never the person’s tag', String(mark.length));
     card.tap();
     await R.W.cardLook(card);
     const found = await R.W.cardPickupLook(card.key);
@@ -240,7 +243,7 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     ok(after && after.state === 'deleted' && after.freesAt > Date.now() / 1000 && still === 'full', '7  and its box rests until the last week it gave out has passed', JSON.stringify({ frees: after && after.freesAt, still }));
   }
 
-  /* ---- 8: a code that ran out is refused until the owner renews it (an unused one keeps renewing) ------------------------------- */
+  /* ---- 8: a code that ran out is refused until the owner renews it (an unused one keeps renewing while its card is read) ---------- */
   {
     const later = 31 * DAY;
     const backS = shift(S, later);
@@ -248,8 +251,13 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     try { await S.W.dropIdSend(tag, 64); } catch (e) { why = e.card; }
     ok(why === 'expired', '8  four weeks and more on, with no renewal: refused, nothing sent', why);
     const backH = shift(H, later);
+    // (the card not read for four weeks: not renewed until it is, red team 2026-11-27, M1)
+    const paused = await H.W.dropOffRenew();
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
     const renewed = await H.W.dropOffRenew();
     backH();
+    ok(paused === 0, '8  a card its owner has not read for four weeks: its codes are not renewed', String(paused));
     const st = await S.W.dropIdRefresh(tag);
     let sent2 = null;
     try { sent2 = await S.W.dropIdSend(tag, 64); } catch (e) { sent2 = e.card; }
@@ -304,12 +312,21 @@ const shift = (ctx, secs) => { const real = ctx.window.Date.now.bind(ctx.window.
     const real = FW.sendToken;
     FW.sendToken = (n, o) => real.call(FW, n, Object.assign({}, o, { refundTo: '02' + 'cd'.repeat(32) }));
     const before = S.phone.posted.length;
-    let why = '';
-    try { await S.W.dropIdSend(tag, 16); } catch (e) { why = e.card; }
+    let why = '', words = '';
+    try { await S.W.dropIdSend(tag, 16); } catch (e) { why = e.card; words = e.message; }
     FW.sendToken = real;
     await S.W.dropSentPost();
+    /* (its locks are not the card's, so no owner's look could file it, nor anyone take it back: kept, never posted, and said so plainly,
+     * red team 2026-11-27 L3/L4 and its recheck. One made without the mint's proof alone is posted: tests/card-dropoff-ended.js 9) */
+    const posted = S.phone.posted.length - before;
+    const rows0 = H.W.cardDropRows().length;
+    const backH = shift(H, 31 * DAY);
+    await H.W.cardDropOwnerLook();
+    backH();
     backS();
-    ok(why === 'misfit-kept' && S.phone.posted.length === before, '11 money locked with another refund key is kept on the sender’s phone and never filed', why);
+    ok(why === 'misfit-kept' && posted === 0 && /was made/.test(words) && /can’t come back to you or the card’s owner/.test(words) && H.W.cardDropRows().length === rows0,
+       '11 money locked with another refund key: never posted, and the sender is told plainly it can’t come back to them or the owner',
+       JSON.stringify({ why, posted, words }));
   }
 
   /* ---- 12: the owner's own tap writes only drop-offs the mint's checks held for, in pieces Foxy makes -------------------------------

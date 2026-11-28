@@ -69,6 +69,12 @@
       const words = kind === 'too-many' && e.most > 0
         ? 'That is more than one tap puts on the card. Send up to ' + this.fcBoth(e.most, unit) + ' at a time.'
         : String((e && e.message) || 'That did not work. Nothing was sent.');
+      /* (money made but not the way the card takes it: kept here, and back to this phone after its date, `cdSend`; not "Nothing was sent", L4) */
+      if (kind === 'misfit-kept') {
+        this.fcLeaveAmount();
+        this.blockedCard('fc-drop', { tone: 'warn', title: 'KEPT FOR YOU', reason: words, shut: { label: 'OK' } });
+        return;
+      }
       this.blockedCard('fc-drop', { tone: 'warn', title: 'NOT SENT', reason: words, shut: { label: 'OK' } });
     });
   }

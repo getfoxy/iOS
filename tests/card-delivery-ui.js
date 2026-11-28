@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const { funded, cardDeliveryOn, newCard, mineHeader, CHEAP, OTHER_WORDS } = require('./flashcard-kit');
-// (the switch is off as Foxy ships: this suite's subject is what it turns on, 08j-card-delivery.js `CARD_DELIVERY`)
+// (the switch is on as Foxy ships since 2026-11-27; this suite's subject is what it turns on, and it says so, 08j-card-delivery.js `CARD_DELIVERY`)
 cardDeliveryOn();
 const { nativePhone, PHONE_WORDS } = require('./harness');
 const { appOn } = require('./flashcard-ui-kit');
@@ -186,6 +186,49 @@ const last = (l) => l[l.length - 1] || {};
     r.fcPickupOffer({ card: card.key, amount: 950, unit: 'sat', drops: 2 });
     const f = last(r.family);
     ok(f.title === 'MONEY WAITING' && f.solid.label === 'PUT IT ON' && f.plain.label === 'LATER', '5  money found for a card read here: MONEY WAITING, PUT IT ON', f.words);
+  }
+
+  /* ---- 6 (red team 2026-11-27, L4): money made but not as the card takes it is not "Nothing was sent", and NEXT never goes dead -------- */
+  {
+    const c = app(S, { screen: 'home' });
+    const realW = S.window.FoxyWallet;
+    const fake = Object.create(realW);
+    let sends = 0;
+    fake.dropIdRefresh = () => Promise.resolve('active');
+    fake.dropIdSend = () => { sends += 1; return Promise.reject(Object.assign(new Error('That money was made, but not the way the card takes it, so it can’t go on the card.'), { card: 'misfit-kept' })); };
+    S.window.FoxyWallet = fake;
+    c._dropTo = { tag: 'ab', name: 'Maya' };
+    c.fcTyped = () => 300;
+    c.dropToNext();
+    for (let i = 0; i < 100 && !c.cards.length; i++) await new Promise((r) => setTimeout(r, 2));
+    const said = last(c.cards);
+    ok(said.title === 'NOT FOR THE CARD' && !/Nothing was sent/.test(String(said.reason)) && /was made/.test(String(said.reason)) && c._dropBusy === null,
+       '6  money made but not as the card takes it: said so, never "Nothing was sent"', JSON.stringify({ title: said.title, reason: said.reason }));
+    // a send that never answers: NEXT is free again after FC_DROP_BUSY_MS
+    fake.dropIdSend = () => { sends += 1; return new Promise(() => {}); };
+    c.FC_DROP_BUSY_MS = 30;
+    c._dropTo = { tag: 'ab', name: 'Maya' };
+    const before = sends;
+    c.dropToNext();
+    await new Promise((r) => setTimeout(r, 5));
+    c.dropToNext();
+    const whileBusy = sends - before;
+    await new Promise((r) => setTimeout(r, 60));
+    c._dropTo = { tag: 'ab', name: 'Maya' };
+    c.dropToNext();
+    await new Promise((r) => setTimeout(r, 5));
+    S.window.FoxyWallet = realW;
+    ok(whileBusy === 1 && sends - before === 2, '6  NEXT pressed again while a send is out sends nothing more, and after FC_DROP_BUSY_MS with no answer works again',
+       JSON.stringify({ whileBusy, all: sends - before }));
+    // SEND FOR PICKUP's own: kept for this phone, not "Nothing was sent"
+    const d = app(H, { screen: 'home' });
+    const realH = H.window.FoxyWallet;
+    const fakeH = Object.create(realH);
+    fakeH.cardDropSend = () => Promise.reject(Object.assign(new Error('That money was made but is not as the card writes it, so it was not sent. It comes back to this phone after its date.'), { card: 'misfit-kept' }));
+    d.fcW = () => fakeH;
+    d.fcDropSend(card.key, 300, 'sat');
+    for (let i = 0; i < 100 && !d.cards.length; i++) await new Promise((r) => setTimeout(r, 2));
+    ok(last(d.cards).title === 'KEPT FOR YOU' && /comes back to this phone/.test(String(last(d.cards).reason)), '6  SEND FOR PICKUP’s money made but not as the card writes it: KEPT FOR YOU', JSON.stringify(last(d.cards)));
   }
 
   console.log(failed ? '\n' + failed + ' card-delivery-ui check(s) failed' : '\nall card-delivery-ui checks pass');

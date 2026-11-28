@@ -1,6 +1,6 @@
 'use strict';
-/* card-delivery-off.js — with the switch for money sent to a card for pickup and Drop Off IDs off, as Foxy ships, nobody's phone does
- * any of it.
+/* card-delivery-off.js — with the switch for money sent to a card for pickup and Drop Off IDs off (as Foxy shipped until 2026-11-27; on
+ * since, `cardDeliveryOff` turns it off in every page here but check 0's), nobody's phone does any of it.
  *
  *     node tests/card-delivery-off.js
  *
@@ -21,7 +21,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
+const { funded, newCard, mineHeader, CHEAP, OTHER_WORDS, CARD_V, cardDeliveryOff } = require('./flashcard-kit');
 const { nativePhone, PHONE_WORDS } = require('./harness');
 const { appOn } = require('./flashcard-ui-kit');
 
@@ -84,11 +84,17 @@ function app(ctx) {
 }
 
 (async () => {
+  // (as Foxy ships: a page that never said it was a test's, which the kit cannot switch off)
+  {
+    const shipped = await funded({ feePpk: 0, release: true, phone: nativePhone({ words: PHONE_WORDS }) }, 0);
+    ok(shipped.W.cardDeliveryOn && shipped.W.cardDeliveryOn() === true, '0  the switch is on as Foxy ships (since 2026-11-27)');
+  }
+  cardDeliveryOff();
   const tip = Math.floor(Date.now() / 1000) - 600;
   const keepHeader = (ctx) => ctx.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(tip, CHEAP), at: Date.now(), height: 800001 }));
   const H = await fundedNoHandOff({ feePpk: 0, phone: counting(PHONE_WORDS) }, 5000);
   keepHeader(H);
-  ok(H.W.cardDeliveryOn && H.W.cardDeliveryOn() === false, '0  the switch is off as Foxy ships');
+  ok(H.W.cardDeliveryOn && H.W.cardDeliveryOn() === false, '0  switched off, it is off');
   const card = newCard(H, undefined, { floorBits: CHEAP });
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
