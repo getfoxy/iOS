@@ -2263,6 +2263,7 @@
     "To card": "至卡片",
     "To change your PIN.": "以更改你的 PIN。",
     "To check it and put it on the card.": "以核对并放入卡片。",
+    "To check the money waiting for this card, put it on and pay.": "核对等待这张卡的钱，存入卡中，然后付款。",
     "To clear what the mint says is spent and reset the card.": "以清除铸币厂所说的已花掉的内容并重置卡片。",
     "To close the till.": "以关闭收银台。",
     "To date": "结束日期",

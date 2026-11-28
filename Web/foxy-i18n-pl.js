@@ -2263,6 +2263,7 @@
     "To card": "Na kartę",
     "To change your PIN.": "Aby zmienić PIN.",
     "To check it and put it on the card.": "Aby to sprawdzić i wpłacić na kartę.",
+    "To check the money waiting for this card, put it on and pay.": "Aby sprawdzić pieniądze czekające na tę kartę, dodać je i zapłacić.",
     "To clear what the mint says is spent and reset the card.": "Aby wyczyścić to, co mint uznaje za wydane, i zresetować kartę.",
     "To close the till.": "Aby zamknąć kasę.",
     "To date": "Do daty",

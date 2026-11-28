@@ -2263,6 +2263,7 @@
     "To card": "Kortille",
     "To change your PIN.": "Vaihtaaksesi PIN-koodisi.",
     "To check it and put it on the card.": "Tarkistaaksesi sen ja laittaaksesi sen kortille.",
+    "To check the money waiting for this card, put it on and pay.": "Korttia odottavan rahan tarkistamiseksi, lisäämiseksi ja maksamiseksi.",
     "To clear what the mint says is spent and reset the card.": "Tyhjentääksesi sen, minkä mint sanoo käytetyksi, ja nollataksesi kortin.",
     "To close the till.": "Sulkeaksesi kassan.",
     "To date": "Loppupäivä",

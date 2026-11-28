@@ -7467,6 +7467,9 @@
         if (stopped) { left.push(row.id); return null; }
         if (otherKeys[row.id]) {
           left.push(row.id);
+          /* (another phone's drop-off whose date the card under its PIN would give no keys for, or other keys: not offered again in this
+           * session, and not counted toward a payment, 08l-dropoff-pickup.js `cdpRefuse`; red team M3) */
+          if (otherKeys[row.id] === 'changed' || otherKeys[row.id] === 'unsaid') { try { cdpRefuse(card, row); } catch (eR) {} }
           misfit = misfit || (otherKeys[row.id] === 'changed'
             ? cardError('keys-changed', cardHolderOf(card.key, card.record && card.record.refundKey)
                 ? 'This card\u2019s keys have changed since that money was made for it, so it wasn\u2019t put on it. It comes back to this phone after its date.'

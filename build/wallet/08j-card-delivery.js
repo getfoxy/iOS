@@ -1454,7 +1454,8 @@
   function cdPickupLookNow(cardKey) {
     var seen = cdInboxSeen[cardKey];
     if (!CARD_DELIVERY || !seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
-    if (!routeOpen()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
+    // (and never while a card's sheet is up: no look overlaps a paying tap, red team L3)
+    if (!routeOpen() || cardSheetUp()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
     var card = seen.card;
     // (box 0 alone, held to the owner's mark: what the owner sent, and the drop-offs it checked and posted there)
     var A = cdOwnerPub(card && card.record && card.record.refundKey);

@@ -2263,6 +2263,7 @@
     "To card": "Vào thẻ",
     "To change your PIN.": "Để đổi PIN của bạn.",
     "To check it and put it on the card.": "Để kiểm tra và nạp vào thẻ.",
+    "To check the money waiting for this card, put it on and pay.": "Để kiểm tra tiền đang chờ thẻ này, nạp vào thẻ rồi thanh toán.",
     "To clear what the mint says is spent and reset the card.": "Để xóa những gì Mint cho là đã tiêu và đặt lại thẻ.",
     "To close the till.": "Để đóng quầy.",
     "To date": "Đến ngày",

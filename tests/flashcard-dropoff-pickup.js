@@ -31,9 +31,10 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
   if (!good) failed += 1;
 };
-const section = async (name, fn) => { try { await fn(); } catch (e) { ok(false, name + ': threw', (e && e.stack) || String(e)); } };
+const section = async (name, fn) => { if (process.env.DP_ONLY && name.indexOf(process.env.DP_ONLY) < 0) return; try { await fn(); } catch (e) { ok(false, name + ': threw', (e && e.stack) || String(e)); } };
 const settle = async () => { for (let i = 0; i < 600; i++) await new Promise((r) => setTimeout(r, 0)); };
 let relay = [];
+let deliveryWanted = false;
 const bech32Bytes = (s) => {
   const CH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
   const data = s.slice(s.lastIndexOf('1') + 1, -6).split('').map((c) => CH.indexOf(c));
@@ -67,6 +68,8 @@ const phoneAt = async (words, sats, o) => {
   const c = await funded(Object.assign({ feePpk: 0, words, phone: withRelays(words, holder) }, o || {}), sats);
   c.holder = holder;
   c.window.__foxyTestHooks = true;
+  // (each pass sets the delivery switch itself: build 4 turns it on by default, so the off pass turns it off, red team L2)
+  c.W._cardDelivery(deliveryWanted);
   return c;
 };
 const EXTRA = ['26v-card-delivery.js', '26y-dropoff-pickup.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', 'build', 'app', f), 'utf8')).join('\n');
@@ -130,6 +133,7 @@ const famUp = (a, title) => until('the screen ' + title, () => !!fam(a) && fam(a
 
 async function run(delivery) {
   relay = [];
+  deliveryWanted = delivery;
   const tag = delivery ? '[delivery on] ' : '[delivery off] ';
   const H = await phoneAt(PHONE_WORDS, 20000);
   const S = await phoneAt(OTHER_WORDS, 6000, { sharedMint: H.mint });
@@ -294,7 +298,7 @@ async function run(delivery) {
     card1.tap();
     t.payByCard();
     await until('the PIN pad', () => !!pad(t));
-    ok(new RegExp('waiting for this card on it, then pay').test(pad(t).sub), tag + '2  short and covered: what waits found with the card gone, and the PIN asked to put it on and pay', pad(t).sub);
+    ok(pad(t).sub === 'To check the money waiting for this card, put it on and pay.', tag + '2  short and covered: what waits found with the card gone, and the PIN asked to put it on and pay', pad(t).sub);
     card1.tap();
     pad(t).type('1234');
     await until('the payment', () => card1.balance() !== h1);
@@ -336,7 +340,7 @@ async function run(delivery) {
     card3.tap();
     t.payByCard();
     await until('the PIN pad', () => !!pad(t));
-    ok(/waiting for this card on it, then pay/.test(pad(t).sub), tag + '3  needed: the PIN asked to put it on and pay', pad(t).sub);
+    ok(pad(t).sub === 'To check the money waiting for this card, put it on and pay.', tag + '3  needed: the PIN asked to put it on and pay, with no amount promised for money only the PIN tap can check', pad(t).sub);
     card3.tap();
     pad(t).type('5555');
     await until('the payment', () => card3.balance() !== h1);
@@ -401,6 +405,132 @@ async function run(delivery) {
     ok(card2.balance() === before + owed && again.went && again.went.amount === owed, tag + '5  the next tap puts it on', JSON.stringify({ c: card2.balance(), went: again.went, error: again.error }));
     ok((await books(all, cards, H)) === b0, tag + '5  books off by nothing');
     H.nfc = null;
+  });
+
+  /* ---- 6: the red team's cases (2026-11-28): a cancelled sheet, a wrong PIN, a mint that charges, a stranger's piece --------------- */
+  // (a short payment covered by what waits, up to its PIN pad: the till, the card's balance and what waits)
+  // (every card up or queued taken down, as a person closing each would)
+  const clearCards = (t) => { t._cardQueue = []; for (let i = 0; i < 5 && t._blockedEl && t._blockedEl.parentNode; i++) t.dismissCard(t._blockedKind); };
+  const shortToPad = async (t, Tp, c, pin) => {
+    t.asking = 10; Tp.nfc = c; c.tap(); t.payByCard();
+    const h0 = c.balance();
+    await payThrough(t, c, pin, () => c.balance() < h0);
+    await settle(); await settle();
+    const h1 = c.balance(); const Wt = Tp.W.cardDropWaiting(c.key).amount;
+    t.state.screen = 'confirm'; t.asking = h1 + Wt + 50; c.tap(); t.payByCard();
+    await until('the refusal', () => (!!upCard(t) && upCard(t).title !== 'MONEY WAITING') || !!pad(t));
+    await settle();
+    clearCards(t);
+    let most = h1 + Wt; while (most > h1 && !Tp.W.cardDropCovers(c.key, most, 'sat').covers) most -= 1;
+    t.state.screen = 'confirm'; t.asking = most; c.tap(); t.payByCard();
+    await until('the PIN pad', () => !!pad(t));
+    return { h1, Wt, most };
+  };
+  await section(tag + '6 leak', async () => {
+    const H6 = await phoneAt(PHONE_WORDS, 20000);
+    const S6 = await phoneAt(OTHER_WORDS, 6000, { sharedMint: H6.mint });
+    const T6 = await phoneAt(FOURTH, 0, { sharedMint: H6.mint });
+    const cA = newCard(H6); await H6.W.cardSetUp(cA, { pin: '1234', recoverable: true }); await loadCard(S6, cA, 400, '1234');
+    await brokenLoad(S6, cA, 300);
+    const cB = newCard(H6); await H6.W.cardSetUp(cB, { pin: '4321', recoverable: true }); await loadCard(S6, cB, 500, '4321');
+    const t = app(T6, { screen: 'confirm' });
+    const { h1 } = await shortToPad(t, T6, cA, '1234');
+    // the holder walks off: the sheet finds no card
+    T6.nfc = null;
+    pad(t).type('1234');
+    await settle(); await settle(); await settle();
+    ok(!t._fcDpNext && cA.balance() === h1, tag + '6  a cancelled sheet lets the pickup go: nothing kept for the next customer', JSON.stringify(t._fcDpNext));
+    if (t._blockedKind && t.dismissCard) t.dismissCard(t._blockedKind);
+    const hB = cB.balance(); const tb = await T6.W.balanceSats();
+    t.state.screen = 'confirm'; t.asking = 50; T6.nfc = cB; cB.tap(); t.payByCard();
+    await payThrough(t, cB, '4321', () => cB.balance() < hB || (!!upCard(t) && /CARD/.test(upCard(t).title || '')));
+    await settle();
+    ok(cB.balance() === hB - 50 && (await T6.W.balanceSats()) === tb + 50, tag + '6  the next customer’s PIN payment is theirs alone, and is made', upCard(t) && upCard(t).all);
+    T6.nfc = null;
+  });
+  await section(tag + '6 wrong PIN', async () => {
+    const H6 = await phoneAt(PHONE_WORDS, 20000);
+    const S6 = await phoneAt(OTHER_WORDS, 6000, { sharedMint: H6.mint });
+    const T6 = await phoneAt(THIRD, 0, { sharedMint: H6.mint });
+    const c = newCard(H6); await H6.W.cardSetUp(c, { pin: '1234', recoverable: true }); await loadCard(S6, c, 400, '1234');
+    await brokenLoad(S6, c, 300);
+    const t = app(T6, { screen: 'confirm' });
+    const { h1, Wt, most } = await shortToPad(t, T6, c, '1234');
+    const tb = await T6.W.balanceSats();
+    c.tap(); pad(t).type('9999');
+    await until('the wrong PIN', () => !!upCard(t) && /WRONG PIN/.test(upCard(t).all));
+    ok(c.balance() === h1, tag + '6  a wrong PIN on the pickup’s pad: nothing written, nothing taken');
+    upCard(t).press('TRY AGAIN');
+    for (let i = 0; i < 4000; i++) { if (pad(t)) { c.tap(); pad(t).type('1234'); break; } await new Promise((r) => setTimeout(r, 0)); }
+    for (let i = 0; i < 4000 && (await T6.W.balanceSats()) === tb; i++) await new Promise((r) => setTimeout(r, 0));
+    await settle(); await settle();
+    ok(c.balance() === h1 + Wt - most && (await T6.W.balanceSats()) === tb + most && T6.W.cardDropWaiting(c.key).amount === 0, tag + '6  TRY AGAIN with the right PIN: put on and paid, in that flow', JSON.stringify({ c: c.balance(), d: (await T6.W.balanceSats()) - tb }));
+    T6.nfc = null;
+  });
+  await section(tag + '6 fee', async () => {
+    const H6 = await phoneAt(PHONE_WORDS, 20000, { feePpk: 1000 });
+    const S6 = await phoneAt(OTHER_WORDS, 6000, { sharedMint: H6.mint });
+    const T6 = await phoneAt(THIRD, 0, { sharedMint: H6.mint });
+    const c = newCard(H6); await H6.W.cardSetUp(c, { pin: '1234', recoverable: true }); await loadCard(S6, c, 400, '1234');
+    await brokenLoad(S6, c, 300);
+    const t = app(T6, { screen: 'confirm' });
+    const { h1, Wt, most } = await shortToPad(t, T6, c, '1234');
+    ok(most < h1 + Wt, tag + '6  at a mint that charges, what is covered is less the fee', most + ' < ' + (h1 + Wt));
+    const tb = await T6.W.balanceSats();
+    c.tap(); pad(t).type('1234');
+    for (let i = 0; i < 4000; i++) { if (upCard(t) || t.state.screen === 'paid' || (await T6.W.balanceSats()) > tb) break; if (pad(t)) { c.tap(); pad(t).type('1234'); } await new Promise((r) => setTimeout(r, 0)); }
+    await settle(); await settle();
+    ok((await T6.W.balanceSats()) === tb + most && !(upCard(t) && /NOT ENOUGH/.test(upCard(t).title || '')), tag + '6  the PIN asked only for a payment that is then made', upCard(t) && upCard(t).all);
+    T6.nfc = null;
+  });
+  await section(tag + '6 stranger', async () => {
+    const crypto = require('crypto');
+    const NN = BigInt('0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141');
+    const H6 = await phoneAt(PHONE_WORDS, 20000);
+    const S = await phoneAt(OTHER_WORDS, 6000, { sharedMint: H6.mint });
+    const H = H6;
+    const card3 = newCard(S);
+    await S.W.cardSetUpFor(card3, { pin: '5555' });
+    await loadCard(S, card3, 1000, '5555');
+    const T6 = await phoneAt(THIRD, 0, { sharedMint: H.mint });
+    // a piece locked to somebody else's key, in the card's format, posted to the card's box (whoever read the card can)
+    const CT = S.window.CashuTS;
+    const mk = CT.pointFromHex(G).multiply(12345678901234567890n).toHex(true);
+    const D = Math.floor(Date.now() / 1000) + 20 * 86400;
+    const secret = '["P2PK",{"nonce":"' + crypto.randomBytes(32).toString('hex') + '","data":"' + mk + '","tags":[["locktime","' + D + '"],["refund","' + mk + '"],["sigflag","SIG_ALL"]]}]';
+    const pay = S.W.tokenInfo((await S.W.sendToken(2048, { unit: 'sat', denominations: [2048] })).token).proofs;
+    const r = (BigInt('0x' + crypto.randomBytes(32).toString('hex')) % (NN - 1n)) + 1n;
+    const B_ = CT.hashToCurve(new S.window.Uint8Array(Buffer.from(secret, 'utf8'))).add(CT.pointFromHex(G).multiply(r));
+    const res = H.mint.handle({ url: 'https://m.test/v1/swap', method: 'POST', body: JSON.stringify({ inputs: pay, outputs: [{ amount: 2048, id: pay[0].id, B_: B_.toHex(true) }] }) });
+    const sg = JSON.parse(res.slice(res.indexOf('\n') + 1)).signatures[0];
+    const fake = { id: pay[0].id, amount: 2048, secret, C: CT.pointFromHex(sg.C_).add(CT.pointFromHex(H.mint.pubs['2048']).multiply(r).negate()).toHex(true), dleq: { e: sg.dleq.e, s: sg.dleq.s, r: r.toString(16).padStart(64, '0') } };
+    const W0 = Math.floor(Date.now() / 1000 / 604800);
+    const box = S.W._cardHandOffBox(card3.key, W0);
+    const m = { v: 1, type: 'foxy-card-handoff', W: W0, j: 0, id: crypto.randomBytes(16).toString('hex'), D, token: CT.getEncodedToken({ mint: 'https://m.test', unit: 'sat', proofs: [fake] }) };
+    m.sig = CT.schnorrSignDigest(new Uint8Array(crypto.createHash('sha256').update(JSON.stringify([m.v, m.type, m.W, m.j, m.id, m.D, m.token])).digest()), box.s);
+    relay.push({ to: box.Q, body: JSON.stringify(m) });
+    const t = app(T6, { screen: 'confirm' });
+    const h0 = card3.balance();
+    t.asking = 50; T6.nfc = card3; card3.tap(); t.payByCard();
+    await payThrough(t, card3, '5555', () => card3.balance() < h0);
+    await famUp(t, 'MONEY MAY BE WAITING');
+    ok(fam(t).amount === '', tag + '6  a stranger’s piece in the box: offered with no amount promised');
+    fam(t).press('LATER');
+    await settle();
+    const h1 = card3.balance(); const tb = await T6.W.balanceSats();
+    t.state.screen = 'confirm'; t.asking = h1 + 500; card3.tap(); t.payByCard();
+    await until('a pad or refusal', () => !!pad(t) || (!!upCard(t) && upCard(t).title !== 'MONEY WAITING'));
+    ok(!pad(t) || pad(t).sub === 'To check the money waiting for this card, put it on and pay.', tag + '6  the pad promises no amount for it', pad(t) && pad(t).sub);
+    if (pad(t)) { card3.tap(); pad(t).type('5555'); }
+    await until('the refusal', () => !!upCard(t) && /NOT ENOUGH/.test(upCard(t).title || ''));
+    await settle();
+    ok(card3.balance() === h1 && (await T6.W.balanceSats()) === tb && T6.W.cardDropWaiting(card3.key).amount === 0, tag + '6  the PIN tap writes none of it, nothing is taken, and it is not waiting any more', JSON.stringify(T6.W.cardDropWaiting(card3.key)));
+    if (upCard(t)) t.dismissCard(t._blockedKind);
+    // a second short payment: no PIN asked for it again
+    t.state.screen = 'confirm'; t.asking = h1 + 500; card3.tap(); t.payByCard();
+    await until('the refusal', () => !!pad(t) || (!!upCard(t) && /NOT ENOUGH/.test(upCard(t).title || '')));
+    ok(!pad(t), tag + '6  and a second short payment is refused with no PIN asked for it');
+    T6.nfc = null;
   });
 
   /* ---- 4: an offline till never looks ----------------------------------------------------------------------------------------- */

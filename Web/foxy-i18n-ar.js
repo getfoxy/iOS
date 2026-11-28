@@ -2263,6 +2263,7 @@
     "To card": "إلى البطاقة",
     "To change your PIN.": "لتغيير PIN الخاص بك.",
     "To check it and put it on the card.": "لفحصه ووضعه على البطاقة.",
+    "To check the money waiting for this card, put it on and pay.": "للتحقق من المال الذي ينتظر هذه البطاقة، ووضعه عليها، ثم الدفع.",
     "To clear what the mint says is spent and reset the card.": "لمسح ما يقول المينت إنه مُنفق وإعادة ضبط البطاقة.",
     "To close the till.": "لإغلاق الصندوق.",
     "To date": "إلى تاريخ",

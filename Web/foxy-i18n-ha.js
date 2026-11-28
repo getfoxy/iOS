@@ -2263,6 +2263,7 @@
     "To card": "Zuwa kati",
     "To change your PIN.": "Don canja PIN ɗinka.",
     "To check it and put it on the card.": "Don duba shi a saka shi a kati.",
+    "To check the money waiting for this card, put it on and pay.": "Don duba kuɗin da ke jiran wannan katin, saka su a kansa, sannan a biya.",
     "To clear what the mint says is spent and reset the card.": "Don share abin da mint ya ce an kashe a sake saita kati.",
     "To close the till.": "Don rufe akwatin kuɗi.",
     "To date": "Zuwa rana",

@@ -2263,6 +2263,7 @@
     "To card": "Karta",
     "To change your PIN.": "PIN'inizi değiştirmek için.",
     "To check it and put it on the card.": "Kontrol edip karta koymak için.",
+    "To check the money waiting for this card, put it on and pay.": "Bu kartı bekleyen parayı kontrol edip karta yüklemek ve ödemek için.",
     "To clear what the mint says is spent and reset the card.": "Mint'in harcanmış dediğini temizleyip kartı sıfırlamak için.",
     "To close the till.": "Kasayı kapatmak için.",
     "To date": "Bitiş tarihi",

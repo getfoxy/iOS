@@ -2263,6 +2263,7 @@
     "To card": "Ke kartu",
     "To change your PIN.": "Untuk mengubah PIN Anda.",
     "To check it and put it on the card.": "Untuk memeriksanya dan memasukkannya ke kartu.",
+    "To check the money waiting for this card, put it on and pay.": "Untuk memeriksa uang yang menunggu kartu ini, memasukkannya, lalu membayar.",
     "To clear what the mint says is spent and reset the card.": "Untuk menghapus yang menurut mint sudah dipakai dan mereset kartu.",
     "To close the till.": "Untuk menutup kasir.",
     "To date": "Tanggal akhir",

@@ -2263,6 +2263,7 @@
     "To card": "Sí káàdì",
     "To change your PIN.": "Láti yí PIN rẹ padà.",
     "To check it and put it on the card.": "Láti ṣàyẹ̀wò rẹ̀ kí a sì fi sórí káàdì.",
+    "To check the money waiting for this card, put it on and pay.": "Láti ṣàyẹ̀wò owó tí ń dúró de káàdì yìí, fi sí orí rẹ̀, kí o sì san owó.",
     "To clear what the mint says is spent and reset the card.": "Láti pa ohun tí mint sọ pé a ti lò rẹ́ kí a sì tún káàdì ṣe.",
     "To close the till.": "Láti ti àpótí owó.",
     "To date": "Títí di ọjọ́",

@@ -2263,6 +2263,7 @@
     "To card": "Gaa na kaadị",
     "To change your PIN.": "Ka ịgbanwe PIN gị.",
     "To check it and put it on the card.": "Ka ilele ya ma tinye ya na kaadị.",
+    "To check the money waiting for this card, put it on and pay.": "Iji lelee ego na-eche kaadị a, tinye ya n’elu ya, wee kwụọ ụgwọ.",
     "To clear what the mint says is spent and reset the card.": "Ka ihichapụ ihe mint na-ekwu na ejiwo ma resetị kaadị.",
     "To close the till.": "Ka imechi igbe ego.",
     "To date": "Ruo ụbọchị",

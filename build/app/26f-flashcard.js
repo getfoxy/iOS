@@ -2243,7 +2243,9 @@
                  const pickupFirst = !offline && !send && !btcHold && !xmHold && (this._fcPickupNext || ((W.cardOwed && W.cardOwed()) || []).some((x) => x && x.fetched));
                  this._fcPickupNext = false;
                  // (money waiting for the card, put on first in this tap with its PIN where the payment needs it: 26y-dropoff-pickup.js `fcDpShort`)
-                 const dropKey = (!offline && !send && !btcHold && !xmHold && pin && this.fcDpTake) ? this.fcDpTake() : '';
+                 /* (b5/hold-through merge: compute `dropKey` before the hold-through decision, and hold through nothing where it is set, so a
+                  * pickup, a payment and a hold never fall in one contact; red team L1) */
+                 const dropKey = (!offline && !send && !btcHold && !xmHold && pin && this.fcDpTake) ? this.fcDpTake(pinCard) : '';
                  return (dropKey ? W.cardDropPay : pickupFirst ? W.cardPickupPay : W.cardPay).call(W, link, Object.assign(asking, { pin, on: onPay, progress, offline: !!offline, keepSheet: !offline },
                                                       pinCard ? { only: pinCard } : {}, dropKey ? { only: dropKey } : {},
                                                       picked ? { kept: true } : {},
@@ -2379,6 +2381,8 @@
       }, (e) => {
         // (a pickup's second tap asked for is over, whatever ended it: a cancelled sheet among them)
         this._fcPickupNext = false;
+        // (and a short payment's pickup is this flow's alone: kept only for a wrong PIN's TRY AGAIN, 26y-dropoff-pickup.js `fcDpAfterError`)
+        if (this.fcDpAfterError) this.fcDpAfterError(e);
         // (not paid: a PIN asked for its change tap as the card was let go is asked no more, `fcTailPinStart`)
         if (this._fcTailPin) this.fcTailPinDrop(this._fcTailPin);
         // not paid: nothing of this payment's is held back (a hold begun as the mint was asked is let go)
@@ -2443,7 +2447,7 @@
         this._fcPickupNext = false;
         /* Not enough on the card, and money may be waiting for it (dropped off, or sent): looked for now, with the card gone, and where it
          * makes the payment enough, put on first in the next tap with the PIN (26y-dropoff-pickup.js `fcDpShort`, the keeper's rules 2 and 3). */
-        if (e && e.card === 'not-enough' && !e.waiting && !offline && !send && !xm && !btcHold && !xmHold && this.fcDpShort
+        if (e && e.card === 'not-enough' && !e.waiting && !offline && !send && !xm && !btcHold && !xmHold && !away && this.fcDpShort
             && this.fcDpShort(e, this.fcDpNeed(e, sats, asks), (p) => this.fcPayRun(sats, p, offline, false, share, send, usd, terms), () => { this._fcFrom = null; this.fcFailed(e, opt); })) return;
         if (e && e.card === 'not-enough' && e.waiting && !offline) {
           this.fcPickupOnShort(e, () => this.fcPayRun(sats, pin, offline, false, share, send, usd, terms));

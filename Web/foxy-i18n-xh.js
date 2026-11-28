@@ -2263,6 +2263,7 @@
     "To card": "Ekhadini",
     "To change your PIN.": "Ukutshintsha i-PIN yakho.",
     "To check it and put it on the card.": "Ukuyihlola uze uyifake ekhadini.",
+    "To check the money waiting for this card, put it on and pay.": "Ukujonga imali elinde eli khadi, uyifake kulo, uze uhlawule.",
     "To clear what the mint says is spent and reset the card.": "Ukucima oko i-mint ithi kuchithiwe nokubuyisela ikhadi.",
     "To close the till.": "Ukuvala itili.",
     "To date": "Kude kube ngomhla",

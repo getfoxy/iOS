@@ -2263,6 +2263,7 @@
     "To card": "カードへ",
     "To change your PIN.": "PINを変更するため。",
     "To check it and put it on the card.": "確認してカードに入れるため。",
+    "To check the money waiting for this card, put it on and pay.": "このカードを待っているお金を確かめてカードに入れ、支払うため。",
     "To clear what the mint says is spent and reset the card.": "Mintが使用済みとするものを消去し、カードをリセットするため。",
     "To close the till.": "レジを閉じるため。",
     "To date": "終了日",

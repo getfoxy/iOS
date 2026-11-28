@@ -109,6 +109,8 @@
   var CDP_OWNED_AGAIN_MS = 5 * 60 * 1000;
   var cdpOwnedAt = /** @type {Object<string, number>} */ ({});
   function cdpLook(key, owned) {
+    // (`owned` true, or { force: true }: a short payment of a card with no owner looks as the owner's connect does, red team L4)
+    if (owned && typeof owned === 'object') owned = !!owned.force;
     var k = String(key || '').toLowerCase();
     if (!CD_HEX33.test(k)) return Promise.resolve(cdpWaiting(k));
     if (cdpLooking[k]) return cdpLooking[k];
@@ -166,15 +168,17 @@
       var got = cardTakeSeen && link && typeof link === 'object' ? cardTakeSeen.get(link) : null;
       var c = got && got.card;
       if (!(c && c.key)) return;
-      var unit = (c.record && c.record.unit) || 'sat';
+      // (the unit the payment was asked of the card in: a card of both units pays from one, red team L7)
+      var unit = unitOf(e.cardUnit) || (c.record && c.record.unit) || 'sat';
       e.dropCard = { key: c.key, owner: !!(c.info && c.info.owner), unit: unit };
-      var byDate = {};
+      var byDate = {}, nDate = {};
       (c.pieces || []).forEach(function (p) {
-        if (!p || p.spent || p.gone || ((p.unit && unitOf(p.unit)) || unit) !== unit) return;
+        if (!p || p.spent || p.gone || ((p.unit && unitOf(p.unit)) || (c.record && c.record.unit) || 'sat') !== unit) return;
         var d = String(Number(p.date) || 0);
         byDate[d] = (byDate[d] || 0) + (satsOf(p.amount) || 0);
+        nDate[d] = (nDate[d] || 0) + 1;
       });
-      cdpShortSeen[c.key] = { at: Date.now(), unit: unit, byDate: byDate };
+      cdpShortSeen[c.key] = { at: Date.now(), unit: unit, byDate: byDate, nDate: nDate };
     } catch (x) {}
   }
   /* Whether what waits for a card makes a payment of `need` (in `unit`) enough: the pieces of one date, the card's and what waits of that
@@ -187,7 +191,7 @@
     var drops = cdpDrops(k).filter(function (d) { return (unitOf(d.unit) || 'sat') === u; });
     var waits = drops.reduce(function (n, d) { return n + (satsOf(d.amount) || 0); }, 0);
     if (!seen || seen.unit !== u || Date.now() - seen.at > 10 * 60 * 1000 || !(waits > 0)) return { covers: false, waits: waits };
-    var byDate = Object.assign({}, seen.byDate);
+    var byDate = Object.assign({}, seen.byDate), nDate = Object.assign({}, seen.nDate || {});
     drops.forEach(function (d) {
       var D = Number(d.D);
       if (!(D >= 0) || d.D === undefined) {
@@ -198,8 +202,14 @@
       }
       if (D < 0) return;
       byDate[String(D)] = (byDate[String(D)] || 0) + (satsOf(d.amount) || 0);
+      nDate[String(D)] = (nDate[String(D)] || 0) + (Array.isArray(d.nonces) ? d.nonces.length : 1);
     });
-    var covers = Object.keys(byDate).some(function (D) { return byDate[D] >= need; });
+    /* (less the mint's fee on every piece of that date, the most a payment from it can be asked to pay as inputs: so the PIN is never
+     * asked for a payment that is still short once it is on, red team M4) */
+    var w = null;
+    try { w = u === 'sat' ? wallet : null; } catch (eW) { w = null; }
+    var feeOf = function (n) { try { return w && n > 0 ? feeForInputs(w, n) : 0; } catch (eF) { return 0; } };
+    var covers = Object.keys(byDate).some(function (D) { return byDate[D] - feeOf(nDate[D] || 0) >= need; });
     return { covers: covers, waits: waits };
   }
 
@@ -233,4 +243,20 @@
       var first = went[0] || { unit: (r && r.unit) || 'sat', amount: 0 };
       return Object.assign({}, r, { went: { amount: first.amount, unit: first.unit, also: went.slice(1) }, waitingLeft: cdByUnit(after), already: !!(r && r.already) });
     });
+  }
+
+  /* A drop-off the card under its PIN gave no keys for at its date, or other keys (`cardWriteOwed`'s `otherKeys`): never this card's money
+   * as far as this tap can tell. Every piece of it is kept off for this session (`cdHandRefusedAdd`), so it is not offered again, not asked
+   * of the mint, and not counted toward a payment (`cdpCovers`); a look after a restart finds it again and the next PIN tap refuses it
+   * again, with nothing written. Only another phone's drop-off, never this phone's own rows. */
+  function cdpRefuse(card, row) {
+    var isHand = !!(row && (row.handoff || (row._drop && row._drop.handoff)));
+    if (!card || !card.key || !isHand) return;
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(row.token); } catch (e) { info = null; }
+    ((info && info.proofs) || []).forEach(function (p) { if (p && p.secret) cdHandRefusedAdd(String(p.secret)); });
+    var dropId = String(row.drop || (row._drop && row._drop.id) || '');
+    var f = cdHandFound[card.key];
+    if (f && dropId) f.drops = f.drops.filter(function (d) { return d.id !== dropId; });
+    console.warn('[foxy] card: a drop-off for it was refused at its PIN tap (the card gave no keys of its own for it); not offered again');
   }

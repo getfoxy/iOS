@@ -2263,6 +2263,7 @@
     "To card": "Kwenda kadi",
     "To change your PIN.": "Ili kubadilisha PIN yako.",
     "To check it and put it on the card.": "Ili kuikagua na kuiweka kwenye kadi.",
+    "To check the money waiting for this card, put it on and pay.": "Ili kukagua pesa zinazosubiri kadi hii, kuziweka juu yake na kulipa.",
     "To clear what the mint says is spent and reset the card.": "Ili kufuta kile mint inachosema kimetumika na kuweka kadi upya.",
     "To close the till.": "Ili kufunga kaunta.",
     "To date": "Hadi tarehe",

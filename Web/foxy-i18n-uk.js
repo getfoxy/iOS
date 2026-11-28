@@ -2263,6 +2263,7 @@
     "To card": "На картку",
     "To change your PIN.": "Щоб змінити ваш PIN.",
     "To check it and put it on the card.": "Щоб перевірити це й покласти на картку.",
+    "To check the money waiting for this card, put it on and pay.": "Щоб перевірити гроші, що чекають на цю картку, зарахувати їх і оплатити.",
     "To clear what the mint says is spent and reset the card.": "Щоб очистити те, що мінт вважає витраченим, і скинути картку.",
     "To close the till.": "Щоб закрити касу.",
     "To date": "До дати",

@@ -2263,6 +2263,7 @@
     "To card": "카드로",
     "To change your PIN.": "PIN을 바꾸려면.",
     "To check it and put it on the card.": "확인하고 카드에 넣으려면.",
+    "To check the money waiting for this card, put it on and pay.": "이 카드를 기다리는 돈을 확인하고 넣은 다음 결제하려면.",
     "To clear what the mint says is spent and reset the card.": "Mint가 사용되었다고 하는 것을 지우고 카드를 초기화하려면.",
     "To close the till.": "계산대를 닫으려면.",
     "To date": "종료일",

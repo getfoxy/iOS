@@ -2263,6 +2263,7 @@
     "To card": "Naar kaart",
     "To change your PIN.": "Om je pincode te wijzigen.",
     "To check it and put it on the card.": "Om het te controleren en op de kaart te zetten.",
+    "To check the money waiting for this card, put it on and pay.": "Om het geld dat op deze kaart wacht te controleren, erop te zetten en te betalen.",
     "To clear what the mint says is spent and reset the card.": "Om te wissen wat de mint als uitgegeven noemt en de kaart te resetten.",
     "To close the till.": "Om de kassa te sluiten.",
     "To date": "Tot datum",

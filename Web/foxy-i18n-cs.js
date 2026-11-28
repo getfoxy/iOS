@@ -2263,6 +2263,7 @@
     "To card": "Na kartu",
     "To change your PIN.": "Chcete-li změnit svůj PIN.",
     "To check it and put it on the card.": "Chcete-li ho zkontrolovat a dát na kartu.",
+    "To check the money waiting for this card, put it on and pay.": "Ke kontrole peněz, které čekají na tuto kartu, jejich nahrání a zaplacení.",
     "To clear what the mint says is spent and reset the card.": "Chcete-li vymazat to, co mint označuje jako utracené, a resetovat kartu.",
     "To close the till.": "Chcete-li zavřít pokladnu.",
     "To date": "Do data",

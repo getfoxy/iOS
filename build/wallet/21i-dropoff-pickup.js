@@ -8,7 +8,7 @@
      * `cardDropAdd(link, { pin, card })`: the owner's ADD IT NOW, resolving the write with `went` and `waitingLeft`. */
     cardDropOwner: function (cardKey) { return cdpOwner(cardKey); },
     cardDropWaiting: function (cardKey) { return cdpWaiting(cardKey); },
-    cardDropLook: function (cardKey) { return cdpLook(cardKey); },
+    cardDropLook: function (cardKey, opts) { return cdpLook(cardKey, !!(opts && opts.force)); },
     cardDropOwnedLook: function () { return cdpOwnedLook(); },
     // whether what waits makes a short payment of `need` (in `unit`) enough, by the dates one payment can spend: { covers, waits }
     cardDropCovers: function (cardKey, need, unit) { return cdpCovers(cardKey, Math.max(0, Math.round(Number(need) || 0)), unit); },

@@ -2263,6 +2263,7 @@
     "To card": "Sa card",
     "To change your PIN.": "Para palitan ang PIN mo.",
     "To check it and put it on the card.": "Para suriin ito at ilagay sa card.",
+    "To check the money waiting for this card, put it on and pay.": "Para suriin ang perang naghihintay sa card na ito, ilagay ito, at magbayad.",
     "To clear what the mint says is spent and reset the card.": "Para linisin ang sinasabi ng mint na nagastos at i-reset ang card.",
     "To close the till.": "Para isara ang kaha.",
     "To date": "Panghuling petsa",

@@ -2263,6 +2263,7 @@
     "To card": "Till kort",
     "To change your PIN.": "För att ändra din PIN.",
     "To check it and put it on the card.": "För att kontrollera det och lägga det på kortet.",
+    "To check the money waiting for this card, put it on and pay.": "För att kontrollera pengarna som väntar på kortet, lägga dem på det och betala.",
     "To clear what the mint says is spent and reset the card.": "För att rensa det som minten säger är spenderat och återställa kortet.",
     "To close the till.": "För att stänga kassan.",
     "To date": "Till datum",

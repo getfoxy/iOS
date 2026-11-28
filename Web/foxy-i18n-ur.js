@@ -2263,6 +2263,7 @@
     "To card": "کارڈ پر",
     "To change your PIN.": "اپنا PIN تبدیل کرنے کے لیے۔",
     "To check it and put it on the card.": "اسے جانچنے اور کارڈ پر ڈالنے کے لیے۔",
+    "To check the money waiting for this card, put it on and pay.": "اس کارڈ کے منتظر پیسوں کی جانچ، انہیں کارڈ پر ڈالنے اور ادائیگی کے لیے۔",
     "To clear what the mint says is spent and reset the card.": "مینٹ کے بتائے ہوئے خرچ شدہ کو صاف کرنے اور کارڈ ری سیٹ کرنے کے لیے۔",
     "To close the till.": "کیش کاؤنٹر بند کرنے کے لیے۔",
     "To date": "آخری تاریخ",

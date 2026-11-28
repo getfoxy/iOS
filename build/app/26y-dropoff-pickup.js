@@ -19,6 +19,10 @@
   FC_DP_POLL_MS = 400;
   // how long a short payment's pickup counts as tried for its card: a second refusal within it is said as not enough, never looped
   FC_DP_TRIED_MS = 180000;
+  // how long the pickup a short payment's PIN was typed for stays this flow's (its TRY AGAIN included), never the next customer's
+  FC_DP_NEXT_MS = 180000;
+  // how long LOOKING FOR MONEY WAITING holds the screen: past it the refusal stands, and the look goes on behind (red team L4)
+  FC_DP_LOOK_MS = 4000;
 
   /* The hook at the top of `fcPickupOffer` (26v-card-delivery.js): true where these rules have taken the offer. */
   fcDpOffer(ev) {
@@ -35,25 +39,32 @@
     return true;
   }
 
-  /* `fn` once no card flow is going (a payment's change tap, its PIN pad, its sheet) and the app is not locked; dropped after
-   * FC_DP_WAIT_MS, or once the lock comes up. One timer at a time, stopped on every way out. */
+  /* `fn` once no card flow is going (a payment's change tap, its PIN pad, its sheet) and the app is not locked; each dropped after
+   * FC_DP_WAIT_MS, and all of them once the lock comes up. Any number may wait (red team L5); one timer for all of them, which also shows
+   * the next card's notice once the one up has gone however it went (`fcDpNext`), and stops when nothing is left, on every way out. */
   fcDpWhenFree(fn) {
-    clearInterval(this._fcDpT);
-    this._fcDpT = null;
-    const lockGen = this._lockGen;
-    const until = Date.now() + this.FC_DP_WAIT_MS;
-    const free = () => !(this.cardFlowBusy && this.cardFlowBusy()) && !this._pinLocked;
-    const stop = () => { clearInterval(this._fcDpT); this._fcDpT = null; };
-    const step = () => {
-      if (this._pinLocked || this._lockGen !== lockGen || Date.now() > until) { stop(); return false; }
-      if (!free()) return false;
-      stop();
-      fn();
-      return true;
-    };
-    if (step()) return;
-    if (this._pinLocked || this._lockGen !== lockGen) return;
-    this._fcDpT = setInterval(step, this.FC_DP_POLL_MS);
+    if (typeof fn === 'function') (this._fcDpWait = this._fcDpWait || []).push({ fn, until: Date.now() + this.FC_DP_WAIT_MS, lockGen: this._lockGen });
+    if (this.fcDpStep()) return;
+    if (!this._fcDpT) this._fcDpT = setInterval(() => this.fcDpStep(), this.FC_DP_POLL_MS);
+  }
+  // one turn of that timer: true where nothing is left for it
+  fcDpStep() {
+    const stop = () => { clearInterval(this._fcDpT); this._fcDpT = null; return true; };
+    const now = Date.now();
+    // (the lock: every offer waiting is let go, and the queue of notices too; MY CARDS still says what waits)
+    if (this._pinLocked) { this._fcDpWait = []; this._fcDpQueue = []; this._fcDpUp = null; return stop(); }
+    this._fcDpWait = (this._fcDpWait || []).filter((x) => x.until > now && x.lockGen === this._lockGen);
+    const busy = !!(this.cardFlowBusy && this.cardFlowBusy());
+    if (!busy) {
+      const due = this._fcDpWait;
+      this._fcDpWait = [];
+      due.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] card: an offer of money waiting could not be shown'); } });
+      // (a notice taken down by something else, the lock or another screen: the next one in the queue now)
+      const up = !!(this.stageUp && this.stageUp('cardDrop'));
+      if (!up) this._fcDpUp = null;
+      if (!up && (this._fcDpQueue || []).length) { const n = this._fcDpQueue.shift(); this.fcDpNotice(n.ev, n.again); }
+    }
+    return (this._fcDpWait || []).length || (this._fcDpQueue || []).length ? false : stop();
   }
 
   /* Rule 3, a card with no owner, its payment made: what waits for it, offered now with LATER (the PIN is never asked before a payment
@@ -82,17 +93,18 @@
   fcDpNotice(ev, again) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || !ev || !ev.card) return;
-    if (this.state && this.state.till && this.tillLater) { this.tillLater('dropoff:' + ev.card, () => this.fcDpNotice(ev, again)); return; }
-    if ((this.cardFlowBusy && this.cardFlowBusy()) || this._pinLocked) { this.fcDpWhenFree(() => this.fcDpNotice(ev, again)); return; }
+    if (this.state && this.state.till && this.tillLater) { this.tillLater('dropoff:' + ev.card, () => this.fcDpNotice(ev, again)); return false; }
+    if ((this.cardFlowBusy && this.cardFlowBusy()) || this._pinLocked) { if (!this._pinLocked) this.fcDpWhenFree(() => this.fcDpNotice(ev, again)); return false; }
     const w = W.cardDropWaiting ? W.cardDropWaiting(ev.card) : null;
-    if (!w || !(w.amount > 0)) { this.fcDpNext(); return; }
+    if (!w || !(w.amount > 0)) { this.fcDpNext(); return false; }
     const sig = w.unit + ':' + w.amount + ':' + (w.also || []).map((x) => x.unit + x.amount).join(',');
     const said = (this._fcDpSaid = this._fcDpSaid || {});
-    if (!again && said[ev.card] === sig) { this.fcDpNext(); return; }
-    // (one notice at a time: another card's waits for this one's answer, `fcDpNext`)
+    if (!again && said[ev.card] === sig) { this.fcDpNext(); return false; }
+    // (one notice at a time: another card's waits for this one's answer, or for it to be taken down, `fcDpStep`)
     if (this._fcDpUp && this._fcDpUp !== ev.card && this.stageUp && this.stageUp('cardDrop')) {
       this._fcDpQueue = (this._fcDpQueue || []).filter((x) => x.ev.card !== ev.card).concat([{ ev, again }]);
-      return;
+      this.fcDpWhenFree(null);
+      return false;
     }
     said[ev.card] = sig;
     this._fcDpUp = ev.card;
@@ -105,6 +117,7 @@
       solid: { label: 'ADD IT NOW', go: () => { this._fcDpUp = null; this.fcDpOwnerRun(ev.card); } },
       plain: { label: 'LATER', go: () => { this._fcDpUp = null; if (again && typeof again === 'function') again(); else this.fcDpNext(); } },
     });
+    return true;
   }
 
   // the next card's notice, once the one before is answered and its flow is over
@@ -186,10 +199,12 @@
     const w = (W && W.cardDropWaiting && W.cardDropOwner && W.cardDropOwner(key) === 'mine') ? W.cardDropWaiting(key) : null;
     return (w && w.amount > 0) ? { rank: 4, text: 'Money waiting for your card. Tap it to add.', ink: '#F7931A' } : null;
   }
+  // (a tile pressed always shows something: the notice, or where it cannot come up now, the card's screen as before; red team L5)
   fcDpTileTap(key) {
-    if (!this.fcDpTileWarn(key)) return false;
-    this.fcDpNotice({ card: key }, () => this.myCardOpen(key, true));
-    return true;
+    if (!this.fcDpTileWarn(key) || (this.cardFlowBusy && this.cardFlowBusy()) || this._pinLocked) return false;
+    if (this.stageUp && this.stageUp('cardDrop')) this.hideStage('cardDrop');
+    this._fcDpUp = null;
+    return !!this.fcDpNotice({ card: key }, () => this.myCardOpen(key, true));
   }
 
   /* Rules 2 and 3, a payment more than the card holds (`not-enough`, the card gone, nothing signed): what waits for the card is looked for
@@ -201,48 +216,70 @@
     const dc = e && e.dropCard;
     if (!W || !W.cardDropLook || !W.cardDropPay || !dc || !dc.key || (this.offlineNow && this.offlineNow())) return false;
     // (the owner's own phone: its own flows, rule 1)
-    if (W.cardDropOwner && W.cardDropOwner(dc.key) === 'mine') return false;
+    const who = W.cardDropOwner ? W.cardDropOwner(dc.key) : '';
+    if (who === 'mine') return false;
     const tried = this._fcDpTried;
-    if (tried && tried.key === dc.key && Date.now() - tried.at < this.FC_DP_TRIED_MS) { this._fcDpTried = null; return false; }
+    if (tried && tried.key === dc.key && Date.now() - tried.at < this.FC_DP_TRIED_MS) { this._fcDpTried = null; this.fcDpDrop(); return false; }
     const cu = e.cardUnit === 'usd' ? 'usd' : (dc.unit === 'usd' ? 'usd' : 'sat');
     const has = Math.max(0, Math.round(Number(e.balance) || 0));
     if (!(need > 0)) return false;
     this._fcDpShort = dc.key;
     this.blockedCard('fc-pickup', { tone: 'warn', title: 'MONEY WAITING', reason: 'Looking for money waiting for this card.', chip: 'You can take the card away.' });
     const lockGen = this._lockGen;
-    W.cardDropLook(dc.key).then((w) => w, () => null).then((w) => {
+    /* (a short time at the most: past FC_DP_LOOK_MS the refusal stands as it always was, and the look goes on behind; red team L4. A card
+     * with no owner is looked for again even within the half hour after a read, `force`) */
+    let settled = false, cap = null;
+    const end = (w) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(cap);
       this._fcDpShort = null;
       if (this.dismissCard) this.dismissCard('fc-pickup');
       if (this._pinLocked || this._lockGen !== lockGen) return;
-      // (by the card's dates: one payment spends the pieces of one date, the wallet's `cardDropCovers`)
+      // (by the card's dates and the mint's fee: one payment spends the pieces of one date, the wallet's `cardDropCovers`)
       const cov = (w && W.cardDropCovers) ? W.cardDropCovers(dc.key, need, cu) : { covers: false, waits: 0 };
       const waits = Math.round(Number(cov.waits) || 0);
       if (!(waits > 0) || !cov.covers || has + waits < need) {
-        console.log('[foxy] card: a payment the card is short of; what waits for it ' + (waits > 0 ? 'does not make it enough' : 'is nothing') + ', so nothing is picked up');
+        console.log('[foxy] card: a payment the card is short of; what waits for it ' + (waits > 0 ? 'does not make it enough' : 'is nothing, or not known in time') + ', so nothing is picked up');
         refuse();
         return;
       }
-      this.fcAskPin({ subtitle: 'To put ' + this.fcPrice(waits, cu) + ' waiting for this card on it, then pay.', cta: 'NEXT' }, (pin) => {
+      // (money only the PIN tap can check is promised as no amount, as MONEY MAY BE WAITING is; red team M3)
+      const checked = !!(w && w.checked);
+      this.fcAskPin({ subtitle: checked ? 'To put ' + this.fcPrice(waits, cu) + ' waiting for this card on it, then pay.' : 'To check the money waiting for this card, put it on and pay.', cta: 'NEXT' }, (pin) => {
         const lock2 = this._lockGen;
         const fresh = W.cardHandOffFresh ? W.cardHandOffFresh(dc.key).then(null, () => null) : Promise.resolve(null);
         fresh.then(() => {
           if (this._pinLocked || this._lockGen !== lock2) { pin = ''; console.log('[foxy] card: the app locked while the mint was asked; the pickup tap is not made'); return; }
           this._fcDpTried = { key: dc.key, at: Date.now() };
-          this._fcDpNext = dc.key;
+          /* (this flow's alone: its card, when, and the lock as it was; a cancelled sheet, an error or the lock lets it go, `fcDpAfterError`,
+           * and a paying tap uses it only for the card its PIN is for, `fcDpTake`; red team M1. The PIN goes to that card alone, its TRY
+           * AGAIN included, M2) */
+          this._fcDpNext = { key: dc.key, at: Date.now(), lockGen: this._lockGen };
+          this._fcPinCard = dc.key;
           const p = pin;
           pin = '';
           go(p);
         });
       });
-    });
+    };
+    cap = setTimeout(() => end(null), this.FC_DP_LOOK_MS);
+    W.cardDropLook(dc.key, who === 'none' ? { force: true } : undefined).then((w) => w, () => null).then(end);
     return true;
   }
 
-  // the card the next paying tap puts what waits for on first (`fcDpShort`): once, for that tap alone
-  fcDpTake() {
-    const k = this._fcDpNext || '';
-    this._fcDpNext = null;
-    return k;
+  /* The card the paying tap puts what waits for on first (`fcDpShort`), or '': this flow's pickup only, for the card the tap's PIN is
+   * for (`pinCard`), within FC_DP_NEXT_MS, with the app not locked since. Kept for that flow's retries; anything else lets it go. */
+  fcDpTake(pinCard) {
+    const d = this._fcDpNext;
+    if (!d || !d.key) return '';
+    if (Date.now() - d.at > this.FC_DP_NEXT_MS || d.lockGen !== this._lockGen || this._pinLocked || (pinCard && pinCard !== d.key)) { this.fcDpDrop(); return ''; }
+    return d.key;
+  }
+  fcDpDrop() { this._fcDpNext = null; }
+  // a paying tap's refusal: the pickup stays for a wrong PIN's TRY AGAIN, and goes for anything else (a cancelled sheet among them)
+  fcDpAfterError(e) {
+    if (this._fcDpNext && !(e && (e.card === 'wrong-pin' || e.card === 'pin-needed'))) this.fcDpDrop();
   }
 
   /* What a short payment asks of the card in its own unit (`fcDpShort`): the ask in that unit, or the sats where it is a bitcoin card; 0
