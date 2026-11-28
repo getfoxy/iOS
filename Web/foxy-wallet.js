@@ -2550,8 +2550,13 @@
 
   /* Never throws: a value that cannot be written (refused, or not JSON) is false. Never takes from the store's reserve:
    * that is for writes that are part of moving money (`mustSave`, `saveMoney`), and nothing cosmetic or cached does. */
+  /* (Build 29) How many times HISTORY's entries have been written in this page (`historyStamp`): the app's books are not worked out
+   * from a list read before the last write, which is money in the balance with its entry not on the list yet (the dollar audit read
+   * "off by 19" for the 50 ms between a card payment's swap and its entry being read, 2026-11-28) */
+  var logWrites = 0;
   function save(key, value) {
     if (storageNewer) return false;           // written by a newer Foxy: left as it is
+    if (key === K.log) logWrites += 1;
     try { FoxyStore.setItem(key, JSON.stringify(value)); return true; }
     catch (e) { return false; }
   }
@@ -21520,8 +21525,9 @@
 
   /* How many keysets a write with the PIN onto a card now would teach it as well (`cardTeachKeys`): this phone's mint's keysets in use, of
    * each unit the card holds (its record's, and the other on a card of both), that its table does not say were taught, or all of them
-   * where its table was not read. None at another mint than the card's. `clearing` (a write with the PIN: a load or a top-up): and those a
-   * CLEAR_SPENT still to come in the tap will let go of its table (`cardClearDrops`), taught again in it. */
+   * where its table was not read. None at another mint than the card's. `clearing` (a write with the PIN in the tap: a top-up, a load or a
+   * write with `card.pinGiven`): and, where a CLEAR_SPENT will really run in it (`cardClearWill`), the entries it will let go of the table
+   * (`cardClearDrops`), taught again in the tap. */
   function cardTeachCount(card, clearing) {
     try {
       var w = wallet;
@@ -21531,7 +21537,7 @@
       var units = cardBoth(whole) ? ['sat', 'usd'] : [whole.record.unit === 'usd' ? 'usd' : 'sat'];
       var at = mintOf(w), sets = keysetsOf(at, w);
       var table = Array.isArray(whole.keysets) ? whole : card;
-      var doomed = clearing ? cardClearDrops(whole, table) : {};
+      var doomed = (clearing && cardClearWill(whole)) ? cardClearDrops(whole, table) : {};
       return keysetIdsFor(w).filter(function (id) {
         var ks = keysetFor(w, id);
         return !!ks && ks.isActive !== false && units.indexOf(keysetUnit(at, id, w, sets)) >= 0
@@ -21539,18 +21545,47 @@
       }).length;
     } catch (e) { return 0; }
   }
-  /* (Build 29) The entries of a card's keyset table (`table.keysets`, as last read) a CLEAR_SPENT still to come in this tap will let go,
-   * by short ID: where the card has used places and they are not freed yet, every entry no unspent piece on it names (an open change may
-   * keep one, which this counts as let go: a tap sized for one keyset more to teach is only shorter). The card has to be taught those
-   * again in the tap, so a top-up's sizing counts them due (`cardTeachCount`). None where no CLEAR is to come or the table was not read. */
+  /* (Build 29) The entries of a card's keyset table (`table.keysets`, as last read) a CLEAR_SPENT will let go, by short ID: every entry
+   * no unspent piece on it names and no open change names (the card keeps those: `card.openingsList`, this tap's GET_CHANGE). Where the
+   * card owes change and its openings were not read, an entry no piece names is counted let go: the table is then read again, and a tap
+   * sized for one teaching more is only shorter. None where the table was not read. Asked of the card as it is before the CLEAR. */
   function cardClearDrops(whole, table) {
     var out = /** @type {Object<string, boolean>} */ ({});
     if (!whole || !table || !Array.isArray(table.keysets) || whole.spentCleared) return out;
     if (!((Number(whole.info && whole.info.spent) || 0) > 0)) return out;
     var named = /** @type {Object<string, boolean>} */ ({});
     (whole.slots || []).forEach(function (x) { if (x && x.state === 'unspent' && x.keyset) named[String(x.keyset).toLowerCase()] = true; });
+    var ops = Array.isArray(whole.openingsList) ? whole.openingsList : (Array.isArray(table.openingsList) ? table.openingsList : null);
+    (ops || []).forEach(function (op) { if (op && op.keyset) named[String(op.keyset).toLowerCase()] = true; });
     table.keysets.forEach(function (e) { if (e && e.keyset && !named[e.keyset]) out[e.keyset] = true; });
     return out;
+  }
+  /* (Build 29) Whether a CLEAR_SPENT will run in a tap with the PIN, as `cardFreeSpent` decides it, from what this phone has in hand before
+   * the tap: used places, all of them listed by the read, and the mint's word (or this phone's own file) that every piece in them is spent.
+   * Anything not known is no CLEAR: a top-up is not sized for a teaching it will not do (review of 1146c52d, L2). */
+  function cardClearWill(whole) {
+    try {
+      var want = Number(whole && whole.info && whole.info.spent) || 0;
+      if (!(want > 0) || whole.spentCleared || !whole.key) return false;
+      var listed = (whole.slots || []).filter(function (x) { return x && x.state === 'spent' && x.i >= 0; });
+      /* (a short read lists no used place: the mint's word this phone keeps for the card since its places were last freed
+       * (`cardSpentSaidNote`, let go at each CLEAR), or this phone's own file of it, the pieces said spent and not freed yet: as many as
+       * the card has used, and the CLEAR will run) */
+      if (listed.length !== want) {
+        var said = cardSpentSaidAll()[whole.key];
+        if (Array.isArray(said) && said.length >= want) return true;
+        var row = cardsOnFile()[whole.key];
+        var on = (row && row.pieces && typeof row.pieces === 'object') ? row.pieces : {};
+        var n = Object.keys(on).filter(function (k) { var x = on[k]; return !!x && !x.gone && (Number(x.spent) > 0 || Number(x.saidSpent) > 0); }).length;
+        return n >= want;
+      }
+      var mine = cardHeldWhole(whole.key), filed = cardFiledWhole(whole);
+      return listed.every(function (x) {
+        var y = '';
+        try { y = lookupOf({ secret: cardSecretOf(whole, x.nonce, x.date) }); } catch (e) { y = ''; }
+        return !!y && (cardSpentSaidHas(whole.key, y) || !!mine[y] || !!(filed[y] && filed[y].C === x.C));
+      });
+    } catch (e) { return false; }
   }
   /* The keeper's rule (2026-11-27): "I want the top up to always be up to 45 pieces so a drawer can get really full and even have more
    * guaranteed payments offline." A top-up of a deep card at a mint that does not charge for each piece is one long tap as a first load
@@ -21591,7 +21626,7 @@
    * CARD_TEACH_MS for every keyset the tap would teach (`cardTeachCount`). One at the least. */
   function cardTapCap(card, kind) {
     var own = kind === 'change' ? CARD_PAY_OWN_MS : cardLoadOwnMs();
-    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card, kind !== 'change') * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
+    return Math.max(1, Math.floor(((kind === 'change' ? CARD_CHANGE_TAP_MS : CARD_TAP_MS) - own - cardTeachCount(card, kind !== 'change' && !!((card && card.whole) || card || {}).pinGiven) * CARD_TEACH_MS) / (kind === 'change' ? CARD_PIECE_MS : cardProvedMs(card))));
   }
 
   /* Whether a card was taught a keyset's keys, by its table as last read in this time in the field: true, false, or null where its
@@ -22577,14 +22612,20 @@
       // what of them is on this phone's file of the card is gone from it now, for any screen; it stays on file for the take-back
       var onFile = list.filter(function (x, k) { return !!filed[ys[k]]; });
       if (onFile.length) cardFileUsed(card, onFile);
+      // (the table entries this CLEAR lets go, as the card is before it: `cardClearDrops`)
+      var drops = 0;
+      try { drops = Object.keys(cardClearDrops(card, Array.isArray(card.keysets) ? card : (card.whole || card))).length; } catch (eD) { drops = 1; }
       return t.want(cardCommand(CARD_INS.clear, 0, '', 1), 'to free its used places').then(function () {
         card.spentCleared = true;
         /* (Build 29) CLEAR_SPENT also lets go every entry of the card's keyset table that no unspent piece and no open change names, its
-         * taught bit with it: the table read before it is no longer the card's. Forgotten, so that `cardTeachKeys` reads it again (about
-         * 12 ms) and teaches the keyset of the pieces this tap writes; kept, the keyset was taken as taught and the next payments had
-         * no card-made change (all of it dropped off, with no PIN). */
-        card.keysets = null;
-        if (card.whole && card.whole !== card) card.whole.keysets = null;
+         * taught bit with it: the table read before it is no longer the card's. Where it let one go (`drops`, worked out before it), the
+         * table is forgotten, so that `cardTeachKeys` reads it again (about 12 ms) and teaches the keyset of the pieces this tap writes;
+         * kept, the keyset was taken as taught and the next payments had no card-made change (all of it dropped off, with no PIN). A CLEAR
+         * that lets nothing go keeps the table, and asks the card nothing more (review of 1146c52d, L1). */
+        if (drops) {
+          card.keysets = null;
+          if (card.whole && card.whole !== card) card.whole.keysets = null;
+        }
         // the places are empty: what was read of them in this time in the field is no longer so, and what the mint said of them is done with
         var one = t.link && t.link.one;
         if (one && one.places && one.places.key === card.key) delete one.places;
@@ -24637,6 +24678,9 @@
       return t.want(cardCommand(CARD_INS.setCard, 0, data), moving ? 'its new mint' : 'its currency');
     }).then(function () {
       if (moving) console.log('[foxy] card: moved from ' + hostOf(card.record.mint) + ' to ' + hostOf(here) + (toUnit !== unit ? ', now in ' + balanceWord(toUnit) : ''));
+      // (SET_CARD lets go of the card's keyset table as a CLEAR may: read again before it is taught or asked for change, review of 1146c52d L3)
+      card.keysets = null;
+      if (card.whole && card.whole !== card) card.whole.keysets = null;
       // as the card now has it: what is written next is checked against this
       card.record.mint = here;
       card.record.unit = toUnit;
@@ -47270,6 +47314,8 @@
     transactions: function (limit) {
       return Promise.resolve(load(K.log, []).slice(0, limit || 20));
     },
+    // how many times the entries were written in this page: a list read at one figure is the whole of it only while it stands (`logWrites`)
+    historyStamp: function () { return logWrites; },
 
     /* One entry of HISTORY by its hash, however far back, or null (REL-CONN-44): a card's settlement asked of the last fifty
      * took a payment fifty-one entries back for one never made. */
@@ -64019,6 +64065,9 @@
           return t.want(cardCommand(CARD_INS.setCard, 0, data), 'its new mint');
         }).then(function () {
           console.log('[foxy] card: an empty card moved from ' + hostOf(card.record.mint) + ' to ' + hostOf(here) + (unit !== card.record.unit ? ', now in ' + balanceWord(unit) : ''));
+          // (SET_CARD lets go of the card's keyset table: read again before it is taught, review of 1146c52d L3)
+          card.keysets = null;
+          if (card.whole && card.whole !== card) card.whole.keysets = null;
           var files = cardsOnFile();
           if (files[card.key]) {
             files[card.key] = Object.assign({}, files[card.key], { mint: here, unit: unit });
@@ -67895,4 +67944,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b2689b6e250782bb57efece0b35108226b656729206da1f137beacb543b00726';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '13b04cce838532f042b0e1e40b6b4c77c0c7a2d18cddc3bff393efd483bc3f0e';

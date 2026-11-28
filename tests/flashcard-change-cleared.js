@@ -15,9 +15,12 @@
  *      is all made by the card, nothing owed, and the log says the keyset was taught;
  *   4  the rarer shape: a full table of six entries, five no piece names, the card paid to nothing and topped up under the PIN; the
  *      next payment's change is made by the card;
- *   5  and the log line of a payment that asks no change of the card says why.
+ *   5  and the log line of a payment that asks no change of the card says why;
+ *   6  a top-up of a card with change open and used places lets nothing go: sized for no teaching, it writes 45 (and a load with no PIN
+ *      given, no CLEAR, keeps no teaching's time either);
+ *   7  a normal top-up's CLEAR lets nothing go: the table read before it is not read again (one command fewer).
  */
-const { funded, newCard, binaryLoad, CARD_V } = require('./flashcard-kit');
+const { funded, newCard, binaryLoad, CARD_V, OTHER_WORDS } = require('./flashcard-kit');
 const { appOn, until, card, settle } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -69,10 +72,17 @@ const ok = (good, name, detail) => {
     const seen = await H.W.cardLook(c, { mine: true });
     const plain = H.W.cardTeachCount(seen), clearing = H.W.cardTeachCount(seen, true);
     ok(plain === 0 && clearing === 1, '2  a top-up’s sizing counts the keyset its CLEAR lets go as one to teach', JSON.stringify({ plain, clearing, spent: seen.info && seen.info.spent }));
+    // (a load in a tap with no PIN given frees nothing, so it keeps no teaching's time: review of 1146c52d, L2)
+    const noUsed = Object.assign({}, seen, { info: Object.assign({}, seen.info, { spent: 0 }) });
+    ok(!seen.pinGiven && H.W.cardTapCap(seen, 'load') === H.W.cardTapCap(noUsed, 'load'),
+       '2  a load with no PIN given in its tap (no CLEAR) keeps no time for that teaching', JSON.stringify({ load: H.W.cardTapCap(seen, 'load'), none: H.W.cardTapCap(noUsed, 'load') }));
 
     const from = lines.length;
+    c.sent.length = 0;
     await binaryLoad(H, c, 16384, { pin: '1234' });
     const topLog = lines.slice(from);
+    const sent3 = c.sent.slice(), at3 = sent3.findIndex((x) => /^b031/.test(x));
+    ok(at3 >= 0 && sent3.slice(at3).filter((x) => /^b0160200/.test(x)).length === 1, '3  its CLEAR let the keyset go: the table is read again once after it', String(sent3.slice(at3).filter((x) => /^b0160200/.test(x)).length));
     ok(topLog.some((l) => /taught the keys of 1 keyset/.test(l)), '3  the top-up after the CLEAR teaches the keyset again', topLog.filter((l) => /taught|keysets/.test(l)).join(' | '));
     const b = await pay(c, 1262, 'after the top-up');
     ok(c.balance() === 15122 && !b.owed.length && /the card makes 15122 sats/.test(made(b)),
@@ -99,6 +109,47 @@ const ok = (good, name, detail) => {
     const b = await pay(c, 1262, 'after the top-up');
     ok(c.balance() === 15122 && !b.owed.length && /the card makes 15122 sats/.test(made(b)),
        '4  and the next payment’s change is all made by the card', JSON.stringify({ card: c.balance(), owed: b.owed, said: made(b) }));
+  }
+
+  /* ---- 6: a top-up of a card with change open and used places: nothing is let go (the keyset is named by its pieces and by its open
+   * change), so the top-up is sized for no teaching and writes its 45 (review of 1146c52d, L2) ------------------------------------- */
+  {
+    const H = await funded({ realTapCosts: true }, 80000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 0);
+    const c = newCard(H);
+    await H.W.cardSetUp(c, { pin: '1234', recoverable: true });
+    await binaryLoad(H, c, 1024, { pin: '1234' });
+    // (the card pays a phone with no route, and makes its change in its openings: eight of them open)
+    R.W._privacy({ tor: 'connecting', progress: 0, everUp: true, unprotected: false, transport: 'direct' });
+    c.tap();
+    await R.W.cardPay(c, { sats: 513, pin: '1234', offline: true });
+    c.tap();
+    const seen = await H.W.cardLook(c, { mine: true });
+    const open = c.state.openings.filter((x) => x.state === 'pending').length;
+    ok(open === 8 && seen.info.spent > 0 && H.W.cardTeachCount(seen, true) === 0 && H.W.cardTopUpCap(seen) === 45,
+       '6  change open and used places: the top-up counts nothing to teach and is sized for 45', JSON.stringify({ open, spent: seen.info.spent, teach: H.W.cardTeachCount(seen, true), cap: H.W.cardTopUpCap(seen) }));
+    const before = seen.pieces.length;
+    c.tap();
+    await H.W.cardAdd(c, { sats: 60000, pin: '1234' });
+    c.tap();
+    const after = (await H.W.cardLook(c, { mine: true })).pieces.length;
+    ok(after - before === 45, '6  and the top-up writes 45 pieces', String(after - before));
+  }
+
+  /* ---- 7: a normal top-up under the PIN after a payment: its CLEAR lets nothing go (pieces of the keyset are still on the card), so the
+   * table read before it stands and is not read again (review of 1146c52d, L1: one command more on every such top-up) ------------- */
+  {
+    const { H, pay } = await setUp();
+    const c = newCard(H);
+    await H.W.cardSetUp(c, { pin: '1234', recoverable: false });
+    await binaryLoad(H, c, 4096, { pin: '1234' });
+    c.tap(); await H.W.cardSetLimit(c, { noPin: 200000 });
+    await pay(c, 1000);
+    c.sent.length = 0;
+    await binaryLoad(H, c, 1000, { pin: '1234' });
+    const sent = c.sent.slice(), at = sent.findIndex((x) => /^b031/.test(x));
+    ok(at >= 0 && !sent.slice(at).some((x) => /^b0160200/.test(x)), '7  a normal top-up: its CLEAR let nothing go, and the table is not read again after it',
+       JSON.stringify({ clear: at, reads: sent.slice(at).filter((x) => /^b0160200/.test(x)).length, commands: sent.length }));
   }
 
   /* ---- 5: why no change is asked of the card --------------------------------------------------------------------------------------- */

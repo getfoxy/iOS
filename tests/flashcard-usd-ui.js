@@ -75,7 +75,7 @@ const LIFTS = [
   ['25-render-confirm-and-blocked.js', ['renderCurrency(c) {']],
   ['23-render-home-and-amount.js', ['usdKeypad() {']],
   ['24-render-receive-and-send.js', ['renderPaid(c) {', 'renderPaidBase(c) {', 'renderPaidRest(c, v) {']],
-  ['16-history-lists.js', ['loadHistory() {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'arrivingNow() {', 'arrivingBucket(unit, mint) {',
+  ['16-history-lists.js', ['loadHistory() {', 'histStale() {', 'histAudit(src) {', 'histAuditUsd(src) {', 'histAuditIn(unit, src) {', 'arrivingNow() {', 'arrivingBucket(unit, mint) {',
                            'topUpFeeSats(mint) {', 'recoveringSats(mint) {', 'txTotalOut(t) {', 'txTotalUnit(t) {', 'txWhen(t) {', 'txLabel(d, now) {', 'txStamp(d, now) {',
                            'txDay(d, now) {', 'txClock(d) {', 'txWho(t) {', 'txWhoPlain(t, meta) {', 'txCardName(t) {', 'histRowsAll(st) {', 'histMintKey(t) {', 'histCanon(u) {', 'histMintsKnown(rowsAll) {', 'histMintLabels(mints) {', 'histNetOf(t, meta) {', 'histManyMints() {', 'histWhen(t, now) {', 'histDayName(d, now) {', 'rowTitle(t) {', 'histOfCard(st) {', 'histCardHas(t, card) {', 'histFilterKeys(card) {', 'histFilterNow(st) {', 'histFilterCount(st) {', 'histDayOf(v) {', 'histDayKey(ms) {', 'histInRange(t, from, to) {', 'histBooks(rowsAll, st) {']],
   ['26-render-history-and-contacts.js', ['renderHistory(c) {', 'renderTxDetail(c) {', 'histRowTwo(', 'histBookWords(A, tab, atMint, any, st) {', 'histFindVals(allMode, looking, histGroups, F, rowsAll, st, known, labelOf) {']],
@@ -1322,6 +1322,57 @@ const tapDone = (a, ctx) => until('the tap to be over', () => !(a._fcTaps > 0) &
     ok(/^\$ 3\.00 came off the card .* the rest, \$ 2\.00\.$/.test(card(holder).reason), 'a withdrawal cut short: what came off and what is left, in dollars', card(holder).reason);
     shut(holder);
     H.W.cardWithdraw = realWd;
+  }
+
+  /* ---- the books between a receive and its entry on the list (Build 29) ---------------------------------------------------------- *
+   * On a phone the dollar audit read "off by 19" (and 33) for the 50 ms between a card payment's money landing and its entry being read
+   * onto HISTORY's list: the balance had it, the list did not yet. The books are never worked out from a list older than the entries
+   * (`histStale`, the wallet's `historyStamp`): off by 0 at every step, in both units, and the list read again by itself. */
+  {
+    const P = await funded({ units: ['sat', 'usd'] }, 3000);
+    await fundUsd(P, 500);
+    const Q = await funded({ units: ['sat', 'usd'], sharedMint: P.mint, words: OTHER_WORDS }, 0);
+    // (a wallet with entries already in each unit, whose books are worked out)
+    await fundSat(Q, 100);
+    await fundUsd(Q, 100);
+    const a = screenOn(Q, { screen: 'home' });
+    const offs = [];
+    const lines = [];
+    const log0 = Q.window.console.log;
+    /* (the moment on the phone: the money has landed and its entry is written, "took …" is said, and the balance is drawn before HISTORY's
+     * list is read again; the books worked out right then) */
+    const atTook = [];
+    let listBefore = null;
+    Q.window.console.log = function () {
+      const l = Array.prototype.join.call(arguments, ' ');
+      lines.push(l);
+      const r = log0.apply(this, arguments);
+      if (/\[foxy\] took /.test(l)) {
+        // (HISTORY's list as it was read before the entry was written, as it still is on the phone for those 50 ms)
+        a.state.history = listBefore; a.state.historyComplete = true;
+        a.state.balSats = Q.W.balanceOf('sat'); a.have = a.state.balSats; a.state.balUsdCents = Q.W.balanceOf('usd');
+        const x = a.histAudit(), y = a.histAuditUsd();
+        atTook.push(x.off + '/' + y.off);
+      }
+      return r;
+    };
+    const step = async (name) => { await a.refreshBalance(); const x = a.histAudit(), y = a.histAuditUsd(); offs.push(name + ' ' + x.off + '/' + y.off); return x.off === 0 && y.off === 0; };
+    await audits(a);
+    let good = await step('before');
+    for (const [unit, n] of [['usd', 19], ['sat', 33]]) {
+      const tok = await P.W.sendToken(n, { unit });
+      listBefore = a.state.history;
+      // the money lands and its entry is written: HISTORY's list is not read again here (as on the phone, until the confirmation)
+      await Q.W.receiveToken(tok.token);
+      good = (await step(unit + ' landed, list not read')) && good;
+      await settle();
+      good = (await step(unit + ' after the list is read again by itself')) && good;
+    }
+    Q.window.console.log = log0;
+    const said = lines.filter((l) => /\[foxy\] audit.*off by -?[1-9]/.test(l));
+    const last = await audits(a);
+    ok(good && atTook.length === 2 && atTook.every((x) => x === '0/0') && !said.length && last.sat === 0 && last.usd === 0 && a.histAudit().whole,
+       'between a receive and its entry on the list the books are off by 0 in both units, and never said off', JSON.stringify({ atTook, offs, said }));
   }
 
   failed += until.failed;

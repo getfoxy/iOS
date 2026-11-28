@@ -573,9 +573,22 @@ async function run(delivery) {
     const has = cardO.balance();
     const b0 = await books(all, cardsO, H);
     ok(waits >= 300 && has === 40, tag + '1c  money waits for the owner’s card, and it holds 40', JSON.stringify({ waits, has }));
+    /* (over a till the same refusal offers nothing: whoever holds the phone there may be the cashier, POS-H4; review of 1146c52d, L4) */
     a.state.screen = 'confirm';
+    a.state.till = { role: 'keeper', since: Date.now() - 1000 };
     a.asking = has + 100;
     H.nfc = cardO;
+    cardO.tap();
+    a.payByCard();
+    await until('the refusal over the till', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));
+    const ct = upCard(a);
+    ok(!pad(a) && ct && !ct.has('ADD IT NOW') && !/waiting/i.test(ct.reason || '') && cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits,
+       tag + '1c  over a till the owner’s short payment is refused as before: no ADD IT NOW, no word of the money waiting, nothing picked up', ct && (ct.all || ct.reason));
+    if (upCard(a)) a.dismissCard(a._blockedKind);
+    await settle();
+    a.state.till = false;
+    a.state.screen = 'confirm';
+    a.asking = has + 100;
     cardO.tap();
     a.payByCard();
     await until('the refusal', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));

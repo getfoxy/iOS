@@ -14411,6 +14411,18 @@ class Component extends DCLogic {
     return books;
   }
 
+  /* (Build 29) Whether HISTORY's list is older than the entries: one was written since it was read (the wallet's `historyStamp`). Money
+   * that has landed in the balance is then on no row of it yet, and the books read off by it for the moment until the list is read
+   * again (50 ms on a phone: "off by 19" for a dollar card's payment, 2026-11-28). The books say nothing for that moment, in either
+   * unit, and the list is read again now. */
+  histStale() {
+    const W = window.FoxyWallet;
+    if (!W || typeof W.historyStamp !== 'function' || this._histStamp === undefined || this._histStamp === null) return false;
+    if (W.historyStamp() === this._histStamp) return false;
+    if (!this._histStaleT) this._histStaleT = setTimeout(() => { this._histStaleT = null; this.loadHistory(); }, 0);
+    return true;
+  }
+
   histAudit(src) {
     /* The books of the connected wallet are walked once a render (PERF-APP-08): the history screen and the ring on home
      * both asked, and every row was walked twice. Only within one render (`_renderPass`): the money arriving and the
@@ -14486,7 +14498,8 @@ class Component extends DCLogic {
         seen.skipped += 1; seen.skippedSats += Number(t.sats) || 0;
       }
     }));
-    const whole = !!s.historyComplete && !s.fresh && rows.length > 0;
+    // (and not from a list older than the entries, `histStale`: the money on its way to a row)
+    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && (src || !this.histStale());
     /* Less what is held back for a swap the mint has not answered. Those
      * sats are out of the balance on purpose until the mint says whether the
      * swap was made, and the card names them — so they are accounted for, not
@@ -14590,7 +14603,8 @@ class Component extends DCLogic {
         : Math.round(Number(t.amount) || 0) + Math.max(0, Math.round(Number(t.feeAmount) || 0)) + owedBack;
       run += t.dir === 'in' ? -by : by;
     }));
-    const whole = !!s.historyComplete && !s.fresh && rows.length > 0;
+    // (and not from a list older than the entries, `histStale`: the money on its way to a row)
+    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && (src || !this.histStale());
     let held = 0, back = 0;
     try { held = Math.round(Number(W0 && W0.heldIn && W0.heldIn('usd', at)) || 0); } catch (e) { held = 0; }
     try { back = Math.round(Number(W0 && W0.recoveringIn && W0.recoveringIn('usd', at)) || 0); } catch (e) { back = 0; }
@@ -14810,7 +14824,10 @@ class Component extends DCLogic {
     try { if (W.repairOwedChange) W.repairOwedChange(); } catch (e) {}
     // and entries from before prices were kept stop moving with bitcoin
     try { if (W.stampRates) W.stampRates(); } catch (e) {}
+    // (what the entries' writes stood at as they were read: the books are worked out from this list only while it stands, `histStale`)
+    const stamp = W.historyStamp ? W.historyStamp() : null;
     W.transactions(500).then(all => {
+      this._histStamp = stamp;
       // One mint at a time: a balance belongs to a mint, so its history should
       // too. Entries written before mints were recorded carry none, and show
       // everywhere rather than vanishing.

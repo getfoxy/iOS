@@ -2183,6 +2183,9 @@
           return t.want(cardCommand(CARD_INS.setCard, 0, data), 'its new mint');
         }).then(function () {
           console.log('[foxy] card: an empty card moved from ' + hostOf(card.record.mint) + ' to ' + hostOf(here) + (unit !== card.record.unit ? ', now in ' + balanceWord(unit) : ''));
+          // (SET_CARD lets go of the card's keyset table: read again before it is taught, review of 1146c52d L3)
+          card.keysets = null;
+          if (card.whole && card.whole !== card) card.whole.keysets = null;
           var files = cardsOnFile();
           if (files[card.key]) {
             files[card.key] = Object.assign({}, files[card.key], { mint: here, unit: unit });

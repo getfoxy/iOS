@@ -100,6 +100,8 @@
     transactions: function (limit) {
       return Promise.resolve(load(K.log, []).slice(0, limit || 20));
     },
+    // how many times the entries were written in this page: a list read at one figure is the whole of it only while it stands (`logWrites`)
+    historyStamp: function () { return logWrites; },
 
     /* One entry of HISTORY by its hash, however far back, or null (REL-CONN-44): a card's settlement asked of the last fifty
      * took a payment fifty-one entries back for one never made. */

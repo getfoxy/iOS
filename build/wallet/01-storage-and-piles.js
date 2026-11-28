@@ -228,8 +228,13 @@
 
   /* Never throws: a value that cannot be written (refused, or not JSON) is false. Never takes from the store's reserve:
    * that is for writes that are part of moving money (`mustSave`, `saveMoney`), and nothing cosmetic or cached does. */
+  /* (Build 29) How many times HISTORY's entries have been written in this page (`historyStamp`): the app's books are not worked out
+   * from a list read before the last write, which is money in the balance with its entry not on the list yet (the dollar audit read
+   * "off by 19" for the 50 ms between a card payment's swap and its entry being read, 2026-11-28) */
+  var logWrites = 0;
   function save(key, value) {
     if (storageNewer) return false;           // written by a newer Foxy: left as it is
+    if (key === K.log) logWrites += 1;
     try { FoxyStore.setItem(key, JSON.stringify(value)); return true; }
     catch (e) { return false; }
   }
