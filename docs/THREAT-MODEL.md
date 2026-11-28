@@ -1745,7 +1745,10 @@ Superseded from the earlier list:
   Payments to an ANY WALLET request (whose key is published and listened on
   for a year) go through the same run, and from its third refusal in a day
   only ecash whose mint signature can be checked reaches the swap; the rest
-  wait in the inbox, ten at most, to be read again. Both
+  wait in the inbox, ten at most, kept while the request lives and read
+  again in a random order, one an hour let past the gate at random; with
+  no room to keep one, the relays are asked for it again rather than it
+  being refused. Both
   stay under the gap with a session's counter skips (160). Not closed: a
   phone that holds nothing at that mint, attacked for days, can pass the gap
   by one swap (113 counters at most) for each day after the stop; a lost
