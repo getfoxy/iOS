@@ -22,6 +22,10 @@
  *   8  a dollar card at a till that holds bitcoin (two balances): only the price is swapped into sats, never the tail;
  *   9  a card at another mint offline: still refused, as before;
  *  10  the screens: the till's card after the payment and the PIN pad's line say how much goes back to the card once the phone is online;
+ *  13  a till whose home is now another mint (the red team's d10): its PIN tap puts the tail on, and the card's own change waits, kept
+ *      (`keys`: the card's mint's keys are not in hand away from it); it is not lost: back at the card's mint the PIN tap puts it on, and a
+ *      stranger's phone at the card's mint picks it up from the mint;
+ *  14  a tie of change between two tail candidates goes to the least tail (`cardOfflineBest`, each ranked with its real tail);
  *  11  the keeper's rule for every offline payment (2026-11-27): the least change value in all wins, a tail or not: 31 with a tail of 1 over
  *      32 the card makes all of; and a tie on change goes to the set with no tail, then the fewest pieces.
  */
@@ -324,6 +328,51 @@ async function goOnline(R) {
        JSON.stringify({ loaded, change: got.change || got.refused }));
     booksGood('12 across the tiers', R);
     ok(R.W._cardOfflineTapMs(36, 1) <= 5000 && R.W._cardOfflineTapMs(117, 0) > 5000, '12 the card time the wider set is held to: five seconds', String(R.W._cardOfflineTapMs(36, 1)));
+  }
+
+  /* ---- 13: a till whose home is now another mint ---------------------------------------------------------------------------- */
+  for (const stranger of [false, true]) {
+    const H = await funded({}, 40000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, second: true }, 0);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    await binaryLoad(H, card, 1024, { pin: '1234' });
+    const got = await payOffline(R, card, 513);
+    await goOnline(R);
+    await R.W.connect(MINT2, null, null, { remember: true });
+    await settle(); await settle();
+    card.tap();
+    await R.W.cardWrite(card, { pin: '1234' }).then(null, () => null);
+    await settle();
+    const kept = owedRows(R).filter((r) => r.card === card.key && Array.isArray(r.blind));
+    ok(got.change.tail === 1 && card.balance() === 1 && kept.length === 1 && kept[0].sats === 510 && kept[0].stuck === true && kept[0].why === 'keys',
+       '13 at a till now home at another mint, the PIN tap puts on the tail; the card’s own 510 waits, kept (older code: the same for any card change)',
+       JSON.stringify({ card: card.balance(), kept: kept.map((r) => [r.sats, r.stuck, r.why]) }));
+    if (stranger) {
+      const B = await funded({ sharedMint: H.mint, words: THIRD }, 0);
+      online(B);
+      card.tap(); await B.W.cardLook(card); await settle(); await settle();
+      card.tap();
+      const put = await B.W.cardChangePickup(card).then((r) => r, () => ({}));
+      ok(put.amount === 510 && card.balance() === 511, '13 not lost: a stranger’s phone at the card’s mint picks the 510 up from the mint', JSON.stringify({ put: put.amount, card: card.balance() }));
+      booksGood('13 picked up elsewhere', R, B, H);
+    } else {
+      await R.W.connect(MINT, null, null, { remember: true });
+      await settle();
+      card.tap();
+      await R.W.cardWrite(card, { pin: '1234' }).then(null, () => null);
+      await settle();
+      ok(card.balance() === 511 && owedRows(R).filter((r) => r.card === card.key).length === 0, '13 not lost: back at the card’s mint, the till’s PIN tap puts the 510 on', String(card.balance()));
+      booksGood('13 back home', R, H);
+    }
+  }
+
+  /* ---- 14: a tie of change between tail candidates goes to the least tail ----------------------------------------------------- */
+  {
+    const { R } = await world();
+    const best = R.W._cardOfflineBest([{ set: ['easy'], change: 40, tail: 9, pieces: 3 }, { set: ['wide'], change: 40, tail: 2, pieces: 40 },
+                                       { set: ['more'], change: 41, tail: 0, pieces: 1 }]);
+    ok(best && best.set[0] === 'wide', '14 equal change: the least tail wins, even over fewer pieces', JSON.stringify(best && best.set));
   }
 
   console.log('\n' + (failed ? failed + ' flashcard-offline-tail check(s) failed' : 'all flashcard-offline-tail checks pass'));

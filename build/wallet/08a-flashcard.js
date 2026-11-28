@@ -10632,16 +10632,16 @@
        * 2026-11-27, and no tail wins a tie, `cardOfflineOrder`) */
       /* (and across the tiers too, the keeper's "the change must always be the least value possible": the easier tier wins only a tie,
        * by its fewer pieces; a wider set that the card could not sign in one tap is no candidate, `cardOfflineSetOk`) */
-      var bestO = /** @type {any} */ (null);
+      var found = /** @type {Array<any>} */ ([]);
       for (var t1 = 0; t1 < tiers.length; t1++) {
         var oc = cardOfflinePick(w, groups, want, upper, tiers[t1], card);
         var cO = oc ? cardOverOf(w, oc, want) : Infinity;
         var ot = card.offlineTailMost !== undefined ? cardTailPick(w, groups, want, upper, tiers[t1], card, oc ? cO : undefined) : null;
-        [oc ? { set: oc, change: cO, tail: 0, pieces: oc.length } : null,
-         ot ? { set: ot, change: cardOverOf(w, ot, want), tail: 1, pieces: ot.length } : null].forEach(function (x) {
-          if (x && (!bestO || cardOfflineOrder(x, bestO) < 0)) bestO = x;
-        });
+        if (oc) found.push({ set: oc, change: cO, tail: 0, pieces: oc.length });
+        // (the tail it really leaves, so a tie of change goes to the least tail, `cardOfflineOrder`)
+        if (ot) found.push({ set: ot, change: cardOverOf(w, ot, want), tail: cardTailFor(w, card, ot, want), pieces: ot.length });
       }
+      var bestO = cardOfflineBest(found);
       return bestO ? bestO.set : null;
     }
     for (var t = 0; t < tiers.length; t++) {

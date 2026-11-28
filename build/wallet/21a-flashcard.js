@@ -2713,6 +2713,7 @@
     _cardTailAuto: function (on) { return cardTailAutoOn(on); },
     // (the order of the offline candidates, { change, tail, pieces }: below 0 where the first is the better, `cardOfflineOrder`)
     _cardOfflineOrder: function (a, b) { return cardOfflineOrder(a, b); },
+    _cardOfflineBest: function (list) { return cardOfflineBest(list); },
     _cardOfflineTapMs: function (pieces, outs) { return cardOfflineTapMs(pieces, outs); },
     /* What is due: [{ forHash, card, sats }]. */
     cardDue: function () {
