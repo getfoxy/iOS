@@ -593,6 +593,8 @@
           .then(function () { return FoxyWallet.cardTaken().length ? FoxyWallet.cardSettle() : null; })
           // and change due to a card that could not be made when it paid
           .then(function () { return FoxyWallet.cardDue().length ? FoxyWallet.cardDueRetry() : null; })
+          // and the tails of offline card payments' change, owed back to their cards: set aside and locked to them (08a2-offline-tail.js)
+          .then(function () { return FoxyWallet.cardTails().length ? FoxyWallet.cardTailRun() : null; })
           // and a card's payment out of this phone that never went: what it paid goes back to it (08a-flashcard.js, `cardOutsLeft`)
           .then(function () { return FoxyWallet.cardOutHeld().length ? FoxyWallet.cardOutsLeft() : null; })
           .catch(function () {})

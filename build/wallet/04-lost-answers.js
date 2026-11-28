@@ -229,6 +229,8 @@
     quarantineEntries().forEach(function (q) { out[q.proof.secret] = true; });
     // and every piece held in K.held, a swap's or a card's: a restore filed them as balance as well as held
     heldRowProofs().forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
+    // and an offline card payment's tail, held for its card: this phone's own outputs, which a scan of the seed finds unspent (08a2-offline-tail.js)
+    cardTailHeldProofs().forEach(function (p) { if (p && p.secret) out[p.secret] = true; });
     FoxyWallet._sentTokens().forEach(function (e) {
       var info = null;
       try { info = FoxyWallet.tokenInfo(e.token); } catch (x) {}

@@ -30666,7 +30666,9 @@ class Component extends DCLogic {
     this._fcPayNote = null;
     if (!offline || !n || !(n.back > 0)) return '';
     const u = n.unit === 'usd' ? 'usd' : undefined;
-    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.';
+    // (and the tail of it, made by this phone once online and not by the card: said apart, 08a2-offline-tail.js)
+    const tail = Number(n.tail) > 0 ? ' ' + this.fcPrice(n.tail, u) + ' of change goes back to the card once this phone is online.' : '';
+    return ' This phone is offline. The card pays ' + this.fcPrice(n.pays, u) + ' and gets ' + this.fcPrice(n.back, u) + ' back once this phone is online.' + tail;
   }
 
   fcPayAsk(sats, offline, resuming, share, send, usd, terms, cardUnit) {
@@ -30894,7 +30896,7 @@ class Component extends DCLogic {
           if (r.hash) opt.entry = r.hash;
           this.fcMoved(opt);
           // (the card made its own change, which this phone posts when it is online: said in the keeper's words, `fcChangeOffline`)
-          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0); return; }
+          if (r.change && r.change.offline && this.fcAmt(r.change) > 0) { this.fcChangeOffline(this.fcAmt(r.change), unit, Number(r.date) || 0, Number(r.change.tail) || 0); return; }
           this.toast('Paid by card while this phone is offline. Foxy settles it with the mint when it is online.');
           awayHome();
           return;
@@ -31893,8 +31895,12 @@ class Component extends DCLogic {
   /* A card paid this phone with no route and made its own change (08a-flashcard.js `cardOfflinePick`): the change is signed by the mint once
    * this phone posts the payment, and goes on at the card's next tap on any Foxy phone. The keeper's words (2026-11-21). */
   /* `date`: the payment's pieces' date (seconds), 0 for undated pieces (a simple card): what happens if this phone never gets back online. */
-  fcChangeOffline(amount, unit, date) {
+  /* `tail`: the part of it this phone makes once online and sends back to the card, and not the card itself (08a2-offline-tail.js): said
+   * to the cashier plainly. */
+  fcChangeOffline(amount, unit, date, tail) {
     const d = Number(date) || 0;
+    const t = Number(tail) || 0;
+    const tailSay = t > 0 ? ' ' + this.fcPrice(t, unit) + ' of change goes back to the card once this phone is online.' : '';
     // (the day its owner can take it back: the pieces' date and the take-back's margin after it, a day)
     const W = this.fcW ? this.fcW() : null;
     const margin = (W && W.cardTakeBackAfterSecs) ? Number(W.cardTakeBackAfterSecs()) || 86400 : 86400;
@@ -31904,7 +31910,8 @@ class Component extends DCLogic {
     this.blockedCard('fc-change-offline', {
       tone: 'warn', title: this.fcPrice(amount, unit) + ' is due in change.',
       reason: 'It will be ready once this phone is back online, and goes on your card the next time you tap it on any Foxy phone. You can\u2019t spend this change until then.' + never,
-      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.',
+      // (the tail, made by this phone and not the card: told to the cashier plainly)
+      chip: 'This phone holds the customer\u2019s change until it\u2019s online. Connect it soon.' + tailSay,
       shut: { label: 'OK' },
     });
   }

@@ -1691,7 +1691,11 @@
           walkCalling = true;
           var now = spareFree && !!startedAt && (!where || where === startedAt);
           if (now) spareFree = false;
-          try { claim = FoxyWallet.receiveToken(claimText, { hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }); }
+          /* (a card's kept payment whose change has a tail, owed back to the card: that part of what comes in is not this phone's, and the
+           * entry and what is claimed say the price alone, 08a2-offline-tail.js `cardTailOf`) */
+          var tailOff = one.cardKept ? cardTailOf(id) : 0;
+          var tailOpts = tailOff > 0 ? (ru === 'sat' ? { changeSats: tailOff } : { changeAmount: tailOff }) : {};
+          try { claim = FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); }
           catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
           claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); claimTryEnd(id, e); throw e; });
@@ -1702,8 +1706,8 @@
           var said = function (n) { return ru === 'sat' ? n + ' sats' : moneyWords(n, ru); };
           return claim
             .then(function (r) {
-              var got = Math.max(0, Math.round(satsOf(r && (r.amount != null ? r.amount : r.sats))));
-              if (ru === 'sat') took += (r && r.sats) || 0;
+              var got = Math.max(0, Math.round(satsOf(r && (r.amount != null ? r.amount : r.sats))) - tailOff);
+              if (ru === 'sat') took += Math.max(0, ((r && r.sats) || 0) - tailOff);
               // one taken to be carried home is this phone's now, at their mint: its job says so
               if (carryPaid(id, ru === 'sat' ? ((r && r.sats) || 0) : 0)) carried = true;
               /* A payment that was spent from before it was claimed is still
