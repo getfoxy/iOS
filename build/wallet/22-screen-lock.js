@@ -495,7 +495,7 @@
     warmMint: function () { return warmSpare(); },
     /* The same for a screen that will ask a mint something within seconds (`warmRoad`): the connected mint's, or
      * `url`'s, at most once a minute a mint, never offline, before Tor is up, or under a switch still to answer. */
-    warm: function (url) { return warmRoad(url); },
+    warm: function (url, o) { return warmRoad(url, o); },
     /* For the tests: the circuit kept for the next quote at `url`, '' where there is none. */
     _farRoad: function (url) { var at = canonicalMint(String(url || '')); return farRoadReady(at) ? farRoads[at].label : ''; },
     /* For the tests: a mint host's recent answer times, newest last, and the

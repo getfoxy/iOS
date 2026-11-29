@@ -362,7 +362,12 @@ final class BetaReports {
         var tag: String?
         var week: Int?
         var lastTry: Double?
+        /// Tries in a row that never reached the collector (`Outcome.unreachable`); nil for none.
+        var unreached: Int?
     }
+    /// After this many unreached tries in a row, the next waits the hour as any try does (red team of b5/build29-log, L3:
+    /// an onion that cannot be reached is not asked at every return for ever).
+    static let unreachedMost = 3
 
     private let lock = NSLock()
     private let dir: URL
@@ -520,9 +525,14 @@ final class BetaReports {
              * collector, so the next chance (Foxy back in front, Tor up again) sends it. A phone's batch failed as Tor left
              * the network at a put-away and waited more than an hour for the next (2026-11-28). */
             if outcome == .unreachable {
-                self.saved.lastTry = triedBefore
-                if !self.saved.off { self.writeSaved() }
+                let run = (self.saved.unreached ?? 0) + 1
+                self.saved.unreached = run
+                // three in a row: this one counts, and the next waits its hour
+                if run < Self.unreachedMost { self.saved.lastTry = triedBefore }
+            } else {
+                self.saved.unreached = nil
             }
+            if !self.saved.off { self.writeSaved() }
             if took {
                 self.queue.removeAll { ids.contains($0.id) }
                 // switched off while the batch was out: the queue's file was deleted then, and is not written again

@@ -2262,13 +2262,26 @@
 
   /* A moment later, so it does not ride on the heels of the job that has just
    * taken the last one. */
-  function warmSpareSoon() {
+  /* `trip`: a real return from the background (`_resumed`), which opens one whatever the count: at most one a trip, and a
+   * till that slept between customers has its spare at the next tap (red team of b5/build29-log, M2: the card's swap rides
+   * the spare). */
+  function warmSpareSoon(trip) {
     if (FoxyWallet._spareOff) return;
     setTimeout(function () {
       // the last few went unused: the next waits for a screen that will ask the mint something (`warmRoad`)
-      if (spareUnusedRun >= SPARE_UNUSED_MOST) return;
+      if (!trip && spareCapped()) return;
       warmSpare();
     }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
+  }
+  /* Whether the count holds the next one back: not while a till is open (a keeper's or a cashier's), nor while a card's
+   * screen or a receive's amount has asked for the road in the last five minutes (`warmRoad`'s `hold`): there the next
+   * tap's swap goes on the spare, and one is always wanted. */
+  var spareHoldUntil = 0;
+  function spareCapped() {
+    if (spareUnusedRun < SPARE_UNUSED_MOST) return false;
+    if (Date.now() < spareHoldUntil) return false;
+    try { if (tillKeeperNow() || tillCashierNow()) return false; } catch (e) { return false; }
+    return true;
   }
 
   /* The road to a mint, opened as a screen that will ask it something opens (`warm`; the screens are in
@@ -2298,7 +2311,9 @@
     return !!(r && Date.now() - r.at < SPARE_FOR_MS);
   }
 
-  function warmRoad(url) {
+  function warmRoad(url, o) {
+    // a card's screen or a receive's amount (`hold`): the cap on spares let go unused is off for five minutes (`spareCapped`)
+    if (o && o.hold && (!url || (wallet && canonicalMint(String(url)) === mintOf(wallet)))) spareHoldUntil = Date.now() + SPARE_FOR_MS;
     try {
       if (FoxyWallet._spareOff || !bridged() || !routeOpen() || privacy.tor !== 'up' || privacy.offline) return Promise.resolve(false);
       if (typeof FoxyWallet.connectPending === 'function' && FoxyWallet.connectPending()) return Promise.resolve(false);

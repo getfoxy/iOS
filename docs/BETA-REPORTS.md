@@ -31,7 +31,8 @@ must accept. The collector is built and running: the app's address for it (`Beta
   once an hour, when Tor is up and Foxy has been in front for twenty seconds (after it comes to the front, or Tor's route
   opens), never as it is put away, through Tor's own port to an onion address (`OnionPost`), on a circuit of its own.
   Never the open connection, even when the person chose to continue without Tor. A batch the collector does not take
-  stays for a later try: an hour on where the collector answered no, the next chance where it was never reached.
+  stays for a later try: an hour on where the collector answered no, the next chance where it was never reached (three
+  times in a row at most; then the hour again).
 
 ## The request
 

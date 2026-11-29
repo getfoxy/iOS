@@ -868,8 +868,9 @@
           return unitWalletOn(onCircuit(w, 'quote:' + entry.quote), recordUnit(entry)).then(function (qw) {
             return qw.checkMintQuoteBolt11(entry.quote);
           }).then(function (q) {
-            // answered: an old quiet one is not asked again this launch (one never asked, no route, is asked at the next sweep)
-            if (quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
+            /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
+             * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
+            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */

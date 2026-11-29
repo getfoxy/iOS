@@ -383,6 +383,36 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(posts.count, 3)
     }
 
+    /// Red team L3: an onion that cannot be reached is tried at the next chances only `unreachedMost` times in a row; the
+    /// next waits the hour, and one that reaches the collector starts the count again.
+    func testUnreachedTriesBackOffAfterThreeInARow() {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        unreachable = true
+        for n in 1...BetaReports.unreachedMost {
+            r.flushIfDue()
+            XCTAssertEqual(posts.count, n, "try \(n) at the next chance")
+            clock = clock.addingTimeInterval(60)
+        }
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, BetaReports.unreachedMost, "after three unreached in a row, the next waits the hour")
+        clock = clock.addingTimeInterval(3600)
+        unreachable = false
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, BetaReports.unreachedMost + 1)
+        XCTAssertEqual(r.state.count, 0, "taken")
+        // the count starts again
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        unreachable = true
+        r.flushIfDue()
+        clock = clock.addingTimeInterval(60)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, BetaReports.unreachedMost + 3, "after one that went, unreached ones are tried at the next chance again")
+    }
+
     func testARefusedBatchIsKeptForLater() {
         let r = reports()
         r.markSeen()
