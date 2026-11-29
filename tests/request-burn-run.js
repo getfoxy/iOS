@@ -98,9 +98,12 @@ if (scenario === 'sums') {
   let body = '';
   if (at >= 0) { let i = app.indexOf('{', at), d = 0; for (; i < app.length; i++) { if (app[i] === '{') d++; else if (app[i] === '}' && --d === 0) break; } body = app.slice(at + 3, i + 1); }
   const noteOf = (stopped) => new Function('window', 'return ({' + body + '}).recvRunNote(\'sat\');')({ FoxyWallet: { requestRunStopped: () => stopped } });
-  ok(!!body && noteOf(false) === '' && /^Some payments by message from other wallets may be turned away for now\. Payments from Foxy and by tap still arrive\.$/.test(noteOf(true)),
+  ok(!!body && noteOf(false) === '' && /^Some payments by message from other wallets may be turned away for now\. Payments from Foxy still arrive\.$/.test(noteOf(true)),
      '1  the receive screen says, under a Cashu request, that some payments by message may be turned away, and what still arrives');
   ok(/recvNote: onchain \? this\.ocReceiveNote\(\) : cashu \? this\.recvRunNote\(/.test(app), '1  and shows it in the request\u2019s note');
+  // and home's line under the balance says an unproved payment with no figure (16-history-lists.js, W.unprovedWaiting)
+  ok(/W\.unprovedWaiting && W\.unprovedWaiting\(\)[\s\S]{0,80}return unproved > 0 \? 'a payment waiting to be checked with the mint' : '';/.test(app),
+     '1  home says a payment waits to be checked, with no figure, where one is unproved');
   process.exit(failed ? 1 : 0);
 }
 

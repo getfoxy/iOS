@@ -5,7 +5,7 @@
     const W = window.FoxyWallet;
     let stopped = false;
     try { stopped = !!(W && W.requestRunStopped && W.requestRunStopped(unit)); } catch (e) { stopped = false; }
-    return stopped ? 'Some payments by message from other wallets may be turned away for now. Payments from Foxy and by tap still arrive.' : '';
+    return stopped ? 'Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.' : '';
   }
 
 

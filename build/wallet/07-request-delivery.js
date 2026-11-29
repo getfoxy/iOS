@@ -987,8 +987,9 @@
    * but `settling()` does not hold the seed for it. */
   function unclaimedWaiting() {
     var all = unclaimed(), ids = Object.keys(all), n = 0;
-    /* nor one `unproved` (`_requestPaid`): unlocked, any seed claims it, and a forged one held a restore of other words off */
-    for (var i = 0; i < ids.length; i++) if (!(all[ids[i]] && (all[ids[i]].stranded || all[ids[i]].unproved))) n += 1;
+    /* nor one `noHold` (`_requestPaid`): not both locked to this phone and proved, so not money only this seed opens; a forged one
+     * held a restore of other words off for days */
+    for (var i = 0; i < ids.length; i++) if (!(all[ids[i]] && (all[ids[i]].stranded || all[ids[i]].unproved || all[ids[i]].noHold))) n += 1;
     return n;
   }
 
@@ -1194,18 +1195,16 @@
   /* Sats only. A dollar row is counted in dollars (`unclaimedIn`), and a
    * figure is never added across units: before rows were per unit this
    * summed every row, and a dollar row would have added cents to sats. */
-  /* What waits unproved (`_requestPaid`'s `unproved`): said as arriving, never counted in the balance. */
-  function unprovedIn(unit, at) {
-    var want = unitOf(unit) || 'sat';
-    var all = unclaimed(), here = at ? canonicalMint(String(at)) : '', total = 0;
+  /* How many wait unproved (`_requestPaid`'s `unproved`) at `at`: never counted in the balance, and said with no figure. */
+  function unprovedCount(at) {
+    var all = unclaimed(), here = at ? canonicalMint(String(at)) : '', n = 0;
     Object.keys(all).forEach(function (id) {
       var row = all[id];
-      if (!row || !row.unproved || row.aside || recordUnit(row) !== want) return;
+      if (!row || !row.unproved || row.aside) return;
       if (here) { var m = unclaimedMint(row); if (m && m !== here) return; }
-      var n = amountOfRecord(row);
-      if (n > 0) total += n;
+      n += 1;
     });
-    return total;
+    return n;
   }
   function unclaimedSats(at) {
     return unclaimedIn('sat', at);

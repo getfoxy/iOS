@@ -23,11 +23,12 @@
  *   3  kill     forged posts whose swaps are out when the app is killed (the mint never answers): the launch after finds each
  *               was never made and adds its outputs to the run (fix 2), so after three such kills the run is what the traffic
  *               says, never under it; the attack goes on after each, and the restore finds the whole balance
- *   4  relaunch a forged request payment cut off by a kill stays waiting (`foxy.req.unclaimed`), and every walk after asks for it
+ *   4  relaunch forged request payments cut off by a kill (one plain, one locked to its request's key) stay waiting (`foxy.req.unclaimed`), and every walk after asks for it
  *               again (`claimUnclaimed`): the red team's probe, 17 launches and a restore that found 1,984 of 2,100. Twenty
  *               launches within minutes ask it once (refused as not verified, asked again 12 hours on, `claimNvDue`);
  *               twenty more, each 13 hours on, each ask it, through the request rule's turn, so the run is healed before it
- *               passes REQUEST_RUN_MOST; it is never counted in the balance, only said as arriving (`unproved`), and the restore finds
+ *               passes REQUEST_RUN_MOST; they are never counted in the balance nor hold the seed, said only as waiting to be checked (`unproved`,
+ *               `noHold`), and the restore finds
  *               the pile
  *
  * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet. */
@@ -271,16 +272,27 @@ async function restored() {
 
 
   if (scenario === 'relaunch') {
-    // one forged post whose swap is out when the app is killed
-    rx.hang = true;
-    rx.W._requestPaid(JSON.stringify({ id: request().id, mint: MINT, unit: 'sat', proofs: [forged()] }), 'inbox-cut');
-    for (let i = 0; i < 20 && rx.hung < 1; i++) await settle(500);
-    ok(rx.hung === 1, '4  a forged post’s swap is out at the kill');
-    let snap = snapshot(rx);
-    rx.dead = true;
-    const sw = JSON.parse(snap['foxy.cashu.swaps'] || '[]');
-    sw.forEach((r) => { r.at = Number(r.at) - 200; delete r.tried; delete r.lastTry; });
-    snap['foxy.cashu.swaps'] = JSON.stringify(sw);
+    /* two forged posts, each with its swap out when the app is killed (two kills: the second waits behind the first under the proof
+     * lock): one plain, and one locked to its request's own key (the recheck's variant D: locked to this phone, so it was kept as
+     * money, 65,536 in the balance, and held the seed) */
+    let snap = null;
+    const cut = async (proofsOf, tag) => {
+      if (snap) { rx = page(PHONE_WORDS, { phone: rx.phone, storage: snap, run: rx.run, longest: rx.longest }); await rx.W.connect(MINT, { remember: true }); await rx.W.primeLocks(); await settle(400); }
+      const hung0 = rx.hung;
+      rx.hang = true;
+      const q = request();
+      rx.W._requestPaid(JSON.stringify({ id: q.id, mint: MINT, unit: 'sat', proofs: [proofsOf(q)] }), 'inbox-' + tag);
+      for (let i = 0; i < 40 && rx.hung - hung0 < 1; i++) await settle(500);
+      ok(rx.hung - hung0 === 1, '4  ' + tag + ': its swap is out at the kill', 'hung ' + (rx.hung - hung0));
+      snap = snapshot(rx);
+      rx.dead = true;
+      const sw = JSON.parse(snap['foxy.cashu.swaps'] || '[]');
+      sw.forEach((r) => { r.at = Number(r.at) - 200; delete r.tried; delete r.lastTry; });
+      snap['foxy.cashu.swaps'] = JSON.stringify(sw);
+      return q;
+    };
+    await cut(() => forged(), 'a plain forged post');
+    await cut((q) => { ok(!!q.lockTo, '4  a request names its lock key'); return forged(q.lockTo); }, 'a forged post locked to its request\u2019s key');
     const launch = async (ageNv) => {
       if (ageNv) {
         const u = JSON.parse(snap['foxy.req.unclaimed'] || '{}');
@@ -297,10 +309,13 @@ async function restored() {
     };
     let refusedSoon = 0, unprovedShown = 0;
     for (let L = 0; L < 20; L++) { const o = await launch(false); refusedSoon += o.refused; if (o.bal !== o.pile) unprovedShown += 1; }
-    ok(refusedSoon <= 1, '4  twenty launches within minutes ask the mint for it at most once', 'refused ' + refusedSoon);
+    ok(refusedSoon <= 2, '4  twenty launches within minutes ask the mint for each at most once', 'refused ' + refusedSoon);
     ok(unprovedShown === 0, '4  and the balance never counts it (it is the pile)', 'launches that counted it ' + unprovedShown);
-    { const a = Number(rx.W.arrivingIn('sat')), u = rx.json('foxy.req.unclaimed', {}); const row = Object.values(u)[0] || {};
-      ok(row.unproved === true && a >= Number(row.amount), '4  it waits marked unproved, said as arriving', JSON.stringify({ arriving: a, unproved: row.unproved, amount: row.amount })); }
+    { const rows = Object.values(rx.json('foxy.req.unclaimed', {}));
+      ok(rows.length === 2 && rows.every((r) => r.unproved === true && r.noHold === true), '4  both wait marked unproved and holding no seed, the locked one too',
+        JSON.stringify(rows.map((r) => ({ unproved: r.unproved, noHold: r.noHold, amount: r.amount }))));
+      ok(Number(rx.W.unprovedWaiting()) === 2 && Number(rx.W.arrivingIn('sat')) === 0, '4  said as waiting to be checked, with no figure: never as an amount arriving',
+        JSON.stringify({ unproved: rx.W.unprovedWaiting(), arriving: rx.W.arrivingIn('sat') })); }
     let refusedLate = 0;
     for (let L = 0; L < 20; L++) refusedLate += (await launch(true)).refused;
     ok(rx.longest <= 500, '4  twenty more, 13 hours apart: the longest run stays at or under REQUEST_RUN_MOST (500)', 'longest ' + rx.longest + ', refused ' + refusedLate);

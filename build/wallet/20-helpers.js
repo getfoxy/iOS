@@ -2317,12 +2317,16 @@
           // (and while the mint switched to has not answered, so the payer is counted as it is offline: review p4)
           var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '' });
           if (away) keepExtra = Object.assign(keepExtra || {}, { away: true });
-          /* Not locked to this phone and with no mint's signature proved here, taken with a route (not on trust): nothing says it is
-           * money until the mint signs its swap. A forged post cut off by a kill showed its whole amount, the sender's to choose, in
-           * the balance for days and held the seed (`settling`). Marked `unproved`: out of the balance (`unclaimedIn`) and of the
-           * seed's hold (`unclaimedWaiting`), said as arriving (`arriving`), and claimed as any row (red team of b5/request-burn-29,
-           * MEDIUM). Unlocked, it is any seed's to claim, so a restore of other words does not strand it. */
-          if (!trusted && !lockedToUs && !mintSigned(dw, p.proofs)) keepExtra = Object.assign(keepExtra || {}, { unproved: true });
+          /* Two marks, for a payment not taken on trust (red team of b5/request-burn-29, MEDIUM, and its recheck):
+           *   - `unproved`: no mint's signature proved here, however it is locked. Nothing says it is money until the mint signs its
+           *     swap: a forged post cut off by a kill showed its whole amount, the sender's to choose, in the balance for days, and
+           *     one locked to the request's own key did so too. Out of the balance (`unclaimedIn`, and so the two balances) and said
+           *     as waiting to be checked, with no figure (`unprovedWaiting`); claimed as any row.
+           *   - `noHold`: not both locked to this phone and proved. Only such a payment is money only this seed can open, so only
+           *     that holds a restore of other words (`unclaimedWaiting`, `settling`); a forged one held it for three days. */
+          var provedHere = mintSigned(dw, p.proofs);
+          if (!trusted && !provedHere) keepExtra = Object.assign(keepExtra || {}, { unproved: true });
+          if (!trusted && !(lockedToUs && provedHere)) keepExtra = Object.assign(keepExtra || {}, { noHold: true });
           keepUnclaimed(p.id, token, p.amount, trusted, /^carry:/.test(String(p.purpose || '')), pu, keepExtra);
         } catch (e) {
           console.error('[foxy] a payment arrived and could not be written down; refusing it:',
@@ -3557,11 +3561,15 @@
      * not landed yet, in `unit`, at one mint or (none named) the connected
      * one. Counted in the balance, not in `keptIn`; local and at once. The
      * audit sets it aside, with the entries it belongs to (`arriving`). */
-    /* And a payment waiting whose pieces nothing here has proved (`unproved`): not in the balance, said as arriving until its claim
-     * lands (`unprovedIn`). */
     arrivingIn: function (unit, mint) {
       var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
-      return arrivingIn(unit || 'sat', at) + unprovedIn(unit || 'sat', at);
+      return arrivingIn(unit || 'sat', at);
+    },
+    /* How many payments wait whose pieces nothing here has proved (`unproved`), at one mint or (none named) the connected one: not
+     * in the balance, and said on home as waiting to be checked, with no figure (the sender chose it). */
+    unprovedWaiting: function (mint) {
+      var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
+      return unprovedCount(at);
     },
     // the same, one row per payment: [{ id, hash, amount, unit, mint }]
     arriving: function (unit, mint) {
