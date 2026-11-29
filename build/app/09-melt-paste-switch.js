@@ -947,9 +947,13 @@
      * and dropped if it never comes. */
     const owed = () => (this._changeDueAt && Date.now() < this._changeDueAt)
       ? Math.max(0, Math.round(Number(this._changeOwedSats) || 0)) : 0;
+    /* Which mint the figure is of (`balAt`), so the audit compares it with that mint's books and no other (`histAudit`): a
+     * switch read the new mint's balance a second before its history, and the audit said one mint's 5,141 sats were off by
+     * the other's 703,700 (a phone, 2026-11-28). */
+    const balAt = String(W.mintUrl || '').replace(/\/+$/, '');
     const known = W.balanceSats().then(n => {
       const all = n + owed();
-      this.setState({ balSats: all });
+      this.setState({ balSats: all, balAt });
       return all;
     });
     // and the dollars, at a mint that issues them: their own figure, in cents, never added to the sats
@@ -987,11 +991,11 @@
          * figure that says how old it is. Every screen that shows it shows its
          * age (`priceAgo`), and nothing converts a send at it. */
         if (last && (age < PRICE_STANDS_MS || this.offlineNow())) {
-          this.setState({ balSats: sats, balUsd: (sats / 1e8) * last, satUsd: last / 1e8,
+          this.setState({ balSats: sats, balAt, balUsd: (sats / 1e8) * last, satUsd: last / 1e8,
             livePrice: last, priceErr: false });
           return;
         }
-        this.setState({ balSats: sats, priceErr: true });
+        this.setState({ balSats: sats, balAt, priceErr: true });
         // with no recent price, one more try before saying so: at launch the
         // first request often goes out before Tor's circuits are ready
         this._priceMissAt = this._priceMissAt || Date.now();
@@ -1007,6 +1011,7 @@
       clearTimeout(this._priceRetryT);
       this.setState({
         balSats: sats,
+        balAt,
         balUsd: (sats / 1e8) * rate,
         satUsd: rate / 1e8,
         livePrice: rate,
@@ -1033,7 +1038,9 @@
     }
     let cents = 0;
     try { cents = Math.max(0, Math.round(Number(W.balanceOf('usd')) || 0)); } catch (e) { return; }
-    if (cents !== this.state.balUsdCents) this.setState({ balUsdCents: cents });
+    // and which mint's it is, as the sats' (`balAt`, `histAuditUsd`)
+    const balUsdAt = String(W.mintUrl || '').replace(/\/+$/, '');
+    if (cents !== this.state.balUsdCents || balUsdAt !== this.state.balUsdAt) this.setState({ balUsdCents: cents, balUsdAt });
   }
 
   /* How long ago the price on screen was fetched, or '' while it is current.

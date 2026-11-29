@@ -321,6 +321,67 @@ async function theirInvoice(c, sats) {
     ok(c.seen.length === 0, '6: off by 0 from the clear to the settle: the opening row carries what the melt held', offs(c));
   }
 
+  // ---- 7. a crossing between two mints, read as the app reads it (Build 29) ---------------------------------
+  /* The app reads the balance (`refreshBalance`) and the rows (`loadHistory`) a moment apart, each of the mint the phone is on
+   * then. Across a crossing the phone moves mints, and for a second the audit had one mint's balance (5,141 sats) against
+   * the other's books: "off by -703700" (a phone, 2026-11-28). Here every reading takes the balance now and, the first
+   * reading after the phone moved, the rows of the reading before, each with the mint it is of (`balAt`, `historyAt`, as
+   * `refreshBalance`, `refreshUsd`, `animateToLive` and `loadHistory` stamp them), through the whole crossing, both ways. */
+  {
+    const kit = require('./flashcard-kit');
+    const R = kit.page({ second: true });
+    const W = R.W;
+    await W.connect(kit.MINT, null, null, { remember: true });
+    await W.claim((await W.invoice(6000, '')).hash);
+    await W.connect(kit.MINT2, null, null, { remember: true });
+    await W.claim((await W.invoice(1500, '')).hash);
+    const app = R.window.eval('(function () { return {' + LIFTED.map(method).join(',') + '}; })()');
+    const at = () => String(W.mintUrl || '').replace(/\/+$/, '');
+    let last = null;
+    const seen = [];
+    let looks = 0, judged = 0;
+    const look = (where) => {
+      const now = { at: at(), h: historyOf(R) };
+      // the rows lag only where the phone has just moved mints, as the switch's history is read after its balance
+      const rows = last && last.at !== now.at ? last : now;
+      app.state = {
+        balSats: W.balanceOf('sat'), balAt: now.at, balUsdCents: W.balanceOf('usd'), balUsdAt: now.at,
+        history: rows.h.items.length ? [{ label: 'TODAY', items: rows.h.items }] : [], historyAt: rows.at,
+        historyComplete: rows.h.complete, fresh: false,
+      };
+      last = now;
+      const log = R.window.console.log;
+      R.window.console.log = () => {};
+      try {
+        const a = app.histAudit();
+        looks += 1;
+        if (a.whole) judged += 1;
+        if (a.whole && a.off !== 0) seen.push(where + ': ' + a.off + ' (balance of ' + now.at.replace('https://', '') + ', rows of ' + rows.at.replace('https://', '') + ')');
+      } finally { R.window.console.log = log; }
+    };
+    const tick = setInterval(() => look('during'), 2);
+    // B is home; 2,000 sats come over from A
+    const plan = await W.transferQuote(kit.MINT, 2000);
+    await W.connect(kit.MINT, null, null, {});
+    look('at A');
+    const done = await W.moveRun(plan, () => {});
+    look('landed');
+    // and back again, A to B the other way round
+    await W.connect(kit.MINT2, null, null, {});
+    look('at B');
+    const back = await W.transferQuote(kit.MINT2, 500, { to: kit.MINT });
+    const done2 = await W.moveRun(back, () => {});
+    look('landed back');
+    await new Promise((r) => setTimeout(r, 20));
+    clearInterval(tick);
+    ok(!!done && done.sats === 2000 && !!done2 && done2.sats === 500, '7: two crossings between the mints landed', JSON.stringify([done && done.sats, done2 && done2.sats]));
+    ok(seen.length === 0 && judged > 10, '7: off by 0 at every reading of the crossings, the balance and the rows a moment apart (' + looks + ' readings, ' + judged + ' judged)', seen.slice(0, 4).join(' | '));
+    // a real gap is still seen: one mint's balance against its own rows, with a sat missing
+    app.state = { balSats: W.balanceOf('sat') - 1, balAt: at(), history: [{ label: 'TODAY', items: historyOf(R).items }], historyAt: at(), historyComplete: true, fresh: false };
+    const gap = app.histAudit();
+    ok(gap.whole && gap.off === -1, '7: and a sat missing from one mint’s own books is still said', JSON.stringify({ whole: gap.whole, off: gap.off }));
+  }
+
   console.log('\n' + passed + ' passed, ' + failed + ' failed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  ' + (e && e.stack || e)); process.exit(1); });

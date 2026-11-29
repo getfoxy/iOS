@@ -621,7 +621,12 @@
         seen.skipped += 1; seen.skippedSats += Number(t.sats) || 0;
       }
     }));
-    const whole = !!s.historyComplete && !s.fresh && rows.length > 0;
+    /* Like with like: the balance and the rows of one mint. Read a moment apart across a switch (a crossing lands the phone
+     * at the other mint), they were one mint's balance against the other's books for a second, and the audit said "off by
+     * -703700" about money that had not moved (a phone, 2026-11-28). Not judged until both are of the same mint; a balance
+     * or a list set with no mint named (a test's, a card's) is judged as before. */
+    const unlike = !src && !!s.balAt && typeof s.historyAt === 'string' && s.balAt !== s.historyAt;
+    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && !unlike;
     /* Less what is held back for a swap the mint has not answered. Those
      * sats are out of the balance on purpose until the mint says whether the
      * swap was made, and the card names them — so they are accounted for, not
@@ -720,7 +725,9 @@
         : Math.round(Number(t.amount) || 0) + Math.max(0, Math.round(Number(t.feeAmount) || 0)) + owedBack;
       run += t.dir === 'in' ? -by : by;
     }));
-    const whole = !!s.historyComplete && !s.fresh && rows.length > 0;
+    // the same mint's balance and rows only (`histAudit`)
+    const unlike = !src && !!s.balUsdAt && typeof s.historyAt === 'string' && s.balUsdAt !== s.historyAt;
+    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && !unlike;
     let held = 0, back = 0;
     try { held = Math.round(Number(W0 && W0.heldIn && W0.heldIn('usd', at)) || 0); } catch (e) { held = 0; }
     try { back = Math.round(Number(W0 && W0.recoveringIn && W0.recoveringIn('usd', at)) || 0); } catch (e) { back = 0; }
@@ -1349,6 +1356,8 @@
       this.setState({
         book: W.book(),
         history: history,
+        // the mint these are (`histAudit` compares a balance with its own mint's rows only)
+        historyAt: here,
         /* Every mint's, for HISTORY, and the connected mint's list it was read with: a `history` set from anywhere else
          * (a test, a card's list) is shown as it is, never beside an older list of every mint (`histRowsAll`). */
         histAll: grouped(allBuckets),
