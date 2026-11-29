@@ -10,6 +10,13 @@ import XCTest
 /// tools/nativetests (module FoxyNostr) and FoxyTests.
 final class NeonNostrTests: XCTestCase {
 
+    /// Every test starts with no relay skipped: `NostrInbox.RelayHealth.shared` lives for the run, and a test's
+    /// deliberate refusals would otherwise skip a relay for the tests after it.
+    override func setUp() {
+        super.setUp()
+        NostrInbox.RelayHealth.shared.clear()
+    }
+
     /// A relay's socket whose sends go only when the test says (a circuit and a handshake through Tor, held).
     final class Held: NostrRelaySocket {
         var sends: [(Error?) -> Void] = []

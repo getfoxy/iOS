@@ -12,6 +12,13 @@ import Network
 /// are stand-ins), and in FoxyTests.
 final class B4ConnNostrTests: XCTestCase {
 
+    /// Every test starts with no relay skipped: `NostrInbox.RelayHealth.shared` lives for the run, and a test's
+    /// deliberate refusals would otherwise skip a relay for the tests after it.
+    override func setUp() {
+        super.setUp()
+        NostrInbox.RelayHealth.shared.clear()
+    }
+
     // MARK: REL-CONN-28
 
     func testTheVerdictWaitsForTwoRelaysOrOneAndTheRest() {

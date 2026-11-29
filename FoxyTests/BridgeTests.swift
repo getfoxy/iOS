@@ -21,7 +21,7 @@ final class BridgeTests: XCTestCase {
 
     func testTheTableHoldsExactlyTheDocumentedActions() throws {
         let documented = try documentedActions()
-        XCTAssertEqual(documented.count, 106, "THREAT-MODEL.md §1 lists \(documented.sorted())")
+        XCTAssertEqual(documented.count, 107, "THREAT-MODEL.md §1 lists \(documented.sorted())")
         XCTAssertEqual(Set(FoxyBridge.handlers.keys), documented)
         // the near-invisible paste control is gone (the keeper, 2026-11-24): every PASTE is `clipboard`, behind iOS's Allow Paste
         XCTAssertNil(FoxyBridge.handlers["pasteStart"])
@@ -1135,6 +1135,13 @@ final class CardApprovalTests: XCTestCase {
 /// the page's "covered" until the page has taken it, then not again until the
 /// next page. A page with no wallet yet does not use it up.
 final class RouteToPageTests: XCTestCase {
+
+    /// Every test starts with no relay skipped: `NostrInbox.RelayHealth.shared` lives for the run, and a test's
+    /// deliberate refusals would otherwise skip a relay for the tests after it.
+    override func setUp() {
+        super.setUp()
+        NostrInbox.RelayHealth.shared.clear()
+    }
 
     /// A wallet that writes down every route it is given.
     private static let wallet = "window.told = []; window.FoxyWallet = { _privacy: function (p) { window.told.push(p); }, _scanResult: function () {} };"

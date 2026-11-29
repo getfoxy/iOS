@@ -12,6 +12,13 @@ import Network
 /// example, neither of which Foxy produced.
 final class NostrInboxTests: XCTestCase {
 
+    /// Every test starts with no relay skipped: `NostrInbox.RelayHealth.shared` lives for the run, and a test's
+    /// deliberate refusals would otherwise skip a relay for the tests after it.
+    override func setUp() {
+        super.setUp()
+        NostrInbox.RelayHealth.shared.clear()
+    }
+
     // MARK: bech32, written as well as read
 
     /// BIP-173's valid strings. If the encoder disagrees with these it is not
@@ -710,11 +717,15 @@ final class NostrInboxTests: XCTestCase {
             var made: [StandIn] = []
             var circuits: [String] = []
             let inbox = try dayInbox(q, days: [20_400], today: 20_400)
+            // each round a listen of its own phone: the same relay refusing two rounds in a row would rightly skip it
+            // (`RelayHealth`), which this test is not about
+            inbox.health = NostrInbox.RelayHealth()
             inbox.connect = { url, circuit in circuits.append(circuit); let s = StandIn(url, refuses: made.isEmpty); made.append(s); return s }
             var answer: Bool?
             inbox.open { answer = $0 }
             drain()
             XCTAssertEqual(made.count, 2, "the first failed, the second was asked")
+            guard made.count == 2 else { inbox.close(); return }
             XCTAssertTrue(made[0].ended && !made[1].ended)
             XCTAssertNotEqual(made[0].url, made[1].url)
             XCTAssertEqual(Set(circuits).count, 2, "each on a circuit of its own")
@@ -724,6 +735,7 @@ final class NostrInboxTests: XCTestCase {
             inbox.took("[\"CLOSED\",\"\(inbox.subscription)\",\"error: too many keys\"]", relay: 1)
             drain()
             XCTAssertEqual(made.count, 3)
+            guard made.count == 3 else { inbox.close(); return }
             XCTAssertTrue(made[1].ended)
             XCTAssertEqual(Set(made.map(\.url)).count, 3, "three different relays")
             inbox.close()
@@ -800,6 +812,7 @@ final class NostrInboxTests: XCTestCase {
         drain()
         XCTAssertEqual(answer, true)
         XCTAssertEqual(made.count, NostrInbox.relays.count, "every relay")
+        guard made.count == NostrInbox.relays.count else { inbox.close(); return }
         XCTAssertTrue(made.allSatisfy { $0.sent.count == 2 }, "two REQs of 48 for 50 codes")
         inbox.took("[\"EOSE\",\"\(inbox.asks[0].subscription)\"]", relay: 0)
         inbox.took("[\"EOSE\",\"\(inbox.asks[1].subscription)\"]", relay: 1)
@@ -825,6 +838,7 @@ final class NostrInboxTests: XCTestCase {
         drain()
         for place in 0..<2 { for ask in again.asks { again.took("[\"EOSE\",\"\(ask.subscription)\"]", relay: place) } }
         XCTAssertEqual(said, 0, "the third has neither ended nor failed")
+        guard sockets.count == 3 else { again.close(); return }
         sockets[2].die()
         drain()
         XCTAssertEqual(said, 1, "said once every relay opened has ended or failed")

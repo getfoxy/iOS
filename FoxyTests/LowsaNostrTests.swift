@@ -11,6 +11,13 @@ import XCTest
 /// own module, FoxyNostr (no socket opens: the relays are stand-ins), and in FoxyTests.
 final class LowsaNostrTests: XCTestCase {
 
+    /// Every test starts with no relay skipped: `NostrInbox.RelayHealth.shared` lives for the run, and a test's
+    /// deliberate refusals would otherwise skip a relay for the tests after it.
+    override func setUp() {
+        super.setUp()
+        NostrInbox.RelayHealth.shared.clear()
+    }
+
     /// A relay's socket that keeps what it was sent and answers nothing on its own.
     final class StandIn: NostrRelaySocket {
         var sent: [String] = []
