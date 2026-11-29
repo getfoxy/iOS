@@ -22,7 +22,8 @@
  *              `requestRefusedNote`, `requestRefusedAll`, `requestRefusedClear`)
  *   6  twin    a forged post to a request with a twin that reuses a secret its mint already calls spent (the poster's own
  *              spent ecash, not this phone's): the twin is open again, so a real payment to it lands, and so does one to
- *              the request itself (it was: twin closed, "already been paid in the other currency"; review round 1)
+ *              the request itself (it was: twin closed, "already been paid in the other currency"; review round 1); a carry
+ *              job waiting on the request is open again, not dropped (B4-H09)
  *
  * FOXY_WALLET_JS runs it against another joined wallet (on 3da74d45, 1, 2 and 4 fail; 3 holds what must not break). */
 const crypto = require('crypto');
@@ -177,8 +178,15 @@ const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'bigin
     const twinText = rx.W.paymentRequest(120, { purpose: 'receive' });
     const twin = rx.W.decodeRequest(twinText) || {};
     const req = rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive', twin: twinText })) || {};
+    // a payment being brought home was waiting on this request (04-lost-answers.js `carryArrived`): its job names the request
+    rx.storage.setItem('foxy.cashu.carry', JSON.stringify([{ id: 'cj-twin', home: MINT, from: MINT, net: 0, ask: 120, kept: 0, state: 'arrived',
+      reqId: req.id, hash: 'req-' + req.id, at: Date.now() }]));
     const r0 = await post(rx, req.id, [{ id: spentPiece.id, amount: spentPiece.amount, secret: spentPiece.secret, C: forged(rx, ks, true).C }], 'spent');
     ok(r0.said.length === 1 && /^(409|422) /.test(r0.said[0]), '6  the forged post reusing a spent secret is refused', JSON.stringify(r0.said));
+    /* and its carry job is open again, not dropped as if the ecash were gone (`carryGone(p.id, spent && !spentElsewhere)`, review C
+     * B4-H09): reverted to `carryGone(p.id, spent)`, the job is dropped and this fails */
+    const job = (JSON.parse(rx.storage.getItem('foxy.cashu.carry') || '[]') || []).filter((j) => j && j.id === 'cj-twin')[0];
+    ok(!!job && job.state === 'asked' && !job.reqId, '6  the carry job waiting on the request is open again', JSON.stringify(job || null));
     const openNow = JSON.parse(rx.storage.getItem('foxy.req.open') || '{}');
     ok(!!openNow[twin.id] && !openNow[twin.id].twinPaid, '6  the twin is open again', JSON.stringify(openNow[twin.id]));
     const lockRow = JSON.parse(rx.storage.getItem('foxy.req.lockkeys') || '{}')[req.id];
