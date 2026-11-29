@@ -528,6 +528,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         "torRebuild": FoxyBridge.handleTorRebuild,
         "unprotected": FoxyBridge.handleUnprotected,
         "mintRequest": FoxyBridge.handleMintRequest,
+        // questions (GETs) still out on one circuit, stopped: a card clock's sources beaten or past their time (`handleMintStop`)
+        "mintStop": FoxyBridge.handleMintStop,
         // a mint quote's state pushed over NUT-17 on the quote's own circuit, instant pay, behind MintPush.enabled (FoxyBridge+MintPush.swift)
         "mintQuoteSubscribe": FoxyBridge.handleMintQuoteSubscribe,
         "mintQuoteUnsubscribe": FoxyBridge.handleMintQuoteUnsubscribe,
@@ -1918,8 +1920,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                                     circuit: circuit, ms: Int(Date().timeIntervalSince(began) * 1000),
                                     outcome: outcome))
             }
-            OnionPost.get(url, circuit: circuit, timeout: 25) { result in
+            let stop = OnionPost.get(url, circuit: circuit, timeout: 25) { result in
                 DispatchQueue.main.async {
+                    Self.letGoStoppable(id)
                     switch result {
                     case .success(let answer):
                         diary("\(answer.status)")
@@ -1929,6 +1932,15 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
                         diary("failed: \(why.diaryText)")
                         self.resolve(id: id, text: nil, error: "\(name) could not be asked over Tor: \(why.serviceText)")
                     }
+                }
+            }
+            // (on the main queue, as the answer is: it is kept before the answer can let it go). Stopped, nobody is told by the
+            // exchange (`drop`), so the page's question is answered here, and the diary says it was stopped
+            Self.keepStoppable(id, circuit: circuit) { [weak self] in
+                stop()
+                DispatchQueue.main.async {
+                    diary("stopped")
+                    self?.resolve(id: id, text: nil, error: "\(name) was not waited for: it was stopped.")
                 }
             }
             return
@@ -2012,6 +2024,40 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         }
     }
 
+    /* Questions out, by the page's request id: their circuit and how to stop them. Only GETs are kept (no swap, melt, mint
+     * or restore, which are POSTs and are never stopped from the page), and each is let go the moment it is answered. */
+    private static let stoppable = Locked<[String: (circuit: String, stop: () -> Void)]>([:])
+    static func keepStoppable(_ id: String, circuit: String, _ stop: @escaping () -> Void) {
+        stoppable.exchange { var all = $0; all[id] = (circuit, stop); return all }
+    }
+    static func letGoStoppable(_ id: String) {
+        stoppable.exchange { var all = $0; all[id] = nil; return all }
+    }
+    /// The questions still out on `circuit`, taken off the list: what `mintStop` stops.
+    static func takeStoppable(circuit: String) -> [() -> Void] {
+        var taken: [() -> Void] = []
+        stoppable.exchange { all in
+            var left = all
+            for (id, one) in all where one.circuit == circuit { taken.append(one.stop); left[id] = nil }
+            return left
+        }
+        return taken
+    }
+
+    /// Stop what is still out on one circuit (the page's label, as `mintRequest` was given it): a card clock's source beaten
+    /// by another or past its time (build/wallet/08b-block-headers.js `headerStop`). Questions only: nothing that moves money
+    /// is ever on the list. Each stopped one is answered as cancelled, which the page has stopped waiting for. Answers how
+    /// many were stopped.
+    private func handleMintStop(id: String, body: [String: Any]) {
+        guard let raw = body["circuit"] as? String, MintCircuit.label(raw) == raw else {
+            resolve(id: id, text: nil, error: "That is not a circuit.")
+            return
+        }
+        let stops = Self.takeStoppable(circuit: raw)
+        stops.forEach { $0() }
+        resolve(id: id, text: "\(stops.count)", error: nil)
+    }
+
     /// The circuit a request that never left is asked again on: a job's own label (the page's) or the spare's, as it
     /// was, since the job's other requests ride it; a label made here for a request that came with none, a fresh one, so
     /// the second try does not ride the circuit Tor just could not open a stream on (neon audit REL-CONN-54).
@@ -2034,7 +2080,11 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
      * reached the mint, and those are the page's to reason about. */
     private func sendMintRequest(id: String, _ mreq: URLRequest, sent: Sent, triesLeft: Int) {
         let url = sent.url
+        // a question may be stopped by its circuit (`mintStop`); kept before it leaves, so its answer always finds it to let go
+        let taskBox = Locked<URLSessionDataTask?>(nil)
+        if sent.method == "GET" { Self.keepStoppable(id, circuit: sent.circuit) { taskBox.value?.cancel() } }
         let mintTask = Route.start(mreq, circuit: sent.circuit, warm: sent.warm, pool: sent.job) { data, response, error in
+            Self.letGoStoppable(id)
             // the session stopped reading at Route.largestAnswer (RedirectGuard)
             if error is AnswerTooLarge {
                 sent.diary("failed: too large")
@@ -2077,7 +2127,9 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
             // 4xx, and that body is the message the app reads
             self.resolve(id: id, text: "\(code)\n" + text, error: nil)
         }
+        taskBox.value = mintTask
         if mintTask == nil {
+            Self.letGoStoppable(id)
             /* Nothing left: there was no route, or Foxy was being put away.
              * Which one is said here, so the CONNECTION view needs no second
              * line for it (Route.start's own, which it does not show). */
