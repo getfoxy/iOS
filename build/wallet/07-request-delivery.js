@@ -854,6 +854,36 @@
     var now = Date.now();
     return !(last > 0 && last <= now && now - last < CLAIM_ASIDE_AGAIN_MS);
   }
+  /* A waiting row its mint refused as not verified (`unclaimedNotVerified`, `refusedNote`'s `nv`) is asked again this long after
+   * that refusal at the soonest: four askings still come within the three days `refusedLongEnough` sets it aside after. A clock
+   * set back counts the time as gone. */
+  var CLAIM_NV_AGAIN_MS = 12 * 60 * 60 * 1000;
+  function claimNvDue(row) {
+    var nv = row && row.nv;
+    if (!nv || typeof nv !== 'object') return true;
+    var last = Number(nv.last) || 0, now = Date.now();
+    return !(last > 0 && last <= now && now - last < CLAIM_NV_AGAIN_MS);
+  }
+  /* Whether a waiting row's claim could be refused, and so takes the request rule's turn (`claimUnclaimed`): not a card's kept
+   * payment (signed by the mint, its record settles it), not one taken on trust offline (its payer was there), and not one every
+   * piece of which is locked to a key this phone holds a row for, alone and with no locktime (`onlyLockedTo`), with the mint's
+   * signature proved here (`mintSigned`): nobody else can spend that. `at`, `unit`: where it is claimed. */
+  function claimCanRefuse(row, text, at, unit) {
+    if (!row || row.cardKept || row.trusted) return false;
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(text); } catch (e) { info = null; }
+    var list = (info && Array.isArray(info.proofs)) ? info.proofs : [];
+    if (!list.length) return true;
+    var ours = list.every(function (pr) {
+      var to = '';
+      try { to = String(lockedTo(pr) || ''); } catch (e) { to = ''; }
+      return !!to && !!lockRowFor(to) && onlyLockedTo(pr, to);
+    });
+    if (!ours) return true;
+    var kw = null;
+    try { kw = wallet && canonicalMint(at) === mintOf(wallet) ? (unit === 'sat' ? wallet : unitWalletNow(unit)) : null; } catch (e) { kw = null; }
+    return !mintSigned(kw, list);
+  }
   function claimTryBegin(id) {
     var all = unclaimed(), row = all[id];
     if (!row || !claimAsideDue(row)) return false;

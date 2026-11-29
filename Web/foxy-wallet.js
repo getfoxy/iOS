@@ -12268,6 +12268,36 @@
     var now = Date.now();
     return !(last > 0 && last <= now && now - last < CLAIM_ASIDE_AGAIN_MS);
   }
+  /* A waiting row its mint refused as not verified (`unclaimedNotVerified`, `refusedNote`'s `nv`) is asked again this long after
+   * that refusal at the soonest: four askings still come within the three days `refusedLongEnough` sets it aside after. A clock
+   * set back counts the time as gone. */
+  var CLAIM_NV_AGAIN_MS = 12 * 60 * 60 * 1000;
+  function claimNvDue(row) {
+    var nv = row && row.nv;
+    if (!nv || typeof nv !== 'object') return true;
+    var last = Number(nv.last) || 0, now = Date.now();
+    return !(last > 0 && last <= now && now - last < CLAIM_NV_AGAIN_MS);
+  }
+  /* Whether a waiting row's claim could be refused, and so takes the request rule's turn (`claimUnclaimed`): not a card's kept
+   * payment (signed by the mint, its record settles it), not one taken on trust offline (its payer was there), and not one every
+   * piece of which is locked to a key this phone holds a row for, alone and with no locktime (`onlyLockedTo`), with the mint's
+   * signature proved here (`mintSigned`): nobody else can spend that. `at`, `unit`: where it is claimed. */
+  function claimCanRefuse(row, text, at, unit) {
+    if (!row || row.cardKept || row.trusted) return false;
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(text); } catch (e) { info = null; }
+    var list = (info && Array.isArray(info.proofs)) ? info.proofs : [];
+    if (!list.length) return true;
+    var ours = list.every(function (pr) {
+      var to = '';
+      try { to = String(lockedTo(pr) || ''); } catch (e) { to = ''; }
+      return !!to && !!lockRowFor(to) && onlyLockedTo(pr, to);
+    });
+    if (!ours) return true;
+    var kw = null;
+    try { kw = wallet && canonicalMint(at) === mintOf(wallet) ? (unit === 'sat' ? wallet : unitWalletNow(unit)) : null; } catch (e) { kw = null; }
+    return !mintSigned(kw, list);
+  }
   function claimTryBegin(id) {
     var all = unclaimed(), row = all[id];
     if (!row || !claimAsideDue(row)) return false;
@@ -59702,6 +59732,10 @@
           if (!one || typeof one.token !== 'string') { dropUnclaimed(id); return null; }
           // set aside: asked again only once a day (`claimAsideDue`, neon CRIT-02, review R1)
           if (!claimAsideDue(one)) return null;
+          /* Refused as not verified and kept (`unclaimedNotVerified`): asked again only CLAIM_NV_AGAIN_MS after the last refusal,
+           * not at every walk. Each asking of a forged payment cut off from its swap (a kill) burnt its counters again, at every
+           * connect, listen and settle (red team of b5/request-burn-29, HIGH). */
+          if (!claimNvDue(one)) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
@@ -59770,7 +59804,31 @@
            * entry and what is claimed say the price alone, 08a2-offline-tail.js `cardTailOf`) */
           var tailOff = one.cardKept ? cardTailOf(id) : 0;
           var tailOpts = tailOff > 0 ? (ru === 'sat' ? { changeSats: tailOff } : { changeAmount: tailOff }) : {};
-          try { claim = FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); }
+          var claimOpts = Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts);
+          /* A row that could be refused takes the request rule's turn (07-request-delivery.js `requestTurn`, `requestSwapOut`): a
+           * heal before a swap that could take the run past REQUEST_RUN_MOST, and with nothing to heal with, the stop. Not a row
+           * that cannot be refused (locked to this phone alone with no locktime, the mint's signature proved), a card's kept
+           * payment, or one taken on trust offline (`claimCanRefuse`). It went straight to `receiveToken`, so a forged request
+           * payment cut off by a kill burnt counters at every walk with no heal and no stop (red team of b5/request-burn-29). */
+          var runAt = where || unclaimedMint(one);
+          var turned = claimCanRefuse(one, claimText, runAt, ru);
+          try {
+            if (!turned) claim = FoxyWallet.receiveToken(claimText, claimOpts);
+            else {
+              var healHere = runAt === canonicalMint(mintUrl || '') && !awayRow;
+              claim = requestTurn(runAt, ru, function () { return healHere ? FoxyWallet._requestHeal(ru) : null; }).then(function (ready) {
+                if (ready === 'stop') {
+                  var stopped = /** @type {any} */ (new Error('the run of counters refused payments left unsigned at ' + hostOf(runAt) + ' is stopped; not asked now'));
+                  stopped.foxyRunStop = true;
+                  throw stopped;
+                }
+                return requestSwapOut(runAt, ru, function () {
+                  walkCalling = true;
+                  try { return FoxyWallet.receiveToken(claimText, claimOpts); } finally { walkCalling = false; }
+                }, true);
+              });
+            }
+          }
           catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
           claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); claimTryEnd(id, e); throw e; });
@@ -59829,6 +59887,8 @@
                 }
               }
             }, function (e) {
+              // stopped by the run (`requestTurn`): nothing was asked of the mint, and the row waits for the run to end
+              if (e && e.foxyRunStop) { console.warn('[foxy] a payment for a request waits: ' + e.message); return null; }
               /* What its swap left unsigned, counted in the run of such counters where no record is kept to be asked about
                * (07-request-delivery.js `requestRunAdd`, backlog 498): a row asked again that is refused again burns them too. */
               var lateBurnt = swapBurntTake('req-' + id);
@@ -68288,4 +68348,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'ba0fb76965824b0ffc9d9fd0e98afa613b4d56b900a3b78c88d5344f5a428526';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '905822df10dfb7878b99971a9b86bda2412dd82c8ef4992de034cc260df558e3';

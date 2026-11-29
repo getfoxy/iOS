@@ -1627,6 +1627,10 @@
           if (!one || typeof one.token !== 'string') { dropUnclaimed(id); return null; }
           // set aside: asked again only once a day (`claimAsideDue`, neon CRIT-02, review R1)
           if (!claimAsideDue(one)) return null;
+          /* Refused as not verified and kept (`unclaimedNotVerified`): asked again only CLAIM_NV_AGAIN_MS after the last refusal,
+           * not at every walk. Each asking of a forged payment cut off from its swap (a kill) burnt its counters again, at every
+           * connect, listen and settle (red team of b5/request-burn-29, HIGH). */
+          if (!claimNvDue(one)) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
@@ -1695,7 +1699,31 @@
            * entry and what is claimed say the price alone, 08a2-offline-tail.js `cardTailOf`) */
           var tailOff = one.cardKept ? cardTailOf(id) : 0;
           var tailOpts = tailOff > 0 ? (ru === 'sat' ? { changeSats: tailOff } : { changeAmount: tailOff }) : {};
-          try { claim = FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); }
+          var claimOpts = Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts);
+          /* A row that could be refused takes the request rule's turn (07-request-delivery.js `requestTurn`, `requestSwapOut`): a
+           * heal before a swap that could take the run past REQUEST_RUN_MOST, and with nothing to heal with, the stop. Not a row
+           * that cannot be refused (locked to this phone alone with no locktime, the mint's signature proved), a card's kept
+           * payment, or one taken on trust offline (`claimCanRefuse`). It went straight to `receiveToken`, so a forged request
+           * payment cut off by a kill burnt counters at every walk with no heal and no stop (red team of b5/request-burn-29). */
+          var runAt = where || unclaimedMint(one);
+          var turned = claimCanRefuse(one, claimText, runAt, ru);
+          try {
+            if (!turned) claim = FoxyWallet.receiveToken(claimText, claimOpts);
+            else {
+              var healHere = runAt === canonicalMint(mintUrl || '') && !awayRow;
+              claim = requestTurn(runAt, ru, function () { return healHere ? FoxyWallet._requestHeal(ru) : null; }).then(function (ready) {
+                if (ready === 'stop') {
+                  var stopped = /** @type {any} */ (new Error('the run of counters refused payments left unsigned at ' + hostOf(runAt) + ' is stopped; not asked now'));
+                  stopped.foxyRunStop = true;
+                  throw stopped;
+                }
+                return requestSwapOut(runAt, ru, function () {
+                  walkCalling = true;
+                  try { return FoxyWallet.receiveToken(claimText, claimOpts); } finally { walkCalling = false; }
+                }, true);
+              });
+            }
+          }
           catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
           claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); claimTryEnd(id, e); throw e; });
@@ -1754,6 +1782,8 @@
                 }
               }
             }, function (e) {
+              // stopped by the run (`requestTurn`): nothing was asked of the mint, and the row waits for the run to end
+              if (e && e.foxyRunStop) { console.warn('[foxy] a payment for a request waits: ' + e.message); return null; }
               /* What its swap left unsigned, counted in the run of such counters where no record is kept to be asked about
                * (07-request-delivery.js `requestRunAdd`, backlog 498): a row asked again that is refused again burns them too. */
               var lateBurnt = swapBurntTake('req-' + id);

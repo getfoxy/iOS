@@ -23,12 +23,17 @@
  *   3  kill     forged posts whose swaps are out when the app is killed (the mint never answers): the launch after finds each
  *               was never made and adds its outputs to the run (fix 2), so after three such kills the run is what the traffic
  *               says, never under it; the attack goes on after each, and the restore finds the whole balance
+ *   4  relaunch a forged request payment cut off by a kill stays waiting (`foxy.req.unclaimed`), and every walk after asks for it
+ *               again (`claimUnclaimed`): the red team's probe, 17 launches and a restore that found 1,984 of 2,100. Twenty
+ *               launches within minutes ask it once (refused as not verified, asked again 12 hours on, `claimNvDue`);
+ *               twenty more, each 13 hours on, each ask it, through the request rule's turn, so the run is healed before it
+ *               passes REQUEST_RUN_MOST; and the restore finds the pile
  *
  * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet. */
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['restore', 'days', 'kill'];
+const SCENARIOS = ['restore', 'days', 'kill', 'relaunch'];
 const LIMIT_MS = 420000;
 
 if (!process.argv[2]) {
@@ -263,6 +268,49 @@ async function restored() {
     process.exit(failed ? 1 : 0);
   }
 
+
+  if (scenario === 'relaunch') {
+    // one forged post whose swap is out when the app is killed
+    rx.hang = true;
+    rx.W._requestPaid(JSON.stringify({ id: request().id, mint: MINT, unit: 'sat', proofs: [forged()] }), 'inbox-cut');
+    for (let i = 0; i < 20 && rx.hung < 1; i++) await settle(500);
+    ok(rx.hung === 1, '4  a forged post’s swap is out at the kill');
+    let snap = snapshot(rx);
+    rx.dead = true;
+    const sw = JSON.parse(snap['foxy.cashu.swaps'] || '[]');
+    sw.forEach((r) => { r.at = Number(r.at) - 200; delete r.tried; delete r.lastTry; });
+    snap['foxy.cashu.swaps'] = JSON.stringify(sw);
+    const launch = async (ageNv) => {
+      if (ageNv) {
+        const u = JSON.parse(snap['foxy.req.unclaimed'] || '{}');
+        Object.values(u).forEach((r) => { if (r && r.nv) { r.nv.last = Date.now() - 13 * 3600 * 1000; r.nv.first = Math.min(Number(r.nv.first) || Date.now(), Date.now() - 13 * 3600 * 1000); } });
+        snap['foxy.req.unclaimed'] = JSON.stringify(u);
+      }
+      rx = page(PHONE_WORDS, { phone: rx.phone, storage: snap, run: rx.run, longest: rx.longest });
+      await rx.W.connect(MINT, { remember: true });
+      for (let i = 0; i < 2; i++) { await rx.W.recoverSwaps(); await settle(400); }
+      await settle(400);
+      const out = { refused: rx.refused, rows: Object.keys(rx.json('foxy.req.unclaimed', {})).length, bal: Number(await rx.W.balanceSats()), pile: pileSats() };
+      snap = snapshot(rx); rx.dead = true;
+      return out;
+    };
+    let refusedSoon = 0, unprovedShown = 0;
+    for (let L = 0; L < 20; L++) { const o = await launch(false); refusedSoon += o.refused; if (o.bal !== o.pile) unprovedShown += 1; }
+    ok(refusedSoon <= 1, '4  twenty launches within minutes ask the mint for it at most once', 'refused ' + refusedSoon);
+    // (MEDIUM-BALANCE)
+    let refusedLate = 0;
+    for (let L = 0; L < 20; L++) refusedLate += (await launch(true)).refused;
+    ok(rx.longest <= 500, '4  twenty more, 13 hours apart: the longest run stays at or under REQUEST_RUN_MOST (500)', 'longest ' + rx.longest + ', refused ' + refusedLate);
+    rx = page(PHONE_WORDS, { phone: rx.phone, storage: snap, run: rx.run, longest: rx.longest });
+    await rx.W.connect(MINT, { remember: true });
+    await settle(400);
+    const r = await post(request(100).id, await realOf(100), 'real-after');
+    ok(r.said.some((x) => /^200/.test(x)), '4  a real payment after them lands', JSON.stringify(r.said));
+    const bal = pileSats();
+    const rr = await restored();
+    ok(rr.sats === bal, '4  the words restored on another phone find the whole pile', 'restored ' + rr.sats + ' of ' + bal + ' ' + JSON.stringify(rr.rows));
+    process.exit(failed ? 1 : 0);
+  }
   console.log('FAIL  no scenario ' + scenario);
   process.exit(1);
 })().catch((e) => { console.log('FAIL  ' + scenario + ' threw: ' + (e && e.stack)); process.exit(1); });
