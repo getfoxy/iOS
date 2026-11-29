@@ -671,6 +671,9 @@
     if (!W || !W.scan) return;
     // a cashier's till takes a token for its keeper, never into this phone's pile (26m-till.js, `tillScanToken`)
     if (this.tillRole && this.tillRole() === 'cashier') { this.tillScanToken(); return; }
+    /* The requests this screen shows as SCAN is pressed, named before the camera and before the screen closes: a change note
+     * is followed only for one of them (12-receive.js `requestsOnScreen`, 19-bill-split.js `changeAskOpen`, backlog 492). */
+    const onScreen = this.requestsOnScreen ? this.requestsOnScreen() : undefined;
     W.scan('Scan an ecash token').then(text => {
       const t = String(text || '').trim();
       if (W.classify(t) !== 'token') {
@@ -692,7 +695,7 @@
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
       if (this.tokenSwitchRefused(t)) { this.hideMelt(); return; }
       this._preSettle = this.balNow();
-      return W.receiveToken(t, { now: true }).then(r => {
+      return W.receiveToken(t, { now: true, onScreen }).then(r => {
         this.hideMelt();
         if (tipDue && r && r.hash && !this._tillTipDue) { tipDue.hashes.push(String(r.hash)); this._tillTipDue = tipDue; }
         if (r.switched) this.walletReady({ name: r.host });

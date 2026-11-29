@@ -1735,7 +1735,34 @@ Superseded from the earlier list:
   `RESTORE_GAP`); seventeen such failures in a row with no success between
   would leave everything after them unreachable from the words. The same
   constant bounds how far past the last reserved index a lock private key may
-  be asked for.
+  be asked for. For payments to a request, which anyone who has seen its QR
+  can post (forged pieces, or genuine ones the sender spends between the
+  phone's checkstate and its swap), the run is measured per mint and unit
+  (`foxy.req.run`): such swaps go one at a time, one that could take the run
+  past 500 is preceded by a swap of one of the phone's own pieces whose
+  signed outputs end it, and with no piece to do that with, past 800 a
+  payment by message is refused with nothing reserved until a payment that
+  cannot be refused (locked to this phone, no locktime, the mint's
+  signature proved) or any swap or Lightning receive of the phone's own
+  there ends the run; no clock ends it, and the receive screen says so
+  under a Cashu request. A tap is let go further, to 839, never to the
+  gap. Heals cost at most 21 sats of fees a day per mint and unit. A
+  payment kept for a later claim takes the same turn, and one its mint
+  refused as not verified is asked again only 12 hours on. Each request also stops after three "spent" refusals.
+  Payments to an ANY WALLET request (whose key is published and listened on
+  for a year) go through the same run, and from its third refusal in a day
+  only ecash whose mint signature can be checked reaches the swap; the rest
+  wait in the inbox, ten at most, kept while the request lives and read
+  again in a random order, one an hour let past the gate at random; with
+  no room to keep one, the relays are asked for it again rather than it
+  being refused. Both
+  stay under the gap with a session's counter skips (160), however many
+  days the attack lasts, and a swap a later launch finds was never made
+  (the app killed with it out) adds its outputs to the run. The cost: at a
+  mint and unit where the phone holds nothing, during an attack, payments
+  by message that could be refused are turned away (the payer keeps the
+  money) until such a payment lands. Taps and a till's requests are never
+  stopped.
 - **A piece left spendable while its swap is unanswered.** As the Tor window
   closes on a put-away top-up, a piece the mint says it has not taken stays
   in the pile (`freeInputs`). A request landing after that check spends it;

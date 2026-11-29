@@ -46,6 +46,10 @@ const SENDS = {
   '16a-onchain.js': 1,
   '16b-two-balances.js': 2,
   '19-bill-split.js': 4,
+  /* _requestHeal (backlog 498): one of the phone's own pieces swapped to end a run of counters refused request payments left
+   * unsigned, on the connected wallet (`need()`) or its dollar twin (`unitWalletNow`), both built on the seed; deterministic
+   * outputs, as `tidyChange`'s. */
+  '20-helpers.js': 1,
 };
 
 const isFn = (n) => ts.isFunctionDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n) || ts.isMethodDeclaration(n);

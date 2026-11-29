@@ -120,7 +120,12 @@
     const coming = [];
     if (arriving.usd > 0) coming.push(this.unitFigure(arriving.usd, 'usd'));
     if (arriving.sat > 0) coming.push(this.stageMoney(arriving.sat));
-    return coming.length ? coming.join(' and ') + ' arriving from the mint' : '';
+    if (coming.length) return coming.join(' and ') + ' arriving from the mint';
+    /* A payment kept that nothing here has proved to be money (`W.unprovedWaiting`, 20-helpers.js `_requestPaid`): out of the balance,
+     * and said with no figure, since its sender chose it (red team of b5/request-burn-29) */
+    let unproved = 0;
+    try { unproved = Math.max(0, Number(W && W.unprovedWaiting && W.unprovedWaiting()) || 0); } catch (e) { unproved = 0; }
+    return unproved > 0 ? 'a payment waiting to be checked with the mint' : '';
   }
 
   /* Money arriving at this mint, per unit: taken (PAID) and still being swapped

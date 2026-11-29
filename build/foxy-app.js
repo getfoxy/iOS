@@ -2762,6 +2762,8 @@ class Component extends DCLogic {
   bootWalletNow() {
     const W = window.FoxyWallet;
     this.buildStampCheck();
+    // which requests the receive screen shows, for a scanned token's change note (12-receive.js `requestsOnScreen`, backlog 492)
+    W._requestsOnScreen = () => this.requestsOnScreen();
     const saved = W.saved();
     const G = window.FoxyGate;
     if (G && G.launchStage) {
@@ -4179,6 +4181,9 @@ class Component extends DCLogic {
     if (!W || !W.scan) return;
     // a cashier's till takes a token for its keeper, never into this phone's pile (26m-till.js, `tillScanToken`)
     if (this.tillRole && this.tillRole() === 'cashier') { this.tillScanToken(); return; }
+    /* The requests this screen shows as SCAN is pressed, named before the camera and before the screen closes: a change note
+     * is followed only for one of them (12-receive.js `requestsOnScreen`, 19-bill-split.js `changeAskOpen`, backlog 492). */
+    const onScreen = this.requestsOnScreen ? this.requestsOnScreen() : undefined;
     W.scan('Scan an ecash token').then(text => {
       const t = String(text || '').trim();
       if (W.classify(t) !== 'token') {
@@ -4200,7 +4205,7 @@ class Component extends DCLogic {
       if (this.offerNewMint(t)) { this.hideMelt(); return; }
       if (this.tokenSwitchRefused(t)) { this.hideMelt(); return; }
       this._preSettle = this.balNow();
-      return W.receiveToken(t, { now: true }).then(r => {
+      return W.receiveToken(t, { now: true, onScreen }).then(r => {
         this.hideMelt();
         if (tipDue && r && r.hash && !this._tillTipDue) { tipDue.hashes.push(String(r.hash)); this._tillTipDue = tipDue; }
         if (r.switched) this.walletReady({ name: r.host });
@@ -10745,6 +10750,16 @@ class Component extends DCLogic {
       also: { label: 'DON\u2019T SHOW THIS AGAIN', tap: () => keep({ shownAt: Date.now(), off: true }) },
     });
   }
+  /* Under a Cashu request: payments by message that could be refused are stopped at this mint in `unit` (W.requestRunStopped,
+   * 07-request-delivery.js `requestTurn`), after forged ones left counters unsigned and the phone holds nothing a heal could
+   * swap. Said plainly, with what still arrives; '' otherwise (red team of b5/request-burn-29, MEDIUM). */
+  recvRunNote(unit) {
+    const W = window.FoxyWallet;
+    let stopped = false;
+    try { stopped = !!(W && W.requestRunStopped && W.requestRunStopped(unit)); } catch (e) { stopped = false; }
+    return stopped ? 'Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.' : '';
+  }
+
 
   /* Did the person pick the balance this receive goes into (CURRENCY, or WALLET on the invoice), at a mint with two,
    * and is it `unit`, the unit of the request being made? A sat request made beside a dollar pick (a Lightning
@@ -11157,6 +11172,23 @@ class Component extends DCLogic {
     const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
     return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
+  }
+
+  /* The requests this screen shows: the ids of those it holds (`_creqs`, emptied as the receive screen closes, `syncInbox`), none
+   * for one still being made. The wallet makes change for a scanned token's note only for one of them (19-bill-split.js
+   * `changeAskOpen`, backlog 492): a stale request, its screen closed, answered with nothing newer open. */
+  requestsOnScreen() {
+    const W = window.FoxyWallet;
+    const all = this._creqs || {};
+    const ids = [];
+    Object.keys(all).forEach((k) => {
+      const t = all[k] && all[k].text;
+      if (!t || !W || !W.decodeRequest) return;
+      let r = null;
+      try { r = W.decodeRequest(t); } catch (e) { r = null; }
+      if (r && typeof r.id === 'string' && r.id && ids.indexOf(r.id) < 0) ids.push(r.id);
+    });
+    return ids;
   }
 
   /* A request is for one payment, so one that has been answered is let go.
@@ -13995,7 +14027,12 @@ class Component extends DCLogic {
     const coming = [];
     if (arriving.usd > 0) coming.push(this.unitFigure(arriving.usd, 'usd'));
     if (arriving.sat > 0) coming.push(this.stageMoney(arriving.sat));
-    return coming.length ? coming.join(' and ') + ' arriving from the mint' : '';
+    if (coming.length) return coming.join(' and ') + ' arriving from the mint';
+    /* A payment kept that nothing here has proved to be money (`W.unprovedWaiting`, 20-helpers.js `_requestPaid`): out of the balance,
+     * and said with no figure, since its sender chose it (red team of b5/request-burn-29) */
+    let unproved = 0;
+    try { unproved = Math.max(0, Number(W && W.unprovedWaiting && W.unprovedWaiting()) || 0); } catch (e) { unproved = 0; }
+    return unproved > 0 ? 'a payment waiting to be checked with the mint' : '';
   }
 
   /* Money arriving at this mint, per unit: taken (PAID) and still being swapped
@@ -20062,8 +20099,9 @@ class Component extends DCLogic {
       qrBoxW: onchain ? '252px' : '300px',
       qrBoxCap: onchain ? '30vh' : '34vh',
       // what the network costs the person to know, under the code
-      recvNote: onchain ? this.ocReceiveNote() : '',
-      recvNoteShown: onchain,
+      /* and under a Cashu request, when payments by message that could be refused are stopped here (`recvRunNote`) */
+      recvNote: onchain ? this.ocReceiveNote() : cashu ? this.recvRunNote(usdIn ? 'usd' : 'sat') : '',
+      recvNoteShown: onchain || (cashu && !!this.recvRunNote(usdIn ? 'usd' : 'sat')),
       recvNoteInk: 'rgba(var(--ink-rgb),.55)',
       /* With no route, what this phone is holding and has not settled, at
        * half its cap and at the cap (26j-till-caps.js), in the app's amber
@@ -31164,6 +31202,18 @@ class Component extends DCLogic {
     }, (u) => { this._fcFrom = { key: String(e.key || ''), unit: u, at: Date.now() }; again(); });
   }
 
+  /* The "lost" answers a sheet asked again in a pause leaves for after the lock (`fcPinsForget`), made here and not in
+   * the method that asks the sheet: an arrow made there shares its scope with the timer that reads the PIN, which kept
+   * the PIN reachable for the whole lock (backlog 496, review of b32/web R4). These take only what holds no PIN. */
+  fcLostHeld(sats, offline, share, send, usd, terms) {
+    return () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
+  }
+  fcLostRelease(forHash) {
+    return forHash === undefined
+      ? () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); }
+      : () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped', forHash); };
+  }
+
   /* The sheet again, a moment after the one the card left: iOS refuses a
    * reading session started on the heels of the last. The PIN typed for this
    * payment is used again, as it is for every tap of the one payment. And a
@@ -31172,7 +31222,7 @@ class Component extends DCLogic {
   fcResumeNow(sats, pin, offline, share, send, usd, terms) {
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause lets this go with its PIN, and NOT PAID YET's TAP CARD asks for it again: `fcPinsForget`)
-    this._fcResumeLost = () => this.fcHeldCard(sats, '', offline, share, send, usd, terms);
+    this._fcResumeLost = this.fcLostHeld(sats, offline, share, send, usd, terms);
     // (as long as the last sheet still needs, and no longer: `fcSheetWaitMs`; and only for this flow, unlocked)
     const wait = this.fcSheetWaitMs(), gen = this._fcFlowGen;
     this._fcResumeT = setTimeout(() => {
@@ -32027,7 +32077,7 @@ class Component extends DCLogic {
     // TAP TO CONFIRM from now, through the pause and the tap, with nothing to press until the sheet is up
     if (!putBack) { this._fcTapO = this.fcReceiveLook(p, n, unit, o && o.only); this.fcStage('receive'); }
     // (the lock or a put-away in the pause: no sheet, and what waits stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
-    this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
+    this._fcReceiveLost = this.fcLostRelease();
     this._fcReceiveT = setTimeout(() => {
       this._fcReceiveT = null;
       this._fcReceiveLost = null;
@@ -32889,7 +32939,7 @@ class Component extends DCLogic {
   fcWriteAgain(o, w) {
     clearTimeout(this._fcResumeT);
     // (the lock or a put-away in the pause: no sheet, and the rest stays owed to the card, as `fcWriteRun` leaves it: `fcPinsForget`)
-    this._fcResumeLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped'); };
+    this._fcResumeLost = this.fcLostRelease();
     /* (and another card flow begun in the pause, `_fcFlowGen`, as the payment's next sheet and the change tap are held: this sheet is not
      * opened into a newer tap, which made two sessions overlap; outside audit M23, one road to B4-H06. The rest stays owed to the card.) */
     const gen = this._fcFlowGen;
@@ -33023,7 +33073,7 @@ class Component extends DCLogic {
       const waiting = tp.state === 'asking' && !!tp.then;
       this.fcTailPinDrop(tp);
       if (waiting && !this._fcReceiveLost) {
-        this._fcReceiveLost = () => { this.hideStage('card'); this.fcReleaseConfirm('the app locked before the card was tapped', tp.hash); };
+        this._fcReceiveLost = this.fcLostRelease(tp.hash);
       }
     }
     const xl = this.state && this.state.fcXl;

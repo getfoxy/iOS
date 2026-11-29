@@ -46,6 +46,8 @@
    'unquarantine',
    // swaps a piece of the pile for small change, and merges the pieces beyond it
    'tidyChange', 'mergePile',
+   // and swaps one piece of it to end a run of counters refused request payments left unsigned (20-helpers.js)
+   '_requestHeal',
    /* The on-chain paths read the pile, await the mint, then write it back —
     * the same read-then-write every name above is here for. Outside the lock,
     * ecash that arrived while a payout's split was in flight was wiped by the

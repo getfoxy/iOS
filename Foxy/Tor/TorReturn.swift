@@ -665,6 +665,9 @@ enum TorReturn {
         case nothing
         /// a request that moves money is out: it is not cut; look again in a second
         case wait
+        /// a move of the same kind inside the cool-down: put off, and looked at again this many seconds on, when it ends
+        /// (review round 2 N2: dropped, Wi-Fi A then B then C left Tor on C with B's half-open guard connections)
+        case later(TimeInterval)
         /// Tor's network off and on (`nudge`): every connection closed and made again on the new network
         case restart
     }
@@ -677,11 +680,12 @@ enum TorReturn {
     /// makes its own connections, and a parked Tor has none). Never with money
     /// out: the request is not cut, and the move waits for it up to
     /// `handoffMoneyWait`; after that it is left to the askings' own recovery
-    /// (`Rebuild`, `Restart`), which also waits for money.
+    /// (`Rebuild`, `Restart`), which also waits for money. A second move of the
+    /// same kind inside `handoffCoolDown` is put off to the cool-down's end.
     static func onHandoff(ready: Bool, parked: Bool, hasLink: Bool, moneyOut: Bool, waited: TimeInterval,
                           kindChanged: Bool = true, sinceLastRestart: TimeInterval? = nil) -> OnHandoff {
         guard ready, !parked, hasLink else { return .nothing }
-        if !kindChanged, let since = sinceLastRestart, since < handoffCoolDown { return .nothing }
+        if !kindChanged, let since = sinceLastRestart, since < handoffCoolDown { return .later(handoffCoolDown - max(0, since)) }
         guard moneyOut else { return .restart }
         return waited < handoffMoneyWait ? .wait : .nothing
     }

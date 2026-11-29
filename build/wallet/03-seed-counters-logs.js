@@ -3078,6 +3078,8 @@
       var hadFp = typeof e.fp === 'string' && e.fp ? e.fp : '';
       Object.assign(e, fields);
       if (hadFp) e.fp = hadFp;
+      // and a payment set aside (`unclaimedAside`, `unclaimedNotVerified`) that settles is set aside no longer (backlog 494 d)
+      if (settling && e.setAside && !(fields && fields.setAside)) delete e.setAside;
       if ((settling || !(Number(e.rate) > 0)) && rateNow()) e.rate = rateNow();
       found = true;
     });

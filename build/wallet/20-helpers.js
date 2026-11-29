@@ -457,7 +457,7 @@
           kept['req-' + id] = true;
           if (waiting[id] && typeof waiting[id].hash === 'string' && waiting[id].hash) kept[waiting[id].hash] = true;
           var wr = waiting[id];
-          if (!wr || wr.aside || (arrivingNow && arrivingNow[id]) || rowSwappedIn(wr) || !(amountOfRecord(wr) > 0)) return;
+          if (!wr || wr.aside || wr.unproved || (arrivingNow && arrivingNow[id]) || rowSwappedIn(wr) || !(amountOfRecord(wr) > 0)) return;
           waitingIn['req-' + id] = true;
           if (typeof wr.hash === 'string' && wr.hash) waitingIn[wr.hash] = true;
         });
@@ -1627,6 +1627,10 @@
           if (!one || typeof one.token !== 'string') { dropUnclaimed(id); return null; }
           // set aside: asked again only once a day (`claimAsideDue`, neon CRIT-02, review R1)
           if (!claimAsideDue(one)) return null;
+          /* Refused as not verified and kept (`unclaimedNotVerified`): asked again only CLAIM_NV_AGAIN_MS after the last refusal,
+           * not at every walk. Each asking of a forged payment cut off from its swap (a kill) burnt its counters again, at every
+           * connect, listen and settle (red team of b5/request-burn-29, HIGH). */
+          if (!claimNvDue(one)) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
@@ -1684,8 +1688,8 @@
           // a card's payment kept with no route: its record is told it is being posted, or the row goes if it is over
           // (posted anyway, the mint would call it spent and the walk would find that this phone's own: this spares the asking)
           if (one.cardKept && cardKeptPost(id) === 'drop') { dropUnclaimed(id); return null; }
-          // (one set aside is shown as that, not as arriving, while it is asked again)
-          if (!one.aside) arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
+          // (one set aside is shown as that, not as arriving, while it is asked again; nor one unproved, which is not in the balance)
+          if (!one.aside && !one.unproved) arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
           // counted before it is begun, so a claim that never comes back still counts (`claimTryBegin`)
           if (!claimTryBegin(id)) { arrivingLetGo(id); return null; }
           walkCalling = true;
@@ -1700,7 +1704,31 @@
           var ownCC = 0;
           if (one.cardKept) { try { ownCC = Math.max(0, Math.round(Number((cardKeptRow(id) || {}).cardChange) || 0)); } catch (eCC) { ownCC = 0; } }
           if (ownCC > 0) tailOpts = Object.assign({ cardOwn: ownCC }, tailOpts);
-          try { claim = FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); }
+          var claimCall = function () { return FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); };
+          /* A row that could be refused takes the request rule's turn (07-request-delivery.js `requestTurn`, `requestSwapOut`): a
+           * heal before a swap that could take the run past REQUEST_RUN_MOST, and with nothing to heal with, the stop. Not a row
+           * that cannot be refused (locked to this phone alone with no locktime, the mint's signature proved), a card's kept
+           * payment, or one taken on trust offline (`claimCanRefuse`). It went straight to `receiveToken`, so a forged request
+           * payment cut off by a kill burnt counters at every walk with no heal and no stop (red team of b5/request-burn-29). */
+          var runAt = where || unclaimedMint(one);
+          var turned = claimCanRefuse(one, claimText, runAt, ru);
+          try {
+            if (!turned) claim = claimCall();
+            else {
+              var healHere = runAt === canonicalMint(mintUrl || '') && !awayRow;
+              claim = requestTurn(runAt, ru, function () { return healHere ? FoxyWallet._requestHeal(ru) : null; }).then(function (ready) {
+                if (ready === 'stop') {
+                  var stopped = /** @type {any} */ (new Error('the run of counters refused payments left unsigned at ' + hostOf(runAt) + ' is stopped; not asked now'));
+                  stopped.foxyRunStop = true;
+                  throw stopped;
+                }
+                return requestSwapOut(runAt, ru, function () {
+                  walkCalling = true;
+                  try { return claimCall(); } finally { walkCalling = false; }
+                }, true);
+              });
+            }
+          }
           catch (eSync) { arrivingLetGo(id); claimTryEnd(id, eSync); throw eSync; }
           finally { walkCalling = false; }
           claim = claim.then(function (r) { arrivingLetGo(id); return r; }, function (e) { arrivingLetGo(id); claimTryEnd(id, e); throw e; });
@@ -1759,6 +1787,12 @@
                 }
               }
             }, function (e) {
+              // stopped by the run (`requestTurn`): nothing was asked of the mint, and the row waits for the run to end
+              if (e && e.foxyRunStop) { console.warn('[foxy] a payment for a request waits: ' + e.message); return null; }
+              /* What its swap left unsigned, counted in the run of such counters where no record is kept to be asked about
+               * (07-request-delivery.js `requestRunAdd`, backlog 498): a row asked again that is refused again burns them too. */
+              var lateBurnt = swapBurntTake('req-' + id);
+              if (!loadSwaps().some(function (r) { return r && r.into === 'req-' + id; })) requestRunAdd(where || unclaimedMint(one), ru, lateBurnt);
               // a card's payment kept with no route is its record's to settle, whatever the mint said (08a-flashcard.js)
               if (one.cardKept) return cardKeptFailed(id, one, e, claimText);
               var why = String((e && e.message) || '');
@@ -1808,6 +1842,9 @@
                 try { goneOf = (FoxyWallet.tokenInfo(claimText) || {}).proofs || []; } catch (eGone) { goneOf = []; }
                 if (convertGone(id, goneOf, where || unclaimedMint(one))) convertDueIds.push(id);
               }
+              /* Its pieces are spent, so one set aside is no longer shown as that (review of b32/lows-sweep, LOW 5). Here and not in
+               * `dropUnclaimed`, which `unclaimedNotVerified` calls on purpose as it moves a row to the set-aside pile. */
+              if (gone && one.aside) unclaimedAsideBack(one);
               if (gone) { dropUnclaimed(id); dropLockKey(id); carryGone(id, true); return null; }
               /* Locked to a key no seed on this phone derives: written down, and
                * no longer counted as money in flight.
@@ -1890,7 +1927,7 @@
           .catch(function () {});
       };
       var p;
-      try { p = readPayment(body, mintUrl); } catch (e) {
+      try { p = readPayment(body, mintUrl, over); } catch (e) {
         console.warn('[foxy] a payment for a request was refused:', e.message);
         answer(e.foxyStatus || 422, e.message);
         /* And the screen is told, as it is for every other ending. This one
@@ -2285,6 +2322,16 @@
           // (and while the mint switched to has not answered, so the payer is counted as it is offline: review p4)
           var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '' });
           if (away) keepExtra = Object.assign(keepExtra || {}, { away: true });
+          /* Two marks, for a payment not taken on trust (red team of b5/request-burn-29, MEDIUM, and its recheck):
+           *   - `unproved`: no mint's signature proved here, however it is locked. Nothing says it is money until the mint signs its
+           *     swap: a forged post cut off by a kill showed its whole amount, the sender's to choose, in the balance for days, and
+           *     one locked to the request's own key did so too. Out of the balance (`unclaimedIn`, and so the two balances) and said
+           *     as waiting to be checked, with no figure (`unprovedWaiting`); claimed as any row.
+           *   - `noHold`: not both locked to this phone and proved. Only such a payment is money only this seed can open, so only
+           *     that holds a restore of other words (`unclaimedWaiting`, `settling`); a forged one held it for three days. */
+          var provedHere = mintSigned(dw, p.proofs);
+          if (!trusted && !provedHere) keepExtra = Object.assign(keepExtra || {}, { unproved: true });
+          if (!trusted && !(lockedToUs && provedHere)) keepExtra = Object.assign(keepExtra || {}, { noHold: true });
           keepUnclaimed(p.id, token, p.amount, trusted, /^carry:/.test(String(p.purpose || '')), pu, keepExtra);
         } catch (e) {
           console.error('[foxy] a payment arrived and could not be written down; refusing it:',
@@ -2369,6 +2416,8 @@
           arrivingHold(p.id, { amount: Math.max(0, satsOf(p.amount) - (Number(p.inFee) || 0)), unit: pu, mint: p.mint, hash: into });
         };
         var claim = function () {
+          // the run's burns as this claim begins: one added after it is not ended by this landing (`requestRunClear`)
+          var burnsAt = requestRunSince(p.mint, pu);
           // `keptSats`: an over-payment's change goes straight back, so the
           // entry records the payment, not the piece that carried it
           return FoxyWallet.receiveToken(token, pu === 'sat'
@@ -2384,6 +2433,8 @@
               dropOpenRequest(p.id);
               dropUnclaimed(p.id);
               dropLockKey(p.id);
+              // signed outputs at last: the run of refused request swaps' empty counters ends here (`requestRunClear`, backlog 498)
+              requestRunClear(p.mint, pu, burnsAt);
               if (arriving) { arriving = false; arrivingLetGo(p.id); }
               console.log('[foxy] pay steps: a request was paid and is now swapped in');
               // this phone's, at their mint: written on its job before anybody is told
@@ -2497,6 +2548,9 @@
           }, pu === 'sat' ? termsFields(p.terms) : {}, owes ? { convert: 'owed' } : {})));
           tell('paid', { sats: pu === 'sat' ? kept : 0, unit: pu, amount: kept });
           claim().then(null, function (e) {
+            // what its swap left unsigned, counted where no record is kept to be asked about (`requestRunAdd`)
+            var heldBurnt = swapBurntTake(into);
+            if (!loadSwaps().some(function (r) { return r && r.into === into; })) requestRunAdd(p.mint, pu, heldBurnt);
             /* Beaten to it, which is not an error.
              *
              * Any screen the money could leave from claims what is waiting first
@@ -2551,7 +2605,20 @@
           var proved = false;
           try { proved = mintSigned(dw, p.proofs); } catch (xP) { proved = false; }
           var unverified = !spent && notIssued(e) && proved;
-          if (spent) { dropUnclaimed(p.id); dropLockKey(p.id); }
+          /* Spent, and not by this phone (`takenAnyBefore`): a stranger's spent secret under a made-up signature, which
+           * took nothing here. Its request and twin are open again, as for any refusal with nothing taken; left closed,
+           * a real payment to the twin was told it was paid in the other currency (review of b31/crit-fixes, round 1). */
+          /* Nor when this phone's own swap may be what spent them: its record is still on file, the mint applied it and the
+           * answer was lost, and the restore that would say so could not be made (review of b32/lows-sweep, LOW 4). The
+           * request and its twin stay closed, as for any answer not known yet (`unsure`): reopened, the customer was asked to
+           * pay again while the first payment was on its way here through `recoverSwaps`. */
+          var ownSwap = spent && loadSwaps().some(function (r) { return r && r.into === into; });
+          var spentElsewhere = false;
+          try { spentElsewhere = spent && !ownSwap && !(e && e.foxyMine) && !takenAnyBefore(p.proofs); } catch (xS) { spentElsewhere = false; }
+          if (spent) dropUnclaimed(p.id);
+          if (spent && !spentElsewhere && !ownSwap) dropLockKey(p.id);
+          // counted on the request too: from REQUEST_SPENT_MOST on it takes no more (`readPayment`, review MEDIUM 2)
+          if (spentElsewhere) reopenTaken(p.id, wasTaken, twinClosed, false, true);
           /* What the payer is told has to be what this phone then does.
            *
            * Plain ecash that could not be swapped in was answered 422 — "they
@@ -2575,8 +2642,12 @@
            * page and turns anything else into 422
            * (FoxyBridge+Delivery.swift `handleInboxAnswer`), so a 504 said
            * here arrived as the very refusal this is meant to stop. */
-          var unsure = unverified || (!spent
+          var unsure = unverified || ownSwap || (!spent
             && loadSwaps().some(function (r) { return r && r.into === into; }));
+          /* What its swap reserved and the mint signed none of, added to the run of such counters (`requestRunAdd`, backlog
+           * 498): every refusal, "spent" included. Not where the answer is not known yet: its record is asked about later. */
+          var burnt = swapBurntTake(into);
+          if (!unsure) requestRunAdd(p.mint, pu, burnt);
           if (unverified) unclaimedNotVerified(p.id, null, e);
           // nothing taken and nothing kept: the request and its twin are open again, as they were (neon HIGH-03)
           // (and counted, where the mint or this wallet said no for good: `reopenTaken`, review R2)
@@ -2587,7 +2658,8 @@
           if (pu === 'sat' && spent) { if (convertGone(p.id, p.proofs, p.mint)) convertTell(p.id); }
           else if (pu === 'sat' && !unsure) convertForget(p.id);
           // and the job it was for: open again when nothing was taken, gone when the ecash was
-          if (!unsure) carryGone(p.id, spent);
+          // (open again where the pieces were someone else's spent ones: the request is open again too, review C B4-H09)
+          if (!unsure) carryGone(p.id, spent && !spentElsewhere);
           /* Said here, not only sent. This is the one refusal that reached the
            * payer without a word in this phone's own diary — so a payment that
            * failed looked, from the log, exactly like one that worked, and the
@@ -2630,7 +2702,96 @@
         });
         return;
       }
-      return takeIt(false);
+      /* Ecash already locked to this phone and proved is this phone's and is not refused; anything else may be, and each refusal
+       * leaves counters the mint never signed (07-request-delivery.js, the run). A tap goes as it always did, counted as out
+       * while it is. A payment by message waits for its turn (`requestTurn`): at once while the run and the swaps out fit
+       * under REQUEST_RUN_MOST; else after one out settles, or after the run is ended with a swap of one of this phone's own
+       * pieces; with nothing to end it with, past REQUEST_RUN_HARD it is answered 422, nothing reserved and nothing written
+       * (backlog 498). */
+      if (held) return takeIt(false);
+      // only at the mint the phone is on, with a piece of its own in the payment's unit
+      var heal = function () { return away ? null : FoxyWallet._requestHeal(pu); };
+      /* A tap takes the turn too, with its own line (REQUEST_TAP_MOST): it needs its payer there, so it is let go past the stop of
+       * payments by message, but never so far that the run with a session's counter skips could reach the restore gap (red team of
+       * b5/request-burn-29, LOW). */
+      var tapped = over === 'tap';
+      return requestTurn(p.mint, pu, heal, tapped ? REQUEST_TAP_MOST : undefined).then(function (ready) {
+        if (ready === 'stop' && tapped) {
+          console.warn('[foxy] a payment by tap was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
+            + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
+          delete FoxyWallet._requestsBeingPaid[p.id];
+          tell('failed');
+          answer(422, 'This phone cannot take this payment by tap for now. Nothing was taken.');
+          return;
+        }
+        if (ready === 'stop') {
+          console.warn('[foxy] a payment for a request was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
+            + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
+          delete FoxyWallet._requestsBeingPaid[p.id];
+          tell('failed');
+          answer(422, 'This phone cannot take payments by message for now. Nothing was taken.');
+          return;
+        }
+        return requestSwapOut(p.mint, pu, function () { return takeIt(false); }, true);
+      });
+    },
+
+    /* The run of empty counters ended before a request swap that could take it past REQUEST_RUN_MOST (07-request-delivery.js):
+     * one of this phone's own pieces at the mint it is on, in `unit`, swapped for fresh pieces of the same worth, as a top-up
+     * swap is (`tidyChange`). The mint's signature on those outputs, after every counter the run counts, ends it. Only a piece
+     * whose fee is at most 1 sat (none for dollars), the smallest there is. Resolves { healed } or { skipped }; never rejects. */
+    /* Whether payments by message that could be refused are stopped now at the connected mint in `unit` (`requestTurn`'s stop):
+     * the run there is past what one more swap may take under REQUEST_RUN_HARD, and this phone holds no piece a heal could swap
+     * (`requestHealPiece`), or none whose fee today's heals may still pay. The receive screen says so under a Cashu request (red team of b5/request-burn-29, MEDIUM). */
+    requestRunStopped: function (unit) {
+      var u = unitOf(unit) || 'sat';
+      var w = null;
+      try { w = wallet ? (u === 'sat' ? wallet : unitWalletNow(u)) : null; } catch (e) { w = null; }
+      var at = canonicalMint(String(mintUrl || ''));
+      if (!at) return false;
+      if (requestRunOf(at, u).n + REQUEST_SWAP_MOST <= REQUEST_RUN_HARD) return false;
+      // (nor one a heal may still pay for today: `requestHealFeesLeft`)
+      var hp = w ? requestHealPiece(w, at, u) : null;
+      return !(hp && (hp.fee <= 0 || requestHealFeesLeft(at, u) >= hp.fee));
+    },
+
+    _requestHeal: function (unit) {
+      var u = unitOf(unit) || 'sat';
+      var w = null;
+      try { w = u === 'sat' ? need() : unitWalletNow(u); } catch (e) { w = null; }
+      if (!w) return Promise.resolve({ skipped: 'no wallet' });
+      var at = mintOf(w);
+      var since = requestRunSince(at, u);
+      var picked = requestHealPiece(w, at, u);
+      var pick = picked ? picked.piece : null, pickFee = picked ? picked.fee : 0;
+      if (!pick) return Promise.resolve({ skipped: 'no piece to swap' });
+      // at most REQUEST_HEAL_FEES_DAY in fees a UTC day at a mint and unit: past it the stop's rule holds (`requestHealFeesLeft`)
+      if (pickFee > 0 && requestHealFeesLeft(at, u) < pickFee) {
+        console.warn('[foxy] a run of counters refused payments left unsigned at ' + hostOf(at) + ' is not healed: today\u2019s fees for that are spent');
+        return Promise.resolve({ skipped: 'daily cap' });
+      }
+      try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
+      var piece = pick, fee = pickFee;
+      var guard = swapGuard(w, 'split', { inputs: [piece], unit: u });
+      return guard.run('heal', function () {
+        return w.send(satsOf(piece.amount) - fee, [piece], { includeFees: false }, {
+          send: { type: 'deterministic', counter: 0 },
+          keep: { type: 'deterministic', counter: 0 },
+        });
+      }).then(function (split) {
+        var now = proofs(at, u).filter(function (x) { return x.secret !== piece.secret; })
+          .concat((split && split.send) || [], (split && split.keep) || []);
+        setProofs(now, at, w, u);
+        if (fee > 0) { chargeTopUpFee(at, fee); requestHealFeesNote(at, u, fee); }
+        guard.done();
+        requestRunClear(at, u, since);
+        console.log('[foxy] a ' + formatAmount(satsOf(piece.amount), u) + ' piece swapped at ' + hostOf(at)
+          + ' to end a run of counters refused payments left unsigned');
+        return { healed: true };
+      }, function (e) {
+        requestRunAdd(at, u, e && e.foxyReserved);
+        return retryWithoutSpent(w, e).then(null, function () { return { skipped: 'refused' }; });
+      });
     },
 
     /* Pay a request straight to whoever made it (req from decodeRequest, with
@@ -3408,6 +3569,12 @@
     arrivingIn: function (unit, mint) {
       var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
       return arrivingIn(unit || 'sat', at);
+    },
+    /* How many payments wait whose pieces nothing here has proved (`unproved`), at one mint or (none named) the connected one: not
+     * in the balance, and said on home as waiting to be checked, with no figure (the sender chose it). */
+    unprovedWaiting: function (mint) {
+      var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
+      return unprovedCount(at);
     },
     // the same, one row per payment: [{ id, hash, amount, unit, mint }]
     arriving: function (unit, mint) {

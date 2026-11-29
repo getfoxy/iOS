@@ -10379,12 +10379,19 @@
         var sum = shape.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
         return shape.length + ones(Math.max(0, own - sum)) <= outsMost;
       });
+      // said whole, for the library to keep in this order: the shape, the rest of this phone's own as powers of two, and the card's after them
+      var sum2 = shape.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
+      var every = shape.concat(cardBinary(own - sum2, top)).concat(change);
+      /* No more outputs than the mint takes in one request, before any is made: at a mint whose largest key is tiny this
+       * phone's own share came to as many outputs as it is worth, blinded (the page frozen for seconds) and as many
+       * counters reserved, for a swap the mint then refused (review of b31/crit-fixes, round 1). The card is not asked. */
+      if (every.length > mintArrayCap(w)) {
+        console.warn('[foxy] a card swap would need ' + every.length + ' outputs and its mint takes ' + mintArrayCap(w) + '; not set out');
+        throw cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.');
+      }
       if (!change.length) {
         return w.prepareSwapToReceive(token, { onCountersReserved: saw }, shape.length ? { type: 'deterministic', counter: 0, denominations: shape } : { type: 'deterministic', counter: 0 });
       }
-      // said whole, for the library to keep in this order: the shape, the rest of this phone's own as powers of two, and the card's after them
-      var sum2 = shape.reduce(function (a, b) { return a + (Number(b) || 0); }, 0);
-      var every = shape.concat(cardBinary(own - sum2, cardMaxPiece(w))).concat(change);
       return w.prepareSwapToReceive(token, { onCountersReserved: saw }, { type: 'deterministic', counter: 0, denominations: every });
     }).then(function (pre) {
       off();

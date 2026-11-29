@@ -120,12 +120,17 @@
      * finally returns writes nothing: not a range, and not the record itself. */
     var watches = [];
     var quiet = false;
+    /* Every counter reserved, and of those the ones an attempt the mint refused as already signed: those are signed (by an
+     * earlier operation), every other is one the mint has signed none of unless this swap was made (`burnt`, `swapBurnt`). */
+    var countOf = function (r) { var c = Number(r && r.count); return c > 0 && isFinite(c) ? c : 0; };
+    var reservedN = list.reduce(function (n, r) { return n + countOf(r); }, 0), signedN = 0;
     /* `after`: written once the request has had its answer (a refusal's ranges
      * taken off), not before it: `write(list, after)`. A record written before
      * the request is the one whose refusal must stop it (`swapGuard`). */
     var put = function (after) { if (!quiet) write(list.map(copyRange), !!after); };
     return {
       list: function () { return list.slice(); },
+      burnt: function () { return Math.max(0, reservedN - signedN); },
       stop: function () {
         quiet = true;
         var offs = watches;
@@ -136,6 +141,7 @@
         var mine = [];
         var off = watchReserved(w, function (r) {
           if (quiet) return;
+          reservedN += countOf(r);
           mine.push(r);
           list.push(r);
           put();
@@ -150,6 +156,7 @@
         try { call = Promise.resolve(run()); } catch (e) { done(); return Promise.reject(e); }
         return call.then(function (res) { done(); return res; }, function (e) {
           done();
+          if (alreadySigned(e)) mine.forEach(function (r) { signedN += countOf(r); });
           /* Not on "already spent" (`spentSaid`): the request may have been delivered twice and done the first time, and its
            * outputs are the only road to that money. They stay on the record for the mint to be asked about them (NUT-09, `lost`),
            * and come off when it has answered. */
@@ -2318,6 +2325,22 @@
   var SWAP_LOOK_MS = 5000;
   var SWAP_LOOKS_MOST = 12;
 
+  /* The counters a swap that failed had reserved, which the mint signed none of as far as this phone knows: the error's
+   * `foxyReserved` and, for a request's (`into`), kept until `swapBurntTake` asks, since what reaches the caller may be
+   * another error than the one thrown here. 0 when it reserved nothing, or the swap was found made after all (`recovered`).
+   * Read by a request payment that failed, for the run of empty counters (07-request-delivery.js `requestRunAdd`). */
+  var swapBurntInto = /** @type {Object<string, number>} */ ({});
+  function swapBurnt(rec, recorder, e) {
+    var n = (e && e.recovered) ? 0 : recorder.burnt();
+    try { if (e && typeof e === 'object') e.foxyReserved = n; } catch (x) { /* kept by `into` all the same */ }
+    if (rec.into) swapBurntInto[rec.into] = (swapBurntInto[rec.into] || 0) + n;
+  }
+  function swapBurntTake(into) {
+    var n = Number(swapBurntInto[into]) || 0;
+    delete swapBurntInto[into];
+    return n;
+  }
+
   function swapGuard(w, kind, meta) {
     var rec = {
       id: kind + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
@@ -2726,6 +2749,8 @@
       if (phase === 'parked') throw parkedError();
     }
 
+    // the run of unsigned counters at this mint and unit as the swap began: signed outputs end it (`requestRunClear`)
+    var runSince = requestRunSince(rec.mint, rec.unit);
     return {
       record: rec,
       run: function (label, fn) {
@@ -2736,8 +2761,12 @@
         var going;
         // a record that could not be written before anything was asked (`fixed`) is a refusal, not a throw
         try { going = this._run(label, fn); } catch (e) { settled(); return Promise.reject(e); }
-        return going.then(function (r) { settled(); return r; },
-                          function (e) { settled(); throw e; });
+        return going.then(function (r) {
+          settled();
+          // its outputs signed, after every counter the run counts there (red team of b5/request-burn-29, MEDIUM)
+          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince); } catch (eC) {} }
+          return r;
+        }, function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
       },
       _run: function (label, fn) {
         asked = label;

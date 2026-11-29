@@ -1,3 +1,13 @@
+  /* Under a Cashu request: payments by message that could be refused are stopped at this mint in `unit` (W.requestRunStopped,
+   * 07-request-delivery.js `requestTurn`), after forged ones left counters unsigned and the phone holds nothing a heal could
+   * swap. Said plainly, with what still arrives; '' otherwise (red team of b5/request-burn-29, MEDIUM). */
+  recvRunNote(unit) {
+    const W = window.FoxyWallet;
+    let stopped = false;
+    try { stopped = !!(W && W.requestRunStopped && W.requestRunStopped(unit)); } catch (e) { stopped = false; }
+    return stopped ? 'Some payments by message from other wallets may be turned away for now. Payments from Foxy still arrive.' : '';
+  }
+
 
   /* Did the person pick the balance this receive goes into (CURRENCY, or WALLET on the invoice), at a mint with two,
    * and is it `unit`, the unit of the request being made? A sat request made beside a dollar pick (a Lightning
@@ -410,6 +420,23 @@
     const b = new Uint8Array(4);
     window.crypto.getRandomValues(b);
     return 5000 + ((((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3]) % 55001);
+  }
+
+  /* The requests this screen shows: the ids of those it holds (`_creqs`, emptied as the receive screen closes, `syncInbox`), none
+   * for one still being made. The wallet makes change for a scanned token's note only for one of them (19-bill-split.js
+   * `changeAskOpen`, backlog 492): a stale request, its screen closed, answered with nothing newer open. */
+  requestsOnScreen() {
+    const W = window.FoxyWallet;
+    const all = this._creqs || {};
+    const ids = [];
+    Object.keys(all).forEach((k) => {
+      const t = all[k] && all[k].text;
+      if (!t || !W || !W.decodeRequest) return;
+      let r = null;
+      try { r = W.decodeRequest(t); } catch (e) { r = null; }
+      if (r && typeof r.id === 'string' && r.id && ids.indexOf(r.id) < 0) ids.push(r.id);
+    });
+    return ids;
   }
 
   /* A request is for one payment, so one that has been answered is let go.

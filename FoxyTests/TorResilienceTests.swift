@@ -291,11 +291,12 @@ final class TorResilienceTests: XCTestCase {
         XCTAssertFalse(route.contains("path.availableInterfaces.map { $0.name }.joined"), "every available interface again")
     }
 
-    /// M2: a second restart for a move of the same kind waits 30 s; a change of kind does not.
+    /// M2: a second restart for a move of the same kind waits 30 s; a change of kind does not. N2: it waits, it is not
+    /// dropped: a move inside the cool-down is put off to its end.
     func testMovesOfTheSameKindRestartAtMostEveryThirtySeconds() throws {
         XCTAssertEqual(TorReturn.handoffCoolDown, 30)
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
-                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+                                           kindChanged: false, sinceLastRestart: 10), .later(20))
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
                                            kindChanged: false, sinceLastRestart: 30), .restart)
         XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
@@ -304,7 +305,40 @@ final class TorResilienceTests: XCTestCase {
                                            kindChanged: false, sinceLastRestart: nil), .restart)
         let tor = try source("Foxy/Tor/TorService.swift")
         let settled = body(tor, "    private static func handoffSettled(")
-        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt") && settled.contains("handoffRestartAt = Date()"))
+        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt") && settled.contains("handoffRestartAt = ProcessInfo.processInfo.systemUptime"))
+    }
+
+    /// LOW 6 (review of b4/tor-lows): the cool-down is time since start-up, as its wait is (`DispatchTime`), never the wall
+    /// clock: set back, `since` came out negative and the move was put off again every 30 s until the clock caught up.
+    func testTheCoolDownIsTimedSinceStartUpNotByTheWallClock() throws {
+        let tor = try source("Foxy/Tor/TorService.swift")
+        XCTAssertTrue(tor.contains("private static var handoffRestartAt: TimeInterval?"), "kept as time since start-up")
+        let settled = body(tor, "    private static func handoffSettled(")
+        XCTAssertTrue(settled.contains("sinceLastRestart: handoffRestartAt.map { ProcessInfo.processInfo.systemUptime - $0 }"))
+        XCTAssertTrue(settled.contains("handoffRestartAt = ProcessInfo.processInfo.systemUptime"))
+        XCTAssertFalse(settled.contains("handoffRestartAt = Date()"), "not the wall clock")
+        XCTAssertFalse(settled.contains("Date().timeIntervalSince($0)"), "not the wall clock")
+    }
+
+    /// N2 (round 2): Wi-Fi A, then B, then C inside the cool-down: C is not dropped but acted on once the cool-down ends,
+    /// by the same rules then (money out still waits; a later move replaces it); a Tor not up has nothing put off.
+    func testAMoveInsideTheCoolDownIsPutOffNotDropped() throws {
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 0), .later(30))
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: false, hasLink: true, moneyOut: true, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 29.5), .later(0.5), "the cool-down first, then the money")
+        XCTAssertEqual(TorReturn.onHandoff(ready: false, parked: false, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+        XCTAssertEqual(TorReturn.onHandoff(ready: true, parked: true, hasLink: true, moneyOut: false, waited: 0.5,
+                                           kindChanged: false, sinceLastRestart: 10), .nothing)
+        let tor = try source("Foxy/Tor/TorService.swift")
+        let settled = body(tor, "    private static func handoffSettled(")
+        guard let later = settled.range(of: "case .later(let wait):") else { return XCTFail("a move put off is not handled") }
+        let rest = settled[later.upperBound...]
+        XCTAssertTrue(rest.contains("DispatchQueue.main.asyncAfter(deadline: .now() + wait)"), "asked again when the cool-down ends")
+        XCTAssertTrue(rest.contains("handoffSettled(hg, began: Date(), first: false, kindChanged: kindChanged)"),
+                      "the same move (a later one replaces it), its money wait counted from then")
+        XCTAssertFalse(settled.contains("within \\(Int(TorReturn.handoffCoolDown))s of the last restart; left as it is"), "no longer dropped")
     }
 
     /// L5: Wi-Fi to none to cellular inside 1.5 s is a move; a longer gap is the network coming back.
@@ -365,10 +399,27 @@ final class TorResilienceTests: XCTestCase {
         XCTAssertLessThan(sync.lowerBound, hop.lowerBound)
         XCTAssertTrue(bridge.contains("self.outOverTor.exchange { $0.subtracting([id]) }"), "let go of on its answer")
         let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
-        for head in ["func handleNostrSend(id: String, body: [String: Any]) {\n        outOverTor.exchange",
-                     "func handleOnionPost(id: String, body: [String: Any]) {\n        outOverTor.exchange",
-                     "func handleHttpsPost(id: String, body: [String: Any]) {\n        outOverTor.exchange"] {
-            XCTAssertTrue(delivery.contains(head), head)
-        }
+        XCTAssertTrue(delivery.contains("func handleOnionPost(id: String, body: [String: Any]) {\n        outOverTor.exchange"),
+                      "an onion post, which asks nothing first, from the top")
+    }
+
+    /// N1 (round 2): a Nostr send and an https post count as money out only once they leave, after the alert a new
+    /// relay or website gets is answered: an alert left open held moves between networks (up to 100 s) and stage-2 nudges.
+    func testADeliveryCountsOnlyOnceItsAlertIsAnswered() throws {
+        let delivery = try source("Foxy/Bridge/FoxyBridge+Delivery.swift")
+        // an https post: nothing counted in its handler, which asks first; only in `postPayment`, below
+        XCTAssertFalse(body(delivery, "    func handleHttpsPost(id: String, body: [String: Any]) {").contains("outOverTor.exchange"),
+                       "an https post counts before its alert")
+        // a Nostr send: nothing counted before `go`, which runs only once the relay is allowed (at once where none is asked about)
+        let nostr = body(delivery, "    func handleNostrSend(id: String, body: [String: Any]) {")
+        guard let go = nostr.range(of: "let go: ([String]) -> Void = { [weak self] relays in") else { return XCTFail("no `go` in handleNostrSend") }
+        XCTAssertFalse(nostr[..<go.lowerBound].contains("outOverTor.exchange"), "a Nostr send counts before its alert")
+        guard let count = nostr.range(of: "self?.outOverTor.exchange { $0.union([id]) }"),
+              let send = nostr.range(of: "NostrDelivery.send(payload:") else { return XCTFail("a Nostr send is not counted as it leaves") }
+        XCTAssertTrue(go.upperBound <= count.lowerBound && count.upperBound <= send.lowerBound, "counted in `go`, before the send")
+        let post = body(delivery, "    private func postPayment(id: String, request: URLRequest, url: URL, host: String) {")
+        guard let pCount = post.range(of: "outOverTor.exchange { $0.union([id]) }"),
+              let start = post.range(of: "Route.start(request") else { return XCTFail("an https post is not counted as it leaves") }
+        XCTAssertLessThan(pCount.lowerBound, start.lowerBound)
     }
 }

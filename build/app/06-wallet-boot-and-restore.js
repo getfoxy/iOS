@@ -359,6 +359,8 @@
   bootWalletNow() {
     const W = window.FoxyWallet;
     this.buildStampCheck();
+    // which requests the receive screen shows, for a scanned token's change note (12-receive.js `requestsOnScreen`, backlog 492)
+    W._requestsOnScreen = () => this.requestsOnScreen();
     const saved = W.saved();
     const G = window.FoxyGate;
     if (G && G.launchStage) {

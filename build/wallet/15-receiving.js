@@ -1229,6 +1229,14 @@
         var into = typeof r.into === 'string' ? r.into : '';
         if (into) { try { cardTakenFound(into); } catch (xT) { console.warn('[foxy] card: a swap found later could not finish its row:', (xT && xT.message) || xT); } }
       };
+      /* A record let go as never made leaves its reserved counters unsigned: added to the run of them first (07-request-delivery.js
+       * `requestRunAdd`). A request swap out when the app was killed (forged pieces, unspent at the mint) had its run written only
+       * on the mint's answer, which never came, and each kill in an attack hid up to the room a turn gives, about 450 counters
+       * (review of b5/request-burn, fix 2). Every kind, since a restore walks the same counters for each: counted high is safe. */
+      var neverMade = function (r) {
+        var n = (Array.isArray(r.outputs) ? r.outputs : []).reduce(function (t, o) { return t + (Math.max(0, Math.floor(Number(o && o.count) || 0))); }, 0);
+        if (n > 0) requestRunAdd(r.mint, unitOf(r.unit) || 'sat', n);
+      };
       var mine = loadSwaps().filter(function (r) {
         if (canonicalMint(r.mint) !== here) return false;
         var tried = Number(r.tried) || 0;
@@ -1359,6 +1367,7 @@
                       return (st && (st.state || st.State)) === 'UNSPENT';
                     });
                     if (!unspent) return;
+                    neverMade(r);
                     // the pieces back before the record goes: a refused write leaves the record, never held pieces with none (STR-H9)
                     releaseHeld(r.id, true);
                     dropSwap(r.id);
@@ -1373,6 +1382,7 @@
                    * unspent, it was never made; any spent or pending, or no answer, the record and the hold stay and
                    * the next asking tries the restore again. A record with no inputs to ask about goes as before. */
                   var gone = function () {
+                    neverMade(r);
                     releaseHeld(r.id, true);
                     dropSwap(r.id);
                     console.log('[foxy] a', r.kind, 'swap that never answered was never made by the mint — record dropped');

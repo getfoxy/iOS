@@ -2261,11 +2261,18 @@
   var ISSUED_MISS_GAP_MS = 5 * 60 * 1000;
 
   // `lock` is anything carrying { pubkey, privkey } — a stored invoice, a move note — and maybe `quoted` (`mintAmountOf`)
+  /* Its outputs signed, the run of counters refused request payments left unsigned at that mint and unit ends (07-request-delivery.js
+   * `requestRunClear`, red team of b5/request-burn-29, MEDIUM). */
   function mintQuoteProofs(w, amount, quoteId, lock) {
     var n = mintAmountOf(lock, amount);
-    return lock && lock.privkey && lock.pubkey
+    var at = '', u = 'sat', since = 0;
+    try { at = mintOf(w); u = unitOf(w && w.unit) || 'sat'; since = requestRunSince(at, u); } catch (e) { at = ''; }
+    return Promise.resolve(lock && lock.privkey && lock.pubkey
       ? w.mintProofsBolt11(n, { quote: quoteId, pubkey: lock.pubkey }, { privkey: lock.privkey })
-      : w.mintProofsBolt11(n, quoteId);
+      : w.mintProofsBolt11(n, quoteId)).then(function (r) {
+      if (at) { try { requestRunClear(at, u, since); } catch (eC) {} }
+      return r;
+    });
   }
 
   /* What a mint charges to spend `count` pieces, without holding any yet.

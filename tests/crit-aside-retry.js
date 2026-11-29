@@ -11,16 +11,20 @@
  *              the balance, the row gone, its entry not failed
  *   2  aside   the same payment refused three times as no mint's ecash: set aside, out of the balance, its pieces shown with
  *              the money set aside (`_onSetAside`), its entry not landed but not failed, its row and lock key kept, not
- *              asked again the same day; a day on it is asked again, claimed, and no longer shown as set aside
+ *              asked again the same day; a day on it is asked again, claimed, and no longer shown as set aside (its
+ *              entry settled, its setAside flag gone: backlog 494 d)
+ *   5  gone    a row set aside, whose pieces this phone then takes in by another road (its own receiveToken: a scan of
+ *              the same token); a day on its claim is answered "spent", the row goes, and its pieces are no longer shown
+ *              as set aside (review of b32/lows-sweep, LOW 5; 20-helpers.js `claimUnclaimed`'s gone path)
  *   3  order   a row whose claim was cut off three times is asked after the others, and both are claimed
  *   4  cid     an Ecash ID delivery kept for later, read at three launches whose claim never comes back: never set aside,
  *              and taken at the launch with the mint well
  *
  * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet (on
- * 3da74d45, 1 to 4 fail). */
+ * 3da74d45, 1 to 4 fail; on a5e85786, 5 fails). */
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['cutoff', 'aside', 'order', 'cid'];
+const SCENARIOS = ['cutoff', 'aside', 'order', 'cid', 'gone'];
 const LIMIT_MS = 90000;
 
 if (!process.argv[2]) {
@@ -172,6 +176,34 @@ async function twoPages() {
     ok(asideSum(Q) === 0, '2  and no longer shown as set aside', String(asideSum(Q)));
     const e2 = entryOf(Q, id);
     ok(!!e2 && e2.state !== 'failed', '2  its entry is not failed', JSON.stringify(e2 && { state: e2.state, settled: e2.settled }));
+    // settled, and no longer said to be set aside (backlog 494 d)
+    ok(!!e2 && e2.settled === true && !e2.setAside, '2  its entry is settled and no longer marked set aside', JSON.stringify(e2 && { settled: e2.settled, setAside: e2.setAside }));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'gone') {
+    const { rx, payer } = await twoPages();
+    const id = await keptPayment(rx, payer, 120);
+    const P = page({ storage: rx.dump() });
+    await P.W.connect(MINT, { remember: true });
+    const real = P.W.receiveToken;
+    P.W.receiveToken = function () { const e = new Error('That is not a Cashu token.'); e.foxyNotEcash = true; return Promise.reject(e); };
+    for (let k = 0; k < 4; k++) { await P.W.claimUnclaimed(); await settle(200); }
+    P.W.receiveToken = real;
+    ok(!!(rowsOf(P)[id] || {}).aside && asideSum(P) === 120, '5  set aside: 120 shown with the money set aside', String(asideSum(P)));
+    // the same pieces taken in by another road: this phone's own swap of its token
+    const token = rowsOf(P)[id].token;
+    let took = null;
+    try { took = await P.W.receiveToken(token, {}); } catch (e) { took = e; }
+    ok(!!took && !(took instanceof Error), '5  the token itself is taken in by this phone', String(took && (took.message || JSON.stringify(took))));
+    const rows = rowsOf(P);
+    if (rows[id]) { rows[id].aside.tried = Date.now() - 2 * DAY_MS; rows[id].aside.at = Date.now() - 2 * DAY_MS; P.storage.setItem('foxy.req.unclaimed', JSON.stringify(rows)); }
+    const Q = page({ storage: P.dump() });
+    await Q.W.connect(MINT, { remember: true });
+    await Q.W.claimUnclaimed();
+    await settle(800);
+    ok(!rowsOf(Q)[id], '5  a day on, its claim is answered spent and the row goes', JSON.stringify(rowsOf(Q)[id] || null));
+    ok(asideSum(Q) === 0, '5  and its pieces are no longer shown as set aside', String(asideSum(Q)));
     process.exit(failed ? 1 : 0);
   }
 

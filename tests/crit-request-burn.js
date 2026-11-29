@@ -13,12 +13,23 @@
  *              answered 200, in the balance
  *   4  proved  three forged posts close a request to unproved ecash: a real payment with no DLEQ is answered 422 with no
  *              swap, and one with its DLEQ lands
+ *   5  wallet  no wallet-wide lock (review of b32/lows-sweep, MEDIUM 3): forged posts spread over eight requests (two
+ *              each, under the per-request three) to a phone that holds money of its own: the run of counters they leave
+ *              unsigned is healed before it passes REQUEST_RUN_MOST (500), and afterwards a fresh request still takes a
+ *              real payment with no DLEQ, 200, and so does a second; nobody is told to pay only with ecash that can be
+ *              checked (07-request-delivery.js REQUEST_RUN_KEY `foxy.req.run`, `requestRunAdd`; tests/request-burn-run.js
+ *              holds the rest; the lock it replaces was REQUEST_REFUSED_KEY `foxy.req.refused`, REQUEST_REFUSED_WALLET_MOST,
+ *              `requestRefusedNote`, `requestRefusedAll`, `requestRefusedClear`)
+ *   6  twin    a forged post to a request with a twin that reuses a secret its mint already calls spent (the poster's own
+ *              spent ecash, not this phone's): the twin is open again, so a real payment to it lands, and so does one to
+ *              the request itself (it was: twin closed, "already been paid in the other currency"; review round 1); a carry
+ *              job waiting on the request is open again, not dropped (B4-H09)
  *
  * FOXY_WALLET_JS runs it against another joined wallet (on 3da74d45, 1, 2 and 4 fail; 3 holds what must not break). */
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['burn', 'curve', 'real', 'proved'];
+const SCENARIOS = ['burn', 'curve', 'real', 'proved', 'wallet', 'twin'];
 const LIMIT_MS = 120000;
 
 if (!process.argv[2]) {
@@ -118,6 +129,79 @@ const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'bigin
     const r = await post(rx, ask.id, [forged(rx, ks, false)], 'off');
     ok(r.said.length === 1 && /^422 /.test(r.said[0]), '2  a signature off the curve: answered 422', JSON.stringify(r.said));
     ok(!r.asked.some((p) => /checkstate|swap/.test(p)) && r.counters === 0, '2  no checkstate, no swap, no counter', JSON.stringify({ asked: r.asked, counters: r.counters }));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'wallet') {
+    const payer = page(OTHER_WORDS);
+    await payer.W.connect(MINT, { remember: true });
+    await payer.W.claim((await payer.W.invoice(900, '')).hash);
+    // this phone's own money, which ends a run before it grows too long (`_requestHeal`)
+    await rx.W.claim((await rx.W.invoice(500, '')).hash);
+    await settle(200);
+    const runNow = () => { let v = {}; try { v = JSON.parse(rx.storage.getItem('foxy.req.run') || '{}') || {}; } catch (e) { v = {}; } return Object.values(v).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0); };
+    let longest = 0, said = [];
+    for (let q = 0; q < 8; q++) {
+      const a = rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive' })) || {};
+      for (let k = 1; k <= 2; k++) {
+        const r = await post(rx, a.id, [forged(rx, ks, true)], 'w' + q + '-' + k);
+        ok(r.said.length === 1 && /^422 /.test(r.said[0]), '5  request ' + (q + 1) + ', forged post ' + k + ': answered 422', JSON.stringify(r.said));
+        said = said.concat(r.said);
+        longest = Math.max(longest, runNow());
+      }
+    }
+    ok(longest > 0 && longest <= 500, '5  the run of counters left unsigned stays at or under REQUEST_RUN_MOST (500)', String(longest));
+    const realOf = async (dleq) => {
+      const pay = await payer.W.sendToken(120, { unit: 'sat' });
+      const proofs = plain(rx.W.tokenInfo(pay.token).proofs);
+      if (!dleq) proofs.forEach((p) => { delete p.dleq; });
+      return proofs;
+    };
+    const fresh = () => (rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive' })) || {}).id;
+    const r1 = await post(rx, fresh(), await realOf(false), 'bare');
+    ok(r1.said.length === 1 && /^200/.test(r1.said[0]), '5  no lock: a fresh request takes a real payment with no DLEQ, 200', JSON.stringify(r1.said));
+    const r2 = await post(rx, fresh(), await realOf(false), 'bare2');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '5  and a second, 200', JSON.stringify(r2.said));
+    ok(!said.concat(r1.said, r2.said).some((t) => /signatures can be checked right now/.test(t)), '5  nobody was told to pay only with ecash that can be checked');
+    ok(Number(await rx.W.balanceSats()) >= 500 + 238, '5  both in the balance, beside this phone\u2019s own', String(await rx.W.balanceSats()));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'twin') {
+    const payer = page(OTHER_WORDS);
+    await payer.W.connect(MINT, { remember: true });
+    await payer.W.claim((await payer.W.invoice(900, '')).hash);
+    // the poster's own ecash, spent at the mint by the poster
+    const own = await payer.W.sendToken(128, { unit: 'sat' });
+    const spentPiece = plain(payer.W.tokenInfo(own.token).proofs)[0];
+    await payer.W.receiveToken(own.token);
+    const twinText = rx.W.paymentRequest(120, { purpose: 'receive' });
+    const twin = rx.W.decodeRequest(twinText) || {};
+    const req = rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive', twin: twinText })) || {};
+    // a payment being brought home was waiting on this request (04-lost-answers.js `carryArrived`): its job names the request
+    rx.storage.setItem('foxy.cashu.carry', JSON.stringify([{ id: 'cj-twin', home: MINT, from: MINT, net: 0, ask: 120, kept: 0, state: 'arrived',
+      reqId: req.id, hash: 'req-' + req.id, at: Date.now() }]));
+    const r0 = await post(rx, req.id, [{ id: spentPiece.id, amount: spentPiece.amount, secret: spentPiece.secret, C: forged(rx, ks, true).C }], 'spent');
+    ok(r0.said.length === 1 && /^(409|422) /.test(r0.said[0]), '6  the forged post reusing a spent secret is refused', JSON.stringify(r0.said));
+    /* and its carry job is open again, not dropped as if the ecash were gone (`carryGone(p.id, spent && !spentElsewhere)`, review C
+     * B4-H09): reverted to `carryGone(p.id, spent)`, the job is dropped and this fails */
+    const job = (JSON.parse(rx.storage.getItem('foxy.cashu.carry') || '[]') || []).filter((j) => j && j.id === 'cj-twin')[0];
+    ok(!!job && job.state === 'asked' && !job.reqId, '6  the carry job waiting on the request is open again', JSON.stringify(job || null));
+    const openNow = JSON.parse(rx.storage.getItem('foxy.req.open') || '{}');
+    ok(!!openNow[twin.id] && !openNow[twin.id].twinPaid, '6  the twin is open again', JSON.stringify(openNow[twin.id]));
+    const lockRow = JSON.parse(rx.storage.getItem('foxy.req.lockkeys') || '{}')[req.id];
+    ok(!!lockRow && !lockRow.taken, '6  the request keeps its lock row, not marked taken', JSON.stringify(lockRow));
+    const real = async (to) => plain(rx.W.tokenInfo((await payer.W.sendToken(120, { unit: 'sat', lockTo: to.lockTo })).token).proofs);
+    const r1 = await post(rx, twin.id, await real(twin), 'twin');
+    ok(r1.said.length === 1 && /^200/.test(r1.said[0]), '6  a real payment to the twin: answered 200', JSON.stringify(r1.said));
+    // and the request itself, on another phone that saw the same forgery (a request and its twin are one sale: one of them)
+    const rq = page();
+    await rq.W.connect(MINT, { remember: true });
+    await rq.W.primeLocks();
+    const req2 = rq.W.decodeRequest(rq.W.paymentRequest(120, { purpose: 'receive', twin: rq.W.paymentRequest(120, { purpose: 'receive' }) })) || {};
+    await post(rq, req2.id, [{ id: spentPiece.id, amount: spentPiece.amount, secret: spentPiece.secret, C: forged(rq, ks, true).C }], 'spent2');
+    const r2 = await post(rq, req2.id, await real(req2), 'self');
+    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '6  a real payment to the request itself: answered 200', JSON.stringify(r2.said));
     process.exit(failed ? 1 : 0);
   }
 

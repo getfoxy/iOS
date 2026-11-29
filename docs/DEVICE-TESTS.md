@@ -608,7 +608,12 @@ says the connection is secure.
    off and on in Control Center three times, five seconds apart. **Pass:** no `the phone moved to another network`
    line and no `retrying` from it; the circuit stays up and a price refresh answers at once. Then change Wi-Fi
    twice within 30 s (two networks, or Wi-Fi off and on): one restart, then `the network changed again within 30s
-   of the last restart; left as it is`.
+   of the last restart; Tor's connections start again in Ns`, and N seconds on `starting Tor's connections again on
+   it`, on the last network (review round 2 N2: the move is put off to the cool-down's end, not dropped).
+2d. **An alert left open holds no move (review round 2 N1).** Pay a request whose Nostr relay or https website Foxy
+   has not contacted before, so the "Allow Foxy to contact…" alert comes up. Leave it open and turn Wi-Fi off.
+   **Pass:** `starting Tor's connections again on it` about half a second after the move, with no `waiting for the
+   money out` line; then answer the alert, and the delivery goes on the new network.
 2b. **Wi-Fi to cellular through a short gap (review L5).** Walk out of Wi-Fi range (or turn Wi-Fi off) so the
    log shows `network: none` for under a second before `network: cellular`. **Pass:** `the phone moved to another
    network (cellular)` all the same, then `circuit established`.
