@@ -285,6 +285,151 @@ final class B4ConnNostrTests: XCTestCase {
         XCTAssertFalse(inbox.waitsForARelay)
     }
 
+    /// A relay whose first REQ never goes (a WebSocket the relay refuses, as relay.damus.io did every listen, 2026-11-28).
+    final class Refusing: NostrRelaySocket {
+        func sendText(_ text: String, _ done: @escaping (Error?) -> Void) { done(URLError(.badServerResponse)) }
+        func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) {}
+        func end() {}
+    }
+
+    /// Build 29: two listens in a row where one relay refuses and the others take their REQ, and every inbox skips that relay
+    /// for the run (`RelayHealth`, shared by all of them): it is not opened again, not even to be asked again after its wait,
+    /// while it stays in the nprofile. A listen where every relay fails counts against none of them.
+    func testARelayThatRefusesTwoListensIsSkippedByEveryInbox() throws {
+        let health = NostrInbox.RelayHealth()
+        let bad = try XCTUnwrap(NostrInbox.relays.first)
+        var opened: [String] = []
+        func inbox(_ refuseAll: Bool = false) throws -> NostrInbox {
+            let i = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+            i.health = health
+            i.reconnects = true
+            i.reconnectBase = 0.05
+            i.reconnectMost = 0.1
+            i.connect = { url, _ in
+                opened.append(url.absoluteString)
+                return (refuseAll || url.absoluteString == bad) ? Refusing() : Wire()
+            }
+            return i
+        }
+        // every relay failing at once (Tor, the network): nobody's fault
+        let dark = try inbox(true)
+        dark.open { _ in }
+        drain(0.2)
+        dark.close()
+        XCTAssertTrue(health.skipped.isEmpty, "a listen where every relay failed counted against a relay")
+        // two listens with the one relay refusing and the others taking their REQ
+        for n in 1...2 {
+            let one = try inbox()
+            var ok: Bool?
+            one.open { ok = $0 }
+            XCTAssertTrue(waitFor(2) { ok == true }, "listen \(n) did not open on the good relays")
+            drain(0.3)
+            one.close()
+        }
+        XCTAssertEqual(health.skipped, [try XCTUnwrap(URL(string: bad)?.host)], "the relay that refused twice is not skipped")
+        // the next inbox, and the one after, do not open it at all, and do not ask it again
+        opened = []
+        let third = try inbox()
+        var ok: Bool?
+        third.open { ok = $0 }
+        XCTAssertTrue(waitFor(2) { ok == true })
+        drain(0.4)
+        XCTAssertFalse(opened.contains(bad), "a skipped relay was opened again")
+        XCTAssertEqual(Set(opened).count, NostrInbox.relays.prefix(NostrInbox.mostRelays).count - 1, "the other relays are asked as before")
+        XCTAssertTrue(try XCTUnwrap(third.nprofile).count > 0)
+        third.close()
+        // every relay skipped would leave none: then all are asked
+        XCTAssertEqual(health.usable([try XCTUnwrap(URL(string: bad))]).count, 1)
+    }
+
+    /// Red team of b5/build29-log (M1): a reconnect's failure is not a listen's, so a blip on one relay's circuit, or every
+    /// relay failing together after a good listen (a network move), skips nothing.
+    final class RefusingBadURL: NostrRelaySocket {
+        func sendText(_ text: String, _ done: @escaping (Error?) -> Void) { done(URLError(.badURL)) }
+        func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) {}
+        func end() {}
+    }
+
+    func testABlipOnOneRelaysCircuitDoesNotSkipIt() throws {
+        let health = NostrInbox.RelayHealth()
+        let victim = try XCTUnwrap(NostrInbox.relays.first)
+        var blip = false
+        var victimOpens = 0
+        var wires: [String: Wire] = [:]
+        let i = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        i.health = health
+        i.reconnects = true
+        i.reconnectBase = 0.05
+        i.reconnectMost = 0.1
+        i.connect = { url, _ in
+            if url.absoluteString == victim { victimOpens += 1 }
+            if blip && url.absoluteString == victim { return RefusingBadURL() }
+            let w = Wire(); wires[url.absoluteString] = w; return w
+        }
+        var ok: Bool?
+        i.open { ok = $0 }
+        drain(0.3)
+        XCTAssertEqual(ok, true)
+        XCTAssertTrue(health.skipped.isEmpty)
+        // a blip on the victim's circuit only: its socket drops and its next two reconnects cannot open a stream
+        blip = true
+        (wires[victim] as Wire?)?.die()
+        drain(4.5)
+        blip = false
+        drain(0.5)
+        XCTAssertGreaterThan(victimOpens, 1, "the victim was not asked again")
+        XCTAssertTrue(health.skipped.isEmpty, "a relay was skipped for the whole run after a one-second blip on its own circuit")
+        i.close()
+    }
+
+    func testEveryRelayFailingTogetherAfterAGoodListenCountsAgainstNone() throws {
+        let health = NostrInbox.RelayHealth()
+        var dark = false
+        var wires: [Wire] = []
+        let i = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        i.health = health
+        i.reconnects = true
+        i.reconnectBase = 0.05
+        i.reconnectMost = 0.1
+        i.connect = { _, _ in if dark { return RefusingBadURL() }; let w = Wire(); wires.append(w); return w }
+        var ok: Bool?
+        i.open { ok = $0 }
+        drain(0.3)
+        XCTAssertEqual(ok, true)
+        // Tor drops every circuit at once (a network move): all sockets die, every reconnect fails
+        dark = true
+        wires.forEach { $0.die() }
+        drain(4.5)
+        XCTAssertTrue(health.skipped.isEmpty, "an outage where every relay failed together counted against them")
+        i.close()
+    }
+
+    /// A skip lasts half an hour, and Tor's route opening again clears it (a network move, a return).
+    func testASkipExpiresAndTheRouteOpeningClearsIt() throws {
+        let health = NostrInbox.RelayHealth()
+        var at = Date()
+        health.now = { at }
+        let url = try XCTUnwrap(URL(string: "wss://relay.example"))
+        health.failed(url)
+        XCTAssertTrue(health.failed(url))
+        XCTAssertTrue(health.skips(url))
+        at = at.addingTimeInterval(NostrInbox.RelayHealth.skipFor + 1)
+        XCTAssertFalse(health.skips(url), "still skipped after its half hour")
+        health.failed(url)
+        XCTAssertFalse(health.skips(url), "one failure after the skip ran out skipped it again")
+        health.failed(url)
+        XCTAssertTrue(health.skips(url))
+        health.clear()
+        XCTAssertFalse(health.skips(url))
+        XCTAssertTrue(health.skipped.isEmpty)
+        // the shared one is cleared by the route opening
+        let shared = NostrInbox.RelayHealth.shared
+        shared.failed(url); shared.failed(url)
+        XCTAssertTrue(shared.skips(url))
+        NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil)
+        XCTAssertFalse(shared.skips(url), "the route opening did not clear the shared record")
+    }
+
     /// An inbox that does not reconnect (a one-off look) lets a relay that goes stay gone.
     func testAOneOffLookDoesNotAskAgain() throws {
         let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))

@@ -7964,9 +7964,13 @@ class Component extends DCLogic {
      * and dropped if it never comes. */
     const owed = () => (this._changeDueAt && Date.now() < this._changeDueAt)
       ? Math.max(0, Math.round(Number(this._changeOwedSats) || 0)) : 0;
+    /* Which mint the figure is of (`balAt`), so the audit compares it with that mint's books and no other (`histAudit`): a
+     * switch read the new mint's balance a second before its history, and the audit said one mint's 5,141 sats were off by
+     * the other's 703,700 (a phone, 2026-11-28). */
+    const balAt = String(W.mintUrl || '').replace(/\/+$/, '');
     const known = W.balanceSats().then(n => {
       const all = n + owed();
-      this.setState({ balSats: all });
+      this.setState({ balSats: all, balAt });
       return all;
     });
     // and the dollars, at a mint that issues them: their own figure, in cents, never added to the sats
@@ -8004,11 +8008,11 @@ class Component extends DCLogic {
          * figure that says how old it is. Every screen that shows it shows its
          * age (`priceAgo`), and nothing converts a send at it. */
         if (last && (age < PRICE_STANDS_MS || this.offlineNow())) {
-          this.setState({ balSats: sats, balUsd: (sats / 1e8) * last, satUsd: last / 1e8,
+          this.setState({ balSats: sats, balAt, balUsd: (sats / 1e8) * last, satUsd: last / 1e8,
             livePrice: last, priceErr: false });
           return;
         }
-        this.setState({ balSats: sats, priceErr: true });
+        this.setState({ balSats: sats, balAt, priceErr: true });
         // with no recent price, one more try before saying so: at launch the
         // first request often goes out before Tor's circuits are ready
         this._priceMissAt = this._priceMissAt || Date.now();
@@ -8024,6 +8028,7 @@ class Component extends DCLogic {
       clearTimeout(this._priceRetryT);
       this.setState({
         balSats: sats,
+        balAt,
         balUsd: (sats / 1e8) * rate,
         satUsd: rate / 1e8,
         livePrice: rate,
@@ -8050,7 +8055,9 @@ class Component extends DCLogic {
     }
     let cents = 0;
     try { cents = Math.max(0, Math.round(Number(W.balanceOf('usd')) || 0)); } catch (e) { return; }
-    if (cents !== this.state.balUsdCents) this.setState({ balUsdCents: cents });
+    // and which mint's it is, as the sats' (`balAt`, `histAuditUsd`)
+    const balUsdAt = String(W.mintUrl || '').replace(/\/+$/, '');
+    if (cents !== this.state.balUsdCents || balUsdAt !== this.state.balUsdAt) this.setState({ balUsdCents: cents, balUsdAt });
   }
 
   /* How long ago the price on screen was fetched, or '' while it is current.
@@ -13709,6 +13716,8 @@ class Component extends DCLogic {
     const W = window.FoxyWallet;
     if (!W || !W.connected) return false;
     const start = from || this.balNow();
+    // which mint the figures are of (`balAt`, `histAudit`)
+    const balAt = String(W.mintUrl || '').replace(/\/+$/, '');
     Promise.all([W.balanceSats(), W.rate().catch(() => null)]).then(([sats, rate]) => {
       const px = rate || this.px();
       /* And the dollar balance, at a mint with two: its own figure, counted up
@@ -13717,12 +13726,13 @@ class Component extends DCLogic {
       try { cents = (this.twoUnitsOn && this.twoUnitsOn() && W.balanceOf) ? Math.max(0, Math.round(Number(W.balanceOf('usd')) || 0)) : null; } catch (e) { cents = null; }
       this.setState(Object.assign({
         balSats: sats,
+        balAt,
         balUsd: (sats / 1e8) * px,
         satUsd: px / 1e8,
         animFrom: start,
         animT: 0,
         animLane: lane || 'btc',
-      }, cents != null ? { balUsdCents: cents } : {}));
+      }, cents != null ? { balUsdCents: cents, balUsdAt: balAt } : {}));
       this.runBalanceAnim();
     }).catch(() => {});
     return true;
@@ -14499,7 +14509,12 @@ class Component extends DCLogic {
       }
     }));
     // (and not from a list older than the entries, `histStale`: the money on its way to a row)
-    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && (src || !this.histStale());
+    /* Like with like: the balance and the rows of one mint. Read a moment apart across a switch (a crossing lands the phone
+     * at the other mint), they were one mint's balance against the other's books for a second, and the audit said "off by
+     * -703700" about money that had not moved (a phone, 2026-11-28). Not judged until both are of the same mint; a balance
+     * or a list set with no mint named (a test's, a card's) is judged as before. */
+    const unlike = !src && !!s.balAt && typeof s.historyAt === 'string' && s.balAt !== s.historyAt;
+    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && !unlike && (src || !this.histStale());
     /* Less what is held back for a swap the mint has not answered. Those
      * sats are out of the balance on purpose until the mint says whether the
      * swap was made, and the card names them — so they are accounted for, not
@@ -14604,7 +14619,9 @@ class Component extends DCLogic {
       run += t.dir === 'in' ? -by : by;
     }));
     // (and not from a list older than the entries, `histStale`: the money on its way to a row)
-    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && (src || !this.histStale());
+    // the same mint's balance and rows only (`histAudit`)
+    const unlike = !src && !!s.balUsdAt && typeof s.historyAt === 'string' && s.balUsdAt !== s.historyAt;
+    const whole = !!s.historyComplete && !s.fresh && rows.length > 0 && !unlike && (src || !this.histStale());
     let held = 0, back = 0;
     try { held = Math.round(Number(W0 && W0.heldIn && W0.heldIn('usd', at)) || 0); } catch (e) { held = 0; }
     try { back = Math.round(Number(W0 && W0.recoveringIn && W0.recoveringIn('usd', at)) || 0); } catch (e) { back = 0; }
@@ -15239,6 +15256,8 @@ class Component extends DCLogic {
       this.setState({
         book: W.book(),
         history: history,
+        // the mint these are (`histAudit` compares a balance with its own mint's rows only)
+        historyAt: here,
         /* Every mint's, for HISTORY, and the connected mint's list it was read with: a `history` set from anywhere else
          * (a test, a card's list) is shown as it is, never beside an older list of every mint (`histRowsAll`). */
         histAll: grouped(allBuckets),
@@ -17124,11 +17143,12 @@ class Component extends DCLogic {
   /* The road to the connected mint, opened by a screen a few seconds ahead of what it will ask there (the wallet's `warm`:
    * once a minute at most, and nothing offline, before Tor is up, or under a switch still to answer). Nothing when offline
    * here either; never waited on. */
-  warmRoad() {
+  warmRoad(o) {
     const W = window.FoxyWallet;
     if (!W || (this.offlineNow && this.offlineNow())) return;
     try {
-      const went = W.warm ? W.warm() : W.warmMint ? W.warmMint() : null;
+      // `hold`: a card's screen or a receive's amount, where a card's tap may follow: a spare is kept ready there
+      const went = W.warm ? W.warm(undefined, o) : W.warmMint ? W.warmMint() : null;
       if (went && went.catch) went.catch(() => {});
     } catch (e) { /* a road not opened: the job opens its own, as it always did */ }
   }
@@ -17173,7 +17193,7 @@ class Component extends DCLogic {
       /* A receive's amount screen, and so the till's SET AMOUNT as it opens and as each PAID comes back to it: the road to
        * the mint is opened while the amount is typed, for the invoice after it. A card's screen: for the load or the claim
        * after it (`warmRoad`). */
-      if ((this.state.screen === 'amount' && this.state.flow === 'receive') || this.state.screen === 'flashcard') this.warmRoad();
+      if ((this.state.screen === 'amount' && this.state.flow === 'receive') || this.state.screen === 'flashcard') this.warmRoad({ hold: true });
       // the camera opened for a reason says it only while it is open
       if (prevState.screen === 'sendScan' && this.state.scanWhy) this.setState({ scanWhy: '' });
     }

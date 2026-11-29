@@ -17,6 +17,8 @@ final class BetaReportsTests: XCTestCase {
     private var counter: UInt8 = 0
     private var posts: [(URL, Data, String)] = []
     private var collectorTakes = true
+    /// The post never reaches the collector (Tor gone, the onion not found): `.unreachable`.
+    private var unreachable = false
 
     /// A v3 onion address of the right shape (56 base32 characters).
     private let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
@@ -25,6 +27,7 @@ final class BetaReportsTests: XCTestCase {
         dir = FileManager.default.temporaryDirectory.appendingPathComponent("beta-tests-" + UUID().uuidString)
         posts = []
         collectorTakes = true
+        unreachable = false
         tor = true
     }
 
@@ -46,7 +49,7 @@ final class BetaReportsTests: XCTestCase {
         BetaReports(dir: dir, env: env(beta: beta, phone: phone, build: build, ios: ios),
                     destination: destination ?? onion) { [unowned self] url, body, circuit, done in
             self.posts.append((url, body, circuit))
-            done(self.collectorTakes)
+            done(self.unreachable ? .unreachable : self.collectorTakes ? .took : .refused)
         }
     }
 
@@ -350,6 +353,66 @@ final class BetaReportsTests: XCTestCase {
         XCTAssertEqual(r.state.count, 0)
     }
 
+    /// Build 29: a batch that never reached the collector (Tor left the network as Foxy was put away) is not a try: the next
+    /// chance sends it, not an hour on. One the collector answered and refused still waits the hour.
+    func testABatchThatNeverReachedTheCollectorIsTriedAtTheNextChance() {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        unreachable = true
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 1)
+        XCTAssertEqual(r.state.count, 1, "kept")
+        unreachable = false
+        clock = clock.addingTimeInterval(60)
+        var went: Bool?
+        r.flushIfDue { went = $0 }
+        XCTAssertEqual(posts.count, 2, "a minute on, at the next return, it is tried again")
+        XCTAssertEqual(went, true)
+        XCTAssertEqual(r.state.count, 0, "and taken")
+        // the hour now runs from the one that reached the collector
+        r.record(good)
+        clock = clock.addingTimeInterval(60)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, 2, "at most once an hour after one that went")
+        // and across a launch: what is saved is the hour of the one that went, not of the one that never did
+        let later = reports()
+        clock = clock.addingTimeInterval(7 * 3600)
+        later.flushIfDue()
+        XCTAssertEqual(posts.count, 3)
+    }
+
+    /// Red team L3: an onion that cannot be reached is tried at the next chances only `unreachedMost` times in a row; the
+    /// next waits the hour, and one that reaches the collector starts the count again.
+    func testUnreachedTriesBackOffAfterThreeInARow() {
+        let r = reports()
+        r.markSeen()
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        unreachable = true
+        for n in 1...BetaReports.unreachedMost {
+            r.flushIfDue()
+            XCTAssertEqual(posts.count, n, "try \(n) at the next chance")
+            clock = clock.addingTimeInterval(60)
+        }
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, BetaReports.unreachedMost, "after three unreached in a row, the next waits the hour")
+        clock = clock.addingTimeInterval(3600)
+        unreachable = false
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, BetaReports.unreachedMost + 1)
+        XCTAssertEqual(r.state.count, 0, "taken")
+        // the count starts again
+        r.record(good)
+        clock = clock.addingTimeInterval(7 * 3600)
+        unreachable = true
+        r.flushIfDue()
+        clock = clock.addingTimeInterval(60)
+        r.flushIfDue()
+        XCTAssertEqual(posts.count, BetaReports.unreachedMost + 3, "after one that went, unreached ones are tried at the next chance again")
+    }
+
     func testARefusedBatchIsKeptForLater() {
         let r = reports()
         r.markSeen()
@@ -430,7 +493,7 @@ final class BetaReportsTests: XCTestCase {
         let env = BetaReports.Env(beta: true, build: "27", ios: "26", phone: "iPhone17,1",
                                   network: { "wifi" }, torUp: { true }, now: { clock },
                                   random: { n in (0..<n).map { _ in counter &+= 37; return counter } })
-        var held: ((Bool) -> Void)?
+        var held: ((BetaReports.Outcome) -> Void)?
         let onion = "http://" + String(repeating: "a", count: 52) + "abcd.onion/r"
         let r = BetaReports(dir: dir, env: env, destination: onion) { _, _, _, done in held = done }
         r.markSeen()
@@ -442,7 +505,7 @@ final class BetaReportsTests: XCTestCase {
         r.setOn(false)
         let q = dir.appendingPathComponent("queue.json")
         XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "off deletes the queue")
-        held?(true)
+        held?(.took)
         XCTAssertFalse(FileManager.default.fileExists(atPath: q.path), "and the batch taken after it writes none")
     }
 }

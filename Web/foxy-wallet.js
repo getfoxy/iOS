@@ -460,6 +460,26 @@
   var awaySweep = /** @type {?Promise<Array<any>>} */ (null);
   var awayDown = /** @type {!Object<string, number>} */ ({});
   var AWAY_DOWN_MS = 5 * 60 * 1000;
+  /* An unpaid invoice whose record has no expiry, the mint's or its own (`keepQuote`; records written before Build 29 at a mint
+   * that gives none): past QUOTE_QUIET_MS old it is asked about once a launch, not on every sweep, and past QUOTE_GONE_MS
+   * old and still unpaid it is dropped, as one past its expiry is. A phone's log (2026-11-28) had 24 such invoices of a day
+   * before asked six to nine times each, about 190 questions to the mint a session. An hour: a BOLT11 invoice with no
+   * expiry of its own lapses in one, and the phone's Lightning invoices nearly all lapse within a day. Seven days: no
+   * Lightning node's own default is longer. `quoteQuietAsked`: the ones asked once already since this page loaded. */
+  var QUOTE_QUIET_MS = 60 * 60 * 1000;
+  var QUOTE_GONE_MS = 7 * 24 * 3600 * 1000;
+  var quoteQuietAsked = /** @type {!Object<string, boolean>} */ ({});
+  /* An invoice record that is old, has no expiry known, and holds nothing: not paid and not collected, no outputs a claim
+   * reserved (it may be ISSUED), not marked paid, no till's outputs, no share of a bill being collected, no swap's leg.
+   * A record written with no time (`at`) is as old as any. */
+  function quoteQuiet(e) {
+    if (!e || Number(e.expiry) > 0) return false;
+    if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED' || e.swap) return false;
+    if ((e.outputs && e.outputs.length) || (e.tillLocked && e.tillLocked.length) || (e.tillRelocked && e.tillRelocked.length)) return false;
+    if (splitHoldsQuote(e.quote)) return false;
+    var at = Number(e.at) || 0;
+    return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
+  }
   /* Claimed invoices told to the page (`onSwept`), when there are any. */
   function toldSwept(claimed) {
     if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {
@@ -6559,9 +6579,24 @@
     return !!(spare && wallet && spare.mint === mintOf(wallet) && Date.now() - spare.at < SPARE_FOR_MS);
   }
 
+  /* How many circuits kept ready in a row were let go with no job taking them (expired, dropped on a return or a switch),
+   * and the most before the one opened behind a job or on a return waits for a screen to ask (`warmSpareSoon`). Each is a
+   * circuit built and a question to the mint for nothing: a phone opened 96 in a session, 60 of them never used
+   * (2026-11-28). A job taking one starts the count again. What a screen asks for (`warmRoad`, once a minute a mint), Tor
+   * coming up and a card's load open one regardless. */
+  var spareUnusedRun = 0, SPARE_UNUSED_MOST = 3, spareCapSaid = false;
+  function spareWentUnused() {
+    spareUnusedRun += 1;
+    if (spareUnusedRun >= SPARE_UNUSED_MOST && !spareCapSaid) {
+      spareCapSaid = true;
+      console.log('[foxy] ' + spareUnusedRun + ' circuits kept ready in a row went unused; the next is opened when a screen asks for one');
+    }
+  }
+
   /* Let go of the one kept, and of the one being opened: what lands of it
    * afterwards is kept by nobody. */
   function dropSpare() {
+    if (spare) spareWentUnused();
     spare = null;
     warming = null;
     sparing = null;
@@ -6623,6 +6658,8 @@
     if (Date.now() < spareHeldUntil) { spareHeldOff = true; return Promise.resolve(false); }
     if (spareReady()) return Promise.resolve(true);
     if (sparing && !(warming && warming.taken)) return sparing;
+    // one kept and grown old (five minutes) or at another mint: it went unused
+    if (spare) spareWentUnused();
     spare = null;
     var at = mintOf(wallet), gen = spareGen;
     var mine = function () { return gen === spareGen && !!wallet && mintOf(wallet) === at && routeOpen(); };
@@ -6664,9 +6701,26 @@
 
   /* A moment later, so it does not ride on the heels of the job that has just
    * taken the last one. */
-  function warmSpareSoon() {
+  /* `trip`: a real return from the background (`_resumed`), which opens one whatever the count: at most one a trip, and a
+   * till that slept between customers has its spare at the next tap (red team of b5/build29-log, M2: the card's swap rides
+   * the spare). */
+  function warmSpareSoon(trip) {
     if (FoxyWallet._spareOff) return;
-    setTimeout(function () { warmSpare(); }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
+    setTimeout(function () {
+      // the last few went unused: the next waits for a screen that will ask the mint something (`warmRoad`)
+      if (!trip && spareCapped()) return;
+      warmSpare();
+    }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
+  }
+  /* Whether the count holds the next one back: not while a till is open (a keeper's or a cashier's), nor while a card's
+   * screen or a receive's amount has asked for the road in the last five minutes (`warmRoad`'s `hold`): there the next
+   * tap's swap goes on the spare, and one is always wanted. */
+  var spareHoldUntil = 0;
+  function spareCapped() {
+    if (spareUnusedRun < SPARE_UNUSED_MOST) return false;
+    if (Date.now() < spareHoldUntil) return false;
+    try { if (tillKeeperNow() || tillCashierNow()) return false; } catch (e) { return false; }
+    return true;
   }
 
   /* The road to a mint, opened as a screen that will ask it something opens (`warm`; the screens are in
@@ -6696,7 +6750,9 @@
     return !!(r && Date.now() - r.at < SPARE_FOR_MS);
   }
 
-  function warmRoad(url) {
+  function warmRoad(url, o) {
+    // a card's screen or a receive's amount (`hold`): the cap on spares let go unused is off for five minutes (`spareCapped`)
+    if (o && o.hold && (!url || (wallet && canonicalMint(String(url)) === mintOf(wallet)))) spareHoldUntil = Date.now() + SPARE_FOR_MS;
     try {
       if (FoxyWallet._spareOff || !bridged() || !routeOpen() || privacy.tor !== 'up' || privacy.offline) return Promise.resolve(false);
       if (typeof FoxyWallet.connectPending === 'function' && FoxyWallet.connectPending()) return Promise.resolve(false);
@@ -6788,6 +6844,8 @@
     }
     spare = null;
     if (label) {
+      spareUnusedRun = 0;
+      spareCapSaid = false;
       spareTaken.push({ label: label, ready: ready });
       if (spareTaken.length > 8) spareTaken.shift();
     }
@@ -10976,14 +11034,22 @@
    * first seven data words, seconds) plus its expiry (`x`, an hour where it
    * says none) is still ahead. False for anything that does not read. */
   function invoiceUnexpired(bolt11, nowMs) {
+    var ends = invoiceExpiresAt(bolt11);
+    return ends > 0 && (nowMs == null ? Date.now() : nowMs) / 1000 < ends;
+  }
+
+  /* When a BOLT11 invoice stops being payable by its own clock, in seconds since 1970 (its time plus its `x`, an hour
+   * where it says none), or 0 for anything that does not read. A mint that gives no expiry with its quote (`keepQuote`)
+   * still made an invoice that has one: past it, no node will pay it. */
+  function invoiceExpiresAt(bolt11) {
     try {
       var t = String(bolt11 || '').trim().toLowerCase().replace(/^lightning:/, '');
       var sep = t.lastIndexOf('1');
-      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return false;
+      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return 0;
       var words = [];
       for (var i = sep + 1; i < t.length - 6; i++) {
         var v = BECH32.indexOf(t.charAt(i));
-        if (v < 0) return false;
+        if (v < 0) return 0;
         words.push(v);
       }
       var data = words.slice(0, words.length - 104);
@@ -10992,16 +11058,15 @@
       var expiry = 3600, at = 7;
       while (at + 3 <= data.length) {
         var type = data[at], len = data[at + 1] * 32 + data[at + 2], start = at + 3;
-        if (start + len > data.length) return false;
+        if (start + len > data.length) return 0;
         if (type === 6) {
           expiry = 0;
           for (var j = start; j < start + len; j++) expiry = expiry * 32 + data[j];
         }
         at = start + len;
       }
-      var now = (nowMs == null ? Date.now() : nowMs) / 1000;
-      return made > 0 && now < made + expiry;
-    } catch (e) { return false; }
+      return made > 0 ? made + expiry : 0;
+    } catch (e) { return 0; }
   }
 
   /* A bitcoin (mainnet) invoice: `lnbc` and its amount, never testnet's `lntb`
@@ -32465,18 +32530,30 @@
   /* One source's tip and its header, on the circuit `label` (all its requests ride it). Rejects with why not.
    * Two rounds over Tor, not three: the tip's hash, then its header and its height together. Each round to an onion is seconds
    * (a phone's log, 2026-11-06: three in series took 10.3 s), and the height waited on the header for nothing. */
-  function headerAsk(source, label, live) {
+  /* `tipped`: told once this source has named its tip, so the fetch can hold the exits back while the header comes
+   * (`headerFetch`).
+   *
+   * Never asked again on a 429 (`foxyKeepCircuit`): the lower layer's one more asking, on another circuit 300 to 500 ms on,
+   * went out after the tip was already known, and was turned away again (a phone's log, 2026-11-28: the onion that says
+   * 429 said it to every second asking). A 429 here is the answer: the source is left alone five minutes. And bounded:
+   * past its time, what it still has out is stopped (`headerStop`), not left to the phone's minute or a trip away. */
+  function headerAsk(source, label, live, tipped) {
     var ask = Number(FoxyWallet._headerAskMs) || HEADER_ASK_MS;
     var until = Date.now() + ask;
     var get = function (path) {
-      return headerWithin(FoxyWallet.nativeRequest({ endpoint: source.url + path, method: 'GET', foxyText: true, foxyCircuit: label }),
-                          Math.max(1, until - Date.now()), source.name, ask);
+      return headerWithin(FoxyWallet.nativeRequest({ endpoint: source.url + path, method: 'GET', foxyText: true, foxyCircuit: label,
+                                                     foxyKeepCircuit: true }),
+                          Math.max(1, until - Date.now()), source.name, ask).then(null, function (e) {
+        if (/did not answer within/.test(String((e && e.message) || ''))) headerStop(label);
+        throw e;
+      });
     };
     return Promise.resolve().then(function () { return get('/api/blocks/tip/hash'); }).then(function (text) {
       var tip = headerText(text).toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(tip)) throw new Error('what it called the tip is not a block hash');
       // another source has answered already: no second round is made
       if (live && !live()) throw new Error('another source answered first');
+      if (tipped) tipped();
       /* Its height, for the screen alone ("Block #…"): a header does not carry it, the source says it, and nothing is
        * decided by it. A source that will not say it leaves it 0. Asked beside the header, and its failure fails nothing. */
       var height = get('/api/blocks/tip/height').then(function (h) {
@@ -32489,6 +32566,14 @@
         return height.then(function (n) { return { source: source.name, tip: tip, header: header, height: n }; });
       });
     });
+  }
+
+  /* What a source still has out on circuit `label`, stopped at the phone (`mintStop`): a source beaten by another, or past
+   * its time. Its answer would be read by nobody, and a clearnet one left out was seen to sit 150 s, and 40 minutes across
+   * a trip away (a phone's log, 2026-11-28). Only questions (GETs) are ever stopped there. Silent, and nothing waits on it. */
+  function headerStop(label) {
+    if (!label || !bridged()) return;
+    try { bridgeAsk('mintStop', { circuit: String(label) }, 5000).then(null, function () {}); } catch (e) {}
   }
 
   var headerFlight = null;    // the fetch in hand, shared by whoever asks while it runs
@@ -32519,24 +32604,49 @@
       var exits = sources.filter(function (src) { return HEADER_SOURCES_EXIT.indexOf(src) >= 0; });
       var onions = sources.filter(function (src) { return exits.indexOf(src) < 0; });
       var exitsAsked = false, onionsOpen = onions.length, exitT = null;
+      /* The circuit each source asked on, by name, so the ones beaten are stopped (`headerStop`); and the onions that have
+       * named their tip and are fetching its header (`tipping`): while one is, the exits are not asked, since the header is
+       * one round away. They were, at four seconds, on every wake whose onion was a little slower than that (2026-11-28). */
+      var labels = {}, tippedBy = {}, tipping = 0, exitDue = Date.now() + exitAfter;
       var askExits = function () {
         if (exitsAsked || over) return;
         exitsAsked = true;
         if (exitT) { clearTimeout(exitT); exitT = null; }
         exits.forEach(ask);
       };
+      // the exits at their time, unless an onion is fetching its header then; at once when none is left that could
+      var exitsLater = function () {
+        if (exitsAsked || over || !exits.length || tipping > 0) return;
+        if (exitT) clearTimeout(exitT);
+        exitT = setTimeout(function () { exitT = null; if (!tipping) askExits(); }, Math.max(0, exitDue - Date.now()));
+      };
       var out = function (src) {
         open -= 1;
-        if (HEADER_SOURCES_EXIT.indexOf(src) < 0) { onionsOpen -= 1; if (!onionsOpen) askExits(); }
+        if (HEADER_SOURCES_EXIT.indexOf(src) < 0) {
+          onionsOpen -= 1;
+          if (tippedBy[src.name]) { tippedBy[src.name] = false; tipping -= 1; }
+          if (!onionsOpen) askExits(); else exitsLater();
+        }
         if (!open && !over) { over = true; if (exitT) clearTimeout(exitT); done(null); }
       };
       var ask = function (src) {
-        headerAsk(src, newCircuitLabel(), live).then(function (got) {
+        var label = newCircuitLabel();
+        labels[src.name] = label;
+        var isOnion = onions.indexOf(src) >= 0;
+        var tipped = function () {
+          if (!isOnion || over || tippedBy[src.name]) return;
+          tippedBy[src.name] = true;
+          tipping += 1;
+          if (exitT) { clearTimeout(exitT); exitT = null; }
+        };
+        headerAsk(src, label, live, tipped).then(function (got) {
           var problem = headerProblem(got.header, nowSec());
           if (problem) { notes.push(src.name + ': ' + problem); out(src); return; }
           if (over) return;
           over = true;
           if (exitT) { clearTimeout(exitT); exitT = null; }
+          // the others are let go: whatever they still have out, at the phone too
+          Object.keys(labels).forEach(function (name) { if (name !== src.name) headerStop(labels[name]); });
           done(got);
         }, function (e) {
           var why = String((e && e.message) || e);
@@ -32548,7 +32658,7 @@
       };
       onions.forEach(ask);
       if (!onions.length || exitAfter <= 0) askExits();
-      else if (exits.length) exitT = setTimeout(askExits, exitAfter);
+      else exitsLater();
     });
     return first.then(function (got) {
       var before = headerKept();
@@ -33130,7 +33240,11 @@
       // the quote's own amount, which is what its claim mints (`mintAmountOf`); `createQuote` refused one far from `amount`
       quoted: quoteAmountOf(q) || undefined,
       unit: unitOf(unit) || 'sat',
-      expiry: Number(q.expiry) || null,
+      /* The mint's word, or, where it gives none, the invoice's own: forge.flashapp.me answers a sat quote with no expiry,
+       * so its record had none, and the sweep asked about every such invoice on every wake for good (a phone's log,
+       * 2026-11-28: 24 unpaid invoices of a day before, asked six to nine times each). An invoice past its own expiry
+       * cannot be paid by anyone. */
+      expiry: Number(q.expiry) || invoiceExpiresAt(q.request) || null,
       // which mint issued it: asking another mint about this quote is a
       // 400 on every launch, forever
       mint: mint,
@@ -50468,6 +50582,11 @@
         .filter(function (e) {
           return !(e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures
                                    || e.unclaimed.refused >= 3));
+        })
+        /* Nor, more than once a launch, an old invoice with no expiry known (QUOTE_QUIET_MS): one that holds anything (paid
+         * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
+        .filter(function (e) {
+          return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
         });
       if (!pending.length) return Promise.resolve([]);
 
@@ -50485,6 +50604,9 @@
           return unitWalletOn(onCircuit(w, 'quote:' + entry.quote), recordUnit(entry)).then(function (qw) {
             return qw.checkMintQuoteBolt11(entry.quote);
           }).then(function (q) {
+            /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
+             * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
+            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
@@ -50514,6 +50636,8 @@
                * invoice made at such a mint was asked about on every launch
                * for good (mint survey). */
               var expires = Number(q.expiry) || Number(entry.expiry) || 0;
+              /* With no expiry from either, a week after it was made (QUOTE_GONE_MS): no node pays an invoice that old. */
+              if (!expires && Number(entry.at) > 0 && quoteQuiet(entry)) expires = Math.floor((Number(entry.at) + QUOTE_GONE_MS) / 1000) - 300;
               /* Five minutes past it, not at once: a payment on its way when
                * the invoice ran out is still settled by the mint (a usd
                * invoice at Forge lives one minute), and a record dropped
@@ -66203,7 +66327,7 @@
     warmMint: function () { return warmSpare(); },
     /* The same for a screen that will ask a mint something within seconds (`warmRoad`): the connected mint's, or
      * `url`'s, at most once a minute a mint, never offline, before Tor is up, or under a switch still to answer. */
-    warm: function (url) { return warmRoad(url); },
+    warm: function (url, o) { return warmRoad(url, o); },
     /* For the tests: the circuit kept for the next quote at `url`, '' where there is none. */
     _farRoad: function (url) { var at = canonicalMint(String(url || '')); return farRoadReady(at) ? farRoads[at].label : ''; },
     /* For the tests: a mint host's recent answer times, newest last, and the
@@ -66851,9 +66975,15 @@
       /* Nor does the circuit kept ready: iOS closes what a suspended app had
        * open, so it is opened again now, as Foxy comes to the front, on the
        * guess that the person is about to pay or be paid. With Tor still
-       * coming back this does nothing, and Tor coming up asks again. */
-      dropSpare();
-      warmSpareSoon();
+       * coming back this does nothing, and Tor coming up asks again.
+       * Only after a real trip away (`away` over 0): a focus taken and given back (a card's sheet, Face ID) suspended
+       * nothing, Tor and the phone's kept connection are as they were, and the one kept is still good. Let go there, it
+       * was one circuit and one question to the mint thrown away for every card's sheet: 32 of the 96 opened in a
+       * phone's session (2026-11-28). */
+      var trip = (Number(away) || 0) > 0;
+      if (trip) dropSpare();
+      // a real trip opens one whatever the count of unused ones (`warmSpareSoon`'s `trip`), one a trip
+      warmSpareSoon(trip);
       // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
       cidCopyLaterStop((Number(away) || 0) * 1000);
       // the Ecash ID's inbox was closed with the rest as Foxy left: the next listen opens it, whatever the catch-up says
@@ -68078,4 +68208,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '946ba1bb9cd1955e3af1b00150a035721be76713dd17cdb8d1224e0558efa0fb';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'bc49ef1b5d317b8a12fb92df3c592e99e6097498d0bdb1e6412d25236b49db00';

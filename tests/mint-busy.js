@@ -30,11 +30,12 @@ const ok = (good, name, detail) => {
   if (!good) failed += 1;
 };
 
-function page() {
+function page(storage, shared) {
   const phone = nativePhone({ words: PHONE_WORDS });
-  let ctx = null, mint = null;
+  let ctx = null, mint = shared || null;
   const reply = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
   ctx = loadReal({
+    storage,
     bridge: (w, m) => {
       if (m.action === 'mintRequest') {
         const path = new URL(m.url).pathname;
@@ -46,10 +47,11 @@ function page() {
       if (!got) return reply(w, m.id, null, 'not in this test');
       return Promise.resolve(got).then((r) => reply(w, m.id, r[0], r[1]));
     },
-    before: (w) => { phone.attach(w); mint = fakeMint(w, { p2pk: true }); },
+    before: (w) => { phone.attach(w); if (!mint) mint = fakeMint(w, { p2pk: true }); },
   });
   ctx.asked = [];
   ctx.say = null;
+  ctx.mint = mint;
   ctx.mintSays = (m) => mint.handle(m);
   ctx.W._nodeProbeDelay = [86400000, 86400000];
   return ctx;
@@ -147,6 +149,92 @@ async function run() {
     const before = c.asked.length;
     await c.W.sweepQuotes();
     ok(c.asked.length === before, 'and the mint is not asked about it again', (c.asked.length - before) + ' more requests');
+  }
+
+  console.log('\nB2. an invoice whose mint never says when it expires (Build 29: 24 old invoices asked about all day)');
+  {
+    /* forge.flashapp.me gives no expiry with a sat quote at all, so its records had none, and every unpaid one was asked
+     * about on every sweep for good. The invoice itself has one: BOLT11's own example, "within one minute" (x = 60), read
+     * by `invoiceExpiresAt` (which `invoiceUnexpired` now uses too) into the record `keepQuote` writes. A record with none
+     * at all, older than QUOTE_QUIET_MS and holding nothing (`quoteQuiet`), is asked once a launch (`quoteQuietAsked`), and
+     * dropped unpaid past QUOTE_GONE_MS. */
+    const SPEC = 'lnbc2500u1pvjluezpp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpuaztrnwngzn3kdzw5hydlzf03qdgm2hdq27cqv3agm2awhz5se903vruatfhq77w3ls4evs3ch9zw97j25emudupq63nyw24cg27h2rspfj9srp';
+    const SPEC_ENDS = 1496314658 + 60;
+    const key = 'foxy.cashu.quotes';
+    const noExpiry = (c, request) => (m, path) => {
+      if (!/^\/v1\/mint\/quote\/bolt11/.test(path)) return null;
+      const said = String(c.mintSays(m));
+      const cut = said.indexOf('\n');
+      const body = JSON.parse(said.slice(cut + 1));
+      return said.slice(0, cut + 1) + JSON.stringify(Object.assign(body, { expiry: null }, request ? { request } : {}, m.method === 'GET' ? { state: 'UNPAID' } : {}));
+    };
+    const checks = (c) => c.asked.filter((x) => x.what === 'GET /v1/mint/quote/bolt11/:id').length;
+    {
+      const c = page();
+      await c.W.connect(MINT, null, null, { remember: true });
+      c.say = noExpiry(c, SPEC);
+      await c.W.invoice(250000, '');
+      const list = JSON.parse(c.storage.getItem(key));
+      ok(list.length === 1 && list[0].expiry === SPEC_ENDS, 'a mint that gives no expiry: the record carries the invoice’s own (its time plus x)', JSON.stringify({ expiry: list[0] && list[0].expiry }));
+      await c.W.sweepQuotes();
+      ok(c.W.pendingQuotes().length === 0, 'and once past it, unpaid, it is dropped as any lapsed invoice is', c.W.pendingQuotes().length + ' waiting');
+    }
+    {
+      // records written before Build 29: no expiry anywhere, and an invoice the wallet cannot read one from
+      const c = page();
+      await c.W.connect(MINT, null, null, { remember: true });
+      c.say = noExpiry(c, null);
+      await c.W.invoice(100, ''); await c.W.invoice(200, ''); await c.W.invoice(300, '');
+      const list = JSON.parse(c.storage.getItem(key));
+      const now = Date.now();
+      ok(list.length === 3 && list.every((e) => e.expiry === null), 'three invoices with no expiry known', JSON.stringify(list.map((e) => e.expiry)));
+      // newest first: 300 is minutes old, 200 two hours, 100 two hours and paid at the mint but not collected (`unclaimed`)
+      list[1].at = now - 2 * 3600 * 1000;
+      list[2].at = now - 2 * 3600 * 1000;
+      list[2].unclaimed = { tries: 1, refused: 0 };
+      c.storage.setItem(key, JSON.stringify(list));
+      let n = checks(c);
+      await c.W.sweepQuotes();
+      ok(checks(c) - n === 3, 'the first sweep of a launch asks about all three', (checks(c) - n) + ' asked');
+      n = checks(c);
+      await c.W.sweepQuotes();
+      ok(checks(c) - n === 2, 'the next asks about the young one and the one that holds money, not the old unpaid one', (checks(c) - n) + ' asked');
+      n = checks(c);
+      await c.W.sweepQuotes();
+      ok(checks(c) - n === 2 && c.W.pendingQuotes().length === 3, 'and so on: nothing is dropped for being quiet', (checks(c) - n) + ' asked, ' + c.W.pendingQuotes().length + ' kept');
+      // the next launch (a new page with the same storage and mint) asks about it once more: its connect's sweep, then no more
+      const copy = (x) => Object.fromEntries(Object.keys(x.storage).map((k) => [k, x.storage.getItem(k)]));
+      const launch = async (from) => {
+        const d = page(copy(from), c.mint);
+        d.say = noExpiry(d, null);
+        await d.W.connect(MINT, null, null, { remember: true });
+        await d.W.sweepQuotes();
+        return d;
+      };
+      const d = await launch(c);
+      const atLaunch = checks(d);
+      n = checks(d);
+      await d.W.sweepQuotes();
+      ok(atLaunch === 3 && checks(d) - n === 2, 'the next launch asks about the old one once again, then leaves it', atLaunch + ' at the launch, then ' + (checks(d) - n));
+      // paid late: an old quiet invoice the mint says is paid is claimed at its once-a-launch question
+      const old = JSON.parse(c.storage.getItem(key))[1];
+      const e = page(copy(c), c.mint);
+      e.say = (m, path) => (m.method === 'GET' && path.endsWith(old.quote)) ? null : noExpiry(e, null)(m, path);
+      const swept = [];
+      e.W.onSwept && e.W.onSwept((got) => swept.push(...got));
+      await e.W.connect(MINT, null, null, { remember: true });
+      await e.W.sweepQuotes();
+      const pileSum = (x) => JSON.parse(x.storage.getItem('foxy.cashu.proofs.' + MINT) || '[]').reduce((a, p) => a + Number(p.amount || 0), 0);
+      ok(pileSum(e) - pileSum(c) === 200 && !e.W.pendingQuotes().some((x) => x.quote === old.quote), 'an old invoice paid after all is claimed at that question: nothing that came is lost', (pileSum(e) - pileSum(c)) + ' sats in');
+      // a week old and still unpaid: dropped
+      const aged = JSON.parse(c.storage.getItem(key));
+      aged[1].at = Date.now() - 8 * 24 * 3600 * 1000;
+      aged[2].at = Date.now() - 8 * 24 * 3600 * 1000;
+      c.storage.setItem(key, JSON.stringify(aged));
+      const f = await launch(c);
+      const left = f.W.pendingQuotes().map((x) => x.amount).sort((a, b) => a - b).join(',');
+      ok(left === '100,300', 'eight days old and still unpaid, it is dropped; the one paid and not collected stays', left);
+    }
   }
 
   console.log('\nC. a mint that says "too many" is asked less often');

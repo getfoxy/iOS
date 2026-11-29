@@ -155,9 +155,15 @@
       /* Nor does the circuit kept ready: iOS closes what a suspended app had
        * open, so it is opened again now, as Foxy comes to the front, on the
        * guess that the person is about to pay or be paid. With Tor still
-       * coming back this does nothing, and Tor coming up asks again. */
-      dropSpare();
-      warmSpareSoon();
+       * coming back this does nothing, and Tor coming up asks again.
+       * Only after a real trip away (`away` over 0): a focus taken and given back (a card's sheet, Face ID) suspended
+       * nothing, Tor and the phone's kept connection are as they were, and the one kept is still good. Let go there, it
+       * was one circuit and one question to the mint thrown away for every card's sheet: 32 of the 96 opened in a
+       * phone's session (2026-11-28). */
+      var trip = (Number(away) || 0) > 0;
+      if (trip) dropSpare();
+      // a real trip opens one whatever the count of unused ones (`warmSpareSoon`'s `trip`), one a trip
+      warmSpareSoon(trip);
       // a late copy's wait still running (nothing stopped it as Foxy left): the time away does not count toward it
       cidCopyLaterStop((Number(away) || 0) * 1000);
       // the Ecash ID's inbox was closed with the rest as Foxy left: the next listen opens it, whatever the catch-up says

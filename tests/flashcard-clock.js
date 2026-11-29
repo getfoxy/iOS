@@ -527,13 +527,11 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       F.explorer = tooMany;
       r = await FW.headerRefresh();
       ok(r.fetched && FW.headerKept().hex === fresh429, 'a source that answers 429 does not stop another being taken', last());
-      /* (the lower layer asks a 429 once more on another circuit, 300 to 500 ms on, before it gives up: its note comes after the winner's. Waited
-       * on, not timed: until that second asking has been made and its answer has had its turns, not a fixed 1,800 ms that a busy machine
-       * overran, red team 2026-11-22 section 5) */
+      /* Its 429 is the answer: not asked once more on another circuit (Build 29). The lower layer did, 300 to 500 ms on, after the tip was
+       * known already, and on a phone that second asking was turned away too, on every wake (2026-11-28). Given that pause and more. */
       const mempoolAsks = () => F.explored.filter((x) => x.host === EXPLORERS.mempool && x.path === '/api/blocks/tip/hash').length;
-      for (const end = Date.now() + 15000; mempoolAsks() < 2 && Date.now() < end;) await new Promise((go) => setTimeout(go, 20));
-      ok(mempoolAsks() >= 2, '(the source that said 429 was asked once more)', String(mempoolAsks()));
-      for (let i = 0; i < 20; i++) await new Promise((go) => setTimeout(go, 5));
+      await new Promise((go) => setTimeout(go, 900));
+      ok(mempoolAsks() === 1, 'the source that said 429 is asked once, and not again on another circuit (`foxyKeepCircuit`)', String(mempoolAsks()));
       skew += 4 * 60 * 1000;
       fresh();
       tipIs(F, mineHeader(now() - 3, CHEAP));
@@ -547,6 +545,57 @@ const withBits = (hex, bits) => { const b = Buffer.from(hex, 'hex'); b.writeUInt
       ok(r.fetched && F.explored.some((x) => x.host === EXPLORERS.mempool), 'and after five minutes it is', F.explored.map((x) => x.host.slice(0, 10)).join(', '));
       F.explorer = answer;
     }
+    /* --- the wake's race kept small (Build 29) ------------------------------------------------------------------------------------- *
+     * A phone's log, 2026-11-28: every wake sent four to six tip requests. The exits were asked at four seconds though an onion had named
+     * the tip and was one round from its header, and the losers were never stopped: one clearnet request sat 150 s, one 40 minutes.
+     * Now a source that names its tip says so (`headerAsk`'s `tipped`) and holds the exits back, and the beaten and the late are
+     * stopped at the phone (`headerStop`, the bridge's `mintStop`). */
+    reset();
+    {
+      const answer = (tipIs(F, mineHeader(now() - 7, CHEAP)), F.explorer);
+      const stops = [];
+      const mh = F.window.webkit.messageHandlers.foxy;
+      const post = mh.postMessage;
+      mh.postMessage = (m) => { if (m && m.action === 'mintStop') { stops.push(m.circuit); return setTimeout(() => F.W._scanResult(m.id, '0'), 0); } return post(m); };
+      // the onions name their tip at once and take 300 ms over its header; the exits are due at 60 ms
+      F.explorer = (host, path) => (/\.onion$/.test(host) && /\/header$|\/height$/.test(path))
+        ? new Promise((go) => setTimeout(() => go(answer(host, path)), host === EXPLORERS.mempool ? 300 : 900)) : answer(host, path);
+      FW._headerExitAfterMs = 60;
+      r = await FW.headerRefresh({ force: true });
+      await new Promise((go) => setTimeout(go, 50));
+      const exitsAsked = F.explored.filter((x) => !/\.onion$/.test(x.host)).length;
+      ok(r.fetched && !/\(exit\)/.test(last()) && /first from mempool\.space/.test(last()) && exitsAsked === 0,
+         'an onion that has named its tip holds the exits back while its header comes: no ordinary address is asked', exitsAsked + ' asked of the exits; ' + last());
+      const loser = F.explored.find((x) => x.host === EXPLORERS.blockstream);
+      ok(!!loser && stops.indexOf(loser.circuit) >= 0 && stops.indexOf(F.explored.find((x) => x.host === EXPLORERS.mempool).circuit) < 0,
+         'and the source it beat is stopped at the phone (`headerStop`), the winner not', stops.length + ' stopped');
+      // an onion that names its tip and then fails: the exits are asked at once, it being past their time
+      reset();
+      stops.length = 0;
+      tipIs(F, mineHeader(now() - 6, CHEAP));
+      const answer2 = F.explorer;
+      F.explorer = (host, path) => (/\.onion$/.test(host) && /\/header$|\/height$/.test(path))
+        ? new Promise((go) => setTimeout(() => go('500\nboom'), 150)) : answer2(host, path);
+      r = await FW.headerRefresh({ force: true });
+      ok(r.fetched && /\(exit\)/.test(last()) && F.explored.filter((x) => !/\.onion$/.test(x.host)).length >= 1,
+         'an onion that named its tip and then failed lets the exits be asked, and one of them gives the header', last());
+      // a source past its time is stopped too
+      reset();
+      stops.length = 0;
+      tipIs(F, mineHeader(now() - 5, CHEAP));
+      const answer3 = F.explorer;
+      FW._headerExitAfterMs = 0;
+      FW._headerAskMs = 300;
+      F.explorer = (host, path) => (host === EXPLORERS.mempool ? null : host === EXPLORERS.blockstream ? new Promise(() => {}) : answer3(host, path));
+      r = await FW.headerRefresh({ force: true });
+      await new Promise((go) => setTimeout(go, 450));
+      FW._headerAskMs = 8000;
+      const hung = F.explored.find((x) => x.host === EXPLORERS.blockstream);
+      ok(!!hung && stops.indexOf(hung.circuit) >= 0, 'a source that has not answered in its time is stopped at the phone, not left out', stops.length + ' stopped');
+      mh.postMessage = post;
+      F.explorer = answer;
+    }
+
     // all four down
     reset();
     {

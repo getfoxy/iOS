@@ -725,6 +725,8 @@
     const W = window.FoxyWallet;
     if (!W || !W.connected) return false;
     const start = from || this.balNow();
+    // which mint the figures are of (`balAt`, `histAudit`)
+    const balAt = String(W.mintUrl || '').replace(/\/+$/, '');
     Promise.all([W.balanceSats(), W.rate().catch(() => null)]).then(([sats, rate]) => {
       const px = rate || this.px();
       /* And the dollar balance, at a mint with two: its own figure, counted up
@@ -733,12 +735,13 @@
       try { cents = (this.twoUnitsOn && this.twoUnitsOn() && W.balanceOf) ? Math.max(0, Math.round(Number(W.balanceOf('usd')) || 0)) : null; } catch (e) { cents = null; }
       this.setState(Object.assign({
         balSats: sats,
+        balAt,
         balUsd: (sats / 1e8) * px,
         satUsd: px / 1e8,
         animFrom: start,
         animT: 0,
         animLane: lane || 'btc',
-      }, cents != null ? { balUsdCents: cents } : {}));
+      }, cents != null ? { balUsdCents: cents, balUsdAt: balAt } : {}));
       this.runBalanceAnim();
     }).catch(() => {});
     return true;

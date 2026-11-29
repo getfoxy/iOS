@@ -846,6 +846,11 @@
         .filter(function (e) {
           return !(e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures
                                    || e.unclaimed.refused >= 3));
+        })
+        /* Nor, more than once a launch, an old invoice with no expiry known (QUOTE_QUIET_MS): one that holds anything (paid
+         * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
+        .filter(function (e) {
+          return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
         });
       if (!pending.length) return Promise.resolve([]);
 
@@ -863,6 +868,9 @@
           return unitWalletOn(onCircuit(w, 'quote:' + entry.quote), recordUnit(entry)).then(function (qw) {
             return qw.checkMintQuoteBolt11(entry.quote);
           }).then(function (q) {
+            /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
+             * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
+            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
@@ -892,6 +900,8 @@
                * invoice made at such a mint was asked about on every launch
                * for good (mint survey). */
               var expires = Number(q.expiry) || Number(entry.expiry) || 0;
+              /* With no expiry from either, a week after it was made (QUOTE_GONE_MS): no node pays an invoice that old. */
+              if (!expires && Number(entry.at) > 0 && quoteQuiet(entry)) expires = Math.floor((Number(entry.at) + QUOTE_GONE_MS) / 1000) - 300;
               /* Five minutes past it, not at once: a payment on its way when
                * the invoice ran out is still settled by the mint (a usd
                * invoice at Forge lives one minute), and a record dropped

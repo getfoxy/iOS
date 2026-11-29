@@ -274,6 +274,82 @@ async function run() {
     ok(late.length === 0, 'and nothing is asked of it after the connect gave up', late.length + ' late request(s)');
   }
 
+  /* ---- 4: the circuit kept ready across a card's sheet, and no more opened than are used (Build 29) ------------ *
+   * A phone's session (2026-11-28) opened 96 of them, 60 never used: 32 let go as a card's sheet or Face ID gave the
+   * focus back (`_resumed(0)`), which suspends nothing; the rest kept ready behind a job and then let go unused. A real
+   * trip away still lets it go (`dropSpare`); three let go unused in a row (`spareWentUnused`, `spareUnusedRun` against
+   * SPARE_UNUSED_MOST, said once: `spareCapSaid`) stop the one opened behind a job (`warmSpareSoon`, `spareCapped`) until a
+   * job takes one (`takeSpare`); a real trip away opens one regardless, and so does a card's screen's `hold`. */
+  {
+    const p = page();
+    const W = p.W;
+    await fund(p, HOME, 2000);
+    p.lat.build = 200; p.lat.answer = 20;
+    W._spareOff = false;
+    // (`warmOnly`: the spare's own question, not a connect's reads)
+    const keysets = (n, warmOnly) => since(p, n).filter((r) => is(r, 'GET', HOME, '/v1/keysets') && (!warmOnly || r.warm)).length;
+    await W.warmMint();
+    const L = W._spare();
+    ok(!!L, 'a circuit is kept ready');
+    // a card's sheet goes and the focus comes back: nothing was suspended
+    W._spareAfterMs = 0;
+    let n = p.log.length;
+    W._resumed(0);
+    await sleep(300);
+    ok(W._spare() === L && keysets(n) === 0, 'a focus given back (a card’s sheet, 0 s away) keeps the one kept, and opens no other', (W._spare() === L ? 'kept' : 'let go') + ', ' + keysets(n) + ' opened');
+    n = p.log.length;
+    await W.invoice(100, '');
+    const q = since(p, n).find((r) => is(r, 'POST', HOME, '/v1/mint/quote/bolt11'));
+    ok(!!q && q.label === L, 'and the invoice after the sheet rides it', q ? (q.label === L ? 'same' : 'another') : 'none');
+    await sleep(300);
+    // a real trip away: let go, and another opened
+    const M = W._spare();
+    n = p.log.length;
+    W._resumed(20);
+    await sleep(300);
+    ok(!!M && W._spare() !== M && keysets(n) === 1, 'a real trip away (20 s) lets the one kept go and opens one new one', keysets(n) + ' opened');
+    // three in a row let go unused (each grown old): the one behind the next job waits for a screen
+    const realNow = p.window.Date.now;
+    let skew = 0;
+    p.window.Date.now = () => realNow.call(p.window.Date) + skew;
+    for (let i = 0; i < 3; i++) { await W.warmMint(); skew += 6 * 60 * 1000; }
+    await W.warmMint();
+    skew += 6 * 60 * 1000;
+    await W.invoice(100, '');
+    n = p.log.length;
+    await sleep(300);
+    ok(keysets(n) === 0 && W._spare() === '', 'four kept ready in a row and let go unused: none is opened behind the next job', keysets(n) + ' opened');
+    // a real trip away still opens one, whatever the count: a till that slept has its spare at the next tap (red team M2)
+    n = p.log.length;
+    W._resumed(30);
+    await sleep(300);
+    ok(keysets(n) === 1 && !!W._spare(), 'a real trip away opens one all the same, and only one', keysets(n) + ' opened');
+    // let that one grow old too, and a connect again (which reopens one behind it) is held back by the count
+    skew += 6 * 60 * 1000;
+    await W.warmMint();
+    skew += 6 * 60 * 1000;
+    n = p.log.length;
+    await W.connect(HOME, null, null, {});
+    await sleep(300);
+    ok(keysets(n, true) === 0, 'still capped: a connect again opens none behind it', keysets(n, true) + ' opened');
+    // a card's screen asking for the road (`hold`, within five minutes) keeps the count from holding the next one back
+    n = p.log.length;
+    const held = await W.warm(undefined, { hold: true });
+    const byWarm = keysets(n, true);
+    await W.connect(HOME, null, null, {});
+    await sleep(300);
+    p.window.Date.now = realNow;
+    ok(held === true && byWarm === 1 && keysets(n, true) === 2 && !!W._spare(),
+       'with a card’s screen up (`hold`), the one behind the connect is opened again', (keysets(n, true) - byWarm) + ' opened behind it');
+    n = p.log.length;
+    ok(await W.warmMint() === true, 'a screen that will ask the mint something still opens one');
+    n = p.log.length;
+    await W.invoice(100, '');
+    await sleep(300);
+    ok(keysets(n) === 1, 'and once a job takes one, the one behind it is opened again as before', keysets(n) + ' opened behind the invoice');
+    W._spareAfterMs = 1e9;
+  }
+
   console.log(failed ? '\n' + failed + ' circuit-warm check(s) failed' : '\nall circuit-warm checks pass');
   process.exit(failed ? 1 : 0);
 }

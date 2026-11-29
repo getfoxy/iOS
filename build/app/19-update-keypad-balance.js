@@ -93,11 +93,12 @@
   /* The road to the connected mint, opened by a screen a few seconds ahead of what it will ask there (the wallet's `warm`:
    * once a minute at most, and nothing offline, before Tor is up, or under a switch still to answer). Nothing when offline
    * here either; never waited on. */
-  warmRoad() {
+  warmRoad(o) {
     const W = window.FoxyWallet;
     if (!W || (this.offlineNow && this.offlineNow())) return;
     try {
-      const went = W.warm ? W.warm() : W.warmMint ? W.warmMint() : null;
+      // `hold`: a card's screen or a receive's amount, where a card's tap may follow: a spare is kept ready there
+      const went = W.warm ? W.warm(undefined, o) : W.warmMint ? W.warmMint() : null;
       if (went && went.catch) went.catch(() => {});
     } catch (e) { /* a road not opened: the job opens its own, as it always did */ }
   }
@@ -142,7 +143,7 @@
       /* A receive's amount screen, and so the till's SET AMOUNT as it opens and as each PAID comes back to it: the road to
        * the mint is opened while the amount is typed, for the invoice after it. A card's screen: for the load or the claim
        * after it (`warmRoad`). */
-      if ((this.state.screen === 'amount' && this.state.flow === 'receive') || this.state.screen === 'flashcard') this.warmRoad();
+      if ((this.state.screen === 'amount' && this.state.flow === 'receive') || this.state.screen === 'flashcard') this.warmRoad({ hold: true });
       // the camera opened for a reason says it only while it is open
       if (prevState.screen === 'sendScan' && this.state.scanWhy) this.setState({ scanWhy: '' });
     }

@@ -466,6 +466,7 @@ check "flashcard owner after a write (no second read)" 1 node tests/flashcard-ow
 check "flashcard change after a CLEAR (table read again, keyset taught)" 1 node tests/flashcard-change-cleared.js
 # a card payment's swap sent again on another circuit when the first says nothing for 3 s (Build 29)
 check "flashcard swap asked again on another circuit" 1 node tests/flashcard-swap-again.js
+check "flashcard spare circuit kept for a till after quiet returns" 1 node tests/flashcard-rtcap.js
 check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)
 check "flashcard offline change" 1 node tests/flashcard-offline-change.js

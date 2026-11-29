@@ -199,18 +199,30 @@
   /* One source's tip and its header, on the circuit `label` (all its requests ride it). Rejects with why not.
    * Two rounds over Tor, not three: the tip's hash, then its header and its height together. Each round to an onion is seconds
    * (a phone's log, 2026-11-06: three in series took 10.3 s), and the height waited on the header for nothing. */
-  function headerAsk(source, label, live) {
+  /* `tipped`: told once this source has named its tip, so the fetch can hold the exits back while the header comes
+   * (`headerFetch`).
+   *
+   * Never asked again on a 429 (`foxyKeepCircuit`): the lower layer's one more asking, on another circuit 300 to 500 ms on,
+   * went out after the tip was already known, and was turned away again (a phone's log, 2026-11-28: the onion that says
+   * 429 said it to every second asking). A 429 here is the answer: the source is left alone five minutes. And bounded:
+   * past its time, what it still has out is stopped (`headerStop`), not left to the phone's minute or a trip away. */
+  function headerAsk(source, label, live, tipped) {
     var ask = Number(FoxyWallet._headerAskMs) || HEADER_ASK_MS;
     var until = Date.now() + ask;
     var get = function (path) {
-      return headerWithin(FoxyWallet.nativeRequest({ endpoint: source.url + path, method: 'GET', foxyText: true, foxyCircuit: label }),
-                          Math.max(1, until - Date.now()), source.name, ask);
+      return headerWithin(FoxyWallet.nativeRequest({ endpoint: source.url + path, method: 'GET', foxyText: true, foxyCircuit: label,
+                                                     foxyKeepCircuit: true }),
+                          Math.max(1, until - Date.now()), source.name, ask).then(null, function (e) {
+        if (/did not answer within/.test(String((e && e.message) || ''))) headerStop(label);
+        throw e;
+      });
     };
     return Promise.resolve().then(function () { return get('/api/blocks/tip/hash'); }).then(function (text) {
       var tip = headerText(text).toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(tip)) throw new Error('what it called the tip is not a block hash');
       // another source has answered already: no second round is made
       if (live && !live()) throw new Error('another source answered first');
+      if (tipped) tipped();
       /* Its height, for the screen alone ("Block #…"): a header does not carry it, the source says it, and nothing is
        * decided by it. A source that will not say it leaves it 0. Asked beside the header, and its failure fails nothing. */
       var height = get('/api/blocks/tip/height').then(function (h) {
@@ -223,6 +235,14 @@
         return height.then(function (n) { return { source: source.name, tip: tip, header: header, height: n }; });
       });
     });
+  }
+
+  /* What a source still has out on circuit `label`, stopped at the phone (`mintStop`): a source beaten by another, or past
+   * its time. Its answer would be read by nobody, and a clearnet one left out was seen to sit 150 s, and 40 minutes across
+   * a trip away (a phone's log, 2026-11-28). Only questions (GETs) are ever stopped there. Silent, and nothing waits on it. */
+  function headerStop(label) {
+    if (!label || !bridged()) return;
+    try { bridgeAsk('mintStop', { circuit: String(label) }, 5000).then(null, function () {}); } catch (e) {}
   }
 
   var headerFlight = null;    // the fetch in hand, shared by whoever asks while it runs
@@ -253,24 +273,49 @@
       var exits = sources.filter(function (src) { return HEADER_SOURCES_EXIT.indexOf(src) >= 0; });
       var onions = sources.filter(function (src) { return exits.indexOf(src) < 0; });
       var exitsAsked = false, onionsOpen = onions.length, exitT = null;
+      /* The circuit each source asked on, by name, so the ones beaten are stopped (`headerStop`); and the onions that have
+       * named their tip and are fetching its header (`tipping`): while one is, the exits are not asked, since the header is
+       * one round away. They were, at four seconds, on every wake whose onion was a little slower than that (2026-11-28). */
+      var labels = {}, tippedBy = {}, tipping = 0, exitDue = Date.now() + exitAfter;
       var askExits = function () {
         if (exitsAsked || over) return;
         exitsAsked = true;
         if (exitT) { clearTimeout(exitT); exitT = null; }
         exits.forEach(ask);
       };
+      // the exits at their time, unless an onion is fetching its header then; at once when none is left that could
+      var exitsLater = function () {
+        if (exitsAsked || over || !exits.length || tipping > 0) return;
+        if (exitT) clearTimeout(exitT);
+        exitT = setTimeout(function () { exitT = null; if (!tipping) askExits(); }, Math.max(0, exitDue - Date.now()));
+      };
       var out = function (src) {
         open -= 1;
-        if (HEADER_SOURCES_EXIT.indexOf(src) < 0) { onionsOpen -= 1; if (!onionsOpen) askExits(); }
+        if (HEADER_SOURCES_EXIT.indexOf(src) < 0) {
+          onionsOpen -= 1;
+          if (tippedBy[src.name]) { tippedBy[src.name] = false; tipping -= 1; }
+          if (!onionsOpen) askExits(); else exitsLater();
+        }
         if (!open && !over) { over = true; if (exitT) clearTimeout(exitT); done(null); }
       };
       var ask = function (src) {
-        headerAsk(src, newCircuitLabel(), live).then(function (got) {
+        var label = newCircuitLabel();
+        labels[src.name] = label;
+        var isOnion = onions.indexOf(src) >= 0;
+        var tipped = function () {
+          if (!isOnion || over || tippedBy[src.name]) return;
+          tippedBy[src.name] = true;
+          tipping += 1;
+          if (exitT) { clearTimeout(exitT); exitT = null; }
+        };
+        headerAsk(src, label, live, tipped).then(function (got) {
           var problem = headerProblem(got.header, nowSec());
           if (problem) { notes.push(src.name + ': ' + problem); out(src); return; }
           if (over) return;
           over = true;
           if (exitT) { clearTimeout(exitT); exitT = null; }
+          // the others are let go: whatever they still have out, at the phone too
+          Object.keys(labels).forEach(function (name) { if (name !== src.name) headerStop(labels[name]); });
           done(got);
         }, function (e) {
           var why = String((e && e.message) || e);
@@ -282,7 +327,7 @@
       };
       onions.forEach(ask);
       if (!onions.length || exitAfter <= 0) askExits();
-      else if (exits.length) exitT = setTimeout(askExits, exitAfter);
+      else exitsLater();
     });
     return first.then(function (got) {
       var before = headerKept();

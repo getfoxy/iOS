@@ -78,6 +78,81 @@ final class NostrInbox {
     var connect: (URL, String) -> NostrRelaySocket? = { url, circuit in
         Route.startSocket(url, circuit: circuit).map { URLSessionRelaySocket(task: $0.task, session: $0.session) }
     }
+    /* ---- a relay that never listens, skipped for the run (Build 29) ----
+     *
+     * relay.damus.io refused every listen of two phones' sessions, 55 and 24 times, and never once took a REQ (2026-11-28).
+     * Each inbox kept its own count of tries, so every new receive screen, every return and every Ecash ID listen began
+     * again at one or two seconds and asked it again. Now every inbox shares one record (`shared`): a relay whose first REQ
+     * would not go at the opening of two listens in a row, while another relay of the same listen did take its REQ (so it
+     * is that relay, not Tor or the network), is skipped by every inbox for half an hour (`skipFor`), and the log says so
+     * once. Only a listen's opening counts, never a reconnect after its socket went (red team of b5/build29-log, M1: a blip
+     * on one relay's circuit skipped it), and the record is cleared whenever Tor's route opens again (a network move, a
+     * return). It stays in the list and in every nprofile: payers still publish there. An inbox whose every relay is
+     * skipped asks them all, as before. Main queue only. */
+    final class RelayHealth {
+        static let shared: RelayHealth = {
+            let h = RelayHealth()
+            NotificationCenter.default.addObserver(forName: NostrInbox.routeOpened, object: nil, queue: .main) { _ in h.clear() }
+            return h
+        }()
+        /// Failed listens in a row, another relay taking its REQ each time, before a relay is skipped.
+        static let failsToSkip = 2
+        /// How long a skip lasts.
+        static let skipFor: TimeInterval = 30 * 60
+        private var fails: [String: Int] = [:]
+        private var skippedUntil: [String: Date] = [:]
+        /// The clock (a test's own).
+        var now: () -> Date = { Date() }
+        init() {}
+        /// The relays skipped now.
+        var skipped: Set<String> {
+            let at = now()
+            return Set(skippedUntil.filter { $0.value > at }.keys)
+        }
+        /// Tor's route has opened again (a network move, a return): every relay is asked again, every count from none.
+        func clear() { fails = [:]; skippedUntil = [:] }
+        static func key(_ url: URL) -> String { (url.host ?? url.absoluteString).lowercased() }
+        func skips(_ url: URL) -> Bool { (skippedUntil[Self.key(url)] ?? .distantPast) > now() }
+        /// The relay at `url` took a listen's first REQ: its count starts again.
+        func answered(_ url: URL) { fails[Self.key(url)] = 0 }
+        /// The relay at `url` would not take a listen's first REQ while another relay did. True when this is the failure
+        /// that skips it.
+        @discardableResult
+        func failed(_ url: URL) -> Bool {
+            let key = Self.key(url)
+            guard !skips(url) else { return false }
+            let n = fails[key, default: 0] + 1
+            fails[key] = n
+            guard n >= Self.failsToSkip else { return false }
+            fails[key] = 0
+            skippedUntil[key] = now().addingTimeInterval(Self.skipFor)
+            print("[foxy] relays: \(LogRedaction.host(key)) would not take a listen \(n) times in a row while others did; "
+                + "no inbox asks it for \(Int(Self.skipFor / 60)) minutes, or until Tor's route opens again (it stays in the list)")
+            return true
+        }
+        /// The relays to ask: `urls` less the ones skipped, or all of them where that would leave none.
+        func usable(_ urls: [URL]) -> [URL] {
+            let left = urls.filter { !skips($0) }
+            return left.isEmpty ? urls : left
+        }
+    }
+    /// The record this inbox reads and writes: the run's, or a test's own.
+    var health = RelayHealth.shared
+    /// Relays whose first REQ would not go in this listen before any relay of it took one: counted against them only once
+    /// another does (`firstWent`), since all failing together is Tor or the network, not them.
+    private var failedFirst: [URL] = []
+    private var anyWent = false
+    private func firstFailed(_ relay: URL) {
+        if anyWent { health.failed(relay) } else { failedFirst.append(relay) }
+    }
+    private func firstWent(_ relay: URL) {
+        health.answered(relay)
+        anyWent = true
+        let waiting = failedFirst
+        failedFirst = []
+        for other in waiting where RelayHealth.key(other) != RelayHealth.key(relay) { health.failed(other) }
+    }
+
     private var seen = Set<String>()
     /// `seen` in the order it was filled, so a full one lets its oldest go rather than all at once: under a flood of
     /// wraps it was emptied, and every relay's copy of a payment was handed on again (review 2, round 2, C1).
@@ -608,7 +683,11 @@ final class NostrInbox {
     func open(_ done: @escaping (Bool) -> Void) {
         dispatchPrecondition(condition: .onQueue(.main))
         guard !closed else { done(false); return }
-        let urls = NostrDelivery.relays(Array(Self.relays.prefix(Self.mostRelays)))
+        // a listen of its own: what an earlier one of this inbox saw counts for nothing here (`firstFailed`)
+        anyWent = false
+        failedFirst = []
+        // (less any relay skipped for now: `RelayHealth`)
+        let urls = health.usable(NostrDelivery.relays(Array(Self.relays.prefix(Self.mostRelays))))
         guard !urls.isEmpty else { done(false); return }
 
         /* Only gift wraps, and only ones addressed to this key.
@@ -753,7 +832,8 @@ final class NostrInbox {
     }
 
     /// One relay: its socket, and every REQ on it. `report` once, with whether the first REQ went.
-    private func start(_ relay: URL, place: Int, report: @escaping (Bool) -> Void) {
+    /// `opening`: the listen's own first try at this relay, the only one `RelayHealth` counts; a reconnect (`redial`) is not.
+    private func start(_ relay: URL, place: Int, opening: Bool = true, report: @escaping (Bool) -> Void) {
         guard let socket = connect(relay, MintCircuit.label(nil)) else {
             if !oneRelay { settled.insert(place); if !endedPlaces.contains(place) { letGo.insert(place) } }
             relayURLs[place] = relay
@@ -785,10 +865,12 @@ final class NostrInbox {
                      * relay (nos.lol, whose host Tor's exits could not connect
                      * to), that failure reads "bad URL" (`whyNot`). */
                     print("[foxy] \(self.label): \(LogRedaction.host(relay.host)) \(Self.whyNot(error)); left for this listen")
+                    if opening { self.firstFailed(relay) }
                     self.drop(socket, relay: place)
                     report(false)
                     return
                 }
+                if opening { self.firstWent(relay) } else { self.health.answered(relay) }
                 // a REQ after the first that would not go is a relay gone mid-burst: let go as one (REL-CONN-01)
                 for text in texts.dropFirst() { socket.sendText(text) { [weak self] e in if e != nil { self?.sendFailed(socket, relay: place) } } }
                 if self.relaySockets[place] === socket { self.live.insert(place) }
@@ -863,6 +945,8 @@ final class NostrInbox {
 
     private func reconnectLater(_ place: Int) {
         guard reconnects, !oneRelay, !closed, let url = relayURLs[place], reconnectWork[place] == nil else { return }
+        // a relay skipped for the run is not asked again, while another of this inbox's is not skipped (`RelayHealth`)
+        if health.skips(url), relayURLs.values.contains(where: { !health.skips($0) }) { return }
         if let since = upSince.removeValue(forKey: place), Date().timeIntervalSince(since) >= Self.healthyFor {
             reconnectTries[place] = 0
         }
@@ -881,7 +965,7 @@ final class NostrInbox {
         guard relaySockets[place] == nil else { return }
         reconnected += 1
         settled.remove(place)
-        start(url, place: place) { [weak self] ok in
+        start(url, place: place, opening: false) { [weak self] ok in
             guard let self, !ok, !self.closed else { return }
             // (a socket that would not open was let go already, and asked again from there; one with no Tor at all here)
             if self.relaySockets[place] == nil { self.reconnectLater(place) }

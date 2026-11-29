@@ -48,8 +48,14 @@ extension BetaReports {
         return BetaReports(dir: base.appendingPathComponent("foxy-beta", isDirectory: true), env: env) { url, body, circuit, done in
             // the batch is made on `flushQueue`; the request leaves from the main queue, as every OnionPost does
             DispatchQueue.main.async {
-                OnionPost.send(url, body: body, circuit: circuit, timeout: 90) { result in
-                    if case .success(let answer) = result, (200...204).contains(answer.status) { done(true) } else { done(false) }
+                OnionPost.send(url, body: body, circuit: circuit, timeout: 90, what: "batch") { result in
+                    switch result {
+                    case .success(let answer): done((200...204).contains(answer.status) ? .took : .refused)
+                    // cut or out of time once under way: the collector may have it, so this counts as the hour's try
+                    case .failure(.timedOut), .failure(.broken), .failure(.answerLost): done(.refused)
+                    // not reached at all (no Tor, the onion not found, the connection to Tor gone before it went)
+                    case .failure: done(.unreachable)
+                    }
                 }
             }
         }
@@ -70,19 +76,35 @@ extension BetaReports {
     }
 
     /// At launch: made (an App Store build deletes anything an earlier beta kept),
-    /// and a batch tried whenever Foxy comes to the front or is put away. With the
-    /// address empty, a try is nothing.
+    /// and a batch tried a while after Foxy comes to the front, or Tor's route opens,
+    /// with Foxy still in front then. With the address empty, a try is nothing.
+    ///
+    /// Not as Foxy is put away, and not in a return's first seconds (Build 29): Tor leaves the network at a put-away, and
+    /// a batch started on a return that was over a few seconds later failed with it, the onion's circuits rebuilt eight
+    /// times in the wake's busiest moment (a phone, 2026-11-28).
     static func begin() {
         _ = shared
         /* Off the main thread (PERF-APP-04, FOXY-MED-66). A batch carries a proof of work (`powBits`, about 65,000
          * hashes) made under the queue's lock, and these observers are added before the page's: on the main thread it
          * ran ahead of the app-switcher cover, while iOS took the switcher's picture. */
-        for name in [UIApplication.didBecomeActiveNotification, UIApplication.willResignActiveNotification] {
+        // one try `afterWake` on, if Foxy is in front then; a later wake moves it on
+        for name in [UIApplication.didBecomeActiveNotification, NostrInbox.routeOpened] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                flushQueue.async { shared.flushIfDue() }
+                wakeTry?.cancel()
+                let work = DispatchWorkItem {
+                    wakeTry = nil
+                    guard UIApplication.shared.applicationState == .active else { return }
+                    flushQueue.async { shared.flushIfDue() }
+                }
+                wakeTry = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + afterWake, execute: work)
             }
         }
     }
+
+    /// How long Foxy must have been in front before a batch is tried.
+    static let afterWake: TimeInterval = 20
+    private static var wakeTry: DispatchWorkItem?
 
     /// Where a batch is made, one at a time.
     static let flushQueue = DispatchQueue(label: "foxy.beta-reports", qos: .utility)

@@ -2140,9 +2140,24 @@
     return !!(spare && wallet && spare.mint === mintOf(wallet) && Date.now() - spare.at < SPARE_FOR_MS);
   }
 
+  /* How many circuits kept ready in a row were let go with no job taking them (expired, dropped on a return or a switch),
+   * and the most before the one opened behind a job or on a return waits for a screen to ask (`warmSpareSoon`). Each is a
+   * circuit built and a question to the mint for nothing: a phone opened 96 in a session, 60 of them never used
+   * (2026-11-28). A job taking one starts the count again. What a screen asks for (`warmRoad`, once a minute a mint), Tor
+   * coming up and a card's load open one regardless. */
+  var spareUnusedRun = 0, SPARE_UNUSED_MOST = 3, spareCapSaid = false;
+  function spareWentUnused() {
+    spareUnusedRun += 1;
+    if (spareUnusedRun >= SPARE_UNUSED_MOST && !spareCapSaid) {
+      spareCapSaid = true;
+      console.log('[foxy] ' + spareUnusedRun + ' circuits kept ready in a row went unused; the next is opened when a screen asks for one');
+    }
+  }
+
   /* Let go of the one kept, and of the one being opened: what lands of it
    * afterwards is kept by nobody. */
   function dropSpare() {
+    if (spare) spareWentUnused();
     spare = null;
     warming = null;
     sparing = null;
@@ -2204,6 +2219,8 @@
     if (Date.now() < spareHeldUntil) { spareHeldOff = true; return Promise.resolve(false); }
     if (spareReady()) return Promise.resolve(true);
     if (sparing && !(warming && warming.taken)) return sparing;
+    // one kept and grown old (five minutes) or at another mint: it went unused
+    if (spare) spareWentUnused();
     spare = null;
     var at = mintOf(wallet), gen = spareGen;
     var mine = function () { return gen === spareGen && !!wallet && mintOf(wallet) === at && routeOpen(); };
@@ -2245,9 +2262,26 @@
 
   /* A moment later, so it does not ride on the heels of the job that has just
    * taken the last one. */
-  function warmSpareSoon() {
+  /* `trip`: a real return from the background (`_resumed`), which opens one whatever the count: at most one a trip, and a
+   * till that slept between customers has its spare at the next tap (red team of b5/build29-log, M2: the card's swap rides
+   * the spare). */
+  function warmSpareSoon(trip) {
     if (FoxyWallet._spareOff) return;
-    setTimeout(function () { warmSpare(); }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
+    setTimeout(function () {
+      // the last few went unused: the next waits for a screen that will ask the mint something (`warmRoad`)
+      if (!trip && spareCapped()) return;
+      warmSpare();
+    }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
+  }
+  /* Whether the count holds the next one back: not while a till is open (a keeper's or a cashier's), nor while a card's
+   * screen or a receive's amount has asked for the road in the last five minutes (`warmRoad`'s `hold`): there the next
+   * tap's swap goes on the spare, and one is always wanted. */
+  var spareHoldUntil = 0;
+  function spareCapped() {
+    if (spareUnusedRun < SPARE_UNUSED_MOST) return false;
+    if (Date.now() < spareHoldUntil) return false;
+    try { if (tillKeeperNow() || tillCashierNow()) return false; } catch (e) { return false; }
+    return true;
   }
 
   /* The road to a mint, opened as a screen that will ask it something opens (`warm`; the screens are in
@@ -2277,7 +2311,9 @@
     return !!(r && Date.now() - r.at < SPARE_FOR_MS);
   }
 
-  function warmRoad(url) {
+  function warmRoad(url, o) {
+    // a card's screen or a receive's amount (`hold`): the cap on spares let go unused is off for five minutes (`spareCapped`)
+    if (o && o.hold && (!url || (wallet && canonicalMint(String(url)) === mintOf(wallet)))) spareHoldUntil = Date.now() + SPARE_FOR_MS;
     try {
       if (FoxyWallet._spareOff || !bridged() || !routeOpen() || privacy.tor !== 'up' || privacy.offline) return Promise.resolve(false);
       if (typeof FoxyWallet.connectPending === 'function' && FoxyWallet.connectPending()) return Promise.resolve(false);
@@ -2369,6 +2405,8 @@
     }
     spare = null;
     if (label) {
+      spareUnusedRun = 0;
+      spareCapSaid = false;
       spareTaken.push({ label: label, ready: ready });
       if (spareTaken.length > 8) spareTaken.shift();
     }

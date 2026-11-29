@@ -349,8 +349,12 @@ final class BetaReports {
         var random: (Int) -> [UInt8]
     }
 
-    /// Posts one batch to an onion address over Tor; says whether the collector took it.
-    typealias Transport = (_ url: URL, _ body: Data, _ circuit: String, _ done: @escaping (Bool) -> Void) -> Void
+    /// How one batch's post ended: the collector took it; it answered and did not (a refusal, counted against the hour);
+    /// or it was never reached, nothing of the batch having gone (Tor left the network as Foxy was put away, the onion
+    /// could not be reached), which is tried again at the next chance rather than an hour on.
+    enum Outcome: Equatable { case took, refused, unreachable }
+    /// Posts one batch to an onion address over Tor; says how it ended.
+    typealias Transport = (_ url: URL, _ body: Data, _ circuit: String, _ done: @escaping (Outcome) -> Void) -> Void
 
     struct Saved: Codable, Equatable {
         var off = false
@@ -358,7 +362,12 @@ final class BetaReports {
         var tag: String?
         var week: Int?
         var lastTry: Double?
+        /// Tries in a row that never reached the collector (`Outcome.unreachable`); nil for none.
+        var unreached: Int?
     }
+    /// After this many unreached tries in a row, the next waits the hour as any try does (red team of b5/build29-log, L3:
+    /// an onion that cannot be reached is not asked at every return for ever).
+    static let unreachedMost = 3
 
     private let lock = NSLock()
     private let dir: URL
@@ -498,6 +507,8 @@ final class BetaReports {
         let tag = weeklyTag(now)
         let (body, sent) = Self.batch(Array(due.prefix(Self.batchMost)), tag: tag, batchId: Self.hex(env.random(8)),
                                       build: env.build, ios: env.ios, phone: env.phone)
+        // set as it goes, so a second try cannot start while this one is out, nor after the app is killed mid-post
+        let triedBefore = saved.lastTry
         saved.lastTry = now.timeIntervalSince1970
         writeSaved()
         sending = true
@@ -505,10 +516,23 @@ final class BetaReports {
         let ids = Set(sent.map { $0.id })
         // a circuit of its own: Tor keeps each login on circuits of its own (IsolateSOCKSAuth)
         let circuit = "beta-" + Self.hex(env.random(8))
-        transport(url, body, circuit) { [weak self] took in
+        transport(url, body, circuit) { [weak self] outcome in
             guard let self else { return }
             self.lock.lock()
             self.sending = false
+            let took = outcome == .took
+            /* Never reached, nothing of it sent: not a try. The hour it set waits for the next one that reaches the
+             * collector, so the next chance (Foxy back in front, Tor up again) sends it. A phone's batch failed as Tor left
+             * the network at a put-away and waited more than an hour for the next (2026-11-28). */
+            if outcome == .unreachable {
+                let run = (self.saved.unreached ?? 0) + 1
+                self.saved.unreached = run
+                // three in a row: this one counts, and the next waits its hour
+                if run < Self.unreachedMost { self.saved.lastTry = triedBefore }
+            } else {
+                self.saved.unreached = nil
+            }
+            if !self.saved.off { self.writeSaved() }
             if took {
                 self.queue.removeAll { ids.contains($0.id) }
                 // switched off while the batch was out: the queue's file was deleted then, and is not written again

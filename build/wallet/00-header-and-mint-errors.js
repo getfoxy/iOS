@@ -459,6 +459,26 @@
   var awaySweep = /** @type {?Promise<Array<any>>} */ (null);
   var awayDown = /** @type {!Object<string, number>} */ ({});
   var AWAY_DOWN_MS = 5 * 60 * 1000;
+  /* An unpaid invoice whose record has no expiry, the mint's or its own (`keepQuote`; records written before Build 29 at a mint
+   * that gives none): past QUOTE_QUIET_MS old it is asked about once a launch, not on every sweep, and past QUOTE_GONE_MS
+   * old and still unpaid it is dropped, as one past its expiry is. A phone's log (2026-11-28) had 24 such invoices of a day
+   * before asked six to nine times each, about 190 questions to the mint a session. An hour: a BOLT11 invoice with no
+   * expiry of its own lapses in one, and the phone's Lightning invoices nearly all lapse within a day. Seven days: no
+   * Lightning node's own default is longer. `quoteQuietAsked`: the ones asked once already since this page loaded. */
+  var QUOTE_QUIET_MS = 60 * 60 * 1000;
+  var QUOTE_GONE_MS = 7 * 24 * 3600 * 1000;
+  var quoteQuietAsked = /** @type {!Object<string, boolean>} */ ({});
+  /* An invoice record that is old, has no expiry known, and holds nothing: not paid and not collected, no outputs a claim
+   * reserved (it may be ISSUED), not marked paid, no till's outputs, no share of a bill being collected, no swap's leg.
+   * A record written with no time (`at`) is as old as any. */
+  function quoteQuiet(e) {
+    if (!e || Number(e.expiry) > 0) return false;
+    if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED' || e.swap) return false;
+    if ((e.outputs && e.outputs.length) || (e.tillLocked && e.tillLocked.length) || (e.tillRelocked && e.tillRelocked.length)) return false;
+    if (splitHoldsQuote(e.quote)) return false;
+    var at = Number(e.at) || 0;
+    return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
+  }
   /* Claimed invoices told to the page (`onSwept`), when there are any. */
   function toldSwept(claimed) {
     if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {
