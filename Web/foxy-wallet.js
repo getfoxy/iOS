@@ -12353,7 +12353,8 @@
    * but `settling()` does not hold the seed for it. */
   function unclaimedWaiting() {
     var all = unclaimed(), ids = Object.keys(all), n = 0;
-    for (var i = 0; i < ids.length; i++) if (!(all[ids[i]] && all[ids[i]].stranded)) n += 1;
+    /* nor one `unproved` (`_requestPaid`): unlocked, any seed claims it, and a forged one held a restore of other words off */
+    for (var i = 0; i < ids.length; i++) if (!(all[ids[i]] && (all[ids[i]].stranded || all[ids[i]].unproved))) n += 1;
     return n;
   }
 
@@ -12559,6 +12560,19 @@
   /* Sats only. A dollar row is counted in dollars (`unclaimedIn`), and a
    * figure is never added across units: before rows were per unit this
    * summed every row, and a dollar row would have added cents to sats. */
+  /* What waits unproved (`_requestPaid`'s `unproved`): said as arriving, never counted in the balance. */
+  function unprovedIn(unit, at) {
+    var want = unitOf(unit) || 'sat';
+    var all = unclaimed(), here = at ? canonicalMint(String(at)) : '', total = 0;
+    Object.keys(all).forEach(function (id) {
+      var row = all[id];
+      if (!row || !row.unproved || row.aside || recordUnit(row) !== want) return;
+      if (here) { var m = unclaimedMint(row); if (m && m !== here) return; }
+      var n = amountOfRecord(row);
+      if (n > 0) total += n;
+    });
+    return total;
+  }
   function unclaimedSats(at) {
     return unclaimedIn('sat', at);
   }
@@ -12572,6 +12586,8 @@
     for (var i = 0; i < ids.length; i++) {
       var row = all[ids[i]];
       if (!row || row.aside || recordUnit(row) !== want) continue;
+      // one whose pieces nothing here has proved is not money until its swap is signed (`unproved`, `unprovedIn`)
+      if (row.unproved) continue;
       // a payment being swapped in is counted as arriving (`arrivingIn`), or is in the pile already: not here as well
       if (arrivingNow && arrivingNow[ids[i]]) continue;
       // swapped in by this phone already, with its strike-off refused before a relaunch: the pile counts it
@@ -58562,7 +58578,7 @@
           kept['req-' + id] = true;
           if (waiting[id] && typeof waiting[id].hash === 'string' && waiting[id].hash) kept[waiting[id].hash] = true;
           var wr = waiting[id];
-          if (!wr || wr.aside || (arrivingNow && arrivingNow[id]) || rowSwappedIn(wr) || !(amountOfRecord(wr) > 0)) return;
+          if (!wr || wr.aside || wr.unproved || (arrivingNow && arrivingNow[id]) || rowSwappedIn(wr) || !(amountOfRecord(wr) > 0)) return;
           waitingIn['req-' + id] = true;
           if (typeof wr.hash === 'string' && wr.hash) waitingIn[wr.hash] = true;
         });
@@ -59793,8 +59809,8 @@
           // a card's payment kept with no route: its record is told it is being posted, or the row goes if it is over
           // (posted anyway, the mint would call it spent and the walk would find that this phone's own: this spares the asking)
           if (one.cardKept && cardKeptPost(id) === 'drop') { dropUnclaimed(id); return null; }
-          // (one set aside is shown as that, not as arriving, while it is asked again)
-          if (!one.aside) arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
+          // (one set aside is shown as that, not as arriving, while it is asked again; nor one unproved, which is not in the balance)
+          if (!one.aside && !one.unproved) arrivingHold(id, { amount: amountOfRecord(one), unit: ru, mint: unclaimedMint(one) || where, hash: 'req-' + id });
           // counted before it is begun, so a claim that never comes back still counts (`claimTryBegin`)
           if (!claimTryBegin(id)) { arrivingLetGo(id); return null; }
           walkCalling = true;
@@ -59804,7 +59820,7 @@
            * entry and what is claimed say the price alone, 08a2-offline-tail.js `cardTailOf`) */
           var tailOff = one.cardKept ? cardTailOf(id) : 0;
           var tailOpts = tailOff > 0 ? (ru === 'sat' ? { changeSats: tailOff } : { changeAmount: tailOff }) : {};
-          var claimOpts = Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts);
+          var claimCall = function () { return FoxyWallet.receiveToken(claimText, Object.assign({ hash: 'req-' + id, plain: !!one.plain, visit: true, now: now, away: awayRow }, tailOpts)); };
           /* A row that could be refused takes the request rule's turn (07-request-delivery.js `requestTurn`, `requestSwapOut`): a
            * heal before a swap that could take the run past REQUEST_RUN_MOST, and with nothing to heal with, the stop. Not a row
            * that cannot be refused (locked to this phone alone with no locktime, the mint's signature proved), a card's kept
@@ -59813,7 +59829,7 @@
           var runAt = where || unclaimedMint(one);
           var turned = claimCanRefuse(one, claimText, runAt, ru);
           try {
-            if (!turned) claim = FoxyWallet.receiveToken(claimText, claimOpts);
+            if (!turned) claim = claimCall();
             else {
               var healHere = runAt === canonicalMint(mintUrl || '') && !awayRow;
               claim = requestTurn(runAt, ru, function () { return healHere ? FoxyWallet._requestHeal(ru) : null; }).then(function (ready) {
@@ -59824,7 +59840,7 @@
                 }
                 return requestSwapOut(runAt, ru, function () {
                   walkCalling = true;
-                  try { return FoxyWallet.receiveToken(claimText, claimOpts); } finally { walkCalling = false; }
+                  try { return claimCall(); } finally { walkCalling = false; }
                 }, true);
               });
             }
@@ -60422,6 +60438,12 @@
           // (and while the mint switched to has not answered, so the payer is counted as it is offline: review p4)
           var keepExtra = /** @type {any} */ ((routeOpen() && !mintPendingNow()) ? null : { payer: p.from || '' });
           if (away) keepExtra = Object.assign(keepExtra || {}, { away: true });
+          /* Not locked to this phone and with no mint's signature proved here, taken with a route (not on trust): nothing says it is
+           * money until the mint signs its swap. A forged post cut off by a kill showed its whole amount, the sender's to choose, in
+           * the balance for days and held the seed (`settling`). Marked `unproved`: out of the balance (`unclaimedIn`) and of the
+           * seed's hold (`unclaimedWaiting`), said as arriving (`arriving`), and claimed as any row (red team of b5/request-burn-29,
+           * MEDIUM). Unlocked, it is any seed's to claim, so a restore of other words does not strand it. */
+          if (!trusted && !lockedToUs && !mintSigned(dw, p.proofs)) keepExtra = Object.assign(keepExtra || {}, { unproved: true });
           keepUnclaimed(p.id, token, p.amount, trusted, /^carry:/.test(String(p.purpose || '')), pu, keepExtra);
         } catch (e) {
           console.error('[foxy] a payment arrived and could not be written down; refusing it:',
@@ -61631,9 +61653,11 @@
      * not landed yet, in `unit`, at one mint or (none named) the connected
      * one. Counted in the balance, not in `keptIn`; local and at once. The
      * audit sets it aside, with the entries it belongs to (`arriving`). */
+    /* And a payment waiting whose pieces nothing here has proved (`unproved`): not in the balance, said as arriving until its claim
+     * lands (`unprovedIn`). */
     arrivingIn: function (unit, mint) {
       var at = mint ? canonicalMint(String(mint)) : canonicalMint(String(mintUrl || ''));
-      return arrivingIn(unit || 'sat', at);
+      return arrivingIn(unit || 'sat', at) + unprovedIn(unit || 'sat', at);
     },
     // the same, one row per payment: [{ id, hash, amount, unit, mint }]
     arriving: function (unit, mint) {
@@ -68348,4 +68372,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '905822df10dfb7878b99971a9b86bda2412dd82c8ef4992de034cc260df558e3';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fa32fe1c5aa7ead40ea218a13dd42d20deb11ea148852bfa0f3b0c29e37dfb2c';

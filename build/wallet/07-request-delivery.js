@@ -939,7 +939,8 @@
    * but `settling()` does not hold the seed for it. */
   function unclaimedWaiting() {
     var all = unclaimed(), ids = Object.keys(all), n = 0;
-    for (var i = 0; i < ids.length; i++) if (!(all[ids[i]] && all[ids[i]].stranded)) n += 1;
+    /* nor one `unproved` (`_requestPaid`): unlocked, any seed claims it, and a forged one held a restore of other words off */
+    for (var i = 0; i < ids.length; i++) if (!(all[ids[i]] && (all[ids[i]].stranded || all[ids[i]].unproved))) n += 1;
     return n;
   }
 
@@ -1145,6 +1146,19 @@
   /* Sats only. A dollar row is counted in dollars (`unclaimedIn`), and a
    * figure is never added across units: before rows were per unit this
    * summed every row, and a dollar row would have added cents to sats. */
+  /* What waits unproved (`_requestPaid`'s `unproved`): said as arriving, never counted in the balance. */
+  function unprovedIn(unit, at) {
+    var want = unitOf(unit) || 'sat';
+    var all = unclaimed(), here = at ? canonicalMint(String(at)) : '', total = 0;
+    Object.keys(all).forEach(function (id) {
+      var row = all[id];
+      if (!row || !row.unproved || row.aside || recordUnit(row) !== want) return;
+      if (here) { var m = unclaimedMint(row); if (m && m !== here) return; }
+      var n = amountOfRecord(row);
+      if (n > 0) total += n;
+    });
+    return total;
+  }
   function unclaimedSats(at) {
     return unclaimedIn('sat', at);
   }
@@ -1158,6 +1172,8 @@
     for (var i = 0; i < ids.length; i++) {
       var row = all[ids[i]];
       if (!row || row.aside || recordUnit(row) !== want) continue;
+      // one whose pieces nothing here has proved is not money until its swap is signed (`unproved`, `unprovedIn`)
+      if (row.unproved) continue;
       // a payment being swapped in is counted as arriving (`arrivingIn`), or is in the pile already: not here as well
       if (arrivingNow && arrivingNow[ids[i]]) continue;
       // swapped in by this phone already, with its strike-off refused before a relaunch: the pile counts it

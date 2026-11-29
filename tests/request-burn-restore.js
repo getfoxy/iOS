@@ -27,7 +27,8 @@
  *               again (`claimUnclaimed`): the red team's probe, 17 launches and a restore that found 1,984 of 2,100. Twenty
  *               launches within minutes ask it once (refused as not verified, asked again 12 hours on, `claimNvDue`);
  *               twenty more, each 13 hours on, each ask it, through the request rule's turn, so the run is healed before it
- *               passes REQUEST_RUN_MOST; and the restore finds the pile
+ *               passes REQUEST_RUN_MOST; it is never counted in the balance, only said as arriving (`unproved`), and the restore finds
+ *               the pile
  *
  * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet. */
 const crypto = require('crypto');
@@ -297,7 +298,9 @@ async function restored() {
     let refusedSoon = 0, unprovedShown = 0;
     for (let L = 0; L < 20; L++) { const o = await launch(false); refusedSoon += o.refused; if (o.bal !== o.pile) unprovedShown += 1; }
     ok(refusedSoon <= 1, '4  twenty launches within minutes ask the mint for it at most once', 'refused ' + refusedSoon);
-    // (MEDIUM-BALANCE)
+    ok(unprovedShown === 0, '4  and the balance never counts it (it is the pile)', 'launches that counted it ' + unprovedShown);
+    { const a = Number(rx.W.arrivingIn('sat')), u = rx.json('foxy.req.unclaimed', {}); const row = Object.values(u)[0] || {};
+      ok(row.unproved === true && a >= Number(row.amount), '4  it waits marked unproved, said as arriving', JSON.stringify({ arriving: a, unproved: row.unproved, amount: row.amount })); }
     let refusedLate = 0;
     for (let L = 0; L < 20; L++) refusedLate += (await launch(true)).refused;
     ok(rx.longest <= 500, '4  twenty more, 13 hours apart: the longest run stays at or under REQUEST_RUN_MOST (500)', 'longest ' + rx.longest + ', refused ' + refusedLate);
