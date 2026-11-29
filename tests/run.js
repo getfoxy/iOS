@@ -4392,8 +4392,9 @@ const eq = (got, want, what) =>
       const old = W._spare();
       P.window.Date.now = now;
       if (old) return 'a circuit six minutes old was still on offer';
-      // back from the background: what a suspended app had open is closed, so another is opened
-      W._resumed(0);
+      // back from the background (a real trip: the phone says at least 1 s, TorReturn.pageAway): what a suspended app had
+      // open is closed, so another is opened. A focus given back (0 s, a card's sheet) keeps it: tests/circuit-warm.js 4
+      W._resumed(5);
       if (W._spare()) return 'the circuit from before the background was kept';
       const second = await ready();
       if (!second || second === first) return 'coming back to the front made no new circuit ready: ' + JSON.stringify(second);
