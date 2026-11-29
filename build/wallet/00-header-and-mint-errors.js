@@ -845,9 +845,9 @@
     list.push({ ms: t, at: Date.now() });
     if (list.length > ANSWER_TIMES_KEPT) list.splice(0, list.length - ANSWER_TIMES_KEPT);
   }
-  /* (Build 29) The circuits a mint has answered on, by label: when, and at which mint. A card payment's swap goes first on one that has
-   * answered where its own job's has not yet (`cardSwapHedged`): on a phone every slow swap went on a circuit just opened whose own first
-   * question had not been answered, while the till's invoice circuit beside it answered in 300 ms. Labels and times only. */
+  /* (Build 29) The circuits a mint has answered on, by label: when, and at which mint. Whether a card payment's job circuit has been answered on
+   * yet (`cardSwapHedged`: where not, the swap goes on the spare kept ready): on a phone every slow swap went on a circuit just opened
+   * whose own first question had not been answered. Labels and times only. */
   var circuitAnswers = /** @type {Object<string, { k: string, at: number }>} */ ({});
   function noteCircuitAnswered(label, u) {
     var l = String(label || ''), k = busyKey(u);
@@ -858,15 +858,6 @@
     if (all.length > 32) all.slice(0, all.length - 32).forEach(function (x) { delete circuitAnswers[x]; });
   }
   function circuitAnswered(label) { var a = circuitAnswers[String(label || '')]; return a ? a.at : 0; }
-  // the circuit `u`'s mint answered on last, within `within` ms, other than `not`; '' where none
-  function circuitAnsweredAt(u, within, not) {
-    var k = busyKey(u), best = '', at = 0, now = Date.now();
-    Object.keys(circuitAnswers).forEach(function (l) {
-      var a = circuitAnswers[l];
-      if (l !== not && a.k === k && now - a.at <= within && a.at > at) { best = l; at = a.at; }
-    });
-    return best;
-  }
   /* Whether `u`'s mint answered something in under two and a half seconds
    * within the last ten. */
   function answeredQuickly(u) {

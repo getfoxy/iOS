@@ -10568,29 +10568,29 @@
    * timer stops when it is answered, or the page lets every asking go (`askAgainStops`). A hold for the card's change keeps its own cap
    * (`cardHoldWrite`): the second asking only brings the mint's answer sooner. As `statesOf` asks a proof check again. */
   /* (2026-11-28, the 17 Pro's log: every slow swap went on a just-opened circuit whose own first question was not answered yet, and no
-   * one-tap hold succeeded, the mint answering at 4.4 s against the 3.0 s hold) The first asking goes on a circuit this mint has answered
-   * on in the last CARD_SWAP_ROAD_MS where the job's own has not been answered on yet (the till's invoice circuit, as a rule: the same
-   * payment's); and with a card held for its change (`cardHolding`) the second asking goes at CARD_SWAP_AGAIN_HELD_MS, so the hold can
+   * one-tap hold succeeded, the mint answering at 4.4 s against the 3.0 s hold) The first asking goes on the spare circuit kept ready
+   * where the job's own has not been answered on yet; and with a card held for its change (`cardHolding`) the second asking goes at CARD_SWAP_AGAIN_HELD_MS, so the hold can
    * still be met. */
   var CARD_SWAP_AGAIN_MS = 3000;
   var CARD_SWAP_AGAIN_HELD_MS = 1200;
-  var CARD_SWAP_ROAD_MS = 60000;
   function cardSwapHedged(w, pre, superseded) {
     var held = cardHolding.length > 0;
     var wait = Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
-    // the first asking's road: the job's own, or one the mint has answered on where the job's has not been (its record opened on it)
-    var first = w, shutFirst = function () {};
+    /* the first asking's road: the job's own; or, where the mint has not answered on that yet, the spare kept ready, which the mint has
+     * answered on and no other job has had (`takeSpare`: one spare to one job, and another opened behind it). Never a circuit another job
+     * was answered on: at a till that chained every customer's swap to one circuit, and to the till's own traffic (red team of 803b45cc) */
+    var first = w, shutFirst = function () {}, shutSecond = function () {};
     try {
       var mine = String((w && w.foxyCircuit) || '');
-      var url = (w && ((w.mint && w.mint.mintUrl) || w.mintUrl)) || '';
-      var road = (mine && !circuitAnswered(mine) && recordIsOpen(w)) ? circuitAnsweredAt(url, CARD_SWAP_ROAD_MS, mine) : '';
+      var road = (mine && !circuitAnswered(mine) && recordIsOpen(w) && spareReady()) ? takeSpare() : '';
+      if (road) { try { warmSpareSoon(); } catch (eS0) {} }
       if (road) {
         first = onLabel(w, road);
         /* (the job's watch goes with it: its guard is told the swap is out, and times its silence, `swapOut`; and a refusal its record set
          * stands on it, `foxyRefuse`) */
         try { first.foxyOnSwap = w.foxyOnSwap; if (w.foxyRefuse) first.foxyRefuse = w.foxyRefuse; } catch (eW) {}
         shutFirst = recordOpen(first);
-        console.log('[foxy] card: a payment\u2019s swap goes on a circuit the mint has answered on, its own not answered on yet');
+        console.log('[foxy] card: a payment\u2019s swap goes on the spare circuit kept ready, its own not answered on yet');
       }
     } catch (eR) { first = w; }
     return new Promise(function (ok, no) {
@@ -10600,6 +10600,8 @@
       askAgainStops.push(letGo);
       var stop = function () {
         settled = true; letGo();
+        // (a silent asking holds no record open past the answer: both views' are shut here, review of 803b45cc)
+        shutFirst(); shutSecond();
         var at = askAgainStops.indexOf(letGo);
         if (at >= 0) askAgainStops.splice(at, 1);
       };
@@ -10638,9 +10640,9 @@
         try { torSilentAsked(); } catch (e1) {}
         /* (the record of what this swap makes is written already, by the first asking's job, `swapGuard`: the same outputs, so the view
          * the second goes on is opened by it for this one call, `recordOpen`, and shut when it is answered) */
-        var shut = recordOpen(other);
-        Promise.resolve().then(function () { return other.completeSwap(pre); }).then(function (r) { shut(); won('second')(r); }, function (e2) {
-          shut();
+        shutSecond = recordOpen(other);
+        Promise.resolve().then(function () { return other.completeSwap(pre); }).then(function (r) { shutSecond(); won('second')(r); }, function (e2) {
+          shutSecond();
           secondOut = false;
           if (!settled) console.log('[foxy] card: the second asking of a payment\u2019s swap was refused (' + String((e2 && e2.message) || e2).slice(0, 80) + ')' + (firstOut ? '; the first\u2019s answer is waited for' : ''));
           end();

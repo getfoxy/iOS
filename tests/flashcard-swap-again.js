@@ -14,7 +14,8 @@
  *   4  the first's transport fails late, after the second answered: let go, nothing changes;
  *   5  a first that answers in time: no second asking at all;
  *   6  the mint refuses the swap (the second refused, the first's transport failed): nothing is taken, nothing written as paid;
- *   7  the job's own circuit not answered on yet and the till's invoice circuit answered: the swap goes first on the answered one.
+ *   7  the job's own circuit not answered on yet and a spare kept ready: the swap goes first on the spare (no other job's circuit);
+ *   8  three customers' cards in a row at one till: three swaps on three circuits.
  */
 const { funded, newCard, binaryLoad, settle, history, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
@@ -81,20 +82,43 @@ const failedEntries = (R) => history(R).filter((e) => e && (e.failed || e.state 
     booksGood(name, R, H);
   }
 
-  /* ---- 7: the job's own circuit not answered on yet, the till's invoice circuit answered: the first asking goes on the answered one ---- */
+  /* ---- 7: the job's own circuit not answered on yet, a spare kept ready: the first asking goes on the spare, which no other job had --- */
   {
-    const { H, R, card } = await world();
+    // (a till that keeps a spare circuit ready, as the app does: the suites' pages keep none unless asked, `spare`)
+    const H = await funded({}, 20000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    await binaryLoad(H, card, 4096, { pin: '1234' });
     await R.W.invoice(1000, '');
+    // (the receive screen opens a spare: `warm`)
+    await R.W.warm();
     await settle();
-    const asked = R.circuits.filter((x) => /\/v1\/mint\/quote\/bolt11/.test(x.path) && x.circuit).slice(-1)[0];
-    const road = asked ? asked.circuit : '';
-    // (only that one noted as answered on: the job's own, a spare opened beside it, has not been yet)
-    R.W._circuitAnswers(road);
+    const ready = R.W._spare();
+    const warmed = new Set([ready]);
+    const before = new Set(R.circuits.filter((x) => x.circuit && !/\/v1\/keysets$/.test(x.path)).map((x) => x.circuit));
+    // (none noted as answered on: the job's own has not been, as on the phone)
+    R.W._circuitAnswers('');
     const x = await payWith(R, card, 1000, () => null);
     await settle();
-    ok(!!road && !x.r.refused && x.swaps[0] === road && x.swaps.length === 1 && paidEntries(R, 1000).length === 1,
-       '7 the job\u2019s own circuit not answered on yet: the swap goes first on the invoice\u2019s, which was, and is paid once', JSON.stringify({ road, swaps: x.swaps, r: x.r.refused || x.r.sats }));
-    booksGood('7 on the answered circuit', R, H);
+    ok(!!ready && !x.r.refused && warmed.has(x.swaps[0]) && !before.has(x.swaps[0]) && x.swaps.length === 1 && paidEntries(R, 1000).length === 1,
+       '7 the job\u2019s own circuit not answered on yet: the swap goes on the spare kept ready (answered, no other job\u2019s), paid once',
+       JSON.stringify({ ready: !!ready, swaps: x.swaps, warmed: [...warmed], r: x.r.refused || x.r.sats }));
+    booksGood('7 on the spare', R, H);
+  }
+
+  /* ---- 8: three customers' cards in a row at one till: three swaps on three circuits (red team of 803b45cc: one circuit for all) ---- */
+  {
+    const H = await funded({}, 40000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS, spare: true }, 0);
+    const cards = [newCard(H), newCard(H), newCard(H)];
+    const pins = ['1234', '4321', '1111'];
+    for (let i = 0; i < 3; i++) { await H.W.cardSetUp(cards[i], { pin: pins[i], recoverable: true }); await binaryLoad(H, cards[i], 4096, { pin: pins[i] }); }
+    const from = R.circuits.length;
+    for (const [i, sats] of [[0, 1000], [1, 700], [2, 300]]) { cards[i].tap(); await R.W.cardPay(cards[i], { sats, pin: pins[i] }); await settle(); }
+    const swaps = R.circuits.slice(from).filter((x) => /\/v1\/swap$/.test(x.path)).map((x) => x.circuit);
+    ok(swaps.length === 3 && new Set(swaps).size === 3, '8 three cards in a row at one till: each swap on a circuit of its own', JSON.stringify(swaps));
+    booksGood('8 three cards', R, H);
   }
 
   /* ---- 6: the mint refuses ----------------------------------------------------------------------------------------------------- */
