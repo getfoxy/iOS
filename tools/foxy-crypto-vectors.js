@@ -24,11 +24,15 @@ const src = fs.readFileSync(WALLET, 'utf8');
 
 /* Take the block from the SHA-256 constants through the end of sha256. Anchored
  * on the source's own text, so a rename here fails loudly rather than testing
- * something stale. */
+ * something stale. It ends at sha256's own closing brace, not at FoxyWallet:
+ * the code between them runs at load time and names constants declared before
+ * SHA_K (REQUEST_TAP_MOST = RESTORE_GAP - ...), which this block does not hold. */
 function lift() {
   const from = src.indexOf('  var SHA_K = [');
-  const to = src.indexOf('  var FoxyWallet = {');
-  if (from < 0 || to < 0 || to < from) {
+  const fn = src.indexOf('  function sha256(bytes) {', from);
+  const end = fn < 0 ? -1 : src.indexOf('\n  }\n', fn);
+  const to = end < 0 ? -1 : end + 4;
+  if (from < 0 || fn < 0 || to < 0 || to < from) {
     throw new Error('could not find the crypto block in foxy-wallet.js');
   }
   const block = src.slice(from, to);

@@ -188,6 +188,35 @@ async function partA() {
     await settle();
     ok(!read(t.rx, 'foxy.req.unclaimed', {})[id] && W.balanceIn(MINT, 'sat') === 660, 'A5: and the next walk takes it', String(W.balanceIn(MINT, 'sat')));
   }
+
+  /* A6: the 12 hours stay for a payment nothing here proved (`unproved`, a forged post): refused as not verified, it is not
+   * asked at the next walk, and is asked again once 12 hours have gone (`claimNvDue`); a proved one is asked at once (A1) */
+  {
+    const t = await unclaimedWorld();
+    const W = t.rx.W;
+    const id = await arrive(t, 170, false, true);
+    const rows = read(t.rx, 'foxy.req.unclaimed', {});
+    rows[id].unproved = true;
+    t.rx.storage.setItem('foxy.req.unclaimed', JSON.stringify(rows));
+    let swaps = 0;
+    let left = 1;
+    t.rx.fate = (m) => { if (!isSwap(m)) return null; swaps += 1; return left-- > 0 ? JSONERR(10001, 'Token not verified') : null; };
+    await W.claimUnclaimed();
+    await settle();
+    const asked = swaps;
+    await W.claimUnclaimed();
+    await settle();
+    ok(asked >= 1 && swaps === asked && !!read(t.rx, 'foxy.req.unclaimed', {})[id],
+      'A6: an unproved payment refused as not verified is not asked again at the next walk', JSON.stringify({ asked, swaps }));
+    const aged = read(t.rx, 'foxy.req.unclaimed', {});
+    aged[id].nv.last = Date.now() - 13 * 60 * 60 * 1000;
+    aged[id].nv.first = Math.min(Number(aged[id].nv.first) || Date.now(), aged[id].nv.last);
+    t.rx.storage.setItem('foxy.req.unclaimed', JSON.stringify(aged));
+    await W.claimUnclaimed();
+    await settle();
+    ok(swaps > asked && !read(t.rx, 'foxy.req.unclaimed', {})[id] && W.balanceIn(MINT, 'sat') === 670,
+      'A6: and 13 hours on it is asked again, and taken', JSON.stringify({ swaps, balance: W.balanceIn(MINT, 'sat') }));
+  }
 }
 
 /* ---- B and C: a card's payments (flashcard-kit) ---- */

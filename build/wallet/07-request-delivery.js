@@ -912,6 +912,21 @@
     var last = Number(nv.last) || 0, now = Date.now();
     return !(last > 0 && last <= now && now - last < CLAIM_NV_AGAIN_MS);
   }
+  /* Whether a row refused as not verified is asked again at the next walk all the same: one not marked `unproved` whose every
+   * piece carries the mint's signature, proved here now (`mintSigned`). The 12 hours are for a forged post, which nothing here
+   * can prove; a payment the mint signed is not a forgery, and its asking burns nothing its payer did not pay for. Making
+   * that payment wait 12 hours on one "not verified" kept honest money out of the pile for half a day
+   * (mint-answer-keeps A1, A3-A5). Any doubt waits: another mint's wallet not loaded, a unit's wallet not here, a token not read. */
+  function claimNvProved(row) {
+    if (!row || row.unproved || typeof row.token !== 'string') return false;
+    var list = /** @type {Array<any>} */ ([]);
+    try { list = (FoxyWallet.tokenInfo(row.token) || {}).proofs || []; } catch (e) { list = []; }
+    if (!list.length) return false;
+    var at = '', unit = 'sat', kw = null;
+    try { at = canonicalMint(String(unclaimedMint(row) || '')); unit = recordUnit(row) || 'sat'; } catch (e) { return false; }
+    try { kw = wallet && at === mintOf(wallet) ? (unit === 'sat' ? wallet : unitWalletNow(unit)) : null; } catch (e) { kw = null; }
+    return mintSigned(kw, list);
+  }
   /* Whether a waiting row's claim could be refused, and so takes the request rule's turn (`claimUnclaimed`): not a card's kept
    * payment (signed by the mint, its record settles it), not one taken on trust offline (its payer was there), and not one every
    * piece of which is locked to a key this phone holds a row for, alone and with no locktime (`onlyLockedTo`), with the mint's

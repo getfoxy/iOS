@@ -323,7 +323,9 @@ async function run() {
     ok(t.tillNoticeText() === '', 'and nothing with a route');
     const values = method('renderReceive(c) {');
     ok(/tillNoticeText\(\)/.test(values) && /recvAmber: tillNote,/.test(values) && /recvAmberShown: !!tillNote,/.test(values)
-      && /recvNoteShown: onchain,/.test(values), 'the receive screen shows it, in its own place');
+      // its own place: the grey note under the request is the on-chain note or the stopped-run note (`recvRunNote`), never the till's
+      && /recvNoteShown: onchain(,| \|\| \(cashu && !!this\.recvRunNote\()/.test(values)
+      && !/recvNote(Shown)?:[^\n]*tillNote/.test(values), 'the receive screen shows it, in its own place');
     // in the app's amber notice: the box with the warning sign, not amber text (review finding 5)
     const markup = fs.readFileSync(path.join(__dirname, '..', 'build', 'markup.html'), 'utf8');
     const amberBox = /<sc-if value="\{\{ recvAmberShown \}\}">\s*<div style="[^"]*background:rgba\(247,147,26,\.1\);border:1px solid rgba\(247,147,26,\.28\)[^"]*"><svg[^>]*stroke="#F7931A"[^>]*><path d="M12 4\.4 21 19\.6H3z"><\/path>[\s\S]{0,400}\{\{ recvAmber \}\}/;

@@ -281,7 +281,7 @@
     making.forEach(function (r) {
       var list = /** @type {Array<any>} */ ([]);
       try { list = (FoxyWallet.tokenInfo(r.token) || {}).proofs || []; } catch (e) { list = []; }
-      list.forEach(function (p) { if (p && p.secret && at[p.secret]) sum += Math.round(Number(p.amount) || 0); });
+      list.forEach(function (p) { if (p && p.secret && at[p.secret]) sum += Math.round(satsOf(p.amount)); });
     });
     return sum;
   }

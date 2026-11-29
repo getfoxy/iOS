@@ -1630,7 +1630,8 @@
           /* Refused as not verified and kept (`unclaimedNotVerified`): asked again only CLAIM_NV_AGAIN_MS after the last refusal,
            * not at every walk. Each asking of a forged payment cut off from its swap (a kill) burnt its counters again, at every
            * connect, listen and settle (red team of b5/request-burn-29, HIGH). */
-          if (!claimNvDue(one)) return null;
+          // (unless the mint's signature on every piece is proved here: no forgery, honest money, asked at the next walk, `claimNvProved`)
+          if (!claimNvDue(one) && !claimNvProved(one)) return null;
           /* Less anything already signed away from it. A row that gave pieces
            * up offline holds only the rest; one that could not be rewritten
            * when they went is put right here, before the mint is asked. */
