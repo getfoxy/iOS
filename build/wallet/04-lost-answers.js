@@ -2749,6 +2749,8 @@
       if (phase === 'parked') throw parkedError();
     }
 
+    // the run of unsigned counters at this mint and unit as the swap began: signed outputs end it (`requestRunClear`)
+    var runSince = requestRunSince(rec.mint, rec.unit);
     return {
       record: rec,
       run: function (label, fn) {
@@ -2759,8 +2761,12 @@
         var going;
         // a record that could not be written before anything was asked (`fixed`) is a refusal, not a throw
         try { going = this._run(label, fn); } catch (e) { settled(); return Promise.reject(e); }
-        return going.then(function (r) { settled(); return r; },
-                          function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
+        return going.then(function (r) {
+          settled();
+          // its outputs signed, after every counter the run counts there (red team of b5/request-burn-29, MEDIUM)
+          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince); } catch (eC) {} }
+          return r;
+        }, function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
       },
       _run: function (label, fn) {
         asked = label;

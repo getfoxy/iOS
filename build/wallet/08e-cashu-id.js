@@ -2316,7 +2316,7 @@
     var token;
     try { token = encodeToken(mint, cidForMint(proofs, null), unit); }
     catch (e) { held(); return Promise.resolve(refuse('it would not make a token')); }
-    var burnsAt = requestRunBurns, swaps0 = loadSwaps().length;
+    var burnsAt = requestRunSince(mint, unit), swaps0 = loadSwaps().length;
     return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
       // signed outputs: the run ends, and so does the request's count of refusals
       requestRunClear(mint, unit, burnsAt);

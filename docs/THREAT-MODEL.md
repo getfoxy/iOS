@@ -1742,8 +1742,12 @@ Superseded from the earlier list:
   signed outputs end it, and with no piece to do that with, past 800 a
   payment by message is refused with nothing reserved until a payment that
   cannot be refused (locked to this phone, no locktime, the mint's
-  signature proved) or a swap of the phone's own ends the run; no clock
-  ends it. Each request also stops after three "spent" refusals.
+  signature proved) or any swap or Lightning receive of the phone's own
+  there ends the run; no clock ends it, and the receive screen says so
+  under a Cashu request. A tap is let go further, to 839, never to the
+  gap. Heals cost at most 21 sats of fees a day per mint and unit. A
+  payment kept for a later claim takes the same turn, and one its mint
+  refused as not verified is asked again only 12 hours on. Each request also stops after three "spent" refusals.
   Payments to an ANY WALLET request (whose key is published and listened on
   for a year) go through the same run, and from its third refusal in a day
   only ecash whose mint signature can be checked reaches the swap; the rest

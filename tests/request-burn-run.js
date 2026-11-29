@@ -25,7 +25,13 @@
  *               swapped once the run would pass REQUEST_RUN_HARD, a real payment by inbox is then answered 422 with no swap
  *               (nothing taken); a day after the last burn the stop still holds (no clock ends it, review of
  *               b5/request-burn fix 3), a payment locked to this phone with its DLEQ (`held`) lands and ends the run, and
- *               payments by inbox go again; stopped again, a tap still goes through
+ *               payments by inbox go again; the receive screen is told while the stop holds (`requestRunStopped`)
+ *   7  tapcap   the same phone: once payments by message are stopped, forged taps still go to the swap only while the run
+ *               fits under REQUEST_TAP_MOST (RESTORE_GAP − SKIP_BUDGET − 1), then a tap is answered 422, nothing swapped
+ *   8  clears   any swap or mint claim this phone makes at that mint and unit ends the run: a Lightning receive, a send
+ *               (`mintQuoteProofs`, `swapGuard`), red team of b5/request-burn-29
+ *   9  healcap  with REQUEST_HEAL_FEES_DAY spent on heal fees today at a mint that charges, no more heals: forged posts stop
+ *               as on a phone with nothing to heal with, and the money is untouched; the next day heals again
  *   6  honest   what an honest payer pays for all this: a payment by message with no refusal before it asks the mint
  *               only its checkstate and its swap, as before, and lands; after one forged post (a run below the heal line)
  *               the next honest payment still asks only those two, no heal swap, and its landing ends the run; two
@@ -41,7 +47,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['sums', 'burst', 'race', 'noheal', 'owntwin', 'honest'];
+const SCENARIOS = ['sums', 'burst', 'race', 'noheal', 'owntwin', 'honest', 'tapcap', 'clears', 'healcap'];
 const LIMIT_MS = 180000;
 
 if (!process.argv[2]) {
@@ -74,14 +80,27 @@ if (scenario === 'sums') {
   const SHAPE_MOST = num('SHAPE_MOST'), SWAP = num('REQUEST_SWAP_MOST'), MOST = num('REQUEST_RUN_MOST'), HARD = num('REQUEST_RUN_HARD');
   const SKIP = num('SKIP_BUDGET'), GAP = num('RESTORE_GAP');
   // the stop's own lines in `requestTurn`: past REQUEST_RUN_HARD it answers 'stop', with no clock that lets it go
-  const turn = (/function requestTurn\(mint, unit, heal\) \{[\s\S]*?\n  \}\n/.exec(src) || [''])[0];
+  const turn = (/function requestTurn\(mint, unit, heal, most\) \{[\s\S]*?\n  \}\n/.exec(src) || [''])[0];
   ok(Number.MAX_SAFE_INTEGER.toString(2).length === 53, '1  a safe integer has 53 powers of two');
   ok(SWAP === SHAPE_MOST + 53, '1  one request swap reserves at most SHAPE_MOST + 53 counters', JSON.stringify({ SWAP, SHAPE_MOST }));
   ok(SWAP > 0 && SWAP < MOST && MOST <= HARD, '1  a swap fits under the heal line, and the heal line under the stop', JSON.stringify({ SWAP, MOST, HARD }));
   ok(MOST + SKIP < GAP, '1  healed: REQUEST_RUN_MOST + SKIP_BUDGET < RESTORE_GAP', JSON.stringify({ MOST, SKIP, GAP }));
   ok(HARD + SKIP < GAP, '1  nothing to heal with: REQUEST_RUN_HARD + SKIP_BUDGET < RESTORE_GAP', JSON.stringify({ HARD, SKIP, GAP }));
-  ok(!!turn && /if \(ahead <= REQUEST_RUN_HARD\) return done\('go'\);\s*return done\('stop'\);/.test(turn) && !/Date\.now\(\) - run\.at/.test(turn)
+  const TAP = (/var REQUEST_TAP_MOST = ([^;]+);/.exec(src) || [])[1];
+  ok(TAP === 'RESTORE_GAP - SKIP_BUDGET - 1', '1  a tap\u2019s line: REQUEST_TAP_MOST + SKIP_BUDGET < RESTORE_GAP', String(TAP));
+  const WAIT = Number((/var REQUEST_TURN_MOST_MS = (\d+);/.exec(src) || [])[1]);
+  ok(WAIT > 0 && WAIT <= 30000, '1  a turn waits at most 30 s, well inside the onion inbox\u2019s 100 s for its payer', String(WAIT));
+  ok(!!turn && /var hard = Number\(most\) > 0 \? Number\(most\) : REQUEST_RUN_HARD;/.test(turn) && /if \(ahead <= hard\) return done\('go'\);\s*return done\('stop'\);/.test(turn) && !/Date\.now\(\) - run\.at/.test(turn)
      && !/REQUEST_RUN_REST_MS/.test(src), '1  past REQUEST_RUN_HARD the stop holds, with no clock that ends it', turn.slice(-300));
+  // the receive screen's word for it (build/app/12-receive.js `recvRunNote`, 24-render-receive-and-send.js `recvNote`)
+  const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
+  const at = app.indexOf('\n  recvRunNote(unit) {');
+  let body = '';
+  if (at >= 0) { let i = app.indexOf('{', at), d = 0; for (; i < app.length; i++) { if (app[i] === '{') d++; else if (app[i] === '}' && --d === 0) break; } body = app.slice(at + 3, i + 1); }
+  const noteOf = (stopped) => new Function('window', 'return ({' + body + '}).recvRunNote(\'sat\');')({ FoxyWallet: { requestRunStopped: () => stopped } });
+  ok(!!body && noteOf(false) === '' && /^Some payments by message from other wallets may be turned away for now\. Payments from Foxy and by tap still arrive\.$/.test(noteOf(true)),
+     '1  the receive screen says, under a Cashu request, that some payments by message may be turned away, and what still arrives');
+  ok(/recvNote: onchain \? this\.ocReceiveNote\(\) : cashu \? this\.recvRunNote\(/.test(app), '1  and shows it in the request\u2019s note');
   process.exit(failed ? 1 : 0);
 }
 
@@ -155,6 +174,8 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
 
 (async () => {
   const rx = page(undefined, { noRestore: scenario === 'owntwin' });
+  // a mint that charges a sat a piece, known from the start (`healcap`)
+  if (scenario === 'healcap') theMint.feeIs(1000);
   await rx.W.connect(MINT, { remember: true });
   await rx.W.primeLocks();
   const ks = keysetOf();
@@ -168,7 +189,7 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     return proofs;
   };
   // the phone's own money, which a heal swaps (`_requestHeal`); not for `noheal`
-  if (scenario !== 'noheal') {
+  if (scenario !== 'noheal' && scenario !== 'tapcap') {
     await rx.W.claim((await rx.W.invoice(2000, '')).hash);
     await settle(200);
     rx.run = 0; rx.longest = 0; rx.signedSwaps = 0; rx.refusedSwaps = 0;
@@ -224,6 +245,7 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     const r1 = await post(rx, request(rx).id, await realOf(120, true), 'real1');
     ok(r1.said.length === 1 && /^422 /.test(r1.said[0]) && swapsIn(r1.asked) === 0, '4  a real payment by inbox is then answered 422 with no swap',
       JSON.stringify(r1));
+    ok(rx.W.requestRunStopped('sat') === true, '4  and the receive screen is told payments by message are stopped here (`requestRunStopped`)');
     // a day after the last burn, moved back by hand: the stop still holds (it ended here, and one swap a day passed the gap)
     const runs = rx.json('foxy.req.run', {});
     Object.keys(runs).forEach((k) => { runs[k].at = Date.now() - 25 * 3600 * 1000; });
@@ -236,12 +258,9 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     const r4 = await post(rx, lr.id, await realOf(120, true, lr.lockTo), 'held');
     ok(r4.said.length === 1 && /^200/.test(r4.said[0]), '4  a payment locked to this phone with its DLEQ lands through the stop', JSON.stringify(r4.said));
     ok(!Object.keys(rx.json('foxy.req.run', {})).length, '4  and its landing ends the run', JSON.stringify(rx.json('foxy.req.run', {})));
+    ok(rx.W.requestRunStopped('sat') === false, '4  and the screen\u2019s word for it goes');
     const r5 = await post(rx, request(rx).id, await realOf(120, true), 'real3');
     ok(r5.said.length === 1 && /^200/.test(r5.said[0]), '4  after which a payment by inbox lands again', JSON.stringify(r5.said));
-    // and a tap is never stopped: the attack again, past the stop, then a tap
-    for (let q = 0, swapped = 1; q < 12 && swapped; q++) swapped = swapsIn((await post(rx, request(rx).id, [forged(rx, ks)], 'm' + q)).asked);
-    const r2 = await post(rx, request(rx).id, await realOf(120, true), 'tap1', 'tap');
-    ok(r2.said.length === 1 && /^200/.test(r2.said[0]), '4  a tap still goes through', JSON.stringify(r2.said));
     process.exit(failed ? 1 : 0);
   }
 
@@ -267,6 +286,57 @@ const request = (ctx, sats, extra) => ctx.W.decodeRequest(ctx.W.paymentRequest(s
     process.exit(failed ? 1 : 0);
   }
 
+
+  if (scenario === 'tapcap') {
+    const TAP_MOST = 1000 - 160 - 1;
+    let stopped = 0;
+    for (let q = 0; q < 14 && !stopped; q++) {
+      const r = await post(rx, request(rx).id, [forged(rx, ks)], 't' + q);
+      if (!swapsIn(r.asked)) stopped = q + 1;
+    }
+    ok(stopped > 0, '7  payments by message are stopped', 'refused ' + rx.refusedSwaps);
+    let turned = null;
+    for (let q = 0; q < 6 && !turned; q++) {
+      const r = await post(rx, request(rx).id, [forged(rx, ks)], 'tap' + q, 'tap');
+      if (!swapsIn(r.asked)) turned = r;
+    }
+    ok(!!turned && turned.said.length === 1 && /^422 This phone cannot take this payment by tap for now\. Nothing was taken\.$/.test(turned.said[0]),
+      '7  forged taps go on only to the tap line, then a tap is answered 422', JSON.stringify(turned));
+    ok(rx.longest <= TAP_MOST, '7  the longest run stays at or under REQUEST_TAP_MOST (' + TAP_MOST + '), under the gap with every skip', 'longest ' + rx.longest);
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'clears') {
+    const runNow = () => Object.values(rx.json('foxy.req.run', {})).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0);
+    await post(rx, request(rx).id, [forged(rx, ks)], 'c1');
+    ok(runNow() > 0, '8  a forged post leaves a run', String(runNow()));
+    await rx.W.claim((await rx.W.invoice(50, '')).hash);
+    ok(runNow() === 0, '8  a Lightning receive at that mint ends it (`mintQuoteProofs`)', String(runNow()));
+    await post(rx, request(rx).id, [forged(rx, ks)], 'c2');
+    ok(runNow() > 0, '8  another forged post, another run', String(runNow()));
+    await rx.W.sendToken(30, { unit: 'sat' });
+    ok(runNow() === 0, '8  a send at that mint ends it (`swapGuard`)', String(runNow()));
+    process.exit(failed ? 1 : 0);
+  }
+
+  if (scenario === 'healcap') {
+    const today = Math.floor(Date.now() / 86400000);
+    rx.storage.setItem('foxy.req.healfee', JSON.stringify({ [MINT + '|sat']: { day: today, n: 21 } }));
+    const bal = Number(await rx.W.balanceSats());
+    let stopped = 0;
+    for (let q = 0; q < 14 && !stopped; q++) {
+      const r = await post(rx, request(rx).id, [forged(rx, ks)], 'h' + q);
+      if (!swapsIn(r.asked)) stopped = q + 1;
+    }
+    ok(stopped > 0 && rx.signedSwaps === 0, '9  today’s heal fees spent: no heal, and forged posts stop', 'stopped at ' + stopped + ', heals ' + rx.signedSwaps);
+    ok(rx.longest <= 800, '9  the run stays at or under REQUEST_RUN_HARD (800)', 'longest ' + rx.longest);
+    ok(Number(await rx.W.balanceSats()) === bal, '9  the money is untouched', bal + ' to ' + (await rx.W.balanceSats()));
+    ok(rx.W.requestRunStopped('sat') === true, '9  and the receive screen is told payments by message are stopped here');
+    rx.storage.setItem('foxy.req.healfee', JSON.stringify({ [MINT + '|sat']: { day: today - 1, n: 21 } }));
+    await post(rx, request(rx).id, [forged(rx, ks)], 'next-day');
+    ok(rx.signedSwaps >= 1, '9  the next day a heal is made again', 'heals ' + rx.signedSwaps);
+    process.exit(failed ? 1 : 0);
+  }
   if (scenario === 'owntwin') {
     const twinText = rx.W.paymentRequest(120, { purpose: 'receive' });
     const twin = rx.W.decodeRequest(twinText) || {};

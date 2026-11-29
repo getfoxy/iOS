@@ -138,12 +138,18 @@
   var REQUEST_SWAP_MOST = SHAPE_MOST + 53;
   var REQUEST_RUN_MOST = 500;
   var REQUEST_RUN_HARD = 800;
+  // a tap's line (`requestTurn`'s `most`): the run with every counter skip a session may make (SKIP_BUDGET) stays under RESTORE_GAP
+  var REQUEST_TAP_MOST = RESTORE_GAP - SKIP_BUDGET - 1;
   var REQUEST_RUN_KEY = 'foxy.req.run';
   // the run as this page last knew it, per mint and unit: a write the store refuses is still counted for this session
   var requestRunMem = /** @type {Object<string, {n: number, at: number}>} */ ({});
   /* Burns added since the page began: a landing that began before the latest burn does not end the run, since that burn's
    * counters may lie after its own (`requestRunClear`). */
   var requestRunBurns = 0;
+  /* And per mint and unit (`requestRunSince`): a landing ends its own mint's and unit's run unless a burn THERE was added after
+   * it began; a burn at another mint or unit says nothing of these counters (red team of b5/request-burn-29, LOW). */
+  var requestRunBurnsAt = /** @type {Object<string, number>} */ ({});
+  function requestRunSince(mint, unit) { return requestRunBurnsAt[requestRunKey(mint, unit)] || 0; }
   // the request swaps out now, per mint and unit (`requestTurn`, `requestSwapOut`), and the turns waiting for one to settle
   var requestOut = /** @type {Object<string, number>} */ ({});
   var requestWaiting = /** @type {Array<function(): void>} */ ([]);
@@ -168,6 +174,7 @@
     if (!(add > 0)) return;
     requestRunBurns += 1;
     var k = requestRunKey(mint, unit);
+    requestRunBurnsAt[k] = (requestRunBurnsAt[k] || 0) + 1;
     var now = { n: requestRunOf(mint, unit).n + add, at: Date.now() };
     requestRunMem[k] = now;
     var all = requestRuns();
@@ -176,10 +183,13 @@
     catch (e) { console.warn('[foxy] the run of a refused request swap could not be written; it is counted for this session'); }
     console.warn('[foxy] a request swap was refused: ' + add + ' counter(s) the mint never signed, ' + now.n + ' in a row at ' + hostOf(mint));
   }
-  // `since`: `requestRunBurns` as the swap that landed began; a burn added after that is left counted
+  /* `since`: `requestRunSince(mint, unit)` as the swap that landed began; a burn added there after that is left counted. Any swap
+   * or mint claim this phone makes there whose outputs are signed ends it (`swapGuard`, `mintQuoteProofs`), not only a request's:
+   * their outputs come after every counter the run counts (red team of b5/request-burn-29, MEDIUM: a stop with no heal had no
+   * end but a request payment that could not be refused). */
   function requestRunClear(mint, unit, since) {
-    if (since !== undefined && since !== requestRunBurns) return;
     var k = requestRunKey(mint, unit);
+    if (since !== undefined && since !== (requestRunBurnsAt[k] || 0)) return;
     delete requestRunMem[k];
     var all = requestRuns();
     if (!Object.prototype.hasOwnProperty.call(all, k)) return;
@@ -208,6 +218,41 @@
     try { out = Promise.resolve(job()); } catch (e) { back(); return Promise.reject(e); }
     return out.then(function (r) { back(); return r; }, function (e) { back(); throw e; });
   }
+  /* What heals cost in fees, per mint and unit and UTC day (`foxy.req.healfee`): REQUEST_HEAL_FEES_DAY at most, so forged payments
+   * that pass every gate cannot spend the person's money a sat at a time without end (review of b5/request-burn: 9 heals for 60
+   * refusals, about 1 sat each at a mint that charges). Past it a heal is skipped and the stop's rule holds. */
+  var REQUEST_HEAL_FEES_DAY = 21;
+  var REQUEST_HEAL_FEE_KEY = 'foxy.req.healfee';
+  function requestHealFeesLeft(mint, unit) {
+    var all = load(REQUEST_HEAL_FEE_KEY, {});
+    var r = all && typeof all === 'object' ? all[requestRunKey(mint, unit)] : null;
+    var today = Math.floor(Date.now() / 86400000);
+    var spent = r && Number(r.day) === today ? Math.max(0, Number(r.n) || 0) : 0;
+    return Math.max(0, REQUEST_HEAL_FEES_DAY - spent);
+  }
+  function requestHealFeesNote(mint, unit, fee) {
+    var all = load(REQUEST_HEAL_FEE_KEY, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    var today = Math.floor(Date.now() / 86400000), k = requestRunKey(mint, unit);
+    var r = all[k];
+    var spent = r && Number(r.day) === today ? Math.max(0, Number(r.n) || 0) : 0;
+    Object.keys(all).forEach(function (x) { if (!all[x] || Number(all[x].day) !== today) delete all[x]; });
+    all[k] = { day: today, n: spent + Math.max(0, Number(fee) || 0) };
+    if (!save(REQUEST_HEAL_FEE_KEY, all)) console.warn('[foxy] a heal\u2019s fee could not be counted for the day');
+  }
+  /* The piece a heal swaps (20-helpers.js `_requestHeal`): the smallest of this phone's own at `at` in `u` whose swap fee is at most
+   * 1 sat (none for dollars), or null. { piece, fee }. */
+  function requestHealPiece(w, at, u) {
+    var most = u === 'sat' ? 1 : 0;
+    var pick = /** @type {any} */ (null), pickFee = 0;
+    proofs(at, u).forEach(function (pc) {
+      var fee = NaN;
+      try { fee = swapFeeFor(w, [pc]); } catch (eF) { fee = NaN; }
+      if (!isFinite(fee) || fee > most || satsOf(pc.amount) - fee < 1) return;
+      if (!pick || satsOf(pc.amount) < satsOf(pick.amount)) { pick = pc; pickFee = fee; }
+    });
+    return pick ? { piece: pick, fee: pickFee } : null;
+  }
   /* Whether a request swap at (mint, unit) may go: resolves 'go' or 'stop', never rejects. It goes once the run and every
    * swap out there, this one too, fit under REQUEST_RUN_MOST. Otherwise, with others out, it waits for one to settle,
    * REQUEST_TURN_MOST_MS at most (a swap that never answers holds no turn for longer: it stays counted as out). With none
@@ -215,8 +260,11 @@
    * goes while the run fits under REQUEST_RUN_HARD, and is stopped past it, with no clock: until a landing or a heal ends
    * the run. A 'go' is counted as out from that moment, and the caller makes its swap inside `requestSwapOut(…, true)`, which
    * lets it go when the swap settles. */
-  var REQUEST_TURN_MOST_MS = 90000;
-  function requestTurn(mint, unit, heal) {
+  /* 25 s at most: the onion inbox gives a payer 100 s (OnionInbox.answerPatience), and a heal and the swap come after the wait
+   * (review of b5/request-burn, LOW). `most`: the stop's line, REQUEST_RUN_HARD unless given (a tap's, REQUEST_TAP_MOST). */
+  var REQUEST_TURN_MOST_MS = 25000;
+  function requestTurn(mint, unit, heal, most) {
+    var hard = Number(most) > 0 ? Number(most) : REQUEST_RUN_HARD;
     var k = requestRunKey(mint, unit);
     var began = Date.now(), healed = false;
     return new Promise(function (answer) {
@@ -245,7 +293,7 @@
           h.then(after, after);
           return;
         }
-        if (ahead <= REQUEST_RUN_HARD) return done('go');
+        if (ahead <= hard) return done('go');
         return done('stop');
       };
       look();

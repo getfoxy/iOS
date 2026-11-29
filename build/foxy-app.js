@@ -10743,6 +10743,16 @@ class Component extends DCLogic {
       also: { label: 'DON\u2019T SHOW THIS AGAIN', tap: () => keep({ shownAt: Date.now(), off: true }) },
     });
   }
+  /* Under a Cashu request: payments by message that could be refused are stopped at this mint in `unit` (W.requestRunStopped,
+   * 07-request-delivery.js `requestTurn`), after forged ones left counters unsigned and the phone holds nothing a heal could
+   * swap. Said plainly, with what still arrives; '' otherwise (red team of b5/request-burn-29, MEDIUM). */
+  recvRunNote(unit) {
+    const W = window.FoxyWallet;
+    let stopped = false;
+    try { stopped = !!(W && W.requestRunStopped && W.requestRunStopped(unit)); } catch (e) { stopped = false; }
+    return stopped ? 'Some payments by message from other wallets may be turned away for now. Payments from Foxy and by tap still arrive.' : '';
+  }
+
 
   /* Did the person pick the balance this receive goes into (CURRENCY, or WALLET on the invoice), at a mint with two,
    * and is it `unit`, the unit of the request being made? A sat request made beside a dollar pick (a Lightning
@@ -20039,8 +20049,9 @@ class Component extends DCLogic {
       qrBoxW: onchain ? '252px' : '300px',
       qrBoxCap: onchain ? '30vh' : '34vh',
       // what the network costs the person to know, under the code
-      recvNote: onchain ? this.ocReceiveNote() : '',
-      recvNoteShown: onchain,
+      /* and under a Cashu request, when payments by message that could be refused are stopped here (`recvRunNote`) */
+      recvNote: onchain ? this.ocReceiveNote() : cashu ? this.recvRunNote(usdIn ? 'usd' : 'sat') : '',
+      recvNoteShown: onchain || (cashu && !!this.recvRunNote(usdIn ? 'usd' : 'sat')),
       recvNoteInk: 'rgba(var(--ink-rgb),.55)',
       /* With no route, what this phone is holding and has not settled, at
        * half its cap and at the cap (26j-till-caps.js), in the app's amber

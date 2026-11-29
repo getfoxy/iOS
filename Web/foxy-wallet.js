@@ -2229,11 +2229,18 @@
   var ISSUED_MISS_GAP_MS = 5 * 60 * 1000;
 
   // `lock` is anything carrying { pubkey, privkey } — a stored invoice, a move note — and maybe `quoted` (`mintAmountOf`)
+  /* Its outputs signed, the run of counters refused request payments left unsigned at that mint and unit ends (07-request-delivery.js
+   * `requestRunClear`, red team of b5/request-burn-29, MEDIUM). */
   function mintQuoteProofs(w, amount, quoteId, lock) {
     var n = mintAmountOf(lock, amount);
-    return lock && lock.privkey && lock.pubkey
+    var at = '', u = 'sat', since = 0;
+    try { at = mintOf(w); u = unitOf(w && w.unit) || 'sat'; since = requestRunSince(at, u); } catch (e) { at = ''; }
+    return Promise.resolve(lock && lock.privkey && lock.pubkey
       ? w.mintProofsBolt11(n, { quote: quoteId, pubkey: lock.pubkey }, { privkey: lock.privkey })
-      : w.mintProofsBolt11(n, quoteId);
+      : w.mintProofsBolt11(n, quoteId)).then(function (r) {
+      if (at) { try { requestRunClear(at, u, since); } catch (eC) {} }
+      return r;
+    });
   }
 
   /* What a mint charges to spend `count` pieces, without holding any yet.
@@ -10269,6 +10276,8 @@
       if (phase === 'parked') throw parkedError();
     }
 
+    // the run of unsigned counters at this mint and unit as the swap began: signed outputs end it (`requestRunClear`)
+    var runSince = requestRunSince(rec.mint, rec.unit);
     return {
       record: rec,
       run: function (label, fn) {
@@ -10279,8 +10288,12 @@
         var going;
         // a record that could not be written before anything was asked (`fixed`) is a refusal, not a throw
         try { going = this._run(label, fn); } catch (e) { settled(); return Promise.reject(e); }
-        return going.then(function (r) { settled(); return r; },
-                          function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
+        return going.then(function (r) {
+          settled();
+          // its outputs signed, after every counter the run counts there (red team of b5/request-burn-29, MEDIUM)
+          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince); } catch (eC) {} }
+          return r;
+        }, function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
       },
       _run: function (label, fn) {
         asked = label;
@@ -11552,12 +11565,18 @@
   var REQUEST_SWAP_MOST = SHAPE_MOST + 53;
   var REQUEST_RUN_MOST = 500;
   var REQUEST_RUN_HARD = 800;
+  // a tap's line (`requestTurn`'s `most`): the run with every counter skip a session may make (SKIP_BUDGET) stays under RESTORE_GAP
+  var REQUEST_TAP_MOST = RESTORE_GAP - SKIP_BUDGET - 1;
   var REQUEST_RUN_KEY = 'foxy.req.run';
   // the run as this page last knew it, per mint and unit: a write the store refuses is still counted for this session
   var requestRunMem = /** @type {Object<string, {n: number, at: number}>} */ ({});
   /* Burns added since the page began: a landing that began before the latest burn does not end the run, since that burn's
    * counters may lie after its own (`requestRunClear`). */
   var requestRunBurns = 0;
+  /* And per mint and unit (`requestRunSince`): a landing ends its own mint's and unit's run unless a burn THERE was added after
+   * it began; a burn at another mint or unit says nothing of these counters (red team of b5/request-burn-29, LOW). */
+  var requestRunBurnsAt = /** @type {Object<string, number>} */ ({});
+  function requestRunSince(mint, unit) { return requestRunBurnsAt[requestRunKey(mint, unit)] || 0; }
   // the request swaps out now, per mint and unit (`requestTurn`, `requestSwapOut`), and the turns waiting for one to settle
   var requestOut = /** @type {Object<string, number>} */ ({});
   var requestWaiting = /** @type {Array<function(): void>} */ ([]);
@@ -11582,6 +11601,7 @@
     if (!(add > 0)) return;
     requestRunBurns += 1;
     var k = requestRunKey(mint, unit);
+    requestRunBurnsAt[k] = (requestRunBurnsAt[k] || 0) + 1;
     var now = { n: requestRunOf(mint, unit).n + add, at: Date.now() };
     requestRunMem[k] = now;
     var all = requestRuns();
@@ -11590,10 +11610,13 @@
     catch (e) { console.warn('[foxy] the run of a refused request swap could not be written; it is counted for this session'); }
     console.warn('[foxy] a request swap was refused: ' + add + ' counter(s) the mint never signed, ' + now.n + ' in a row at ' + hostOf(mint));
   }
-  // `since`: `requestRunBurns` as the swap that landed began; a burn added after that is left counted
+  /* `since`: `requestRunSince(mint, unit)` as the swap that landed began; a burn added there after that is left counted. Any swap
+   * or mint claim this phone makes there whose outputs are signed ends it (`swapGuard`, `mintQuoteProofs`), not only a request's:
+   * their outputs come after every counter the run counts (red team of b5/request-burn-29, MEDIUM: a stop with no heal had no
+   * end but a request payment that could not be refused). */
   function requestRunClear(mint, unit, since) {
-    if (since !== undefined && since !== requestRunBurns) return;
     var k = requestRunKey(mint, unit);
+    if (since !== undefined && since !== (requestRunBurnsAt[k] || 0)) return;
     delete requestRunMem[k];
     var all = requestRuns();
     if (!Object.prototype.hasOwnProperty.call(all, k)) return;
@@ -11622,6 +11645,41 @@
     try { out = Promise.resolve(job()); } catch (e) { back(); return Promise.reject(e); }
     return out.then(function (r) { back(); return r; }, function (e) { back(); throw e; });
   }
+  /* What heals cost in fees, per mint and unit and UTC day (`foxy.req.healfee`): REQUEST_HEAL_FEES_DAY at most, so forged payments
+   * that pass every gate cannot spend the person's money a sat at a time without end (review of b5/request-burn: 9 heals for 60
+   * refusals, about 1 sat each at a mint that charges). Past it a heal is skipped and the stop's rule holds. */
+  var REQUEST_HEAL_FEES_DAY = 21;
+  var REQUEST_HEAL_FEE_KEY = 'foxy.req.healfee';
+  function requestHealFeesLeft(mint, unit) {
+    var all = load(REQUEST_HEAL_FEE_KEY, {});
+    var r = all && typeof all === 'object' ? all[requestRunKey(mint, unit)] : null;
+    var today = Math.floor(Date.now() / 86400000);
+    var spent = r && Number(r.day) === today ? Math.max(0, Number(r.n) || 0) : 0;
+    return Math.max(0, REQUEST_HEAL_FEES_DAY - spent);
+  }
+  function requestHealFeesNote(mint, unit, fee) {
+    var all = load(REQUEST_HEAL_FEE_KEY, {});
+    if (!all || typeof all !== 'object' || Array.isArray(all)) all = {};
+    var today = Math.floor(Date.now() / 86400000), k = requestRunKey(mint, unit);
+    var r = all[k];
+    var spent = r && Number(r.day) === today ? Math.max(0, Number(r.n) || 0) : 0;
+    Object.keys(all).forEach(function (x) { if (!all[x] || Number(all[x].day) !== today) delete all[x]; });
+    all[k] = { day: today, n: spent + Math.max(0, Number(fee) || 0) };
+    if (!save(REQUEST_HEAL_FEE_KEY, all)) console.warn('[foxy] a heal\u2019s fee could not be counted for the day');
+  }
+  /* The piece a heal swaps (20-helpers.js `_requestHeal`): the smallest of this phone's own at `at` in `u` whose swap fee is at most
+   * 1 sat (none for dollars), or null. { piece, fee }. */
+  function requestHealPiece(w, at, u) {
+    var most = u === 'sat' ? 1 : 0;
+    var pick = /** @type {any} */ (null), pickFee = 0;
+    proofs(at, u).forEach(function (pc) {
+      var fee = NaN;
+      try { fee = swapFeeFor(w, [pc]); } catch (eF) { fee = NaN; }
+      if (!isFinite(fee) || fee > most || satsOf(pc.amount) - fee < 1) return;
+      if (!pick || satsOf(pc.amount) < satsOf(pick.amount)) { pick = pc; pickFee = fee; }
+    });
+    return pick ? { piece: pick, fee: pickFee } : null;
+  }
   /* Whether a request swap at (mint, unit) may go: resolves 'go' or 'stop', never rejects. It goes once the run and every
    * swap out there, this one too, fit under REQUEST_RUN_MOST. Otherwise, with others out, it waits for one to settle,
    * REQUEST_TURN_MOST_MS at most (a swap that never answers holds no turn for longer: it stays counted as out). With none
@@ -11629,8 +11687,11 @@
    * goes while the run fits under REQUEST_RUN_HARD, and is stopped past it, with no clock: until a landing or a heal ends
    * the run. A 'go' is counted as out from that moment, and the caller makes its swap inside `requestSwapOut(…, true)`, which
    * lets it go when the swap settles. */
-  var REQUEST_TURN_MOST_MS = 90000;
-  function requestTurn(mint, unit, heal) {
+  /* 25 s at most: the onion inbox gives a payer 100 s (OnionInbox.answerPatience), and a heal and the swap come after the wait
+   * (review of b5/request-burn, LOW). `most`: the stop's line, REQUEST_RUN_HARD unless given (a tap's, REQUEST_TAP_MOST). */
+  var REQUEST_TURN_MOST_MS = 25000;
+  function requestTurn(mint, unit, heal, most) {
+    var hard = Number(most) > 0 ? Number(most) : REQUEST_RUN_HARD;
     var k = requestRunKey(mint, unit);
     var began = Date.now(), healed = false;
     return new Promise(function (answer) {
@@ -11659,7 +11720,7 @@
           h.then(after, after);
           return;
         }
-        if (ahead <= REQUEST_RUN_HARD) return done('go');
+        if (ahead <= hard) return done('go');
         return done('stop');
       };
       look();
@@ -39005,7 +39066,7 @@
     var token;
     try { token = encodeToken(mint, cidForMint(proofs, null), unit); }
     catch (e) { held(); return Promise.resolve(refuse('it would not make a token')); }
-    var burnsAt = requestRunBurns, swaps0 = loadSwaps().length;
+    var burnsAt = requestRunSince(mint, unit), swaps0 = loadSwaps().length;
     return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
       // signed outputs: the run ends, and so does the request's count of refusals
       requestRunClear(mint, unit, burnsAt);
@@ -60529,7 +60590,7 @@
         };
         var claim = function () {
           // the run's burns as this claim begins: one added after it is not ended by this landing (`requestRunClear`)
-          var burnsAt = requestRunBurns;
+          var burnsAt = requestRunSince(p.mint, pu);
           // `keptSats`: an over-payment's change goes straight back, so the
           // entry records the payment, not the piece that carried it
           return FoxyWallet.receiveToken(token, pu === 'sat'
@@ -60821,10 +60882,21 @@
        * pieces; with nothing to end it with, past REQUEST_RUN_HARD it is answered 422, nothing reserved and nothing written
        * (backlog 498). */
       if (held) return takeIt(false);
-      if (over === 'tap') return requestSwapOut(p.mint, pu, function () { return takeIt(false); });
       // only at the mint the phone is on, with a piece of its own in the payment's unit
       var heal = function () { return away ? null : FoxyWallet._requestHeal(pu); };
-      return requestTurn(p.mint, pu, heal).then(function (ready) {
+      /* A tap takes the turn too, with its own line (REQUEST_TAP_MOST): it needs its payer there, so it is let go past the stop of
+       * payments by message, but never so far that the run with a session's counter skips could reach the restore gap (red team of
+       * b5/request-burn-29, LOW). */
+      var tapped = over === 'tap';
+      return requestTurn(p.mint, pu, heal, tapped ? REQUEST_TAP_MOST : undefined).then(function (ready) {
+        if (ready === 'stop' && tapped) {
+          console.warn('[foxy] a payment by tap was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
+            + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
+          delete FoxyWallet._requestsBeingPaid[p.id];
+          tell('failed');
+          answer(422, 'This phone cannot take this payment by tap for now. Nothing was taken.');
+          return;
+        }
         if (ready === 'stop') {
           console.warn('[foxy] a payment for a request was not swapped: ' + requestRunOf(p.mint, pu).n + ' counters in a row at '
             + hostOf(p.mint) + ' were left unsigned by refused payments, and no swap of this phone\u2019s own has ended that run');
@@ -60841,22 +60913,36 @@
      * one of this phone's own pieces at the mint it is on, in `unit`, swapped for fresh pieces of the same worth, as a top-up
      * swap is (`tidyChange`). The mint's signature on those outputs, after every counter the run counts, ends it. Only a piece
      * whose fee is at most 1 sat (none for dollars), the smallest there is. Resolves { healed } or { skipped }; never rejects. */
+    /* Whether payments by message that could be refused are stopped now at the connected mint in `unit` (`requestTurn`'s stop):
+     * the run there is past what one more swap may take under REQUEST_RUN_HARD, and this phone holds no piece a heal could swap
+     * (`requestHealPiece`), or none whose fee today's heals may still pay. The receive screen says so under a Cashu request (red team of b5/request-burn-29, MEDIUM). */
+    requestRunStopped: function (unit) {
+      var u = unitOf(unit) || 'sat';
+      var w = null;
+      try { w = wallet ? (u === 'sat' ? wallet : unitWalletNow(u)) : null; } catch (e) { w = null; }
+      var at = canonicalMint(String(mintUrl || ''));
+      if (!at) return false;
+      if (requestRunOf(at, u).n + REQUEST_SWAP_MOST <= REQUEST_RUN_HARD) return false;
+      // (nor one a heal may still pay for today: `requestHealFeesLeft`)
+      var hp = w ? requestHealPiece(w, at, u) : null;
+      return !(hp && (hp.fee <= 0 || requestHealFeesLeft(at, u) >= hp.fee));
+    },
+
     _requestHeal: function (unit) {
       var u = unitOf(unit) || 'sat';
       var w = null;
       try { w = u === 'sat' ? need() : unitWalletNow(u); } catch (e) { w = null; }
       if (!w) return Promise.resolve({ skipped: 'no wallet' });
       var at = mintOf(w);
-      var since = requestRunBurns;
-      var most = u === 'sat' ? 1 : 0;
-      var pick = /** @type {any} */ (null), pickFee = 0;
-      proofs(at, u).forEach(function (pc) {
-        var fee = NaN;
-        try { fee = swapFeeFor(w, [pc]); } catch (eF) { fee = NaN; }
-        if (!isFinite(fee) || fee > most || satsOf(pc.amount) - fee < 1) return;
-        if (!pick || satsOf(pc.amount) < satsOf(pick.amount)) { pick = pc; pickFee = fee; }
-      });
+      var since = requestRunSince(at, u);
+      var picked = requestHealPiece(w, at, u);
+      var pick = picked ? picked.piece : null, pickFee = picked ? picked.fee : 0;
       if (!pick) return Promise.resolve({ skipped: 'no piece to swap' });
+      // at most REQUEST_HEAL_FEES_DAY in fees a UTC day at a mint and unit: past it the stop's rule holds (`requestHealFeesLeft`)
+      if (pickFee > 0 && requestHealFeesLeft(at, u) < pickFee) {
+        console.warn('[foxy] a run of counters refused payments left unsigned at ' + hostOf(at) + ' is not healed: today\u2019s fees for that are spent');
+        return Promise.resolve({ skipped: 'daily cap' });
+      }
       try { roomFor('swap'); } catch (eRoom) { return Promise.resolve({ skipped: 'storage full' }); }
       var piece = pick, fee = pickFee;
       var guard = swapGuard(w, 'split', { inputs: [piece], unit: u });
@@ -60869,7 +60955,7 @@
         var now = proofs(at, u).filter(function (x) { return x.secret !== piece.secret; })
           .concat((split && split.send) || [], (split && split.keep) || []);
         setProofs(now, at, w, u);
-        if (fee > 0) chargeTopUpFee(at, fee);
+        if (fee > 0) { chargeTopUpFee(at, fee); requestHealFeesNote(at, u, fee); }
         guard.done();
         requestRunClear(at, u, since);
         console.log('[foxy] a ' + formatAmount(satsOf(piece.amount), u) + ' piece swapped at ' + hostOf(at)
@@ -68372,4 +68458,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'fa32fe1c5aa7ead40ea218a13dd42d20deb11ea148852bfa0f3b0c29e37dfb2c';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '4dd5a4589345023132d6430a399d35948af0809cc238f669869b2330d52d0475';

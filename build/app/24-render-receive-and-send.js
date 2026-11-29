@@ -155,8 +155,9 @@
       qrBoxW: onchain ? '252px' : '300px',
       qrBoxCap: onchain ? '30vh' : '34vh',
       // what the network costs the person to know, under the code
-      recvNote: onchain ? this.ocReceiveNote() : '',
-      recvNoteShown: onchain,
+      /* and under a Cashu request, when payments by message that could be refused are stopped here (`recvRunNote`) */
+      recvNote: onchain ? this.ocReceiveNote() : cashu ? this.recvRunNote(usdIn ? 'usd' : 'sat') : '',
+      recvNoteShown: onchain || (cashu && !!this.recvRunNote(usdIn ? 'usd' : 'sat')),
       recvNoteInk: 'rgba(var(--ink-rgb),.55)',
       /* With no route, what this phone is holding and has not settled, at
        * half its cap and at the cap (26j-till-caps.js), in the app's amber
