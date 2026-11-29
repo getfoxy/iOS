@@ -522,7 +522,11 @@
       // the quote's own amount, which is what its claim mints (`mintAmountOf`); `createQuote` refused one far from `amount`
       quoted: quoteAmountOf(q) || undefined,
       unit: unitOf(unit) || 'sat',
-      expiry: Number(q.expiry) || null,
+      /* The mint's word, or, where it gives none, the invoice's own: forge.flashapp.me answers a sat quote with no expiry,
+       * so its record had none, and the sweep asked about every such invoice on every wake for good (a phone's log,
+       * 2026-11-28: 24 unpaid invoices of a day before, asked six to nine times each). An invoice past its own expiry
+       * cannot be paid by anyone. */
+      expiry: Number(q.expiry) || invoiceExpiresAt(q.request) || null,
       // which mint issued it: asking another mint about this quote is a
       // 400 on every launch, forever
       mint: mint,

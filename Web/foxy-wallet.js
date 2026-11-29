@@ -460,6 +460,26 @@
   var awaySweep = /** @type {?Promise<Array<any>>} */ (null);
   var awayDown = /** @type {!Object<string, number>} */ ({});
   var AWAY_DOWN_MS = 5 * 60 * 1000;
+  /* An unpaid invoice whose record has no expiry, the mint's or its own (`keepQuote`; records written before Build 29 at a mint
+   * that gives none): past QUOTE_QUIET_MS old it is asked about once a launch, not on every sweep, and past QUOTE_GONE_MS
+   * old and still unpaid it is dropped, as one past its expiry is. A phone's log (2026-11-28) had 24 such invoices of a day
+   * before asked six to nine times each, about 190 questions to the mint a session. An hour: a BOLT11 invoice with no
+   * expiry of its own lapses in one, and the phone's Lightning invoices nearly all lapse within a day. Seven days: no
+   * Lightning node's own default is longer. `quoteQuietAsked`: the ones asked once already since this page loaded. */
+  var QUOTE_QUIET_MS = 60 * 60 * 1000;
+  var QUOTE_GONE_MS = 7 * 24 * 3600 * 1000;
+  var quoteQuietAsked = /** @type {!Object<string, boolean>} */ ({});
+  /* An invoice record that is old, has no expiry known, and holds nothing: not paid and not collected, no outputs a claim
+   * reserved (it may be ISSUED), not marked paid, no till's outputs, no share of a bill being collected, no swap's leg.
+   * A record written with no time (`at`) is as old as any. */
+  function quoteQuiet(e) {
+    if (!e || Number(e.expiry) > 0) return false;
+    if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED' || e.swap) return false;
+    if ((e.outputs && e.outputs.length) || (e.tillLocked && e.tillLocked.length) || (e.tillRelocked && e.tillRelocked.length)) return false;
+    if (splitHoldsQuote(e.quote)) return false;
+    var at = Number(e.at) || 0;
+    return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
+  }
   /* Claimed invoices told to the page (`onSwept`), when there are any. */
   function toldSwept(claimed) {
     if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {
@@ -10958,14 +10978,22 @@
    * first seven data words, seconds) plus its expiry (`x`, an hour where it
    * says none) is still ahead. False for anything that does not read. */
   function invoiceUnexpired(bolt11, nowMs) {
+    var ends = invoiceExpiresAt(bolt11);
+    return ends > 0 && (nowMs == null ? Date.now() : nowMs) / 1000 < ends;
+  }
+
+  /* When a BOLT11 invoice stops being payable by its own clock, in seconds since 1970 (its time plus its `x`, an hour
+   * where it says none), or 0 for anything that does not read. A mint that gives no expiry with its quote (`keepQuote`)
+   * still made an invoice that has one: past it, no node will pay it. */
+  function invoiceExpiresAt(bolt11) {
     try {
       var t = String(bolt11 || '').trim().toLowerCase().replace(/^lightning:/, '');
       var sep = t.lastIndexOf('1');
-      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return false;
+      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return 0;
       var words = [];
       for (var i = sep + 1; i < t.length - 6; i++) {
         var v = BECH32.indexOf(t.charAt(i));
-        if (v < 0) return false;
+        if (v < 0) return 0;
         words.push(v);
       }
       var data = words.slice(0, words.length - 104);
@@ -10974,16 +11002,15 @@
       var expiry = 3600, at = 7;
       while (at + 3 <= data.length) {
         var type = data[at], len = data[at + 1] * 32 + data[at + 2], start = at + 3;
-        if (start + len > data.length) return false;
+        if (start + len > data.length) return 0;
         if (type === 6) {
           expiry = 0;
           for (var j = start; j < start + len; j++) expiry = expiry * 32 + data[j];
         }
         at = start + len;
       }
-      var now = (nowMs == null ? Date.now() : nowMs) / 1000;
-      return made > 0 && now < made + expiry;
-    } catch (e) { return false; }
+      return made > 0 ? made + expiry : 0;
+    } catch (e) { return 0; }
   }
 
   /* A bitcoin (mainnet) invoice: `lnbc` and its amount, never testnet's `lntb`
@@ -32874,7 +32901,11 @@
       // the quote's own amount, which is what its claim mints (`mintAmountOf`); `createQuote` refused one far from `amount`
       quoted: quoteAmountOf(q) || undefined,
       unit: unitOf(unit) || 'sat',
-      expiry: Number(q.expiry) || null,
+      /* The mint's word, or, where it gives none, the invoice's own: forge.flashapp.me answers a sat quote with no expiry,
+       * so its record had none, and the sweep asked about every such invoice on every wake for good (a phone's log,
+       * 2026-11-28: 24 unpaid invoices of a day before, asked six to nine times each). An invoice past its own expiry
+       * cannot be paid by anyone. */
+      expiry: Number(q.expiry) || invoiceExpiresAt(q.request) || null,
       // which mint issued it: asking another mint about this quote is a
       // 400 on every launch, forever
       mint: mint,
@@ -50210,6 +50241,11 @@
         .filter(function (e) {
           return !(e.unclaimed && (e.unclaimed.gaveUp || e.unclaimed.badSignatures
                                    || e.unclaimed.refused >= 3));
+        })
+        /* Nor, more than once a launch, an old invoice with no expiry known (QUOTE_QUIET_MS): one that holds anything (paid
+         * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
+        .filter(function (e) {
+          return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
         });
       if (!pending.length) return Promise.resolve([]);
 
@@ -50227,6 +50263,8 @@
           return unitWalletOn(onCircuit(w, 'quote:' + entry.quote), recordUnit(entry)).then(function (qw) {
             return qw.checkMintQuoteBolt11(entry.quote);
           }).then(function (q) {
+            // answered: an old quiet one is not asked again this launch (one never asked, no route, is asked at the next sweep)
+            if (quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
@@ -50256,6 +50294,8 @@
                * invoice made at such a mint was asked about on every launch
                * for good (mint survey). */
               var expires = Number(q.expiry) || Number(entry.expiry) || 0;
+              /* With no expiry from either, a week after it was made (QUOTE_GONE_MS): no node pays an invoice that old. */
+              if (!expires && Number(entry.at) > 0 && quoteQuiet(entry)) expires = Math.floor((Number(entry.at) + QUOTE_GONE_MS) / 1000) - 300;
               /* Five minutes past it, not at once: a payment on its way when
                * the invoice ran out is still settled by the mint (a usd
                * invoice at Forge lives one minute), and a record dropped
@@ -67795,4 +67835,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'af651ff630b6f3075cad1e02d5cb335b838cc8ed418c4d66f997521e171ca82d';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '2fd000aac13d17517f69cb4110ebbe3f5778ec7c483ec00af8dc15e4b35a6ab1';

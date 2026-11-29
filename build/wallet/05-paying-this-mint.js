@@ -623,14 +623,22 @@
    * first seven data words, seconds) plus its expiry (`x`, an hour where it
    * says none) is still ahead. False for anything that does not read. */
   function invoiceUnexpired(bolt11, nowMs) {
+    var ends = invoiceExpiresAt(bolt11);
+    return ends > 0 && (nowMs == null ? Date.now() : nowMs) / 1000 < ends;
+  }
+
+  /* When a BOLT11 invoice stops being payable by its own clock, in seconds since 1970 (its time plus its `x`, an hour
+   * where it says none), or 0 for anything that does not read. A mint that gives no expiry with its quote (`keepQuote`)
+   * still made an invoice that has one: past it, no node will pay it. */
+  function invoiceExpiresAt(bolt11) {
     try {
       var t = String(bolt11 || '').trim().toLowerCase().replace(/^lightning:/, '');
       var sep = t.lastIndexOf('1');
-      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return false;
+      if (sep < 1 || t.length - sep - 1 < 7 + 104 + 6) return 0;
       var words = [];
       for (var i = sep + 1; i < t.length - 6; i++) {
         var v = BECH32.indexOf(t.charAt(i));
-        if (v < 0) return false;
+        if (v < 0) return 0;
         words.push(v);
       }
       var data = words.slice(0, words.length - 104);
@@ -639,16 +647,15 @@
       var expiry = 3600, at = 7;
       while (at + 3 <= data.length) {
         var type = data[at], len = data[at + 1] * 32 + data[at + 2], start = at + 3;
-        if (start + len > data.length) return false;
+        if (start + len > data.length) return 0;
         if (type === 6) {
           expiry = 0;
           for (var j = start; j < start + len; j++) expiry = expiry * 32 + data[j];
         }
         at = start + len;
       }
-      var now = (nowMs == null ? Date.now() : nowMs) / 1000;
-      return made > 0 && now < made + expiry;
-    } catch (e) { return false; }
+      return made > 0 ? made + expiry : 0;
+    } catch (e) { return 0; }
   }
 
   /* A bitcoin (mainnet) invoice: `lnbc` and its amount, never testnet's `lntb`
