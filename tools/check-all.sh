@@ -464,6 +464,8 @@ check "neon audit: the card speed wins on the host (PERF-CARD-10, 12, 14)" 1 nod
 check "flashcard owner after a write (no second read)" 1 node tests/flashcard-owner-after.js
 # a PIN tap's CLEAR lets the card's keyset table go: the keyset is taught again in the tap, payments on the owner's own phone (Build 29)
 check "flashcard change after a CLEAR (table read again, keyset taught)" 1 node tests/flashcard-change-cleared.js
+# a card payment's swap sent again on another circuit when the first says nothing for 3 s (Build 29)
+check "flashcard swap asked again on another circuit" 1 node tests/flashcard-swap-again.js
 check "flashcard withdrawal hold: own loads not proved again, log read, six outputs" 1 node tests/flashcard-withdraw-hold.js
 # a card pays a till with no route and makes its own change; any Foxy phone puts it on later (Local design offline-change, keeper 2026-11-21)
 check "flashcard offline change" 1 node tests/flashcard-offline-change.js

@@ -37,6 +37,7 @@ const MONEY = /^(send|receive|swap|meltProofs\w*|mintProofs\w*|completeSwap|comp
 const WRAPPERS = {
   mintQuoteProofs: "00-header-and-mint-errors.js: a claim's mintProofsBolt11, locked or not; both callers run it in rec.attempt",
   cardSwapFixedOn: "08a-flashcard.js: a card's fixed swap, its completeSwap; called by cardSwapFixed only",
+  cardSwapHedged: "08a-flashcard.js: the card's fixed swap's completeSwap, and the same request again on another circuit's view of that wallet under the record the first is under (recordOpen, Build 29); called by cardSwapFixedOn only",
   cardSwapFixed: "08a-flashcard.js: cardSwapFixedOn on the card's keyset, and again on the mint's active one; its caller (19-bill-split.js) runs it in guard.run",
 };
 /* "<file>:<line text>" → why that money call needs no record first (keyed per call site, so a new call is never excused) */
@@ -214,7 +215,9 @@ for (const [what, file, from, to] of cases) {
   const file = 'build/wallet/01-storage-and-piles.js';
   const b = check(swap(file, '  function storeStep(what) {', '  function zzFixed(w, text, fixed) { return cardSwapFixed(w, text, fixed, null); }\n  function storeStep(what) {'));
   ok(b.bad.some((x) => x.file === file && x.what === 'cardSwapFixed()'), "caught: the card's fixed swap called outside a guard", where(b.bad));
-  ok(r.all.some((x) => x.what === 'w.completeSwap' && /wrapper cardSwapFixedOn/.test(x.why)), "and its completeSwap is read, inside its listed wrapper");
+  // (since Build 29 it is sent by the hedge, `cardSwapHedged`, once on the job's view and once more on another circuit's: both read)
+  ok(r.all.some((x) => x.what === 'first.completeSwap' && /wrapper cardSwapHedged/.test(x.why)) && r.all.some((x) => x.what === 'other.completeSwap' && /wrapper cardSwapHedged/.test(x.why))
+     && r.all.some((x) => x.what === 'cardSwapHedged()' && /wrapper cardSwapFixedOn/.test(x.why)), "and its completeSwap is read, inside its listed wrapper");
 }
 // a wrapper called with no record around it
 {

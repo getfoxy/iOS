@@ -38,11 +38,14 @@ const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 
 (async () => {
   // ---- the bar ----
-  const PACE = make(lift('26h-tap-screen.js', 'fcTapPace(total) {'));
+  // (Build 29: a held write's bar is paced from the mint's answer, `from`, and where it is at a share of its time is `fcTapPaced`)
+  const PACE = make(lift('26h-tap-screen.js', 'fcTapPace(total, from) {'));
+  const PACED = make(lift('26h-tap-screen.js', 'fcTapPaced(t, share) {'));
   const o = {};
   const t = { bar: 0 };
   const page = { _fcTapO: o, FC_TAP_BAR_MAX: 0.95, fcTapState: () => t, fcTapBar(v) { if (v > t.bar) t.bar = v; return t.bar; }, stageUp: () => false, fcTapDraw() {} };
   page.fcTapPace = PACE;
+  page.fcTapPaced = PACED;
   hear(() => page.fcTapPace(1000));
   await pause(450);
   t.gone = true; // the card let go

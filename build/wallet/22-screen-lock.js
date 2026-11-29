@@ -503,6 +503,13 @@
      * seconds, `first` for the first asking again). */
     _answerTimes: function (u) { return (answerTimes[busyKey(u)] || []).map(function (a) { return a.ms; }); },
     _askAgainWait: function (u, least, first) { return askAgainWait(u, least, first); },
+    // (the suites: how many askings again still have a timer that can fire, tests/flashcard-swap-again.js)
+    _askAgainOpen: function () { return askAgainStops.length; },
+    // (the suites: the circuits noted as answered on, and all but `keep` forgotten)
+    _circuitAnswers: function (keep) {
+      if (keep !== undefined) Object.keys(circuitAnswers).forEach(function (l) { if (l !== keep) delete circuitAnswers[l]; });
+      return Object.keys(circuitAnswers);
+    },
     /* For the tests: whether a circuit is ready, and its label. */
     _spare: function () { return spareReady() ? /** @type {{ label: string }} */ (spare).label : ''; },
     /* For the tests: whether a job's circuit came from the spare, and how it went (`spareRode`). */
@@ -631,6 +638,8 @@
            * what is not a mint's question at all (`foxyNoPace`: a Lightning
            * address's lookup, whose server may share a mint's host). */
           if (!o.foxyText && !o.foxyNoPace && !waitsOnLightning(o.method, o.endpoint)) noteAnswerTime(o.endpoint, Date.now() - sentAt);
+          // (and the circuit it answered on, `circuitAnswered`)
+          if (o.foxyCircuit && !o.foxyNoPace) noteCircuitAnswered(o.foxyCircuit, o.endpoint);
           /* `foxyText`: the answer as it came, for the few things asked of this road that are not a mint's JSON (a block
            * explorer's hex: build/wallet/08b-block-headers.js). Nothing of a mint's is read out of it. */
           if (o.foxyText) return raw;

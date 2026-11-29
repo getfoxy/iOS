@@ -112,6 +112,46 @@ const ok = (good, name, detail) => {
   ok(h0[2] < h0[1] + 8 && h1[1] > h0[2] + 10 && h1[1] < 90 && h3[1] >= 90 && h3[1] <= 95,
      'a held change write: paced from the mint\u2019s answer, from where the bar was, over 650 ms a piece; it does not jump to the end', JSON.stringify(held));
 
+  /* A top-up's long write (Build 29): the wallet's plan says the card's own time a piece by its software (a 3.2 card about 85 ms; a 3.1
+   * card keeps the measured 157 ms, said as none), and the bar is paced from the write's start, not from first contact. The 17 Pro's log:
+   * a 40-piece load of 3.4 s had a bar of 7.25 s. */
+  {
+    const plansOf = async (version) => {
+      const c = newCard(H, undefined, { version });
+      await H.W.cardSetUp(c, { pin: '1234', recoverable: true });
+      // (no time of this card's own kept by this phone: the stand-in writes in a few ms, which is no phone's)
+      H.storage.setItem('foxy.flashcard.piecetimes', '{}');
+      c.tap();
+      await H.W.cardPrepare(await H.W.cardLook(c, { mine: true, short: true }), 600);
+      c.tap();
+      const plans = [];
+      await H.W.cardWrite(c, { pin: '1234', progress: (p) => { if (p && p.step === 'plan') plans.push(p); } }).catch((e) => e);
+      return plans[0] || null;
+    };
+    const p32 = await plansOf('3.2'), p31 = await plansOf('3.1');
+    ok(p32 && p32.pieceMs === 85 && p31 && !(p31.pieceMs > 0), 'a load\u2019s plan says a 3.2 card\u2019s 85 ms a piece, and leaves a 3.1 card at the bar\u2019s own 157',
+       JSON.stringify({ p32: p32 && p32.pieceMs, p31: p31 && p31.pieceMs }));
+    const run = [];
+    const paced = () => Math.round(100 * ((app.fcTapState && app.fcTapState().bar) || 0));
+    card.tap();
+    await app.fcTap({ flow: 'load', amount: '$25.00' }, async (link, on, progress) => {
+      on('writing');
+      // (the read and the PIN before the write: 3 s in contact)
+      await new Promise((r) => setTimeout(r, 3000));
+      const at = paced();
+      progress({ step: 'plan', n: 40, teach: 0, pieceMs: 85 });
+      run.push(['planned', at, paced()]);
+      await new Promise((r) => setTimeout(r, 1800));
+      run.push(['half', paced()]);
+      await new Promise((r) => setTimeout(r, 2000));
+      run.push(['past', paced()]);
+      return {};
+    }).catch(() => null);
+    const r0 = run[0] || [], r1 = run[1] || [], r2 = run[2] || [];
+    ok(r0[2] < r0[1] + 8 && r1[1] > r0[2] + 20 && r1[1] < 85 && r2[1] >= 90,
+       'a 40-piece load on a 3.2 card: paced from the write\u2019s start over 40 \u00d7 85 ms, from where the bar was; not from first contact', JSON.stringify(run));
+  }
+
   /* The card let go (the work over): no bar; the screen is CHECKING. */
   let after = null;
   card.tap();

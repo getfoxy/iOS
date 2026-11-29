@@ -199,7 +199,8 @@ async function topUp(H, card, unit, amount) {
     card.tap();
     const plans9 = [];
     await H.W.cardWrite(card, { pin: '1234', progress: (p) => { if (p && p.step === 'plan') plans9.push(p); } }).catch((e) => e);
-    ok(plans9.length > 0 && plans9[0].pieceMs === 275, 'a card timed at 250 ms a piece: the write’s plan says its own 275 ms (a tenth more), for the screen’s bar',
+    // (Build 29: the bar goes by the card's own time as timed, with no margin: the margin is for what a tap is sized for, `cardPieceMeasured`)
+    ok(plans9.length > 0 && plans9[0].pieceMs === 250, 'a card timed at 250 ms a piece: the write’s plan says its own 250 ms, for the screen’s bar',
        JSON.stringify(plans9[0] || null));
   }
 

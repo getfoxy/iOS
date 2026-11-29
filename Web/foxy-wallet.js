@@ -846,6 +846,28 @@
     list.push({ ms: t, at: Date.now() });
     if (list.length > ANSWER_TIMES_KEPT) list.splice(0, list.length - ANSWER_TIMES_KEPT);
   }
+  /* (Build 29) The circuits a mint has answered on, by label: when, and at which mint. A card payment's swap goes first on one that has
+   * answered where its own job's has not yet (`cardSwapHedged`): on a phone every slow swap went on a circuit just opened whose own first
+   * question had not been answered, while the till's invoice circuit beside it answered in 300 ms. Labels and times only. */
+  var circuitAnswers = /** @type {Object<string, { k: string, at: number }>} */ ({});
+  function noteCircuitAnswered(label, u) {
+    var l = String(label || ''), k = busyKey(u);
+    if (!l || !k) return;
+    delete circuitAnswers[l];
+    circuitAnswers[l] = { k: k, at: Date.now() };
+    var all = Object.keys(circuitAnswers);
+    if (all.length > 32) all.slice(0, all.length - 32).forEach(function (x) { delete circuitAnswers[x]; });
+  }
+  function circuitAnswered(label) { var a = circuitAnswers[String(label || '')]; return a ? a.at : 0; }
+  // the circuit `u`'s mint answered on last, within `within` ms, other than `not`; '' where none
+  function circuitAnsweredAt(u, within, not) {
+    var k = busyKey(u), best = '', at = 0, now = Date.now();
+    Object.keys(circuitAnswers).forEach(function (l) {
+      var a = circuitAnswers[l];
+      if (l !== not && a.k === k && now - a.at <= within && a.at > at) { best = l; at = a.at; }
+    });
+    return best;
+  }
   /* Whether `u`'s mint answered something in under two and a half seconds
    * within the last ten. */
   function answeredQuickly(u) {
@@ -20545,6 +20567,24 @@
    * again (`cardTeachAtSetUp`), the 1,060 ms the first load spent on it measured on a phone (2026-11-18): about 8,160 ms, which the bar is
    * paced by (a card of an older file runs past it and the bar waits near its end). */
   var CARD_BAR_PIECE_MS = 157, CARD_BAR_TEACH_MS = 1160, CARD_BAR_READ_MS = 780, CARD_BAR_AFTER_MS = 190;
+  /* (Build 29) A 3.2 card's piece of a load on a phone (the 17 Pro's log of 2026-11-28: about 85 ms each, a 40-piece load in 3.4 s); a 3.1
+   * card keeps CARD_BAR_PIECE_MS, its own measured time */
+  var CARD_BAR_PIECE_MS_32 = 85;
+  /* The bar's time a piece of a load for `card` (the bar only: nothing cut or capped goes by it): the card's own as this phone timed it, the
+   * slowest of its last writes as it was (no floor: the floors are for the five seconds held, `cardPieceMeasured`), else its software's
+   * (CARD_BAR_PIECE_MS_32 for 3.2 and on); 0 where neither is known, and the screen keeps CARD_BAR_PIECE_MS. */
+  function cardBarPieceMs(card) {
+    if (!card || !card.key) return 0;
+    var key = card.whole ? card.whole.key : card.key;
+    try {
+      var all = load(CARD_PIECE_TIMES, {});
+      var list = (all && Array.isArray(all[key])) ? all[key].map(Number).filter(function (n) { return n > 0; }) : [];
+      if (list.length) return Math.min(CARD_PIECE_MOST, Math.ceil(Math.max.apply(null, list)));
+    } catch (e) {}
+    var v = String((card.info && card.info.version) || '').split('.');
+    var major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    return (major > 3 || (major === 3 && minor >= 2)) ? CARD_BAR_PIECE_MS_32 : 0;
+  }
   var CARD_BAR_SETUP_MS = 8160;
   /* how many of each size a card's first load is where it is not cut in whole sets (a mint that charges for each piece, a load too small
    * for one whole set): one binary set */
@@ -22831,10 +22871,11 @@
      * (`cardTeachCount`), so the screen's bar can be paced over the time the whole write will take (CARD_BAR_*) */
     var teachDue = 0;
     try { teachDue = (pinHere && toWrite > 0) ? cardTeachCount(card, true) : 0; } catch (eT) { teachDue = 0; }
-    /* (`pieceMs`: this card's own time a piece where this phone has timed it, `cardPieceMeasured`, so a slow card's long tap is paced as it
-     * is; 0 where not, and the screen keeps its measured CARD_BAR_PIECE_MS: review of b5/drawer-fill) */
+    /* (`pieceMs`: the bar's time a piece for this card, `cardBarPieceMs`: its own as this phone timed it, else its software's; 0 where
+     * neither, and the screen keeps its measured CARD_BAR_PIECE_MS. Build 29: a 3.2 card writes about 85 ms a piece, and a 40-piece load
+     * of 3.4 s had a bar of 7.25 s) */
     var ownMs = 0;
-    try { ownMs = (card && card.key) ? cardPieceMeasured(card.whole ? card.whole.key : card.key, cardIs31(card) ? CARD_PIECE_LEAST_31 : CARD_PIECE_LEAST) : 0; } catch (eM) { ownMs = 0; }
+    try { ownMs = cardBarPieceMs(card); } catch (eM) { ownMs = 0; }
     /* (a write in a tap held for a payment's change, `cardHoldWrite`: `held`, the ms the mint answered at, and CARD_HOLD_PIECE_MS a piece,
      * so the bar is paced from the mint's answer and not from the first contact, Build 29: it jumped to 95% and sat there 2.5 s) */
     var heldPlan = card.heldNoTeach ? { held: true, heldAt: Number(card.heldFrom) || Date.now(), holdPieceMs: CARD_HOLD_PIECE_MS } : {};
@@ -25848,6 +25889,97 @@
     }, function () { return ''; });
   }
 
+  /* (Build 29) A card payment's swap sent again on another circuit when the first has not answered in CARD_SWAP_AGAIN_MS: on a phone the
+   * swap went on a circuit still being opened, which was never answered on, and the payment sat at CHECKING for 6 to 26 s. The very same
+   * request (`pre`: the same inputs, the same outputs, the card's signature over them), so the mint takes the pieces once and signs the
+   * outputs once whichever it answers; both answers are the same signatures. The first answer that is the swap made is the answer, and
+   * the other is let go when it comes. A refusal of either is not the answer while the other is out: the second is refused "already
+   * spent" or "outputs already signed" where the first landed, and the first's own word is waited for; only when every asking has
+   * failed is the first one's failure the swap's (a lost answer is then found by the swap's record, `swapGuard`, as ever: NUT-09). The
+   * timer stops when it is answered, or the page lets every asking go (`askAgainStops`). A hold for the card's change keeps its own cap
+   * (`cardHoldWrite`): the second asking only brings the mint's answer sooner. As `statesOf` asks a proof check again. */
+  /* (2026-11-28, the 17 Pro's log: every slow swap went on a just-opened circuit whose own first question was not answered yet, and no
+   * one-tap hold succeeded, the mint answering at 4.4 s against the 3.0 s hold) The first asking goes on a circuit this mint has answered
+   * on in the last CARD_SWAP_ROAD_MS where the job's own has not been answered on yet (the till's invoice circuit, as a rule: the same
+   * payment's); and with a card held for its change (`cardHolding`) the second asking goes at CARD_SWAP_AGAIN_HELD_MS, so the hold can
+   * still be met. */
+  var CARD_SWAP_AGAIN_MS = 3000;
+  var CARD_SWAP_AGAIN_HELD_MS = 1200;
+  var CARD_SWAP_ROAD_MS = 60000;
+  function cardSwapHedged(w, pre, superseded) {
+    var held = cardHolding.length > 0;
+    var wait = Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
+    // the first asking's road: the job's own, or one the mint has answered on where the job's has not been (its record opened on it)
+    var first = w, shutFirst = function () {};
+    try {
+      var mine = String((w && w.foxyCircuit) || '');
+      var url = (w && ((w.mint && w.mint.mintUrl) || w.mintUrl)) || '';
+      var road = (mine && !circuitAnswered(mine) && recordIsOpen(w)) ? circuitAnsweredAt(url, CARD_SWAP_ROAD_MS, mine) : '';
+      if (road) {
+        first = onLabel(w, road);
+        /* (the job's watch goes with it: its guard is told the swap is out, and times its silence, `swapOut`; and a refusal its record set
+         * stands on it, `foxyRefuse`) */
+        try { first.foxyOnSwap = w.foxyOnSwap; if (w.foxyRefuse) first.foxyRefuse = w.foxyRefuse; } catch (eW) {}
+        shutFirst = recordOpen(first);
+        console.log('[foxy] card: a payment\u2019s swap goes on a circuit the mint has answered on, its own not answered on yet');
+      }
+    } catch (eR) { first = w; }
+    return new Promise(function (ok, no) {
+      var settled = false, firstOut = true, firstErr = /** @type {any} */ (null), secondOut = false, began = Date.now();
+      var timer = /** @type {any} */ (null);
+      var letGo = function () { clearTimeout(timer); timer = null; };
+      askAgainStops.push(letGo);
+      var stop = function () {
+        settled = true; letGo();
+        var at = askAgainStops.indexOf(letGo);
+        if (at >= 0) askAgainStops.splice(at, 1);
+      };
+      var won = function (which) {
+        return function (r) {
+          if (settled) { console.log('[foxy] card: the ' + which + ' asking of a payment\u2019s swap answered after the other; let go'); return; }
+          stop();
+          if (which === 'second') console.log('[foxy] card: a payment\u2019s swap was answered on the second circuit, ' + (Date.now() - began) + ' ms after it was first sent');
+          ok(r);
+        };
+      };
+      var end = function () {
+        if (settled || firstOut || secondOut) return;
+        stop();
+        no(firstErr);
+      };
+      Promise.resolve().then(function () { return first.completeSwap(pre); }).then(function (r) { shutFirst(); won('first')(r); }, function (e) {
+        shutFirst();
+        firstOut = false; firstErr = e;
+        if (!settled && secondOut) console.log('[foxy] card: the first asking of a payment\u2019s swap failed (' + String((e && e.message) || e).slice(0, 80) + '); the second\u2019s word is waited for');
+        end();
+      });
+      timer = setTimeout(function () {
+        timer = null;
+        // (its one timer has fired: nothing of it is left to stop)
+        var gone = askAgainStops.indexOf(letGo);
+        if (gone >= 0) askAgainStops.splice(gone, 1);
+        if (settled) return;
+        // (the swap found made at the mint already, while its request is out, `swapGuard`: nothing to send again)
+        try { if (typeof superseded === 'function' && superseded()) return; } catch (eS) {}
+        var other = null;
+        try { other = onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
+        if (!other || other === w || typeof other.completeSwap !== 'function' || !recordIsOpen(w)) return;
+        secondOut = true;
+        console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
+        try { torSilentAsked(); } catch (e1) {}
+        /* (the record of what this swap makes is written already, by the first asking's job, `swapGuard`: the same outputs, so the view
+         * the second goes on is opened by it for this one call, `recordOpen`, and shut when it is answered) */
+        var shut = recordOpen(other);
+        Promise.resolve().then(function () { return other.completeSwap(pre); }).then(function (r) { shut(); won('second')(r); }, function (e2) {
+          shut();
+          secondOut = false;
+          if (!settled) console.log('[foxy] card: the second asking of a payment\u2019s swap was refused (' + String((e2 && e2.message) || e2).slice(0, 80) + ')' + (firstOut ? '; the first\u2019s answer is waited for' : ''));
+          end();
+        });
+      }, wait);
+    });
+  }
+
   function cardSwapFixedOn(w, text, spec, superseded, ksId) {
     var caught = {}, marks = [];
     var moved = ksId !== String(spec.keyset);
@@ -25869,7 +26001,7 @@
       try { e.noCounters = true; } catch (x) {}
       throw e;
     }).then(function (pre) {
-      return w.completeSwap(pre).then(function (done) {
+      return cardSwapHedged(w, pre, superseded).then(function (done) {
         // (the mint took it: the claims kept for any of these pieces end, `cardClaimsSpentBy`)
         try { cardClaimsSpentBy(pre.inputs); } catch (eC) {}
         return done;
@@ -66086,6 +66218,13 @@
      * seconds, `first` for the first asking again). */
     _answerTimes: function (u) { return (answerTimes[busyKey(u)] || []).map(function (a) { return a.ms; }); },
     _askAgainWait: function (u, least, first) { return askAgainWait(u, least, first); },
+    // (the suites: how many askings again still have a timer that can fire, tests/flashcard-swap-again.js)
+    _askAgainOpen: function () { return askAgainStops.length; },
+    // (the suites: the circuits noted as answered on, and all but `keep` forgotten)
+    _circuitAnswers: function (keep) {
+      if (keep !== undefined) Object.keys(circuitAnswers).forEach(function (l) { if (l !== keep) delete circuitAnswers[l]; });
+      return Object.keys(circuitAnswers);
+    },
     /* For the tests: whether a circuit is ready, and its label. */
     _spare: function () { return spareReady() ? /** @type {{ label: string }} */ (spare).label : ''; },
     /* For the tests: whether a job's circuit came from the spare, and how it went (`spareRode`). */
@@ -66214,6 +66353,8 @@
            * what is not a mint's question at all (`foxyNoPace`: a Lightning
            * address's lookup, whose server may share a mint's host). */
           if (!o.foxyText && !o.foxyNoPace && !waitsOnLightning(o.method, o.endpoint)) noteAnswerTime(o.endpoint, Date.now() - sentAt);
+          // (and the circuit it answered on, `circuitAnswered`)
+          if (o.foxyCircuit && !o.foxyNoPace) noteCircuitAnswered(o.foxyCircuit, o.endpoint);
           /* `foxyText`: the answer as it came, for the few things asked of this road that are not a mint's JSON (a block
            * explorer's hex: build/wallet/08b-block-headers.js). Nothing of a mint's is read out of it. */
           if (o.foxyText) return raw;
@@ -67944,4 +68085,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '13b04cce838532f042b0e1e40b6b4c77c0c7a2d18cddc3bff393efd483bc3f0e';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '644ba028b0dee526da36acc1476cedc99d9b52648f530e99e21a149ce737c862';

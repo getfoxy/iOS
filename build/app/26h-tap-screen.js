@@ -107,8 +107,9 @@
   /* A long tap's bar paced by the clock: from the moment the card was found (`t.contactAt`) over `total` ms, the time the whole tap is
    * known to take on a phone (the wallet's `cardTapBudget().bar`, measured), so it moves evenly and is not stuck at one end while the card
    * works at the other. What the card reports still moves it (never back), and it stops short of the whole until the tap is done. */
-  /* `from` (a write in a tap held for a payment's change, Build 29): paced from that time (the mint's answer) and from where the bar is
-   * then, to the end, over `total`; a held write paced from first contact was long past its time and jumped to 95%, and sat there. */
+  /* `from` (Build 29: a write's plan, from its start, or in a tap held for a payment's change from the mint's answer): paced from that
+   * time and from where the bar is then, to the end, over `total`; paced from first contact a held write was long past its time and
+   * jumped to 95%, and sat there. */
   fcTapPace(total, from) {
     const t = this.fcTapState();
     const held = Number(from) > 0;
@@ -118,7 +119,7 @@
     t.paceFrom = held ? Math.min(Date.now(), Number(from)) : 0;
     t.paceBase = held ? Math.min(this.FC_TAP_BAR_MAX, t.bar || 0) : null;
     // (what the log says of the bar: times and percents only)
-    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact' + (held ? ' (' + (Date.now() - t.paceFrom) + ' ms after the mint answered)' : '') + ', at ' + Math.round(100 * (t.bar || 0)) + '%');
+    console.log('[foxy] card tap: bar paced over ' + ms + ' ms, started ' + (Date.now() - t.contactAt) + ' ms after contact' + (held ? ' (from ' + (Date.now() - t.paceFrom) + ' ms ago: the write\u2019s start, or the mint\u2019s answer in a held tap)' : '') + ', at ' + Math.round(100 * (t.bar || 0)) + '%');
     clearInterval(t.paceT);
     const o = this._fcTapO;
     const tick = () => {
@@ -193,10 +194,12 @@
         this.fcTapPace(n * per, Number(p.heldAt) > 0 ? Number(p.heldAt) : Date.now());
         return;
       }
-      // (a card this phone has timed: at its own time a piece, `pieceMs`, so a slow card's long tap is not paced short)
+      /* (at the card's own time a piece, `pieceMs`: its software's or this phone's timing of it, so a 3.2 card's load is not paced at the
+       * older 157 ms, nor a slow card's short; and from now, the write's start, from where the bar is: the read is behind it. Build 29: a
+       * 40-piece load of 3.4 s had a bar of 7.25 s) */
       const each = Number(p.pieceMs) > 0 ? Number(p.pieceMs) : b.pieceMs;
-      tt.pacePiece = { readMs: b.readMs, pieceMs: each };
-      this.fcTapPace(b.readMs + n * each + teach * b.teachMs + b.afterMs);
+      tt.pacePiece = { readMs: 0, pieceMs: each };
+      this.fcTapPace(n * each + teach * b.teachMs + b.afterMs, Date.now());
     }
     else if (p.step === 'writing' && share > 0) {
       const tt = this.fcTapState();

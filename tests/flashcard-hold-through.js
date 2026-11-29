@@ -27,6 +27,7 @@
  *      again under the lock, the change still owed, put on once, at a later tap
  *  12  the change's drop-off held from the card's signature until its change is on (no drop-off while the same payment holds its card)
  *  13  the stand-in's timings: hold length and the mint's answer to the last LOAD_CHANGE, for 1, 3, 5 and 8 pieces
+ *  15  the swap's first circuit silent with the card held: sent again at 1.2 s on another circuit, the change on in the same sheet
  */
 const { funded, newCard, binaryLoad, OTHER_WORDS, CARD_V } = require('./flashcard-kit');
 const { appOn, until, pad, card, family, watchBehind, settle } = require('./flashcard-ui-kit');
@@ -475,6 +476,27 @@ async function done(w, cond, what) {
          JSON.stringify({ sheets: begins(w), card: c.balance(), hold: lastLoadAt - heldAt, afterMint: lastLoadAt - mark.at }));
     }
     console.log('      timings (stand-in, mint 1 s): ' + rows.map((r) => r.pieces + ' piece(s) hold ' + r.hold + ' ms, mint to last LOAD_CHANGE ' + r.afterMint + ' ms').join('; '));
+  }
+
+  /* ---- 15: the swap's first circuit silent while the card is held (Build 29; the 17 Pro's log: no hold succeeded, the mint answering at
+   * 4.4 s against the 3.0 s cap): the same swap is sent again on another circuit at 1.2 s, and the hold still succeeds in its cap ---- */
+  {
+    const w = await world();
+    const c = await aCard(w);
+    let n = 0;
+    const circuits = [];
+    w.R.hang = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? (circuits.push(m.circuit || ''), ++n === 1 ? { reach: false } : null) : null);
+    const began = Date.now();
+    pay(w, c, 4096 - 7);
+    await done(w, () => c.balance() === 7);
+    const ms = Date.now() - began;
+    await new Promise((r) => setTimeout(r, 500));
+    ok(begins(w) === 1 && w.R.ends[0] && w.R.ends[0].outcome === 'done' && owedTo(w, c).length === 0 && n === 2 && circuits[0] !== circuits[1],
+       '15 the first circuit silent with the card held: sent again at 1.2 s on another circuit, and the change on in the same sheet',
+       JSON.stringify({ sheets: begins(w), ends: w.R.ends.map((e) => e.outcome), card: c.balance(), swaps: n, ms }));
+    ok(w.R.W._askAgainOpen() === 0, '15 and no asking-again timer is left', String(w.R.W._askAgainOpen()));
+    w.R.hang = null;
+    booksGood('15 sent again in the hold', w.R, w.H);
   }
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall passed');
