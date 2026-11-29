@@ -165,6 +165,14 @@ const SHIPPED = (() => {
       'BetaReports.swift has no way out but the transport it is given');
     const app = read('Foxy/Debug/BetaReportsApp.swift');
     ok(/OnionPost\.send\(/.test(app) && !/URLSession|Route\.start|httpsPost/.test(app), 'the app sends a batch only with OnionPost, which is Tor alone');
+    /* Build 29 (a phone's log, 2026-11-28): a batch is not started as Foxy is put away, nor in a return's first seconds, and
+     * its failure line says "batch", not "payment" */
+    const onion = read('Foxy/Network/OnionPost.swift');
+    ok(!/willResignActiveNotification/.test(app) && /didBecomeActiveNotification, NostrInbox\.routeOpened/.test(app)
+       && /static let afterWake: TimeInterval = 20\n/.test(app) && /applicationState == \.active/.test(app),
+       'a batch is tried twenty seconds after Foxy comes to the front or the route opens, with Foxy still in front, and never as it is put away');
+    ok(/what: "batch"/.test(app) && /nothing of the \\\(what\) went/.test(onion) && !/nothing of the payment went/.test(onion),
+       'and a batch that failed is said to be a batch in the log, not a payment');
     // the shipped mints: the phone's, the wallet's and the app's list agree
     const wallet = read('build/wallet/08j-beta.js');
     const js = Object.fromEntries([...(/BETA_MINTS = \{([^}]*)\}/.exec(wallet) || ['', ''])[1].matchAll(/'([^']+)': '([^']+)'/g)].map((x) => [x[1], x[2]]));

@@ -97,8 +97,9 @@ enum OnionPost {
     /// goes on it where it is still good; where it is not (it failed, their phone let it go, it waited too long) the
     /// payment goes on a new stream with the same circuit name, which finds the rendezvous with their phone already made.
     /// Either way everything below is as it was: the timeouts, the failures and what they mean.
+    /// `what`: what the body is, for the log's line on a failure ("nothing of the … went"): a payment, or a beta report's batch.
     static func send(_ url: URL, body: Data, circuit: String, timeout: TimeInterval = 120, answerTimeout: TimeInterval? = nil,
-                     warm: Warm? = nil,
+                     warm: Warm? = nil, what: String = "payment",
                      done: @escaping (Result<(status: Int, body: String), Failure>) -> Void) {
         guard url.scheme == "http", let name = url.host, OnionAddress.isHost(name),
               url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
@@ -128,7 +129,7 @@ enum OnionPost {
             }
         }
         _ = connect(host: host, port: port, request: request,
-                    circuit: label, timeout: timeout, answerTimeout: answerTimeout, done: done)
+                    circuit: label, timeout: timeout, answerTimeout: answerTimeout, what: what, done: done)
     }
 
     /// How long a way opened ahead may have been connected and still carry the payment: while it is still connecting
@@ -263,6 +264,7 @@ enum OnionPost {
     /// connected and waits for one (`Exchange.attach`), at most `life`; `opened` hears how the connect went.
     private static func connect(host: String, port: UInt16, request: Data?, circuit: String,
                                 timeout: TimeInterval, answerTimeout: TimeInterval? = nil, life: TimeInterval = warmLife,
+                                what: String = "payment",
                                 done: ((Result<(status: Int, body: String), Failure>) -> Void)?,
                                 opened: ((Failure?) -> Void)? = nil) -> Exchange? {
         let refuse = { (f: Failure) in
@@ -281,6 +283,7 @@ enum OnionPost {
         let queue = DispatchQueue(label: "foxy.onion.http")
         let exchange = Exchange(conn: conn, queue: queue, request: request, answerTimeout: answerTimeout, life: life,
                                 tag: String(circuit.prefix(6)), done: done, opened: opened)
+        exchange.what = what
 
         conn.stateUpdateHandler = { state in
             switch state {
@@ -375,6 +378,8 @@ enum OnionPost {
         private let began = Date()
         /// The first six of the circuit's name, which ties the lines of one exchange together, and nothing else.
         let tag: String
+        /// What is sent, for the log's words: a payment, or a beta report's batch (`send`'s `what`).
+        var what = "payment"
 
         init(conn: NWConnection, queue: DispatchQueue, request: Data?, answerTimeout: TimeInterval?, life: TimeInterval,
              tag: String, done: ((Result<(status: Int, body: String), Failure>) -> Void)?, opened: ((Failure?) -> Void)?) {
@@ -413,7 +418,7 @@ enum OnionPost {
             if case .failure(let f) = result { result = .failure(OnionPost.failure(f, sent: sent, paying: answerTimeout != nil)) }
             switch result {
             case .success(let a): note("answered \(a.status)")
-            case .failure(let f): note("failed: \(f)" + (sent ? " (the payment had gone)" : " (nothing of the payment went)"))
+            case .failure(let f): note("failed: \(f)" + (sent ? " (the \(what) had gone)" : " (nothing of the \(what) went)"))
             }
             clock?.cancel()
             clock = nil
