@@ -1013,12 +1013,15 @@ final class WebHostController: UIViewController {
     /// - no frame element EXISTS for the page to put anywhere (the second review of b30/security-fix, R1: a check bypassed
     ///   twice gets a design change). Every parser's answer has its frame elements taken out before it is returned, in the
     ///   page or detached, template contents included: the innerHTML and outerHTML setters (Element, ShadowRoot),
-    ///   insertAdjacentHTML, DOMParser, createContextualFragment, a template's content, XSLTProcessor, an XMLHttpRequest's
+    ///   insertAdjacentHTML, DOMParser, createContextualFragment, a template's content, an XMLHttpRequest's
     ///   document, DOMImplementation's createDocument and createHTMLDocument, and every copy (cloneNode, importNode,
     ///   adoptNode, which also refuse a frame itself; a Range's cloneContents and extractContents). A new document shares
     ///   this window's prototypes, so its createElement refuses too. So select.add, options[i]=, the table setters and any
     ///   way of inserting not wrapped below have no frame to insert. scrub reaches into every shadow root the guard made,
-    ///   closed ones included (a list kept here: querySelectorAll never looks inside one), and a clonable root is refused;
+    ///   closed ones included (a list kept here: querySelectorAll never looks inside one), and every open one whoever made
+    ///   it; a clonable root is refused. A frame element is known by its local name after any prefix, lower-cased, and by
+    ///   its prototype (the fourth review, G1); XSLTProcessor refuses (G2: a whole-document parse that makes declarative
+    ///   shadow roots, closed ones too, out of scrub's sight);
     /// - a parse INTO a node in the page (innerHTML on an element or a shadow root, outerHTML, insertAdjacentHTML) is done
     ///   away from it, then moved in (the third review, F1): a frame the parser puts in the page fires its load event
     ///   inside the setter, before any scrub after it, and a page listener there could read its first window. The markup
@@ -1069,6 +1072,7 @@ final class WebHostController: UIViewController {
       var shadowGet = (getDesc(E, 'shadowRoot') || {}).get;
       var readyGet = getDesc(D, 'readyState').get;
       var lower = String.prototype.toLowerCase, sliceStr = String.prototype.slice, lastIndexOf = String.prototype.lastIndexOf;
+      var getProto = Object.getPrototypeOf;
       var addedGet = getDesc(MutationRecord.prototype, 'addedNodes').get;
       var lengthGet = getDesc(NodeList.prototype, 'length').get;
       var MO = MutationObserver, observe = MO.prototype.observe;
@@ -1083,7 +1087,7 @@ final class WebHostController: UIViewController {
       var firstGet = getDesc(N0, 'firstChild').get, nextGet = getDesc(N0, 'nextSibling').get;
       var prevGet = getDesc(N0, 'previousSibling').get, ownerDocGet = getDesc(N0, 'ownerDocument').get;
       var connectedGet = (getDesc(N0, 'isConnected') || {}).get;
-      var nsGet = getDesc(E, 'namespaceURI').get, prefixGet = getDesc(E, 'prefix').get;
+      var nsGet = getDesc(E, 'namespaceURI').get;
       var hostGet = window.ShadowRoot ? (getDesc(ShadowRoot.prototype, 'host') || {}).get : null;
       var CD0 = window.CharacterData && CharacterData.prototype;
       var dataGet = CD0 ? getDesc(CD0, 'data').get : null, appendData = CD0 ? CD0.appendData : null;
@@ -1129,9 +1133,22 @@ final class WebHostController: UIViewController {
       }
       // what a parser made, before the page has it: every frame element in it taken out, in template contents too (at any
       // depth, by a list, not by recursion a deep nest could overflow), so none exists for the page to put anywhere
-      var PARSED = 'iframe,frame,object,embed,template';
+      // the prototypes WebKit gives a frame element, taken before the page runs: the one test that does not go by a name
+      // (the fourth review, G1: a name read one way by a check and another way by createElementNS made a frame)
+      var frameProtos = [], frameKinds = ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement', 'HTMLEmbedElement'];
+      for (var fk = 0; fk < frameKinds.length; fk++) { var fc = window[frameKinds[fk]]; if (fc && fc.prototype) put(frameProtos, fc.prototype); }
+      function frameKind(node) {
+        var pr = getProto(node);
+        for (var i = 0; i < frameProtos.length; i++) if (pr === frameProtos[i]) return true;
+        return false;
+      }
+      // a frame element, or one named like one: the local name after any prefix, lower-cased (an unknown element named
+      // 'a:object' is taken out too; the page has none)
       function isFrameNode(node) {
-        try { return apply(typeGet, node, NONE) === 1 && isFrame[apply(localGet, node, NONE)] === 1; } catch (e) { return false; }
+        try {
+          if (apply(typeGet, node, NONE) !== 1) return false;
+          return isFrame[named(apply(localGet, node, NONE))] === 1 || frameKind(node);
+        } catch (e) { return false; }
       }
       // every shadow root this window's attachShadow made, closed ones included, and those a frame's made (they report to
       // the top window): querySelectorAll never looks inside a shadow root, so scrub reaches each one through this list
@@ -1149,6 +1166,19 @@ final class WebHostController: UIViewController {
         } catch (e) {}
         return false;
       }
+      // every element in `root` (and the root itself): a frame element is taken out, and its own subtree is still looked
+      // at (the fourth review, G1: a frame at the root was taken out and its children were skipped); a template's content
+      // and every open shadow root, whoever made it (G2: a declarative one a parser made is on no list here), are looked
+      // into, by a list, not by recursion a deep nest could overflow. A node is judged by its local name (a prefix is not
+      // part of it) and by its prototype, which no name can change; written out inline: this runs for every element
+      var FP0 = frameProtos[0], FP1 = frameProtos[1], FP2 = frameProtos[2], FP3 = frameProtos[3];
+      function look(el, todo) {
+        var name = apply(localGet, el, NONE), pr = getProto(el);
+        if (isFrame[name] === 1 || pr === FP0 || pr === FP1 || pr === FP2 || pr === FP3) out(el);
+        else if (name === 'template' && contentGet) { try { put(todo, apply(contentGet, el, NONE)); } catch (e) {} }
+        var sr = shadowGet ? apply(shadowGet, el, NONE) : null;
+        if (sr) put(todo, sr);
+      }
       function scrub(root) {
         if (root === null || (typeof root !== 'object' && typeof root !== 'function')) return;
         var todo = [root];
@@ -1162,19 +1192,12 @@ final class WebHostController: UIViewController {
           todo.length = todo.length - 1;
           try {
             var t = apply(typeGet, node, NONE);
-            if (t === 1) {
-              var name = apply(localGet, node, NONE);
-              if (isFrame[name] === 1) { out(node); continue; }
-              if (name === 'template' && contentGet) { try { put(todo, apply(contentGet, node, NONE)); } catch (e) {} }
-            }
+            if (t === 1) { if (isFrameNode(node)) out(node); look(node, todo); }
             var qsa = t === 1 ? qsaE : (t === 9 ? qsaD : (t === 11 ? qsaF : null));
             if (!qsa) continue;
-            var found = apply(qsa, node, [PARSED]), n = apply(lengthGet, found, NONE), list = [], i;
-            for (i = 0; i < n; i++) put(list, found[i]);
-            for (i = 0; i < list.length; i++) {
-              if (isFrame[apply(localGet, list[i], NONE)] === 1) out(list[i]);
-              else if (contentGet) { try { put(todo, apply(contentGet, list[i], NONE)); } catch (e) {} }
-            }
+            // querySelectorAll's list is static: taking a node out does not change it, so it is read as it is
+            var found = apply(qsa, node, ['*']), n = apply(lengthGet, found, NONE);
+            for (var i = 0; i < n; i++) { try { look(found[i], todo); } catch (e) {} }
           } catch (e) {}
         }
       }
@@ -1235,14 +1258,20 @@ final class WebHostController: UIViewController {
       lock(D, 'createElement', function createElement(name, options) {
         if (arguments.length < 1) return apply(makeEl, this, arguments);
         var s = StringC(name);
-        if (isFrame[apply(lower, s, NONE)]) throw refused(s);
-        return apply(makeEl, this, arguments.length < 2 ? [s] : [s, options]);
+        if (isFrame[named(s)] === 1) throw refused(s);
+        var el = apply(makeEl, this, arguments.length < 2 ? [s] : [s, options]);
+        if (frameKind(el)) throw refused(s);
+        return el;
       });
       lock(D, 'createElementNS', function createElementNS(ns, name, options) {
         if (arguments.length < 2) return apply(makeElNS, this, arguments);
         var space = ns === null || ns === undefined ? ns : StringC(ns), s = StringC(name);
-        if (space === htmlNS && isFrame[named(s)]) throw refused(s);
-        return apply(makeElNS, this, arguments.length < 3 ? [space, s] : [space, s, options]);
+        // in every namespace, with any prefix (the fourth review, G1): only the HTML namespace makes a frame, and no page
+        // of Foxy's names any element so
+        if (isFrame[named(s)] === 1) throw refused(s);
+        var el = apply(makeElNS, this, arguments.length < 3 ? [space, s] : [space, s, options]);
+        if (frameKind(el)) throw refused(s);
+        return el;
       });
       lock(E, 'attachShadow', function attachShadow(init) {
         if (!isTop && !topWatch) throw new ErrorC('Foxy makes no shadow root from a frame no live watcher sees');
@@ -1298,20 +1327,27 @@ final class WebHostController: UIViewController {
       function connected(node) {
         try { return connectedGet ? apply(connectedGet, node, NONE) === true : true; } catch (e) { return true; }
       }
+      // The fresh element is made by its namespace and LOCAL name, never a rebuilt prefixed name (the fourth review, G1:
+      // an unknown element named 'a:object' rebuilt as 'a:object' made createElementNS split it, prefix 'a', and answer a
+      // real object element). The parse goes by the local name and namespace alone. A local name with a colon in it,
+      // which createElementNS would split, is an unknown element: parsed as WebKit parses one, as a div (or, outside
+      // HTML, any element with no meaning to the parser). A frame-like name refuses: no such element is in the page.
+      // A template's parse lands in its content: what is moved in is taken from there (G3), as WebKit puts it in.
       function away(context, owner, markup, set) {
-        var ns = null, name = 'body';
+        var ns = htmlNS, name = 'body';
         if (context && apply(typeGet, context, NONE) === 1) {
           ns = apply(nsGet, context, NONE);
-          var pre = apply(prefixGet, context, NONE);
-          name = (pre ? pre + ':' : '') + apply(localGet, context, NONE);
-        } else {
-          ns = htmlNS;
+          name = apply(localGet, context, NONE);
+          if (apply(lastIndexOf, name, [':']) >= 0) name = ns === htmlNS ? 'div' : 'x';
+          else if (isFrame[named(name)] === 1) throw refused(name);
         }
         var fresh = apply(makeElNS, owner, [ns, name]);
+        if (frameKind(fresh)) throw refused(name);
         apply(set, fresh, [markup]);
         scrub(fresh);
+        var from = isHTMLTemplate(fresh) && contentGet ? apply(contentGet, fresh, NONE) : fresh;
         var frag = apply(makeFrag, owner, NONE), c;
-        while ((c = apply(firstGet, fresh, NONE)) !== null) apply(rawAppend, frag, [c]);
+        while ((c = apply(firstGet, from, NONE)) !== null) apply(rawAppend, frag, [c]);
         return frag;
       }
       // WebKit's outerHTML joins the text nodes either side of what it put in (mergeWithNextTextNode)
@@ -1471,12 +1507,24 @@ final class WebHostController: UIViewController {
       var XS = window.XSLTProcessor && XSLTProcessor.prototype;
       var DI = window.DOMImplementation && DOMImplementation.prototype;
       var DP = window.DOMParser && DOMParser.prototype;
-      var answers = [[DP, 'parseFromString', null], [RG, 'createContextualFragment', null], [XS, 'transformToFragment', null],
-        [XS, 'transformToDocument', null], [DI, 'createDocument', null], [DI, 'createHTMLDocument', null],
+      var answers = [[DP, 'parseFromString', null], [RG, 'createContextualFragment', null],
+        [DI, 'createDocument', null], [DI, 'createHTMLDocument', null],
         [D, 'importNode', 'first'], [D, 'adoptNode', 'first'], [N, 'cloneNode', 'this'],
         // copies a range makes (the third review, L2)
         [RG, 'cloneContents', null], [RG, 'extractContents', null]];
       for (var ai = 0; ai < answers.length; ai++) parsed(answers[ai][0], answers[ai][1], answers[ai][2]);
+      // no XSLT (the fourth review, G2; the page uses none): transformToDocument is a whole-document parse that makes
+      // declarative shadow roots, closed ones too, which nothing here could look into. The constructor and every method
+      // refuse, so a processor had some other way does nothing either
+      if (XS) {
+        var noXSLT = function () { throw new ErrorC('Foxy runs no XSLT'); };
+        var xsNames = ['importStylesheet', 'transformToFragment', 'transformToDocument'];
+        for (var xi = 0; xi < xsNames.length; xi++) if (getDesc(XS, xsNames[xi])) lock(XS, xsNames[xi], noXSLT);
+        var noProcessor = function XSLTProcessor() { throw new ErrorC('Foxy runs no XSLT'); };
+        noProcessor.prototype = XS;
+        lock(XS, 'constructor', noProcessor);
+        lock(window, 'XSLTProcessor', noProcessor);
+      }
       parsedGet(TP, 'content');
       parsedGet(XP, 'responseXML');
       parsedGet(XP, 'response');
