@@ -1754,16 +1754,16 @@
       if (!q || !Object.prototype.hasOwnProperty.call(meltPushAt, q)) return false;
       if (mint !== undefined && canonicalMint(String(mint)) !== canonicalMint(meltPushAt[q])) return false;
       if (state !== 'PAID' && state !== 'UNPAID') return state === 'PENDING' || state === 'CLOSED';
-      var held = function () { return load(K.melting, []).some(function (e) { return e && e.quote === q; }); };
-      if (!held()) return true;
-      var told = function (settled) {
+      var meltHeldStill = function () { return load(K.melting, []).some(function (e) { return e && e.quote === q; }); };
+      if (!meltHeldStill()) return true;
+      var meltSettledTold = function (settled) {
         if (settled && settled.length && typeof FoxyWallet._onMeltsSettled === 'function') {
           try { FoxyWallet._onMeltsSettled(settled); } catch (e) {}
         }
         return settled;
       };
-      FoxyWallet.sweepMelts().then(told).then(function () {
-        if (state === 'PAID' && held()) return FoxyWallet.sweepMelts().then(told);
+      FoxyWallet.sweepMelts().then(meltSettledTold).then(function () {
+        if (state === 'PAID' && meltHeldStill()) return FoxyWallet.sweepMelts().then(meltSettledTold);
       }).then(null, function () {});
       return true;
     },

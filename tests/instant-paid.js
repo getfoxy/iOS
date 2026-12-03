@@ -505,6 +505,7 @@ cases.push(async () => {
 });
 
 /* ---- h: a held melt (build 30): the mint's socket for a payment it answered PENDING, a nudge only ----------------------
+ * (`_meltPushWatch`, asked once a quote by `meltPushAt`, where the mint's info lists it, `meltPushes`; `_meltPushed`) 
  * A mint that lists `bolt11_melt_quote` (Forge, Minibits) is asked for a socket for a melt it answered PENDING, once, on the
  * melt's own circuit. What the socket says only starts the sweep, which asks the mint over HTTP: a PAID or UNPAID the mint
  * does not say settles nothing, nothing is ever paid again, and only the mint's own PAID drops the hold. */
@@ -574,6 +575,8 @@ cases.push(async () => {
   // the resume's sweep reads it PENDING again: no second socket (asked once a quote)
   await P.W.sweepMelts();
   ok(meltSubs(P).length === 1, 'h: a sweep that reads it PENDING again asks for no second socket', String(meltSubs(P).length));
+  ok(P.W._meltPushWatch(P.mq, MINT, 'sat') === false && meltSubs(P).length === 1, 'h: nor does pay\'s own call again');
+  ok(P.W._meltPushWatch('neverasked', 'https://other.test', 'sat') === false, 'h: a melt at a mint the phone is not connected to gets none');
 });
 cases.push(async () => {
   // a mint that lists NUT-17 for mint quotes only: no melt socket; instant pay off: none either
