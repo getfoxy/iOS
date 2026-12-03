@@ -21,7 +21,7 @@ const RUN = [
   'flashcard-cert', 'flashcard-money', 'flashcard-sigall', 'flashcard-stale-lift', 'flashcard-gate', 'flashcard-takeback',
   'flashcard-screens', 'card-headers', 'card-spin', 'card-cancel', 'flashcard-send', 'flashcard-onchain', 'flashcard-usd-receive',
   'flashcard-long-ids', 'flashcard-switch', 'flashcard-transfer', 'flashcard-claim-money', 'flashcard-cross-mint-pay',
-  'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-own-loads',
+  'flashcard-cross-mint-load', 'flashcard-fewer', 'flashcard-refill', 'flashcard-release', 'flashcard-proofs', 'flashcard-proof-later', 'flashcard-own-loads',
   'flashcard-offline', 'flashcard-offline-tail', 'flashcard-offline-ui', 'flashcard-usd', 'flashcard-usd-ui', 'flashcard-units', 'flashcard-tap-time',
   'card-end-marks', 'card-loads-spent', 'till-caps', 'till-wallet', 'till-ui', 'till-tips', 'hostile-mint',
   'flashcard-kill', 'flashcard-giveup-unlisted', 'flashcard-planted-rows', 'flashcard-planted-split', 'flashcard-planted-reset',

@@ -4712,7 +4712,9 @@
     // (`rate`: the rate its owner just said yes to, `fcRateAsk`, written at this read)
     // the mint asked now about change an earlier read saw, so that the tap has the answer in hand and is not held for it
     if (W.cardChangeAhead) W.cardChangeAhead();
-    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress }, rate > 0 ? { rate } : {}))
+    /* (`proveLater`: a card whose key was proved while the app has been up is not asked to prove it again first; it proves it before
+     * anything more than a look, 08a-flashcard.js `cardLater`, backlog 501) */
+    this.fcTap({ flow: 'read' }, (link, on, progress) => W.cardLook(link, Object.assign({ mine: true, price, change: true, real: true, on, progress, proveLater: true }, rate > 0 ? { rate } : {}))
       .then((card) => {
         if (card && card.owes && card.owes.wrote > 0) link.doneText = 'Done. See the screen.';
         return card;
