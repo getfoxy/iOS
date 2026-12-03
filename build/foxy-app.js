@@ -29837,6 +29837,8 @@ class Component extends DCLogic {
        * weigh bitcoin at; both currencies asked at once; money of the currency the card keeps that kind as the other of; no room for
        * another kind; a new currency only its owner may start; and a limit in sats with no price to turn it into dollars. */
       'no-rate': () => ({ tone: 'warn', title: 'CARD NEEDS ITS OWNER', reason: said, chip: opt.taken ? 'Nothing was taken.' : '' }),
+      // (a card with no owner, a limit and no rate: no phone can give it one, so the words say what can be done, the wallet's `cardRateBeforeSats`)
+      'no-rate-holder': () => ({ tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said, chip: '' }),
       'two-units': () => ({ tone: 'warn', title: 'ONE CURRENCY AT A TIME', reason: said, chip: '' }),
       'unit-taken': () => ({ tone: 'warn', title: 'THE OTHER CURRENCY', reason: said, chip: '' }),
       'table-full': () => ({ tone: 'warn', title: 'NO ROOM ON THE CARD', reason: said, chip: '' }),
@@ -36213,7 +36215,8 @@ class Component extends DCLogic {
           /* the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them (`cardKeysAsk`); and the
            * card let go: the mint makes its pieces with no card held, and they go on in a tap of their own (`fcSendLoad`) */
           // (to the card the PIN was typed for, `pinFor`, the card read first)
-          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
+          // (and, for sats to a dollar card with no owner, its rate in the same tap: refused before anything is made where it has a limit and none)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor, unit: (alt && alt.sats > 0) ? 'sat' : unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
         });
       })
       .then((r) => {
@@ -36621,7 +36624,7 @@ class Component extends DCLogic {
         e.card = 'wrong-card';
         throw e;
       }
-      return W.cardKeysAsk(link, c, pin, { only: card.key });
+      return W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu });
     }));
   }
 
@@ -40310,6 +40313,13 @@ class Component extends DCLogic {
   /* (`key`: the card on the screen as the set-up begins, this phone's own set-up only. A TRY AGAIN after NO CONNECTION writes its
    * entries to that card alone: another card held up is refused, `wrong-card`, and nothing is written to it.) */
   fcSetUpSteps(o) {
+    /* (its main currency is the mint's to say, `fcSuMainUnit`: where this phone does not know yet which currencies the mint issues, the
+     * set-up does not begin, rather than take bitcoin for a mint that may issue dollars) */
+    if (!(o && o.unit) && !this.fcSuMintUnits().length) {
+      console.log('[foxy] card: set-up not begun: the mint’s currencies are not known on this phone yet');
+      this.toast('Foxy doesn’t know yet which currencies this mint issues. Connect, then set the card up again.', true);
+      return;
+    }
     const fc = this.state && this.state.fc;
     const key = (!o || !o.other) && fc && fc.key ? String(fc.key) : '';
     this._fcSu = Object.assign({ pin: '', unit: '', noPin: 0, tapLimit: 0, noPinUsd: 0, tapUsd: 0, noPinTx: 0, noPinTxUsd: 0, key }, o || {});
@@ -40358,7 +40368,9 @@ class Component extends DCLogic {
     // (`unit` given where the set-up began, `fcSetUpSteps`'s `o.unit`, is kept: no caller in the app gives one now)
     if (!su.unit) {
       const main = this.fcSuMainUnit();
-      su.unit = (main === 'usd' && !su.other && fc && fc.v123) ? 'both' : main;
+      // (a card of both only where the mint issues both: at a mint of dollars alone, a dollar card)
+      const both = main === 'usd' && this.fcSuMintUnits().indexOf('sat') >= 0;
+      su.unit = (both && !su.other && fc && fc.v123) ? 'both' : main;
     }
     this.fcSuNoPin();
   }
@@ -40366,10 +40378,13 @@ class Component extends DCLogic {
   /* A new card's main currency: dollars where this phone's mint, the card's, has a dollar keyset among its active keysets (the wallet's
    * `mintUnits`), else bitcoin. */
   fcSuMainUnit() {
-    const W = this.fcW ? this.fcW() : null;
-    let units = [];
-    try { units = (W && W.mintUnits) ? (W.mintUnits() || []) : []; } catch (e) { units = []; }
-    return (units.indexOf('usd') >= 0 || (this.twoUnitsOn && this.twoUnitsOn())) ? 'usd' : 'sat';
+    return this.fcSuMintUnits().indexOf('usd') >= 0 ? 'usd' : 'sat';
+  }
+
+  // the currencies this phone's mint issues on its active keysets, as this phone knows them (the wallet's `mintUnits`): [] where it knows none
+  fcSuMintUnits() {
+    const W = /** @type {any} */ (window).FoxyWallet;
+    try { return (W && W.mintUnits) ? (W.mintUnits() || []).slice() : []; } catch (e) { return []; }
   }
 
   /* The unit the card will hold, for its two amounts: what was chosen, or bitcoin. (BOTH is set up in dollars: dollars.) */

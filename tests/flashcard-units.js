@@ -37,12 +37,12 @@
  *      on and the one that pays, end to end; a card of both short of sats at a bitcoin till pays from its dollars, end to end, and says
  *      why; the limit screen of a card of both says its pieces stay as they are, and asks no PIN to recut; set-up with no price says
  *      the card was not set up
- *   17 the set-up's CURRENCY step on a card: DOLLARS, BITCOIN or BOTH, three cards of one shape; BOTH writes a dollar record
- *      and ADD FUNDS asks which every time, sats going on after; BITCOIN alone never asks and refuses nothing the card can do (dollars
- *      put on it all the same make it a card of both, asked again), and SEND refuses dollars it cannot turn into sats; a set-up for
- *      somebody else asks no currency. The choice drives the card's screen: BOTH
- *      shows two pills at nothing from the moment set-up ends, the ceiling said for both and SWAP greyed with its reason while a
- *      side is empty; DOLLARS or BITCOIN one pill and no question; a phone that did not set it up shows what the card holds
+ *   17 the set-up's currency, asked of nobody (the keeper, 2026-12-03): at a mint of both, a card of both in dollars, its limit with its
+ *      rate (none with no price and a limit: not set up), ADD FUNDS asking which every time, sats going on after; a card set up for
+ *      BITCOIN before (older) never asks and refuses nothing the card can do, and SEND refuses dollars it cannot turn into sats; a
+ *      set-up for somebody else in dollars too, the sats sent going on beside them. A card of both shows two pills at nothing from
+ *      the moment set-up ends, the ceiling said for both and SWAP greyed with its reason while a side is empty; a phone that did
+ *      not set it up shows what the card holds
  *   18 what the owner found: ADD FUNDS asks the PIN of a card of 1.21 and on from the card just read, and a load the card refuses
  *      for want of it asks for it; SEND > FOXY CARD to a card of both in the currency the send was started in, or asked once the card
  *      is read, a card of one currency still refusing the other; the card's SEND asks the way to pay first and the currency only on
@@ -50,6 +50,10 @@
  *   19 ADD FUNDS as the owner pressed it on the card's screen of a card of both: the PIN pad before any card sheet, then one tap
  *      that writes; and money left waiting for the card (the row in its HISTORY, TAP CARD on NOT PAID) the same: PIN, then one tap,
  *      never a tap refused for want of the PIN and a second one after the pad
+ *   22 the review of b30/setup-currency: a dollar card with no owner, a limit and no rate (an older holder's card) is refused sats
+ *      before anything is made, in true words, its rate asked in the load's PIN tap; one with a rate takes them; sats made for one
+ *      before (owed) are said to be locked to it; at a mint of dollars alone a card is set up in dollars, not as one of both; with
+ *      the mint's currencies not known, the set-up does not begin
  *
  * Every page ends with its books per unit off by 0. */
 const fs = require('fs');
@@ -1111,7 +1115,8 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
         // $1.00 is 1,000 sats at the price: both cover it
         typed('1.00', 'USD', 5000, 5000);
         ok(a.state.screen === 'currency' && a.state.curCard && a.state.curCard.question === 'ADD WHICH TO THE CARD?' && !a.state.curCard.short.usd && !a.state.curCard.short.sat
-           && !a.state.curBoth && went.length === 0, 'both balances cover $1.00: ADD WHICH TO THE CARD?, both offered, after the amount', JSON.stringify(a.state.curCard && a.state.curCard.short));
+           && cur(a).curCards.map((x) => x.name + (x.cursor === 'pointer' ? ' offered' : ' greyed')).join() === 'DOLLARS offered,BITCOIN offered' && went.length === 0,
+         'both balances cover $1.00: ADD WHICH TO THE CARD?, both offered, after the amount', JSON.stringify(a.state.curCard && a.state.curCard.short));
         a.currencyPick('usd');
         ok(a.state.screen === 'amount' && went.length === 0, 'and the keypad is given back first');
         await uiSettle();
@@ -1991,6 +1996,121 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       const paidSrc = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '24-render-receive-and-send.js'), 'utf8');
       ok(/const off = this\._fcPaidOff;\s*this\._fcPaidOff = null;[\s\S]{0,400}?balance: fc\.unit === off\.unit \? Math\.max\(0, \(Number\(fc\.balance\) \|\| 0\) - off\.off\)/.test(paidSrc),
          'and the confirmation takes it once, stepping the card’s figure by it');
+    }
+  }
+
+  /* ---- 22: the review of b30/setup-currency (M1, L1, L2) ---------------------------------------------------------------- */
+  if (want(22)) {
+    const H = await funded({ units: ['sat', 'usd'] }, 50000);
+    await fundUsd(H, 20000);
+    // a stranger's phone at the same mint, with sats to send
+    const R = await funded({ units: ['sat', 'usd'], sharedMint: H.mint, words: OTHER_WORDS }, 5000);
+    await fundUsd(R, 1000);
+    // an older holder's card: dollars, a no-PIN limit and no rate (Build 29 wrote these where dollars were sent with no price)
+    const oldHolderCard = async () => {
+      const c = newCard(H, undefined, {});
+      H.nfc = c; c.tap();
+      await H.W.cardSetUpFor(c, { pin: '1234', anyCard: true, unit: 'usd', noPin: 500, tapLimit: 0, tapUsd: 0, noPinUsd: 0, price: 0 });
+      return c;
+    };
+    // A3/A4 (the reviewer's): sats sent by a stranger to it are refused before anything is made, in words that are true
+    {
+      const c = await oldHolderCard();
+      ok(c.state.rate === 0 && c.state.noPinLimit === 500 && !c.state.owner && c.state.record.unit === 1, 'an older holder’s dollar card: a limit, no rate, no owner',
+         JSON.stringify([c.state.rate, c.state.noPinLimit, !!c.state.owner]));
+      R.nfc = c;
+      const b0 = R.W.balanceOf('sat');
+      let err = null;
+      try { c.tap(); await R.W.cardAdd(c, { amount: 800, unit: 'sat', pin: '1234', price: PRICE }); } catch (e) { err = e; }
+      await settle();
+      const owed = (R.W.cardOwed() || []).filter((r) => r.card === c.key);
+      ok(err && err.card === 'no-rate-holder' && /no Bitcoin price, so it can\u2019t take bitcoin\. Nothing was taken\. Send dollars instead, or RESET the card/.test(err.message)
+         && R.W.balanceOf('sat') === b0 && owed.length === 0,
+         'A4: sats to it are refused before anything is made: nothing leaves the sender, nothing owed, and the words say send dollars or RESET',
+         JSON.stringify([err && err.card, err && err.message, b0 - R.W.balanceOf('sat'), owed.length]));
+      // A3: the same from the phone that set it up, through the wallet's own steps
+      const b1 = H.W.balanceOf('sat');
+      let err3 = null;
+      try {
+        H.nfc = c; c.tap();
+        await H.W.cardAdd(c, { amount: 800, unit: 'sat', pin: '1234', price: PRICE });
+      } catch (e) { err3 = e; }
+      await settle();
+      ok(err3 && err3.card === 'no-rate-holder' && H.W.balanceOf('sat') === b1 && (H.W.cardOwed() || []).filter((r) => r.card === c.key).length === 0,
+         'A3: and from the phone that set it up: refused, nothing made', JSON.stringify([err3 && err3.card, b1 - H.W.balanceOf('sat')]));
+      // dollars still go on it
+      let errU = null, inU = null;
+      try { R.nfc = c; c.tap(); inU = await R.W.cardAdd(c, { amount: 100, unit: 'usd', pin: '1234', price: PRICE }); } catch (e) { errU = e; }
+      ok(!errU && inU && inU.amount === 100, 'and dollars still go on it', JSON.stringify(errU && errU.message));
+      // the screen says it as the card's own refusal, with nothing taken
+      const a = appOn(R, { screen: 'home' });
+      a.fcFailed(err);
+      const up = cardUp(a);
+      ok(!!up && up.title === 'NO BITCOIN ON THIS CARD' && /Send dollars instead/.test(up.reason || '') && !/owner/i.test((up.title || '') + (up.reason || '')),
+         'the screen: NO BITCOIN ON THIS CARD, with no word of an owner it does not have', JSON.stringify(up && [up.title, up.reason]));
+    }
+    // a holder's dollar card that has its rate (set up today, with a price) takes sats from a stranger: its rate is asked and found
+    {
+      const c = newCard(H, undefined, {});
+      H.nfc = c; c.tap();
+      await H.W.cardSetUpFor(c, { pin: '1234', anyCard: true, unit: 'usd', noPin: 500, tapLimit: 0, tapUsd: 0, noPinUsd: 0, price: PRICE });
+      R.nfc = c;
+      let err = null, got = null;
+      try { c.tap(); got = await R.W.cardAdd(c, { amount: 800, unit: 'sat', pin: '1234', price: PRICE }); } catch (e) { err = e; }
+      ok(!err && got && got.sats === 800, 'a holder’s dollar card with its rate takes the stranger’s sats', JSON.stringify(err && [err.card, err.message]));
+    }
+    // sats made for an older card before this was asked (owed to it): its refusal at the write says they are locked to it, not that an owner will help
+    {
+      const c = await oldHolderCard();
+      R.nfc = c; c.tap();
+      const look = await R.W.cardLook(c, { short: true });
+      await R.W.cardKeysAsk(c, look, '1234', { only: look.key });
+      // (as Build 29 made them: its rate not known to the phone that made the pieces)
+      look.info.rateSaid = false;
+      await R.W.cardPrepare(look, 800, { unit: 'sat' });
+      let err = null;
+      try { c.tap(); await R.W.cardWrite(c, { pin: '1234', only: c.key }); } catch (e) { err = e; }
+      ok(err && err.card === 'no-rate-holder' && /locked to this card: they can\u2019t go on it, and they can\u2019t come back/.test(err.message) && !/owner/.test(err.message),
+         'owed sats from before: the card’s refusal says they are locked to it, in true words', JSON.stringify(err && [err.card, err.message]));
+    }
+    // L1: at a mint of dollars alone, a card of 1.23 is set up in dollars, not as one of both
+    {
+      const a = appOn(H, { screen: 'home' });
+      a.price = PRICE;
+      const W = H.W;
+      const units = W.mintUnits;
+      W.mintUnits = () => ['usd'];
+      const c = newCard(H, undefined, {});
+      H.nfc = c; c.tap();
+      a.goFlashcard();
+      await until('the new card to be read', () => !!a.state.fc && a.state.fc.key === c.key && !(a._fcTaps > 0));
+      a.fcSetUp();
+      pad(a).type('1234'); pad(a).type('1234');
+      const su = a._fcSu && a._fcSu.unit;
+      a.fcSuSkip();
+      c.tap();
+      a.fcSuSkip();
+      await until('the card to be set up', () => !!c.state.owner && !(a._fcTaps > 0), 20000);
+      W.mintUnits = units;
+      ok(su === 'usd' && c.state.record.unit === 1 && (W.cardsKnown()[c.key] || {}).hold !== 'both',
+         'L1: at a mint of dollars alone, a dollar card, not one of both', JSON.stringify([su, c.state.record.unit, (W.cardsKnown()[c.key] || {}).hold]));
+    }
+    // L2: the mint's currencies not known yet: the set-up does not begin, and says why
+    {
+      const a = appOn(H, { screen: 'home' });
+      a.price = PRICE;
+      const W = H.W;
+      const units = W.mintUnits;
+      const c = newCard(H, undefined, {});
+      H.nfc = c; c.tap();
+      a.goFlashcard();
+      await until('the new card to be read', () => !!a.state.fc && a.state.fc.key === c.key && !(a._fcTaps > 0));
+      W.mintUnits = () => [];
+      a.toasts.length = 0;
+      a.fcSetUp();
+      W.mintUnits = units;
+      ok(!pad(a) && !a._fcSu && a.toasts[0] === 'Foxy doesn\u2019t know yet which currencies this mint issues. Connect, then set the card up again.',
+         'L2: with the mint’s currencies not known, no set-up begins, and the words say why', JSON.stringify(a.toasts));
     }
   }
 

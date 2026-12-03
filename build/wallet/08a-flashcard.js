@@ -6987,6 +6987,8 @@
           console.log('[foxy] card: a new currency on a card with no owner: its history is held for, the holder’s say');
           return cardHoldOn(t, cardCommand(CARD_INS.log, 0, '', 0), card.onHold, 'its history').then(go);
         }
+        // (a card with no owner: no phone can give it a rate, and what was made for it is locked to it)
+        if (e && e.card === 'no-rate' && card.info && !card.info.owner) throw cardError('no-rate-holder', CARD_NO_RATE_HOLDER_KEPT);
         if (e && e.card === 'no-rate') throw cardError('no-rate', 'This card can’t take that currency until its owner’s phone sets its price again. Nothing was put on it.');
         /* (2.3: a load refused 6A8F is the card's pieces of the day used up, its own change counted in them: not a payment over its limit,
          * as the word reads elsewhere. What did not go on stays owed to it.) */
@@ -7163,6 +7165,39 @@
         if (e && e.card === 'declined') throw cardError('no-rate', 'This card has no Bitcoin price, so nothing went on it. The money\u2019s kept for it. Read it on this phone to set one.');
         throw e;
       });
+    });
+  }
+
+  /* The words for a card with no owner that has a limit and no rate (`cardRateBeforeSats`): it refuses bitcoin (6A99), and nobody can give it
+   * a rate, since a holder's numbers are written at its first set-up alone. Said before anything is made; and, for sats made for it before
+   * this was asked (an older load), the truth about them: locked to that card, which will never take them. */
+  var CARD_NO_RATE_HOLDER_WORDS = 'This card has a limit and no Bitcoin price, so it can\u2019t take bitcoin. Nothing was taken. Send dollars instead, or RESET the card and set it up again.';
+  var CARD_NO_RATE_HOLDER_KEPT = 'This card has a limit and no Bitcoin price, so it can\u2019t take bitcoin, and no phone can give it one. The sats made for it are locked to this card: they can\u2019t go on it, and they can\u2019t come back.';
+  function cardNoRateHolder(card) {
+    var i = card && card.info;
+    return !!(i && i.units && !i.owner && card.record && card.record.unit === 'usd' && i.rateSaid && !(Number(i.rate) > 0)
+      && ((Number(i.limit) || 0) > 0 || (Number(i.tapLimit) || 0) > 0 || (Number(i.noPin && i.noPin.limit) || 0) > 0));
+  }
+  /* Sats for a dollar card with no owner, asked in the load's PIN tap before anything is made (`cardKeysAsk`'s `unit`): such a card says its
+   * rate only to the PIN in a held tap, so where it was not said (`rateSaid`) and the card holds no sats yet (one that holds them took
+   * them under a rate), its history is held for and the card asked (GET_INFO). A limit and no rate: `no-rate-holder`, with nothing made
+   * (review of b30/setup-currency, M1: the pieces were made, the card refused them 6A99, and they stayed owed to a card that will never
+   * take them). Resolves the card with its rate said. */
+  function cardRateBeforeSats(t, card, unit) {
+    var i = card && card.info;
+    if (!unit || unitOf(unit) !== 'sat' || !i || !i.units || i.owner || !card.record || card.record.unit !== 'usd') return Promise.resolve(card);
+    var holds = card.units && card.units.sat && (Number(card.units.sat.balance) || 0) > 0;
+    if (i.rateSaid || holds) return cardNoRateHolder(card) ? Promise.reject(cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS)) : Promise.resolve(card);
+    return cardHoldOn(t, cardCommand(CARD_INS.log, 0, '', 0), card.onHold, 'its history').then(function () {
+      return t.want(cardCommand(CARD_INS.info, cardInfoP1(), '', 0), 'to say its rate');
+    }).then(function (d) {
+      var again = cardInfoOf(d);
+      ['limit', 'tapLimit', 'noPin', 'rate'].forEach(function (k) { i[k] = again[k]; });
+      i.rateSaid = true;
+      i.tapSaid = true;
+      console.log('[foxy] card: a dollar card with no owner, sent sats: its rate asked first, ' + (Number(i.rate) || 0) + ' sats a dollar');
+      if (cardNoRateHolder(card)) throw cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS);
+      return card;
     });
   }
 

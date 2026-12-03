@@ -1556,7 +1556,9 @@ function cards() {
   add('card: connect to phone, straight to the card PIN', (a) => { a.state.fc = { balance: 0, count: 0 }; a.fcGuestTie(); });
   add('card: restore lost card, a phone that loaded none', (a) => a.fcRestoreLost(), { wallet: { cardSession: () => Promise.resolve(), cardsList: () => [] } });
   // a card of software before 1.16 is asked for a PIN when it is set up (a card of 1.16 and on is not: it is set up with none), and the pad that adds a PIN says what a card with none is
-  add('overlay: a new card\u2019s PIN, for a card of software before 1.16', (a) => { a.state.fc = { noPinKnown: false, pinSet: false, setUp: false }; a.fcSetUp(); });
+  // (at a mint whose currencies this phone knows: a set-up does not begin where it knows none, 26j-card-wheel.js `fcSuMintUnits`)
+  add('overlay: a new card\u2019s PIN, for a card of software before 1.16', (a) => { a.state.fc = { noPinKnown: false, pinSet: false, setUp: false }; a.fcSetUp(); },
+    { wallet: { mintUnits: () => ['sat'] } });
   // a till whose first tap, with no PIN, found the card wants one
   add('overlay: a card\u2019s PIN, for the second tap', (a) => a.fcPayAsk(500));
   // the limit on one tap has a warning and a confirmation of its own (LIMITS' rows are the fcLimits views)

@@ -1203,6 +1203,8 @@
        * weigh bitcoin at; both currencies asked at once; money of the currency the card keeps that kind as the other of; no room for
        * another kind; a new currency only its owner may start; and a limit in sats with no price to turn it into dollars. */
       'no-rate': () => ({ tone: 'warn', title: 'CARD NEEDS ITS OWNER', reason: said, chip: opt.taken ? 'Nothing was taken.' : '' }),
+      // (a card with no owner, a limit and no rate: no phone can give it one, so the words say what can be done, the wallet's `cardRateBeforeSats`)
+      'no-rate-holder': () => ({ tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said, chip: '' }),
       'two-units': () => ({ tone: 'warn', title: 'ONE CURRENCY AT A TIME', reason: said, chip: '' }),
       'unit-taken': () => ({ tone: 'warn', title: 'THE OTHER CURRENCY', reason: said, chip: '' }),
       'table-full': () => ({ tone: 'warn', title: 'NO ROOM ON THE CARD', reason: said, chip: '' }),
@@ -7579,7 +7581,8 @@
           /* the card's keys for the load's date, under the PIN in this tap, where this phone does not hold them (`cardKeysAsk`); and the
            * card let go: the mint makes its pieces with no card held, and they go on in a tap of their own (`fcSendLoad`) */
           // (to the card the PIN was typed for, `pinFor`, the card read first)
-          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
+          // (and, for sats to a dollar card with no owner, its rate in the same tap: refused before anything is made where it has a limit and none)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor, unit: (alt && alt.sats > 0) ? 'sat' : unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
         });
       })
       .then((r) => {
@@ -7987,7 +7990,7 @@
         e.card = 'wrong-card';
         throw e;
       }
-      return W.cardKeysAsk(link, c, pin, { only: card.key });
+      return W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu });
     }));
   }
 

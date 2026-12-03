@@ -1737,6 +1737,8 @@
        * said its rate (to its holder) and this phone is not its owner, which would give it one at the write. */
       if (card && card.info && card.info.units && unit === 'sat' && card.info.rateSaid && !(Number(card.info.rate) > 0) && !card.mine
           && ((Number(card.info.limit) || 0) > 0 || (Number(card.info.tapLimit) || 0) > 0 || (Number(card.info.noPin && card.info.noPin.limit) || 0) > 0)) {
+        // (a card with no owner has no phone to set it: the words say what can be done, `cardNoRateHolder`)
+        if (!card.info.owner) return Promise.reject(cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS));
         return Promise.reject(cardError('no-rate', 'This card cannot take bitcoin until its owner’s phone sets it again. Nothing was put on it.'));
       }
       var w0;
@@ -2033,7 +2035,7 @@
         if ((o.pin === undefined || o.pin === null || o.pin === '') && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         /* (the keys the load is locked to: from c on the holder's phone, and on any other asked of the card under the PIN in this tap,
          * `cardKeysAsk`) */
-        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined) });
+        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined), unit: o.unit });
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
         /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
@@ -2078,7 +2080,8 @@
         if (pin === undefined || pin === null || pin === '') throw cardError('keys-needed', CARD_KEYS_PIN_WORDS);
         var pinHex = cardPinHex(pin);
         var t = cardTalk(link);
-        return cardVerify(t, card, pinHex).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
+        /* (`ko.unit` 'sat' to a dollar card with no owner: its rate asked in this same tap, before anything is made, `cardRateBeforeSats`) */
+        return cardVerify(t, card, pinHex).then(function () { return cardRateBeforeSats(t, card, ko.unit); }).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
           cardDateTaken(card.key, date);
           return keys;
         });

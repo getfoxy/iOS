@@ -22690,6 +22690,8 @@
           console.log('[foxy] card: a new currency on a card with no owner: its history is held for, the holder’s say');
           return cardHoldOn(t, cardCommand(CARD_INS.log, 0, '', 0), card.onHold, 'its history').then(go);
         }
+        // (a card with no owner: no phone can give it a rate, and what was made for it is locked to it)
+        if (e && e.card === 'no-rate' && card.info && !card.info.owner) throw cardError('no-rate-holder', CARD_NO_RATE_HOLDER_KEPT);
         if (e && e.card === 'no-rate') throw cardError('no-rate', 'This card can’t take that currency until its owner’s phone sets its price again. Nothing was put on it.');
         /* (2.3: a load refused 6A8F is the card's pieces of the day used up, its own change counted in them: not a payment over its limit,
          * as the word reads elsewhere. What did not go on stays owed to it.) */
@@ -22866,6 +22868,39 @@
         if (e && e.card === 'declined') throw cardError('no-rate', 'This card has no Bitcoin price, so nothing went on it. The money\u2019s kept for it. Read it on this phone to set one.');
         throw e;
       });
+    });
+  }
+
+  /* The words for a card with no owner that has a limit and no rate (`cardRateBeforeSats`): it refuses bitcoin (6A99), and nobody can give it
+   * a rate, since a holder's numbers are written at its first set-up alone. Said before anything is made; and, for sats made for it before
+   * this was asked (an older load), the truth about them: locked to that card, which will never take them. */
+  var CARD_NO_RATE_HOLDER_WORDS = 'This card has a limit and no Bitcoin price, so it can\u2019t take bitcoin. Nothing was taken. Send dollars instead, or RESET the card and set it up again.';
+  var CARD_NO_RATE_HOLDER_KEPT = 'This card has a limit and no Bitcoin price, so it can\u2019t take bitcoin, and no phone can give it one. The sats made for it are locked to this card: they can\u2019t go on it, and they can\u2019t come back.';
+  function cardNoRateHolder(card) {
+    var i = card && card.info;
+    return !!(i && i.units && !i.owner && card.record && card.record.unit === 'usd' && i.rateSaid && !(Number(i.rate) > 0)
+      && ((Number(i.limit) || 0) > 0 || (Number(i.tapLimit) || 0) > 0 || (Number(i.noPin && i.noPin.limit) || 0) > 0));
+  }
+  /* Sats for a dollar card with no owner, asked in the load's PIN tap before anything is made (`cardKeysAsk`'s `unit`): such a card says its
+   * rate only to the PIN in a held tap, so where it was not said (`rateSaid`) and the card holds no sats yet (one that holds them took
+   * them under a rate), its history is held for and the card asked (GET_INFO). A limit and no rate: `no-rate-holder`, with nothing made
+   * (review of b30/setup-currency, M1: the pieces were made, the card refused them 6A99, and they stayed owed to a card that will never
+   * take them). Resolves the card with its rate said. */
+  function cardRateBeforeSats(t, card, unit) {
+    var i = card && card.info;
+    if (!unit || unitOf(unit) !== 'sat' || !i || !i.units || i.owner || !card.record || card.record.unit !== 'usd') return Promise.resolve(card);
+    var holds = card.units && card.units.sat && (Number(card.units.sat.balance) || 0) > 0;
+    if (i.rateSaid || holds) return cardNoRateHolder(card) ? Promise.reject(cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS)) : Promise.resolve(card);
+    return cardHoldOn(t, cardCommand(CARD_INS.log, 0, '', 0), card.onHold, 'its history').then(function () {
+      return t.want(cardCommand(CARD_INS.info, cardInfoP1(), '', 0), 'to say its rate');
+    }).then(function (d) {
+      var again = cardInfoOf(d);
+      ['limit', 'tapLimit', 'noPin', 'rate'].forEach(function (k) { i[k] = again[k]; });
+      i.rateSaid = true;
+      i.tapSaid = true;
+      console.log('[foxy] card: a dollar card with no owner, sent sats: its rate asked first, ' + (Number(i.rate) || 0) + ' sats a dollar');
+      if (cardNoRateHolder(card)) throw cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS);
+      return card;
     });
   }
 
@@ -64552,6 +64587,8 @@
        * said its rate (to its holder) and this phone is not its owner, which would give it one at the write. */
       if (card && card.info && card.info.units && unit === 'sat' && card.info.rateSaid && !(Number(card.info.rate) > 0) && !card.mine
           && ((Number(card.info.limit) || 0) > 0 || (Number(card.info.tapLimit) || 0) > 0 || (Number(card.info.noPin && card.info.noPin.limit) || 0) > 0)) {
+        // (a card with no owner has no phone to set it: the words say what can be done, `cardNoRateHolder`)
+        if (!card.info.owner) return Promise.reject(cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS));
         return Promise.reject(cardError('no-rate', 'This card cannot take bitcoin until its owner’s phone sets it again. Nothing was put on it.'));
       }
       var w0;
@@ -64848,7 +64885,7 @@
         if ((o.pin === undefined || o.pin === null || o.pin === '') && card.info.pinSet) throw cardError('bad-pin', 'A card PIN is 4 to 8 digits.');
         /* (the keys the load is locked to: from c on the holder's phone, and on any other asked of the card under the PIN in this tap,
          * `cardKeysAsk`) */
-        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined) });
+        return FoxyWallet.cardKeysAsk(link, card, o.pin, { only: o.only || (o.anyCard === true ? card.key : undefined), unit: o.unit });
       }).then(function () {
         // the first tap is over: the card let go before the mint is asked
         /* (A note, re-review of ccce61fc, L5: the call still holds `link` in `cardHolding` until it ends, through the making and the second
@@ -64893,7 +64930,8 @@
         if (pin === undefined || pin === null || pin === '') throw cardError('keys-needed', CARD_KEYS_PIN_WORDS);
         var pinHex = cardPinHex(pin);
         var t = cardTalk(link);
-        return cardVerify(t, card, pinHex).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
+        /* (`ko.unit` 'sat' to a dollar card with no owner: its rate asked in this same tap, before anything is made, `cardRateBeforeSats`) */
+        return cardVerify(t, card, pinHex).then(function () { return cardRateBeforeSats(t, card, ko.unit); }).then(function () { return cardGroupKeys(t, card, date); }).then(function (keys) {
           cardDateTaken(card.key, date);
           return keys;
         });
@@ -68894,4 +68932,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '48b37eb4ca5c2427414227fe00c3c2c6f3fb210c3c7621a9a1c11e1c0ec04065';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b51eb4696091d342d8e50fcc58319dc6a05dd7244a0fad98a33c54d5452b6592';
