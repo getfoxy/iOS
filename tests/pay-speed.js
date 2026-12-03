@@ -6,6 +6,7 @@
  * PERF-APP-12: a piece's DLEQ is worked out once (`dleqAudit` keeps its verdicts by everything a verdict is made of), and
  * a piece that differs in any of those, or whose fields only run into each other, is worked out again.
  * PERF-APP-06: a sweep that asked no mint anything is followed by no pause.
+ * SPD-09: a history load reads the entries' tags once (`allTags`), not once a row (1.45 s at 500 rows).
  * SPD-02: a write to a pile checks the DLEQ of the pieces new to it only, not the whole pile again after a launch.
  * More cases are added below as the items land. The wallet's functions are lifted from build/wallet with their world
  * stubbed, as lowsa-till.js does.
@@ -344,6 +345,47 @@ const cases = [];
   F.setProofs([{ id: '00aa', amount: 1, secret: 'x1', C: '02' }], 'https://other.example');
   ok(checked.length === 1 && checked[0].join() === 'x1', 'SPD-02 a piece going into an empty pile is still checked', JSON.stringify(checked));
 }
+
+/* ---- SPD-09: a history load reads the entries' tags from the store once, not once a row ---------------------------- */
+cases.push(async () => {
+  const src = read('build/app/16-history-lists.js');
+  const method = (sig) => {
+    const at = src.indexOf('\n  ' + sig);
+    if (at < 0) throw new Error('missing ' + sig);
+    let i = src.indexOf('{', at + 3 + sig.length - 1), depth = 0;
+    for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+    return src.slice(at + 3, i + 1);
+  };
+  const hist = new Function('return {' + method('loadHistory() {') + '}')();
+  const day = Math.floor(Date.now() / 1000);
+  const tags = {};
+  const rows = [];
+  for (let i = 0; i < 300; i++) { rows.push({ hash: 'h' + i, dir: 'out', sats: 10, feeSats: 0, at: day, settled: true, mint: 'https://m.test' }); tags['h' + i] = { to: 'p' + i + '@example.com' }; }
+  const reads = { one: 0, all: 0 };
+  const saveWin = global.window, saveDoc = global.document;
+  global.window = { FoxyWallet: {
+    connected: true, mintUrl: 'https://m.test',
+    transactions: () => Promise.resolve(rows.slice()),
+    tagsFor: (h) => { reads.one++; return tags[h] || {}; },
+    allTags: () => { reads.all++; return Object.assign({}, tags); },
+    remember() {}, book: () => [],
+  } };
+  global.document = { hidden: false };
+  Object.assign(hist, {
+    state: { history: [] }, setState(x) { Object.assign(this.state, typeof x === 'function' ? x(this.state) : x); },
+    txWhen: (t) => new Date(t.at * 1000), txLabel: () => '10:00', txStamp: () => 'Today, 10:00', txCardName: () => '', txWho: () => 'Sent',
+    spSyncPaid() {}, refreshBalance() {}, hideStage() {}, txIsNew: () => false, splitCardEntries: () => [],
+  });
+  const app = new Proxy(hist, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' && /^[a-z]/.test(k) ? (() => []) : undefined)) });
+  let threw = null;
+  try { app.loadHistory.call(app); } catch (e) { threw = e; }
+  await new Promise((r) => setTimeout(r, 20));
+  const items = ((hist.state.history || [])[0] || { items: [] }).items;
+  ok(!threw && items.length === 300 && items[0].name === 'p0@example.com' && items[299].name === 'p299@example.com',
+    'SPD-09 a history of 300 rows still names each row from its tags', threw ? String(threw && threw.stack) : items.length + ' ' + (items[0] || {}).name);
+  ok(reads.one === 0 && reads.all === 1, 'SPD-09 and reads the tags from the store once for the whole load, not once a row', JSON.stringify(reads));
+  global.window = saveWin; global.document = saveDoc;
+});
 
 (async () => {
   for (const c of cases) await c();

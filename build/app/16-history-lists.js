@@ -975,6 +975,9 @@
     const stamp = W.historyStamp ? W.historyStamp() : null;
     W.transactions(500).then(all => {
       this._histStamp = stamp;
+      /* The entries' tags, read from the store once for this whole load (SPD-09): a read a row was 1.45 s at 500 rows. */
+      const tagsAll = W.allTags ? W.allTags() : null;
+      const tagsOf = (h) => (tagsAll ? (tagsAll[h] || {}) : (W.tagsFor(h) || {}));
       // One mint at a time: a balance belongs to a mint, so its history should
       // too. Entries written before mints were recorded carry none, and show
       // everywhere rather than vanishing.
@@ -1005,7 +1008,7 @@
         const d = this.txWhen(t);
         const key = d.toDateString() === now.toDateString() ? 'TODAY'
           : d.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
-        const meta = W.tagsFor(t.hash) || {};
+        const meta = tagsOf(t.hash);
         /* The take-back of a lost card (RESTORE LOST CARD, `lost`) is in home's list, the one list it can be in, and says what it
          * was: "From card" alone read as a card tapped here. */
         // a payment to an exchange from SEND > BANK ACCOUNT (26q-bank.js): "To Strike", whatever its address or invoice
@@ -1327,7 +1330,7 @@
          * announced as one: 3 sats sold, a confirmation for 4, and then a
          * second for 1 sat withdrawn. It is still
          * in the list, where it belongs; it just does not interrupt anybody. */
-        const tags = W.tagsFor(t.hash) || {};
+        const tags = tagsOf(t.hash);
         if (tags.change) { this.txIsNew(t.hash); return; }
         /* Money moved between this phone and a card somebody was holding to
          * it: a top-up, a withdrawal, a renewal, a lost card taken back. The
