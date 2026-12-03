@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} 找零会在这部手机联网后回到卡片上。",
     "g_0_of_change_is_back_on_the_4re": "卡片上已退回 {0} 的找零，另有 {1} 来自未完成的付款。",
     "g_0_of_change_is_back_on_the_z4g": "{0} 的找零已回到卡片。",
+    "g_0_of_it_waits_the_mint_turned_38q": "其中 {0} 正在等待：铸币厂拒绝了它从未发行的部分。请在这部手机在此铸币厂收到款项后，再点按找回丢失的卡片。",
     "g_0_of_the_mints_fee_was_not_8gp": "铸币厂手续费中有 {0} 没有用到。它在这部手机里。",
     "g_0_of_the_mints_fee_was_not_id7": "铸币厂手续费中有 {0} 没有用到，已回到卡片。",
     "g_0_of_them_went_into_no_swap_299": "其中 {0} 没有进入任何兑换：它们是",

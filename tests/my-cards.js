@@ -515,6 +515,62 @@ const setSeen = (ctx, key, o) => {
     ok(H.W.cardsMine().some((r) => r.key === c.key), 'and set up again, it is on MY CARDS again', c.key.slice(0, 8));
   }
 
+  /* ======== a card that is nobody's now, or another phone's, off the list by itself (build 30) ============================== */
+  /* Five ways a card that is not this phone's any more stayed on MY CARDS: a fixed key reset elsewhere read with no owner, a set-up
+   * stopped before its claim, a card another phone owns now, one reset for a set-up, rows from before 1a7de815. A read in which the card
+   * proved its key takes its row off the list (marked, never dropped) where nothing of this phone's money is tied to it, no change waits
+   * for it and no Drop Off ID of it is live; a reset by this phone is held to the same rules (`cardResetOff`, which checked none). */
+  {
+    const rowOf = (key) => H.W.cardsKnown()[key] || null;
+    const listed = (key) => H.W.cardsMine().some((r) => r.key === key);
+    const noOwner = (key, o) => Object.assign({ key, proved: true, bare: false, info: { owner: false, pin: 'set', locked: false, version: '2.3', changeOwed: false },
+                                                record: null, pieces: [], balance: 0 }, o || {});
+    const n1 = await owned(H, a, 0, 'NOONE');
+    ok(listed(n1.key), 'a card set up here and empty is on MY CARDS');
+    H.W.cardSeenNote(noOwner(n1.key, { proved: false }));
+    ok(listed(n1.key), 'a read with no proof of its key that says it has no owner moves nothing');
+    H.W.cardSeenNote(noOwner(n1.key));
+    const r1 = rowOf(n1.key);
+    ok(!listed(n1.key) && !!r1 && r1.removed > 0 && r1.hiddenWhy === 'no-owner' && !!r1.refundKey,
+       'a proved read with no owner: off MY CARDS, its row kept on file and marked, its refund key with it', JSON.stringify(r1 && { removed: r1.removed, why: r1.hiddenWhy }));
+    // read as this phone's again, it is back
+    n1.tap();
+    H.W.cardSeenNote(await H.W.cardLook(n1, { mine: true }));
+    ok(listed(n1.key), 'and read as this phone’s again, it is on the list again');
+
+    // money of this phone's tied to it: the 700 on LUNCH, which could be taken back
+    H.W.cardSeenNote(noOwner(c1.key));
+    ok(listed(c1.key) && !(rowOf(c1.key).removed > 0), 'a card with money of this phone’s tied to it stays, whatever the read says');
+    // change waiting for it, as the read says
+    const n2 = await owned(H, a, 0, 'CHANGE');
+    H.W.cardSeenNote(noOwner(n2.key, { info: { owner: false, pin: 'set', locked: false, version: '2.3', changeOwed: true } }));
+    ok(listed(n2.key), 'a card with change waiting for it stays');
+    // a Drop Off ID of it still live
+    const g0 = H.storage.getItem('foxy.card.dropoff');
+    H.storage.setItem('foxy.card.dropoff', JSON.stringify([{ id: 'g-test', card: n2.key, j: 1, state: 'active', seq: 1 }]));
+    H.W.cardSeenNote(noOwner(n2.key));
+    ok(listed(n2.key), 'a card with a live Drop Off ID stays');
+    if (g0 === null) H.storage.removeItem('foxy.card.dropoff'); else H.storage.setItem('foxy.card.dropoff', g0);
+    // another phone's now, on the card's proved word
+    const n3 = await owned(H, a, 0, 'OTHER');
+    const handedRead = { key: n3.key, proved: true, grantSaid: 'refused', bare: false, mine: false, info: { owner: true, pin: 'set', locked: false, version: '2.3' },
+                         record: { unit: 'sat', refundKey: '02' + '11'.repeat(32) }, pieces: [], balance: 0, design: '001' };
+    H.W.cardSeenNote(handedRead);
+    ok(!listed(n3.key) && rowOf(n3.key).hiddenWhy === 'handed', 'a card another phone owns now, proved: off the list, its row kept', JSON.stringify(rowOf(n3.key) && rowOf(n3.key).hiddenWhy));
+
+    /* reset by this phone, with money sent to it for pickup still open: it came off MY CARDS all the same (`cardResetOff` checked nothing),
+     * and the money tied to it went from the list with it */
+    const n4 = await owned(H, a, 0, 'PICKUP');
+    const d0 = H.storage.getItem('foxy.card.deliveries');
+    H.storage.setItem('foxy.card.deliveries', JSON.stringify([{ id: 'cd-test', card: n4.key, state: 'out' }]));
+    const old4 = n4.key;
+    H.nfc = n4;
+    n4.tap();
+    const rr = await H.W.cardReset(n4, { pin: '1234' }).then((x) => x, (e) => e);
+    ok(rr && rr.reset === true && listed(old4) && !(rowOf(old4).removed > 0), 'a card this phone reset with money for pickup still open stays on MY CARDS', JSON.stringify(rr && (rr.reset || rr.card)));
+    if (d0 === null) H.storage.removeItem('foxy.card.deliveries'); else H.storage.setItem('foxy.card.deliveries', d0);
+  }
+
   await settle();
   if (failed) { console.log('\n' + failed + ' FAILED'); process.exit(1); }
   console.log('\nall pass');

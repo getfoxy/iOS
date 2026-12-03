@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} vaihtorahaa palaa kortille, kun tämä puhelin on online-tilassa.",
     "g_0_of_change_is_back_on_the_4re": "{0} vaihtorahaa on takaisin kortilla, ja {1} keskeneräisestä maksusta.",
     "g_0_of_change_is_back_on_the_z4g": "{0} vaihtorahaa on takaisin kortilla.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} odottaa: mint hylkäsi osia, joita se ei koskaan laskenut liikkeelle. Napauta PALAUTA KADONNUT KORTTI uudelleen, kun tämä puhelin on saanut rahaa tästä mintistä.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} mintin kulusta jäi käyttämättä. Se on tässä puhelimessa.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} mintin kulusta jäi käyttämättä ja on takaisin kortilla.",
     "g_0_of_them_went_into_no_swap_299": "{0} niistä ei mennyt vaihtoon: ne ovat",

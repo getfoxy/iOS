@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} di resto torna sulla carta quando questo telefono è online.",
     "g_0_of_change_is_back_on_the_4re": "{0} di resto sono tornati sulla carta, e {1} da un pagamento che non è stato completato.",
     "g_0_of_change_is_back_on_the_z4g": "{0} di resto sono tornati sulla carta.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} di esso è in attesa: il mint ha rifiutato pezzi che non ha mai emesso. Tocca di nuovo RIPRISTINA CARTA PERSA dopo che questo telefono avrà ricevuto denaro su questo mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} della commissione del mint non sono stati usati. Sono in questo telefono.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} della commissione del mint non sono stati usati e sono tornati sulla carta.",
     "g_0_of_them_went_into_no_swap_299": "{0} di loro non sono finiti in nessuna conversione: sono",

@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} kembalian kembali ke kartu setelah ponsel ini online.",
     "g_0_of_change_is_back_on_the_4re": "{0} kembalian sudah kembali di kartu, dan {1} dari pembayaran yang tidak selesai.",
     "g_0_of_change_is_back_on_the_z4g": "{0} kembalian kembali ke kartu.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} darinya menunggu: mint menolak bagian yang tidak pernah ia terbitkan. Ketuk PULIHKAN KARTU HILANG lagi setelah ponsel ini menerima uang di mint ini.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} dari biaya mint tidak terpakai. Ada di ponsel ini.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} dari biaya mint tidak terpakai dan kembali ke kartu.",
     "g_0_of_them_went_into_no_swap_299": "{0} dari mereka tidak masuk penukaran apa pun: mereka",

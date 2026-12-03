@@ -2745,6 +2745,8 @@
     }).then(function () {
       // a new card key (where it has no certificate) and a new PIN key: nothing this tap learnt of it stands
       if (link && link.one) { link.one.key = null; link.one.proved = null; }
+      // (its row, where it had one here, off MY CARDS where nothing ties it: the set-up puts it back once claimed, `cardHideOrphan`)
+      cardHideOrphan(card, 'reset-for-set-up');
       cardKeysForget(card.key);
       console.log('[foxy] card: reset for its set-up' + (tip ? ', its clock at block ' + headerShort(tip.hash) : ''));
       return kept;
@@ -4449,6 +4451,9 @@
    * `handed` is set and the figures stand as they were. Never fails the read it is part of. */
   function cardSeenNote(card) {
     try {
+      /* (a card that proved its key and says it has no owner is nobody's: its row here, if any, comes off MY CARDS where nothing ties it,
+       * `cardHideOrphan`; a set-up mid-way reads so too, and is put back on by the read after its claim) */
+      if (card && card.key && card.proved === true && card.info && !card.info.owner) { cardHideOrphan(card, 'no-owner'); return false; }
       if (!card || !card.key || !card.info || !card.record) return false;
       if (card.bare && !(Array.isArray(card.pieces) && Array.isArray(card.slots))) return false;
       var files = cardsOnFile();
@@ -4479,6 +4484,8 @@
         var otherKey = !!(row.refundKey && rk2 && rk2 !== row.refundKey);
         if (card.proved === true && (otherKey || card.grantSaid === 'refused')) {
           try { doCardReset(card.key); } catch (e2) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e2 && e2.message) || e2); }
+          // and, on the same proved word, off MY CARDS where nothing ties it (`cardHideOrphan`)
+          cardHideOrphan(card, 'handed');
         }
         return true;
       }
@@ -4579,16 +4586,44 @@
     return true;
   }
 
-  /* Off MY CARDS: a card this phone has just reset (the keeper's rule of 2026-11-19). The card is nobody's now, and a card that keeps its key
-   * through a reset is set up again under it, which puts it back on the list (`cardSeenNote`). Its row stays, marked, for what may still be
-   * taken back from it (RESTORE CARD reads the row). */
-  function cardResetOff(key) {
-    var files = cardsOnFile();
-    var row = files[key];
-    if (!row || row.removed) return;
-    row.removed = Date.now();
-    files[key] = row;
-    try { mustSave(CARDS, files); } catch (e) { console.warn('[foxy] card: a card reset could not be taken off MY CARDS: ' + ((e && e.message) || e)); }
+  /* Off MY CARDS by itself: a card on file here that is nobody's now, or another phone's, as a read in which it proved its key says
+   * (`card.proved`). The five ways such a row was left on the list: a card this phone reset (`cardResetOff`, the keeper's rule of
+   * 2026-11-19), one reset for a set-up (`cardResetForSetUp`), a card that says it has no owner at a tap (a fixed key reset elsewhere,
+   * or a set-up stopped before its claim), one that is another phone's now (`handed`), and rows of cards reset before 1a7de815 that
+   * nothing could take off. The row is marked (`removed`, and `hiddenWhy`), never dropped, and nothing of the card's secrets goes
+   * (CardSecrets: what was locked under them is taken back after its date, RESTORE CARD reads the row); a read that shows it is this
+   * phone's puts it back (`cardSeenNote`). Only where nothing of this phone's money is tied to it (`cardTiedMoney`), no change waits
+   * for it (this read's GET_INFO, or its last-seen record) and no Drop Off ID of it is live: `cardRemovable`'s rules. A card this
+   * phone set up for a holder with no phone is never hidden so. Answers whether it was taken off. */
+  function cardHideOrphan(card, why) {
+    try {
+      if (!card || !card.key || card.proved !== true) return false;
+      var key = card.key;
+      var files = cardsOnFile();
+      var row = files[key];
+      if (!row || row.removed) return false;
+      if (card.info && card.info.changeOwed) return false;
+      var rec = cardSeenAll()[key];
+      if (rec && rec.change) return false;
+      if (cardHolderNoted(key)) return false;
+      if (cardTiedMoney(key)) return false;
+      if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
+      row.removed = Date.now();
+      row.hiddenWhy = String(why || '');
+      files[key] = row;
+      mustSave(CARDS, files);
+      console.log('[foxy] card: a card that is ' + (why === 'handed' ? 'another phone\u2019s' : 'nobody\u2019s') + ' now is off MY CARDS (' + why + '); its row is kept');
+      return true;
+    } catch (e) {
+      console.warn('[foxy] card: a card that is not this phone\u2019s now could not be taken off MY CARDS: ' + ((e && e.message) || e));
+      return false;
+    }
+  }
+  /* Off MY CARDS: a card this phone has just reset (the keeper's rule of 2026-11-19), held to the same rules as any other (`cardHideOrphan`:
+   * before, it came off with change waiting for it, money tied to it or a live Drop Off ID). The card is nobody's now, and a card that keeps
+   * its key through a reset is set up again under it, which puts it back on the list (`cardSeenNote`). */
+  function cardResetOff(card) {
+    return cardHideOrphan(card, 'reset');
   }
 
   /* ---- money on its way to a card, and from one ------------------------------
@@ -12745,29 +12780,17 @@
     if (again) return cardSwapMadeHere(row).then(function (made) { return made || cardSwapTakenOnce(row, again); });
     return cardSwapTakenOnce(row, again);
   }
-  /* The outputs of a lost card's take-backs the mint has refused since one was last signed, on the card's file (`refusedOuts`): their
-   * counters are used, and nothing was signed for them. A restore from the words reads a keyset's counters until it meets a gap of
-   * unused ones in a row (1,000), so a run longer than that hides every piece signed after it. CARD_REFUSED_OUTS_MOST is what a lost card's
-   * take-backs may add to such a run (review of b5/card-planted, fix 2: one RESTORE of 84 planted pieces made a run of 1,071). It is 300:
-   * of the gap of 1,000, b5/request-burn lets refused request payments run to 500 before it heals, what is sent after the budget is spent adds
-   * up to about 72 (the halves still to send after the last split allowed, one at each of a group of 32's five levels and the split's
-   * own pair, each at most CARD_OUTPUTS_MOST, 12), and a payment refused or lost elsewhere in the same session adds a few more: a run of
-   * at most about 372 from this path, which leaves about 120 to spare.
-   * Kept on the file, not in memory, so a later RESTORE, or one after a relaunch, adds to the same run, never starts one afresh.
-   * `add` 0 ends the run; a number adds to it; none reads it. */
+  /* What a lost card's take-backs may add to a run of counters the mint signed nothing for, before a refused swap is split again. A
+   * restore from the words reads a keyset's counters until it meets a gap of unused ones in a row (RESTORE_GAP, 1,000), so a run longer
+   * than that hides every piece signed after it (review of b5/card-planted, fix 2: one RESTORE of 84 planted pieces made a run of 1,071).
+   * The run is the one refused request payments count (07-request-delivery.js `requestRunOf`), per mint and unit, the counters of the
+   * keyset the mint signs that unit in: every refused swap there burns the same counters, whichever card or request it was for, and a
+   * swap signed there (any, a heal's included) ends it. Before this it was a run of its own on each card's file, and two lost cards at
+   * one mint added about 744 in a row, three about 1,100 (review of the six fixes on b5/card-planted, b). It is 300: what is sent after
+   * the budget is spent adds up to about 72 (the halves still to send after the last split allowed, one at each of a group of 32's five
+   * levels and the split's own pair, each at most CARD_OUTPUTS_MOST, 12), a run of at most about 372 from this path, under the request
+   * path's own lines (REQUEST_RUN_MOST, REQUEST_RUN_HARD), which read the same run. */
   var CARD_REFUSED_OUTS_MOST = 300;
-  /** @param {number=} add */
-  function cardRefusedRun(cardKey, add) {
-    var all = cardsOnFile();
-    var row = all[cardKey];
-    var was = (row && Number(row.refusedOuts)) || 0;
-    if (add === undefined || !row) return was;
-    var now = add === 0 ? 0 : was + Math.max(0, Number(add) || 0);
-    if (now === was) return was;
-    row.refusedOuts = now;
-    try { save(CARDS, all); } catch (e) { /* counted again at the next refusal */ }
-    return now;
-  }
   // the outputs a take-back row's swap was made with: its swap record's counters (`into` the row), or the card's own plan's sizes
   function cardRowOuts(back) {
     var id = String((back && back.id) || ''), n = 0, m = 0;
@@ -12783,7 +12806,6 @@
    * a row of money already back, said as not given back, for ever (flashcard-planted-split's kill loop, writes 38 and on). */
   function cardLostTaken(row) {
     if (!(row && row.lost && row.card)) return;
-    cardRefusedRun(row.card, 0);
     var nonces = cardRowNonces(row);
     if (!nonces.length) return;
     try { cardFiledSpent(row.card, nonces, true); } catch (e) {}

@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} wang baki kembali ke kad sebaik telefon ini dalam talian.",
     "g_0_of_change_is_back_on_the_4re": "{0} wang baki sudah kembali pada kad, dan {1} daripada bayaran yang tidak selesai.",
     "g_0_of_change_is_back_on_the_z4g": "{0} wang baki kembali pada kad.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} daripadanya sedang menunggu: mint menolak kepingan yang tidak pernah dikeluarkannya. Ketik PULIHKAN KAD HILANG lagi selepas telefon ini menerima wang di mint ini.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} caj mint tidak digunakan. Ia ada dalam telefon ini.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} caj mint tidak digunakan dan kembali pada kad.",
     "g_0_of_them_went_into_no_swap_299": "{0} daripadanya tidak masuk dalam mana-mana pertukaran: ia ialah",

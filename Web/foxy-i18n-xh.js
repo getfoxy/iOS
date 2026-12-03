@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "I-{0} yetshintshi ibuyela ekhadini xa le foni ikwi-intanethi.",
     "g_0_of_change_is_back_on_the_4re": "{0} yemali eseleyo isibuyele kwikhadi, kwaye {1} evela kwintlawulo engagqitywanga.",
     "g_0_of_change_is_back_on_the_z4g": "{0} yetshintshi ibuyile ekhadini.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} yayo ilindile: i-mint iyale iziqwenga engazange izikhuphe. Cofa RESTORE LOST CARD kwakhona emva kokuba le fowuni ifumene imali kule mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} yomrhumo we-mint ayisetyenzisiwe. Ikule foni.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} yomrhumo we-mint ayisetyenzisiwe yaye ibuyile ekhadini.",
     "g_0_of_them_went_into_no_swap_299": "{0} yazo ayingenanga kutshintshiselwano: zi",

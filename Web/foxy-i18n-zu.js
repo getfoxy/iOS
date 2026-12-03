@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "U-{0} woshintshi ubuyela ekhadini uma le foni isixhunyiwe.",
     "g_0_of_change_is_back_on_the_4re": "{0} yenshintshi isibuyele ekhadini, futhi {1} evela enkokhelweni engaqediwe.",
     "g_0_of_change_is_back_on_the_z4g": "{0} woshintshi usubuyele ekhadini.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} yayo iyalinda: i-mint yenqabe izingcezu engakaze iziveze. Thepha RESTORE LOST CARD futhi ngemva kokuthi le foni ithole imali kule mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} yenkokhiso ye-mint ayisetshenzisiwe. Isefonini.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} yenkokhiso ye-mint ayisetshenzisiwe futhi isibuyele ekhadini.",
     "g_0_of_them_went_into_no_swap_299": "{0} yazo zingene kunoshintshanisa: zi",

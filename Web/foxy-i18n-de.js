@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} Wechselgeld geht zurück auf die Karte, sobald dieses Telefon online ist.",
     "g_0_of_change_is_back_on_the_4re": "{0} Wechselgeld sind wieder auf der Karte, und {1} aus einer Zahlung, die nicht abgeschlossen wurde.",
     "g_0_of_change_is_back_on_the_z4g": "{0} Wechselgeld sind wieder auf der Karte.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} davon wartet: Der Mint hat Stücke abgelehnt, die er nie ausgegeben hat. Tippe noch einmal auf VERLORENE KARTE WIEDERHERSTELLEN, nachdem dieses Telefon bei diesem Mint Geld empfangen hat.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} der Gebühr des Mints wurden nicht gebraucht. Sie sind auf diesem Telefon.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} der Gebühr des Mints wurden nicht gebraucht und sind wieder auf der Karte.",
     "g_0_of_them_went_into_no_swap_299": "{0} davon gingen in keinen Tausch: sie sind",

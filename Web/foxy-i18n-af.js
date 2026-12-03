@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} kleingeld gaan terug na die kaart sodra hierdie foon aanlyn is.",
     "g_0_of_change_is_back_on_the_4re": "{0} kleingeld is terug op die kaart, en {1} van 'n betaling wat nie voltooi is nie.",
     "g_0_of_change_is_back_on_the_z4g": "{0} kleingeld is terug op die kaart.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} daarvan wag: die mint het stukke geweier wat hy nooit uitgereik het nie. Tik weer RESTORE LOST CARD nadat hierdie foon geld by hierdie mint ontvang het.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} van die mint se fooi is nie gebruik nie. Dit is in hierdie foon.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} van die mint se fooi is nie gebruik nie en is terug op die kaart.",
     "g_0_of_them_went_into_no_swap_299": "{0} van hulle het in geen ruil gegaan nie: hulle is",

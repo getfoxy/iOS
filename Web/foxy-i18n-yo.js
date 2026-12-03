@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} ṣẹ́ńjì yóò padà sí káàdì nígbà tí fóònù yìí bá wà lórí íńtánẹ́ẹ̀tì.",
     "g_0_of_change_is_back_on_the_4re": "{0} ìyókù owó ti padà sórí káàdì náà, àti {1} láti ìsanwó tí kò parí.",
     "g_0_of_change_is_back_on_the_z4g": "Ṣẹ́ńjì {0} ti padà sórí káàdì.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} nínú rẹ̀ ń dúró: mint kọ àwọn ẹ̀yà tí kò ṣe rí. Tẹ RESTORE LOST CARD lẹ́ẹ̀kan sí i lẹ́yìn tí fóònù yìí bá gba owó ní mint yìí.",
     "g_0_of_the_mints_fee_was_not_8gp": "A kò lo {0} nínú owó iṣẹ́ mint. Ó wà nínú fóònù yìí.",
     "g_0_of_the_mints_fee_was_not_id7": "A kò lo {0} nínú owó iṣẹ́ mint, ó sì ti padà sórí káàdì.",
     "g_0_of_them_went_into_no_swap_299": "{0} nínú wọn kò wọ pààrọ̀ kankan: wọ́n jẹ́",

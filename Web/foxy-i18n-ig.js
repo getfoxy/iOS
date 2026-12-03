@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} nke ego fọdụrụ ga-alaghachi na kaadị ozugbo ekwentị a nọ n'ịntanetị.",
     "g_0_of_change_is_back_on_the_4re": "{0} nke ego fọdụrụ alọghachila na kaadị, na {1} sitere n'ịkwụ ụgwọ a na-emechaghị.",
     "g_0_of_change_is_back_on_the_z4g": "{0} nke ego fọdụrụ alọghachiwo na kaadị.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} nke ya na-eche: mint jụrụ iberibe ndị ọ na-emetụbeghị. Pịa WEGHACHI KAADỊ FURU ọzọ mgbe ekwentị a natara ego na mint a.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} nke ụgwọ ọrụ mint ejighị. Ọ nọ n'ekwentị a.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} nke ụgwọ ọrụ mint ejighị alọghachiwo na kaadị.",
     "g_0_of_them_went_into_no_swap_299": "{0} n'ime ha abanyeghị na mgbanwe ọ bụla: ha bụ",

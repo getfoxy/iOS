@@ -549,6 +549,7 @@
     ["g_this_cards_money_was_put_on_it_xjb","This card’s money was put on it at two different times, and one payment can use only one of them. The most it can pay at once is {0}. Nothing was taken.","t"],
     ["g_the_mint_would_not_take_the_cards_v0t","The mint would not take the card’s signature for the {0} it paid you while you were offline, so this phone cannot settle it. It is not in your balance.{1}","tt"],
     ["g_0_sent_signatures_that_do_not_match_az6","{0} sent signatures that do not match the keys it publishes. The payment went through; the change it sent back could not be verified and was not kept.","r"],
+    ["g_0_of_it_waits_the_mint_turned_38q","{0} of it waits: the mint turned down pieces in it that it never made. Tap RESTORE LOST CARD again after this phone next receives money at this mint.","t"],
     ["g_the_mint_refused_it_and_the_card_w8q","The mint refused it, and the card had already signed for it, so {0} can’t go back onto the card. It comes back to the card’s owner after its date.","t"],
     ["g_this_phone_is_offline_and_this_card_636","This phone is offline, and this card can’t make {0} with its change in 4 pieces or fewer. Pay another amount, or pay when this phone is online.","t"],
     ["g_the_0_payments_you_accepted_at_risk_5lx","The {0} payments you accepted at risk have been claimed.<br><strong>{1}</strong> and <strong>{2}</strong> is now yours and nobody else can spend it.","ttt"],

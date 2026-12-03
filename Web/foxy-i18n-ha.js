@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} na canji zai koma kan katin idan wannan wayar ta shiga intanet.",
     "g_0_of_change_is_back_on_the_4re": "An mayar da {0} na canji a kan kati, da kuma {1} daga biyan da bai kammala ba.",
     "g_0_of_change_is_back_on_the_z4g": "Canji na {0} ya koma kan kati.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} daga cikinsa yana jira: mint ya ƙi wasu guntu da bai taɓa bayarwa ba. Taɓa MAIDA KATI DA YA BACE kuma bayan wannan wayar ta karɓi kuɗi a wannan mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} na kuɗin hidimar mint ba a yi amfani da shi ba. Yana cikin wannan wayar.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} na kuɗin hidimar mint ba a yi amfani da shi ba kuma ya koma kan kati.",
     "g_0_of_them_went_into_no_swap_299": "{0} daga cikinsu bai shiga wata musaya ba: su ne",

@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} reszty wróci na kartę, gdy ten telefon będzie online.",
     "g_0_of_change_is_back_on_the_4re": "{0} reszty wróciło na kartę, a {1} z niedokończonej płatności.",
     "g_0_of_change_is_back_on_the_z4g": "Reszta {0} jest z powrotem na karcie.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} tego czeka: mint odrzucił części, których nigdy nie wydał. Dotknij PRZYWRÓĆ ZGUBIONĄ KARTĘ ponownie, gdy ten telefon otrzyma pieniądze w tym mincie.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} opłaty mintu nie zostało wykorzystane. Jest na tym telefonie.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} opłaty mintu nie zostało wykorzystane i jest z powrotem na karcie.",
     "g_0_of_them_went_into_no_swap_299": "{0} z nich nie trafiło do żadnej wymiany: są",

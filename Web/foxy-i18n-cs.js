@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} drobných se vrátí na kartu, až bude tento telefon online.",
     "g_0_of_change_is_back_on_the_4re": "{0} drobných je zpět na kartě a {1} z platby, která nebyla dokončena.",
     "g_0_of_change_is_back_on_the_z4g": "Drobné {0} jsou zpět na kartě.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} z toho čeká: mint odmítl části, které nikdy nevydal. Klepněte znovu na OBNOVIT ZTRACENOU KARTU, až tento telefon přijme peníze v tomto mintu.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} z poplatku mintu nebylo použito. Je v tomto telefonu.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} z poplatku mintu nebylo použito a je zpět na kartě.",
     "g_0_of_them_went_into_no_swap_299": "{0} z nich nešlo do žádné směny: jsou",

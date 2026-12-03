@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "거스름돈 중 {0}은(는) 이 휴대폰이 온라인이 되면 카드로 돌아갑니다.",
     "g_0_of_change_is_back_on_the_4re": "카드에 거스름돈 {0}이 돌아왔고, 끝나지 않은 결제에서 {1}이 돌아왔습니다.",
     "g_0_of_change_is_back_on_the_z4g": "거스름돈 {0}이(가) 카드에 되돌아왔습니다.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0}은(는) 대기 중입니다. Mint가 발행한 적 없는 조각을 거부했습니다. 이 휴대폰이 이 Mint에서 돈을 받은 후 분실 카드 복구를 다시 누르세요.",
     "g_0_of_the_mints_fee_was_not_8gp": "Mint 수수료 {0}이(가) 쓰이지 않았습니다. 이 휴대폰에 있습니다.",
     "g_0_of_the_mints_fee_was_not_id7": "Mint 수수료 {0}이(가) 쓰이지 않아 카드에 되돌아왔습니다.",
     "g_0_of_them_went_into_no_swap_299": "그중 {0}은(는) 교환되지 않았습니다. 그것은",

@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} i växel går tillbaka till kortet när den här telefonen är online.",
     "g_0_of_change_is_back_on_the_4re": "{0} i växel är tillbaka på kortet, och {1} från en betalning som inte slutfördes.",
     "g_0_of_change_is_back_on_the_z4g": "{0} i växel är tillbaka på kortet.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} av det väntar: minten avvisade delar som den aldrig gav ut. Tryck ÅTERSTÄLL FÖRLORAT KORT igen när den här telefonen har tagit emot pengar hos den här minten.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} av mintens avgift användes inte. Det finns i den här telefonen.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} av mintens avgift användes inte och är tillbaka på kortet.",
     "g_0_of_them_went_into_no_swap_299": "{0} av dem gick inte in i någon växling: de är",

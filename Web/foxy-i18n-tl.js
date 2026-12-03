@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "Babalik sa card ang {0} na sukli kapag online na ang phone na ito.",
     "g_0_of_change_is_back_on_the_4re": "{0} na sukli ang bumalik sa card, at {1} mula sa bayad na hindi natapos.",
     "g_0_of_change_is_back_on_the_z4g": "Nasa card na ulit ang {0} ng sukli.",
+    "g_0_of_it_waits_the_mint_turned_38q": "Naghihintay ang {0} nito: tinanggihan ng mint ang mga piraso na hindi nito kailanman inilabas. I-tap ulit ang RESTORE LOST CARD pagkatapos makatanggap ng pera ang teleponong ito sa mint na ito.",
     "g_0_of_the_mints_fee_was_not_8gp": "Hindi nagamit ang {0} ng fee ng mint. Nasa phone na ito.",
     "g_0_of_the_mints_fee_was_not_id7": "Hindi nagamit ang {0} ng fee ng mint at nasa card na ulit.",
     "g_0_of_them_went_into_no_swap_299": "{0} sa mga iyon ay hindi napunta sa anumang swap: ang mga ito ay",

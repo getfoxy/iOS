@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} wisselgeld gaat terug naar de kaart zodra deze telefoon online is.",
     "g_0_of_change_is_back_on_the_4re": "{0} wisselgeld staat weer op de kaart, en {1} van een betaling die niet is afgerond.",
     "g_0_of_change_is_back_on_the_z4g": "{0} aan wisselgeld staat weer op de kaart.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} ervan wacht: de mint weigerde stukken die hij nooit heeft uitgegeven. Tik opnieuw op VERLOREN KAART HERSTELLEN nadat deze telefoon geld heeft ontvangen bij deze mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} van de kosten van de mint is niet gebruikt. Het zit in deze telefoon.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} van de kosten van de mint is niet gebruikt en staat weer op de kaart.",
     "g_0_of_them_went_into_no_swap_299": "{0} ervan ging in geen omwisseling: ze zijn",

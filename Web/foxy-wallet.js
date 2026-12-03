@@ -18450,6 +18450,8 @@
     }).then(function () {
       // a new card key (where it has no certificate) and a new PIN key: nothing this tap learnt of it stands
       if (link && link.one) { link.one.key = null; link.one.proved = null; }
+      // (its row, where it had one here, off MY CARDS where nothing ties it: the set-up puts it back once claimed, `cardHideOrphan`)
+      cardHideOrphan(card, 'reset-for-set-up');
       cardKeysForget(card.key);
       console.log('[foxy] card: reset for its set-up' + (tip ? ', its clock at block ' + headerShort(tip.hash) : ''));
       return kept;
@@ -20154,6 +20156,9 @@
    * `handed` is set and the figures stand as they were. Never fails the read it is part of. */
   function cardSeenNote(card) {
     try {
+      /* (a card that proved its key and says it has no owner is nobody's: its row here, if any, comes off MY CARDS where nothing ties it,
+       * `cardHideOrphan`; a set-up mid-way reads so too, and is put back on by the read after its claim) */
+      if (card && card.key && card.proved === true && card.info && !card.info.owner) { cardHideOrphan(card, 'no-owner'); return false; }
       if (!card || !card.key || !card.info || !card.record) return false;
       if (card.bare && !(Array.isArray(card.pieces) && Array.isArray(card.slots))) return false;
       var files = cardsOnFile();
@@ -20184,6 +20189,8 @@
         var otherKey = !!(row.refundKey && rk2 && rk2 !== row.refundKey);
         if (card.proved === true && (otherKey || card.grantSaid === 'refused')) {
           try { doCardReset(card.key); } catch (e2) { console.warn('[foxy] card: its Drop Off IDs were not ended:', (e2 && e2.message) || e2); }
+          // and, on the same proved word, off MY CARDS where nothing ties it (`cardHideOrphan`)
+          cardHideOrphan(card, 'handed');
         }
         return true;
       }
@@ -20284,16 +20291,44 @@
     return true;
   }
 
-  /* Off MY CARDS: a card this phone has just reset (the keeper's rule of 2026-11-19). The card is nobody's now, and a card that keeps its key
-   * through a reset is set up again under it, which puts it back on the list (`cardSeenNote`). Its row stays, marked, for what may still be
-   * taken back from it (RESTORE CARD reads the row). */
-  function cardResetOff(key) {
-    var files = cardsOnFile();
-    var row = files[key];
-    if (!row || row.removed) return;
-    row.removed = Date.now();
-    files[key] = row;
-    try { mustSave(CARDS, files); } catch (e) { console.warn('[foxy] card: a card reset could not be taken off MY CARDS: ' + ((e && e.message) || e)); }
+  /* Off MY CARDS by itself: a card on file here that is nobody's now, or another phone's, as a read in which it proved its key says
+   * (`card.proved`). The five ways such a row was left on the list: a card this phone reset (`cardResetOff`, the keeper's rule of
+   * 2026-11-19), one reset for a set-up (`cardResetForSetUp`), a card that says it has no owner at a tap (a fixed key reset elsewhere,
+   * or a set-up stopped before its claim), one that is another phone's now (`handed`), and rows of cards reset before 1a7de815 that
+   * nothing could take off. The row is marked (`removed`, and `hiddenWhy`), never dropped, and nothing of the card's secrets goes
+   * (CardSecrets: what was locked under them is taken back after its date, RESTORE CARD reads the row); a read that shows it is this
+   * phone's puts it back (`cardSeenNote`). Only where nothing of this phone's money is tied to it (`cardTiedMoney`), no change waits
+   * for it (this read's GET_INFO, or its last-seen record) and no Drop Off ID of it is live: `cardRemovable`'s rules. A card this
+   * phone set up for a holder with no phone is never hidden so. Answers whether it was taken off. */
+  function cardHideOrphan(card, why) {
+    try {
+      if (!card || !card.key || card.proved !== true) return false;
+      var key = card.key;
+      var files = cardsOnFile();
+      var row = files[key];
+      if (!row || row.removed) return false;
+      if (card.info && card.info.changeOwed) return false;
+      var rec = cardSeenAll()[key];
+      if (rec && rec.change) return false;
+      if (cardHolderNoted(key)) return false;
+      if (cardTiedMoney(key)) return false;
+      if (doGrants().some(function (g) { return g.card === key && g.state === 'active'; })) return false;
+      row.removed = Date.now();
+      row.hiddenWhy = String(why || '');
+      files[key] = row;
+      mustSave(CARDS, files);
+      console.log('[foxy] card: a card that is ' + (why === 'handed' ? 'another phone\u2019s' : 'nobody\u2019s') + ' now is off MY CARDS (' + why + '); its row is kept');
+      return true;
+    } catch (e) {
+      console.warn('[foxy] card: a card that is not this phone\u2019s now could not be taken off MY CARDS: ' + ((e && e.message) || e));
+      return false;
+    }
+  }
+  /* Off MY CARDS: a card this phone has just reset (the keeper's rule of 2026-11-19), held to the same rules as any other (`cardHideOrphan`:
+   * before, it came off with change waiting for it, money tied to it or a live Drop Off ID). The card is nobody's now, and a card that keeps
+   * its key through a reset is set up again under it, which puts it back on the list (`cardSeenNote`). */
+  function cardResetOff(card) {
+    return cardHideOrphan(card, 'reset');
   }
 
   /* ---- money on its way to a card, and from one ------------------------------
@@ -28450,29 +28485,17 @@
     if (again) return cardSwapMadeHere(row).then(function (made) { return made || cardSwapTakenOnce(row, again); });
     return cardSwapTakenOnce(row, again);
   }
-  /* The outputs of a lost card's take-backs the mint has refused since one was last signed, on the card's file (`refusedOuts`): their
-   * counters are used, and nothing was signed for them. A restore from the words reads a keyset's counters until it meets a gap of
-   * unused ones in a row (1,000), so a run longer than that hides every piece signed after it. CARD_REFUSED_OUTS_MOST is what a lost card's
-   * take-backs may add to such a run (review of b5/card-planted, fix 2: one RESTORE of 84 planted pieces made a run of 1,071). It is 300:
-   * of the gap of 1,000, b5/request-burn lets refused request payments run to 500 before it heals, what is sent after the budget is spent adds
-   * up to about 72 (the halves still to send after the last split allowed, one at each of a group of 32's five levels and the split's
-   * own pair, each at most CARD_OUTPUTS_MOST, 12), and a payment refused or lost elsewhere in the same session adds a few more: a run of
-   * at most about 372 from this path, which leaves about 120 to spare.
-   * Kept on the file, not in memory, so a later RESTORE, or one after a relaunch, adds to the same run, never starts one afresh.
-   * `add` 0 ends the run; a number adds to it; none reads it. */
+  /* What a lost card's take-backs may add to a run of counters the mint signed nothing for, before a refused swap is split again. A
+   * restore from the words reads a keyset's counters until it meets a gap of unused ones in a row (RESTORE_GAP, 1,000), so a run longer
+   * than that hides every piece signed after it (review of b5/card-planted, fix 2: one RESTORE of 84 planted pieces made a run of 1,071).
+   * The run is the one refused request payments count (07-request-delivery.js `requestRunOf`), per mint and unit, the counters of the
+   * keyset the mint signs that unit in: every refused swap there burns the same counters, whichever card or request it was for, and a
+   * swap signed there (any, a heal's included) ends it. Before this it was a run of its own on each card's file, and two lost cards at
+   * one mint added about 744 in a row, three about 1,100 (review of the six fixes on b5/card-planted, b). It is 300: what is sent after
+   * the budget is spent adds up to about 72 (the halves still to send after the last split allowed, one at each of a group of 32's five
+   * levels and the split's own pair, each at most CARD_OUTPUTS_MOST, 12), a run of at most about 372 from this path, under the request
+   * path's own lines (REQUEST_RUN_MOST, REQUEST_RUN_HARD), which read the same run. */
   var CARD_REFUSED_OUTS_MOST = 300;
-  /** @param {number=} add */
-  function cardRefusedRun(cardKey, add) {
-    var all = cardsOnFile();
-    var row = all[cardKey];
-    var was = (row && Number(row.refusedOuts)) || 0;
-    if (add === undefined || !row) return was;
-    var now = add === 0 ? 0 : was + Math.max(0, Number(add) || 0);
-    if (now === was) return was;
-    row.refusedOuts = now;
-    try { save(CARDS, all); } catch (e) { /* counted again at the next refusal */ }
-    return now;
-  }
   // the outputs a take-back row's swap was made with: its swap record's counters (`into` the row), or the card's own plan's sizes
   function cardRowOuts(back) {
     var id = String((back && back.id) || ''), n = 0, m = 0;
@@ -28488,7 +28511,6 @@
    * a row of money already back, said as not given back, for ever (flashcard-planted-split's kill loop, writes 38 and on). */
   function cardLostTaken(row) {
     if (!(row && row.lost && row.card)) return;
-    cardRefusedRun(row.card, 0);
     var nonces = cardRowNonces(row);
     if (!nonces.length) return;
     try { cardFiledSpent(row.card, nonces, true); } catch (e) {}
@@ -63685,8 +63707,8 @@
         // the card is another card now: its key, and the proof of it, are asked for again in this tap
         if (link && link.one) { delete link.one.key; link.one.proved = null; }
         cardForget(card.key, !!o.abandon);
-        // and it comes off MY CARDS (`cardResetOff`)
-        cardResetOff(card.key);
+        // and it comes off MY CARDS where nothing ties it (`cardResetOff`)
+        cardResetOff(card);
         console.log('[foxy] card: a card is reset; this phone has forgotten what it kept for its old key');
         return { reset: true, key: card.key };
       });
@@ -64048,12 +64070,14 @@
        * if so it comes back here, `recoverSwaps`); `spentElsewhere`, what it has refused so twice, a day or more apart, and is given up
        * as spent by somebody else; `pending`, what the mint says is being spent; `noAnswer`, what it said nothing of; `unknown`, pieces
        * whose proof this phone cannot rebuild; `noKey`, sets of pieces this phone holds no key to unlock (skipped, the rest taken
-       * back). What the mint SAYS is spent (NUT-07) is never acted on: such a piece is sent to be swapped all the same, apart from
+       * back); `paused`, pieces in a take-back the mint refused as pieces it never signed, not split again while the run of counters it
+       * signed nothing for is at its budget (`budgetFor`): split at a later RESTORE, once a swap signed at this mint has ended the run.
+       * What the mint SAYS is spent (NUT-07) is never acted on: such a piece is sent to be swapped all the same, apart from
        * the rest so that it spoils no other, and only a refusal of that swap counts (08a-flashcard.js `cardFiledRefused`). */
       /* (and, said in no figure a screen shows: `noPoint`, pieces whose C is no point, which no mint signed, given up before anything is
        * signed; `refused`, a piece the mint refused a take-back of alone, as one it did not sign, over days, and given up: red team
        * 2026-11-26 F1, F2) */
-      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0, dust: 0, noPoint: 0, refused: 0 };
+      var why = { unrestored: 0, spentElsewhere: 0, pending: 0, noAnswer: 0, unknown: 0, noKey: 0, dust: 0, noPoint: 0, refused: 0, paused: 0 };
       var elsewhere = 0;
       var totals = /** @type {Object<string, number>} */ ({}), firstId = '', taken = /** @type {string[]} */ ([]);
       var CT = window.CashuTS;
@@ -64231,6 +64255,34 @@
         out.push({ back: rowFor(signed, 'cardback-' + piecesFingerprint(signed)), group: mine });
         return Promise.resolve(out);
       };
+      /* The run of counters the mint has signed nothing for at `uw`'s mint and unit (`requestRunOf`, CARD_REFUSED_OUTS_MOST), and a
+       * heal asked where it would not leave room for `outs` more: a swap of one of this phone's own pieces there, whose signed outputs
+       * end the run (20-helpers.js `_requestHeal`; at most REQUEST_HEAL_FEES_DAY in fees a day at a mint that charges). Asked again at
+       * each time the budget is met, until one leaves no room (nothing to swap, the day's fees spent), and then not again in this
+       * RESTORE. Resolves whether `outs` more fit. */
+      var healGone = false;
+      var budgetFor = function (uw, u, outs) {
+        var at = mintOf(uw);
+        var fits = function () { return requestRunOf(at, u).n + outs <= CARD_REFUSED_OUTS_MOST; };
+        if (fits() || healGone || at !== hereMint) return Promise.resolve(fits());
+        var h;
+        try { h = Promise.resolve(FoxyWallet._requestHeal(u)); } catch (eH) { h = Promise.resolve(null); }
+        var after = function () { var ok = fits(); if (!ok) healGone = true; return ok; };
+        return h.then(after, after);
+      };
+      /* A take-back row's outputs counted in that run BEFORE it is first sent (`runCounted` on its row, so once whoever sends it, again or
+       * not): a kill after the post and before the mint's answer used to lose them from the count, about 24 a kill (review of the six
+       * fixes on b5/card-planted, a). A swap that lands ends the run all the same (`swapGuard`). Counted from what the row is known to
+       * use before its swap is set out (`cardRowOuts`); what its record says it reserved, where that is more, is added once it is
+       * answered. */
+      var countRun = function (uw, u, back) {
+        var was = Math.max(0, Number(back.runCounted) || 0);
+        var outs = cardRowOuts(back);
+        if (outs <= was) return;
+        requestRunAdd(mintOf(uw), u, outs - was);
+        back.runCounted = outs;
+        try { cardTakenNote(back.id, { runCounted: outs }); } catch (eN) { /* counted again at its next sending: more, never less */ }
+      };
       /* A take-back row sent to the mint (`again`: a row written before, asked again, `cardSwapTaken`). Its answer is counted, and the
        * RESTORE goes on with the rest:
        *   made: its pieces are back, and stamped off the card's row at the end (`taken`);
@@ -64245,9 +64297,11 @@
       var sendRow = function (uw, u, back, group, again) {
         firstId = firstId || back.id;
         held = held.concat(noncesIn(group));
-        return cardSwapTaken(Object.assign({}, back, { u: u }), again).then(function (got) {
-          // (a swap signed: the run of outputs refused since is over, `cardRefusedRun`)
-          cardRefusedRun(cardKey, 0);
+        var first = !(Number(back.runCounted) > 0);
+        return (first ? budgetFor(uw, u, cardRowOuts(back)) : Promise.resolve(true)).then(function () {
+          countRun(uw, u, back);
+          return cardSwapTaken(Object.assign({}, back, { u: u }), again);
+        }).then(function (got) {
           totals[u] = (totals[u] || 0) + ((got && got.amount) || 0);
           taken = taken.concat(noncesIn(group));
           retired(noncesIn(group));
@@ -64259,21 +64313,21 @@
           var kind = e && e.card;
           if (kind === 'unrestored') { why.unrestored += Number(e.owed) || 0; return null; }
           if ((kind === 'waiting' && e.notVerified) || kind === 'bad-pieces') {
-            /* Each swap the mint refuses has used its outputs' counters for nothing, and a restore from the words stops at a run of
-             * 1,000 of them in a row (`cardRefusedRun`). Counted when a row is sent the first time: asked again, a row posts
-             * the outputs it was made with (`cardSwapFor`), and burns no more. Once the run reaches CARD_REFUSED_OUTS_MOST, nothing is
-             * split: the rest waits as it is, said as money still waiting (`noAnswer`), and is asked again, burning nothing, at the
-             * next RESTORE. The run ends at the next swap of this card's signed.
-             * (When this meets branch b5/request-burn, these refusals belong in its per-mint run count too, so that its heal also
-             * covers this path; they are counted here on their own until then.) */
-            /* (split only where its two halves fit what is left of the budget: together they take about as many outputs as the row) */
+            /* Each swap the mint refuses has used its outputs' counters for nothing, counted in the run before it was sent (`countRun`;
+             * and here what its record says it reserved, where that is more). Asked again, a row posts the outputs it was made with
+             * (`cardSwapFor`), and burns no more. A row of more than one piece is split only where its two halves fit what is left of
+             * the budget (together they take about as many outputs as the row), after one heal where they do not (`budgetFor`). Past
+             * it the row waits as it is, said as such (`paused`), and is asked again, burning nothing, at the next RESTORE, which
+             * splits it once a swap signed at this mint (a payment received, a heal) has ended the run. */
+            countRun(uw, u, back);
             var outs = cardRowOuts(back);
-            if (!again) cardRefusedRun(cardKey, outs);
-            if (group.length > 1 && cardRefusedRun(cardKey) + outs <= CARD_REFUSED_OUTS_MOST) return splitRow(uw, u, back, group);
             if (group.length > 1) {
-              console.warn('[foxy] card: ' + cardRefusedRun(cardKey) + ' outputs of this card’s take-backs refused in a row: not split again for now, so that a restore from the words still finds what comes after; it waits');
-              why.noAnswer += sumProofs(group);
-              return null;
+              return budgetFor(uw, u, outs).then(function (fits) {
+                if (fits) return splitRow(uw, u, back, group);
+                console.warn('[foxy] card: ' + requestRunOf(mintOf(uw), u).n + ' outputs refused in a row at this mint: a lost card\u2019s take-back is not split again for now, so that a restore from the words still finds what comes after; it waits');
+                why.paused += sumProofs(group);
+                return null;
+              });
             }
             if (kind === 'bad-pieces') { why.refused += sumProofs(group); return null; }
             why.noAnswer += sumProofs(group);
@@ -64418,7 +64472,7 @@
         cardFiledSpent(cardKey, taken, true);
         // (and the very pieces this take-back swapped in, for the openings their payments' change made: 08a-flashcard.js `cardTookBackOf`)
         try { cardTookBackNonces(cardKey, taken); } catch (eT) {}
-        var open = why.pending + why.noAnswer + why.unknown + why.noKey + why.unrestored;
+        var open = why.pending + why.noAnswer + why.unknown + why.noKey + why.unrestored + why.paused;
         var all = cardsOnFile();
         /* (not "Restored to this phone" where nothing came back and what was there was given up as spent by somebody else: that row
          * reads Empty) */
@@ -68920,4 +68974,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a97c44a6416152a37b327b06705847e678e55110551d0f71b53e2d1f464255bd';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'b995e2a13bba5559c70b1564c5732bab3376415ff0569508538e3c0fc3669ee7';

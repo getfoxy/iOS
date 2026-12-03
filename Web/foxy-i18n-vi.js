@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} tiền thừa sẽ trở về thẻ khi điện thoại này trực tuyến.",
     "g_0_of_change_is_back_on_the_4re": "{0} tiền thừa đã về lại thẻ, và {1} từ một khoản thanh toán chưa hoàn tất.",
     "g_0_of_change_is_back_on_the_z4g": "{0} tiền thừa đã trở lại thẻ.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} của nó đang chờ: mint đã từ chối các phần mà nó chưa từng phát hành. Hãy chạm KHÔI PHỤC THẺ BỊ MẤT lại sau khi điện thoại này nhận tiền tại mint này.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} phí của Mint không dùng đến. Nó ở trong điện thoại này.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} phí của Mint không dùng đến và đã trở lại thẻ.",
     "g_0_of_them_went_into_no_swap_299": "{0} trong số đó không vào lần đổi nào: chúng là",

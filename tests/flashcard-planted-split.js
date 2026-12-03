@@ -143,32 +143,57 @@ async function killedAt(n) {
 }
 
 /* ---- 4: the run of refused outputs is bounded, and asking again burns nothing ------------------------------------------------- */
-async function budget() {
-  const H = await funded({}, 20000); quiet(H);
+/* A card loaded with 2,000 and `plants` planted pieces, its file read as its owner's: { H, card, bad }. */
+async function plantedCard(H, plants) {
   const card = newCard(H);
   await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
   card.tap();
   await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
   const bad = new Set();
-  for (let i = 0; i < 64; i++) { const p = await plant(H, card, { kind: 'b', proof: 'random', amount: 1 << (i % 6) }); bad.add(p.C); }
+  for (let i = 0; i < plants; i++) { const p = await plant(H, card, { kind: 'b', proof: 'random', amount: 1 << (i % 6) }); bad.add(p.C); }
   card.tap();
   await H.W.cardLook(card, { mine: true, real: true });
-  const named = { n: 0 };
-  fateFor(H, bad, ANSWERS.notVerified, named);
+  return { card, bad };
+}
+/* The mint's swaps watched: `run` the outputs of refused swaps in a row, new ones (a swap it signs ends it), `most` the longest, `fresh` the
+ * outputs it was ever shown in a refused swap, once each. `at(outs)` is called as each swap is posted, before it is answered. */
+function watchSwaps(H, bad, at) {
+  fateFor(H, bad, ANSWERS.notVerified, { n: 0 });
   const fate = H.fate;
-  let run = 0, most = 0;
-  const outsSeen = new Set();
-  let fresh = 0;
+  const w = { run: 0, most: 0, fresh: 0, seen: new Set() };
   H.fate = (m) => {
     if (!/\/v1\/swap$/.test(new URL(m.url).pathname)) return fate(m);
     const outs = (JSON.parse(m.body || '{}').outputs || []).map((o) => String(o.B_));
+    if (at) at(outs, w);
     const said = fate(m);
+    // (only outputs never posted before burn a counter: a row asked again posts the very outputs it was made with)
     if (said) {
-      outs.forEach((b) => { if (!outsSeen.has(b)) { fresh += 1; outsSeen.add(b); } });
-      run += outs.length; most = Math.max(most, run);
-    } else run = 0;
+      outs.forEach((b) => { if (!w.seen.has(b)) { w.fresh += 1; w.run += 1; w.seen.add(b); } });
+      w.most = Math.max(w.most, w.run);
+    } else w.run = 0;
     return said;
   };
+  return w;
+}
+// a phone with none of its own pieces a heal could swap (20-helpers.js `_requestHeal`): put back by the function it returns
+function noHeal(H) {
+  const real = H.W._requestHeal;
+  H.W._requestHeal = () => Promise.resolve({ skipped: 'no piece to swap' });
+  return () => { H.W._requestHeal = real; };
+}
+// what is counted on disk of the run of refused outputs: the mint and unit's (foxy.req.run), or, before build 30, the card's own
+function runOnDisk(H, key) {
+  let n = 0;
+  try { Object.values(JSON.parse(H.storage.getItem('foxy.req.run') || '{}')).forEach((r) => { n = Math.max(n, Number(r && r.n) || 0); }); } catch (e) {}
+  const row = (stored(H, CARDS, {})[key] || {});
+  return Math.max(n, Number(row.refusedOuts) || 0);
+}
+
+async function budget() {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad } = await plantedCard(H, 64);
+  const healBack = noHeal(H);
+  const w = watchSwaps(H, bad);
   const back = later(H, 31 * DAY);
   const b0 = await H.W.balanceSats();
   const r1 = await res(H.W.cardTakeBack(card.key));
@@ -176,17 +201,75 @@ async function budget() {
   const got = (await H.W.balanceSats()) - b0;
   /* (the budget, and what may still be sent after its last split: that split's halves and the second halves waiting up the split's
    * depth, five for a group of 32, each at most CARD_OUTPUTS_MOST: 300 + 6 x 12) */
-  ok(got === 2000 && most <= 372, 'budget: one RESTORE with 64 planted pieces brings the 2,000 back, and its refused swaps use at most 372 outputs in a row',
-     JSON.stringify({ got, most, err: r1.card, counted: (stored(H, CARDS, {})[card.key] || {}).refusedOuts }));
-  ok(!r1.card && r1.noAnswer > 0, 'budget: what was not split is said as money still waiting', JSON.stringify({ card: r1.card, noAnswer: r1.noAnswer }));
-  const fresh1 = fresh;
-  const runAfter1 = run;
+  ok(got === 2000 && w.most <= 372, 'budget: one RESTORE with 64 planted pieces brings the 2,000 back, and its refused swaps use at most 372 outputs in a row',
+     JSON.stringify({ got, most: w.most, err: r1.card, counted: runOnDisk(H, card.key) }));
+  /* (build 30: what was not split for the budget is said as what it is, `paused`, never as the mint not answering; review of the six
+   * fixes on b5/card-planted, c) */
+  ok(!r1.card && r1.paused > 0, 'budget: what was not split is said as waiting for the budget, not as the mint not answering', JSON.stringify({ card: r1.card, paused: r1.paused, noAnswer: r1.noAnswer }));
+  const fresh1 = w.fresh;
+  const runAfter1 = w.run;
   const r2 = await res(H.W.cardTakeBack(card.key));
   await settle();
   await res(H.W.cardSettle()); await settle();
+  ok(w.fresh === fresh1 && w.run >= runAfter1 && fresh1 > 0, 'budget: the next RESTORE and a settle ask the waiting rows again with the outputs they were made with: no new counter used',
+     JSON.stringify({ newOutputs: w.fresh - fresh1, card: r2.card }));
+  /* The run ended by a swap signed at the mint (a heal: one of this phone's own pieces swapped), the next RESTORE splits what waited:
+   * it waits no longer for ever (review of the six fixes on b5/card-planted, c). */
+  healBack();
+  const r3 = await res(H.W.cardTakeBack(card.key));
+  await settle();
   back();
-  ok(fresh === fresh1 && run >= runAfter1 && fresh1 > 0, 'budget: the next RESTORE and a settle ask the waiting rows again with the outputs they were made with: no new counter used',
-     JSON.stringify({ newOutputs: fresh - fresh1, card: r2.card }));
+  ok(!r3.card && !(r3.paused > 0) && w.fresh > fresh1 && w.most <= 372,
+     'budget: once a swap signed at the mint ends the run, the next RESTORE splits what waited, and the run stays at most 372 in a row',
+     JSON.stringify({ card: r3.card, paused: r3.paused, newOutputs: w.fresh - fresh1, most: w.most }));
+}
+
+/* ---- 5: the run counted before each swap is sent ----------------------------------------------------------------------------
+ * Counted after the mint's refusal, a kill after a split row's halves were written and sent, before the answer, lost about 24 outputs
+ * from the count each time (review of the six fixes on b5/card-planted, a). At every swap posted, what is on disk counts the refused
+ * run so far and this swap's outputs too. */
+async function countedFirst() {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad } = await plantedCard(H, 16);
+  const short = [];
+  watchSwaps(H, bad, (outs, w) => {
+    const disk = runOnDisk(H, card.key);
+    if (disk < w.run + outs.length) short.push({ disk, run: w.run, outs: outs.length });
+  });
+  const back = later(H, 31 * DAY);
+  const r = await res(H.W.cardTakeBack(card.key));
+  await settle();
+  back();
+  ok(!r.card && !short.length, 'count first: at every take-back swap posted, its outputs are already counted on disk with the refused run before it',
+     JSON.stringify(short.slice(0, 4)));
+}
+
+/* ---- 6: the run is the mint's, not each card's ------------------------------------------------------------------------------
+ * Kept per card, two lost cards at one mint each added up to the budget, about 744 in a row (review of the six fixes on b5/card-planted,
+ * b): the counters are the mint keyset's, one run whichever card. Two RESTOREs, one card after the other, no heal between. */
+async function twoCards() {
+  const H = await funded({}, 40000); quiet(H);
+  const A = await plantedCard(H, 64);
+  const B = await plantedCard(H, 64);
+  /* (card B's own 2,000 spent before it was lost, as its file says: its RESTORE has only the planted pieces, and nothing of it lands
+   * to end the run A's left) */
+  const all = stored(H, CARDS, {});
+  Object.values(all[B.card.key].pieces).forEach((x) => { if (x.pv === 'own') x.spent = true; });
+  H.storage.setItem(CARDS, JSON.stringify(all));
+  const bad = new Set([...A.bad, ...B.bad]);
+  const healBack = noHeal(H);
+  const w = watchSwaps(H, bad);
+  const back = later(H, 31 * DAY);
+  const b0 = await H.W.balanceSats();
+  const ra = await res(H.W.cardTakeBack(A.card.key));
+  await settle();
+  const rb = await res(H.W.cardTakeBack(B.card.key));
+  await settle();
+  back(); healBack();
+  const got = (await H.W.balanceSats()) - b0;
+  ok(!ra.card && !rb.card && got === 2000 && w.most <= 372, 'two lost cards at one mint, one after the other: the 2,000 comes back, and the refused swaps of both use at most 372 outputs in a row',
+     JSON.stringify({ got, most: w.most, a: ra.card, b: rb.card }));
+  ok(rb.paused > 0, 'and the second card’s planted groups wait for the budget, said so', JSON.stringify({ paused: rb.paused, noAnswer: rb.noAnswer }));
 }
 
 (async () => {
@@ -199,6 +282,8 @@ async function budget() {
   if (!only || only === 'old') await takeBack([8], true);
   if (!only || only === 'oldTwo') await takeBack([8, 512], true);
   if (!only || only === 'budget') await budget();
+  if (!only || only === 'first') await countedFirst();
+  if (!only || only === 'twoCards') await twoCards();
   if (!only || only === 'kill') {
     const bad = [];
     let n = 1;

@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} de monnaie retourne sur la carte une fois ce téléphone en ligne.",
     "g_0_of_change_is_back_on_the_4re": "{0} de monnaie sont de retour sur la carte, et {1} d'un paiement qui n'a pas été terminé.",
     "g_0_of_change_is_back_on_the_z4g": "{0} de monnaie sont de retour sur la carte.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} de cela attend : le mint a refusé des pièces qu'il n'a jamais émises. Touchez RESTAURER UNE CARTE PERDUE à nouveau après que ce téléphone aura reçu de l'argent sur ce mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} des frais du mint n'ont pas été utilisés. Ils sont dans ce téléphone.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} des frais du mint n'ont pas été utilisés et sont de retour sur la carte.",
     "g_0_of_them_went_into_no_swap_299": "{0} d'entre eux ne sont entrés dans aucune conversion : ils sont",

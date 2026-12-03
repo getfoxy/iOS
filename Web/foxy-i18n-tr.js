@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "Para üstünün {0} kadarı, bu telefon çevrimiçi olunca karta geri döner.",
     "g_0_of_change_is_back_on_the_4re": "{0} para üstü karta geri döndü, bir de tamamlanmamış bir ödemeden {1}.",
     "g_0_of_change_is_back_on_the_z4g": "{0} para üstü karta geri döndü.",
+    "g_0_of_it_waits_the_mint_turned_38q": "Bunun {0} tutarı bekliyor: mint hiç çıkarmadığı parçaları reddetti. Bu telefon bu mintte para aldıktan sonra KAYIP KARTI GERİ YÜKLE'ye tekrar dokunun.",
     "g_0_of_the_mints_fee_was_not_8gp": "Mint ücretinin {0} kadarı kullanılmadı. Bu telefonda.",
     "g_0_of_the_mints_fee_was_not_id7": "Mint ücretinin {0} kadarı kullanılmadı ve karta geri döndü.",
     "g_0_of_them_went_into_no_swap_299": "{0} tanesi hiçbir takasa girmedi: onlar",

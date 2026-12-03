@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} ya chenji inarudi kwenye kadi simu hii ikiwa mtandaoni.",
     "g_0_of_change_is_back_on_the_4re": "{0} ya chenji imerudi kwenye kadi, na {1} kutoka kwa malipo ambayo hayakukamilika.",
     "g_0_of_change_is_back_on_the_z4g": "{0} ya chenji imerudi kwenye kadi.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} yake inasubiri: mint ilikataa vipande ambavyo haikuwahi kutoa. Gusa RESTORE LOST CARD tena baada ya simu hii kupokea pesa kwenye mint hii.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} ya ada ya mint haikutumika. Iko kwenye simu hii.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} ya ada ya mint haikutumika na imerudi kwenye kadi.",
     "g_0_of_them_went_into_no_swap_299": "{0} kati yake hazikuingia kwenye ubadilishaji wowote: ni",

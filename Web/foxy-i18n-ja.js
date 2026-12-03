@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "おつりのうち{0}は、この端末がオンラインになるとカードに戻ります。",
     "g_0_of_change_is_back_on_the_4re": "カードに{0}のおつりが戻り、未完了だった支払いから{1}が戻りました。",
     "g_0_of_change_is_back_on_the_z4g": "おつりの{0}がカードに戻りました。",
+    "g_0_of_it_waits_the_mint_turned_38q": "そのうち{0}は保留中です。Mintが発行していない部分を拒否しました。このスマホがこのMintでお金を受け取った後に、もう一度、紛失カードを復元をタップしてください。",
     "g_0_of_the_mints_fee_was_not_8gp": "Mintの手数料のうち{0}は使われませんでした。この端末にあります。",
     "g_0_of_the_mints_fee_was_not_id7": "Mintの手数料のうち{0}は使われず、カードに戻りました。",
     "g_0_of_them_went_into_no_swap_299": "そのうち{0}は交換に入りませんでした：それらは",

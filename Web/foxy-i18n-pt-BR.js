@@ -2943,6 +2943,7 @@
     "g_0_of_change_goes_back_to_the_fok": "{0} de troco volta para o cartão quando este celular ficar online.",
     "g_0_of_change_is_back_on_the_4re": "{0} de troco voltaram ao cartão, e {1} de um pagamento que não foi concluído.",
     "g_0_of_change_is_back_on_the_z4g": "{0} de troco voltaram ao cartão.",
+    "g_0_of_it_waits_the_mint_turned_38q": "{0} dele está esperando: o mint recusou peças que nunca emitiu. Toque em RESTAURAR CARTÃO PERDIDO de novo depois que este telefone receber dinheiro neste mint.",
     "g_0_of_the_mints_fee_was_not_8gp": "{0} da taxa do mint não foram usados. Estão neste celular.",
     "g_0_of_the_mints_fee_was_not_id7": "{0} da taxa do mint não foram usados e voltaram ao cartão.",
     "g_0_of_them_went_into_no_swap_299": "{0} deles não entraram em nenhuma conversão: estão",
