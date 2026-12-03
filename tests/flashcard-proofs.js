@@ -798,11 +798,17 @@ async function forge(ctx, card, o) {
       // a till that comes to the mint after the change of keys, and has the old keyset's keys only once it asks for them
       const T10 = await funded({ sharedMint: H9.mint, words: OTHER_WORDS }, 0);
       const log = logging(T10);
+      /* (asked before the tap, as the sheet that leads to it asks them, `cardKeysAhead`: a card is never held for the mint's keys, backlog
+       * 501, build 30) */
+      T10.heldMint.length = 0;
+      const ahead = await (T10.W.cardKeysAhead ? T10.W.cardKeysAhead() : 0);
+      ok(ahead >= 1, 'the keys of the keyset the mint retired are asked for before the tap', String(ahead));
       card.tap();
       const no = await T10.W.cardPay(card, { sats: 2500, pin: '1234' }).then(() => null, (e) => e);
       const lines = log.done();
       ok(lines.some((l) => /proved before they are named: \d+ of \d+ proven, 0 with no proof, 0 with no keys here, 1 that fail/.test(l)),
          'the old keyset’s keys are asked for before the pieces are checked', lines.filter((l) => /proved before/.test(l)).join(' | '));
+      ok(!T10.heldMint.some((x) => /^\/v1\/keys/.test(x)), 'and never while the card is held', T10.heldMint.join(' '));
       ok(no && no.card === 'not-enough' && no.fake === 1 && status(card, relabelled.i) === 1 && placed(card).length === look.pieces.length + 1,
          'a payment that would have named it beside the real pieces is refused before anything is signed: it is held to the old keyset’s keys and fails', no && (no.card + ' ' + no.fake));
       card.tap();
@@ -813,6 +819,8 @@ async function forge(ctx, card, o) {
   }
 
   /* ---- 9b: pieces whose keys are not had in time, among the pieces a payment would name -----------------------------------
+   * (build 30, backlog 501: never while the card is held. `cardPayKeysLater` asks them once it is let go, and `cardKeysAhead` before the
+   * tap, as the sheet that leads to it opens: CARD_KEYS_AHEAD_MOST keysets, each once in CARD_KEYS_AHEAD_EVERY_MS, `cardKeysAheadAt`.)
    * After the mint changes its keys, a phone that has not loaded the older keyset's keys asks for them before it checks the pieces of
    * it (`cardPayProve`, `cardPayKeys`): twice at the most, within CARD_PAY_KEYS_MS. A piece with a proof that cannot be checked is never
    * named, nor are the others of its keyset not read yet. The set is chosen again without them; where none pays, the tap is refused
@@ -855,7 +863,8 @@ async function forge(ctx, card, o) {
       Object.keys(CT).forEach((k) => { const f = CT[k]; if (typeof f === 'function' && f.prototype && Object.getOwnPropertyDescriptor(f.prototype, 'keyChain')) P = f.prototype; });
       const chain = Object.getOwnPropertyDescriptor(P, 'keyChain');
       const ensure = P.ensureOperableKeysets;
-      const asked = { n: 0 };
+      // (`held`: those asked while a call of the wallet held a card's link, which build 30 never does, backlog 501)
+      const asked = { n: 0, held: 0 };
       Object.defineProperty(P, 'keyChain', { configurable: true, get() {
         const real = this._keyChain;
         if (!real) return real;
@@ -866,6 +875,7 @@ async function forge(ctx, card, o) {
       P.ensureOperableKeysets = function (ids) {
         if ((ids || []).indexOf(id) < 0) return ensure.apply(this, arguments);
         asked.n += 1;
+        try { if (ctx.W._cardLinksHeld && ctx.W._cardLinksHeld() > 0) asked.held += 1; } catch (e) {}
         return how === 'never' ? new Promise(() => {}) : Promise.reject(new Error('no route'));
       };
       asked.done = () => { Object.defineProperty(P, 'keyChain', chain); P.ensureOperableKeysets = ensure; };
@@ -894,13 +904,20 @@ async function forge(ctx, card, o) {
       const log = logging(T);
       A.card.tap();
       A.card.sent.length = 0;
+      T.heldMint.length = 0;
+      const began = Date.now();
       const no = await T.W.cardPay(A.card, { sats: 3000, pin: '1234' }).then(() => null, (e) => e);
+      const tookA = Date.now() - began;
+      await settle();
       const lines = log.done();
       ok(no && no.card === 'no-route' && no.keys > 0 && !no.fake && /Try again/.test(no.message),
          'a payment whose pieces cannot be checked, the older keys not had, is refused as a mint that does not answer, with try again', no && (no.card + ': ' + no.message));
       ok(onlyReads(A.card) && count(A.card, '1a') >= 1 && untouched(A.card, A.real) && status(A.card, A.fake.i) === 1 && !atMint(A.fake.nonce),
          'and the card was asked for its proofs alone: no PIN, no BEGIN, no signature, every piece still unspent on it', A.card.sent.map((a) => a.slice(2, 4)).join(' '));
-      ok(asked.n === 2, 'the older keys were asked for twice, the second time once the first failed', String(asked.n));
+      /* (build 30, backlog 501: the card is never held for the mint's keys, which were asked for up to four seconds in the tap; they are
+       * asked once it is let go, twice where the first ask fails) */
+      ok(asked.n === 2 && !T.heldMint.some((x) => /^\/v1\/keys/.test(x)) && tookA < 3500,
+         'the older keys were asked for once the card was let go, twice (the second once the first failed), never while it was held', JSON.stringify({ asked: asked.n, held: T.heldMint, ms: tookA }));
       ok(lines.some((l) => /proved before they are named: 0 of \d+ proven, 0 with no proof, [1-9]\d* with no keys here, 0 that fail/.test(l)) && !lines.some((l) => /[0-9a-f]{40}/.test(l)),
          'the log says the pieces could not be checked, with no nonce or point in it', lines.filter((l) => /proved before|cannot be checked here/.test(l)).join(' | '));
       // the till's screen: the card for a mint that does not answer, with TRY AGAIN, which takes the payment up again
@@ -917,10 +934,12 @@ async function forge(ctx, card, o) {
       A.card.tap();
       A.card.sent.length = 0;
       const send = await HB.W.cardPay(A.card, { sats: 1200, pin: '1234', holdFor: true, only: A.card.key }).then(() => null, (e) => e).finally(() => hid.done());
-      ok(send && send.card === 'no-route' && send.keys > 0 && onlyReads(A.card) && untouched(A.card, A.real) && hid.n === 2,
-         'SEND from the card, its keys not had: refused the same way, nothing signed', send && send.card);
-      // once the keys come, the piece nobody signed is caught and put aside, and the real pieces pay what they cover
+      ok(send && send.card === 'no-route' && send.keys > 0 && onlyReads(A.card) && untouched(A.card, A.real) && hid.held === 0,
+         'SEND from the card, its keys not had: refused the same way, nothing signed, nothing asked of the mint while it was held', send && (send.card + ' ' + hid.held));
+      await settle();
+      // once the keys come (TRY AGAIN's sheet asks them before the tap, `cardKeysAhead`), the piece nobody signed is caught and put aside, and the real pieces pay what they cover
       T.fate = null;
+      await (T.W.cardKeysAhead ? T.W.cardKeysAhead() : 0);
       A.card.tap();
       const short = await T.W.cardPay(A.card, { sats: 3000, pin: '1234' }).then(() => null, (e) => e);
       ok(short && short.card === 'not-enough' && short.fake === 1 && untouched(A.card, A.real) && status(A.card, A.fake.i) === 1,
@@ -936,10 +955,14 @@ async function forge(ctx, card, o) {
     {
       const T = await till();
       const asked = keysAnswer(T, oldId, 'once');
+      // (asked before the tap, as its sheet asks them: `cardKeysAhead`)
+      await (T.W.cardKeysAhead ? T.W.cardKeysAhead() : 0);
+      T.heldMint.length = 0;
       B.card.tap();
       const no = await T.W.cardPay(B.card, { sats: 3000, pin: '1234' }).then(() => null, (e) => e);
-      ok(no && no.card === 'not-enough' && no.fake === 1 && asked.n === 2 && untouched(B.card, B.real) && status(B.card, B.fake.i) === 1 && !atMint(B.fake.nonce),
-         'a first ask for the keys that fails is asked again within the time, and the piece nobody signed is caught before anything is signed', JSON.stringify({ refused: no && no.card, fake: no && no.fake, asked: asked.n }));
+      ok(no && no.card === 'not-enough' && no.fake === 1 && asked.n === 2 && untouched(B.card, B.real) && status(B.card, B.fake.i) === 1 && !atMint(B.fake.nonce)
+         && !T.heldMint.some((x) => /^\/v1\/keys/.test(x)),
+         'a first ask for the keys that fails is asked again within the time, before the tap, and the piece nobody signed is caught before anything is signed', JSON.stringify({ refused: no && no.card, fake: no && no.fake, asked: asked.n, held: T.heldMint }));
       B.card.tap();
       const paid = await T.W.cardPay(B.card, { sats: 1500, pin: '1234' }).then((r) => r, (e) => e);
       T.fate = null;
@@ -956,8 +979,9 @@ async function forge(ctx, card, o) {
       const began = Date.now();
       const no = await T.W.cardPay(E.card, { sats: 3000, pin: '1234' }).then(() => null, (e) => e).finally(() => hid.done());
       const took = Date.now() - began;
-      ok(no && no.card === 'no-route' && no.keys > 0 && hid.n === 1 && took >= 4000 && took < 9000 && onlyReads(E.card) && untouched(E.card, E.real),
-         'keys that do not come are waited for four seconds, asked for once, and the tap refused with nothing signed', JSON.stringify({ refused: no && no.card, asked: hid.n, ms: took }));
+      // (build 30, backlog 501: no longer waited for four seconds with the card held; refused at once, the keys asked once it is let go)
+      ok(no && no.card === 'no-route' && no.keys > 0 && hid.n <= 1 && hid.held === 0 && took < 3500 && onlyReads(E.card) && untouched(E.card, E.real),
+         'keys that do not come are not waited for with the card held: the tap is refused at once with nothing signed, and the keys asked once it is let go', JSON.stringify({ refused: no && no.card, asked: hid.n, ms: took }));
     }
 
     // a card with pieces under the newer keys too: the payment the newer pieces cover is paid from them, and nothing older is named
@@ -974,13 +998,14 @@ async function forge(ctx, card, o) {
       const log = logging(T);
       C.card.tap();
       const paid = await T.W.cardPay(C.card, { sats: 600, pin: '1234' }).then((r) => r, (e) => e);
+      await settle();
       const lines = log.done();
       const told = said(lines);
       const rounds = lines.filter((l) => /proved before they are named/.test(l));
       ok(paid.sats === 600 && !paid.fake && untouched(C.card, C.real) && status(C.card, C.fake.i) === 1,
          'a payment of 600 is paid from the newer pieces, and no piece under the older keys is named', JSON.stringify({ paid: paid.sats, refused: paid.card, asked: asked.n, places: told.places, asks: told.asks }));
       ok(rounds.length === 2 && /[1-9]\d* with no keys here/.test(rounds[0]) && / 0 with no keys here, 0 that fail/.test(rounds[1]) && asked.n === 2,
-         'its first choice held pieces under the older keys, which could not be checked, and the second none: the keys asked for in the first only', rounds.join(' | '));
+         'its first choice held pieces under the older keys, which could not be checked, and the second none: the keys asked for once, after the tap', rounds.join(' | '));
       C.card.tap();
       C.card.sent.length = 0;
       const no = await T.W.cardPay(C.card, { sats: 1500, pin: '1234' }).then(() => null, (e) => e);

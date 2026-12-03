@@ -17070,14 +17070,20 @@
     return page(0, 0).then(function (count) {
       if (count === null) return card;
       var list = have.concat(fresh.sort(function (a, b) { return a.n - b.n; })).slice(-CARD_RECEIPTS_KEPT);
-      if (fresh.length || !mine || Number(mine.count) !== count) {
+      var keep = function () {
         all[card.key] = { count: count, list: list, at: Date.now() };
         try { save(CARD_RECEIPTS, all); } catch (e) {}
-      }
-      // what each receipt was worth is in the card's unit (`sats` is cents on a dollar card), which this says
-      card.receipts = { count: count, list: list, fresh: fresh.length, unit: (card.record && card.record.unit) || 'sat' };
-      return card;
-    }, function () { return card; });
+      };
+      var shown = function () {
+        // what each receipt was worth is in the card's unit (`sats` is cents on a dollar card), which this says
+        card.receipts = { count: count, list: list, fresh: fresh.length, unit: (card.record && card.record.unit) || 'sat' };
+        return card;
+      };
+      if (!(fresh.length || !mine || Number(mine.count) !== count)) return shown();
+      // (kept only from a card that proved its key: a look whose proof was put off proves it first, still in the field, `cardProveLater`)
+      if (!card.proofLater) { keep(); return shown(); }
+      return cardProveLater(card.key).then(function () { keep(); return shown(); });
+    }, function (e) { if (e && e.card === 'not-a-card') throw e; return card; });
   }
 
   /* One slot, as GET_PROOF gives it: status, keyset, amount, nonce, C, date. */
@@ -17508,6 +17514,64 @@
     return cardError('refused', 'The card refused ' + (doing || 'that') + ' (' + w + ').', { sw: w });
   }
 
+  /* ---- a proof of the card's key put off (backlog 501, build 30) ---------------------------------------------------------------
+   *
+   * The owner's look at a card (the card's screen, `proveLater` on `cardLook`) of a card whose key AUTH proved earlier while this page
+   * has been up (`cardKeysProved`), on a phone that keeps nothing in doubt for it (`cardHoldsFor`), asks no AUTH at first: most such
+   * taps only show the card, and the proof is about a third of a second of the card's work. The skip is by the key the card gives
+   * (GET_PUBKEY), which is public: another device can give it. So nothing such a tap reads is trusted for anything but the screen:
+   *   - every command but the reads and the owner's grant (`CARD_UNPROVED_INS`) asks the proof first, in the same tap, on every path
+   *     (`cardTalk`): a load, a payment, a signature, change, a limit, a PIN, an owner, a record, a reset, a clock let roll, the keys of
+   *     a date, the inbox; a device that cannot prove the key gets the refusal it always got and is sent none of them;
+   *   - every owner's signature but the grant, and every secret the phone keeps for a card, asks it first too (`cardProveLater`);
+   *   - what a read would file for later (a piece for the lost-card take-back, a receipt, the rate first agreed) asks it first, and the
+   *     adoption of lost ecash waits for a proved tap;
+   *   - a card this phone holds anything for in doubt (change owed, a pickup, a send out, a swap or a payment not settled) is proved as
+   *     before, so nothing held is let go on an unproved word;
+   *   - the phone's own side keeps nothing of a tap that proved no key (FOXY-HIGH-16: `cardSeen.proved` stays false).
+   * The grant is safe to give an unproved device: the owner's signature is over a nonce the card made, good for that card in that
+   * selection only, as the withdrawal's read has always given it. */
+  var CARD_UNPROVED_INS = { '01': true, '10': true, '11': true, '13': true, '14': true, '15': true, '16': true, '17': true, '18': true,
+                            '19': true, '1a': true, '1c': true, '36': true, '37': true, '44': true, '45': true };
+  // the keys AUTH (or a good payment signature) proved while this page has been up: in memory only, gone with the page
+  var cardKeysProved = /** @type {Object<string, boolean>} */ ({});
+  // the tap whose proof is put off, while it is: { key, link, prove } (one card sheet is up at a time)
+  var cardLater = /** @type {any} */ (null);
+  function cardInsOf(apdu) {
+    var a = String(apdu || '').toLowerCase();
+    return a.slice(0, 4) === '00a4' ? 'a4' : a.substr(2, 2);
+  }
+  /* The proof put off for the card `key` (or for this tap's card, `key` empty), asked now: resolves once proved (or where nothing was
+   * put off), rejects as AUTH does for a device that cannot prove it, or `gone`. */
+  function cardProveLater(key) {
+    var later = cardLater;
+    if (!later || (key && later.key !== key)) return Promise.resolve();
+    return later.prove();
+  }
+  // the commands `apdus` asked on `link`: the proof put off first, unless every one may go to a card not proved in this tap
+  function cardProofFirst(link, apdus) {
+    var later = link && link.one && link.one.later;
+    if (!later) return Promise.resolve();
+    if ((apdus || []).every(function (a) { return CARD_UNPROVED_INS[cardInsOf(a)] === true; })) return Promise.resolve();
+    return later.prove();
+  }
+  /* Whether this phone holds anything of the card `key` in doubt, which a read of it may settle or let go: change owed to it, a pickup
+   * for it, a swap asked of it or a payment held from it, change it has to finish, money sent to it for pickup and not seen on it. */
+  function cardHoldsFor(key) {
+    var mine = function (r) { return !!(r && r.card === key); };
+    if (cardStore(CARD_OWED).some(mine) || cardStore(CARD_DUE).some(mine) || cardStore(CARD_TAKEN).some(mine)) return true;
+    if (cardStore(CARD_SWAPS).some(function (r) { return r && r.asked && r.asked.card === key; })) return true;
+    if (cardStore(CARD_PICKUP).some(mine)) return true;
+    try { if (cdRows().some(function (r) { return r && r.card === key && r.state === 'out'; })) return true; } catch (e) { return true; }
+    return false;
+  }
+
+  /* What the phone is asked to sign or keep for a card (`body.key`), of a card whose proof was put off in this tap: proved first. */
+  function cardNativeProved(action, body, ms) {
+    var key = String((body && body.key) || '');
+    return (key ? cardProveLater(key) : Promise.resolve()).then(function () { return nativeJson(action, body, ms); });
+  }
+
   /* Ask the card one thing. `ask` answers { data, sw } whatever the status;
    * `want` answers the data and throws anything but 9000 as what it means. */
   function cardTalk(link) {
@@ -17517,7 +17581,8 @@
       try { var now = Date.now(); if (!link.firstAnswerAt) link.firstAnswerAt = now; link.lastAnswerAt = now; } catch (e) {}
     };
     function ask(apdu) {
-      return Promise.resolve().then(function () { return link.send(apdu); }).then(function (hex) {
+      // (a tap whose proof of the key was put off proves it before anything but a read or the grant: `cardProofFirst`)
+      return cardProofFirst(link, [apdu]).then(function () { return link.send(apdu); }).then(function (hex) {
         heard();
         var h = String(hex || '').toLowerCase();
         if (h.length < 4 || h.length % 2 || /[^0-9a-f]/.test(h)) throw cardError('gone', 'Card taken away too soon.');
@@ -17531,7 +17596,7 @@
      * one at a time. Rejects as `ask` does when the card is gone before any answer. */
     function many(apdus) {
       if (!link || typeof link.sendMany !== 'function') return Promise.resolve(null);
-      return Promise.resolve().then(function () { return link.sendMany(apdus); }).then(function (got) {
+      return cardProofFirst(link, apdus).then(function () { return link.sendMany(apdus); }).then(function (got) {
         heard();
         var out = /** @type {any} */ ((got && got.answers || []).map(function (hex) {
           var h = String(hex || '').toLowerCase();
@@ -17676,7 +17741,10 @@
    * data: the proof's length, the proof, and the value. */
   function cardOwned(t, cardKey, name, value) {
     var tail = String(value || '');
-    return t.want(cardCommand(CARD_INS.nonce, 0, '', 16), 'a nonce for its owner').then(function (nonce) {
+    // (every proof but the grant's, of a card whose proof was put off in this tap: the card proves its key first, `cardProveLater`)
+    return (name === 'load' ? Promise.resolve() : cardProveLater(cardKey)).then(function () {
+      return t.want(cardCommand(CARD_INS.nonce, 0, '', 16), 'a nonce for its owner');
+    }).then(function (nonce) {
       if (!cardHexOk(nonce, 16)) throw cardError('refused', 'The card did not give a nonce.');
       return cardProof(cardKey, name, nonce, tail).then(function (sig) { return cardByte(sig.length / 2) + sig + tail; });
     });
@@ -17695,7 +17763,7 @@
       var at = cardRefundIndex(String(value || '').substr(2, 66));
       if (at >= 0) asked.refundIndex = at;
     }
-    return nativeJson('cardOwnerSign', asked, 60000).then(function (j) {
+    return (name === 'load' ? nativeJson('cardOwnerSign', asked, 60000) : cardNativeProved('cardOwnerSign', asked, 60000)).then(function (j) {
       var sig = String((j && j.sig) || '').toLowerCase();
       if (!/^(?:[0-9a-f]{2}){8,72}$/.test(sig)) throw new Error('not a signature');
       return sig;
@@ -18214,7 +18282,7 @@
   /* c into the keychain (`cardSecretKeep`), and into this session's list. Rejects where the phone did not keep it. */
   function cardSecretKeep(cardKey, refundKey, cHex) {
     var R = String(refundKey || '').toLowerCase(), c = String(cHex).toLowerCase();
-    return nativeJson('cardSecretKeep', { key: cardKey, refundKey: R, c: c }, 8000).then(function (j) {
+    return cardNativeProved('cardSecretKeep', { key: cardKey, refundKey: R, c: c }, 8000).then(function (j) {
       if (!(j && j.kept === true)) throw new Error('the phone did not keep the card’s secret');
       var held = (cardSecretsHeld[cardKey] || []).filter(function (x) { return x.c !== c; });
       cardSecretsHeld[cardKey] = held.concat([{ c: c, refundKey: R }]);
@@ -18301,7 +18369,7 @@
   function cardOwnerCAhead(t, card) {
     var k = t.pinKey;
     if (!k || k.card !== String(card.key)) return;
-    var made = nativeJson('cardOwnerC', { key: card.key, pinKey: k.pub, pinSig: k.sig }, CARD_OWNER_C_MS);
+    var made = cardNativeProved('cardOwnerC', { key: card.key, pinKey: k.pub, pinSig: k.sig }, CARD_OWNER_C_MS);
     // (a refusal is the seal's to hear, when it asks for this; until then it is not left unheard)
     made.then(null, function () {});
     t.ownerCAhead = { card: k.card, pub: k.pub, sig: k.sig, made: made };
@@ -18324,7 +18392,7 @@
       var ahead = t.ownerCAhead;
       t.ownerCAhead = null;
       if (ahead && ahead.card === String(card.key) && ahead.pub === pinKey && ahead.sig === pinSig) return ahead.made;
-      return nativeJson('cardOwnerC', { key: card.key, pinKey: pinKey, pinSig: pinSig }, CARD_OWNER_C_MS);
+      return cardNativeProved('cardOwnerC', { key: card.key, pinKey: pinKey, pinSig: pinSig }, CARD_OWNER_C_MS);
     }).then(function (j) { return cardOwnerCSend(t, j, lapOf); });
   }
   // native's envelope to the card as SET_OWNER P1 = 1; resolves the check (32 hex) the claim ends with
@@ -18481,7 +18549,7 @@
       });
     }).then(function () {
       // a new card key (where it has no certificate) and a new PIN key: nothing this tap learnt of it stands
-      if (link && link.one) { link.one.key = null; link.one.proved = null; }
+      if (link && link.one) { link.one.key = null; link.one.proved = null; delete link.one.later; }
       cardKeysForget(card.key);
       console.log('[foxy] card: reset for its set-up' + (tip ? ', its clock at block ' + headerShort(tip.hash) : ''));
       return kept;
@@ -18879,14 +18947,14 @@
 
   /* The n a c is, by these words (native, the card held), 0 for none; null where native could not say. */
   function cardOwnerCFind(cardKey, cHex) {
-    return nativeJson('cardOwnerC', { key: cardKey, c: cHex }, CARD_OWNER_C_MS).then(function (j) {
+    return cardNativeProved('cardOwnerC', { key: cardKey, c: cHex }, CARD_OWNER_C_MS).then(function (j) {
       var n = Number(j && j.n);
       return Number.isInteger(n) && n >= 0 ? n : null;
     }, function () { return null; });
   }
   /* The c of an n by these words, with no card: what a phone restored from them works a card's c out from. Resolves 64 hex, or ''. */
   function cardOwnerCDerive(cardKey, n) {
-    return nativeJson('cardOwnerC', { key: cardKey, n: n }, CARD_OWNER_C_MS).then(function (j) {
+    return cardNativeProved('cardOwnerC', { key: cardKey, n: n }, CARD_OWNER_C_MS).then(function (j) {
       var c = String((j && j.c) || '').toLowerCase();
       return cardHexOk(c, 32) ? c : '';
     }, function () { return ''; });
@@ -19187,13 +19255,36 @@
           var good = false;
           try { good = window.CashuTS.schnorrVerifyDigest(a.slice(32), new Uint8Array(sha256(said)), card.key) === true; } catch (e) { good = false; }
           delete card._nonce;
-          if (!good) throw cardError('not-a-card', 'That card could not prove it is the card it says it is.');
+          if (!good) { delete cardKeysProved[card.key]; throw cardError('not-a-card', 'That card could not prove it is the card it says it is.'); }
           card.proved = true;
           cardProvedHere(link, card.key);
+          // (and for later taps while this page is up, by AUTH alone: an owner's look of it may put its proof off, `cardKeysProved`)
+          cardKeysProved[card.key] = true;
         });
     };
     var one = (link && link.one) || null;
     var chosenMajor = 0;
+    // a new read: any proof put off in an earlier tap is no longer this tap's (`cardLater`)
+    if (cardLater && cardLater.link !== link) cardLater = null;
+    /* The proof put off (`o.proveLater`, the owner's look: `cardKeysProved`, `cardHoldsFor`), and asked the first time anything but a read
+     * or the grant is (`cardProofFirst`), or something would be kept from what the card said (`cardProveLater`). Once only. */
+    var proveLaterNow = function () {
+      var later = /** @type {any} */ ({ key: card.key, link: link, proving: null });
+      later.prove = function () {
+        if (!later.proving) {
+          console.log('[foxy] card: its key proved now, before more than a look (it was put off at this tap)');
+          later.proving = cardProveKey().then(function () {
+            delete card.proofLater;
+            if (one && one.later === later) delete one.later;
+            if (cardLater === later) cardLater = null;
+          });
+        }
+        return later.proving;
+      };
+      card.proofLater = true;
+      one.later = later;
+      cardLater = later;
+    };
     return t.ask('00a40400' + cardByte(CARD_AID.length / 2) + CARD_AID + '00').then(function (r) {
       /* only the software this phone knows (`cardSoftwareKnown`): a card that needs an update, and anything that is no card, are asked
        * nothing more */
@@ -19244,10 +19335,22 @@
           return cardProveKey();
         });
       }
+      /* The owner's look of a card proved while this page has been up, which this phone holds nothing of in doubt: its proof put off
+       * (`proveLaterNow`), unless the phone wants it in this tap (`link.needsProof`, as a withdrawal's read asks: nothing kept yet that a
+       * lift or a put-back is held to). Only on a sheet of the phone's (`link.one`). */
+      if (o.proveLater && one && cardKeysProved[card.key] === true && !cardHoldsFor(card.key)) {
+        var needs = (link && typeof link.needsProof === 'function') ? Promise.resolve(link.needsProof(card.key)).then(function (x) { return x === true; }, function () { return true; }) : Promise.resolve(false);
+        return needs.then(function (yes) {
+          if (yes) return cardProveKey();
+          proveLaterNow();
+          card._later = true;
+          return null;
+        });
+      }
       return cardProveKey();
     }).then(function () {
-      if (!o.noAuth || card._proving) mark('proof');
-      delete card._proving;
+      if (!o.noAuth || card._proving) mark(card._later ? 'proof put off' : 'proof');
+      delete card._proving; delete card._later;
       return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
     }).then(function (d) {
       card.record = cardRecordOf(d);
@@ -19477,13 +19580,21 @@
     return cardStuckSettle(link, card).then(function () {
       // a card this phone can take back: what is on it now is written down for the day it is lost
       var mine = cardsOnFile()[card.key];
-      if (mine && mine.refundKey && mine.refundKey === card.record.refundKey) cardRemember(card, card.pieces, true);
+      if (!(mine && mine.refundKey && mine.refundKey === card.record.refundKey)) return null;
+      /* (a look whose proof was put off files nothing the card said: where it shows a piece this phone has not filed, the card proves
+       * its key first, still in the field, `cardProveLater`) */
+      var filed = (mine.pieces && typeof mine.pieces === 'object') ? mine.pieces : {};
+      var fresh = (card.pieces || []).some(function (x) { return x && x.nonce && !filed[x.nonce]; });
+      return (card.proofLater && fresh ? cardProveLater(card.key) : Promise.resolve()).then(function () {
+        if (!card.proofLater) cardRemember(card, card.pieces, true);
+      });
+    }).then(function () {
       // the design it is drawn in: the card's own word where it has one, else what this phone wrote down for it at set-up
       if (!card.design) card.design = cardDesignNoted(card.key);
       // a set-up this phone began for the card's holder and did not finish (`cardSetUpFor`): the next send takes it up again
       card.forHolder = !card.info.owner && cardHolderNoted(card.key);
-      // anything this phone made for this card and lost track of is found again here (`cardAdopt`)
-      try { cardAdopt(card); } catch (e) { console.warn('[foxy] card: looking for ecash made for this card failed:', (e && e.message) || e); }
+      // anything this phone made for this card and lost track of is found again here (`cardAdopt`); at a tap that proved the card's key
+      try { if (!card.proofLater) cardAdopt(card); } catch (e) { console.warn('[foxy] card: looking for ecash made for this card failed:', (e && e.message) || e); }
       return card;
     });
   }
@@ -19798,10 +19909,12 @@
     }, Promise.resolve());
     var asks = cmds.length;
     return walk.then(function () {
-      // the keys of a keyset this wallet has not loaded (an older one of the mint's), asked for and not for long (`cardPayKeys`)
+      /* the keys of a keyset this wallet has not loaded (an older one of the mint's): asked for once the card is let go, never while it is
+       * held (`cardPayKeysLater`; backlog 501: up to four seconds of a card held for the mint). Its pieces are not named in this tap
+       * (`away`); the keys asked before the tap (`cardKeysAhead`) are what spare a tap that needs them. */
       var need = {};
       read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
-      return cardPayKeys(w, Object.keys(need));
+      cardPayKeysLater(w, Object.keys(need));
     }).then(function () {
       var bad = [], away = [], unproved = [], unread = [], proven = 0, none = 0, own = 0;
       read.forEach(function (x) {
@@ -19901,6 +20014,42 @@
         });
     };
     return ask(1);
+  }
+
+  /* The keys of keysets `ids` asked for once no card is held (`cardWhenFree`), never waited for: what a tap could not check for want of them
+   * is not named in it, and the next tap has them. Said in the log, once (`quiet`: said already by the caller). */
+  function cardPayKeysLater(w, ids, quiet) {
+    if (!ids || !ids.length) return;
+    if (!quiet) console.log('[foxy] card: the mint\u2019s keys for ' + ids.length + ' keyset(s) of its pieces are not here; asked for once the card is let go, not while it is held');
+    cardWhenFree(function () { return cardPayKeys(w, ids); }).then(null, function () {});
+  }
+
+  /* Before a tap that goes to the mint (`cardSession`'s `warm`, the screen that leads to it): the keys of every keyset this phone's mint
+   * lists and this wallet holds no keys for (a keyset the mint retired: `/v1/keys` gives the active ones' alone), so a card holding pieces
+   * of it is checked in the tap with nothing asked while it is held (`cardPayProve`). At most CARD_KEYS_AHEAD_MOST keysets, each once in
+   * CARD_KEYS_AHEAD_EVERY_MS, only with a route and no card held. Never waited for, never rejects; resolves how many were asked. */
+  var CARD_KEYS_AHEAD_MOST = 8;
+  var CARD_KEYS_AHEAD_EVERY_MS = 10 * 60 * 1000;
+  var cardKeysAheadAt = /** @type {Object<string, number>} */ ({});
+  function cardKeysAhead() {
+    var ws = [];
+    try { ws.push(need()); } catch (e) { /* no mint */ }
+    try { var uw = unitWalletNow('usd'); if (uw && ws.indexOf(uw) < 0) ws.push(uw); } catch (e2) { /* no dollar wallet built */ }
+    if (!ws.length || !cardIsFree()) return Promise.resolve(0);
+    try { if (!routeOpen()) return Promise.resolve(0); } catch (e3) { return Promise.resolve(0); }
+    var now = Date.now(), asked = 0;
+    return Promise.all(ws.map(function (w) {
+      var sets = [];
+      try { sets = (w && w.keyChain && typeof w.keyChain.getKeysets === 'function') ? w.keyChain.getKeysets() : []; } catch (e4) { sets = []; }
+      var ids = (sets || []).map(function (k) { return k && String(k.id || ''); }).filter(function (id) {
+        return !!id && !keysetFor(w, id) && !(now - (cardKeysAheadAt[id] || 0) < CARD_KEYS_AHEAD_EVERY_MS);
+      }).slice(0, CARD_KEYS_AHEAD_MOST);
+      if (!ids.length || typeof w.ensureOperableKeysets !== 'function') return null;
+      ids.forEach(function (id) { cardKeysAheadAt[id] = now; });
+      asked += ids.length;
+      console.log('[foxy] card: the keys of ' + ids.length + ' keyset(s) the mint lists and this phone has not loaded, asked before the tap');
+      return cardPayKeys(w, ids);
+    })).then(function () { return asked; }, function () { return asked; });
   }
 
   /* ---- the cards this phone knows ---------------------------------------------
@@ -22757,6 +22906,8 @@
     var had = Number(info.rate) || 0;
     // a card kept before an agreed rate was: the rate it holds now, at this first owner's read (as the phone takes it, `cardSaw`)
     var agreed = cardRateAgreed(c.key);
+    // (taken as agreed only from a card that proved its key: a look whose proof was put off proves it first, `cardProveLater`)
+    if (!(agreed > 0) && had > 0 && c.proofLater) return cardProveLater(c.key).then(function () { return cardVisitLimits(t, c, price, asked); });
     if (!(agreed > 0) && had > 0) { cardRateAgreedNote(c.key, had); agreed = had; }
     /* the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved,
      * written even where the card holds it already, so that the phone uses the yes and keeps the rate as the one agreed (CardOwner.way) */
@@ -30292,7 +30443,8 @@
             .filter(function (id, k, all) { return all.indexOf(id) === k && !keysetFor(w, id); }) : [];
           if (keysAway.length) {
             console.log('[foxy] card: the mint\u2019s keys for ' + keysAway.length + ' keyset(s) of its pieces are not here; the PIN is asked for now, and the keys while it is typed');
-            cardPayKeys(w, keysAway);
+            // (once the card is let go: the mint is not asked while it is held, `cardPayKeysLater`)
+            cardPayKeysLater(w, keysAway, true);
           }
           /* (with no route and change the card makes itself: what the card pays and gets back, for the notice before the PIN, design
            * offline-change section 7) */
@@ -63800,7 +63952,7 @@
         if (r.sw === '6982') throw cardError('locked', 'This card is locked. It can be reset only with its PIN.');
         if (r.sw !== '9000') throw cardRefused(r.sw, 'to be reset');
         // the card is another card now: its key, and the proof of it, are asked for again in this tap
-        if (link && link.one) { delete link.one.key; link.one.proved = null; }
+        if (link && link.one) { delete link.one.key; link.one.proved = null; delete link.one.later; }
         cardForget(card.key, !!o.abandon);
         // and it comes off MY CARDS (`cardResetOff`)
         cardResetOff(card.key);
@@ -65267,6 +65419,8 @@
     /* The mint asked, before a tap, about the change an earlier read of a card (`key`, or every card) saw and had no answer for: the next
      * tap then has the answer in hand, and the card is never held waiting on the network (`cardChangeAhead`). Never touches a card. */
     cardChangeAhead: function (key) { return cardChangeAhead(key); },
+    // the keys of the mint's keysets this phone has not loaded, asked before a card tap that may need them (08a-flashcard.js `cardKeysAhead`)
+    cardKeysAhead: function () { return cardKeysAhead(); },
 
     /* What is waiting to be written onto cards: [{ id, card, sats, kind, mint, out, payment }]. Not what cannot be: a card's
      * own change (1.12) that its card no longer has the means to finish (`cardStuck`) is kept, and not promised. `out`: it
@@ -65959,6 +66113,8 @@
             link.one.told = false; link.one.key = ''; link.one.paid = 0; link.one.proved = null;
             // and what was read of its places is not known to hold any more: it was out of the field (`cardPlacesNote`)
             delete link.one.places;
+            // and a proof put off is the earlier card's, not this one's (`cardLater`)
+            delete link.one.later;
           }, function (e) {
             var x = cardError('cancelled', 'The card was not tapped.');
             x.unsupported = /unknown action/i.test(String((e && e.message) || ''));
@@ -65971,6 +66127,9 @@
        * comes after takes the circuit made ready, and is not the one that waits
        * for a new one (`warmMint`). */
       if (opts && opts.warm) { try { FoxyWallet.warmMint(); } catch (e) {} }
+      /* and the keys of the mint's keysets this phone has not loaded, asked now, before a card is held, so that no tap is held for them
+       * (`cardKeysAhead`, backlog 501) */
+      if (opts && opts.warm) { try { cardKeysAhead(); } catch (eK) {} }
       // and the newest block header, if the one kept is old: for the next tap, not this one (`cardClock`); a throw here must not leave the sheet counted up
       try { headerSoon(); } catch (eH) { /* the next tap fetches it */ }
       /* How the sheet ends, named for the phone (`outcome`), which holds the one table of outcomes to the tick or the "!" (Foxy/Flashcard/
@@ -69037,4 +69196,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '3f79f241376be0cc6ee1b2ca19a1d27fc8f5c2b37e514667b17eeba8fc3bca1b';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '59454f1533ae7a1ad15c5c6e2232af5828f9b8f3ca3c734dbd1153fd2a8dfb91';
