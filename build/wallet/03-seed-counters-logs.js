@@ -2265,12 +2265,15 @@
   /* `trip`: a real return from the background (`_resumed`), which opens one whatever the count: at most one a trip, and a
    * till that slept between customers has its spare at the next tap (red team of b5/build29-log, M2: the card's swap rides
    * the spare). */
+  /* (and never while a call of the wallet holds a card's link: its keysets question would be a mint request in the middle of a tap,
+   * against the keeper's rule of 2026-11-21; it waits for the card to be let go, `cardWhenFree`, and is dropped if the card is held for
+   * longer than a spare is worth keeping. The coordinator, 2026-12-03, from the printed-code pickup's three taps) */
   function warmSpareSoon(trip) {
     if (FoxyWallet._spareOff) return;
     setTimeout(function () {
       // the last few went unused: the next waits for a screen that will ask the mint something (`warmRoad`)
       if (!trip && spareCapped()) return;
-      warmSpare();
+      cardWhenFree(function () { return warmSpare(); }, SPARE_FOR_MS).then(null, function () { return false; });
     }, FoxyWallet._spareAfterMs === undefined ? 1500 : FoxyWallet._spareAfterMs);
   }
   /* Whether the count holds the next one back: not while a till is open (a keeper's or a cashier's), nor while a card's

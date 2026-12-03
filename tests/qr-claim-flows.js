@@ -469,6 +469,8 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(r3.fast === claim.outs.length && r3.left === 0 && r3.added.sat === 216 && card.balance() - bal === 216, 'P9  "Tap to load": every piece by the fast load, 216 added', JSON.stringify(r3) + ' ' + (card.balance() - bal));
     ok(s3.some((a) => a.slice(0, 6) === 'b02c04') && s3.filter((a) => a.slice(0, 4) === 'b027' && a.slice(6, 8) === '12').length === claim.outs.length, 'P10 CLAIM_READ P1 = 04 and LOAD_CHANGE P2 = 12, one a piece');
     ok(taps === 3, 'P11 exactly three taps after the PIN: search, sign, load', String(taps));
+    // (and none in any of the three: the till's spare circuit, opened again after the swap took it, waits for the card to be let go)
+    ok(T.heldMint.length === 0, 'P11b no mint request while any of the three taps held the card', JSON.stringify(T.heldMint));
     ok((await info5(card)).owed === 0 && !T.W.cardQrWaiting(card.key).any, 'P12 nothing owed on the card and nothing offered again');
     console.log('      held in the stand-in: search ' + held.search + ' ms, sign ' + held.sign + ' ms (' + claim.inputs.length + ' inputs, ' + claim.outs.length + ' outputs), load ' + held.load + ' ms (' + claim.outs.length + ' pieces)');
     // the holder leaves before "Tap to load": the pieces stay owed, and go on at the next PIN tap
