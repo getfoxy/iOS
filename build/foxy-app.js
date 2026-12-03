@@ -20389,11 +20389,11 @@ class Component extends DCLogic {
       paidBadgeTick: s.recvResolved ? 'var(--acc)' : CTA_INK(s),
       paidLive: (s.recv && s.recv.live) !== 'gone',
       dismissPaid: () => this.paidDismiss(false),
-      // (the till, after a card's payment: BALANCE and GET CHANGE beside DISMISS, 26zz-till-card.js)
+      // (the till, after a card's payment: CHECK BALANCE and GET CHANGE beside DISMISS, 26zz-till-card.js)
       paidCardOn: !!(this.fcTillCardOn && this.fcTillCardOn(s)),
       paidCardBalance: () => this.fcTillBalance(),
       paidCardChange: () => this.fcTillChange(),
-      paidCardBalanceLabel: 'BALANCE',
+      paidCardBalanceLabel: 'CHECK BALANCE',
       paidCardChangeLabel: 'GET CHANGE',
       // (and PICKUP MONEY, for a card with a printed code: the till looks in its mailbox only when its holder asks)
       paidPickupOn: !!(this.fcTillPickupOn && this.fcTillPickupOn(s)),
@@ -30045,10 +30045,13 @@ class Component extends DCLogic {
       if (!spec.retry && retry && kind !== 'blocked') spec = Object.assign({}, spec, again);
       spec = this.fcSuKeepCard(spec);
     }
-    /* (a till's card payment that failed, for a card with a printed code: DISMISS and PICKUP MONEY, the holder's way to ask the till to
-     * look in its mailbox, 26zz-till-card.js `fcTillPickup`; the keeper, 2026-12-03) */
-    const pickupKey = (opt.paying && this.state && this.state.till && this.fcTillPickupKey) ? this.fcTillPickupKey() : '';
-    if (pickupKey && (!spec.retry || kind === 'not-enough')) spec = Object.assign({}, spec, { retry: 'PICKUP MONEY', go: () => this.fcTillPickup(pickupKey), shut: { label: 'DISMISS' } });
+    /* (a till's card payment that failed: CHECK BALANCE, GET CHANGE and, for a card with a printed code, PICKUP MONEY, then DISMISS, the
+     * same three as PAYMENT RECEIVED, for the card that was tapped, 26zz-till-card.js `fcTillFailPills`; the keeper, 2026-12-03) */
+    const tillPills = (opt.paying && this.state && this.state.till && this.fcTillFailPills) ? this.fcTillFailPills() : [];
+    if (tillPills.length && (!spec.retry || kind === 'not-enough')) {
+      spec = Object.assign({}, spec, { pills: tillPills, pillsFirst: true, shut: { label: 'DISMISS' } });
+      delete spec.retry; delete spec.go; delete spec.back;
+    }
     this.haptic && this.haptic('error');
     /* (`tapRefusal`: the answer to a tap this screen made, which in a till is the till's own: shown there, 11-cards.js `tillLaterCard`) */
     this.blockedCard('fc-' + (kind || 'failed'), Object.assign({ tapRefusal: true }, spec));
@@ -48846,10 +48849,11 @@ class Component extends DCLogic {
     if (W && W.cardQrGivenAway && key) W.cardQrGivenAway(key).then(null, () => null);
   }
 
-  /* ---- the till's PAYMENT RECEIVED after a card's payment: BALANCE and GET CHANGE (the keeper, 2026-12-03) --------------------------
+  /* ---- the till's PAYMENT RECEIVED after a card's payment: CHECK BALANCE and GET CHANGE (the keeper, 2026-12-03) --------------------
    *
    * Beside DISMISS, two buttons in the screen's own outline style, for the card that has just paid (`_fcPaidCard`, noted as the card
-   * signed, `fcHoldConfirm`): BALANCE, the card's PIN and a held tap that reads its balance and its history as a guest (the wallet's
+   * signed, `fcHoldConfirm`), and the same on a card payment's failure screen for the card that was tapped (`fcTillFailPills`):
+   * CHECK BALANCE, the card's PIN and a held tap that reads its balance and its history as a guest (the wallet's
    * `cardGuestLook`); GET CHANGE, the card's PIN and RENEW's two taps, which take its pieces off and put them back cut small at the mint
    * (the wallet's `cardRenew` and `cardWrite`). Both keep the PIN-before-tap rules: the PIN is bound to the card that paid (`fcFlowStart`,
    * any other card refused `wrong-card`) and let go with the lock. Neither opens a card's screen in the till (it has none): BALANCE says what it
@@ -48859,11 +48863,11 @@ class Component extends DCLogic {
     return !!(s && s.till && !s.payOut && p && p.key && p.hash && p.hash === String(s.paidHash || ''));
   }
 
-  fcTillBalance() {
+  fcTillBalance(tapped) {
     const p = this._fcPaidCard;
-    if (!p || !p.key) return;
-    const key = p.key;
-    this.paidDismiss(false);
+    const key = tapped || (p && p.key) || '';
+    if (!key) return;
+    if (!tapped) this.paidDismiss(false);
     this.fcAskPin({ title: 'CARD PIN', subtitle: 'To see this card’s history. Hold the card still for a few seconds when you tap it.', cta: 'NEXT' }, (pin) => {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
@@ -48872,7 +48876,7 @@ class Component extends DCLogic {
         .then((card) => {
           flow.pin = '';
           this.fcTillBalanceShow(card);
-        }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcTillBalance() }); });
+        }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcTillBalance(tapped) }); });
     });
   }
   // what BALANCE read: the card's money in each of its units, then its history, newest first, on the till's own notice
@@ -48888,11 +48892,11 @@ class Component extends DCLogic {
     });
   }
 
-  fcTillChange() {
+  fcTillChange(tapped) {
     const p = this._fcPaidCard;
-    if (!p || !p.key) return;
-    const key = p.key;
-    this.paidDismiss(false);
+    const key = tapped || (p && p.key) || '';
+    if (!key) return;
+    if (!tapped) this.paidDismiss(false);
     this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (pin) => {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
@@ -48902,10 +48906,10 @@ class Component extends DCLogic {
           const owed = (r.owed || []).reduce((n, x) => n + (Math.round(Number(String(x.amount))) || 0), 0);
           this.fcWriteRun(flow.pin, Object.assign({ notYet: true, renewed: true, sats: owed || r.amount, only: key }, r.unit === 'usd' ? { unit: 'usd' } : {}));
         }, (e) => {
-          if (this.fcCheckFirst(e, () => this.fcTillChange())) return;
+          if (this.fcCheckFirst(e, () => this.fcTillChange(tapped))) return;
           if (e && e.withdrew > 0) { this.fcOffNotOn(e, flow.pin, key); return; }
           flow.pin = '';
-          this.fcFailed(e, { again: () => this.fcTillChange() });
+          this.fcFailed(e, { again: () => this.fcTillChange(tapped) });
         });
     });
   }
@@ -48919,6 +48923,22 @@ class Component extends DCLogic {
    *     circuit kept warm since the search found money;
    *   FINISH, "Tap to load": the pieces put on by the fast load, and the amount added said.
    * A holder who leaves before FINISH leaves the pieces owed on the card: they go on at its next PIN tap, or on its owner's phone. */
+  /* A till's card payment that failed (the keeper, 2026-12-03): the same three as PAYMENT RECEIVED, CHECK BALANCE, GET CHANGE and, for a
+   * card with a printed code, PICKUP MONEY, each with its PIN and its tap bound to the card that was tapped (the last card read, which
+   * is the card that tried to pay). [] where no card was read, or outside a till. */
+  fcTillFailPills() {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !this.state || !this.state.till || !W.cardLastRead) return [];
+    const last = W.cardLastRead();
+    const key = last && last.key;
+    if (!key) return [];
+    const pills = [
+      { label: 'CHECK BALANCE', tap: () => this.fcTillBalance(key) },
+      { label: 'GET CHANGE', tap: () => this.fcTillChange(key) },
+    ];
+    if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key) });
+    return pills;
+  }
   // the card a till's PICKUP MONEY is for: the card just tapped, where it has a printed code; '' otherwise
   fcTillPickupKey(key) {
     const W = this.fcW ? this.fcW() : null;

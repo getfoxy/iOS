@@ -266,6 +266,7 @@
     "CHARGING": "NA-ANA ỤGWỌ",
     "CHECK": "LELEE",
     "CHECK AGAIN": "LELEE ỌZỌ",
+    "CHECK BALANCE": "LELEE EGO FỌDỤRỤ",
     "CHECK NOW": "LELEE UGBU A",
     "CHECKING": "NA-ELELE",
     "CHECKING THE FEE": "NA-ELELE ỤGWỌ ỌRỤ",

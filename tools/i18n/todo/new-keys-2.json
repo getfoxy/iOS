@@ -2,7 +2,7 @@
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
   "web.exact": 1,
-  "web.patterns": 1,
+  "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
   "ios.patterns": 0,
@@ -11,29 +11,17 @@
  },
  "web": {
   "exact": {
-   "A payment may be waiting.": {
-    "en": "A payment may be waiting.",
-    "note": "text on a screen.",
+   "CHECK BALANCE": {
+    "en": "CHECK BALANCE",
+    "note": "a button or a label. ALL CAPS: a title or button.",
     "from": [
-     "build/app/26zz-till-card.js:127"
+     "build/app/24-render-receive-and-send.js:450",
+     "build/app/26zz-till-card.js:86"
     ],
     "missing": "all"
    }
   },
-  "patterns": {
-   "g_0_payments_may_be_waiting_syw": {
-    "en": "{0} payments may be waiting.",
-    "note": "text on a screen. Keep every {n}; move it where your language needs it.",
-    "values": {
-     "{0}": "a number"
-    },
-    "from": [
-     "build/app/26zz-till-card.js:127"
-    ],
-    "generated": true,
-    "missing": "all"
-   }
-  },
+  "patterns": {},
   "units": {}
  },
  "ios": {

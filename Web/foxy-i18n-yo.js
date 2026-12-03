@@ -266,6 +266,7 @@
     "CHARGING": "Ń FI OWÓ SÍ",
     "CHECK": "ṢÀYẸ̀WÒ",
     "CHECK AGAIN": "TÚN ṢÀYẸ̀WÒ",
+    "CHECK BALANCE": "WO ÌYỌKÙ OWÓ",
     "CHECK NOW": "ṢÀYẸ̀WÒ BÁYÌÍ",
     "CHECKING": "Ń ṢÀYẸ̀WÒ",
     "CHECKING THE FEE": "Ń ṢÀYẸ̀WÒ OWÓ IṢẸ́",

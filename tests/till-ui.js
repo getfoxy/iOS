@@ -2815,8 +2815,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const text = () => textOf(w);
     A._fcPaidCard = { hash: 'card-pay-1', key: KEY };
     A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 700, paidHash: 'card-pay-1', payOut: false, paidSays: '', paidPlace: null }); await settle();
-    ok(/BALANCE/.test(text()) && /GET CHANGE/.test(text()) && !!w.document.querySelector('[data-paid-balance]') && !!w.document.querySelector('[data-paid-change]'),
-      '28a the till’s PAYMENT RECEIVED after a card paid: BALANCE and GET CHANGE beside DISMISS');
+    ok(/CHECK BALANCE/.test(text()) && /GET CHANGE/.test(text()) && !!w.document.querySelector('[data-paid-balance]') && !!w.document.querySelector('[data-paid-change]'),
+      '28a the till’s PAYMENT RECEIVED after a card paid: CHECK BALANCE and GET CHANGE beside DISMISS');
     A.setState({ paidHash: 'another-pay' }); await settle();
     ok(!w.document.querySelector('[data-paid-balance]'), '28b not on another payment’s PAYMENT RECEIVED');
     // BALANCE: the PIN, then a held tap bound to the card that paid, the guest's read, its balance and history on the till's notice
@@ -2912,13 +2912,30 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     tapList = [{ search: true }];
     A.fcTillPickup(KEY); await settle(); await settle();
     ok(toastsSeen.indexOf('Nothing is waiting for this card.') >= 0 && taps.length === 4, '29f nothing found: said, and no tap after the look', String(taps.length));
-    // the failure screen of a card payment at the till: DISMISS and PICKUP MONEY
+    // the failure screen of a card payment at the till: CHECK BALANCE, GET CHANGE and PICKUP MONEY, then DISMISS (the keeper, 2026-12-03)
     A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
-    ok(/PICKUP MONEY/.test(card()) && /DISMISS/.test(card()), '29g a card payment that failed: DISMISS and PICKUP MONEY', card().slice(0, 160));
+    const order = ['CHECK BALANCE', 'GET CHANGE', 'PICKUP MONEY', 'DISMISS'].map((l) => card().indexOf(l));
+    ok(order.every((i) => i >= 0) && order.every((i, k) => !k || i > order[k - 1]), '29g a card payment that failed: CHECK BALANCE, GET CHANGE, PICKUP MONEY, then DISMISS', card().slice(0, 200));
+    // each with its PIN and a tap bound to the card that was tapped
+    const pill = (label) => Array.from(w.document.querySelectorAll('div')).find((d) => d.textContent === label && d.children.length === 0 && /border-radius:\s*30px/.test(d.getAttribute('style') || ''));
+    const guests = [], renews = [];
+    const wasW = A.fcW;
+    A.fcW = () => Object.assign({}, wasW(), {
+      cardGuestLook: (link, o) => { guests.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
+      cardRenew: (link, o) => { renews.push(o); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); },
+    });
+    const askedAt = asked.length;
+    pill('CHECK BALANCE').click(); await settle(); await settle();
+    ok(asked.length === askedAt + 1 && guests.length === 1 && guests[0].pin === '1234' && guests[0].only === KEY, '29g2 CHECK BALANCE: the PIN, then a tap bound to the card that was tapped', JSON.stringify(guests));
     shutCard();
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    pill('GET CHANGE').click(); await settle(); await settle();
+    ok(asked.length === askedAt + 2 && renews.length === 1 && renews[0].pin === '1234' && renews[0].only === KEY, '29g3 GET CHANGE: the PIN, then a tap bound to the card that was tapped', JSON.stringify(renews));
+    shutCard();
+    A.fcW = wasW;
     qr = false;
     A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
-    ok(!/PICKUP MONEY/.test(card()), '29h not for a card with no printed code');
+    ok(!/PICKUP MONEY/.test(card()) && /CHECK BALANCE/.test(card()) && /GET CHANGE/.test(card()), '29h no PICKUP MONEY for a card with no printed code; CHECK BALANCE and GET CHANGE still');
     shutCard();
     A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.toast = was.toast;
   }

@@ -266,6 +266,7 @@
     "CHARGING": "جارٍ الشحن",
     "CHECK": "تحقق",
     "CHECK AGAIN": "تحقق مجدداً",
+    "CHECK BALANCE": "تحقق من الرصيد",
     "CHECK NOW": "تحقق الآن",
     "CHECKING": "جارٍ التحقق",
     "CHECKING THE FEE": "جارٍ التحقق من الرسوم",

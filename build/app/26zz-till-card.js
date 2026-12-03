@@ -1,8 +1,9 @@
 
-  /* ---- the till's PAYMENT RECEIVED after a card's payment: BALANCE and GET CHANGE (the keeper, 2026-12-03) --------------------------
+  /* ---- the till's PAYMENT RECEIVED after a card's payment: CHECK BALANCE and GET CHANGE (the keeper, 2026-12-03) --------------------
    *
    * Beside DISMISS, two buttons in the screen's own outline style, for the card that has just paid (`_fcPaidCard`, noted as the card
-   * signed, `fcHoldConfirm`): BALANCE, the card's PIN and a held tap that reads its balance and its history as a guest (the wallet's
+   * signed, `fcHoldConfirm`), and the same on a card payment's failure screen for the card that was tapped (`fcTillFailPills`):
+   * CHECK BALANCE, the card's PIN and a held tap that reads its balance and its history as a guest (the wallet's
    * `cardGuestLook`); GET CHANGE, the card's PIN and RENEW's two taps, which take its pieces off and put them back cut small at the mint
    * (the wallet's `cardRenew` and `cardWrite`). Both keep the PIN-before-tap rules: the PIN is bound to the card that paid (`fcFlowStart`,
    * any other card refused `wrong-card`) and let go with the lock. Neither opens a card's screen in the till (it has none): BALANCE says what it
@@ -12,11 +13,11 @@
     return !!(s && s.till && !s.payOut && p && p.key && p.hash && p.hash === String(s.paidHash || ''));
   }
 
-  fcTillBalance() {
+  fcTillBalance(tapped) {
     const p = this._fcPaidCard;
-    if (!p || !p.key) return;
-    const key = p.key;
-    this.paidDismiss(false);
+    const key = tapped || (p && p.key) || '';
+    if (!key) return;
+    if (!tapped) this.paidDismiss(false);
     this.fcAskPin({ title: 'CARD PIN', subtitle: 'To see this card’s history. Hold the card still for a few seconds when you tap it.', cta: 'NEXT' }, (pin) => {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
@@ -25,7 +26,7 @@
         .then((card) => {
           flow.pin = '';
           this.fcTillBalanceShow(card);
-        }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcTillBalance() }); });
+        }, (e) => { flow.pin = ''; this.fcFailed(e, { again: () => this.fcTillBalance(tapped) }); });
     });
   }
   // what BALANCE read: the card's money in each of its units, then its history, newest first, on the till's own notice
@@ -41,11 +42,11 @@
     });
   }
 
-  fcTillChange() {
+  fcTillChange(tapped) {
     const p = this._fcPaidCard;
-    if (!p || !p.key) return;
-    const key = p.key;
-    this.paidDismiss(false);
+    const key = tapped || (p && p.key) || '';
+    if (!key) return;
+    if (!tapped) this.paidDismiss(false);
     this.fcAskPin({ title: 'CARD PIN', subtitle: 'To check it and put it on the card.', cta: 'NEXT' }, (pin) => {
       const W = this.fcW ? this.fcW() : null;
       if (!W) return;
@@ -55,10 +56,10 @@
           const owed = (r.owed || []).reduce((n, x) => n + (Math.round(Number(String(x.amount))) || 0), 0);
           this.fcWriteRun(flow.pin, Object.assign({ notYet: true, renewed: true, sats: owed || r.amount, only: key }, r.unit === 'usd' ? { unit: 'usd' } : {}));
         }, (e) => {
-          if (this.fcCheckFirst(e, () => this.fcTillChange())) return;
+          if (this.fcCheckFirst(e, () => this.fcTillChange(tapped))) return;
           if (e && e.withdrew > 0) { this.fcOffNotOn(e, flow.pin, key); return; }
           flow.pin = '';
-          this.fcFailed(e, { again: () => this.fcTillChange() });
+          this.fcFailed(e, { again: () => this.fcTillChange(tapped) });
         });
     });
   }
@@ -72,6 +73,22 @@
    *     circuit kept warm since the search found money;
    *   FINISH, "Tap to load": the pieces put on by the fast load, and the amount added said.
    * A holder who leaves before FINISH leaves the pieces owed on the card: they go on at its next PIN tap, or on its owner's phone. */
+  /* A till's card payment that failed (the keeper, 2026-12-03): the same three as PAYMENT RECEIVED, CHECK BALANCE, GET CHANGE and, for a
+   * card with a printed code, PICKUP MONEY, each with its PIN and its tap bound to the card that was tapped (the last card read, which
+   * is the card that tried to pay). [] where no card was read, or outside a till. */
+  fcTillFailPills() {
+    const W = this.fcW ? this.fcW() : null;
+    if (!W || !this.state || !this.state.till || !W.cardLastRead) return [];
+    const last = W.cardLastRead();
+    const key = last && last.key;
+    if (!key) return [];
+    const pills = [
+      { label: 'CHECK BALANCE', tap: () => this.fcTillBalance(key) },
+      { label: 'GET CHANGE', tap: () => this.fcTillChange(key) },
+    ];
+    if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key) });
+    return pills;
+  }
   // the card a till's PICKUP MONEY is for: the card just tapped, where it has a printed code; '' otherwise
   fcTillPickupKey(key) {
     const W = this.fcW ? this.fcW() : null;

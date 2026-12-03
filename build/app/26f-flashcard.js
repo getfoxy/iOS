@@ -1374,10 +1374,13 @@
       if (!spec.retry && retry && kind !== 'blocked') spec = Object.assign({}, spec, again);
       spec = this.fcSuKeepCard(spec);
     }
-    /* (a till's card payment that failed, for a card with a printed code: DISMISS and PICKUP MONEY, the holder's way to ask the till to
-     * look in its mailbox, 26zz-till-card.js `fcTillPickup`; the keeper, 2026-12-03) */
-    const pickupKey = (opt.paying && this.state && this.state.till && this.fcTillPickupKey) ? this.fcTillPickupKey() : '';
-    if (pickupKey && (!spec.retry || kind === 'not-enough')) spec = Object.assign({}, spec, { retry: 'PICKUP MONEY', go: () => this.fcTillPickup(pickupKey), shut: { label: 'DISMISS' } });
+    /* (a till's card payment that failed: CHECK BALANCE, GET CHANGE and, for a card with a printed code, PICKUP MONEY, then DISMISS, the
+     * same three as PAYMENT RECEIVED, for the card that was tapped, 26zz-till-card.js `fcTillFailPills`; the keeper, 2026-12-03) */
+    const tillPills = (opt.paying && this.state && this.state.till && this.fcTillFailPills) ? this.fcTillFailPills() : [];
+    if (tillPills.length && (!spec.retry || kind === 'not-enough')) {
+      spec = Object.assign({}, spec, { pills: tillPills, pillsFirst: true, shut: { label: 'DISMISS' } });
+      delete spec.retry; delete spec.go; delete spec.back;
+    }
     this.haptic && this.haptic('error');
     /* (`tapRefusal`: the answer to a tap this screen made, which in a till is the till's own: shown there, 11-cards.js `tillLaterCard`) */
     this.blockedCard('fc-' + (kind || 'failed'), Object.assign({ tapRefusal: true }, spec));

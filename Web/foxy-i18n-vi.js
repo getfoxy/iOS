@@ -266,6 +266,7 @@
     "CHARGING": "ĐANG NẠP THẺ",
     "CHECK": "KIỂM TRA",
     "CHECK AGAIN": "KIỂM TRA LẠI",
+    "CHECK BALANCE": "XEM SỐ DƯ",
     "CHECK NOW": "KIỂM TRA NGAY",
     "CHECKING": "ĐANG KIỂM TRA",
     "CHECKING THE FEE": "ĐANG KIỂM TRA PHÍ",

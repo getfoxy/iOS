@@ -266,6 +266,7 @@
     "CHARGING": "正在充值",
     "CHECK": "检查",
     "CHECK AGAIN": "重新检查",
+    "CHECK BALANCE": "查看余额",
     "CHECK NOW": "立即检查",
     "CHECKING": "正在检查",
     "CHECKING THE FEE": "正在查询手续费",

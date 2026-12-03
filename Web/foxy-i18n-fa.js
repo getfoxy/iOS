@@ -266,6 +266,7 @@
     "CHARGING": "در حال شارژ",
     "CHECK": "بررسی",
     "CHECK AGAIN": "بررسی مجدد",
+    "CHECK BALANCE": "بررسی موجودی",
     "CHECK NOW": "اکنون بررسی کن",
     "CHECKING": "در حال بررسی",
     "CHECKING THE FEE": "در حال بررسی کارمزد",

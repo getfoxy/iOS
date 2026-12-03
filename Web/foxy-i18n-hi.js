@@ -266,6 +266,7 @@
     "CHARGING": "कार्ड में डाला जा रहा है",
     "CHECK": "जाँचें",
     "CHECK AGAIN": "फिर से जाँचें",
+    "CHECK BALANCE": "बैलेंस देखें",
     "CHECK NOW": "अभी जाँचें",
     "CHECKING": "जाँच हो रही है",
     "CHECKING THE FEE": "फ़ीस जाँची जा रही है",

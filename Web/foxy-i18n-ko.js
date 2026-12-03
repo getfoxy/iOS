@@ -266,6 +266,7 @@
     "CHARGING": "충전 중",
     "CHECK": "확인",
     "CHECK AGAIN": "다시 확인",
+    "CHECK BALANCE": "잔액 확인",
     "CHECK NOW": "지금 확인",
     "CHECKING": "확인 중",
     "CHECKING THE FEE": "수수료 확인 중",

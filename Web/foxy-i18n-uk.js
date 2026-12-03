@@ -266,6 +266,7 @@
     "CHARGING": "ПОПОВНЕННЯ",
     "CHECK": "ПЕРЕВІРИТИ",
     "CHECK AGAIN": "ПЕРЕВІРИТИ ЗНОВУ",
+    "CHECK BALANCE": "ПЕРЕВІРИТИ БАЛАНС",
     "CHECK NOW": "ПЕРЕВІРИТИ ЗАРАЗ",
     "CHECKING": "ПЕРЕВІРКА",
     "CHECKING THE FEE": "ПЕРЕВІРКА КОМІСІЇ",

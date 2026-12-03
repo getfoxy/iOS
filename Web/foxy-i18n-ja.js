@@ -266,6 +266,7 @@
     "CHARGING": "チャージ中",
     "CHECK": "確認",
     "CHECK AGAIN": "再確認",
+    "CHECK BALANCE": "残高を確認",
     "CHECK NOW": "今すぐ確認",
     "CHECKING": "確認中",
     "CHECKING THE FEE": "手数料を確認中",

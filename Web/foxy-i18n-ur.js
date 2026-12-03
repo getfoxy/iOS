@@ -266,6 +266,7 @@
     "CHARGING": "رقم ڈالی جا رہی ہے",
     "CHECK": "چیک کریں",
     "CHECK AGAIN": "دوبارہ چیک کریں",
+    "CHECK BALANCE": "بیلنس دیکھیں",
     "CHECK NOW": "ابھی چیک کریں",
     "CHECKING": "چیک ہو رہا ہے",
     "CHECKING THE FEE": "فیس چیک ہو رہی ہے",
