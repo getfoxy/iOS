@@ -471,7 +471,7 @@ const diff = (a, b, at) => {
     ok(c2.balance() === 0 && !c2.sent.slice(sentAt).some((x) => /^b030/.test(x)) && !R.W.cardOwed().some((x) => x.card === c2.key)
        && R.W.cardOwed().some((x) => x.card === c.key) && sheetsOf(R, tr).good,
        '11 TRY AGAIN opens the sheet; another card held up: nothing written to it or owed to it, the money still this card’s', cardUp(a) && cardUp(a).all);
-    ok(!c2.sent.slice(sentAt).some((x) => x.slice(2, 4) === '40') && !!a._fcNotYetHeld && a._fcNotYetHeld.pin === '1357',
+    ok(!c2.sent.slice(sentAt).some((x) => x.slice(2, 4) === '40') && !!a._fcNotYetHeld && (a.fcPinRead ? a.fcPinRead(a._fcNotYetHeld.pin) : a._fcNotYetHeld.pin) === '1357',
        '11 no PIN sent to that card, and the PIN held again for A DIFFERENT CARD', c2.sent.slice(sentAt).map((x) => x.slice(2, 4)).join(' '));
     ok(!!cardUp(a) && cardUp(a).all === 'A DIFFERENT CARD | That is not the card the money is made for. Nothing was put on it. Tap the right card to put it on. | TRY AGAIN | PUT ON CARD LATER',
        '11 and the screen says so, with the same two choices', cardUp(a) && cardUp(a).all);

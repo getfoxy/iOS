@@ -18,10 +18,22 @@
  *  11. A card failure screen's TRY AGAIN and NOT PAID YET's TAP CARD after a lock: the PIN pad, never the PIN typed before it.
  *  12. The other steps that hold a PIN across a lock (SWAP, money off and not back on, set-up, limits, WITHDRAW's and a TRANSFER's
  *      TAP CARD): the PIN asked again on the pad (set-up: started again), nothing tapped, no button left doing nothing.
+ *  13. The PIN holder (the design change after the third bypass, the review of b30/card-pin-till-fix): the page hands the wallet no PIN
+ *      digits, only held PINs (watched on every card call the page makes in this file), and its source keeps them so: the pad's answer
+ *      is held at once, and the one accessor is read only by the few helpers that never pass the digits on.
+ *  14. A withdrawal's TAP TO RECEIVE after a lock and an unlock: the withdrawal's PIN is not sent; the card's own change goes on with
+ *      none and the rest waits for its PIN, nothing lost (M1b).
+ *  15. A card payment's change tap after a lock and an unlock while the mint answered (held tap and not): the payment's PIN is not sent
+ *      (M1c).
+ *  16. A put-away with no screen lock: NOT ON THE CARD YET keeps no PIN typed before it, TRY AGAIN asks for it (L-a: one PIN number,
+ *      raised by the lock and a put-away); a fresh PIN after it is taken at once.
+ *  17. A TRANSFER's write cut short after a PIN asked again past a lock: its TAP CARD uses the new flow and asks nothing more (L-b).
  *
  *     FOXY_CARD_VERSION=3.2 node tests/send-pin-first.js
  */
-const { funded, newCard, OTHER_WORDS, MINT2 } = require('./flashcard-kit');
+const { funded, newCard, OTHER_WORDS, MINT2, binaryLoad } = require('./flashcard-kit');
+const fs = require('fs');
+const path = require('path');
 const { appOn, until, pad, card, settle, keyIn } = require('./flashcard-ui-kit');
 
 let failed = 0;
@@ -31,6 +43,9 @@ const ok = (good, name, detail) => {
 };
 const title = (app) => (card(app) ? card(app).title : '');
 const verifies = (c) => c.sent.filter((a) => /^b040/i.test(a)).length;
+/* The lock as 10-pin.js `pinLock` makes it, for the page's card PINs: what it forgets (`fcPinsForget`, which raises the PIN number every
+ * held PIN is read under) and the lock's own number. (The tests before the PIN holder raised the lock's number alone.) */
+const lockApp = (app) => { if (app.fcPinsForget) app.fcPinsForget(); app._lockGen = (app._lockGen || 0) + 1; };
 setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
 
 (async () => {
@@ -39,6 +54,28 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
   await H.W.cardSetUp(A, { pin: '1234' });
   // a second phone, not the card's holder: it asks the card's keys under the PIN in the first tap
   const R = await funded({ words: OTHER_WORDS }, 8000);
+
+  /* (13, at run time) Every card call the page makes, watched in every section here: a PIN in it (`pin`, `newPin`, `paidPin`, or
+   * cardKeysAsk's third argument) must be a held PIN (the wallet's `cardPinIsHeld`), never digits. Only calls from the page's own code (the
+   * class `appOn` builds) count: the tests' own calls into the wallet give digits, as the wallet's other callers do. */
+  const rawFromPage = [];
+  const watchWallet = (W, who) => {
+    Object.keys(W).filter((k) => /^card/.test(k) && typeof W[k] === 'function' && !/^cardPin(Hold|Read|IsHeld|sForget|Gen)$/.test(k)).forEach((k) => {
+      const f0 = W[k];
+      W[k] = function () {
+        const args = Array.prototype.slice.call(arguments);
+        const pins = [];
+        args.forEach((x) => { if (x && typeof x === 'object') ['pin', 'newPin', 'paidPin'].forEach((n) => { if (x[n] !== undefined) pins.push(x[n]); }); });
+        if (k === 'cardKeysAsk') pins.push(args[2]);
+        const raw = pins.filter((v) => typeof v === 'string' && v !== '');
+        if (raw.length && /eval at appOn/.test(String(new Error().stack))) rawFromPage.push(who + '.' + k);
+        return f0.apply(this, arguments);
+      };
+    });
+  };
+  watchWallet(H.W, 'H');
+  watchWallet(R.W, 'R');
+  const held = (app, p) => (app.fcPinHold ? app.fcPinHold(p) : p);
 
   // SEND > FOXY CARD from home with `ctx`'s phone, card `c` held to it; the pad is up when this returns
   const start = async (ctx, c, sats) => {
@@ -165,7 +202,7 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
     // (the app locked and unlocked while the card's sheet was up: its first answer comes after a lock of a newer number)
     const send0 = A.send;
     let once = true;
-    A.send = function () { if (once) { once = false; app._lockGen = (app._lockGen || 0) + 1; } return send0.apply(A, arguments); };
+    A.send = function () { if (once) { once = false; lockApp(app); } return send0.apply(A, arguments); };
     const before = A.balance();
     pad(app).type('1234');
     await until('the tap over', () => !app._fcTaps, 60000);
@@ -181,7 +218,7 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
     // the holder's phone: the card's keys are its own, so the PIN is first shown to the card in the write
     const app = await start(H, A, 200);
     const prep0 = app.fcSendPrepare;
-    app.fcSendPrepare = function () { const p = prep0.apply(this, arguments); return Promise.resolve(p).then((m) => { app._lockGen = (app._lockGen || 0) + 1; return m; }); };
+    app.fcSendPrepare = function () { const p = prep0.apply(this, arguments); return Promise.resolve(p).then((m) => { lockApp(app); return m; }); };
     const write0 = H.W.cardWrite;
     let writes = 0;
     H.W.cardWrite = function () { writes += 1; return write0.apply(this, arguments); };
@@ -271,7 +308,7 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
     const before = [again, pinAgain].join('/');
     raise();
     await settle();
-    app._lockGen = (app._lockGen || 0) + 1;
+    lockApp(app);
     card(app).press('TRY AGAIN');
     ok(before === '1/0' && again === 1 && pinAgain === 1, 'a failure screen’s TRY AGAIN: the flow again, and after a lock its PIN pad instead', before + ' then ' + again + '/' + pinAgain);
     const run0 = app.fcPayRun, ask0 = app.fcPayAsk;
@@ -280,7 +317,7 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
     app.fcPayAsk = () => { asked += 1; };
     app.fcHeldCard(100, '1234', false, null, null, null, null, 'sat', A.key);
     await settle();
-    app._lockGen = (app._lockGen || 0) + 1;
+    lockApp(app);
     card(app).press('TAP CARD');
     ok(ran === 0 && asked === 1, 'NOT PAID YET after a lock: TAP CARD asks for the PIN, the held one is not sent', ran + ' run, ' + asked + ' asked');
     app.fcPayRun = run0; app.fcPayAsk = ask0;
@@ -312,7 +349,8 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
       if (k) { const l = ['CANCEL', 'CLOSE', 'LATER', 'LEAVE IT'].filter((x) => k.has(x))[0]; if (l) k.press(l); }
       await settle();
     };
-    const gen0 = () => app._lockGen || 0;
+    // (the PIN number a PIN typed now is kept under: the lock's alone before the PIN holder, `fcPinGen`)
+    const gen0 = () => (app.fcPinGen ? app.fcPinGen() : (app._lockGen || 0));
     // SWAP: NOT SWAPPED's PUT IT BACK, SWAPPED, NOT ON THE CARD's TAP CARD (fcSwapOn), A DIFFERENT CARD's TAP CARD (fcSwapWrite)
     await check('SWAP: PUT IT BACK after a lock asks for the PIN again, nothing tapped',
       () => app.fcSwapBack(100, 'sat', '1234', A.key, null, gen0()), () => card(app).press('PUT IT BACK'));
@@ -341,6 +379,201 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
     await check('TRANSFER: TAP CARD for its write after a lock asks for the PIN again',
       () => { app._cptFlow = app.fcFlowStart('1234', A.key); }, () => app.fcMoveWrite(H.W.mintUrl, '1234', app._cptFlow));
     Object.assign(app, real);
+  }
+
+  /* ---- 14: a withdrawal's TAP TO RECEIVE after a lock and an unlock (M1b) ---------------------------------------------------------- */
+  {
+    const H2 = await funded({ feePpk: 0 }, 60000);
+    const c = newCard(H2);
+    await H2.W.cardSetUp(c, { pin: '1234', recoverable: false });
+    await binaryLoad(H2, c, 4160, { pin: '1234' });
+    c.tap();
+    await H2.W.cardSetLimit(c, { noPin: 0 });
+    watchWallet(H2.W, 'H2');
+    const app = appOn(H2);
+    app.satUsd = () => 0;
+    H2.nfc = c; c.tap();
+    app.setState({ screen: 'home', stack: [], fc: null });
+    app.goFlashcard();
+    await until('the card read', () => app.state.fc && app.state.fc.key === c.key && !(app._fcTaps > 0));
+    await settle();
+    c.tap();
+    app.fcWithdrawPin(65);
+    await until('the withdrawal’s pad', () => !!pad(app));
+    pad(app).type('1234');
+    await until('TAP TO RECEIVE', () => !!card(app) && /TAP TO RECEIVE/.test(card(app).all), 30000);
+    await settle();
+    lockApp(app);
+    app._pinLocked = true; await settle(); app._pinLocked = false;
+    const w0 = H2.W.cardWrite; const pins = [];
+    H2.W.cardWrite = function (link, o) { if (o && o.pin) pins.push(H2.W.cardPinRead ? H2.W.cardPinRead(o.pin) : o.pin); return w0.apply(this, arguments); };
+    c.sent.length = 0; c.tap();
+    const bal0 = c.balance(), owed0 = H2.W.cardOwed().reduce((n, r) => n + (Number(r.amount) || 0), 0);
+    card(app).press('TAP CARD');
+    await until('the change tap over', () => !(app._fcTaps > 0) && (!!pad(app) || pins.length > 0 || !card(app)), 30000);
+    await settle();
+    const owed1 = H2.W.cardOwed().reduce((n, r) => n + (Number(r.amount) || 0), 0);
+    ok(verifies(c) === 0 && pins.every((x) => !x), 'a withdrawal’s TAP TO RECEIVE after a lock: the withdrawal’s PIN is not sent (M1b)',
+      verifies(c) + ' VERIFY, PIN given ' + pins.filter((x) => !!x).length + ' time(s)');
+    ok(c.balance() - bal0 + owed1 === owed0 && H2.W.cardOwed().every((r) => r.card === c.key), 'and nothing is lost: what did not go on with no PIN stays owed to that card',
+      (c.balance() - bal0) + ' on, ' + owed1 + ' still owed of ' + owed0);
+    H2.W.cardWrite = w0;
+    shut(app);
+  }
+
+  /* ---- 15: a card payment's change tap after a lock and an unlock while the mint answered (M1c), the held tap's and the other ------ */
+  for (const hold of [false, true]) {
+    const P = await funded({ feePpk: 0 }, 60000);
+    const T = await funded({ feePpk: 0, sharedMint: P.mint, words: OTHER_WORDS }, 0);
+    const c = newCard(P);
+    await P.W.cardSetUp(c, { pin: '1234', recoverable: false });
+    await binaryLoad(P, c, 4160, { pin: '1234' });
+    c.tap();
+    await P.W.cardSetLimit(c, { noPin: 0 });
+    watchWallet(T.W, 'T');
+    const till = appOn(T, { screen: 'confirm' });
+    till.satUsd = () => 0;
+    if (!hold) till.fcHoldThrough = () => 0;
+    till.releaseHeldConfirm = () => { till._holdConfirmUntil = 0; till._holdConfirmFor = ''; };
+    const pay0 = T.W.cardPay;
+    let locked = 0;
+    T.W.cardPay = function (link) {
+      return pay0.apply(this, arguments).then((r) => {
+        // the app left (the sheet ends with it), was locked, and was unlocked before this answer was heard
+        link.released = true;
+        till._fcFlowGen = (till._fcFlowGen || 0) + 1;
+        lockApp(till);
+        locked += 1;
+        return r;
+      });
+    };
+    const w0 = T.W.cardWrite; const pins = [];
+    T.W.cardWrite = function (link, o) { if (o && o.pin) pins.push(T.W.cardPinRead ? T.W.cardPinRead(o.pin) : o.pin); return w0.apply(this, arguments); };
+    till.state.screen = 'confirm';
+    till.asking = 65;
+    T.nfc = c; c.tap();
+    till.payByCard();
+    await until('the payment’s pad', () => !!pad(till), 20000);
+    pad(till).type('1234');
+    await until('paid, and the lock', () => locked > 0, 30000);
+    await new Promise((res) => setTimeout(res, 50));
+    c.sent.length = 0; c.tap();
+    await until('the change tap settled', () => !(till._fcTaps > 0) && !till._fcReceiveT, 30000);
+    await new Promise((res) => setTimeout(res, 3000));
+    await settle();
+    ok(locked === 1 && verifies(c) === 0 && pins.every((x) => !x), 'a payment’s change tap after a lock while the mint answered' + (hold ? ' (the held tap)' : '') + ': the payment’s PIN is not sent (M1c)',
+      verifies(c) + ' VERIFY, PIN given ' + pins.filter((x) => !!x).length + ' time(s)');
+    ok(T.W.cardOwed().every((r) => r.card === c.key), 'and what did not go on stays owed to that card', JSON.stringify(T.W.cardOwed().map((r) => r.amount)));
+    T.W.cardPay = pay0; T.W.cardWrite = w0;
+  }
+
+  /* ---- 16: a put-away with no screen lock, as the write's sheet ends (L-a: the one PIN number) ------------------------------------- */
+  {
+    const app = await start(H, A, 200);
+    /* (the app's own put-away, 07-history-tokens-mints.js `putAway`, lifted out of its file as it is: its top-up of change is not this
+     * test's, and does nothing) */
+    const src = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '07-history-tokens-mints.js'), 'utf8');
+    const at = src.indexOf('\n  putAway(on) {') + '\n  putAway(on) '.length;
+    let depth = 0, end = at;
+    for (; end < src.length; end++) { if (src[end] === '{') depth++; else if (src[end] === '}') { depth--; if (depth === 0) break; } }
+    const putAway = new Function('window', 'return function (on) ' + src.slice(at, end + 1) + ';')(H.window).bind(app);
+    app.tidyChangeLater = () => {};
+    const tap0 = app.fcTap;
+    let n = 0;
+    app.fcTap = function () {
+      n += 1;
+      if (n === 2) {
+        return Promise.resolve().then(() => {
+          // put away and back, no lock (none is set here): the sheet's end is heard after it
+          putAway(true); putAway(false);
+          throw Object.assign(new Error('No card was tapped.'), { card: 'cancelled' });
+        });
+      }
+      return tap0.apply(this, arguments);
+    };
+    const owed0 = H.W.cardOwed().length;
+    pad(app).type('1234');
+    await until('NOT ON THE CARD YET', () => H.W.cardOwed().length > owed0 && !!card(app), 60000);
+    await settle();
+    app.fcTap = tap0;
+    const kept = app._fcNotYetHeld ? app._fcNotYetHeld.pin : '';
+    ok(/NOT ON THE CARD YET/.test(title(app)) && !kept, 'a put-away with no lock: NOT ON THE CARD YET keeps no PIN typed before it (L-a)', title(app) + ', held ' + (kept ? 'a PIN' : 'none'));
+    A.sent.length = 0;
+    A.tap();
+    const before = A.balance();
+    card(app).press('TRY AGAIN');
+    await until('TRY AGAIN settled', () => !app._fcTaps && (!!pad(app) || verifies(A) > 0 || A.balance() > before), 60000);
+    await settle();
+    ok(!!pad(app) && verifies(A) === 0, 'and TRY AGAIN asks for it on the pad: none sent', 'pad ' + !!pad(app) + ', ' + verifies(A) + ' VERIFY');
+    if (pad(app)) {
+      pad(app).type('1234');
+      await until('the money on A', () => A.balance() > before, 60000);
+      await settle();
+    }
+    ok(A.balance() - before >= 200 && !pad(app), 'a fresh PIN after it is taken at once, and puts the money on', String(A.balance() - before));
+    shut(app);
+  }
+
+  /* ---- 17: a TRANSFER's write cut short after its PIN was asked again past a lock: TAP CARD runs with the new flow (L-b) ----------- */
+  {
+    const app = appOn(H);
+    const real = { fcTap: app.fcTap, fcAskPin: app.fcAskPin };
+    let asks = 0, taps = 0, got = null;
+    app.fcTap = function () { taps += 1; return Promise.reject(Object.assign(new Error('The card was taken away.'), { card: 'gone' })); };
+    app.fcAskPin = function (o, then) { asks += 1; then(held(app, '1234')); };
+    const f0 = app.fcFlowStart(held(app, '1234'), A.key);
+    lockApp(app);
+    // the TRANSFER's TAP CARD after the lock: the pad, a fresh PIN, the write's tap, cut short
+    app.fcMoveWrite(H.W.mintUrl, f0.pin, f0, (e, p, pf) => { got = { p, pf }; return true; });
+    await settle();
+    const asks1 = asks, taps1 = taps;
+    // TAP THE CARD AGAIN's TAP CARD, as the TRANSFER's own failed callback makes it (26f `fcMoveRun`): its PIN and its flow
+    if (got) app.fcMoveWrite(H.W.mintUrl, got.p, got.pf || f0);
+    await settle();
+    ok(asks1 === 1 && taps1 === 1 && !!(got && got.pf) && got.pf !== f0, 'a TRANSFER’s write cut short after the PIN was asked again: its flow is the new one (L-b)',
+      JSON.stringify({ asks: asks1, taps: taps1, newFlow: !!(got && got.pf && got.pf !== f0) }));
+    ok(asks === 1 && taps === 2, 'and its TAP CARD taps with the fresh PIN, asking nothing more', JSON.stringify({ asks, taps }));
+    Object.assign(app, real);
+    const k = card(app); if (k) { const l = ['CANCEL', 'CLOSE', 'LATER', 'OK'].filter((x) => k.has(x))[0]; if (l) k.press(l); }
+    await settle();
+  }
+
+  /* ---- 13: the page gives the wallet no PIN digits (watched above), and its source keeps it so ------------------------------------- */
+  {
+    ok(rawFromPage.length === 0, 'every card call the page made in this file carried a held PIN, never digits',
+      rawFromPage.length + ' with digits' + (rawFromPage.length ? ': ' + Array.from(new Set(rawFromPage)).join(', ') : ''));
+    const dir = path.join(__dirname, '..', 'build', 'app');
+    const files = fs.readdirSync(dir).filter((f) => /\.js$/.test(f)).map((f) => ({ f, t: fs.readFileSync(path.join(dir, f), 'utf8') }));
+    const all = files.map((x) => x.t).join('\n');
+    // a method's body in the app class, from its first line to the next method's
+    const body = (name) => { const m = new RegExp('\n  ' + name + '\\([^)]*\\) \\{\n([\\s\\S]*?)\n  \\}\n').exec(all); return m ? m[1] : ''; };
+    // (a) the card pad's answer is held at once, and only the holder goes on
+    const ask = body('fcAskPin');
+    const submit = /onSubmit: \(pin\) => \{([\s\S]*?)\n      \},/.exec(ask);
+    ok(!!submit && /const held = this\.fcPinHold\(pin\);/.test(submit[1]) && /then\(held\)/.test(submit[1]) && (submit[1].replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').match(/\bpin\b/g) || []).length === 1,
+      'the card PIN pad holds the PIN as it answers, and passes on only the holder (fcAskPin)', submit ? 'found' : 'no onSubmit');
+    // (b) the one accessor: the wallet's cardPinRead is called by fcPinRead alone, and fcPinRead only by helpers that never pass the digits on
+    const reads = files.reduce((n, x) => n + (x.t.match(/\bcardPinRead\(/g) || []).length, 0);
+    ok(reads === 1 && /W\.cardPinRead\(h\)/.test(body('fcPinRead')), 'the wallet’s cardPinRead is read by the page in one place, fcPinRead', reads + ' call(s)');
+    const callers = [];
+    const methodRe = /\n  ([A-Za-z_$][\w$]*)\([^)\n]*\) \{\n([\s\S]*?)\n  \}\n/g;
+    let m;
+    while ((m = methodRe.exec(all))) { if (/\bfcPinRead\(/.test(m[2])) callers.push(m[1]); methodRe.lastIndex -= 2; }
+    ok(callers.length > 0 && callers.every((c) => /^(fcPinLive|fcPinSame)$/.test(c)), 'and fcPinRead is used only by fcPinLive (a holder or none) and fcPinSame (a yes or no)',
+      callers.join(', '));
+    // (c) no other pad in the page answers with a card PIN: the app lock's pads try the lock's own PIN and touch no card
+    const others = [];
+    files.forEach((x) => {
+      const re = /onSubmit: \(([a-z]+)(?:, warn)?\) => \{([\s\S]*?)\n {6,10}\},?\n/g;
+      let o;
+      while ((o = re.exec(x.t))) { if (x.f === '26f-flashcard.js' && o[1] === 'pin' && /fcPinHold/.test(o[2])) continue; others.push({ f: x.f, b: o[2] }); }
+    });
+    ok(others.length >= 3 && others.every((o) => !/card|fcW\(|cardPin/i.test(o.b.replace(/\/\/.*$/gm, ''))), 'every other PIN pad in the page is the app lock’s, and gives its PIN to no card',
+      others.length + ' other pad(s): ' + others.map((o) => o.f).join(', '));
+    // (d) and the wallet: the one call that turns a PIN into what the card is sent reads a holder through the accessor
+    const wallet = fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', '08a-flashcard.js'), 'utf8');
+    const hex = /function cardPinHex\(pin\) \{([\s\S]*?)\n  \}/.exec(wallet);
+    ok(!!hex && /cardPinIsHeld\(pin\)/.test(hex[1]) && /cardPinRead\(pin\)/.test(hex[1]), 'the wallet seals a held PIN only through its one accessor (cardPinHex → cardPinRead)', hex ? 'found' : 'missing');
   }
 
   /* ---- 8: which sends ask the PIN first (`fcSendPinFirst`): not for a card on file known to have none, or to be at another mint ---- */

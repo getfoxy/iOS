@@ -31,7 +31,7 @@ function method(sig) {
   return at < 0 ? null : block(at + 3);
 }
 const sigs = ['fcWriteRun(pin, o) {', 'fcPickupRun(key, amount, unit, also, unchecked) {', 'fcFlowStart(pin, key) {', 'fcFlowLive(flow) {',
-  'fcOnly() {', 'putAway(on) {'];
+  'fcOnly() {', 'putAway(on) {', 'fcPinGen() {'];
 const missing = sigs.filter((x) => !method(x));
 ok(missing.length === 0, 'every method this suite lifts is in the app', missing.join(', '));
 const methods = new Function('return {' + sigs.map(method).filter(Boolean).join(',\n') + '}')();

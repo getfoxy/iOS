@@ -393,7 +393,8 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
       hideMelt: () => {}, txIsNew: () => {}, stageMoney: () => '', refreshBalance: () => {}, loadHistory: () => {}, setState: () => {},
       fcTap: () => Promise.reject(Object.assign(new Error('cancelled'), { card: 'cancelled' })), fcNotYet: (opt) => { asked = opt; },
       // (no lock since the PIN was typed: Build 30's lock check in fcSendLoad, `fcPinStale`)
-      fcPinStale: () => false, _lockGen: 0 });
+      // (and the PIN holder's number and check since Build 30, `fcPinGen`, `fcPinOld`: the same, no lock)
+      fcPinStale: () => false, _lockGen: 0, fcPinGen: () => 0, fcPinOld: () => false });
     m.fcSendLoad({ key: 'k' }, 500, 'usd', { have: 9000 }, '1234');
     await settle();
     ok(!!asked && asked.unit !== 'usd', 'a bitcoin card’s load typed in dollars, left: NOT ON THE CARD YET in sats, the pieces’ unit', JSON.stringify(asked));
@@ -423,7 +424,8 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     const pin = fs.readFileSync(path.join(__dirname, '..', 'build', 'app', '10-pin.js'), 'utf8');
     const lockAt = pin.indexOf('\n  pinLock() {');
     ok(lockAt >= 0 && pin.slice(lockAt, pin.indexOf('if (this._pinLocked) return;', lockAt)).indexOf('this.fcPinsForget()') >= 0, 'the lock lets the card PINs go, even when it is up already');
-    const m = methods('26f-flashcard.js', ['fcPinsForget() {', 'fcNotYetDrop(only) {']);
+    // (a page with no wallet: the PIN number `fcPinsForget` raises is the wallet's, `cardPinsForget`)
+    const m = methods('26f-flashcard.js', ['fcPinsForget() {', 'fcNotYetDrop(only) {'], { window: {} });
     const state = { fcXl: { key: 'k', pin: '1234', busy: false } };
     Object.assign(m, { state, setState: (x) => Object.assign(state, typeof x === 'function' ? x(state) : x), _fcNotYetHeld: { pin: '1234' } });
     const held = m._fcNotYetHeld;

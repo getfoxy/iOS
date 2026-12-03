@@ -173,6 +173,14 @@
      * the truth: this is what the read says. A till knows `net` to be at least the price and the mint's fee. */
     cardNeedsPin: function (card, net) { return cardNeedsPin(card, net); },
 
+    /* A card PIN the page keeps, held (08a-flashcard.js `cardPinHold`): made as the pad answers, read only through `cardPinRead`, which
+     * gives '' once `cardPinsForget` (the app's lock and its put-away, the page's `fcPinsForget`) came after it was typed. */
+    cardPinHold: function (pin) { return cardPinHold(pin); },
+    cardPinRead: function (h) { return cardPinRead(h); },
+    cardPinIsHeld: function (h) { return cardPinIsHeld(h); },
+    cardPinsForget: function () { return cardPinsForget(); },
+    cardPinGen: function () { return cardPinGenNow; },
+
     /* A card of software 1.23 (dollars and sats at its one mint): what it holds in each, as `cardLook` sorted its pieces, sats first:
      * [{ unit, balance, pieces }], one entry for each unit it holds or may (a card of format 5 lists both, a card of one unit its record's);
      * null for a card before 1.23. `cardBoth`: whether it holds both, or may (format 5). `cardInUnit`: the card as one of its units, its

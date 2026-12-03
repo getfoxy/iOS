@@ -27,7 +27,8 @@ const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || !detail ? '' : ' — ' + detail));
   if (!good) failed += 1;
 };
-const held = (a) => (a._fcNotYetHeld && a._fcNotYetHeld.pin) || '';
+// (the PIN the screen keeps, read as the page reads it: a held PIN since Build 30, `fcPinRead`, the PIN's digits before)
+const held = (a) => { const h = a._fcNotYetHeld && a._fcNotYetHeld.pin; return (h && a.fcPinRead ? a.fcPinRead(h) : h) || ''; };
 const NOT_YET = 'NOT ON THE CARD YET | The money is made for this card. Tap the card to put it on. | TRY AGAIN | LATER';
 
 (async () => {
@@ -127,7 +128,7 @@ const NOT_YET = 'NOT ON THE CARD YET | The money is made for this card. Tap the 
   a._fcNotYetHeld && (a._blockedEl && a._blockedEl.remove(), a._blockedEl = null, a._blockedKind = null);
   H.nfc = null;
   a.fcWriteRun('', { notYet: true, only: c.key });
-  ok(!(a._fcNotYetHeld && a._fcNotYetHeld.pin === '1234'), '4  a tap begun elsewhere lets an older screen’s PIN go');
+  ok(held(a) !== '1234', '4  a tap begun elsewhere lets an older screen’s PIN go');
   await until('that tap over', () => !(a._fcTaps > 0));
   await settle();
   if (card(a)) card(a).press('LATER');

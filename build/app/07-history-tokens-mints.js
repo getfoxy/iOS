@@ -489,7 +489,8 @@
     if (this.hcStop) this.hcStop();
     // a card set-up's entries kept for a TRY AGAIN, its PIN among them, are not kept in the background (26j-card-wheel.js `fcSuForget`)
     if (this.fcSuForget) this.fcSuForget();
-    // nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go
+    /* nor the card PINs kept for a screen's next step (26f-flashcard.js `fcPinsForget`): with no screen lock nothing else lets them go; and
+     * the one PIN number goes up as at the lock, so every held PIN reads '' from here (`fcPinRead`; the review of b30/card-pin-till-fix, L-a) */
     if (this.fcPinsForget) this.fcPinsForget();
     /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
      * screen lock they ran after Foxy was put away (outside red team 2) */

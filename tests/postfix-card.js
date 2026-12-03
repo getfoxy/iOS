@@ -127,7 +127,7 @@ async function run() {
   const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'build/app/26f-flashcard.js'), 'utf8');
   const j = app.indexOf('  fcMoveRun(pin, flow) {');
   const run = app.slice(j, app.indexOf('\n  }\n', j));
-  ok(j > 0 && /const wf = f\.card \? f :/.test(run) && /this\.fcMoveWrite\(m\.to, pin, wf,/.test(run) && /this\.fcMoveWrite\(m\.to, p, wf\)/.test(run)
+  ok(j > 0 && /const wf = f\.card \? f :/.test(run) && /this\.fcMoveWrite\(m\.to, pin, wf,/.test(run) && /this\.fcMoveWrite\(m\.to, p, pf \|\| wf\)/.test(run)
        && /this\.fcMoveRun\(pin, f\)/.test(run),
      'move: the TRANSFER\'s second tap, its TAP CARD and its TAP AGAIN carry the flow that named its card');
 

@@ -971,7 +971,7 @@ function amt(a) {
     // (BACK, not CANCEL: a set-up's failed tap keeps its entries and goes back to its last step, 26j-card-wheel.js `fcSuKeepCard`)
     ok(card(payer).has('BACK') && !card(payer).has('CANCEL'), 'the failed tap of a holder’s set-up offers TRY AGAIN and BACK', card(payer).all);
     card(payer).press('BACK');
-    ok(!card(payer) && !speed(payer) && amt(payer) && amt(payer).flow === 'cardSuNoPin' && payer._fcSu && payer._fcSu.pin === '8642', 'BACK is NO PIN MAXIMUM again, the holder’s PIN kept', JSON.stringify(amt(payer)));
+    ok(!card(payer) && !speed(payer) && amt(payer) && amt(payer).flow === 'cardSuNoPin' && payer._fcSu && (payer.fcPinRead ? payer.fcPinRead(payer._fcSu.pin) : payer._fcSu.pin) === '8642', 'BACK is NO PIN MAXIMUM again, the holder’s PIN kept', JSON.stringify(amt(payer)));
     payer.setState({ screen: 'home', stack: [], fc: null });
     u2.tap();
     payer.goFlashcard();

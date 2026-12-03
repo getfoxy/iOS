@@ -483,7 +483,7 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
   ok((await R.W.balanceSats()) === 192 && owed === 832 && c2.balance() === 0 && !!card(till)
      && card(till).all === 'CHANGE NOT ON THE CARD YET | The change is ready for this card. Tap the card to put it on. | TRY AGAIN | LATER',
      'a payment whose second tap reads no card: the payment stands, and CHANGE NOT ON THE CARD YET, TRY AGAIN or LATER (the keeper’s rule of 2026-11-21)', card(till) && card(till).all);
-  ok(!!till._fcNotYetHeld && till._fcNotYetHeld.pin === '1234', 'the PIN typed for the payment held while that screen is up');
+  ok(!!till._fcNotYetHeld && (till.fcPinRead ? till.fcPinRead(till._fcNotYetHeld.pin) : till._fcNotYetHeld.pin) === '1234', 'the PIN typed for the payment held while that screen is up');
   // TRY AGAIN with another card held up: held to the card that paid, refused before anything (its PIN least of all) is sent to it
   const cElse = newCard(H);
   await H.W.cardSetUp(cElse, { pin: '1234', recoverable: false });
