@@ -187,7 +187,12 @@
                * advertising a smaller max_array_length (NUT-06) would refuse
                * the batch, and a refused batch ends the walk — which for a
                * restore means ecash that is there and not found. */
-              var size = Math.min(FoxyWallet.RESTORE_BATCH || 100, mintArrayCap(ww));
+              /* 500 a batch where the mint takes that many (Forge says 1,000), not 100: the same counters walked and the same
+               * gap (RESTORE_GAP, counted in counters) in a fifth of the requests, each a round trip over Tor and a hit on the
+               * mint's per-address limit. 100 still at an onion, whose answers come through OnionPost, which takes 64 KB at
+               * most (about 200 signatures). */
+              var onionMint = /\.onion(:\d+)?$/i.test(String(host || ''));
+              var size = Math.min(FoxyWallet.RESTORE_BATCH || (onionMint ? 100 : 500), mintArrayCap(ww));
               var start = 0, empty = 0, last = null, found = [], aside = [], loose = null, looseSeen = false;
               /* This mint's own keyset, as far as anything shows: this phone has used it here (`keysetHomesKnown`). A
                * proved signature in the walk shows it as well (`finish`). */
