@@ -109,6 +109,8 @@ function tillWords(ctx, r) {
     H.mint.rotate();
     const fresh = H.mint.keysetId().slice(0, 16);
     const T = await funded({ feePpk: 0, sharedMint: H.mint, words: nextWords() }, 0);
+    // (the retired keyset's keys asked before the tap, as the till's sheet asks them as it opens: no card is held for them, backlog 501)
+    await T.W.cardKeysAhead();
     // the holder loads 2 in the newer keyset (the card holds it, taught), and that piece is paid away exactly
     c.tap(); await H.W.cardAdd(c, { sats: 2, pin: '8888' }).catch(() => null);
     c.tap(); await T.W.cardPay(c, { sats: 2, pin: '8888' }).catch(() => null);
@@ -165,6 +167,8 @@ function tillWords(ctx, r) {
     H.mint.rotate();
     const fresh = H.mint.keysetId().slice(0, 16);
     const G = await funded({ feePpk: 0, sharedMint: H.mint, words: nextWords() }, 0);
+    // (the retired keyset's keys asked before the tap, as the till's sheet asks them as it opens: no card is held for them, backlog 501)
+    await G.W.cardKeysAhead();
     c.tap(); await L.W.cardAdd(c, { sats: 2, pin: '5555' }).catch(() => null);
     c.tap(); await G.W.cardPay(c, { sats: 2, pin: '5555' }).catch(() => null);
     const back = renaming(c, now, nowPubs);

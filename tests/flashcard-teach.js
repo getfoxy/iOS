@@ -334,6 +334,8 @@ const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter adv
     H.mint.rotate();
     const fresh = H.mint.keysetId().slice(0, 16);
     const H8 = await funded({ feePpk: 0, sharedMint: H.mint, words: THIRD }, 0);
+    // (the retired keyset's keys asked before the tap, as the till's sheet asks them as it opens: no card is held for them, backlog 501)
+    await H8.W.cardKeysAhead();
     // the holder's phone loads 2 after the rotation, in the newer keyset: the card holds it now, and is taught it
     c8.tap();
     await H.W.cardAdd(c8, { sats: 2, pin: '8888' }).catch((e) => ({ error: e && e.card }));

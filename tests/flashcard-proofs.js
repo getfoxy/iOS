@@ -820,7 +820,7 @@ async function forge(ctx, card, o) {
 
   /* ---- 9b: pieces whose keys are not had in time, among the pieces a payment would name -----------------------------------
    * (build 30, backlog 501: never while the card is held. `cardPayKeysLater` asks them once it is let go, and `cardKeysAhead` before the
-   * tap, as the sheet that leads to it opens: CARD_KEYS_AHEAD_MOST keysets, each once in CARD_KEYS_AHEAD_EVERY_MS, `cardKeysAheadAt`.) */
+   * tap, as the sheet that leads to it opens: CARD_KEYS_AHEAD_MOST keysets, each once in CARD_KEYS_AHEAD_EVERY_MS, `cardKeysAheadAt`.)
    * After the mint changes its keys, a phone that has not loaded the older keyset's keys asks for them before it checks the pieces of
    * it (`cardPayProve`, `cardPayKeys`): twice at the most, within CARD_PAY_KEYS_MS. A piece with a proof that cannot be checked is never
    * named, nor are the others of its keyset not read yet. The set is chosen again without them; where none pays, the tap is refused

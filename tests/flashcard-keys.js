@@ -250,6 +250,8 @@ const OTHER_C = '5a'.repeat(32);
     // (a till that came up after the rotation, so that it knows the mint's keys as they are now)
     H.mint.rotate();
     const T = await funded({ feePpk: 0, sharedMint: H.mint, words: 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above' }, 0);
+    // (the retired keyset's keys asked before the tap, as the till's sheet asks them as it opens: no card is held for them, backlog 501)
+    await T.W.cardKeysAhead();
     c6.tap();
     const paid = await T.W.cardPay(c6, { sats: 700, pin: '6666' }).then((x) => x, (e) => ({ error: (e && e.card) || (e && e.message) }));
     const owed = JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((r) => r && r.card === c6.key && r.token);
