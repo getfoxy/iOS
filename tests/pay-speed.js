@@ -8,7 +8,8 @@
  * PERF-APP-06: a sweep that asked no mint anything is followed by no pause.
  * SPD-09: a history load reads the entries' tags once (`allTags`), not once a row (1.45 s at 500 rows).
  * Q4 and item 3: a card that signed to pay the receive screen directly holds that screen's invoice watch (`watchHold`), and the
- * invoice, kept, is asked once a launch until it expires (`quoteByCard`), not on every return.
+ * invoice, kept, is asked once a launch until it expires (`quoteByCard`, `quoteSidelined`), not on every return.
+ * Crossings: every one a person waits on warms the far mint (moveRun's warm), a payment brought home too (`carryGo`).
  * SPD-02: a write to a pile checks the DLEQ of the pieces new to it only, not the whole pile again after a launch.
  * More cases are added below as the items land. The wallet's functions are lifted from build/wallet with their world
  * stubbed, as lowsa-till.js does.
