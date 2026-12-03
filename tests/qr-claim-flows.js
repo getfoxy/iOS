@@ -102,7 +102,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
 
   /* ---- B: a till without v ------------------------------------------------------------------------------------------------ */
   {
-    const rel = relays(2);
+    const rel = relays(4);   // the phone's four relays (FoxyBridge+QrBox.swift)
     const H = await phoneWithCard({ relays: rel });
     const card = await setUpCard(H);
     const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
@@ -117,7 +117,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(!r0.opened && !r0.claimed && !!T.W._qr().row(card.key).V, 'B0  the first PIN tap at a till reads the printed code’s keys');
     const w0 = await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
     const asked = rel.asks.slice(-17);
-    ok(new Set(asked.map((a) => a.box)).size === 17, 'B1  the till asks 17 boxes, one box an ask (14 days and 29 to 31 back)');
+    ok(new Set(asked.map((a) => a.box)).size === 17 && asked.every((a) => a.untils.length <= 4), 'B1  the till asks 17 boxes, one box an ask (14 days and 29 to 31 back), each at its four relays');
     ok(w0.may && !w0.verified.sat, 'B2  notes seen, nothing known: money may be waiting, no amount');
     const q = T.W._qr().row(card.key).queue;
     ok(q.length === 2, 'B3  the E’s with 20 bits of work queued; the one with none never', String(q.length));

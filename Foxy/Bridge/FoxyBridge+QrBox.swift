@@ -14,9 +14,10 @@ import Foundation
 /// Nothing is kept; the circuit and every socket are let go when the answer goes. One ask at a time is not enforced: the page
 /// waits between its asks itself (jitter), and a till's ask of 17 boxes runs them side by side, each on its own circuit.
 enum QrBox {
-    /// The relays the payer's page posts to, the same three as the Ecash ID's (CID_RELAYS): nos.lol is not among them, as Tor's exits
-    /// cannot reach its host (NostrDelivery.swift, NostrInbox.swift).
-    static let relays = ["wss://relay.primal.net", "wss://relay.minibits.cash", "wss://relay.damus.io"]
+    /// The relays the payer's page posts to, in this order (the keeper's list of 2026-12-03: each posted to and read back over Tor).
+    /// relay.damus.io is not among them (SPEC.md 4.1), nor nos.lol (Tor's exits cannot reach its host), nor relay.nostr.wirednet.jp
+    /// (it refuses an event with a nonce tag, which every note's work is).
+    static let relays = ["wss://relay.minibits.cash", "wss://nostr.bitcoiner.social", "wss://relay.primal.net", "wss://purplerelay.com"]
     static let patience: TimeInterval = 20
     static let limitMost = 500
     static let mostBytes = 2 * 1024 * 1024

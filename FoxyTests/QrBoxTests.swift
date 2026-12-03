@@ -39,8 +39,13 @@ final class QrBoxTests: XCTestCase {
         } else { XCTFail("an event of the box") }
         XCTAssertEqual(QrBox.answer([(true, ["{\"a\":1}"], false), (false, [], false)]),
                        "{\"relays\":[{\"ok\":true,\"full\":false,\"events\":[{\"a\":1}]},{\"ok\":false,\"full\":false,\"events\":[]}]}")
-        XCTAssertEqual(QrBox.relays, ["wss://relay.primal.net", "wss://relay.minibits.cash", "wss://relay.damus.io"], "the Ecash ID's three, which the page posts to")
+        XCTAssertEqual(QrBox.relays, ["wss://relay.minibits.cash", "wss://nostr.bitcoiner.social", "wss://relay.primal.net", "wss://purplerelay.com"],
+                       "the page's four, in order")
+        XCTAssertFalse(QrBox.relays.contains { $0.contains("wirednet") }, "relay.nostr.wirednet.jp refuses a nonce tag")
         XCTAssertFalse(QrBox.relays.contains { $0.contains("nos.lol") }, "nos.lol: Tor's exits cannot reach its host")
+        XCTAssertFalse(QrBox.relays.contains { $0.contains("damus") }, "relay.damus.io is not among them (SPEC.md 4.1)")
+        // every relay of a box on one circuit, each read to its end or `patience`: the page waits for all of them
+        XCTAssertLessThan(Double(QrBox.relays.count) * QrBox.patience, 130, "the page's wait for one box (130 s) covers every relay's")
     }
 
     func testAViewingKeyIsKeptReadAndWipedForOneCard() {
