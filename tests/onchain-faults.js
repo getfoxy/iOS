@@ -1798,6 +1798,9 @@ async function changeRestoreFails() {
    * refusal, the counters went and the reserve was booked as fee (review of lows-b, 1). */
   await changeRestoreFailsWith('Too Many Requests', 429, ' (429)');
   await changeRestoreFailsWith('Request Timeout', 408, ' (408)');
+  /* A 404 with no code of the mint's (a proxy's page, a mint with no NUT-09 route) has said nothing of the change either: read as
+   * "no change", the counters went and the reserve was booked as fee (backlog 478). */
+  await changeRestoreFailsWith('Not Found', 404, ' (404, no code)');
 }
 
 async function changeRestoreFailsWith(why, status, label) {
