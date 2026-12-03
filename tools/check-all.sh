@@ -439,6 +439,8 @@ check "flashcard name and labels" 1 node tests/flashcard-select.js
 check "flashcard 3.1: the per second limit and the holds" 1 node tests/flashcard-wait-31.js
 # 3.2 (the card program's D258): its raised hold and PIN counts and the PIN cap, its payment waits as 3.1's, a 3.1 card unchanged
 check "flashcard 3.2: the hold and PIN counts, the payment waits as 3.1" 1 node tests/flashcard-wait-32.js
+# 3.3 (the card program's D260): its own held counts and PIN cap; a later version takes the largest known; 3.2 and 3.1 unchanged
+check "flashcard 3.3: the hold counts and PIN cap, a later version the largest" 1 node tests/flashcard-wait-33.js
 # 3.2: no curve test in the 33-byte form, so the phone is the check: the model, the form probe, F1 there, the loader's own check
 check "flashcard 3.2: a C that is no point, the form probe and the loader's check" 1 node tests/flashcard-planted-32.js
 check "flashcard: the pickup order, no mint asked while a card is held" 1 node tests/flashcard-pickup.js
