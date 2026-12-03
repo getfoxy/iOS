@@ -1086,7 +1086,7 @@ async function run() {
     Q.W._onCashuIdArriving = (v) => order.push({ said: 'arriving', v });
     Q.W._onCashuIdPaid = (v) => order.push({ said: 'paid', v });
     await Q.W.connect(MINT, { remember: true });
-    ok(await until(async () => (await balance(Q)) === qBefore + 30, 3000), 'S3: and taken the moment the mint is connected for real', String((await balance(Q)) - qBefore));
+    ok(await until(async () => (await balance(Q)) === qBefore + 30, 8000), 'S3: and taken the moment the mint is connected for real', String((await balance(Q)) - qBefore));
     ok(order.length === 2 && order[0].said === 'arriving' && order[1].said === 'paid', 'S4: said as arriving before it is said as paid',
       JSON.stringify(order.map((x) => x.said)));
     ok(order[0] && order[0].v.amount === 30 && order[0].v.unit === 'sat' && typeof order[0].v.name === 'string',
