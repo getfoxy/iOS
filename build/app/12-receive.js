@@ -396,6 +396,8 @@
     this._inboxUrl = null;
     this._inboxOpening = null;
     this._inboxLeftAt = 0;
+    // (a keeper's sale's requests noted first: a payer who scanned before the trip still pays the sale, 26m-till.js `tillSaleNote`)
+    if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     this.syncInbox();
     // and the till's inbox and outbox, which the phone closed with the rest (26m-till.js, `tillWake`)
@@ -563,6 +565,7 @@
      * everything outright. */
     const shown = Object.keys(this._creqs || {}).length > 0;
     this._inboxUrl = null;
+    if (this.tillSaleNote) this.tillSaleNote();
     this._creqs = {};
     if (W && W.closeInbox) W.closeInbox(shown ? 90 : 0);
   }

@@ -964,6 +964,8 @@
       this._tillLater = [];
       setTimeout(() => later.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] till: kept for after it:', (e && e.message) || e); } }), 0);
     }
+    // the requests of the sale whose code is up, kept until it goes down, a trip to the background included (`tillSaleNote`)
+    if (!s.till || !this.tillQrUp()) this._tillSale = null; else this.tillSaleNote();
     if (!s.till) return;
     // the sale's code down: an arrival held while it was up is said (B4-H11)
     if ((this._tillHeldQr || []).length && !this.tillQrUp()) this.tillQrHeldLetGo();
@@ -1059,7 +1061,10 @@
     return !!req && this.tillSaleReqIds().indexOf(req[1]) >= 0;
   }
 
-  // the ids of the Cashu requests on the receive screen now (12-receive.js `railRequest`, `_creqs`)
+  /* The ids of every Cashu request made for the sale whose code is up: those on the receive screen now (12-receive.js `railRequest`,
+   * `_creqs`), and those made for it before (`_tillSale`). `_creqs` is emptied and made again as the app comes back from the background
+   * (`inboxWake`), and a payer who scanned before the trip was taken for someone else's, and the sale left looking unpaid (review of
+   * b30/card-pin-till, L3). */
   tillSaleReqIds() {
     const W = window.FoxyWallet;
     const all = this._creqs || {};
@@ -1071,7 +1076,24 @@
       try { r = W.decodeRequest(String(text)); } catch (e) { r = null; }
       if (r && r.id) ids.push(String(r.id));
     });
-    return ids;
+    const kept = (this._tillSale && this._tillSale.key === this.tillSaleKey()) ? this._tillSale.ids : [];
+    return ids.concat(kept.filter((id) => ids.indexOf(id) < 0));
+  }
+
+  // which sale the code up is for: its amount and unit as typed (a new amount is a new sale)
+  tillSaleKey() {
+    const s = this.state || {};
+    return String(s.amount || '') + '|' + String(s.unit || '');
+  }
+
+  /* The requests made for the sale whose code is up, noted as they are on screen and as `_creqs` is emptied (12-receive.js `inboxWake`),
+   * and forgotten as the code goes down or another sale's comes up (`syncTill`). */
+  tillSaleNote() {
+    if (!this.tillQrUp() || this.tillRole() !== 'keeper') return;
+    const key = this.tillSaleKey();
+    if (!this._tillSale || this._tillSale.key !== key) this._tillSale = { key, ids: [] };
+    const t = this._tillSale;
+    this.tillSaleReqIds().forEach((id) => { if (t.ids.indexOf(id) < 0) t.ids.push(id); });
   }
 
   /* A payment to a request of this keeper's that is not on the sale's screen, with the sale's code up (12-receive.js

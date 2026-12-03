@@ -391,7 +391,9 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     let asked = null;
     Object.assign(m, { fcW: () => ({}), fcSendBetween: () => {}, fcSendPrepare: () => Promise.resolve({ unit: 'sat', amount: 5000, sats: 5000, hash: 'h', pieces: 3 }),
       hideMelt: () => {}, txIsNew: () => {}, stageMoney: () => '', refreshBalance: () => {}, loadHistory: () => {}, setState: () => {},
-      fcTap: () => Promise.reject(Object.assign(new Error('cancelled'), { card: 'cancelled' })), fcNotYet: (opt) => { asked = opt; } });
+      fcTap: () => Promise.reject(Object.assign(new Error('cancelled'), { card: 'cancelled' })), fcNotYet: (opt) => { asked = opt; },
+      // (no lock since the PIN was typed: Build 30's lock check in fcSendLoad, `fcPinStale`)
+      fcPinStale: () => false, _lockGen: 0 });
     m.fcSendLoad({ key: 'k' }, 500, 'usd', { have: 9000 }, '1234');
     await settle();
     ok(!!asked && asked.unit !== 'usd', 'a bitcoin card’s load typed in dollars, left: NOT ON THE CARD YET in sats, the pieces’ unit', JSON.stringify(asked));

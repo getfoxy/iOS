@@ -72,7 +72,9 @@ const ok = (good, name, detail) => {
 };
 const eq = (got, want, name) => ok(JSON.stringify(got) === JSON.stringify(want), name,
   'got ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want));
-setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
+/* (900 s: the whole suite took longer than 120 s on a loaded Mac, and the watchdog ended it before its last sections ran; review of
+ * b30/card-pin-till, L5) */
+setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 900000).unref();
 
 // ---- the page, as render-snapshots.js builds it -------------------------------------------------
 const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
@@ -2828,6 +2830,39 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.requestPaidHere({ stage: 'paid', id: 'sale1', purpose: 'receive', unit: 'sat', amount: 500, sats: 500 }); await settle(); await settle();
     ok(A.state.screen !== 'confirm', 'B4-H11: the sale’s own request paid takes the code down as before', A.state.screen);
     A.announcePayment = wasAnnounce;
+    W.decodeRequest = wasDecode;
+    A._tillHeldQr = []; A._paidQueue = [];
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle(); shutCard();
+  }
+
+  // ---- 29. B4-H11 after a trip to the background: the sale's request made before it is still the sale's own (review of b30, L3) -------
+  {
+    const W = stubWallet({});
+    await keeperTill(W); await noTips();
+    shutCard();
+    const wasDecode = W.decodeRequest;
+    W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '5', unit: 'USD' }); await settle();
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale3' } };
+    // the app goes to the background and comes back: `_creqs` emptied (inboxWake), and the code's request made again
+    A.inboxWake(); await settle();
+    const emptied = !(A._creqs && A._creqs['m|500|receive|$0'] && A._creqs['m|500|receive|$0'].text === 'creq-sale3');
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale4' } };
+    A.setState({ stack: ['amount'] }); await settle();
+    ok(emptied && A.state.screen === 'confirm' && A.tillForeignRequest({ id: 'sale3', stage: 'paid' }) === false,
+      'B4-H11 after the background: a request the sale made before the trip is still the sale’s own', JSON.stringify({ emptied, screen: A.state.screen }));
+    // and paid, it takes the code down as the sale's own does
+    A.requestPaidHere({ stage: 'paid', id: 'sale3', purpose: 'receive', unit: 'sat', amount: 500, sats: 500 }); await settle(); await settle();
+    ok(A.state.screen !== 'confirm', 'B4-H11 after the background: the payer who scanned before it closes the sale', A.state.screen);
+    // the next sale: the last sale's requests are not its own
+    shutCard();
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '7', unit: 'USD' }); await settle();
+    A._creqs = { 'm|700|receive|$0': { text: 'creq-sale5' } };
+    A.setState({ stack: ['amount'] }); await settle();
+    ok(A.tillForeignRequest({ id: 'sale3', stage: 'paid' }) === true && A.tillForeignRequest({ id: 'sale4', stage: 'paid' }) === true
+      && A.tillForeignRequest({ id: 'sale5', stage: 'paid' }) === false, 'B4-H11: and the next sale counts only its own requests', '');
     W.decodeRequest = wasDecode;
     A._tillHeldQr = []; A._paidQueue = [];
     shutCard();

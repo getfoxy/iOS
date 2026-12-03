@@ -423,6 +423,8 @@ done
 check "hostile quote"  1 node tests/hostile-quote.js
 check "till tip bound" 1 node tests/till-tip-bound.js
 check "till lows"      1 node tests/lowsa-till.js
+# the till's screens as a keeper and a cashier see them (518 checks, B4-H11 among them; its watchdog is 900 s for a loaded Mac)
+check "till screens"   1 node tests/till-ui.js
 check "price difference" 1 node tests/price-difference.js
 check "onchain keypad" 1 node tests/onchain-keypad.js
 check "mint busy"      1 node tests/mint-busy.js
