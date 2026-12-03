@@ -29877,7 +29877,7 @@ class Component extends DCLogic {
       /* A PIN typed before Foxy was locked or left, refused by the wallet before anything went to the card (`stalePin`): TRY AGAIN is the
        * pad. Any other PIN the wallet will not take is said as before. */
       'bad-pin': () => (stalePin
-        ? Object.assign({ tone: 'warn', title: 'ENTER PIN', reason: 'Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.' }, again)
+        ? Object.assign({ tone: 'warn', title: 'ENTER PIN', reason: 'Nothing was sent to the card. Foxy was locked or you left it, so the PIN was cleared. Type it again.' }, again)
         : { tone: 'warn', title: 'THAT DID NOT WORK', reason: said + safe }),
       'blocked': () => ({ title: 'CARD BLOCKED',
         reason: 'Too many wrong PINs. This card can no longer pay until its owner sets a new PIN on it.' }),
