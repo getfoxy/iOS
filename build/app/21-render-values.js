@@ -322,7 +322,7 @@
       /* What to hold, asked again: the onboarding's last question, from here. */
       { label: 'CURRENCIES', path: MENU_ICON.dollars,
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
-          holdPick: this.walletChoiceNow().hold }))) },
+          holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
     ]).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
     /* The till (26m-till.js: this phone as a point of sale, receive and this session's history only, behind the lock this
      * phone already has, `tillGate`; the cashier code is on the till's own screen, 23-render-home-and-amount.js `amtCodeTap`). */

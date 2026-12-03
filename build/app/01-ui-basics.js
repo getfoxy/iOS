@@ -195,6 +195,8 @@ class Component extends DCLogic {
       mrMint: '', mrEdit: false,
       // nor MY CARDS, the same tiles for a phone's cards (26u-my-cards.js)
       myCards: false,
+      // nor MY IDS, the same tiles for this phone's Ecash IDs (26o-cashu-id.js)
+      cidList: false,
     }, extra || {}));
   }
   back() {

@@ -197,6 +197,8 @@ class Component extends DCLogic {
       mrMint: '', mrEdit: false,
       // nor MY CARDS, the same tiles for a phone's cards (26u-my-cards.js)
       myCards: false,
+      // nor MY IDS, the same tiles for this phone's Ecash IDs (26o-cashu-id.js)
+      cidList: false,
     }, extra || {}));
   }
   back() {
@@ -2465,7 +2467,12 @@ class Component extends DCLogic {
       document.head.appendChild(el);
     });
     const loads = {};
-    ['qrcode.js',
+    /* The opening screen's file is the first asked for, so it is the first run: its still cover is in place before the 4.5 MB
+     * of scripts behind it are parsed (the first install's flashes). The Terms and Privacy texts it opens come second, ahead
+     * of anything it would wait for. */
+    ['foxy-tor-gate.js',
+      'foxy-legal.js',
+      'qrcode.js',
       // only present on the ecash build; the LNbits build has no such file and
       // must not fail because of it
       'cashu-ts.js',
@@ -2475,21 +2482,19 @@ class Component extends DCLogic {
       'foxy-receive-progress.js',
       // and the one for a token from a mint you do not use (FoxyMoving)
       'foxy-move-progress.js',
-      // the Terms and Privacy texts, before the gate: its opening screen opens them (FoxyLegal)
-      'foxy-legal.js',
-      'foxy-tor-gate.js',
       'foxy-wallet.js'].forEach((src) => {
       loads[src] = load(src);
       // answered in turn below; a refusal met before its turn is not an unhandled one meanwhile
       loads[src].catch(() => {});
     });
-    loads['qrcode.js']
+    loads['foxy-tor-gate.js']
+      .catch(() => {})
+      .then(() => loads['foxy-legal.js'].catch(() => {}))
+      .then(() => loads['qrcode.js'])
       .then(() => loads['cashu-ts.js'].catch(() => {}))
       .then(() => loads['foxy-send-progress.js'].catch(() => {}))
       .then(() => loads['foxy-receive-progress.js'].catch(() => {}))
       .then(() => loads['foxy-move-progress.js'].catch(() => {}))
-      .then(() => loads['foxy-legal.js'].catch(() => {}))
-      .then(() => loads['foxy-tor-gate.js'].catch(() => {}))
       .then(() => loads['foxy-wallet.js'])
       /* The seed comes in here, and nowhere earlier.
        *
@@ -8425,7 +8430,7 @@ class Component extends DCLogic {
       return;
     }
     console.log('[foxy] two balances: asking what to hold');
-    this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]), holdPick: '' }));
+    this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]), holdPick: '', holdReturn: '' }));
   }
 
   /* ---- the first run's last step: CURRENCIES --------------------------------
@@ -8468,7 +8473,7 @@ class Component extends DCLogic {
       return false;
     }
     console.log('[foxy] first run (' + (why === 'restored' ? 'words restored' : 'words made') + '): asking which currencies to use');
-    this.setState({ screen: 'holdChoice', stack: [], holdPick: '', holdFirst: true });
+    this.setState({ screen: 'holdChoice', stack: [], holdPick: '', holdFirst: true, holdReturn: '' });
     return true;
   }
 
@@ -8479,8 +8484,38 @@ class Component extends DCLogic {
 
   /* Back from the question: not answered, so it is asked again next launch. */
   holdLater() {
+    /* Opened from a receive's pencil (`holdEditFromReceive`): back is back into the receive, as it was, and nothing is
+     * left to be asked again: a choice is already kept. */
+    if (this.state.holdReturn === 'receive') {
+      this.setState({ holdReturn: '', holdPick: '', holdSwap: '', holdFirst: false });
+      this.back();
+      return;
+    }
     this._holdLater = true;
     this.setState({ screen: 'home', stack: [], holdPick: '', holdFirst: false });
+  }
+
+  /* The pencil on a receive's CURRENCY (and on its SET AMOUNT, where one balance was chosen for it): CURRENCIES, and Save or
+   * back returns into the receive (`holdReturnState`). */
+  holdEditFromReceive() {
+    this.setState(p => ({
+      screen: 'holdChoice', stack: p.stack.concat([p.screen]),
+      holdPick: this.walletChoiceNow().hold, holdFirst: false, holdSwap: '', holdReturn: 'receive',
+    }));
+  }
+
+  /* Where a kept choice goes: home, or, from a receive's pencil, the receive's start again, so its question is asked afresh
+   * of the currencies that now stand (CURRENCY where both remain, SET AMOUNT in the one chosen: `syncWalletAsk`). */
+  holdReturnState() {
+    if (this.state.holdReturn === 'receive') {
+      return {
+        screen: 'amount', stack: ['home'], flow: 'receive',
+        asset: '', network: '', amount: '', unit: 'USD', note: '', noteDraft: '', recipient: '', recipientKind: '',
+        wallet: '', walletAuto: false, walletTapped: false,
+        holdPick: '', holdSwap: '', holdFirst: false, holdReturn: '',
+      };
+    }
+    return { screen: 'home', stack: [], holdPick: '', holdSwap: '', holdFirst: false, holdReturn: '' };
   }
 
   holdDone() {
@@ -8507,7 +8542,7 @@ class Component extends DCLogic {
     if (this.state.holdFirst) this.firstRunAnswered();
     // chosen: home, not the menu again (01-ui-basics.js `menuReturnWatch`)
     if (this.menuReturnDrop) this.menuReturnDrop();
-    this.setState({ screen: 'home', stack: [], holdPick: '', holdSwap: '', holdFirst: false });
+    this.setState(this.holdReturnState());
     this.refreshBalance();
     return true;
   }
@@ -8573,7 +8608,7 @@ class Component extends DCLogic {
     if (!this.holdKeep(hold)) {
       // the swap landed but the choice was not kept: still home, not the menu
       if (this.menuReturnDrop) this.menuReturnDrop();
-      this.setState({ screen: 'home', stack: [], holdPick: '', holdSwap: '' });
+      this.setState(this.holdReturnState());
     }
     if (this.settleAnimate) this.settleAnimate('both');
   }
@@ -18597,7 +18632,7 @@ class Component extends DCLogic {
       /* What to hold, asked again: the onboarding's last question, from here. */
       { label: 'CURRENCIES', path: MENU_ICON.dollars,
         tap: shut(() => this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]),
-          holdPick: this.walletChoiceNow().hold }))) },
+          holdPick: this.walletChoiceNow().hold, holdReturn: '' }))) },
     ]).concat(this.cidChoiceRows ? this.cidChoiceRows(MENU_ICON.switch, shut) : []);
     /* The till (26m-till.js: this phone as a point of sale, receive and this session's history only, behind the lock this
      * phone already has, `tillGate`; the cashier code is on the till's own screen, 23-render-home-and-amount.js `amtCodeTap`). */
@@ -19670,6 +19705,7 @@ class Component extends DCLogic {
     const tillHere = !!s.till && sc === 'amount' && !!(this.tillIdle && this.tillIdle());
     // (a receive's SET AMOUNT reached from its CURRENCY: an X at the top right, `amtCloseShown`)
     const amtX = !tillHere && s.flow === 'receive' && sc === 'amount' && (s.stack || [])[(s.stack || []).length - 1] === 'currency';
+    const amtEdit = !tillHere && !amtX && s.flow === 'receive' && sc === 'amount' && !s.till && !this.cardSendNow() && this.twoUnitsOn();
     return {
       isAmount: sc === 'amount',
       /* The round button at the top left: back, or in the till its close, which the keeper's lock or the cashier's question
@@ -19765,7 +19801,11 @@ class Component extends DCLogic {
         : tillHere && this.tillWhereLine ? this.tillWhereLine() : '',
       amountNoteShown: !!(s.flow === 'tillCap' && this.tillCapNote) || !!(tillHere && this.tillWhereLine && this.tillWhereLine()),
       // the space that balances the back button, which the till's HISTORY takes
-      hideSkip: !tillHere && !amtX,
+      /* A receive's SET AMOUNT where one balance was chosen for it (no CURRENCY before it, so no pencil there): the same pencil, to
+       * CURRENCIES and back to the receive (10-pin.js, `holdEditFromReceive`). */
+      amtEditShown: amtEdit,
+      amtEdit: () => this.holdEditFromReceive(),
+      hideSkip: !tillHere && !amtX && !amtEdit,
       /* The set-up's max per tap: what the figure typed means in seconds, under it, as it is typed (26j-card-wheel.js, `fcSuAmountLine`). */
       amountLine: this.fcSuAmountLine ? this.fcSuAmountLine() : '',
       amountLineShown: !!(this.fcSuAmountLine && this.fcSuAmountLine()),
@@ -21611,7 +21651,10 @@ class Component extends DCLogic {
       /* A receive's question is RECEIVE's first screen (the keeper, 2026-11-27): back, at the top left, is all it has, and it goes home.
        * Not the till's, whose back would only ask it again (`homeState`): its X stays. */
       curCloseShown: !(sc === 'currency' && receiving && !cc && !s.till),
-      curCloseRoom: sc === 'currency' && receiving && !cc && !s.till,
+      /* A pencil in that corner, to CURRENCIES and back to the receive (10-pin.js, `holdEditFromReceive`). */
+      curEditShown: sc === 'currency' && receiving && !cc && !s.till && this.twoUnitsOn(),
+      curEdit: () => this.holdEditFromReceive(),
+      curCloseRoom: sc === 'currency' && receiving && !cc && !s.till && !this.twoUnitsOn(),
       isHoldChoice: sc === 'holdChoice',
       // the mint the choice is made at, by its address
       // (the first run's asking names no step and no mint, and the tiles take the room: the keeper, 2026-11-22)
@@ -22847,7 +22890,7 @@ class Component extends DCLogic {
     this._trWas = window.FoxyWallet.mintUrl || '';
     this.setState(p => ({
       screen: 'switchMint', stack: p.stack.concat([p.screen]),
-      trStep: 'from', trFrom: '', trTo: '', trUnit: 'sat', trSats: 0, trPlan: null, trFee: null, trErr: '', mrMint: '', mrEdit: false, myCards: false, fcPick: false, wdPick: false, bankPick: false, tillPick: false, histPick: false,
+      trStep: 'from', trFrom: '', trTo: '', trUnit: 'sat', trSats: 0, trPlan: null, trFee: null, trErr: '', mrMint: '', mrEdit: false, myCards: false, cidList: false, fcPick: false, wdPick: false, bankPick: false, tillPick: false, histPick: false,
     }));
   }
 
@@ -44214,7 +44257,7 @@ class Component extends DCLogic {
    *                                fresh one from the same words (`cashuIdNext`): X, the title and HISTORY (MY IDS) at the
    *                                top, the keeper's words, the code, its name with a pencil that renames it, and SHARE.
    *   MY IDS ..................... every ID made on this phone, newest first, four to a card with MORE: its name, when it
-   *                                was made and what it received (`cidListCard`). Tapped, HISTORY with only that ID's
+   *                                was made and what it received (`cidListOpen`). Tapped, HISTORY with only that ID's
    *                                receives (`cidIdHistory`), its name at the top, ALL PAYMENTS back to the whole list, and
    *                                a row that shows its code again to share or rename (`cidShowKept`).
    *   a pasted or scanned ID ..... NAME THIS CONTACT?, a card with a field (`blockedCard` `field`); your own is said to be
@@ -44450,37 +44493,56 @@ class Component extends DCLogic {
    * more. Given up, the person stays on MY ECASH ID. */
   cidListGate() {
     const W = window.FoxyWallet;
-    const go = () => this.cidListCard(0);
+    const go = () => this.cidListOpen();
     const pinSet = !!(W && W.pinIsSet && W.pinIsSet());
     const face = !!(W && W.faceLock && W.faceLock() && W.biometric);
     if (!W || !W.screenLocked || !W.screenLocked() || (!pinSet && !face) || !this.lockAsk) { go(); return; }
     return this.lockAsk(go, 'To see your Ecash IDs.', () => {});
   }
 
-  /* MY IDS: every ID made on this phone, newest first, four to a card with MORE for the rest (each has a line under it):
-   * its name, or "Ecash ID 7"; when it was made; what it received, from the same rows its own HISTORY shows
-   * (`cashuIdReceived`). Tapped, that HISTORY (`cidIdHistory`). */
-  cidListCard(page) {
+  /* MY IDS: every ID made on this phone, newest first, as a full screen that scrolls (SWITCH MINT's screen of tiles in its
+   * own mode, `cidList`, as MY CARDS is: 27-render-mints-restore-backup.js, `cidListVals`). It was four to a popup card with
+   * MORE for the rest. A tile: its name, or "Ecash ID 7"; when it was made; what it received, from the same rows its own
+   * HISTORY shows (`cashuIdReceived`). Tapped, that HISTORY (`cidIdHistory`), and back from there is this list again, with
+   * no lock asked a second time.
+   *
+   * The screen is set first and MY ECASH ID's stage taken down after: taken down while home was still the screen, the
+   * menu it was opened from (`menuReturnSoon`) would open over MY IDS. */
+  cidListOpen() {
+    const W = window.FoxyWallet;
+    let list = [];
+    try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
+    if (!list.length) { this.toast('No Ecash ID is shown on this phone yet.'); return; }
+    this.goSwitchMint({ cidList: true, open0: false });
+    if (this.hideStage) this.hideStage('cashuId');
+  }
+
+  // MY IDS' values for the mint list's screen (`renderMints`): { rows, line }
+  cidListVals() {
     const W = window.FoxyWallet;
     let list = [], got = {};
     try { list = (W && W.cashuIdList) ? W.cashuIdList() : []; } catch (e) { list = []; }
     try { got = (W && W.cashuIdReceived) ? W.cashuIdReceived() || {} : {}; } catch (e) { got = {}; }
-    if (!list.length) { this.toast('No Ecash ID is shown on this phone yet.'); return; }
-    const per = 4;
-    const at = Math.max(0, Math.min(Number(page) || 0, Math.ceil(list.length / per) - 1));
-    const shown = list.slice(at * per, at * per + per);
-    const more = list.length > (at + 1) * per;
-    this.blockedCard('cidList', {
-      tone: 'ask', title: 'MY IDS',
-      reason: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
-      pills: shown.map((x) => ({
-        label: x.name,
-        note: ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidMadeText(x)) + ' \u00b7 ' + ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))(this.cidGotText(got[x.index] || [])),
-        tap: () => this.cidIdHistory(x.index),
-      })),
-      pillsFirst: true,
-      also: more ? { label: 'MORE', tap: () => this.cidListCard(at + 1) } : null,
-    });
+    const tx = (t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t);
+    return {
+      line: 'Every Ecash ID shown on this phone, newest first. Tap one for the payments it received.',
+      rows: list.map((x) => {
+        const name = String(x.name);
+        return {
+          name: name, host: tx(this.cidMadeText(x)), big: name.toUpperCase(),
+          lineBal: true, lineWait: false, lineFee: false,
+          balSym: false, balMain: tx(this.cidGotText(got[x.index] || [])), balAbout: '', balAboutShown: false,
+          wait: '', fee: '', feeNote: '', feeNoteShown: false,
+          linePad: '12px', nameSize: '32px', hostSize: '16px', pad: '20px 22px', radius: '26px', gap: '14px',
+          edge: '1px', dim: '1', down: false, downText: '', warn: false, warnText: '', warnInk: '',
+          initial: name.slice(0, 1).toUpperCase(), tint: 'var(--chip)', logo: 'none',
+          here: false, notHere: true, picShown: false, picDesign: '', picBg: 'transparent',
+          trash: false, trashTap: () => {}, text: '', ink: 'var(--ink)', busy: false,
+          bg: 'var(--surface)', border: 'rgba(var(--ink-rgb),.12)',
+          tap: () => this.cidIdHistory(x.index),
+        };
+      }),
+    };
   }
 
   /* One ID's HISTORY: only the receives that came to it, from every mint (`histCid`, read by `renderHistory` and filled by
@@ -48660,6 +48722,9 @@ class Component extends DCLogic {
     const MC = (sc === 'switchMint' && s.myCards && !L && this.myCardsVals) ? this.myCardsVals() : null;
     /* The lists of mints are drawn as tiles (the keeper's design of 2026-11-06, "To which mint?"): the name large, its host, a rule,
      * and under it what is held there. The till's lists of people and codes keep their rows; BANK ACCOUNT's exchanges are tiles too. */
+    /* And MY IDS, a tile for each Ecash ID made on this phone, newest first (26o-cashu-id.js, `cidListVals`): the screen scrolls, and
+     * has no pencil, no foot and no ADD A MINT. Null outside it. */
+    const CI = (sc === 'switchMint' && s.cidList && !L && !MC && this.cidListVals) ? this.cidListVals() : null;
     const tiles = !L;
     /* A card's WITHDRAW TO (`wdPick`) and TRANSFER TO (`fcPick`): the card's own mint first, ticked, then the others, the line under
      * each rule what the crossing there costs where that is asked (26n-card-withdraw-to.js). A tap picks a mint, NEXT goes on. */
@@ -48670,6 +48735,7 @@ class Component extends DCLogic {
     const cardNextOn = cardList && !!this.fcListNextOn && this.fcListNextOn();
     const tillOn = L ? !!L.next.on : MC ? true : cardList ? cardNextOn : s.tillPick === 'set' && !!this.tillSetNow && this.tillSetNow().length > 0;
     const nowLine = L ? L.line
+      : CI ? CI.line
       : MC ? ''
       : s.bankPick ? 'Trade your Foxy balance for dollars with one of these exchanges.'
       : histPick ? 'Only the history shown changes. Foxy stays at ' + (this.mintNameOf(window.FoxyWallet && window.FoxyWallet.mintUrl) || ((t) => (typeof window !== 'undefined' && window.FoxyI18n ? window.FoxyI18n.tx(t) : t))('its mint')) + '.'
@@ -48688,7 +48754,7 @@ class Component extends DCLogic {
     /* The pencil at the top right while switching (the keeper's words, 2026-11-07): edit mode puts a bin on each tile and a
      * tick where the pencil was; a tile tapped then switches nothing (26s-mint-remove.js). */
     // plain switching, SWITCH MINT itself: no other job of the list's, and not MY CARDS
-    const switching = !MC && sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
+    const switching = !MC && !CI && sc === 'switchMint' && tiles && !s.trStep && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick
       && !s.bankPick && !s.mrMint;
     const editable = MC ? MC.canEdit : switching;
     const editing = editable && !!s.mrEdit;
@@ -48704,12 +48770,12 @@ class Component extends DCLogic {
       mintRowsShown: !tiles,
       // the tiles sit closer to the screen's edges than the rows did, as designed, and a card's list closer to each other
       mintListPad: tiles ? '22px 18px 12px' : '12px 24px 12px',
-      mintListGap: (cardList || MC) ? '12px' : tiles ? '16px' : '12px',
+      mintListGap: (cardList || MC || CI) ? '12px' : tiles ? '16px' : '12px',
       // the foot holds NEXT, or the till's second button; with neither, only the room the screen's edge wants
       mintFootPad: (L ? (!!L.next.shown || !!L.add.shown) : (cardList || MC || s.tillPick === 'set')) ? '12px 24px 30px' : '0 0 22px',
       // adding a mint belongs to switching, not to picking one to move between
       // (and a removal's TO WHICH MINT?, where the money can go to a mint added now, through the gate as ever)
-      mintPickers: !MC && (!s.trStep || (!!s.mrMint && s.trStep === 'to')) && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick && !s.bankPick,
+      mintPickers: !MC && !CI && (!s.trStep || (!!s.mrMint && s.trStep === 'to')) && !s.fcPick && !s.tillPick && !s.wdPick && !s.tillList && !histPick && !s.bankPick,
       /* The same list does three jobs: switching, and the two steps of a
        * transfer between your own mints. */
       /* And a fourth, for a card: which mint it moves to (26f-flashcard.js).
@@ -48720,6 +48786,7 @@ class Component extends DCLogic {
       // and a card's WITHDRAW TO (26n-card-withdraw-to.js, `wdPick`): where all of it lands, the cheapest first
       // and SEND's BANK ACCOUNT (26q-bank.js, `bankPick`): the exchanges, in the list's look
       mintTitle: L ? L.title
+        : CI ? 'MY IDS'
         : MC ? 'MY CARDS'
         : s.bankPick ? 'BANK ACCOUNT'
         : histPick ? 'WHICH MINT\u2019S HISTORY?'
@@ -48736,7 +48803,7 @@ class Component extends DCLogic {
        * filtered out, which left the screen showing every mint except the one
        * that matters. */
       // (a tile with no shadow of its own has none: the till's, MY CARDS', BANK ACCOUNT's and a card's lists)
-      mintRows: (L ? L.rows : MC ? MC.rows : (() => {
+      mintRows: (L ? L.rows : CI ? CI.rows : MC ? MC.rows : (() => {
         const all = this.allMints();
         const strip = (u) => String(u || '').replace(/^https?:\/\//, '').replace(/\/+$/, '');
         const row = (m, here) => {

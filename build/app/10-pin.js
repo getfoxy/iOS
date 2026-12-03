@@ -146,7 +146,7 @@
       return;
     }
     console.log('[foxy] two balances: asking what to hold');
-    this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]), holdPick: '' }));
+    this.setState(p => ({ screen: 'holdChoice', stack: p.stack.concat([p.screen]), holdPick: '', holdReturn: '' }));
   }
 
   /* ---- the first run's last step: CURRENCIES --------------------------------
@@ -189,7 +189,7 @@
       return false;
     }
     console.log('[foxy] first run (' + (why === 'restored' ? 'words restored' : 'words made') + '): asking which currencies to use');
-    this.setState({ screen: 'holdChoice', stack: [], holdPick: '', holdFirst: true });
+    this.setState({ screen: 'holdChoice', stack: [], holdPick: '', holdFirst: true, holdReturn: '' });
     return true;
   }
 
@@ -200,8 +200,38 @@
 
   /* Back from the question: not answered, so it is asked again next launch. */
   holdLater() {
+    /* Opened from a receive's pencil (`holdEditFromReceive`): back is back into the receive, as it was, and nothing is
+     * left to be asked again: a choice is already kept. */
+    if (this.state.holdReturn === 'receive') {
+      this.setState({ holdReturn: '', holdPick: '', holdSwap: '', holdFirst: false });
+      this.back();
+      return;
+    }
     this._holdLater = true;
     this.setState({ screen: 'home', stack: [], holdPick: '', holdFirst: false });
+  }
+
+  /* The pencil on a receive's CURRENCY (and on its SET AMOUNT, where one balance was chosen for it): CURRENCIES, and Save or
+   * back returns into the receive (`holdReturnState`). */
+  holdEditFromReceive() {
+    this.setState(p => ({
+      screen: 'holdChoice', stack: p.stack.concat([p.screen]),
+      holdPick: this.walletChoiceNow().hold, holdFirst: false, holdSwap: '', holdReturn: 'receive',
+    }));
+  }
+
+  /* Where a kept choice goes: home, or, from a receive's pencil, the receive's start again, so its question is asked afresh
+   * of the currencies that now stand (CURRENCY where both remain, SET AMOUNT in the one chosen: `syncWalletAsk`). */
+  holdReturnState() {
+    if (this.state.holdReturn === 'receive') {
+      return {
+        screen: 'amount', stack: ['home'], flow: 'receive',
+        asset: '', network: '', amount: '', unit: 'USD', note: '', noteDraft: '', recipient: '', recipientKind: '',
+        wallet: '', walletAuto: false, walletTapped: false,
+        holdPick: '', holdSwap: '', holdFirst: false, holdReturn: '',
+      };
+    }
+    return { screen: 'home', stack: [], holdPick: '', holdSwap: '', holdFirst: false, holdReturn: '' };
   }
 
   holdDone() {
@@ -228,7 +258,7 @@
     if (this.state.holdFirst) this.firstRunAnswered();
     // chosen: home, not the menu again (01-ui-basics.js `menuReturnWatch`)
     if (this.menuReturnDrop) this.menuReturnDrop();
-    this.setState({ screen: 'home', stack: [], holdPick: '', holdSwap: '', holdFirst: false });
+    this.setState(this.holdReturnState());
     this.refreshBalance();
     return true;
   }
@@ -294,7 +324,7 @@
     if (!this.holdKeep(hold)) {
       // the swap landed but the choice was not kept: still home, not the menu
       if (this.menuReturnDrop) this.menuReturnDrop();
-      this.setState({ screen: 'home', stack: [], holdPick: '', holdSwap: '' });
+      this.setState(this.holdReturnState());
     }
     if (this.settleAnimate) this.settleAnimate('both');
   }
