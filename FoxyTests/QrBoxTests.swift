@@ -147,4 +147,21 @@ final class QrBoxTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(began), 2)
         XCTAssertTrue(got[0].ok && !got[1].ok)
     }
+
+    /// The keeper, 2026-12-03: one silent relay does not hold a till's look for 20 s. Three relays answering in 3 s and one silent: the
+    /// box ends 3 s after the second relay's end, about 6 s in, the silent one answered not ok (a later look asks it again).
+    func testASilentRelayIsCutThreeSecondsAfterTwoHaveEnded() {
+        let ask = QrBox.check(["box": box, "since": now - 100, "limit": 500, "most": 524_288], now: now)!
+        let done = expectation(description: "the box")
+        let began = Date()
+        var got: [(ok: Bool, events: [String], full: Bool)] = []
+        QrBox.run(ask, relays: ["wss://a.example", "wss://b.example", "wss://c.example", "wss://silent.example"], circuit: "c4", patience: 20,
+                  connect: { url, _ in url.host == "silent.example" ? StandIn(after: 60) : StandIn(after: 3) }) { r in got = r; done.fulfill() }
+        wait(for: [done], timeout: 25)
+        let took = Date().timeIntervalSince(began)
+        XCTAssertLessThan(took, 7.5, "about 6 s, not 20 (\(took))")
+        XCTAssertGreaterThanOrEqual(took, 5.5)
+        XCTAssertTrue(got[0...2].allSatisfy { $0.ok && $0.events.count == 1 })
+        XCTAssertFalse(got[3].ok, "the silent relay answered not ok: its cursor stays for a later look")
+    }
 }

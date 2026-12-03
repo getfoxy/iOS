@@ -87,11 +87,18 @@ enum QrBox {
     /// One box asked at every relay at once on `circuit`, sockets from `connect` (Route.startSocket, or a test's stand-ins). `done` gets
     /// the results in the order of `relays`, once, when every relay has ended or `patience` has passed for it. Each relay may bring
     /// `most / relays.count` bytes.
-    static func run(_ ask: Ask, relays: [String], circuit: String, patience: TimeInterval,
+    /// A box also ends `grace` seconds after its second relay has ended (EOSE): a silent relay does not hold a holder at a till for
+    /// `patience`. The relays cut so are logged by name, and answered not ok, so the page keeps their cursor and a later look asks them.
+    static let grace: TimeInterval = 3
+
+    static func run(_ ask: Ask, relays: [String], circuit: String, patience: TimeInterval, grace: TimeInterval = QrBox.grace,
                     connect: @escaping (URL, String) -> NostrRelaySocket?, queue: DispatchQueue = .main,
                     done: @escaping ([(ok: Bool, events: [String], full: Bool)]) -> Void) {
         var results = [(ok: Bool, events: [String], full: Bool)?](repeating: nil, count: relays.count)
         var answered = false
+        var ended = 0
+        var cutters: [() -> Void] = []
+        let began = Date()
         let share = max(1, ask.most / max(1, relays.count))
         func check() {
             guard !answered, results.allSatisfy({ $0 != nil }) else { return }
@@ -112,9 +119,25 @@ enum QrBox {
                         finished = true
                         socket.end()
                         results[index] = (ok, events, events.count >= ask.limit)
+                        if ok {
+                            ended += 1
+                            // the second relay to end: the rest have `grace` more, then are cut and logged
+                            if ended == 2, results.contains(where: { $0 == nil }) {
+                                queue.asyncAfter(deadline: .now() + grace) {
+                                    guard !answered else { return }
+                                    let cut = relays.indices.filter { results[$0] == nil }.map { URL(string: relays[$0])?.host ?? "?" }
+                                    if !cut.isEmpty {
+                                        print("[foxy] qr box: " + cut.joined(separator: ", ") + " cut " + String(format: "%.1f", Date().timeIntervalSince(began))
+                                              + " s in, \(Int(grace)) s after two relays ended; a later look asks them again")
+                                    }
+                                    cutters.forEach { $0() }
+                                }
+                            }
+                        }
                         check()
                     }
                 }
+                cutters.append { finish(false) }
                 queue.asyncAfter(deadline: .now() + patience) { finish(false) }
                 func listen() {
                     socket.receiveText { result in
