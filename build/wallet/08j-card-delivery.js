@@ -2415,7 +2415,18 @@
               var onIt = cdOnCardNonces(r.card);
               var live = ps.filter(function (p, i) { var parts = cardSecretParts(p.secret); return states[i] === 'UNSPENT' && !(parts && onIt[parts.nonce]); });
               if (!live.length) { cdAmend(r.id, { state: 'oncard', spentSeen: Date.now() }); return null; }
+              /* Counted in the run of counters the mint signed nothing for BEFORE its swap reserves them, as a lost card's take-back is
+               * (08a-flashcard.js `cardRunTake`, the design change after review H1b): pieces a stranger dropped off can be refused, and
+               * their counters with them. With no room the row waits for a later round. A set worth no more than the fee is not counted:
+               * its plan is refused before anything is reserved. */
+              var feeL = swapFeeFor(uw, live);
+              var counted = 0;
+              if (sumProofs(live) - (isFinite(feeL) && feeL > 0 ? feeL : 0) > 0) {
+                counted = cardRunTake(uw, r.unit, cardGroupOuts(uw, live), CARD_REFUSED_OUTS_MOST, 0);
+                if (!counted) { console.warn('[foxy] card: money not picked up waits to be taken back: the run of counters the mint signed nothing for is at its budget'); return null; }
+              }
               return cardSwapPlan(uw, live).then(function (plan) {
+                if (counted) counted = cardRunPlanned(uw, r.unit, 'cardback-' + plan.id, counted, plan);
                 var gkey = cardRefundPriv(r.card, key, plan.inputs[0].secret, file.refundKey);
                 if (!gkey) throw cardError('no-key', 'This phone does not hold the card’s secret that money was locked under.');
                 var by = CT.signP2PKProofs([plan.inputs[0]], gkey, undefined, plan.message)[0];
@@ -2427,7 +2438,8 @@
                 cardSwapWrite(plan, null);
                 var pieces = [one].concat(plan.inputs.slice(1));
                 var row = Object.assign({ id: 'cardback-' + plan.id, token: encodeToken(mintOf(uw), pieces, r.unit), worth: sumProofs(pieces), over: 0, all: true,
-                                          card: r.card, memo: 'not picked up', lost: true, at: Date.now() }, cardFig(r.unit, 0));
+                                          card: r.card, memo: 'not picked up', lost: true, at: Date.now() }, cardFig(r.unit, 0),
+                                        counted ? { runCounted: counted, runKs: String(plan.keyset), runCtr: Number(plan.counter) } : {});
                 mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).concat([row]));
                 return cardSwapTaken(row).then(function (got) {
                   back[r.unit === 'usd' ? 'usd' : 'sat'] += (got && got.amount) || 0;

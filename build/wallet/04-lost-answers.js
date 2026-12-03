@@ -70,6 +70,18 @@
    * for the restore alone (16a-onchain.js `onchainFollow`), never for a melt or a swap, whose 404 says nothing (`mintRefusedOutright`).
    * Read as no answer, a mint with no NUT-09 was asked for ever, and the change it can never give kept it on the list for good
    * (`mintRemoveHolds`; review of b30/card-money, L1). */
+  /* Whether the mint's info lists NUT-09 (the restore): true, false, or null where its info is not here to say. A 404 at the restore
+   * is the mint having no restore route only where its info does not list one (16a-onchain.js `onchainFollow`): a mint that has NUT-09
+   * can answer 404 with no code all the same (a proxy, a deploy, a hidden service's front end), and read as final, the payout's
+   * change was given up and its counters, the only note of where it is, dropped (review of b30/card-money-fix, M2). */
+  function mintListsRestore(w) {
+    var info = null;
+    try { info = (w && typeof w.getMintInfo === 'function') ? w.getMintInfo() : null; } catch (e) { info = null; }
+    var nuts = info && typeof info === 'object' ? info.nuts : null;
+    if (!nuts || typeof nuts !== 'object') return null;
+    var n9 = nuts['9'] || nuts[9];
+    return !!(n9 && n9.supported === true);
+  }
   function restoreRouteMissing(e) {
     if (!e || e.definite || mintCodeOf(e)) return false;
     var body = (e.body && typeof e.body === 'object') ? e.body : null;
@@ -2776,7 +2788,7 @@
         return going.then(function (r) {
           settled();
           // its outputs signed, after every counter the run counts there (red team of b5/request-burn-29, MEDIUM)
-          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince); } catch (eC) {} }
+          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince, recorder.list()); } catch (eC) {} }
           return r;
         }, function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
       },

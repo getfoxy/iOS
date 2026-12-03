@@ -986,8 +986,16 @@
              * refusal, a 400 with no code, or a 404 with no code (`restoreRouteMissing`: the mint has no NUT-09 route, and asked for
              * ever it was held on the list for good, review of b30/card-money L1). A 408, 425 or 429 is "not now", and is asked
              * again at the next follow. */
-            if (((q && q.change) || []).length || !(mintRefusedOutright(e) || restoreRouteMissing(e))) throw e;
-            return [];
+            if (((q && q.change) || []).length) throw e;
+            if (mintRefusedOutright(e)) return [];
+            if (!restoreRouteMissing(e)) throw e;
+            /* (a 404 with no code is final only where the mint's info does not list NUT-09, or a day or more after the first such 404:
+             * else it is no answer, and asked again at the next follow; review of b30/card-money-fix, M2) */
+            if (mintListsRestore(w) === false) return [];
+            var first404 = Number(hit.restore404At) || 0;
+            if (first404 > 0 && Date.now() - first404 >= ONCHAIN_RESTORE_404_APART) return [];
+            if (!(first404 > 0)) noteOnchainOut(quoteId, { restore404At: Date.now() });
+            throw e;
           })
           : Promise.resolve([]);
         return restoring.then(function (change) {

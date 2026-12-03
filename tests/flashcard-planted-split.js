@@ -326,11 +326,27 @@ async function manyDates() {
      JSON.stringify({ most: w.most, run: runAt(H), newOutputs: w.fresh - fresh1 }));
   // a swap signed at the mint ends the run (a heal), and the next RESTORE goes on with what waited, the run still at most 300
   healBack();
+  /* (build 30: counted as they are reserved, sets are set out up to the budget, a heal is swapped, and more are set out after it, all
+   * before any is sent: the mint is shown more than 300 refused outputs in a row, but in the order of the counters, which is the order
+   * a restore from the words walks, a heal's signed outputs come after each 300 at the most. So the gap is read off the counters:
+   * what the phone has handed out past the end of the last swap the mint signed) */
+  const ends = nextAt(H);
+  let gapMost = 0;
+  const f5 = H.fate;
+  H.fate = (m) => {
+    const said = f5(m);
+    if (/\/v1\/swap$/.test(new URL(m.url).pathname)) {
+      if (!said) Object.assign(ends, nextAt(H));
+      const now = nextAt(H);
+      gapMost = Math.max(gapMost, Object.keys(now).reduce((n, k) => n + Math.max(0, now[k] - (ends[k] || 0)), 0));
+    }
+    return said;
+  };
   const r5 = await res(H.W.cardTakeBack(card.key));
   await settle();
   back();
-  ok(!r5.card && w.fresh > fresh1 && w.most <= 300, 'many dates: once a heal ends the run, the next RESTORE takes more of what waited, and the run stays at most 300',
-     JSON.stringify({ card: r5.card, newOutputs: w.fresh - fresh1, most: w.most, paused: r5.paused }));
+  ok(!r5.card && w.fresh > fresh1 && gapMost <= 300 && runAt(H) <= 300, 'many dates: once a heal ends the run, the next RESTORE takes more of what waited, and the gap in the counters stays at most 300',
+     JSON.stringify({ card: r5.card, newOutputs: w.fresh - fresh1, gapMost, run: runAt(H), paused: r5.paused }));
 }
 
 /* ---- 8: the run a Build 29 page counted on the card's file ----------------------------------------------------------------
@@ -367,6 +383,350 @@ async function upgraded() {
      JSON.stringify({ card: r.card, run: runAt(K2), newRefused: w.fresh, paused: r.paused }));
 }
 
+/* ---- 9: the run counted as counters are RESERVED (build 30, the design change after review H1b) ----------------------------------
+ * The gap a restore from the words meets is read off the phone and the mint, not off the page: the counters the phone has handed out
+ * (native's counter file, `phone.counters`) past the end of the last take-back swap the mint signed (its row's counters), each keyset
+ * apart. What the page counts on disk (`foxy.req.run`) must never be less than that gap, at any write, and the gap never reaches the
+ * restore gap of 1,000. */
+const KSWAPS = 'foxy.flashcard.swaps';
+const nextAt = (c) => { const out = {}; for (const b of c.phone.counters.values()) for (const [k, v] of b.entries()) out[k] = Math.max(out[k] || 0, Number(v) || 0); return out; };
+function gapWatch(c, bad, from) {
+  fateFor(c, bad, ANSWERS.notVerified, { n: 0 });
+  const g = { ends: from ? Object.assign({}, from.ends) : nextAt(c), landed: from ? from.landed : 0, posted: from ? from.posted : 0 };
+  const fate = c.fate;
+  c.fate = (m) => {
+    const said = fate(m);
+    if (!/\/v1\/swap$/.test(new URL(m.url).pathname) || c.deaf) return said;
+    g.posted += 1;
+    if (process.env.FOXY_GAP_LOG) console.log('GAP swap', said ? 'refused' : 'lands', 'outs', (JSON.parse(m.body || '{}').outputs || []).length, 'run', runAt(c), 'gap', g.gap(), JSON.stringify(nextAt(c)), JSON.stringify(g.ends));
+    if (said) return said;
+    g.landed += 1;
+    // the landed swap's counters, by the take-back row that holds its first input (a swap that is no take-back: all handed out so far)
+    const ins = (JSON.parse(m.body || '{}').inputs || []).map((x) => String(x.secret));
+    const row = stored(c, TAKEN, []).find((t) => { try { return c.W.tokenInfo(t.token).proofs.some((x) => ins.includes(String(x.secret))); } catch (e) { return false; } });
+    const sw = row && stored(c, KSWAPS, []).find((r) => row.id === 'cardback-' + r.id || row.id.indexOf('cardback-' + r.id + '-') === 0);
+    if (sw) {
+      const key = Object.keys(nextAt(c)).find((k) => k === sw.keyset) || sw.keyset;
+      g.ends[key] = Math.max(g.ends[key] || 0, Number(sw.counter) + (sw.amounts || []).length);
+    } else g.ends = nextAt(c);
+    return said;
+  };
+  g.gap = () => { const now = nextAt(c); return Object.keys(now).reduce((n, k) => n + Math.max(0, now[k] - (g.ends[k] || 0)), 0); };
+  return g;
+}
+const runIn = (snap) => { let n = 0; try { Object.values(JSON.parse(snap['foxy.req.run'] || '{}')).forEach((r) => { n = Math.max(n, Number(r && r.n) || 0); }); } catch (e) {} return n; };
+// a planted piece of `amount` dated `back` seconds before the card's own, under `keyset` (default the card's)
+async function plantAt(H, card, amount, back, keyset) {
+  const crypto = require('crypto');
+  const { onCurveC } = require('./card-planted-kit');
+  card.tap();
+  await card.send(SELECT);
+  await card.send('b0400000' + '04' + '31323334');
+  const first = card.state.slots.filter((x) => x.status === 1)[0].data;
+  const date = parseInt(first.substr(154, 8), 16) - back;
+  const C = onCurveC(H.window);
+  const piece = (keyset || first.substr(0, 16)) + amount.toString(16).padStart(8, '0') + crypto.randomBytes(32).toString('hex') + C + date.toString(16).padStart(8, '0');
+  const said = await card.send('b0300102' + (177).toString(16) + piece + crypto.randomBytes(96).toString('hex') + '02');
+  card.tap();
+  return /9000$/.test(said) ? C.toLowerCase() : '';
+}
+/* A page killed: the phone hands it no counter from here on (in the test the killed page runs on, and its swaps set out after the kill
+ * would take counters the phone it shares with the page launched again then counts as handed out; a killed app takes none). */
+function deadFrom(c) {
+  const ans = c.phone.answer;
+  c.phone.answer = function (w, m) {
+    if (w === c.window && m && /^counterReserve/.test(String(m.action))) return [null, 'killed'];
+    return ans.apply(this, arguments);
+  };
+  return () => { c.phone.answer = ans; };
+}
+const POISON_KS = () => '00' + require('crypto').randomBytes(7).toString('hex');
+/* A card with 2,000 of its owner's and `n` planted pieces of a date each, and one more under a keyset id the mint does not have (the
+ * poison): its own 2,000 spent before the loss where `spent`, as its file says. */
+async function poisoned(H, n, spent) {
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  card.tap();
+  await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+  const bad = new Set();
+  for (let i = 0; i < n; i++) { const C = await plantAt(H, card, 1024, (i + 1) * 3600); if (C) bad.add(C); }
+  const poison = await plantAt(H, card, 1024, (n + 5) * 3600, POISON_KS());
+  if (poison) bad.add(poison);
+  card.tap();
+  await H.W.cardLook(card, { mine: true, real: true });
+  if (spent) {
+    const all = stored(H, CARDS, {});
+    Object.values(all[card.key].pieces).forEach((x) => { if (x.pv === 'own') x.spent = true; });
+    H.storage.setItem(CARDS, JSON.stringify(all));
+  }
+  return { card, bad, poison };
+}
+
+/* 9a. The poison (second review of b30/card-money-fix, H1b; its probe zz-rv2-poison MODE=keyset PRESS=4): 24 dated plants and one under a
+ * keyset the mint does not have. Its swap could not be set out ("not a keyset of this mint"), which ended the whole batch after the 24
+ * sets before it had their counters reserved: 288, 576, 864, 1,152 counters set out over four RESTOREs with the run at 0, and every
+ * RESTORE failed. Now the piece is asked of the mint by its keyset first and given up, every set is counted as it is reserved, and four
+ * RESTOREs leave the gap at the first one's, under the budget. */
+async function poisonKeyset() {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad, poison } = await poisoned(H, 24, true);
+  noHeal(H);
+  const g = gapWatch(H, bad);
+  const steps = [];
+  for (let k = 0; k < 4; k++) {
+    const bk = later(H, 31 * DAY + k * 60000);
+    const r = await res(H.W.cardTakeBack(card.key));
+    await settle();
+    bk();
+    steps.push({ k, gap: g.gap(), run: runAt(H), posted: g.posted, err: r && (r.card || r.name) });
+  }
+  const f = filedOf(H, card.key);
+  const pz = Object.values(f).find((x) => String(x.C || '').toLowerCase() === poison);
+  ok(steps.every((x) => !x.err) && steps[0].posted > 0, 'poison: a piece under a keyset the mint does not have ends no RESTORE, and the sets beside it are sent', JSON.stringify(steps));
+  ok(!!pz && pz.givenUp > 0 && pz.upWhy === 'no-keyset', 'poison: that piece is given up on the file, as one no mint of this card’s signed, and never set out', JSON.stringify(pz || null));
+  ok(steps.every((x) => x.gap <= x.run && x.gap <= 300), 'poison: four RESTOREs: every counter set out is counted, and the gap stays within the budget of 300', JSON.stringify(steps));
+}
+
+/* 9b. A kill between the batch's sets being set out and its first row's write, three times (probe zz-rv2-kill): 1,200 counters set out
+ * and nothing landed, with the run reading 300. Now each set is counted before its counters are reserved: launched again, the run on disk
+ * already holds them, and no RESTORE after sets out more than the budget lets. */
+async function killAfterSign() {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad } = await poisoned(H, 60, true);
+  let cur = H, g = null;
+  const steps = [];
+  for (let k = 0; k <= 3; k++) {
+    g = gapWatch(cur, bad, g);
+    noHeal(cur);
+    const Pr = cur.window.Storage.prototype, set0 = Pr.setItem;
+    let snap = null, gapAt = 0, alive = () => {};
+    const booksBefore = books(cur);
+    Pr.setItem = function (key, v) {
+      const out = set0.call(this, key, v);
+      if (k < 3 && !snap && key === TAKEN) { snap = snapOf(cur); gapAt = g.gap(); cur.deaf = true; alive = deadFrom(cur); }
+      return out;
+    };
+    const bk = later(cur, 31 * DAY + k * 60000);
+    await res(cur.W.cardTakeBack(card.key)); await settle(); bk();
+    Pr.setItem = set0; alive();
+    steps.push({ k, killed: !!snap, gapAtKill: gapAt, runAtKill: snap ? runIn(snap) : -1, gap: g.gap(), run: runAt(cur) });
+    if (snap) {
+      noBooks(cur, 'killed part way');
+      const K = page({ storage: snap, phone: cur.phone, sharedMint: cur.mint }); quiet(K);
+      K.booksFrom = booksBefore;
+      const b2 = later(K, 31 * DAY);
+      if (!K.W.mintUrl) await res(K.W.connect(MINT, null, null, { remember: true }));
+      b2();
+      cur = K;
+    }
+  }
+  ok(steps.every((x) => (!x.killed || x.gapAtKill <= x.runAtKill) && x.gap <= 300),
+     'killed after the sets were set out, three times: what is on disk counts every counter set out, and the gap stays within the budget', JSON.stringify(steps));
+}
+
+/* 9c. With refused payments by message alongside: many dates, the poison, three RESTOREs, and forged payments to open requests between
+ * them, no heal. The gap stays under what the page counts, and far under 1,000. */
+async function alongside() {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad } = await poisoned(H, 16, true);
+  noHeal(H);
+  const ks = (stored(H, CARDS, {})[card.key] && Object.values(stored(H, CARDS, {})[card.key].pieces)[0] || {}).keyset
+    || card.state.slots.filter((x) => x.status === 1)[0].data.substr(0, 16);
+  const forged = () => { const C = require('./card-planted-kit').onCurveC(H.window); bad.add(C.toLowerCase()); return { id: ks, amount: 1024, secret: require('crypto').randomBytes(32).toString('hex'), C }; };
+  const g = gapWatch(H, bad);
+  const steps = [];
+  for (let k = 0; k < 3; k++) {
+    const bk = later(H, 31 * DAY + k * 60000);
+    const r = await res(H.W.cardTakeBack(card.key));
+    await settle();
+    for (let q = 0; q < 3; q++) {
+      const req = H.W.decodeRequest(H.W.paymentRequest(120, { purpose: 'receive' })) || {};
+      H.W._requestPaid(JSON.stringify({ id: req.id, mint: MINT, unit: 'sat', proofs: [forged()] }), 'inbox-a' + k + q);
+      await settle();
+    }
+    bk();
+    steps.push({ k, gap: g.gap(), run: runAt(H), err: r && (r.card || r.name) });
+  }
+  ok(steps.every((x) => x.gap <= x.run && x.gap < 1000 && !x.err), 'with refused payments by message between RESTOREs: every counter set out is counted, and the gap stays far under 1,000',
+     JSON.stringify(steps));
+}
+
+/* 9d. Killed at every write of a RESTORE of many dates and the poison, the owner's own 2,000 still on the card (the first swap lands, and
+ * its landing must not end the count of the sets set out after it), launched again and RESTORE pressed twice more: at every write what is
+ * on disk counts the gap, the gap stays under 1,000, and the 2,000 come back once. */
+async function killedRun(n) {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad } = await poisoned(H, 8, false);
+  noHeal(H);
+  const g = gapWatch(H, bad);
+  const b0 = await H.W.balanceSats();
+  // the books as they stood before the take-back: the page launched again is judged from there, not from a store cut part way
+  const before = books(H);
+  const Pr = H.window.Storage.prototype, set0 = Pr.setItem, rm0 = Pr.removeItem;
+  let writes = 0, snap = null, gapAt = 0, short = null, alive = () => {};
+  const take = () => {
+    writes += 1;
+    // (at every write, not only the one killed at)
+    if (!snap && !short) { const d = runAt(H), gp = g.gap(); if (gp > d) short = { write: writes, gap: gp, run: d }; }
+    if (writes !== n || snap) return;
+    snap = snapOf(H); gapAt = g.gap(); H.deaf = true; alive = deadFrom(H);
+  };
+  Pr.setItem = function (k, v) { const out = set0.call(this, k, v); take(); return out; };
+  Pr.removeItem = function (k) { const out = rm0.call(this, k); take(); return out; };
+  const back = later(H, 31 * DAY);
+  await res(H.W.cardTakeBack(card.key));
+  await settle();
+  back();
+  Pr.setItem = set0; Pr.removeItem = rm0; alive();
+  if (snap) noBooks(H, 'killed part way');
+  if (!snap) return { n, over: true, short };
+  const K = page({ storage: snap, phone: H.phone, sharedMint: H.mint }); quiet(K);
+  K.booksFrom = before;
+  noHeal(K);
+  const gK = gapWatch(K, bad, g);
+  const bk = later(K, 31 * DAY + 10 * 60 * 1000), bh = later(H, 31 * DAY + 10 * 60 * 1000);
+  if (!K.W.mintUrl) await res(K.W.connect(MINT, null, null, { remember: true }));
+  await res(K.W.recoverSwaps()); await settle();
+  for (let k = 0; k < 2; k++) {
+    const rk = await res(K.W.cardTakeBack(card.key)); await settle();
+    if (process.env.FOXY_GAP_LOG) console.log('GAP restore', k, JSON.stringify(rk && rk.card ? rk.message : rk).slice(0, 300), 'rows', stored(K, TAKEN, []).filter((t) => t.lost).map((t) => t.id.slice(-6) + ':' + t.runCounted + ':' + t.runCtr).join(' '));
+  }
+  await res(K.W.cardSettle()); await settle();
+  bk(); bh();
+  const got = (await K.W.balanceSats()) - b0;
+  const out = { n, writes, gapAt, runAt: runIn(snap), gap: gK.gap(), run: runAt(K), got, short };
+  out.good = !short && gapAt <= out.runAt && out.gap <= out.run && out.gap < 1000 && got === 2000;
+  return out;
+}
+
+/* 9e. The owner's own money past the budget (review of b30/card-money-fix, M3): a lost card's plants at a mint fill the budget, and
+ * no heal is possible there. Another card's own 2,000, which the mint calls unspent, waited for as long as the run stayed full. Now one
+ * set of it goes per RESTORE, of 12 outputs at most, while the run with it stays within 500; its pieces are marked, and never have the
+ * pass again. */
+async function passOnce() {
+  const H = await funded({}, 40000); quiet(H);
+  const A = await poisoned(H, 30, true);
+  const B = newCard(H);
+  await H.W.cardSetUp(B, { pin: '1234', recoverable: true });
+  B.tap();
+  await H.W.cardAdd(B, { sats: 2000, pin: '1234' });
+  B.tap();
+  await H.W.cardLook(B, { mine: true, real: true });
+  noHeal(H);
+  const g = gapWatch(H, A.bad);
+  const w = { most: 0 };
+  const back = later(H, 31 * DAY);
+  await res(H.W.cardTakeBack(A.card.key)); await settle();
+  const runA = runAt(H);
+  const b0 = await H.W.balanceSats();
+  const rb = await res(H.W.cardTakeBack(B.key)); await settle();
+  const got1 = (await H.W.balanceSats()) - b0;
+  w.most = Math.max(runA, runAt(H));
+  const gap1 = g.gap(), run1 = runAt(H);
+  const passed = Object.values(filedOf(H, B.key)).filter((x) => x.passed > 0).length;
+  // (its landing ended the run: the next RESTORE takes what of it waited)
+  const rb2 = await res(H.W.cardTakeBack(B.key)); await settle();
+  const got = (await H.W.balanceSats()) - b0;
+  back();
+  ok(runA >= 288 && !rb.card && got1 > 0 && passed > 0 && gap1 <= run1 && w.most <= 500,
+     'pass: with the budget full and no heal, one set of the owner\u2019s own money the mint calls unspent goes at the next RESTORE, and the run stays within 500',
+     JSON.stringify({ runA, got1, paused: rb.paused, passed, run: run1, gap: gap1, card: rb.card }));
+  ok(!rb2.card && got === 2000, 'pass: its landing ends the run, and the RESTORE after it brings the rest of the 2,000 back', JSON.stringify({ got, paused: rb2.paused }));
+}
+/* ... and a set given the pass that the mint turns down never has it again: the next RESTORE sets out nothing new for it. */
+async function passNotTwice() {
+  const H = await funded({}, 40000); quiet(H);
+  const A = await poisoned(H, 30, true);
+  const B = newCard(H);
+  await H.W.cardSetUp(B, { pin: '1234', recoverable: true });
+  B.tap();
+  await H.W.cardAdd(B, { sats: 2000, pin: '1234' });
+  B.tap();
+  await H.W.cardLook(B, { mine: true, real: true });
+  noHeal(H);
+  const nonces = Object.keys(filedOf(H, B.key));
+  const g = gapWatch(H, A.bad);
+  const fate = H.fate;
+  // the mint turns down every swap of B's pieces (as a mint with a bad hour might)
+  H.fate = (m) => {
+    if (/\/v1\/swap$/.test(new URL(m.url).pathname) && (JSON.parse(m.body || '{}').inputs || []).some((x) => nonces.some((nn) => String(x.secret).indexOf(nn) >= 0))) {
+      fate(m); return ANSWERS.notVerified;
+    }
+    return fate(m);
+  };
+  const back = later(H, 31 * DAY);
+  await res(H.W.cardTakeBack(A.card.key)); await settle();
+  await res(H.W.cardTakeBack(B.key)); await settle();
+  const run1 = runAt(H);
+  const once = Object.keys(filedOf(H, B.key)).filter((n) => filedOf(H, B.key)[n].passed > 0);
+  // its row dropped (as one given up would be): only the file's mark stands between those pieces and a second pass
+  H.storage.setItem(TAKEN, JSON.stringify(stored(H, TAKEN, []).filter((t) => t.card !== B.key)));
+  const sent = [];
+  const f2 = H.fate;
+  H.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) (JSON.parse(m.body || '{}').inputs || []).forEach((x) => sent.push(String(x.secret))); return f2(m); };
+  const r2 = await res(H.W.cardTakeBack(B.key)); await settle();
+  back();
+  const again = once.filter((nn) => sent.some((sc) => sc.indexOf(nn) >= 0) || stored(H, TAKEN, []).some((t) => { try { return H.W.tokenInfo(t.token).proofs.some((x) => String(x.secret).indexOf(nn) >= 0); } catch (e) { return false; } }));
+  ok(run1 <= 500 && once.length > 0 && !again.length && r2.paused > 0,
+     'pass: pieces given the pass and turned down never have it again: the next RESTORE sets nothing out for them, and says they wait',
+     JSON.stringify({ run1, passed: once.length, again: again.length, paused: r2.paused, gap: g.gap(), card: r2.card }));
+}
+
+/* 9f. What the screen says of what waits (26f-flashcard.js `fcBackOpen`): pieces never sent are not said as turned down by the mint,
+ * and a dollar card is told to wait for dollars (review of b30/card-money-fix, M3). */
+function waitWords() {
+  const fs = require('fs'), path = require('path');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'build', 'foxy-app.js'), 'utf8');
+  const at = app.indexOf('\n  fcBackOpen(r, u) {');
+  let body = '';
+  if (at >= 0) { let i = app.indexOf('{', at), d = 0; for (; i < app.length; i++) { if (app[i] === '{') d++; else if (app[i] === '}' && --d === 0) break; } body = app.slice(at + 3, i + 1); }
+  const said = (r, u) => new Function('return ({ fcSats: (n, u) => n + (u === "usd" ? " cents" : " sats"), ' + body + ' }).fcBackOpen(' + JSON.stringify(r) + ', ' + JSON.stringify(u) + ');')();
+  const held = body ? said({ paused: 3000 }, 'sat') : '';
+  const turned = body ? said({ paused: 500, pausedRefused: 500 }, 'usd') : '';
+  ok(!!body && !/turned down/.test(held) && /restore from your words/.test(held) && /receives bitcoin/.test(held),
+     'words: pieces never sent are said as held back, not as turned down by the mint, and a bitcoin card waits for bitcoin', held);
+  ok(/turned down/.test(turned) && /receives dollars/.test(turned) && !/restore from your words/.test(turned),
+     'words: pieces the mint turned down are said so, and a dollar card waits for dollars', turned);
+}
+
+/* 9g. The source, so that a new place that reserves counters for a card's take-back cannot leave them uncounted: every take-back swap is
+ * set out only after its counters are counted, in the step that asks the budget, and the counting step awaits nothing. */
+function sourcePins() {
+  const fs = require('fs'), path = require('path');
+  const rd = (f) => fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', f), 'utf8');
+  const a = rd('21a-flashcard.js'), j = rd('08j-card-delivery.js'), f = rd('08a-flashcard.js');
+  const calls = (src) => (src.match(/cardSwapPlan\(/g) || []).length;
+  ok(calls(a) === 1 && /return takeBudget\(uw, u, cardGroupOuts\(uw, group\)\)\.then\(function \(n\) \{\s*if \(!n\) n = passTake\(uw, u, group, opt\);\s*if \(!n\) \{ pausedFor\([^}]*\}\s*counted = n;\s*return cardSwapPlan\(uw, group\)/.test(a),
+     'source: RESTORE LOST CARD sets a set’s swap out only after the budget counted it (`takeBudget`, `passTake`)');
+  ok(calls(j) === 1 && /counted = cardRunTake\(uw, r\.unit, cardGroupOuts\(uw, live\)[^;]*;\s*if \(!counted\)[^\n]*return null; \}\s*\}\s*return cardSwapPlan\(uw, live\)/.test(j),
+     'source: money not picked up is counted before its take-back swap is set out (08j `cdTakeBack`)');
+  ok(/var take = function \(\) \{ return cardRunTake\(/.test(a) && /var first = !\(Number\(back\.runCounted\) > 0\) && !cardAllFormat\(row\.format\);[\s\S]{0,120}takeBudget\(uw, u, cardRowOuts\(back\)\)/.test(a),
+     'source: an older card’s row, whose swap is set out as it is first sent, is counted before it is sent');
+  ok(/if \(row && row\.lost && !cardLostRunCount\(row\)\) \{[\s\S]{0,200}\}\s*\/\*[\s\S]{0,300}\*\/\s*return cardSwapTaken\(row, true\)/.test(a),
+     'source: a settle counts a lost card’s row never counted before it posts it (L6)');
+  const take = (/function cardRunTake\([^)]*\) \{([\s\S]*?)\n  \}/.exec(f) || [])[1] || '';
+  ok(!!take && /requestRunAdd\(/.test(take) && !/\.then\(|Promise|await|setTimeout/.test(take), 'source: the counting step (`cardRunTake`) adds to the run at once, awaiting nothing', take.slice(0, 200));
+  const every = ['08a-flashcard.js', '08j-card-delivery.js', '21a-flashcard.js'].reduce((n, x) => n + calls(rd(x)), 0);
+  const all = fs.readdirSync(path.join(__dirname, '..', 'build', 'wallet')).filter((x) => /\.js$/.test(x)).reduce((n, x) => n + calls(rd(x)), 0);
+  ok(all === every && calls(f) === 2, 'source: cardSwapPlan is called nowhere else (its definition and the card payment’s, the take-backs’ above)', JSON.stringify({ all, every, f: calls(f) }));
+}
+
+/* 8b. The Build 29 counts, capped (review of b30/card-money-fix, L4): Build 29 set a card's `refusedOuts` back only when its own take-back
+ * landed, so a row can carry a run that ended long ago; three lost cards of 300 each added 900, past REQUEST_RUN_HARD, and stopped
+ * payments by message at that mint until the next landing. Now the first connect adds at most 372 for each mint and unit. */
+async function upgradeCap() {
+  const H = await funded({}, 20000); quiet(H);
+  const cards = [];
+  for (let i = 0; i < 3; i++) cards.push((await plantedCard(H, 0)).card);
+  const all = stored(H, CARDS, {});
+  cards.forEach((c) => { all[c.key].refusedOuts = 300; });
+  H.storage.setItem(CARDS, JSON.stringify(all));
+  H.storage.removeItem('foxy.req.run');
+  const K = page({ storage: snapOf(H), phone: H.phone, sharedMint: H.mint }); quiet(K);
+  if (!K.W.mintUrl) await res(K.W.connect(MINT, null, null, { remember: true }));
+  ok(runAt(K) === 372, 'upgrade: three lost cards that each counted 300 add 372 to the mint\u2019s run, not 900', 'run ' + runAt(K));
+}
+
 (async () => {
   if (process.env.FOXY_ONLY === 'budget') { await budget(); console.log(failed ? failed + ' failed' : 'all pass'); process.exit(failed ? 1 : 0); }
   // (one kill, for looking into it: FOXY_KILL=29)
@@ -381,6 +741,33 @@ async function upgraded() {
   if (!only || only === 'twoCards') await twoCards();
   if (!only || only === 'dates') await manyDates();
   if (!only || only === 'upgrade') await upgraded();
+  if (!only || only === 'upgradeCap') await upgradeCap();
+  if (!only || only === 'poison') await poisonKeyset();
+  if (!only || only === 'killSign') await killAfterSign();
+  if (!only || only === 'alongside') await alongside();
+  if (!only || only === 'pass') { await passOnce(); await passNotTwice(); }
+  if (!only || only === 'words') waitWords();
+  if (!only || only === 'source') sourcePins();
+  if (process.env.FOXY_KILLRUN) { console.log(JSON.stringify(await killedRun(Number(process.env.FOXY_KILLRUN)))); process.exit(0); }
+  if (!only) {
+    // (in a process of its own: every page of the suite is kept for the books check at its end, and the two loops together outgrow the heap)
+    const r = require('child_process').spawnSync(process.execPath, [__filename], { env: Object.assign({}, process.env, { FOXY_ONLY: 'killRun' }), encoding: 'utf8' });
+    const lines = String(r.stdout || '').split('\n').filter((l) => /^(ok|FAIL) /.test(l));
+    lines.forEach((l) => console.log(l));
+    if (r.status !== 0 || !lines.length) { console.log('FAIL  the kill loop of 9d exited ' + r.status + (r.signal ? ' (' + r.signal + ')' : '')); failed += lines.filter((l) => /^FAIL/.test(l)).length || 1; }
+  }
+  if (only === 'killRun') {
+    const bad = [];
+    let n = 1;
+    for (; n < 400; n++) {
+      const r = await killedRun(n);
+      if (r.over) { if (r.short) bad.push(r); break; }
+      if (!r.good) bad.push(r);
+      if (process.env.FOXY_KILL_LOG) console.log(JSON.stringify(r));
+    }
+    ok(n > 5 && !bad.length, 'a RESTORE of many dates and the poison, killed at each of its ' + (n - 1) + ' writes and launched again: at every write the run on disk counts the gap, the gap stays under 1,000, and the 2,000 come back once',
+       bad.slice(0, 4).map((b) => JSON.stringify(b)).join(' '));
+  }
   if (!only || only === 'kill') {
     const bad = [];
     let n = 1;

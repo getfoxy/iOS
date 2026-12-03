@@ -185,7 +185,8 @@ function cashuFor(m) {
     // a mint whose load never answers, for the follow made away (ONC-L3)
     loadMint() { return m.loadHangs && this.mintUrl !== MINT ? new Promise(() => {}) : Promise.resolve(); }
     getKeySets() { return Promise.resolve([{ id: this.keysetId, unit: 'sat' }]); }
-    getMintInfo() { return { isSupported: () => ({ supported: true }) }; }
+    // (`m.mintInfo`: the info as the wallet holds it, its `nuts` read where a test names them; review of b30/card-money-fix, M2)
+    getMintInfo() { return Object.assign({ isSupported: () => ({ supported: true }) }, m.mintInfo || {}); }
     /* NUT-07. `m.spent` is the secrets the mint has already taken — what a
      * refund must not hand back, and what liveUnheld exists to find. */
     checkProofsStates(ps) {
@@ -1801,12 +1802,14 @@ async function changeRestoreFails() {
   await changeRestore404();
 }
 
-/* A restore answered 404 with no code: the mint has no NUT-09 route, and no change to give by one. Read as no answer (b30/card-money,
- * backlog 478), it was asked at every follow for ever and the change it can never give kept the mint on the list for good
- * (`mintRemoveHolds`). The caller's decision on the review of b30/card-money, L1: a 404 at the restore route is the mint having no
- * restore. The payout settles at once as paid, and nothing holds the mint; a melt's or a swap's 404 still says nothing. */
-async function changeRestore404() {
+/* A restore answered 404 with no code. Read as no answer (b30/card-money, backlog 478), it was asked at every follow for ever and the
+ * change it can never give kept the mint on the list for good (`mintRemoveHolds`; review of b30/card-money, L1). But a mint that HAS
+ * NUT-09 can answer 404 with no code all the same (a proxy, a deploy, a hidden service's front end), and read as final the payout's
+ * change was given up and its counters dropped (review of b30/card-money-fix, M2). Now: final where the mint's info does not list
+ * NUT-09; where it does, or its info is not here, no answer, and final only at a 404 a day or more after the first. */
+async function restore404(mintInfo) {
   const p = await page({ splitFee: 0 });
+  p.m.mintInfo = mintInfo;
   const plan = planFor(p.m, 50000, 1000);
   p.reset(60000);
   p.m.meltThrows = 'the mint did not answer within 60s.';
@@ -1817,12 +1820,32 @@ async function changeRestore404() {
   p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
   p.m.restoreThrows = 'Not Found';
   p.m.restoreStatus = 404;
+  return p;
+}
+async function changeRestore404() {
+  // the mint's info lists no NUT-09: the 404 is its having no restore
+  const p = await restore404({ nuts: { 4: {}, 5: {}, 9: { supported: false } } });
   const first = await p.W.onchainFollow('oc-melt-1');
   const holds = p.W.mintRemoveHolds ? p.W.mintRemoveHolds('https://m.test') : ['?'];
-  check('a confirmed payout whose mint answers the change restore 404 with no code (no NUT-09) settles as paid at once',
+  check('a confirmed payout whose mint lists no NUT-09 and answers the change restore 404 with no code settles as paid at once',
     first.state === 'PAID' && !p.W.onchainSending().some(r => r.quote === 'oc-melt-1'), JSON.stringify({ first, out: p.out('oc-melt-1') }));
   check('and nothing of it holds the mint on the list',
     !holds.some(w => /on-chain/.test(w)), JSON.stringify(holds));
+  // the mint lists NUT-09 (and, apart, a mint whose info is not here): a 404 is no answer, and the change's counters are kept
+  for (const [label, info] of [['that lists NUT-09', { nuts: { 4: {}, 5: {}, 9: { supported: true } } }], ['whose info is not here', undefined]]) {
+    const q = await restore404(info);
+    const one = await q.W.onchainFollow('oc-melt-1');
+    const two = await q.W.onchainFollow('oc-melt-1');
+    check('a mint ' + label + ' answering the change restore 404 with no code: no answer, the payout followed with its counters kept, at the next follow too',
+      one.state === 'PENDING' && two.state === 'PENDING' && ((q.out('oc-melt-1') || {}).outputs || []).length === 1, JSON.stringify({ one, two, out: q.out('oc-melt-1') }));
+    // a 404 again a day after the first: final
+    const l2 = q.read(K.out, '[]');
+    l2.forEach(r => { if (r.quote === 'oc-melt-1') r.restore404At = Date.now() - 25 * 3600 * 1000; });
+    q.storage.setItem(K.out, JSON.stringify(l2));
+    const three = await q.W.onchainFollow('oc-melt-1');
+    check('and a 404 again a day after the first settles it as paid (' + label + ')',
+      three.state === 'PAID' && !q.W.onchainSending().some(r => r.quote === 'oc-melt-1'), JSON.stringify({ three, out: q.out('oc-melt-1') }));
+  }
 }
 
 async function changeRestoreFailsWith(why, status, label) {

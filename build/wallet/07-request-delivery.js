@@ -169,7 +169,8 @@
     var a = read(requestRuns()[k]), b = read(requestRunMem[k]);
     return a.n >= b.n ? (a.n ? a : b) : b;
   }
-  function requestRunAdd(mint, unit, n) {
+  // (`said`: the log line, where the counters are not a refused request's)
+  function requestRunAdd(mint, unit, n, said) {
     var add = Math.floor(Number(n) || 0);
     if (!(add > 0)) return;
     requestRunBurns += 1;
@@ -181,15 +182,32 @@
     all[k] = now;
     try { FoxyStore.setItem(REQUEST_RUN_KEY, JSON.stringify(all)); }
     catch (e) { console.warn('[foxy] the run of a refused request swap could not be written; it is counted for this session'); }
-    console.warn('[foxy] a request swap was refused: ' + add + ' counter(s) the mint never signed, ' + now.n + ' in a row at ' + hostOf(mint));
+    console.warn('[foxy] ' + (said ? said + ': ' : 'a request swap was refused: ' + add + ' counter(s) the mint never signed, ') + now.n + ' in a row at ' + hostOf(mint));
   }
   /* `since`: `requestRunSince(mint, unit)` as the swap that landed began; a burn added there after that is left counted. Any swap
    * or mint claim this phone makes there whose outputs are signed ends it (`swapGuard`, `mintQuoteProofs`), not only a request's:
    * their outputs come after every counter the run counts (red team of b5/request-burn-29, MEDIUM: a stop with no heal had no
    * end but a request payment that could not be refused). */
-  function requestRunClear(mint, unit, since) {
+  /* `landed`: the counter ranges the landed swap's outputs were made at, where its record has them (`swapGuard`). A lost card's
+   * take-back counts its counters in the run as they are reserved (08a-flashcard.js `cardRunTake`), before it is sent: a swap that
+   * lands after them, with counters of its own from BEFORE them (the first set of a batch, all of whose sets are set out first), is
+   * no end to them. What is counted and still out after the landed swap's counters stays (`cardRunFloor`), never more than was
+   * counted; with no ranges, every take-back still out stays (build 30, the design change after review H1b). */
+  function requestRunClear(mint, unit, since, landed) {
     var k = requestRunKey(mint, unit);
     if (since !== undefined && since !== (requestRunBurnsAt[k] || 0)) return;
+    var floor = 0;
+    try { floor = Math.floor(Number(cardRunFloor(mint, unit, landed)) || 0); } catch (eF) { floor = 0; }
+    if (floor > 0) {
+      var was = requestRunOf(mint, unit).n;
+      if (!(was > floor)) return;
+      var kept = { n: floor, at: Date.now() };
+      requestRunMem[k] = kept;
+      var all0 = requestRuns();
+      all0[k] = kept;
+      try { FoxyStore.setItem(REQUEST_RUN_KEY, JSON.stringify(all0)); } catch (e0) { /* counted higher than it is: safe */ }
+      return;
+    }
     delete requestRunMem[k];
     var all = requestRuns();
     if (!Object.prototype.hasOwnProperty.call(all, k)) return;

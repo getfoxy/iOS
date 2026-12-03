@@ -12391,6 +12391,19 @@
     });
     save(CARDS, all);
   }
+  /* Pieces of a lost card given the one pass past the take-back budget a RESTORE may give (21a-flashcard.js `passTake`), marked on the
+   * file (`passed`) before anything is counted or set out for them, so that they never have it again, whatever comes of it: refused, the
+   * mint calls them spent at the next RESTORE, and they wait as any other. False where the mark could not be written: no pass. */
+  function cardFiledPassed(cardKey, nonces) {
+    if (!nonces.length) return false;
+    var all = cardsOnFile();
+    var row = all[cardKey];
+    if (!row || !row.pieces || typeof row.pieces !== 'object') return false;
+    var at = Date.now();
+    if (nonces.some(function (n) { var x = row.pieces[n]; return !x || x.passed; })) return false;
+    nonces.forEach(function (n) { row.pieces[n].passed = at; });
+    return !!save(CARDS, all);
+  }
   // a take-back row's refusal times (`refusedAt`) written, in place
   function cardTakenNote(id, fields) {
     mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).map(function (x) { return (x && x.id === id) ? Object.assign({}, x, fields) : x; }));
@@ -12806,21 +12819,44 @@
    * connect after the upgrade, and the card's row marked (`refusedOutsMoved`) so it is never added again. Without it a phone part way
    * through such a run when it upgraded began a fresh 300 on top of what it had already burned (review of b30/card-money, M1). Added
    * before the mark is written: a mark the store refuses adds it again at the next connect, more and never less. */
+  /* (capped at CARD_RUN_MIGRATE_MOST for each mint and unit: Build 29 set `refusedOuts` back only when its own take-back landed, so a
+   * row can carry a run that ended long ago, and several cards' together could pass REQUEST_RUN_HARD and stop payments by message
+   * there until the next landing; review of b30/card-money-fix, L4. The take-back rows a Build 29 page left on disk set out and never
+   * counted (a format-4 card's: their counters are reserved) are counted with it, in full, and marked `runCounted`.) */
+  var CARD_RUN_MIGRATE_MOST = 372;
   function cardRefusedMigrate() {
     var all = null;
     try { all = cardsOnFile(); } catch (e) { all = null; }
     if (!all || typeof all !== 'object') return;
-    var moved = false;
+    var moved = false, add = /** @type {Object<string, {at: string, u: string, rows: number, old: number}>} */ ({});
+    var at0 = function (at, u) { var k = requestRunKey(at, u); return (add[k] = add[k] || { at: at, u: u, rows: 0, old: 0 }); };
     Object.keys(all).forEach(function (k) {
       var row = all[k];
       if (!row || typeof row !== 'object' || row.refusedOutsMoved) return;
       var n = Math.floor(Number(row.refusedOuts) || 0);
       var at = canonicalMint(String(row.mint || ''));
       if (!(n > 0) || !at) return;
-      requestRunAdd(at, unitOf(row.unit) || 'sat', n);
+      at0(at, unitOf(row.unit) || 'sat').old += n;
       row.refusedOutsMoved = Date.now();
       moved = true;
     });
+    var rows = /** @type {any[]} */ ([]);
+    try {
+      cardStore(CARD_TAKEN).forEach(function (t) {
+        if (!t || !t.id || !t.lost || !t.token || Number(t.runCounted) > 0 || !cardAllFormat((all[t.card] || {}).format)) return;
+        var at = cardRowMint(t);
+        if (!at) return;
+        var n = cardRowOuts(t);
+        at0(at, cardRowUnit(t)).rows += n;
+        rows.push({ id: t.id, n: n });
+      });
+    } catch (eR) { rows = []; }
+    Object.keys(add).forEach(function (k) {
+      var a = add[k];
+      var n = a.rows + Math.min(a.old, Math.max(0, CARD_RUN_MIGRATE_MOST - a.rows));
+      if (n > 0) requestRunAdd(a.at, a.u, n, 'a lost card\u2019s take-backs counted from before the upgrade');
+    });
+    rows.forEach(function (r) { try { cardTakenNote(r.id, { runCounted: r.n }); } catch (eN) {} });
     if (moved && !save(CARDS, all)) console.warn('[foxy] a lost card\u2019s count of refused outputs was added to the run, and its mark could not be written; it is added again at the next connect');
   }
   // the outputs a take-back row's swap was made with: its swap record's counters (`into` the row), or the card's own plan's sizes
@@ -12832,11 +12868,98 @@
     if (!n && !m) { var v = Math.max(0, Number(back && back.worth) || 0); while (v) { m += v & 1; v = Math.floor(v / 2); } }
     return Math.max(n, m, 1);
   }
+  /* ---- the run counted as counters are reserved (build 30, the design change after review H1b) --------------------------------------
+   * A take-back swap of a lost card reserves its counters as it is set out (`cardSwapPlan`), and a batch sets out every set before any
+   * is sent. Counted only as each row was sent, a set whose keyset the mint does not have (it ended the batch), an error, or a kill
+   * between the two left reserved counters that nothing counted: four RESTOREs passed the restore gap (review of b30/card-money-fix,
+   * H1b). Now the most outputs a set can use (`cardGroupOuts`) are added to the run BEFORE its counters are reserved, in the one step
+   * that asks the budget (`cardRunTake`): a kill, a throw or a batch error after it leaves the run counted higher than it is, never
+   * lower. The request path reads the same run (`requestTurn`), so it sees them too. Each set out is kept in mind with its counters
+   * (`cardRunOut`) until it lands, so that a landing of a set before it does not end its count (`cardRunFloor`). */
+  var cardRunOut = /** @type {Object<string, {k: string, keyset: string, counter: number, outs: number}>} */ ({});
+  /* The most outputs a take-back swap of `group` can use (`cardSwapPlan`: CARD_OUTPUTS_MOST shaped, or the powers of two of what it
+   * is worth less the fee, none above the mint's largest key), and never more than CARD_REFUSED_OUTS_MOST, so that one set always fits
+   * a run that is empty. */
+  function cardGroupOuts(w, group) {
+    var sum = Math.max(0, Math.floor(sumProofs(group))), top = cardMaxPiece(w), d = 1, c = 0;
+    var bits = function (n) { var b = 0; while (n > 0) { b += 1; n = Math.floor(n / 2); } return b; };
+    if (top > 0) { while (d * 2 <= top) d *= 2; }
+    c = (top > 0 && sum >= d) ? Math.floor(sum / d) + bits(d) - 1 : bits(sum);
+    return Math.min(CARD_REFUSED_OUTS_MOST, Math.max(CARD_OUTPUTS_MOST, c));
+  }
+  /* `outs` added to the run at `w`'s mint and `unit` now, where the run with them (and `extra`, counters set out that an older page
+   * never counted) stays within `most`: the outputs counted, or 0 with nothing added. Synchronous: the caller sets the swap out only
+   * after it, and only where it answered more than 0. */
+  function cardRunTake(w, unit, outs, most, extra) {
+    var at = mintOf(w), u = unitOf(unit) || 'sat', n = Math.max(1, Math.floor(Number(outs) || 0));
+    if (requestRunOf(at, u).n + Math.max(0, Number(extra) || 0) + n > most) return 0;
+    requestRunAdd(at, u, n, n + ' counter(s) set out for a lost card\u2019s take-back, counted before they are reserved');
+    return n;
+  }
+  /* The plan set out for a row counted `counted`: what it reserved, where that is more, added (it never is, `cardGroupOuts`), and the
+   * row kept in mind with its counters until it lands (`cardRunLanded`). Answers what is counted for it now. */
+  function cardRunPlanned(w, unit, id, counted, plan) {
+    var u = unitOf(unit) || 'sat';
+    var outs = Math.max(1, ((plan && plan.outputs) || []).length + ((plan && plan.change) || []).length);
+    if (outs > counted) { requestRunAdd(mintOf(w), u, outs - counted, 'a lost card\u2019s take-back reserved more counters than it was counted for'); counted = outs; }
+    cardRunOut[id] = { k: requestRunKey(mintOf(w), u), keyset: String((plan && plan.keyset) || ''), counter: Number(plan && plan.counter), outs: counted };
+    return counted;
+  }
+  function cardRunLanded(id) { if (id) delete cardRunOut[String(id)]; }
+  /* What of the run must stay when a swap lands at `mint` in `unit` (07-request-delivery.js `requestRunClear`): the take-backs counted
+   * and not landed whose counters come after the landed swap's (`landed`, its ranges), kept in mind this session or on disk with
+   * their counters. One whose counters are not known, or a landing whose are not, stays: counted higher, never lower. */
+  function cardRunFloor(mint, unit, landed) {
+    var k = requestRunKey(mint, unit), ends = /** @type {Object<string, number>} */ ({});
+    var known = Array.isArray(landed) && landed.length > 0;
+    (known ? landed : []).forEach(function (r) {
+      if (!r || !r.keysetId) return;
+      var e = (Number(r.start) || 0) + (Number(r.count) || 0);
+      ends[String(r.keysetId)] = Math.max(ends[String(r.keysetId)] || 0, e);
+    });
+    var after = function (keyset, counter) {
+      if (!known) return true;
+      var e = ends[String(keyset || '')];
+      if (e === undefined || !(Number(counter) >= 0)) return true;
+      return Number(counter) >= e;
+    };
+    var n = 0, seen = /** @type {Object<string, boolean>} */ ({});
+    Object.keys(cardRunOut).forEach(function (id) {
+      var x = cardRunOut[id];
+      if (!x || x.k !== k) return;
+      seen[id] = true;
+      if (after(x.keyset, x.counter)) n += x.outs;
+    });
+    try {
+      cardStore(CARD_TAKEN).forEach(function (t) {
+        if (!t || !t.id || seen[t.id] || !t.lost || !t.token || !(Number(t.runCounted) > 0)) return;
+        if (requestRunKey(cardRowMint(t), cardRowUnit(t)) !== k) return;
+        if (after(t.runKs, t.runCtr)) n += Number(t.runCounted);
+      });
+    } catch (eT) {}
+    return n;
+  }
+  /* (a lost card's row posted by a settle, `cardSettle`, that was never counted: counted before it is posted, review of
+   * b30/card-money-fix, L6. A card that signs piece by piece sets its swap out as it is posted, and is held to the budget first:
+   * false where it must wait. A format-4 row's counters are reserved already, and are counted whatever the run.) */
+  function cardLostRunCount(row) {
+    if (!row || !row.lost || Number(row.runCounted) > 0) return true;
+    var file = (cardsOnFile() || {})[row.card] || {};
+    var at = cardRowMint(row), u = cardRowUnit(row), outs = cardRowOuts(row);
+    if (!at) return true;
+    if (!cardAllFormat(file.format) && requestRunOf(at, u).n + outs > CARD_REFUSED_OUTS_MOST) return false;
+    requestRunAdd(at, u, outs, outs + ' counter(s) of a lost card\u2019s take-back counted before a settle posts it');
+    row.runCounted = outs;
+    try { cardTakenNote(row.id, { runCounted: outs }); } catch (eN) {}
+    return true;
+  }
   /* A lost card's take-back (`row.lost`) the mint has swapped: its pieces stamped off the card's file as taken back by this phone, before
    * its row is struck, wherever the swap is found made (a RESTORE, a settle, an answer found again). Without it a settle that made the
    * swap left the pieces looking unspent on the file, and the next RESTORE signed them again into a swap the mint could only call spent:
    * a row of money already back, said as not given back, for ever (flashcard-planted-split's kill loop, writes 38 and on). */
   function cardLostTaken(row) {
+    // (landed: no longer out, `cardRunFloor`)
+    if (row && row.id) cardRunLanded(row.id);
     if (!(row && row.lost && row.card)) return;
     var nonces = cardRowNonces(row);
     if (!nonces.length) return;
