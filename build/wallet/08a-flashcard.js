@@ -1675,7 +1675,10 @@
                     * 51 is RESET (1.17 and on): the owner's proof over "CashuCard/reset" and P2 = CARD_RESET_CONFIRM. */
                    reset: '51',
                    /* 53 is REFRESH (2.3): the owner's word that a block header is the time, at each owner's visit (`cardRefresh`) */
-                   refresh: '53' };
+                   refresh: '53',
+                   /* 1F and 28 to 2C are the printed-QR claim's (Cashu Card 3.3: QR_KEYS, CLAIM_BEGIN, CLAIM_INPUT, CLAIM_OUTPUT, CLAIM_SIGN,
+                    * CLAIM_READ; 08n-qr-taps.js) */
+                   qrKeys: '1f', claimBegin: '28', claimInput: '29', claimOutput: '2a', claimSign: '2b', claimRead: '2c' };
   var CARD_RESET_CONFIRM = 0xad;
 
   function cardByte(n) { return ('0' + (Number(n) & 255).toString(16)).slice(-2); }
@@ -1837,7 +1840,8 @@
     '16': 'GET_CARD', '17': 'GET_PIECES', '18': 'GET_LOG', '19': 'GET_CHANGE', '1a': 'GET_DLEQ', '1c': 'CERT_READ', '1d': 'GROUP_KEYS', '1e': 'INBOX',
     '22': 'BEGIN', '23': 'OUTPUTS', '24': 'SIGN', '25': 'SIGN_AGAIN', '26': 'CHANGE', '27': 'LOAD_CHANGE', '30': 'LOAD_PROOF', '31': 'CLEAR',
     '32': 'SET_CARD', '33': 'SET_LIMIT', '34': 'SET_LIMIT_OWNER', '36': 'SET_HEADER', '37': 'TELL_TIME', '38': 'KEYSET_KEYS', '40': 'VERIFY_PIN',
-    '41': 'SET_PIN', '42': 'CHANGE_PIN', '43': 'SET_OWNER', '44': 'GET_NONCE', '45': 'ALLOW_LOAD', '51': 'RESET_CARD', '53': 'REFRESH' };
+    '41': 'SET_PIN', '42': 'CHANGE_PIN', '43': 'SET_OWNER', '44': 'GET_NONCE', '45': 'ALLOW_LOAD', '51': 'RESET_CARD', '53': 'REFRESH',
+    '1f': 'QR_KEYS', '28': 'CLAIM_BEGIN', '29': 'CLAIM_INPUT', '2a': 'CLAIM_OUTPUT', '2b': 'CLAIM_SIGN', '2c': 'CLAIM_READ' };
   function cardNowMs() {
     try { if (typeof performance !== 'undefined' && performance && typeof performance.now === 'function') return performance.now(); } catch (e) {}
     return Date.now();
@@ -3420,6 +3424,8 @@
     var mark = function (name) { var now = Date.now(); took.push(name + ' ' + (now - last)); last = now; };
     var said = function (c) {
       /* The card's software, and its design where the read has it, close the line: so a log can say which card was read. */
+      // (3.3: the printed code's keys, kept with the card's row for its mailbox, 08n-qr-taps.js)
+      try { if (c && c.qrKeys && c.key) qrKeysNote(c.key, c.qrKeys, (c.record && c.record.mint) || ''); } catch (eQr) {}
       var kind = (c && c.info && c.info.version ? ', software ' + c.info.version : '') + (c && c.design ? ', design ' + c.design : '');
       try { console.log('[foxy] card: read in ' + (Date.now() - began) + ' ms (' + took.join(', ') + kind + ')'); } catch (e) {}
       betaStep('card.read', began, 'ok', { card: betaCardSoftware(c && c.info && c.info.version) });
@@ -3485,6 +3491,9 @@
       return cardClock(t, card, one, o);
     }).then(function (clock) {
       if (clock) mark('clock');
+      // (3.3: the printed code's two keys, QR_KEYS P1 = 0, with no PIN: what a look in the card's mailbox starts from, 08n-qr-taps.js)
+      return qrCardHas(card.info) ? qrReadKeys(t, card).then(function () { mark('printed code'); return clock; }) : clock;
+    }).then(function () {
       if (one && one.key) return one.key;
       return t.want(cardCommand(CARD_INS.key, 0, '', 0), 'to give its key');
     }).then(function (d) {

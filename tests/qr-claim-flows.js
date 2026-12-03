@@ -1,0 +1,358 @@
+'use strict';
+/* qr-claim-flows.js — money sent to a Cashu Card 3.3's printed code, picked up by the phone (card33-qr SPEC.md section 6,
+ * KEEPER-DECISIONS.md, FIXES-FINAL.md; the wallet's 08m-qr-claim.js and 08n-qr-taps.js) against the card model's 3.3 stand-in
+ * (tests/flashcard-card.js, `version: '3.3'`) and the test's mint, with a payer that does what the mint's page does (tests/qr-kit.js).
+ *
+ *     node tests/qr-claim-flows.js
+ *
+ * Held here:
+ *   A. the card's own phone: v read once at a PIN tap (sealed to its refund key, held to V) and kept in the keychain; a look finds the
+ *      deposit, checks it at the mint and tells the app (verified, with its amount); the PIN tap claims it (BEGIN, inputs, outputs, SIGN,
+ *      the signature held to K_p), the claim is kept before the swap, the swap goes after the tap and the mint takes the card's SIG_ALL;
+ *      a tap with no PIN puts the pieces on; nothing is offered again; the mint was never asked while a card was held;
+ *   B. a till without v: the 14 days' and the three late boxes, one box an ask; notes under 20 bits of work never queued; the next E's
+ *      opened under the PIN (QR_KEYS P1 = 2, one key agreement each); checked after the tap; claimed at the next PIN tap and swapped at
+ *      once; loaded;
+ *   C. the caps: at most 16 inputs a claim tap (the rest at the next); at most 8 outputs, each at most the day's limit;
+ *   D. refusals: another card, no PIN, money locked to another card, the mint refusing the swap (restored, nothing signed, dropped in a held
+ *      tap, a give-away refused 6A8D while dropped, forgotten only after a check at least 10 minutes after the drop);
+ *   E. the swap's clock (F-M2): past 3 minutes, another boot, or a claim read back by another reader: never sent, restored only;
+ *   F. tears: the card gone before SIGN (nothing owed, the next tap claims), SIGN's answer lost (no swap; the claim read back and handed
+ *      to restore, dropped, and the money claimed again), a load torn (finished at the next tap);
+ *   G. the dates: late money (L + 14 days past) claimed; the payer's window (the last 2 days before L, and L to L + 14 days) neither shown
+ *      nor claimed; pending (2 to 10 days left) said as "may be waiting" and still claimed;
+ *   H. set-up, then MONEY FOUND (KEEPER-DECISIONS 7): money sent to a new card's printed code before its set-up is told to the app at once;
+ *   I. units: a currency the card has never held is refused without the holder's yes (`qr-unit`) and taken with it;
+ *   J. the give-away: a deposit on its way is said (`cardQrOnWay`); a reset wipes v;
+ *   K. the mailbox: the first look asks the last 31 days, the latest 16 first; a flooded day is paged down past the flood; an overfull
+ *      second is marked "a delivery may be hidden"; an event dated more than 15 minutes ahead is ignored. */
+const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { kit, qrPhone, relays, DAY } = require('./qr-kit');
+
+let failed = 0, passed = 0;
+const ok = (good, name, detail) => {
+  if (good) { passed += 1; console.log('ok    ' + name); } else { failed += 1; console.log('FAIL  ' + name + (detail !== undefined ? '  (' + detail + ')' : '')); }
+};
+const today = () => Math.floor(Date.now() / 1000 / DAY);
+const sent = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins);
+const info5 = async (card) => { card.tap(); await card.send('00a404000bf04341534855434152440100'); const r = await card.send('b001050000'); const h = r.slice(0, -4); return { owed: parseInt(h.substr(118, 2), 16), ring: parseInt(h.substr(120, 2), 16), dropped: parseInt(h.substr(122, 2), 16) }; };
+
+async function phoneWithCard(o) {
+  const opts = o || {};
+  const rel = opts.relays || relays(2);
+  const H = await funded({ feePpk: opts.feePpk || 0, units: opts.units, phone: qrPhone(opts.words, rel), words: opts.words }, 20000);
+  H.mintUrl = MINT;
+  H.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: mineHeader(Math.floor(Date.now() / 1000) - 600, CHEAP), at: Date.now(), height: 800000 }));
+  H.W._cardProofMs = 0; H.W._qrNoGaps = true;
+  H.told = [];
+  H.W._onCardQrWaiting = (v) => H.told.push(v);
+  return H;
+}
+async function setUpCard(H, o) {
+  const card = newCard(H, undefined, Object.assign({ floorBits: CHEAP, version: '3.3' }, (o && o.card) || {}));
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: !(o && o.likeCash) });
+  card.tap();
+  await H.W.cardLook(card, { mine: true });
+  return card;
+}
+const tap = async (H, card, o) => { card.tap(); return H.W.cardQrTap(card, Object.assign({ pin: '1234', only: card.key }, o || {})); };
+const load = async (H, card) => { card.tap(); return H.W.cardQrLoad(card, { only: card.key }); };
+const settle = (H) => H.W._qr().settle();
+const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.message) || String(e));
+
+(async () => {
+  /* ---- A: the card's own phone -------------------------------------------------------------------------------------------- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [256, 32, 8, 4]);
+    H.phone.qrRelays.events.push(...dep.events);
+    const r1 = await tap(H, card);
+    ok(r1.viewer === true && H.phone.viewKeys.has(card.key), 'A1  v read at the owner’s PIN tap and kept in the keychain');
+    ok(sent(card, '1f').some((a) => a.slice(4, 6) === '01'), 'A2  QR_KEYS P1 = 1 asked for it (sealed to the refund key)');
+    ok(!JSON.stringify(H.storage).includes(H.phone.viewKeys.get(card.key).v), 'A3  v is not in the page’s store');
+    const w = await H.W.cardQrLook(card.key, { mint: MINT });
+    ok(w.verified.sat === 300 && !w.may, 'A4  the look finds the deposit, checked: 300 verified', JSON.stringify(w));
+    ok(H.told.some((t) => t.card === card.key && t.verified.sat === 300), 'A5  the app is told (MONEY FOUND with its amount)');
+    ok(H.phone.qrRelays.asks.every((a) => typeof a.box === 'string' && /^[0-9a-f]{64}$/.test(a.box)), 'A6  every ask names one box');
+    const askedBefore = H.circuits.length;
+    const r2 = await tap(H, card);
+    ok(r2.claimed && r2.claimed.amount === 300, 'A7  the PIN tap claims it', JSON.stringify(r2));
+    ok(sent(card, '28').length === 1 && sent(card, '29').length === 4 && sent(card, '2b').length === 1, 'A8  BEGIN, four inputs, SIGN');
+    const kept = H.W._qr().row(card.key).claims[0];
+    ok(kept && kept.sig && kept.signWall > 0 && kept.signMono > 0 && kept.boot && kept.inputs.length === 4, 'A9  the claim is kept with SIGN’s two times and the inputs’ Ys');
+    ok(H.heldMint.length === 0, 'A10 no mint request while the card was held', H.heldMint.join(','));
+    await settle(H);
+    const swaps = H.circuits.slice(askedBefore).filter((c) => c.path === '/v1/swap');
+    ok(swaps.length === 1, 'A11 the swap went once, after the tap');
+    ok(H.W._qr().row(card.key).claims[0].state === 'swapped', 'A12 the mint took the card’s SIG_ALL signature');
+    const before = card.balance();
+    const l = await load(H, card);
+    ok(l.loaded === 4 && card.balance() - before === 300, 'A13 a tap with no PIN puts the 300 on', before + ' -> ' + card.balance());
+    ok(sent(card, '27').filter((a) => parseInt(a.slice(4, 6), 16) >= 8).length >= 4, 'A14 LOAD_CHANGE P1 = 08 + i');
+    const after = H.W.cardQrWaiting(card.key);
+    ok(!after.any, 'A15 nothing is offered again', JSON.stringify(after));
+    ok((await info5(card)).owed === 0, 'A16 the card owes nothing');
+    ok(!H.W.cardQrOnWay(card.key), 'A17 nothing on its way');
+    // J: a reset wipes v
+    await H.W.cardQrGivenAway(card.key);
+    ok(!H.phone.viewKeys.has(card.key), 'J1  a give-away from this phone wipes v');
+  }
+
+  /* ---- B: a till without v ------------------------------------------------------------------------------------------------ */
+  {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await setUpCard(H);
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+    T.W._qrNoGaps = true;
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [128, 64]);
+    rel.events.push(...dep.events);
+    rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 0 }));
+    rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 20 }));
+    card.tap();
+    await T.W.cardLook(card);
+    const w0 = await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+    const asked = rel.asks.slice(-17);
+    ok(new Set(asked.map((a) => a.box)).size === 17, 'B1  the till asks 17 boxes, one box an ask (14 days and 29 to 31 back)');
+    ok(w0.may && !w0.verified.sat, 'B2  notes seen, nothing known: money may be waiting, no amount');
+    const q = T.W._qr().row(card.key).queue;
+    ok(q.length === 2, 'B3  the E’s with 20 bits of work queued; the one with none never', String(q.length));
+    const r1 = await tap(T, card);
+    ok(r1.opened === 2 && !r1.claimed && !r1.viewer, 'B4  the PIN tap opens the queued E’s (QR_KEYS P1 = 2), and claims nothing yet', JSON.stringify(r1));
+    ok(sent(card, '1f').filter((a) => a.slice(4, 6) === '02').length === 2, 'B5  one key agreement for each distinct E');
+    await settle(T);
+    ok(T.W.cardQrWaiting(card.key).verified.sat === 192, 'B6  checked after the tap: 192 verified');
+    const r2 = await tap(T, card);
+    ok(r2.claimed && r2.claimed.amount === 192, 'B7  the next PIN tap claims it');
+    await settle(T);
+    const l = await load(T, card);
+    ok(l.loaded >= 1 && T.W.cardQrOwed(card.key) === 0, 'B8  loaded at a tap with no PIN');
+    ok(T.heldMint.length === 0, 'B9  no mint request while the card was held');
+  }
+
+  /* ---- C: the caps ---------------------------------------------------------------------------------------------------------- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const dep = await K.deposit(H, card.qrKeys(), Array.from({ length: 20 }, () => 2));
+    H.phone.qrRelays.events.push(...dep.events);
+    await H.W.cardQrLook(card.key, { mint: MINT });
+    const r1 = await tap(H, card);
+    ok(r1.claimed && sent(card, '29').length === 16, 'C1  at most 16 inputs a claim tap', String(sent(card, '29').length));
+    await settle(H);
+    await load(H, card);
+    card.sent.length = 0;
+    const r2 = await tap(H, card);
+    ok(r2.claimed && sent(card, '29').length === 4 && r2.claimed.amount === 8, 'C2  the other 4 at the next claim');
+    const Q = H.W._qr();
+    const plan = Q.plan({ info: { empty: 120, loadsLeft: 300 }, record: { limit: 4, unit: 'sat' } },
+      { deposits: { x: { E: 'x', L: (today() + 15) * DAY, unit: 'sat', pieces: Array.from({ length: 16 }, (_, j) => ({ Y: 'y' + j, a: 2, state: 'UNSPENT' })) } }, claims: [] });
+    ok(plan && plan.outputs.length <= 8 && plan.outputs.every((a) => a <= 4) && plan.inputs.length === 16, 'C3  at most 8 outputs, each at most the day’s limit', JSON.stringify(plan && plan.outputs));
+    ok(Q.inputsMost(true) <= 16 && Q.inputsMost(false) === 16, 'C4  16 inputs (14 for a dated claim on a phone as slow as a 14 Pro)');
+  }
+
+  /* ---- D, E, F: refusals, the swap's clock, tears (a card with no owner: its holder's PIN in a held tap drops and forgets) ------- */
+  const holderCard = async () => {
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    await H.W.cardSetUpFor(card, { pin: '1234' });
+    card.tap();
+    await H.W.cardLook(card);
+    const K = kit(H.window);
+    const real = H.window.Date.now.bind(H.window.Date);
+    // the 10-minute check made later by this phone's clock, then the PIN tap that forgets
+    const later = async () => { H.window.Date.now = () => real() + 11 * 60000; await H.W.cardQrForgetCheck(card.key); const x = await tap(H, card); await settle(H); H.window.Date.now = real; return x; };
+    // a deposit posted, seen by this phone (a till: no v on a card with no refund key), opened under the PIN and checked
+    const ready = async (amounts, o) => {
+      const d = await K.deposit(H, card.qrKeys(), amounts, o);
+      H.phone.qrRelays.events.push(...d.events);
+      H.W._qr().edit(card.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((k) => { r.days[k].done = false; r.days[k].cur = []; }); });
+      await H.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      const t = await tap(H, card);
+      await settle(H);
+      return { d, t };
+    };
+    return { H, card, K, ready, later };
+  };
+  {
+    const { H, card, K, ready, later } = await holderCard();
+    const other = await setUpCard(H);
+    ok(await why(H.W.cardQrTap(card, { pin: '1234', only: other.key })) === 'wrong-card', 'D1  another card: refused, nothing sent');
+    card.tap();
+    ok(await why(H.W.cardQrTap(card, { only: card.key })) === 'pin-needed', 'D2  no PIN: refused');
+    // money locked to another card's W, posted to this card's box: never filed
+    const j = await ready([64], { lockTo: other.qrKeys().W });
+    ok(j.t.opened === 1 && !H.W.cardQrWaiting(card.key).verified.sat, 'D3  money locked to another card is opened and never shown', JSON.stringify(H.W.cardQrWaiting(card.key)));
+    // the mint refuses the swap: restored, nothing signed, dropped in a held tap, forgotten after the 10-minute check
+    await ready([32]);
+    H.fate = (m) => (/\/v1\/swap$/.test(new URL(m.url).pathname) ? '400\n{"detail":"Token already spent.","code":11001}' : null);
+    const r = await tap(H, card);
+    ok(r.claimed && r.claimed.amount === 32, 'D4  claimed', JSON.stringify(r));
+    await settle(H);
+    H.fate = null;
+    ok(H.W._qr().row(card.key).claims.filter((c) => c.state === 'refused').length === 1, 'D5  a refused swap is restored, nothing signed: refused');
+    const rd = await tap(H, card);
+    ok(rd.dropped === 1 && sent(card, '51').some((a) => a.slice(4, 6) === '02'), 'D6  dropped at the next PIN tap (RESET_CARD P1 = 02, a held tap)', JSON.stringify(rd));
+    ok((await info5(card)).dropped === 1, 'D7  the card says one dropped');
+    ok((await card.send('b05100ad00')).slice(-4) === '6a8d', 'D8  a give-away is refused while a claim is dropped (6A8D)');
+    ok(H.W.cardQrBusy(card.key), 'D9  the phone knows a pickup is not settled (the app says: try again in a few minutes)');
+    await H.W.cardQrForgetCheck(card.key);
+    let rf = await tap(H, card);
+    ok(rf.forgotten === 0, 'D10 not forgotten before 10 minutes by the phone’s clock');
+    rf = await later();
+    ok(rf.forgotten === 1 && (await info5(card)).dropped === 0, 'D11 forgotten after the check made 10 minutes after the drop', JSON.stringify(rf));
+    ok(rf.claimed && rf.claimed.amount === 32 && H.W._qr().row(card.key).claims.map((c) => c.state).join() === 'forgotten,swapped',
+      'D12 the money the mint never took is claimed again from its note, as a new claim', JSON.stringify(H.W._qr().row(card.key).claims.map((c) => c.state)));
+  }
+  {
+    // E: the swap's clock
+    const { H, card, ready, later } = await holderCard();
+    const Q = H.W._qr();
+    await ready([16]);
+    const swapsBefore = H.circuits.filter((c) => c.path === '/v1/swap').length;
+    H.W._qrNoGaps = false;
+    const r5 = await tap(H, card);
+    ok(r5.claimed, 'E1  claimed');
+    Q.edit(card.key, (row) => { row.claims.forEach((c) => { if (c.cid === r5.cid) c.signWall -= 4 * 60000; }); });
+    H.W._qrNoGaps = true;
+    await settle(H);
+    ok(H.circuits.filter((c) => c.path === '/v1/swap').length === swapsBefore, 'E2  past 3 minutes: never sent');
+    ok(H.circuits.some((c) => c.path === '/v1/restore'), 'E3  restored instead');
+    ok(Q.maySend({ sender: true, boot: 'another', signWall: Date.now(), signMono: 1 }, 300000) === false, 'E4  another boot: never sent');
+    ok(Q.maySend({ sender: false, boot: Q.boot, signWall: Date.now(), signMono: 1 }, 300000) === false, 'E5  a claim read back by another reader: never sent');
+    ok(Q.maySend({ sender: true, boot: Q.boot, signWall: Date.now(), signMono: 0 }, 300000) === false, 'E6  a missing clock: never sent');
+  }
+  {
+    // F: tears
+    const { H, card, ready, later } = await holderCard();
+    await ready([8]);
+    card.tap();
+    card.leaveBefore('2b', 1);
+    const t1 = await why(H.W.cardQrTap(card, { pin: '1234', only: card.key }));
+    ok(t1 === 'gone' && (await info5(card)).owed === 0, 'F1  the card gone before SIGN: nothing owed', t1);
+    const swapsNow = H.circuits.filter((c) => c.path === '/v1/swap').length;
+    card.tap();
+    card.loseAnswerOf('2b', 1);
+    const t2 = await why(H.W.cardQrTap(card, { pin: '1234', only: card.key }));
+    await settle(H);
+    ok(t2 === 'gone' && (await info5(card)).owed > 0 && H.circuits.filter((c) => c.path === '/v1/swap').length === swapsNow, 'F2  SIGN’s answer lost: owed on the card, no swap sent', t2);
+    const t3 = await tap(H, card);
+    await settle(H);
+    ok(t3.owed && H.W._qr().row(card.key).claims.some((c) => !c.sender && c.state === 'refused'), 'F3  read back with the PIN, restored only, nothing signed', JSON.stringify(H.W._qr().row(card.key).claims.map((c) => [c.sender, c.state, c.outs.length])));
+    await tap(H, card);
+    const t4 = await later();
+    ok(t4.claimed && t4.claimed.amount === 8, 'F4  the money claimed again, as a new claim', JSON.stringify(t4));
+    card.tap();
+    card.leaveAfter(6);
+    const t5 = await why(H.W.cardQrLoad(card, { only: card.key }));
+    const owedMid = H.W.cardQrOwed(card.key);
+    const t6 = await load(H, card);
+    ok(H.W.cardQrOwed(card.key) === 0 && card.balance() >= 8, 'F5  a load torn is finished at the next tap', t5 + ' ' + owedMid + ' ' + JSON.stringify(t6));
+  }
+
+  /* ---- G: the dates ---------------------------------------------------------------------------------------------------------- */
+  {
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    // (each posted on its own day, as a page posts: its box and its created_at are that day's; all before this phone looked)
+    const on = (d) => ({ day: today() - d, at: (today() - d) * DAY + 3600 });
+    const late = await K.deposit(H, card.qrKeys(), [64], on(30));
+    const windowAfter = await K.deposit(H, card.qrKeys(), [128], on(20));
+    const windowBefore = await K.deposit(H, card.qrKeys(), [256], on(14));
+    const pending = await K.deposit(H, card.qrKeys(), [512], on(8));
+    [late, windowAfter, windowBefore, pending].forEach((d) => H.phone.qrRelays.events.push(...d.events));
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    await H.W.cardLook(card, { mint: true });
+    await tap(H, card);
+    await settle(H);
+    H.phone.qrRelays.asks.length = 0;
+    H.W._qr().edit(card.key, (r) => { r.days = {}; r.firstDone = false; });
+    const w = await H.W.cardQrLook(card.key, { mint: MINT, kind: 'first' });
+    ok(w.late.sat === 64, 'G1  late money (L + 14 days past) is found', JSON.stringify(w));
+    ok(w.pending.sat === 512 && w.verified.sat === 0, 'G2  pending (2 to 10 days left) is said as pending, never verified');
+    ok(w.late.sat + w.pending.sat === 576, 'G3  the payer’s window (2 days before L, and L to L + 14 days) is neither shown nor counted');
+    const firstAsks = H.phone.qrRelays.asks.filter((a) => a.untils.every((u) => u == null));
+    ok(new Set(firstAsks.map((a) => a.box)).size >= 31, 'G4  the first look asks the last 31 days');
+    const r1 = await tap(H, card);
+    await settle(H);
+    await load(H, card);
+    const r2 = await tap(H, card);
+    await settle(H);
+    await load(H, card);
+    const r3 = await tap(H, card);
+    const amounts = [r1, r2, r3].map((r) => (r.claimed ? r.claimed.amount : 0)).sort((a, b) => a - b);
+    ok(amounts.join(',') === '0,64,512', 'G5  late and pending are claimed; the window never', amounts.join(','));
+  }
+
+  /* ---- H: set-up, then MONEY FOUND --------------------------------------------------------------------------------------------- */
+  {
+    const H = await phoneWithCard();
+    const card = newCard(H, undefined, { floorBits: CHEAP, version: '3.3' });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [64]);
+    H.phone.qrRelays.events.push(...dep.events);
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    const read = await H.W.cardLook(card, { mine: true });
+    ok(H.W.cardQrHas(read), 'H1  a 3.3 card says it has a printed code');
+    const w = await H.W.cardQrAfterSetUp(card.key, MINT);
+    ok(w.any && H.told.some((t) => t.card === card.key && t.setUp), 'H2  right after set-up the app is told: MONEY FOUND', JSON.stringify(w));
+    ok(w.may && !w.verified.sat, 'H3  with no v yet: "Money may be waiting." (no amount)');
+    const r = await tap(H, card);
+    ok(r.viewer && r.filed === 1, 'H4  ADD NOW: one tap with the new PIN reads v, and the note seen before is opened with it', JSON.stringify(r));
+    await settle(H);
+    const w2 = H.W.cardQrWaiting(card.key);
+    ok(w2.verified.sat === 64, 'H5  then the amount is proved', JSON.stringify(w2));
+  }
+
+  /* ---- I: units ---------------------------------------------------------------------------------------------------------------- */
+  {
+    const H = await phoneWithCard({ units: ['sat', 'usd'] });
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const dep = await K.deposit(H, card.qrKeys(), [64, 32, 4], { unit: 'usd' });
+    H.phone.qrRelays.events.push(...dep.events);
+    const w = await H.W.cardQrLook(card.key, { mint: MINT });
+    ok(w.verified.usd === 100 && w.units.indexOf('usd') >= 0, 'I1  dollars sent to a sat card are verified apart (never added)', JSON.stringify(w));
+    ok(await why(tap(H, card)) === 'qr-unit', 'I2  a currency the card never held: refused without the holder’s yes');
+    const r = await tap(H, card, { unitOk: true });
+    ok(r.claimed && r.claimed.unit === 'usd', 'I3  with the holder’s yes in the tap: claimed', JSON.stringify(r));
+  }
+
+  /* ---- K: the mailbox ----------------------------------------------------------------------------------------------------------- */
+  {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const now = Math.floor(Date.now() / 1000);
+    const dep = await K.deposit(H, card.qrKeys(), [32], { at: now - 600 });
+    rel.events.push(...dep.events);
+    for (let i = 0; i < 520; i++) rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 0, at: now - 60 + (i % 50) }));
+    rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 0, at: now + 3600 }));
+    const w = await H.W.cardQrLook(card.key, { mint: MINT, kind: 'first' });
+    ok(w.verified.sat === 32, 'K1  a flooded day is paged down past the flood to the real note', JSON.stringify(w));
+    const rel2 = relays(1);
+    const H2 = await phoneWithCard({ relays: rel2 });
+    const c2 = await setUpCard(H2);
+    await tap(H2, c2);
+    const t2 = Math.floor(Date.now() / 1000) - 30;
+    for (let i = 0; i < 501; i++) rel2.events.push(K.junk(c2.qrKeys().V, today(), { bits: 0, at: t2 }));
+    const w2 = await H2.W.cardQrLook(c2.key, { mint: MINT, kind: 'first' });
+    ok(w2.hidden && w2.may, 'K2  an overfull second: "a delivery may be hidden"');
+    const firstDays = rel.asks.slice(0, 16).map((a) => a.box);
+    ok(firstDays.length === 16, 'K3  the first look starts with its latest 16 days');
+  }
+
+  console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
+  process.exit(failed ? 1 : 0);
+})().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

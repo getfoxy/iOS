@@ -1,0 +1,52 @@
+    /* ---- money sent to a card's printed code (08m-qr-claim.js, 08n-qr-taps.js; Cashu Card 3.3, the printed-QR claim) ----
+     *
+     * `cardQrWaiting(key)`: what waits for the card here, { verified, pending, late (each { usd, sat }, never added), may, hidden, units,
+     * any }. `cardQrLook(key, { kind, mint })`: its boxes looked in now ('first', 'routine' or 'till'), resolving the same; the app is
+     * told once (`_onCardQrWaiting`). `cardQrTap(link, { pin, only, unitOk, till })`: one tap with the PIN that does what is due (the
+     * viewing key once, a till's notes opened, one claim, up to two converts). `cardQrLoad(link, { only })`: a tap with no PIN that puts
+     * a claim's pieces on. `cardQrOnWay(key)`: whether a deposit may still be on its way (before a give-away). `cardQrAfterSetUp(key,
+     * mint)`: the look right after a set-up (decision 7). `cardQrGivenAway(key)`: the viewing key wiped, and what was filed let go.
+     * `cardQrForgetCheck(key)`: the 10-minute check of dropped claims, with no card held. `cardQrHas(card)`: a card of 3.3 with the
+     * printed code. */
+    cardQrWaiting: function (cardKey) { return qrWaiting(String(cardKey || '').toLowerCase()); },
+    cardQrLook: function (cardKey, opts) {
+      var o = opts || {};
+      var key = String(cardKey || '').toLowerCase();
+      if (o.mint) qrEdit(key, function (r) { r.mint = String(o.mint); });
+      return qrLook(key, o.kind === 'first' || o.kind === 'routine' || o.kind === 'till' ? o.kind : '', { tap: !!o.tap });
+    },
+    cardQrTap: function (link, opts) {
+      var o = opts || {};
+      var unbound = cardPinUnbound({ pin: o.pin, only: o.only || undefined });
+      if (unbound) return Promise.reject(unbound);
+      if (!o.pin) return Promise.reject(cardError('pin-needed', 'Card needs PIN entered.'));
+      var room = cardRoom();
+      return room ? Promise.reject(room) : qrTap(this, link, o);
+    },
+    cardQrLoad: function (link, opts) { return qrLoadTap(this, link, opts || {}); },
+    cardQrOnWay: function (cardKey) { return qrOnWay(String(cardKey || '').toLowerCase()); },
+    cardQrAfterSetUp: function (cardKey, mint) { return qrAfterSetUp(String(cardKey || '').toLowerCase(), mint ? String(mint) : ''); },
+    cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
+    cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
+    cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
+    cardQrOwed: function (cardKey) {
+      return qrRow(String(cardKey || '').toLowerCase()).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) {
+        return s + c.outs.filter(function (x) { return !x.loaded; }).reduce(function (a, x) { return a + x.amount; }, 0);
+      }, 0);
+    },
+    cardQrBusy: function (cardKey) { return qrRow(String(cardKey || '').toLowerCase()).claims.some(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; }); },
+    // (tests: the pure parts, `QR_TESTS` only)
+    _qr: function () {
+      if (!QR_TESTS) return null;
+      return { fromS: qrFromS, sOf: qrSOf, nonceJ: qrNonceJ, rhoJ: function (s, j) { return qr64(qrRhoJ(s, j)); }, depSecret: qrDepSecret, Y: qrY,
+               boxOf: qrBoxOf, dleqOk: qrDleqOk, nip44Open: qrNip44Open, nip44Len: qrNip44Len, eventId: qrEventId, zeroBits: qrZeroBits,
+               outerOpen: qrOuterOpen, innerOpen: qrInnerOpen, noteOf: qrNoteOf, piecesOf: qrPiecesOf, classOf: qrClassOf, split: qrSplit,
+               fee: qrFee, claimMessage: qrClaimMessage, hin: qrHin, cid: qrCid, convertMessage: function (q, o) { return qrHex(qrConvertMessage(q, o)); },
+               sigOk: function (sig, msgHex, key) { return qrSigOk(sig, qrBytes(msgHex), key); }, keysOf: qrKeysOf, fragment: qrFragment,
+               lOk: qrLOk, aeadOpen: function (k, n, aad, c) { var o = qrAeadOpen(qrBytes(k), qrBytes(n), qrBytes(aad), qrBytes(c)); return o ? qrHex(o) : null; },
+               text: function (s) { return qrHex(qrText(s)); }, row: qrRow, edit: qrEdit, days: qrDays, plan: qrPlan, maySend: qrMaySend,
+               swap: qrSwap, restore: qrRestore, boot: QR_BOOT, outputCap: qrOutputCap, inputsMost: qrInputsMost,
+               // every swap, mint and restore this page started after a tap, settled
+               settle: function () { var p = qrPendingWork.splice(0); return Promise.all(p).then(function () { return p.length; }); } };
+    },

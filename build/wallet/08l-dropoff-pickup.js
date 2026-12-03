@@ -70,6 +70,8 @@
       if (cardSheetUp()) { cardAfter(function () { setTimeout(tick, 0); }); return; }
       if (cdpPaying) { cdpAfterPaid(function () { setTimeout(tick, 0); }); return; }
       delete cdpReadDue[k];
+      // (3.3: the printed code's mailbox, by its own waits, and the card's pickups settled, 08n-qr-taps.js)
+      qrAfterRead(k);
       cdpLookBoth(k, { waits: cdpTillOn }).then(function (r) {
         if (!r || !r.looked) return;
         var w = cdpWaiting(k);

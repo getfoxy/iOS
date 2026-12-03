@@ -8,7 +8,7 @@
  *     and write goes through FoxyStore, and every bridge message through FoxyStore.post (Web/foxy-store.js), which
  *     cuts the batch at a gated send and stamps it;
  *   - every `_on` hook the wallet or the app names is on exactly one of the two lists (98z-store-doors.js): those
- *     that wait for the store, and those that stay synchronous, each with its reason. A method that merely starts with
+ * *   that wait for the store (STORE_WAIT_HOOKS, which `storeDoors` wraps), and those that stay synchronous, each with its reason. A method that merely starts with
  *     `_onchain` is no hook.
  * Behaviour, in mode 3 (the file, the doors in force) and mode 0 (no native store, a browser):
  *   - a waiting hook, set by assignment or by its `onX` call and called through an alias as the wallet does

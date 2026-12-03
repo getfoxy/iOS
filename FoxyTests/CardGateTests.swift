@@ -38,10 +38,11 @@ final class CardGateTests: XCTestCase {
     }
 
     func testOnlyTheInstructionsThePageUsesAreCarried() {
-        // every command a phone sends a card of 2.3: class B0, and one of these thirty-six
+        // every command a phone sends a card of 2.3: class B0, and one of these thirty-six; and the printed-QR claim's six of 3.3 (1F, 28 to 2C)
         let carried = ["01", "10", "11", "13", "14", "15", "16", "17", "18", "19", "1a", "1c", "1d", "1e", "22", "23", "24", "25", "26", "27",
-                       "30", "31", "32", "33", "34", "36", "37", "38", "40", "41", "42", "43", "44", "45", "51", "53"]
-        XCTAssertEqual(carried.count, 36)
+                       "30", "31", "32", "33", "34", "36", "37", "38", "40", "41", "42", "43", "44", "45", "51", "53",
+                       "1f", "28", "29", "2a", "2b", "2c"]
+        XCTAssertEqual(carried.count, 42)
         XCTAssertEqual(CardGate.instructions, Set(carried.map { UInt8($0, radix: 16)! }), "exactly these, and the table says so")
         for ins in carried {
             XCTAssertNotNil(CardGate.read(bytes("b0" + ins + "0000")), "instruction \(ins)")

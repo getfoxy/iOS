@@ -1,7 +1,7 @@
 {
  "_": "Keys added or changed since new-keys.json went out (same shape), and keys it had that are no longer wanted (dropped: copy them or leave them out, apply.js only reports them).",
  "counts": {
-  "web.exact": 0,
+  "web.exact": 3,
   "web.patterns": 0,
   "web.units": 0,
   "ios.exact": 0,
@@ -10,7 +10,33 @@
   "recheck": 2
  },
  "web": {
-  "exact": {},
+  "exact": {
+   "A deposit may still be on its way to this card. Give it away anyway?\n\nMoney sent to this card’s printed code from now on goes to its next holder.": {
+    "en": "A deposit may still be on its way to this card. Give it away anyway?\n\nMoney sent to this card’s printed code from now on goes to its next holder.",
+    "note": "text on a screen.",
+    "from": [
+     "build/app/26z-qr-claim.js:121"
+    ],
+    "missing": "all"
+   },
+   "In a currency this card has never held.": {
+    "en": "In a currency this card has never held.",
+    "note": "an error message shown on the screen.",
+    "from": [
+     "build/app/26z-qr-claim.js:28",
+     "build/wallet/08n-qr-taps.js:672"
+    ],
+    "missing": "all"
+   },
+   "This card is finishing an old pickup. Try again in a few minutes.": {
+    "en": "This card is finishing an old pickup. Try again in a few minutes.",
+    "note": "a short message at the bottom of the screen (toast).",
+    "from": [
+     "build/app/26f-flashcard.js:7459"
+    ],
+    "missing": "all"
+   }
+  },
   "patterns": {},
   "units": {}
  },

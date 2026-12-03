@@ -5178,6 +5178,8 @@
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast(unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
+        // (decision 7: the printed code's mailbox looked in at once, MONEY FOUND where something waits)
+        if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
       }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit), pinAgain: () => this.fcSetUp() }));
   }
 
@@ -7373,6 +7375,8 @@
     if (fc.ownedHere === false && !fc.locked) { this.fcFailed({ card: 'not-owner' }); return; }
     // the money comes off at the card's own mint
     if ((this.fcAnyMoney(fc) || fc.spentOn) && !this.fcReady('Resetting a card')) return;
+    // (decision 5: a deposit to its printed code that may still be on its way is asked about first, 26z-qr-claim.js)
+    if (this.fcQrResetWarn && !this._fcQrWarned) { this.fcQrResetWarn(fc.key, () => { this._fcQrWarned = true; try { this.fcReset(); } finally { this._fcQrWarned = false; } }); return; }
     this.blockedCard('fc-reset', {
       tone: 'warn', title: 'RESET CARD',
       reason: 'This takes the card back to how it was in its packet. Its PIN, its owner, its limits and its log are wiped, and it gets a new key. It is then anyone\u2019s to set up.\n\n'
@@ -7424,6 +7428,8 @@
       .then((r) => {
         if (r && r.hash) this.txIsNew(r.hash);
         if (r && r.withdrew > 0) this.fcMoved({});
+        // (the printed code's viewing key and what was filed for it, let go here: its next holder's deposits are not this phone's)
+        if (this.fcQrGivenAway) this.fcQrGivenAway(f.card || fc.key);
         // the card on show is not that card any more
         this._fcCard = null;
         this.setState({ fc: null, screen: 'home', stack: [], flow: 'receive', amount: '', unit: 'USD' });
@@ -7449,6 +7455,8 @@
           });
           return;
         }
+        // (a pickup from its printed code not finished: the card refuses a reset, 6A8D, until it is, SPEC.md 5.8)
+        if (e && e.sw === '6a8d' && W.cardQrBusy && W.cardQrBusy(f.card || fc.key)) { this.toast('This card is finishing an old pickup. Try again in a few minutes.', true); return; }
         this.fcFailed(e, { resetting: true, again: () => this.fcResetGo() });
       });
   }
@@ -8091,6 +8099,7 @@
     }).then((card) => {
       this._fcSuLast = null;
       this.fcNameSettle(card && card.key);
+      if (this.fcQrAfterSetUp) this.fcQrAfterSetUp(card);
       this.fcSendLoad(card, sats, unit, alt, c.pin, { setUp: true });
     }, (e) => {
       /* Cut short before the set-up was finished: the set-up again with the same PIN and the same two numbers (`cardSetUpFor` takes up a
