@@ -6032,6 +6032,27 @@
     return page(0);
   }
 
+  /* Card 3.3, under the PIN given in this tap: each owed opening's nonce and r (GET_CHANGE P2 = 01, three a page), by its number. */
+  function cardOpeningsFast(t) {
+    var out = /** @type {Object<string, {nonce: string, r: string}>} */ ({}), seen = 0;
+    var page = function (n) {
+      return t.want(cardCommand(CARD_INS.getChange, n, '', 0, 1), 'to give its change’s openings').then(function (d) {
+        var h = String(d || '').toLowerCase();
+        var count = parseInt(h.substr(0, 2), 16);
+        if (!/^[0-9a-f]+$/.test(h) || !(count >= 0 && count <= CARD_CHANGE_PAGE) || h.length !== 2 + count * 130) {
+          throw cardError('refused', 'The card did not say what its change is made of.', { sw: '' });
+        }
+        for (var k = 0; k < count; k++) {
+          var q = h.substr(2 + k * 130, 130);
+          out[String(parseInt(q.substr(0, 2), 16))] = { nonce: q.substr(2, 64), r: q.substr(66, 64) };
+          seen += 1;
+        }
+        return (count === CARD_CHANGE_PAGE && seen < CARD_CHANGE_MOST) ? page(n + 1) : out;
+      });
+    };
+    return page(0);
+  }
+
   /* The blinded message an opening is, as the card said it (GET_CHANGE): what says which of its openings an output of ours is. '' for
    * none. */
   function cardOpeningB(card, op) {
@@ -8848,8 +8869,28 @@
   /* In a tap, whatever it is for: what was picked up for the card goes on first, and the openings this phone holds nothing for are noted
    * for the mint to be asked once the card is let go. Sets `card.openingsN` (how many openings it lists after) and, where anything went on,
    * `card.pickedUp` ({ unit, amount, sats, pieces }). Never rejects but for a card that leaves. */
+  /* Card 3.3 and on: change a card is owed is never put on by a tap with no PIN (the keeper, 2026-12-03). Such a tap reads the openings and
+   * notes them for the mint as before, and says the card waits (`card.changeWaiting`); PICKUP MONEY, with the PIN, puts it on by the fast
+   * load (`cardPickupWrite`). A card before 3.3 keeps putting it on at any tap. */
+  function cardFast33(card) {
+    var v = String((card && card.info && card.info.version) || '').split('.');
+    var major = Number(v[0]) || 0, minor = Number(v[1]) || 0;
+    return major > 3 || (major === 3 && minor >= 3);
+  }
   function cardPickupTap(t, card) {
     if (!card || !card.key || !card.info || !card.info.ownChange) return Promise.resolve(null);
+    if (card.info.changeOwed && cardFast33(card) && !(t.pinShown || card.pinGiven)) {
+      card.changeWaiting = true;
+      return cardOpenings(t).then(function (list) {
+        card.openingsN = list.length;
+        card.openingsList = list;
+        cardPickupNote(card, list, []);
+        return null;
+      }, function (e) {
+        if (e && e.card === 'gone') throw e;
+        return null;
+      });
+    }
     if (!card.info.changeOwed) {
       card.openingsN = 0;
       // (the card waits for no change: what was kept for it here is moot, and goes)
@@ -8942,11 +8983,53 @@
     var listed = {};
     list.forEach(function (op) { var B = cardOpeningB(card, op); if (B) listed[B] = op; });
     var drop = {}, writ = [], pieces = [], unit = unitOf(rows[0].unit) || 'sat';
-    var walk = Promise.resolve();
+    /* (card 3.3 with the PIN given in this tap: the fast load, D262. Each opening's nonce and r (GET_CHANGE P2 = 01), the card's keys for
+     * its date, the secret rebuilt and held to the opening's B_, the mint's DLEQ checked, C = C_ − r·K here, and LOAD_CHANGE P2 = 12 with
+     * C ‖ e ‖ s: no curve arithmetic on the card, and no KEYSET_KEYS. Where the card does not answer P2 = 01, as before.) */
+    var fast = /** @type {Object<string, {nonce: string, r: string}>|null} */ (null), keysBy = /** @type {Object<string, any>} */ ({});
+    var walk = (cardFast33(card) && (t.pinShown || card.pinGiven)) ? cardOpeningsFast(t).then(function (m) { fast = m; }, function (e) {
+      if (e && e.card === 'gone') throw e;
+      fast = null;
+    }) : Promise.resolve();
+    var fastOne = function (b, op) {
+      var f = fast ? fast[String(op.number)] : null;
+      if (!f || !b.C_ || !b.dleq) return Promise.resolve(false);
+      var fNonce = f.nonce, fR = f.r;
+      var D = Number(op.date) || 0;
+      var keys = keysBy[D] ? Promise.resolve(keysBy[D]) : cardGroupKeys(t, card, D, true).then(function (k) { keysBy[D] = k; return k; });
+      return keys.then(function (k) {
+        var C = '', e = String(b.dleq.e).toLowerCase(), sv = String(b.dleq.s).toLowerCase();
+        try {
+          var secret = cardSecret(fNonce, k.key, D, k.refund, card.info && card.info.format);
+          var Y = qrY(secret), rr = BigInt('0x' + fR) % qrN;
+          var K = qrC(qrPt(String(b.K)));
+          if (qrC(qrPt(Y).add(qrMulG(rr))) !== String(b.B_).toLowerCase()) return false;
+          C = qrC(qrPt(String(b.C_)).subtract(qrPt(K).multiply(rr)));
+          if (!qrDleqOk(Y, C, K, rr, e, sv)) return false;
+        } catch (eF) { return false; }
+        return t.ask(cardCommand(CARD_INS.loadChange, op.number, C + e + sv, 83, 0x12)).then(function (r2) {
+          if (r2.sw === '6a88' || r2.sw === '6a94') { drop[String(b.B_).toLowerCase()] = true; return true; }
+          if (r2.sw !== '9000' || !cardHexOk(r2.data, 83)) return false;
+          var h = String(r2.data).toLowerCase();
+          var piece = { keyset: h.substr(4, 16), amount: cardU32(h, 10), nonce: h.substr(28, 64), C: h.substr(92, 66), date: cardU32(h, 79) };
+          writ.push({ b: b, nonce: piece.nonce, date: piece.date, place: parseInt(h.substr(0, 2), 16) & 0x7f, piece: piece, fast: true });
+          return true;
+        });
+      });
+    };
     rows.forEach(function (row) {
       row.blind.forEach(function (b) {
         walk = walk.then(function () {
           var B = String(b.B_).toLowerCase(), op = listed[B];
+          if (op && fast) {
+            return fastOne(b, op).then(function (done) { return done ? null : slowOne(b, B, op); });
+          }
+          return slowOne(b, B, op);
+        });
+      });
+    });
+    function slowOne(b, B, op) {
+      return Promise.resolve().then(function () {
           var Kc = '';
           try { Kc = CT.pointFromHex(String(b.K)).toHex(true).toLowerCase(); } catch (eK) { Kc = ''; }
           // not listed now (put on elsewhere, or given up), or bound to another key or keyset (the holder's to mend): nothing to do here
@@ -8964,9 +9047,8 @@
               return null;
             });
           });
-        });
       });
-    });
+    }
     return walk.then(function () {
       if (!writ.length) return [];
       return cardChangeProve(t, card, writ);

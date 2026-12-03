@@ -453,6 +453,8 @@
       paidPickupOn: !!(this.fcTillPickupOn && this.fcTillPickupOn(s)),
       paidPickup: () => this.fcTillPickupFromPaid(),
       paidPickupLabel: 'PICKUP MONEY',
+      // (lit where the card's read in the payment's tap said it is owed change only its PIN puts on, `fcTillChangeWaits`)
+      paidPickupAnim: (this.fcTillPickupOn && this.fcTillPickupOn(s) && this.fcTillChangeWaits && this.fcTillChangeWaits()) ? 'receivePulse 2.4s ease-in-out infinite' : 'none',
       // the bulk RECEIVED's SEE HISTORY: DISMISS, and HISTORY over where it went, so back from HISTORY is there
       paidSeeHistory: () => this.paidDismiss(true),
     };

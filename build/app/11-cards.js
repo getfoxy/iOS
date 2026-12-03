@@ -264,6 +264,8 @@
         'display:flex;align-items:center;justify-content:center;font-size:20px;' +
         'font-weight:800;letter-spacing:0.02em;color:#F5F1EC;cursor:pointer');
       b.textContent = _tx(pill.label);
+      // (`glow`: a choice the screen points to, in the receive button's pulse, `receivePulse`; the till's PICKUP MONEY and GET CHANGE)
+      if (pill.glow) { b.style.animation = 'receivePulse 2.4s ease-in-out infinite'; b.setAttribute('data-glow', '1'); }
       b.addEventListener('click', () => { const kept = ticked(); close(); if (pill.tap) pill.tap(kept); });
       pills.push(b);
       if (pill.note) {

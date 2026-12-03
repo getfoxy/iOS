@@ -24,6 +24,9 @@
       return room ? Promise.reject(room) : qrTap(this, link, o);
     },
     cardQrLoad: function (link, opts) { return qrLoadTap(this, link, opts || {}); },
+    /* Whether a card as read waits for change it is owed that only a tap with its PIN puts on (card 3.3, the keeper 2026-12-03): the till
+     * lights PICKUP MONEY for it. From the read the tap already made; nothing more is asked of the card. */
+    cardChangeWaits: function (card) { return !!(card && card.info && card.info.changeOwed && cardFast33(card)); },
     /* The till's pickup (the keeper, 2026-12-03), after PICKUP MONEY and the PIN, each tap with that PIN on that card:
      *   `cardQrSearch(link, { pin, only })` "Tap to search": the printed code's keys and the pickup's counts, and the card goes; then
      *     `cardQrLook(key, { kind: 'till' })` with no card held, whose `notes` is the count of payments that may wait (no amount);

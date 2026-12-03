@@ -867,11 +867,17 @@
     return cardLook(link, {}).then(function (c) {
       card = c;
       if (opts.only && card.key !== opts.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
-      if (!qrCardHas(card.info)) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
+      if (!qrCardHas(card.info) && !opts.search) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
       // (the PIN first: the card gives its printed code's keys and its pickup's counts to the PIN given in this tap alone)
       return cardVerify(t, card, pinHex);
     }).then(function () {
       card.pinGiven = !!pinHex;
+      /* ("Tap to search", card 3.3: change the card is owed, from an earlier payment, put on first by the fast load under this PIN, the
+       * keeper 2026-12-03: no tap with no PIN puts it on; then the printed code's keys, on a card that has one) */
+      if (!opts.search) return null;
+      return cardPickupTap(t, card).then(function (got) { if (got && got.amount > 0) out.change = cardGot(got.unit || 'sat', got.amount); });
+    }).then(function () {
+      if (opts.search && !qrCardHas(card.info)) { out.search = true; out.noCode = true; throw { qrSearchDone: true }; }
       return qrReadKeys(t, card);
     }).then(function () {
       if (!card.qrKeys) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');

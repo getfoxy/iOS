@@ -1427,6 +1427,21 @@ function makeCard(opts) {
       }
       case 0x19: {
         // GET_CHANGE: the owed openings, three to a page, each its number, amount, keyset, date, B_ and K; one whose piece is on the card is let go
+        /* 3.3, the fast load (D262): P2 = 01, each owed opening's number, nonce and r, three a page, to the PIN given in this tap or the
+         * owner's grant only (6982 otherwise); P2 = 00 answers as 3.2 */
+        if (V33 && p2 === 1) {
+          if (!pinGiven() && !s.grant) return '6982';
+          let skip1 = p1 * CHANGE_PAGE, n1 = 0, said1 = '';
+          for (let k = 0; k < CHANGE_MOST && n1 < CHANGE_PAGE; k++) {
+            const x = s.openings[k];
+            if (x.state !== 'pending') continue;
+            if (onCard(x.nonce) >= 0) { s.openings[k] = { state: 'empty' }; continue; }
+            if (skip1 > 0) { skip1 -= 1; continue; }
+            said1 += byte(k) + x.nonce + x.r; x.fast = true;
+            n1 += 1;
+          }
+          return byte(n1) + said1 + '9000';
+        }
         let skip = p1 * CHANGE_PAGE, n = 0, said = '';
         for (let k = 0; k < CHANGE_MOST && n < CHANGE_PAGE; k++) {
           const x = s.openings[k];
@@ -1696,21 +1711,27 @@ function makeCard(opts) {
          * PIN, under the key the opening was bound to and shown to be its keyset's; the mint's proof checked against K and the opening's
          * B_, r taken off, and the piece written as LOAD_PROOF writes one, with e, s and r as its proof. The day gives its change back. */
         if (s.pinState === 0) return '6a97';
-        // 3.3, the fast load (D262): P2 = 12, a claim row's C (33) ‖ e ‖ s from a reader that unblinded it with the r the card gave
-        if (V33 && p2 === 0x12 && p1 >= CHANGE_MOST && p1 < CHANGE_MOST + QR_ROWS) {
-          const x = s.qr.rows[p1 - CHANGE_MOST];
+        /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 07) or a claim row's (08 to 17) C (33) ‖ e ‖ s from a reader that
+         * unblinded it with the r the card gave; no curve arithmetic here */
+        if (V33 && p2 === 0x12 && p1 < CHANGE_MOST + QR_ROWS) {
+          const row = p1 >= CHANGE_MOST;
+          const x = row ? s.qr.rows[p1 - CHANGE_MOST] : s.openings[p1];
+          const done = () => { if (row) qrRowDone(p1 - CHANGE_MOST); else s.openings[p1] = { state: 'empty' }; };
           if (x.state !== 'pending') return '6a88';
-          if (onCard(x.nonce) >= 0 || paidHas(x.nonce)) { qrRowDone(p1 - CHANGE_MOST); return '6a94'; }
+          if (onCard(x.nonce) >= 0 || (row && paidHas(x.nonce))) { done(); return '6a94'; }
           if (emptySlot() < 0) return '6a84';
           if (data.length !== 97) return '6700';
           if (!isCompressed(data.subarray(0, 33))) return '6a80';
           const C = hex(data.subarray(0, 33));
           const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
           const at = loadOne(piece, Buffer.concat([data.subarray(33, 97), Buffer.from(x.r, 'hex')]), -1);
-          if (at === '6a94') { qrRowDone(p1 - CHANGE_MOST); return at; }
+          if (at === '6a94') { done(); return at; }
           if (typeof at === 'string') return at;
-          qrRowDone(p1 - CHANGE_MOST);
-          logLoaded([x.amount], logUnit(placeUnit(s.slots[at])));
+          const unit = logUnit(placeUnit(s.slots[at]));
+          if (!row && unit === 0 && (s.marks.counted & (1 << p1)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
+          done();
+          s.fastLoaded = (s.fastLoaded || 0) + 1;
+          logLoaded([x.amount], unit);
           return byte(at) + (s.dleq ? '01' : '00') + hex(piece) + '9000';
         }
         if ((p2 & 2) === 0) return '6a86';

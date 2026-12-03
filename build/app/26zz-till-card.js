@@ -86,7 +86,7 @@
       { label: 'CHECK BALANCE', tap: () => this.fcTillBalance(key) },
       { label: 'GET CHANGE', tap: () => this.fcTillChange(key) },
     ];
-    if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key) });
+    if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key), glow: this.fcTillChangeWaits(last) });
     return pills;
   }
   // the card a till's PICKUP MONEY is for: the card just tapped, where it has a printed code; '' otherwise
@@ -94,8 +94,15 @@
     const W = this.fcW ? this.fcW() : null;
     if (!W || !W.cardQrHas || !W.cardLastRead) return '';
     const last = W.cardLastRead();
-    if (!last || !last.key || (key && last.key !== key) || !W.cardQrHas(last)) return '';
+    if (!last || !last.key || (key && last.key !== key) || !(W.cardQrHas(last) || this.fcTillChangeWaits(last))) return '';
     return last.key;
+  }
+  /* PICKUP MONEY lit (the keeper, 2026-12-03): the card's read in the payment's own tap said it is owed change that only its PIN puts on
+   * (card 3.3). Nothing more is read for it. */
+  fcTillChangeWaits(card) {
+    const W = this.fcW ? this.fcW() : null;
+    const c = card || (W && W.cardLastRead ? W.cardLastRead() : null);
+    return !!(W && W.cardChangeWaits && c && W.cardChangeWaits(c));
   }
   fcTillPickupOn(s) {
     const p = this._fcPaidCard;
@@ -133,12 +140,15 @@
           return null;
         });
       };
-      // "Tap to search", then the look with no card held
+      // "Tap to search" (change the card is owed put on first, under the PIN), then the look with no card held
       this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrSearch(link, { pin: flow.pin, only: key })).then((r) => {
+        const change = r && r.change && r.change.amount > 0 ? r.change : null;
+        if (change) { this.toast(this.fcPriceAll(change.amount, change.unit || 'sat', []) + ' is on the card.'); if (this.haptic) this.haptic('success'); }
+        if (r && r.noCode) { done(); if (!change) this.toast('Nothing is waiting for this card.', true); return null; }
         if (!live()) { done(); return null; }
         return W.cardQrLook(key, { kind: 'till', tap: true }).then((w) => {
           const n = (w && w.notes) || 0;
-          if (!(r && r.owed) && (!w || !w.any || n < 1)) { nothing(); return null; }
+          if (!(r && r.owed) && (!w || !w.any || n < 1)) { if (change) done(); else nothing(); return null; }
           // (the circuit to the mint opened now, for the swap after "Tap to add"; let go with the screen)
           if (W.cardQrWarm) W.cardQrWarm(key);
           const words = n === 1 || !n ? 'A payment may be waiting.' : n + ' payments may be waiting.';

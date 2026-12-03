@@ -2937,6 +2937,37 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
     ok(!/PICKUP MONEY/.test(card()) && /CHECK BALANCE/.test(card()) && /GET CHANGE/.test(card()), '29h no PICKUP MONEY for a card with no printed code; CHECK BALANCE and GET CHANGE still');
     shutCard();
+    /* ---- 29i-29m: change the card is owed (card 3.3): PICKUP MONEY lit from the payment's own read, and its tap puts it on under the
+     * PIN (the keeper, 2026-12-03) ---- */
+    let waits = true;
+    const wasW2 = A.fcW;
+    let searchSays = { search: true, noCode: true, change: { amount: 24, unit: 'sat' } };
+    A.fcW = () => Object.assign({}, wasW2(), {
+      cardChangeWaits: () => waits,
+      cardQrSearch: (link, o) => { taps.push(Object.assign({ kind: 'search' }, o)); return Promise.resolve(searchSays); },
+    });
+    const lit = (el) => !!el && /receivePulse/.test(el.getAttribute('style') || '') || (!!el && el.getAttribute('data-glow') === '1');
+    A._fcPaidCard = { hash: 'card-pay-10', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 702, paidHash: 'card-pay-10', payOut: false, paidSays: '', paidPlace: null }); await settle();
+    const pk = w.document.querySelector('[data-paid-pickup]');
+    ok(!!pk && lit(pk), '29i a card owed change (its read said so): PICKUP MONEY on PAYMENT RECEIVED, lit, even with no printed code', pk ? pk.getAttribute('style') : 'none');
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(lit(pill('PICKUP MONEY')), '29j and lit on the failure screen');
+    shutCard();
+    const tapsAt = taps.length, looksAt = looks.length;
+    toastsSeen.length = 0;
+    A.fcTillPickup(KEY); await settle(); await settle();
+    ok(taps.length === tapsAt + 1 && taps[tapsAt].kind === 'search' && taps[tapsAt].pin === '1234' && taps[tapsAt].only === KEY && looks.length === looksAt
+      && toastsSeen.some((t) => /is on the card\./.test(t)), '29k PICKUP MONEY: the PIN, "Tap to search" puts the change on, said; no mailbox for a card with no printed code', JSON.stringify({ toastsSeen, taps: taps.length - tapsAt }));
+    waits = false;
+    A.setState({ paidAmount: 703 }); await settle();
+    ok(!w.document.querySelector('[data-paid-pickup]'), '29l nothing owed and no printed code: no PICKUP MONEY');
+    qr = true;
+    A.setState({ paidAmount: 704 }); await settle();
+    ok(!lit(w.document.querySelector('[data-paid-pickup]')), '29m a printed code and nothing owed: PICKUP MONEY, not lit');
+    A.fcW = wasW2;
+    if (A.paidDismiss) A.paidDismiss(false);
+    shutCard();
     A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.toast = was.toast;
   }
 
