@@ -281,6 +281,8 @@
   function mustSave(key, value, unsent, afterStep) {
     if (storageNewer) throw new Error(STORAGE_NEWER);
     if (save(key, value)) return;
+    /* What only spares a check goes first, before the reserve: the lists of pieces whose DLEQ was checked (`dleqListsDrop`). */
+    if (dleqListsDrop() && save(key, value)) return;
     /* The store's reserve first: twice what this write adds, and a margin, is given up from it and the write tried again
      * (`fromReserve`), which is what the reserve is kept for. Not for a write made before a request leaves (`unsent`):
      * refusing that one costs nothing, and the reserve is for what cannot be refused. */
@@ -371,6 +373,8 @@
                 cardLoads: 0, cardLoadCount: 0, money: 0, cards: 0, other: 0, history: 0, writtenOff: 0,
                 sentTokens: /** @type {Array<string>} */ ([]), cardTokens: /** @type {Array<string>} */ ([]) };
     var now = /** @type {Object<string, string>} */ ({});
+    // the lists of pieces already checked, which the trim at its tightest lets go first (`dleqListsDrop`)
+    var checks = 0;
     try {
       for (var i = 0; i < FoxyStore.length; i++) {
         var k = String(FoxyStore.key(i) || '');
@@ -378,6 +382,7 @@
         var b = webkitBytes(k) + webkitBytes(v);
         out.total += b;
         if (k === RESERVE_KEY) continue;
+        if (k === DLEQ_OK || k.indexOf(DLEQ_OK + '.') === 0) checks += b;
         if (k === K.log || k === K.audit || k === 'foxy.txmeta') { now[k] = v; out.history += b; continue; }
         if (k.indexOf(K.proofs) === 0 || k === K.swaps || k === K.held || k === K.melting || k === K.outtok || k === K.quotes
             || k === K.quotesOld || k === K.onchainOut || k === K.move || k === K.carry) { out.money += b; continue; }
@@ -403,7 +408,7 @@
       var plan = trimPlan(true);
       var left = (plan.meta ? size('foxy.txmeta', JSON.stringify(plan.meta)) : size('foxy.txmeta', now['foxy.txmeta']))
         + (plan.audit ? size(K.audit, JSON.stringify(plan.audit)) : size(K.audit, now[K.audit]));
-      out.trimmable = Math.max(0, size('foxy.txmeta', now['foxy.txmeta']) + size(K.audit, now[K.audit]) - left);
+      out.trimmable = Math.max(0, size('foxy.txmeta', now['foxy.txmeta']) + size(K.audit, now[K.audit]) - left) + checks;
     } catch (e) {}
     return out;
   }
@@ -647,6 +652,8 @@
 
   function trimStore(tight) {
     var before = storeBytes();
+    // short of room: first what only spares a check, the lists of pieces already checked (`dleqListsDrop`)
+    if (tight) { try { dleqListsDrop(); } catch (e) {} }
     var plan = trimPlan(tight);
     try { if (plan.meta && JSON.stringify(plan.meta).length < plan.metaRaw.length) save('foxy.txmeta', plan.meta); }
     catch (e) { console.warn('[foxy] storage: the notes could not be trimmed:', e && e.message); }

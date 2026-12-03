@@ -414,9 +414,24 @@ const cases = [];
 cases.push(async () => {
   const MINT = 'https://m.example', OTHER = 'https://other.example';
   const store = {};
-  const FoxyStore = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+  // a store that refuses a write past `wall` bytes (key and value), as WebKit's does, and counts itself (`FoxyStore.bytes`)
+  const room = { wall: Infinity, cap: Infinity, swap: 0 };
+  const bytesOf = () => Object.keys(store).reduce((n, k) => n + k.length + store[k].length, 0);
+  const FoxyStore = {
+    getItem: (k) => (k in store ? store[k] : null),
+    setItem: (k, v) => {
+      const was = k in store ? k.length + store[k].length : 0;
+      if (bytesOf() - was + k.length + String(v).length > room.wall) throw Object.assign(new Error('QuotaExceededError'), { name: 'QuotaExceededError' });
+      store[k] = String(v);
+    },
+    removeItem: (k) => { delete store[k]; },
+    key: (i) => Object.keys(store)[i] || null,
+    get length() { return Object.keys(store).length; },
+    bytes: bytesOf,
+  };
   const load = (k, d) => { const r = FoxyStore.getItem(k); try { return r ? JSON.parse(r) : d; } catch (e) { return d; } };
-  const save = (k, v) => { FoxyStore.setItem(k, JSON.stringify(v)); return true; };
+  const save = (k, v) => { try { FoxyStore.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+  const listOf = (url) => { const t = load('foxy.cashu.dleqok.' + url, null); return typeof t === 'string' ? t : null; };
   const K = { proofs: 'foxy.cashu.proofs' };
   const pileOf = (url, unit) => K.proofs + '.' + url + (unit && unit !== 'sat' ? '@' + unit : '');
   const KS = { id: '00aa', keys: { 1: '02' + 'k'.repeat(64) } };
@@ -434,7 +449,10 @@ cases.push(async () => {
       keysetFor: (w, id) => ((w && w.keys && (w.mint !== MINT || keysLoaded) && id === KS.id) ? KS : null),
       wallet: { keys: true, mint: MINT }, mintUrl: MINT, mintOf: (w) => w && w.mint, hostOf: (u) => String(u || ''),
       reportInvalidDleq: (host, n, where) => { reported.push(host + ':' + n + ':' + where); },
-      load, save, mustSave: save, FoxyStore, K, storageNewer: false, proofKey: (url, unit) => pileOf(url || MINT, unit),
+      load, save, FoxyStore, K, storageNewer: false, btoa,
+      storeBytes: () => FoxyStore.bytes(), reserveBytes: () => 0, storeCap: () => room.cap, webkitBytes: (t) => String(t).length,
+      fromReserve: () => false, reserveNow: () => 0, trimStore: () => 0, RESERVE_KEY: 'foxy.store.reserve', STORAGE_NEWER: 'newer',
+      storeFullUnsent: () => 'full', storeFullWay: () => '', proofKey: (url, unit) => pileOf(url || MINT, unit),
       piles: () => Object.keys(store).filter((k) => k.indexOf(K.proofs + '.') === 0).map((k) => {
         const rest = k.slice(K.proofs.length + 1); const m = /^(.*)@([a-z]+)$/.exec(rest);
         return { key: k, mint: m ? m[1] : rest, unit: m ? m[2] : 'sat' };
@@ -442,12 +460,19 @@ cases.push(async () => {
       tillKeysAt: (mint) => (mint === MINT ? { keys: true, mint: MINT } : (kept[mint] ? { keys: true, mint } : null)),
       proofDepth: 0, cardIsFree: () => !busy, bridged: () => false, FoxyWallet: { _dleqSweepDelay: 0 },
     };
+    // (mustSave is the wallet's own, lifted below; the functions here that call it are given it through `late`)
+    const late = {};
+    deps.mustSave = (k, v, a, b) => late.mustSave(k, v, a, b);
+    deps.STORE_ROOM = { get swap() { return room.swap; } };
     const D = lift(wallet('02-dleq-lock-holds-imports.js'), ['dleqVerdictKey', 'dleqAudit', 'checkIssued', 'dleqSeenNow', 'dleqOkKey',
-      'dleqMarkOf', 'dleqMarks', 'dleqMarked', 'dleqMarksKeep', 'migrateProofs', 'dleqSweepSoon', 'dleqIdle', 'dleqSweep'], deps,
-    ['dleqSeen', 'dleqQuiet', 'DLEQ_SEEN_MAX', 'dleqVerdicts', 'DLEQ_OK', 'DLEQ_SWEEP_MS', 'DLEQ_SWEEP_STEP', 'dleqSwept']);
-    const F = lift(wallet('01-storage-and-piles.js'), ['setProofs'], Object.assign({}, deps, D, {
+      'dleqMarkOf', 'dleqMarks', 'dleqMarked', 'dleqListRoom', 'dleqListsDrop', 'dleqMarksKeep', 'migrateProofs', 'dleqSweepSoon',
+      'dleqIdle', 'dleqSweep'], deps,
+    ['dleqSeen', 'dleqQuiet', 'DLEQ_SEEN_MAX', 'dleqVerdicts', 'DLEQ_OK', 'DLEQ_MARK_LEN', 'DLEQ_MARK_MEMO_MAX', 'dleqMarkMemo',
+      'DLEQ_SWEEP_MS', 'DLEQ_SWEEP_STEP', 'dleqSwept']);
+    const F = lift(wallet('01-storage-and-piles.js'), ['mustSave', 'setProofs'], Object.assign({}, deps, D, {
       unitGuard: () => {}, keptOutAt: () => null, unitOf: (u) => u || 'sat', satsOf: (n) => n,
     }));
+    late.mustSave = F.mustSave;
     return Object.assign({}, D, F);
   }
   const fresh = () => { asked = []; reported = []; };
@@ -468,9 +493,13 @@ cases.push(async () => {
     fresh();
     L2.setProofs([piece('x1')], OTHER);
     ok(asked.join() === 'x1', 'SPD-02 a piece going into an empty pile is still checked', asked.join());
-    const marks = load('foxy.cashu.dleqok.' + MINT, {});
-    ok(Object.keys(marks).length === 192 && !('s0' in marks) && marks.new1 === C('new1').slice(2, 22),
-      'SPD-02 the marks are the pieces in the pile now, each by its secret and the start of its C', String(Object.keys(marks).length));
+    const list = listOf(MINT) || '';
+    const markOf = (sec) => nodeCrypto.createHash('sha256').update(JSON.stringify([sec, C(sec)])).digest().subarray(0, 10).toString('base64').replace(/=+$/, '');
+    ok(list.length === 192 * 14 && list.indexOf(markOf('new1')) >= 0 && list.indexOf(markOf('s0')) < 0,
+      'SPD-02 the list is the pieces in the pile now (the spent ones left out), 14 characters each: ten bytes of the SHA-256 of secret and C',
+      String(list.length / 14));
+    ok(!/new1|s1\b/.test(store['foxy.cashu.dleqok.' + MINT]) && store['foxy.cashu.dleqok.' + MINT].indexOf(C('new1').slice(2, 12)) < 0,
+      'compact: no secret and no C in it');
     // the same secret with another C is checked again
     fresh();
     const L3 = launch();
@@ -531,7 +560,7 @@ cases.push(async () => {
     ok(n === 22 && asked.length === 22 && reported.length === 1 && /^https:\/\/other\.example:1:stored$/.test(reported[0]),
       'M1 once free, it checks every unmarked piece of every pile, the restore\'s at a mint the phone is not on by the keys kept for it, and reports the one that fails',
       JSON.stringify({ n, asked: asked.length, reported }));
-    ok(Object.keys(load('foxy.cashu.dleqok.' + OTHER, {})).length === 20, 'M1 and marks what held', String(Object.keys(load('foxy.cashu.dleqok.' + OTHER, {})).length));
+    ok((listOf(OTHER) || '').length === 20 * 14, 'M1 and marks what held', String((listOf(OTHER) || '').length / 14));
     fresh();
     const L2 = launch();
     const n2 = await L2.dleqSweep();
@@ -544,7 +573,57 @@ cases.push(async () => {
     save(pileOf(OTHER), [piece('z1')]);
     const L3 = launch();
     const n3 = await L3.dleqSweep();
-    ok(n3 === 0 && asked.length === 0 && !('z1' in load('foxy.cashu.dleqok.' + OTHER, {})), 'M1 a pile whose mint\'s keys are not here is left as it is, nothing marked', JSON.stringify({ n3, asked }));
+    const zMark = nodeCrypto.createHash('sha256').update(JSON.stringify(['z1', C('z1')])).digest().subarray(0, 10).toString('base64').replace(/=+$/, '');
+    ok(n3 === 0 && asked.length === 0 && (listOf(OTHER) || '').indexOf(zMark) < 0, 'M1 a pile whose mint\'s keys are not here is left as it is, nothing marked', JSON.stringify({ n3, asked }));
+    L3.setProofs([], OTHER);
+  }
+
+  /* The lists never take room money needs: written only where a swap's room is left after them, the first thing let go when a
+   * write money depends on is refused, and a list let go only means its pieces are checked again. */
+  {
+    fresh();
+    const pile = Array.from({ length: 60 }, (_, i) => piece('f' + i));
+    const L1 = launch();
+    L1.setProofs(pile, MINT);
+    ok((listOf(MINT) || '').length === 60 * 14, 'store: the list is kept in normal use', String((listOf(MINT) || '').length));
+    // the store filled to just short of its wall, the list holding the last of the room: the next pile write needs that room
+    const filler = 'x'.repeat(Math.max(0, 20000 - bytesOf()));
+    store['foxy.filler'] = filler;
+    room.wall = bytesOf() + 40;
+    fresh();
+    const L2 = launch();
+    const bigger = pile.concat([piece('g1'), piece('g2')]);
+    let threw = null;
+    try { L2.setProofs(bigger, MINT); } catch (e) { threw = e; }
+    ok(!threw && load(pileOf(MINT), []).length === 62, 'store full: the money write succeeds, made room for by letting the lists go',
+      threw ? threw.message : String(load(pileOf(MINT), []).length));
+    ok(listOf(MINT) === null, 'store full: and no list is written back into the room it freed', String((listOf(MINT) || '').length));
+    // a dropped list only means a check again: the next launch's write checks every piece once more, and marks them where there is room
+    room.wall = Infinity;
+    delete store['foxy.filler'];
+    fresh();
+    const L3 = launch();
+    L3.setProofs(bigger.concat([piece('g3')]), MINT);
+    ok(asked.length === 63 && (listOf(MINT) || '').length === 63 * 14, 'store: a list let go just has its pieces checked again, and kept again', String(asked.length));
+    // a store short of a swap's room after it: the list is not written (taken away), and the pile is
+    fresh();
+    room.cap = bytesOf() + 100;
+    room.swap = 50;
+    const L4 = launch();
+    L4.setProofs(bigger.concat([piece('g3'), piece('g4')]), MINT);
+    ok(load(pileOf(MINT), []).length === 64 && listOf(MINT) === null, 'store: a list is never written into the room a swap needs; the pile is',
+      JSON.stringify({ pile: load(pileOf(MINT), []).length, list: (listOf(MINT) || '').length }));
+    room.cap = Infinity; room.swap = 0;
+    // a tight trim (a store short of room: `roomFor`, a launch, `mustSave`) lets the lists go first; an ordinary one keeps them
+    L4.setProofs(bigger, MINT);
+    const T = lift(wallet('01-storage-and-piles.js'), ['trimStore'], { storeBytes: () => FoxyStore.bytes(), trimPlan: () => ({}), save,
+      dleqListsDrop: L4.dleqListsDrop, console: { warn() {} } });
+    T.trimStore(false);
+    const keptLoose = listOf(MINT) !== null;
+    const freed = T.trimStore(true);
+    ok(keptLoose && listOf(MINT) === null && freed > 0 && load(pileOf(MINT), []).length === 62,
+      'store: a tight trim lets the lists go first (an ordinary one keeps them), and the pile stays', JSON.stringify({ keptLoose, freed }));
+    L4.setProofs([], MINT);
   }
 });
 

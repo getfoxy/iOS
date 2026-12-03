@@ -217,46 +217,98 @@
    *
    * A write to a pile checks the pieces it has not checked before, not the whole pile again after every launch (SPD-02: about half
    * a second on the first payment). What "checked before" means is written down, beside each pile, so it holds across launches:
-   * the pieces whose DLEQ held against the mint's keys, by secret and the start of C (`dleqMarkOf`). Every piece not marked is
-   * checked at the next write, as before: one stored while its keyset's keys were not loaded (`unknown`), the old single pile moved
-   * (`migrateProofs`), what a restore found at a mint the phone was not on, anything written by a path that checks nothing. And once
-   * a launch, off the payment path, every pile's unmarked pieces are checked by the keys this phone has for that mint
-   * (`dleqSweepSoon`). A piece whose DLEQ failed is never marked: it is reported again at the next launch, as it always was.
-   * Not money and not a record anything is recovered from: a mark lost costs one more check, never a check skipped. */
+   * the pieces whose DLEQ held against the mint's keys. Every piece not marked is checked at the next write, as before: one stored
+   * while its keyset's keys were not loaded (`unknown`), the old single pile moved (`migrateProofs`), what a restore found at a mint
+   * the phone was not on, anything written by a path that checks nothing. And once a launch, off the payment path, every pile's
+   * unmarked pieces are checked by the keys this phone has for that mint (`dleqSweepSoon`). A piece whose DLEQ failed is never
+   * marked: it is reported again at the next launch, as it always was.
+   *
+   * Not money and not a record anything is recovered from: a list lost costs one more check of each piece, never a check skipped. So
+   * it never takes room money needs (a full store once cost a phone a payment, 2026-11-28): each piece is 14 characters (`dleqMarkOf`,
+   * ten bytes of a SHA-256), the list holds the pile's pieces of now and no others, it is written with `save` (refused quietly, never
+   * thrown) and only where the store keeps room for a swap after it (`dleqListRoom`), and it is the first thing let go when the store
+   * is short (`dleqListsDrop`: a must-write refused, `mustSave`, and a tight trim, `trimStore`). */
   var DLEQ_OK = 'foxy.cashu.dleqok';
-  // the marks of the pile `pileKey`: foxy.cashu.dleqok followed by what follows foxy.cashu.proofs in the pile's key
+  var DLEQ_MARK_LEN = 14;
+  // the list of the pile `pileKey`: foxy.cashu.dleqok followed by what follows foxy.cashu.proofs in the pile's key
   function dleqOkKey(pileKey) {
     var k = String(pileKey || '');
     return DLEQ_OK + (k.indexOf(K.proofs) === 0 ? k.slice(K.proofs.length) : '.' + k);
   }
-  // twenty hex digits of C after its prefix: 80 bits, a mark no other point is made to match, and a fifth of the size of C
-  function dleqMarkOf(C) { return String(C || '').slice(2, 22); }
+  /* A piece's mark: the first ten bytes of the SHA-256 of [secret, C] (as JSON, so the two cannot run into each other), in base64
+   * without its padding. 80 bits: no other piece is made to match one. Worked out once a piece while the page is up (`dleqMarkMemo`,
+   * at most DLEQ_MARK_MEMO_MAX, and none for a secret longer than a piece's), not once a write. '' for a piece with no secret or C. */
+  var DLEQ_MARK_MEMO_MAX = 4096;
+  var dleqMarkMemo = new Map();
+  function dleqMarkOf(p) {
+    if (!p || typeof p.secret !== 'string' || typeof p.C !== 'string' || !p.secret || !p.C) return '';
+    var text = JSON.stringify([p.secret, p.C]);
+    var hit = dleqMarkMemo.get(text);
+    if (hit) return hit;
+    var b = sha256(Array.prototype.slice.call(new TextEncoder().encode(text))).slice(0, 10);
+    var mark = btoa(String.fromCharCode.apply(null, b)).replace(/=+$/, '');
+    if (text.length <= 1024) {
+      dleqMarkMemo.set(text, mark);
+      if (dleqMarkMemo.size > DLEQ_MARK_MEMO_MAX) dleqMarkMemo.delete(dleqMarkMemo.keys().next().value);
+    }
+    return mark;
+  }
+  // the marks of the pile `pileKey`, as a set; none where the list is missing or not one
   function dleqMarks(pileKey) {
     var m = load(dleqOkKey(pileKey), null);
-    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+    var out = /** @type {Object<string, boolean>} */ (Object.create(null));
+    if (typeof m !== 'string') return out;
+    for (var i = 0; i + DLEQ_MARK_LEN <= m.length; i += DLEQ_MARK_LEN) out[m.substr(i, DLEQ_MARK_LEN)] = true;
+    return out;
   }
   function dleqMarked(marks, p) {
-    return !!(p && typeof p.secret === 'string' && typeof p.C === 'string' && p.C.length > 22
-      && Object.prototype.hasOwnProperty.call(marks, p.secret) && marks[p.secret] === dleqMarkOf(p.C));
+    var k = dleqMarkOf(p);
+    return !!k && marks[k] === true;
   }
-  /* The pile `pileKey` holds `list` now: its marks are the pieces of it marked before (`had`) and those checked this session and found
-   * good, and nothing else. Written only where they changed; with nothing marked, taken away. */
+  // whether the store keeps room for a swap (and its reserve) once `text` is written under `key`
+  function dleqListRoom(key, text) {
+    try {
+      var had = FoxyStore.getItem(key);
+      var grow = webkitBytes(text) - (had === null ? -webkitBytes(key) : webkitBytes(had));
+      return storeBytes() - reserveBytes() + Math.max(0, grow) + STORE_ROOM.swap <= storeCap();
+    } catch (e) { return false; }
+  }
+  // every pile's list let go; how many
+  function dleqListsDrop() {
+    var keys = [];
+    try {
+      for (var i = 0; i < FoxyStore.length; i++) {
+        var k = FoxyStore.key(i);
+        if (k && (k === DLEQ_OK || k.indexOf(DLEQ_OK + '.') === 0)) keys.push(k);
+      }
+    } catch (e) {}
+    keys.forEach(function (k) { try { FoxyStore.removeItem(k); } catch (e) {} });
+    if (keys.length) console.warn('[foxy] storage: ' + keys.length + ' list(s) of pieces already checked let go to make room; their pieces are checked again');
+    return keys.length;
+  }
+  /* The pile `pileKey` holds `list` now: its list is the pieces of it marked before (`had`) and those checked this session and found
+   * good, and nothing else (a piece spent leaves it at this write). Written only where it changed, and only where the store has room
+   * to spare (`dleqListRoom`); otherwise, and with nothing marked, taken away. Never throws. */
   function dleqMarksKeep(pileKey, list, had) {
-    if (storageNewer) return;
-    var marks = had || dleqMarks(pileKey);
-    var out = /** @type {Object<string, string>} */ ({}), n = 0, changed = false;
-    (list || []).forEach(function (p) {
-      if (!p || typeof p.secret !== 'string' || typeof p.C !== 'string' || p.C.length <= 22) return;
-      var was = dleqMarked(marks, p);
-      if (!was && dleqSeen[p.secret] !== p.C) return;
-      if (Object.prototype.hasOwnProperty.call(out, p.secret)) return;
-      out[p.secret] = dleqMarkOf(p.C);
-      n += 1;
-      if (!was) changed = true;
-    });
-    if (!changed && Object.keys(marks).length === n) return;
-    if (!n) { try { FoxyStore.removeItem(dleqOkKey(pileKey)); } catch (e) {} return; }
-    save(dleqOkKey(pileKey), out);
+    try {
+      if (storageNewer) return;
+      var marks = had || dleqMarks(pileKey);
+      var out = /** @type {Object<string, boolean>} */ (Object.create(null)), text = '', changed = false, n = 0;
+      (list || []).forEach(function (p) {
+        var k = dleqMarkOf(p);
+        if (!k || out[k]) return;
+        var was = marks[k] === true;
+        if (!was && dleqSeen[p.secret] !== p.C) return;
+        out[k] = true;
+        text += k;
+        n += 1;
+        if (!was) changed = true;
+      });
+      if (!changed && Object.keys(marks).length === n) return;
+      var key = dleqOkKey(pileKey);
+      if (!n || !dleqListRoom(key, JSON.stringify(text))) { FoxyStore.removeItem(key); return; }
+      save(key, text);
+    } catch (e) { /* a list not written costs a check, nothing more */ }
   }
 
   /* Once a launch, some time after the first connect and never while a payment holds the pieces or a card is held: the pieces of
