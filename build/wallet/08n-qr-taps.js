@@ -33,6 +33,8 @@
   // this page's boot: a claim signed under another (an app launched again, a page reloaded) is restored, never sent (F-M2)
   var QR_BOOT = (function () { try { return newCircuitLabel(); } catch (e) { return String(Math.random()).slice(2); } }());
   var QR_SEND_MOST_MS = 5 * 60000, QR_START_MOST_MS = 3 * 60000, QR_SWAP_WAIT_MS = 60000, QR_FORGET_AFTER_MS = 10 * 60000;
+  // (card 3.3 candidate 4: the claim's rows at LOAD_CHANGE and KEYSET_KEYS P1 = 10 to 2F, after its sixteen change openings)
+  var QR_ROW_AT = 16;
   var QR_INPUTS_MOST = 16, QR_INPUTS_SLOW = 14, QR_OUTPUTS_MOST = 16, QR_CONVERT_OUTS = 10, QR_CONVERT_LONG = 16, QR_OPENS_TAP = 8;
   var QR_KA_TAP = 16, QR_CHANGE_FREE = 8, QR_LOADS_TAP = 6;
   var QR_FIRST_DAYS = 31, QR_FIRST_SOON = 16, QR_TILL_DAYS = 14, QR_TILL_LATE = [29, 30, 31];
@@ -875,7 +877,13 @@
       /* ("Tap to search", card 3.3: change the card is owed, from an earlier payment, put on first by the fast load under this PIN, the
        * keeper 2026-12-03: no tap with no PIN puts it on; then the printed code's keys, on a card that has one) */
       if (!opts.search) return null;
-      return cardPickupTap(t, card).then(function (got) { if (got && got.amount > 0) out.change = cardGot(got.unit || 'sat', got.amount); });
+      /* (card 3.3 candidate 4: the openings are read here, under the PIN, and noted for the mint, asked once the card is let go,
+       * `cardPickupSoon`; what the mint signs goes on at "Tap to load". What it signed already goes on now.) */
+      return cardPickupTap(t, card).then(function (got) {
+        if (got && got.amount > 0) out.change = cardGot(got.unit || 'sat', got.amount);
+        out.changeNoted = Math.max(0, Number(card.openingsN) || 0);
+        if (out.changeNoted > 0) qrWork(cardWhenFree(function () { cardPickupSoon(); return null; }).then(null, function () { return null; }));
+      });
     }).then(function () {
       if (opts.search && !qrCardHas(card.info)) { out.search = true; out.noCode = true; throw { qrSearchDone: true }; }
       return qrReadKeys(t, card);
@@ -1440,12 +1448,12 @@
             var set = /** @type {any} */ (QR_TESTS && FoxyWallet._qrMintKeys ? qrTestSet(c.outs[r.i].id) : cardKeysetTeach(wallet, r.keyset, c.unit));
             var path = set ? cardKeyPath(set, r.amount, K) : '';
             if (!path) return Promise.resolve(false);
-            return t.ask(cardCommand(CARD_INS.keysetKeys, 3, cardByte(8 + r.i) + path)).then(function (x) { return x.sw === '9000'; });
+            return t.ask(cardCommand(CARD_INS.keysetKeys, 3, cardByte(QR_ROW_AT + r.i) + path)).then(function (x) { return x.sw === '9000'; });
           }());
           return show.then(function (ok) {
             if (!ok) return null;
             var data = qrE65(String(sig.C_).toLowerCase()) + qrE65(K) + String(sig.dleq.e).toLowerCase() + String(sig.dleq.s).toLowerCase();
-            return t.ask(cardCommand(CARD_INS.loadChange, 8 + r.i, data, 83, CARD_LOAD_KEYED)).then(function (x) {
+            return t.ask(cardCommand(CARD_INS.loadChange, QR_ROW_AT + r.i, data, 83, CARD_LOAD_KEYED)).then(function (x) {
               if (x.sw === '9000' || x.sw === '6a94' || x.sw === '6a88') {
                 if (x.sw === '9000') out.loaded += 1;
                 qrSetClaim(card.key, c.cid, function (y) { if (y.outs[r.i]) y.outs[r.i].loaded = true; if (y.outs.every(function (z) { return z.loaded; })) y.state = 'done'; });
@@ -1475,6 +1483,11 @@
       return cardVerify(t, card, pinHex);
     }).then(function () {
       card.pinGiven = !!pinHex;
+      // (change the card is owed, signed by the mint since "Tap to search" noted its openings: on first, by the fast load)
+      return cardPickupTap(t, card).then(function (got) {
+        if (got && got.amount > 0) { out.change = cardGot(got.unit || 'sat', got.amount); out.added[got.unit === 'usd' ? 'usd' : 'sat'] += got.amount; out.loaded += (got.pieces || []).length; }
+      });
+    }).then(function () {
       var mine = qrRow(card.key).claims.filter(function (x) { return x.state === 'swapped'; });
       return mine.reduce(function (chain, x) {
         return chain.then(function () {
@@ -1527,7 +1540,7 @@
               C = qrC(qrPt(String(sg.C_).toLowerCase()).subtract(qrPt(K).multiply(rr)));
               if (!sg.dleq || !qrDleqOk(Y, C, K, rr, sg.dleq.e, sg.dleq.s)) return null;
             } catch (e) { return null; }
-            return t.ask(cardCommand(CARD_INS.loadChange, 8 + row.i, C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), 83, 0x12)).then(function (x) {
+            return t.ask(cardCommand(CARD_INS.loadChange, QR_ROW_AT + row.i, C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), 83, 0x12)).then(function (x) {
               if (x.sw !== '9000' && x.sw !== '6a94' && x.sw !== '6a88') return null;
               if (x.sw === '9000') { out.loaded += 1; out.fast += 1; }
               qrSetClaim(card.key, c.cid, function (y) {

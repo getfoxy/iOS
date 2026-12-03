@@ -4,12 +4,13 @@
  *
  *     node tests/card-change-pin-33.js
  *
- * A card 3.3 pays a till with no route and makes its own change (two openings owed); the till posts; a stranger's phone reads the card,
- * and the mint's answers are kept for it. Then:
- *   1. a tap with no PIN (a read, or "Tap again") puts none of it on: the openings stay owed, and the read says the card waits for change
- *      only its PIN puts on (`cardChangeWaits`, what lights PICKUP MONEY at the till; nothing more is read for it);
- *   2. "Tap to search" with the PIN puts it on by the fast load: GET_CHANGE P2 = 01 (each opening's nonce and r, under the PIN),
- *      LOAD_CHANGE P2 = 12 with C ‖ e ‖ s, and no KEYSET_KEYS; the openings close and the card holds the 24;
+ * A card 3.3 pays a till with no route and makes its own change (two openings owed), and the till posts. Then, at a stranger's phone:
+ *   1. a tap with no PIN (a read, or "Tap again") reads no openings (card 3.3 candidate 4: GET_CHANGE is 6982 without the PIN, but to
+ *      the paying till) and puts none of it on; the read says the card waits for change only its PIN puts on (`cardChangeWaits`, what
+ *      lights PICKUP MONEY at the till, from GET_INFO byte 29; nothing more is read for it);
+ *   2. "Tap to search" with the PIN reads the openings; the mint is asked once the card is let go;
+ *   3. "Tap to load" (FINISH) with the PIN puts it on by the fast load: GET_CHANGE P2 = 01 (each opening's nonce and r), LOAD_CHANGE
+ *      P2 = 12 with C ‖ e ‖ s, and no KEYSET_KEYS; the openings close and the card holds the 24;
  * A card before 3.3 keeps putting owed change on at any tap (tests/flashcard-offline-change.js); a payment's own change in its own tap
  * (the hold-through) is not owed change and is not touched (tests/flashcard-hold-through.js). */
 const { funded, newCard, settle, OTHER_WORDS } = require('./flashcard-kit');
@@ -53,32 +54,38 @@ async function binaryLoad(ctx, card, sats) {
   online(R);
   await R.W.claimUnclaimed();
   await settle();
-  // a stranger's phone reads it; the mint's answers are kept for the card once the tap is over
+  // 1. a stranger's phone, no PIN: the card says only that change is owed; nothing read, nothing put on
   online(B);
-  card.tap();
-  await B.W.cardLook(card);
-  await settle();
-  ok(pickupRows(B).length === 1, 'the mint’s answers for the card’s change are kept on the stranger’s phone', String(pickupRows(B).length));
-
-  // 1. no PIN: nothing put on
   card.tap(); card.sent.length = 0;
   const seen = await B.W.cardLook(card);
-  ok(card.balance() === 0 && pending(card).length === 2 && count(card, '27') === 0, '1  a read with no PIN puts none of the owed change on', JSON.stringify({ bal: card.balance(), owed: pending(card).length }));
+  await settle();
+  ok(card.balance() === 0 && pending(card).length === 2 && count(card, '27') === 0 && count(card, '19') === 0,
+    '1  a read with no PIN reads no openings (GET_CHANGE is refused without the PIN) and puts none of the owed change on', JSON.stringify({ bal: card.balance(), owed: pending(card).length, get: count(card, '19') }));
   ok(B.W.cardChangeWaits(seen) === true, '1b the read says the card waits for change only its PIN puts on (PICKUP MONEY lit)');
+  card.tap();
+  ok((await card.send('00a404000bf04341534855434152440100')).slice(-4) === '9000' && (await card.send('b019000000')).slice(-4) === '6982', '1c the card: GET_CHANGE with no PIN from a reader that did not pay is 6982');
   card.tap(); card.sent.length = 0;
   const tapAgain = await B.W.cardChangePickup(card);
-  ok(tapAgain.amount === 0 && card.balance() === 0 && pending(card).length === 2, '1c nor does "Tap again" with no PIN', JSON.stringify({ put: tapAgain.amount }));
+  ok(tapAgain.amount === 0 && card.balance() === 0 && pending(card).length === 2, '1d nor does "Tap again" with no PIN', JSON.stringify({ put: tapAgain.amount }));
 
-  // 2. PICKUP MONEY's "Tap to search", with the PIN: the fast load
+  // 2. PICKUP MONEY: "Tap to search" with the PIN reads the openings; the mint is asked once the card is let go
   card.tap(); card.sent.length = 0;
-  const t0 = Date.now();
+  let t0 = Date.now();
   const r = await B.W.cardQrSearch(card, { pin: '1234', only: card.key });
-  const held = Date.now() - t0;
-  ok(r.change && r.change.amount === 24 && card.balance() === 24 && pending(card).length === 0, '2  "Tap to search" with the PIN puts the 24 on', JSON.stringify({ change: r.change, bal: card.balance() }));
+  const heldSearch = Date.now() - t0;
+  ok(r.changeNoted === 2 && count(card, '19', '00') >= 1 && card.balance() === 0, '2  "Tap to search" reads the two openings under the PIN', JSON.stringify({ noted: r.changeNoted }));
+  await settle(); await B.W._cardPickupRun(); await settle();
+  ok(B.W.cardPickupWaiting(card.key).amount === 24, '2b the mint asked with no card held: 24 signed, kept for the next PIN tap', JSON.stringify(B.W.cardPickupWaiting(card.key)));
+  // 3. "Tap to load" (FINISH), with the PIN: the fast load
+  card.tap(); card.sent.length = 0;
+  t0 = Date.now();
+  const l = await B.W.cardQrLoadFast(card, { pin: '1234', only: card.key });
+  const heldLoad = Date.now() - t0;
+  ok(l.change && l.change.amount === 24 && l.added.sat === 24 && card.balance() === 24 && pending(card).length === 0, '3  "Tap to load" puts the 24 on', JSON.stringify({ change: l.change, added: l.added, bal: card.balance() }));
   ok(count(card, '19', '01') >= 1 && count(card, '27', '12') === 2 && count(card, '38') === 0,
-    '2b by the fast load: GET_CHANGE P2 = 01, LOAD_CHANGE P2 = 12 twice, no KEYSET_KEYS', JSON.stringify({ fastGet: count(card, '19', '01'), fastLoad: count(card, '27', '12'), keys: count(card, '38') }));
-  ok(pickupRows(B).length === 0, '2c and the kept answers are let go');
-  console.log('      held in the stand-in: ' + held + ' ms for the search tap with two pieces of change');
+    '3b by the fast load: GET_CHANGE P2 = 01, LOAD_CHANGE P2 = 12 twice, no KEYSET_KEYS', JSON.stringify({ fastGet: count(card, '19', '01'), fastLoad: count(card, '27', '12'), keys: count(card, '38') }));
+  ok(pickupRows(B).length === 0, '3c and the kept answers are let go');
+  console.log('      held in the stand-in: search ' + heldSearch + ' ms, load ' + heldLoad + ' ms (two pieces of change)');
 
   console.log(failed ? failed + ' check(s) failed' : 'all checks passed');
   process.exit(failed ? 1 : 0);

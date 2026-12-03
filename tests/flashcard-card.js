@@ -179,7 +179,7 @@ const freshLog = () => ({ taps: 0, sats: 0, refused: 0, tampers: 0, runAt: 0, ru
   ring: Array.from({ length: 8 }, () => ({ time: 0, sats: 0, pieces: 0, refused: 0, flags: 0, loads: 0, loaded: 0, told: 0 })) });
 const freshReceipts = () => ({ count: 0, ring: Array.from({ length: 16 }, () => ({ time: 0, told: 0, sats: 0, hash: '00'.repeat(32), out: '00'.repeat(33) })) });
 const freshBook = () => ({ table: Array.from({ length: ENTRIES }, () => ({ keyset: '00'.repeat(8), state: 0, top: '00'.repeat(32) })), last: 0, other: 0, units: Array.from({ length: 16 }, () => 0) });
-const freshOpenings = () => Array.from({ length: CHANGE_MOST }, () => ({ state: 'empty' }));
+const freshOpenings = (n) => Array.from({ length: n || CHANGE_MOST }, () => ({ state: 'empty' }));
 const freshRecord = () => ({ set: false, unit: 0, limit: 0, refund: '00'.repeat(33), mint: '', design: '' });
 // the paid list: the first eight bytes (16 hex) of each nonce signed for, a ring; and the signature kept beside each receipt
 const freshPaid = () => ({ rows: Array.from({ length: PAID_ROWS }, () => '00'.repeat(8)), next: 0, round: false, sigs: Array.from({ length: 16 }, () => ({ mark: 0, sig: '' })) });
@@ -192,6 +192,9 @@ function makeCard(opts) {
   // 3.0: the software this card answers as (`version`, or FOXY_CARD_VERSION for a whole run); 2.3 where neither says
   const SOFTWARE = o.version || process.env.FOXY_CARD_VERSION || '2.3';
   const V33 = SOFTWARE === '3.3';
+  /* 3.3's candidate 4: sixteen change openings (made at SET_CARD), and the claim's rows at LOAD_CHANGE P1 = 10 to 2F (16 to 47); before
+   * 3.3, eight openings and nothing after them */
+  const CH = V33 ? 16 : CHANGE_MOST;
   const V32 = SOFTWARE === '3.2' || V33;
   const V31 = SOFTWARE === '3.1' || V32;
   const V30 = SOFTWARE === '3.0' || V31;
@@ -240,7 +243,7 @@ function makeCard(opts) {
     /* The openings of the change the card has made for itself: { state, amount, keyset (16 hex), date, nonce (64 hex), r (64 hex),
      * K (66 hex, the mint's key it is bound to), B (66 hex, its blinded message), shown (its key shown to be its keyset's) }. A state
      * is 'empty', 'draft' (made for a payment not yet signed for) or 'pending' (owed: the piece is to come back by LOAD_CHANGE). */
-    openings: freshOpenings(),
+    openings: freshOpenings(CH),
     // the owner's public key (hex, 04 || X || Y), never read out
     owner: null,
     tagOff: false,
@@ -458,7 +461,7 @@ function makeCard(opts) {
       freeSpent();
       if (s.dleq) s.dleq = s.dleq.map(() => '');
       if (s.outStage) s.outStage = { count: 0, outs: [], keyset: null };
-      s.openings = freshOpenings();
+      s.openings = freshOpenings(CH);
       s.record.refund = '00'.repeat(33);
       s.windowStart = 0; s.spent = 0; s.noPinStart = 0;
       s.marks.loadDay = 0; s.marks.loads = 0; s.marks.counted = 0;
@@ -640,7 +643,7 @@ function makeCard(opts) {
   // anything unspent, or change owed: an owed opening whose piece is on the card already is let go, and owes nothing
   const owed = () => {
     if (unspent()) return true;
-    for (let k = 0; k < CHANGE_MOST; k++) {
+    for (let k = 0; k < CH; k++) {
       const x = s.openings[k];
       if (x.state !== 'pending') continue;
       if (onCard(x.nonce) < 0) return true;
@@ -1033,7 +1036,7 @@ function makeCard(opts) {
         if (data.length !== 45) { qrGiveUp(); return '6700'; }
         const amount = data.readUInt32BE(0);
         if (amount === 0 || !isCompressed(data.subarray(4, 37))) { qrGiveUp(); return '6a80'; }
-        if (x.outs.length >= QR_ROWS) { qrGiveUp(); return '6a84'; }
+        if (x.outs.length >= QR_ROWS) { qrGiveUp(); return '6a92'; }
         const keyset = hex(data.subarray(37, 45));
         const e = entryOf(keyset);
         if (e < 0 || (s.book.table[e].state & ENTRY_KEYS) === 0) { qrGiveUp(); return '6a9f'; }
@@ -1225,7 +1228,7 @@ function makeCard(opts) {
         const named = hex(data);
         const toOpener = data.length >= 5 && OPENER_AID.indexOf(named) === 0;
         if (named !== AID && !toOpener) return '6a82';
-        s.verified = false; s.nonce = null; s.grant = false; s.selected = !toOpener; s.opener = toOpener; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
+        s.selGen = (s.selGen || 0) + 1; s.verified = false; s.nonce = null; s.grant = false; s.selected = !toOpener; s.opener = toOpener; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
         s.held = { count: 0, mark: 0 }; s.claimHash = null; s.marks.first = false;
         qrSession = null; qrKaTap = 0; qrConvertsTap = 0;
         if (toOpener) return '9000';
@@ -1233,7 +1236,7 @@ function makeCard(opts) {
       }
       if (!data.length || AID.indexOf(hex(data)) !== 0) return '6a82';
       // a SELECT is a new selection: the PIN given, the sixteen bytes, the grant, a payment or a teaching in hand, a held count; the first set-up ends
-      s.verified = false; s.nonce = null; s.grant = false; s.selected = true; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
+      s.selGen = (s.selGen || 0) + 1; s.verified = false; s.nonce = null; s.grant = false; s.selected = true; s.all = null; s.allNet = 0; s.teach = null; s.lastList = null;
       s.held = { count: 0, mark: 0 }; s.claimHash = null; s.marks.first = false;
       return (o.answerVersion || VERSION) + '9000';
     }
@@ -1429,12 +1432,15 @@ function makeCard(opts) {
         // GET_CHANGE: the owed openings, three to a page, each its number, amount, keyset, date, B_ and K; one whose piece is on the card is let go
         /* 3.3, the fast load (D262): P2 = 01, each owed opening's number, nonce and r, three a page, to the PIN given in this tap or the
          * owner's grant only (6982 otherwise); P2 = 00 answers as 3.2 */
+        /* (candidate 4: with neither the PIN nor the grant, only the paying till, for the openings its own payment made in this
+         * selection; 6982 where it made none. Anyone else learns only GET_INFO byte 29) */
+        const own = (x) => pinGiven() || s.grant || (x.sel !== undefined && x.sel === s.selGen);
+        if (V33 && !pinGiven() && !s.grant && !s.openings.some((x) => x.state === 'pending' && x.sel === s.selGen)) return '6982';
         if (V33 && p2 === 1) {
-          if (!pinGiven() && !s.grant) return '6982';
           let skip1 = p1 * CHANGE_PAGE, n1 = 0, said1 = '';
-          for (let k = 0; k < CHANGE_MOST && n1 < CHANGE_PAGE; k++) {
+          for (let k = 0; k < CH && n1 < CHANGE_PAGE; k++) {
             const x = s.openings[k];
-            if (x.state !== 'pending') continue;
+            if (x.state !== 'pending' || !own(x)) continue;
             if (onCard(x.nonce) >= 0) { s.openings[k] = { state: 'empty' }; continue; }
             if (skip1 > 0) { skip1 -= 1; continue; }
             said1 += byte(k) + x.nonce + x.r; x.fast = true;
@@ -1443,9 +1449,9 @@ function makeCard(opts) {
           return byte(n1) + said1 + '9000';
         }
         let skip = p1 * CHANGE_PAGE, n = 0, said = '';
-        for (let k = 0; k < CHANGE_MOST && n < CHANGE_PAGE; k++) {
+        for (let k = 0; k < CH && n < CHANGE_PAGE; k++) {
           const x = s.openings[k];
-          if (x.state !== 'pending') continue;
+          if (x.state !== 'pending' || (V33 && !own(x))) continue;
           if (onCard(x.nonce) >= 0) { s.openings[k] = { state: 'empty' }; continue; }
           if (skip > 0) { skip -= 1; continue; }
           said += byte(k) + u32(x.amount) + x.keyset + u32(x.date) + x.B + x.K;
@@ -1515,6 +1521,8 @@ function makeCard(opts) {
         if ((p1 & 2) === 0) return '6a86';
         if (data.length < 1) return '6700';
         if (data.length > SLOTS) return '6a96';
+        // 3.3 (candidate 3): at most 32 pieces a payment
+        if (V33 && data.length > 32) return '6a92';
         const list = Array.from(data);
         let sum = 0;
         s.lastList = list;
@@ -1592,7 +1600,7 @@ function makeCard(opts) {
         nextChange = null;
         const date = s.all.date;
         const point = blinded(secretFor(mine.nonce, date), mine.r);
-        s.openings[which] = { state: 'draft', amount, keyset, date, nonce: mine.nonce, r: mine.r, K: hex(data.subarray(4, 37)), B: point, shown: false };
+        s.openings[which] = { state: 'draft', amount, keyset, date, nonce: mine.nonce, r: mine.r, K: hex(data.subarray(4, 37)), B: point, shown: false, sel: s.selGen };
         stageOutput(hex(data.subarray(0, 4)), point);
         s.all.change += amount;
         s.all.changes += 1;
@@ -1713,10 +1721,10 @@ function makeCard(opts) {
         if (s.pinState === 0) return '6a97';
         /* 3.3, the fast load (D262): P2 = 12, an opening's (P1 00 to 07) or a claim row's (08 to 17) C (33) ‖ e ‖ s from a reader that
          * unblinded it with the r the card gave; no curve arithmetic here */
-        if (V33 && p2 === 0x12 && p1 < CHANGE_MOST + QR_ROWS) {
-          const row = p1 >= CHANGE_MOST;
-          const x = row ? s.qr.rows[p1 - CHANGE_MOST] : s.openings[p1];
-          const done = () => { if (row) qrRowDone(p1 - CHANGE_MOST); else s.openings[p1] = { state: 'empty' }; };
+        if (V33 && p2 === 0x12 && p1 < CH + QR_ROWS) {
+          const row = p1 >= CH;
+          const x = row ? s.qr.rows[p1 - CH] : s.openings[p1];
+          const done = () => { if (row) qrRowDone(p1 - CH); else s.openings[p1] = { state: 'empty' }; };
           if (x.state !== 'pending') return '6a88';
           if (onCard(x.nonce) >= 0 || (row && paidHas(x.nonce))) { done(); return '6a94'; }
           if (emptySlot() < 0) return '6a84';
@@ -1736,11 +1744,11 @@ function makeCard(opts) {
         }
         if ((p2 & 2) === 0) return '6a86';
         // 3.3: P1 = 08 to 17 are the claim's rows (5.5, 16 of them), loaded as the change's openings are
-        const claimRow = V33 && p1 >= CHANGE_MOST && p1 < CHANGE_MOST + QR_ROWS;
-        if (p1 >= CHANGE_MOST && !claimRow) return '6a83';
-        const x = claimRow ? s.qr.rows[p1 - CHANGE_MOST] : s.openings[p1];
+        const claimRow = V33 && p1 >= CH && p1 < CH + QR_ROWS;
+        if (p1 >= CH && !claimRow) return '6a83';
+        const x = claimRow ? s.qr.rows[p1 - CH] : s.openings[p1];
         if (x.state !== 'pending') return '6a88';
-        if (onCard(x.nonce) >= 0 || (claimRow && paidHas(x.nonce))) { if (claimRow) qrRowDone(p1 - CHANGE_MOST); else s.openings[p1] = { state: 'empty' }; return '6a94'; }
+        if (onCard(x.nonce) >= 0 || (claimRow && paidHas(x.nonce))) { if (claimRow) qrRowDone(p1 - CH); else s.openings[p1] = { state: 'empty' }; return '6a94'; }
         if (emptySlot() < 0) return '6a84';
         if (data.length !== 194) return '6700';
         if (!x.shown) return '6a9f';
@@ -1759,10 +1767,10 @@ function makeCard(opts) {
         } catch (err) { return '6a80'; }
         const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
         const at = loadOne(piece, Buffer.concat([data.subarray(130, 194), Buffer.from(x.r, 'hex')]), -1);
-        if (claimRow && at === '6a94') { qrRowDone(p1 - CHANGE_MOST); return at; }
+        if (claimRow && at === '6a94') { qrRowDone(p1 - CH); return at; }
         if (typeof at === 'string') return at;
         const unit = logUnit(placeUnit(s.slots[at]));
-        if (claimRow) qrRowDone(p1 - CHANGE_MOST);
+        if (claimRow) qrRowDone(p1 - CH);
         else if (unit === 0 && (s.marks.counted & (1 << p1)) !== 0) s.spent = s.spent > x.amount ? s.spent - x.amount : 0;
         logLoaded([x.amount], unit);
         return byte(at) + (s.dleq ? '01' : '00') + hex(piece) + '9000';
@@ -2176,7 +2184,7 @@ function makeCard(opts) {
       case 0x51: {
         if (p1 === 1) {
           // the let-go: one owed opening given up, its piece never loaded
-          if (p2 >= CHANGE_MOST) return '6a83';
+          if (p2 >= CH) return '6a83';
           let value = data;
           if (s.owner) {
             const got = ownerProof('reset', data);
@@ -2223,7 +2231,7 @@ function makeCard(opts) {
         if (s.dleq) s.dleq = s.dleq.map(() => '');
         if (s.outStage) s.outStage = { count: 0, outs: [], keyset: null };
         forget();
-        s.openings = freshOpenings();
+        s.openings = freshOpenings(CH);
         if (s.book) s.book = freshBook();
         s.record = freshRecord();
         s.headerHash = '00'.repeat(32); s.rolls = 0; s.budget = 0; s.armed = 0; s.rate = 0; s.noPinStart = 0; s.noPinDay = 0;
@@ -2358,9 +2366,9 @@ function makeCard(opts) {
   function showKey(data) {
     if (data.length < 3) return '6700';
     const k = data[0];
-    const claimRow = V33 && k >= CHANGE_MOST && k < CHANGE_MOST + QR_ROWS;
-    if (k >= CHANGE_MOST && !claimRow) return '6a83';
-    const x = claimRow ? s.qr.rows[k - CHANGE_MOST] : s.openings[k];
+    const claimRow = V33 && k >= CH && k < CH + QR_ROWS;
+    if (k >= CH && !claimRow) return '6a83';
+    const x = claimRow ? s.qr.rows[k - CH] : s.openings[k];
     if (x.state !== 'pending') return '6a88';
     const depth = data[2];
     const given = 3 + depth * 32;

@@ -96,7 +96,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const before = card.balance();
     const l = await load(H, card);
     ok(l.loaded === 4 && card.balance() - before === 300, 'A13 a tap with no PIN puts the 300 on', before + ' -> ' + card.balance());
-    ok(sent(card, '27').filter((a) => parseInt(a.slice(4, 6), 16) >= 8).length >= 4, 'A14 LOAD_CHANGE P1 = 08 + i');
+    ok(sent(card, '27').filter((a) => parseInt(a.slice(4, 6), 16) >= 16).length >= 4, 'A14 LOAD_CHANGE P1 = 10 + i (candidate 4: after the sixteen change openings)');
     const after = H.W.cardQrWaiting(card.key);
     ok(!after.any, 'A15 nothing is offered again', JSON.stringify(after));
     ok((await info5(card)).owed === 0, 'A16 the card owes nothing');
@@ -220,6 +220,10 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
       { deposits: { x: { E: 'x', L: (today() + 15) * DAY, unit: 'sat', pieces: Array.from({ length: 16 }, (_, j) => ({ Y: 'y' + j, a: 2, state: 'UNSPENT' })) } }, claims: [] });
     ok(plan && plan.outputs.length <= 16 && plan.outputs.every((a) => a <= 4) && plan.inputs.length === 16, 'C3  at most 16 outputs, each at most the day’s limit', JSON.stringify(plan && plan.outputs));
     ok(Q.inputsMost(true) <= 16 && Q.inputsMost(false) === 16, 'C4  16 inputs (14 for a dated claim on a phone as slow as a 14 Pro)');
+    // (card 3.3 candidate 4: at most 32 pieces a payment, 6A92)
+    card.tap(); await card.send('00a404000bf04341534855434152440100');
+    const p33 = Buffer.from(Array.from({ length: 33 }, (_, i) => i)).toString('hex');
+    ok((await card.send('b0220200' + '21' + p33 + '45')).slice(-4) === '6a92', 'C5  the card: a payment of 33 pieces is 6A92');
   }
 
   /* ---- D, E, F: refusals, the swap's clock, tears (a card with no owner: its holder's PIN in a held tap drops and forgets) ------- */

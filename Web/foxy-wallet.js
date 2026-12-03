@@ -21674,6 +21674,9 @@
    *
    * From software 1.13 it is at most four, cut plainly. See CARD_CHANGE_PIECES. */
   var CARD_CHANGE_MOST = 8;
+  // (card 3.3 candidate 4: sixteen openings, made at SET_CARD; `cardChangeCap`)
+  var CARD_CHANGE_MOST_33 = 16;
+  function cardChangeCap(card) { return cardFast33(card) ? CARD_CHANGE_MOST_33 : CARD_CHANGE_MOST; }
   var CARD_CHANGE_PAGE = 3;
   /* And the pieces one payment asks the card to make. Each costs the card about
    * half a second of its own work over NFC (the hash to the curve) while it is
@@ -21722,7 +21725,12 @@
   function cardOpenings(t) {
     var out = [];
     var page = function (n) {
-      return t.want(cardCommand(CARD_INS.getChange, n, '', 0), 'to say what its change is made of').then(function (d) {
+      // (card 3.3 candidate 4: 6982 with no PIN, but to the paying till for its own payment's openings: nothing told, an empty list)
+      return t.ask(cardCommand(CARD_INS.getChange, n, '', 0)).then(function (r) {
+        if (r.sw === '6982') { /** @type {any} */ (out).hidden = true; return '00'; }
+        if (r.sw !== '9000') throw cardRefused(r.sw, 'to say what its change is made of');
+        return r.data;
+      }).then(function (d) {
         var h = String(d || '').toLowerCase();
         var count = parseInt(h.substr(0, 2), 16);
         if (!/^[0-9a-f]+$/.test(h) || !(count >= 0 && count <= CARD_CHANGE_PAGE) || h.length !== 2 + count * 166) {
@@ -21732,7 +21740,7 @@
           var q = h.substr(2 + k * 166, 166);
           out.push({ number: parseInt(q.substr(0, 2), 16), amount: cardU32(q, 1), keyset: q.substr(10, 16), date: cardU32(q, 13), B_: q.substr(34, 66), K: q.substr(100, 66) });
         }
-        return (count === CARD_CHANGE_PAGE && out.length < CARD_CHANGE_MOST) ? page(n + 1) : out;
+        return (count === CARD_CHANGE_PAGE && out.length < CARD_CHANGE_MOST_33) ? page(n + 1) : out;
       });
     };
     return page(0);
@@ -21753,7 +21761,7 @@
           out[String(parseInt(q.substr(0, 2), 16))] = { nonce: q.substr(2, 64), r: q.substr(66, 64) };
           seen += 1;
         }
-        return (count === CARD_CHANGE_PAGE && seen < CARD_CHANGE_MOST) ? page(n + 1) : out;
+        return (count === CARD_CHANGE_PAGE && seen < CARD_CHANGE_MOST_33) ? page(n + 1) : out;
       });
     };
     return page(0);
@@ -22296,6 +22304,20 @@
           var wPlace = Number.isInteger(b.place) ? b.place : (placeOfNonce[b.written] !== undefined ? placeOfNonce[b.written] : -1);
           writ.push({ b: b, nonce: String(b.written), date: Number(b.writtenDate != null ? b.writtenDate : date) || 0, place: wPlace, piece: null });
           return null;
+        }
+        /* (card 3.3: the paying till kept each opening's nonce and r from its own payment's tap, `cardHoldPrep`; GET_CHANGE is refused to
+         * it at a later tap, candidate 4. Its change goes on by the fast load, LOAD_CHANGE P2 = 12, with no PIN: the same payment, the
+         * same till, the same visit, the coordinator 2026-12-03) */
+        var fr = cardFast33(card) ? cardFastHeldOf(card.key, b.B_) : null;
+        if (fr && b.C_ && b.K && b.dleq && b.dleq.e && b.dleq.s) {
+          return cardFastChangeOne(t, card, b, fr, date).then(function (got) {
+            if (!got) { if (!hit) unlisted.push(b); else stuck.push({ blind: b, why: 'signature' }); return null; }
+            if (got.gone) { doubted.push(b); return null; }
+            cardChangeMark(row.id, b.B_, { written: got.piece.nonce, writtenDate: got.piece.date, writtenC: got.piece.C, place: got.place });
+            try { if (typeof writing === 'function') writing(got.piece); } catch (eWf) {}
+            writ.push({ b: b, nonce: got.piece.nonce, date: got.piece.date, place: got.place, piece: got.piece });
+            return null;
+          });
         }
         // not listed by this tap's GET_CHANGE: looked for on the card, below; owed until it is found there
         if (!hit) { unlisted.push(b); return null; }
@@ -24585,17 +24607,12 @@
   }
   function cardPickupTap(t, card) {
     if (!card || !card.key || !card.info || !card.info.ownChange) return Promise.resolve(null);
+    /* (candidate 4: GET_CHANGE is refused without the PIN, 6982, but to the paying till for its own payment's openings; the card says
+     * only whether change is owed, GET_INFO byte 29. Nothing is read: the openings are read and noted for the mint at PICKUP MONEY's
+     * "Tap to search", under the PIN, and the change goes on at its "Tap to load") */
     if (card.info.changeOwed && cardFast33(card) && !(t.pinShown || card.pinGiven)) {
       card.changeWaiting = true;
-      return cardOpenings(t).then(function (list) {
-        card.openingsN = list.length;
-        card.openingsList = list;
-        cardPickupNote(card, list, []);
-        return null;
-      }, function (e) {
-        if (e && e.card === 'gone') throw e;
-        return null;
-      });
+      return Promise.resolve(null);
     }
     if (!card.info.changeOwed) {
       card.openingsN = 0;
@@ -26935,7 +26952,7 @@
   };
   // the change pieces a payment with no route may leave on `card`, as the refusal says them
   function cardOfflineSaidMost(card) {
-    return Math.max(1, Math.min(cardOfflineMost(card), CARD_CHANGE_MOST - (Number(card && card.openingsN) || 0)));
+    return Math.max(1, Math.min(cardOfflineMost(card), cardChangeCap(card) - (Number(card && card.openingsN) || 0)));
   }
   var CARD_OFFLINE_NO_ROOM = 'This card has no room for more change until it gets the change it’s owed. Pay an amount it can make exactly, or pay when this phone is online.';
   var CARD_OFFLINE_FRESH_S = 7 * 24 * 3600;
@@ -26968,12 +26985,12 @@
    * and the outputs a request to the mint takes. */
   function cardOfflineRoom(w, card, set) {
     var used = Number(card && card.openingsN);
-    if (!isFinite(used) || used < 0) used = (card && card.info && card.info.changeOwed) ? CARD_CHANGE_MOST : 0;
+    if (!isFinite(used) || used < 0) used = (card && card.info && card.info.changeOwed) ? cardChangeCap(card) : 0;
     var except = (set || []).map(function (p) { var parts = cardSecretParts(p.secret); return parts ? parts.nonce : ''; });
     var room = cardOfflineMost(card) > CARD_OFFLINE_CHANGE_PIECES
       ? Math.min(cardIsShaped(card) ? CARD_CHANGE_MOST : CARD_CHANGE_PIECES_BEFORE, cardRoomFor(card, except), Math.max(0, mintArrayCap(w) - CARD_OUTPUTS_MOST))
       : cardChangeRoom(w, card, set);
-    return Math.max(0, Math.min(room, cardOfflineMost(card), CARD_CHANGE_MOST - used));
+    return Math.max(0, Math.min(room, cardOfflineMost(card), cardChangeCap(card) - used));
   }
   /* (3.x, D224) And a payment with no route names its outputs, this phone's for the price and the card's for all of the change, in 16 at
    * the most (CARD_RECORD_OUT_MOST, `cardRecordFit`): with eight change pieces the price's own may not fit beside them. */
@@ -27414,7 +27431,8 @@
       var ru0 = card.recordUnit || ((card.record && card.record.unit === 'usd') ? 'usd' : 'sat');
       var ks0 = String((plan.inputs[0] && plan.inputs[0].id) || '').toLowerCase().slice(0, 16);
       var pu0 = (card.table && card.table.of && card.table.of[ks0]) || ru0;
-      var beginP1 = CARD_BEGIN_KEYED | (pu0 !== ru0 ? CARD_BEGIN_UNITS : 0);
+      // (card 3.3 candidate 4: P1 bit 08 tells the card the till has no route, for its picking rule)
+      var beginP1 = CARD_BEGIN_KEYED | (pu0 !== ru0 ? CARD_BEGIN_UNITS : 0) | (cardFast33(card) && !routeOpen() ? 0x08 : 0);
       return t.want(cardCommand(CARD_INS.begin, beginP1, slots.map(cardByte).join(''), 0x45), 'to take the pieces of a payment').then(function (d) {
         if (!cardHexOk(d, 69) || cardU32(d, 0) !== plan.sum) throw cardError('refused', 'The card does not hold what it said it holds.', { sw: '' });
         /* (held first to this phone's secret for the card, where it holds one: keys that are not its own end the tap, `cardKeysSaid`; and
@@ -30199,7 +30217,7 @@
           var tailNo = cardTailRefusal(card, want, cu);
           if (tailNo) throw cardError('inexact', tailNo, { balance: card.balance, cardUnit: cu, offlineChange: true, tailCap: String(card.offlineTailWhy || '') });
           // (every opening taken by change still owed to it: said as that, `cardOfflineRoom`)
-          var full = Number(card.openingsN) >= CARD_CHANGE_MOST;
+          var full = Number(card.openingsN) >= cardChangeCap(card);
           throw cardError('inexact', full ? CARD_OFFLINE_NO_ROOM : CARD_OFFLINE_NO_CHANGE(cardSaid(want, cu), cardOfflineSaidMost(card)), { balance: card.balance, cardUnit: cu, offlineChange: true, full: full });
         }
         throw cardError('inexact','This phone is offline, so it cannot give change, and this card does not hold pieces that make exactly '
@@ -31059,6 +31077,38 @@
    * 17f11275, M1 and L1; the held write does neither, `cardHoldWrite`). Reads and the card's own keys only: nothing here moves money. Never
    * rejects: what fails here is done again by the write, as the change tap does it. Bounded by the cap from the mint's ask (`cardHoldSwap`).
    * Resolves the openings, or null. */
+  /* Card 3.3: each opening's number, nonce and r, as the paying till read them in its own payment's tap (GET_CHANGE P2 = 01), by B_; for
+   * this session, for the change tap of the same payment. */
+  var cardFastHeld = /** @type {Object<string, Object<string, {number: number, nonce: string, r: string}>>} */ ({});
+  function cardFastHeldOf(key, B) { var m = cardFastHeld[key]; return (m && m[String(B).toLowerCase()]) || null; }
+  function cardFastHeldNote(t, card, list) {
+    if (!cardFast33(card) || !list || !list.length) return Promise.resolve(null);
+    return cardOpeningsFast(t).then(function (m) {
+      var to = cardFastHeld[card.key] = cardFastHeld[card.key] || {};
+      list.forEach(function (op) { var f = m[String(op.number)]; if (f && op.B_) to[String(op.B_).toLowerCase()] = { number: op.number, nonce: f.nonce, r: f.r }; });
+      return null;
+    }, function (e) { if (e && e.card === 'gone') throw e; return null; });
+  }
+  /* One piece of change by the fast load: its secret rebuilt from the nonce and the card's keys for the date (known to this phone from
+   * the payment), held to B_ by r, the mint's DLEQ checked, C = C_ − r·K, LOAD_CHANGE P2 = 12. Resolves { piece, place }, { gone }, or
+   * null where it cannot be done this way. */
+  function cardFastChangeOne(t, card, b, fr, date) {
+    var C = '', e = String(b.dleq.e).toLowerCase(), sv = String(b.dleq.s).toLowerCase();
+    try {
+      var secret = cardSecretOf(card, fr.nonce, date);
+      var Y = qrY(secret), rr = BigInt('0x' + fr.r) % qrN;
+      var K = qrC(qrPt(String(b.K)));
+      if (qrC(qrPt(Y).add(qrMulG(rr))) !== String(b.B_).toLowerCase()) return Promise.resolve(null);
+      C = qrC(qrPt(String(b.C_)).subtract(qrPt(K).multiply(rr)));
+      if (!qrDleqOk(Y, C, K, rr, e, sv)) return Promise.resolve(null);
+    } catch (eF) { return Promise.resolve(null); }
+    return t.ask(cardCommand(CARD_INS.loadChange, fr.number, C + e + sv, 83, 0x12)).then(function (r) {
+      if (r.sw === '6a88' || r.sw === '6a94') return { gone: true };
+      if (r.sw !== '9000' || !cardHexOk(r.data, 83)) return null;
+      var h = String(r.data).toLowerCase();
+      return { piece: { keyset: h.substr(4, 16), amount: cardU32(h, 10), nonce: h.substr(28, 64), C: h.substr(92, 66), date: cardU32(h, 79) }, place: parseInt(h.substr(0, 2), 16) & 0x7f };
+    });
+  }
   function cardHoldPrep(t, card) {
     var began = Date.now(), shown = 0, cmds = 0;
     var w = wallet;
@@ -31069,6 +31119,8 @@
     return cardOpenings(t).then(function (list) {
       cmds += 1;
       openings = list;
+      // (card 3.3: the openings' nonce and r, given to the paying till for its own payment's, kept for the fast load; no key shown)
+      if (cardFast33(card)) return cardFastHeldNote(t, card, list);
       return (list || []).reduce(function (chain, op) {
         return chain.then(function () {
           if (!atMint || !op || !op.K) return null;
@@ -47046,6 +47098,8 @@
   // this page's boot: a claim signed under another (an app launched again, a page reloaded) is restored, never sent (F-M2)
   var QR_BOOT = (function () { try { return newCircuitLabel(); } catch (e) { return String(Math.random()).slice(2); } }());
   var QR_SEND_MOST_MS = 5 * 60000, QR_START_MOST_MS = 3 * 60000, QR_SWAP_WAIT_MS = 60000, QR_FORGET_AFTER_MS = 10 * 60000;
+  // (card 3.3 candidate 4: the claim's rows at LOAD_CHANGE and KEYSET_KEYS P1 = 10 to 2F, after its sixteen change openings)
+  var QR_ROW_AT = 16;
   var QR_INPUTS_MOST = 16, QR_INPUTS_SLOW = 14, QR_OUTPUTS_MOST = 16, QR_CONVERT_OUTS = 10, QR_CONVERT_LONG = 16, QR_OPENS_TAP = 8;
   var QR_KA_TAP = 16, QR_CHANGE_FREE = 8, QR_LOADS_TAP = 6;
   var QR_FIRST_DAYS = 31, QR_FIRST_SOON = 16, QR_TILL_DAYS = 14, QR_TILL_LATE = [29, 30, 31];
@@ -47888,7 +47942,13 @@
       /* ("Tap to search", card 3.3: change the card is owed, from an earlier payment, put on first by the fast load under this PIN, the
        * keeper 2026-12-03: no tap with no PIN puts it on; then the printed code's keys, on a card that has one) */
       if (!opts.search) return null;
-      return cardPickupTap(t, card).then(function (got) { if (got && got.amount > 0) out.change = cardGot(got.unit || 'sat', got.amount); });
+      /* (card 3.3 candidate 4: the openings are read here, under the PIN, and noted for the mint, asked once the card is let go,
+       * `cardPickupSoon`; what the mint signs goes on at "Tap to load". What it signed already goes on now.) */
+      return cardPickupTap(t, card).then(function (got) {
+        if (got && got.amount > 0) out.change = cardGot(got.unit || 'sat', got.amount);
+        out.changeNoted = Math.max(0, Number(card.openingsN) || 0);
+        if (out.changeNoted > 0) qrWork(cardWhenFree(function () { cardPickupSoon(); return null; }).then(null, function () { return null; }));
+      });
     }).then(function () {
       if (opts.search && !qrCardHas(card.info)) { out.search = true; out.noCode = true; throw { qrSearchDone: true }; }
       return qrReadKeys(t, card);
@@ -48453,12 +48513,12 @@
             var set = /** @type {any} */ (QR_TESTS && FoxyWallet._qrMintKeys ? qrTestSet(c.outs[r.i].id) : cardKeysetTeach(wallet, r.keyset, c.unit));
             var path = set ? cardKeyPath(set, r.amount, K) : '';
             if (!path) return Promise.resolve(false);
-            return t.ask(cardCommand(CARD_INS.keysetKeys, 3, cardByte(8 + r.i) + path)).then(function (x) { return x.sw === '9000'; });
+            return t.ask(cardCommand(CARD_INS.keysetKeys, 3, cardByte(QR_ROW_AT + r.i) + path)).then(function (x) { return x.sw === '9000'; });
           }());
           return show.then(function (ok) {
             if (!ok) return null;
             var data = qrE65(String(sig.C_).toLowerCase()) + qrE65(K) + String(sig.dleq.e).toLowerCase() + String(sig.dleq.s).toLowerCase();
-            return t.ask(cardCommand(CARD_INS.loadChange, 8 + r.i, data, 83, CARD_LOAD_KEYED)).then(function (x) {
+            return t.ask(cardCommand(CARD_INS.loadChange, QR_ROW_AT + r.i, data, 83, CARD_LOAD_KEYED)).then(function (x) {
               if (x.sw === '9000' || x.sw === '6a94' || x.sw === '6a88') {
                 if (x.sw === '9000') out.loaded += 1;
                 qrSetClaim(card.key, c.cid, function (y) { if (y.outs[r.i]) y.outs[r.i].loaded = true; if (y.outs.every(function (z) { return z.loaded; })) y.state = 'done'; });
@@ -48488,6 +48548,11 @@
       return cardVerify(t, card, pinHex);
     }).then(function () {
       card.pinGiven = !!pinHex;
+      // (change the card is owed, signed by the mint since "Tap to search" noted its openings: on first, by the fast load)
+      return cardPickupTap(t, card).then(function (got) {
+        if (got && got.amount > 0) { out.change = cardGot(got.unit || 'sat', got.amount); out.added[got.unit === 'usd' ? 'usd' : 'sat'] += got.amount; out.loaded += (got.pieces || []).length; }
+      });
+    }).then(function () {
       var mine = qrRow(card.key).claims.filter(function (x) { return x.state === 'swapped'; });
       return mine.reduce(function (chain, x) {
         return chain.then(function () {
@@ -48540,7 +48605,7 @@
               C = qrC(qrPt(String(sg.C_).toLowerCase()).subtract(qrPt(K).multiply(rr)));
               if (!sg.dleq || !qrDleqOk(Y, C, K, rr, sg.dleq.e, sg.dleq.s)) return null;
             } catch (e) { return null; }
-            return t.ask(cardCommand(CARD_INS.loadChange, 8 + row.i, C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), 83, 0x12)).then(function (x) {
+            return t.ask(cardCommand(CARD_INS.loadChange, QR_ROW_AT + row.i, C + String(sg.dleq.e).toLowerCase() + String(sg.dleq.s).toLowerCase(), 83, 0x12)).then(function (x) {
               if (x.sw !== '9000' && x.sw !== '6a94' && x.sw !== '6a88') return null;
               if (x.sw === '9000') { out.loaded += 1; out.fast += 1; }
               qrSetClaim(card.key, c.cid, function (y) {
@@ -71443,4 +71508,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'f02a1d64f5b8f456328b61d7862f487e1f79def6975e1ec28dc18e0203cdba8a';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1b2d46920ec19a7235231a60e73fad8abc0a50e2a846a60472473b81f3e99930';

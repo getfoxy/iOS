@@ -144,11 +144,28 @@
       this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrSearch(link, { pin: flow.pin, only: key })).then((r) => {
         const change = r && r.change && r.change.amount > 0 ? r.change : null;
         if (change) { this.toast(this.fcPriceAll(change.amount, change.unit || 'sat', []) + ' is on the card.'); if (this.haptic) this.haptic('success'); }
-        if (r && r.noCode) { done(); if (!change) this.toast('Nothing is waiting for this card.', true); return null; }
+        /* (card 3.3: the openings of change it is owed, read in this tap under the PIN; once the mint has signed them, MONEY FOUND with
+         * FINISH, "Tap to load", puts them on with the same PIN, as a pickup's pieces go on) */
+        const changeAfter = () => {
+          const until = Date.now() + this.FC_QR_SWAP_WAIT_MS;
+          const tick = () => {
+            if (!live()) { done(); return; }
+            const got = W.cardPickupWaiting ? W.cardPickupWaiting(key) : null;
+            if (got && got.amount > 0) { this.fcQrFinish(key, { amount: got.amount, unit: got.unit || 'sat' }, flow); return; }
+            if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
+            done();
+          };
+          clearTimeout(this._fcQrT);
+          tick();
+        };
+        if (r && r.noCode) {
+          if (r.changeNoted > 0) { changeAfter(); return null; }
+          done(); if (!change) this.toast('Nothing is waiting for this card.', true); return null;
+        }
         if (!live()) { done(); return null; }
         return W.cardQrLook(key, { kind: 'till', tap: true }).then((w) => {
           const n = (w && w.notes) || 0;
-          if (!(r && r.owed) && (!w || !w.any || n < 1)) { if (change) done(); else nothing(); return null; }
+          if (!(r && r.owed) && (!w || !w.any || n < 1)) { if (r && r.changeNoted > 0) changeAfter(); else if (change) done(); else nothing(); return null; }
           // (the circuit to the mint opened now, for the swap after "Tap to add"; let go with the screen)
           if (W.cardQrWarm) W.cardQrWarm(key);
           const words = n === 1 || !n ? 'A payment may be waiting.' : n + ' payments may be waiting.';
