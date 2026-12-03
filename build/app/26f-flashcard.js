@@ -1145,7 +1145,10 @@
     // whatever is said next is said on its own: the screen of a tap that ended asking for the PIN, and no pad followed, goes
     this.hideStage('card');
     const safe = opt.taken ? ' Nothing was taken.' : '';
-    const retry0 = (kind === 'wrong-pin' && typeof opt.pinAgain === 'function') ? opt.pinAgain : opt.again;
+    /* (`stalePin`: the wallet refused a held PIN typed before a lock or a put-away, `cardPinHex`'s `gone`: nothing was sent, and the PIN is
+     * typed again, on the flow's own pad, as after a wrong one; review of b30/pin-holder, L1) */
+    const stalePin = kind === 'bad-pin' && !!(e && e.gone);
+    const retry0 = ((kind === 'wrong-pin' || stalePin) && typeof opt.pinAgain === 'function') ? opt.pinAgain : opt.again;
     /* (TRY AGAIN pressed after a lock that came while this screen was up: the pad again where the flow has one, `pinAgain`, never the PIN
      * typed before the lock; review of b30/card-pin-till, M1. A flow's own tap refuses it too, `fcTap`'s `pinGen`) */
     const lockAt = this.fcPinGen();
@@ -1197,6 +1200,11 @@
         reason: (e.waits ? 'Each wrong try makes the next one wait a little longer.' : (e.tries === 1) ? '1 try left.' : (e.tries + ' tries left.')) + safe,
         // the last one is said for what it is: the card blocks itself for good
         chip: e.tries === 1 ? 'One more wrong PIN blocks this card for good.' : '' }, again),
+      /* A PIN typed before Foxy was locked or left, refused by the wallet before anything went to the card (`stalePin`): TRY AGAIN is the
+       * pad. Any other PIN the wallet will not take is said as before. */
+      'bad-pin': () => (stalePin
+        ? Object.assign({ tone: 'warn', title: 'ENTER PIN', reason: 'Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.' }, again)
+        : { tone: 'warn', title: 'THAT DID NOT WORK', reason: said + safe }),
       'blocked': () => ({ title: 'CARD BLOCKED',
         reason: 'Too many wrong PINs. This card can no longer pay until its owner sets a new PIN on it.' }),
       /* (on its owner's phone with money waiting for it: said, with ADD IT NOW, the owner's own path to put it on; the payment is then
@@ -8018,7 +8026,8 @@
     }
     if (!(amount > 0)) { this.toast('Type an amount first.', true); return; }
     // (a send started in one of this phone's balances pays from it: not asked again, though the other pays where it cannot, `fcXlQuote`)
-    this.fcXlBegin({ from: 'send', card, pin: (card.info && card.info.pinSet) ? String(pin || '') : '', cardUnit: cu, payUnit: pay, amount, payFixed: !!unit && !fig });
+    // (the PIN as it is held, read through the one accessor: a held PIN is never made text here, and one a lock has made stale is none)
+    this.fcXlBegin({ from: 'send', card, pin: (card.info && card.info.pinSet) ? this.fcPinLive(pin) : '', cardUnit: cu, payUnit: pay, amount, payFixed: !!unit && !fig });
   }
 
   /* ADD FUNDS on the screen of a card at another mint: the amount typed is in the card's unit (`fcUnit`), and this phone pays from its
@@ -8042,7 +8051,7 @@
     const x = {
       from: o.from === 'add' ? 'add' : 'send', mint: this.fcMintKey(card.record.mint), home: this.fcMintKey(W.mintUrl),
       key: String(card.key || ''), cardUnit: o.cardUnit === 'usd' ? 'usd' : 'sat', payUnit: o.payUnit === 'usd' ? 'usd' : 'sat',
-      amount: Math.round(Number(o.amount) || 0), pinSet: !!(card.info && card.info.pinSet), pin: String(o.pin || ''),
+      amount: Math.round(Number(o.amount) || 0), pinSet: !!(card.info && card.info.pinSet), pin: this.fcPinLive(o.pin),
       plan: null, err: '', short: false, busy: false, payFixed: !!o.payFixed,
     };
     // the card as read, in memory only: its pieces are cut at its mint from it, and made for it there (`cardLoadQuote`, `cardPrepare`)
@@ -8172,7 +8181,9 @@
     const land = this.fcXlLand(x);
     const price = this.fcPrice(land, x.cardUnit);
     if (x.from === 'add' && fc && fc.key === x.key && fc.ownedHere && !this.fcCardPinFirst()) { this.fcXlRun(x, '', true); return; }
-    if (!x.pinSet || x.pin) { this.fcXlRun(x, x.pin, false); return; }
+    // (a PIN kept on the confirmation that a lock or a put-away has made stale is asked again on the pad, `fcPinLive`)
+    const kept = this.fcPinLive(x.pin);
+    if (!x.pinSet || kept) { this.fcXlRun(x, kept, false); return; }
     this.fcAskPin({ title: 'CARD PIN', subtitle: 'To put ' + this.fcBoth(land, x.cardUnit) + ' on the card.', cta: 'PUT ' + price + ' ON CARD' },
                   (pin) => this.fcXlRun(x, pin, false));
   }

@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy sẽ đổi ngay sang đô la tại Mint khi bạn trực tuyến.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy dùng Bluetooth cho tính năng Chạm để thanh toán — đưa hai điện thoại lại gần nhau để trả tiền mà không cần quét mã.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy dùng Bluetooth để chạm thanh toán.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "Foxy đã bị khóa hoặc bị rời đi sau khi gõ PIN, nên chưa gửi gì cho thẻ. Hãy gõ lại PIN.",
     "Foxy will remind you after 15 days away.": "Foxy sẽ nhắc bạn sau 15 ngày không mở ứng dụng.",
     "Foxy, first design": "Foxy, thiết kế đầu tiên",
     "From": "Từ",

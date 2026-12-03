@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Çevrimiçi olur olmaz Foxy onu mint'te dolara çevirir.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy, Dokunarak Ödeme için Bluetooth kullanır — tarama yapmadan ödemek için iki telefonu birbirine yaklaştırın.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy, yaklaştırarak ödeme için Bluetooth kullanır.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "PIN yazıldıktan sonra Foxy kilitlendi ya da Foxy'den çıkıldı, bu yüzden karta hiçbir şey gönderilmedi. PIN'i tekrar yazın.",
     "Foxy will remind you after 15 days away.": "15 gün boyunca açmazsanız Foxy size hatırlatacaktır.",
     "Foxy, first design": "Foxy, ilk tasarım",
     "From": "Gönderen",

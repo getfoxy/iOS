@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy yóò pààrọ̀ rẹ̀ sí dọ́là ní mint ní kété tí o bá dé orí íńtánẹ́ẹ̀tì.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy ń lo Bluetooth fún Ìfìkàn láti Sanwó — gbígbé fóònù méjì sún mọ́ ara wọn láti sanwó láìsí síkáànì.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy ń lo Bluetooth fún ìfìkàn láti sanwó.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "A ti Foxy pa tàbí a fi í sílẹ̀ lẹ́yìn tí a tẹ PIN, nítorí náà a kò fi nǹkan ránṣẹ́ sí káàdì. Tẹ PIN lẹ́ẹ̀kan sí i.",
     "Foxy will remind you after 15 days away.": "Foxy yóò rán ọ létí lẹ́yìn ọjọ́ 15 tí o kò bá ṣí i.",
     "Foxy, first design": "Foxy, àwòrán àkọ́kọ́",
     "From": "Láti",

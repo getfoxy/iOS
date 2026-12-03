@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "联网后，Foxy 会立即在铸币厂将其兑换为美元。",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy 使用蓝牙进行碰一碰付款——将两部手机靠近即可付款，无需扫码。",
     "Foxy uses Bluetooth for tap to pay.": "Foxy 使用蓝牙进行碰一碰付款。",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "输入 PIN 后 Foxy 被锁定或被离开，因此没有向卡片发送任何内容。请重新输入 PIN。",
     "Foxy will remind you after 15 days away.": "15 天未打开应用后，Foxy 会向你发送提醒。",
     "Foxy, first design": "Foxy，第一版设计",
     "From": "来自",

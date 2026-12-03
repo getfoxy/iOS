@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy na-agbanwe ya ka ọ bụrụ dọla na mint ozugbo ị banyere n'ịntanetị.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy na-eji Bluetooth maka Metụ Iji Kwụọ — ijide ekwentị abụọ nso ibe ha iji kwụọ ụgwọ na-enweghị skan.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy na-eji Bluetooth maka metụ iji kwụọ.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "E kpọchiri Foxy ma ọ bụ hapụ ya mgbe e tinyechara PIN, ya mere e zigaghị ihe ọ bụla na kaadị. Tinye PIN ọzọ.",
     "Foxy will remind you after 15 days away.": "Foxy ga-echetara gị mgbe ụbọchị 15 gasịrị.",
     "Foxy, first design": "Foxy, atụmatụ mbụ",
     "From": "Site na",

@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "オンラインになるとすぐにMintでドルへ交換されます。",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxyはタッチ決済にBluetoothを使用します。2台の端末を近づけるだけで、スキャンせずに支払えます。",
     "Foxy uses Bluetooth for tap to pay.": "Foxyはタッチ決済にBluetoothを使用します。",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "PINの入力後にFoxyがロックされたか、離れたため、カードには何も送信していません。PINをもう一度入力してください。",
     "Foxy will remind you after 15 days away.": "15日間開かなかった場合にリマインドします。",
     "Foxy, first design": "Foxy、最初のデザイン",
     "From": "送信元",

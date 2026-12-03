@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy yana musaya shi zuwa daloli a mint da zarar ka hau intanet.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy yana amfani da Bluetooth don Taɓa don Biya — riƙe wayoyi biyu kusa da juna don biya ba tare da skena ba.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy yana amfani da Bluetooth don taɓa don biya.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "An kulle Foxy ko an bar shi bayan an buga PIN, don haka ba a tura komai ga kati ba. Sake buga PIN.",
     "Foxy will remind you after 15 days away.": "Foxy zai tuna maka bayan kwanaki 15 ba ka buɗe ba.",
     "Foxy, first design": "Foxy, ƙira ta farko",
     "From": "Daga",

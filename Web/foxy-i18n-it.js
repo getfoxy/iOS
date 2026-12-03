@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy lo converte in dollari presso il mint appena torni online.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy usa il Bluetooth per pagare al tocco — avvicina due telefoni per pagare senza scansionare.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy usa il Bluetooth per pagare al tocco.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "Foxy è stato bloccato o lasciato dopo che il PIN è stato digitato, quindi non è stato inviato nulla alla carta. Digita di nuovo il PIN.",
     "Foxy will remind you after 15 days away.": "Foxy ti avviserà dopo 15 giorni di assenza.",
     "Foxy, first design": "Foxy, primo design",
     "From": "Da",

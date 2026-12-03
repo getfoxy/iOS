@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "I-Foxy iyitshintshela kwiidola kwi-mint kamsinya nje wakuqhagamshela.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "I-Foxy isebenzisa i-Bluetooth kuCofo lokuHlawula — ukusondeza iifowuni ezimbini ukuze uhlawule ngaphandle kokuskena.",
     "Foxy uses Bluetooth for tap to pay.": "I-Foxy isebenzisa i-Bluetooth kucofo lokuhlawula.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "I-Foxy ivaliwe okanye ishiywe emva kokuba i-PIN iteyiphiwe, ngoko akukho nto ithunyelwe ekhadini. Teyipha i-PIN kwakhona.",
     "Foxy will remind you after 15 days away.": "I-Foxy iza kukukhumbuza emva kweentsuku ezili-15 ungayivuli.",
     "Foxy, first design": "I-Foxy, uyilo lokuqala",
     "From": "Ukusuka",

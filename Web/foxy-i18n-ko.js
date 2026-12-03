@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "온라인이 되는 즉시 Mint에서 달러로 교환됩니다.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy는 탭 결제에 Bluetooth를 사용합니다. 스캔 없이 두 휴대폰을 가까이 대어 결제할 수 있습니다.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy는 탭 결제에 Bluetooth를 사용합니다.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "PIN을 입력한 뒤 Foxy가 잠기거나 나갔기 때문에 카드에 아무것도 보내지 않았습니다. PIN을 다시 입력하세요.",
     "Foxy will remind you after 15 days away.": "15일 동안 앱을 열지 않으면 알림을 보내드립니다.",
     "Foxy, first design": "Foxy, 첫 디자인",
     "From": "보낸 곳",

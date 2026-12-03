@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Foxy обміняє це на долари в мінті, щойно ви вийдете в мережу.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Foxy використовує Bluetooth для оплати дотиком — піднесіть два телефони один до одного, щоб сплатити без сканування.",
     "Foxy uses Bluetooth for tap to pay.": "Foxy використовує Bluetooth для оплати дотиком.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "Foxy заблокували або залишили після введення PIN, тому на картку нічого не надіслано. Введіть PIN ще раз.",
     "Foxy will remind you after 15 days away.": "Foxy нагадає про себе після 15 днів відсутності.",
     "Foxy, first design": "Foxy, перший дизайн",
     "From": "Від",

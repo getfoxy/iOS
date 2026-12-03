@@ -569,6 +569,7 @@
     "Foxy swaps it into dollars at the mint as soon as you are online.": "Awtomatikong pinapalit ito ng Foxy sa dolyar sa mint pagka-online mo.",
     "Foxy uses Bluetooth for Tap to Pay — holding two phones near each other to pay without scanning.": "Gumagamit ang Foxy ng Bluetooth para sa Pagdikit para Magbayad — pagdidikit ng dalawang telepono para magbayad nang hindi nag-i-scan.",
     "Foxy uses Bluetooth for tap to pay.": "Gumagamit ang Foxy ng Bluetooth para sa pagdikit para magbayad.",
+    "Foxy was locked or left after the PIN was typed, so nothing was sent to the card. Type the PIN again.": "Na-lock o iniwan ang Foxy matapos i-type ang PIN, kaya walang naipadala sa card. I-type ulit ang PIN.",
     "Foxy will remind you after 15 days away.": "Magpapaalala ang Foxy pagkatapos ng 15 araw na hindi pagbubukas.",
     "Foxy, first design": "Foxy, unang disenyo",
     "From": "Mula sa",
