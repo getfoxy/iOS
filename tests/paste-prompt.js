@@ -468,6 +468,109 @@ async function run() {
     ok(!/pasteStart|pasteStop/.test(gate) && !/pasteStart|pasteStop/.test(store), 'nor are they in the store gate’s free list, on either side');
   }
 
+  console.log('\n5. the fields that lost the system Paste (the keeper, 2026-12-03: no long-press Paste or Command-V in the page)');
+  {
+    // a stand-in for the screens' own PASTE: the phone's read (`FoxyWallet.clipboard`), counted; the web view's never read
+    const said = { posts: [], webReads: 0, toasts: [] };
+    const answer = { text: '  https://mint.example.com  ' };
+    const win = { FoxyWallet: { clipboard: () => { said.posts.push('clipboard'); return Promise.resolve(answer.text); } },
+      webkit: { messageHandlers: { foxy: { postMessage: () => {} } } } };
+    const nav = { clipboard: { readText: () => { said.webReads += 1; return Promise.resolve(WORDS); } } };
+    const base = (extra) => {
+      const Cls = new Function('window', 'navigator', 'return class {\n' + ['pasteRead(then, hint) {', 'pasteTicket() {', 'pasteDone(ticket) {'].map(method).join('\n') + '\n' + (extra || '') + '\n};')(win, nav);
+      const a = new Cls();
+      a.state = { screen: 'sendType' };
+      a.toast = (m) => said.toasts.push(m);
+      a.setState = function (x) { this.state = Object.assign({}, this.state, typeof x === 'function' ? x(this.state) : x); };
+      return a;
+    };
+    // a render value's arrow function, lifted from its file and made with `this` the app (as render does)
+    const arrow = (file, key) => {
+      const src = read(file), at = src.indexOf('\n      ' + key + ': ');
+      if (at < 0) return null;
+      const line = src.slice(at + 8 + key.length + 1, src.indexOf('\n', at + 1)).replace(/,\s*$/, '');
+      return line;
+    };
+    const html = read('build/markup.html');
+    const pill = (onClick, shown) => new RegExp('<sc-if value="\\{\\{ ' + shown + ' \\}\\}"><div sc-camel-on-click="\\{\\{ ' + onClick
+      + ' \\}\\}" role="button" aria-label="Paste" style="flex:none;height:40px;[^"]*background:var\\(--acc\\)[^"]*" style-active="opacity:0\\.7">PASTE</div></sc-if>');
+
+    // SEND > TYPE: name@email.com
+    ok(/placeholder="name@email\.com" style="flex:1;min-width:0;[^"]*"><sc-if value="\{\{ emailNoText \}\}">/.test(html) && pill('emailPaste', 'emailNoText').test(html),
+      'SEND > TYPE has PASTE beside the address box while it is empty, in the app’s PASTE style');
+    const ePaste = arrow('build/app/24-render-receive-and-send.js', 'emailPaste'), eNo = arrow('build/app/24-render-receive-and-send.js', 'emailNoText');
+    ok(!!ePaste && !!eNo, 'its value and handler are given to the template', String(ePaste));
+    if (ePaste && eNo) {
+      const a = base();
+      answer.text = '  alice@pay.example  ';
+      said.posts.length = 0;
+      const fn = new Function('s', 'CTA_INK', 'return (' + ePaste + ');').call(a, a.state, () => '#fff');
+      fn();
+      await wait(0);
+      ok(said.posts.join() === 'clipboard' && a.state.emailDraft === 'alice@pay.example' && said.webReads === 0,
+        'its PASTE reads through the phone (Allow Paste) and puts the address in the box', JSON.stringify({ said, s: a.state }));
+      const shown = (draft) => new Function('s', 'return (' + eNo + ');')({ emailDraft: draft });
+      ok(shown('') === true && shown('a') === false, 'shown while the box is empty, gone once anything is in it');
+    }
+
+    // CONTACTS' search: Search Contacts & Users
+    ok(/placeholder="Search Contacts &amp; Users" style="[^"]*"><sc-if value="\{\{ ctEmpty \}\}">/.test(html) && pill('ctPaste', 'ctEmpty').test(html),
+      'CONTACTS’ search has PASTE beside the box while it is empty, in the app’s PASTE style');
+    const cPaste = arrow('build/app/26-render-history-and-contacts.js', 'ctPaste');
+    ok(!!cPaste && !!arrow('build/app/26-render-history-and-contacts.js', 'ctPasteInk'), 'its handler and ink are given to the template', String(cPaste));
+    if (cPaste) {
+      const a = base();
+      a.state.screen = 'contacts';
+      answer.text = ' bob@pay.example\n';
+      said.posts.length = 0;
+      new Function('s', 'CTA_INK', 'return (' + cPaste + ');').call(a, a.state, () => '#fff')();
+      await wait(0);
+      ok(said.posts.join() === 'clipboard' && a.state.ctQuery === 'bob@pay.example' && said.webReads === 0,
+        'its PASTE reads through the phone and searches for what it read', JSON.stringify({ said, s: a.state }));
+    }
+
+    // ADD A MINT: the mint address sheet (typeMint), built in plain DOM
+    {
+      const { JSDOM } = require('jsdom');
+      const dom = new JSDOM('<body></body>', { url: 'https://foxy.test/', pretendToBeVisual: true });
+      const w = dom.window;
+      w.FoxyWallet = win.FoxyWallet;
+      w.webkit = win.webkit;
+      const Cls = new Function('window', 'navigator', 'document', 'performance', 'requestAnimationFrame', 'cancelAnimationFrame',
+        'return class {\n' + ['pasteRead(then, hint) {', 'pasteTicket() {', 'pasteDone(ticket) {', 'typeMint() {'].map(method).join('\n') + '\n};')(
+        w, nav, w.document, w.performance, (f) => 0, () => {});
+      const a = new Cls();
+      a.state = { screen: 'mints' };
+      a.toast = (m) => said.toasts.push(m);
+      a.typeMint();
+      const button = w.document.querySelector('[data-mint-paste]');
+      const input = w.document.querySelector('input[type=url]');
+      ok(!!button && button.textContent === 'PASTE' && button.getAttribute('aria-label') === 'Paste' && button.getAttribute('role') === 'button'
+        && !!input && button.parentNode === input.parentNode,
+        'ADD A MINT’s address sheet has PASTE beside the box', button && button.outerHTML.slice(0, 120));
+      if (button && input) {
+        answer.text = '  https://mint.example.com  ';
+        said.posts.length = 0;
+        const add = [...w.document.querySelectorAll('div')].find((d) => d.textContent === 'ADD');
+        ok(add && !add.dataset.ok, '(ADD is not live on https:// alone)');
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(said.posts.join() === 'clipboard' && input.value === 'https://mint.example.com' && said.webReads === 0,
+          'its PASTE reads through the phone and puts the address in the box', JSON.stringify({ said, v: input.value }));
+        ok(add && add.dataset.ok === '1', 'and ADD goes live for a mint’s address, as if it had been typed');
+        answer.text = '';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(input.value === 'https://mint.example.com' && said.toasts.indexOf('Nothing on the clipboard.') >= 0,
+          'an empty answer (a seed phrase, a refused prompt, nothing copied) leaves the box as it was and says so');
+      }
+      w.close();
+    }
+    ok(/NoSystemPaste\.switchOffDOMPaste\(config\.preferences\)/.test(read('Foxy/FoxyWebView.swift'))
+      && /webView = FoxyPageWebView\(frame: \.zero, configuration: config\)/.test(read('Foxy/FoxyWebView.swift')),
+      'the page’s web view is the one that refuses the system Paste and drops (NoSystemPaste.swift), with WebKit’s own Paste callout off');
+  }
+
   console.log('\n' + (failed ? failed + ' of ' + (passed + failed) + ' FAILED' : 'all ' + passed + ' paste-prompt checks pass'));
   process.exit(failed ? 1 : 0);
 }

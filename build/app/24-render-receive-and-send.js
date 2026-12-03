@@ -551,6 +551,11 @@
       scanTap: () => {},
       emailDraft: s.emailDraft || '',
       onEmail: e => this.setState({ emailDraft: e.target.value }),
+      /* PASTE beside the box (the keeper, 2026-12-03: no system Paste in the page): the clipboard read through the phone, where
+       * iOS asks Allow Paste (09-melt-paste-switch.js `pasteRead`), into the box as if typed. */
+      emailNoText: !String(s.emailDraft || '').length,
+      emailPaste: () => this.pasteRead((t) => this.setState({ emailDraft: String(t).trim() })),
+      emailPasteInk: CTA_INK(s),
       // a disabled CTA goes grey rather than a dimmed accent
       emailActSh: emailOk ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -2px 0 rgba(0,0,0,.16),0 5px 12px rgba(var(--acc-rgb),.3)' : 'none',
       emailSh: emailOk ? 'inset 0 2px 0 rgba(255,255,255,.4),inset 0 -4px 0 rgba(0,0,0,.16),0 12px 24px rgba(var(--acc-rgb),.34)' : 'none',

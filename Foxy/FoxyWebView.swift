@@ -136,9 +136,14 @@ final class WebHostController: UIViewController {
         // has the script.
         Self.blockWebRTC(config)
 
+        // No system Paste and no drop into the page, in any frame (the keeper's decision of 2026-12-03, "A";
+        // NoSystemPaste.swift): WebKit's own Paste callout off before the web view is made, and a web view (with its
+        // content view) that refuses paste and drops. Every PASTE reads through the bridge, where iOS asks Allow Paste.
+        NoSystemPaste.switchOffDOMPaste(config.preferences)
+
         // the page's user-scalable=no is obeyed (no zoom, below)
         config.ignoresViewportScaleLimits = false
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = FoxyPageWebView(frame: .zero, configuration: config)
         webView.scrollView.bounces = false
         webView.scrollView.contentInsetAdjustmentBehavior = .never
         /* No zoom. A pinch magnified the whole app past the screen's edges and

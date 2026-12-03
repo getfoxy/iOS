@@ -1116,6 +1116,9 @@
        * recipient being typed — it never claims to be the user's own
        * address, which is the thing the audit found and which stays gone. */
       ctQueryInput: (e) => this.setState({ ctQuery: e.target.value }),
+      // PASTE beside the box while it is empty, through the phone (`pasteRead`; no system Paste in the page, 2026-12-03)
+      ctPaste: () => this.pasteRead((t) => this.setState({ ctQuery: String(t).trim() })),
+      ctPasteInk: CTA_INK(s),
       ctFocusRef: this._refCt || (this._refCt = (el) => this.autoFocus('ct', el)),
       ctEmpty: (s.ctQuery || '').trim().toLowerCase().length === 0,
       contactsEmptyText: 'Ask another Foxy user to share their Ecash ID with you to add them as a contact.',

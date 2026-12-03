@@ -21,8 +21,10 @@ const ok = (good, name, detail) => {
 };
 
 const src = (f) => fs.readFileSync(path.join(ROOT, 'build/app', f), 'utf8');
-const A = new Function('window', 'return class A {' + src('16-history-lists.js').split('  // on launch, offer')[0]
-  + src('26-render-history-and-contacts.js') + '}')({});
+// CTA_INK as build/app/01-ui-basics.js defines it (the search box's PASTE uses it)
+const CTA_INK = new Function('return ' + /const CTA_INK = ([^;\n]+);/.exec(src('01-ui-basics.js'))[1])();
+const A = new Function('window', 'CTA_INK', 'return class A {' + src('16-history-lists.js').split('  // on launch, offer')[0]
+  + src('26-render-history-and-contacts.js') + '}')({}, CTA_INK);
 
 function app(contacts, query) {
   const a = new A();

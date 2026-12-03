@@ -420,6 +420,26 @@ What bounds the bridge:
   its placement checks run in a content world of the bridge's own, was removed
   (the keeper, 2026-11-24): two red teams and a validation in WebKit found ways
   past every check a page script can be measured by, and it broke after Face ID.
+- **No system Paste and no drop in the page** (the keeper, 2026-12-03, "A";
+  `NoSystemPaste.swift`). The clipboard reaches the page only through
+  `clipboard` above, in every window of every frame, whatever way a frame or
+  field got in. Three native layers: the page's web view (`FoxyPageWebView`)
+  refuses every paste action (long-press Paste, Command-V, Paste and Match
+  Style; the edit menu built for it has none); WebKit's content view under it,
+  which UIKit asks, refuses the same and refuses drops (its class's public
+  UIKit methods replaced, for Foxy's web view only); and WebKit's own Paste
+  callout for `navigator.clipboard.readText`/`read` and `execCommand('paste')`
+  is switched off (`DOMPasteAccessRequestsEnabled`, set by name like
+  peerConnectionEnabled), so a frame's first window is refused at once with
+  no callout to tap. NativePasteTests proves each against a plain web view
+  that pastes, shows the callout and takes the drop. ADD A MINT's address,
+  SEND > TYPE and CONTACTS' search have their own PASTE through the bridge.
+  Not proved in the simulator: a person's real tap (simulator input access
+  was not granted to the test run; the callout is shown absent and every
+  "Paste" on screen pressed by accessibility), and Command-V from a real iPad
+  keyboard (the action it sends is tested). Both are on the phone list
+  (DEVICE-TESTS.md, J4). The NAME CARD field is the phone's own UIKit field
+  and keeps its Paste.
 - **Sensitive copies** (tokens and the like) go to the pasteboard device-only,
   with a 120-second expiry.
 - **`mintRequest`** accepts only `https`, or `http` to an `.onion` host, and
@@ -820,16 +840,18 @@ Snowflake the first choice on every later launch, anywhere.
   with frame-src 'none'. What a missed frame would still give a hostile
   page: a window with WebKit's untouched built-ins, so a text field and a
   clipboard read with no `PagePasteGuard` in them (the system Paste there
-  is not checked for a recovery phrase). Removing the system Paste from the
-  web view natively would close that whatever way a frame got in; it is a
-  decision for the keeper (it takes long-press Paste and Command-V from
-  every page field). Outside a script's reach, too: a person's own paste or
-  drop into an editable field, which WebKit parses itself. The third review
+  is not checked for a recovery phrase). Since 2026-12-03 (the keeper's
+  "A") the system Paste, drops and WebKit's Paste callout are refused
+  natively in every frame (`NoSystemPaste.swift`, above), so a missed frame
+  no longer gets the clipboard; it still gets WebKit's untouched built-ins.
+  Outside a script's reach, too, and closed by the same native refusal: a
+  person's own paste or drop into an editable field, which WebKit parses itself. The third review
   saw rich text from another origin sanitized by WebKit (no frame made),
   and text/html the page wrote in its own copy event keep its frames in
   plain WebKit, where they loaded inside the paste; with the guard none was
   left and no load was seen, but it was not shown why (the input cull is
-  not the proved reason). Drop, and a later WebKit, are not tested. The
+  not the proved reason). A later WebKit is not tested; a drop is now
+  refused natively (NativePasteTests), so no person's drop reaches the parse. The
   cost, in the simulator: about one microsecond more per node put in the
   page (20,000 put in and taken out: 4 ms without, 17 ms with), and an
   innerHTML into the page about 3 microseconds more than a plain one (2,000:

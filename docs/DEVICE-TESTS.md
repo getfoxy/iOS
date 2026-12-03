@@ -2945,6 +2945,21 @@ subsystem `foxy.launch`).
 6. Android: open Foxy cold. **Pass:** Android's splash goes straight onto the sleeping fox, with no black frame
    between; the LOGS screen has no line with a recovery phrase in it, and the first lines of the launch are there.
 
+### J4. No system Paste in the page (build 30, 2026-12-03; needs phone)
+
+Tested in the simulator (NativePasteTests, tests/paste-prompt.js). Not tested there: a real finger, a real iPad keyboard.
+Copy some text in Notes first.
+
+1. In SEND > TYPE, CONTACTS' search, ADD A MINT's address box, ASK FOXY and a payment's note, long-press inside the box.
+   **Pass:** the menu shows no Paste (Select, Select All or nothing are fine); a three-finger pinch-out pastes nothing.
+2. On an iPad with a hardware keyboard, in the same boxes, press Command-V and Option-Shift-Command-V. **Pass:** nothing
+   is typed into the box.
+3. Drag the text from Notes (iPad split view) onto any of those boxes. **Pass:** the drop is refused, nothing lands.
+4. Tap PASTE beside SEND > TYPE's box (empty), CONTACTS' search (empty) and ADD A MINT's address. **Pass:** iOS asks
+   Allow Paste; on Allow the text is in the box (ADD A MINT: ADD goes orange for a mint's address); on Don't Allow,
+   "Nothing on the clipboard.". With a recovery phrase copied: "Nothing on the clipboard." and nothing in the box.
+5. NAME CARD's box (the phone's own field). **Pass:** its long-press Paste still works.
+
 ## Getting a log off somebody else's phone
 
 `tools/pull-device-log.sh` needs a Debug build and a cable. A person running a

@@ -73,8 +73,31 @@
     input.style.cssText =
       'height:56px;border-radius:18px;background:#0B0B0C;border:1.5px solid ' +
       'rgba(245,241,236,.18);box-sizing:border-box;padding:0 16px;color:#F5F1EC;' +
-      'font-family:ui-monospace,Menlo,monospace;font-size:17px;outline:none';
-    card.appendChild(input);
+      'font-family:ui-monospace,Menlo,monospace;font-size:17px;outline:none;flex:1;min-width:0;width:100%';
+    /* PASTE beside the box (the keeper, 2026-12-03: no system Paste in the page, and a mint's address is almost always
+     * pasted): the clipboard read through the phone, where iOS asks Allow Paste (09-melt-paste-switch.js `pasteRead`). */
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:10px';
+    row.appendChild(input);
+    const paste = document.createElement('div');
+    paste.setAttribute('role', 'button');
+    paste.setAttribute('aria-label', _tx('Paste'));
+    paste.dataset.mintPaste = '1';
+    paste.style.cssText =
+      'flex:none;height:56px;padding:0 18px;border-radius:28px;background:#F2802E;display:flex;align-items:center;' +
+      'justify-content:center;font-family:Sora,system-ui,sans-serif;font-size:15px;font-weight:800;' +
+      'letter-spacing:0.05em;color:#fff;cursor:pointer';
+    paste.textContent = _tx('PASTE');
+    paste.addEventListener('click', () => {
+      if (add.dataset.busy) return;
+      this.pasteRead((t) => {
+        if (!root.isConnected || add.dataset.busy) return;
+        input.value = String(t).trim();
+        setLive();
+      });
+    });
+    row.appendChild(paste);
+    card.appendChild(row);
 
     const add = document.createElement('div');
     const setLive = () => {
