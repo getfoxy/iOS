@@ -16,6 +16,8 @@
  *      the lock, and its TRY AGAIN asks for it on the pad (review of b30/card-pin-till, M1).
  *  10. A lock while the write's sheet is up: checked again as the card is found, right before the write; nothing sent (L1).
  *  11. A card failure screen's TRY AGAIN and NOT PAID YET's TAP CARD after a lock: the PIN pad, never the PIN typed before it.
+ *  12. The other steps that hold a PIN across a lock (SWAP, money off and not back on, set-up, limits, WITHDRAW's and a TRANSFER's
+ *      TAP CARD): the PIN asked again on the pad (set-up: started again), nothing tapped, no button left doing nothing.
  *
  *     FOXY_CARD_VERSION=3.2 node tests/send-pin-first.js
  */
@@ -283,6 +285,62 @@ setTimeout(() => { console.log('WATCHDOG'); process.exit(2); }, 900000).unref();
     ok(ran === 0 && asked === 1, 'NOT PAID YET after a lock: TAP CARD asks for the PIN, the held one is not sent', ran + ' run, ' + asked + ' asked');
     app.fcPayRun = run0; app.fcPayAsk = ask0;
     clearTimeout(app._fcHeldT);
+  }
+
+  /* ---- 12: every other step that holds a PIN across a lock (limits, SWAP, set-up, a TRANSFER's write, WITHDRAW's TAP CARD): after the
+   * lock it asks for the PIN again on its pad, or starts again, and sends nothing; no button is left doing nothing (the review's follow-up) */
+  {
+    const app = appOn(H);
+    const taps = [], asked = [];
+    let setUps = 0;
+    const real = { fcTap: app.fcTap, fcPinOr: app.fcPinOr, fcAskPin: app.fcAskPin, fcSetUp: app.fcSetUp };
+    app.fcTap = function (o) { taps.push(o && o.flow); return Promise.reject(Object.assign(new Error('No card was tapped.'), { card: 'cancelled', quiet: true })); };
+    app.fcPinOr = function (o) { asked.push(o && o.subtitle); };
+    app.fcAskPin = function (o) { asked.push(o && (o.title + ' ' + o.subtitle)); };
+    app.fcSetUp = function () { setUps += 1; };
+    const lock = () => { app._lockGen = (app._lockGen || 0) + 1; if (app.fcPinsForget) app.fcPinsForget(); };
+    const check = async (name, raise, press, want) => {
+      taps.length = 0; asked.length = 0; setUps = 0;
+      raise();
+      await settle();
+      lock();
+      press();
+      await settle();
+      const got = { taps: taps.length, asked: asked.length, setUps };
+      ok(got.taps === 0 && (want === 'setUp' ? got.setUps === 1 : got.asked === 1), name, JSON.stringify(got));
+      const k = card(app);
+      if (k) { const l = ['CANCEL', 'CLOSE', 'LATER', 'LEAVE IT'].filter((x) => k.has(x))[0]; if (l) k.press(l); }
+      await settle();
+    };
+    const gen0 = () => app._lockGen || 0;
+    // SWAP: NOT SWAPPED's PUT IT BACK, SWAPPED, NOT ON THE CARD's TAP CARD (fcSwapOn), A DIFFERENT CARD's TAP CARD (fcSwapWrite)
+    await check('SWAP: PUT IT BACK after a lock asks for the PIN again, nothing tapped',
+      () => app.fcSwapBack(100, 'sat', '1234', A.key, null, gen0()), () => card(app).press('PUT IT BACK'));
+    await check('SWAP: the write after a lock (fcSwapWrite) asks for the PIN again, nothing tapped',
+      () => { app._cptGen = gen0(); }, () => app.fcSwapWrite(100, 'sat', '1234', null, null, A.key, () => 0, app._cptGen));
+    await check('SWAP: the pieces after a lock (fcSwapOn) ask for the PIN again, nothing made or tapped',
+      () => { app._cptGen = gen0(); }, () => app.fcSwapOn(100, 'sat', '1234', null, null, A.key, null, app._cptGen));
+    // money off the card and not put back (renew's, a limit's recut): TAP CARD
+    await check('NOT ON THE CARD (money off, not back on): TAP CARD after a lock asks for the PIN again',
+      () => app.fcOffNotOn({ withdrew: 100, unit: 'sat' }, '1234', A.key, gen0()), () => card(app).press('TAP CARD'));
+    // set-up: IF THE CARD IS LOST's two choices hold the new PIN
+    await check('set-up: RECOVERABLE after a lock starts the set-up again, its PIN asked afresh',
+      () => app.fcSetUpKind('1234', 'sat'), () => card(app).press('RECOVERABLE'), 'setUp');
+    // limits: TRY AGAIN of a recut that failed
+    {
+      const fcW0 = app.fcW;
+      app.fcW = () => Object.assign(Object.create(fcW0.call(app)), { cardLimitFigure: () => { throw Object.assign(new Error('Hold it longer.'), { card: 'keep-holding' }); } });
+      await check('limits: TRY AGAIN of a recut after a lock asks for the PIN again, nothing tapped',
+        () => app.fcLimitRun(500, true, 0, '1234'), () => card(app).press('TRY AGAIN'));
+      app.fcW = fcW0;
+    }
+    // flows: WITHDRAW's TAP CARD for the rest, a TRANSFER's TAP CARD (its write)
+    await check('WITHDRAW: TAP CARD for the rest after a lock asks for the PIN again (not a dead button)',
+      () => { app._cptFlow = app.fcFlowStart('1234', A.key); }, () => app.fcWithdrawRun(200, '1234', 100, undefined, 'sat', app._cptFlow));
+    ok(/ENTER PIN TO WITHDRAW/.test(String(asked[0] || '')), 'and it is the withdrawal’s own pad', String(asked[0] || '').slice(0, 40));
+    await check('TRANSFER: TAP CARD for its write after a lock asks for the PIN again',
+      () => { app._cptFlow = app.fcFlowStart('1234', A.key); }, () => app.fcMoveWrite(H.W.mintUrl, '1234', app._cptFlow));
+    Object.assign(app, real);
   }
 
   /* ---- 8: which sends ask the PIN first (`fcSendPinFirst`): not for a card on file known to have none, or to be at another mint ---- */

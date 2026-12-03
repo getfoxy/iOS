@@ -33645,6 +33645,28 @@ class Component extends DCLogic {
     return !!flow && flow.gen === this._fcFlowGen;
   }
 
+  /* A flow's step about to run with the PIN it began with (`flow.pin`) after a lock that came since it was typed (`flow.lock`,
+   * `fcPinStale`): a TAP CARD or TRY AGAIN left up across the lock. Not run, and `ask` asks for the PIN again on the flow's own pad, so
+   * the button is never dead and the PIN typed before the lock never goes to a card (b30/card-pin-till, the review's follow-up). True
+   * where it was asked. */
+  fcFlowPinGone(pin, flow, ask) {
+    if (!pin || !flow || pin !== flow.pin || !this.fcPinStale(flow.lock)) return false;
+    console.log('[foxy] card: the app locked after the PIN was typed; it is asked for again, not sent');
+    ask();
+    return true;
+  }
+
+  /* The same for a step that holds a PIN typed under the lock's number `gen` with no flow of its own (limits, SWAP, set-up): run it as it
+   * was, or after a lock ask for the PIN on `ask(then)`'s pad and run it with that one (`run(pin, gen)`). */
+  fcPinKept(pin, gen, run, ask) {
+    if (pin && this.fcPinStale(gen)) {
+      console.log('[foxy] card: the app locked after the PIN was typed; it is asked for again, not sent');
+      ask((p2) => run(p2, this._lockGen || 0));
+      return;
+    }
+    run(pin, gen);
+  }
+
   // the wallet's `only` for a flow: `{ only }` where it names a card, otherwise nothing
   fcFlowOnly(flow) {
     return flow && flow.card ? { only: flow.card } : {};
@@ -33656,8 +33678,9 @@ class Component extends DCLogic {
     if (!W) return;
     if (W.cardChangeAhead) W.cardChangeAhead();
     const f = flow || this.fcFlowStart(pin);
+    if (this.fcFlowPinGone(pin, f, () => this.fcMend())) return;
     const only = f.card;
-    this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress, only }); })
+    this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'change' }, (link, on, progress) => { on('writing'); return W.cardMend(link, { pin, onHold: () => on('writing'), on, progress, only }); })
       .then((r) => {
         this.fcShow(r.card);
         if (r.amount > 0) {
@@ -33696,10 +33719,11 @@ class Component extends DCLogic {
     const W = this.fcW();
     if (!W) return;
     const f = flow || this.fcFlowStart(pin);
+    if (this.fcFlowPinGone(pin, f, () => this.fcGiveUp(x))) return;
     const only = f.card;
     // (change the card no longer lists is given up on this phone alone: no owner's command goes to the card, so none is approved)
     (x.unlisted ? Promise.resolve() : this.fcApprove({ label: 'reset', number: x.number }))
-      .then(() => this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing'), only }); }))
+      .then(() => this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'write' }, (link, on) => { on('writing'); return W.cardGiveUp(link, { number: x.unlisted ? 0 : x.number, B_: x.B_, amount: x.unlisted ? undefined : x.amount, pin, onHold: () => on('writing'), only }); }))
       .then((r) => {
         // what the screen said of the card's change, without the one given up
         const card = Object.assign({}, r.card, { owes: x.unlisted ? (this.state.fc && this.state.fc.owes ? Object.assign({}, this.state.fc.owes) : undefined) : this.fcOwesWithout(this.state.fc && this.state.fc.owes, x.number) });
@@ -33874,30 +33898,35 @@ class Component extends DCLogic {
     this.fcUnitAsk(then, Object.assign({ question: '', foot: '', bal: null, short: {}, why: '' }, o || {}));
   }
 
-  fcSetUpRun(pin, recoverable, unit) {
+  /* `pinGen`: the lock's number as the new PIN was typed (now, where not given): its TRY AGAIN and the RECOVERABLE / LIKE CASH question
+   * after a lock start the set-up again, its PIN asked afresh, and never send the one typed before it (`fcSetUp`). */
+  fcSetUpRun(pin, recoverable, unit, pinGen) {
     const W = this.fcW();
+    const gen = (pinGen !== undefined && pinGen !== null) ? pinGen : (this._lockGen || 0);
+    if (pin && this.fcPinStale(gen)) { console.log('[foxy] card: the app locked after the PIN was typed; the set-up starts again'); this.fcSetUp(); return; }
     // (the unit only where one was chosen: a card set up at a mint with one balance is set up as every card was)
     // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
     const how = /** @type {any} */ (Object.assign({ pin, anyCard: true, recoverable, design: this.FC_SETUP_DESIGN }, unit ? { unit } : {}));
     /* A card of 1.21 takes this phone as its owner only after about ten seconds of asking: each asking says Keep holding again. */
-    this.fcTap({ flow: 'setup' }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
+    this.fcTap({ flow: 'setup', pinGen: pin ? gen : undefined }, (link, on) => { on('writing'); how.onHold = () => on('writing'); return W.cardSetUp(link, how); })
       .then((card) => {
         this.fcNameSettle(card && card.key);
         this.fcShow(card);
         this.haptic && this.haptic('success');
         this.toast(unit === 'usd' ? 'The card is set up. It holds dollars.' : 'The card is set up.');
-      }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit), pinAgain: () => this.fcSetUp() }));
+      }, (e) => this.fcFailed(e, { again: () => this.fcSetUpRun(pin, recoverable, unit, gen), pinAgain: () => this.fcSetUp() }));
   }
 
   // (`unit`: the one chosen for the card, carried to the tap as `fcSetUpRun` takes it, so a choice of dollars is never lost here)
   fcSetUpKind(pin, unit) {
+    const gen = this._lockGen || 0;
     this.blockedCard('fc-kind', {
       tone: 'ask', title: 'IF THE CARD IS LOST',
       reason: 'RECOVERABLE: this phone can take the money back after a year.\n'
         + 'LIKE CASH: lose the card and the money is gone. Choose it for a gift.',
       chip: 'Its money will be at ' + this.mintName() + '.',
-      retry: 'RECOVERABLE', go: () => this.fcSetUpRun(pin, true, unit),
-      shut: { label: 'LIKE CASH', tap: () => this.fcSetUpRun(pin, false, unit) },
+      retry: 'RECOVERABLE', go: () => this.fcSetUpRun(pin, true, unit, gen),
+      shut: { label: 'LIKE CASH', tap: () => this.fcSetUpRun(pin, false, unit, gen) },
     });
   }
 
@@ -34109,6 +34138,8 @@ class Component extends DCLogic {
      * it is the very one whose pieces were begun for this load. */
     if (this._fcAdding && !(prep && this._fcAdding === prep.run)) { this.toast('Still getting the last amount ready for the card.', true); return; }
     const pr = prep || this.fcAddPrep(sats);
+    // (the lock's number as the PIN was typed: a lock while the pieces are made, and the write sends it to no card, `fcTap`'s `pinGen`)
+    const pinGen = this._lockGen || 0;
     // (taken on by this run: the deposit's pieces no longer let go of it by themselves, `fcDepLoad`)
     pr.taken = true;
     const run = pr.run;
@@ -34130,7 +34161,7 @@ class Component extends DCLogic {
         return;
       }
       // (the sheet cancelled, timed out or Foxy put away: NOT ON THE CARD YET, `fcNotYet`, its TRY AGAIN held to this card)
-      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true, pieces: Number(made.pieces) || 0 },
+      this.fcWriteRun(pin, Object.assign({ sats: this.fcAmt(made), owner: !!owner, asked: sats, rounded: Number(made.rounded) || 0, notYet: true, pieces: Number(made.pieces) || 0, pinGen },
                                          pr.key ? { only: pr.key } : {}, (u === 'usd' || v123) ? { unit: u } : {}));
     }, (e) => {
       if (this._fcAdding === run) this._fcAdding = null;
@@ -34346,6 +34377,13 @@ class Component extends DCLogic {
     const W = this.fcW();
     const f = flow || this.fcFlowStart(pin);
     const u = unit || this.fcUnit();
+    /* (TAP CARD for the rest, or TAP AGAIN, left up across a lock: the PIN asked again on the withdrawal's own pad, then the rest taken
+     * with it; never the PIN typed before the lock, and never a button that does nothing) */
+    if (this.fcFlowPinGone(pin, f, () => this.fcAskPin({
+      title: 'ENTER PIN TO WITHDRAW',
+      subtitle: (sats ? this.fcBoth(sats, u) : 'Everything') + ' from the card to this phone.',
+      cta: sats ? 'WITHDRAW ' + this.fcPrice(sats, u) : 'WITHDRAW ALL',
+    }, (p) => this.fcWithdrawRun(sats, p, before, undefined, u, this.fcFlowStart(p, f.card))))) return;
     // (a card of 1.23: the currency chosen is named to the wallet, and stays named for the taps for the rest)
     const named = !!(unit || (this.state.fc && this.state.fc.v123 && this._fcFlowUnit));
     const prior = Math.round(Number(before) || 0);
@@ -34392,7 +34430,7 @@ class Component extends DCLogic {
     /* (WITHDRAW ALL: the mint's word on the card's pieces first, with no card held, and never asked while it is held: `noHeldAsk`; M3, the
      * keeper's yes of 2026-11-23) */
     const all = !ask;
-    ((all && !again) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
+    ((all && !again) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'withdraw', amount: sats ? this.stageMoney(sats, u) : '', warm: true, sheet: again ? 'Hold for the rest.' : '',
                  again: (e) => {
                    if (e && e.card === 'partial' && Number(e.left) > 0) { absorb(e); return 'Hold for the rest.'; }
                    return (e && e.card === 'gone') ? 'Tap behind the phone.' : '';
@@ -34994,8 +35032,14 @@ class Component extends DCLogic {
    * the rate follows this phone's price at each visit with nobody asked (08a-flashcard.js `cardVisitLimits`). */
   /* `tx`: NO PIN AMOUNT chosen with the no PIN limit ({ n, unit, usd }, 26j-card-wheel.js `fcLimitTxNext`), kept on this phone once the
    * card has taken the limit. */
-  fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) {
+  /* `pinGen`: the lock's number as `pin` was typed (`fcPinStale`; now, where not given): a TRY AGAIN after a lock asks for it again
+   * (`fcPinKept`), and the taps refuse it (`fcTap`'s `pinGen`). */
+  fcLimitRun(typedSats, tap, usd, pin, answer, typedTx, pinGen) {
     const W = this.fcW();
+    const gen = (pinGen !== undefined && pinGen !== null) ? pinGen : (this._lockGen || 0);
+    // TRY AGAIN: as it was, or after a lock with the PIN asked again on its pad
+    const again = () => this.fcPinKept(pin, gen, (p, g) => this.fcLimitRun(typedSats, tap, usd, p, answer, typedTx, g),
+      (then) => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To recut its money under the new limit' }, then));
     // 'nopin': the no PIN limit (software 1.16 and on), whose dollars are kept like the limit on one tap's
     const np = tap === 'nopin';
     /* A card of software 1.23: one figure for both its currencies, kept in cents on the card, written with the rate at this phone's price;
@@ -35016,7 +35060,7 @@ class Component extends DCLogic {
       const p = this.fcRatePrice ? this.fcRatePrice() : 0;
       if (!(p > 0)) {
         this.fcFailed(Object.assign(new Error('This phone has no Bitcoin price, so the card\u2019s limit was not written: the card weighs its bitcoin against the limit at a price. Get online once and try again.'), { card: 'no-price' }),
-                      { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) });
+                      { again });
         return;
       }
       if (Number(keep) > 0) sats = Math.round(Number(keep) / p * 1e8);
@@ -35039,13 +35083,13 @@ class Component extends DCLogic {
     try {
       figure = W.cardLimitFigure(Object.assign({ v123, cardUnit: fcL && fcL.unit, sats, usd: keep, had }, v123 ? more : {}));
     } catch (e) {
-      this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx) });
+      this.fcFailed(e, { again });
       return;
     }
     // (a card of 1.23: and the rate written with it, which the phone's alert says in dollars for one bitcoin)
     // (a re-cut takes all of the card off: the mint's word on its pieces first, with no card held; M3)
     (recut ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove(Object.assign({ label: 'set-limit', figures: [fig], numbers: { [fig]: figure.n }, unit: figure.unit }, figure.n > 0 ? {} : { off: [fig] },
-                                 v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {}))).then(() => this.fcTap({ flow: 'limit' }, (link, on, progress) => {
+                                 v123 && figure.rate > 0 ? { rate: figure.rate } : {}, recut ? { lift: true } : {}))).then(() => this.fcTap({ flow: 'limit', pinGen: pin ? gen : undefined }, (link, on, progress) => {
       on('writing');
       return W.cardSetLimit(link, Object.assign(np ? { sats, noPin: true, usd: keep, on, progress } : { sats, tap: !!tap, usd: (tap || v123) ? keep : 0, pin, on, progress }, more,
                                                 fcL && fcL.key ? { only: fcL.key } : {}));
@@ -35062,16 +35106,16 @@ class Component extends DCLogic {
         if (owedNow > 0) {
           const key = card.key;
           const unit = card.record && card.record.unit === 'usd' ? { unit: 'usd' } : {};
-          this.fcWriteRun(pin || '', Object.assign({ notYet: true, only: key, sats: owedNow }, (card.write && card.write.owner) ? { owner: true } : {}, unit));
+          this.fcWriteRun(pin || '', Object.assign({ notYet: true, only: key, sats: owedNow, pinGen: gen }, (card.write && card.write.owner) ? { owner: true } : {}, unit));
         }
       }, (e) => {
         if (e && e.withdrew > 0 && e.limitSet) {
           this.refreshBalance();
           this.loadHistory();
-          this.fcOffNotOn(e, pin, fcL && fcL.key);
+          this.fcOffNotOn(e, pin, fcL && fcL.key, gen);
           return;
         }
-        this.fcFailed(e, { again: () => this.fcLimitRun(typedSats, tap, usd, pin, answer, typedTx),
+        this.fcFailed(e, { again,
                            // (a wrong PIN for the recut: the pad again, not the same PIN)
                            pinAgain: pin ? () => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To recut its money under the new limit' }, (p2) => this.fcLimitRun(typedSats, tap, usd, p2, answer, typedTx)) : undefined });
       });
@@ -35130,9 +35174,11 @@ class Component extends DCLogic {
       subtitle: 'To take ' + this.fcBoth(total, from) + ' off the card for the swap. Then tap the card again to put on what the swap brings.',
       cta: 'TAKE ' + this.fcPrice(total, from) + ' OFF',
     }, (pin) => {
+      // (the lock's number as the PIN was typed: the swap's later taps and TAP CARDs go by it, `fcSwapOn`)
+      const gen = this._lockGen || 0;
       this.setState({ swapBusy: true, swapErr: '', swapErrAmount: false });
       let took = 0, seen = null;
-      this.fcApprove({ label: 'set-limit', lift: true, card: sc.key }).then(() => this.fcTap({ flow: 'swap', amount: this.stageMoney(total, from), warm: true },
+      this.fcApprove({ label: 'set-limit', lift: true, card: sc.key }).then(() => this.fcTap({ flow: 'swap', amount: this.stageMoney(total, from), warm: true, pinGen: pin ? gen : undefined },
                  (link, on, progress) => W.cardWithdraw(link, { pin, sats: total, unit: from, on, progress, only: sc.key })))
         .then((r) => {
           took = this.fcAmt(r);
@@ -35170,11 +35216,11 @@ class Component extends DCLogic {
           this.loadHistory();
           this.setState({ swapBusy: false, swapQuote: null });
           if (sw && sw.state === 'pending') { this.fcSwapPending(sw, took, from); return; }
-          if (!(sw && sw.state === 'done')) { this.fcSwapBack(took, from, pin, sc.key, seen); return; }
+          if (!(sw && sw.state === 'done')) { this.fcSwapBack(took, from, pin, sc.key, seen, gen); return; }
           /* (what the mint's fee reserve did not use came back to this phone in the currency that left: it goes back on the card in the
            * same tap, `back`) */
           const left = Math.max(0, took - Math.round(Number(sw.from && sw.from.amount) || 0));
-          this.fcSwapOn(Math.round(Number(sw.to && sw.to.amount) || 0), to, pin, sw, left > 0 ? { amount: left, unit: from } : null, sc.key, seen);
+          this.fcSwapOn(Math.round(Number(sw.to && sw.to.amount) || 0), to, pin, sw, left > 0 ? { amount: left, unit: from } : null, sc.key, seen, gen);
         }, (e) => {
           this.hideMelt();
           this.setState({ swapBusy: false });
@@ -35186,7 +35232,7 @@ class Component extends DCLogic {
           }
           // nothing came off the card: said as any card's refusal is, and the confirmation stays
           if (!(took > 0)) { this.fcFailed(e, { taken: true, again: () => this.fcSwapGo(q) }); return; }
-          this.fcSwapBack(took, from, pin, sc.key, seen);
+          this.fcSwapBack(took, from, pin, sc.key, seen, gen);
         });
     });
   }
@@ -35212,14 +35258,14 @@ class Component extends DCLogic {
 
   // the swap was not made: what came off the card is in this phone, in the currency it left in, to put back or keep
   // (`key`: the card it came off, which PUT IT BACK puts it on and no other)
-  fcSwapBack(took, unit, pin, key, seen) {
+  fcSwapBack(took, unit, pin, key, seen, pinGen) {
     this._swapCard = null;
     this.setState({ screen: 'flashcard', stack: [] });
     this.haptic && this.haptic('warning');
     this.blockedCard('fc-swap-back', {
       tone: 'warn', title: 'NOT SWAPPED',
       reason: this.fcBoth(took, unit) + ' came off the card and is in this phone. Put it back on the card, or leave it in this phone.',
-      retry: 'PUT IT BACK', go: () => this.fcSwapOn(took, unit, pin, null, null, key, seen),
+      retry: 'PUT IT BACK', go: () => this.fcSwapOn(took, unit, pin, null, null, key, seen, pinGen),
       shut: { label: 'LEAVE IT', pill: true },
     });
   }
@@ -35235,9 +35281,17 @@ class Component extends DCLogic {
    * card's word in that tap); then one tap writes them, under the PIN, taking the first tap's proof of the card (`only`). With no such read
    * (PUT IT BACK after a swap not made, a phone that must ask the card its keys), a tap reads the card and asks its keys under the PIN
    * first, and lets it go (`fcSwapRead`). */
-  fcSwapOn(amount, unit, pin, sw, back, key, seen) {
+  /* `pinGen`: the lock's number as `pin` was typed (now, where not given). A lock since, and the PIN is asked again on the pad before
+   * anything is made or tapped, never sent (b30/card-pin-till, the review's follow-up). */
+  fcSwapOn(amount, unit, pin, sw, back, key, seen, pinGen) {
     const W = this.fcW();
     if (!W || !(amount > 0)) return;
+    const gen = (pinGen !== undefined && pinGen !== null) ? pinGen : (this._lockGen || 0);
+    if (pin && this.fcPinStale(gen)) {
+      this.fcPinKept(pin, gen, (p, g) => this.fcSwapOn(amount, unit, p, sw, back, key, seen, g),
+        (then) => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To put ' + this.fcBoth(amount, unit) + ' on the card.', cta: 'TAP CARD' }, then));
+      return;
+    }
     const only = key || undefined;
     // (nothing of an earlier swap's card is kept for this one's SWAPPED, 26i-swap.js `swapDoneClose`)
     this._fcSwapWrote = null;
@@ -35253,14 +35307,14 @@ class Component extends DCLogic {
     });
     if (this.showMelt) this.showMelt('Making ' + this.fcBoth(amount, unit) + ' for this card. Tap the card once more to finish.', 0);
     const ready = (seen && seen.key === key && W.cardLoadKeysKnown)
-      ? Promise.resolve().then(() => W.cardLoadKeysKnown(seen)).then((yes) => (yes ? seen : this.fcSwapRead(pin, key)), () => this.fcSwapRead(pin, key))
-      : this.fcSwapRead(pin, key);
+      ? Promise.resolve().then(() => W.cardLoadKeysKnown(seen)).then((yes) => (yes ? seen : this.fcSwapRead(pin, key, gen)), () => this.fcSwapRead(pin, key, gen))
+      : this.fcSwapRead(pin, key, gen);
     ready.then((card) => {
       if (this.showMelt) this.showMelt('Making ' + this.fcBoth(amount, unit) + ' for this card. Tap the card once more to finish.', 0);
       return make(card);
     }).then(() => {
       if (this.hideMelt) this.hideMelt();
-      this.fcSwapWrite(amount, unit, pin, sw, back, key, () => backOn);
+      this.fcSwapWrite(amount, unit, pin, sw, back, key, () => backOn, gen);
     }, (e) => {
       if (this.hideMelt) this.hideMelt();
       this.refreshBalance();
@@ -35271,7 +35325,7 @@ class Component extends DCLogic {
         tone: 'warn', title: sw ? 'SWAPPED, NOT ON THE CARD' : 'NOT ON THE CARD',
         reason: this.fcBoth(amount, unit) + ' is in this phone. Tap the card to put it on, or leave it in this phone.'
           + ((e && e.message) ? ' ' + String(e.message) : ''),
-        retry: 'TAP CARD', go: () => this.fcSwapOn(amount, unit, pin, sw, back, key, null),
+        retry: 'TAP CARD', go: () => this.fcSwapOn(amount, unit, pin, sw, back, key, null, gen),
         shut: { label: 'LEAVE IT', pill: true, tap: () => { this._swapCard = null; } },
       });
     });
@@ -35279,10 +35333,10 @@ class Component extends DCLogic {
 
   /* A tap that reads the swap's card and asks its keys for the load's date under its PIN (`cardKeysAsk`: nothing asked of the card where this
    * phone holds them), held to that card (`wrong-card`), and lets it go. Resolves the card as read. */
-  fcSwapRead(pin, key) {
+  fcSwapRead(pin, key, pinGen) {
     const W = this.fcW();
     if (this.hideMelt) this.hideMelt();
-    return this.fcTap({ flow: 'swap' }, (link, on) => {
+    return this.fcTap({ flow: 'swap', pinGen: pin ? pinGen : undefined }, (link, on) => {
       on('reading');
       return W.cardLook(link, { short: true }).then((card) => {
         if (key && card.key !== key) {
@@ -35297,10 +35351,17 @@ class Component extends DCLogic {
 
   /* The swap's write: one tap, the pieces made for the card (`key`) under its PIN. Another card held up: nothing written to it, A DIFFERENT
    * CARD, and TAP CARD writes them on the right one. Cut short: they are owed to the card and go on at its next tap. */
-  fcSwapWrite(amount, unit, pin, sw, back, key, backOn) {
+  fcSwapWrite(amount, unit, pin, sw, back, key, backOn, pinGen) {
     const W = this.fcW();
     if (!W) return;
-    this.fcTap({ flow: 'swap', amount: this.stageMoney(amount, unit) }, (link, on, progress) => {
+    const gen = (pinGen !== undefined && pinGen !== null) ? pinGen : (this._lockGen || 0);
+    // (A DIFFERENT CARD's TAP CARD after a lock: the PIN asked again, `fcPinKept`)
+    if (pin && this.fcPinStale(gen)) {
+      this.fcPinKept(pin, gen, (p, g) => this.fcSwapWrite(amount, unit, p, sw, back, key, backOn, g),
+        (then) => this.fcPinOr({ title: 'CARD PIN', subtitle: 'To put ' + this.fcBoth(amount, unit) + ' on the card.', cta: 'TAP CARD' }, then));
+      return;
+    }
+    this.fcTap({ flow: 'swap', amount: this.stageMoney(amount, unit), pinGen: pin ? gen : undefined }, (link, on, progress) => {
       on('writing');
       return W.cardWrite(link, { pin: pin || undefined, progress, only: key || undefined, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
     }).then((r) => {
@@ -35329,7 +35390,7 @@ class Component extends DCLogic {
           tone: 'warn', title: 'A DIFFERENT CARD',
           reason: 'That is not the card on the screen. Nothing was put on it. ' + this.fcBoth(amount, unit)
             + ' waits for the card on the screen. Tap it to put it on.',
-          retry: 'TAP CARD', go: () => this.fcSwapWrite(amount, unit, pin, sw, back, key, backOn),
+          retry: 'TAP CARD', go: () => this.fcSwapWrite(amount, unit, pin, sw, back, key, backOn, gen),
           shut: { label: 'LATER', pill: true, tap: () => { this._swapCard = null; } },
         });
         return;
@@ -35338,7 +35399,7 @@ class Component extends DCLogic {
       this._swapCard = null;
       this.setState({ screen: 'flashcard', stack: [] });
       // (the sheet cancelled, timed out or Foxy put away: TRY AGAIN or LATER, `fcNotYet`)
-      if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !pin, only: key || undefined }, unit === 'usd' ? { unit } : {}), pin); return; }
+      if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !pin, only: key || undefined }, unit === 'usd' ? { unit } : {}), pin, gen); return; }
       this.fcStillWaiting({ noPin: !pin });
     });
   }
@@ -35571,6 +35632,7 @@ class Component extends DCLogic {
     if (!m || !W) return;
     // the card the TRANSFER began on, for this tap, its second tap and the write after a cut (`fcFlowStart`, CRD-C3)
     const f = flow || this.fcFlowStart(pin, (fc && fc.key) || undefined);
+    if (this.fcFlowPinGone(pin, f, () => this.fcMoveGo())) return;
     const busy = (on) => { if (this.state.fcMove) this.setState({ fcMove: Object.assign({}, this.state.fcMove, { busy: on }) }); };
     busy(true);
     /* One thing was asked for, and it writes entries: off the card, out of one mint, into the other, onto the card. None is a
@@ -35586,7 +35648,7 @@ class Component extends DCLogic {
     // (the mint's word on the card's pieces first, with no card held, where its money is still on it)
     (m.resume ? Promise.resolve() : this.fcWordFirst())
       .then(() => this.fcApprove(Object.assign({ label: 'set-card', mint: m.to, keep: true }, m.quote && m.quote.toUnit ? { units: [m.quote.toUnit] } : {}, m.resume ? {} : { lift: true })))
-      .then(() => this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'move', amount: this.stageMoney(m.have, m.unit), warm: true },
+      .then(() => this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'move', amount: this.stageMoney(m.have, m.unit), warm: true },
         (link, on, progress) => W.cardTransfer(link, { pin, on, progress, to: m.to, most: m.quote.fee, toUnit: m.quote.toUnit, unit: m.unit,
                                                        only: f.card, resume: !!m.resume })))
       .then((r) => {
@@ -35697,7 +35759,7 @@ class Component extends DCLogic {
   fcMoveWrite(to, pin0, flow, failed) {
     const W = this.fcW();
     if (!W) return;
-    const f = flow || this.fcFlowStart(pin0 || '');
+    let f = flow || this.fcFlowStart(pin0 || '');
     // the visit the crossing left open for this tap, where there is one: the write is made in it, with no second visit (`fcMoveHold`)
     const bare = (u) => String(u || '').replace(/\/+$/, '');
     let kept = (this._fcMoveHeld && !this._fcMoveHeld.ended && bare(this._fcMoveHeld.to) === bare(to)) ? this._fcMoveHeld : null;
@@ -35712,7 +35774,7 @@ class Component extends DCLogic {
       return W.cardVisit(to);
     };
     const only = f.card;
-    const go = (pin) => visitFor().then((v) => this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'move' },
+    const go = (pin) => visitFor().then((v) => this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'move' },
       (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign(pin ? { pin, progress } : { owner: true, progress }, only ? { only } : {})); })
       .then((r) => {
         v.end();
@@ -35723,7 +35785,11 @@ class Component extends DCLogic {
         this.fcMovedScreen(to, r.amount, r.unit);
       }, (e) => { if (failed && failed(e, pin)) return; v.end(); this.fcFailed(e, { again: () => this.fcMoveWrite(to, pin, f), pinAgain: ask }); }),
     (e) => this.fcFailed(e, { again: () => this.fcMoveWrite(to, pin, f), pinAgain: ask }));
-    const ask = () => this.fcAskPin({ title: 'CARD PIN', subtitle: 'To put its money on the card at ' + this.mintNameOf(to) + '.', cta: 'TAP CARD' }, go);
+    // (a PIN typed here is this flow's from now: its lock's number is now's, `fcFlowStart`)
+    const ask = () => this.fcAskPin({ title: 'CARD PIN', subtitle: 'To put its money on the card at ' + this.mintNameOf(to) + '.', cta: 'TAP CARD' },
+                                    (p) => { f = this.fcFlowStart(p, f.card); go(p); });
+    // (TAP CARD left up across a lock: the PIN typed before it is not sent; this pad asks for it again, `fcFlowPinGone`)
+    if (pin0 && pin0 === f.pin && this.fcPinStale(f.lock)) { console.log('[foxy] card: the app locked after the PIN was typed; it is asked for again, not sent'); ask(); return; }
     if (pin0 || !this.fcKnownPinFirst()) { go(pin0 || ''); return; }
     ask();
   }
@@ -35823,11 +35889,12 @@ class Component extends DCLogic {
     const W = this.fcW();
     if (!W) return;
     const f = flow || this.fcFlowStart(pin, (fc && fc.key) || undefined);
+    if (this.fcFlowPinGone(pin, f, () => this.fcRenew())) return;
     // (the rows owed to this card before the renew: one cut short after the card was emptied leaves its money owed to it, CRD-H9)
     const key0 = String(f.card || (fc && fc.key) || '');
     const owedNow = () => ((W.cardOwed && W.cardOwed()) || []).filter((r) => r && r.card === key0).length;
     const owedBefore = owedNow();
-    this.fcWordFirst().then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
+    this.fcWordFirst().then(() => this.fcApprove({ label: 'set-limit', lift: true })).then(() => this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'renew', amount: this.fcWholeStage(fc), warm: true },
       (link, on, progress) => W.cardRenew(link, Object.assign({ pin, on, progress }, this.fcFlowOnly(f)))))
       .then((r) => {
         (r.hashes || []).forEach(h => this.txIsNew(h));
@@ -35845,7 +35912,7 @@ class Component extends DCLogic {
         this.loadHistory();
         if (this.fcCheckFirst(e, () => this.fcRenewRun(fc, pin, f))) return;
         // the money came off and nothing was made for the card: it is in this phone, to put back on or leave
-        if (e && e.withdrew > 0) { this.fcOffNotOn(e, pin, f.card || (fc && fc.key)); return; }
+        if (e && e.withdrew > 0) { this.fcOffNotOn(e, pin, f.card || (fc && fc.key), f.lock); return; }
         /* Cut short once its money came off and was made again for it: the card is empty and that money is owed to it. Renewing again
          * would find nothing to renew, so the choices are NOT ON THE CARD YET's: the write, held to this card, or later (CRD-H9). */
         if (key0 && owedNow() > owedBefore && (!e || (e.card !== 'wrong-card' && e.card !== 'wrong-pin'))) {
@@ -35897,13 +35964,14 @@ class Component extends DCLogic {
   /* The money came off the card (`e.withdrew`, in `e.unit`, and `e.also` on a card of both) and nothing was made for it: it is in this phone.
    * TAP CARD makes it for the card and puts it on (`fcSwapOn`: a tap that reads the card for its keys first where this phone needs them),
    * LEAVE IT keeps it here. */
-  fcOffNotOn(e, pin, key) {
+  /* (`pinGen`: the lock's number as `pin` was typed; TAP CARD after a lock asks for it again, `fcSwapOn`) */
+  fcOffNotOn(e, pin, key, pinGen) {
     const unit = e.unit === 'usd' ? 'usd' : 'sat';
     this.haptic && this.haptic('warning');
     this.blockedCard('fc-swap-left', {
       tone: 'warn', title: 'NOT ON THE CARD',
       reason: this.fcBoth(e.withdrew, unit) + ' came off the card and is in this phone. Tap the card to put it back on, or leave it in this phone.',
-      retry: 'TAP CARD', go: () => this.fcSwapOn(e.withdrew, unit, pin, null, null, key || undefined, (e.after && e.after.key === key) ? e.after : null),
+      retry: 'TAP CARD', go: () => this.fcSwapOn(e.withdrew, unit, pin, null, null, key || undefined, (e.after && e.after.key === key) ? e.after : null, pinGen),
       shut: { label: 'LEAVE IT', pill: true },
     });
   }
@@ -36118,11 +36186,12 @@ class Component extends DCLogic {
     const fc = this.state.fc;
     if (!W || !fc) return;
     const f = flow || this.fcFlowStart(pin, fc.key || undefined);
+    if (this.fcFlowPinGone(pin, f, () => this.fcReset())) return;
     const money = this.fcAnyMoney(fc);
     // (the money, or the spent pieces, come off under its limits lifted and put back: the one yes says so)
     /* (the mint's word on the card's pieces first, with no card held: the tap signs them all, resets the card, and only then, the card let go,
      * is what it signed swapped into this phone; M3) */
-    ((money || fc.spentOn) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove(Object.assign({ label: 'reset' }, (money || fc.spentOn) ? { lift: true } : {}))).then(() => this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'reset', amount: (money && fc.check !== 'asking') ? this.fcWholeStage(fc) : '', warm: money || !!fc.spentOn },
+    ((money || fc.spentOn) ? this.fcWordFirst() : Promise.resolve()).then(() => this.fcApprove(Object.assign({ label: 'reset' }, (money || fc.spentOn) ? { lift: true } : {}))).then(() => this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'reset', amount: (money && fc.check !== 'asking') ? this.fcWholeStage(fc) : '', warm: money || !!fc.spentOn },
       (link, on, progress) => {
         // the card is held through the money coming off and the reset: the steps that say it may go are not said
         const held = (step, info) => { if (step !== 'done' && step !== 'checking') on(step, info); };
@@ -36718,6 +36787,9 @@ class Component extends DCLogic {
     const W = this.fcW();
     const card = this._fcXlCard;
     if (!W || !card || card.key !== x.key) return;
+    /* (the lock's number now, as the PIN was typed or kept on the confirmation, which a lock clears, `fcPinsForget`: the crossing's two taps
+     * go by it, and a lock while the money crosses sends it to no card, `fcTap`'s `pinGen`) */
+    const pinGen = this._lockGen || 0;
     if (this.state.fcXl) this.setState({ fcXl: Object.assign({}, this.state.fcXl, { busy: true }) });
     const plan = x.plan;
     const to = this.mintNameOf(x.mint);
@@ -36733,7 +36805,7 @@ class Component extends DCLogic {
      * them under its PIN in a tap first (`fcXlKeys`), as a load at its own mint asks in its own tap. Not known, nothing crosses, and the
      * load ends with nothing taken (`fcXlFailed`): it crossed first, paid its fee, and was then refused at the card's mint. */
     const known = W.cardLoadKeysKnown ? Promise.resolve().then(() => W.cardLoadKeysKnown(card)) : Promise.resolve(true);
-    known.then((yes) => (yes ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit))).then(() => {
+    known.then((yes) => (yes ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit, pinGen))).then(() => {
       if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
       return W.cardLoadAcross(plan, card, () => {});
     }).then((done) => {
@@ -36745,16 +36817,16 @@ class Component extends DCLogic {
       this._fcXmVisit = done.visit;
       this.refreshBalance();
       this.loadHistory();
-      this.fcXlWrite(x, made, pin, owner);
+      this.fcXlWrite(x, made, pin, owner, pinGen);
     }, (e) => this.fcXlFailed(x, e));
   }
 
   /* The card's keys for the load's date, asked of it under its PIN in a tap before anything crosses (the wallet's `cardKeysAsk`), on a
    * phone that is not its holder. The card held up must be the one read for the load; with no PIN to give, refused with no tap. */
-  fcXlKeys(card, pin, land, cu) {
+  fcXlKeys(card, pin, land, cu, pinGen) {
     const W = this.fcW();
     if (!pin) return Promise.resolve().then(() => W.cardKeysAsk(null, card, ''));
-    return this.fcTap({ flow: 'load', amount: this.stageMoney(land, cu) }, (link) => W.cardLook(link, { short: true }).then((c) => {
+    return this.fcTap({ flow: 'load', amount: this.stageMoney(land, cu), pinGen }, (link) => W.cardLook(link, { short: true }).then((c) => {
       if (!c || c.key !== card.key) {
         const e = /** @type {any} */ (new Error('That is not the card that was read. Nothing was put on it.'));
         e.card = 'wrong-card';
@@ -36765,12 +36837,12 @@ class Component extends DCLogic {
   }
 
   // the one tap: the pieces made at the card's mint, written under its PIN (or its owner's proof), and home after
-  fcXlWrite(x, made, pin, owner) {
+  fcXlWrite(x, made, pin, owner, pinGen) {
     const W = this.fcW();
     const cu = x.cardUnit;
     // (held to the card that was read: another card held up is refused before anything is written, `cardWrite`'s `only`)
     const how = Object.assign(owner ? { owner: true } : { pin: pin || undefined }, x.key ? { only: x.key } : {});
-    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu), pieces: Number(made && made.pieces) || 0 }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
+    this.fcTap({ flow: 'load', amount: this.stageMoney(this.fcAmt(made), cu), pieces: Number(made && made.pieces) || 0, pinGen: (pin && !owner) ? pinGen : undefined }, (link, on, progress) => { on('writing'); return W.cardWrite(link, Object.assign({ progress }, how)); })
       .then((r) => {
         this.fcXmHome();
         this.fcWrote(r, { rounded: Number(made && made.rounded) || 0, unit: cu });
@@ -36779,7 +36851,7 @@ class Component extends DCLogic {
         this.fcXmHome();
         this.refreshBalance();
         this.loadHistory();
-        if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !x.pinSet, unit: cu, only: x.key || undefined }, owner ? { owner: true } : {}), owner ? '' : pin); return; }
+        if (e && (e.card === 'cancelled' || e.card === 'gone')) { this.fcNotYet(Object.assign({ noPin: !x.pinSet, unit: cu, only: x.key || undefined }, owner ? { owner: true } : {}), owner ? '' : pin, pinGen); return; }
         /* (TRY AGAIN is held to the card that was read, `only`, and keeps no PIN: it is asked again, `fcWriteAsk`, as nothing but NOT ON
          * THE CARD YET keeps one; red team M1) */
         const only = x.key ? { only: x.key } : {};
@@ -36988,9 +37060,10 @@ class Component extends DCLogic {
     const W = this.fcW();
     if (!W) return;
     const f = flow || this.fcFlowStart(pin);
+    if (this.fcFlowPinGone(pin, f, () => this.fcGuestView())) return;
     // (`on`: the sheet says what the card is held for when its change is looked into in the same tap)
     if (W.cardChangeAhead) W.cardChangeAhead();
-    this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin, onHold: () => on('writing'), on }, this.fcFlowOnly(f))))
+    this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'read' }, (link, on) => W.cardGuestLook(link, Object.assign({ pin, onHold: () => on('writing'), on }, this.fcFlowOnly(f))))
       .then((card) => {
         this.fcShow(card);
         this.haptic && this.haptic('success');
@@ -37021,7 +37094,8 @@ class Component extends DCLogic {
     const W = this.fcW();
     if (!W) return;
     const f = flow || this.fcFlowStart(pin);
-    this.fcTap({ pinGen: pin ? f.lock : undefined, flow: 'card' }, (link, on) => {
+    if (this.fcFlowPinGone(pin, f, () => this.fcGuestTie())) return;
+    this.fcTap({ pinGen: (pin && pin === f.pin) ? f.lock : undefined, flow: 'card' }, (link, on) => {
       on('writing');
       // (the price: the holder's limits are written again with the card's rate at it, as at set-up)
       return W.cardClaim(link, Object.assign({ pin, onHold: () => on('writing'), price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) }, this.fcFlowOnly(f)));
@@ -42961,11 +43035,20 @@ class Component extends DCLogic {
         // (and a SECURE FOXY already waiting behind this card is dropped, never shown on the till's opening: 11-cards.js `dismissCard`)
         if (this.dismissCard) this.dismissCard('secureFoxy');
       };
+      /* A SECURE FOXY waiting behind this card is held back while the lock is set, and put back where it is given up. Drawn as this card
+       * closed, it came up in place of IF YOU FORGET THIS PIN (its SET THE PIN queued behind it), on a phone slow to take the card down:
+       * the PIN was never set, and SECURE FOXY was over the screen the till should have opened on (till-ui's flake, Build 30). */
+      const holdBack = () => {
+        const waiting = (this._cardQueue || []).filter((c) => c.kind === 'secureFoxy');
+        this._cardQueue = (this._cardQueue || []).filter((c) => c.kind !== 'secureFoxy');
+        return () => waiting.forEach((c) => this.blockedCard(c.kind, c.over));
+      };
       const pills = [];
       if (W && W.setSeedProtection) {
         pills.push({ label: 'USE FACE ID', tap: () => {
           setting();
-          this.chooseProtection('device', (done) => { if (done) { kept(); go(); } });
+          const back = holdBack();
+          this.chooseProtection('device', (done) => { if (done) { kept(); go(); } else back(); });
         } });
       }
       this.blockedCard('tillNoLock', Object.assign({
@@ -42977,7 +43060,8 @@ class Component extends DCLogic {
         retry: 'CREATE PIN',
         go: () => {
           setting();
-          this.pinSetup((done) => { if (done && W.pinIsSet && W.pinIsSet()) { kept(); go(); } });
+          const back = holdBack();
+          this.pinSetup((done) => { if (done && W.pinIsSet && W.pinIsSet()) { kept(); go(); } else back(); });
         },
       } : {}));
       return;

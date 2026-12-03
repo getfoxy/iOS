@@ -612,17 +612,41 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok((A._cardQueue || []).some((c) => c.kind === 'secureFoxy') && /SET A LOCK FIRST/.test(card()),
       'queued: SECURE FOXY waits behind SET A LOCK FIRST (' + pill + ')', JSON.stringify((A._cardQueue || []).map((c) => c.kind)));
     press(A._blockedEl, pill); await settle();
+    /* (held back while the lock is set: drawn as SET A LOCK FIRST closed, on a slow Mac it came up in place of IF YOU FORGET THIS PIN,
+     * and SET THE PIN was never pressed; the flake of Build 30's runs) */
+    ok(!(A._cardQueue || []).some((c) => c.kind === 'secureFoxy') && A._blockedKind !== 'secureFoxy',
+      'queued: SECURE FOXY is held back while the lock is set, so it cannot come up in its place (' + pill + ')', JSON.stringify((A._cardQueue || []).map((c) => c.kind)));
     if (pill === 'CREATE PIN') {
       await typePinAs('1111', 'NEXT'); await typePinAs('1111', 'NEXT');
       press(A._blockedEl, 'SET THE PIN'); await settle();
     }
     await wait(300); await settle(); await noTips(); await wait(300); await settle();
     ok(!!A.state.till && !/SECURE FOXY/.test(card()) && !(A._cardQueue || []).some((c) => c.kind === 'secureFoxy'),
-      'queued: the till opens with no SECURE FOXY over it, and none left waiting (' + pill + ')', card().slice(0, 40));
+      'queued: the till opens with no SECURE FOXY over it, and none left waiting (' + pill + ')',
+      JSON.stringify({ till: !!A.state.till, card: card().slice(0, 30), kind: A._blockedKind || '', queue: (A._cardQueue || []).map((c) => c.kind), pad: pinUp() ? A._pinEl.textContent.slice(0, 30) : '', screen: A.state.screen }));
     A.balNow = was;
     shutCard();
     if (A._pinEl) A.pinDismiss();
     if (A.state.till) { A.tillEnd(); await settle(); }
+  }
+  {
+    // the PIN given up (CANCEL on CHOOSE A PIN): the SECURE FOXY held back is put back, not lost
+    const W = stubWallet({});
+    W.bridged = () => true;
+    try { w.localStorage.removeItem('foxy.secure.asked'); } catch (e) {}
+    await fresh(W, { balSats: 2100 });
+    const was = A.balNow;
+    A.balNow = () => ({ sats: 2100 });
+    A.tillGate(() => A.tillOpen(), 'To open the till.'); await settle();
+    A.offerSecureFoxy(); await settle();
+    press(A._blockedEl, 'CREATE PIN'); await settle();
+    if (pinUp()) press(A._pinEl, 'CANCEL');
+    await wait(300); await settle();
+    ok(!A.state.till && (A._blockedKind === 'secureFoxy' || (A._cardQueue || []).some((c) => c.kind === 'secureFoxy')),
+      'queued: the PIN given up, SECURE FOXY is put back', JSON.stringify({ kind: A._blockedKind || '', queue: (A._cardQueue || []).map((c) => c.kind) }));
+    A.balNow = was;
+    shutCard(); shutCard();
+    if (A._pinEl) A.pinDismiss();
   }
   {
     // a till that has lost its lock: closing it and the cashier codes ask the phone's own passcode or face, never SET A LOCK FIRST

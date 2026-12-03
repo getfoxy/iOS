@@ -130,11 +130,20 @@
         // (and a SECURE FOXY already waiting behind this card is dropped, never shown on the till's opening: 11-cards.js `dismissCard`)
         if (this.dismissCard) this.dismissCard('secureFoxy');
       };
+      /* A SECURE FOXY waiting behind this card is held back while the lock is set, and put back where it is given up. Drawn as this card
+       * closed, it came up in place of IF YOU FORGET THIS PIN (its SET THE PIN queued behind it), on a phone slow to take the card down:
+       * the PIN was never set, and SECURE FOXY was over the screen the till should have opened on (till-ui's flake, Build 30). */
+      const holdBack = () => {
+        const waiting = (this._cardQueue || []).filter((c) => c.kind === 'secureFoxy');
+        this._cardQueue = (this._cardQueue || []).filter((c) => c.kind !== 'secureFoxy');
+        return () => waiting.forEach((c) => this.blockedCard(c.kind, c.over));
+      };
       const pills = [];
       if (W && W.setSeedProtection) {
         pills.push({ label: 'USE FACE ID', tap: () => {
           setting();
-          this.chooseProtection('device', (done) => { if (done) { kept(); go(); } });
+          const back = holdBack();
+          this.chooseProtection('device', (done) => { if (done) { kept(); go(); } else back(); });
         } });
       }
       this.blockedCard('tillNoLock', Object.assign({
@@ -146,7 +155,8 @@
         retry: 'CREATE PIN',
         go: () => {
           setting();
-          this.pinSetup((done) => { if (done && W.pinIsSet && W.pinIsSet()) { kept(); go(); } });
+          const back = holdBack();
+          this.pinSetup((done) => { if (done && W.pinIsSet && W.pinIsSet()) { kept(); go(); } else back(); });
         },
       } : {}));
       return;
