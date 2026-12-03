@@ -170,9 +170,25 @@
       const asks = (W && W.cardTapBudget && W.cardTapBudget(this._fcCard && this._fcCard.info).holdAskings) || {};
       const flow = String((this._fcTapO && this._fcTapO.flow) || '');
       const want = Number(flow === 'reset' ? asks.reset : flow === 'read' ? asks.history : flow === 'setup' ? asks.claim : 0) || 0;
+      /* (and paced by the clock over the count at the card's time an asking, `fcTapHoldMs`: from the first asking, which has taken one, to the
+       * end, where it waits until the card is done. A set-up keeps its own pace over the whole tap, its claim within it) */
+      if (want > 0 && t.holds === 1 && flow !== 'setup') {
+        const h = this.fcTapHoldMs(flow);
+        if (h.ms > 0) this.fcTapPace(h.ms, Date.now() - h.askMs);
+      }
       if (want > 0) this.fcTapBar(0.1 + 0.85 * (t.holds / (Math.max(t.holds, want) + 1)));
       else this.fcTapBar(0.1 + 0.8 * (1 - Math.pow(1 - this.FC_TAP_BAR_HOLD, t.holds)));
     } else if (step === 'done') t.bar = 1;
+  }
+  /* How long a held tap of `flow` ('read' a history, 'reset', 'setup' a claim) is expected to hold the card: its count of askings times its
+   * version's time an asking (the wallet's `cardTapBudget(info)`: 570 ms on 3.1 and 3.2, 450 on 3.3 and later, 650 with no card read). */
+  fcTapHoldMs(flow) {
+    const W = this.fcW && this.fcW();
+    const b = (W && W.cardTapBudget && W.cardTapBudget(this._fcCard && this._fcCard.info)) || {};
+    const asks = b.holdAskings || {};
+    const want = Number(flow === 'reset' ? asks.reset : flow === 'read' ? asks.history : flow === 'setup' ? asks.claim : 0) || 0;
+    const askMs = Number(b.holdAskMs) || 0;
+    return { want, askMs, ms: want * askMs };
   }
   // a report of the wallet's work (`progress` in `fcTap`): which piece of how many, and the card's waits
   fcTapBarProgress(p) {

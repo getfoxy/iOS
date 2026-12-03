@@ -37,5 +37,28 @@ const infoHex = (v) => v + '80' + '00' + '00' + '80' + 'ff' + '01' + '04' + '03'
   }
   ok(j(i32.holds) === j({ claim: 5, history: 4, reset: 10 }) && i32.pinWaitMost === 110, '3.2 is as before: 5, 4, 10 and 110', j([i32.holds, i32.pinWaitMost]));
   ok(j(i31.holds) === j({ claim: 4, history: 3, reset: 7 }) && !('pinWaitMost' in i31), '3.1 is as before: 4, 3, 7 and no PIN cap', j(i31.holds));
+
+  /* The tap bar of a held tap (26h-tap-screen.js `fcTapHoldMs`): paced over the card's count of askings at its version's time an asking. A 3.3
+   * asking is about 320 to 380 ms on the desk reader (CHIP-RUN card33: PIN 319.3, history 318.1, reset 328.6, claim 381.1); a phone is slower,
+   * so 450 ms. 3.1 and 3.2 keep 570. */
+  ok(W.cardTapBudget(i33).holdAskMs === 450 && ['0304', '0400'].every((v) => W.cardTapBudget(info(v)).holdAskMs === 450),
+     '3.3 and later: the bar is paced at 450 ms an asking', j([W.cardTapBudget(i33).holdAskMs, W.cardTapBudget(info('0400')).holdAskMs]));
+  ok(W.cardTapBudget(i32).holdAskMs === 570 && W.cardTapBudget(i31).holdAskMs === 570 && W.cardTapBudget().holdAskMs === 650,
+     '3.2 and 3.1 unchanged at 570 ms an asking, no card 650', j([W.cardTapBudget(i32).holdAskMs, W.cardTapBudget(i31).holdAskMs]));
+  const { appOn } = require('./flashcard-ui-kit');
+  const a = appOn(P, { screen: 'flashcard', stack: ['home'] });
+  const paced = (i, flow) => {
+    a._fcCard = { info: i }; a._fcTapO = { flow };
+    a.fcTapBarStep('writing');
+    const t = a.fcTapState();
+    const r = { ms: t.paceTotal, end: a.fcTapPaced(t, 5), bar: t.bar };
+    t.gone = true; clearInterval(t.paceT); a._fcTapO = null; a._fcCard = null;
+    return r;
+  };
+  const r33 = paced(i33, 'read'), x33 = paced(i33, 'reset'), r32 = paced(i32, 'read'), x32 = paced(i32, 'reset');
+  ok(r33.ms === 5 * 450 && x33.ms === 11 * 450, '3.3: a history’s bar is 5 x 450 ms long, a reset’s 11 x 450', j([r33.ms, x33.ms]));
+  ok(r32.ms === 4 * 570 && x32.ms === 10 * 570, '3.2: a history’s bar is 4 x 570 ms long, a reset’s 10 x 570, as before', j([r32.ms, x32.ms]));
+  ok([r33, x33, r32, x32].every((r) => r.end <= a.FC_TAP_BAR_MAX + 1e-9 && r.end < 1 && r.bar < 1),
+     'a bar past its time waits short of the end (95%), never whole before the card is done', j([r33.end, x33.end]));
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('FAIL  threw: ' + ((e && e.stack) || e)); process.exit(1); });
