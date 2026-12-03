@@ -378,8 +378,8 @@ const where = (list) => list.map((c) => c.file + ':' + c.line + ' ' + c.fn + ': 
   }
   // the card named is the one this same tap read: that binds the write to the read, not to the card the PIN was typed for (re-review N1)
   for (const [what, from, to] of [
-    ["SEND's keys asked of the card read in the tap", "W.cardKeysAsk(link, card, pin, { only: pinFor, unit: (alt && alt.sats > 0) ? 'sat' : unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));",
-      "W.cardKeysAsk(link, card, pin, { only: card.key, unit: (alt && alt.sats > 0) ? 'sat' : unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));"],
+    ["SEND's keys asked of the card read in the tap", 'W.cardKeysAsk(link, card, pin, { only: pinFor, unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));',
+      'W.cardKeysAsk(link, card, pin, { only: card.key, unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));'],
     ['a load held to the card its own tap read', 'W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu })', 'W.cardKeysAsk(link, c, pin, { only: c.key, unit: cu })'],
   ]) {
     const t = real.find(([f]) => f === app)[1];
