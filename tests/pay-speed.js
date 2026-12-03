@@ -6,6 +6,7 @@
  * PERF-APP-12: a piece's DLEQ is worked out once (`dleqAudit` keeps its verdicts by everything a verdict is made of), and
  * a piece that differs in any of those, or whose fields only run into each other, is worked out again.
  * PERF-APP-06: a sweep that asked no mint anything is followed by no pause.
+ * SPD-02: a write to a pile checks the DLEQ of the pieces new to it only, not the whole pile again after a launch.
  * More cases are added below as the items land. The wallet's functions are lifted from build/wallet with their world
  * stubbed, as lowsa-till.js does.
  */
@@ -318,6 +319,30 @@ const cases = [];
     ok(w.works() === false, 'M3 any word but a state is an end too');
     stop();
   });
+}
+
+/* ---- SPD-02: the first write after a launch checks only the pieces new to the pile -------------------------------- */
+{
+  const stored = {};
+  const checked = [];
+  const deps = {
+    proofKey: (url, unit) => 'foxy.proofs:' + url + ':' + (unit || 'sat'),
+    load: (k, d) => (k in stored ? stored[k].slice() : d),
+    mustSave: (k, v) => { stored[k] = v.slice(); },
+    checkIssued: (list) => { checked.push(list.map((p) => p.secret)); },
+    unitGuard: () => {}, keptOutAt: () => null, unitOf: (u) => u || 'sat', satsOf: (n) => n, mintUrl: 'https://m.example',
+  };
+  const F = lift(wallet('01-storage-and-piles.js'), ['setProofs'], deps);
+  const pile = [];
+  for (let i = 0; i < 200; i++) pile.push({ id: '00aa', amount: 1, secret: 's' + i, C: '02' });
+  stored['foxy.proofs:https://m.example:sat'] = pile;           // the pile as a launch finds it
+  const kept = pile.slice(10);                                  // a payment: ten pieces go, two of change come
+  F.setProofs(kept.concat([{ id: '00aa', amount: 1, secret: 'new1', C: '02' }, { id: '00aa', amount: 1, secret: 'new2', C: '02' }]), 'https://m.example');
+  ok(checked.length === 1 && checked[0].length === 2 && checked[0].join() === 'new1,new2',
+    'SPD-02 the first write after a launch checks the two new pieces, not the 192 the pile already held', JSON.stringify(checked.map((c) => c.length)));
+  checked.length = 0;
+  F.setProofs([{ id: '00aa', amount: 1, secret: 'x1', C: '02' }], 'https://other.example');
+  ok(checked.length === 1 && checked[0].join() === 'x1', 'SPD-02 a piece going into an empty pile is still checked', JSON.stringify(checked));
 }
 
 (async () => {

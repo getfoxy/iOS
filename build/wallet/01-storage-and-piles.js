@@ -811,7 +811,12 @@
     } catch (e) {}
     var at = url === undefined ? mintUrl : url;
     // (said of the pile's own mint: pieces of another mint's pile, written while this wallet is open, say nothing of this mint)
-    checkIssued(list, 'store', w, at || '');
+    /* Only the pieces new to this pile (SPD-02): what is already in it was checked as it went in, so the first write after
+     * a launch no longer works out every DLEQ of the whole pile again (about 0.5 s on the first payment). The tripwire is
+     * the same for every piece that arrives; a stored piece that failed was reported when it was stored. */
+    var stored = /** @type {Object<string, boolean>} */ ({});
+    load(key, []).forEach(function (p) { if (p && p.secret) stored[p.secret] = true; });
+    checkIssued((list || []).filter(function (p) { return !(p && p.secret && stored[p.secret]); }), 'store', w, at || '');
     /* And only pieces of this pile's unit (hard rule 1, 08c-units.js): a
      * usd piece in the sat pile is cents counted as sats. Refused before the
      * write, so the record that would bring them back stays where it is. */
