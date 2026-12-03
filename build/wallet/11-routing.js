@@ -530,7 +530,8 @@
           console.log('[foxy] mint', hostOf(u), '\u2014 could not read what it says about itself');
         }
         migrateProofs();
-        cardRefusedMigrate();
+        // the counts from before the ledger of counters reserved, carried into it once (08a-flashcard.js `counterOutFromOld`)
+        try { counterOutRead(); } catch (eL) { console.warn('[foxy] the ledger of counters reserved could not be read:', (eL && eL.message) || eL); }
         var firstTimeHere = rememberMint(u);
         // the phone's own mint from now, and so one the person chose (`mintsChosen`); a visit is neither
         if (!opts || opts.remember !== false) { save(K.mint, u); chooseMint(u); }

@@ -1243,6 +1243,8 @@
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
           guard = swapGuard(w, 'receive', { unit: unit, amount: tok.amount - forCard, into: into || undefined, entry: entryHash,
+            // (what kind of swap it is, for the ledger of counters reserved: an Ecash ID pool's, say; `counterOutLabel`)
+            runKind: (opts && typeof opts.runKind === 'string') ? opts.runKind : undefined,
             // its QUICK CODE's fingerprint, for the entry a relaunch writes if the app dies with the swap at the mint (`recoverSwaps`)
             fp: receivedCodeMarks(tok.proofs, opts).fp,
             expect: fixed ? fixed.amounts.reduce(function (n, a) { return n + Number(a); }, 0)

@@ -1374,22 +1374,16 @@
                * other dates taken back, as `cdTakeBack` does. Nothing was signed, counted or sent for it) */
               var fee = swapFeeFor(uw, group.map(function (p) { return { id: p.id, amount: p.amount, secret: p.secret, C: p.C }; }));
               if (!(sumProofs(group) - (isFinite(fee) && fee > 0 ? fee : 0) > 0)) { dustOf(group, u); settled += 1; return null; }
-              /* The design change after review H1b (build 30): the run is counted as the set's counters are RESERVED. The most outputs
-               * the set can use are added to the run in the very step that finds room for them (`takeBudget`, 08a-flashcard.js
-               * `cardRunTake`), before its swap is set out (`cardSwapPlan` reserves them): a kill, a throw or an error after it leaves
-               * the run counted, higher than it is and never lower. A set with no room gets no swap and no counters, and waits
-               * (`paused`) for a later RESTORE; one budget for every set, however many dates a holder of the PIN planted (review of
-               * b30/card-money, H1). */
-              var counted = 0;
-              return takeBudget(uw, u, cardGroupOuts(uw, group)).then(function (n) {
-                if (!n) n = passTake(uw, u, group, opt);
-                if (!n) { pausedFor(uw, u, group, !!(opt && opt.refused)); settled += 1; return null; }
-                counted = n;
-                return cardSwapPlan(uw, group).then(function (plan) {
-                  // (what it reserved, kept in mind with its counters until it lands: a landing before it is no end to its count)
-                  counted = cardRunPlanned(uw, u, 'cardback-' + plan.id, counted, plan);
-                  return plan;
-                });
+              /* Room in the one budget before the set's swap is set out (`takeBudget`, 07-request-delivery.js `runClaim`): its counters
+               * are written in the ledger of counters reserved as `cardSwapPlan` reserves them (03-seed-counters-logs.js `counterOutBegin`),
+               * so a kill, a throw or an error after it leaves them counted where they lie. A set with no room gets no swap and no
+               * counters, and waits (`paused`) for a later RESTORE; one budget for every set, however many dates a holder of the PIN
+               * planted (review of b30/card-money, H1). */
+              return takeBudget(uw, u, cardGroupOuts(uw, group)).then(function (claim) {
+                if (!claim) claim = passTake(uw, u, group, opt);
+                if (!claim) { pausedFor(uw, u, group, !!(opt && opt.refused)); settled += 1; return null; }
+                return cardSwapPlan(uw, group).then(function (plan) { runClaimEnd(claim); return plan; },
+                                                    function (e) { runClaimEnd(claim); throw e; });
               }).then(function (plan) {
                 if (!plan) return null;
                 // the library's own signer, given the whole message: (proofs, key, logger, message)
@@ -1401,11 +1395,6 @@
                 if (!good) throw cardError('too-soon', 'The mint would not take this phone’s key for that card yet.');
                 cardSwapWrite(plan, null);
                 var made = rowFor([one].concat(plan.inputs.slice(1)), 'cardback-' + plan.id);
-                // counted as it was set out: sending it adds nothing (`countRun`), and it is in the run until a landing after it
-                made.runCounted = counted;
-                made.runKs = String(plan.keyset);
-                made.runCtr = Number(plan.counter);
-                if (made.id !== 'cardback-' + plan.id) { cardRunLanded('cardback-' + plan.id); cardRunPlanned(uw, u, made.id, counted, plan); }
                 out.push({ back: made, group: group });
                 return null;
               }).then(null, function (e) {
@@ -1427,25 +1416,13 @@
         out.push({ back: rowFor(signed, 'cardback-' + piecesFingerprint(signed)), group: mine });
         return Promise.resolve(out);
       };
-      /* The run of counters the mint has signed nothing for at `uw`'s mint and unit (`requestRunOf`, CARD_REFUSED_OUTS_MOST), and a
-       * heal asked where it would not leave room for `outs` more: a swap of one of this phone's own pieces there, whose signed outputs
-       * end the run (20-helpers.js `_requestHeal`; at most REQUEST_HEAL_FEES_DAY in fees a day at a mint that charges). Asked again at
-       * each time the budget is met, until one leaves no room (nothing to swap, the day's fees spent), and then not again in this
-       * RESTORE. Resolves whether `outs` more fit. */
+      /* The run of counters the mint has signed nothing for at `uw`'s mint and unit, with the room taken by what is about to reserve
+       * (07-request-delivery.js `runAhead`, CARD_REFUSED_OUTS_MOST), and a heal asked where it would not leave room for `outs` more: a swap
+       * of one of this phone's own pieces there, whose signed outputs end the run (20-helpers.js `_requestHeal`; at most
+       * REQUEST_HEAL_FEES_DAY in fees a day at a mint that charges). Asked again at each time the budget is met, until one leaves no room
+       * (nothing to swap, the day's fees spent), and then not again in this RESTORE. Rows a killed page set out are on the ledger of
+       * counters reserved like any other reservation, and so in the run. */
       var healGone = false;
-      /* The counters reserved by take-back swaps set out and never counted in the run: rows kept on disk by an older page (Build 29 counted
-       * a row only once the mint refused it), of any lost card of format 4 at that mint and unit, not yet counted by the first connect
-       * (08a-flashcard.js `cardRefusedMigrate`). Every set this page sets out is counted as it is reserved (`takeBudget`). */
-      var pendingOuts = function (at, u) {
-        var k = requestRunKey(at, u), n = 0, files = cardsOnFile();
-        cardStore(CARD_TAKEN).forEach(function (t) {
-          if (!t || !t.id || !t.lost || !t.token || t.unrestored || t.superseded || Number(t.runCounted) > 0) return;
-          if (!cardAllFormat((files[t.card] || {}).format)) return;
-          if (requestRunKey(cardRowMint(t), cardRowUnit(t)) !== k) return;
-          n += cardRowOuts(t);
-        });
-        return n;
-      };
       var dustOf = function (group, u) {
         why.dust += sumProofs(group);
         console.log('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is worth no more than the mint charges to take it back: left, and the rest taken back');
@@ -1458,25 +1435,25 @@
         if (refused) why.pausedRefused += sumProofs(group);
         if (pausedSaid) return;
         pausedSaid = true;
-        console.warn('[foxy] card: ' + (requestRunOf(mintOf(uw), u).n + pendingOuts(mintOf(uw), u)) + ' outputs refused or set out in a row at this mint: the rest of a lost card\u2019s take-back waits, so that a restore from the words still finds what comes after');
+        console.warn('[foxy] card: ' + runAhead(mintOf(uw), u) + ' outputs refused or set out in a row at this mint: the rest of a lost card\u2019s take-back waits, so that a restore from the words still finds what comes after');
       };
       // whether `outs` more fit, a heal asked first where they do not: asked before a split, which then takes its halves' own room
       var budgetFor = function (uw, u, outs) {
         var at = mintOf(uw);
-        var fits = function () { return requestRunOf(at, u).n + pendingOuts(at, u) + outs <= CARD_REFUSED_OUTS_MOST; };
+        var fits = function () { return runAhead(at, u) + outs <= CARD_REFUSED_OUTS_MOST; };
         if (fits() || healGone || at !== hereMint) return Promise.resolve(fits());
         var h;
         try { h = Promise.resolve(FoxyWallet._requestHeal(u)); } catch (eH) { h = Promise.resolve(null); }
         var after = function () { var ok = fits(); if (!ok) healGone = true; return ok; };
         return h.then(after, after);
       };
-      /* Room for `outs` more taken: added to the run in the same step that finds it (08a-flashcard.js `cardRunTake`), a heal asked first
-       * where there is none. Resolves the outputs counted, or 0 with nothing counted. The caller reserves nothing unless it is more than 0. */
+      /* Room for `outs` more taken (07-request-delivery.js `runClaim`, named a take-back's), a heal asked first where there is none.
+       * Resolves the claim, or null with nothing taken. The caller reserves nothing without one, and ends it once its swap is set out. */
       var takeBudget = function (uw, u, outs) {
         var at = mintOf(uw);
-        var take = function () { return cardRunTake(uw, u, outs, CARD_REFUSED_OUTS_MOST, pendingOuts(at, u)); };
-        var n = take();
-        if (n || healGone || at !== hereMint) return Promise.resolve(n);
+        var take = function () { return cardRunClaim(uw, u, 'take-back', outs, CARD_REFUSED_OUTS_MOST); };
+        var c = take();
+        if (c || healGone || at !== hereMint) return Promise.resolve(c);
         var h;
         try { h = Promise.resolve(FoxyWallet._requestHeal(u)); } catch (eH) { h = Promise.resolve(null); }
         var after = function () { var m = take(); if (!m) healGone = true; return m; };
@@ -1487,33 +1464,20 @@
        * phone vouches for and the mint has just said are all unspent (`opt.pass`), of CARD_OUTPUTS_MOST outputs at the most, may go while
        * the run with it stays within REQUEST_RUN_MOST: under every line the request path stops at, and far under the restore gap. Its
        * pieces are marked first (`cardFiledPassed`) and never have the pass again: refused, the mint calls them spent at the next RESTORE,
-       * and they wait as any other. Answers the outputs counted, or 0. */
+       * and they wait as any other. Answers the room taken (`runClaim`), or null. */
       var passUsed = false;
       var passTake = function (uw, u, group, opt) {
-        if (passUsed || !(opt && opt.pass)) return 0;
+        if (passUsed || !(opt && opt.pass)) return null;
         var outs = cardGroupOuts(uw, group);
-        if (outs > CARD_OUTPUTS_MOST) return 0;
+        if (outs > CARD_OUTPUTS_MOST) return null;
         var at = mintOf(uw);
-        if (requestRunOf(at, u).n + pendingOuts(at, u) + outs > REQUEST_RUN_MOST) return 0;
-        if (!cardFiledPassed(cardKey, noncesIn(group))) return 0;
-        var n = cardRunTake(uw, u, outs, REQUEST_RUN_MOST, pendingOuts(at, u));
-        if (!n) return 0;
+        if (runAhead(at, u) + outs > REQUEST_RUN_MOST) return null;
+        if (!cardFiledPassed(cardKey, noncesIn(group))) return null;
+        var c = cardRunClaim(uw, u, 'take-back', outs, REQUEST_RUN_MOST);
+        if (!c) return null;
         passUsed = true;
-        console.warn('[foxy] card: past the take-back budget, one set of this phone\u2019s own pieces the mint calls unspent goes once (' + n + ' outputs)');
-        return n;
-      };
-      /* A take-back row's outputs counted in that run BEFORE it is first sent (`runCounted` on its row, so once whoever sends it, again or
-       * not): a kill after the post and before the mint's answer used to lose them from the count, about 24 a kill (review of the six
-       * fixes on b5/card-planted, a). A swap that lands ends the run all the same (`swapGuard`). Counted from what the row is known to
-       * use before its swap is set out (`cardRowOuts`); what its record says it reserved, where that is more, is added once it is
-       * answered. */
-      var countRun = function (uw, u, back) {
-        var was = Math.max(0, Number(back.runCounted) || 0);
-        var outs = cardRowOuts(back);
-        if (outs <= was) return;
-        requestRunAdd(mintOf(uw), u, outs - was);
-        back.runCounted = outs;
-        try { cardTakenNote(back.id, { runCounted: outs }); } catch (eN) { /* counted again at its next sending: more, never less */ }
+        console.warn('[foxy] card: past the take-back budget, one set of this phone\u2019s own pieces the mint calls unspent goes once (' + outs + ' outputs)');
+        return c;
       };
       /* A take-back row sent to the mint (`again`: a row written before, asked again, `cardSwapTaken`). Its answer is counted, and the
        * RESTORE goes on with the rest:
@@ -1533,20 +1497,16 @@
          * budget first): sending it uses no new counter, and may end the run. Any other card's row sets its swap out as it is first
          * sent (`cardSwapTaken`): that first sending is held to the budget, and past it the row waits as it is, said `paused`, asked
          * again at a later RESTORE (review of b30/card-money, H1: the budget's answer was not read). */
-        var first = !(Number(back.runCounted) > 0) && !cardAllFormat(row.format);
-        // (counted as it is let go, before its swap is set out: `takeBudget`)
-        return (first ? takeBudget(uw, u, cardRowOuts(back)) : Promise.resolve(-1)).then(function (n) {
-          if (!n) { pausedFor(uw, u, group, false); return null; }
-          if (n > 0) {
-            back.runCounted = n;
-            try { cardTakenNote(back.id, { runCounted: n }); } catch (eN) { /* counted in the run already: more, never less */ }
-          }
-          return sendNow(uw, u, back, group, again);
+        var first = !cardAllFormat(row.format) && !cardRowSetOut(back);
+        // (room taken before its swap is set out as it is sent, `takeBudget`, and let go once that sending is answered)
+        return (first ? takeBudget(uw, u, cardRowOuts(back)) : Promise.resolve(true)).then(function (c) {
+          if (!c) { pausedFor(uw, u, group, false); return null; }
+          var end = function () { if (c !== true) runClaimEnd(c); };
+          return sendNow(uw, u, back, group, again).then(function (r) { end(); return r; }, function (e) { end(); throw e; });
         });
       };
       var sendNow = function (uw, u, back, group, again) {
         return Promise.resolve().then(function () {
-          countRun(uw, u, back);
           return cardSwapTaken(Object.assign({}, back, { u: u }), again);
         }).then(function (got) {
           totals[u] = (totals[u] || 0) + ((got && got.amount) || 0);
@@ -1560,13 +1520,12 @@
           var kind = e && e.card;
           if (kind === 'unrestored') { why.unrestored += Number(e.owed) || 0; return null; }
           if ((kind === 'waiting' && e.notVerified) || kind === 'bad-pieces') {
-            /* Each swap the mint refuses has used its outputs' counters for nothing, counted in the run before it was sent (`countRun`;
-             * and here what its record says it reserved, where that is more). Asked again, a row posts the outputs it was made with
+            /* Each swap the mint refuses has used its outputs' counters for nothing, on the ledger of counters reserved since they were
+             * reserved (03-seed-counters-logs.js `counterOutRun`). Asked again, a row posts the outputs it was made with
              * (`cardSwapFor`), and burns no more. A row of more than one piece is split only where its two halves fit what is left of
              * the budget (together they take about as many outputs as the row), after one heal where they do not (`budgetFor`). Past
              * it the row waits as it is, said as such (`paused`), and is asked again, burning nothing, at the next RESTORE, which
              * splits it once a swap signed at this mint (a payment received, a heal) has ended the run. */
-            countRun(uw, u, back);
             var outs = cardRowOuts(back);
             if (group.length > 1) {
               return budgetFor(uw, u, outs).then(function (fits) {

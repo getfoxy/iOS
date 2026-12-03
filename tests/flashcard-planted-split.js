@@ -181,10 +181,11 @@ function noHeal(H) {
   H.W._requestHeal = () => Promise.resolve({ skipped: 'no piece to swap' });
   return () => { H.W._requestHeal = real; };
 }
-// what is counted on disk of the run of refused outputs: the mint and unit's (foxy.req.run), or, before build 30, the card's own
+// what is counted on disk of the run of refused outputs: the ledger of counters reserved (card-money-fix3; foxy.req.run before it), or,
+// before build 30, the card's own
+const { runOf } = require('./counter-ledger-kit');
 function runOnDisk(H, key) {
-  let n = 0;
-  try { Object.values(JSON.parse(H.storage.getItem('foxy.req.run') || '{}')).forEach((r) => { n = Math.max(n, Number(r && r.n) || 0); }); } catch (e) {}
+  const n = runOf(H);
   const row = (stored(H, CARDS, {})[key] || {});
   return Math.max(n, Number(row.refusedOuts) || 0);
 }
@@ -293,7 +294,7 @@ async function plantDated(H, card, amount, back) {
   card.tap();
   return /9000$/.test(said) ? C.toLowerCase() : '';
 }
-const runAt = (H) => { let n = 0; try { Object.values(JSON.parse(H.storage.getItem('foxy.req.run') || '{}')).forEach((r) => { n = Math.max(n, Number(r && r.n) || 0); }); } catch (e) {} return n; };
+const runAt = (H) => runOf(H);
 async function manyDates() {
   const H = await funded({}, 20000); quiet(H);
   const card = newCard(H);
@@ -361,7 +362,9 @@ async function upgraded() {
   Object.values(all[card.key].pieces).forEach((x) => { if (x.pv === 'own') x.spent = true; });
   all[card.key].refusedOuts = 280;
   H.storage.setItem(CARDS, JSON.stringify(all));
+  // (a Build 29 store: no run of the mint's, and no ledger of counters reserved)
   H.storage.removeItem('foxy.req.run');
+  H.storage.removeItem('foxy.counter.out');
   const relaunch = async (from) => {
     const K = page({ storage: snapOf(from), phone: from.phone, sharedMint: from.mint }); quiet(K);
     if (!K.W.mintUrl) await res(K.W.connect(MINT, null, null, { remember: true }));
@@ -414,7 +417,7 @@ function gapWatch(c, bad, from) {
   g.gap = () => { const now = nextAt(c); return Object.keys(now).reduce((n, k) => n + Math.max(0, now[k] - (g.ends[k] || 0)), 0); };
   return g;
 }
-const runIn = (snap) => { let n = 0; try { Object.values(JSON.parse(snap['foxy.req.run'] || '{}')).forEach((r) => { n = Math.max(n, Number(r && r.n) || 0); }); } catch (e) {} return n; };
+const runIn = (snap) => runOf(snap);
 // a planted piece of `amount` dated `back` seconds before the card's own, under `keyset` (default the card's)
 async function plantAt(H, card, amount, back, keyset) {
   const crypto = require('crypto');
@@ -605,7 +608,8 @@ async function killedRun(n) {
  * pass again. */
 async function passOnce() {
   const H = await funded({}, 40000); quiet(H);
-  const A = await poisoned(H, 30, true);
+  // (40 plants: the run counts what each set reserved, 10 or 11 outputs, no longer the 12 it could, so 30 no longer fill the budget)
+  const A = await poisoned(H, 40, true);
   const B = newCard(H);
   await H.W.cardSetUp(B, { pin: '1234', recoverable: true });
   B.tap();
@@ -636,7 +640,8 @@ async function passOnce() {
 /* ... and a set given the pass that the mint turns down never has it again: the next RESTORE sets out nothing new for it. */
 async function passNotTwice() {
   const H = await funded({}, 40000); quiet(H);
-  const A = await poisoned(H, 30, true);
+  // (40 plants: the run counts what each set reserved, 10 or 11 outputs, no longer the 12 it could, so 30 no longer fill the budget)
+  const A = await poisoned(H, 40, true);
   const B = newCard(H);
   await H.W.cardSetUp(B, { pin: '1234', recoverable: true });
   B.tap();
@@ -694,18 +699,25 @@ function waitWords() {
 function sourcePins() {
   const fs = require('fs'), path = require('path');
   const rd = (f) => fs.readFileSync(path.join(__dirname, '..', 'build', 'wallet', f), 'utf8');
+  const rdAny = rd;
   const a = rd('21a-flashcard.js'), j = rd('08j-card-delivery.js'), f = rd('08a-flashcard.js');
   const calls = (src) => (src.match(/cardSwapPlan\(/g) || []).length;
-  ok(calls(a) === 1 && /return takeBudget\(uw, u, cardGroupOuts\(uw, group\)\)\.then\(function \(n\) \{\s*if \(!n\) n = passTake\(uw, u, group, opt\);\s*if \(!n\) \{ pausedFor\([^}]*\}\s*counted = n;\s*return cardSwapPlan\(uw, group\)/.test(a),
-     'source: RESTORE LOST CARD sets a set’s swap out only after the budget counted it (`takeBudget`, `passTake`)');
-  ok(calls(j) === 1 && /counted = cardRunTake\(uw, r\.unit, cardGroupOuts\(uw, live\)[^;]*;\s*if \(!counted\)[^\n]*return null; \}\s*\}\s*return cardSwapPlan\(uw, live\)/.test(j),
-     'source: money not picked up is counted before its take-back swap is set out (08j `cdTakeBack`)');
-  ok(/var take = function \(\) \{ return cardRunTake\(/.test(a) && /var first = !\(Number\(back\.runCounted\) > 0\) && !cardAllFormat\(row\.format\);[\s\S]{0,120}takeBudget\(uw, u, cardRowOuts\(back\)\)/.test(a),
-     'source: an older card’s row, whose swap is set out as it is first sent, is counted before it is sent');
+  /* (card-money-fix3: the counting moved to the ledger every reservation writes, 03-seed-counters-logs.js `countersAt`; what each call
+   * site holds now is the budget's room, `runClaim`, taken before its swap is set out) */
+  ok(calls(a) === 1 && /return takeBudget\(uw, u, cardGroupOuts\(uw, group\)\)\.then\(function \(claim\) \{\s*if \(!claim\) claim = passTake\(uw, u, group, opt\);\s*if \(!claim\) \{ pausedFor\([^}]*\}\s*return cardSwapPlan\(uw, group\)/.test(a),
+     'source: RESTORE LOST CARD sets a set’s swap out only after the budget gave it room (`takeBudget`, `passTake`)');
+  ok(calls(j) === 1 && /claim = cardRunClaim\(uw, r\.unit, 'take-back', cardGroupOuts\(uw, live\)[^;]*;\s*if \(!claim\)[^\n]*return null; \}\s*\}\s*var planned = cardSwapPlan\(uw, live\)/.test(j),
+     'source: money not picked up asks the budget before its take-back swap is set out (08j `cdTakeBack`)');
+  ok(/var take = function \(\) \{ return cardRunClaim\(/.test(a) && /var first = !cardAllFormat\(row\.format\) && !cardRowSetOut\(back\);[\s\S]{0,160}takeBudget\(uw, u, cardRowOuts\(back\)\)/.test(a),
+     'source: an older card’s row, whose swap is set out as it is first sent, asks the budget before it is sent');
   ok(/if \(row && row\.lost && !cardLostRunCount\(row\)\) \{[\s\S]{0,200}\}\s*\/\*[\s\S]{0,300}\*\/\s*return cardSwapTaken\(row, true\)/.test(a),
-     'source: a settle counts a lost card’s row never counted before it posts it (L6)');
-  const take = (/function cardRunTake\([^)]*\) \{([\s\S]*?)\n  \}/.exec(f) || [])[1] || '';
-  ok(!!take && /requestRunAdd\(/.test(take) && !/\.then\(|Promise|await|setTimeout/.test(take), 'source: the counting step (`cardRunTake`) adds to the run at once, awaiting nothing', take.slice(0, 200));
+     'source: a settle asks the budget for a lost card’s row before it posts it (L6)');
+  const r7 = rdAny('07-request-delivery.js'), s3 = rdAny('03-seed-counters-logs.js');
+  const claim = (/function runClaim\([^)]*\) \{([\s\S]*?)\n  \}/.exec(r7) || [])[1] || '';
+  ok(!!claim && /runAhead\(mint, unit\) \+ n > most\) return null;/.test(claim) && !/\.then\(|Promise|await|setTimeout/.test(claim), 'source: the budget (`runClaim`) gives room at once, awaiting nothing', claim.slice(0, 200));
+  ok(/reserve: function \(id, n\) \{\s*var q = 0;\s*if \(n > 0\) \{ try \{ q = counterOutBegin\(at, id, n, null\); \}[^\n]*\n\s*return sharedCounters\.reserve\(id, n\)/.test(s3)
+     && /reserveAt: function \(id, start, n\) \{\s*var q = 0;\s*if \(n > 0\) \{ try \{ q = counterOutBegin\(at, id, n, start\); \}[^\n]*\n\s*return sharedCounters\.reserveAt\(id, start, n\)/.test(s3),
+     'source: every reservation is written in the ledger before the phone is asked to move the counter (`countersAt`)');
   const every = ['08a-flashcard.js', '08j-card-delivery.js', '21a-flashcard.js'].reduce((n, x) => n + calls(rd(x)), 0);
   const all = fs.readdirSync(path.join(__dirname, '..', 'build', 'wallet')).filter((x) => /\.js$/.test(x)).reduce((n, x) => n + calls(rd(x)), 0);
   ok(all === every && calls(f) === 2, 'source: cardSwapPlan is called nowhere else (its definition and the card payment’s, the take-backs’ above)', JSON.stringify({ all, every, f: calls(f) }));
@@ -722,6 +734,7 @@ async function upgradeCap() {
   cards.forEach((c) => { all[c.key].refusedOuts = 300; });
   H.storage.setItem(CARDS, JSON.stringify(all));
   H.storage.removeItem('foxy.req.run');
+  H.storage.removeItem('foxy.counter.out');
   const K = page({ storage: snapOf(H), phone: H.phone, sharedMint: H.mint }); quiet(K);
   if (!K.W.mintUrl) await res(K.W.connect(MINT, null, null, { remember: true }));
   ok(runAt(K) === 372, 'upgrade: three lost cards that each counted 300 add 372 to the mint\u2019s run, not 900', 'run ' + runAt(K));

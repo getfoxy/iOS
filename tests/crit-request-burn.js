@@ -17,7 +17,7 @@
  *              each, under the per-request three) to a phone that holds money of its own: the run of counters they leave
  *              unsigned is healed before it passes REQUEST_RUN_MOST (500), and afterwards a fresh request still takes a
  *              real payment with no DLEQ, 200, and so does a second; nobody is told to pay only with ecash that can be
- *              checked (07-request-delivery.js REQUEST_RUN_KEY `foxy.req.run`, `requestRunAdd`; tests/request-burn-run.js
+ *              checked (07-request-delivery.js `requestRunOf`, the ledger of counters reserved `foxy.counter.out`; tests/request-burn-run.js
  *              holds the rest; the lock it replaces was REQUEST_REFUSED_KEY `foxy.req.refused`, REQUEST_REFUSED_WALLET_MOST,
  *              `requestRefusedNote`, `requestRefusedAll`, `requestRefusedClear`)
  *   6  twin    a forged post to a request with a twin that reuses a secret its mint already calls spent (the poster's own
@@ -139,7 +139,8 @@ const plain = (v) => JSON.parse(JSON.stringify(v, (k, x) => (typeof x === 'bigin
     // this phone's own money, which ends a run before it grows too long (`_requestHeal`)
     await rx.W.claim((await rx.W.invoice(500, '')).hash);
     await settle(200);
-    const runNow = () => { let v = {}; try { v = JSON.parse(rx.storage.getItem('foxy.req.run') || '{}') || {}; } catch (e) { v = {}; } return Object.values(v).reduce((n, r) => Math.max(n, Number(r && r.n) || 0), 0); };
+    // (the run as the page holds it: its ledger of counters reserved and not yet signed, card-money-fix3; `counter-ledger-kit`)
+    const runNow = () => require('./counter-ledger-kit').runOf(rx);
     let longest = 0, said = [];
     for (let q = 0; q < 8; q++) {
       const a = rx.W.decodeRequest(rx.W.paymentRequest(120, { purpose: 'receive' })) || {};

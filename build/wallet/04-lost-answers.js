@@ -133,7 +133,8 @@
    * counters names counters that belong to an EARLIER operation, and restoring
    * those later would bring back that operation's outputs — a token already
    * handed to someone, counted again. */
-  function outputsRecorder(w, initial, write) {
+  /* `kind`: what the ranges it records are named in the ledger of counters reserved (`counterOutLabel`), where the caller says. */
+  function outputsRecorder(w, initial, write, kind) {
     var list = (Array.isArray(initial) ? initial : []).filter(function (r) {
       return r && r.keysetId && Number(r.count) > 0;
     }).map(copyRange);
@@ -145,7 +146,7 @@
     var watches = [];
     var quiet = false;
     /* Every counter reserved, and of those the ones an attempt the mint refused as already signed: those are signed (by an
-     * earlier operation), every other is one the mint has signed none of unless this swap was made (`burnt`, `swapBurnt`). */
+     * earlier operation), every other is one the mint has signed none of unless this swap was made (`burnt`, said on the error as `foxyReserved`). */
     var countOf = function (r) { var c = Number(r && r.count); return c > 0 && isFinite(c) ? c : 0; };
     var reservedN = list.reduce(function (n, r) { return n + countOf(r); }, 0), signedN = 0;
     /* `after`: written once the request has had its answer (a refusal's ranges
@@ -165,6 +166,7 @@
         var mine = [];
         var off = watchReserved(w, function (r) {
           if (quiet) return;
+          if (kind) { try { counterOutLabel(r, kind); } catch (eK) {} }
           reservedN += countOf(r);
           mine.push(r);
           list.push(r);
@@ -2349,21 +2351,6 @@
   var SWAP_LOOK_MS = 5000;
   var SWAP_LOOKS_MOST = 12;
 
-  /* The counters a swap that failed had reserved, which the mint signed none of as far as this phone knows: the error's
-   * `foxyReserved` and, for a request's (`into`), kept until `swapBurntTake` asks, since what reaches the caller may be
-   * another error than the one thrown here. 0 when it reserved nothing, or the swap was found made after all (`recovered`).
-   * Read by a request payment that failed, for the run of empty counters (07-request-delivery.js `requestRunAdd`). */
-  var swapBurntInto = /** @type {Object<string, number>} */ ({});
-  function swapBurnt(rec, recorder, e) {
-    var n = (e && e.recovered) ? 0 : recorder.burnt();
-    try { if (e && typeof e === 'object') e.foxyReserved = n; } catch (x) { /* kept by `into` all the same */ }
-    if (rec.into) swapBurntInto[rec.into] = (swapBurntInto[rec.into] || 0) + n;
-  }
-  function swapBurntTake(into) {
-    var n = Number(swapBurntInto[into]) || 0;
-    delete swapBurntInto[into];
-    return n;
-  }
 
   function swapGuard(w, kind, meta) {
     var rec = {
@@ -2494,11 +2481,14 @@
     /* Before the request, a refusal is remembered (`refused`) and thrown into
      * cashu-ts, which drops it: the gate is what stops the request. After the
      * answer it is written as before. */
+    /* The kind of swap this is, for the ledger of counters reserved (`counterOutLabel`): a request payment's (`into` a `req-` entry), or
+     * what the caller says (`runKind`: a heal, an Ecash ID pool's). */
+    var runKind = (meta && typeof meta.runKind === 'string') ? meta.runKind : (rec.into && /^req-/.test(rec.into) ? 'request' : '');
     var recorder = outputsRecorder(w, fixed || [], function (list, after) {
       rec.outputs = list;
       if (after) writeSwap(rec);
       else writeBefore();
-    });
+    }, runKind);
     /* A locked send's outputs carry no counter and no seed can rebuild them,
      * so they are written down as they are made rather than named by a range
      * (03-seed-counters-logs.js). Synchronously, before the request: that is
@@ -2773,8 +2763,6 @@
       if (phase === 'parked') throw parkedError();
     }
 
-    // the run of unsigned counters at this mint and unit as the swap began: signed outputs end it (`requestRunClear`)
-    var runSince = requestRunSince(rec.mint, rec.unit);
     return {
       record: rec,
       run: function (label, fn) {
@@ -2785,12 +2773,14 @@
         var going;
         // a record that could not be written before anything was asked (`fixed`) is a refusal, not a throw
         try { going = this._run(label, fn); } catch (e) { settled(); return Promise.reject(e); }
-        return going.then(function (r) {
+        // (what it reserved is in the ledger of counters from the moment it was reserved, and its landing is read from the mint's answer:
+        // 03-seed-counters-logs.js `counterOutBegin`, `counterOutSigned`. Nothing is counted or cleared here.)
+        return going.then(function (r) { settled(); return r; }, function (e) {
           settled();
-          // its outputs signed, after every counter the run counts there (red team of b5/request-burn-29, MEDIUM)
-          if (recorder.list().length) { try { requestRunClear(rec.mint, rec.unit, runSince, recorder.list()); } catch (eC) {} }
-          return r;
-        }, function (e) { settled(); swapBurnt(rec, recorder, e); throw e; });
+          // what it reserved and the mint signed none of, said on the error for the caller's own counts (an Ecash ID request's refusals)
+          try { if (e && typeof e === 'object') e.foxyReserved = (e.recovered ? 0 : recorder.burnt()); } catch (x) {}
+          throw e;
+        });
       },
       _run: function (label, fn) {
         asked = label;
