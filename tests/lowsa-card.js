@@ -406,7 +406,7 @@ const pay = (R, card, o, then) => { card.tap(); card.sent.length = 0; if (then) 
     ok(!!opened && opened[0] === 'cardAdd' && opened[1] === null && opened[2] === false, 'SWITCH TO: SET AMOUNT with no currency left from an earlier flow', JSON.stringify(opened));
   });
   await section('l5', 'a card tile pressed twice opens once', async () => {
-    const m = methods('26u-my-cards.js', ['myCardOpen(key) {']);
+    const m = methods('26u-my-cards.js', ['myCardOpen(key, noNotice) {']);
     let reads = 0;
     const state = { screen: 'myCards', stack: ['home'] };
     const key = '02' + 'ab'.repeat(32);

@@ -652,7 +652,9 @@ check "chosen offline"  1 node tests/chosen-offline.js
 check "i18n"           1 node tests/i18n-all.js
 check "i18n sweep"     1 node tests/i18n-sweep.js
 check "i18n sweep rtl" 1 node tests/i18n-sweep.js --rtl
-# suites that no runner ran before (B4-H17, Build 30); each passes on main. lowsa-card and speed-build3 fail on main and are not wired (BACKLOG-LOCAL.md)
+# suites that no runner ran before (B4-H17, Build 30); each passes (lowsa-card and speed-build3 had stale tests, fixed on b30/tests-fix)
+check "lows-a: the card screens (a tile pressed twice opens once, and the rest)" 1 node tests/lowsa-card.js
+check "speed: the circuit kept ready for the first receive, the swap sent sooner" 1 node tests/speed-build3.js
 check "ecash id, what a stranger's deliveries at an unused mint can make the phone do (red team EID-P2)" 1 node tests/cashu-id-choice-caps.js
 check "i18n: the translator's matcher keeps sentences whole and names as they are" 1 node tests/i18n-names.js
 check "lows-a: ecash ids after a restore, and taking in" 1 node tests/lowsa-cashu-id.js
