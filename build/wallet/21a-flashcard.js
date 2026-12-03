@@ -491,8 +491,8 @@
          * its own (26f-flashcard.js `fcSendLoad`). */
         return cardHolderAfter(link, t, card, { mint: mint, unit: unit, design: design, out: out });
       }).then(function (c) {
-        // (its rate is the one this set-up just wrote with its numbers, `cardPinLimits`: known, so its first deposit of sats is not refused as unknown)
-        if (c && c.info && c.info.units) { c.info.rate = cardRateOf(cardPriceFor(o.price)); c.info.rateSaid = true; }
+        // (its rate is the one this set-up just wrote with its numbers, `cardPinLimits`: noted in this page's memory, so its first deposit of sats is not refused as unknown)
+        if (c && c.key) cardRateWritten[c.key] = cardRateOf(cardPriceFor(o.price));
         return c;
       });
     },

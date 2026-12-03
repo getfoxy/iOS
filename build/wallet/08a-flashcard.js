@@ -7178,12 +7178,19 @@
    * 26f-flashcard.js `fcXlRun`): an error where it would refuse them, else null. Refused where it said a limit and no rate
    * (`no-rate-holder`), and where it did not say its rate at all and holds no sats (`rate-unknown`): a path that did not ask it
    * (`cardRateBeforeSats`) makes nothing rather than pieces locked to a card that may never take them (review of b30/setup-currency, M1). */
+  /* The rate this page wrote to a holder's card at its set-up (`cardSetUpFor`), by the card's key: in memory only, for that set-up's first
+   * deposit, which is made from the read the set-up gave (26f-flashcard.js `fcSendLoad`). */
+  var cardRateWritten = /** @type {Object<string, number>} */ ({});
   function cardSatsBlocked(card, unit) {
     var i = card && card.info;
     if (!unit || unitOf(unit) !== 'sat' || !i || !i.units || i.owner || !card.record || card.record.unit !== 'usd') return null;
     if (cardNoRateHolder(card)) return cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS);
     var holds = card.units && card.units.sat && (Number(card.units.sat.balance) || 0) > 0;
-    if (!i.rateSaid && !holds) return cardError('rate-unknown', CARD_RATE_UNKNOWN_WORDS);
+    var wrote = Object.prototype.hasOwnProperty.call(cardRateWritten, String(card.key || '')) ? cardRateWritten[String(card.key)] : -1;
+    // (a set-up here that wrote no rate: refused where it wrote a limit, as the card would refuse them; with none the card takes them)
+    var limited = (Number(i.limit) || 0) > 0 || (Number(i.tapLimit) || 0) > 0 || (Number(i.noPin && i.noPin.limit) || 0) > 0;
+    if (wrote === 0) return limited ? cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS) : null;
+    if (!i.rateSaid && !holds && !(wrote > 0)) return cardError('rate-unknown', CARD_RATE_UNKNOWN_WORDS);
     return null;
   }
   function cardNoRateHolder(card) {
