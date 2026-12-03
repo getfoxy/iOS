@@ -213,6 +213,46 @@ const cardState = (key, history, fc) => ({ screen: 'history', stack: ['home', 'f
        'one far from every row here is shown, at the top: it is the newest', said(L2.rows));
   });
 
+  /* ---- 2b: the store full as this phone's card payment is noted ---------------------------------------------------------- */
+  /* The note of what this phone asked the card to sign is a plain write, and a full store refuses it: the payment then read at the
+   * owner's next tap as "Paid on this card", made at another phone, beside its own row (review of b4/card-history, follow-up,
+   * MEDIUM). Its history entry keeps the hash too, written with the reserve behind it. */
+  console.log('\n2b. the note refused by a full store: this phone’s payment still once');
+  await section(async () => {
+    const H = await funded({}, 9000);
+    const card = newCard(H);
+    await H.W.cardSetUp(card, { pin: '1234' });
+    card.tap();
+    await H.W.cardAdd(card, { sats: 3000, pin: '1234' });
+    const Pr = H.window.Storage.prototype, set0 = Pr.setItem;
+    let refused = 0;
+    Pr.setItem = function (k, v) {
+      if (/signedhere/.test(k)) { refused += 1; const e = new Error('QuotaExceededError'); e.name = 'QuotaExceededError'; throw e; }
+      return set0.call(this, k, v);
+    };
+    let p;
+    try {
+      // online, then offline
+      card.tap();
+      p = await H.W.cardPay(card, { sats: 300, pin: '1234' });
+      if (H.W.cardOwed().length) { card.tap(); await H.W.cardWrite(card, { pin: '1234' }).catch(() => null); }
+      offline(H);
+      card.tap();
+      await H.W.cardPay(card, { sats: 200, pin: '1234', offline: true });
+      online(H);
+      await settle();
+    } finally { Pr.setItem = set0; }
+    card.tap();
+    const own = await H.W.cardLook(card, { mine: true });
+    const kept = H.W.cardReceipts(card.key);
+    ok(p && p.sats === 300 && refused > 0 && !(JSON.parse(H.storage.getItem('foxy.flashcard.signedhere') || '{}')[card.key] || []).length && kept.length === 2,
+       'two payments at this phone, their notes refused by the store, and the card’s two receipts read', JSON.stringify({ refused, kept: kept.length }));
+    const L = cardList(appWith(H.W), cardState(card.key, rowsOf(history(H), card.key), { receipts: own.receipts }));
+    ok(L.rows.filter((r) => r.cardReceipt).length === 0 && L.rows.filter((r) => /^−₿ 3\d\d$/.test(r.amtText)).length === 1
+       && L.rows.filter((r) => /^−₿ 2\d\d$/.test(r.amtText)).length === 1,
+       'each is in the card’s list once, as this phone’s own: none "Paid on this card" (its history entry keeps what the card signed)', said(L.rows));
+  });
+
   /* ---- 3: the list's rules ------------------------------------------------------------------------------------------------ */
   console.log('\n3. the list’s rules');
   const KEY = '02' + 'ab'.repeat(32);

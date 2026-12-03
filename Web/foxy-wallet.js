@@ -28236,6 +28236,9 @@
     try { cardStore(CARD_SWAPS).forEach(function (r) { if (r && ((r.asked && r.asked.card === k) || (r.change && r.change.card === k))) put(r.digest); }); } catch (e) {}
     try { cardKeptAll().forEach(function (r) { if (r && r.card === k && r.swap) put(r.swap.digest); }); } catch (e) {}
     try { cardLetGoOf(k).forEach(put); } catch (e) {}
+    /* and the payments' own history entries (`cardSigned`, `cardSignedOfRow`): a note the store refused (full) left this phone's own
+     * payment shown twice, once as paid at another phone (review of b4/card-history, follow-up) */
+    try { load(K.log, []).forEach(function (e) { if (e && e.cardSigned && (!e.card || e.card === k)) put(e.cardSigned); }); } catch (e) {}
     return { since: cardSignedSince(), digests: Object.keys(set) };
   }
 
@@ -28491,6 +28494,16 @@
     try { cardFiledSpent(row.card, nonces, true); } catch (e) {}
     try { cardTookBackNonces(row.card, nonces); } catch (e2) {}
   }
+  /* The first 16 hex digits of what a card signed for a payment row of this phone's (its swap's `digest`, `cardSwapFor`), for the
+   * payment's history entry (`cardSigned`): '' for a take-back, a card that signs piece by piece, or a swap no longer kept. */
+  function cardSignedOfRow(row) {
+    if (!row || !row.card || row.lost) return '';
+    try {
+      var spec = cardSwapFor((FoxyWallet.tokenInfo(row.token) || {}).proofs || []);
+      var d = String((spec && spec.digest) || '').toLowerCase();
+      return /^[0-9a-f]{64}$/.test(d) ? d.slice(0, 16) : '';
+    } catch (e) { return ''; }
+  }
   function cardSwapTakenOnce(row, again) {
     var holdAs = (row.send && !again) ? { id: 'cardout-' + row.id, card: row.card, forHash: row.id, token: row.token, tillKeeps: !!row.tillKeeps } : undefined;
     /* What stays, what goes back and what came, under the names of the row's own unit (`receiveToken`): a dollar card's are
@@ -28507,7 +28520,9 @@
                   * for a reserve this tap's own writes may have used (`roomFor`'s `inner`) */
                  signed: true,
                  // made on a card's visit to its mint, as part of it (`cardVisit`)
-                 cardVisit: !!cardAway || undefined };
+                 cardVisit: !!cardAway || undefined,
+                 // what the card signed, on the entry (`cardSignedHereOf`)
+                 cardSigned: cardSignedOfRow(row) || undefined };
     if (u === 'sat') { told.keptSats = kept; told.changeSats = over; told.grossSats = gross; }
     else { told.keptAmount = kept; told.changeAmount = over; told.grossAmount = gross; }
     // what this phone has of it, in the row's unit: `amount`, and `sats` for a bitcoin card only
@@ -28670,6 +28685,8 @@
   function cardRowMarks(row, more) {
     var f = /** @type {any} */ (Object.assign({ card: row.card }, more || {}));
     if (row.lost) f.lost = true;
+    var signedD = cardSignedOfRow(row);
+    if (signedD) f.cardSigned = signedD;
     return f;
   }
 
@@ -29056,6 +29073,8 @@
                                                       cardKept: 'waiting', cardDate: first, hash: 'req-' + row.id }));
       // (the card's own change in it, which waits for this phone to be online: said on the entry, never counted here)
       if (cardChange > 0) entry.cardChange = cardChange;
+      // (what the card signed, for its HISTORY: kept on the entry too, whose write has the reserve behind it, `cardSignedHereOf`)
+      if (rec.swap && /^[0-9a-f]{64}$/.test(String(rec.swap.digest || ''))) entry.cardSigned = String(rec.swap.digest).slice(0, 16);
       // (and the tail, owed back to the card: change "not handed" yet, as change made here for a card is, `cardOweBack`)
       if (tail > 0) Object.assign(entry, unit === 'sat' ? { grossSats: worth + tail, changeSats: tail } : { grossAmount: worth + tail, changeAmount: tail }, { changeState: 'not handed' });
       // what was asked in the other unit, and at whose price (08c-units.js)
@@ -57394,6 +57413,8 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
+          // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
+          if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) entryU.cardSigned = String(opts.cardSigned);
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
             entryU.changeAmount = changeU + toCardU;
@@ -57482,6 +57503,8 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
+        // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
+        if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
         if ((opts && Number(opts.changeSats) > 0) || toCard > 0) {
@@ -68897,4 +68920,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '1ab2e35514196215409f91e03e54cc3ef94e287d0a1c4228cb20373e195d3838';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'a97c44a6416152a37b327b06705847e678e55110551d0f71b53e2d1f464255bd';

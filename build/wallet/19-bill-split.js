@@ -1346,6 +1346,8 @@
           });
           // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
           Object.assign(entryU, receivedCodeMarks(tok.proofs, opts));
+          // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
+          if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) entryU.cardSigned = String(opts.cardSigned);
           if (changeU > 0 || toCardU > 0) {
             entryU.grossAmount = Number(opts && opts.grossAmount) || (got + toCardU);
             entryU.changeAmount = changeU + toCardU;
@@ -1434,6 +1436,8 @@
         };
         // what its QUICK CODE is made from, as the payer's entry has it (`receivedCodeMarks`, 09a-payment-words.js)
         Object.assign(entry, receivedCodeMarks(tok.proofs, opts));
+        // (a card's payment to this phone: what the card signed, 08a-flashcard.js `cardSignedOfRow`)
+        if (opts && /^[0-9a-f]{16}$/.test(String(opts.cardSigned || ''))) /** @type {any} */ (entry).cardSigned = String(opts.cardSigned);
         // the over-payment breakdown, where the caller has one, so an amend
         // does not drop what the arrival wrote
         if ((opts && Number(opts.changeSats) > 0) || toCard > 0) {
