@@ -114,11 +114,46 @@ enum NoSystemPaste {
         if guarded.contains(ObjectIdentifier(cls)) { return true }
         guarded.insert(ObjectIdentifier(cls))
         hookCanPerform(cls)
-        for sel in pasteActions(of: cls) { hookPaste(cls, sel) }
+        hookNewPasteActions(cls)
         hookPasteWithCompletion(cls)
         hookAssistantItem(cls)
         hookDrops(cls)
+        walkAgainWhenAccessibilityLoads(cls)
         return true
+    }
+
+    /// The paste actions already refused, by class: a walk made again hooks only what is new.
+    private static var hookedActions: [ObjectIdentifier: Set<String>] = [:]
+
+    /// Every paste action of `cls` (`pasteActions`) not yet refused, refused now. Returns the names it hooked.
+    @discardableResult
+    static func hookNewPasteActions(_ cls: AnyClass) -> [String] {
+        var done = hookedActions[ObjectIdentifier(cls), default: []]
+        var new: [String] = []
+        for sel in pasteActions(of: cls) where !done.contains(NSStringFromSelector(sel)) {
+            hookPaste(cls, sel)
+            done.insert(NSStringFromSelector(sel))
+            new.append(NSStringFromSelector(sel))
+        }
+        hookedActions[ObjectIdentifier(cls)] = done
+        return new
+    }
+
+    private static var walkers: [NSObjectProtocol] = []
+
+    /// The class walk made again when VoiceOver or Switch Control turns on, and whenever the app comes back to the front
+    /// (Full Keyboard Access has no notification of its own and is switched in Settings, away from the app). iOS loads
+    /// UIKit's accessibility bundle, with its own paste methods (`_accessibilityPaste`), only when one of these turns on,
+    /// which may be after the page was made (the second review, L2).
+    private static func walkAgainWhenAccessibilityLoads(_ cls: AnyClass) {
+        let names = [UIAccessibility.voiceOverStatusDidChangeNotification, UIAccessibility.switchControlStatusDidChangeNotification,
+                     UIApplication.didBecomeActiveNotification]
+        for name in names {
+            walkers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                let new = hookNewPasteActions(cls)
+                if !new.isEmpty { print("[foxy] paste methods loaded late, now refused in the page:", new.joined(separator: " ")) }
+            })
+        }
     }
 
     /// The paste methods the content view's class answers, each refused for Foxy's page (the review of 2026-12-03, M1):
@@ -153,18 +188,27 @@ enum NoSystemPaste {
         }
     }
 
+    /// WebKit's answer to its own Paste callout. A var only so a test can stand in a WebKit that lacks it.
+    static var denySelector = NSSelectorFromString("_handleDOMPasteRequestWithResult:")
+
     /// A method's type encoding with the frame offsets taken out ("v24@0:8@16" is "v@:@").
     static func shape(_ encoding: String) -> String { encoding.filter { !$0.isNumber } }
 
     /// In the fallback (WebKit's callout left on, `domPasteRequestsOff` false) WebKit's callout sends paste: and waits for
     /// it; a paste: that did nothing left the page waiting with no callout. So a refused paste answers WebKit's pending
     /// request, if there is one, as denied: the page is told NotAllowedError and goes on. WebKit's
-    /// `_handleDOMPasteRequestWithResult:` (0 is DeniedForGesture), by name and checked; nothing happens without it.
+    /// `_handleDOMPasteRequestWithResult:` (0 is DeniedForGesture), by name and checked. A WebKit without it (or with
+    /// another shape) gets the public way instead (the second review, L1): the content view gives up first responder,
+    /// and WebKit answers a pending request as denied when it does, so the page is freed at once there too.
     static func denyPendingDOMPaste(_ view: UIView) {
         guard let web = owner(view), !web.domPasteRequestsOff else { return }
-        let sel = NSSelectorFromString("_handleDOMPasteRequestWithResult:")
+        let sel = denySelector
         guard let m = class_getInstanceMethod(type(of: view), sel), let enc = method_getTypeEncoding(m),
-              shape(String(cString: enc)) == "B@:C" else { return }
+              shape(String(cString: enc)) == "B@:C" else {
+            print("[foxy] this WebKit has no \(NSStringFromSelector(sel)); the page's field gives up the keyboard instead")
+            _ = view.resignFirstResponder()
+            return
+        }
         typealias F = @convention(c) (AnyObject, Selector, UInt8) -> Bool
         if unsafeBitCast(method_getImplementation(m), to: F.self)(view, sel, 0) {
             print("[foxy] WebKit's Paste callout answered as refused; PASTE reads through the phone")

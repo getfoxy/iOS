@@ -193,6 +193,44 @@ final class NativePasteTests: XCTestCase {
     /// as a WebKit that renamed or dropped the key would give. readText then shows WebKit's own callout (the menu is
     /// not stripped, so it is never a callout with nothing to press), and once it is answered the page goes on.
     func testWithWebKitsSettingLeftOnTheCalloutShowsAndThePageNeverFreezes() {
+        fallbackCalloutAnswered()
+    }
+
+    /// The same with WebKit's `_handleDOMPasteRequestWithResult:` missing (the second review, L1: a WebKit that renamed
+    /// it left the page waiting 40 s): the refusal falls back to the public resignFirstResponder, and the page is freed
+    /// within 2 s all the same.
+    func testWithoutWebKitsDenyAnswerThePageIsStillFreed() {
+        let real = NoSystemPaste.denySelector
+        NoSystemPaste.denySelector = NSSelectorFromString("_foxyTestNoSuchDenyAnswer:")
+        defer { NoSystemPaste.denySelector = real }
+        fallbackCalloutAnswered()
+    }
+
+    /// A paste method that loads after the page was made (as UIKit's accessibility bundle does when VoiceOver, Switch
+    /// Control or Full Keyboard Access turns on) is refused once VoiceOver's notification comes (the second review, L2).
+    /// The control: the same method on a plain web view's content view (the same class) still runs.
+    func testAPasteMethodLoadedLateIsRefusedAfterAccessibilityTurnsOn() {
+        let view = page(foxy: true)
+        guard let cv = NoSystemPaste.contentView(of: view), let cls = object_getClass(cv) else { return XCTFail("no content view") }
+        let sel = NSSelectorFromString("_foxyTestLatePaste:")
+        if class_getInstanceMethod(cls, sel) == nil {
+            let body: @convention(block) (AnyObject, AnyObject?) -> Void = { _, _ in NativePasteTests.lateReached += 1 }
+            XCTAssertTrue(class_addMethod(cls, sel, imp_implementationWithBlock(body), "v@:@"), "the late method is added")
+        }
+        NotificationCenter.default.post(name: UIAccessibility.voiceOverStatusDidChangeNotification, object: nil)
+        settle(0.3)
+        Self.lateReached = 0
+        _ = cv.perform(sel, with: nil)
+        XCTAssertEqual(Self.lateReached, 0, "Foxy's page refuses a paste method loaded after it was made")
+        let plain = page(foxy: false)
+        if let pcv = NoSystemPaste.contentView(of: plain) { _ = pcv.perform(sel, with: nil) }
+        XCTAssertEqual(Self.lateReached, 1, "control: the same method runs for a plain web view")
+        plain.removeFromSuperview()
+        view.removeFromSuperview()
+    }
+    static var lateReached = 0
+
+    private func fallbackCalloutAnswered() {
         let view = page(foxy: true, domPasteOff: false)
         XCTAssertEqual((view as? FoxyPageWebView)?.domPasteRequestsOff, false, "the setting is left on")
         focus(view, "page")
