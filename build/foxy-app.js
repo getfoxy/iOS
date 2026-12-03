@@ -29839,6 +29839,7 @@ class Component extends DCLogic {
       'no-rate': () => ({ tone: 'warn', title: 'CARD NEEDS ITS OWNER', reason: said, chip: opt.taken ? 'Nothing was taken.' : '' }),
       // (a card with no owner, a limit and no rate: no phone can give it one, so the words say what can be done, the wallet's `cardRateBeforeSats`)
       'no-rate-holder': () => ({ tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said, chip: '' }),
+      'rate-unknown': () => ({ tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said, chip: '' }),
       'two-units': () => ({ tone: 'warn', title: 'ONE CURRENCY AT A TIME', reason: said, chip: '' }),
       'unit-taken': () => ({ tone: 'warn', title: 'THE OTHER CURRENCY', reason: said, chip: '' }),
       'table-full': () => ({ tone: 'warn', title: 'NO ROOM ON THE CARD', reason: said, chip: '' }),
@@ -36179,7 +36180,7 @@ class Component extends DCLogic {
             /* (its PIN typed before the read: the card's keys for the load are asked in this same tap, under it, `cardKeysAsk`, so that no
              * tap of its own is wanted for them after the confirmation, `fcXlKeys`; nothing moves before the confirmation all the same) */
             if (pin && card.info.pinSet && W.cardKeysAsk && W.cardLoadKeysKnown) {
-              return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin, { only: pinFor })), () => null).then(() => { throw xa; });
+              return Promise.resolve().then(() => W.cardLoadKeysKnown(card)).then((yes) => (yes ? null : W.cardKeysAsk(link, card, pin, { only: pinFor, unit })), () => null).then(() => { throw xa; });
             }
             throw xa;
           }
@@ -36216,7 +36217,8 @@ class Component extends DCLogic {
            * card let go: the mint makes its pieces with no card held, and they go on in a tap of their own (`fcSendLoad`) */
           // (to the card the PIN was typed for, `pinFor`, the card read first)
           // (and, for sats to a dollar card with no owner, its rate in the same tap: refused before anything is made where it has a limit and none)
-          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor, unit: (alt && alt.sats > 0) ? 'sat' : unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
+          // (the unit loaded: a dollar card is loaded in the unit sent, `fcSendPrepare`; `alt` is a bitcoin card's sats, and a bitcoin card has no rate to ask)
+          return (W.cardKeysAsk ? W.cardKeysAsk(link, card, pin, { only: pinFor, unit }) : Promise.resolve()).then(() => ({ card, unit, sats, alt }));
         });
       })
       .then((r) => {
@@ -36597,7 +36599,12 @@ class Component extends DCLogic {
      * them under its PIN in a tap first (`fcXlKeys`), as a load at its own mint asks in its own tap. Not known, nothing crosses, and the
      * load ends with nothing taken (`fcXlFailed`): it crossed first, paid its fee, and was then refused at the card's mint. */
     const known = W.cardLoadKeysKnown ? Promise.resolve().then(() => W.cardLoadKeysKnown(card)) : Promise.resolve(true);
-    known.then((yes) => (yes ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit))).then(() => {
+    /* (and sats for a dollar card with no owner whose rate this phone was not told: asked in that same tap, `fcXlKeys`, and refused before
+     * anything crosses where it has a limit and none, the wallet's `cardSatsBlocked`) */
+    const rateNeeded = () => !!(W.cardSatsBlocked && W.cardSatsBlocked(card, x.cardUnit));
+    known.then((yes) => ((yes && !rateNeeded()) ? null : this.fcXlKeys(card, x.pinSet ? pin : '', this.fcXlLand(x), x.cardUnit))).then(() => {
+      const no = W.cardSatsBlocked ? W.cardSatsBlocked(card, x.cardUnit) : null;
+      if (no) throw no;
       if (this.showMelt) this.showMelt('Moving ' + this.fcPrice(this.fcXlLand(x), x.cardUnit) + ' to ' + to + '…', 0, { mint: to });
       return W.cardLoadAcross(plan, card, () => {});
     }).then((done) => {
@@ -36624,7 +36631,11 @@ class Component extends DCLogic {
         e.card = 'wrong-card';
         throw e;
       }
-      return W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu });
+      // (what the card said of its rate and limits in this tap, onto the card the load is made for)
+      return W.cardKeysAsk(link, c, pin, { only: card.key, unit: cu }).then((keys) => {
+        if (c.info && c.info.rateSaid && card.info) ['rate', 'rateSaid', 'limit', 'tapLimit', 'noPin'].forEach((k) => { card.info[k] = c.info[k]; });
+        return keys;
+      });
     }));
   }
 
@@ -36682,6 +36693,8 @@ class Component extends DCLogic {
       });
       return;
     }
+    // (the card's own refusal of bitcoin, before anything crossed: its own words, which say nothing was taken)
+    if (e && (e.card === 'no-rate-holder' || e.card === 'rate-unknown')) { this.blockedCard('fc-xl-not', { tone: 'warn', title: 'NO BITCOIN ON THIS CARD', reason: said }); return; }
     this.blockedCard('fc-xl-not', { tone: 'warn', title: 'NOT ON THE CARD', reason: said + ' Nothing was taken.' });
   }
 

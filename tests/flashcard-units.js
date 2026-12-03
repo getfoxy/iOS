@@ -2065,13 +2065,58 @@ const pay = (R, card, o) => { card.tap(); card.sent.length = 0; return R.W.cardP
       R.nfc = c; c.tap();
       const look = await R.W.cardLook(c, { short: true });
       await R.W.cardKeysAsk(c, look, '1234', { only: look.key });
-      // (as Build 29 made them: its rate not known to the phone that made the pieces)
-      look.info.rateSaid = false;
+      // (made as Build 29 made them, the phone taking the card to have a rate: the card's own refusal at the write is what is said)
+      look.info.rateSaid = true;
+      look.info.rate = 1000;
       await R.W.cardPrepare(look, 800, { unit: 'sat' });
       let err = null;
       try { c.tap(); await R.W.cardWrite(c, { pin: '1234', only: c.key }); } catch (e) { err = e; }
       ok(err && err.card === 'no-rate-holder' && /locked to this card: they can\u2019t go on it, and they can\u2019t come back/.test(err.message) && !/owner/.test(err.message),
          'owed sats from before: the card’s refusal says they are locked to it, in true words', JSON.stringify(err && [err.card, err.message]));
+    }
+    // rv23 (second review, M1): keys asked with no unit, the rate never asked: sats for it are still not made (`cardSatsBlocked`, fail closed)
+    {
+      const c = await oldHolderCard();
+      R.nfc = c; c.tap();
+      const look = await R.W.cardLook(c, { short: true });
+      await R.W.cardKeysAsk(c, look, '1234', { only: look.key });
+      const b0 = R.W.balanceOf('sat');
+      let err = null;
+      try { await R.W.cardPrepare(look, 800, { unit: 'sat' }); } catch (e) { err = e; }
+      const owed = (R.W.cardOwed() || []).filter((r) => r.card === c.key);
+      ok(!!err && err.card === 'rate-unknown' && owed.length === 0 && R.W.balanceOf('sat') === b0,
+         'rv23: its rate not asked, sats are not made for it: nothing owed, nothing taken', JSON.stringify([err && err.card, owed.length, b0 - R.W.balanceOf('sat')]));
+    }
+    /* rv24 (second review, H1): SEND of dollars, typed in dollars, from a stranger's phone to a holder's dollar card: not refused as bitcoin
+     * (an older card with no rate takes dollars), and no held read of its rate in the PIN tap (no history asked: no 18 in its commands) */
+    for (const price of [0, PRICE]) {
+      const c = newCard(H, undefined, {});
+      H.nfc = c; c.tap();
+      await H.W.cardSetUpFor(c, { pin: '1234', anyCard: true, unit: 'usd', noPin: 500, tapLimit: 0, tapUsd: 0, noPinUsd: 0, price });
+      const a = appOn(R, { screen: 'home' });
+      a.price = PRICE;
+      a.twoUnitsOn = () => true;
+      a.walletNow = () => 'usd';
+      a.state.balUsdCents = 1000;
+      await a.refreshBalance();
+      a.setState({ screen: 'amount', stack: ['home', 'sendHow'], flow: 'cardSend', amount: '1.00', unit: 'USD' });
+      R.nfc = c; c.tap();
+      a.fcAmountNext();
+      await until('the first sheet to end', () => !(a._fcTaps > 0) && (!!pad(a) || !!cardUp(a) || a.state.screen !== 'amount'), 20000);
+      const sent0 = c.sent.length;
+      if (pad(a)) {
+        c.tap();
+        pad(a).type('1234');
+        await until('the send to end', () => !(a._fcTaps > 0) && (a.state.screen === 'home' || a.state.screen === 'paid' || !!cardUp(a)), 20000);
+      }
+      await uiSettle();
+      const ins = c.sent.slice(sent0).map((x) => String(x).slice(2, 4));
+      const up = cardUp(a);
+      c.tap();
+      const after = await R.W.cardLook(c, { short: true });
+      ok((!up || up.title !== 'NO BITCOIN ON THIS CARD') && after.units && after.units.usd.balance === 100 && ins.indexOf('18') < 0,
+         'rv24 (' + (price ? 'with its rate' : 'an older card, no rate') + '): $1.00 sent in dollars goes on, and no history is held for in the PIN tap',
+         JSON.stringify([up && up.title, after.units && after.units.usd.balance, ins.join(',')]));
     }
     // L1: at a mint of dollars alone, a card of 1.23 is set up in dollars, not as one of both
     {

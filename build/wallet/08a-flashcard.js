@@ -7173,6 +7173,19 @@
    * this was asked (an older load), the truth about them: locked to that card, which will never take them. */
   var CARD_NO_RATE_HOLDER_WORDS = 'This card has a limit and no Bitcoin price, so it can\u2019t take bitcoin. Nothing was taken. Send dollars instead, or RESET the card and set it up again.';
   var CARD_NO_RATE_HOLDER_KEPT = 'This card has a limit and no Bitcoin price, so it can\u2019t take bitcoin, and no phone can give it one. The sats made for it are locked to this card: they can\u2019t go on it, and they can\u2019t come back.';
+  var CARD_RATE_UNKNOWN_WORDS = 'This card has not said whether it can take bitcoin, so none was made for it. Nothing was taken. Send dollars instead, or send the bitcoin again and type the card\u2019s PIN when asked.';
+  /* Sats asked for a dollar card with no owner, before anything is made (`cardPrepare`, and a load at another mint before it crosses,
+   * 26f-flashcard.js `fcXlRun`): an error where it would refuse them, else null. Refused where it said a limit and no rate
+   * (`no-rate-holder`), and where it did not say its rate at all and holds no sats (`rate-unknown`): a path that did not ask it
+   * (`cardRateBeforeSats`) makes nothing rather than pieces locked to a card that may never take them (review of b30/setup-currency, M1). */
+  function cardSatsBlocked(card, unit) {
+    var i = card && card.info;
+    if (!unit || unitOf(unit) !== 'sat' || !i || !i.units || i.owner || !card.record || card.record.unit !== 'usd') return null;
+    if (cardNoRateHolder(card)) return cardError('no-rate-holder', CARD_NO_RATE_HOLDER_WORDS);
+    var holds = card.units && card.units.sat && (Number(card.units.sat.balance) || 0) > 0;
+    if (!i.rateSaid && !holds) return cardError('rate-unknown', CARD_RATE_UNKNOWN_WORDS);
+    return null;
+  }
   function cardNoRateHolder(card) {
     var i = card && card.info;
     return !!(i && i.units && !i.owner && card.record && card.record.unit === 'usd' && i.rateSaid && !(Number(i.rate) > 0)

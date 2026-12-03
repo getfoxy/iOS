@@ -181,6 +181,8 @@
      * nothing where it holds none: the choice made at set-up is what the screen shows, not only what the card holds yet. A card
      * set up here for one currency lists that one; a card read as a guest, or set up on another phone, lists what it holds or
      * may (format 5). A card before 1.23 has no `units` and is null here whatever its row says: one pill, as ever.) */
+    /* Whether sats for `card` would be refused before anything is made (`cardSatsBlocked`): the error, or null. Asks nothing. */
+    cardSatsBlocked: function (card, unit) { return cardSatsBlocked(card, unit); },
     cardUnits: function (card) {
       if (!card || !card.units) return null;
       var ru = card.record && card.record.unit === 'usd' ? 'usd' : 'sat';
@@ -488,6 +490,10 @@
          * not a second read from SELECT (`cardHolderAfter`). The money is made after this tap, with no card held, and goes on in a tap of
          * its own (26f-flashcard.js `fcSendLoad`). */
         return cardHolderAfter(link, t, card, { mint: mint, unit: unit, design: design, out: out });
+      }).then(function (c) {
+        // (its rate is the one this set-up just wrote with its numbers, `cardPinLimits`: known, so its first deposit of sats is not refused as unknown)
+        if (c && c.info && c.info.units) { c.info.rate = cardRateOf(cardPriceFor(o.price)); c.info.rateSaid = true; }
+        return c;
       });
     },
 
@@ -1725,6 +1731,9 @@
       var asked = (opts && opts.unit !== undefined && opts.unit !== null && opts.unit !== '') ? unitOf(opts.unit) : '';
       // (a card of 1.23 read without its pieces sorted by unit is sorted here, so it is never taken for a card of its record's unit alone)
       if (card && cardIs123(card) && card.record && !card.units) cardSortUnits(card);
+      // (sats for a dollar card with no owner whose rate is not known to take them: nothing made, `cardSatsBlocked`)
+      var blocked = cardSatsBlocked(card, asked);
+      if (blocked) return Promise.reject(blocked);
       if (card && card.units && (asked === 'sat' || asked === 'usd' || !asked)) {
         card = cardInUnit(card, asked || unit);
         unit = card.record.unit;
