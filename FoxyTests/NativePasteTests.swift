@@ -21,10 +21,10 @@ final class NativePasteTests: XCTestCase {
     /// A page with a text field in the document, one in an open shadow root, and a frame whose first window holds an
     /// editable body (no document-start script reaches that window; with the guard off nothing takes the frame out).
     /// `foxy`: the app's own set-up (WebKit's Paste callout off, FoxyPageWebView); else a plain WKWebView.
-    private func page(foxy: Bool) -> WKWebView {
+    private func page(foxy: Bool, domPasteOff: Bool = true) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        if foxy { XCTAssertTrue(NoSystemPaste.switchOffDOMPaste(config.preferences), "this WebKit has DOMPasteAccessRequestsEnabled, and it reads off") }
+        if foxy && domPasteOff { XCTAssertTrue(NoSystemPaste.switchOffDOMPaste(config.preferences), "this WebKit has DOMPasteAccessRequestsEnabled, and it reads off") }
         let view: WKWebView = foxy ? FoxyPageWebView(frame: .zero, configuration: config) : WKWebView(frame: .zero, configuration: config)
         let waiter = Waiter()
         waiters.append(waiter)
@@ -101,15 +101,142 @@ final class NativePasteTests: XCTestCase {
     /// Every way UIKit hands a paste to the page: the menu's Paste and Command-V (both are the paste: action sent to the
     /// first responder, which UIKit sends only where canPerformAction says yes), Paste and Match Style, and paste: sent
     /// straight to the content view and to the web view (what a keyboard's own paste key or a later UIKit might do).
+    /// The review of 2026-12-03 (M1) added WebKit's _pasteAndMatchStyle: and pasteWithCompletionHandler: (both pasted,
+    /// straight to the content view), UIKit's pasteItemProviders:, and every other paste action the content view's
+    /// class has (`NoSystemPaste.pasteActions`).
     private func routes(_ view: WKWebView) -> [(String, () -> Void)] {
         let cv = NoSystemPaste.contentView(of: view)
-        return [
+        let underscoreMatch = NSSelectorFromString("_pasteAndMatchStyle:")
+        var all: [(String, () -> Void)] = [
             ("menu Paste / Command-V", { _ = UIApplication.shared.sendAction(Self.pasteSel, to: nil, from: nil, for: nil) }),
             ("Paste and Match Style", { _ = UIApplication.shared.sendAction(Self.matchSel, to: nil, from: nil, for: nil) }),
+            ("_pasteAndMatchStyle: sent as an action", { _ = UIApplication.shared.sendAction(underscoreMatch, to: nil, from: nil, for: nil) }),
             ("paste: to the content view", { _ = cv?.perform(Self.pasteSel, with: nil) }),
             ("pasteAndMatchStyle: to the content view", { _ = cv?.perform(Self.matchSel, with: nil) }),
+            ("_pasteAndMatchStyle: to the content view", { _ = cv?.perform(underscoreMatch, with: nil) }),
+            ("pasteItemProviders: to the content view", {
+                _ = cv?.perform(NSSelectorFromString("pasteItemProviders:"), with: [NSItemProvider(object: Self.marker as NSString)])
+            }),
+            ("pasteWithCompletionHandler: to the content view", { [self] in
+                let sel = NSSelectorFromString("pasteWithCompletionHandler:")
+                guard let cv, cv.responds(to: sel) else { return XCTFail("WKContentView has pasteWithCompletionHandler: (iOS 18)") }
+                typealias F = @convention(c) (AnyObject, Selector, @convention(block) () -> Void) -> Void
+                let done = expectation(description: "the completion is called")
+                unsafeBitCast(cv.method(for: sel), to: F.self)(cv, sel, { done.fulfill() })
+                wait(for: [done], timeout: 10)
+            }),
+            ("_accessibilityPaste (VoiceOver's Paste) on the content view", { _ = cv?.perform(NSSelectorFromString("_accessibilityPaste")) }),
+            ("_accessibilityAuthenticatedPasteWithValue: on the content view", {
+                _ = cv?.perform(NSSelectorFromString("_accessibilityAuthenticatedPasteWithValue:"), with: Data(Self.marker.utf8) as NSData)
+            }),
             ("paste: to the web view", { _ = view.perform(Self.pasteSel, with: nil) }),
         ]
+        if let cv, let cls = object_getClass(cv) {
+            for sel in NoSystemPaste.pasteActions(of: cls) {
+                let name = NSStringFromSelector(sel)
+                if name.hasPrefix("_accessibility") { continue } // above, with their own arguments
+                all.append(("\(name) from the class's own list", { _ = name.hasSuffix(":") ? cv.perform(sel, with: nil) : cv.perform(sel) }))
+            }
+        }
+        return all
+    }
+
+    /// Every method with "paste" in its name that the content view's class chain answers, on this iOS: each one is either
+    /// refused for Foxy's page (an action in `pasteActions`, or pasteWithCompletionHandler:) or on the list below, read
+    /// and found to put nothing in the page. A WebKit or UIKit that adds one fails here until it is looked at.
+    func testEveryPasteMethodOfTheContentViewIsRefusedOrInert() {
+        let view = page(foxy: true)
+        guard let cv = NoSystemPaste.contentView(of: view), let cls = object_getClass(cv) else { return XCTFail("no content view") }
+        // read on iOS 18.3: each answers a question, keeps a setting, writes the pasteboard or speaks for VoiceOver
+        let inert: Set<String> = [
+            "_pasteboardChanged:", "_dataOwnerForPasteboard:", "supportedPasteboardTypesForCurrentSelection",
+            "pasteConfiguration", "setPasteConfiguration:", "_setPasteConfiguration:", "canPasteItemProviders:", "_effectivePasteConfiguration",
+            "_dataOwnerForPaste", "_setDataOwnerForPaste:", "_supportsImagePaste", "_writePromisedAttachmentToPasteboard:",
+            "_accessibilityIgnoreNextPostPasteboardTextOperation:", "_accessibilityPostPasteboardTextForOperation:",
+            "_accessibilityPostPasteboardTextForOperation:associatedObject:", "_accessibilityPostPaste",
+            // WebKit's own callout: shown only with DOMPasteAccessRequestsEnabled on (testWebKitsPasteCalloutNeverShows),
+            // and in that fallback a refused paste answers it as denied (testWithWebKitsSettingLeftOn...)
+            "_requestDOMPasteAccessForCategory:requiresInteraction:elementRect:originIdentifier:completionHandler:",
+            "_handleDOMPasteRequestWithResult:",
+        ]
+        let refused = Set(NoSystemPaste.pasteActions(of: cls).map(NSStringFromSelector) + ["pasteWithCompletionHandler:"])
+        for must in ["paste:", "pasteAndMatchStyle:", "_pasteAndMatchStyle:", "pasteItemProviders:", "_accessibilityPaste",
+                     "_accessibilityAuthenticatedPasteWithValue:", "_pasteAsQuotation:", "pasteForWebView:"] {
+            XCTAssertTrue(refused.contains(must), "\(must) is refused for Foxy's page")
+        }
+        var all: [String] = []
+        var c: AnyClass? = cls
+        while let k = c {
+            var n: UInt32 = 0
+            if let list = class_copyMethodList(k, &n) {
+                for i in 0..<Int(n) {
+                    let name = NSStringFromSelector(method_getName(list[i]))
+                    if name.lowercased().contains("paste"), !all.contains(name) { all.append(name) }
+                }
+                free(list)
+            }
+            c = class_getSuperclass(k)
+        }
+        for n in all {
+            let m = class_getInstanceMethod(cls, NSSelectorFromString(n))
+            print("NATIVE PASTE: \(cls) answers", n, m.flatMap { method_getTypeEncoding($0) }.map { String(cString: $0) } ?? "?",
+                  refused.contains(n) ? "refused" : "inert")
+        }
+        XCTAssertTrue(all.contains("pasteWithCompletionHandler:") && all.contains("_pasteAndMatchStyle:"), "the walk sees WebKit's own (\(all))")
+        for name in all where !refused.contains(name) {
+            XCTAssertTrue(inert.contains(name), "\(name) is neither refused for Foxy's page nor read and found inert")
+        }
+        view.removeFromSuperview()
+    }
+
+    /// The fallback (the review of 2026-12-03, M2): Foxy's web view with WebKit's DOMPasteAccessRequestsEnabled left on,
+    /// as a WebKit that renamed or dropped the key would give. readText then shows WebKit's own callout (the menu is
+    /// not stripped, so it is never a callout with nothing to press), and once it is answered the page goes on.
+    func testWithWebKitsSettingLeftOnTheCalloutShowsAndThePageNeverFreezes() {
+        let view = page(foxy: true, domPasteOff: false)
+        XCTAssertEqual((view as? FoxyPageWebView)?.domPasteRequestsOff, false, "the setting is left on")
+        focus(view, "page")
+        UIPasteboard.general.setItems([["public.utf8-plain-text": Self.marker]], options: [:])
+        view.evaluateJavaScript("window.__r = 'pending'; navigator.clipboard.readText().then(function (t) { window.__r = 'read'; }, function (e) { window.__r = 'refused:' + e.name; }); 0") { _, _ in }
+        settle(1.5)
+        func answers(within seconds: Double) -> Any? {
+            let done = expectation(description: "the page answers")
+            var out: Any?
+            view.evaluateJavaScript("String(window.__r)") { v, e in out = v ?? "\(e.map { "\($0)" } ?? "nil")"; done.fulfill() }
+            _ = XCTWaiter.wait(for: [done], timeout: seconds)
+            return out
+        }
+        let up = Self.pasteCalloutOnScreen()
+        XCTAssertTrue(up, "WebKit's own Paste callout is on screen, with its Paste, for the person to answer")
+        // the callout's Paste pressed as a person would: UIKit sends paste: to the content view, which Foxy refuses, and
+        // the refusal answers WebKit's request as denied, so the page is told no and goes on
+        let pressed = up ? Self.pressEveryPaste() : "none"
+        _ = UIApplication.shared.sendAction(Self.pasteSel, to: nil, from: nil, for: nil)
+        let first = answers(within: 2)
+        print("NATIVE PASTE: setting on: callout \(up), pressed \(pressed), the page said \(first ?? "nothing")")
+        XCTAssertEqual(first as? String, "refused:NotAllowedError", "the page answers within 2 s, refused: never a freeze, never the clipboard")
+        view.removeFromSuperview()
+        settle(1)
+    }
+
+    /// The keyboard's shortcut bar (an iPad's) has no Paste for Foxy's page (the review, L4): its groups are gone; a plain
+    /// web view's are there.
+    func testTheShortcutBarHasNoPaste() {
+        // UIKit's groups are system owned (reading their items throws), so they are counted, not opened
+        func groups(_ view: WKWebView) -> Int {
+            guard let cv = NoSystemPaste.contentView(of: view) else { return -1 }
+            return cv.inputAssistantItem.leadingBarButtonGroups.count + cv.inputAssistantItem.trailingBarButtonGroups.count
+        }
+        let plain = page(foxy: false)
+        focus(plain, "page")
+        XCTAssertGreaterThan(groups(plain), 0, "control: a plain web view's shortcut bar has its groups (undo, cut, copy, Paste)")
+        plain.removeFromSuperview()
+        let view = page(foxy: true)
+        focus(view, "page")
+        XCTAssertEqual(groups(view), 0, "Foxy's page's shortcut bar has no groups, so no Paste")
+        focus(view, "frame")
+        XCTAssertEqual(groups(view), 0, "nor after the caret moves")
+        view.removeFromSuperview()
     }
 
     func testTheSystemPasteIsRefusedInEveryField() {

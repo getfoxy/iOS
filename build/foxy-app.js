@@ -6662,7 +6662,10 @@ class Component extends DCLogic {
       if (add.dataset.busy) return;
       this.pasteRead((t) => {
         if (!root.isConnected || add.dataset.busy) return;
-        input.value = String(t).trim();
+        /* An address copied without its scheme (mint.example.com) gets https:// put in front, so ADD goes live as for
+         * the whole address; one with a scheme of its own is left as it is. */
+        const v = String(t).trim();
+        input.value = v && !/^[a-z][a-z0-9+.-]*:/i.test(v) ? 'https://' + v : v;
         setLive();
       });
     });

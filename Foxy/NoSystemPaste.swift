@@ -14,8 +14,10 @@ import ObjectiveC
 ///   is not asked there (the fifth review, N1: while WebKit's own Paste callout for `navigator.clipboard.readText` is up,
 ///   the content view says it can paste whatever the web view says). Its class gets the same refusal (canPerformAction
 ///   only while WebKit's callout is switched off, below: see `domPasteRequestsOff`), by replacing the
-///   implementations of PUBLIC UIKit selectors only: `canPerformAction(_:withSender:)`, `paste(_:)`,
-///   `pasteAndMatchStyle(_:)`, and UIDropInteractionDelegate's `dropInteraction(_:canHandle:)`,
+///   implementations of PUBLIC UIKit selectors: `canPerformAction(_:withSender:)`, `paste(_:)`,
+///   `pasteAndMatchStyle(_:)`, `pasteItemProviders(_:)`, `inputAssistantItem` (no Paste on the shortcut bar), WebKit's
+///   own `_pasteAndMatchStyle:` and `pasteWithCompletionHandler:` (the review of 2026-12-03, M1: both pasted), any other
+///   action-shaped paste method the class has (`pasteActions`), and UIDropInteractionDelegate's `dropInteraction(_:canHandle:)`,
 ///   `dropInteraction(_:sessionDidUpdate:)` and `dropInteraction(_:performDrop:)`, so a drop is refused too. The class is
 ///   found from the web view's own view tree, not by name. Each replacement asks first whether the content view belongs
 ///   to a FoxyPageWebView; any other web view gets WebKit's own answer. Swizzling was chosen over a responder trick
@@ -52,15 +54,21 @@ final class FoxyPageWebView: WKWebView {
 
     @objc override func paste(_ sender: Any?) {
         print("[foxy] the system Paste is refused in the page; PASTE reads through the phone")
+        if let cv = NoSystemPaste.contentView(of: self) { NoSystemPaste.denyPendingDOMPaste(cv) }
     }
 
     @objc override func pasteAndMatchStyle(_ sender: Any?) {
         print("[foxy] the system Paste is refused in the page; PASTE reads through the phone")
+        if let cv = NoSystemPaste.contentView(of: self) { NoSystemPaste.denyPendingDOMPaste(cv) }
     }
 
     override func buildMenu(with builder: UIMenuBuilder) {
         super.buildMenu(with: builder)
-        NoSystemPaste.strip(builder)
+        // Only with WebKit's own Paste callout switched off (the review of 2026-12-03, M2): the callout for readText is
+        // built through this menu, and one left with no Paste had the page waiting on it with nothing to press, so the
+        // whole app froze. With the setting on (a WebKit that renamed or dropped it) the callout is left as WebKit makes
+        // it; its Paste is the phone's own prompt to the person, and the refusals above still hold every other route.
+        if domPasteRequestsOff { NoSystemPaste.strip(builder) }
     }
 
     override func didMoveToWindow() {
@@ -106,10 +114,103 @@ enum NoSystemPaste {
         if guarded.contains(ObjectIdentifier(cls)) { return true }
         guarded.insert(ObjectIdentifier(cls))
         hookCanPerform(cls)
-        hookPaste(cls, #selector(UIResponderStandardEditActions.paste(_:)))
-        hookPaste(cls, #selector(UIResponderStandardEditActions.pasteAndMatchStyle(_:)))
+        for sel in pasteActions(of: cls) { hookPaste(cls, sel) }
+        hookPasteWithCompletion(cls)
+        hookAssistantItem(cls)
         hookDrops(cls)
         return true
+    }
+
+    /// The paste methods the content view's class answers, each refused for Foxy's page (the review of 2026-12-03, M1):
+    /// paste:, pasteAndMatchStyle:, WebKit's _pasteAndMatchStyle: and UIKit's pasteItemProviders:, the accessibility
+    /// paste (`_accessibilityPaste`, which pasted into a plain web view, and its authenticated twin), named; and any other
+    /// method in its class chain with "paste" in its name and an action's shape (no answer, one object), so a paste
+    /// WebKit adds later is refused too. Methods about the pasteboard itself (_pasteboardChanged:) and setters
+    /// (setPasteConfiguration:) put nothing in the page and are left alone.
+    /// Only the shapes `refusal` can answer are listed.
+    static func pasteActions(of cls: AnyClass) -> [Selector] {
+        var names = ["paste:", "pasteAndMatchStyle:", "_pasteAndMatchStyle:", "pasteItemProviders:",
+                     "_accessibilityPaste", "_accessibilityAuthenticatedPasteWithValue:"]
+        var c: AnyClass? = cls
+        while let k = c {
+            var n: UInt32 = 0
+            if let list = class_copyMethodList(k, &n) {
+                for i in 0..<Int(n) {
+                    let name = NSStringFromSelector(method_getName(list[i]))
+                    let low = name.lowercased()
+                    guard low.contains("paste"), !low.contains("pasteboard"), !low.contains("configuration"),
+                          !name.hasPrefix("set"), !name.hasPrefix("_set"), !names.contains(name),
+                          let enc = method_getTypeEncoding(list[i]) else { continue }
+                    if shape(String(cString: enc)) == "v@:@" { names.append(name) }
+                }
+                free(list)
+            }
+            c = class_getSuperclass(k)
+        }
+        return names.map(NSSelectorFromString).filter { sel in
+            guard let m = class_getInstanceMethod(cls, sel), let enc = method_getTypeEncoding(m) else { return false }
+            return ["v@:", "B@:", "v@:@", "B@:@"].contains(shape(String(cString: enc)))
+        }
+    }
+
+    /// A method's type encoding with the frame offsets taken out ("v24@0:8@16" is "v@:@").
+    static func shape(_ encoding: String) -> String { encoding.filter { !$0.isNumber } }
+
+    /// In the fallback (WebKit's callout left on, `domPasteRequestsOff` false) WebKit's callout sends paste: and waits for
+    /// it; a paste: that did nothing left the page waiting with no callout. So a refused paste answers WebKit's pending
+    /// request, if there is one, as denied: the page is told NotAllowedError and goes on. WebKit's
+    /// `_handleDOMPasteRequestWithResult:` (0 is DeniedForGesture), by name and checked; nothing happens without it.
+    static func denyPendingDOMPaste(_ view: UIView) {
+        guard let web = owner(view), !web.domPasteRequestsOff else { return }
+        let sel = NSSelectorFromString("_handleDOMPasteRequestWithResult:")
+        guard let m = class_getInstanceMethod(type(of: view), sel), let enc = method_getTypeEncoding(m),
+              shape(String(cString: enc)) == "B@:C" else { return }
+        typealias F = @convention(c) (AnyObject, Selector, UInt8) -> Bool
+        if unsafeBitCast(method_getImplementation(m), to: F.self)(view, sel, 0) {
+            print("[foxy] WebKit's Paste callout answered as refused; PASTE reads through the phone")
+        }
+    }
+
+    /// WKContentView's pasteWithCompletionHandler: (not an action, so canPerformAction is never asked): for Foxy's page
+    /// the completion is called and nothing is pasted.
+    private static func hookPasteWithCompletion(_ cls: AnyClass) {
+        let sel = NSSelectorFromString("pasteWithCompletionHandler:")
+        guard let m = class_getInstanceMethod(cls, sel) else { return }
+        typealias Done = @convention(block) () -> Void
+        typealias F = @convention(c) (AnyObject, Selector, Done?) -> Void
+        let old = unsafeBitCast(method_getImplementation(m), to: F.self)
+        let now: @convention(block) (AnyObject, Done?) -> Void = { me, done in
+            if let v = me as? UIView, owned(v) {
+                print("[foxy] the system Paste is refused in the page; PASTE reads through the phone")
+                denyPendingDOMPaste(v)
+                done?()
+                return
+            }
+            old(me, sel, done)
+        }
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(now), method_getTypeEncoding(m))
+    }
+
+    /// The keyboard's shortcut bar (an iPad's, above the keys) with no Paste for Foxy's page (the review, L4): it did
+    /// nothing there, but showed as if it would. Its groups cannot be taken apart, so the bar is emptied (`withoutPaste`).
+    private static func hookAssistantItem(_ cls: AnyClass) {
+        let sel = #selector(getter: UIResponder.inputAssistantItem)
+        guard let m = class_getInstanceMethod(cls, sel) else { return }
+        typealias F = @convention(c) (AnyObject, Selector) -> UITextInputAssistantItem
+        let old = unsafeBitCast(method_getImplementation(m), to: F.self)
+        let now: @convention(block) (AnyObject) -> UITextInputAssistantItem = { me in
+            let item = old(me, sel)
+            if let v = me as? UIView, owned(v) { withoutPaste(item) }
+            return item
+        }
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(now), method_getTypeEncoding(m))
+    }
+
+    /// `item` with no shortcut bar groups at all: UIKit's own groups (undo, cut, copy, paste) are system owned and
+    /// cannot be taken apart, so the whole bar goes for Foxy's page. Untouched when it is already empty.
+    static func withoutPaste(_ item: UITextInputAssistantItem) {
+        if !item.leadingBarButtonGroups.isEmpty { item.leadingBarButtonGroups = [] }
+        if !item.trailingBarButtonGroups.isEmpty { item.trailingBarButtonGroups = [] }
     }
 
     private static func hookCanPerform(_ cls: AnyClass) {
@@ -124,18 +225,36 @@ enum NoSystemPaste {
         class_replaceMethod(cls, sel, imp_implementationWithBlock(now), method_getTypeEncoding(m))
     }
 
+    /// `sel` refused for Foxy's page, whatever its shape among the four `pasteActions` lists: nothing pasted, false
+    /// answered where it answers.
     private static func hookPaste(_ cls: AnyClass, _ sel: Selector) {
-        guard let m = class_getInstanceMethod(cls, sel) else { return }
-        typealias Paste = @convention(c) (AnyObject, Selector, AnyObject?) -> Void
-        let old = unsafeBitCast(method_getImplementation(m), to: Paste.self)
-        let now: @convention(block) (AnyObject, AnyObject?) -> Void = { me, sender in
-            if let v = me as? UIView, owned(v) {
-                print("[foxy] the system Paste is refused in the page; PASTE reads through the phone")
-                return
-            }
-            old(me, sel, sender)
+        guard let m = class_getInstanceMethod(cls, sel), let enc = method_getTypeEncoding(m) else { return }
+        let imp = method_getImplementation(m)
+        let refused: (AnyObject) -> Bool = { me in
+            guard let v = me as? UIView, owned(v) else { return false }
+            print("[foxy] the system Paste is refused in the page; PASTE reads through the phone")
+            denyPendingDOMPaste(v)
+            return true
         }
-        class_replaceMethod(cls, sel, imp_implementationWithBlock(now), method_getTypeEncoding(m))
+        let now: Any
+        switch shape(String(cString: enc)) {
+        case "v@:":
+            let old = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)
+            now = { me in if !refused(me) { old(me, sel) } } as @convention(block) (AnyObject) -> Void
+        case "B@:":
+            let old = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Bool).self)
+            now = { me in refused(me) ? false : old(me, sel) } as @convention(block) (AnyObject) -> Bool
+        case "v@:@":
+            let old = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject?) -> Void).self)
+            now = { me, a in if !refused(me) { old(me, sel, a) } } as @convention(block) (AnyObject, AnyObject?) -> Void
+        case "B@:@":
+            let old = unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject?) -> Bool).self)
+            now = { me, a in refused(me) ? false : old(me, sel, a) } as @convention(block) (AnyObject, AnyObject?) -> Bool
+        default:
+            print("[foxy] \(NSStringFromSelector(sel)) has a shape this guard does not know; left as WebKit has it")
+            return
+        }
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(now), enc)
     }
 
     private static func hookDrops(_ cls: AnyClass) {
@@ -222,6 +341,8 @@ enum NoSystemPaste {
         let set = NSSelectorFromString("_setEnabled:forFeature:")
         typealias Set = @convention(c) (AnyObject, Selector, Bool, AnyObject) -> Void
         unsafeBitCast(preferences.method(for: set), to: Set.self)(preferences, set, false, f)
-        return isOn(preferences, feature: key) == false
+        let off = isOn(preferences, feature: key) == false
+        print(off ? "[foxy] \(key) is off" : "[foxy] \(key) was found but still reads on after being set off; WebKit's own callout stays")
+        return off
     }
 }

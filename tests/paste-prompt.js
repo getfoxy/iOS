@@ -558,6 +558,19 @@ async function run() {
         ok(said.posts.join() === 'clipboard' && input.value === 'https://mint.example.com' && said.webReads === 0,
           'its PASTE reads through the phone and puts the address in the box', JSON.stringify({ said, v: input.value }));
         ok(add && add.dataset.ok === '1', 'and ADD goes live for a mint’s address, as if it had been typed');
+        answer.text = ' mint.other.example ';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(input.value === 'https://mint.other.example' && add && add.dataset.ok === '1',
+          'an address pasted without https:// gets it put in front, and ADD goes live (the review, L3)', JSON.stringify({ v: input.value }));
+        answer.text = 'http://mint.example.com';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
+        ok(input.value === 'http://mint.example.com' && add && !add.dataset.ok,
+          'one with a scheme of its own is left as it is (and http:// does not light ADD)', JSON.stringify({ v: input.value }));
+        answer.text = 'https://mint.example.com';
+        button.dispatchEvent(new w.Event('click'));
+        await wait(0);
         answer.text = '';
         button.dispatchEvent(new w.Event('click'));
         await wait(0);

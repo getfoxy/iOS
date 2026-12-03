@@ -139,7 +139,9 @@ final class WebHostController: UIViewController {
         // No system Paste and no drop into the page, in any frame (the keeper's decision of 2026-12-03, "A";
         // NoSystemPaste.swift): WebKit's own Paste callout off before the web view is made, and a web view (with its
         // content view) that refuses paste and drops. Every PASTE reads through the bridge, where iOS asks Allow Paste.
-        NoSystemPaste.switchOffDOMPaste(config.preferences)
+        let domPasteOff = NoSystemPaste.switchOffDOMPaste(config.preferences)
+        print(domPasteOff ? "[foxy] WebKit's own Paste callout is off for the page"
+              : "[foxy] WebKit's own Paste callout could not be switched off; the menus keep it, the content view refuses every paste")
 
         // the page's user-scalable=no is obeyed (no zoom, below)
         config.ignoresViewportScaleLimits = false
