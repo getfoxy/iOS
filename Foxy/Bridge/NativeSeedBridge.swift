@@ -831,6 +831,10 @@ extension FoxyBridge {
             cardSeen = CardOwner.seenAfterInfo(cardSeen, body)
             // the figures it said, kept as the keeper's where none are kept yet (CardOwner.figuresAdopted, AND-H10)
             if let key = cardSeen.key { adoptFigures(key) }
+            /* and its record, now that "has an owner" is known (CardOwner.recordAdopted needs it): a tap that read GET_KEY, AUTH, the grant,
+             * GET_CARD and GET_INFO kept none, and a limit in sats was signed for a card that proved itself a dollar card (backlog 551, M04;
+             * Android's RECORD_KEPT_AT_INFO) */
+            if let key = cardSeen.key { adoptRecord(key) }
             // the rate the card said to its owner in this tap, which a rate written with nobody asked is held near
             if let rate = CardOwner.rateSeen(body, granted: cardSeen.granted) {
                 cardSeen.rate = rate
