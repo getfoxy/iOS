@@ -91,14 +91,10 @@ jobs:
       - run: node tests/flashcard-32-runs.js
         env:
           FOXY_RUNS_PART: ${{ matrix.part }}/4
+          FOXY_CARD_VERSION: '3.2'
 
-      # the card suites on a 3.2 card are the cards job's, four parts of their own (they take about 67 minutes in all)
-      - run: sh tools/check-all.sh
-        env:
-          FOXY_NATIVE_TESTS: skip
-          FOXY_CARD_RUNS: elsewhere
-          FOXY_ALLOW_PARTIAL: '1'
-|| github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+  native:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
