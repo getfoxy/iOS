@@ -188,6 +188,21 @@ for (const how of [{ args: ['--keep-going'] }, { env: { FOXY_KEEP_GOING: '1' } }
   ok(dry.code === 3 && /DRY: not run/.test(dry.out) && dry.order.length === 0, 'a dry run runs nothing and never passes', dry.out);
 }
 
+// B4-H17: with no simulator named a full check fails at once, loudly, and does not end "PARTIAL"; FOXY_ALLOW_PARTIAL=1 and a dry run are left alone
+{
+  const from = real.indexOf('\n', at1) + 1, upto = real.indexOf('\n# the tests print', from);
+  const pre = real.slice(from, upto);
+  ok(/FOXY_SIM_UDID/.test(pre) && /exit 1/.test(pre), 'check-all.sh has a refusal for no simulator ahead of its stages', pre);
+  const n = run(pre + '\n' + st('A', 50, 0), { env: { FOXY_SIM_UDID: '' } });
+  ok(n.code === 1 && /FAILED: no simulator is named/.test(n.out) && !/^PARTIAL: /m.test(n.out) && n.order.length === 0, 'no simulator named: exit 1 at once, FAILED, no stage run, not PARTIAL', n.out);
+  const x = run(pre + '\n' + st('A', 50, 0), { env: { FOXY_SIM_UDID: 'no-such-simulator-0000' } });
+  ok(x.code === 1 && /is not a simulator on this Mac/.test(x.out) && x.order.length === 0, 'a simulator id this Mac does not have is refused the same way', x.out);
+  const a = run(pre + '\n' + st('A', 50, 0), { env: { FOXY_SIM_UDID: '', FOXY_ALLOW_PARTIAL: '1' } });
+  ok(a.code === 0 && a.order.length === 1, 'FOXY_ALLOW_PARTIAL=1 runs without one, on purpose', a.out);
+  const d = run(pre + '\n' + st('A', 50, 0), { env: { FOXY_SIM_UDID: '', FOXY_CHECK_DRY: '1' } });
+  ok(d.code === 3 && /DRY: not run/.test(d.out), 'a dry run is not refused', d.out);
+}
+
 // L2: the card runner says each suite as it starts, so check-all's silence watch sees the stage at work through a long suite
 {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'tests', 'flashcard-30-runs.js'), 'card-cancel'], { encoding: 'utf8', env: Object.assign({}, process.env, { FOXY_RUNS_VERSION: '3.1' }) });

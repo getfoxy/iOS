@@ -3,7 +3,8 @@
 # This runs only when the repository is on GitHub and Actions is enabled there.
 # Nothing here runs by itself on a developer's machine; AUDIT.md says so.
 #
-#   checks   on demand: sh tools/check-all.sh (offline, ~1 min)
+#   checks   on demand: sh tools/check-all.sh (offline, ~1 min), without the card suites
+#   cards    on demand: the card suites on a 3.2 card, four parts side by side, 120 minutes each at most
 #   native   on demand: the native seed's Swift tests on macOS,
 #            no simulator (swift test --package-path tools/nativetests): NUT-13
 #            against the spec's and cashu-ts's vectors, BIP-39, the counters'
@@ -62,14 +63,42 @@ jobs:
       # (npm ci checks each tarball's sha512). Test-only; nothing here ships.
       - run: npm ci --ignore-scripts --no-audit --no-fund
       # the Swift tests are the native job's (and FoxyTests the simulator job's): a partial run, on purpose
+      # the card suites on a 3.2 card are the cards job's, four parts of their own (they take about 67 minutes in all)
       - run: sh tools/check-all.sh
         env:
           FOXY_NATIVE_TESTS: skip
+          FOXY_CARD_RUNS: elsewhere
           FOXY_ALLOW_PARTIAL: '1'
       - run: sh tools/verify-shipped.sh
 
-  native:
+  # The card suites on a 3.2 card (tests/flashcard-32-runs.js), the longest stage of check-all (67 minutes alone, in four
+  # parts about 15 to 20 each on the keeper's Mac). They are not in the checks job, whose 20 minutes they would pass: each
+  # part is a job of its own with its own timeout, so nothing is skipped and nothing waits on the others.
+  cards:
     if: github.event_name == 'push' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4, pinned by commit
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020  # v4, pinned by commit
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: node tests/flashcard-32-runs.js
+        env:
+          FOXY_RUNS_PART: ${{ matrix.part }}/4
+
+      # the card suites on a 3.2 card are the cards job's, four parts of their own (they take about 67 minutes in all)
+      - run: sh tools/check-all.sh
+        env:
+          FOXY_NATIVE_TESTS: skip
+          FOXY_CARD_RUNS: elsewhere
+          FOXY_ALLOW_PARTIAL: '1'
+|| github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
