@@ -65,9 +65,13 @@
 
   /* ---- PICKUP MONEY at the till (the keeper, 2026-12-03): the till looks in a card's printed-code mailbox only when its holder asks ----
    * On PAYMENT RECEIVED beside BALANCE and GET CHANGE, and on a card payment's failure screen beside DISMISS, for a card with a printed
-   * code (`fcTillPickupKey`). PIN first, bound to the card that was tapped and let go with the lock; then the look (no card held), and
-   * the tap: its notes opened under the PIN, checked at the mint, claimed (the same PIN, a second tap) and the pieces put on (FINISH, no
-   * PIN). MONEY FOUND, "Money may be waiting." where nothing is proved, or "Nothing is waiting for this card." */
+   * code (`fcTillPickupKey`). PIN first, bound to the card that was tapped and let go with the lock; then three taps with it:
+   *   "Tap to search": the printed code's keys and the counts (about 0.3 s), then the relays asked with no card held; MONEY FOUND says
+   *     how many payments may be waiting, no amount, or "Nothing is waiting for this card.";
+   *   ADD NOW, "Tap to add": the notes opened, checked offline, the claim signed (about 1 s); the swap goes with no card held, on the
+   *     circuit kept warm since the search found money;
+   *   FINISH, "Tap to load": the pieces put on by the fast load, and the amount added said.
+   * A holder who leaves before FINISH leaves the pieces owed on the card: they go on at its next PIN tap, or on its owner's phone. */
   // the card a till's PICKUP MONEY is for: the card just tapped, where it has a printed code; '' otherwise
   fcTillPickupKey(key) {
     const W = this.fcW ? this.fcW() : null;
@@ -96,37 +100,34 @@
       const flow = this.fcFlowStart(pin, key);
       const lockGen = this._lockGen;
       const live = () => !this._pinLocked && this._lockGen === lockGen && this.fcFlowLive(flow);
-      const done = () => { flow.pin = ''; };
+      const done = () => { flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); };
       const nothing = () => { done(); this.toast('Nothing is waiting for this card.', true); };
       const failed = (e, again) => { done(); this.fcFailed(e, { again }); };
-      /* The taps, each with the same PIN on the same card: the first reads the printed code's keys (given to the PIN alone); the relays are
-       * asked with no card held; the next opens the notes under the PIN, and once the mint has checked them the next claims. */
-      const tapOnce = () => this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrTap(link, { pin: flow.pin, only: key, till: true }))
-        .then((r) => (W.cardQrSettle ? W.cardQrSettle() : Promise.resolve(0)).then(() => r));
-      const step = (n, looked) => {
+      // "Tap to add": the claim signed in one short tap; FINISH comes once its swap is answered
+      const add = (unitOk) => {
         if (!live()) { done(); return null; }
-        return tapOnce().then((r) => {
-          if (r && r.claimed) { done(); this.fcQrFinishWhenSwapped(key, r.claimed); return null; }
-          if (!looked) {
-            return W.cardQrLook(key, { kind: 'till', tap: true }).then((w0) => {
-              if (!w0 || !w0.any) { nothing(); return null; }
-              return step(n + 1, true);
-            }, () => nothing());
-          }
-          const w = W.cardQrWaiting ? W.cardQrWaiting(key) : null;
-          if (!w || !w.any) { nothing(); return null; }
-          const proved = ['verified', 'pending', 'late'].some((c) => w[c] && (w[c].usd > 0 || w[c].sat > 0));
-          if (proved && n < 3) return step(n + 1, true);
-          done();
-          if (proved && this.fcQrOffer) this.fcQrOffer(Object.assign({ card: key }, w));
-          else this.fcDpFound({ proved: false, add: () => this.fcQrRun(key, {}), later: () => {} });
+        return this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrAdd(link, { pin: flow.pin, only: key, unitOk: !!unitOk })).then((r) => {
+          if (r && r.claimed) { this.fcQrFinishWhenSwapped(key, r.claimed, flow); return null; }
+          nothing();
           return null;
         }, (e) => {
-          if (e && e.card === 'qr-unit') { done(); if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key); return null; }
+          if (e && e.card === 'qr-unit') { if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key, () => add(true)); return null; }
           failed(e, () => this.fcTillPickup(key));
           return null;
         });
       };
-      step(1, false);
+      // "Tap to search", then the look with no card held
+      this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrSearch(link, { pin: flow.pin, only: key })).then((r) => {
+        if (!live()) { done(); return null; }
+        return W.cardQrLook(key, { kind: 'till', tap: true }).then((w) => {
+          const n = (w && w.notes) || 0;
+          if (!(r && r.owed) && (!w || !w.any || n < 1)) { nothing(); return null; }
+          // (the circuit to the mint opened now, for the swap after "Tap to add"; let go with the screen)
+          if (W.cardQrWarm) W.cardQrWarm(key);
+          const words = n === 1 || !n ? 'A payment may be waiting.' : n + ' payments may be waiting.';
+          this.fcDpFound({ proved: false, words, add: () => add(false), later: () => done() });
+          return null;
+        }, () => nothing());
+      }, (e) => { failed(e, () => this.fcTillPickup(key)); return null; });
     });
   }

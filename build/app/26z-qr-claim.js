@@ -77,42 +77,49 @@
     });
   }
   // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
-  fcQrNewUnitAsk(key) {
+  fcQrNewUnitAsk(key, add) {
     const W = this.fcW ? this.fcW() : null;
     const w = W && W.cardQrWaiting ? W.cardQrWaiting(key) : null;
     const sums = w ? this.fcQrSums(w) : [];
     this.fcDpFound({
       proved: sums.length > 0, amount: sums.length ? this.fcPriceAll(sums[0].amount, sums[0].unit, sums.slice(1)) : '',
       chip: 'In a currency this card has never held.',
-      add: () => this.fcQrRun(key, { unitOk: true }), later: () => {},
+      add: () => (typeof add === 'function' ? add() : this.fcQrRun(key, { unitOk: true })), later: () => {},
     });
   }
   // once the claim's swap is answered, FINISH puts its pieces on (one tap, no PIN)
-  fcQrFinishWhenSwapped(key, claimed) {
+  fcQrFinishWhenSwapped(key, claimed, flow) {
     const W = this.fcW ? this.fcW() : null;
     const until = Date.now() + this.FC_QR_SWAP_WAIT_MS;
     const tick = () => {
       const owed = W && W.cardQrOwed ? W.cardQrOwed(key) : 0;
-      if (owed > 0) { this.fcQrFinish(key, claimed); return; }
+      if (owed > 0) { this.fcQrFinish(key, claimed, flow); return; }
       if (Date.now() < until) { this._fcQrT = setTimeout(tick, this.FC_QR_POLL_MS); return; }
     };
     clearTimeout(this._fcQrT);
     tick();
   }
-  fcQrFinish(key, claimed) {
+  fcQrFinish(key, claimed, flow) {
     const W = this.fcW ? this.fcW() : null;
     if (!W) return;
+    /* ("Tap to load" at the till, the keeper 2026-12-03: the PIN the holder gave for PICKUP MONEY, still bound to this card, gives the
+     * card's nonce and r for each row and the pieces go on by the fast load; with no such PIN, as "Finish adding" always did) */
+    const pin = flow && flow.pin && this.fcFlowLive && this.fcFlowLive(flow) && W.cardQrLoadFast ? flow.pin : '';
+    const end = () => { if (flow) flow.pin = ''; if (W.cardQrLetGo) W.cardQrLetGo(key); };
     const amount = this.fcPriceAll(claimed.amount, claimed.unit === 'usd' ? 'usd' : 'sat', []);
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY FOUND', amount, words: 'Tap the card again.',
       chip: { icon: 'lock', text: 'Only this card can take it.' },
       solid: { label: 'FINISH', go: () => {
-        this.fcTap({ flow: 'load', warm: true }, (link) => W.cardQrLoad(link, { only: key })).then((r) => {
-          if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }); return; }
-          if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
-        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed) }));
+        this.fcTap({ flow: 'load', warm: true }, (link) => (pin ? W.cardQrLoadFast(link, { pin, only: key }) : W.cardQrLoad(link, { only: key }))).then((r) => {
+          if (r && r.left > 0) { this.fcQrFinish(key, { amount: r.left, unit: claimed.unit }, flow); return; }
+          end();
+          // (the amount the card took, verified by its own answer to each piece: what was added, not what was hoped for)
+          const added = r && r.added ? (claimed.unit === 'usd' ? r.added.usd : r.added.sat) : 0;
+          if (r && r.loaded > 0) { this.fcDpLand(key, r, { amount: added > 0 ? added : claimed.amount, unit: claimed.unit }); if (this.haptic) this.haptic('success'); }
+        }, (e) => this.fcFailed(e, { again: () => this.fcQrFinish(key, claimed, flow) }));
       } },
-      plain: { label: 'ADD LATER', go: () => {} },
+      plain: { label: 'ADD LATER', go: () => end() },
     });
   }
 

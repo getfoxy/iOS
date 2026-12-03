@@ -832,7 +832,7 @@ function makeCard(opts) {
   const QR_V = QR_ON ? qrEven(o.v || crypto.randomBytes(32).toString('hex')) : 0n;
   const QR_Wx = QR_ON ? G.multiply(QR_W).toHex(true).slice(2) : '';
   const QR_Vx = QR_ON ? G.multiply(QR_V).toHex(true).slice(2) : '';
-  const QR_ROWS = 8, QR_RING = 8, QR_KA_TAP = 16, QR_KA_DAY = 256, QR_CLAIM_LOADS = 150;
+  const QR_ROWS = 16, QR_RING = 8, QR_KA_TAP = 16, QR_KA_DAY = 256, QR_CLAIM_LOADS = 150;
   const qrFreshRows = () => Array.from({ length: QR_ROWS }, () => ({ state: 'empty' }));
   if (QR_ON) {
     s.qr = { counter: 0, record: null, rows: qrFreshRows(), ring: [], kaStart: 0, kaUsed: 0, kaRolls: 0, claimLoadsDay: 0, claimLoads: 0 };
@@ -1109,13 +1109,24 @@ function makeCard(opts) {
           if (!rec) return '00' + '00'.repeat(134) + '9000';
           return '01' + rec.E + rec.cid + u32(rec.D) + byte(rec.n) + rec.sig + '9000';
         }
-        if (p1 >= 1 && p1 <= 3) {
-          let out = '';
-          for (let i = (p1 - 1) * 3; i < Math.min(QR_ROWS, p1 * 3); i++) {
+        if (p1 === 1) {
+          // (candidate 2: from row P2, the next three owed rows, or in use where the PIN is given)
+          if (p2 > 31) return '6a83';
+          let out = '', k = 0;
+          for (let i = p2; i < QR_ROWS && k < 3; i++) {
             const r = q.rows[i];
             if (r.state === 'empty' || (!told && r.state !== 'pending')) continue;
             out += byte(i) + byte(r.state === 'pending' ? 2 : 1) + u32(r.amount) + r.keyset + r.B + r.K + (r.shown ? '01' : '00');
+            k += 1;
           }
+          return out + '9000';
+        }
+        if (p1 === 4) {
+          // the fast load (D262): from row P2, the next three rows' number, nonce_i and r_i, to the PIN given in this tap or the grant only
+          if (!told && !s.grant) return '6982';
+          if (p2 > 31) return '6a83';
+          let out = '', k = 0;
+          for (let i = p2; i < QR_ROWS && k < 3; i++) { const r = q.rows[i]; if (r.state !== 'pending') continue; out += byte(i) + r.nonce + r.r; k += 1; r.fast = true; }
           return out + '9000';
         }
         if (p1 === 0x10) {
@@ -1685,9 +1696,26 @@ function makeCard(opts) {
          * PIN, under the key the opening was bound to and shown to be its keyset's; the mint's proof checked against K and the opening's
          * B_, r taken off, and the piece written as LOAD_PROOF writes one, with e, s and r as its proof. The day gives its change back. */
         if (s.pinState === 0) return '6a97';
+        // 3.3, the fast load (D262): P2 = 12, a claim row's C (33) ‖ e ‖ s from a reader that unblinded it with the r the card gave
+        if (V33 && p2 === 0x12 && p1 >= CHANGE_MOST && p1 < CHANGE_MOST + QR_ROWS) {
+          const x = s.qr.rows[p1 - CHANGE_MOST];
+          if (x.state !== 'pending') return '6a88';
+          if (onCard(x.nonce) >= 0 || paidHas(x.nonce)) { qrRowDone(p1 - CHANGE_MOST); return '6a94'; }
+          if (emptySlot() < 0) return '6a84';
+          if (data.length !== 97) return '6700';
+          if (!isCompressed(data.subarray(0, 33))) return '6a80';
+          const C = hex(data.subarray(0, 33));
+          const piece = Buffer.from(x.keyset + u32(x.amount) + x.nonce + C + u32(x.date), 'hex');
+          const at = loadOne(piece, Buffer.concat([data.subarray(33, 97), Buffer.from(x.r, 'hex')]), -1);
+          if (at === '6a94') { qrRowDone(p1 - CHANGE_MOST); return at; }
+          if (typeof at === 'string') return at;
+          qrRowDone(p1 - CHANGE_MOST);
+          logLoaded([x.amount], logUnit(placeUnit(s.slots[at])));
+          return byte(at) + (s.dleq ? '01' : '00') + hex(piece) + '9000';
+        }
         if ((p2 & 2) === 0) return '6a86';
-        // 3.3: P1 = 08 to 0F are the claim's rows (5.5), loaded as the change's openings are
-        const claimRow = V33 && p1 >= CHANGE_MOST && p1 < 2 * CHANGE_MOST;
+        // 3.3: P1 = 08 to 17 are the claim's rows (5.5, 16 of them), loaded as the change's openings are
+        const claimRow = V33 && p1 >= CHANGE_MOST && p1 < CHANGE_MOST + QR_ROWS;
         if (p1 >= CHANGE_MOST && !claimRow) return '6a83';
         const x = claimRow ? s.qr.rows[p1 - CHANGE_MOST] : s.openings[p1];
         if (x.state !== 'pending') return '6a88';
@@ -2309,7 +2337,7 @@ function makeCard(opts) {
   function showKey(data) {
     if (data.length < 3) return '6700';
     const k = data[0];
-    const claimRow = V33 && k >= CHANGE_MOST && k < 2 * CHANGE_MOST;
+    const claimRow = V33 && k >= CHANGE_MOST && k < CHANGE_MOST + QR_ROWS;
     if (k >= CHANGE_MOST && !claimRow) return '6a83';
     const x = claimRow ? s.qr.rows[k - CHANGE_MOST] : s.openings[k];
     if (x.state !== 'pending') return '6a88';

@@ -1149,6 +1149,7 @@
     ["g_0_1_have_not_been_claimed_i31","{0}, {1}, have not been claimed","tt"],
     ["g_0_did_not_answer_within_1_s_stl","{0} did not answer within {1}s.","rt"],
     ["g_0_more_payments_wait_there_pp5","{0} more payments wait there","t"],
+    ["g_0_payments_may_be_waiting_syw","{0} payments may be waiting.","t"],
     ["g_0_sats_owed_1_sats_over_z2x","{0} sats owed  ·  {1} sats over","tt"],
     ["g_0_they_sent_back_1_of_the_i7j","{0} They sent back {1} of the {2}.{3}","tttt"],
     ["g_it_has_to_settle_before_0_oqk","It has to settle before {0}.","t"],

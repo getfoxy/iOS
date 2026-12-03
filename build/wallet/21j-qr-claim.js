@@ -24,6 +24,52 @@
       return room ? Promise.reject(room) : qrTap(this, link, o);
     },
     cardQrLoad: function (link, opts) { return qrLoadTap(this, link, opts || {}); },
+    /* The till's pickup (the keeper, 2026-12-03), after PICKUP MONEY and the PIN, each tap with that PIN on that card:
+     *   `cardQrSearch(link, { pin, only })` "Tap to search": the printed code's keys and the pickup's counts, and the card goes; then
+     *     `cardQrLook(key, { kind: 'till' })` with no card held, whose `notes` is the count of payments that may wait (no amount);
+     *   `cardQrAdd(link, { pin, only, unitOk })` "Tap to add": the notes opened, checked offline, the claim signed; the card goes, and the
+     *     swap goes on the circuit kept warm (`cardQrWarm`);
+     *   `cardQrLoadFast(link, { pin, only })` "Tap to load": the pieces put on by the fast load; `added` by unit.
+     * Each resolves with `held`, the ms the card was held for. */
+    cardQrSearch: function (link, opts) {
+      var o = opts || {};
+      var unbound = cardPinUnbound({ pin: o.pin, only: o.only || undefined });
+      if (unbound) return Promise.reject(unbound);
+      if (!o.pin) return Promise.reject(cardError('pin-needed', 'Card needs PIN entered.'));
+      var t0 = Date.now();
+      return qrTap(this, link, Object.assign({}, o, { search: true, till: true })).then(function (r) { r.held = Date.now() - t0; return r; });
+    },
+    cardQrAdd: function (link, opts) {
+      var o = opts || {};
+      var unbound = cardPinUnbound({ pin: o.pin, only: o.only || undefined });
+      if (unbound) return Promise.reject(unbound);
+      if (!o.pin) return Promise.reject(cardError('pin-needed', 'Card needs PIN entered.'));
+      var t0 = Date.now();
+      return qrTap(this, link, Object.assign({}, o, { add: true, till: true })).then(function (r) { r.held = Date.now() - t0; return r; });
+    },
+    cardQrLoadFast: function (link, opts) {
+      var o = opts || {};
+      var unbound = cardPinUnbound({ pin: o.pin, only: o.only || undefined });
+      if (unbound) return Promise.reject(unbound);
+      if (!o.pin) return Promise.reject(cardError('pin-needed', 'Card needs PIN entered.'));
+      var t0 = Date.now();
+      return qrLoadFastTap(this, link, o).then(function (r) { r.held = Date.now() - t0; return r; });
+    },
+    /* The circuit to the card's mint kept warm from "Tap to search" finding money to "Tap to add"'s swap (03-seed-counters-logs.js
+     * `warmRoad`, as a card's screen opens one), and let go when the screen is left (`cardQrLetGo`). Resolves whether one is ready. */
+    cardQrWarm: function (key) {
+      var m = String(qrRow(String(key || '')).mint || '');
+      if (!m) return Promise.resolve(false);
+      return warmRoad(m, { hold: true }).then(null, function () { return false; });
+    },
+    cardQrLetGo: function (key) {
+      var m = String(qrRow(String(key || '')).mint || '');
+      if (!m) return false;
+      var at = canonicalMint(m);
+      // (a road kept at another mint than the one this phone is on: the spare at the connected mint is everyone's, and stays)
+      if (farRoads[at]) { delete farRoads[at]; return true; }
+      return false;
+    },
     cardQrOnWay: function (cardKey) { return qrOnWay(String(cardKey || '').toLowerCase()); },
     cardQrAfterSetUp: function (cardKey, mint) { return qrAfterSetUp(String(cardKey || '').toLowerCase(), mint ? String(mint) : ''); },
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
