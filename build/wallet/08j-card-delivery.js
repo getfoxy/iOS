@@ -1640,6 +1640,23 @@
    * to the mint, however many messages anyone posts. Resolves { amount, unit, drops, capped }: `capped` where a bound cut anything. */
   var CD_LOOK_PIECES = 3 * CD_PIECES_MOST;
   var CD_LOOK_READ_STEP = 8;
+  /* Whether a box-0 drop's pieces are the card's: 'yes' (every piece locked to the card's keys for its date, with the refund key of the
+   * card's record), 'other' (keys known here, and some piece not locked to them), or 'unknown' (this phone does not know the date's keys) */
+  function cdHeldToCard(card, d) {
+    var R = String((card && card.record && card.record.refundKey) || '').toLowerCase();
+    var keys = null;
+    try { keys = cardKeysOf(card.key, Number(d.D), R); } catch (e) { keys = null; }
+    if (!keys || !keys.key) return 'unknown';
+    var info = null;
+    try { info = FoxyWallet.tokenInfo(d.token); } catch (e2) { info = null; }
+    var ps = (info && info.proofs) || [];
+    if (!ps.length) return 'other';
+    return ps.every(function (p) {
+      var parts = cardSecretParts(p && p.secret);
+      return !!parts && String(parts.key || '').toLowerCase() === String(keys.key).toLowerCase()
+        && (!keys.refund || String(parts.refundKey || '').toLowerCase() === String(keys.refund).toLowerCase());
+    }) ? 'yes' : 'other';
+  }
   function cdCheckAll(cardKey, card, bodies, names, onCard) {
     var list = bodies || [];
     var read = [];
@@ -1690,6 +1707,13 @@
         // (a drop-off worth no more than the mint charges to take it back is refused too: `cdCheckLocal`'s `worth`)
         return chain.then(function () { return cdCheckLocal(card, d, true, d.j >= 1 || d.dropOff); }).then(function (x) {
           if (x.why) { console.log('[foxy] card: a delivery for it was refused: ' + x.why); return; }
+          /* (held to the card: every piece locked to the card's own keys for its date, as far as this phone knows them (`cardKeysOf`: its
+           * secret, or what the card said in this session, a payment's BEGIN or a PIN's GROUP_KEYS), with the refund key its record names.
+           * Other keys: never this card's money, left. Keys not known here: kept, but `unproved`, said with no amount until the PIN tap
+           * checks it, `cardWriteKeys`; review of b30 mailbox-owned L1: the owner's mark alone said "Only this card can take it.") */
+          var held = cdHeldToCard(card, d);
+          if (held === 'other') { console.log('[foxy] card: a delivery for it was refused: its pieces are locked to other keys than the card’s'); return; }
+          if (held === 'unknown') d.unproved = true; else delete d.unproved;
           proved.push({ d: d, w: x.w, ps: x.ps });
         });
       }, Promise.resolve()).then(function () { return cdStatesOnce(cardKey, proved); });

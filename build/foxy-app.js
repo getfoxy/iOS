@@ -48440,6 +48440,12 @@ class Component extends DCLogic {
     const unit = w.unit === 'usd' ? 'usd' : 'sat';
     /* (the proved part's amount on any phone: an owned card's sends, under its owner's mark; with a drop-off only the PIN tap can check
      * beside it, that amount and "More may be waiting.", and the PIN tap is asked as for money not checked) */
+    /* (never at a till: the amount the card's owner sent stays off a screen the cashier may hold, as POS-H4 keeps an owner's own waiting
+     * amount off it; "Money may be waiting." there, review of b30 mailbox-owned L2) */
+    if (this.state && this.state.till) {
+      this.fcDpFound({ proved: false, add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, true) });
+      return;
+    }
     const pv = w.proved || { amount: 0 };
     if (!w.checked && pv.amount > 0) {
       const pu = pv.unit === 'usd' ? 'usd' : 'sat';
@@ -48619,7 +48625,8 @@ class Component extends DCLogic {
         return;
       }
       // (money only the PIN tap can check is promised as no amount, as MONEY MAY BE WAITING is; red team M3)
-      const checked = !!(w && w.checked);
+      // (and never at a till: an owner's waiting amount stays off a screen the cashier may hold, POS-H4; review of b30 mailbox-owned L2)
+      const checked = !!(w && w.checked) && !(this.state && this.state.till);
       this.fcAskPin({ subtitle: checked ? 'To put ' + this.fcPrice(waits, cu) + ' waiting for this card on it, then pay.' : 'To check the money waiting for this card, put it on and pay.', cta: 'NEXT' }, (pin) => {
         const lock2 = this._lockGen;
         const fresh = W.cardHandOffFresh ? W.cardHandOffFresh(dc.key).then(null, () => null) : Promise.resolve(null);
