@@ -99,6 +99,29 @@ final class SeedPhraseShapeTests: XCTestCase {
         XCTAssertTrue(SeedPhraseShape.looksLikeOne((Array(other.prefix(8)) + longest).joined(separator: " "), wordlist: wl), "one letter added to an eight-letter word")
     }
 
+    /// M17 (the keeper 2026-12-02, 6c): a Nostr secret key, plain or under a password, is refused outright; a public key, a
+    /// sentence that names the prefix and a short fragment are not. And the cap on clipboard text (543).
+    func testANostrSecretKeyAndTextTooLongAreRefusedOutright() {
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        let ncrypt = "ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p"
+        for text in [nsec, ncrypt, nsec.uppercased(), "my nostr login:\n" + nsec + "\nkeep safe", "nostr:" + nsec,
+                     String(nsec.prefix(5 + SeedPhraseShape.nostrKeyLetters))] {
+            XCTAssertEqual(SeedPhraseShape.refusedOutright(text), "a Nostr secret key", text)
+        }
+        for text in ["npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg",
+                     "never paste anything that starts with nsec1 into a website", "nsec1vl029mgpspedva04g90vlt",
+                     String(nsec.prefix(5 + SeedPhraseShape.nostrKeyLetters - 1)), "alice@strike.me", ""] {
+            XCTAssertNil(SeedPhraseShape.refusedOutright(text), text)
+        }
+        let atCap = "cashuB" + String(repeating: "A", count: SeedPhraseShape.longestText - 6)
+        XCTAssertNil(SeedPhraseShape.refusedOutright(atCap), "a token of exactly the cap")
+        XCTAssertEqual(SeedPhraseShape.refusedOutright(atCap + "A"), "longer than 262144 characters")
+        // counted as the page counts (UTF-16), so the two agree on text outside the basic plane
+        let wide = String(repeating: "😀", count: SeedPhraseShape.longestText / 2)
+        XCTAssertNil(SeedPhraseShape.refusedOutright(wide))
+        XCTAssertNotNil(SeedPhraseShape.refusedOutright(wide + "a"))
+    }
+
     func testItReadsWordsAsTheRestoreScreenDoes() {
         XCTAssertEqual(SeedPhraseShape.parts("1. Abandon\n2.ABILITY, ﬁx"), ["abandon", "ability", "fix"])
         XCTAssertFalse(SeedPhraseShape.looksLikeOne(other.joined(separator: " "), wordlist: ["abandon"]), "no list, no answer")

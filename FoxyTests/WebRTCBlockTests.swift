@@ -2,15 +2,15 @@ import XCTest
 import WebKit
 @testable import Foxy
 
-/// No WebRTC in the page (FOXY-HIGH-26), in a real WKWebView set up as the app sets its own
-/// (`WebHostController.blockWebRTC`: the script only, the keeper's choice for build 3, 2026-11-26). What the script
-/// guarantees is asserted: RTCPeerConnection and navigator.mediaDevices are undefined in the main frame, in a fresh
-/// about:blank frame, in any frame read through contentWindow, and against a page that has shadowed the built-ins the
-/// script calls. What it cannot reach is kept as a KNOWN GAP, strict expected failures (so each is noticed the day it
-/// closes): the first window of a srcdoc or src= frame, read as `frames[n]`, which in the app keeps WebRTC for the
-/// frame's whole life because the app cancels the frame's navigation, and the working constructor taken from it
-/// (REVIEW-b32-ios-native R1). A control web view without the script shows the probe sees WebRTC and the camera when
-/// they are there.
+/// No WebRTC and no frames in the page (FOXY-HIGH-26, B4-H16; the keeper's decision of 2026-12-02, 6a), in a real
+/// WKWebView set up as the app sets its own (`WebHostController.blockWebRTC`: WebKit's peerConnectionEnabled off, then
+/// the two document-start scripts, noFrames and noWebRTC). What is asserted: RTCPeerConnection and navigator.mediaDevices
+/// are undefined in the main frame and in the first window of a blank, srcdoc or src= frame read as `frames[n]` the
+/// instant the parser adds it (the window no document-start script reaches; before 2026-12-02 a strict expected failure
+/// here), with frame navigations cancelled as the app cancels them; no constructor can be taken from one; every frame is
+/// gone a moment later, in the document and in a shadow root; createElement refuses a frame; and the scripts hold
+/// against a page that has shadowed the built-ins they call. A control web view with none of it shows the probe sees
+/// WebRTC and the camera when they are there.
 final class WebRTCBlockTests: XCTestCase {
     private final class Waiter: NSObject, WKNavigationDelegate {
         var finished: (() -> Void)?
@@ -92,12 +92,45 @@ final class WebRTCBlockTests: XCTestCase {
         return out;
         """
 
-    func testTheScriptIsAddedAsTheAppAddsIt() {
+    /// The same frames made the way a page must make them now that createElement refuses a frame: by markup, which the
+    /// parser turns into an element at once. Each is read through `frames[n]` the instant it is added, in the same
+    /// moment, before any script of the guard's can run; then again 1.5 s later, when it should be gone.
+    private let everyFrameByMarkup = """
+        var out = { main: typeof RTCPeerConnection, mainMedia: typeof navigator.mediaDevices,
+                    mainWebkit: typeof webkitRTCPeerConnection, mainChannel: typeof RTCDataChannel };
+        var kinds = { blank: '<iframe></iframe>', srcdoc: '<iframe srcdoc="<p>x</p>"></iframe>',
+                      src: '<iframe src="nowhere-404.html"></iframe>' };
+        var holder = document.createElement('div'), stolen = null;
+        document.body.appendChild(holder);
+        Object.keys(kinds).forEach(function (k) {
+          holder.insertAdjacentHTML('beforeend', kinds[k]);
+          var w = frames[frames.length - 1];
+          out[k] = typeof (w && w.RTCPeerConnection);
+          out[k + 'Webkit'] = typeof (w && w.webkitRTCPeerConnection);
+          out[k + 'Channel'] = typeof (w && w.RTCDataChannel);
+          stolen = stolen || (w && (w.RTCPeerConnection || w.webkitRTCPeerConnection)) || null;
+        });
+        out.steal = 'none';
+        if (stolen) {
+          try { var pc = new stolen({ iceServers: [] }); out.steal = 'made ' + String(pc); pc.close(); }
+          catch (e) { out.steal = 'refused ' + e.message; }
+        }
+        out.framesAtOnce = frames.length;
+        await new Promise(function (ok) { setTimeout(ok, 1500); });
+        out.framesLater = frames.length;
+        out.elementsLater = document.querySelectorAll('iframe,frame,object,embed').length;
+        return out;
+        """
+
+    func testTheBlockIsAddedAsTheAppAddsIt() {
         let config = WKWebViewConfiguration()
         WebHostController.blockWebRTC(config)
-        XCTAssertTrue(config.userContentController.userScripts.contains {
-            $0.source == WebHostController.noWebRTC && $0.injectionTime == .atDocumentStart && !$0.isForMainFrameOnly
-        })
+        let scripts = config.userContentController.userScripts
+        XCTAssertEqual(scripts.map(\.source), [WebHostController.noFrames, WebHostController.noWebRTC],
+                       "the frame guard first, so its null contentWindow is the one that stays")
+        XCTAssertTrue(scripts.allSatisfy { $0.injectionTime == .atDocumentStart && !$0.isForMainFrameOnly })
+        XCTAssertEqual(config.preferences.value(forKey: "peerConnectionEnabled") as? Bool, false,
+                       "WebKit's own switch is off (the keeper, 2026-12-02, 6a)")
     }
 
     /// Without the block, the same probe sees WebRTC in every frame, and the camera in the main frame — so the tests
@@ -109,56 +142,93 @@ final class WebRTCBlockTests: XCTestCase {
         XCTAssertEqual(got["srcdoc"] as? String, "function")
         XCTAssertEqual(got["src"] as? String, "function")
         XCTAssertTrue((got["steal"] as? String ?? "").hasPrefix("made"), "\(got)")
+        let marked = js(page({ _ in }, appFrames: true), everyFrameByMarkup)
+        XCTAssertEqual(marked["srcdoc"] as? String, "function", "the markup probe sees a srcdoc frame's first window: \(marked)")
+        XCTAssertEqual(marked["framesLater"] as? Int, 3, "and without the block the frames stay: \(marked)")
     }
 
-    /// The entry of `later` for child frame `i` (0 blank, 1 srcdoc, 2 src=), read again 1.5 s after it was added.
-    private static func later(_ got: [String: Any], _ i: Int) -> String? {
-        let parts = (got["later"] as? String)?.split(separator: ",").map(String.init) ?? []
-        return i < parts.count ? parts[i] : nil
-    }
-
-    /// With frame navigations allowed, and cancelled as the app cancels them.
-    func testWhatTheScriptCovers() {
-        for appFrames in [false, true] {
-            for head in ["", Self.csp] {
-                let got = js(page({ WebHostController.blockWebRTC($0) }, head: head, appFrames: appFrames), everyFrame)
-                let say = (head.isEmpty ? "no page policy" : "the app's frame-src 'none'")
-                    + (appFrames ? ", frames cancelled as the app cancels them" : ", frames allowed")
-                for key in ["main", "mainWebkit", "mainChannel", "mainMedia", "blank", "blankWebkit", "blankMedia"] {
-                    XCTAssertEqual(got[key] as? String, "undefined", "\(key) with \(say): \(got)")
-                }
-                XCTAssertEqual(got["viaContentWindow"] as? String, "undefined,undefined,undefined", "\(say): \(got)")
-                XCTAssertEqual(Self.later(got, 0), "undefined", "blank frame 1.5 s later, \(say): \(got)")
+    /// B4-H16 / G-1, closed (it was a strict expected failure until 2026-12-02): with the block and child frame navigations
+    /// cancelled as the app cancels them, a blank, srcdoc or src= frame's first window, read the instant the parser adds
+    /// it, has no WebRTC; no constructor can be taken from it; and a moment later the frame is gone.
+    func testAFramesFirstWindowHasNoWebRTCAndTheFrameGoes() {
+        for appFrames in [true, false] {
+          for head in ["", Self.csp] {
+            let got = js(page({ WebHostController.blockWebRTC($0) }, head: head, appFrames: appFrames), everyFrameByMarkup)
+            let say = (head.isEmpty ? "no page policy" : "the app's frame-src 'none'")
+                + (appFrames ? ", frames cancelled as the app cancels them" : ", frames allowed")
+            for key in ["main", "mainWebkit", "mainChannel", "mainMedia", "blank", "blankWebkit", "blankChannel",
+                        "srcdoc", "srcdocWebkit", "srcdocChannel", "src", "srcWebkit", "srcChannel"] {
+                XCTAssertEqual(got[key] as? String, "undefined", "\(key) with \(say): \(got)")
             }
+            XCTAssertEqual(got["steal"] as? String, "none", "a constructor was taken from a frame's first window, \(say): \(got)")
+            XCTAssertEqual(got["framesLater"] as? Int, 0, "frames left 1.5 s later, \(say): \(got)")
+            XCTAssertEqual(got["elementsLater"] as? Int, 0, "frame elements left 1.5 s later, \(say): \(got)")
+          }
         }
     }
 
-    /// KNOWN GAP, FOXY-HIGH-26 (REVIEW-b32-ios-native R1), left open by the keeper for build 3 (script only, App Store
-    /// review risk of WebKit's peerConnectionEnabled switch). With child frame navigations cancelled as the app cancels
-    /// them, a srcdoc or src= frame never leaves its first window, and that window keeps WebRTC for the frame's whole
-    /// life: at once, and still 1.5 s later. A constructor taken from it works. Each is its own strict expected failure,
-    /// so WebKit closing any one of them fails this test, and the gap's words in THREAT-MODEL.md are looked at again.
-    func testKnownGapAFramesFirstWindow() {
-        for head in ["", Self.csp] {
-            let got = js(page({ WebHostController.blockWebRTC($0) }, head: head, appFrames: true), everyFrame)
-            let say = (head.isEmpty ? "no page policy" : "the app's frame-src 'none'") + ", frames cancelled as the app cancels them"
-            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a srcdoc frame's first window keeps WebRTC, at once and later (\(say))",
-                             strict: true) {
-                XCTAssertEqual(got["srcdoc"] as? String, "undefined", "srcdoc frame at once, \(say): \(got)")
-                XCTAssertEqual(Self.later(got, 1), "undefined", "srcdoc frame 1.5 s later, \(say): \(got)")
-            }
-            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a src= frame's first window keeps WebRTC, at once and later (\(say))",
-                             strict: true) {
-                XCTAssertEqual(got["src"] as? String, "undefined", "src= frame at once, \(say): \(got)")
-                XCTAssertEqual(Self.later(got, 2), "undefined", "src= frame 1.5 s later, \(say): \(got)")
-            }
-            XCTExpectFailure("FOXY-HIGH-26 KNOWN GAP: a constructor taken from a frame's first window works (\(say))",
-                             strict: true) {
-                XCTAssertEqual(got["steal"] as? String, "none", "a constructor was taken from a child frame, \(say): \(got)")
-            }
-            for key in ["srcdocWebkit", "srcdocMedia", "srcWebkit", "srcMedia"] {
-                print("[FOXY-HIGH-26 gap] \(key) with \(say): \(got[key] ?? "nil")")
-            }
+    /// WebKit's switch alone, with neither script: the first window of a srcdoc frame has no RTCPeerConnection. So the
+    /// native setting is what closes the window no script reaches, not the frame guard's timing.
+    func testWebKitsSwitchAloneReachesAFramesFirstWindow() {
+        let view = page({ XCTAssertTrue(WebHostController.switchOffWebRTC($0.preferences)) }, appFrames: true)
+        let got = js(view, everyFrameByMarkup)
+        for key in ["main", "mainWebkit", "mainChannel", "srcdoc", "srcdocWebkit", "src", "blank"] {
+            XCTAssertEqual(got[key] as? String, "undefined", "\(key), the switch alone: \(got)")
+        }
+        XCTAssertEqual(got["steal"] as? String, "none", "\(got)")
+    }
+
+    /// Every way the guard knows of making a frame: createElement and createElementNS refuse; markup in the document, in an
+    /// open or closed shadow root and in a fragment put in later is taken out; setHTMLUnsafe and parseHTMLUnsafe are
+    /// gone; a frame's paste listener, added the instant it is made, is on a frame that is gone before anyone could paste.
+    func testNoFrameStays() {
+        let got = js(page({ WebHostController.blockWebRTC($0) }, appFrames: true), """
+            var out = {};
+            function tryIt(name, f) { try { f(); out[name] = 'made'; } catch (e) { out[name] = 'refused'; } }
+            tryIt('create', function () { document.createElement('iframe'); });
+            tryIt('createUpper', function () { document.createElement('IFRAME'); });
+            tryIt('createObject', function () { document.createElement('object'); });
+            tryIt('createEmbed', function () { document.createElement('embed'); });
+            tryIt('createFrame', function () { document.createElement('frame'); });
+            tryIt('createNS', function () { document.createElementNS('http://www.w3.org/1999/xhtml', 'iframe'); });
+            tryIt('createNSPrefixed', function () { document.createElementNS('http://www.w3.org/1999/xhtml', 'h:iframe'); });
+            tryIt('createDiv', function () { document.createElement('div'); });
+            var open = document.createElement('div'), closed = document.createElement('div');
+            document.body.appendChild(open); document.body.appendChild(closed);
+            open.attachShadow({ mode: 'open' }).innerHTML = '<iframe srcdoc="x"></iframe>';
+            var root = closed.attachShadow({ mode: 'closed' });
+            root.innerHTML = '<p><iframe srcdoc="y"></iframe></p>';
+            var frag = document.createRange().createContextualFragment('<div><iframe srcdoc="z"></iframe></div>');
+            document.body.appendChild(frag);
+            var parsed = new DOMParser().parseFromString('<iframe srcdoc="w"></iframe>', 'text/html').body.firstChild;
+            document.body.appendChild(document.adoptNode(parsed));
+            document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc="<textarea></textarea>"></iframe>');
+            var w = frames[frames.length - 1], pasted = 'never';
+            if (w) w.document.addEventListener('paste', function () { pasted = 'heard'; });
+            out.inShadow = root.querySelectorAll('iframe').length + open.shadowRoot.querySelectorAll('iframe').length;
+            tryIt('setHTMLUnsafe', function () { document.createElement('div').setHTMLUnsafe('<p></p>'); });
+            tryIt('parseHTMLUnsafe', function () { Document.parseHTMLUnsafe('<p></p>'); });
+            await new Promise(function (ok) { setTimeout(ok, 300); });
+            out.framesLater = frames.length;
+            out.inDocument = document.querySelectorAll('iframe').length;
+            out.inShadowLater = root.querySelectorAll('iframe').length + open.shadowRoot.querySelectorAll('iframe').length;
+            out.contentWindow = String(parsed.contentWindow);
+            out.pasted = pasted;
+            return out;
+            """)
+        for key in ["create", "createUpper", "createObject", "createEmbed", "createFrame", "createNS", "createNSPrefixed"] {
+            XCTAssertEqual(got[key] as? String, "refused", "\(key): \(got)")
+        }
+        XCTAssertEqual(got["createDiv"] as? String, "made", "\(got)")
+        XCTAssertEqual(got["inShadow"] as? Int, 2, "the parser did make them: \(got)")
+        XCTAssertEqual(got["framesLater"] as? Int, 0, "\(got)")
+        XCTAssertEqual(got["inDocument"] as? Int, 0, "\(got)")
+        XCTAssertEqual(got["inShadowLater"] as? Int, 0, "\(got)")
+        XCTAssertEqual(got["contentWindow"] as? String, "null", "\(got)")
+        XCTAssertEqual(got["pasted"] as? String, "never", "\(got)")
+        // only where this WebKit has them
+        for key in ["setHTMLUnsafe", "parseHTMLUnsafe"] {
+            XCTAssertNotEqual(got[key] as? String, "made", "\(key): \(got)")
         }
     }
 

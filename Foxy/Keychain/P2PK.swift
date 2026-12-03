@@ -92,7 +92,8 @@ enum P2PK {
     /// count kept on disk so that opening Foxy again does not reset it. A
     /// request takes one key from a pool of eight (07-request-delivery.js, LOCK_POOL_WANT), so a person never meets it; a script in the
     /// page reserving 64 at a time walked the index to `lastScanned` in 313 calls and blocked every later reservation for good. A
-    /// restore (p2pkPubkeys, p2pkConfirm) is never held to it.
+    /// restore (p2pkPubkeys, and p2pkConfirm while a restore the person started runs) is never held to it; outside one,
+    /// a confirm that moves the index takes from it (CounterStore.p2pkConfirm, B4-H13).
     static let reserveBurst = 256
     static let reserveRefill: Int64 = 10
     static let mostReservedPerDay = 2_000

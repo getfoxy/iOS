@@ -144,6 +144,10 @@ final class CounterStore {
     /// like `served`, and for the same reason: it widens what may be asked for
     /// only while the app that did the asking is still running.
     private var p2pkServedEnd: UInt64 = 0
+    /// When a restore the person started on the phone's own screen was adopted (`restoreStarted`): for `restoreLasts`
+    /// after it, p2pkConfirm may move `next` as far as a walk found (STR-H5). Memory only, and cleared with what was
+    /// served: a seed change ends it.
+    private var restoreSince: Date?
     /// `foxy-reach.json` as last read or written; nil until first read.
     private var reachStored: [String: UInt64]?
     /// `foxy-counters-seed.json` as last read or written; nil until read (and after a read that failed).
@@ -520,6 +524,7 @@ final class CounterStore {
         if let was = settledTag, was != tag {
             served.removeAll()
             p2pkServedEnd = 0
+            restoreSince = nil
         }
         settledTag = tag
     }
@@ -958,19 +963,25 @@ final class CounterStore {
             guard start + UInt64(count) <= P2PK.lastScanned else { throw Failure.pastLockKeys }
             // and at a pace a person's requests never meet: 313 calls in a row walked the index to its end for good (R4); refused
             // before anything moves
-            var was = reservePace
-            // the later day of the file's and the memory's, and on the same day the larger count; a day still to come (a clock set
-            // forward once) is carried into today once and never kept as that day (P2PK.carriedDay, review R4, as Android)
-            if let kept = loadReserveDay(), kept.day >= was.day { was.used = kept.day > was.day ? kept.used : max(kept.used, was.used); was.day = kept.day }
-            was = P2PK.carriedDay(was, at: Int64(now().timeIntervalSince1970))
-            let (pace, may) = P2PK.pace(was, taking: count, at: Int64(now().timeIntervalSince1970))
-            reservePace = pace
-            guard may else { throw Failure.tooManyLockKeys }
+            guard let pace = takePaceLocked(count) else { throw Failure.tooManyLockKeys }
             try saveP2PK(start + UInt64(count))
             // the day's count after the index (which makes the folder where none is yet); in memory too, where the file is not written
             try? saveReserveDay(day: pace.day, used: pace.used)
             return start
         }
+    }
+
+    /// Lock held. `count` lock keys taken from the reservation pace (P2PK.pace), or nil when it does not give them. The
+    /// pace in memory is refilled either way; the caller writes the day's count once its own write is done.
+    private func takePaceLocked(_ count: Int) -> P2PK.ReservePace? {
+        var was = reservePace
+        // the later day of the file's and the memory's, and on the same day the larger count; a day still to come (a clock set
+        // forward once) is carried into today once and never kept as that day (P2PK.carriedDay, review R4, as Android)
+        if let kept = loadReserveDay(), kept.day >= was.day { was.used = kept.day > was.day ? kept.used : max(kept.used, was.used); was.day = kept.day }
+        was = P2PK.carriedDay(was, at: Int64(now().timeIntervalSince1970))
+        let (pace, may) = P2PK.pace(was, taking: count, at: Int64(now().timeIntervalSince1970))
+        reservePace = pace
+        return may ? pace : nil
     }
 
     /// What `p2pkReserve`'s pace still gives: the burst in memory, the day's count on disk (`loadReserveDay`).
@@ -1001,19 +1012,54 @@ final class CounterStore {
         locked { p2pkServedEnd }
     }
 
+    /// How long after a restore the person started (`restoreStarted`) p2pkConfirm may move `next` far: long enough for
+    /// the page's walks after the words are adopted, and the cards and requests it looks at then.
+    static let restoreLasts: TimeInterval = 60 * 60
+
+    /// Typed words were adopted (seedAdopt, after the person typed them on the phone's own restore screen, seedEnter):
+    /// a restore the phone itself started. For `restoreLasts` p2pkConfirm may move `next` as far as a walk found (STR-H5).
+    func restoreStarted() {
+        locked { restoreSince = now() }
+    }
+
+    /// Whether a restore the person started is still running (`restoreStarted`, `restoreLasts`).
+    func restoreRunning() -> Bool {
+        locked { restoringLocked() }
+    }
+
+    /// Lock held. A clock that went back before the start ends it.
+    private func restoringLocked() -> Bool {
+        guard let since = restoreSince else { return false }
+        let gone = now().timeIntervalSince(since)
+        return gone >= 0 && gone < Self.restoreLasts
+    }
+
     /// A scan's index whose key is asked for (p2pkKey): `next` moved past it, so the window still reaches it after a
     /// relaunch and a new request never reuses it (STR-H5). Only inside what a scan served this session, so a page
     /// cannot move it further than it walked. Never lowered; true when the file now reaches past `index`.
     /// Never to within `P2PK.mostReserved` of `P2PK.lastScanned` (`p2pkConfirmLast`): one scan to the walk's end and its last key
     /// moved `next` to 20,000, and every later request's lock key past what a restore walks (neon audit 2026-11-25, FOXY-HIGH-19).
-    /// A restore's legitimate jump to a key it found below that still moves it, however far.
+    ///
+    /// Far only during a restore the person started (B4-H13, the keeper's decision of 2026-12-02, 6b): then a walk's find
+    /// below `p2pkConfirmLast` moves it, however far. Otherwise a page could walk one index near the end, ask its key and
+    /// use up the range in three calls; so outside a restore `next` moves by at most `P2PK.mostReserved`, taken from the
+    /// reservation pace as a reservation of that many is, and a farther find leaves `next` where it is (false). The key
+    /// itself is answered either way (p2pkKey): an honest caller asking one index anywhere gets it, and a key past `next`
+    /// is found again by its one-index walk after a relaunch.
     @discardableResult
     func p2pkConfirm(_ index: UInt64) throws -> Bool {
         try locked {
             guard index < p2pkServedEnd, index < Self.p2pkConfirmLast else { return false }
             let next = try loadP2PK()
             guard index >= next else { return true }
+            if restoringLocked() {
+                try saveP2PK(index + 1)
+                return true
+            }
+            let moved = index + 1 - next
+            guard moved <= UInt64(P2PK.mostReserved), let pace = takePaceLocked(Int(moved)) else { return false }
             try saveP2PK(index + 1)
+            try? saveReserveDay(day: pace.day, used: pace.used)
             return true
         }
     }
@@ -1046,6 +1092,7 @@ final class CounterStore {
          * restores' served ends with it, so counterAdvance cannot reach what
          * another seed's scan (a candidate's words) was served (P2-H13). */
         p2pkServedEnd = 0
+        restoreSince = nil
         served.removeAll()
         settledTag = nil
         // named before anything moves, while the files can still be compared with the record

@@ -760,15 +760,18 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertNil(parsed(key)["chain"], "the parent's chain code gives every other index")
         XCTAssertEqual(Set(parsed(key).keys), ["index", "privkey", "pubkey"])
 
-        // the key asked for moved the index past it (STR-H5), so the window is now next + 1000
-        XCTAssertEqual(try env.counters.p2pkNext(), 1481)
-        // and one past both is still refused
+        // no restore the person started: a find 1,479 past `next` leaves it where it is (B4-H13, the keeper 2026-12-02,
+        // 6b; before, it moved to 1481), and the key is answered all the same
+        XCTAssertEqual(try env.counters.p2pkNext(), 1)
+        // and past both the walk and the window is still refused
         XCTAssertEqual(run(SeedActions.p2pkKey(index: 2481, env: env)).error, "outside the lock-key window")
     }
 
     /// STR-H5: a key a scan found on a restored phone stays answerable after a relaunch, and no new request
     /// reuses its index. Before, `next` stayed at 0 and the scan's window was memory only.
+    /// During a restore the person started (B4-H13, the keeper 2026-12-02, 6b: the far jump is the restore's).
     func testAKeyAScanFoundIsStillAnsweredAfterARelaunch() throws {
+        env.counters.restoreStarted()
         let walked = run(SeedActions.p2pkPubkeys(.init(start: 900, count: 300), env: env))
         XCTAssertNotNil(parsed(run(SeedActions.p2pkKey(index: 1000, env: env)))["privkey"])
         XCTAssertEqual(try env.counters.p2pkNext(), 1001, "written past the key the scan found")
@@ -784,6 +787,98 @@ final class SeedActionsTests: XCTestCase {
         // and an index below next never moves it back
         run(SeedActions.p2pkKey(index: 5, env: env))
         XCTAssertEqual(try env.counters.p2pkNext(), 1002)
+    }
+
+    // MARK: B4-H13: the lock-key range a page could use up (the keeper's decision of 2026-12-02, 6b)
+
+    /// The review's three calls: walk one index just below where a confirm may still move `next`, ask its key, and
+    /// reserve. Before, `next` jumped to 19,936 and one reservation later every request was refused for good. Now the key
+    /// is answered and `next` stays, so requests go on.
+    func testThreeCallsNoLongerUseUpTheLockKeyRange() throws {
+        let near = CounterStore.p2pkConfirmLast - 1
+        run(SeedActions.p2pkPubkeys(.init(start: near, count: 1), env: env))
+        XCTAssertNotNil(parsed(run(SeedActions.p2pkKey(index: near, env: env)))["privkey"], "the key itself is answered")
+        XCTAssertEqual(try env.counters.p2pkNext(), 0, "no restore the person started: next does not jump")
+        XCTAssertFalse(try env.counters.p2pkConfirm(near))
+        for _ in 0..<4 {
+            XCTAssertNotNil(run(SeedActions.p2pkReserve(count: 64, env: env)).text, "requests go on")
+        }
+        XCTAssertEqual(try env.counters.p2pkNext(), 256)
+    }
+
+    /// Outside a restore a find near `next` (at most P2PK.mostReserved past it) still moves it, taken from the reservation
+    /// pace; a farther one does not, and neither does one the pace does not give.
+    func testOutsideARestoreOnlyANearFindMovesTheIndexAtThePace() throws {
+        var t: TimeInterval = 2_000_000_000
+        env.counters = CounterStore(directory: env.counters.directory, now: { Date(timeIntervalSince1970: t) })
+        run(SeedActions.p2pkPubkeys(.init(start: 0, count: 300), env: env))
+        XCTAssertTrue(try env.counters.p2pkConfirm(63), "64 past next")
+        XCTAssertEqual(try env.counters.p2pkNext(), 64)
+        XCTAssertFalse(try env.counters.p2pkConfirm(64 + 64), "65 past next")
+        XCTAssertEqual(try env.counters.p2pkNext(), 64)
+        // the burst is 256: 64 taken, three reservations of 64 take the rest, and then a near find waits too
+        for _ in 0..<3 { _ = try env.counters.p2pkReserve(count: 64) }
+        XCTAssertEqual(try env.counters.p2pkNext(), 256)
+        XCTAssertFalse(try env.counters.p2pkConfirm(260), "the pace gives nothing now")
+        XCTAssertEqual(try env.counters.p2pkNext(), 256)
+        t += TimeInterval(5 * P2PK.reserveRefill)
+        XCTAssertTrue(try env.counters.p2pkConfirm(260))
+        XCTAssertEqual(try env.counters.p2pkNext(), 261)
+    }
+
+    /// A restore the person started (typed words adopted, the same as saved or new) lets a walk's find move `next` far,
+    /// for `CounterStore.restoreLasts`; a page cannot start one (only seedEnter makes a candidate); a seed change ends it.
+    func testARestoreThePersonStartedMovesTheIndexFarForAWhile() throws {
+        var t: TimeInterval = 2_000_000_000
+        env.counters = CounterStore(directory: env.counters.directory, now: { Date(timeIntervalSince1970: t) })
+        XCTAssertFalse(env.counters.restoreRunning())
+        let same = try env.candidates.add(saved)
+        XCTAssertEqual(run(SeedActions.adopt(same, env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertTrue(env.counters.restoreRunning())
+        run(SeedActions.p2pkPubkeys(.init(start: 1200, count: 300), env: env))
+        XCTAssertNotNil(parsed(run(SeedActions.p2pkKey(index: 1480, env: env)))["privkey"])
+        XCTAssertEqual(try env.counters.p2pkNext(), 1481, "the restore's deliberate jump (STR-H5)")
+        // an hour on, it is over
+        t += CounterStore.restoreLasts
+        XCTAssertFalse(env.counters.restoreRunning())
+        run(SeedActions.p2pkPubkeys(.init(start: 4000, count: 300), env: env))
+        XCTAssertNotNil(parsed(run(SeedActions.p2pkKey(index: 4200, env: env)))["privkey"])
+        XCTAssertEqual(try env.counters.p2pkNext(), 1481)
+        // other words adopted: a restore again, on the new seed's own index
+        let other = try env.candidates.add(typedOther)
+        XCTAssertEqual(run(SeedActions.adopt(other, env: env) { true }).text, #"{"adopted":true}"#)
+        XCTAssertTrue(env.counters.restoreRunning())
+        run(SeedActions.p2pkPubkeys(.init(start: 900, count: 300), env: env))
+        run(SeedActions.p2pkKey(index: 1000, env: env))
+        XCTAssertEqual(try env.counters.p2pkNext(), 1001)
+        // and a seed change ends it
+        try env.counters.moveAside()
+        XCTAssertFalse(env.counters.restoreRunning())
+        // a clock set back before the start ends it as well
+        env.counters.restoreStarted()
+        t -= 10
+        XCTAssertFalse(env.counters.restoreRunning())
+    }
+
+    /// The honest callers that ask one index anywhere (p2pkKeyAt, lockPoolOfThisSeed, the till, card delivery and drop-off,
+    /// the Foxy ID code): a one-index walk then its key, outside any restore, at an index far past `next`, and again after
+    /// a relaunch, when nothing is served. And walkForLock's walk from 0 in steps of 300.
+    func testOneIndexAnywhereAndTheWalkStillWorkOutsideARestore() throws {
+        for index in [0, 299, 5_000, 19_935, 19_999] as [UInt64] {
+            for _ in 0..<2 {
+                env.counters = CounterStore(directory: env.counters.directory)   // a relaunch: nothing served
+                let one = run(SeedActions.p2pkPubkeys(.init(start: index, count: 1), env: env))
+                let key = run(SeedActions.p2pkKey(index: index, env: env))
+                XCTAssertEqual(parsed(key)["pubkey"] as? String, pubkeys(one).first, "\(index)")
+            }
+        }
+        XCTAssertEqual(try env.counters.p2pkNext(), 1, "only the find at 0, next to next, moved it")
+        var at: UInt64 = 0
+        while at < 1_200 {
+            run(SeedActions.p2pkPubkeys(.init(start: at, count: 300), env: env))
+            at += 300
+        }
+        XCTAssertNotNil(parsed(run(SeedActions.p2pkKey(index: 1_111, env: env)))["privkey"], "walkForLock's find")
     }
 
     /// STR-H5: only an index a scan served moves the file, and never past what it served.

@@ -46,6 +46,8 @@ function page(o) {
     bridge: (w, m) => {
       if (m.action === 'mintRequest') {
         const p = new URL(m.url).pathname;
+        // o.hold: a question the mint never answers (a circuit gone quiet)
+        if (o.hold && o.hold(m, p)) return;
         if (/\/v1\/mint\/quote\/bolt11\/./.test(p)) quoteGets.push(Date.now());
         if (p === '/v1/mint/bolt11') claims.push(Date.now());
         let said = mint.handle(m);
@@ -497,6 +499,59 @@ cases.push(async () => {
   for (let i = 0; i < 40 && P.subs.length === subs0; i++) await wait(100);
   ok(subs0 === 2 && P.subs.length === 3 && P.open.has(P.q), 'review 7: one quote watched twice, the first let go: the second opens its socket again', JSON.stringify({ subs0, subs: P.subs.length, open: P.open.has(P.q) }));
   s2();
+});
+
+// review note 7: the invoice's questions moved to another circuit (the hedge's `bindCircuit`): the socket on the old
+// circuit is let go, and the next one opens on the new circuit
+cases.push(async () => {
+  let quiet = null;
+  const P = await watched({ on: true, hold: (m, p) => quiet !== null && m.circuit === quiet && /\/v1\/mint\/quote\/bolt11\/./.test(p) });
+  const first = P.subs[0] && P.subs[0].circuit;
+  P.W._pollHedgeMs = 300;
+  quiet = first;
+  for (let i = 0; i < 60 && !P.unsubs.some((m) => m.quote === P.q); i++) await wait(100);
+  const letGo = P.unsubs.filter((m) => m.quote === P.q).length;
+  P.later(30000);
+  for (let i = 0; i < 60 && P.subs.length < 2; i++) await wait(100);
+  ok(letGo === 1 && P.subs.length === 2 && P.subs[1].circuit !== first,
+    'note 7: questions moved to another circuit: the old circuit\u2019s socket is let go, and the next opens on the new one',
+    JSON.stringify({ letGo, subs: P.subs.map((x) => x.circuit === first ? 'old' : 'new') }));
+  P.stop();
+});
+// delta review low 1: a poll whose socket check throws in its first checks, while an open is still out, does not clear that
+// open's mark, so no second subscribe starts beside the one still waiting
+cases.push(async () => {
+  const P = await watched({ on: true, sub: 'never' });
+  const subs0 = P.subs.length;
+  let armed = true;
+  Object.defineProperty(P.W, 'MINT_PUSH', { configurable: true, get() { if (armed) { armed = false; throw new Error('a first check threw'); } return true; } });
+  for (let i = 0; i < 30 && armed; i++) await wait(100);
+  P.later(30000);
+  await wait(3000);
+  ok(!armed && subs0 === 1 && P.subs.length === 1, 'low 1: a throw in the socket\u2019s first checks while an open is out starts no second open beside it', JSON.stringify({ thrown: !armed, subs0, subs: P.subs.length }));
+  P.stop();
+});
+// delta review low 2: the ask itself throwing at once, after the mark is set, is its refusal: the socket is let go and the
+// mark cleared, so a later poll may try again by its rule
+cases.push(async () => {
+  const P = page({});
+  P.W.MINT_PUSH = true;
+  const mh = P.window.webkit.messageHandlers, handler = mh.foxy;
+  let armed = false, threw = 0;
+  Object.defineProperty(mh, 'foxy', { configurable: true, get() {
+    if (armed) { const st = String(new Error().stack); if (/bridgeAsk/.test(st) && /pushStart/.test(st)) { armed = false; threw += 1; throw new Error('the bridge threw'); } }
+    return handler;
+  } });
+  await P.W.seedReady(); await P.W.connect(MINT);
+  const inv = await P.W.invoice(100, '');
+  armed = true;
+  const stop = P.W.watch(inv.hash, () => {}, { early: true });
+  await wait(300);
+  const unsubs0 = P.unsubs.filter((m) => m.quote === inv.hash).length;
+  P.later(30000);
+  for (let i = 0; i < 40 && !P.subs.length; i++) await wait(100);
+  ok(threw === 1 && unsubs0 === 1 && P.subs.length === 1, 'low 2: a subscribe that throws at once is let go (an unsubscribe), and a later poll opens one', JSON.stringify({ threw, unsubs0, subs: P.subs.length }));
+  stop();
 });
 
 (async () => {

@@ -1986,6 +1986,7 @@ function nativePhone(opts) {
     reach: new Map(),           // words -> Map(slot -> end): how far typed words were read when adopted (foxy-reach.json)
     locks: new Map(),           // words -> next: each seed's foxy-p2pk.json
     lockServed: 0,              // the end of the furthest p2pkPubkeys range this app session
+    restoreSince: null,         // when typed words were adopted this app session (CounterStore.restoreStarted, B4-H13)
     cardSecrets: new Map(),     // card key -> [{ c, refundKey }], the newest last: the keychain's card secrets (CardSecrets.swift)
     aside: [],
     candidates: new Map(),      // id -> { words, served: Map(slot -> highest end) }
@@ -2086,6 +2087,7 @@ function nativePhone(opts) {
     phone.counters.delete(w);
     phone.locks.delete(w);
     phone.lockServed = 0;
+    phone.restoreSince = null;
   };
 
   phone.attach = (w) => {
@@ -2105,10 +2107,19 @@ function nativePhone(opts) {
     phone.realm = w;
   };
   phone.background = () => { phone.candidates.clear(); };
+  /* CounterStore.restoreStarted / restoreLasts: typed words adopted, a restore the person started; for an hour a walk's find
+   * may move the lock index far (B4-H13, the keeper 2026-12-02, 6b). Memory only, as the Swift. */
+  phone.restoreStarted = () => { phone.restoreSince = phone.now(); };
+  phone.restoring = () => {
+    if (phone.restoreSince === null) return false;
+    const gone = phone.now() - phone.restoreSince;
+    return gone >= 0 && gone < 3600 * 1000;
+  };
   phone.relaunch = () => {
     phone.candidates.clear();
     phone.served.clear();
     phone.lockServed = 0;
+    phone.restoreSince = null;
     phone.page = null;
   };
 
@@ -2317,8 +2328,10 @@ function nativePhone(opts) {
       if (!words()) return no(SAYS.noSeed);
       if (!unlock('p2pkKey', 'read')) return no(SAYS.unreadable);
       const pair = lockKeyAt(words(), m.index);
-      // CounterStore.p2pkConfirm: a key a walk found moves the lock index past it (STR-H5)
-      if (m.index >= next && m.index < phone.lockServed) phone.locks.set(words(), m.index + 1);
+      /* CounterStore.p2pkConfirm: a key a walk found moves the lock index past it (STR-H5), however far only during a
+       * restore the person started, otherwise by at most a reservation's 64 (B4-H13; the pace is not modelled here) */
+      if (m.index >= next && m.index < phone.lockServed && m.index < R.lockCap - R.lockBatch
+          && (phone.restoring() || m.index + 1 - next <= R.lockBatch)) phone.locks.set(words(), m.index + 1);
       return ok({ index: m.index, privkey: pair.priv, pubkey: pair.pub });
     },
     /* handleCashuIdPublic, SeedActions.cashuIdPublic: the ID key's public half
@@ -2610,6 +2623,7 @@ function nativePhone(opts) {
       if (cand.words === words()) {
         raise();
         closeWindow();
+        phone.restoreStarted();
         return ok({ adopted: false, same: true });
       }
       if (phone.hooks.adopt && !phone.hooks.adopt(cand.words)) return no(SAYS.unchanged);
@@ -2629,6 +2643,7 @@ function nativePhone(opts) {
         if (why) return typeof why === 'string' ? no(why) : why;
       }
       raise();
+      phone.restoreStarted();
       return ok({ adopted: true });
     },
     // handleSeedCandidateForget: known or not

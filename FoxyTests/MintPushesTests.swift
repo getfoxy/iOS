@@ -329,6 +329,15 @@ final class MintPushesTests: XCTestCase {
         XCTAssertTrue(body.contains("MintPushes.shared.endAll()"), "the put-away (and the lock) ends them")
     }
 
+    /// The instant-pay review, note 7: Tor's new circuits (NEWNYM taken) end every quote socket, each told CLOSED, so none
+    /// stays on a circuit Tor has retired while the polls move on; the page opens it again on a new circuit by its rule.
+    func testNewCircuitsEndEverySocket() throws {
+        let tor = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        let newnym = try XCTUnwrap(tor.range(of: #"control(ctrl, "SIGNAL", ["NEWNYM"]"#))
+        let body = tor[newnym.upperBound...].prefix(1200)
+        XCTAssertTrue(body.contains("if c.first == 250 { MintPushes.shared.endAll() }"), String(body))
+    }
+
     /// Instant pay (nothing left running): every way a socket ends cancels its clocks and ends the socket (its keepalive with it).
     func testEveryEndLeavesNothingArmed() throws {
         for how in ["paid", "error", "page", "replaced", "flood"] {

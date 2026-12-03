@@ -191,10 +191,11 @@ async function run() {
     const swift = read('Foxy/Keychain/PagePasteGuard.swift');
     const m = swift.match(/return """\n([\s\S]*?)\n\s*"""/);
     const shapeSrc = read('Foxy/Keychain/SeedPhraseShape.swift');
-    const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = (\\d+)').exec(shapeSrc) || [])[1]))[0];
+    const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = ([\\d_]+)').exec(shapeSrc) || [])[1]).split('_').join(''))[0];
     const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
       .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
       .split('\\(SeedPhraseShape.longestOff)').join(shape('longestOff'))
+      .split('\\(SeedPhraseShape.longestText)').join(shape('longestText')).split('\\(SeedPhraseShape.nostrKeyLetters)').join(shape('nostrKeyLetters'))
       .replace(/\\\\/g, '\\');
     const pageWith = (wl) => {
       const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
@@ -362,6 +363,54 @@ async function run() {
       const r8 = send(wm, ev(wm, 'beforeinput', { inputType: 'insertText', data: 'alice' }));
       ok(r5.heard === 0 && !r5.went && !r6.went && !r7.went, 'with a built-in missing at install, every paste, drop and pasted input is stopped', JSON.stringify([r5, r6, r7]));
       ok(r8.went, 'and typing still is not', JSON.stringify(r8));
+    }
+    // M17 (the keeper 2026-12-02, 6c): a Nostr secret key, plain or under a password, is stopped as a phrase is; the phone
+    // refuses the same (SeedPhraseShape.refusedOutright, held to this by the constants and prefixes checked below)
+    {
+      const NSEC = 'nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5';
+      const NCRYPT = 'ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p';
+      const keys = {
+        'an nsec': NSEC, 'an ncryptsec': NCRYPT, 'an nsec in capitals': NSEC.toUpperCase(),
+        'an nsec inside a note': 'my nostr login, keep safe:\n' + NSEC + '\nthanks', 'a nostr: link to an nsec': 'nostr:' + NSEC,
+        'an nsec missing its last letters': NSEC.slice(0, 5 + 50),
+      };
+      for (const [what, text] of Object.entries(keys)) {
+        const r = paste(pageWith(list), text);
+        ok(r.heard === 0 && r.went === false, 'a paste of ' + what + ' is stopped before the page hears it', JSON.stringify(r));
+      }
+      const wk = pageWith(list);
+      const rk = send(wk, ev(wk, 'beforeinput', { inputType: 'insertFromPaste', data: NSEC }));
+      ok(rk.heard === 0 && !rk.went, 'and so is the input a pasted nsec makes', JSON.stringify(rk));
+      const wr = pageWith(list);
+      const rr = send(wr, ev(wr, 'paste', { clipboardData: dt({ 'text/plain': '', 'text/html': '<b>' + NCRYPT + '</b>' }) }));
+      ok(rr.heard === 0 && !rr.went, 'and an ncryptsec as rich text only', JSON.stringify(rr));
+      const keyFine = {
+        'an npub': 'npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg',
+        'a sentence naming the prefix': 'never paste anything that starts with nsec1 into a website',
+        'a short nsec1 fragment': 'nsec1vl029mgpspedva04g90vlt',
+      };
+      for (const [what, text] of Object.entries(keyFine)) {
+        const r = paste(pageWith(list), text);
+        ok(r.heard === 1 && r.went === true, 'a paste of ' + what + ' goes through', JSON.stringify(r));
+      }
+      ok(/static let nostrKeyPrefixes = \["nsec1", "ncryptsec1"\]/.test(shapeSrc) && /'nsec1'/.test(m[1]) && /'ncryptsec1'/.test(m[1])
+        && shapeSrc.indexOf('"qpzry9x8gf2tvdw0s3jn54khce6mua7l"') > 0 && m[1].indexOf("'qpzry9x8gf2tvdw0s3jn54khce6mua7l'") > 0,
+        'the phone and the page guard look for the same two prefixes and the same bech32 letters');
+      ok(/if let why = SeedPhraseShape\.refusedOutright\(text\) \{\s*\n[^\n]*\n\s*return ""/.test(read('Foxy/Bridge/SeedPasteboard.swift')),
+        'the phone’s read hands the page nothing for them (SeedPasteboard.forPage)');
+    }
+    // the cap on clipboard text (543): longer than SeedPhraseShape.longestText is stopped at once, not taken apart
+    {
+      const cap = Number(shape('longestText'));
+      ok(cap === 262144, 'the cap is 262,144 characters', String(cap));
+      const at = 'cashuB' + 'A'.repeat(cap - 6), over = at + 'A';
+      const ra = paste(pageWith(list), at);
+      ok(ra.heard === 1 && ra.went, 'a token of exactly the cap goes through', JSON.stringify(ra));
+      const t0 = Date.now(); const ro = paste(pageWith(list), over); const ms = Date.now() - t0;
+      ok(ro.heard === 0 && !ro.went && ms < 1500, 'one character more is stopped, at once', ms + ' ms');
+      const wd = pageWith(list);
+      const rd = send(wd, ev(wd, 'drop', { dataTransfer: dt({ 'text/plain': 'x'.repeat(cap + 1) }) }));
+      ok(rd.heard === 0 && !rd.went, 'and a drop that long', JSON.stringify(rd));
     }
     const none = paste(pageWith([]), 'alice@strike.me');
     ok(none.heard === 0, 'with no list, no paste reaches the page (as the phone hands it nothing)');

@@ -743,28 +743,31 @@ proxy, all outside Tor. Before, one Snowflake fallback on a bad network made
 Snowflake the first choice on every later launch, anywhere.
 
 **Closed after the IP review.** Each is guarded by smoke check 17b.
-- WebRTC is removed from every frame the script reaches, before the page's
-  own script runs; not from every frame (see the known gap below). Its STUN
-  traffic is UDP that neither the content rule list nor the page policy
-  sees, so script in the page could otherwise learn the phone's IP address.
-  The script takes every built-in it calls before the page runs, so a page
-  that replaces them cannot turn it off, and it is carried into any frame
-  read through contentWindow or contentDocument. A camera or microphone
-  request is refused without a prompt.
-  **Known gap (FOXY-HIGH-26):** on iOS a new frame keeps WebRTC for its whole
-  life, not only its first moments. WebKit runs no document-start script in a
-  frame's first window, and in Foxy a frame never leaves that window: the app
-  cancels the navigation of a srcdoc or src= frame (it allows only its own
-  page), and the page policy refuses blob: and data: frames. Script in the
-  page can read that window as `frames[n]`, or by the frame's name, whenever
-  it likes, and take a working RTCPeerConnection from it; there is no race to
-  win. So a page that has been tampered with could send UDP outside Tor and
-  learn the phone's IP address; neither the page policy nor the dead-end proxy
-  stops it. WebKit's own switch would close it but is not public WebKit, so
-  the keeper left it out of build 3 (2026-11-26, App Store review risk). The
-  control is the pinned page hash: only the page Foxy ships runs, and it uses
-  no frames and no WebRTC. WebRTCBlockTests keeps the gap as strict expected
-  failures, with frame navigations cancelled as the app cancels them.
+- WebRTC is off in every frame, the first window of a frame included: WebKit's
+  own `peerConnectionEnabled` is switched off before the web view is made
+  (`switchOffWebRTC`; not public WebKit, set by its name and checked; the
+  keeper took the App Store review risk on 2026-12-02, 6a), and a script run
+  before the page's removes the constructors and the camera as well. STUN
+  traffic is UDP that neither the content rule list nor the page policy sees,
+  so script in the page could otherwise learn the phone's IP address. The
+  script takes every built-in it calls before the page runs, so a page that
+  replaces them cannot turn it off. A camera or microphone request is refused
+  without a prompt.
+- No frames (the keeper, 2026-12-02, 6a). The page uses none (card pictures
+  are images). `noFrames`, run before the page's script in every frame,
+  refuses createElement and createElementNS for iframe, frame, object and
+  embed; takes out any the parser adds, in the document and in a shadow root
+  made through attachShadow; removes setHTMLUnsafe and parseHTMLUnsafe; and
+  answers null for a frame's contentWindow and contentDocument. Native
+  cancels every child frame's navigation (`PageNavigation.framesAllowed`),
+  and the page policy keeps frame-src 'none'. **What is left:** a frame the
+  parser makes lives until the guard's observer runs, at the end of the
+  script that made it; read as `frames[n]` in that moment it is a window with
+  no WebRTC (WebKit's switch) and nothing on screen to paste into. A script
+  that took pristine built-ins from that window in the same moment could make
+  a closed shadow root the guard does not see, and a frame inside it would
+  stay; it would still have no WebRTC, and the control is the pinned page
+  hash. WebRTCBlockTests proves the rest in a real WKWebView.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so
@@ -1645,12 +1648,16 @@ Better to list these than to have them written up as discoveries.
     anything that looks like a phrase. It can also read what the person pastes
     by long-press Paste into one of the page's text fields: WebKit hands that
     to the page with no prompt; a phrase is stopped there (`PagePasteGuard`),
-    anything else goes through, as a paste into any web page does. And a frame
-    the page makes and reaches into before WebKit injects its scripts
-    (about:blank) is not covered by that guard: a script there could call
-    `navigator.clipboard.readText()` inside a tap, and the person's tap on
-    WebKit's own Paste bubble would hand it the clipboard with no filter. The
-    page makes no such frame; a script that can is already in the page.
+    anything else goes through, as a paste into any web page does. A Nostr
+    secret key (nsec1, ncryptsec1) is stopped and answered as nothing as a
+    phrase is (the keeper, 2026-12-02, 6c), and so is clipboard text longer
+    than 262,144 characters. A frame the page makes (the only place WebKit
+    injects no script) is taken out as soon as it is added (`noFrames`), so
+    there is no window left for a paste to reach. The phone knows Foxy's lock
+    only by its own Face ID prompt: a lock that is the page's PIN pad alone,
+    with no Face ID, it does not see, and there the page itself refuses PASTE
+    under its lock (`pasteRead`). A Face ID "no" holds a paste off until a yes
+    or a trip to the background, after which the lock is asked afresh.
 16. **A PIN that is also the phone's passcode** unlocks more than Foxy: the
     PIN hash is in the web store and quick to try offline, and the passcode
     reads the seed item.

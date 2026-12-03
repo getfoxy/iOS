@@ -377,6 +377,20 @@ final class WebStoreTests: XCTestCase {
 
     /// Only native puts a new page in the main frame: its loads carry this run's mark. A move within the page (the same
     /// address with a fragment) loads nothing and passes; a reload, a refresh or another address the page starts does not.
+    /// The keeper's decision of 2026-12-02 (6a): no child frame loads anything, the page's own files included, and a
+    /// navigation into no frame goes nowhere; only the main frame's navigations go on to the rules below.
+    func testOnlyTheMainFrameNavigates() throws {
+        XCTAssertTrue(PageNavigation.framesAllowed(targetIsMainFrame: true))
+        XCTAssertFalse(PageNavigation.framesAllowed(targetIsMainFrame: false), "a child frame")
+        XCTAssertFalse(PageNavigation.framesAllowed(targetIsMainFrame: nil), "a new window")
+        let host = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/FoxyWebView.swift"), encoding: .utf8)
+        let policy = try XCTUnwrap(host.range(of: "decidePolicyFor navigationAction: WKNavigationAction,"))
+        let body = host[policy.upperBound...].prefix(4000)
+        let rule = try XCTUnwrap(body.range(of: "PageNavigation.framesAllowed(targetIsMainFrame: navigationAction.targetFrame?.isMainFrame)"))
+        let allow = try XCTUnwrap(body.range(of: "decisionHandler(.allow)"))
+        XCTAssertLessThan(rule.lowerBound, allow.lowerBound, "asked before anything is allowed")
+    }
+
     func testOnlyNativeLoadsANewPageIntoTheMainFrame() {
         let index = WebStore.indexURL
         let withHash = URL(string: "foxy-app://wallet/index.html#foxy=receive&amt=5")!

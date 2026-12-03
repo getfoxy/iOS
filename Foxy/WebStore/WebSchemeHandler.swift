@@ -292,6 +292,13 @@ enum PageNavigation {
         return withoutFragment(url) == withoutFragment(current)
     }
 
+    /// Whether a navigation may go on by the frame it lands in: the main frame only. No child frame loads anything, the
+    /// staged page's own files included, and a navigation into no frame (a new window) goes nowhere (the keeper,
+    /// 2026-12-02, 6a: the page uses no frames; card pictures are images).
+    static func framesAllowed(targetIsMainFrame: Bool?) -> Bool {
+        targetIsMainFrame == true
+    }
+
     /// Whether the main frame may take this navigation.
     static func allows(_ request: URLRequest, current: URL?, type: WKNavigationType) -> Bool {
         if startedByNative(request) { return true }

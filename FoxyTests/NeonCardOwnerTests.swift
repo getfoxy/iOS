@@ -95,7 +95,9 @@ final class NeonCardOwnerTests: XCTestCase {
         t -= 1_000_000
         XCTAssertThrowsError(try counters.p2pkReserve(count: 64), "the day's most")
         t += 1_000_000
-        // a real restore is never held back: a scan, and a key found in use far on, moves next past it
+        // a real restore is never held back: a scan, and a key found in use far on, moves next past it (a restore the person
+        // started, B4-H13: the keeper 2026-12-02, 6b)
+        counters.restoreStarted()
         counters.noteP2PKServed(end: P2PK.lastScanned)
         XCTAssertTrue(try counters.p2pkConfirm(15_000))
         XCTAssertEqual(try counters.p2pkNext(), 15_001)

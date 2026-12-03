@@ -969,21 +969,145 @@ final class WebHostController: UIViewController {
     /// the page runs, as Android's does (FOXY-HIGH-26 there), and is carried into a child frame read through
     /// contentWindow or contentDocument. A camera or microphone request is refused as well (WKUIDelegate below).
     ///
-    /// KNOWN GAP (FOXY-HIGH-26, keeper 2026-11-26: script only for build 3): WebKit runs no document-start script in a
-    /// frame's first window, and in this app a frame never leaves that window. A srcdoc or src= frame's navigation is
-    /// cancelled (decidePolicyFor allows only the staged .html), and a blob: or data: frame is refused by the page
-    /// policy (frame-src 'none'). So the first window keeps a working RTCPeerConnection for the frame's whole life, not
-    /// only its first moments: a page can read it as `frames[n]`, or by the frame's name, whenever it likes, and take
-    /// the constructor from it. There is no race to win (REVIEW-b32-ios-native R1). Only WebKit's own
-    /// peerConnectionEnabled switch closes that, and it is not public WebKit, so it is left out for App Store review.
-    /// WebRTCBlockTests keeps the gap visible as strict expected failures, with frames cancelled as this app cancels
-    /// them; the pinned page hash stays the control.
+    /// A frame's first window (FOXY-HIGH-26, B4-H16, Android's G-1): WebKit runs no document-start script there, and in
+    /// this app a frame never leaves it (decidePolicyFor cancels every frame's navigation, the page policy says
+    /// frame-src 'none'), so the script cannot reach it and a page could take a working RTCPeerConnection from
+    /// `frames[n]`. The keeper's decision of 2026-12-02 (6a, A) closes it two ways:
+    /// - WebKit's own switch, `peerConnectionEnabled` off (`switchOffWebRTC`): the setting is the page's, so every window
+    ///   of every frame, the first included, has no RTCPeerConnection at all. It is not public WebKit; it is set by name
+    ///   and checked, and a WebKit without it leaves the script's cover as it was (the keeper took the App Store review
+    ///   risk on 2026-12-02).
+    /// - No frames (`noFrames`): the page uses none (card pictures are images), so every frame element is refused or
+    ///   taken out the moment it is added, and a frame's window cannot outlive the script that made it.
+    /// WebRTCBlockTests proves both in a real WKWebView, frames cancelled as this app cancels them.
     static func blockWebRTC(_ config: WKWebViewConfiguration) {
+        switchOffWebRTC(config.preferences)
+        // first, so its null contentWindow is the one that stays (noWebRTC wraps a getter only where it still can)
+        config.userContentController.addUserScript(WKUserScript(
+            source: noFrames,
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: false))
         config.userContentController.addUserScript(WKUserScript(
             source: noWebRTC,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: false))
     }
+
+    /// WebKit's peerConnectionEnabled set off, by its name (WKPreferences' `_setPeerConnectionEnabled:`). True when the
+    /// setting is there and now reads off. Set before the web view is made: a web view reads its preferences once.
+    @discardableResult
+    static func switchOffWebRTC(_ preferences: WKPreferences) -> Bool {
+        let key = "peerConnectionEnabled"
+        guard preferences.responds(to: NSSelectorFromString("_setPeerConnectionEnabled:")),
+              preferences.responds(to: NSSelectorFromString("_peerConnectionEnabled")) else {
+            print("[foxy] this WebKit has no peerConnectionEnabled; WebRTC is held off by the page scripts alone")
+            return false
+        }
+        preferences.setValue(false, forKey: key)
+        return (preferences.value(forKey: key) as? Bool) == false
+    }
+
+    /// No frames in the page (the keeper, 2026-12-02, 6a): Foxy's page makes none, and a frame's first window is the one
+    /// place no document-start script reaches (blockWebRTC). In every frame it runs in, before the page's own script:
+    /// - document.createElement and createElementNS refuse iframe, frame, object and embed (an error, nothing made);
+    /// - any such element the parser adds (innerHTML and the rest) is taken out as soon as it is in the document or in a
+    ///   shadow root made through attachShadow, which removes its window; a window read in the same moment it was added
+    ///   is a window of a frame about to go, with no WebRTC (switchOffWebRTC) and nothing on screen to paste into;
+    /// - setHTMLUnsafe and Document.parseHTMLUnsafe are gone: their declarative shadow roots, closed ones too, would be
+    ///   out of the guard's sight;
+    /// - contentWindow, contentDocument and getSVGDocument of every frame element answer null.
+    /// Every built-in it calls is taken before the page runs and called through Reflect.apply, as noWebRTC does.
+    static let noFrames = """
+    (function () {
+      var apply = Reflect.apply, defineProperty = Object.defineProperty, getDesc = Object.getOwnPropertyDescriptor;
+      var D = Document.prototype, E = Element.prototype;
+      var makeEl = D.createElement, makeElNS = D.createElementNS;
+      var attach = E.attachShadow, qsaE = E.querySelectorAll;
+      var qsaD = D.querySelectorAll;
+      var removeChild = Node.prototype.removeChild;
+      var parentGet = getDesc(Node.prototype, 'parentNode').get;
+      var localGet = getDesc(E, 'localName').get;
+      var typeGet = getDesc(Node.prototype, 'nodeType').get;
+      var lower = String.prototype.toLowerCase, sliceStr = String.prototype.slice, lastIndexOf = String.prototype.lastIndexOf;
+      var addedGet = getDesc(MutationRecord.prototype, 'addedNodes').get;
+      var lengthGet = getDesc(NodeList.prototype, 'length').get;
+      var MO = MutationObserver, observe = MO.prototype.observe;
+      var push = Array.prototype.push, ErrorC = Error, StringC = String;
+      var FRAMES = 'iframe,frame,object,embed';
+      var isFrame = { __proto__: null, iframe: 1, frame: 1, object: 1, embed: 1 };
+      var htmlNS = 'http://www.w3.org/1999/xhtml';
+      function out(el) {
+        try { var p = apply(parentGet, el, []); if (p) apply(removeChild, p, [el]); } catch (e) {}
+      }
+      function sweep(node, qsa) {
+        try {
+          if (apply(typeGet, node, []) === 1 && isFrame[apply(localGet, node, [])]) out(node);
+          var found = apply(qsa, node, [FRAMES]), list = [], i, n = apply(lengthGet, found, []);
+          for (i = 0; i < n; i++) apply(push, list, [found[i]]);
+          for (i = 0; i < list.length; i++) out(list[i]);
+        } catch (e) {}
+      }
+      function seen(records) {
+        for (var r = 0; r < records.length; r++) {
+          var added = apply(addedGet, records[r], []), count = apply(lengthGet, added, []);
+          for (var n = 0; n < count; n++) {
+            var node = added[n];
+            if (node && apply(typeGet, node, []) === 1) sweep(node, qsaE);
+          }
+        }
+      }
+      var watcher = new MO(seen);
+      function watch(root) {
+        try { apply(observe, watcher, [root, { __proto__: null, childList: true, subtree: true }]); } catch (e) {}
+      }
+      function refused(name) {
+        return new ErrorC('Foxy makes no frames (' + apply(sliceStr, StringC(name), [0, 40]) + ')');
+      }
+      function named(n) {
+        var s = apply(lower, StringC(n), []);
+        var colon = apply(lastIndexOf, s, [':']);
+        return colon >= 0 ? apply(sliceStr, s, [colon + 1]) : s;
+      }
+      function lock(proto, name, value) {
+        try { defineProperty(proto, name, { __proto__: null, value: value, writable: false, configurable: false, enumerable: false }); }
+        catch (e) {}
+      }
+      lock(D, 'createElement', function createElement(name) {
+        if (isFrame[apply(lower, StringC(name), [])]) throw refused(name);
+        return apply(makeEl, this, arguments);
+      });
+      lock(D, 'createElementNS', function createElementNS(ns, name) {
+        if (StringC(ns) === htmlNS && isFrame[named(name)]) throw refused(name);
+        return apply(makeElNS, this, arguments);
+      });
+      lock(E, 'attachShadow', function attachShadow(init) {
+        var root = apply(attach, this, arguments);
+        watch(root);
+        return root;
+      });
+      var gone = function () { throw new ErrorC('Foxy parses no HTML with shadow roots'); };
+      if (E.setHTMLUnsafe) lock(E, 'setHTMLUnsafe', gone);
+      if (window.ShadowRoot && ShadowRoot.prototype.setHTMLUnsafe) lock(ShadowRoot.prototype, 'setHTMLUnsafe', gone);
+      if (Document.parseHTMLUnsafe) lock(Document, 'parseHTMLUnsafe', gone);
+      var kinds = ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement', 'HTMLEmbedElement'];
+      var nothing = function () { return null; };
+      for (var k = 0; k < kinds.length; k++) {
+        var c = window[kinds[k]], proto = c && c.prototype;
+        if (!proto) continue;
+        var names = ['contentWindow', 'contentDocument'];
+        for (var j = 0; j < names.length; j++) {
+          var d = getDesc(proto, names[j]);
+          if (d && d.configurable) {
+            try { defineProperty(proto, names[j], { __proto__: null, get: nothing, configurable: false, enumerable: !!d.enumerable }); }
+            catch (e) {}
+          }
+        }
+        if (proto.getSVGDocument) lock(proto, 'getSVGDocument', nothing);
+      }
+      watch(document);
+      sweep(document, qsaD);
+    }());
+    """
 
     /// Removes the page's WebRTC constructors and navigator.mediaDevices from this frame, locked so a later script
     /// cannot put them back, and from every child frame read through contentWindow or contentDocument.
@@ -1142,27 +1266,27 @@ final class WebHostController: UIViewController {
         // WebRTC: only whether it exists, in this frame and a fresh blank one —
         // never a real peer connection, which would contact a STUN server
         r.push(typeof RTCPeerConnection === 'undefined' ? 'webrtc removed' : 'webrtc AVAILABLE');
-        // read as frames[n]: contentWindow goes through the script's own wrapper, which strips the window, so it would
-        // say removed even if WebKit stopped running the script in a blank frame
+        // a frame by createElement is refused (noFrames, the keeper 2026-12-02); by markup the parser makes one, read at once
+        // as frames[n], in its first window, which no document-start script reaches: WebKit's own switch (switchOffWebRTC)
+        // is what holds there. And the frame is gone a moment later.
+        try { document.createElement('iframe'); r.push('frame MADE by createElement'); }
+        catch (e) { r.push('createElement refuses a frame'); }
         try {
-          const f = document.createElement('iframe');
-          document.body.appendChild(f);
+          const holder = document.createElement('div');
+          document.body.appendChild(holder);
+          holder.insertAdjacentHTML('beforeend', '<iframe></iframe>');
           const bw = frames[frames.length - 1];
           r.push(!bw ? 'blank frame has no window' :
             (typeof bw.RTCPeerConnection === 'undefined' ? 'webrtc removed in a blank frame' : 'webrtc AVAILABLE in a blank frame'));
-          f.remove();
-        } catch (e) { r.push('blank frame refused (' + e.message + ')'); }
-        // a srcdoc frame's first window, read as frames[n], which no document-start script reaches; the app cancels the
-        // frame's navigation, so it keeps that window for its whole life (FOXY-HIGH-26, the known gap)
-        try {
-          const g = document.createElement('iframe');
-          g.srcdoc = '<p>x</p>';
-          document.body.appendChild(g);
+          holder.insertAdjacentHTML('beforeend', '<iframe srcdoc="<p>x</p>"></iframe>');
           const w = frames[frames.length - 1];
-          r.push(typeof w.RTCPeerConnection === 'undefined' ? 'webrtc removed in a srcdoc frame' : 'webrtc AVAILABLE in a srcdoc frame');
+          r.push(!w ? 'srcdoc frame has no window' :
+            (typeof w.RTCPeerConnection === 'undefined' ? 'webrtc removed in a srcdoc frame' : 'webrtc AVAILABLE in a srcdoc frame'));
           r.push(typeof navigator.mediaDevices === 'undefined' ? 'camera removed' : 'camera AVAILABLE');
-          g.remove();
-        } catch (e) { r.push('srcdoc frame refused (' + e.message + ')'); }
+          await new Promise(function (ok) { setTimeout(ok, 300); });
+          r.push(frames.length === 0 ? 'frames gone' : frames.length + ' frames LEFT');
+          holder.remove();
+        } catch (e) { r.push('frames by markup refused (' + e.message + ')'); }
         try { await fetch('https://example.com/?foxy-netblock', { mode: 'no-cors', cache: 'no-store' }); r.push('fetch SENT'); }
         catch (e) { r.push('fetch blocked (' + e.message + ')'); }
         await new Promise(function (ok) {
@@ -2186,6 +2310,13 @@ extension WebHostController: WKNavigationDelegate {
                  decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else {
+            decisionHandler(.cancel)
+            return
+        }
+        // No frame loads anything, the app's own files included, and no new window opens (the keeper, 2026-12-02, 6a:
+        // the page uses no frames; noFrames takes them out, and the page policy says frame-src 'none')
+        guard PageNavigation.framesAllowed(targetIsMainFrame: navigationAction.targetFrame?.isMainFrame) else {
+            print("[foxy] a frame's navigation was refused:", url.absoluteString.prefix(120))
             decisionHandler(.cancel)
             return
         }

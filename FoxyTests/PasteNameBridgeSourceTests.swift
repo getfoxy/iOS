@@ -93,7 +93,10 @@ final class PasteNameBridgeSourceTests: XCTestCase {
         XCTAssertTrue(away.contains("endClipboardWait(\"Foxy went to the background\")") && away.contains("clipboardAway = true"), away)
         XCTAssertTrue(src.contains("private var clipboardAway = true\n"), "nothing held before Foxy's first time in front")
         let face = body(src, "    private func handleBiometric(id: String, body: [String: Any]) {")
-        XCTAssertTrue(face.contains("faceAsking += 1") && face.contains("self.faceLastNo = !ok"), face)
+        // the record of the prompts moved into FaceLockSeen (PagePasteGuard.swift) for the review's L2: a "no" is forgotten
+        // at a trip to the background
+        XCTAssertTrue(face.contains("face.began()") && face.contains("self.face.answered(ok, at: Date())"), face)
+        XCTAssertTrue(away.contains("face.wentToBackground()"), away)
         let rc = body(src, "    private func readClipboard(id: String) {")
         XCTAssertTrue(rc.contains("print(\"[foxy] clipboard: nothing to read\")") && rc.contains("print(\"[foxy] clipboard: a read was made\")"), rc)
     }

@@ -164,6 +164,25 @@ final class RouteTests: XCTestCase {
         }
     }
 
+    /// The instant-pay review, note 8: a mint's quote socket opens only to a mint's host, never to Foxy's own site or a
+    /// block explorer, which `isApproved` lets through for their own requests.
+    func testAMintSocketOpensOnlyToAMint() {
+        let approved = HostApprovals.builtIn.union(["mint.example.com"])
+        for yes in ["forge.flashapp.me", "mint.minibits.cash", "mint.example.com", "pay.mint.example.com", "carried.example.org"] {
+            XCTAssertTrue(HostApprovals.mintSocketAllowed(yes, approved: approved, carried: ["carried.example.org"]), yes)
+        }
+        var no = Array(HostApprovals.ownSite) + Array(HostApprovals.explorers) + ["api.mempool.space", "evil.example", ""]
+        no.append("GETFOXY.IO.")
+        for host in no {
+            XCTAssertFalse(HostApprovals.mintSocketAllowed(host, approved: approved.union(HostApprovals.explorers).union(HostApprovals.ownSite),
+                                                           carried: HostApprovals.explorers), host)
+        }
+        // and the bridge asks this rule, not isApproved
+        let bridge = (try? String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+MintPush.swift"), encoding: .utf8)) ?? ""
+        XCTAssertTrue(bridge.contains("HostApprovals.mayHoldMintSocket(host)"))
+        XCTAssertFalse(bridge.contains("HostApprovals.isApproved"))
+    }
+
     /// ASK FOXY's host is approved by its exact name only: a name under it (a future subdomain, a dangling record) is
     /// asked about like any other host (outside review 2026-11-24, item 2).
     func testFoxysOwnSiteIsApprovedByItsExactNameOnly() {
