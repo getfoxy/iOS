@@ -47305,8 +47305,7 @@ class Component extends DCLogic {
   fcDpFound(o) {
     this.fcFamilyScreen('cardDrop', {
       screen: '1e', title: 'MONEY FOUND', amount: o.proved ? String(o.amount || '') : '',
-      // (`more`: the amount is the proved part, and a drop-off only the PIN tap can check waits beside it)
-      words: o.proved ? (o.more ? 'Waiting to go onto this card. More may be waiting.' : 'Waiting to go onto this card.') : 'Money may be waiting.',
+      words: o.proved ? 'Waiting to go onto this card.' : 'Money may be waiting.',
       chip: { icon: 'lock', text: o.chip !== undefined ? String(o.chip) : 'Only this card can take it.' },
       solid: { label: 'ADD NOW', go: () => { if (typeof o.add === 'function') o.add(); } },
       plain: { label: 'ADD LATER', go: () => { if (typeof o.later === 'function') o.later(); } },
@@ -48427,8 +48426,8 @@ class Component extends DCLogic {
 
   /* Rules 2 and 3, another phone's card or a card with no owner, its payment made: what waits for it, offered now with LATER (the PIN is never asked before a payment
    * for this). What it is, read again now: a pickup made meanwhile leaves nothing to offer. A drop-off cannot be checked here before the
-   * PIN tap, so no amount is promised for it; what is proved is said with its amount (as `fcPickupOffer`, once a card a day unless what
-   * was found changed). */
+   * PIN tap, nor, on any phone but the owner's, an owner's send (its date's keys come from c or the card under its PIN, `cdHeldToCard`),
+   * so no amount is promised unless all of it is proved (as `fcPickupOffer`, once a card a day unless what was found changed). */
   fcDpStranger(ev) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || (this.offlineNow && this.offlineNow())) return;
@@ -48438,18 +48437,10 @@ class Component extends DCLogic {
     if (said && said.amount === w.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
     this._fcMayAsked[ev.card] = { at: Date.now(), amount: w.amount };
     const unit = w.unit === 'usd' ? 'usd' : 'sat';
-    /* (the proved part's amount on any phone: an owned card's sends, under its owner's mark; with a drop-off only the PIN tap can check
-     * beside it, that amount and "More may be waiting.", and the PIN tap is asked as for money not checked) */
     /* (never at a till: the amount the card's owner sent stays off a screen the cashier may hold, as POS-H4 keeps an owner's own waiting
      * amount off it; "Money may be waiting." there, review of b30 mailbox-owned L2) */
     if (this.state && this.state.till) {
       this.fcDpFound({ proved: false, add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, true) });
-      return;
-    }
-    const pv = w.proved || { amount: 0 };
-    if (!w.checked && pv.amount > 0) {
-      const pu = pv.unit === 'usd' ? 'usd' : 'sat';
-      this.fcDpFound({ proved: true, more: true, amount: this.fcPriceAll(pv.amount, pu, pv.also), add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, true) });
       return;
     }
     this.fcDpFound({ proved: !!w.checked, amount: this.fcPriceAll(w.amount, unit, w.also), add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, !w.checked) });

@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "À ń dúró díẹ̀ de ìwé owó Lightning wọn.",
     "Waiting for the change.": "À ń dúró de ṣẹ́ńjì.",
     "Waiting to go onto this card.": "Ó ń dúró láti wọ káàdì yìí.",
-    "Waiting to go onto this card. More may be waiting.": "Ó ń dúró láti wọ káàdì yìí. Owó míì lè máa dúró.",
     "Waiting · tap to decide": "Ń dúró · tẹ̀ láti pinnu",
     "Waiting<br>for payer": "Ń dúró<br>de olùsanwó",
     "Waiting<br>for receiver": "Ń dúró<br>de olùgbà",

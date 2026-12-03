@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Inasubiri kidogo ankara yao ya Lightning.",
     "Waiting for the change.": "Inasubiri chenji.",
     "Waiting to go onto this card.": "Inasubiri kuingia kwenye kadi hii.",
-    "Waiting to go onto this card. More may be waiting.": "Inasubiri kuingia kwenye kadi hii. Pesa zaidi huenda zinasubiri.",
     "Waiting · tap to decide": "Inasubiri · gusa kuamua",
     "Waiting<br>for payer": "Inasubiri<br>mlipaji",
     "Waiting<br>for receiver": "Inasubiri<br>mpokeaji",

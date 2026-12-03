@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "正在稍等对方的 Lightning 账单。",
     "Waiting for the change.": "正在等待找零。",
     "Waiting to go onto this card.": "等待转入这张卡。",
-    "Waiting to go onto this card. More may be waiting.": "等待转入这张卡。可能还有更多待领资金。",
     "Waiting · tap to decide": "等待中 · 轻点以决定",
     "Waiting<br>for payer": "等待<br>付款人",
     "Waiting<br>for receiver": "等待<br>收款方",

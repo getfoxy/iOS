@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Ждём минуту их счёт Lightning.",
     "Waiting for the change.": "Ожидание сдачи.",
     "Waiting to go onto this card.": "Ожидают зачисления на эту карту.",
-    "Waiting to go onto this card. More may be waiting.": "Ожидают зачисления на эту карту. Возможно, вас ждут и другие средства.",
     "Waiting · tap to decide": "Ожидание · нажмите, чтобы решить",
     "Waiting<br>for payer": "Ожидание<br>плательщика",
     "Waiting<br>for receiver": "Ожидание<br>получателя",

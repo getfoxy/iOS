@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "รอสักครู่เพื่อรับใบแจ้งหนี้ Lightning ของเขา",
     "Waiting for the change.": "กำลังรอเงินทอน",
     "Waiting to go onto this card.": "รอเข้าบัตรใบนี้",
-    "Waiting to go onto this card. More may be waiting.": "รอเข้าบัตรใบนี้ อาจมีเงินรอรับอยู่อีก",
     "Waiting · tap to decide": "รออยู่ · แตะเพื่อตัดสินใจ",
     "Waiting<br>for payer": "รอ<br>ผู้จ่าย",
     "Waiting<br>for receiver": "รอ<br>ผู้รับ",

@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Sandaling hinihintay ang Lightning invoice nila.",
     "Waiting for the change.": "Hinihintay ang sukli.",
     "Waiting to go onto this card.": "Naghihintay na mailagay sa card na ito.",
-    "Waiting to go onto this card. More may be waiting.": "Naghihintay na mailagay sa card na ito. Maaaring may iba pang naghihintay.",
     "Waiting · tap to decide": "Naghihintay · i-tap para magpasya",
     "Waiting<br>for payer": "Naghihintay<br>sa nagbabayad",
     "Waiting<br>for receiver": "Naghihintay<br>sa tatanggap",

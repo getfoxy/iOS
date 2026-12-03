@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Chvíli čekáme na jejich fakturu Lightning.",
     "Waiting for the change.": "Čekání na drobné.",
     "Waiting to go onto this card.": "Čeká na přidání na tuto kartu.",
-    "Waiting to go onto this card. More may be waiting.": "Čeká na přidání na tuto kartu. Může čekat i víc.",
     "Waiting · tap to decide": "Čeká · klepnutím rozhodnout",
     "Waiting<br>for payer": "Čekání<br>na plátce",
     "Waiting<br>for receiver": "Čekání<br>na příjemce",

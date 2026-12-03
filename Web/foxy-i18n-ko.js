@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "상대의 Lightning 인보이스를 잠시 기다리는 중입니다.",
     "Waiting for the change.": "거스름돈을 기다리는 중입니다.",
     "Waiting to go onto this card.": "이 카드에 들어가기를 기다리고 있습니다.",
-    "Waiting to go onto this card. More may be waiting.": "이 카드에 들어가기를 기다리고 있습니다. 대기 중인 금액이 더 있을 수 있습니다.",
     "Waiting · tap to decide": "대기 중 · 눌러서 결정",
     "Waiting<br>for payer": "결제자<br>대기 중",
     "Waiting<br>for receiver": "받는 사람<br>대기 중",

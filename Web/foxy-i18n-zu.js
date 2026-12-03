@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Kulindwa umzuzwana i-invoyisi yabo ye-Lightning.",
     "Waiting for the change.": "Kulindwe ushintshi.",
     "Waiting to go onto this card.": "Ilinde ukungena kuleli khadi.",
-    "Waiting to go onto this card. More may be waiting.": "Ilinde ukungena kuleli khadi. Kungase kube nemali eningi elindile.",
     "Waiting · tap to decide": "Kulindile · thepha ukuze unqume",
     "Waiting<br>for payer": "Kulindwa<br>umkhokhi",
     "Waiting<br>for receiver": "Kulindwa<br>umamukeli",

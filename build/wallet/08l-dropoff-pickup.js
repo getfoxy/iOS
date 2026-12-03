@@ -75,8 +75,9 @@
         var w = cdpWaiting(k);
         if (!(w.amount > 0) || typeof FoxyWallet._onCardWaiting !== 'function') return;
         var hand = cdHandOffDrops(k, true).length > 0;
-        // (`checked`: the owner's phone rebuilt every piece from the card's secret; a delivery a look checked is proved; a drop-off is not)
-        var checked = w.owner === 'mine' || !hand;
+        /* (`checked`: the owner's phone rebuilt every piece from the card's secret; elsewhere a delivery is proved only where its pieces
+         * were held to the card's keys for its date, `cdHeldToCard`; a drop-off is not) */
+        var checked = !!w.checked;
         try { FoxyWallet._onCardWaiting({ card: k, amount: w.amount, unit: w.unit, also: w.also || [], drops: w.drops, handoff: hand, checked: checked }); } catch (e) {}
       }, function () {});
     };

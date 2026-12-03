@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Wag 'n oomblik vir hul Lightning-faktuur.",
     "Waiting for the change.": "Wag vir die kleingeld.",
     "Waiting to go onto this card.": "Wag om op hierdie kaart te gaan.",
-    "Waiting to go onto this card. More may be waiting.": "Wag om op hierdie kaart te gaan. Daar wag dalk meer.",
     "Waiting · tap to decide": "Wag · tik om te besluit",
     "Waiting<br>for payer": "Wag<br>vir betaler",
     "Waiting<br>for receiver": "Wag<br>vir ontvanger",

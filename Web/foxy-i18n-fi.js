@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Odotetaan hetki heidän Lightning-laskuaan.",
     "Waiting for the change.": "Odotetaan vaihtorahaa.",
     "Waiting to go onto this card.": "Odottaa siirtoa tälle kortille.",
-    "Waiting to go onto this card. More may be waiting.": "Odottaa siirtoa tälle kortille. Lisää saattaa odottaa.",
     "Waiting · tap to decide": "Odottaa · päätä napauttamalla",
     "Waiting<br>for payer": "Odotetaan<br>maksajaa",
     "Waiting<br>for receiver": "Odotetaan<br>vastaanottajaa",

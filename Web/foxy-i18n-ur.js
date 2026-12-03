@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "ان کی Lightning انوائس کے لیے ذرا انتظار۔",
     "Waiting for the change.": "بقایا کا انتظار ہے۔",
     "Waiting to go onto this card.": "اس کارڈ پر جانے کی منتظر ہے۔",
-    "Waiting to go onto this card. More may be waiting.": "اس کارڈ پر جانے کی منتظر ہے۔ مزید رقم بھی منتظر ہو سکتی ہے۔",
     "Waiting · tap to decide": "منتظر · فیصلے کے لیے ٹیپ کریں",
     "Waiting<br>for payer": "ادا کرنے والے کا<br>انتظار",
     "Waiting<br>for receiver": "وصول کنندہ کا<br>انتظار",

@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "جارٍ انتظار فاتورة Lightning الخاصة بهم لحظة.",
     "Waiting for the change.": "بانتظار الباقي.",
     "Waiting to go onto this card.": "بانتظار إضافتها إلى هذه البطاقة.",
-    "Waiting to go onto this card. More may be waiting.": "بانتظار إضافتها إلى هذه البطاقة. قد يكون هناك المزيد بانتظارك.",
     "Waiting · tap to decide": "بانتظار · اضغط للقرار",
     "Waiting<br>for payer": "بانتظار<br>الدافع",
     "Waiting<br>for receiver": "بانتظار<br>المستلم",

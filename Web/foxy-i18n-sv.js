@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Väntar en stund på deras Lightning-faktura.",
     "Waiting for the change.": "Väntar på växeln.",
     "Waiting to go onto this card.": "Väntar på att läggas på det här kortet.",
-    "Waiting to go onto this card. More may be waiting.": "Väntar på att läggas på det här kortet. Mer kan vänta.",
     "Waiting · tap to decide": "Väntar · tryck för att bestämma",
     "Waiting<br>for payer": "Väntar<br>på betalaren",
     "Waiting<br>for receiver": "Väntar<br>på mottagaren",

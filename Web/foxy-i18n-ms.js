@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Menunggu sebentar untuk invois Lightning mereka.",
     "Waiting for the change.": "Menunggu wang baki.",
     "Waiting to go onto this card.": "Menunggu untuk dimasukkan ke kad ini.",
-    "Waiting to go onto this card. More may be waiting.": "Menunggu untuk dimasukkan ke kad ini. Mungkin ada lagi yang sedang menunggu.",
     "Waiting · tap to decide": "Menunggu · ketik untuk memutuskan",
     "Waiting<br>for payer": "Menunggu<br>pembayar",
     "Waiting<br>for receiver": "Menunggu<br>penerima",

@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Onların Lightning faturası için biraz bekleniyor.",
     "Waiting for the change.": "Para üstü bekleniyor.",
     "Waiting to go onto this card.": "Bu karta geçmeyi bekliyor.",
-    "Waiting to go onto this card. More may be waiting.": "Bu karta geçmeyi bekliyor. Daha fazlası bekliyor olabilir.",
     "Waiting · tap to decide": "Bekliyor · karar vermek için dokunun",
     "Waiting<br>for payer": "Ödeyen<br>bekleniyor",
     "Waiting<br>for receiver": "Alıcı<br>bekleniyor",

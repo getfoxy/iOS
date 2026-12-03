@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "Na-eche nwa oge maka akwụkwọ ụgwọ Lightning ha.",
     "Waiting for the change.": "Na-eche ego fọdụrụ.",
     "Waiting to go onto this card.": "Na-eche ịbanye na kaadị a.",
-    "Waiting to go onto this card. More may be waiting.": "Na-eche ịbanye na kaadị a. Ego ọzọ nwere ike ịna-eche.",
     "Waiting · tap to decide": "Na-eche · metụ ka ikpebi",
     "Waiting<br>for payer": "Na-eche<br>onye na-akwụ ụgwọ",
     "Waiting<br>for receiver": "Na-eche<br>onye na-anata",

@@ -2392,7 +2392,6 @@
     "Waiting a moment for their Lightning invoice.": "相手のLightning請求書を少し待っています。",
     "Waiting for the change.": "おつりを待っています。",
     "Waiting to go onto this card.": "このカードへの追加を待っています。",
-    "Waiting to go onto this card. More may be waiting.": "このカードへの追加を待っています。ほかにも未受取の資金がある可能性があります。",
     "Waiting · tap to decide": "保留 · タップして決める",
     "Waiting<br>for payer": "支払う人を<br>待っています",
     "Waiting<br>for receiver": "受け取る側を<br>待っています",
