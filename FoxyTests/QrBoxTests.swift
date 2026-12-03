@@ -6,6 +6,12 @@ final class QrBoxTests: XCTestCase {
     private let box = String(repeating: "ab", count: 32)
     private let now = 1_800_000_000
 
+    override func setUp() {
+        super.setUp()
+        QrBox.cutLast = [:]
+        QrBox.deadLast = []
+    }
+
     func testAnAskNamesOneBoxInTheWindow() {
         let ask = QrBox.check(["box": box, "since": now - 86_400, "untils": [NSNull(), now - 3_600], "limit": 500, "most": 524_288], now: now)
         XCTAssertEqual(ask?.box, box)
@@ -163,5 +169,52 @@ final class QrBoxTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(took, 5.5)
         XCTAssertTrue(got[0...2].allSatisfy { $0.ok && $0.events.count == 1 })
         XCTAssertFalse(got[3].ok, "the silent relay answered not ok: its cursor stays for a later look")
+    }
+
+    /// Review H2 (the reviewer's testRvAShareCutIsNotSaidAsAnEnd): a relay stopped at its share of the bytes is not answered as a relay
+    /// read to its end: `full`, so the page keeps its cursor and asks on.
+    func testAShareCutIsNotSaidAsAnEnd() {
+        let ask = QrBox.check(["box": box, "since": now - 100, "limit": 500, "most": 1_200], now: now)!
+        let done = expectation(description: "the box")
+        var got: [(ok: Bool, events: [String], full: Bool)] = []
+        var first = true
+        QrBox.run(ask, relays: ["wss://a.example", "wss://b.example", "wss://c.example", "wss://d.example"], circuit: "c9", patience: 20, connect: { _, _ in
+            defer { first = false }
+            return StandIn(after: 0.1, events: first ? 400 : 1)
+        }) { r in got = r; done.fulfill() }
+        wait(for: [done], timeout: 15)
+        XCTAssertFalse(got[0].ok && !got[0].full, "a relay cut by its share was answered ok and not full: the page takes the day as read to its end")
+        XCTAssertTrue(got[0].full)
+        XCTAssertFalse(got[1].full, "the others read to their end")
+    }
+
+    /// Review LOW: a relay always slower than the first two is still read: cut at one look's box, given its full patience at the next
+    /// look's; a relay that does not answer in its full patience is not waited on again until it answers.
+    func testASlowRelayCutOnceIsGivenItsPatienceNextLook() {
+        QrBox.cutLast = [:]; QrBox.deadLast = []
+        let was = QrBox.spareAfter
+        QrBox.spareAfter = 0
+        defer { QrBox.spareAfter = was; QrBox.cutLast = [:]; QrBox.deadLast = [] }
+        let ask = QrBox.check(["box": box, "since": now - 100, "limit": 500, "most": 524_288], now: now)!
+        let relays = ["wss://a.example", "wss://b.example", "wss://slow.example", "wss://dead.example"]
+        let box = { () -> (results: [(ok: Bool, events: [String], full: Bool)], took: TimeInterval) in
+            let done = self.expectation(description: "a box")
+            let began = Date()
+            var got: [(ok: Bool, events: [String], full: Bool)] = []
+            QrBox.run(ask, relays: relays, circuit: "c10", patience: 3, grace: 0.5, connect: { url, _ in
+                url.host == "slow.example" ? StandIn(after: 1.5) : url.host == "dead.example" ? StandIn(after: 60) : StandIn(after: 0.1)
+            }) { r in got = r; done.fulfill() }
+            self.wait(for: [done], timeout: 10)
+            return (got, Date().timeIntervalSince(began))
+        }
+        let one = box()
+        XCTAssertFalse(one.results[2].ok, "first look: the slow relay is cut after the grace")
+        XCTAssertLessThan(one.took, 1.4)
+        let two = box()
+        XCTAssertTrue(two.results[2].ok && two.results[2].events.count == 1, "next look: the slow relay is given its patience and read")
+        XCTAssertFalse(two.results[3].ok, "the dead relay, spared too, runs out its patience")
+        let three = box()
+        XCTAssertLessThan(three.took, 1.4, "a relay that did not answer in its full patience is not waited on again")
+        XCTAssertFalse(three.results[3].ok)
     }
 }

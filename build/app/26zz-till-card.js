@@ -122,7 +122,7 @@
           else this.fcDpFound({ proved: false, add: () => this.fcQrRun(key, {}), later: () => {} });
           return null;
         }, (e) => {
-          if (e && e.card === 'qr-unit') { done(); const w = W.cardQrWaiting ? W.cardQrWaiting(key) : null; if (w && this.fcQrOffer) this.fcQrOffer(Object.assign({ card: key }, w)); return null; }
+          if (e && e.card === 'qr-unit') { done(); if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key); return null; }
           failed(e, () => this.fcTillPickup(key));
           return null;
         });

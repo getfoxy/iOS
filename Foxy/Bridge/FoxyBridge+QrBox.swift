@@ -90,6 +90,14 @@ enum QrBox {
     /// A box also ends `grace` seconds after its second relay has ended (EOSE): a silent relay does not hold a holder at a till for
     /// `patience`. The relays cut so are logged by name, and answered not ok, so the page keeps their cursor and a later look asks them.
     static let grace: TimeInterval = 3
+    /// The relays a box's grace cut, by name, with when: each is given its full `patience` at a box of a later look (one begun more than
+    /// `spareAfter` after the cut, so the boxes of one look, asked together, are not all held for it) before it can be cut again, so a
+    /// relay always slower than the first two is still read (review LOW). Main queue only.
+    static var cutLast = [String: Date]()
+    static var spareAfter: TimeInterval = 60
+    /// The relays given their full patience that did not answer in it: not spared again until they answer (a dead relay is cut after
+    /// `grace`, never waited on at every other box). Main queue only.
+    static var deadLast = Set<String>()
 
     static func run(_ ask: Ask, relays: [String], circuit: String, patience: TimeInterval, grace: TimeInterval = QrBox.grace,
                     connect: @escaping (URL, String) -> NostrRelaySocket?, queue: DispatchQueue = .main,
@@ -97,7 +105,7 @@ enum QrBox {
         var results = [(ok: Bool, events: [String], full: Bool)?](repeating: nil, count: relays.count)
         var answered = false
         var ended = 0
-        var cutters: [() -> Void] = []
+        var cutters = [() -> Void](repeating: {}, count: relays.count)
         let began = Date()
         let share = max(1, ask.most / max(1, relays.count))
         func check() {
@@ -113,32 +121,43 @@ enum QrBox {
                 var events: [String] = []
                 var bytes = 0
                 var finished = false
+                // (a relay stopped at its share of the bytes has more: answered `full`, so the page keeps its cursor and asks on, review H2)
+                var more = false
+                var timedOut = false
                 let finish: (Bool) -> Void = { ok in
                     queue.async {
                         guard !finished else { return }
                         finished = true
                         socket.end()
-                        results[index] = (ok, events, events.count >= ask.limit)
+                        if ok { cutLast[address] = nil; deadLast.remove(address) } else if timedOut && cutLast[address] != nil { cutLast[address] = nil; deadLast.insert(address) }
+                        results[index] = (ok, events, more || events.count >= ask.limit)
                         if ok {
                             ended += 1
                             // the second relay to end: the rest have `grace` more, then are cut and logged
                             if ended == 2, results.contains(where: { $0 == nil }) {
                                 queue.asyncAfter(deadline: .now() + grace) {
                                     guard !answered else { return }
-                                    let cut = relays.indices.filter { results[$0] == nil }.map { URL(string: relays[$0])?.host ?? "?" }
+                                    // (a relay this cut last time keeps its full patience now)
+                                    let waiting = relays.indices.filter { results[$0] == nil }
+                                    let spared = waiting.filter { k in
+                                        guard let at = cutLast[relays[k]], !deadLast.contains(relays[k]) else { return false }
+                                        return began.timeIntervalSince(at) > spareAfter
+                                    }
+                                    let cut = waiting.filter { !spared.contains($0) }.map { URL(string: relays[$0])?.host ?? "?" }
+                                    for k in waiting where !spared.contains(k) && cutLast[relays[k]] == nil { cutLast[relays[k]] = Date() }
                                     if !cut.isEmpty {
                                         print("[foxy] qr box: " + cut.joined(separator: ", ") + " cut " + String(format: "%.1f", Date().timeIntervalSince(began))
                                               + " s in, \(Int(grace)) s after two relays ended; a later look asks them again")
                                     }
-                                    cutters.forEach { $0() }
+                                    for k in waiting where !spared.contains(k) { cutters[k]() }
                                 }
                             }
                         }
                         check()
                     }
                 }
-                cutters.append { finish(false) }
-                queue.asyncAfter(deadline: .now() + patience) { finish(false) }
+                cutters[index] = { finish(false) }
+                queue.asyncAfter(deadline: .now() + patience) { timedOut = true; finish(false) }
                 func listen() {
                     socket.receiveText { result in
                         queue.async {
@@ -148,7 +167,7 @@ enum QrBox {
                             case .success(let text):
                                 switch heard(text, subscription: sub) {
                                 case .event(let json):
-                                    if bytes + json.utf8.count > share { finish(true); return }
+                                    if bytes + json.utf8.count > share { more = true; finish(true); return }
                                     bytes += json.utf8.count
                                     events.append(json)
                                     if events.count >= ask.limit { finish(true); return }

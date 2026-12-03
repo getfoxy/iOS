@@ -110,6 +110,28 @@ function kit(w) {
     const events = [wrap(keys.V, day, seal(kEnc, Ehex, day, plain), { bits: opts.bits, at: opts.at })];
     return { events, E: Ehex, s: s.toString('hex'), pieces, L, R, Kp, rPay: h64(rPay), Ys: pieces.map((p) => p.Y), day, keyset: ks.id };
   }
+  /* A Lightning deposit whose page closed after the invoice was paid and before it minted (3.2 step 6 never ran): a quote locked to
+   * K_q (NUT-20) at the test's mint, paid there, and its Q note posted. Resolves { events, E, quote, amount, L }. */
+  async function quoteDeposit(ctx, keys, amount, o) {
+    const opts = o || {};
+    const unit = opts.unit || 'sat';
+    const e = scalar(crypto.randomBytes(32));
+    const E = mulG(e);
+    const Ehex = c33(E);
+    const Vp = P('02' + keys.V), Wp = P('02' + keys.W);
+    const Zv = Buffer.from(x(Vp.multiply(e)), 'hex'), Zw = Buffer.from(x(Wp.multiply(e)), 'hex');
+    const s = sha('CashuCard/qr-note', Zv), z = sha('CashuCard/qr-spend', Zw);
+    const kEnc = sha('CashuCard/qr-enc', s);
+    const day = Math.floor(Date.now() / 1000 / DAY);
+    const L = (day + 15) * DAY;
+    const q = scalar(Buffer.concat([Buffer.from('CashuCard/qr-quote'), z, u32(L), Buffer.from([unit === 'usd' ? 1 : 0])]));
+    const Kq = c33(mulG(q));
+    const got = ctx.mint.handle({ action: 'mintRequest', url: ctx.mintUrl + '/v1/mint/quote/bolt11', method: 'POST', body: JSON.stringify({ amount, unit, pubkey: Kq }) });
+    const t = String(got);
+    const quote = JSON.parse(t.slice(t.indexOf('\n') + 1)).quote;
+    const plain = JSON.stringify({ k: 'q', mint: ctx.mintUrl, unit, amount, quote, L, day });
+    return { events: [wrap(keys.V, day, seal(kEnc, Ehex, day, plain), {})], E: Ehex, quote, amount, L, Kq };
+  }
   /* the inner layer: { v: 1, E, n, c } with c ChaCha20-Poly1305 under k_enc, AAD E (33) ‖ u32(day) */
   function seal(kEnc, Ehex, day, plain) {
     const n = crypto.randomBytes(12);
@@ -130,7 +152,7 @@ function kit(w) {
     const e = scalar(crypto.randomBytes(32));
     return wrap(V, day, JSON.stringify({ v: 1, E: c33(mulG(e)), n: crypto.randomBytes(12).toString('hex'), c: crypto.randomBytes(40).toString('base64url') }), o);
   };
-  return { deposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar };
+  return { deposit, quoteDeposit, wrap, junk, seal, keysetOf, mulG, c33, x, scalar };
 }
 
 /* The relays: every event posted, answered to `qrBoxAsk` as the phone answers (FoxyBridge+QrBox.swift): one box, `since` and each

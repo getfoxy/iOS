@@ -171,6 +171,28 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(!card.sent.some((a) => a.slice(0, 4) === 'b01f' || a.slice(0, 6) === 'b00105'), 'M3 nor does a read with no PIN');
   }
 
+  /* ---- N: a convert (5.4): a Lightning deposit whose page never minted, made the card's at a PIN tap and claimed (review M1) ------- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const qd = await K.quoteDeposit(H, card.qrKeys(), 96);
+    H.phone.qrRelays.events.push(...qd.events);
+    const w = await H.W.cardQrLook(card.key, { mint: MINT });
+    ok(w.may && !w.verified.sat, 'N1 a paid quote waits: "money may be waiting", no amount', JSON.stringify(w));
+    const r = await tap(H, card);
+    ok(r.converted === 1 && sent(card, '28').some((a) => a.slice(4, 6) === '02' && a.slice(-2) === '42'), 'N2 the convert asks 66 bytes (Le 42), and the card gives R_pay after x(K_q)', JSON.stringify(r));
+    await settle(H); await settle(H);
+    const w2 = H.W.cardQrWaiting(card.key);
+    ok(w2.verified.sat === 96, 'N3 minted with the card’s NUT-20 v1 signature, the pieces filed as a deposit', JSON.stringify(w2));
+    const before = card.balance();
+    const r2 = await tap(H, card);
+    await settle(H);
+    await load(H, card);
+    ok(r2.claimed && r2.claimed.amount === 96 && card.balance() - before === 96, 'N4 and claimed in the same visit: 96 on the card', (card.balance() - before) + '');
+  }
+
   /* ---- C: the caps ---------------------------------------------------------------------------------------------------------- */
   {
     const H = await phoneWithCard();

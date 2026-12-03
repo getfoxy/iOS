@@ -808,8 +808,8 @@ function makeCard(opts) {
    * a test's vectors; each negated where its y is odd, so W and V are named by their x). QR_KEYS (1F), CLAIM_BEGIN (28) modes P, Q and
    * the reopen, CLAIM_INPUT (29), CLAIM_OUTPUT (2A), CLAIM_SIGN (2B), CLAIM_READ (2C), LOAD_CHANGE P1 = 08 to 0F for the claim's rows,
    * RESET_CARD P1 = 02 (the drop) and 03 (the forget), GET_INFO P1 = 5, and the owed-claim and dropped-entry blocks. Statuses in the
-   * spec's order. `o.qrConvertGivesR`: mode Q's BEGIN answers R_pay after x(K_q) (the phone cannot claim a converted quote's pieces
-   * without it: a finding for the applet, see tests/qr-claim-flows.js). */
+   * spec's order. Mode Q's BEGIN answers R_pay after x(K_q) where
+   * Le asks for 66 bytes or is 00, as the applet does (CashuApplet.java processClaimBegin). */
   const QR_ON = V33;
   const qrEven = (h) => {
     let k = BigInt('0x' + h) % CURVE_N;
@@ -882,6 +882,7 @@ function makeCard(opts) {
   // a reset, a hand-over or a new record frees forgotten and finished ring entries (5.7)
   const qrFreeRing = () => { if (s.qr) s.qr.ring = s.qr.ring.filter((e) => e.state !== 'forgotten' && e.state !== 'finished'); };
 
+  let le = -1;
   function qrAnswer(ins, p1, p2, data) {
     if (!QR_ON) return null;
     const q = s.qr;
@@ -968,7 +969,8 @@ function makeCard(opts) {
           const qb = Buffer.from(qid.toString('latin1'), 'latin1');
           const len4 = Buffer.alloc(4); len4.writeUInt32BE(qb.length);
           qrSession = { mode: 'Q', unit, A, left: A, sN, Kp, L, R: Rpay, key: qk, j: 0, msg: Buffer.concat([ascii('Cashu_MintQuoteSig_v1'), len4, qb]) };
-          return Kq + (o.qrConvertGivesR ? Rpay : '') + '9000';
+          // (R_pay after x(K_q) only where 66 bytes are asked for, or Le 00, as the applet: CashuApplet.java processClaimBegin)
+          return Kq + ((le === 0 || le >= 66) ? Rpay : '') + '9000';
         }
         if (p1 === 3) {
           if (data.length !== 32) return '6700';
@@ -1117,9 +1119,12 @@ function makeCard(opts) {
           return out + '9000';
         }
         if (p1 === 0x10) {
+          // (the applet's form: the count, then from place P2 each entry's place, cid, D, n, state and its loaded bits and three bytes more)
           if (!told) return '6982';
           const st = { owed: 1, finished: 2, dropped: 3, forgotten: 4 };
-          return byte(q.ring.length) + q.ring.map((e) => e.cid + u32(e.D) + byte(e.n) + byte(st[e.state]) + byte(e.loaded)).join('') + '9000';
+          let out = byte(q.ring.length);
+          for (let k = p2; k < q.ring.length && out.length / 2 < 215; k++) { const e = q.ring[k]; out += byte(k) + e.cid + u32(e.D) + byte(e.n) + byte(st[e.state]) + byte(e.loaded) + '000000'; }
+          return out + '9000';
         }
         if (p1 === 0x11 || p1 === 0x12) {
           if (!told) return '6982';
@@ -1228,7 +1233,7 @@ function makeCard(opts) {
     if (ins === 0x23 || ins === 0x24 || ins === 0x26) s.teach = null;
     else if (!(ins === 0x38 && s.teach)) { s.all = null; s.teach = null; }
     // 3.3: the claim's commands, and what its marks block (`qrAnswer`)
-    if (V33) { const qa = qrAnswer(ins, p1, p2, data); if (qa !== null) return qa; }
+    if (V33) { le = b.length > 5 + (b.length > 5 ? b[4] : 0) ? b[b.length - 1] : (b.length === 5 ? b[4] : -1); const qa = qrAnswer(ins, p1, p2, data); if (qa !== null) return qa; }
     // the payment commands: none on a card with no PIN, and none in a time in the field that claimed an owner or read a guest's history
     if (ins >= 0x22 && ins <= 0x26) {
       if (s.pinState === 0) return '6a97';

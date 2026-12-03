@@ -48768,9 +48768,21 @@ class Component extends DCLogic {
           this.fcQrFinishWhenSwapped(key, r.claimed);
         }, (e) => {
           flow.pin = '';
-          if (e && e.card === 'qr-unit') { this.fcQrRun(key, { unitOk: true }); return; }
+          // (a currency the card has never held: said, and ADD NOW is then the holder's yes to it, review LOW)
+          if (e && e.card === 'qr-unit') { this.fcQrNewUnitAsk(key); return; }
           this.fcFailed(e, { again: () => this.fcQrRun(key, opts) });
         });
+    });
+  }
+  // MONEY FOUND for money in a currency the card has never held: said on the chip, and ADD NOW is the holder's yes to it
+  fcQrNewUnitAsk(key) {
+    const W = this.fcW ? this.fcW() : null;
+    const w = W && W.cardQrWaiting ? W.cardQrWaiting(key) : null;
+    const sums = w ? this.fcQrSums(w) : [];
+    this.fcDpFound({
+      proved: sums.length > 0, amount: sums.length ? this.fcPriceAll(sums[0].amount, sums[0].unit, sums.slice(1)) : '',
+      chip: 'In a currency this card has never held.',
+      add: () => this.fcQrRun(key, { unitOk: true }), later: () => {},
     });
   }
   // once the claim's swap is answered, FINISH puts its pieces on (one tap, no PIN)
@@ -48950,7 +48962,7 @@ class Component extends DCLogic {
           else this.fcDpFound({ proved: false, add: () => this.fcQrRun(key, {}), later: () => {} });
           return null;
         }, (e) => {
-          if (e && e.card === 'qr-unit') { done(); const w = W.cardQrWaiting ? W.cardQrWaiting(key) : null; if (w && this.fcQrOffer) this.fcQrOffer(Object.assign({ card: key }, w)); return null; }
+          if (e && e.card === 'qr-unit') { done(); if (this.fcQrNewUnitAsk) this.fcQrNewUnitAsk(key); return null; }
           failed(e, () => this.fcTillPickup(key));
           return null;
         });
