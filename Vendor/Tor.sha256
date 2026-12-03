@@ -15,7 +15,7 @@
 c163beb354d4659f6c58a8f39d9ab0e30dc06d4b939f5eb32292b168fa248e1f  tor.xcframework
 d1e3a7b2165d33704ad69a095bc43af763bfdcb42ece6ee0e007794e633406eb  tor.xcframework/ios-arm64-simulator/tor.framework/Versions/A/tor
 3534dee5fa8671be1753bda659c77beec196c4625a00537e45342eaf9ac6abef  tor.xcframework/ios-arm64/tor.framework/Versions/A/tor
-# the Objective-C wrapper, Tor.framework 727f628a (v409.11.2), compiled into Foxy by CocoaPods
+# the Objective-C wrapper, Tor.framework 727f628a (v409.11.2) with foxy-observer-race.patch, compiled into Foxy by CocoaPods
 12ca2ee9832ba3a29d9f471c640b7d1766d434071757d562998dce5186ff75fa  Tor/Classes/CTor/TORLogging.h
 c718d2e091b6488ef619602ed1e683ee1f68b18348caf9fe58a05b4192bb95ca  Tor/Classes/CTor/TORLogging.m
 d633d4152d9c6c9310f60f5b6f48559d161a752f24d0b348488c62b554f30834  Tor/Classes/CTor/TORThread.h
@@ -35,7 +35,7 @@ da32ad9e6114a0e237361a748fb7737c6d22c5d1843503b1f4e12c3c4002764e  Tor/Classes/Co
 b3506d24f1cf30ab5dba5545145c651fd4b794e6746d03cf03b265d324556a0e  Tor/Classes/Core/TORControlCommand.h
 4e1b0c99cbea325dc94a5e99877c975615e4f734062e93128d6229db00d80d5e  Tor/Classes/Core/TORControlReplyCode.h
 0524b978c1ebbc70a96eea3c0f0e750a6356ecc2b76ba82644901f08c9606a5c  Tor/Classes/Core/TORController.h
-c49aea0df45981b0b09f3bac7cc35a5b43d5b872daaa0581846d0693bfd2cbdc  Tor/Classes/Core/TORController.m
+a8b2c972117ec82e661d4f2ec124420673be7281405db3ea675b2749ee7de9b2  Tor/Classes/Core/TORController.m
 9d7124c528587af1dc1e42b217fd6582fd404219f628d27471b1f3358858cf11  Tor/Classes/Core/TORNode.h
 106d3e628a74b98504fde580aba9840f1c2e6385f987612fa03e99d72cbba939  Tor/Classes/Core/TORNode.m
 d8fa009c729166a2e987e73bc69220cf8dc186e82076051c519c479d92eab8f6  Tor/Classes/Core/TOROnionAuth.h
@@ -44,6 +44,7 @@ d8fa009c729166a2e987e73bc69220cf8dc186e82076051c519c479d92eab8f6  Tor/Classes/Co
 d1f65715c637ab4040863a1b0e467d4165ef761b15b4cfd5b59c34abef5cc91d  LICENSE
 331fdf2dd64e04b1ef8568d784fe28b1c2216e6fe31df8d9c76229066a7e75ff  Tor.podspec
 78b92bc2736fe455e5e7fbe6d46370d6c9306c57a3296819fc8835ceb1e10a1a  fix_includes.pl
+6ade18fa8b00a9f782526f4800b34f455c2340cd74f121fd666df4738850f019  foxy-observer-race.patch
 02fd15a92653a94c8c67a486219fc320a19fa71b98495d643e5a71df16974a50  keys/gnu-autoconf-zack-weinberg.asc
 f4f631ea81855463f227b8d134b13c257dbd3f3c50d555e60829e23edd4005f8  keys/gnu-automake-kamila-szewczyk.asc
 f1708702af80b5b49d9d754e3612dbed68f9681ff135997f0762ec43197be4e8  keys/gnu-gettext-bruno-haible.asc

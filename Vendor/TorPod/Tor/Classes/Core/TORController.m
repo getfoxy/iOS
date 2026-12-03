@@ -680,10 +680,21 @@ static NSString * const TORControllerEndReplyLineSeparator = @" ";
                                                         [self.class controlQueue],
                                                         DISPATCH_DATA_DESTRUCTOR_DEFAULT);
 
-    dispatch_io_write(_channel, 0, dispatchData, [self.class controlQueue], ^(bool done, dispatch_data_t __unused data, int error) {
-        if (done && !error && observer) {
+    // Foxy: the reply's observer is in place before the command is written, and
+    // _blocks changes only on the control queue. Inserting it in the write's done
+    // block let a fast reply reach the read handler first, where no observer took
+    // it, and the caller waited for an answer that had already come and gone.
+    // A write that fails takes its observer out again. (foxy-observer-race.patch)
+    dispatch_io_t channel = _channel;
+    dispatch_async([self.class controlQueue], ^{
+        if (observer) {
             [self->_blocks insertObject:observer atIndex:0];
         }
+        dispatch_io_write(channel, 0, dispatchData, [self.class controlQueue], ^(bool done, dispatch_data_t __unused data, int error) {
+            if (done && error && observer) {
+                [self->_blocks removeObject:observer];
+            }
+        });
     });
 }
 

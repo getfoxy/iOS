@@ -52,7 +52,8 @@ Committed:
 | `Tor.sha256` | the build: the SHA-256 of the xcframework's full listing, both `tor` binaries, the wrapper's files, the sources and the toolchain; and every other file in `TorPod`: the podspec, `LICENSE`, the patch, the header fixer and the keys |
 | `TorPod/Tor.podspec` | Tor.framework 409.11.2's podspec, with no `prepare_command` |
 | `TorPod/LICENSE` | Tor.framework's MIT licence, which the podspec names |
-| `TorPod/Tor/Classes` | the Objective-C wrapper, from Tor.framework commit `727f628a` (tag v409.11.2) |
+| `TorPod/Tor/Classes` | the Objective-C wrapper, from Tor.framework commit `727f628a` (tag v409.11.2), with one change: `TorPod/foxy-observer-race.patch` |
+| `TorPod/foxy-observer-race.patch` | Foxy's one change to the wrapper: `TORController` registers a command's reply observer before writing the command, so a fast reply is never dropped; `verify-tor.sh` puts it on the tag's wrapper before comparing |
 | `TorPod/mmap-cache.patch`, `TorPod/fix_includes.pl` | Tor.framework's patch (upstream tor#40832, memory-mapping the microdescriptor journal) and header fixer, from that commit, pinned by SHA-256 in `build-tor.sh` |
 | `TorPod/keys` | the keys the source tags and GNU's tarballs must be signed with |
 

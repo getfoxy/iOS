@@ -11,7 +11,8 @@
 #      build-tor.sh, and its tag carries a valid signature from the pinned key
 #   2. Tor.framework's tag v409.11.2 is commit 727f628a, and at that commit its
 #      mmap-cache.patch, fix_includes.pl and Objective-C wrapper (Tor/Classes)
-#      are the files in Vendor/TorPod, byte for byte
+#      are the files in Vendor/TorPod, byte for byte, once Foxy's one change
+#      (Vendor/TorPod/foxy-observer-race.patch) is put on the tag's wrapper
 #   3. with --rebuild: Tor built again here is byte for byte the tor.xcframework
 #      Vendor/Tor.sha256 records. That holds with the Xcode and autotools the
 #      file names; a different Xcode is expected to differ. Tens of minutes.
@@ -42,7 +43,14 @@ head="$(git -C "$WORK/tfw" rev-parse HEAD)"
 if [ "$head" = "$TAG_COMMIT" ]; then ok "tag $TAG is commit ${TAG_COMMIT:0:12}"; else bad "tag $TAG is $head, expected $TAG_COMMIT"; fi
 cmp -s "$WORK/tfw/Tor/mmap-cache.patch" "$POD/mmap-cache.patch" && ok "mmap-cache.patch" || bad "mmap-cache.patch differs"
 cmp -s "$WORK/tfw/fix_includes.pl" "$POD/fix_includes.pl" && ok "fix_includes.pl" || bad "fix_includes.pl differs"
-theirs="$(cd "$WORK/tfw" && find Tor/Classes/Core Tor/Classes/CTor -type f | LC_ALL=C sort)"
+# Foxy's one change to the wrapper (TORController's reply observer, registered
+# before the write) is foxy-observer-race.patch: put it on the tag's copy first.
+if ( cd "$WORK/tfw" && patch -s -p0 --dry-run < "$POD/foxy-observer-race.patch" >/dev/null && patch -s -p0 < "$POD/foxy-observer-race.patch" ); then
+  ok "foxy-observer-race.patch applies to the tag's wrapper"
+else
+  bad "foxy-observer-race.patch does not apply to the tag's wrapper"
+fi
+theirs="$(cd "$WORK/tfw" && find Tor/Classes/Core Tor/Classes/CTor -type f ! -name '*.orig' | LC_ALL=C sort)"
 ours="$(cd "$POD" && find Tor -type f | LC_ALL=C sort)"
 if [ "$theirs" != "$ours" ]; then
   bad "Vendor/TorPod/Tor does not hold exactly the tag's Tor/Classes/Core and CTor"
@@ -52,7 +60,7 @@ else
     cmp -s "$WORK/tfw/$f" "$POD/$f" || { bad "$f differs"; }
     n=$((n + 1))
   done <<<"$ours"
-  ok "the Objective-C wrapper, $n files, is the tag's"
+  ok "the Objective-C wrapper, $n files, is the tag's with foxy-observer-race.patch"
 fi
 
 if [ "${1:-}" = "--rebuild" ]; then

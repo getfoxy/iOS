@@ -166,7 +166,7 @@ fetch_sources() {   # fetch_sources <dir>
 # podspec decides what CocoaPods compiles and links into Foxy, so a
 # script_phase, an extra library or a linker flag there must show as a change.
 pod_files() {   # relative to Vendor/TorPod, sorted
-  ( cd "$POD" && { printf '%s\n' LICENSE Tor.podspec fix_includes.pl mmap-cache.patch; find keys -type f -name '*.asc'; } | LC_ALL=C sort )
+  ( cd "$POD" && { printf '%s\n' LICENSE Tor.podspec fix_includes.pl foxy-observer-race.patch mmap-cache.patch; find keys -type f -name '*.asc'; } | LC_ALL=C sort )
 }
 pod_sums() {
   pod_files | ( cd "$POD" && xargs shasum -a 256 )
@@ -463,7 +463,7 @@ case "${1:-}" in
       echo "$(shasum -a 256 < "$listed" | cut -d' ' -f1)  tor.xcframework"
       grep -E ' (ios-arm64|ios-arm64-simulator)/tor.framework/Versions/A/tor$' "$listed" |
         awk '{ print $1 "  tor.xcframework/" $2 }'
-      echo "# the Objective-C wrapper, Tor.framework 727f628a (v409.11.2), compiled into Foxy by CocoaPods"
+      echo "# the Objective-C wrapper, Tor.framework 727f628a (v409.11.2) with foxy-observer-race.patch, compiled into Foxy by CocoaPods"
       ( cd "$POD" && find Tor -type f | LC_ALL=C sort | xargs shasum -a 256 )
       echo "# the pod's other files: its podspec and licence, Tor.framework's patch and header fixer, and the signing keys"
       pod_sums
