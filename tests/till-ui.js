@@ -1684,6 +1684,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(/QR invoice is made in it/.test(JSON.stringify(A.state.curCard.foot)), 'and the foot says what it decides', A.state.curCard.foot);
     // back off it: no till, the wallet's record of it let go
     A.back(); await settle(); await settle();
+    // (back off DEFAULT CURRENCY: 26m-till.js `tillOpenBack`, the card flow's question cleared)
     ok(!A.state.till && A.state.screen !== 'currency' && W.calls.keeperCloses === 1 && !A._tillMainAsk,
        'back off DEFAULT CURRENCY: the opening stops, no till, and the wallet told', JSON.stringify([A.state.screen, A.state.till, W.calls.keeperCloses]));
     // again, and dollars picked as the main, then bitcoin

@@ -948,16 +948,15 @@ class Component extends DCLogic {
   }
 
   /* A card on CURRENCY: the balance for this payment, and this one only. */
-  /* Except setting up a Foxy Card (`currencyFlow: 'card'`, 26f-flashcard.js `fcUnitAsk`): the pick is what that card will
-   * hold, and nothing of this phone's own choice is written. Back to the card's screen, and on with the set-up. */
+  /* Except a Foxy Card's question (`currencyFlow: 'card'`, 26f-flashcard.js `fcUnitAsk`): the pick is that card flow's, and
+   * nothing of this phone's own choice is written. Back to where it was asked, and on with the flow. */
   currencyPick(unit) {
     const s = this.state;
     if (s.currencyFlow === 'card') {
       const then = this._fcUnitThen;
       this._fcUnitThen = null;
-      // (BOTH, offered only where a card of software 1.23 is set up: `curBoth`)
-      const picked = unit === 'usd' ? 'usd' : (unit === 'both' && s.curBoth) ? 'both' : 'sat';
-      this.setState(p => ({ screen: p.currencyNext || 'flashcard', stack: p.stack.slice(0, -1), currencyFlow: '', curCard: null, curBoth: false }));
+      const picked = unit === 'usd' ? 'usd' : 'sat';
+      this.setState(p => ({ screen: p.currencyNext || 'flashcard', stack: p.stack.slice(0, -1), currencyFlow: '', curCard: null }));
       if (then) then(picked);
       return;
     }
@@ -21450,7 +21449,7 @@ class Component extends DCLogic {
       grey: { bg: 'linear-gradient(160deg,#2A3034,#1C2124)', ink: 'rgba(255,255,255,.55)', inkRgb: '255,255,255',
         blend: 'normal', edge: 'rgba(255,255,255,.1)', badgeBg: 'rgba(255,255,255,.14)', badgeInk: 'rgba(255,255,255,.55)' },
     };
-    // (setting up a Foxy Card: what the card will hold, `fcUnitAsk`; nothing of this phone's own choice is written for it)
+    // (a Foxy Card's question, `fcUnitAsk`; nothing of this phone's own choice is written for it)
     const cardFlow = s.currencyFlow === 'card';
     /* (a card of software 1.23 asked which of its currencies, 26f-flashcard.js `fcPickUnit`: its own question, its own balances, and a
      * currency that cannot do what is asked greyed with why: `curCard` { question, foot, bal, short, mark }) */
@@ -21477,28 +21476,11 @@ class Component extends DCLogic {
       // bitcoin as its dollar worth alone where there is a price (the owner: "show the dollar amount only"), its sats otherwise
       return (this.satUsd && this.satUsd()) ? '$ ' + this.usd(n * this.satUsd()) : this.unitFigure(n, 'sat');
     };
-    // (a card's set-up asks from its own list, FC_SETUP_UNITS in 26j-card-wheel.js)
-    const units = (cardFlow && Array.isArray(this.FC_SETUP_UNITS)) ? this.FC_SETUP_UNITS.filter((u) => !!LOOK[u]) : ['usd', 'sat'];
-    /* A card of software 1.23 being set up (`curBoth`, `fcSuUnit`): BOTH is a third card of the same shape, in the slate of home's
-     * buttons, its two balances on the one line where the others say CURRENT BALANCE. Three cards are drawn a size smaller to fit. */
-    const both = cardFlow && !cc && !!s.curBoth;
-    if (both) {
-      LOOK.both = { bg: 'linear-gradient(160deg,var(--slate-a),var(--slate-b))', ink: 'var(--ink)', inkRgb: 'var(--ink-rgb)', blend: 'normal',
-        edge: 'var(--slate-edge)', badgeBg: 'rgba(var(--ink-rgb),.12)', badgeInk: 'var(--ink)', sym: '$\u20bf' };
-      units.push('both');
-    }
-    const three = units.length > 2;
-    const setUp = cardFlow && !cc;
+    const units = ['usd', 'sat'];
     // a receive's question shows no balances either (the design's rule): what is held says nothing about what to receive
     const receiving = !cardFlow && s.flow === 'receive';
-    /* A card's set-up, as designed: tall tiles with the badge and the word and nothing else, and BOTH split between the two,
-     * dollars' frost and bitcoin's fur. */
-    if (both && setUp) {
-      LOOK.both = { bg: 'linear-gradient(115deg,#D6EEF7 0%,#B9DCEA 49.8%,transparent 50.2%),' + LOOK.sat.bg, ink: '#FFFFFF', inkRgb: '255,255,255',
-        blend: 'normal,' + LOOK.sat.blend, edge: 'rgba(255,255,255,.22)', badgeBg: '#FFFFFF', badgeInk: '#10161B', sym: '$\u20bf' };
-    }
-    /* The tiles' look (the keeper's design of 2026-11-06, "Currency"): dollars in frost, bitcoin in orange, BOTH split between the
-     * two, each with its sign large and faint at the right and its word at the bottom left. Their own colours, not LOOK's, which PAY
+    /* The tiles' look (the keeper's design of 2026-11-06, "Currency"): dollars in frost, bitcoin in orange (and, for the question of
+     * what to hold, BOTH split between the two), each with its sign large and faint at the right and its word at the bottom left. Their own colours, not LOOK's, which PAY
      * FROM's rows still wear; the question of what to hold wears these too (`holdRows`). */
     const TILE = {
       usd: { bg: 'linear-gradient(160deg,#D6EEF4 0%,#BFE3EC 100%)', ink: '#0F2A33', inkRgb: '15,42,51', blend: 'normal', edge: 'rgba(255,255,255,.22)',
@@ -21512,30 +21494,28 @@ class Component extends DCLogic {
     // (and the question of what to hold, below: its three choices by the tile each wears)
     const HOLD_TILE = { dollars: 'usd', bitcoin: 'sat', both: 'both' };
     const cards = (sc === 'currency' || pick) ? units.map(u => {
-      const tag = u === 'both' ? '' : whyNot(u);
+      const tag = whyNot(u);
       // (a card's question may mark a currency it still offers, `curCard.mark`: said where a greyed one says why, and not greyed)
       const mark = (!tag && cc && cc.mark && cc.mark[u]) || '';
       const look = Object.assign({}, LOOK[u], TILE[u] || {}, tag ? LOOK.grey : {}, tag ? { signInk: TILE.grey.signInk } : {});
       const chosen = pick && u === current && !tag;
       return Object.assign(look, {
         sym: LOOK[u].sym,
-        name: u === 'both' ? 'BOTH' : this.unitWord(u),
-        // (setting a card up shows no balances: they would read as what the card already holds)
-        balance: (setUp || receiving) ? '' : u === 'both' ? balanceText('usd') + ' \u00b7 ' + balanceText('sat') : balanceText(u),
-        labelShown: u !== 'both' && !setUp && !receiving,
-        badgePx: setUp ? '60px' : three ? '52px' : '92px', badgeFont: setUp ? (u === 'both' ? '20px' : '30px') : three ? '28px' : '50px',
+        name: this.unitWord(u),
+        balance: receiving ? '' : balanceText(u),
+        labelShown: !receiving,
+        badgePx: '92px', badgeFont: '50px',
         nameSize: '40px',
-        balSize: three ? '20px' : '24px', gap: setUp ? '8px' : three ? '4px' : '10px', pad: three ? '12px 22px' : '22px',
+        balSize: '24px', gap: '10px', pad: '22px',
         radius: '30px',
-        /* The tile: its sign large and faint at the right (BOTH has the two, side by side at the top), its word 40px at the bottom
-         * left, and under the word, where one is shown, the balance and why it cannot pay. The badge's keys are kept for the
-         * questions that still read them; the tiles draw no badge. */
-        sign: u === 'both' ? '' : (TILE[u] ? TILE[u].sign : LOOK[u].sym), signOne: u !== 'both', signTwo: u === 'both',
+        /* The tile: its sign large and faint at the right, its word 40px at the bottom left, and under the word, where one is
+         * shown, the balance and why it cannot pay. The badge's keys are kept for the questions that still read them; the tiles
+         * draw no badge. */
+        sign: TILE[u] ? TILE[u].sign : LOOK[u].sym, signOne: true, signTwo: false,
         signA: '$', signB: '\u20bf', signInkA: 'rgba(15,42,51,.16)', signInkB: 'rgba(26,10,2,.18)',
         labelPx: '40px',
-        balShown: !setUp && !receiving,
-        symOne: !(setUp && u === 'both'), symTwo: setUp && u === 'both',
-        // (BOTH's word is in dark ink on its split, as the others', and needs no shadow)
+        balShown: !receiving,
+        symOne: true, symTwo: false,
         nameShadow: 'none',
         tag: tag || mark, tagShown: !!(tag || mark),
         shadow: tag ? 'none' : 'inset 0 1px 0 rgba(255,255,255,.35)',
@@ -21570,7 +21550,6 @@ class Component extends DCLogic {
       curQuestion: pf ? String(s.payFromAsk || 'Pay from')
         : pick ? 'Pay ' + this.sendAmountText() + ' from'
         : cc ? String(cc.question || '')
-        : cardFlow ? 'What will this card hold?'
         : flow === 'receive' ? 'What do you want to receive?' : 'What do you want to send?',
       curCards: cards,
       curCardsFlex: pf ? '0' : '1',
@@ -21589,10 +21568,8 @@ class Component extends DCLogic {
       curGap: pf ? '16px' : '12px',
       // the question: in grey under the rule on the tiles' screens (as designed); PAY FROM has its title alone (1p)
       curAskAbove: false, curAskBelow: !pf,
-      // (the set-up's tiles stand alone, with nothing under them)
-      // (PAY FROM has no line under its tiles either: the keeper, 2026-11-06)
-      curFootShown: !setUp && !pf && !(flow === 'receive' && !pick && !cc && !both && !cardFlow),
-      curTilesOnly: setUp,
+      // (PAY FROM has no line under its tiles: the keeper, 2026-11-06)
+      curFootShown: !pf && !(flow === 'receive' && !pick && !cc && !cardFlow),
       curFoot: pf ? (this.pfFoot ? this.pfFoot() : '')
         : pick
         ? (neither ? 'Neither balance covers this. You hold ' + this.unitFigure(this.unitBalance('usd'), 'usd')
@@ -21602,8 +21579,6 @@ class Component extends DCLogic {
             + ' cannot cover this one.'
           : 'The one you pick is remembered for your next payment.')
         : cc ? String(cc.foot || '')
-        : both ? 'DOLLARS or BITCOIN: the card holds that one, and ADD FUNDS never asks. BOTH: it holds either, and ADD FUNDS asks which each time.'
-        : cardFlow ? 'A card holds one of them. To change it later, RESET the card and set it up again.'
         : flow === 'receive' ? ''
         : 'Asked once. After this, change it with the WALLET button before you pay.',
       curBack: pf ? () => this.pfBack() : () => this.back(),
@@ -33803,19 +33778,17 @@ class Component extends DCLogic {
       this.fcFailed({ card: 'for-holder', message: 'This phone began setting this card up for the person who holds it. Send it money to finish.' });
       return;
     }
-    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, what it holds, then
-     * its two numbers on SET AMOUNT, and one tap. */
+    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, then its two numbers
+     * on SET AMOUNT, and one tap. Its currency is not asked: dollars where this phone's mint issues them, else bitcoin. */
     this.fcSetUpSteps({});
   }
 
-  /* WHAT WILL THIS CARD HOLD? (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow): the two balances' own
-   * cards, each with what this phone holds of it, which is what can be loaded. The pick is this card's and nobody's
-   * remembered choice (`currencyPick` writes nothing for it); `then(unit)` goes on with it. Back is the card's screen. `both`: a card of
-   * software 1.23 being set up, which is offered BOTH as well (`then('both')`). */
-  fcUnitAsk(then, card, both) {
+  /* A card's question on the CURRENCY screen (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow), asked in the flow's
+   * own words (`card`, `fcPickUnit`). The pick is that flow's and nobody's remembered choice (`currencyPick` writes nothing for it);
+   * `then(unit)` goes on with it. Back is where it was asked from. */
+  fcUnitAsk(then, card) {
     this._fcUnitThen = then;
-    this.setState(p => ({ screen: 'currency', currencyFlow: 'card', currencyNext: p.screen, stack: p.stack.concat([p.screen]), curCard: card || null,
-                          curBoth: !card && !!both }));
+    this.setState(p => ({ screen: 'currency', currencyFlow: 'card', currencyNext: p.screen, stack: p.stack.concat([p.screen]), curCard: card || null }));
   }
 
   /* Which of a card's two currencies (software 1.23): the same CURRENCY screen, asked in this flow's words. `o`: { question, foot, bal (the
@@ -36730,7 +36703,8 @@ class Component extends DCLogic {
   fcSendSetUp(sats, unit, alt, info) {
     // (the card read at SEND's first tap: the set-up's tap is held to it, and takes that tap's proof for it)
     const only = (info && info.key) ? String(info.key) : '';
-    this.fcSetUpSteps({ other: true, unit: unit === 'usd' ? 'usd' : 'sat', info: info || null, keepPin: !!(info && info.keepPin),
+    // (its main currency is not what is being sent: dollars where this phone's mint issues them, as any card's, 26j-card-wheel.js `fcSuUnit`)
+    this.fcSetUpSteps({ other: true, info: info || null, keepPin: !!(info && info.keepPin),
                         run: (c) => this.fcSendSetUpRun(sats, unit, alt, c, only) });
   }
 
@@ -36739,7 +36713,7 @@ class Component extends DCLogic {
     if (!W || (this.fcSuStale && this.fcSuStale(typed))) return;
     // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written: 26j-card-wheel.js `fcSuAtPrice`)
     const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
-    if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
+    if (!c) { this.fcFailed(this.fcSuNoPrice(typed), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
     // tap 2: the set-up alone, nothing asked of the mint while the card is held
     this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
       on('writing');
@@ -40279,12 +40253,11 @@ class Component extends DCLogic {
    *
    *   CREATE A PIN       the PIN pad every card PIN is typed on (`fcAskPin`), four to eight digits
    *   RE-ENTER PIN       the same again; two that differ start it again
-   *   CURRENCY           what the card holds, on the CURRENCY screen (`fcUnitAsk`), at a mint with two balances; at a mint
-   *                      with one, nothing is asked and the card holds bitcoin. Its rows are FC_SETUP_UNITS, and on a card of
-   *                      software 1.23 a third, BOTH. DOLLARS or BITCOIN there is this phone's promise to offer only that one
-   *                      when it adds to the card (kept beside the card's row, 08a-flashcard.js `cardHoldNote`); BOTH sets the
-   *                      card up in dollars, the owner's dollars first, and ADD FUNDS asks which every time. The card itself is
-   *                      told nothing of it: it takes either currency whatever was chosen
+   *   (no CURRENCY)      what the card counts in, its main currency, is not asked (the keeper, 2026-12-03): dollars where the
+   *                      card's mint issues dollars (a dollar keyset among its keysets), else bitcoin (`fcSuMainUnit`). Its limits are
+   *                      in it, it is shown first, and it is what the PIN alone loads. A card of software 1.23 and on at a mint of
+   *                      both is set up as one of both (kept beside the card's row, 08a-flashcard.js `cardHoldNote`): ADD FUNDS asks
+   *                      which every time, and the other currency is counted against its limits at the rate
    *   NO PIN AMOUNT      SET AMOUNT for the most one payment may be without the PIN: this phone's own rule, kept on this phone
    *                      (the wallet's `cardSetNoPinTx`); the card has no such figure, and the phone asks for the PIN above it at
    *                      a tap it reads (`cardNeedsPin`)
@@ -40310,11 +40283,11 @@ class Component extends DCLogic {
    *   the tap            one tap writes all of it (`fcSetUpStepsRun`), with Keep holding on the sheet while the card holds
    *
    * The same steps set a card up for somebody else, from SEND > FOXY CARD on a new card (`fcSendSetUp`): the holder types the
-   * PIN on this phone, and the words say it is theirs; what the card holds is what is being sent, so CURRENCY is not asked; and
-   * the tap writes no owner and no key of this phone's, then the money under the holder's PIN.
+   * PIN on this phone, and the words say it is theirs; its main currency is chosen as for the owner's own card, whatever is
+   * being sent; and the tap writes no owner and no key of this phone's, then the money under the holder's PIN.
    *
    * The way back is the round back button of the pad and of SET AMOUNT: one step back (from SET AMOUNT, to its question; from
-   * NO PIN AMOUNT, to CURRENCY where it was asked; from NO PIN MAXIMUM, to NO PIN AMOUNT), and from the first, to where the set-up began. A question's card goes when
+   * NO PIN MAXIMUM, to NO PIN AMOUNT), and from the first, to where the set-up began. A question's card goes when
    * it is tapped beside, and the set-up with it.
    *
    * A card set up for its holder (`other`) is not asked NO PIN AMOUNT: the rule would be kept on this phone, which is not the one the
@@ -40331,11 +40304,8 @@ class Component extends DCLogic {
    * sheet is opened. A tap that fails, or is cancelled, comes back to the same choice, TRY AGAIN with everything as it was or BACK
    * to the last step to change an entry (`fcSuReturn`), and never to the start. */
 
-  /* What a card can hold, as the set-up's CURRENCY step offers it, in order. */
-  FC_SETUP_UNITS = ['usd', 'sat'];
-
   /* The set-up's steps from the first. `o`: { other, unit, run, keepPin } — `other` for a card set up for somebody else (`fcSendSetUp`), `keepPin` for one of those taken up again on a card that keeps its PIN (asked once),
-   * `unit` the card's where it is not asked, `run(choice)` what the tap does with { pin, unit, noPin, tapLimit, noPinUsd, tapUsd,
+   * `unit` the card's where it is given (else its main currency is chosen, `fcSuUnit`), `run(choice)` what the tap does with { pin, unit, noPin, tapLimit, noPinUsd, tapUsd,
    * noPinTx, noPinTxUsd, noPinTxUnit } (this phone's own set-up when none is given). */
   /* (`key`: the card on the screen as the set-up begins, this phone's own set-up only. A TRY AGAIN after NO CONNECTION writes its
    * entries to that card alone: another card held up is refused, `wrong-card`, and nothing is written to it.) */
@@ -40378,16 +40348,28 @@ class Component extends DCLogic {
     }));
   }
 
-  // CURRENCY: asked only where this phone's mint has two balances, and never for a card set up for somebody else
+  /* The card's main currency, asked of nobody (the keeper, 2026-12-03): `fcSuMainUnit`. The owner's own card of software 1.23 and on
+   * at a mint of both is set up as a card of both ('both': a dollar record, ADD FUNDS asking which); a holder's card, set up from SEND,
+   * in dollars there. Then the amounts. */
   fcSuUnit() {
     const su = this._fcSu;
     if (!su) return;
-    if (!su.other && !su.unit && this.twoUnitsOn && this.twoUnitsOn()) {
-      const fc = this.state.fc;
-      this.fcUnitAsk((unit) => { su.unit = unit; this.fcSuNoPin(); }, null, !!(fc && fc.v123));
-      return;
+    const fc = this.state.fc;
+    // (`unit` given where the set-up began, `fcSetUpSteps`'s `o.unit`, is kept: no caller in the app gives one now)
+    if (!su.unit) {
+      const main = this.fcSuMainUnit();
+      su.unit = (main === 'usd' && !su.other && fc && fc.v123) ? 'both' : main;
     }
     this.fcSuNoPin();
+  }
+
+  /* A new card's main currency: dollars where this phone's mint, the card's, has a dollar keyset among its active keysets (the wallet's
+   * `mintUnits`), else bitcoin. */
+  fcSuMainUnit() {
+    const W = this.fcW ? this.fcW() : null;
+    let units = [];
+    try { units = (W && W.mintUnits) ? (W.mintUnits() || []) : []; } catch (e) { units = []; }
+    return (units.indexOf('usd') >= 0 || (this.twoUnitsOn && this.twoUnitsOn())) ? 'usd' : 'sat';
   }
 
   /* The unit the card will hold, for its two amounts: what was chosen, or bitcoin. (BOTH is set up in dollars: dollars.) */
@@ -40513,8 +40495,8 @@ class Component extends DCLogic {
     if (w === 'tap') { su.tapLimit = 0; su.tapUsd = 0; su.tapRate = 0; this.fcSuGo(); } else if (w === 'noPinTx') { su.noPinTx = 0; su.noPinTxUsd = 0; this.fcSuNoPinDay(); } else { su.noPin = 0; su.noPinUsd = 0; su.noPinHand = false; this.fcSuGo(); }
   }
 
-  /* The round back button on SET AMOUNT (01-ui-basics.js, `back`), a step back: off NO PIN AMOUNT, CURRENCY again where it was asked
-   * (the choice open once more), and otherwise out of the set-up to the screen it was asked over, with nothing written; off NO PIN MAXIMUM,
+  /* The round back button on SET AMOUNT (01-ui-basics.js, `back`), a step back: off NO PIN AMOUNT, out of the set-up to the screen it
+   * was asked over, with nothing written; off NO PIN MAXIMUM,
    * NO PIN AMOUNT; off the rate typed, MAX PER SECOND where it came from there, NO PIN MAXIMUM otherwise. True where it was the set-up's. */
   /* (and on MAX PER SECOND, while the set-up asks it: NO PIN MAXIMUM, `fcSpeedBack`) */
   fcSuAmountBack() {
@@ -40530,8 +40512,6 @@ class Component extends DCLogic {
     // (the first amount asked: NO PIN AMOUNT, or NO PIN MAXIMUM for a card set up for its holder)
     if (which === 'noPinTx' || which === 'noPin') {
       this.fcSuLeave();
-      // the step before was CURRENCY (asked only of the owner's own card, at a mint with two balances): that question again, not the start
-      if (su.unit && !su.other && this.twoUnitsOn && this.twoUnitsOn()) { su.unit = ''; this.fcSuUnit(); return true; }
       this._fcSu = null;
       return true;
     }
@@ -40709,11 +40689,17 @@ class Component extends DCLogic {
    * age. Just before the write they are worked out again from those dollars at this phone's own price (`fcRatePrice`, none older
    * than a day); with no such price, null, and nothing is written (`no-price`). Figures typed in sats, and a dollar card's cents,
    * are as typed. */
+  /* A dollar card (at a mint of dollars, `fcSuUnit`) given a limit on the card (NO PIN MAXIMUM, or a limit on a payment) is given its
+   * rate with it, at this phone's price (the wallet's `cardPinLimits`, `cardFirstSetUp`): a card with a limit and no rate refuses
+   * bitcoin, its other currency, in loads and payments alike (the card spec's "Two units on one card", 6A99). With no such price, null,
+   * and nothing is written, as for a bitcoin card's dollars. (NO PIN AMOUNT is this phone's own rule, not the card's: no rate for it.) */
   fcSuAtPrice(c) {
     const usd = [c.tapUsd, c.noPinUsd, c.noPinTxUnit === 'usd' ? 0 : c.noPinTxUsd].some((v) => Number(v) > 0);
-    if (!usd) return c;
+    const rated = (c.unit === 'usd' || c.unit === 'both') && (Number(c.tapLimit) > 0 || Number(c.noPin) > 0);
+    if (!usd && !rated) return c;
     const p = this.fcRatePrice ? this.fcRatePrice() : 0;
     if (!(p > 0)) return null;
+    if (!usd) return c;
     const at = (d) => Math.round(Number(d) / p * 1e8);
     const out = Object.assign({}, c);
     if (Number(c.tapUsd) > 0) out.tapLimit = at(c.tapUsd);
@@ -40722,9 +40708,13 @@ class Component extends DCLogic {
     return out;
   }
 
-  // the refusal for a set-up whose dollars have no price to be written at, in the wallet's words for it (08a-flashcard.js, `cardNoPrice`)
-  fcSuNoPrice() {
-    const e = /** @type {any} */ (new Error('This phone has no Bitcoin price, so the card was not set up: a card of bitcoin needs a price for its limits. Get online once and try again.'));
+  /* the refusal for a set-up whose limits have no price to be written at, in the wallet's words for it (08a-flashcard.js, `cardNoPrice`);
+   * for a dollar card (`c.unit`), the rate its limits need to count bitcoin */
+  fcSuNoPrice(c) {
+    const dollars = !!c && (c.unit === 'usd' || c.unit === 'both');
+    const e = /** @type {any} */ (new Error(dollars
+      ? 'This phone has no Bitcoin price, so the card was not set up: its limits need a price to count bitcoin against them. Get online once and try again.'
+      : 'This phone has no Bitcoin price, so the card was not set up: a card of bitcoin needs a price for its limits. Get online once and try again.'));
     e.card = 'no-price';
     return e;
   }
@@ -40738,17 +40728,16 @@ class Component extends DCLogic {
     const c = this.fcSuAtPrice(typed);
     const again = () => this.fcSetUpStepsRun(typed);
     if (!c) {
-      this.fcFailed(this.fcSuNoPrice(), { setUp: true, again, cancelled: () => this.fcSuReturn() });
+      this.fcFailed(this.fcSuNoPrice(typed), { setUp: true, again, cancelled: () => this.fcSuReturn() });
       return;
     }
     // (and the price: a card of software 1.23 keeps its numbers in cents and is given its rate at it, 08a-flashcard.js `cardSetUpCents`)
     // (`anyCard`: a blank card's set-up, whose PIN is the one being given to whatever card is held up, the wallet's one exception)
     const how = /** @type {any} */ ({ pin: c.pin, anyCard: true, recoverable: true, design: this.FC_SETUP_DESIGN, tapLimit: c.tapLimit, noPin: c.noPin,
                                       tapUsd: c.tapUsd, noPinUsd: c.noPinUsd, price: (this.fcRatePrice ? this.fcRatePrice() : (this.px && this.px()) || 0) });
-    /* (a card of 1.23: BOTH is a dollar record, and what was chosen is kept on this phone as `hold`, which the card is never told) */
+    /* (a card of 1.23 at a mint of both: a dollar record, and 'both' kept on this phone as `hold`, which the card is never told) */
     if (c.unit) how.unit = c.unit === 'both' ? 'usd' : c.unit;
-    const fc = this.state.fc;
-    if (fc && fc.v123 && c.unit) how.hold = c.unit;
+    if (c.unit === 'both') how.hold = 'both';
     // (the route looked at again as the tap fires: lost since NEXT, it is NO CONNECTION, nothing asked of the card)
     const W2 = /** @type {any} */ (W);
     if (W2.routeOpen && !W2.routeOpen()) { this.fcSuRouteThen(again); return; }
@@ -43076,7 +43065,7 @@ class Component extends DCLogic {
       const was = this._tillMainAsk;
       this._tillMainAsk = null;
       this._fcUnitThen = null;
-      this.setState({ currencyFlow: '', curCard: null, curBoth: false });
+      this.setState({ currencyFlow: '', curCard: null });
       console.log('[foxy] till: back off DEFAULT CURRENCY; no till');
       Promise.resolve(W && W.tillKeeperClose ? W.tillKeeperClose() : null)
         .then((b) => { if (was.moved || (b && b.moved)) this.walletReady({ name: this.mintHost() }); }, () => {});

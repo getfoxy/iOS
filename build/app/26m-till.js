@@ -369,7 +369,7 @@
       const was = this._tillMainAsk;
       this._tillMainAsk = null;
       this._fcUnitThen = null;
-      this.setState({ currencyFlow: '', curCard: null, curBoth: false });
+      this.setState({ currencyFlow: '', curCard: null });
       console.log('[foxy] till: back off DEFAULT CURRENCY; no till');
       Promise.resolve(W && W.tillKeeperClose ? W.tillKeeperClose() : null)
         .then((b) => { if (was.moved || (b && b.moved)) this.walletReady({ name: this.mintHost() }); }, () => {});

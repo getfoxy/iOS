@@ -375,23 +375,26 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     ok(v.mintTitle === 'BANK ACCOUNT' && v.mintTilesShown === true, 'BANK ACCOUNT draws the exchanges as mint tiles', JSON.stringify([v.mintTitle, v.mintTilesShown]));
   }
 
-  // ---- 6. the currency tiles: DOLLARS in frost, BITCOIN in orange, BOTH split, each sign faint, the word 40px --------
+  // ---- 6. the currency tiles: DOLLARS in frost, BITCOIN in orange, each sign faint, the word 40px --------------------------
+  /* (Drawn on a card's question, `fcPickUnit`. They were drawn on the set-up's WHAT WILL THIS CARD HOLD?, with BOTH, until the keeper's
+   * decision of 2026-12-03 took that question out; BOTH's split tile is pinned on CURRENCIES, below.) */
   {
-    A.setState({ screen: 'currency', stack: ['home'], currencyFlow: 'card', curCard: null, curBoth: true });
+    A.setState({ screen: 'currency', stack: ['home'], currencyFlow: 'card', curCard: { question: 'WITHDRAW WHICH?', foot: '', bal: { usd: 0, sat: 0 }, short: {}, why: '' } });
     await settle();
     const v = V();
-    const [d, b, both] = v.curCards;
-    ok(v.curCards.map((k) => k.name).join() === 'DOLLARS,BITCOIN,BOTH', 'three tiles: DOLLARS, BITCOIN, BOTH', v.curCards.map((k) => k.name).join());
+    const [d, b] = v.curCards;
+    ok(v.curCards.map((k) => k.name).join() === 'DOLLARS,BITCOIN', 'two tiles: DOLLARS, BITCOIN', v.curCards.map((k) => k.name).join());
     ok(d.bg.indexOf('#D6EEF4') >= 0 && d.bg.indexOf('#BFE3EC') >= 0 && d.sign === '$' && d.signOne && !d.signTwo && d.ink === '#0F2A33',
        'DOLLARS: the light blue, a big $ at the right', JSON.stringify([d.bg, d.sign]));
     ok(b.bg.indexOf('#EB6A2E') >= 0 && b.sign === '₿' && b.signOne && b.ink === '#1A0A02', 'BITCOIN: the orange, a big ₿ at the right', JSON.stringify([b.bg, b.sign]));
-    ok(both.bg.indexOf('#BFE3EC 49.8%') >= 0 && both.bg.indexOf('#EB6A2E 50.2%') >= 0 && both.signTwo && !both.signOne && both.signA === '$' && both.signB === '₿',
-       'BOTH: split blue and orange, both signs', JSON.stringify([both.bg]));
     ok(v.curCards.every((k) => k.labelPx === '40px' && k.radius === '30px'), 'each word 40px, each tile rounded 30px');
-    ok(v.curAskBelow === true && v.curAskAbove === false && v.curQuestion === 'What will this card hold?', 'the question in grey under the rule');
+    // (`renderCurrency`: each tile's balance shown, at 24px, with its badge's keys (`badgePx`, `symOne`) kept; the foot line kept, here empty)
+    ok(v.curCards.every((k) => k.balShown === true && k.balSize === '24px' && k.badgePx === '92px' && k.symOne === true) && v.curFootShown === true && !('curTilesOnly' in v),
+       'each tile shows its balance; no tiles-only spacer is left', JSON.stringify(v.curCards.map((k) => [k.balShown, k.balSize])));
+    ok(v.curAskBelow === true && v.curAskAbove === false && v.curQuestion === 'WITHDRAW WHICH?', 'the question in grey under the rule');
     const page = textOf(w);
-    ok(/What will this card hold\?/.test(page) && /DOLLARS/.test(page) && /BOTH/.test(page), 'drawn', page.slice(0, 200));
-    A.setState({ screen: 'home', stack: [], currencyFlow: '', curBoth: false });
+    ok(/WITHDRAW WHICH\?/.test(page) && /DOLLARS/.test(page) && /BITCOIN/.test(page), 'drawn', page.slice(0, 200));
+    A.setState({ screen: 'home', stack: [], currencyFlow: '', curCard: null });
   }
 
   // ---- 7. CURRENCIES, the question of what to hold, in the same tiles -----------------------------------------------------

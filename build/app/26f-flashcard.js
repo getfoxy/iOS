@@ -5144,19 +5144,17 @@
       this.fcFailed({ card: 'for-holder', message: 'This phone began setting this card up for the person who holds it. Send it money to finish.' });
       return;
     }
-    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, what it holds, then
-     * its two numbers on SET AMOUNT, and one tap. */
+    /* A card holds no money without a PIN: the owner's steps, in his order (26j-card-wheel.js): the PIN twice, then its two numbers
+     * on SET AMOUNT, and one tap. Its currency is not asked: dollars where this phone's mint issues them, else bitcoin. */
     this.fcSetUpSteps({});
   }
 
-  /* WHAT WILL THIS CARD HOLD? (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow): the two balances' own
-   * cards, each with what this phone holds of it, which is what can be loaded. The pick is this card's and nobody's
-   * remembered choice (`currencyPick` writes nothing for it); `then(unit)` goes on with it. Back is the card's screen. `both`: a card of
-   * software 1.23 being set up, which is offered BOTH as well (`then('both')`). */
-  fcUnitAsk(then, card, both) {
+  /* A card's question on the CURRENCY screen (25-render-confirm-and-blocked.js, `renderCurrency`, its `card` flow), asked in the flow's
+   * own words (`card`, `fcPickUnit`). The pick is that flow's and nobody's remembered choice (`currencyPick` writes nothing for it);
+   * `then(unit)` goes on with it. Back is where it was asked from. */
+  fcUnitAsk(then, card) {
     this._fcUnitThen = then;
-    this.setState(p => ({ screen: 'currency', currencyFlow: 'card', currencyNext: p.screen, stack: p.stack.concat([p.screen]), curCard: card || null,
-                          curBoth: !card && !!both }));
+    this.setState(p => ({ screen: 'currency', currencyFlow: 'card', currencyNext: p.screen, stack: p.stack.concat([p.screen]), curCard: card || null }));
   }
 
   /* Which of a card's two currencies (software 1.23): the same CURRENCY screen, asked in this flow's words. `o`: { question, foot, bal (the
@@ -8071,7 +8069,8 @@
   fcSendSetUp(sats, unit, alt, info) {
     // (the card read at SEND's first tap: the set-up's tap is held to it, and takes that tap's proof for it)
     const only = (info && info.key) ? String(info.key) : '';
-    this.fcSetUpSteps({ other: true, unit: unit === 'usd' ? 'usd' : 'sat', info: info || null, keepPin: !!(info && info.keepPin),
+    // (its main currency is not what is being sent: dollars where this phone's mint issues them, as any card's, 26j-card-wheel.js `fcSuUnit`)
+    this.fcSetUpSteps({ other: true, info: info || null, keepPin: !!(info && info.keepPin),
                         run: (c) => this.fcSendSetUpRun(sats, unit, alt, c, only) });
   }
 
@@ -8080,7 +8079,7 @@
     if (!W || (this.fcSuStale && this.fcSuStale(typed))) return;
     // (the holder's figures typed in dollars, worked out at this moment's price, or nothing written: 26j-card-wheel.js `fcSuAtPrice`)
     const c = this.fcSuAtPrice ? this.fcSuAtPrice(typed) : typed;
-    if (!c) { this.fcFailed(this.fcSuNoPrice(), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
+    if (!c) { this.fcFailed(this.fcSuNoPrice(typed), { setUp: true, again: () => this.fcSendSetUpRun(sats, unit, alt, typed, only), cancelled: () => this.fcSuReturn() }); return; }
     // tap 2: the set-up alone, nothing asked of the mint while the card is held
     this.fcTap({ flow: 'load', amount: this.stageMoney(sats, unit) }, (link, on) => {
       on('writing');

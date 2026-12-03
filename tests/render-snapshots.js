@@ -1215,7 +1215,7 @@ function representative(logic) {
     { wallet: Object.assign(TWO(), CARDS()) }));
   add('fcLimitConfirm, a dollar card\u2019s limit on one tap', at('fcLimitConfirm', { fc: FC({ unit: 'usd', balance: 2000 }), fcLimit: { sats: 2000, usd: 0 } },
     { wallet: CARDS(), before: (a) => { a._fcLimitNoPin = false; a._fcLimitTap = false; } }));
-  add('CURRENCY, setting up a card', at('currency', Object.assign({ currencyFlow: 'card', currencyNext: 'flashcard' }, TWO_LIVE), { wallet: TWO() }));
+  // (CURRENCY, setting up a card, and its BOTH for a card of 1.23: no longer drawn, the set-up asks no currency, the keeper's decision of 2026-12-03)
   /* A card of software 1.23 (26f-flashcard.js): dollars and bitcoin on one card, its two pills and its one ceiling in dollars under them;
    * one of bitcoin alone, its ceiling in dollars all the same; which currency pays, is added or is taken off, on the CURRENCY screen; the
    * rate guard; the card's SWAP from its own balances; and a refusal of 1.23 in its own words. */
@@ -1233,9 +1233,6 @@ function representative(logic) {
   add('CURRENCY, which currency of a card pays, one too short', at('currency', Object.assign({ currencyFlow: 'card', currencyNext: 'flashcard', fc: FC123(),
     curCard: { question: 'PAY FROM WHICH?', foot: 'This card holds dollars and bitcoin. The one you pick pays this time; you are asked every time.',
       bal: { usd: 50, sat: 3000 }, short: { usd: 'NOT ENOUGH ON THE CARD', sat: '' } } }, TWO_LIVE), { wallet: TWO() }));
-  // (setting a new card of 1.23 up: a third card, BOTH, with this phone's two balances on its one line, and the words for the three)
-  add('CURRENCY, setting up a card of software 1.23: dollars, bitcoin or both', at('currency', Object.assign({ currencyFlow: 'card', currencyNext: 'flashcard', curBoth: true,
-    fc: FC123({ hasRecord: false, setUp: false, owner: false, ownedHere: false, units: null, bal: null, balance: 0 }) }, TWO_LIVE), { wallet: TWO() }));
   add('CURRENCY, adding to a card of software 1.23', at('currency', Object.assign({ currencyFlow: 'card', currencyNext: 'flashcard', fc: FC123(),
     curCard: { question: 'ADD WHICH TO THE CARD?', foot: 'From what this phone holds. The card keeps dollars and bitcoin side by side.', bal: null, short: { usd: '', sat: '' } } }, TWO_LIVE),
     { wallet: TWO() }));
