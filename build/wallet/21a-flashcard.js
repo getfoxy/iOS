@@ -2417,7 +2417,8 @@
       if (unbound) return Promise.reject(unbound);
       /* (a payment refused for want of money where an earlier payment's change is owed to the card: its openings on the error, `waiting`,
        * `cardTakeShort`) */
-      return cardTake(link, opts || {}, 'card').then(null, function (e) { cdpNoteShort(link, e); return cardTakeShort(link, e); });
+      /* (and in flight until it is done, for the look in the card's boxes after its tap to wait for: 08l-dropoff-pickup.js `cdpPayWatch`) */
+      return cdpPayWatch(cardTake(link, opts || {}, 'card').then(null, function (e) { cdpNoteShort(link, e); return cardTakeShort(link, e); }));
     },
     /* The pickup order (the keeper, 2026-11-21). `cardPickupFetch(waiting)`: the mint asked, with the card gone, for the change `waiting`
      * names (a payment's `pickup`, or a refusal's `waiting`); resolves { unit, amount, count, unmade, unmadeAmount }. `cardPickupPay(link,

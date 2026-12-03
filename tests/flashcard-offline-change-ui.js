@@ -94,13 +94,14 @@ const ok = (good, name, detail) => {
     b.cardFlowBusy = () => false;
     b.fcPickupOffer({ card: k.key, amount: 1, unit: 'sat', handoff: true, checked: false });
     const f = b.family[0] || {};
-    ok(f.title === 'MONEY MAY BE WAITING' && f.amount === '' && f.words === 'Money may be waiting for this card. Tap it with its PIN to check and put it on.' && f.solid && f.solid.label === 'CHECK',
+    // (the one MONEY FOUND screen, the keeper 2026-12-02: it was MONEY MAY BE WAITING, CHECK)
+    ok(f.title === 'MONEY FOUND' && f.amount === '' && f.words === 'Money may be waiting.' && f.solid && f.solid.label === 'ADD NOW',
        '2b on a phone that cannot check it: no amount promised, and the PIN tap checks it', JSON.stringify({ t: f.title, a: f.amount, w: f.words }));
     b.fcPickupOffer({ card: k.key, amount: 1, unit: 'sat', handoff: true, checked: false });
     b.fcPickupOffer({ card: k.key, amount: 5, unit: 'sat', handoff: true, checked: false });
     ok(b.family.length === 2, '2b asked once a card a day, unless what was found changed', String(b.family.length));
     b.fcPickupOffer({ card: k.key, amount: 500, unit: 'sat', handoff: true, checked: true });
-    ok(b.family.length === 3 && b.family[2].title === 'MONEY WAITING', '2b on the card owner phone, which checked it, the amount is said', JSON.stringify(b.family[2] && b.family[2].title));
+    ok(b.family.length === 3 && b.family[2].title === 'MONEY FOUND' && b.family[2].amount !== '', '2b on the card owner phone, which checked it, the amount is said', JSON.stringify(b.family[2] && b.family[2].title));
   }
 
   /* ---- 4: the maker's screen after its last tap was cancelled (build 3: dropped off for any Foxy phone) ----------------------- */

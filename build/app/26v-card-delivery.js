@@ -124,21 +124,23 @@
       const said = (this._fcMayAsked = this._fcMayAsked || {})[ev.card];
       if (said && said.amount === ev.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
       this._fcMayAsked[ev.card] = { at: Date.now(), amount: ev.amount };
-      this.fcFamilyScreen('cardDrop', {
-        screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
-        words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',
-        chip: { icon: 'lock', text: 'Only this card can take it.' },
-        solid: { label: 'CHECK', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also, true) },
-        plain: { label: 'LATER', go: () => {} },
-      });
+      this.fcDpFound({ proved: false, add: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also, true) });
       return;
     }
+    this.fcDpFound({ proved: true, amount: this.fcPriceAll(ev.amount, unit, ev.also), add: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also) });
+  }
+
+  /* The one screen for money found waiting for a card, whoever's phone it is (the keeper, 2026-12-02): MONEY FOUND, the amount, "Waiting to
+   * go onto this card.", ADD NOW and ADD LATER. The amount only where every drop of it is proved (`proved`: the owner's phone rebuilt its
+   * pieces, or a look checked a delivery); a drop-off only the card's PIN tap can check says "Money may be waiting." and no amount.
+   * `chip`: the line under it (the card's name on its owner's phone); `add` and `later`: what the two buttons do. */
+  fcDpFound(o) {
     this.fcFamilyScreen('cardDrop', {
-      screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
-      words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
-      chip: { icon: 'lock', text: 'Only this card can take it.' },
-      solid: { label: 'PUT IT ON', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also) },
-      plain: { label: 'LATER', go: () => {} },
+      screen: '1e', title: 'MONEY FOUND', amount: o.proved ? String(o.amount || '') : '',
+      words: o.proved ? 'Waiting to go onto this card.' : 'Money may be waiting.',
+      chip: { icon: 'lock', text: o.chip !== undefined ? String(o.chip) : 'Only this card can take it.' },
+      solid: { label: 'ADD NOW', go: () => { if (typeof o.add === 'function') o.add(); } },
+      plain: { label: 'ADD LATER', go: () => { if (typeof o.later === 'function') o.later(); } },
     });
   }
 

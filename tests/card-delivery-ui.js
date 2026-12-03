@@ -185,7 +185,8 @@ const last = (l) => l[l.length - 1] || {};
     const r = app(S, { screen: 'home' });
     r.fcPickupOffer({ card: card.key, amount: 950, unit: 'sat', drops: 2 });
     const f = last(r.family);
-    ok(f.title === 'MONEY WAITING' && f.solid.label === 'PUT IT ON' && f.plain.label === 'LATER', '5  money found for a card read here: MONEY WAITING, PUT IT ON', f.words);
+    // (the one MONEY FOUND screen, the keeper 2026-12-02: it was MONEY WAITING, PUT IT ON, LATER)
+    ok(f.title === 'MONEY FOUND' && f.solid.label === 'ADD NOW' && f.plain.label === 'ADD LATER' && f.words === 'Waiting to go onto this card.', '5  money found for a card read here: MONEY FOUND, ADD NOW', f.words);
   }
 
   /* ---- 6 (red team 2026-11-27, L4): money made but not as the card takes it is not "Nothing was sent", and NEXT never goes dead -------- */

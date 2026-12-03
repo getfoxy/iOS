@@ -10,10 +10,136 @@
    *   1. the owner's phone looks in the boxes of every card it owns at each connect (`cdpOwnedSoon`), and tells the app what it found;
    *   2. at another phone, an owned card's money is put on only where a payment is short and it covers it (`cdpPay`, the app's `fcDpShort`);
    *   3. a card with no owner: the same where it is needed, and otherwise offered right after the payment (the app's `fcDpOffer`);
-   *   4. no look, and so no pickup, with no route (`routeOpen`). */
+   *   4. no look, and so no pickup, with no route (`routeOpen`).
+   *
+   * When the boxes are looked in (the keeper, 2026-12-02, option D amended), one look in both of a card's boxes, its hand-off box and its
+   * box 0, together (`cdpLookBoth`):
+   *   - after every tap of a card, once the card is let go and the tap's payment is done (`cdpReadLook`): at the owner's phone and at any
+   *     other phone not in a till, every time, with no wait; at a till, once in CD_HANDOFF_LOOK_MS (and CD_LOOK_AGAIN_MS) a card;
+   *   - a payment the card is short of looks first, before it is paid, on any phone (the app's `fcDpShort`, `cdpLook` with `force`): at a
+   *     till for an owned card too (that case alone overrides rule 2), with about a second for it on the screen (the app's FC_DP_LOOK_MS);
+   *   - never more than once in CD_LOOK_CAPPED_MS for a box a look found flooded, never with no route, never with a card's sheet up. */
 
   // a look in flight for a card, so that the app's look and the one after the sheet are one (`cdpLook`)
   var cdpLooking = /** @type {Object<string, Promise<any>|undefined>} */ ({});
+
+  /* Whether this phone is a till now: the app says so as the till opens and ends (`cardDropTill`, 26m-till.js `syncTill`). */
+  var cdpTillOn = false;
+  function cdpTill(on) {
+    if (on !== undefined) cdpTillOn = !!on;
+    return cdpTillOn;
+  }
+
+  /* A card payment in flight here (`cardPay`): the look after its tap waits for it to be done, so the look never stands in the payment's way
+   * (its mint, its route). Never longer than CDP_PAY_WAIT_MOST_MS: a payment that never ends holds no look back for good. */
+  var CDP_PAY_WAIT_MOST_MS = 150000;
+  var cdpPaying = 0;
+  var cdpPaidQ = /** @type {Array<Function>} */ ([]);
+  function cdpPayWatch(run) {
+    cdpPaying += 1;
+    var once = false;
+    var done = function () {
+      if (once) return;
+      once = true;
+      cdpPaying = Math.max(0, cdpPaying - 1);
+      if (!cdpPaying) cdpPaidQ.splice(0).forEach(function (fn) { setTimeout(fn, 0); });
+    };
+    Promise.resolve(run).then(done, done);
+    return run;
+  }
+  function cdpAfterPaid(fn) {
+    if (!cdpPaying) { fn(); return; }
+    var ran = false;
+    var go = function () { if (ran) return; ran = true; clearTimeout(t); fn(); };
+    var t = setTimeout(go, CDP_PAY_WAIT_MOST_MS);
+    cdpPaidQ.push(go);
+  }
+
+  /* The look after a tap of a card (a read of its INBOX, `cdInboxRead`, and of its pieces, `cdHandOffNote`): one look in both its boxes,
+   * once the card's sheet is gone and the tap's payment is done; at a till no sooner than its waits allow, anywhere else every time. What
+   * it found is told to the app once (`_onCardWaiting`): with its amount only where every drop of it is proved (`checked`); a drop-off
+   * only the card's PIN tap can check is said as money that may be waiting. One a card at a time. */
+  var cdpReadDue = /** @type {Object<string, boolean>} */ ({});
+  function cdpReadLook(cardKey) {
+    var k = String(cardKey || '').toLowerCase();
+    if (!k || cdpReadDue[k]) return;
+    cdpReadDue[k] = true;
+    var tick = function () {
+      if (cardSheetUp()) { cardAfter(function () { setTimeout(tick, 0); }); return; }
+      if (cdpPaying) { cdpAfterPaid(function () { setTimeout(tick, 0); }); return; }
+      delete cdpReadDue[k];
+      cdpLookBoth(k, { waits: cdpTillOn }).then(function (r) {
+        if (!r || !r.looked) return;
+        var w = cdpWaiting(k);
+        if (!(w.amount > 0) || typeof FoxyWallet._onCardWaiting !== 'function') return;
+        var hand = cdHandOffDrops(k, true).length > 0;
+        // (`checked`: the owner's phone rebuilt every piece from the card's secret; a delivery a look checked is proved; a drop-off is not)
+        var checked = w.owner === 'mine' || !hand;
+        try { FoxyWallet._onCardWaiting({ card: k, amount: w.amount, unit: w.unit, also: w.also || [], drops: w.drops, handoff: hand, checked: checked }); } catch (e) {}
+      }, function () {});
+    };
+    setTimeout(tick, 0);
+  }
+
+  /* One look in a card's boxes: its hand-off box (`cdHandOffPrep`) and its box 0 (`cdPickupPrep`), in one look of the phone's where both
+   * are due (FoxyBridge+CardMail.swift opens one inbox for the REQs of both), each box's messages held to its own keys as they arrive
+   * (`cdMail`: the hand-off box's by its look's own check, box 0's by the owner's mark), each box's bounds its own lane, and each box's
+   * flood pausing that box alone. `o.waits`: a till's after a covered payment, CD_HANDOFF_LOOK_MS and CD_LOOK_AGAIN_MS a card. Resolves
+   * { looked } (whether any box was looked in). One a card at a time, joined with either box's own look in flight. */
+  var cdpBoth = /** @type {Object<string, Promise<any>|undefined>} */ ({});
+  function cdpLookBoth(key, o) {
+    var opt = o || {};
+    if (cdpBoth[key]) return cdpBoth[key];
+    if (cdHandLooking[key] || cdPickLooking[key]) {
+      return Promise.all([cdHandLooking[key], cdPickLooking[key]].map(function (x) { return x ? x.then(null, function () { return null; }) : null; })).then(function () { return { looked: true }; });
+    }
+    if (!routeOpen() || cardSheetUp()) return Promise.resolve({ looked: false });
+    var now = Date.now();
+    var hand = (opt.waits && now - (cdHandLookedAt[key] || 0) < CD_HANDOFF_LOOK_MS) ? null : cdHandOffPrep(key);
+    var pick = (opt.waits && now - (cdLookedAt[key] || 0) < CD_LOOK_AGAIN_MS) ? null : cdPickupPrep(key);
+    if (!hand && !pick) return Promise.resolve({ looked: false });
+    var run;
+    if (!pick) run = cdHandOffLook(key);
+    else if (!hand) run = cdPickupLook(key);
+    else {
+      cdHandLookedAt[key] = now;
+      cdLookedAt[key] = now;
+      var reqs = [{ secrets: hand.secrets, since: hand.since }].concat(pick.reqs);
+      // (the hand-off box's messages, by the look's own check: signed by that week's box key; anything else is box 0's, held to the owner)
+      var check = function (j) {
+        if (!j || j.type !== CD_HANDOFF_TYPE || j.j !== 0 || !Number.isInteger(j.W)) return null;
+        var S = hand.signers[j.W + '|0'];
+        if (!S) return null;
+        return { key: 'hand|' + j.W, lane: 'hand', ok: function () { return cdSigOk(j, S[0]) ? S[0] : ''; } };
+      };
+      var isHand = function (b) { try { var j = JSON.parse(b); return !!(j && j.type === CD_HANDOFF_TYPE); } catch (e) { return false; } };
+      var shared = cdLookDeep(reqs, Math.min(hand.since, pick.since), pick.signers, pick.owners, check, { lanes: 2 });
+      var hRun = shared.then(function (deep) {
+        var still = Object.keys(deep.still);
+        var capped = !!(deep.whole || deep.cut.hand || still.indexOf('0') >= 0);
+        return cdHandOffFinish(key, hand, (deep.bodies || []).filter(isHand), capped);
+      });
+      var pRun = shared.then(function (deep) {
+        var bodies = (deep.bodies || []).filter(function (b) { return !isHand(b); });
+        var still = Object.keys(deep.still).filter(function (i) { return i !== '0'; });
+        var capped = !!(deep.whole || deep.cut['box|0'] || still.length || bodies.length > CD_PER_BOX * pick.secrets.length * (CD_DEEPER + 1));
+        // (the hand-off box's checks first: both ask the mint, one after the other)
+        return hRun.then(null, function () { return null; }).then(function () { return cdPickupFinish(key, pick, bodies, capped); });
+      });
+      cdHandLooking[key] = hRun;
+      cdPickLooking[key] = pRun;
+      var doneH = function () { if (cdHandLooking[key] === hRun) delete cdHandLooking[key]; };
+      var doneP = function () { if (cdPickLooking[key] === pRun) delete cdPickLooking[key]; };
+      hRun.then(doneH, doneH);
+      pRun.then(doneP, doneP);
+      run = Promise.all([hRun.then(null, function () { return null; }), pRun.then(null, function () { return null; })]);
+    }
+    var both = Promise.resolve(run).then(function () { return { looked: true }; }, function () { return { looked: true }; });
+    cdpBoth[key] = both;
+    var done = function () { if (cdpBoth[key] === both) delete cdpBoth[key]; };
+    both.then(done, done);
+    return both;
+  }
 
   // whether this phone owns the card: its holder (`cardHolderOf`) of a card not handed on since, nor taken off its list
   function cdpMine(key) {
@@ -101,30 +227,26 @@
     return Object.assign(cdByUnit(d), { drops: d.length, owner: who, checked: who === 'mine' });
   }
 
-  /* A look in a card's boxes now (the hand-off box, and its delivery box where a read here gave its inbox names), or what one made in the
-   * last half hour found; one at a time a card, joined with the look that follows a read (`cdHandLookSoon`, `cdLookSoon`). Never while a
-   * card's sheet is up, and never with no route. Resolves `cdpWaiting`. */
-  /* (`owned`: the owner's look at a connect, which is not held back by the half hour after a read of the card here, a look made before the
-   * money was dropped off; it has its own, shorter, CDP_OWNED_AGAIN_MS a card) */
+  /* A look in a card's boxes now (`cdpLookBoth`), or what one in flight finds; never while a card's sheet is up, and never with no route.
+   * Resolves `cdpWaiting`. `owned` true: the owner's look at a connect, at most once in CDP_OWNED_AGAIN_MS a card. `{ force: true }`: a
+   * payment the card is short of, which looks first whatever the waits (the keeper, 2026-12-02). Otherwise as the phone looks after a tap:
+   * a till by its waits, any other phone every time. */
   var CDP_OWNED_AGAIN_MS = 5 * 60 * 1000;
   var cdpOwnedAt = /** @type {Object<string, number>} */ ({});
   function cdpLook(key, owned) {
-    // (`owned` true, or { force: true }: a short payment of a card with no owner looks as the owner's connect does, red team L4)
-    if (owned && typeof owned === 'object') owned = !!owned.force;
+    var force = false;
+    if (owned && typeof owned === 'object') { force = !!owned.force; owned = false; }
     var k = String(key || '').toLowerCase();
     if (!CD_HEX33.test(k)) return Promise.resolve(cdpWaiting(k));
     if (cdpLooking[k]) return cdpLooking[k];
     if (!routeOpen() || cardSheetUp()) return Promise.resolve(cdpWaiting(k));
     if (cdpMine(k)) { cdpSeed(k); cdpOnFile(k); }
-    var jobs = [];
-    var ownNow = !!owned && Date.now() - (cdpOwnedAt[k] || 0) >= CDP_OWNED_AGAIN_MS;
-    if (ownNow) cdpOwnedAt[k] = Date.now();
-    if (CARD_HANDOFF && cdHandSeen[k] && !cdHandLooking[k] && (ownNow || Date.now() - (cdHandLookedAt[k] || 0) >= CD_HANDOFF_LOOK_MS)) jobs.push(function () { return cdHandOffLook(k); });
-    else if (CARD_HANDOFF && cdHandLooking[k]) jobs.push(function () { return cdHandLooking[k]; });
-    if (CARD_DELIVERY && cdInboxSeen[k] && Date.now() - (cdLookedAt[k] || 0) >= CD_LOOK_AGAIN_MS && Date.now() >= (cdLookUntil[k] || 0)) jobs.push(function () { return cdPickupLook(k); });
-    else if (CARD_DELIVERY && cdPickLooking[k]) jobs.push(function () { return cdPickLooking[k]; });
-    var run = jobs.reduce(function (p, job) { return p.then(job).then(null, function () { return null; }); }, Promise.resolve(null))
-      .then(function () { return cdpWaiting(k); });
+    var look;
+    if (owned) {
+      if (Date.now() - (cdpOwnedAt[k] || 0) >= CDP_OWNED_AGAIN_MS) { cdpOwnedAt[k] = Date.now(); look = cdpLookBoth(k, {}); }
+      else look = (cdpBoth[k] || cdHandLooking[k] || cdPickLooking[k]) ? cdpLookBoth(k, { waits: true }) : Promise.resolve(null);
+    } else look = cdpLookBoth(k, { waits: !force && cdpTillOn });
+    var run = look.then(null, function () { return null; }).then(function () { return cdpWaiting(k); });
     cdpLooking[k] = run;
     var done = function () { delete cdpLooking[k]; };
     run.then(done, done);

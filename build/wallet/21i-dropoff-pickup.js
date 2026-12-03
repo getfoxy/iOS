@@ -8,7 +8,10 @@
      * `cardDropAdd(link, { pin, card })`: the owner's ADD IT NOW, resolving the write with `went` and `waitingLeft`. */
     cardDropOwner: function (cardKey) { return cdpOwner(cardKey); },
     cardDropWaiting: function (cardKey) { return cdpWaiting(cardKey); },
-    cardDropLook: function (cardKey, opts) { return cdpLook(cardKey, !!(opts && opts.force)); },
+    // (`opts.force`: a payment the card is short of, which looks first whatever the waits; the keeper, 2026-12-02)
+    cardDropLook: function (cardKey, opts) { return cdpLook(cardKey, { force: !!(opts && opts.force) }); },
+    // whether this phone is a till now (26m-till.js `syncTill`): a till looks after a covered payment by its waits, any other phone every tap
+    cardDropTill: function (on) { return cdpTill(on === undefined ? undefined : !!on); },
     cardDropOwnedLook: function () { return cdpOwnedLook(); },
     // whether what waits makes a short payment of `need` (in `unit`) enough, by the dates one payment can spend: { covers, waits }
     cardDropCovers: function (cardKey, need, unit) { return cdpCovers(cardKey, Math.max(0, Math.round(Number(need) || 0)), unit); },

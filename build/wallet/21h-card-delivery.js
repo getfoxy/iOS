@@ -60,7 +60,9 @@
       return Object.keys(k);
     },
     // (tests: the page opened again, as after the app was shut mid-post: no drop-off is being posted in this session, `cdHandOffPosting`)
-    _cardHandOffRestart: function () { if (cdTests()) cdHandOffPosting = {}; },
+    /* (as the app opens again: what this session posted, and what its looks found, are forgotten; a phone now looks at every tap, so a
+     * test's reopened app must not keep a look's fresh word from before, the keeper 2026-12-02) */
+    _cardHandOffRestart: function () { if (cdTests()) { cdHandOffPosting = {}; cdHandFound = {}; cdFound = {}; } },
     _cardHandOffBox: function (cardKey, W) { return cdTests() ? cdHandOffBox(cardKey, W) : null; },
     _cardInboxName: function (cHex, week) { return cdTests() ? cdInboxName(cHex, week) : null; },
     _cardDropSplit: function (amount, most) { return cdTests() ? cdSplit(amount, most) : null; },

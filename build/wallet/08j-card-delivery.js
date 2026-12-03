@@ -475,7 +475,8 @@
    * piece it still holds. Not checked here against the card program: a card that would take such a piece again would hold one a till may
    * still post (review of b29, low 2). */
   var CD_HANDOFF_FRESH_MS = 2 * 60 * 1000;
-  // a look of a card's boxes checks this many messages at the most, and looks at most once in CD_HANDOFF_LOOK_MS a card
+  /* a look of a card's boxes checks this many messages at the most; a till looks at most once in CD_HANDOFF_LOOK_MS a card after a
+   * payment the card covered (any other phone looks at every tap: the keeper, 2026-12-02, 08l-dropoff-pickup.js `cdpReadLook`) */
   var CD_HANDOFF_PER_LOOK = 6;
   var CD_HANDOFF_LOOK_MS = 30 * 60 * 1000;
   // how long a foreign mint's wallet may take to load before the asking right before a write gives up (the write goes on without it)
@@ -659,22 +660,14 @@
       card: { key: card.key, record: { mint: canonicalMint(card.record.mint), unit: card.record.unit || 'sat', refundKey: String(card.record.refundKey || '').toLowerCase() },
               // (whether the card has an owner, for who may pick up what waits for it: 08l-dropoff-pickup.js `cdpOwner`)
               info: { units: !!card.info.units, limit: Number(card.info.limit) || 0, owner: !!card.info.owner } } };
-    cdHandLookSoon(card.key);
+    // (one look in both of the card's boxes, once the card is let go and its payment is done: 08l-dropoff-pickup.js `cdpReadLook`)
+    cdpReadLook(card.key);
   }
-  function cdHandLookSoon(cardKey) {
-    setTimeout(function () {
-      if (cardSheetUp()) { cardAfter(function () { cdHandLookSoon(cardKey); }); return; }
-      if (Date.now() - (cdHandLookedAt[cardKey] || 0) < CD_HANDOFF_LOOK_MS) return;
-      cdHandOffLook(cardKey).then(function (r) {
-        if (r && r.amount > 0 && typeof FoxyWallet._onCardWaiting === 'function') {
-          // (`checked`: this phone holds the card's secret and rebuilt every piece from it; otherwise only the PIN tap can say it is the card's)
-          var sc = cdHandSeen[cardKey] && cdHandSeen[cardKey].card;
-          var checked = !!(sc && cardHolderOf(cardKey, sc.record.refundKey));
-          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, also: [], drops: r.drops.length, handoff: true, checked: checked }); } catch (e) {}
-        }
-      }, function () {});
-    }, 0);
-  }
+  // (a look stopped by a card sheet, `cdHandOffCheck`'s stop: the one look after the tap again, `cdpReadLook`)
+  function cdHandLookSoon(cardKey) { cdpReadLook(cardKey); }
+  /* A hand-off box that held more than one look takes (a flood: anybody who knows the card's key can post to it) is not looked in again
+   * for that card for CD_LOOK_CAPPED_MS, as a delivery box is (`cdLookUntil`). */
+  var cdHandUntil = /** @type {Object<string, number>} */ ({});
   /* The look: the card's boxes of CD_HANDOFF_WEEKS weeks, every message held to its box's key as it arrives (`cdMail`), read and
    * checked (`cdHandOffCheck`). Resolves { amount, unit, drops }. */
   // a look in flight, by card: a second asked for meanwhile is the same one (08l-dropoff-pickup.js `cdpLook`)
@@ -687,19 +680,36 @@
     run.then(done, done);
     return run;
   }
-  function cdHandOffLookNow(cardKey) {
+  /* What a look in the hand-off box asks (its weeks, the keys its messages are signed by, the secrets, since when), or null where none is
+   * to be made now: the switch off, no read here, or its box paused after a flood (`cdHandUntil`). */
+  function cdHandOffPrep(cardKey) {
     var seen = cdHandSeen[cardKey];
-    var none = { amount: 0, unit: '', drops: [] };
-    if (!CARD_HANDOFF || !seen || !routeOpen() || cardSheetUp()) return Promise.resolve(none);
-    cdHandLookedAt[cardKey] = Date.now();
+    if (!CARD_HANDOFF || !seen || Date.now() < (cdHandUntil[cardKey] || 0)) return null;
     var W0 = cdWeekOf(cdNow()), weeks = [];
     for (var k = CD_HANDOFF_WEEKS - 1; k >= 0; k--) weeks.push(W0 - k);
     var signers = /** @type {Object<string, Array<string>>} */ ({}), secrets = [];
     weeks.forEach(function (W) { var box = cdHandOffBox(cardKey, W); signers[W + '|0'] = [box.S]; secrets.push(box.b); });
     var since = Math.max(0, weeks[0] * CD_WEEK - 2 * 86400, cdNow() - CD_LOOK_MOST_SECS);
-    return cdLookDeep([{ secrets: secrets }], since, signers, {}, null, {}).then(function (deep) {
-      return cdHandOffCheck(seen, deep.bodies || [], weeks);
-    }).then(function (drops) {
+    return { seen: seen, weeks: weeks, signers: signers, secrets: secrets, since: since };
+  }
+  function cdHandOffLookNow(cardKey) {
+    var none = { amount: 0, unit: '', drops: [] };
+    if (!routeOpen() || cardSheetUp()) return Promise.resolve(none);
+    var p = cdHandOffPrep(cardKey);
+    if (!p) return Promise.resolve(none);
+    cdHandLookedAt[cardKey] = Date.now();
+    return cdLookDeep([{ secrets: p.secrets }], p.since, p.signers, {}, null, {}).then(function (deep) {
+      return cdHandOffFinish(cardKey, p, deep.bodies || [], !!(deep.whole || Object.keys(deep.cut).length || Object.keys(deep.still).length));
+    });
+  }
+  /* What a look heard in the hand-off box (`bodies`), checked, joined to what a look of the last hour found, and kept (`cdHandFound`);
+   * `capped`, a look that met a bound: the box paused (`cdHandUntil`). Resolves { amount, unit, drops }. */
+  function cdHandOffFinish(cardKey, p, bodies, capped) {
+    if (capped) {
+      cdHandUntil[cardKey] = Date.now() + CD_LOOK_CAPPED_MS;
+      console.log('[foxy] card: its drop-off box held more than one look takes; not looked in again for a while');
+    }
+    return cdHandOffCheck(p.seen, bodies, p.weeks).then(function (drops) {
       var had = (cdHandFound[cardKey] && Date.now() - cdHandFound[cardKey].at < CD_HANDOFF_FOUND_MS) ? cdHandFound[cardKey].drops : [];
       var ids = {};
       var all = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return true; });
@@ -761,6 +771,9 @@
         // the card's mint, whichever it is (decision 2 = B): this phone's own wallet where it is that mint, else one for the asking alone
         var gw = home ? (u === 'sat' ? Promise.resolve(wallet) : cardWalletFor(u, wallet, false)) : (u === 'sat' ? cardPickupWallet(mint) : Promise.reject(new Error('another unit at another mint')));
         return gw.then(function (w) {
+          /* (a card's sheet up while the wallet loaded: no mint proof (DLEQ) is worked out over a tap's commands; the look stops and is
+           * made again once the sheet has gone) */
+          if (cardSheetUp()) { stop(); return; }
           wallets[u] = w;
           var sets = keysetsOf(mint, w);
           units[u].forEach(function (d) {
@@ -1190,7 +1203,8 @@
       mine.at = Date.now();
       // older weeks than two before this one are of no use (a till reads back two weeks)
       Object.keys(mine.names).forEach(function (k) { if (Number(k) < W - 2) delete mine.names[k]; });
-      cardAfter(function () { cdLookSoon(card.key); });
+      // (one look in both of the card's boxes once the tap is over, 08l-dropoff-pickup.js `cdpReadLook`)
+      cdpReadLook(card.key);
       return null;
     }, function (e) { if (e && e.card === 'gone') throw e; return null; });
   }
@@ -1341,8 +1355,10 @@
       var asks = [];
       if (Array.isArray(o.asks)) o.asks.forEach(function (some) {
         var one = Array.isArray(some) ? { secrets: some } : some;
-        var ask = /** @type {any} */ ({ secrets: one.secrets.slice(0, 48), since: since });
-        if (Number(one.until) > since) ask.until = Math.floor(Number(one.until));
+        // (a REQ may name its own since: one look in two boxes of different windows, 08l-dropoff-pickup.js `cdpLookBoth`)
+        var from = Number(one.since) > 0 ? Math.floor(Number(one.since)) : since;
+        var ask = /** @type {any} */ ({ secrets: one.secrets.slice(0, 48), since: from });
+        if (Number(one.until) > from) ask.until = Math.floor(Number(one.until));
         asks.push(ask);
       });
       else for (var i = 0; i < secrets.length; i += 48) asks.push({ secrets: secrets.slice(i, i + 48), since: since });
@@ -1397,7 +1413,7 @@
     var out = { bodies: /** @type {Array<string>} */ ([]), by: /** @type {Array<string>} */ ([]), still: /** @type {Object<number, boolean>} */ ({}),
                 cut: /** @type {Object<string, boolean>} */ ({}), whole: false, relays: Infinity };
     var round = function (list, depth) {
-      return cdLook([], since, boxes, owners, check, Object.assign({}, opts || {}, { asks: list.map(function (x) { return { secrets: x.secrets, until: x.until }; }) })).then(function (got) {
+      return cdLook([], since, boxes, owners, check, Object.assign({}, opts || {}, { asks: list.map(function (x) { return { secrets: x.secrets, until: x.until, since: x.since }; }) })).then(function (got) {
         out.bodies = out.bodies.concat(got || []);
         out.by = out.by.concat((got && got.by) || []);
         Object.keys((got && got.cut) || {}).forEach(function (l) { out.cut[l] = true; });
@@ -1411,13 +1427,13 @@
           /* (`until` that very second, so what sits in it beside the flood is read; a second that filled the whole answer again, as the
            * last ask's own `until`, is stepped over, as a relay can be asked no finer than a second) */
           var u = (Number(x.until) === t) ? t - 1 : t;
-          if (depth < CD_DEEPER && u > since) next.push({ i: x.i, secrets: x.secrets, until: u });
+          if (depth < CD_DEEPER && u > (Number(x.since) > 0 ? Number(x.since) : since)) next.push({ i: x.i, secrets: x.secrets, until: u, since: x.since });
           else out.still[x.i] = true;
         });
         return next.length ? round(next, depth + 1) : null;
       });
     };
-    var all = reqs.map(function (r, i) { return { i: i, secrets: r.secrets, until: r.until }; });
+    var all = reqs.map(function (r, i) { return { i: i, secrets: r.secrets, until: r.until, since: r.since }; });
     var groups = [];
     for (var g = 0; g < all.length; g += 4) groups.push(all.slice(g, g + 4));
     return groups.reduce(function (chain, some) { return chain.then(function () { return round(some, 0); }); }, Promise.resolve()).then(function () {
@@ -1426,17 +1442,8 @@
     });
   }
 
-  function cdLookSoon(cardKey) {
-    setTimeout(function () {
-      if (cardSheetUp()) { cardAfter(function () { cdLookSoon(cardKey); }); return; }
-      if (Date.now() - (cdLookedAt[cardKey] || 0) < CD_LOOK_AGAIN_MS || Date.now() < (cdLookUntil[cardKey] || 0)) return;
-      cdPickupLook(cardKey).then(function (r) {
-        if (r && r.amount > 0 && typeof FoxyWallet._onCardWaiting === 'function') {
-          try { FoxyWallet._onCardWaiting({ card: cardKey, amount: r.amount, unit: r.unit, also: r.also || [], drops: r.drops.length }); } catch (e) {}
-        }
-      }, function () {});
-    }, 0);
-  }
+  // (the one look after a tap, in both of the card's boxes: 08l-dropoff-pickup.js `cdpReadLook`)
+  function cdLookSoon(cardKey) { cdpReadLook(cardKey); }
 
   /* A breath for the page between two pieces of a look's work: a task of its own (so the page draws, and answers a tap), and none while
    * a card's sheet is up (the tap and its payment never wait on a look; the look waits on them). */
@@ -1457,16 +1464,15 @@
     run.then(done, done);
     return run;
   }
-  function cdPickupLookNow(cardKey) {
+  /* What a look in a card's box 0 asks (its boxes, the owner's mark each is held to, the secrets, since when), or null where none is to
+   * be made now: the switch off, no inbox read here, no owner's key, or its box paused after a flood (`cdLookUntil`). */
+  function cdPickupPrep(cardKey) {
     var seen = cdInboxSeen[cardKey];
-    if (!CARD_DELIVERY || !seen || !Object.keys(seen.names).length) return Promise.resolve({ amount: 0, unit: '', drops: [] });
-    // (and never while a card's sheet is up: no look overlaps a paying tap, red team L3)
-    if (!routeOpen() || cardSheetUp()) return Promise.resolve({ amount: 0, unit: '', drops: [] });
+    if (!CARD_DELIVERY || !seen || !Object.keys(seen.names).length || Date.now() < (cdLookUntil[cardKey] || 0)) return null;
     var card = seen.card;
     // (box 0 alone, held to the owner's mark: what the owner sent, and the drop-offs it checked and posted there)
     var A = cdOwnerPub(card && card.record && card.record.refundKey);
-    if (!A) return Promise.resolve({ amount: 0, unit: '', drops: [] });
-    cdLookedAt[cardKey] = Date.now();
+    if (!A) return null;
     var boxes = {};
     var secrets = [];
     var owners = /** @type {Object<string, string>} */ ({});
@@ -1483,16 +1489,29 @@
     var since = Math.max(0, oldest * CD_WEEK - 10 * 86400, cdNow() - CD_LOOK_MOST_SECS);
     var signers = /** @type {Object<string, Array<string>>} */ ({});
     Object.keys(boxes).forEach(function (Q) { var x = boxes[Q]; (signers[x.W + '|' + x.j] = signers[x.W + '|' + x.j] || []).push(x.S); });
-    var capped = false;
-    // (a REQ a flood of newer wraps cut short is read again past the flood, `cdLookDeep`: one box-0 flood hides nothing older)
     var reqs = [];
-    for (var q = 0; q < secrets.length; q += 48) reqs.push({ secrets: secrets.slice(q, q + 48) });
-    return cdLookDeep(reqs, since, signers, owners, null, {}).then(function (deep) {
+    for (var q = 0; q < secrets.length; q += 48) reqs.push({ secrets: secrets.slice(q, q + 48), since: since });
+    return { seen: seen, card: card, owners: owners, signers: signers, secrets: secrets, since: since, reqs: reqs };
+  }
+  function cdPickupLookNow(cardKey) {
+    var none = { amount: 0, unit: '', drops: [] };
+    // (and never while a card's sheet is up: no look overlaps a paying tap, red team L3)
+    if (!routeOpen() || cardSheetUp()) return Promise.resolve(none);
+    var p = cdPickupPrep(cardKey);
+    if (!p) return Promise.resolve(none);
+    cdLookedAt[cardKey] = Date.now();
+    // (a REQ a flood of newer wraps cut short is read again past the flood, `cdLookDeep`: one box-0 flood hides nothing older)
+    return cdLookDeep(p.reqs, p.since, p.signers, p.owners, null, {}).then(function (deep) {
       var bodies = deep.bodies;
       // (more messages than the cut keeps, however many of them are copies, is a flood too)
-      capped = deep.whole || Object.keys(deep.cut).length > 0 || Object.keys(deep.still).length > 0 || bodies.length > CD_PER_BOX * secrets.length * (CD_DEEPER + 1);
-      return cdCheckAll(cardKey, card, bodies, seen.names, seen.onCard || {});
-    }).then(function (r) {
+      var capped = deep.whole || Object.keys(deep.cut).length > 0 || Object.keys(deep.still).length > 0 || bodies.length > CD_PER_BOX * p.secrets.length * (CD_DEEPER + 1);
+      return cdPickupFinish(cardKey, p, bodies, capped);
+    });
+  }
+  /* What a look heard in box 0 (`bodies`), checked (`cdCheckAll`) and kept (`cdFound`); `capped`, a look that met a bound: not made again
+   * for that card for CD_LOOK_CAPPED_MS. Resolves { amount, unit, also, drops }. */
+  function cdPickupFinish(cardKey, p, bodies, capped) {
+    return cdCheckAll(cardKey, p.card, bodies, p.seen.names, p.seen.onCard || {}).then(function (r) {
       if (capped || r.capped) {
         cdLookUntil[cardKey] = Date.now() + CD_LOOK_CAPPED_MS;
         console.log('[foxy] card: its boxes held more than one look takes; not looked in again for a while');
@@ -1860,6 +1879,15 @@
     try { if ((rows || []).some(function (r) { return r && r.handoff; })) cdHandOffWrote(card.key, rows, wrote); } catch (eH) {}
     var on = {};
     ((wrote && wrote.pieces) || []).forEach(function (p) { if (p && p.nonce) on[p.nonce] = true; });
+    /* (what went on is on the card for the look after this tap too: that look holds what it hears to the read made before the write, and a
+     * phone now looks after every tap (the keeper, 2026-12-02), so without this it found the pieces it had just written, still UNSPENT at
+     * the mint, as money waiting again) */
+    var hs = card && cdHandSeen[card.key], is = card && cdInboxSeen[card.key];
+    ((wrote && wrote.pieces) || []).forEach(function (p) {
+      if (!p || !p.nonce) return;
+      if (hs) { hs.onCard = hs.onCard || {}; hs.onCard[p.nonce] = p.C ? String(p.C).toLowerCase() : true; }
+      if (is) { is.onCard = is.onCard || {}; is.onCard[p.nonce] = true; }
+    });
     (rows || []).forEach(function (row) {
       if (!row.own) return;
       var r = cdRows().filter(function (x) { return x.id === row.drop; })[0];

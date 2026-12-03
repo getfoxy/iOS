@@ -43663,6 +43663,10 @@ class Component extends DCLogic {
   syncTill(prevState) {
     const s = this.state || {};
     const cashier = !!s.till && s.till.role === 'cashier';
+    /* (the wallet told whether this phone is a till: a till looks in a card's boxes after a covered payment by its waits, any other phone
+     * at every tap; 08l-dropoff-pickup.js `cdpReadLook`, the keeper 2026-12-02) */
+    const Wt = this.fcW ? this.fcW() : null;
+    if (Wt && typeof Wt.cardDropTill === 'function' && Wt.cardDropTill() !== !!s.till) Wt.cardDropTill(!!s.till);
     if (cashier && !this._tillTickT) this._tillTickT = setInterval(() => this.tillTick(), 60000);
     if (!cashier && this._tillTickT) { clearInterval(this._tillTickT); this._tillTickT = null; }
     // the till ended: what was kept for after it is shown now (11-cards.js `tillLater`)
@@ -47288,21 +47292,23 @@ class Component extends DCLogic {
       const said = (this._fcMayAsked = this._fcMayAsked || {})[ev.card];
       if (said && said.amount === ev.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
       this._fcMayAsked[ev.card] = { at: Date.now(), amount: ev.amount };
-      this.fcFamilyScreen('cardDrop', {
-        screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
-        words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',
-        chip: { icon: 'lock', text: 'Only this card can take it.' },
-        solid: { label: 'CHECK', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also, true) },
-        plain: { label: 'LATER', go: () => {} },
-      });
+      this.fcDpFound({ proved: false, add: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also, true) });
       return;
     }
+    this.fcDpFound({ proved: true, amount: this.fcPriceAll(ev.amount, unit, ev.also), add: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also) });
+  }
+
+  /* The one screen for money found waiting for a card, whoever's phone it is (the keeper, 2026-12-02): MONEY FOUND, the amount, "Waiting to
+   * go onto this card.", ADD NOW and ADD LATER. The amount only where every drop of it is proved (`proved`: the owner's phone rebuilt its
+   * pieces, or a look checked a delivery); a drop-off only the card's PIN tap can check says "Money may be waiting." and no amount.
+   * `chip`: the line under it (the card's name on its owner's phone); `add` and `later`: what the two buttons do. */
+  fcDpFound(o) {
     this.fcFamilyScreen('cardDrop', {
-      screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(ev.amount, unit, ev.also),
-      words: 'This is waiting for this card. Tap it again with its PIN to put it on.',
-      chip: { icon: 'lock', text: 'Only this card can take it.' },
-      solid: { label: 'PUT IT ON', go: () => this.fcPickupRun(ev.card, ev.amount, unit, ev.also) },
-      plain: { label: 'LATER', go: () => {} },
+      screen: '1e', title: 'MONEY FOUND', amount: o.proved ? String(o.amount || '') : '',
+      words: o.proved ? 'Waiting to go onto this card.' : 'Money may be waiting.',
+      chip: { icon: 'lock', text: o.chip !== undefined ? String(o.chip) : 'Only this card can take it.' },
+      solid: { label: 'ADD NOW', go: () => { if (typeof o.add === 'function') o.add(); } },
+      plain: { label: 'ADD LATER', go: () => { if (typeof o.later === 'function') o.later(); } },
     });
   }
 
@@ -48352,9 +48358,9 @@ class Component extends DCLogic {
    * Money waiting for a card (a change tail another phone dropped off, money its owner sent, a Drop Off ID's drop-off: the wallet's
    * 08l-dropoff-pickup.js) goes on only in a tap with the card's PIN. When it is offered:
    *   1. on the phone that owns the card: when Foxy opens or reconnects the wallet looks in the boxes of every card it owns, and what waits
-   *      is said with the tap family's screen, MONEY WAITING, ADD IT NOW or LATER (`fcDpNotice`). ADD IT NOW: the PIN, the tap, ON THE
-   *      CARD, and DONE lands on that card's screen (`fcDpOwnerRun`). LATER leaves it waiting; MY CARDS' tile says so and offers it
-   *      again when pressed (`fcDpTileWarn`, `fcDpTileTap`);
+   *      is said with the one MONEY FOUND screen, ADD NOW or ADD LATER (`fcDpNotice`, `fcDpFound`). ADD NOW: the PIN, the tap, ON THE
+   *      CARD, and DONE lands on that card's screen (`fcDpOwnerRun`, `fcDpLand`). ADD LATER leaves it waiting; MY CARDS' tile says so and
+   *      offers it again when pressed (`fcDpTileWarn`, `fcDpTileTap`);
    *   2. an owned card at any other phone: only where a payment is more than the card holds and what waits makes it enough, put on first
    *      in the same tap as the payment, with the PIN (`fcDpShort`); never otherwise (`fcDpOffer` takes the offer and shows nothing);
    *   3. a card with no owner: the same where the payment needs it; otherwise offered once the payment's own flow is over, with LATER
@@ -48369,8 +48375,9 @@ class Component extends DCLogic {
   FC_DP_TRIED_MS = 180000;
   // how long the pickup a short payment's PIN was typed for stays this flow's (its TRY AGAIN included), never the next customer's
   FC_DP_NEXT_MS = 180000;
-  // how long LOOKING FOR MONEY WAITING holds the screen: past it the refusal stands, and the look goes on behind (red team L4)
-  FC_DP_LOOK_MS = 4000;
+  /* how long LOOKING FOR MONEY WAITING holds the screen: past it the refusal stands, and the look goes on behind (red team L4); about a
+   * second, so a look never stands long in a payment's way (the keeper, 2026-12-02: it was 4 s) */
+  FC_DP_LOOK_MS = 1000;
 
   /* The hook at the top of `fcPickupOffer` (26v-card-delivery.js): true where these rules have taken the offer. */
   fcDpOffer(ev) {
@@ -48378,7 +48385,8 @@ class Component extends DCLogic {
     if (!W || !W.cardDropOwner || !ev || !ev.card) return false;
     const who = W.cardDropOwner(ev.card);
     if (who === 'mine') { this.fcDpNotice(ev); return true; }
-    // (rule 2: another phone's card is left alone here, unless a payment needs it, `fcDpShort`)
+    /* (rule 2: another phone's card is left alone here, unless a payment needs it, `fcDpShort`: a payment it is short of looks first on any
+     * phone, a till's included, the keeper 2026-12-02) */
     if (who === 'owned') { console.log('[foxy] card: money waits for a card another phone owns; left for it (picked up here only where a payment needs it)'); return true; }
     if (who !== 'none') return false;
     // (rule 3: a short payment's own pickup is under way for it)
@@ -48427,13 +48435,7 @@ class Component extends DCLogic {
     if (said && said.amount === w.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
     this._fcMayAsked[ev.card] = { at: Date.now(), amount: w.amount };
     const unit = w.unit === 'usd' ? 'usd' : 'sat';
-    this.fcFamilyScreen('cardDrop', {
-      screen: '1e', title: 'MONEY MAY BE WAITING', amount: '',
-      words: 'Money may be waiting for this card. Tap it with its PIN to check and put it on.',
-      chip: { icon: 'lock', text: 'Only this card can take it.' },
-      solid: { label: 'CHECK', go: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, true) },
-      plain: { label: 'LATER', go: () => {} },
-    });
+    this.fcDpFound({ proved: !!w.checked, amount: this.fcPriceAll(w.amount, unit, w.also), add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, !w.checked) });
   }
 
   /* Rule 1, the owner's phone: MONEY WAITING for one of its cards, ADD IT NOW or LATER. Said once for what was found (again where it
@@ -48457,13 +48459,12 @@ class Component extends DCLogic {
     said[ev.card] = sig;
     this._fcDpUp = ev.card;
     const unit = w.unit === 'usd' ? 'usd' : 'sat';
-    this.fcFamilyScreen('cardDrop', {
-      screen: '1e', title: 'MONEY WAITING', amount: this.fcPriceAll(w.amount, unit, w.also),
-      words: 'This is waiting for your card. Add it now with the card’s PIN.',
+    this.fcDpFound({
+      proved: true, amount: this.fcPriceAll(w.amount, unit, w.also),
       // (which card: its name, as MY CARDS shows it)
-      chip: { icon: 'lock', text: String(this.fcName ? this.fcName(ev.card) : '') },
-      solid: { label: 'ADD IT NOW', go: () => { this._fcDpUp = null; this.fcDpOwnerRun(ev.card); } },
-      plain: { label: 'LATER', go: () => { this._fcDpUp = null; if (again && typeof again === 'function') again(); else this.fcDpNext(); } },
+      chip: String(this.fcName ? this.fcName(ev.card) : ''),
+      add: () => { this._fcDpUp = null; this.fcDpOwnerRun(ev.card); },
+      later: () => { this._fcDpUp = null; if (again && typeof again === 'function') again(); else this.fcDpNext(); },
     });
     return true;
   }
@@ -48516,24 +48517,31 @@ class Component extends DCLogic {
   }
 
   /* The confirmation, ON THE CARD (24-render-receive-and-send.js `renderPaid`, as a load from the send screen ends), over that card's
-   * screen: its DONE lands there (`paidDismiss` goes to the card's screen where the stack holds it). */
+   * screen: its DONE lands there (`paidDismiss` goes to the card's screen where the stack holds it). The card's screen is the card written,
+   * and only it: the screen up already where it is that card's, else that card as MY CARDS last saw it, else as this tap read it. With
+   * none of those, or in a till (which has no card screen), DONE goes home, never to another card's screen (it used to keep whichever
+   * card was up, or none). */
   fcDpLand(key, r, went) {
     const W = this.fcW ? this.fcW() : null;
     let row = null;
     try { row = (W && W.cardsMine ? W.cardsMine() : []).filter((x) => x.key === key)[0] || null; } catch (e) { row = null; }
-    const fc = (this.state.fc && this.state.fc.key === key) ? this.state.fc : (row && row.seen && this.myCardFc) ? this.myCardFc(row) : this.state.fc;
+    const read = !!(r && r.card && r.card.key === key);
     const u = went.unit === 'usd' ? 'usd' : 'sat';
+    const own = (this.state.fc && this.state.fc.key === key) ? this.state.fc : (row && row.seen && this.myCardFc) ? this.myCardFc(row) : null;
+    // (a stand-in of that card alone, filled from this tap's read below, `fcShow`)
+    const fc = own || (read ? { key, unit: u, balance: 0 } : null);
+    const toCard = !!fc && !(this.state && this.state.till);
     this._lastFee = 0;
     this._lastPay = null;
     this.setState((p) => ({
-      fc, fcFrom: '',
-      screen: 'paid', stack: (p.screen === 'flashcard' ? p.stack.concat(['flashcard']) : ['home', 'flashcard']),
+      fc: toCard ? fc : p.fc, fcFrom: '',
+      screen: 'paid', stack: !toCard ? ['home'] : (p.screen === 'flashcard' && p.fc && p.fc.key === key) ? p.stack.concat(['flashcard']) : ['home', 'flashcard'],
       payOut: true, paidSays: 'ON THE CARD', paidTo: 'FOXY CARD', paidPlace: null, paidUnit: u, paidAmount: went.amount,
       paidAsked: 0, paidAskedSats: 0, paidAskOwn: false, paidConvert: false,
       recvResolved: true, recv: Object.assign({}, p.recv, { live: 'in' }),
     }));
     // (the card's screen brought up to date from this tap's read, where it stands)
-    if (r && r.card && r.card.key === key) this.fcShow(r.card);
+    if (toCard && read) this.fcShow(r.card);
     if (this.haptic) this.haptic('success');
     if ((went.also || []).some((x) => x && x.amount > 0)) this.toast(this.fcPriceAll(went.amount, u, went.also) + ' are on the card.');
     if (r && r.waitingLeft && r.waitingLeft.amount > 0) this.toast('More is waiting for its next tap.');
@@ -48619,7 +48627,8 @@ class Component extends DCLogic {
       });
     };
     cap = setTimeout(() => end(null), this.FC_DP_LOOK_MS);
-    W.cardDropLook(dc.key, who === 'none' ? { force: true } : undefined).then((w) => w, () => null).then(end);
+    // (looked for first, whatever the waits, on any phone and at a till for an owned card too: the keeper, 2026-12-02)
+    W.cardDropLook(dc.key, { force: true }).then((w) => w, () => null).then(end);
     return true;
   }
 
