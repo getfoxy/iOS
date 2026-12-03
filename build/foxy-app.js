@@ -9153,6 +9153,8 @@ class Component extends DCLogic {
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
+    // the Ecash ID's wraps remembered as taken, in memory only, are forgotten with the lock (08e-cashu-id.js `cidWraps`)
+    if (W.cashuIdForgetSeen) W.cashuIdForgetSeen();
     /* A listen for a tap stops now (26d-tap.js `syncTap`, whose `wouldListen` asks `_pinLocked`): it was asked only on a
      * render, and coming back from the background the lock went up before anything rendered, so a nearby phone could link
      * and put an offer under the lock. A payment or change already crossing is left alone there (external audit
@@ -9177,6 +9179,8 @@ class Component extends DCLogic {
       if (gen !== this._lockGen || !this._pinLocked) return;
       this._pinLocked = false;
       this.pinDismiss();
+      // a listen of the Ecash ID's inbox the lock held back goes now, if the route is open (08e-cashu-id.js `cidGateOpened`)
+      if (W.cashuIdGateOpened) W.cashuIdGateOpened();
       // what was under the lock is in reach again, the scan screen's camera with it
       this.lockInert(false);
       if (this.syncPreview) this.syncPreview();
@@ -11150,20 +11154,30 @@ class Component extends DCLogic {
     this._inboxLeftAt = 0;
     this._creqs = {};
     this.syncInbox();
-    // and the till's inbox and outbox, which the phone closed with the rest (26m-till.js, `tillWake`)
-    if (this.tillWake) this.tillWake();
-    // and the Ecash ID's, closed the same way (26o-cashu-id.js, `cidWake`)
+    /* The till's inbox and the Ecash ID's, which the phone closed with the rest, are opened again here (26m-till.js `tillWake`,
+     * 26o-cashu-id.js `cidWake`). Not in the same moment where this phone listens on cashier codes: the two inboxes opened
+     * together tie the codes to this phone's own Ecash ID at the relays. One of them waits 5 to 60 seconds, at random (red
+     * team 2026-11-22, DEP-T5). Which one (Build 30, the keeper): with a till's screen open, the Ecash ID's, as before, for
+     * the sale; with none, the till's, so a payment to the Ecash ID that came while Foxy was away lands in seconds. */
+    const wait = this.cidWake ? this.cidWakeWait() : 0;
+    const tillScreen = !!(this.state && this.state.till);
+    clearTimeout(this._cidWakeT);
+    this._cidWakeT = null;
+    if (this.tillWake) this.tillWake(wait > 0 && !tillScreen ? wait : 0);
     if (this.cidWake) {
-      /* Not in the same moment as the till's where this phone listens on cashier codes: the two inboxes opened together tie the
-       * codes to this phone's own Ecash ID at the relays. 5 to 60 seconds later, at random (red team 2026-11-22, DEP-T5). */
-      const wait = this.cidWakeWait();
-      clearTimeout(this._cidWakeT);
-      if (wait > 0) this._cidWakeT = setTimeout(() => { this._cidWakeT = null; this.cidWake(); }, wait);
-      else this.cidWake();
+      if (wait > 0 && tillScreen) {
+        this._cidWakeT = setTimeout(() => {
+          this._cidWakeT = null;
+          this.cidWake();
+          // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
+          const W = window.FoxyWallet;
+          if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
+        }, wait);
+      } else this.cidWake();
     }
   }
 
-  // how long the Ecash ID's inbox waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
+  // how long one of the two inboxes waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
   cidWakeWait() {
     const W = window.FoxyWallet;
     let till = !!(this.state && this.state.till);
@@ -13287,6 +13301,9 @@ class Component extends DCLogic {
     /* and one locked to the ID key itself, unblinded: asked, never signed for by itself. Set at boot as the others are, not only on
      * a return (26o-cashu-id.js `cidWake`): a cold start's listen found one and nobody was asked (neon audit REL-CONN-32). */
     W._onCashuIdUnblinded = (v) => { if (this.cidBareCard) this.cidBareCard(v); };
+    /* What holds the Ecash ID's listen back (08e-cashu-id.js `cidListenIfOpen`): the lock up, or the wake's own wait for it
+     * running (12-receive.js `inboxWake`). The route's return and the sweeps' catch-up listen at once otherwise. */
+    W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT;
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     W._onCardPicked = () => { this.setState({}); };
@@ -43451,7 +43468,9 @@ class Component extends DCLogic {
    * for the codes it has out (`tillListen`), which the phone closed as Foxy went away, and whatever a cashier took that has
    * not reached its keeper yet (`tillDeliver`). The wallet asks both itself at every connect, and making a code opens its
    * inbox, so the return is the one moment left to this. */
-  tillWake() {
+  /* `listenAfter`: milliseconds the till's inbox waits before it listens again (12-receive.js `inboxWake`: the Ecash ID's
+   * goes first where no till's screen is open, DEP-T5); 0 at once. What the till has to send goes at once either way. */
+  tillWake(listenAfter) {
     const W = window.FoxyWallet;
     if (!W) return;
     /* A cashier's till a relaunch could not get back to (`tillResume`): tried again, from home only, so nothing under way
@@ -43460,7 +43479,12 @@ class Component extends DCLogic {
       this._tillResumed = true;
       Promise.resolve(this.tillResume()).catch(() => {});
     }
-    try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
+    const listen = () => { try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {} };
+    clearTimeout(this._tillListenT);
+    this._tillListenT = null;
+    const after = Number(listenAfter) || 0;
+    if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
+    else listen();
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }
 
@@ -44976,7 +45000,11 @@ class Component extends DCLogic {
     W._onCashuIdUnblinded = (v) => this.cidBareCard(v);
     // (the listening opened again waits while a card's sheet is up: `cardAfter`)
     const listen = () => {
-      try { if (W.cashuIdListen) Promise.resolve(W.cashuIdListen()).catch(() => {}); } catch (e) {}
+      /* Only unlocked and with the route open (Build 30): with no route yet, the route's return listens the moment it opens
+       * (08e-cashu-id.js `cidOnRoute`), and with the lock up, the unlock's wake does. A listen with no route was refused by
+       * the phone, and nothing asked again until the sweeps' catch-up. */
+      const open = !this._pinLocked && (!W.routeOpen || W.routeOpen());
+      try { if (open && W.cashuIdListen) Promise.resolve(W.cashuIdListen()).catch(() => {}); } catch (e) {}
       try { if (W.cashuIdDeliver) Promise.resolve(W.cashuIdDeliver()).catch(() => {}); } catch (e) {}
     };
     if (W.cardAfter) W.cardAfter(listen); else listen();

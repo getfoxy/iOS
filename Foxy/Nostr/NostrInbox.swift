@@ -39,10 +39,20 @@ import CryptoKit
 /// (`init(asks:…)`).
 final class NostrInbox {
 
-    /// The relays this inbox listens on, and which its `nprofile` names. The
+    /// The relays this inbox's `nprofile` names, and which a payer posts to. The
     /// ones cashu.me and Minibits publish to by default, so a payment from
     /// either reaches here; the same list NostrDelivery falls back to.
     static var relays: [String] { NostrDelivery.fallbackRelays }
+    /// Relays never listened on, by host, though they stay in `relays`, in every nprofile and in what a payment is sent to
+    /// (Build 30, the keeper): relay.damus.io took no REQ of two phones' 79 listens (2026-11-28), and every inbox that
+    /// asked it first spent its seconds on it. Payers still post there; the other relays hold the same wraps.
+    static let notListened: Set<String> = ["relay.damus.io"]
+    /// The relays an inbox listens on: `relays` less `notListened`.
+    static var listenRelays: [String] {
+        relays.filter { !notListened.contains((URL(string: $0)?.host ?? $0).lowercased()) }
+    }
+    /// The relays this inbox listens on: `listenRelays`, or a test's own list (one that needs three relays to move between).
+    var listenOn: [String] = NostrInbox.listenRelays
     /// At most this many sockets for one request.
     static let mostRelays = 4
     /// A payment larger than this is dropped unread — the same cap the onion
@@ -86,13 +96,14 @@ final class NostrInbox {
      * would not go at the opening of two listens in a row, while another relay of the same listen did take its REQ (so it
      * is that relay, not Tor or the network), is skipped by every inbox for half an hour (`skipFor`), and the log says so
      * once. Only a listen's opening counts, never a reconnect after its socket went (red team of b5/build29-log, M1: a blip
-     * on one relay's circuit skipped it), and the record is cleared whenever Tor's route opens again (a network move, a
-     * return). It stays in the list and in every nprofile: payers still publish there. An inbox whose every relay is
-     * skipped asks them all, as before. Main queue only. */
+     * on one relay's circuit skipped it), and the record is cleared only when the phone moves to another network
+     * (`networkMoved`). It was cleared whenever Tor's route opened, which Tor does on every return, so each return asked the
+     * skipped relay again from its first second (Build 30, the keeper). It stays in the list and in every nprofile: payers
+     * still publish there. An inbox whose every relay is skipped asks them all, as before. Main queue only. */
     final class RelayHealth {
         static let shared: RelayHealth = {
             let h = RelayHealth()
-            NotificationCenter.default.addObserver(forName: NostrInbox.routeOpened, object: nil, queue: .main) { _ in h.clear() }
+            NotificationCenter.default.addObserver(forName: NostrInbox.networkMoved, object: nil, queue: .main) { _ in h.clear() }
             return h
         }()
         /// Failed listens in a row, another relay taking its REQ each time, before a relay is skipped.
@@ -109,7 +120,8 @@ final class NostrInbox {
             let at = now()
             return Set(skippedUntil.filter { $0.value > at }.keys)
         }
-        /// Tor's route has opened again (a network move, a return): every relay is asked again, every count from none.
+        /// The phone moved to another network (`networkMoved`): every relay is asked again, every count from none. Not at a
+        /// return, nor when Tor's route opens again on the same network.
         func clear() { fails = [:]; skippedUntil = [:] }
         static func key(_ url: URL) -> String { (url.host ?? url.absoluteString).lowercased() }
         func skips(_ url: URL) -> Bool { (skippedUntil[Self.key(url)] ?? .distantPast) > now() }
@@ -154,6 +166,14 @@ final class NostrInbox {
     }
 
     private var seen = Set<String>()
+    /// Wraps whose payment the page has handled already, by id (the Ecash ID's, FoxyBridge+CashuID.swift: handed over at
+    /// each open from the page's memory, 08e-cashu-id.js `cidWraps`): neither opened nor handed on again. Set before `open`.
+    /// A relay could name a new wrap with one of these ids (an id is checked only as a wrap opens), and then that wrap is not
+    /// read: only a relay's own forgery, since the genuine wrap of that id was handled already.
+    var skipWraps = Set<String>()
+    /// Where an inbox of several IDs' keys says the wrap's id too (the Ecash ID's): the payment, the index of the ID whose
+    /// key it opened with, and the wrap's id, in place of `onPaymentFrom`.
+    var onPaymentWrap: ((_ body: String, _ index: Int, _ wrap: String) -> Void)?
     /// `seen` in the order it was filled, so a full one lets its oldest go rather than all at once: under a flood of
     /// wraps it was emptied, and every relay's copy of a payment was handed on again (review 2, round 2, C1).
     private var seenOrder: [String] = []
@@ -687,7 +707,8 @@ final class NostrInbox {
         anyWent = false
         failedFirst = []
         // (less any relay skipped for now: `RelayHealth`)
-        let urls = health.usable(NostrDelivery.relays(Array(Self.relays.prefix(Self.mostRelays))))
+        // (the relays listened on: never one of `notListened`, which stay in the nprofile)
+        let urls = health.usable(NostrDelivery.relays(Array(listenOn.prefix(Self.mostRelays))))
         guard !urls.isEmpty else { done(false); return }
 
         /* Only gift wraps, and only ones addressed to this key.
@@ -974,6 +995,9 @@ final class NostrInbox {
 
     /// Posted on the main queue when the route opens (Tor up, or the network back with Tor up: TorService).
     static let routeOpened = Notification.Name("foxy.route.opened")
+    /// Posted on the main queue when the phone moves to another network (Wi-Fi to cellular, another Wi-Fi, a VPN on or
+    /// off: TorService `networkChanged`), and only then: `RelayHealth` starts again from none.
+    static let networkMoved = Notification.Name("foxy.network.moved")
     private var routeObserver: NSObjectProtocol?
 
     /// The route opened: every relay waiting to be asked again is asked now, its tries from the first (review of
@@ -1165,11 +1189,20 @@ final class NostrInbox {
         return Date().timeIntervalSince(at) < Self.closeAnswerSeconds
     }
 
+    /// The first this many REQs of `asks` stay open once they end, whatever waits (the Ecash ID's today's keys, sent first:
+    /// CashuID.listenAsks, Build 30): they listen on for a payment made while Foxy is in front. At most half of `mostOpen`,
+    /// so the REQs that wait still go, the rest of the slots in turn. Set before `open`.
+    var stayOpen = 0
+    /// `stayOpen`, held to half of `mostOpen` (none where only one REQ may be open).
+    var keptOpen: Int { mostOpen >= 2 ? min(max(0, stayOpen), mostOpen / 2) : 0 }
+
     /// While REQs wait their turn at `relay` (`mostOpen`), the one that just ended is closed and the next goes. One
-    /// that ends when nothing waits stays open: the last ones sent are the ones that listen on.
+    /// that ends when nothing waits stays open: the last ones sent are the ones that listen on; and so does one of the
+    /// first `keptOpen`, which frees no slot.
     private func sendNextAsk(after index: Int, relay: Int) {
         let sent = sentAsks[relay] ?? asks.count
         guard sent < asks.count, relaySockets[relay] != nil else { return }
+        if index < keptOpen { return }
         sentAsks[relay] = sent + 1
         let next = built(sent)
         closedByUs[relay, default: []].insert(asks[index].subscription)
@@ -1436,6 +1469,8 @@ final class NostrInbox {
         // wrap that only claims the id (the id is not checked until `unwrap`)
         // cannot make the genuine one from every other relay drop as a copy.
         guard !wrap.id.isEmpty, !seen.contains(wrap.id) else { return }
+        // and one the page has handled already, on an earlier open (`skipWraps`): counted for its page above, not read again
+        guard !skipWraps.contains(wrap.id) else { return }
 
         // the key the wrap names; an inbox of one key tries that key whatever it names
         let named = wrap.tags.first { $0.count >= 2 && $0[0] == "p" }?[1].lowercased()
@@ -1480,6 +1515,8 @@ final class NostrInbox {
         print("[foxy] \(label): a payment arrived")
         if let to = onPaymentTo {
             to(rumor.content, key)
+        } else if let withWrap = onPaymentWrap, let index = named.flatMap({ whose[$0] }) {
+            withWrap(rumor.content, index, wrap.id)
         } else if let from = onPaymentFrom, let index = named.flatMap({ whose[$0] }) {
             from(rumor.content, index)
         } else {

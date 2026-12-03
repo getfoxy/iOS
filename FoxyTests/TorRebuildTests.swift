@@ -366,4 +366,85 @@ final class TorRebuildTests: XCTestCase {
         XCTAssertTrue(src.contains("static let onionNeedsTor = \"\(needsTor)\""), "Route.onionNeedsTor changed its words")
         XCTAssertEqual(TorReturn.onionWaitsForTor, 10)
     }
+
+    // MARK: Build 30: Tor's network off and on, ten seconds after new circuits that did not help
+
+    /// A `Restart` whose nudge is counted.
+    private func clocked() -> (TorReturn.Restart, () -> Int) {
+        var nudges = 0
+        let r = TorReturn.Restart { nudges += 1; return true }
+        return (r, { nudges })
+    }
+
+    func testTheClockIsTenSeconds() {
+        XCTAssertEqual(TorReturn.nudgeAfterRebuild, 10)
+    }
+
+    /// NEWNYM went and no host answered: ten seconds on, Tor's network goes off and on, once, however few askings came.
+    func testNoHostTenSecondsAfterNewCircuitsSwitchesTheNetworkOnce() {
+        let (r, nudges) = clocked()
+        let t0 = Date()
+        r.returned()
+        XCTAssertEqual(r.timed(now: t0, lastNudge: nil, moneyOut: false), .notAfterRebuild)
+        r.rebuilt(now: t0)
+        XCTAssertEqual(r.timed(now: t0.addingTimeInterval(9.9), lastNudge: nil, moneyOut: false), .tooSoon)
+        XCTAssertEqual(nudges(), 0)
+        XCTAssertEqual(r.timed(now: t0.addingTimeInterval(10), lastNudge: nil, moneyOut: false), .sent)
+        XCTAssertEqual(nudges(), 1, "Tor's network off and on, once")
+        XCTAssertEqual(r.timed(now: t0.addingTimeInterval(12), lastNudge: nil, moneyOut: false), .timedThisReturn)
+        // the count's own switch for the same new circuits is spent with it
+        for k in 1...TorReturn.restartAfterSilent {
+            _ = r.silent(now: t0.addingTimeInterval(12 + Double(k)), lastNudge: nil, moneyOut: false)
+        }
+        XCTAssertEqual(nudges(), 1, "switched twice for one request for new circuits")
+    }
+
+    /// Once a return, not once a request for new circuits: a second NEWNYM in the same return (a minute on) gets no second clock.
+    func testOnceAReturnAndAgainAfterTheNext() {
+        let (r, nudges) = clocked()
+        let t0 = Date()
+        r.returned()
+        r.rebuilt(now: t0)
+        XCTAssertEqual(r.timed(now: t0.addingTimeInterval(10), lastNudge: nil, moneyOut: false), .sent)
+        r.rebuilt(now: t0.addingTimeInterval(400))
+        XCTAssertEqual(r.timed(now: t0.addingTimeInterval(410), lastNudge: t0.addingTimeInterval(10), moneyOut: false), .timedThisReturn)
+        XCTAssertEqual(nudges(), 1)
+        // the next return starts over
+        r.returned()
+        r.rebuilt(now: t0.addingTimeInterval(500))
+        XCTAssertEqual(r.timed(now: t0.addingTimeInterval(510), lastNudge: t0.addingTimeInterval(10), moneyOut: false), .sent)
+        XCTAssertEqual(nudges(), 2)
+    }
+
+    /// Nothing is switched where a host answered since the new circuits, with money out, within the cool-down of the last
+    /// switch, or with no control link (which uses nothing up).
+    func testTheClockLeavesTorAloneWhenItCarriesOrMoneyIsOut() {
+        let t0 = Date()
+        let (heard, n1) = clocked()
+        heard.returned(); heard.rebuilt(now: t0); heard.answered()
+        XCTAssertEqual(heard.timed(now: t0.addingTimeInterval(10), lastNudge: nil, moneyOut: false), .answered)
+        XCTAssertEqual(n1(), 0)
+        let (money, n2) = clocked()
+        money.returned(); money.rebuilt(now: t0)
+        XCTAssertEqual(money.timed(now: t0.addingTimeInterval(10), lastNudge: nil, moneyOut: true), .moneyOut)
+        XCTAssertEqual(n2(), 0)
+        XCTAssertEqual(money.timed(now: t0.addingTimeInterval(12), lastNudge: nil, moneyOut: false), .sent, "once the money is in")
+        let (cool, n3) = clocked()
+        cool.returned(); cool.rebuilt(now: t0)
+        XCTAssertEqual(cool.timed(now: t0.addingTimeInterval(10), lastNudge: t0.addingTimeInterval(-60), moneyOut: false), .coolingDown)
+        XCTAssertEqual(n3(), 0)
+        let dark = TorReturn.Restart { false }
+        dark.returned(); dark.rebuilt(now: t0)
+        XCTAssertEqual(dark.timed(now: t0.addingTimeInterval(10), lastNudge: nil, moneyOut: false), .noLink)
+    }
+
+    /// TorService arms the clock as NEWNYM goes, and says what it did in the log.
+    func testTorServiceArmsTheClockAsNewCircuitsGo() throws {
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        let sent = try XCTUnwrap(src.range(of: "restartRule.rebuilt()"))
+        let after = src[sent.upperBound...].prefix(400)
+        XCTAssertTrue(after.contains("armTimedNudge()"), "the clock is not armed as the new circuits go")
+        XCTAssertTrue(src.contains("restartRule.timed(lastNudge: nudgedAt, moneyOut: moneyOut())"))
+        XCTAssertTrue(src.contains("starting Tor's connections again (network off and on), once this return"), "no log line")
+    }
 }

@@ -339,6 +339,7 @@ check "home first"     1 node tests/home-first.js
 check "first run"      1 node tests/first-run.js
 check "legal texts"    1 node tests/legal-texts.js
 check "beta reports"   1 node tests/beta-reports.js
+check "return speed: the Ecash ID on a return" 1 node tests/return-speed.js
 check "two doors"      1 node tests/two-doors.js
 check "scan twice"     1 node tests/scan-twice.js
 check "scan cross mint" 1 node tests/scan-cross-mint.js

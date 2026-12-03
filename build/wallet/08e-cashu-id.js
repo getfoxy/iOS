@@ -1563,7 +1563,10 @@
             try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint }); } catch (x) {}
           }
         }
-        return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
+        /* On the circuit kept ready (`now`): somebody is waiting for this payment, and it is the first thing a return does.
+         * Never `noPrecheck`: the mint's spent check stays, or ecash already spent, sent in a flood, would burn counters
+         * whose gaps a restore has to walk. A drained one (`quiet`) is nobody's wait, and leaves the circuit to one that is. */
+        return FoxyWallet.receiveToken(token, { memo: memo, away: away, now: !d.quiet }).then(function (r) {
           cidSeenAdd(proofs);
           cidInboxDrop(at);
           cidOfferDrop(at);
@@ -1574,6 +1577,7 @@
             if (note) { try { FoxyWallet.tag(r.hash, { note: note }); } catch (x) {} }
           }
           console.log('[foxy] ecash id: a payment was taken in at ' + hostOf(mint));
+          cidLandedSaid('a payment landed');
           return { taken: true, r: r, name: name };
         }, function (e) {
           var why = String((e && e.message) || e);
@@ -2658,7 +2662,9 @@
       held.reduce(function (chain, text) {
         return chain.then(function () { return cidArrived(text).then(null, function () { return 'refused'; }); });
       }, Promise.resolve()).then(function () {
-        return cidListenNow(missed ? null : { ifClosed: true });
+        // (a listen too full to hold what it read is opened afresh; and only once Foxy is unlocked: `cidListenIfOpen`)
+        if (missed) cidOpenedAt = 0;
+        cidListenIfOpen();
       }).then(null, function (e) {
         console.warn('[foxy] ecash id: after the connect:', (e && e.message) || e);
       });
@@ -2837,7 +2843,10 @@
     /* `today` goes with it: the phone listens for this day, the one marked heard below, and answers no "1" for a day its own
      * clock does not share or an ID it could not ask (neon audit REL-CONN-33). Each worked the day out for itself, and a
      * clock stepping back across UTC midnight between the two marked IDs heard that the phone had not asked. */
-    var run = bridgeAsk('cashuIdInboxOpen', { days: plan.days, any: plan.any, ids: plan.ids, today: plan.today }, CID_LISTEN_WAIT_MS).then(function (n) {
+    var asked = /** @type {any} */ ({ days: plan.days, any: plan.any, ids: plan.ids, today: plan.today });
+    // `skip`: the wraps already taken, kept in memory (`cidWraps`): the phone does not open or hand them on again
+    asked.skip = cidWraps.slice();
+    var run = bridgeAsk('cashuIdInboxOpen', asked, CID_LISTEN_WAIT_MS).then(function (n) {
       // "1" only once the relay has answered every REQ to its end (EOSE): a listen cut short asks the same days again
       var got = Number(String(n).trim()) || 0;
       // gone meanwhile (put away, offline): the phone closed it, and this answer marks nothing open and arms no day (`cidListenGen`)
@@ -2851,6 +2860,7 @@
       }
       cidLastListen = { ids: plan.ids.length, got: got };
       console.log('[foxy] ecash id: ' + (got ? 'listening on ' + plan.ids.length + ' Ecash ID(s), ' + plan.pairs + ' day(s) of keys in all' : 'no relay is listening'));
+      if (got) cidLandedSaid('every REQ of the listen answered');
       return got;
     }, function (e) {
       if (gen === cidListenGen) cidOpenedAt = 0;
@@ -3905,18 +3915,91 @@
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, now); })) cidAheadAll().then(null, function () {});
       if (cidClockDue(now)) cidCopyLater();
       else cidCopyArm();
-      Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
+      cidListenIfOpen();
     } catch (e) {
       console.warn('[foxy] ecash id: catching up failed:', (e && e.message) || e);
     }
   }
+
+  /* A return's first step, before its sweeps (`resumeSweeps`, Build 30): the inbox listens, and what is due to go goes.
+   * Nothing here waits on a mint. Never throws. */
+  function cidCatchUpFirst() {
+    try {
+      cidListenIfOpen();
+      var now = Date.now();
+      if (cidOutboxRows().some(function (r) { return cidDue(r, now); })) cidDeliverAll().then(null, function () {});
+      if (cidOutboxRows().some(function (r) { return cidAheadDue(r, now); })) cidAheadAll().then(null, function () {});
+    } catch (e) {
+      console.warn('[foxy] ecash id: the first catch-up failed:', (e && e.message) || e);
+    }
+  }
+
+  /* ---- the listen of a return, the moment it may go (Build 30) ----
+   *
+   * A payment to the Ecash ID that came while Foxy was in the background is read once the inbox listens again. That
+   * listen waited behind a return's sweeps (two to three minutes of mints asked one after another), or for the wake's
+   * own call. Now it goes the moment both are true: Foxy is unlocked, and the route is open; whichever comes second
+   * starts it (`cidOnRoute` as the route opens, `cashuIdGateOpened` as the lock comes off). The app says what it holds
+   * back by `FoxyWallet._cashuIdGate`: false while the lock is up, or while the wake's own wait is running (a till's
+   * screen open, red team DEP-T5: 12-receive.js `inboxWake`). A listen held back is owed, and the opening gate pays it. */
+  var cidListenOwed = false;
+  function cidGateOpen() {
+    var g = FoxyWallet._cashuIdGate;
+    if (typeof g !== 'function') return true;
+    try { return g() !== false; } catch (e) { return true; }
+  }
+  // the inbox listens now if Foxy is unlocked and the route open; otherwise it is owed (`cidGateOpened`)
+  function cidListenIfOpen() {
+    if (!cidGateOpen() || !routeOpen()) {
+      if (cidInUse()) cidListenOwed = true;
+      return false;
+    }
+    cidListenOwed = false;
+    Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
+    return true;
+  }
+  // the app's gate opened (the lock came off, or the wake's wait ended): a listen held back goes now, if the route is open
+  function cidGateOpened() {
+    if (!cidListenOwed) return false;
+    return cidListenIfOpen();
+  }
+
+  /* When Foxy last came to the front (a return from the background, or the launch), for the log line that says how long
+   * a payment to the Ecash ID took to land after it (`cidLandedSaid`): the phone logs prove the speed of a return. */
+  var cidFrontAt = Date.now();
+  function cidFrontNow() { cidFrontAt = Date.now(); }
+  function cidLandedSaid(what) {
+    var s = Math.max(0, Math.round((Date.now() - cidFrontAt) / 100) / 10);
+    console.log('[foxy] ecash id: ' + what + ' ' + s + ' s after Foxy came to the front');
+  }
+
+  /* ---- wraps already taken, in memory only (Build 30) ----
+   *
+   * The ids of the relays' wraps whose payment this phone took in, or found taken already ('taken', 'seen', and 'there'
+   * and 'back', each ended for good), kept across returns so a listen does not read them again: the phone is told
+   * them at each open and skips them (FoxyBridge+CashuID.swift), and one that reaches the page anyway is answered
+   * 'seen' at once. In memory only, never stored; wiped when the lock goes up (`cashuIdForgetSeen`, 10-pin.js). A wrap
+   * id is public (the relay's own name for the event), and a wrap is only added once its payment has been handled. */
+  var CID_WRAPS_MOST = 512;
+  var cidWraps = /** @type {string[]} */ ([]);
+  var CID_WRAP_DONE = { taken: 1, seen: 1, there: 1, back: 1 };
+  function cidWrapId(w) { var s = String(w || '').toLowerCase(); return /^[0-9a-f]{64}$/.test(s) ? s : ''; }
+  function cidWrapSeen(w) { var id = cidWrapId(w); return !!id && cidWraps.indexOf(id) >= 0; }
+  function cidWrapDone(w, state) {
+    var id = cidWrapId(w);
+    if (!id || !CID_WRAP_DONE[state] || cidWraps.indexOf(id) >= 0) return;
+    cidWraps.push(id);
+    if (cidWraps.length > CID_WRAPS_MOST) cidWraps.splice(0, cidWraps.length - CID_WRAPS_MOST);
+  }
+  function cidWrapsForget() { cidWraps = []; }
 
   /* The route has come back (`_privacy`, 11-routing.js): what waits to go, goes now, and the inbox listens at once.
    * It listened only at the end of a connect's catch-up, ten to eighteen seconds after Tor was up at a launch: a
    * payment read before the mint is connected for real is held until it is (`cidHoldEarly`). */
   function cidOnRoute() {
     try {
-      Promise.resolve().then(function () { return cidListenNow({ ifClosed: true }); }).then(null, function () {});
+      // the listen only once Foxy is unlocked too (`cidListenIfOpen`): held back, it goes as the lock comes off
+      cidListenIfOpen();
       if (cidOutboxRows().some(function (r) { return cidDue(r, Date.now()); })) setTimeout(function () { cidDeliverAll().then(null, function () {}); }, 0);
       if (cidClockDue(Date.now())) cidCopyLater();
       if (cidOutboxRows().some(function (r) { return cidAheadDue(r, Date.now()); })) setTimeout(function () { cidAheadAll().then(null, function () {}); }, 0);

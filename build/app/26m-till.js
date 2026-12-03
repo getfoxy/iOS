@@ -744,7 +744,9 @@
    * for the codes it has out (`tillListen`), which the phone closed as Foxy went away, and whatever a cashier took that has
    * not reached its keeper yet (`tillDeliver`). The wallet asks both itself at every connect, and making a code opens its
    * inbox, so the return is the one moment left to this. */
-  tillWake() {
+  /* `listenAfter`: milliseconds the till's inbox waits before it listens again (12-receive.js `inboxWake`: the Ecash ID's
+   * goes first where no till's screen is open, DEP-T5); 0 at once. What the till has to send goes at once either way. */
+  tillWake(listenAfter) {
     const W = window.FoxyWallet;
     if (!W) return;
     /* A cashier's till a relaunch could not get back to (`tillResume`): tried again, from home only, so nothing under way
@@ -753,7 +755,12 @@
       this._tillResumed = true;
       Promise.resolve(this.tillResume()).catch(() => {});
     }
-    try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
+    const listen = () => { try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {} };
+    clearTimeout(this._tillListenT);
+    this._tillListenT = null;
+    const after = Number(listenAfter) || 0;
+    if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
+    else listen();
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }
 

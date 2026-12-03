@@ -507,7 +507,10 @@ final class NostrInboxTests: XCTestCase {
         let wanted = try FoxyBridge.cashuIdAsks(days: days, today: today).map {
             NostrInbox.Wanted(secrets: try CashuID.dropSecrets(base: q, days: $0.days.map { UInt32($0) }), since: $0.since)
         }
-        return try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 8, onPayment: got))
+        let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test id inbox", pages: 8, onPayment: got))
+        // (the three relays of the list: the moves between relays are under test, not which ones are listened on, Build 30)
+        inbox.listenOn = NostrInbox.relays
+        return inbox
     }
 
     /// The `#p` keys and the rest of a REQ's filter.
@@ -803,6 +806,8 @@ final class NostrInboxTests: XCTestCase {
             NostrInbox.Wanted(secrets: Array(secrets[$0..<min(secrets.count, $0 + NostrInbox.askKeys)]), since: 1000)
         }
         let inbox = try XCTUnwrap(NostrInbox(asks: wanted, label: "test any", pages: 8, everyRelay: true, onPayment: { _ in }))
+        // (the three relays of the list: the moves between relays are under test, not which ones are listened on, Build 30)
+        inbox.listenOn = NostrInbox.relays
         var ended = 0
         inbox.onEnded = { ended += 1 }
         var made: [StandIn] = []
@@ -1030,6 +1035,8 @@ final class NostrInboxTests: XCTestCase {
         let inbox = try XCTUnwrap(NostrInbox(secret: try NostrCrypto.newKey(), since: 1000, label: "test inbox",
                                              pages: 3, onPayment: { _ in }))
         defer { inbox.close() }
+        // (the three relays of the list: the moves between relays are under test, not which ones are listened on, Build 30)
+        inbox.listenOn = NostrInbox.relays
         let dead = URL(string: NostrInbox.relays[1])!.host!
         inbox.connect = { url, _ in
             let s = StandIn(url, refuses: url.host == dead)

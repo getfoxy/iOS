@@ -2017,6 +2017,8 @@ enum TorService {
         }
         // with Tor up throughout, the network's return is the route's: inboxes ask their relays now (R2-L1, b4/connections)
         if ready { NotificationCenter.default.post(name: NostrInbox.routeOpened, object: nil) }
+        // a move to another network, and only that, starts the relays' record again (NostrInbox.RelayHealth, Build 30)
+        if handoff { NotificationCenter.default.post(name: NostrInbox.networkMoved, object: nil) }
         networkCameBack()
         if handoff { networkMoved(kindChanged: kindChanged) }
     }
@@ -2400,9 +2402,35 @@ enum TorService {
     /// in front.
     private static let restartRule: TorReturn.Restart = TorReturn.Restart {
         guard ready, !parked, controller != nil else { return false }
-        print("[foxy] tor: \(TorReturn.restartAfterSilent) more askings unanswered within \(Int(TorReturn.restartWithin))s after the new circuits, and no host has answered since the return; starting Tor's connections again (network off and on)")
         nudge()
         return true
+    }
+
+    /// Moves on with every request for new circuits: a clock armed for an earlier one does nothing.
+    private static var timedNudgeGen = 0
+
+    /// NEWNYM has just gone (`silentAskings`): `TorReturn.nudgeAfterRebuild` on, if no host has answered since, Tor's
+    /// network off and on (`Restart.timed`), once a return. With money out it looks again every two seconds, for at most
+    /// twenty more, and leaves it to the askings' own count after that.
+    private static func armTimedNudge() {
+        timedNudgeGen += 1
+        let gen = timedNudgeGen
+        let armed = Date()
+        func look() {
+            guard gen == timedNudgeGen else { return }
+            let answer = restartRule.timed(lastNudge: nudgedAt, moneyOut: moneyOut())
+            switch answer {
+            case .sent:
+                print("[foxy] tor: no host answered within \(Int(TorReturn.nudgeAfterRebuild)) s of the new circuits (NEWNYM); starting Tor's connections again (network off and on), once this return")
+            case .moneyOut where Date().timeIntervalSince(armed) < TorReturn.nudgeAfterRebuild + 20:
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { look() }
+            case .answered:
+                print("[foxy] tor: a host answered after the new circuits; Tor's network left as it is")
+            default:
+                print("[foxy] tor: \(Int(TorReturn.nudgeAfterRebuild)) s after the new circuits, Tor's connections not started again (\(answer.rawValue))")
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + TorReturn.nudgeAfterRebuild) { look() }
     }
 
     /// A host answered a request through the route (Route.start's `counted`),
@@ -2426,13 +2454,17 @@ enum TorService {
         case .sent:
             restartRule.rebuilt()
             print("[foxy] tor: \(count) askings in a row on fresh circuits went unanswered since the return; asking Tor for new circuits (NEWNYM)")
+            // and if they have not helped within ten seconds, Tor's network off and on (Build 30)
+            armTimedNudge()
         case .tooFew:
             break
         case .coolingDown:
             // Tor was asked for new circuits within the minute: the second stage decides (REL-CONN-23)
             let second = restartRule.silent(lastNudge: nudgedAt, moneyOut: moneyOut)
             switch second {
-            case .sent, .tooFew, .doneThisReturn, .notAfterRebuild:
+            case .sent:
+                print("[foxy] tor: \(TorReturn.restartAfterSilent) more askings unanswered within \(Int(TorReturn.restartWithin))s after the new circuits, and no host has answered since the return; starting Tor's connections again (network off and on)")
+            case .tooFew, .doneThisReturn, .notAfterRebuild:
                 break
             default:
                 print("[foxy] tor: \(count) askings in a row unanswered since the return; Tor's connections not started again (\(second.rawValue))")

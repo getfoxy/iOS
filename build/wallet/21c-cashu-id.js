@@ -145,16 +145,27 @@
      * mint, now one this phone uses), 'back' (paid back to its payer), 'seen', 'held' (read before the mint was connected
      * for real, taken once it is) or 'refused'; never rejects. One every check on this phone has passed is said to the app
      * as arriving (`_onCashuIdArriving({ unit, amount, name, mint })`) before the mint swaps it, and as paid once it has. */
-    _cashuIdArrived: function (body, index) {
+    _cashuIdArrived: function (body, index, wrap) {
+      // a wrap whose payment this phone has handled already (`cidWraps`, memory only): nothing read again
+      if (cidWrapSeen(wrap)) return Promise.resolve('seen');
       // the ID whose key it opened with, as the phone said, written into the text (`cidStamp`): the right ID signs for it later too
       var text = cidStamp(body, index);
       // read before the mint was connected for real: held until it is ('held', `cidHoldEarly`)
       if (cidHoldEarly(text)) return Promise.resolve('held');
-      return cidArrived(text).then(null, function (e) {
+      return cidArrived(text).then(function (state) {
+        cidWrapDone(wrap, state);
+        return state;
+      }, function (e) {
         console.warn('[foxy] ecash id: a delivery could not be read:', (e && e.message) || e);
         return 'refused';
       });
     },
+
+    /* The lock went up (10-pin.js `pinLock`): the wraps remembered as taken are forgotten (`cidWraps`). */
+    cashuIdForgetSeen: function () { cidWrapsForget(); },
+    /* The app's gate (`_cashuIdGate`) has opened: the lock came off, or the wake's wait ended. A listen held back while it
+     * was shut goes now, if the route is open (`cidGateOpened`). True when one went. */
+    cashuIdGateOpened: function () { return cidGateOpened(); },
 
     /* This seed's own copy of a payment it made, read back after a restore:
      * 'rebuilt', 'seen', 'collected' or 'refused'; never rejects. */

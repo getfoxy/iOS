@@ -193,6 +193,19 @@ final class NativeSeedTests: XCTestCase {
         XCTAssertEqual(FoxyBridge.cashuIdAnyIds(nil).count, 0)
     }
 
+    /// Build 30: the page's `skip` (the wraps it handled, kept in its memory) are 64 hex characters each, lowercased, at most
+    /// `cashuIdMostSkip`; anything else is dropped. The listen hands them to the inbox and today's REQs, sent first, stay open.
+    func testTheListenSkipsTheWrapsThePageNamesAndKeepsTodayOpen() throws {
+        let id = String(repeating: "ab", count: 32)
+        XCTAssertEqual(FoxyBridge.cashuIdSkip([id, id.uppercased(), "ab", 7, String(repeating: "zz", count: 32)]), [id])
+        XCTAssertEqual(FoxyBridge.cashuIdSkip((0..<1500).map { String(format: "%064x", $0) }).count, FoxyBridge.cashuIdMostSkip)
+        XCTAssertEqual(FoxyBridge.cashuIdSkip(nil), [])
+        let src = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+CashuID.swift"), encoding: .utf8)
+        XCTAssertTrue(src.contains("inbox.skipWraps = skip"))
+        XCTAssertTrue(src.contains("inbox.stayOpen = CashuID.todayFirst(plan)"))
+        XCTAssertTrue(src.contains("inbox.onPaymentWrap = {"))
+    }
+
     /// tillInboxOpen's since: a number inside the last twelve days, else five days back. A boolean is told apart by
     /// its CF type: `value is Bool` is true of any NSNumber 0 or 1, and of nothing else, so it let neither through
     /// as a boolean nor stopped a real 0 or 1; the same check as `cashuIdSince`.

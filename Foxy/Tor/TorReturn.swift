@@ -437,6 +437,10 @@ enum TorReturn {
     /// No network off and on within this long of the last, of any cause.
     static let restartCoolDown: TimeInterval = 300
 
+    /// After a request for new circuits, how long Foxy waits for any host to answer before Tor's network is switched off
+    /// and on, however few askings were made meanwhile (Build 30, the keeper: `Restart.timed`). Once a return.
+    static let nudgeAfterRebuild: TimeInterval = 10
+
     /// The second stage, after `Rebuild`: Tor's network off and on (TorService's
     /// `nudge`), which closes every connection Tor has, guards included, and
     /// connects again.
@@ -467,12 +471,17 @@ enum TorReturn {
             /// A swap or a restore is out: it is not cut.
             case moneyOut = "money in flight"
             case noLink = "no control link"
+            /// `nudgeAfterRebuild` has not passed since the new circuits (`timed`).
+            case tooSoon = "new circuits asked for a moment ago"
+            /// Tor's network was switched off and on by `timed` already on this return.
+            case timedThisReturn = "already started again on this return, by the clock"
         }
 
         private let nudge: () -> Bool
         private var rebuiltAt: Date?
         private var heard = false
         private var doneThisReturn = false
+        private var timedDone = false
         private var times: [Date] = []
 
         init(nudge: @escaping () -> Bool) {
@@ -484,6 +493,7 @@ enum TorReturn {
             rebuiltAt = nil
             heard = false
             doneThisReturn = false
+            timedDone = false
             times = []
         }
 
@@ -517,6 +527,26 @@ enum TorReturn {
             if let last = lastNudge, now.timeIntervalSince(last) < TorReturn.restartCoolDown { return .coolingDown }
             guard !moneyOut else { return .moneyOut }
             guard nudge() else { return .noLink }
+            doneThisReturn = true
+            times = []
+            return .sent
+        }
+
+        /// The clock's turn, `nudgeAfterRebuild` after the new circuits (TorService arms it as NEWNYM goes): Tor's network
+        /// off and on if no host has answered since, however few askings the page made meanwhile. A return whose askings
+        /// went quiet after three (each waits its own timeout) sat a minute and more on new circuits built through the same
+        /// stuck guards. At most once a return (`returned`), never within `restartCoolDown` of the last switch, never with
+        /// money out, and not after the count's own switch for these new circuits (`silent`).
+        func timed(now: Date = Date(), lastNudge: Date?, moneyOut: Bool) -> Answer {
+            guard let since = rebuiltAt, now >= since else { return .notAfterRebuild }
+            guard now.timeIntervalSince(since) >= TorReturn.nudgeAfterRebuild else { return .tooSoon }
+            guard !timedDone else { return .timedThisReturn }
+            guard !doneThisReturn else { return .doneThisReturn }
+            guard !heard else { return .answered }
+            if let last = lastNudge, now.timeIntervalSince(last) < TorReturn.restartCoolDown { return .coolingDown }
+            guard !moneyOut else { return .moneyOut }
+            guard nudge() else { return .noLink }
+            timedDone = true
             doneThisReturn = true
             times = []
             return .sent

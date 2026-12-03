@@ -770,7 +770,11 @@
     W._onCashuIdUnblinded = (v) => this.cidBareCard(v);
     // (the listening opened again waits while a card's sheet is up: `cardAfter`)
     const listen = () => {
-      try { if (W.cashuIdListen) Promise.resolve(W.cashuIdListen()).catch(() => {}); } catch (e) {}
+      /* Only unlocked and with the route open (Build 30): with no route yet, the route's return listens the moment it opens
+       * (08e-cashu-id.js `cidOnRoute`), and with the lock up, the unlock's wake does. A listen with no route was refused by
+       * the phone, and nothing asked again until the sweeps' catch-up. */
+      const open = !this._pinLocked && (!W.routeOpen || W.routeOpen());
+      try { if (open && W.cashuIdListen) Promise.resolve(W.cashuIdListen()).catch(() => {}); } catch (e) {}
       try { if (W.cashuIdDeliver) Promise.resolve(W.cashuIdDeliver()).catch(() => {}); } catch (e) {}
     };
     if (W.cardAfter) W.cardAfter(listen); else listen();
