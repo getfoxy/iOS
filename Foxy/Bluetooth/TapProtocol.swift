@@ -828,6 +828,87 @@ struct TapOutbox {
 
     /// Whether any piece of the question is still to go.
     var questionWaiting: Bool { pieces.contains { $0.question } }
+
+    /// The rest of the message at the front goes with a response, piece by piece (`TapWritePump`: CoreBluetooth kept
+    /// saying it could not take a quick one). Its quick pieces are the ones at the front; its last never was quick.
+    mutating func slowRestOfMessage() {
+        var i = 0
+        while i < pieces.count, pieces[i].quick { pieces[i].quick = false; i += 1 }
+    }
+}
+
+/// Where the payer's pieces are written: the receiver's characteristic on a phone (`TapPayer`), a fake in the tests.
+protocol TapWriteSink: AnyObject {
+    /// CoreBluetooth will keep a write without response now (`canSendWriteWithoutResponse`).
+    var canSendQuick: Bool { get }
+    func writeQuick(_ piece: Data)
+    func writeAcknowledged(_ piece: Data)
+}
+
+/// How the payer's pieces are handed to the radio (build 30, SPD-15, review M1).
+///
+/// Quick pieces go only while CoreBluetooth says it will keep one. When it will not, the pump waits for
+/// `peripheralIsReady(toSendWriteWithoutResponse:)`, and that callback alone was not enough: Apple's own header says it
+/// comes after a failed write, which this code never makes, and it is reported missed in the field. With nothing else to
+/// wake it, a payment sat on SENDING until its clock gave up (35 s or more) and fell back to the onion. So a stall is
+/// also looked at again after `retryAfter` (the caller's timer), and after `missesBeforeSlow` such looks in a row that
+/// still find it unable, the rest of that message goes with a response, which needs no ready at all.
+struct TapWritePump {
+    static let retryAfter: TimeInterval = 0.075
+    static let missesBeforeSlow = 3
+
+    /// Why the pump runs: a write was queued or acknowledged (`go`), CoreBluetooth said it is ready (`ready`), or the
+    /// retry clock came due (`retry`).
+    enum Wake { case go, ready, retry }
+    /// What the pump did: nothing left to go, an acknowledged write is on its way (wait for its answer), or a quick
+    /// piece is waiting on CoreBluetooth (arm the retry clock).
+    enum Step: Equatable { case idle, acknowledged, stalled }
+
+    /// For the payment's diary line (review L2): stalls, whether the ready callback came, messages sent slow after
+    /// misses, quick pieces written.
+    private(set) var stalls = 0
+    private(set) var readyCame = false
+    private(set) var wentSlow = 0
+    private(set) var quickWritten = 0
+    private var stalled = false
+    private var misses = 0
+
+    /// A new payment's counts start from nothing.
+    mutating func resetCounts() { stalls = 0; readyCame = false; wentSlow = 0; quickWritten = 0 }
+
+    /// Nothing is called back from inside: the caller says how far the payment has got once this returns.
+    mutating func pump(_ out: inout TapOutbox, into sink: TapWriteSink, wake: Wake = .go) -> Step {
+        if wake == .ready { readyCame = true }
+        var missed = false
+        while out.nextIsQuick {
+            guard sink.canSendQuick else {
+                if wake == .retry, !missed {
+                    missed = true
+                    misses += 1
+                    if misses >= Self.missesBeforeSlow {
+                        // no ready came and none will be waited for: the rest of this message with a response
+                        out.slowRestOfMessage()
+                        wentSlow += 1
+                        misses = 0
+                        stalled = false
+                        break
+                    }
+                }
+                if !stalled { stalled = true; stalls += 1 }
+                return .stalled
+            }
+            guard let piece = out.take() else { return .idle }
+            sink.writeQuick(piece)
+            out.written()
+            quickWritten += 1
+            misses = 0
+            stalled = false
+        }
+        stalled = false
+        guard let piece = out.take() else { return .idle }
+        sink.writeAcknowledged(piece)
+        return .acknowledged
+    }
 }
 
 /// What a paying phone does about a word that would not go out.
