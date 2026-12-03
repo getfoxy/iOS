@@ -178,6 +178,36 @@ final class NostrInboxTests: XCTestCase {
         a.close(); b.close()
     }
 
+    /// Build 30 (item 524(a)): a request names ONE relay, so its code is short enough for one still QR. The inbox itself still
+    /// listens on every relay, so a payer holding an older request that names three (or a payer that picks any of the three) reaches it.
+    func testARequestNamesOneRelayAndTheInboxStillListensOnAll() throws {
+        var made: [StandIn] = []
+        let inbox = try XCTUnwrap(NostrInbox(secret: try NostrCrypto.newKey(), since: 1000, label: "test inbox",
+                                             pages: 3, onPayment: { _ in }))
+        defer { inbox.close() }
+        let named = try XCTUnwrap(Bech32.nprofile(try XCTUnwrap(inbox.nprofile))).relays
+        XCTAssertEqual(named, [NostrInbox.relays[0]], "one relay, the first of the usual ones")
+        inbox.connect = { url, _ in let s = StandIn(url, refuses: false); made.append(s); return s }
+        let opened = expectation(description: "open answers")
+        inbox.open { _ in opened.fulfill() }
+        wait(for: [opened], timeout: 2)
+        XCTAssertEqual(Set(made.map { $0.url.host ?? "" }), Set(NostrInbox.relays.compactMap { URL(string: $0)?.host }),
+                       "every usual relay is listened on, whichever one the request names")
+    }
+
+    /// The relay named is the healthiest: the first one `RelayHealth` does not skip.
+    func testTheRelayARequestNamesIsOneRelayHealthDoesNotSkip() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        defer { inbox.close() }
+        let health = NostrInbox.RelayHealth()
+        inbox.health = health
+        let first = try XCTUnwrap(URL(string: NostrInbox.relays[0]))
+        health.failed(first); health.failed(first)
+        XCTAssertTrue(health.skips(first))
+        let named = try XCTUnwrap(Bech32.nprofile(try XCTUnwrap(inbox.nprofile))).relays
+        XCTAssertEqual(named, [NostrInbox.relays[1]], "the skipped relay is not the one named; the next is")
+    }
+
     /// A closed inbox names nothing, so a request cannot go out pointing at a
     /// key nobody is listening on.
     func testAClosedInboxNamesNothing() throws {

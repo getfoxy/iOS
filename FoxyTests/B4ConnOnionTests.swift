@@ -153,6 +153,18 @@ final class B4ConnOnionTests: XCTestCase {
         XCTAssertFalse(HTTPRequestHead.headIsWhole(data("POST /q HTTP/1.1\r\nHost: x\r\n\r\n"), path: "/p"))
     }
 
+    /// Build 30 (item 524(a)): the request's secret path is 16 lower-case hex digits (64 bits), so the request's code is short enough
+    /// for one still QR; it is fresh for each inbox, and the sender's reader (`[0-9a-f]{16,64}`) takes it.
+    func testARequestsPathIsSixteenHexDigitsAndNeverTheSameTwice() {
+        var seen = Set<String>()
+        for _ in 0..<50 {
+            let inbox = OnionInbox(note: "test", onPayment: { _, _ in })
+            XCTAssertNotNil(inbox.path.range(of: #"\A/[0-9a-f]{16}\z"#, options: .regularExpression), "path: 16 hex digits")
+            seen.insert(inbox.path)
+        }
+        XCTAssertEqual(seen.count, 50)
+    }
+
     #if DEBUG
     /// An inbox listening on loopback (no Tor here: it makes no address, and its listener stays up for the test).
     private func openInbox(_ onPayment: @escaping (String, @escaping OnionInbox.Answer) -> Void) throws -> (OnionInbox, UInt16, String) {

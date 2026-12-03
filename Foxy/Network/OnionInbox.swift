@@ -11,8 +11,9 @@ import Network
 /// relay, no server, and neither phone learns the other's network address.
 ///
 /// Tor forwards the onion's port 80 to a listener on 127.0.0.1 here. Other apps
-/// on the phone can reach that port too, so the request's path carries 128
-/// random bits and anything else is answered 404 without being read. What gets
+/// on the phone can reach that port too, so the request's path carries 64
+/// random bits (16 hex digits, `newPath`: Build 30, to make the request's code short enough for one still QR; a request lives
+/// minutes, and 2^64 guesses through Tor are out of reach) and anything else is answered 404 without being read. What gets
 /// through is only a claim of payment: the page redeems the proofs at the mint,
 /// and the mint is what decides.
 ///
@@ -88,7 +89,16 @@ final class OnionInbox {
          onPayment: @escaping (_ body: String, _ answer: @escaping Answer) -> Void) {
         self.note = note
         self.onPayment = onPayment
-        path = "/" + MintCircuit.label(nil)
+        path = "/" + Self.newPath()
+    }
+
+    /// A request's secret path: 8 random bytes as 16 lower-case hex digits (64 bits).
+    static func newPath() -> String {
+        var bytes = [UInt8](repeating: 0, count: 8)
+        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+            bytes = (0..<8).map { _ in UInt8.random(in: 0...255) }
+        }
+        return bytes.map { String(format: "%02x", $0) }.joined()
     }
 
     /// The request's delivery URL, "http://<id>.onion/<path>", or nil when Tor
