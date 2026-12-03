@@ -262,9 +262,15 @@
    * And are smaller. A fragment of 200 made a frame of 97 modules, which is
    * 2.3 points each in the 240-point box this screen has on the smallest
    * phone, under the 3 a camera wants; the test meant to hold that line
-   * measured a frame less than half as long as a real one. At 150, in the
-   * compact mode, a frame is 69 modules and 3.1 points. */
-  REQ_QR = { fragment: 150, everyMs: 200, ecc: 'Q' };
+   * measured a frame less than half as long as a real one. At 150 a frame at
+   * 'Q' is 69 modules, which is 2.79 points each in the 215 points the code
+   * fills in the box of the smallest phone (a 667-point screen: the box is
+   * 34vh, 227, less 6 of padding each side; the iPhone SE 2nd and 3rd
+   * generation), under the 3 a camera wants. The keeper's decision 7
+   * (2026-12-03, option A): bigger modules, more frames. At 100 a frame is
+   * 61 modules (3.12 points in 215, 3.30 in 228) and a request is 39 frames
+   * where it was 26. A fragment of 120 (33 frames) is 65 modules, 2.95. */
+  REQ_QR = { fragment: 100, everyMs: 200, ecc: 'Q' };
 
   /* S3 (the keeper's 2026-11-26): a request too dense for one code as creqA is shown as one still code where its creqB
    * form at level M fits in 80 modules (`reqStillCode`, 20-helpers.js), and animated as before where it does not. False

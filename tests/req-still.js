@@ -186,7 +186,7 @@ const lifted = new Function('return {' + ['syncReqQr() {', 'qrDense(text) {', 'r
 function screen(on) {
   const timers = [];
   const o = Object.assign({}, lifted, {
-    REQ_QR_STILL: on, REQ_QR: { fragment: 150, everyMs: 200, ecc: 'Q' },
+    REQ_QR_STILL: on, REQ_QR: { fragment: 100, everyMs: 200, ecc: 'Q' },
     state: { screen: 'confirm', flow: 'receive', recvRail: 'CASHU' },
     cashuRequest: () => short, setState() {},
   });

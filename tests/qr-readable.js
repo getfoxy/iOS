@@ -54,6 +54,12 @@ const BUDGET = { L: 7, M: 15, Q: 25, H: 30 };
  * across, ring included, in the centre of a code that fills 228 points of its 240-point box (6 points of padding each side), quiet
  * zone inside those 228. Build 30 (BACKLOG item 524(c)): this file modelled it as the 50-of-240 badge every other code has, which
  * hides 4.3% where the disc, at 66, hid 8.2%, over the 7.5% this file holds the level to. */
+/* The smallest box the receive screen draws a request in: the box is min(300, 34vh) wide, 6 points of padding each side, on the
+ * shortest screen the app supports (667 points, the iPhone SE 2nd and 3rd generation). The code fills that less 12: 214.8, not the
+ * 228 of a 240 box, which the 2.96 and the 6.4% were measured in. Build 30 (the keeper's 2026-12-03 decision 7, option A). */
+const capVh = Number((/qrBoxCap: onchain \? '\d+vh' : '(\d+)vh'/.exec(fs.readFileSync(path.join(root, 'build', 'app', '24-render-receive-and-send.js'), 'utf8')) || [])[1]);
+const SMALLEST_SCREEN = 667;
+const SMALLEST_FILL = Math.min(300, capVh / 100 * SMALLEST_SCREEN) - 12;
 const reqDisc = Number((/REQ_TAP_DISC = (\d+);/.exec(app) || [])[1]);
 function discOver(text, ecc, disc) {
   // as the wallet draws it (20-helpers.js `qr`): Lightning and UR text upper-cased, then the compact mode where every character is one it has
@@ -61,12 +67,12 @@ function discOver(text, ecc, disc) {
   const t = qrcode(0, ecc);
   if (/^[0-9A-Z $%*+\-./:]+$/.test(up)) t.addData(up, 'Alphanumeric'); else t.addData(up);
   t.make();
-  const n = t.getModuleCount(), size = n + 8, r = (disc / 228) * size / 2, mid = size / 2;
+  const n = t.getModuleCount(), size = n + 8, r = (disc / SMALLEST_FILL) * size / 2, mid = size / 2;
   let covered = 0;
   for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
     if ((col + 4.5 - mid) ** 2 + (row + 4.5 - mid) ** 2 <= r * r) covered++;
   }
-  return { ecc, modules: n, size, pct: covered / (n * n) * 100, pt: 228 / size };
+  return { ecc, modules: n, size, pct: covered / (n * n) * 100, pt: 228 / size, ptSmallest: SMALLEST_FILL / size };
 }
 
 const R = { pass: 0, fail: 0 };
@@ -147,12 +153,12 @@ check('a request\u2019s animated frame survives the button in its middle',
 const stillDisc = Number((/REQ_STILL_DISC = (\d+);/.exec(app) || [])[1]);
 function discHides(text, ecc, disc) {
   const t = qrcode(0, ecc); t.addData(text, 'Alphanumeric'); t.make();
-  const n = t.getModuleCount(), size = n + 8, r = (disc / 228) * size / 2, mid = size / 2;
+  const n = t.getModuleCount(), size = n + 8, r = (disc / SMALLEST_FILL) * size / 2, mid = size / 2;
   let covered = 0;
   for (let row = 0; row < n; row++) for (let col = 0; col < n; col++) {
     if ((col + 4.5 - mid) ** 2 + (row + 4.5 - mid) ** 2 <= r * r) covered++;
   }
-  return { modules: n, size, pct: covered / (n * n) * 100, pt: 228 / size };
+  return { modules: n, size, pct: covered / (n * n) * 100, pt: 228 / size, ptSmallest: SMALLEST_FILL / size };
 }
 const B32UP = 'QPZRY9X8GF2TVDW0S3JN54KHCE6MUA7L';
 const creqB = (len) => 'CREQB1' + Array.from({ length: len - 6 }, (_, i) => B32UP[(i * 7 + 3) % 32]).join('');
@@ -230,11 +236,20 @@ for (const [name, text] of Object.entries(RAILS)) {
   if (h) check(name + ' is drawn large enough to see', h.pt >= 3,
     h.pt.toFixed(2) + ' points per module (3 is the floor)');
 }
-/* Held as it was (240 points over the whole box). Measured as drawn, the code fills 228 of them (6 points of padding), which is 2.96
- * points per module for the 69-module frame, 1% under the 3 this file calls the floor; 65 modules (a fragment of about 120, 33 frames
- * where 26 are now) would clear it. Left as it was for the keeper to decide (Build 30 report). */
-if (rf) check('a request\u2019s animated frame is drawn large enough to see', 240 / rf.size >= 3,
-  (240 / rf.size).toFixed(2) + ' points per module in that box (' + rf.pt.toFixed(2) + ' in the 228 the code fills)');
+/* Measured as drawn in the smallest box the app can draw (SMALLEST_FILL, 214.8 points), quiet zone counted: every module at least
+ * 3.0 points. Not 240 and not 228, which the box is only on a bigger phone. At a fragment of 150 a frame was 69 modules, 2.79. */
+if (rf) check('a request\u2019s animated frame is drawn large enough to see, in the smallest box', rf.ptSmallest >= 3 && rf.pt >= 3,
+  rf.ptSmallest.toFixed(2) + ' points per module in ' + SMALLEST_FILL.toFixed(1) + ' (' + rf.pt.toFixed(2) + ' in 228), ' + rf.modules + ' modules, a fragment of ' + REQ_QR.fragment);
+/* Not only the first frame: every frame the code cycles through, the mixed ones after the first lap too (their sequence numbers have
+ * more digits), at the level the screen draws them, none over the module count the smallest box can show at 3 points. */
+if (rf) {
+  const enc = W.animatedQr(long, REQ_QR.fragment);
+  const most = Math.floor(SMALLEST_FILL / 3) - 8;
+  let widest = 0;
+  for (let i = 0; i < enc.count * 3; i++) widest = Math.max(widest, discOver(String(enc.next()), REQ_QR.ecc, reqDisc).modules);
+  check('every frame of a request\u2019s animated code, three laps, fits the modules the smallest box can show', widest <= most,
+    enc.count + ' frames a lap, the widest ' + widest + ' modules, at most ' + most);
+}
 /* The token's code has the screen's width to itself: 300 points on the
  * smallest phone, where the request's box is 240. */
 if (tf) check('a token\u2019s animated frame is drawn large enough to see', 300 / (tf.modules + 8) >= 3,
