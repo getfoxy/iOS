@@ -28,6 +28,26 @@ enum MintPush {
     static let mostFrames = 32
     static let mostBytes = 64 * 1024
 
+    /// What a socket follows (NUT-17's kinds): a mint quote (an invoice being paid to this phone), or a melt quote (a
+    /// payment this phone made that the mint answered PENDING, build 30). A melt's socket is a nudge in the same way: what
+    /// it says only starts the page's sweep, which asks the mint over HTTP (`checkMeltQuoteBolt11`) and settles on that
+    /// answer alone; nothing is settled, and no melt is sent again, on the socket's word.
+    enum Kind: String {
+        case mint, melt
+        /// NUT-17's name for it.
+        var nut17: String { self == .mint ? "bolt11_mint_quote" : "bolt11_melt_quote" }
+        /// The states read from it: NUT-04's for a mint quote, NUT-05's for a melt quote.
+        var states: Set<String> { self == .mint ? ["UNPAID", "PAID", "ISSUED"] : ["UNPAID", "PENDING", "PAID"] }
+        /// The state it waits through; any other is its last, and the socket ends once it is told.
+        var waiting: String { self == .mint ? "UNPAID" : "PENDING" }
+    }
+    /// The most melt sockets open at once, out of `mostOpen`: a held melt is rare, and the four places are the receive
+    /// screen's first.
+    static let mostMeltOpen = 1
+    /// How long a melt's socket is kept at most: the pending screen sweeps at 30 s and 150 s and every resume sweeps, so a
+    /// payment still routing after five minutes is left to those.
+    static let longestMelt: TimeInterval = 5 * 60
+
     /// The socket's address for a mint's https address: wss, the same host and port, its path and `/v1/ws`. Nil for any
     /// other scheme, a user or password in it, a query or a fragment.
     static func socketURL(mint: String) -> URL? {
@@ -47,12 +67,12 @@ enum MintPush {
         }
     }
 
-    /// NUT-17's subscribe for one bolt11 mint quote, as JSON text.
-    static func subscribe(quote: String, subId: String) -> String? {
+    /// NUT-17's subscribe for one bolt11 mint quote (or melt quote, `kind`), as JSON text.
+    static func subscribe(quote: String, subId: String, kind: Kind = .mint) -> String? {
         guard quoteOK(quote) else { return nil }
         let request: [String: Any] = [
             "jsonrpc": "2.0", "id": 0, "method": "subscribe",
-            "params": ["kind": "bolt11_mint_quote", "subId": subId, "filters": [quote]],
+            "params": ["kind": kind.nut17, "subId": subId, "filters": [quote]],
         ]
         guard let data = try? JSONSerialization.data(withJSONObject: request, options: [.sortedKeys]) else { return nil }
         return String(decoding: data, as: UTF8.self)
@@ -67,15 +87,15 @@ enum MintPush {
     }
 
     /// The state a frame from the mint says for `quote` on `subId`: a NUT-17 notification for that subscription whose
-    /// payload is that quote, with a state of UNPAID, PAID or ISSUED. Nil for anything else (an answer to the subscribe,
-    /// an error, another quote, a frame too large).
-    static func state(in frame: String, subId: String, quote: String) -> String? {
+    /// payload is that quote, with a state of UNPAID, PAID or ISSUED (a melt quote's: UNPAID, PENDING or PAID). Nil for
+    /// anything else (an answer to the subscribe, an error, another quote, a frame too large, another kind's state).
+    static func state(in frame: String, subId: String, quote: String, kind: Kind = .mint) -> String? {
         guard frame.utf8.count <= largestFrame, let data = frame.data(using: .utf8),
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               (o["jsonrpc"] as? String) == "2.0", (o["method"] as? String) == "subscribe",
               let params = o["params"] as? [String: Any], (params["subId"] as? String) == subId,
               let payload = params["payload"] as? [String: Any], (payload["quote"] as? String) == quote,
-              let state = payload["state"] as? String, ["UNPAID", "PAID", "ISSUED"].contains(state) else { return nil }
+              let state = payload["state"] as? String, kind.states.contains(state) else { return nil }
         return state
     }
 }

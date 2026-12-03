@@ -437,6 +437,9 @@
    * sharing has to happen before the waiting, or there is nothing left to
    * share by the time the second caller is let through. */
   var sweeping = null;
+  /* Held melts the phone's NUT-17 socket was asked to follow (`_meltPushWatch`, build 30): the mint each was asked at, by
+   * quote. Asked once a quote, never again, so a socket that fails or ends cannot loop. */
+  var meltPushAt = {};
 
   /* The quote sweep in flight, if one is: { mint, run }.
    *

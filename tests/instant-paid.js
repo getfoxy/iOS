@@ -16,6 +16,7 @@
  *   e  a notice: PAID is the same question a poll asks; forged, early, repeated, other quote, junk, a flood
  *   f  two invoices at once, one quote watched twice, a PAID push while a poll is out: one claim, one PAID
  *   g  nothing left running: the socket let go and every timer of the watch ended when it is paid, expires or is left
+ *   h  a held melt (build 30): a socket for a melt the mint answered PENDING, a nudge to the sweep's GET and nothing more
  * The phone's own half (ends on put-away, frame caps, clocks cancelled) is FoxyTests/MintPushesTests.swift.
  */
 const { loadReal, fakeMint, nativePhone } = require('./harness');
@@ -38,9 +39,11 @@ const cases = [];
 function page(o) {
   const phone = nativePhone({ words: WORDS });
   let mint = null;
-  const subs = [], unsubs = [], quoteGets = [], claims = [];
+  const subs = [], unsubs = [], quoteGets = [], claims = [], meltGets = [], meltPosts = [];
   const open = new Set();
   const timers = new Map();
+  // the fake mint's options, read live by it (o.mintOpts: more of them, `meltPending` say)
+  const mo = Object.assign({ quotesUnpaid: true, nut17: o.nut17 !== false, units: o.units }, o.mintOpts || {});
   const answer = (w, id, text, err) => setTimeout(() => w.FoxyWallet._scanResult(id, text, err), 0);
   const ctx = loadReal({
     bridge: (w, m) => {
@@ -48,6 +51,8 @@ function page(o) {
         const p = new URL(m.url).pathname;
         if (/\/v1\/mint\/quote\/bolt11\/./.test(p)) quoteGets.push(Date.now());
         if (p === '/v1/mint/bolt11') claims.push(Date.now());
+        if (/\/v1\/melt\/quote\/bolt11\/./.test(p)) meltGets.push(p.split('/').pop());
+        if (p === '/v1/melt/bolt11') meltPosts.push(Date.now());
         let said = mint.handle(m);
         if (p === '/v1/info' && o.info17 !== undefined) {
           const nl = said.indexOf('\n');
@@ -59,7 +64,7 @@ function page(o) {
         return answer(w, m.id, said);
       }
       if (m.action === 'mintQuoteSubscribe') {
-        subs.push({ at: w.Date.now(), quote: m.quote, url: m.url, circuit: m.circuit });
+        subs.push({ at: w.Date.now(), quote: m.quote, url: m.url, circuit: m.circuit, kind: m.kind });
         const how = o.sub || 'ok';
         if (how === 'never') return;
         // the phone's four places (`MintPush.mostOpen`), with o.cap
@@ -75,7 +80,7 @@ function page(o) {
     },
     before: (w) => {
       phone.attach(w);
-      mint = fakeMint(w, { quotesUnpaid: true, nut17: o.nut17 !== false, units: o.units });
+      mint = fakeMint(w, mo);
       // every timer the page arms, and whether it is still to fire (g)
       const set = w.setTimeout.bind(w), clear = w.clearTimeout.bind(w);
       w.setTimeout = (fn, ms, ...a) => {
@@ -94,7 +99,7 @@ function page(o) {
   let ahead = 0;
   ctx.window.Date.now = () => real() + ahead;
   const later = (ms) => { ahead += ms; };
-  return Object.assign(ctx, { W, subs, unsubs, quoteGets, claims, open, timers, closeSocket, later, mint: () => mint });
+  return Object.assign(ctx, { W, subs, unsubs, quoteGets, claims, meltGets, meltPosts, mo, open, timers, closeSocket, later, mint: () => mint });
 }
 
 /* One invoice, watched as the receive screen watches it (`early`), with instant pay on or off. */
@@ -497,6 +502,85 @@ cases.push(async () => {
   for (let i = 0; i < 40 && P.subs.length === subs0; i++) await wait(100);
   ok(subs0 === 2 && P.subs.length === 3 && P.open.has(P.q), 'review 7: one quote watched twice, the first let go: the second opens its socket again', JSON.stringify({ subs0, subs: P.subs.length, open: P.open.has(P.q) }));
   s2();
+});
+
+/* ---- h: a held melt (build 30): the mint's socket for a payment it answered PENDING, a nudge only ----------------------
+ * A mint that lists `bolt11_melt_quote` (Forge, Minibits) is asked for a socket for a melt it answered PENDING, once, on the
+ * melt's own circuit. What the socket says only starts the sweep, which asks the mint over HTTP: a PAID or UNPAID the mint
+ * does not say settles nothing, nothing is ever paid again, and only the mint's own PAID drops the hold. */
+const melting = (P) => JSON.parse(P.window.localStorage.getItem('foxy.cashu.melting') || '[]');
+async function heldMelt(o) {
+  const P = page(Object.assign({ info17: FORGE_17, mintOpts: { meltPending: true } }, o || {}));
+  P.W.MINT_PUSH = o && o.off ? false : true;
+  await P.W.seedReady(); await P.W.connect(MINT);
+  const fund = await P.W.invoice(3000, '');
+  P.mint().payQuote(fund.hash);
+  await P.W.claim(fund.hash);
+  // an invoice somebody else made: this mint's, with its record taken off this phone
+  const theirs = await P.W.invoice(1000, '');
+  const left = JSON.parse(P.window.localStorage.getItem('foxy.cashu.quotes') || '[]').filter((r) => r.quote !== theirs.hash);
+  P.window.localStorage.setItem('foxy.cashu.quotes', JSON.stringify(left));
+  P.settled = [];
+  P.W.onMeltsSettled((s) => { P.settled.push(s); });
+  P.paidNow = await P.W.pay(theirs.bolt11);
+  await wait(60);
+  P.mq = (melting(P)[0] || {}).quote;
+  return P;
+}
+const meltSubs = (P) => P.subs.filter((x) => x.kind === 'melt');
+cases.push(async () => {
+  const P = await heldMelt();
+  const subs = meltSubs(P);
+  ok(P.paidNow && P.paidNow.pending && melting(P).length === 1, 'h: the payment is PENDING with its pieces held', JSON.stringify(P.paidNow));
+  ok(subs.length === 1 && subs[0].quote === P.mq && subs[0].url === MINT && /^[0-9a-f]{32}$/.test(String(subs[0].circuit)),
+     'h: a socket is asked for that melt quote, at its mint, on a circuit of its own', JSON.stringify(subs));
+  // the socket says PAID while the mint still says PENDING (early, or forged): asked over HTTP, nothing settled
+  const gets0 = P.meltGets.length, posts0 = P.meltPosts.length;
+  ok(P.W._meltPushed(P.mq, 'PAID', MINT) === true, 'h: a PAID on the socket is taken as a reason to ask');
+  for (let i = 0; i < 40 && P.meltGets.length < gets0 + 2; i++) await wait(50);
+  await wait(200);
+  ok(P.meltGets.length > gets0 && P.meltGets.slice(gets0).every((q) => q === P.mq), 'h: the PAID push asks the mint by GET', JSON.stringify(P.meltGets.slice(gets0)));
+  ok(melting(P).length === 1 && P.settled.length === 0, 'h: the socket\'s PAID settles nothing while the mint says PENDING', JSON.stringify(melting(P).length));
+  // UNPAID on the socket: the same, a question and nothing more
+  const gets1 = P.meltGets.length;
+  P.W._meltPushed(P.mq, 'UNPAID', MINT);
+  for (let i = 0; i < 40 && P.meltGets.length === gets1; i++) await wait(50);
+  await wait(200);
+  ok(P.meltGets.length > gets1 && melting(P).length === 1, 'h: an UNPAID on the socket asks, and the young hold stays', JSON.stringify(melting(P).length));
+  // the mint pays: its PAID on the socket asks, and the mint's own PAID settles it
+  P.mint().settleMelt(P.mq, 'paid');
+  const gets2 = P.meltGets.length;
+  P.W._meltPushed(P.mq, 'PAID', MINT);
+  for (let i = 0; i < 60 && melting(P).length; i++) await wait(50);
+  ok(P.meltGets.length > gets2 && melting(P).length === 0, 'h: once the mint says PAID, the push\'s sweep settles it', JSON.stringify(melting(P)));
+  ok(P.settled.length === 1, 'h: the screen is told a melt settled', JSON.stringify(P.settled));
+  ok(P.meltPosts.length === posts0 && posts0 === 1, 'h: one melt sent, never again on the socket\'s word', String(P.meltPosts.length));
+  // after: the socket's words do nothing (nothing held)
+  const gets3 = P.meltGets.length;
+  ok(P.W._meltPushed(P.mq, 'PAID', MINT) === true, 'h: a late PAID is heard');
+  await wait(300);
+  ok(P.meltGets.length === gets3, 'h: ... and asks nothing once the hold is gone', String(P.meltGets.length - gets3));
+});
+cases.push(async () => {
+  const P = await heldMelt();
+  const gets0 = P.meltGets.length;
+  ok(P.W._meltPushed(P.mq, 'PAID', 'https://other.test') === false, 'h: a push naming another mint is not this melt\'s');
+  ok(P.W._meltPushed('someothermeltquote', 'PAID', MINT) === false, 'h: a push for a melt not followed does nothing');
+  for (const junk of [{ x: 1 }, null, '', 'paid', 'ISSUED', 'P'.repeat(1 << 16), 42]) P.W._meltPushed(P.mq, junk, MINT);
+  P.W._meltPushed(P.mq, 'PENDING', MINT);
+  P.W._meltPushed(P.mq, 'CLOSED', MINT);
+  await wait(300);
+  ok(P.meltGets.length === gets0 && melting(P).length === 1, 'h: junk, PENDING and CLOSED ask nothing and settle nothing', String(P.meltGets.length - gets0));
+  // the resume's sweep reads it PENDING again: no second socket (asked once a quote)
+  await P.W.sweepMelts();
+  ok(meltSubs(P).length === 1, 'h: a sweep that reads it PENDING again asks for no second socket', String(meltSubs(P).length));
+});
+cases.push(async () => {
+  // a mint that lists NUT-17 for mint quotes only: no melt socket; instant pay off: none either
+  const P = await heldMelt({ info17: { supported: [{ method: 'bolt11', unit: 'sat', commands: ['bolt11_mint_quote'] }] } });
+  ok(melting(P).length === 1 && meltSubs(P).length === 0, 'h: a mint that does not list bolt11_melt_quote is asked for no melt socket', JSON.stringify(P.subs));
+  const Q = await heldMelt({ off: true });
+  ok(melting(Q).length === 1 && meltSubs(Q).length === 0, 'h: instant pay off: no melt socket', JSON.stringify(Q.subs));
 });
 
 (async () => {

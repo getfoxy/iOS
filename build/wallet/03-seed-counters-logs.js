@@ -1930,6 +1930,19 @@
     } catch (e) { return false; }
   }
 
+  /* Whether a mint says it pushes a melt quote's state over NUT-17 (`_meltPushWatch`, build 30): bolt11 melt quotes, in
+   * its info, for `unit` or for no unit named. */
+  function meltPushes(w, unit) {
+    try {
+      var n = w && w.getMintInfo ? w.getMintInfo().isSupported(17) : null;
+      var list = n && n.supported && Array.isArray(n.params) ? n.params : [];
+      return list.some(function (e) {
+        return e && e.method === 'bolt11' && Array.isArray(e.commands) && e.commands.indexOf('bolt11_melt_quote') >= 0
+          && (!unit || !e.unit || e.unit === unit);
+      });
+    } catch (e) { return false; }
+  }
+
   /* `step`, then a pause only if a request to a mint left while it ran (PERF-APP-06).
    *
    * The pause is there so that requests to a mint from one wallet do not arrive in the same second (MINT-PRIVACY.md N4). A

@@ -46,9 +46,10 @@ final class MintPushesTests: XCTestCase {
         return (p, { wires })
     }
 
-    private func opened(_ p: MintPushes, _ url: URL, _ quote: String, said: @escaping (String) -> Void) -> Bool? {
+    private func opened(_ p: MintPushes, _ url: URL, _ quote: String, kind: MintPush.Kind = .mint,
+                        said: @escaping (String) -> Void) -> Bool? {
         var ok: Bool?
-        p.open(url: url, quote: quote, circuit: "c", said: said) { ok = $0 }
+        p.open(url: url, quote: quote, kind: kind, circuit: "c", said: said) { ok = $0 }
         drain()
         return ok
     }
@@ -362,4 +363,67 @@ final class MintPushesTests: XCTestCase {
         XCTAssertFalse(bridge.contains("Route.startSocket("), "the bridge opens nothing itself")
         XCTAssertTrue(bridge.contains("guard MintPush.enabled else"))
     }
+
+    /// Build 30, melt push: a held melt's socket subscribes to `bolt11_melt_quote`, tells PENDING and stays open through
+    /// it, and tells PAID (or UNPAID) then ends, told CLOSED, as a mint quote's socket does after PAID.
+    func testAMeltSocketWaitsThroughPendingAndEndsOnItsLastWord() throws {
+        for last in ["PAID", "UNPAID"] {
+            let (p, wires) = pushes()
+            var said: [String] = []
+            XCTAssertEqual(opened(p, mintA, "m1", kind: .melt) { said.append($0) }, true)
+            let w = try XCTUnwrap(wires()[mintA.absoluteString]?.last)
+            XCTAssertTrue(w.sent.first?.contains("\"bolt11_melt_quote\"") == true, w.sent.first ?? "")
+            w.say(w.note("m1", "PENDING"))
+            drain()
+            XCTAssertEqual(said, ["PENDING"])
+            XCTAssertFalse(w.ended, "PENDING is what a held melt waits through")
+            XCTAssertEqual(p.clocks, 1)
+            w.say(w.note("m1", "ISSUED"))
+            drain()
+            XCTAssertEqual(said, ["PENDING"], "a mint quote's state is not a melt's")
+            w.say(w.note("m1", last))
+            drain()
+            XCTAssertEqual(said, ["PENDING", last, "CLOSED"])
+            XCTAssertTrue(w.ended)
+            XCTAssertEqual(p.count, 0)
+            XCTAssertEqual(p.clocks, 0)
+        }
+    }
+
+    /// A melt's socket is keyed apart from a mint quote's: the same id is two sockets, and a page letting the mint quote go
+    /// (by mint, or by quote alone) leaves the melt's. At most one melt socket is open, so the four places stay the
+    /// receive screen's.
+    func testAMeltSocketIsKeyedApartAndOneAtATime() throws {
+        let (p, wires) = pushes()
+        var saidMelt: [String] = []
+        XCTAssertEqual(opened(p, mintA, "same", kind: .melt) { saidMelt.append($0) }, true)
+        XCTAssertEqual(opened(p, mintA, "same") { _ in }, true)
+        XCTAssertEqual(p.count, 2)
+        XCTAssertNotEqual(MintPushes.key(mintA, "same", kind: .melt), MintPushes.key(mintA, "same"))
+        p.close(url: mintA, quote: "same")
+        p.close(quote: "same")
+        drain()
+        XCTAssertEqual(p.count, 1, "the melt's socket is left")
+        let melt = try XCTUnwrap(wires()[mintA.absoluteString]?.first)
+        XCTAssertFalse(melt.ended)
+        XCTAssertEqual(opened(p, mintB, "other", kind: .melt) { _ in }, false, "one melt socket at a time")
+        XCTAssertEqual(opened(p, mintB, "q2") { _ in }, true, "a mint quote's still opens")
+        p.close(url: mintA, quote: "same", kind: .melt)
+        drain()
+        XCTAssertTrue(melt.ended)
+        XCTAssertEqual(saidMelt, [], "the page's own unsubscribe tells nothing")
+        XCTAssertEqual(opened(p, mintB, "other", kind: .melt) { _ in }, true, "the place is free again")
+    }
+
+    #if !canImport(FoxyNostr)
+    /// The bridge reads the page's `kind`: none or "mint" is a mint quote (every page before build 30), "melt" a melt
+    /// quote, anything else refused. (FoxyTests only: tools/nativetests has no bridge.)
+    func testTheBridgeReadsTheKind() {
+        XCTAssertEqual(FoxyBridge.pushKind(nil), .mint)
+        XCTAssertEqual(FoxyBridge.pushKind("mint"), .mint)
+        XCTAssertEqual(FoxyBridge.pushKind("melt"), .melt)
+        XCTAssertNil(FoxyBridge.pushKind("bolt11_melt_quote"))
+        XCTAssertNil(FoxyBridge.pushKind(1))
+    }
+    #endif
 }

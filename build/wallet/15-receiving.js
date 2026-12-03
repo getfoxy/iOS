@@ -1718,6 +1718,58 @@
       return answer;
     },
 
+    /* A held melt followed by the phone's NUT-17 socket (`mintQuoteSubscribe` with `kind: 'melt'`, build 30): a payment
+     * the mint answered PENDING, at the connected mint, when it lists `bolt11_melt_quote` for the unit, on the circuit the
+     * sweep asks that quote on ('melt:' + quote) and over Tor alone, as an invoice's socket is. Asked once a quote
+     * (`meltPushAt`), with no clock of its own: a socket that cannot open, or ends, leaves the melt to what followed it
+     * before (the pending screen's sweeps at 30 s and 150 s, and every resume's).
+     *
+     * A nudge, never a word to settle on: what the socket says only starts the sweep (`_meltPushed`), which asks the mint
+     * over HTTP (`checkMeltQuoteBolt11`) and settles on that answer alone, by the same rules as on resume. Nothing is
+     * settled, and no melt is sent again, on the socket's word. */
+    _meltPushWatch: function (quoteId, at, unit) {
+      if (FoxyWallet.MINT_PUSH !== true || !bridged() || !routeOpen()) return false;
+      var q = String(quoteId || '');
+      if (!q || Object.prototype.hasOwnProperty.call(meltPushAt, q)) return false;
+      var here = canonicalMint(String(mintUrl || ''));
+      if (!at || !here || canonicalMint(String(at)) !== here || !wallet || !meltPushes(wallet, unit)) return false;
+      meltPushAt[q] = String(at);
+      Promise.resolve(bridgeAsk('mintQuoteSubscribe',
+        { url: String(at), quote: q, kind: 'melt', circuit: circuitFor('melt:' + q) }, 15000)).then(function () {
+        console.log('[foxy] held melt', q, ': the mint\u2019s socket is open; the sweeps go on beside it');
+      }, function () {
+        // refused, or no answer in fifteen seconds: let go all the same, so a socket opened late is not kept
+        Promise.resolve(bridgeAsk('mintQuoteUnsubscribe', { url: String(at), quote: q, kind: 'melt' }, 15000)).then(null, function () {});
+        console.log('[foxy] held melt', q, ': the mint\u2019s socket could not be opened; the sweeps go on as before');
+      });
+      return true;
+    },
+
+    /* The phone's socket for a held melt said its state (`_meltPushWatch`), or that it ended (`CLOSED`). PAID or UNPAID
+     * is a reason to ask the mint now (`sweepMelts`), and only that: the sweep's own GET decides. A sweep already out may
+     * have asked before the mint's word changed, so a PAID that finds the melt still held after it asks once more. Any
+     * other word does nothing. */
+    _meltPushed: function (quote, state, mint) {
+      var q = typeof quote === 'string' ? quote : '';
+      if (!q || !Object.prototype.hasOwnProperty.call(meltPushAt, q)) return false;
+      if (mint !== undefined && canonicalMint(String(mint)) !== canonicalMint(meltPushAt[q])) return false;
+      if (state !== 'PAID' && state !== 'UNPAID') return state === 'PENDING' || state === 'CLOSED';
+      var held = function () { return load(K.melting, []).some(function (e) { return e && e.quote === q; }); };
+      if (!held()) return true;
+      var told = function (settled) {
+        if (settled && settled.length && typeof FoxyWallet._onMeltsSettled === 'function') {
+          try { FoxyWallet._onMeltsSettled(settled); } catch (e) {}
+        }
+        return settled;
+      };
+      FoxyWallet.sweepMelts().then(told).then(function () {
+        if (state === 'PAID' && held()) return FoxyWallet.sweepMelts().then(told);
+      }).then(null, function () {});
+      return true;
+    },
+    /* fn(settled), when a sweep a socket started settled a held melt: the screen shows the balance and history again. */
+    onMeltsSettled: function (fn) { FoxyWallet._onMeltsSettled = typeof fn === 'function' ? fn : null; },
+
     /* `other`: { w, here } — a wallet for a mint the phone is not connected
      * to, and that mint's address. Only the melts held there are looked at. */
     _sweepMeltsOnce: function (other) {
@@ -1906,6 +1958,8 @@
               });
             }
             console.log('[foxy] held melt', entry.quote, 'still', state || 'unknown');
+            // still routing at the connected mint: its socket, if the mint pushes melt quotes (asked once a quote)
+            if (state === 'PENDING' && !other) FoxyWallet._meltPushWatch(entry.quote, here, unit);
           });
           }).catch(function (e) {
             console.warn('[foxy] could not check held melt', entry.quote,

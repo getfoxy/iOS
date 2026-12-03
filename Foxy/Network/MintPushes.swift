@@ -27,6 +27,7 @@ final class MintPushes {
     private final class Open {
         let socket: NostrRelaySocket
         let said: (String) -> Void
+        var kind: MintPush.Kind = .mint
         var frames: [TimeInterval] = []
         // every frame and byte it has sent in its life (`MintPush.mostFrames`, `MintPush.mostBytes`)
         var framesInAll = 0
@@ -65,10 +66,12 @@ final class MintPushes {
 
     /// A socket's key: its mint (scheme, host in lower case, port, path) and the quote. A quote id is the mint's to choose,
     /// so the same id at two mints is two sockets, and one mint's end never closes the other's.
-    static func key(_ url: URL, _ quote: String) -> String {
+    /// A melt quote's socket is keyed apart (`melt:` before the quote, which no quote id holds): a melt never ends a mint
+    /// quote's socket, nor `close(quote:)` a melt's.
+    static func key(_ url: URL, _ quote: String, kind: MintPush.Kind = .mint) -> String {
         let host = (url.host ?? "").lowercased()
         let port = url.port.map { ":\($0)" } ?? ""
-        return "\(url.scheme?.lowercased() ?? "")://\(host)\(port)\(url.path)\n\(quote)"
+        return "\(url.scheme?.lowercased() ?? "")://\(host)\(port)\(url.path)\n\(kind == .melt ? "melt:" : "")\(quote)"
     }
 
     /// How many are open (a test reads it).
@@ -76,16 +79,20 @@ final class MintPushes {
     /// How many of the sockets' clocks are still armed (a test reads it): one a socket, none once it has ended.
     var clocks: Int { open.values.reduce(0) { $0 + $1.clocks.filter { !$0.isCancelled }.count } }
 
-    func open(url: URL, quote: String, circuit: String, said: @escaping (String) -> Void, done: @escaping (Bool) -> Void) {
+    func open(url: URL, quote: String, kind: MintPush.Kind = .mint, circuit: String, said: @escaping (String) -> Void,
+              done: @escaping (Bool) -> Void) {
         queue.async {
-            let key = Self.key(url, quote)
+            let key = Self.key(url, quote, kind: kind)
             self.end(key, tell: false)
+            let melts = self.open.values.filter { $0.kind == .melt }.count
             guard self.allowed(), self.open.count < MintPush.mostOpen, MintPush.quoteOK(quote),
+                  kind != .melt || melts < MintPush.mostMeltOpen,
                   let socket = self.opener(url, circuit) else { return done(false) }
             let entry = Open(socket: socket, said: said)
+            entry.kind = kind
             self.open[key] = entry
             let subId = UUID().uuidString.lowercased()
-            guard let request = MintPush.subscribe(quote: quote, subId: subId) else {
+            guard let request = MintPush.subscribe(quote: quote, subId: subId, kind: kind) else {
                 self.end(key, tell: false)
                 return done(false)
             }
@@ -98,7 +105,8 @@ final class MintPushes {
                 if let entry { self.end(key, only: entry) }
             }
             entry.clocks.append(clock)
-            self.queue.asyncAfter(deadline: .now() + self.longest, execute: clock)
+            self.queue.asyncAfter(deadline: .now() + (kind == .melt ? min(self.longest, MintPush.longestMelt) : self.longest),
+                                  execute: clock)
             done(true)
         }
     }
@@ -119,12 +127,13 @@ final class MintPushes {
                 }
                 // the subscribe refused: nothing will come of this socket
                 if MintPush.refused(text) { return self.end(key, only: entry) }
-                if let state = MintPush.state(in: text, subId: subId, quote: quote) {
+                if let state = MintPush.state(in: text, subId: subId, quote: quote, kind: entry.kind) {
                     if entry.told != state {
                         entry.told = state
                         entry.said(state)
                     }
-                    if state != "UNPAID" { return self.end(key, only: entry) }
+                    // its last word told, the socket goes (a mint quote waits through UNPAID, a melt through PENDING)
+                    if state != entry.kind.waiting { return self.end(key, only: entry) }
                 }
                 self.read(entry, key: key, quote: quote, subId: subId)
             }
@@ -132,8 +141,8 @@ final class MintPushes {
     }
 
     /// The page let the quote go: that mint's socket for it, told nothing.
-    func close(url: URL, quote: String) {
-        queue.async { self.end(Self.key(url, quote), tell: false) }
+    func close(url: URL, quote: String, kind: MintPush.Kind = .mint) {
+        queue.async { self.end(Self.key(url, quote, kind: kind), tell: false) }
     }
 
     /// The page let the quote go and named no mint (a page from before the sockets were keyed by mint): every socket for it.
