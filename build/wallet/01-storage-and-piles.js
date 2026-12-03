@@ -259,6 +259,8 @@
   function saveMoney(key, value) {
     if (save(key, value)) return true;
     if (storageNewer) return false;
+    // what only spares a check goes first, before the reserve, as for a must-write (`mustSave`; review 2 of b30/speed5-fix, F4)
+    if (dleqListsDrop() && save(key, value)) return true;
     return fromReserve(key, value);
   }
 

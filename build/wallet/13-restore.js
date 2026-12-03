@@ -628,8 +628,8 @@
           if (Array.isArray(r.dleqInvalid)) {
             var bad = {};
             r.dleqInvalid.forEach(function (s) { bad[s] = 1; });
-            var failing = list.filter(function (p) { return bad[p.secret] && dleqSeen[String(p.secret)] !== '!' + String(p.C); });
-            failing.forEach(function (p) { dleqSeen[String(p.secret)] = '!' + String(p.C); });
+            var failing = list.filter(function (p) { return bad[p.secret] && dleqSeen[dleqSeenKey(p)] !== '!'; });
+            failing.forEach(function (p) { dleqSeen[dleqSeenKey(p)] = '!'; });
             if (failing.length) reportInvalidDleq(r.host || hostOf(r.url), failing.length, 'restore');
             return;
           }

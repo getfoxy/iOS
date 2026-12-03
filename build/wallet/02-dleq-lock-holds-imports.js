@@ -15,8 +15,8 @@
    * reported, not deleted. A token from someone else is checked before it is
    * swapped, and refused if a DLEQ it carries fails. A proof with no DLEQ is
    * accepted, as in Nutshell and cashu.me: many mints do not include one. */
-  /* The pieces checked here this session, by secret: their C where the DLEQ held, '!' and their C where it failed. Only a piece
-   * with the same secret and C is taken as checked (a piece that comes back with another C is checked again). */
+  /* The pieces checked here this session, by everything the verdict is of (`dleqSeenKey`: keyset, amount, secret and C): 'ok' where
+   * the DLEQ held, '!' where it failed. A piece that differs in any of them is checked again; two pieces with one secret are two. */
   var dleqSeen = /** @type {Object<string, string>} */ (Object.create(null));
   var dleqQuiet = {};
 
@@ -196,7 +196,7 @@
     var failed = /** @type {Object<string, boolean>} */ (Object.create(null));
     bad.forEach(function (s) { failed[s] = true; });
     fresh.forEach(function (p) {
-      if (p.dleq && keysetFor(ww, p.id)) dleqSeen[String(p.secret)] = (failed[p.secret] ? '!' : '') + String(p.C);
+      if (p.dleq && keysetFor(ww, p.id)) dleqSeen[dleqSeenKey(p)] = failed[p.secret] ? '!' : 'ok';
     });
     var host = hostOf(mint || mintOf(ww) || mintUrl || '');
     if (r.invalid) {
@@ -209,9 +209,10 @@
 
   // this piece, as it is now, was checked this session (`checkIssued`), whatever the verdict
   function dleqSeenNow(p) {
-    var v = dleqSeen[String(p.secret)];
-    return typeof v === 'string' && (v === String(p.C) || v === '!' + String(p.C));
+    return typeof dleqSeen[dleqSeenKey(p)] === 'string';
   }
+  // what a verdict is of: the piece's keyset, amount, secret and C (as JSON, so no field runs into the next)
+  function dleqSeenKey(p) { return JSON.stringify([String(p.id), String(p.amount), String(p.secret), String(p.C)]); }
 
   /* ---- which stored pieces have had their DLEQ checked (review of b30/speed5, M1) ----------------------------------------------
    *
@@ -235,19 +236,22 @@
     var k = String(pileKey || '');
     return DLEQ_OK + (k.indexOf(K.proofs) === 0 ? k.slice(K.proofs.length) : '.' + k);
   }
-  /* A piece's mark: the first ten bytes of the SHA-256 of [secret, C] (as JSON, so the two cannot run into each other), in base64
-   * without its padding. 80 bits: no other piece is made to match one. Worked out once a piece while the page is up (`dleqMarkMemo`,
-   * at most DLEQ_MARK_MEMO_MAX, and none for a secret longer than a piece's), not once a write. '' for a piece with no secret or C. */
-  var DLEQ_MARK_MEMO_MAX = 4096;
+  /* A piece's mark: the first ten bytes of the SHA-256 of [keyset, amount, secret, C] (as JSON, so no field runs into the next:
+   * everything the verdict is of but the proof's own e, s and r; review 2 of b30/speed5-fix, F2), in base64 without its padding.
+   * 80 bits: no other piece is made to match one. Worked out once a piece while the page is up (`dleqMarkMemo`, at most
+   * DLEQ_MARK_MEMO_MAX, more than the largest pile a till holds, so a write never works out the whole pile again; none for a
+   * piece longer than DLEQ_MARK_MEMO_TEXT), not once a write. '' for a piece with no secret or C. */
+  var DLEQ_MARK_MEMO_MAX = 16384;
+  var DLEQ_MARK_MEMO_TEXT = 400;
   var dleqMarkMemo = new Map();
   function dleqMarkOf(p) {
     if (!p || typeof p.secret !== 'string' || typeof p.C !== 'string' || !p.secret || !p.C) return '';
-    var text = JSON.stringify([p.secret, p.C]);
+    var text = JSON.stringify([String(p.id), String(p.amount), p.secret, p.C]);
     var hit = dleqMarkMemo.get(text);
     if (hit) return hit;
     var b = sha256(Array.prototype.slice.call(new TextEncoder().encode(text))).slice(0, 10);
     var mark = btoa(String.fromCharCode.apply(null, b)).replace(/=+$/, '');
-    if (text.length <= 1024) {
+    if (text.length <= DLEQ_MARK_MEMO_TEXT) {
       dleqMarkMemo.set(text, mark);
       if (dleqMarkMemo.size > DLEQ_MARK_MEMO_MAX) dleqMarkMemo.delete(dleqMarkMemo.keys().next().value);
     }
@@ -298,7 +302,7 @@
         var k = dleqMarkOf(p);
         if (!k || out[k]) return;
         var was = marks[k] === true;
-        if (!was && dleqSeen[p.secret] !== p.C) return;
+        if (!was && dleqSeen[dleqSeenKey(p)] !== 'ok') return;
         out[k] = true;
         text += k;
         n += 1;
@@ -335,7 +339,10 @@
     try { busy = busy || !cardIsFree(); } catch (e) {}
     return busy ? new Promise(function (ok) { setTimeout(ok, 500); }).then(dleqIdle) : Promise.resolve();
   }
-  // resolves how many pieces were checked
+  /* Resolves how many pieces were checked. Each pile's pieces to check are worked out once (review 2 of b30/speed5-fix, F1 and F3):
+   * a piece is tried at most once a pass, whatever its verdict, so a pass always ends (two pieces of one secret that fail, a piece
+   * with an empty secret, a list that cannot be written: each tried once, never picked again); each step checks DLEQ_SWEEP_STEP of
+   * them and reads nothing else; and the pile's list is written once, at the end, from the pile as it is then. */
   function dleqSweep() {
     var checked = 0;
     var began = Date.now();
@@ -344,19 +351,26 @@
         var w = null;
         try { w = tillKeysAt(pl.mint, pl.unit); } catch (e) { w = null; }
         if (!w) return undefined;
+        var todo = null, at = 0;
         var step = function () {
           return dleqIdle().then(function () {
-            // read, checked and marked with nothing in between: a write to the pile can only come before or after
-            var list = load(pl.key, []);
-            if (!Array.isArray(list)) return undefined;
-            var marks = dleqMarks(pl.key);
-            var todo = list.filter(function (p) {
-              return p && typeof p.secret === 'string' && p.dleq && !dleqMarked(marks, p) && !dleqSeenNow(p) && keysetFor(w, p.id);
-            }).slice(0, DLEQ_SWEEP_STEP);
-            if (todo.length) { checkIssued(todo, 'stored', w, pl.mint); checked += todo.length; }
-            dleqMarksKeep(pl.key, list, marks);
-            if (!todo.length) return undefined;
-            return new Promise(function (ok) { setTimeout(ok, 20); }).then(step);
+            if (!todo) {
+              var list = load(pl.key, []);
+              if (!Array.isArray(list)) return undefined;
+              var marks = dleqMarks(pl.key);
+              // (the pieces `checkIssued` takes: a secret that is not empty, as it reads it)
+              todo = list.filter(function (p) {
+                return p && p.secret && typeof p.secret === 'string' && p.dleq && !dleqMarked(marks, p) && !dleqSeenNow(p) && keysetFor(w, p.id);
+              });
+            }
+            var part = todo.slice(at, at + DLEQ_SWEEP_STEP);
+            at += part.length;
+            if (part.length) { checkIssued(part, 'stored', w, pl.mint); checked += part.length; }
+            if (at < todo.length) return new Promise(function (ok) { setTimeout(ok, 20); }).then(step);
+            // the list, once, from the pile as it is now (a write in between has kept it already, from what it wrote)
+            var now = load(pl.key, []);
+            if (Array.isArray(now)) dleqMarksKeep(pl.key, now, null);
+            return undefined;
           });
         };
         return step();

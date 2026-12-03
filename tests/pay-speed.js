@@ -464,12 +464,12 @@ cases.push(async () => {
     const late = {};
     deps.mustSave = (k, v, a, b) => late.mustSave(k, v, a, b);
     deps.STORE_ROOM = { get swap() { return room.swap; } };
-    const D = lift(wallet('02-dleq-lock-holds-imports.js'), ['dleqVerdictKey', 'dleqAudit', 'checkIssued', 'dleqSeenNow', 'dleqOkKey',
+    const D = lift(wallet('02-dleq-lock-holds-imports.js'), ['dleqVerdictKey', 'dleqAudit', 'checkIssued', 'dleqSeenNow', 'dleqSeenKey', 'dleqOkKey',
       'dleqMarkOf', 'dleqMarks', 'dleqMarked', 'dleqListRoom', 'dleqListsDrop', 'dleqMarksKeep', 'migrateProofs', 'dleqSweepSoon',
       'dleqIdle', 'dleqSweep'], deps,
-    ['dleqSeen', 'dleqQuiet', 'DLEQ_SEEN_MAX', 'dleqVerdicts', 'DLEQ_OK', 'DLEQ_MARK_LEN', 'DLEQ_MARK_MEMO_MAX', 'dleqMarkMemo',
+    ['dleqSeen', 'dleqQuiet', 'DLEQ_SEEN_MAX', 'dleqVerdicts', 'DLEQ_OK', 'DLEQ_MARK_LEN', 'DLEQ_MARK_MEMO_MAX', 'DLEQ_MARK_MEMO_TEXT', 'dleqMarkMemo',
       'DLEQ_SWEEP_MS', 'DLEQ_SWEEP_STEP', 'dleqSwept']);
-    const F = lift(wallet('01-storage-and-piles.js'), ['mustSave', 'setProofs'], Object.assign({}, deps, D, {
+    const F = lift(wallet('01-storage-and-piles.js'), ['mustSave', 'saveMoney', 'setProofs'], Object.assign({}, deps, D, {
       unitGuard: () => {}, keptOutAt: () => null, unitOf: (u) => u || 'sat', satsOf: (n) => n,
     }));
     late.mustSave = F.mustSave;
@@ -494,9 +494,9 @@ cases.push(async () => {
     L2.setProofs([piece('x1')], OTHER);
     ok(asked.join() === 'x1', 'SPD-02 a piece going into an empty pile is still checked', asked.join());
     const list = listOf(MINT) || '';
-    const markOf = (sec) => nodeCrypto.createHash('sha256').update(JSON.stringify([sec, C(sec)])).digest().subarray(0, 10).toString('base64').replace(/=+$/, '');
+    const markOf = (sec) => nodeCrypto.createHash('sha256').update(JSON.stringify([KS.id, '1', sec, C(sec)])).digest().subarray(0, 10).toString('base64').replace(/=+$/, '');
     ok(list.length === 192 * 14 && list.indexOf(markOf('new1')) >= 0 && list.indexOf(markOf('s0')) < 0,
-      'SPD-02 the list is the pieces in the pile now (the spent ones left out), 14 characters each: ten bytes of the SHA-256 of secret and C',
+      'SPD-02 the list is the pieces in the pile now (the spent ones left out), 14 characters each: ten bytes of the SHA-256 of keyset, amount, secret and C',
       String(list.length / 14));
     ok(!/new1|s1\b/.test(store['foxy.cashu.dleqok.' + MINT]) && store['foxy.cashu.dleqok.' + MINT].indexOf(C('new1').slice(2, 12)) < 0,
       'compact: no secret and no C in it');
@@ -573,7 +573,7 @@ cases.push(async () => {
     save(pileOf(OTHER), [piece('z1')]);
     const L3 = launch();
     const n3 = await L3.dleqSweep();
-    const zMark = nodeCrypto.createHash('sha256').update(JSON.stringify(['z1', C('z1')])).digest().subarray(0, 10).toString('base64').replace(/=+$/, '');
+    const zMark = nodeCrypto.createHash('sha256').update(JSON.stringify([KS.id, '1', 'z1', C('z1')])).digest().subarray(0, 10).toString('base64').replace(/=+$/, '');
     ok(n3 === 0 && asked.length === 0 && (listOf(OTHER) || '').indexOf(zMark) < 0, 'M1 a pile whose mint\'s keys are not here is left as it is, nothing marked', JSON.stringify({ n3, asked }));
     L3.setProofs([], OTHER);
   }
@@ -624,6 +624,57 @@ cases.push(async () => {
     ok(keptLoose && listOf(MINT) === null && freed > 0 && load(pileOf(MINT), []).length === 62,
       'store: a tight trim lets the lists go first (an ordinary one keeps them), and the pile stays', JSON.stringify({ keptLoose, freed }));
     L4.setProofs([], MINT);
+  }
+
+  /* Review 2 of b30/speed5-fix (its attacks, b30/rv2-speed5-fix/attack.js). F1: a pass of the sweep always ends, each piece tried at
+   * most once (a piece with an empty secret; two pieces of one secret, both failing). F2: a piece re-filed with another amount is
+   * checked again. F4: a money write that is never to throw lets the lists go before the reserve too. F5: a store brought in does not
+   * bring its lists. */
+  {
+    const within = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r('still running'), ms))]);
+    fresh();
+    save(pileOf(MINT), [piece('ok1'), Object.assign(piece('x'), { secret: '' })]);
+    const La = launch();
+    const ra = await within(La.dleqSweep(), 1500);
+    ok(ra === 1 && asked.join() === 'ok1', 'F1 a piece with an empty secret does not keep the sweep going: the pass ends', JSON.stringify({ ra, asked: asked.length }));
+    fresh();
+    save(pileOf(MINT), [piece('bad1'), piece('bad1', { C: C('other') })]);
+    const Lb = launch();
+    const rb = await within(Lb.dleqSweep(), 1500);
+    ok(rb === 2 && asked.length === 2 && reported.length === 1, 'F1 two failing pieces of one secret are each tried once, reported once, and the pass ends',
+      JSON.stringify({ rb, asked: asked.length, reported: reported.length }));
+    fresh();
+    save(pileOf(MINT), [piece('d1'), piece('d1', { C: C('other2') })]);
+    room.cap = bytesOf() + 10; room.swap = 0;                       // no room for a list: nothing can be marked
+    const Lc = launch();
+    const rc = await within(Lc.dleqSweep(), 1500);
+    room.cap = Infinity;
+    ok(rc === 2 && asked.length === 2, 'F1 and a pass whose list cannot be written ends too, each piece tried once', JSON.stringify({ rc, asked: asked.length }));
+    Lc.setProofs([], MINT);
+    // F2
+    fresh();
+    const Ld = launch();
+    Ld.setProofs([piece('m1')], MINT);
+    asked = []; reported = [];
+    const Le = launch();
+    Le.setProofs([piece('m1', { amount: 64 })], MINT);
+    ok(asked.join() === 'm1', 'F2 a piece re-filed with the same secret and C and another amount is checked again', asked.join());
+    Le.setProofs([], MINT);
+    // F4
+    fresh();
+    const Lf = launch();
+    Lf.setProofs([piece('q1'), piece('q2')], MINT);
+    room.wall = bytesOf() + 10;
+    const wrote = Lf.saveMoney('foxy.test.money', 'y'.repeat(40));
+    room.wall = Infinity;
+    ok(wrote === true && listOf(MINT) === null && load('foxy.test.money', '') === 'y'.repeat(40),
+      'F4 a money write refused lets the lists go first (before the reserve), and lands', JSON.stringify({ wrote, list: !!listOf(MINT) }));
+    delete store['foxy.test.money'];
+    Lf.setProofs([], MINT);
+    // F5
+    const B = lift(wallet('09-bring-in.js'), ['bringSkipped'], { BRING_SKIP: {} });
+    ok(B.bringSkipped('foxy.cashu.dleqok.https://m.example') && B.bringSkipped('foxy.cashu.dleqok') && !B.bringSkipped('foxy.cashu.proofs.https://m.example'),
+      'F5 a store brought in does not bring its lists of pieces already checked (its piles it does)');
   }
 });
 
