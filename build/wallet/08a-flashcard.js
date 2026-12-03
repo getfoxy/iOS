@@ -3514,6 +3514,8 @@
       return t.want(cardCommand(CARD_INS.card, 0, '', 0), 'to give its record');
     }).then(function (d) {
       card.record = cardRecordOf(d);
+      // (and the mint its record names, on the last card read: SEND > FOXY CARD reads first, with no PIN typed, a card it knows to be at another mint)
+      if (lastCardRead && lastCardRead.key === card.key) lastCardRead.mint = (card.record && card.record.mint) || '';
       /* `recordSet`: the card's own word that it has a record, which its rules go by (from 1.22 a PIN put on a card with a record
        * is kept, and a new one wants it given). A record the card maker wrote (`cardFactoryRecord`: its design and no mint) is no
        * set-up and names no mint: the card reads as new, in the design it was printed in, and set-up writes its record over it. */

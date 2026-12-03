@@ -965,6 +965,8 @@
       setTimeout(() => later.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] till: kept for after it:', (e && e.message) || e); } }), 0);
     }
     if (!s.till) return;
+    // the sale's code down: an arrival held while it was up is said (B4-H11)
+    if ((this._tillHeldQr || []).length && !this.tillQrUp()) this.tillQrHeldLetGo();
     if (s.screen === 'home') {
       console.log('[foxy] till: a way home ended at the till instead');
       this.setState(Object.assign({ open0: false }, this.homeState()));
@@ -1019,7 +1021,14 @@
     const W = window.FoxyWallet;
     const hash = String(ev.hash || ev.tokenHash || '');
     const row = hash && W && W.tillRowOf ? W.tillRowOf(hash) : null;
-    if (role === 'keeper') return this.tillQrUp() && !ev.till && !(row && row.till) && this.tillOwnWay(ev, row);
+    if (role === 'keeper') {
+      if (!this.tillQrUp()) return false;
+      if (!ev.till && !(row && row.till) && this.tillOwnWay(ev, row)) return true;
+      /* And any other arrival that is not the sale's own (B4-H11): an earlier request or invoice of this keeper paid now, or a
+       * cashier's delivery, raised PAYMENT RECEIVED over the sale's code, and a keeper who read only the green screen took it for
+       * the sale. Held while the code is up (`tillSaleOwn`), and said once it is down (`tillQrHeldLetGo`). */
+      return !this.tillSaleOwn(ev, hash);
+    }
     if (role !== 'cashier') return false;
     if (ev.till || ev.forKeeper) return false;
     return !(row && (row.till || row.forKeeper));
@@ -1038,8 +1047,45 @@
     return !!ev.cid || !!(row && row.cid) || ev.network === 'ON-CHAIN' || /^onchain-/.test(hash) || !!ev.lost || !!ev.leg;
   }
 
+  /* Whether an arrival is the sale's own, on a keeper's till with the sale's code up (B4-H11): the Lightning invoice on screen
+   * (`invoiceHash`), a payment to a Cashu request on screen (its row `req-<id>`, `tillSaleReqIds`), or what the keeper did on
+   * this screen (`force`: a token they scanned, their tap's payment carried home), never one said again (`again`). */
+  tillSaleOwn(ev, hash) {
+    const s = this.state || {};
+    const h = String(hash || '');
+    if (ev && ev.force && !ev.again) return true;
+    if (h && s.invoiceHash && h === String(s.invoiceHash)) return true;
+    const req = /^req-(.+)$/.exec(h);
+    return !!req && this.tillSaleReqIds().indexOf(req[1]) >= 0;
+  }
+
+  // the ids of the Cashu requests on the receive screen now (12-receive.js `railRequest`, `_creqs`)
+  tillSaleReqIds() {
+    const W = window.FoxyWallet;
+    const all = this._creqs || {};
+    const ids = [];
+    Object.keys(all).forEach((k) => {
+      const text = all[k] && all[k].text;
+      if (!text || !W || !W.decodeRequest) return;
+      let r = null;
+      try { r = W.decodeRequest(String(text)); } catch (e) { r = null; }
+      if (r && r.id) ids.push(String(r.id));
+    });
+    return ids;
+  }
+
+  /* A payment to a request of this keeper's that is not on the sale's screen, with the sale's code up (12-receive.js
+   * `requestPaidHere`, B4-H11): it is taken, and the sale's code stays up; its PAYMENT RECEIVED waits (`tillHoldsPaid`). */
+  tillForeignRequest(ev) {
+    if (this.tillRole() !== 'keeper' || !this.tillQrUp() || !ev || !ev.id) return false;
+    return this.tillSaleReqIds().indexOf(String(ev.id)) < 0;
+  }
+
   tillHoldPaid(ev) {
-    const held = this._tillHeldPaid = this._tillHeldPaid || [];
+    // (not the sale's own, by no way of the phone's own: held only while the sale's code is up, B4-H11)
+    const row0 = window.FoxyWallet && window.FoxyWallet.tillRowOf ? window.FoxyWallet.tillRowOf(String(ev.hash || ev.tokenHash || '')) : null;
+    const qrOnly = this.tillRole() === 'keeper' && !(!ev.till && !(row0 && row0.till) && this.tillOwnWay(ev, row0));
+    const held = qrOnly ? (this._tillHeldQr = this._tillHeldQr || []) : (this._tillHeldPaid = this._tillHeldPaid || []);
     const hash = String(ev.hash || ev.tokenHash || '');
     if (hash) {
       this._seenTx = this._seenTx || {};
@@ -1047,15 +1093,26 @@
       this._paidQueue = (this._paidQueue || []).filter((q) => !q || String(q.hash || '') !== hash);
       if (held.some((q) => String(q.hash || '') === hash)) return;
     }
-    console.log('[foxy] till: a payment of this phone’s own arrived in the shift; its confirmation waits for the end of it');
+    console.log(qrOnly ? '[foxy] till: a payment that is not the sale’s arrived with its code up; its confirmation waits for the code to go'
+      : '[foxy] till: a payment of this phone’s own arrived in the shift; its confirmation waits for the end of it');
     held.push(Object.assign({}, ev, { dir: 'in', hash: hash, party: ev.to || ev.party || '', ev: Object.assign({}, ev.ev || ev) }));
   }
 
   // out of the till: what was held is said, oldest first, as the history pass says what arrived (`nextPaidScreen`)
   tillHeldLetGo() {
-    const held = this._tillHeldPaid || [];
+    const held = (this._tillHeldQr || []).concat(this._tillHeldPaid || []);
     this._tillHeldPaid = [];
+    this._tillHeldQr = [];
     if (!held.length) return;
+    this._paidQueue = (this._paidQueue || []).concat(held);
+    if (this.nextPaidScreen) this.nextPaidScreen();
+  }
+
+  // the sale's code down (paid, or left): what was held only while it was up is said now, in turn (`nextPaidScreen`, B4-H11)
+  tillQrHeldLetGo() {
+    const held = this._tillHeldQr || [];
+    if (!held.length || this.tillQrUp()) return;
+    this._tillHeldQr = [];
     this._paidQueue = (this._paidQueue || []).concat(held);
     if (this.nextPaidScreen) this.nextPaidScreen();
   }

@@ -46,7 +46,14 @@
  */
 const { page, newCard, settle, MINT, MINT2, OTHER_WORDS } = require('./flashcard-kit');
 const { booksWrong } = require('./harness');
-const { appOn, until, pad, card, keyIn } = require('./flashcard-ui-kit');
+const { appOn, until, pad, card, keyIn: keyInPad } = require('./flashcard-ui-kit');
+/* The amount typed; where the PIN pad comes up before the tap (the keeper, 2026-12-02, option B: a card this phone does not know to be at
+ * another mint), a PIN is typed there, '0000', which is no card's here: a card at another mint than the amount's fails the PIN's checks,
+ * so it is never sent to it (a wrong PIN shown would cost a try, and every suite below counts them), and the card's own way asks again. */
+const typedFirst = (a) => {
+  if (a.state.flow === 'cardSend' && pad(a) && pad(a).title === 'CARD PIN' && pad(a).cta === 'TAP CARD') { a._pinFirstTyped = (a._pinFirstTyped || 0) + 1; pad(a).type('0000'); }
+};
+const keyIn = (a, n) => { keyInPad(a, n); typedFirst(a); };
 const fs = require('fs');
 const path = require('path');
 /* One of the app's methods, out of the text of its file, by its first line (as flashcard-ui-kit.js lifts them): the CURRENCY screen's
@@ -183,7 +190,7 @@ async function world(o) {
     a.fcSendCard();
     ok(a.state.screen === 'amount' && a.state.flow === 'cardSend', 'SEND > FOXY CARD asks for the amount first');
     keyIn(a, 1000);
-    ok(!pad(a), 'the card first: no PIN pad before the card is read, on a phone that knows it (the keeper, 2026-11-24)', pad(a) && pad(a).cta);
+    ok(!pad(a) && !a._pinFirstTyped, 'a card this phone knows to be at another mint is read first, with no PIN pad (`fcSendPinFirst`)', pad(a) && pad(a).cta);
     await confirmed(a);
     const x = a.state.fcXl;
     ok(begins(R) === 1 && !signed(k) && k.balance() === cardBefore && R.W.balanceAt(MINT2) === atB && !pad(a),
@@ -254,11 +261,11 @@ async function world(o) {
     R.fate = (m) => { const u = new URL(m.url); if (beginsAtMelt < 0 && u.origin === MINT2 && u.pathname === '/v1/melt/bolt11') beginsAtMelt = begins(R); return fate0(m); };
     a.fcSendCard();
     keyIn(a, 700);
-    // (the card first, then its PIN: the keeper, 2026-11-24, in place of 2026-11-21's PIN before any tap)
-    ok(!pad(a) && R.W.balanceAt(MINT2) === atB, 'a phone that knows no card asks no PIN before the card is read, and nothing moves', pad(a) && (pad(a).sub + ' / ' + pad(a).cta));
+    // (the PIN before the tap on a phone that knows no card: the keeper, 2026-12-02, option B, in place of 2026-11-24's card first)
+    ok(a._pinFirstTyped === 1 && R.W.balanceAt(MINT2) === atB, 'a phone that knows no card asks the PIN before the tap, and nothing moves', String(a._pinFirstTyped));
     await confirmed(a);
     ok(!pad(a) && begins(R) === 1 && !k.sent.some((x) => /^b040/.test(x)) && !k.sent.some((x) => /^b022/.test(x)) && R.W.balanceAt(MINT2) === atB,
-       'then one tap reads it, with no PIN and signing nothing, and the confirmation comes before anything moves', JSON.stringify({ pad: !!pad(a), begins: begins(R) }));
+       'then one tap reads it, sends it no PIN (the card is at another mint) and signs nothing, and the confirmation comes before anything moves', JSON.stringify({ pad: !!pad(a), begins: begins(R) }));
     spec(a).go();
     ok(await pinWhenAsked(a, '1357'), 'PUT ... ON CARD asks the PIN of the card read, then');
     await waitFor(() => k.balance() === cardBefore + 700, 40000);
@@ -390,6 +397,7 @@ async function world(o) {
     a.state.amount = '5.00';
     a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     pinLater(a, '2468');
     await confirmed(a);
     const x = a.state.fcXl;
@@ -509,6 +517,7 @@ async function world(o) {
     a.fcAdd();
     a.state.amount = '5.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     await confirmed(a);
     const x = a.state.fcXl, sp = spec(a);
     ok(x.cardUnit === 'usd' && x.payUnit === 'sat' && !x.short && !x.err && !sp.ctaBusy && /^UP TO ₿ /.test(sp.amount) && a.state.screen === 'fcXlConfirm',
@@ -559,6 +568,7 @@ async function world(o) {
     a.fcAdd();
     a.state.amount = '2.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     await until('the question', () => a.state.screen === 'currency');
     ok(a.state.curCard && a.state.curCard.question === 'PAY FROM WHICH?' && a.state.curCard.bal && a.state.curCard.bal.usd === usdB
        && a.state.curCard.bal.sat === atB && !a.state.curCard.short.usd && !a.state.curCard.short.sat && a.state.currencyNext === 'fcXlConfirm',
@@ -590,6 +600,7 @@ async function world(o) {
     a.fcSendCard();
     a.state.amount = '1.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     /* The design's rule: both of this phone's balances could pay $1.00, so which pays is asked right after the amount,
      * before any card is read; then the PIN where the card is known to want it, one read, and, the card holding both, which goes on it. */
     await until('the question', () => a.state.screen === 'currency');
@@ -634,6 +645,7 @@ async function world(o) {
     ok(a.state.screen === 'amount' && a.state.flow === 'cardAdd' && a.fcUnit() === 'usd', 'dollars chosen: SET AMOUNT in dollars');
     a.state.amount = '1.50'; a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     await until('the confirmation, or the question which pays', () => a.state.screen === 'currency' || (a.state.screen === 'fcXlConfirm' && !!(a.state.fcXl && a.state.fcXl.plan)));
     if (a.state.screen === 'currency') a.currencyPick('sat');
     await confirmed(a);
@@ -666,6 +678,7 @@ async function world(o) {
     a.fcSendCard();
     a.state.amount = '3.00'; a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     await until('the PIN pad, or the confirmation', () => !!pad(a) || a.state.screen === 'fcXlConfirm');
     pinLater(a, '2468');
     await confirmed(a);
@@ -902,6 +915,7 @@ async function world(o) {
     a.state.amount = '5.00';
     a.state.unit = 'USD';
     a.fcAmountNext();
+    typedFirst(a);
     // (the card first, then its PIN: the keeper, 2026-11-24)
     await confirmed(a);
     const x = a.state.fcXl;

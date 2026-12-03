@@ -2806,6 +2806,35 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     shutCard();
   }
 
+  // ---- 28. B4-H11 (Build 30): a payment to an earlier request of the keeper's leaves the sale's code up, and its PAID waits ----------
+  {
+    const W = stubWallet({});
+    await keeperTill(W); await noTips();
+    shutCard();
+    const wasDecode = W.decodeRequest;
+    W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
+    A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale1' } };
+    const said = [];
+    const wasAnnounce = A.announcePayment;
+    A.requestPaidHere({ stage: 'arrived', id: 'old9', purpose: 'receive', unit: 'sat', sats: 100 }); await settle();
+    A.requestPaidHere({ stage: 'paid', id: 'old9', purpose: 'receive', unit: 'sat', amount: 100, sats: 100 }); await settle(); await settle();
+    ok(A.state.screen === 'confirm' && !!(A._creqs && A._creqs['m|500|receive|$0']),
+      'B4-H11: a payment to an earlier request leaves the sale’s code up, and its request as it was', A.state.screen);
+    A.announcePayment = (ev) => { said.push(String(ev.hash)); return wasAnnounce.call(A, ev); };
+    A.announcePayment({ dir: 'in', sats: 100, hash: 'req-old9' }); await settle();
+    ok(A.state.screen === 'confirm' && said.length === 1, 'B4-H11: and its PAYMENT RECEIVED is not raised over the sale’s code', A.state.screen);
+    // the sale's own request paid: the code goes, as ever
+    A.requestPaidHere({ stage: 'paid', id: 'sale1', purpose: 'receive', unit: 'sat', amount: 500, sats: 500 }); await settle(); await settle();
+    ok(A.state.screen !== 'confirm', 'B4-H11: the sale’s own request paid takes the code down as before', A.state.screen);
+    A.announcePayment = wasAnnounce;
+    W.decodeRequest = wasDecode;
+    A._tillHeldQr = []; A._paidQueue = [];
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle(); shutCard();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

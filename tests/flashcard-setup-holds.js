@@ -277,17 +277,18 @@ const diff = (a, b, at) => {
     const stranger = appOn(R);
     stranger.price = 60000;
     await stranger.refreshBalance();
-    ok(Object.keys(R.W.cardsKnown() || {}).length === 0 && typeof stranger.fcSendPinFirst !== 'function', '7a a phone with no card on file asks no PIN before the card (the keeper, 2026-11-24: card first, then PIN)');
+    // (the keeper, 2026-12-02, option B, in place of 2026-11-24's card first, then PIN: the amount, the PIN, then two taps)
+    ok(Object.keys(R.W.cardsKnown() || {}).length === 0 && stranger.fcSendPinFirst() === true, '7a a phone with no card on file asks the PIN before the card (the keeper, 2026-12-02, option B)');
     R.nfc = c;
     c.tap();
     const from = R.trace.length;
     const at0 = c.sent.length;
     stranger.fcSendCard();
     keyIn(stranger, 700);
-    await until('the PIN pad after the read', () => !!pad(stranger));
+    await until('the PIN pad before the tap', () => !!pad(stranger));
     const read = insOf(c.sent.slice(at0));
-    ok(pad(stranger).title === 'CARD PIN' && pad(stranger).cta === 'TAP AGAIN' && R.trace.slice(from).indexOf('begin') >= 0 && !read.includes('40'),
-       '7a the card first: one tap reads it, with no PIN sent; then the PIN pad, TAP AGAIN', pad(stranger).cta + ' | ' + read.join(' '));
+    ok(pad(stranger).title === 'CARD PIN' && pad(stranger).cta === 'TAP CARD' && R.trace.slice(from).indexOf('begin') < 0 && read.length === 0,
+       '7a the PIN first: the pad, TAP CARD, with no sheet up and nothing asked of the card', pad(stranger).cta + ' | ' + read.join(' '));
     const at = c.sent.length;
     const marks = [];
     R.fate = (m) => { if (/\/v1\/swap$/.test(new URL(m.url).pathname)) marks.push(c.sent.length); return null; };
@@ -297,7 +298,7 @@ const diff = (a, b, at) => {
     R.fate = null;
     const sheets = sheetsOf(R, from);
     const tap1 = insOf(c.sent.slice(at, marks[0])), tap2 = insOf(c.sent.slice(marks[0]));
-    ok(sheets.good && sheets.sheets === 3 && sheets.between > 0, '7b three taps (the read, then two under the PIN), the mint asked between them and never while a sheet was up', JSON.stringify(sheets));
+    ok(sheets.good && sheets.sheets === 2 && sheets.between > 0, '7b two taps under the PIN, the mint asked between them and never while a sheet was up', JSON.stringify(sheets));
     ok(tap1.includes('15') && tap1.filter((x) => x === '40').length === 1 && tap1[tap1.length - 1] === '1d' && !tap1.includes('30'),
        '7b the tap under the PIN: read, proved (AUTH), its PIN shown once, its keys for the date (GROUP_KEYS) last; nothing written', tap1.join(' '));
     ok(tap2.filter((x) => x === '15').length === 1 && tap2.filter((x) => x === '40').length === 1 && tap2.includes('30') && !tap2.includes('45'),
