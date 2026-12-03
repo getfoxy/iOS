@@ -1107,6 +1107,7 @@
     "PHONE": "SIMU",
     "PHONE STORAGE FULL": "HIFADHI YA SIMU IMEJAA",
     "PICKING UP CHANGE": "INACHUKUA CHENJI",
+    "PICKUP MONEY": "CHUKUA PESA",
     "PIN CHANGED": "PIN IMEBADILISHWA",
     "PIN changed.": "PIN imebadilishwa.",
     "PIN removed": "PIN imeondolewa",

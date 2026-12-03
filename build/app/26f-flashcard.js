@@ -1374,6 +1374,10 @@
       if (!spec.retry && retry && kind !== 'blocked') spec = Object.assign({}, spec, again);
       spec = this.fcSuKeepCard(spec);
     }
+    /* (a till's card payment that failed, for a card with a printed code: DISMISS and PICKUP MONEY, the holder's way to ask the till to
+     * look in its mailbox, 26zz-till-card.js `fcTillPickup`; the keeper, 2026-12-03) */
+    const pickupKey = (opt.paying && this.state && this.state.till && this.fcTillPickupKey) ? this.fcTillPickupKey() : '';
+    if (pickupKey && (!spec.retry || kind === 'not-enough')) spec = Object.assign({}, spec, { retry: 'PICKUP MONEY', go: () => this.fcTillPickup(pickupKey), shut: { label: 'DISMISS' } });
     this.haptic && this.haptic('error');
     /* (`tapRefusal`: the answer to a tap this screen made, which in a till is the till's own: shown there, 11-cards.js `tillLaterCard`) */
     this.blockedCard('fc-' + (kind || 'failed'), Object.assign({ tapRefusal: true }, spec));

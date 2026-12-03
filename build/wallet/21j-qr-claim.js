@@ -29,6 +29,8 @@
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
     cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
     cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    // every check, swap, mint and restore a tap of the printed code left to run once the card was let go, settled (PICKUP MONEY waits on it)
+    cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
     // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
     cardQrOwed: function (cardKey) {
       return qrRow(String(cardKey || '').toLowerCase()).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) {

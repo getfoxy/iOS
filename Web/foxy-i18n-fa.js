@@ -1107,6 +1107,7 @@
     "PHONE": "گوشی",
     "PHONE STORAGE FULL": "حافظه گوشی پر است",
     "PICKING UP CHANGE": "در حال گرفتن باقی‌مانده",
+    "PICKUP MONEY": "دریافت پول",
     "PIN CHANGED": "PIN تغییر کرد",
     "PIN changed.": "رمز PIN تغییر کرد.",
     "PIN removed": "PIN حذف شد",

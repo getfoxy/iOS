@@ -2851,6 +2851,60 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     shutCard();
   }
 
+  // ---- 29. PICKUP MONEY: the till looks in a card's printed-code mailbox only when its holder asks (the keeper, 2026-12-03) ----------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    shutCard();
+    // (section 28 ended with the lock up: open again, as the keeper would)
+    A._pinLocked = false;
+    const KEY = '02' + 'ef'.repeat(32);
+    let qr = true;
+    const asked = [], looks = [], taps = [], toastsSeen = [];
+    let lookSays = { any: true, may: false, verified: { usd: 0, sat: 600 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: ['sat'] };
+    // (the first tap reads the printed code's keys under the PIN, the look follows, the next tap claims)
+    let tapList = [{ opened: 0 }, { claimed: { amount: 600, unit: 'sat' } }];
+    const was = { pin: A.fcAskPin, tap: A.fcTap, w: A.fcW, toast: A.toast };
+    A.fcAskPin = (o, then) => { asked.push(o); then('1234'); };
+    A.fcTap = (o, fn) => Promise.resolve(fn({ say() {} }, () => {}, () => {}));
+    A.toast = (t) => { toastsSeen.push(String(t)); };
+    A.fcW = () => Object.assign({}, W, {
+      cardLastRead: () => ({ key: KEY, info: {} }),
+      cardQrHas: () => qr,
+      cardQrLook: (k, o) => { looks.push({ k, o }); return Promise.resolve(lookSays); },
+      cardQrTap: (link, o) => { taps.push(o); return Promise.resolve(tapList.shift() || {}); },
+      cardQrSettle: () => Promise.resolve(0),
+      cardQrWaiting: () => lookSays,
+      cardQrOwed: () => 600,
+    });
+    A._fcPaidCard = { hash: 'card-pay-9', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 700, paidHash: 'card-pay-9', payOut: false, paidSays: '', paidPlace: null }); await settle();
+    ok(!!w.document.querySelector('[data-paid-pickup]') && /PICKUP MONEY/.test(textOf(w)), '29a PAYMENT RECEIVED: PICKUP MONEY beside BALANCE and GET CHANGE');
+    qr = false; A.setState({ paidAmount: 701 }); await settle();
+    ok(!w.document.querySelector('[data-paid-pickup]'), '29b not for a card with no printed code');
+    qr = true; A.setState({ paidAmount: 700 }); await settle();
+    w.document.querySelector('[data-paid-pickup]').click(); await settle(); await settle(); await settle();
+    ok(asked.length === 1 && looks.length === 1 && looks[0].k === KEY && looks[0].o.kind === 'till', '29c PIN first, a tap that reads the printed code, then the look (asked, never on its own)', JSON.stringify(looks));
+    ok(taps.length === 2 && taps.every((t) => t.only === KEY && t.pin === '1234'), '29d then the next tap, the same PIN bound to the card that was tapped', JSON.stringify(taps));
+    ok(!!(A.stageUp && A.stageUp('cardDrop')) && /MONEY FOUND/.test(w.document.body.textContent) && /FINISH/.test(w.document.body.textContent), '29e the claim made: MONEY FOUND, and FINISH to put it on');
+    if (A.hideStage) A.hideStage('cardDrop');
+    shutCard();
+    // nothing found
+    lookSays = { any: false, may: false, verified: { usd: 0, sat: 0 }, pending: { usd: 0, sat: 0 }, late: { usd: 0, sat: 0 }, units: [] };
+    tapList = [{ opened: 0 }];
+    A.fcTillPickup(KEY); await settle(); await settle();
+    ok(toastsSeen.indexOf('Nothing is waiting for this card.') >= 0 && taps.length === 3, '29f nothing found: said, and no tap after the look', String(taps.length));
+    // the failure screen of a card payment at the till: DISMISS and PICKUP MONEY
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(/PICKUP MONEY/.test(card()) && /DISMISS/.test(card()), '29g a card payment that failed: DISMISS and PICKUP MONEY', card().slice(0, 160));
+    shutCard();
+    qr = false;
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(!/PICKUP MONEY/.test(card()), '29h not for a card with no printed code');
+    shutCard();
+    A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.toast = was.toast;
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

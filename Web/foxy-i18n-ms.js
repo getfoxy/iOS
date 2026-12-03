@@ -1107,6 +1107,7 @@
     "PHONE": "TELEFON",
     "PHONE STORAGE FULL": "STORAN TELEFON PENUH",
     "PICKING UP CHANGE": "MENGAMBIL WANG BAKI",
+    "PICKUP MONEY": "AMBIL WANG",
     "PIN CHANGED": "PIN DITUKAR",
     "PIN changed.": "PIN ditukar.",
     "PIN removed": "PIN dibuang",

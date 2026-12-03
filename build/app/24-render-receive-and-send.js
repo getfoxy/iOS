@@ -449,6 +449,10 @@
       paidCardChange: () => this.fcTillChange(),
       paidCardBalanceLabel: 'BALANCE',
       paidCardChangeLabel: 'GET CHANGE',
+      // (and PICKUP MONEY, for a card with a printed code: the till looks in its mailbox only when its holder asks)
+      paidPickupOn: !!(this.fcTillPickupOn && this.fcTillPickupOn(s)),
+      paidPickup: () => this.fcTillPickupFromPaid(),
+      paidPickupLabel: 'PICKUP MONEY',
       // the bulk RECEIVED's SEE HISTORY: DISMISS, and HISTORY over where it went, so back from HISTORY is there
       paidSeeHistory: () => this.paidDismiss(true),
     };

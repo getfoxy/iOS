@@ -1107,6 +1107,7 @@
     "PHONE": "ТЕЛЕФОН",
     "PHONE STORAGE FULL": "ПАМ’ЯТЬ ТЕЛЕФОНУ ЗАПОВНЕНО",
     "PICKING UP CHANGE": "ОТРИМАННЯ РЕШТИ",
+    "PICKUP MONEY": "ЗАБРАТИ ГРОШІ",
     "PIN CHANGED": "PIN ЗМІНЕНО",
     "PIN changed.": "PIN змінено.",
     "PIN removed": "PIN видалено",

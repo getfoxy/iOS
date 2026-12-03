@@ -1107,6 +1107,7 @@
     "PHONE": "TELEFON",
     "PHONE STORAGE FULL": "TELEFON DEPOLAMASI DOLU",
     "PICKING UP CHANGE": "PARA ÜSTÜ ALINIYOR",
+    "PICKUP MONEY": "PARAYI AL",
     "PIN CHANGED": "PIN DEĞİŞTİRİLDİ",
     "PIN changed.": "PIN değiştirildi.",
     "PIN removed": "PIN kaldırıldı",

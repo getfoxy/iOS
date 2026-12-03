@@ -1107,6 +1107,7 @@
     "PHONE": "TELEFON",
     "PHONE STORAGE FULL": "ÚLOŽIŠTĚ TELEFONU JE PLNÉ",
     "PICKING UP CHANGE": "VYZVEDÁVÁNÍ DROBNÝCH",
+    "PICKUP MONEY": "VYZVEDNOUT PENÍZE",
     "PIN CHANGED": "PIN ZMĚNĚN",
     "PIN changed.": "PIN změněn.",
     "PIN removed": "PIN odstraněn",

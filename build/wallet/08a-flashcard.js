@@ -2952,8 +2952,11 @@
       card.mine = true;
       if (load(CARD_TIED, 0) !== 1) save(CARD_TIED, 1);
       lastCardRead = { key: card.key, info: card.info, at: Date.now() };
-      // its keys and its secret, held to this phone's words and kept (`cardSecretCheck`): never left out
-      return cardSecretCheck(t, card);
+      // (3.3: the printed code's keys, read in the set-up's tap where its PIN is given, for the look right after it: decision 7)
+      return qrSetUpKeys(t, card).then(function () {
+        // its keys and its secret, held to this phone's words and kept (`cardSecretCheck`): never left out
+        return cardSecretCheck(t, card);
+      });
     }).then(function () {
       if (mark) mark('secret');
       // the owner's visit, as at every read of its own (`cardVisitLimits`: nothing moves at the price it was set up at)
@@ -3010,7 +3013,7 @@
       var newest = headerKept();
       card.clockAhead = (info.headers && newest && info.now > Number(newest.time) + HEADER_SKEW) ? info.now - Number(newest.time) : 0;
       lastCardRead = { key: card.key, info: card.info, at: Date.now() };
-      return card;
+      return qrSetUpKeys(t, card).then(function () { return card; });
     });
   }
 
@@ -3491,8 +3494,8 @@
       return cardClock(t, card, one, o);
     }).then(function (clock) {
       if (clock) mark('clock');
-      // (3.3: the printed code's two keys, QR_KEYS P1 = 0, with no PIN: what a look in the card's mailbox starts from, 08n-qr-taps.js)
-      return qrCardHas(card.info) ? qrReadKeys(t, card).then(function () { mark('printed code'); return clock; }) : clock;
+      // (3.3: the printed code's keys are read only with the PIN given in a tap, never here: 08n-qr-taps.js `qrReadKeys`)
+      return clock;
     }).then(function () {
       if (one && one.key) return one.key;
       return t.want(cardCommand(CARD_INS.key, 0, '', 0), 'to give its key');

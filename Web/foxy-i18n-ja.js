@@ -1107,6 +1107,7 @@
     "PHONE": "端末",
     "PHONE STORAGE FULL": "端末の空き容量が不足しています",
     "PICKING UP CHANGE": "おつりを受け取り中",
+    "PICKUP MONEY": "お金を受け取る",
     "PIN CHANGED": "PINを変更しました",
     "PIN changed.": "PINを変更しました。",
     "PIN removed": "PINを削除しました",

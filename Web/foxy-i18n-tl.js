@@ -1107,6 +1107,7 @@
     "PHONE": "TELEPONO",
     "PHONE STORAGE FULL": "PUNO NA ANG STORAGE NG TELEPONO",
     "PICKING UP CHANGE": "KINUKUHA ANG SUKLI",
+    "PICKUP MONEY": "KUNIN ANG PERA",
     "PIN CHANGED": "NAPALITAN ANG PIN",
     "PIN changed.": "Napalitan na ang PIN.",
     "PIN removed": "Inalis ang PIN",

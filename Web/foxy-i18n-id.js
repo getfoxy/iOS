@@ -1107,6 +1107,7 @@
     "PHONE": "PONSEL",
     "PHONE STORAGE FULL": "PENYIMPANAN PONSEL PENUH",
     "PICKING UP CHANGE": "MENGAMBIL KEMBALIAN",
+    "PICKUP MONEY": "AMBIL UANG",
     "PIN CHANGED": "PIN DIUBAH",
     "PIN changed.": "PIN diubah.",
     "PIN removed": "PIN dihapus",

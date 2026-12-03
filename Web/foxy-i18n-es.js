@@ -1107,6 +1107,7 @@
     "PHONE": "TELÉFONO",
     "PHONE STORAGE FULL": "ALMACENAMIENTO LLENO",
     "PICKING UP CHANGE": "RECOGIENDO CAMBIO",
+    "PICKUP MONEY": "RECOGER DINERO",
     "PIN CHANGED": "PIN CAMBIADO",
     "PIN changed.": "PIN cambiado.",
     "PIN removed": "PIN quitado",

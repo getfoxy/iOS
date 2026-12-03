@@ -1107,6 +1107,7 @@
     "PHONE": "手机",
     "PHONE STORAGE FULL": "手机存储空间已满",
     "PICKING UP CHANGE": "正在领取找零",
+    "PICKUP MONEY": "领取钱款",
     "PIN CHANGED": "PIN 已更改",
     "PIN changed.": "PIN 已修改。",
     "PIN removed": "PIN 已移除",

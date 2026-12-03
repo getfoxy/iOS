@@ -1107,6 +1107,7 @@
     "PHONE": "फ़ोन",
     "PHONE STORAGE FULL": "फ़ोन स्टोरेज भर गया",
     "PICKING UP CHANGE": "बकाया लिया जा रहा है",
+    "PICKUP MONEY": "पैसे लें",
     "PIN CHANGED": "PIN बदल गया",
     "PIN changed.": "PIN बदल गया।",
     "PIN removed": "PIN हटाया गया",

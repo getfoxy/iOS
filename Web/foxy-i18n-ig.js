@@ -1107,6 +1107,7 @@
     "PHONE": "EKWENTỊ",
     "PHONE STORAGE FULL": "EBE NCHEKWA EKWENTỊ EJULA",
     "PICKING UP CHANGE": "NA-ENWETA EGO FỌDỤRỤ",
+    "PICKUP MONEY": "NARA EGO",
     "PIN CHANGED": "AGBANWERE PIN",
     "PIN changed.": "Agbanweela PIN.",
     "PIN removed": "Ewepụrụ PIN",

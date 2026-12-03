@@ -1107,6 +1107,7 @@
     "PHONE": "ទូរស័ព្ទ",
     "PHONE STORAGE FULL": "ទំហំផ្ទុកទូរស័ព្ទពេញ",
     "PICKING UP CHANGE": "កំពុងយកប្រាក់អាប់",
+    "PICKUP MONEY": "ទទួលប្រាក់",
     "PIN CHANGED": "បានប្ដូរ PIN",
     "PIN changed.": "បានប្ដូរលេខ PIN ហើយ។",
     "PIN removed": "បានដក PIN ចេញ",

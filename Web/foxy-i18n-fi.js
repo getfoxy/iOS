@@ -1107,6 +1107,7 @@
     "PHONE": "PUHELIN",
     "PHONE STORAGE FULL": "PUHELIMEN TALLENNUSTILA TÄYNNÄ",
     "PICKING UP CHANGE": "NOUDETAAN VAIHTORAHAA",
+    "PICKUP MONEY": "NOUDA RAHAT",
     "PIN CHANGED": "PIN VAIHDETTU",
     "PIN changed.": "PIN-koodi vaihdettu.",
     "PIN removed": "PIN poistettu",

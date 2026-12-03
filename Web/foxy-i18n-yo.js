@@ -1107,6 +1107,7 @@
     "PHONE": "FÓÒNÙ",
     "PHONE STORAGE FULL": "ÌPAMỌ́ FÓÒNÙ TI KÚN",
     "PICKING UP CHANGE": "Ń GBÀ ṢẸ́ŃJÌ",
+    "PICKUP MONEY": "GBA OWÓ",
     "PIN CHANGED": "A YÍ PIN PADÀ",
     "PIN changed.": "A ti yí PIN padà.",
     "PIN removed": "A yọ PIN kúrò",

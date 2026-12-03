@@ -18655,8 +18655,11 @@
       card.mine = true;
       if (load(CARD_TIED, 0) !== 1) save(CARD_TIED, 1);
       lastCardRead = { key: card.key, info: card.info, at: Date.now() };
-      // its keys and its secret, held to this phone's words and kept (`cardSecretCheck`): never left out
-      return cardSecretCheck(t, card);
+      // (3.3: the printed code's keys, read in the set-up's tap where its PIN is given, for the look right after it: decision 7)
+      return qrSetUpKeys(t, card).then(function () {
+        // its keys and its secret, held to this phone's words and kept (`cardSecretCheck`): never left out
+        return cardSecretCheck(t, card);
+      });
     }).then(function () {
       if (mark) mark('secret');
       // the owner's visit, as at every read of its own (`cardVisitLimits`: nothing moves at the price it was set up at)
@@ -18713,7 +18716,7 @@
       var newest = headerKept();
       card.clockAhead = (info.headers && newest && info.now > Number(newest.time) + HEADER_SKEW) ? info.now - Number(newest.time) : 0;
       lastCardRead = { key: card.key, info: card.info, at: Date.now() };
-      return card;
+      return qrSetUpKeys(t, card).then(function () { return card; });
     });
   }
 
@@ -19194,8 +19197,8 @@
       return cardClock(t, card, one, o);
     }).then(function (clock) {
       if (clock) mark('clock');
-      // (3.3: the printed code's two keys, QR_KEYS P1 = 0, with no PIN: what a look in the card's mailbox starts from, 08n-qr-taps.js)
-      return qrCardHas(card.info) ? qrReadKeys(t, card).then(function () { mark('printed code'); return clock; }) : clock;
+      // (3.3: the printed code's keys are read only with the PIN given in a tap, never here: 08n-qr-taps.js `qrReadKeys`)
+      return clock;
     }).then(function () {
       if (one && one.key) return one.key;
       return t.want(cardCommand(CARD_INS.key, 0, '', 0), 'to give its key');
@@ -47025,6 +47028,14 @@
       return null;
     }, function (e) { if (e && e.card === 'gone') throw e; return null; });
   }
+  // a set-up's tap, its PIN given: the printed code's keys read and kept (nothing where the PIN was not given in it, or for a card of 3.2)
+  function qrSetUpKeys(t, card) {
+    if (!card || !qrCardHas(card.info) || !t.pinShown) return Promise.resolve(null);
+    return qrReadKeys(t, card).then(function () {
+      if (card.qrKeys) qrKeysNote(card.key, card.qrKeys, (card.record && card.record.mint) || '');
+      return null;
+    });
+  }
   // the keys a read gave, kept with the card's row (`lastCardRead`)
   function qrKeysNote(cardKey, keys, mint) {
     if (!cardKey || !keys) return;
@@ -47559,16 +47570,20 @@
     return cardLook(link, {}).then(function (c) {
       card = c;
       if (opts.only && card.key !== opts.only) throw cardError('wrong-card', 'That is not the card on the screen. Nothing was done to it.');
-      if (!qrCardHas(card.info) || !card.qrKeys) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
+      if (!qrCardHas(card.info)) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
+      // (the PIN first: the card gives its printed code's keys and its pickup's counts to the PIN given in this tap alone)
+      return cardVerify(t, card, pinHex);
+    }).then(function () {
+      card.pinGiven = !!pinHex;
+      return qrReadKeys(t, card);
+    }).then(function () {
+      if (!card.qrKeys) throw cardError('qr-none', 'That money can’t go on this card. Nothing was put on it.');
       qrKeysNote(card.key, card.qrKeys);
       qrEdit(card.key, function (r) { r.mint = (card.record && card.record.mint) || r.mint || ''; });
       return qrInfo5(t);
     }).then(function (i5) {
       info5 = i5;
       ka = Math.min(QR_KA_TAP, i5.kaLeft);
-      return cardVerify(t, card, pinHex);
-    }).then(function () {
-      card.pinGiven = !!pinHex;
       row = qrRow(card.key);
       // 1. v, once, on the card's own phone
       if (row.viewer) return qrV(card.key).then(function (v) { return v ? true : qrTakeV(t, card); });
@@ -47600,7 +47615,7 @@
       return qrConvertTap(t, card, Math.min(2, Math.floor(ka / 2)), opts, out);
     }).then(function () {
       // (notes a till opened in this tap: asked of the mint once the card is let go, so the next tap can claim them)
-      if (out.opened > 0 || out.filed > 0) { var k0 = card.key; var p = cardWhenFree(function () { return qrCheck(k0); }).then(function () { qrTell(k0, qrWaiting(k0)); }, function () { return null; }); if (QR_TESTS) qrPendingWork.push(p); }
+      if (out.opened > 0 || out.filed > 0) { var k0 = card.key; var p = cardWhenFree(function () { return qrCheck(k0); }).then(function () { qrTell(k0, qrWaiting(k0)); }, function () { return null; }); qrWork(p); }
       return out;
     });
   }
@@ -47717,7 +47732,7 @@
         // (asked of the mint by its outputs once the card is let go: what it signed goes on, else the claim is dropped at the next tap)
         var k0 = card.key;
         var p = cardWhenFree(function () { return qrRestore(k0, cid); }).then(null, function () { return null; });
-        if (QR_TESTS) qrPendingWork.push(p);
+        qrWork(p);
         return null;
       });
     });
@@ -47753,9 +47768,10 @@
   /* Dropped entries (GET_INFO P1 = 5 byte 61): each this phone checked at least 10 minutes after its drop (a fresh restore of its rows and
    * its inputs' states, `qrForgetCheck`) and found unsigned is forgotten; one found signed is reopened, and goes on. */
   function qrDroppedTap(t, card, info5, out) {
-    if (!info5.dropped) return Promise.resolve(null);
     var row = qrRow(card.key);
-    var due = row.claims.filter(function (c) { return c.state === 'dropped' && (c.checked === 'unsigned' || c.checked === 'signed'); });
+    // (a forgotten claim the mint was found to have signed is reopened too, while c and the record are unchanged: 5.7)
+    var due = row.claims.filter(function (c) { return (c.state === 'dropped' && (c.checked === 'unsigned' || c.checked === 'signed')) || (c.state === 'forgotten' && c.checked === 'signed'); });
+    if (!info5.dropped && !due.length) return Promise.resolve(null);
     return due.reduce(function (chain, c) {
       return chain.then(function () {
         if (c.checked === 'signed') return qrReopen(t, card, c, out);
@@ -47870,10 +47886,17 @@
     if (!c) return Promise.resolve(null);
     var wait = c.till ? 0 : qrGapMs('swap');
     var p = qrSleep(wait).then(function () { return cardWhenFree(function () { return qrSwap(key, cid); }, QR_START_MOST_MS); }).then(null, function () { return qrRestore(key, cid); });
-    if (QR_TESTS) qrPendingWork.push(p);
+    qrWork(p);
     return p;
   }
   var qrPendingWork = /** @type {Array<Promise<any>>} */ ([]);
+  // work a tap left to run once the card is let go, kept until it settles (`cardQrSettle` waits on what is left)
+  function qrWork(p) {
+    qrPendingWork.push(p);
+    var gone = function () { var i = qrPendingWork.indexOf(p); if (i >= 0) qrPendingWork.splice(i, 1); };
+    p.then(gone, gone);
+    return p;
+  }
   function qrSwap(key, cid) {
     var c = qrClaimOf(key, cid);
     if (!c || c.state !== 'signed' || qrSending[cid]) return Promise.resolve(null);
@@ -47925,9 +47948,11 @@
       var signed = c.outs.map(function (x) { return by[x.B_] || null; });
       qrSetClaim(key, cid, function (x) {
         x.restoredAt = Date.now();
-        if (signed.some(Boolean)) { x.sigs = signed; x.state = 'swapped'; x.checked = 'signed'; }
+        /* (a restore answers for the state the claim was in when it was asked: one dropped or forgotten meanwhile by a tap is not put back
+         * to refused; a signed answer for any of them is kept and the claim goes on, reopened where the card dropped it) */
+        if (signed.some(Boolean)) { x.sigs = signed; x.checked = 'signed'; if (x.state !== 'dropped' && x.state !== 'forgotten') x.state = 'swapped'; }
         else if (x.state === 'dropped') x.checked = (Date.now() - Number(x.droppedAt || 0) >= QR_FORGET_AFTER_MS) ? (x.inputsPending ? 'pending' : 'unsigned') : 'early';
-        else x.state = 'refused';
+        else if (x.state === 'signed' || x.state === 'sent' || x.state === 'restore') x.state = 'refused';
       }, true);
       if (signed.some(Boolean)) qrDepositTaken(key, c);
       return signed.some(Boolean) ? 'signed' : 'unsigned';
@@ -48042,7 +48067,7 @@
    * by B_ (with the same B_ the restore gives the pieces). */
   function qrMintSoon(key, quote) {
     var p = cardWhenFree(function () { return qrMint(key, quote); }).then(null, function () { return null; });
-    if (QR_TESTS) qrPendingWork.push(p);
+    qrWork(p);
     return p;
   }
   function qrMint(key, quote) {
@@ -48117,20 +48142,20 @@
   }
 
   /* After a read (the card let go, its payment over): the card's pickups settled with the mint (a swap whose answer was lost or that
-   * was never sent, restored; a dropped claim's 10-minute check), then its mailbox looked in where the last look is old enough: an hour
-   * on a phone with v, ten minutes on a till. Never while a card is held. */
-  var QR_READ_LOOK_MS = { viewer: 3600000, till: 600000 };
+   * was never sent, restored; a dropped claim's 10-minute check), then, on the card's own phone (v here) alone, its mailbox looked in
+   * where the last look is an hour old. A till (no v) never looks on its own: only when the holder asks, PICKUP MONEY (the keeper,
+   * 2026-12-03), and right after a set-up (decision 7). Never while a card is held. */
+  var QR_READ_LOOK_MS = { viewer: 3600000 };
   function qrAfterRead(key) {
     var row = qrRow(key);
     if (!row.V || !row.mint) return;
     var settle = row.claims.filter(function (c) { return (c.state === 'signed' && !qrMaySend(c, QR_START_MOST_MS)) || c.state === 'sent' || c.state === 'restore'; })
       .reduce(function (chain, c) { return chain.then(function () { return qrRestore(key, c.cid); }); }, Promise.resolve(null));
     var p = settle.then(function () { return qrForgetCheck(key); }).then(function () {
-      var since = Date.now() - Number(row.lookAt || 0);
-      if (since < (row.viewer ? QR_READ_LOOK_MS.viewer : QR_READ_LOOK_MS.till)) return null;
+      if (!row.viewer || Date.now() - Number(row.lookAt || 0) < QR_READ_LOOK_MS.viewer) return null;
       return qrLook(key, '', {});
     }).then(null, function () { return null; });
-    if (QR_TESTS) qrPendingWork.push(p);
+    qrWork(p);
   }
   /* ---- money another version of Foxy left in the old store, brought in ----------------------------------
    *
@@ -68443,6 +68468,8 @@
     cardQrGivenAway: function (cardKey) { return qrGivenAway(String(cardKey || '').toLowerCase()); },
     cardQrForgetCheck: function (cardKey) { return qrForgetCheck(String(cardKey || '').toLowerCase()); },
     cardQrHas: function (card) { return !!(card && qrCardHas(card.info)); },
+    // every check, swap, mint and restore a tap of the printed code left to run once the card was let go, settled (PICKUP MONEY waits on it)
+    cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
     // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
     cardQrOwed: function (cardKey) {
       return qrRow(String(cardKey || '').toLowerCase()).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) {
@@ -70844,4 +70871,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'abddfd7f24a6496373b8545a858f92815105de2c89a76c9f6e43400d8ca7e7dc';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9a9c329d66e0993b3d8c490a50317dae230c3b6a4bc4988ed193f8e299d485e6';

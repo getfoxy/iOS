@@ -1107,6 +1107,7 @@
     "PHONE": "TELEFOON",
     "PHONE STORAGE FULL": "OPSLAG VOL",
     "PICKING UP CHANGE": "WISSELGELD WORDT OPGEHAALD",
+    "PICKUP MONEY": "GELD OPHALEN",
     "PIN CHANGED": "PINCODE GEWIJZIGD",
     "PIN changed.": "PIN gewijzigd.",
     "PIN removed": "Pincode verwijderd",

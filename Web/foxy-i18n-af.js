@@ -1107,6 +1107,7 @@
     "PHONE": "FOON",
     "PHONE STORAGE FULL": "FOONBERGING IS VOL",
     "PICKING UP CHANGE": "HAAL KLEINGELD AF",
+    "PICKUP MONEY": "HAAL GELD AF",
     "PIN CHANGED": "PIN VERANDER",
     "PIN changed.": "PIN verander.",
     "PIN removed": "PIN verwyder",

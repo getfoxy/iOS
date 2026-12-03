@@ -1107,6 +1107,7 @@
     "PHONE": "ĐIỆN THOẠI",
     "PHONE STORAGE FULL": "BỘ NHỚ ĐIỆN THOẠI ĐẦY",
     "PICKING UP CHANGE": "ĐANG LẤY TIỀN THỪA",
+    "PICKUP MONEY": "NHẬN TIỀN",
     "PIN CHANGED": "ĐÃ ĐỔI PIN",
     "PIN changed.": "Đã đổi mã PIN.",
     "PIN removed": "Đã gỡ PIN",

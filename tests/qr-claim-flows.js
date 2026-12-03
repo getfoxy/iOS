@@ -26,7 +26,7 @@
  *   J. the give-away: a deposit on its way is said (`cardQrOnWay`); a reset wipes v;
  *   K. the mailbox: the first look asks the last 31 days, the latest 16 first; a flooded day is paged down past the flood; an overfull
  *      second is marked "a delivery may be hidden"; an event dated more than 15 minutes ahead is ignored. */
-const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
+const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS, binaryLoad } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
 
 let failed = 0, passed = 0;
@@ -35,7 +35,7 @@ const ok = (good, name, detail) => {
 };
 const today = () => Math.floor(Date.now() / 1000 / DAY);
 const sent = (card, ins) => card.sent.filter((a) => a.slice(0, 4) === 'b0' + ins);
-const info5 = async (card) => { card.tap(); await card.send('00a404000bf04341534855434152440100'); const r = await card.send('b001050000'); const h = r.slice(0, -4); return { owed: parseInt(h.substr(118, 2), 16), ring: parseInt(h.substr(120, 2), 16), dropped: parseInt(h.substr(122, 2), 16) }; };
+const info5 = async (card) => { card.tap(); await card.send('00a404000bf04341534855434152440100'); await card.send('b04000000431323334'); const r = await card.send('b001050000'); const h = r.slice(0, -4); return { owed: parseInt(h.substr(118, 2), 16), ring: parseInt(h.substr(120, 2), 16), dropped: parseInt(h.substr(122, 2), 16) }; };
 
 async function phoneWithCard(o) {
   const opts = o || {};
@@ -112,8 +112,9 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     rel.events.push(...dep.events);
     rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 0 }));
     rel.events.push(K.junk(card.qrKeys().V, today(), { bits: 20 }));
-    card.tap();
-    await T.W.cardLook(card);
+    // (the printed code's keys are given to the PIN alone: the holder's first PIN tap at the till reads them, nothing else is due)
+    const r0 = await tap(T, card);
+    ok(!r0.opened && !r0.claimed && !!T.W._qr().row(card.key).V, 'B0  the first PIN tap at a till reads the printed code’s keys');
     const w0 = await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
     const asked = rel.asks.slice(-17);
     ok(new Set(asked.map((a) => a.box)).size === 17, 'B1  the till asks 17 boxes, one box an ask (14 days and 29 to 31 back)');
@@ -131,6 +132,43 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const l = await load(T, card);
     ok(l.loaded >= 1 && T.W.cardQrOwed(card.key) === 0, 'B8  loaded at a tap with no PIN');
     ok(T.heldMint.length === 0, 'B9  no mint request while the card was held');
+  }
+
+  /* ---- L: a till looks in a card's mailbox only when its holder asks (the keeper, 2026-12-03) ------------------------------------ */
+  {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await setUpCard(H);
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+    const K = kit(H.window);
+    const dep = await K.deposit(H, card.qrKeys(), [16]);
+    rel.events.push(...dep.events);
+    await tap(T, card);
+    for (let i = 0; i < 3; i++) await settle(T);
+    const before = rel.asks.length;
+    card.tap();
+    await T.W.cardLook(card);
+    for (let i = 0; i < 3; i++) await settle(T);
+    ok(rel.asks.length === before, 'L1 a till that reads a card asks no box of its mailbox on its own', String(rel.asks.length - before));
+    const w = await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+    ok(rel.asks.length - before === 17 && w.may, 'L2 when the holder asks (PICKUP MONEY), it looks: 17 boxes');
+  }
+
+  /* ---- M: a payment never reads the printed code's keys or the pickup's counts (the keeper, 2026-12-03) -------------------------- */
+  {
+    const H = await phoneWithCard();
+    const card = await setUpCard(H);
+    ok((await (async () => { card.tap(); await card.send('00a404000bf04341534855434152440100'); return card.send('b01f000041'); })()) === '6982', 'M1 the card: QR_KEYS P1 = 0 with no PIN given in the tap is 6982');
+    await binaryLoad(H, card, 2000, { pin: '1234' });
+    card.sent.length = 0;
+    card.tap();
+    const paid = await H.W.cardPay(card, { sats: 100 }).then((r) => r, (e) => ({ no: e && (e.card || e.message) }));
+    const qrAsks = card.sent.filter((a) => a.slice(0, 4) === 'b01f' || a.slice(0, 6) === 'b00105');
+    ok(qrAsks.length === 0, 'M2 a payment tap with no PIN sends neither QR_KEYS nor GET_INFO P1 = 5', JSON.stringify({ qrAsks, paid: paid && (paid.no || 'paid') }));
+    card.sent.length = 0;
+    card.tap();
+    await H.W.cardLook(card);
+    ok(!card.sent.some((a) => a.slice(0, 4) === 'b01f' || a.slice(0, 6) === 'b00105'), 'M3 nor does a read with no PIN');
   }
 
   /* ---- C: the caps ---------------------------------------------------------------------------------------------------------- */
@@ -164,6 +202,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     card.tap();
     await H.W.cardLook(card);
     const K = kit(H.window);
+    await tap(H, card);
     const real = H.window.Date.now.bind(H.window.Date);
     // the 10-minute check made later by this phone's clock, then the PIN tap that forgets
     const later = async () => { H.window.Date.now = () => real() + 11 * 60000; await H.W.cardQrForgetCheck(card.key); const x = await tap(H, card); await settle(H); H.window.Date.now = real; return x; };
@@ -207,7 +246,7 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     rf = await later();
     ok(rf.forgotten === 1 && (await info5(card)).dropped === 0, 'D11 forgotten after the check made 10 minutes after the drop', JSON.stringify(rf));
     ok(rf.claimed && rf.claimed.amount === 32 && H.W._qr().row(card.key).claims.map((c) => c.state).join() === 'forgotten,swapped',
-      'D12 the money the mint never took is claimed again from its note, as a new claim', JSON.stringify(H.W._qr().row(card.key).claims.map((c) => c.state)));
+      'D12 the money the mint never took is claimed again from its note, as a new claim', JSON.stringify(H.W._qr().row(card.key).claims.map((c) => [c.state, c.sender, c.outs.length, c.inputs.length, c.cid.slice(0, 6)])) + ' ' + JSON.stringify(rf));
   }
   {
     // E: the swap's clock

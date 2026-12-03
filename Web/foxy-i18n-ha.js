@@ -1107,6 +1107,7 @@
     "PHONE": "WAYA",
     "PHONE STORAGE FULL": "MA'AJIYAR WAYA TA CIKA",
     "PICKING UP CHANGE": "ANA ƊAUKAR CANJI",
+    "PICKUP MONEY": "KARƁI KUƊI",
     "PIN CHANGED": "AN CANJA PIN",
     "PIN changed.": "An canja PIN.",
     "PIN removed": "An cire PIN",

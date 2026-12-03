@@ -1107,6 +1107,7 @@
     "PHONE": "TELEFON",
     "PHONE STORAGE FULL": "TELEFONENS LAGRING ÄR FULL",
     "PICKING UP CHANGE": "HÄMTAR VÄXEL",
+    "PICKUP MONEY": "HÄMTA PENGAR",
     "PIN CHANGED": "PIN ÄNDRAD",
     "PIN changed.": "PIN-koden ändrades.",
     "PIN removed": "PIN borttagen",

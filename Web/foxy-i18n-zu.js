@@ -1107,6 +1107,7 @@
     "PHONE": "IFONI",
     "PHONE STORAGE FULL": "ISITOREJI SEFONI SIGCWELE",
     "PICKING UP CHANGE": "KUTHATHWA USHINTSHI",
+    "PICKUP MONEY": "LANDA IMALI",
     "PIN CHANGED": "I-PIN ISHINTSHIWE",
     "PIN changed.": "I-PIN ishintshiwe.",
     "PIN removed": "I-PIN isusiwe",

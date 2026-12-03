@@ -1107,6 +1107,7 @@
     "PHONE": "휴대폰",
     "PHONE STORAGE FULL": "저장 공간 부족",
     "PICKING UP CHANGE": "거스름돈 받는 중",
+    "PICKUP MONEY": "돈 받기",
     "PIN CHANGED": "PIN 변경됨",
     "PIN changed.": "PIN이 변경되었습니다.",
     "PIN removed": "PIN 제거됨",

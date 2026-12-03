@@ -894,7 +894,8 @@ function makeCard(opts) {
     if (blockDropped && qrDropped() > 0) return '6a8d';
     switch (ins) {
       case 0x1f: {
-        if (p1 === 0) return '33' + QR_Wx + QR_Vx + '9000';
+        // (the printed code's keys to the PIN given in this tap alone: the keeper, 2026-12-03)
+        if (p1 === 0) { if (s.pinState === 0) return '6a97'; if (!pinGiven()) return '6982'; return '33' + QR_Wx + QR_Vx + '9000'; }
         if (p1 === 1) {
           // v sealed exactly as c is (GET_CARD P1 = 3), under the label CashuCard/qr-seal and this command's own byte
           const toRefund = !isZeroHex(s.record.refund);
@@ -1241,6 +1242,8 @@ function makeCard(opts) {
         let out = [parseInt(MY_VERSION.slice(0, 2), 16), parseInt(MY_VERSION.slice(2), 16), SLOTS, n(1), n(2), n(0), 0xff, s.pinState, cardFormat(), s.tries, s.locked ? 1 : 0, s.record.set ? 1 : 0].map(byte).join('')
           + u32(s.record.limit) + (s.owner ? '01' : '00') + u32(s.now) + (told ? u32(s.windowStart) + u32(s.spent) : '00'.repeat(8))
           + (s.openings.some((x) => x.state === 'pending') ? '01' : '00');
+        // 3.3: P1 = 5 (the pickup's counts) to the PIN given in this tap alone (the keeper, 2026-12-03)
+        if (V33 && p1 === 5) { if (s.pinState === 0) return '6a97'; if (!pinGiven()) return '6982'; }
         if (p1 >= 1 && p1 <= (V33 ? 5 : 4)) {
           // the limit on one payment and the rate are the holder's: said to the holder's say in this tap, zeros to anyone else
           const holder = holderSays();
