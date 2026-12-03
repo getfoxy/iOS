@@ -209,7 +209,8 @@ final class WebRTCBlockTests: XCTestCase {
             var frag = document.createRange().createContextualFragment('<div><iframe srcdoc="z"></iframe></div>');
             document.body.appendChild(frag);
             var parsed = new DOMParser().parseFromString('<iframe srcdoc="w"></iframe>', 'text/html').body.firstChild;
-            document.body.appendChild(document.adoptNode(parsed));
+            // b30/security-fix2: DOMParser's answer has no frame element in it any more, so there may be nothing to adopt
+            if (parsed) document.body.appendChild(document.adoptNode(parsed));
             document.body.insertAdjacentHTML('beforeend', '<iframe srcdoc="<textarea></textarea>"></iframe>');
             var w = frames[frames.length - 1], pasted = 'never';
             if (w) w.document.addEventListener('paste', function () { pasted = 'heard'; });
@@ -220,7 +221,7 @@ final class WebRTCBlockTests: XCTestCase {
             out.framesLater = frames.length;
             out.inDocument = document.querySelectorAll('iframe').length;
             out.inShadowLater = root.querySelectorAll('iframe').length + open.shadowRoot.querySelectorAll('iframe').length;
-            out.contentWindow = String(parsed.contentWindow);
+            out.contentWindow = String(parsed && parsed.contentWindow);
             out.pasted = pasted;
             return out;
             """)
@@ -228,7 +229,8 @@ final class WebRTCBlockTests: XCTestCase {
             XCTAssertEqual(got[key] as? String, "refused", "\(key): \(got)")
         }
         XCTAssertEqual(got["createDiv"] as? String, "made", "\(got)")
-        XCTAssertEqual(got["inShadow"] as? Int, 2, "the parser did make them: \(got)")
+        // b30/security-fix2 (no frame element exists; it was 2, the parser made them and they went a moment later)
+        XCTAssertEqual(got["inShadow"] as? Int, 0, "the parser's answer had no frame in it, even for a moment: \(got)")
         XCTAssertEqual(got["framesLater"] as? Int, 0, "\(got)")
         XCTAssertEqual(got["inDocument"] as? Int, 0, "\(got)")
         XCTAssertEqual(got["inShadowLater"] as? Int, 0, "\(got)")
@@ -529,11 +531,13 @@ final class WebRTCBlockTests: XCTestCase {
             // object and embed by clone from an inert document
             tryIt('objectClone', function () {
               var inert = new DOMParser().parseFromString('<object name="objc" type="text/html" data="x.html"></object>', 'text/html');
+              if (!inert.body.firstChild) return null;
               var c = document.importNode(inert.body.firstChild.cloneNode(true), true); closedRoot().appendChild(c); return c;
             });
             tryIt('embedClone', function () {
               var inert = document.implementation.createHTMLDocument('');
               inert.body.innerHTML = '<embed name="embc" type="text/html" src="x.html">';
+              if (!inert.body.firstChild) return null;
               var c = inert.body.firstChild.cloneNode(true); closedRoot().appendChild(c); return c;
             });
             // Range.createContextualFragment into a closed root
@@ -555,6 +559,7 @@ final class WebRTCBlockTests: XCTestCase {
             // XHTML parsed
             tryIt('xhtml', function () {
               var x = new DOMParser().parseFromString('<iframe xmlns="http://www.w3.org/1999/xhtml" name="xhtml"/>', 'application/xhtml+xml');
+              if (!x.documentElement) return null;
               var el = document.importNode(x.documentElement, true); closedRoot().appendChild(el); return el;
             });
             // outerHTML, inside a closed root
@@ -596,7 +601,7 @@ final class WebRTCBlockTests: XCTestCase {
               try { out.diagFE = String(gw.frameElement && gw.frameElement.outerHTML); } catch (e) { out.diagFE = 'err'; }
               out.diagSelf = gw === window; out.diagHref = String(gw.location.href);
             }
-            out.firstGoneAtOnce = !firstFrame.isConnected;
+            out.firstGoneAtOnce = !(firstFrame && firstFrame.isConnected);
             if (gw) { keep.attach = gw.Element.prototype.attachShadow; keep.Parser = gw.DOMParser; keep.adopt = gw.Document.prototype.adoptNode; }
             await new Promise(function (ok) { setTimeout(ok, 300); });
             tryIt('deadRealm', function () {
@@ -633,11 +638,13 @@ final class WebRTCBlockTests: XCTestCase {
             XCTAssertNotEqual(got[key] as? String, "stayed", "\(key): \(got)")
             XCTAssertNotNil(got[key], "\(key) was tried: \(got)")
         }
-        // the ones every WebKit can make, made and gone (the test is not passing on a frame never made)
+        // b30/security-fix2: the parser that would make each of these now answers with no frame element in it, so none is
+        // made at all (before, each was made and then taken out: "gone"); outerHTML's is not there to be read ("gone")
         for key in ["xslt", "svgForeign", "svgForeignClosed", "objectClone", "embedClone", "range", "adopt", "template", "xhtml",
-                    "outer", "nested", "deadRealm"] {
-            XCTAssertEqual(got[key] as? String, "gone", "\(key): \(got)")
+                    "nested", "deadRealm", "deadRealmWatcher"] {
+            XCTAssertEqual(got[key] as? String, "none made", "\(key): \(got)")
         }
+        XCTAssertEqual(got["outer"] as? String, "gone", "\(got)")
         XCTAssertEqual(got["framesLen"] as? Int, 0, "\(got)")
         XCTAssertEqual(got["named"] as? String, "", "\(got)")
         // no frame's first window, with its untouched built-ins, can be had through a mutation event
@@ -653,26 +660,32 @@ final class WebRTCBlockTests: XCTestCase {
     func testAGoneFramesAttachShadowStillHasALiveWatcher() {
         // before the guard (a frame's scripts after it never run: the guard has already taken the frame out), it keeps the
         // frame's prototypes, whose attachShadow the guard then replaces with its own
-        let stash = "if (window !== top) { try { top.__stash = { E: Element.prototype, Parser: DOMParser, D: Document.prototype }; } catch (e) {} }"
+        // b30/security-fix2: no parser the page can call makes a frame element any more, so the frame here is in the page's
+        // own markup, and the embed and object come from the frame realm's raw parser (its native innerHTML setter and
+        // template content getter, kept before the guard): this test is of the second layer, should the first be passed
+        let stash = "if (window !== top) { try { top.__stash = { E: Element.prototype, Parser: DOMParser, D: Document.prototype, "
+            + "set: Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').set, "
+            + "content: Object.getOwnPropertyDescriptor(HTMLTemplateElement.prototype, 'content').get }; } catch (e) {} }"
         let view = page({ config in
             config.userContentController.addUserScript(WKUserScript(source: stash, injectionTime: .atDocumentStart, forMainFrameOnly: false))
             WebHostController.blockWebRTC(config)
-        }, head: Self.csp, appFrames: true)
+        }, head: Self.csp + "<iframe id=\"markup\"></iframe>", appFrames: true)
         let got = js(view, """
             var out = {};
-            var d = document.createElement('div'); d.innerHTML = '<iframe></iframe>'; var f = d.firstChild;
-            document.body.appendChild(d);
             await new Promise(function (ok) { setTimeout(ok, 300); });
-            out.frameGone = !f.isConnected;
+            out.frameGone = !document.getElementById('markup') && frames.length === 0;
             var st = window.__stash;
             out.stashed = !!st;
             if (!st) return out;
             var keep = { attach: st.E.attachShadow, Parser: st.Parser, adopt: st.D.adoptNode };
             out.wrapper = !/native code/.test(Function.prototype.toString.call(keep.attach));
             var host = document.createElement('div'); document.body.appendChild(host);
-            var r = keep.attach.call(host, { mode: 'closed' });
-            var p = new keep.Parser().parseFromString('<embed name="deadw"><object name="deado"></object>', 'text/html');
-            var e1 = keep.adopt.call(document, p.body.firstChild), e2 = keep.adopt.call(document, p.body.lastChild);
+            // a frame whose script ran once it was already taken out has no top window to tell: its attachShadow refuses
+            var r;
+            try { r = keep.attach.call(host, { mode: 'closed' }); out.attach = 'made'; } catch (e) { out.attach = 'refused'; return out; }
+            var t = document.createElement('template'); st.set.call(t, '<embed name="deadw"><object name="deado"></object>');
+            var c = st.content.call(t), e1 = c.firstChild, e2 = c.lastChild;
+            out.rawMade = !!(e1 && e2);
             r.appendChild(e1); r.appendChild(e2);
             await new Promise(function (ok) { setTimeout(ok, 300); });
             out.embed = e1.isConnected ? 'stayed' : 'gone';
@@ -682,8 +695,13 @@ final class WebRTCBlockTests: XCTestCase {
         XCTAssertEqual(got["frameGone"] as? Bool, true, "\(got)")
         XCTAssertEqual(got["stashed"] as? Bool, true, "the test's own script ran in the frame: \(got)")
         XCTAssertEqual(got["wrapper"] as? Bool, true, "what was kept is the guard's attachShadow: \(got)")
-        XCTAssertEqual(got["embed"] as? String, "gone", "\(got)")
-        XCTAssertEqual(got["object"] as? String, "gone", "\(got)")
+        // either no closed root could be made at all, or what was put in it went
+        if got["attach"] as? String != "refused" {
+            XCTAssertEqual(got["rawMade"] as? Bool, true, "the raw parser made both: \(got)")
+            XCTAssertEqual(got["embed"] as? String, "gone", "\(got)")
+            XCTAssertEqual(got["object"] as? String, "gone", "\(got)")
+        }
+        print("GONE FRAME'S ATTACH:", got)
     }
 
     /// The native side (M1 c): a request for a new window, which a link or form with a target makes too, is refused by the
@@ -785,5 +803,337 @@ final class WebRTCBlockTests: XCTestCase {
             return out;
             """)
         XCTAssertEqual(got["left"] as? Int, 0, "\(got)")
+    }
+
+    /// Second review of b30/security-fix: the select, options and table paths put a frame in the page that no wrapper
+    /// culls, so its first window is had in the next statement; with it a frame stays for good in a closed root.
+    func testRV2UnwrappedInsertionKeepsAFrame() {
+        let appPolicy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'\">"
+        let got = js(page({ WebHostController.blockWebRTC($0)
+            $0.userContentController.addUserScript(WKUserScript(source: PagePasteGuard.script(wordlist: BIP39.english), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }, head: appPolicy, appFrames: true), """
+            var out = {};
+            var tick = function () { return new Promise(function (ok) { setTimeout(ok, 300); }); };
+            var host = document.createElement('div'); document.body.appendChild(host);
+            function mk(m) { var t = document.createElement('template'); t.innerHTML = m; return t.content; }
+            var ways = {
+              selectAdd: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s.add(o); },
+              optionsSet: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s.options[0] = o; },
+              selectIndex: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s[0] = o; },
+              optionsAdd: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s.options.add(o); },
+              tHead: function () { var tb = document.createElement('table'); host.appendChild(tb); tb.tHead = document.adoptNode(mk('<table><thead><tr><td><iframe srcdoc="x"></iframe></td></tr></thead></table>').firstChild.tHead); },
+              tFoot: function () { var tb = document.createElement('table'); host.appendChild(tb); tb.tFoot = document.adoptNode(mk('<table><tfoot><tr><td><iframe srcdoc="x"></iframe></td></tr></tfoot></table>').firstChild.tFoot); },
+              caption: function () { var tb = document.createElement('table'); host.appendChild(tb); tb.caption = document.adoptNode(mk('<table><caption><iframe srcdoc="x"></iframe></caption></table>').firstChild.caption); },
+              svgObject: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<svg><foreignObject><object type="text/html" data="x.html"></object></foreignObject></svg>')); s.add(o); }
+            };
+            var had = [];
+            for (var k of Object.keys(ways)) {
+              await tick();
+              var before = frames.length;
+              try { ways[k](); } catch (e) { out[k] = 'threw ' + e.message; continue; }
+              var w = frames.length > before ? frames[frames.length - 1] : null;
+              out[k] = w ? ('had ' + (/native/.test(Function.prototype.toString.call(w.Element.prototype.attachShadow)) ? 'pristine' : 'guarded')) : 'none';
+              if (w) had.push(k);
+            }
+            out.had = had.join(',');
+            // the chain: from that window, a frame that stays for good
+            await tick();
+            var s = document.createElement('select'); host.appendChild(s);
+            var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s.add(o);
+            var w = frames[frames.length - 1];
+            // b30/security-fix2: no frame element is made at all, so there is no window to start the chain from
+            if (!w) { out.chain = 'no window'; out.stays = false; return out; }
+            var attach = w.Element.prototype.attachShadow, wAppend = w.Node.prototype.appendChild, wMake = w.Document.prototype.createElement;
+            var cwGet = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow').get;
+            var keep = document.createElement('div'); document.body.appendChild(keep);
+            var root = attach.call(keep, { mode: 'closed' });
+            var f2 = wMake.call(document, 'iframe'); f2.src = 'https://blocked.invalid/'; f2.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+            wAppend.call(root, f2);
+            await new Promise(function (ok) { setTimeout(ok, 3000); });
+            out.stays = f2.isConnected;
+            var w2 = cwGet.call(f2);
+            out.window = !!w2;
+            if (w2) {
+              out.innerCreate = (function () { try { w2.document.createElement('iframe'); return 'made'; } catch (e) { return 'refused'; } })();
+              out.innerRTC = typeof w2.RTCPeerConnection;
+              out.innerReadText = (function () { try { return /native/.test(Function.prototype.toString.call(w2.Clipboard.prototype.readText)) ? 'native' : 'guarded'; } catch (e) { return 'err ' + e.message; } })();
+              out.innerExec = /native/.test(Function.prototype.toString.call(w2.Document.prototype.execCommand)) ? 'native' : 'guarded';
+              out.innerField = (function () { try { w2.document.body.innerHTML = '<textarea id=z></textarea>'; return !!w2.document.getElementById('z'); } catch (e) { return 'err ' + e.message; } })();
+              out.innerOpen = String(w2.open('', 'q'));
+            }
+            out.mutationEventsFire = (function () { var fired = false; try { document.addEventListener('DOMNodeInserted', function () { fired = true; }); } catch (e) {} host.appendChild(document.createElement('p')); return fired; })();
+            return out;
+            """)
+        print("RV2 UNWRAPPED:", got)
+        XCTAssertEqual(got["had"] as? String, "", "\(got)")
+        XCTAssertEqual(got["stays"] as? Bool, false, "\(got)")
+    }
+
+    /// Cost on a real-sized screen: React-like churn of 2,000 rows of 6 nodes each, 10 times, with and without the guard.
+    func testRV2GuardCostOnRows() {
+        let body = """
+            var t0 = performance.now();
+            for (var r = 0; r < 10; r++) {
+              var list = document.createElement('div');
+              for (var i = 0; i < 2000; i++) {
+                var row = document.createElement('div'), a = document.createElement('span'), b = document.createElement('span');
+                a.textContent = 'row ' + i; b.textContent = String(i * 21);
+                row.appendChild(a); row.appendChild(b); row.appendChild(document.createElement('i'));
+                list.appendChild(row);
+              }
+              document.body.appendChild(list);
+              document.body.removeChild(list);
+            }
+            return { ms: performance.now() - t0 };
+            """
+        let with = js(page({ WebHostController.blockWebRTC($0) }), body)
+        let without = js(page({ _ in }), body)
+        print("RV2 COST with:", with, "without:", without)
+    }
+
+    // MARK: no frame element exists (b30/security-fix2: the second review's R1, a check bypassed twice, gets a design change)
+
+    /// Every parser and every copy of nodes, in the page or detached: its answer holds no frame element, at any depth,
+    /// template contents included, so there is none for select.add, options[i]=, the table setters or any other way of
+    /// inserting to put in the page. Each markup also carries a <b>, which must still be there (the parse did happen).
+    func testNoParserMakesAFrameElement() {
+        // no page policy here: it would refuse the Blob URL requests, and the parse is the same with it or without
+        let got = js(page({ WebHostController.blockWebRTC($0) }, appFrames: true), """
+            var out = {}, XHTML = 'http://www.w3.org/1999/xhtml', SVG = 'http://www.w3.org/2000/svg';
+            function count(root) {
+              var frames = 0, marks = 0, todo = [root];
+              while (todo.length) {
+                var x = todo.pop(); if (!x) continue;
+                if (x.nodeType === 1) {
+                  if (/^(iframe|frame|object|embed)$/i.test(x.localName) || x instanceof HTMLIFrameElement || x instanceof HTMLFrameElement
+                      || x instanceof HTMLObjectElement || x instanceof HTMLEmbedElement) frames++;
+                  if (x.localName === 'b' || x.localName === 'frameset') marks++;
+                  if (x.localName === 'template' && x.content) todo.push(x.content);
+                  if (x.shadowRoot) todo.push(x.shadowRoot);
+                }
+                for (var c = x.firstChild; c; c = c.nextSibling) todo.push(c);
+              }
+              return 'frames=' + frames + (marks ? ' marked' : ' unmarked');
+            }
+            function tryIt(name, f) { try { out[name] = count(f()); } catch (e) { out[name] = 'threw ' + e.message; } }
+            function refusal(name, f) { try { f(); out[name] = 'made'; } catch (e) { out[name] = 'refused'; } }
+            var F = '<b>k</b><iframe srcdoc="x"></iframe><object type="text/html" data="x.html"></object><embed src="x.html"><p><iframe></iframe></p>';
+            function div() { return document.createElement('div'); }
+            // the setters, detached
+            tryIt('innerHTML', function () { var d = div(); d.innerHTML = F; return d; });
+            tryIt('template', function () { var t = document.createElement('template'); t.innerHTML = F; return t.content; });
+            tryIt('templateNested', function () { var t = document.createElement('template'); t.innerHTML = '<template><div><template>' + F + '</template></div></template><b>k</b>'; return t.content; });
+            tryIt('templateDeep', function () { var d = div(); var deep = ''; for (var i = 0; i < 3000; i++) deep += '<template>'; d.innerHTML = '<b>k</b>' + deep + F; return d; });
+            tryIt('outerHTML', function () { var d = div(), p = document.createElement('p'); d.appendChild(p); p.outerHTML = F; return d; });
+            tryIt('adjacentIn', function () { var d = div(); d.insertAdjacentHTML('beforeend', F); d.insertAdjacentHTML('afterbegin', F); return d; });
+            tryIt('adjacentOut', function () { var d = div(), p = document.createElement('p'); d.appendChild(p); p.insertAdjacentHTML('beforebegin', F); p.insertAdjacentHTML('AfterEnd', F); return d; });
+            tryIt('adjacentTrick', function () {
+              var d = div(), p = document.createElement('p'); d.appendChild(p); var n = 0;
+              p.insertAdjacentHTML({ toString: function () { n++; return n === 1 ? 'afterend' : 'beforeend'; } }, F); return d;
+            });
+            tryIt('shadowOpen', function () { var h = div(); h.attachShadow({ mode: 'open' }).innerHTML = F; return h; });
+            tryIt('shadowClosed', function () { var h = div(), r = h.attachShadow({ mode: 'closed' }); r.innerHTML = F; return r; });
+            tryIt('shadowOnParsed', function () { var d = new DOMParser().parseFromString('<section><b>k</b></section>', 'text/html').body.firstChild; var r = d.attachShadow({ mode: 'closed' }); r.innerHTML = F; return r; });
+            tryIt('contextual', function () { var r = document.createRange(); r.selectNodeContents(document.body); return r.createContextualFragment(F); });
+            // DOMParser, every kind
+            tryIt('parseHTML', function () { return new DOMParser().parseFromString(F, 'text/html'); });
+            tryIt('parseFrameset', function () { return new DOMParser().parseFromString('<html><head><title>b</title></head><frameset><frame src="x.html"><frame></frameset></html><b>k</b>', 'text/html'); });
+            tryIt('parseShadow', function () { return new DOMParser().parseFromString('<div><template shadowrootmode="open">' + F + '</template></div><div><template shadowrootmode="closed">' + F + '</template></div>', 'text/html'); });
+            tryIt('parseTemplate', function () { return new DOMParser().parseFromString('<template>' + F + '</template>', 'text/html').querySelector('template').content; });
+            tryIt('parseXmlNamespaced', function () { return new DOMParser().parseFromString('<x xmlns:h="' + XHTML + '"><h:b>k</h:b><h:iframe srcdoc="x"/><h:object/><h:embed/><h:frame/></x>', 'application/xml'); });
+            tryIt('parseXhtml', function () { return new DOMParser().parseFromString('<html xmlns="' + XHTML + '"><body><b>k</b><iframe/><template><iframe/></template></body></html>', 'application/xhtml+xml'); });
+            tryIt('parseSvgForeign', function () { return new DOMParser().parseFromString('<svg xmlns="' + SVG + '"><foreignObject><body xmlns="' + XHTML + '"><b>k</b><iframe/><embed/></body></foreignObject></svg>', 'image/svg+xml'); });
+            tryIt('htmlSvgForeign', function () { var d = div(); d.innerHTML = '<svg><foreignObject><b>k</b><iframe></iframe><object></object></foreignObject></svg>'; return d; });
+            tryIt('mathml', function () { var d = div(); d.innerHTML = '<math><mtext><b>k</b><iframe></iframe></mtext><semantics><annotation-xml encoding="text/html"><iframe></iframe><embed></annotation-xml></semantics></math>'; return d; });
+            tryIt('svgUse', function () { var d = div(); d.innerHTML = '<b>k</b><svg><symbol id="s9"><foreignObject><iframe></iframe></foreignObject></symbol><use href="#s9"></use></svg>'; document.body.appendChild(d); return d; });
+            // XSLT
+            var xsl = new DOMParser().parseFromString('<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform" xmlns="' + XHTML + '"><xsl:template match="/"><html><body><b>k</b><iframe/><template><embed/></template></body></html></xsl:template></xsl:stylesheet>', 'application/xml');
+            tryIt('xsltFragment', function () { var p = new XSLTProcessor(); p.importStylesheet(xsl); return p.transformToFragment(new DOMParser().parseFromString('<a/>', 'application/xml'), document); });
+            tryIt('xsltDocument', function () { var p = new XSLTProcessor(); p.importStylesheet(xsl); return p.transformToDocument(new DOMParser().parseFromString('<a/>', 'application/xml')); });
+            // XMLHttpRequest documents, from Blob URLs
+            function xhr(text, type, as) {
+              return new Promise(function (ok) {
+                var url = URL.createObjectURL(new Blob([text], { type: type }));
+                var x = new XMLHttpRequest(); x.open('GET', url); if (as) x.responseType = as;
+                x.onload = function () { ok(as === 'document' ? x.response : x.responseXML); };
+                x.onerror = function () { ok(null); }; x.send();
+              });
+            }
+            var blobHtml = await xhr('<!doctype html><body>' + F + '</body>', 'text/html', 'document');
+            tryIt('blobHtmlDocument', function () { return blobHtml; });
+            var blobXml = await xhr('<x xmlns:h="' + XHTML + '"><h:b>k</h:b><h:iframe/></x>', 'application/xml', '');
+            tryIt('blobXmlDocument', function () { return blobXml; });
+            // new documents
+            tryIt('createDocumentRoot', function () { var d = document.implementation.createDocument(XHTML, 'iframe', null); var b = d.createElementNS(XHTML, 'b'); if (d.documentElement) d.documentElement.appendChild(b); else d.appendChild(b); return d; });
+            tryIt('createHTMLDocument', function () { var d = document.implementation.createHTMLDocument(''); d.body.innerHTML = F; return d; });
+            refusal('createInHTMLDocument', function () { document.implementation.createHTMLDocument('').createElement('iframe'); });
+            refusal('createInXMLDocument', function () { document.implementation.createDocument(XHTML, 'html', null).createElementNS(XHTML, 'iframe'); });
+            refusal('createInNewDocument', function () { new Document().createElementNS(XHTML, 'embed'); });
+            refusal('createInXmlDoc', function () { new DOMParser().parseFromString('<a/>', 'application/xml').createElement('object'); });
+            // copies out of an XML document
+            var xml = new DOMParser().parseFromString('<x xmlns:h="' + XHTML + '"><h:div><h:b>k</h:b><h:iframe srcdoc="x"/></h:div></x>', 'application/xml');
+            tryIt('cloneFromXml', function () { return xml.documentElement.cloneNode(true); });
+            tryIt('importFromXml', function () { return document.importNode(xml.documentElement, true); });
+            tryIt('adoptFromXml', function () { return document.adoptNode(xml.documentElement.firstChild); });
+            tryIt('documentClone', function () { return new DOMParser().parseFromString(F, 'text/html').cloneNode(true); });
+            // execCommand's insertHTML, in the page
+            tryIt('execCommand', function () {
+              var d = div(); d.contentEditable = 'true'; document.body.appendChild(d); d.focus();
+              var r = document.createRange(); r.selectNodeContents(d); var s = getSelection(); s.removeAllRanges(); s.addRange(r);
+              document.execCommand('insertHTML', false, F); return d;
+            });
+            out.framesNow = frames.length;
+            return out;
+            """)
+        print("NO FRAME ELEMENT:", got)
+        let routes = ["innerHTML", "template", "templateNested", "templateDeep", "outerHTML", "adjacentIn", "adjacentOut",
+                      "adjacentTrick", "shadowOpen", "shadowClosed", "shadowOnParsed", "contextual", "parseHTML",
+                      "parseFrameset", "parseShadow", "parseTemplate", "parseXmlNamespaced", "parseXhtml", "parseSvgForeign",
+                      "htmlSvgForeign", "mathml", "svgUse", "xsltFragment", "xsltDocument", "blobHtmlDocument",
+                      "blobXmlDocument", "createDocumentRoot", "createHTMLDocument", "cloneFromXml", "importFromXml",
+                      "adoptFromXml", "documentClone", "execCommand"]
+        for key in routes {
+            XCTAssertEqual(got[key] as? String, "frames=0 marked", "\(key): \(got)")
+        }
+        for key in ["createInHTMLDocument", "createInXMLDocument", "createInNewDocument", "createInXmlDoc"] {
+            XCTAssertEqual(got[key] as? String, "refused", "\(key): \(got)")
+        }
+        XCTAssertEqual(got["framesNow"] as? Int, 0, "\(got)")
+    }
+
+    /// The second layer, should a frame element ever get past the first: a page holding the raw parser (here a test
+    /// script, run before the guard, keeps the native innerHTML setter and template content getter) puts a frame in the
+    /// page through select.add, options.add and the table setters, and reads `frames[n]` in the next statement. Each of
+    /// these now takes the frame out before it returns. (options[i]= and select[i]= cannot be wrapped: they rely on the
+    /// first layer alone.)
+    func testTheSecondLayerHoldsIfAFrameElementGetsPast() {
+        let stash = """
+            window.__raw = { set: Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').set,
+                             content: Object.getOwnPropertyDescriptor(HTMLTemplateElement.prototype, 'content').get };
+            """
+        let appPolicy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self'; object-src 'none'; frame-src 'none'\">"
+        let got = js(page({ config in
+            config.userContentController.addUserScript(WKUserScript(source: stash, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            WebHostController.blockWebRTC(config)
+        }, head: appPolicy, appFrames: true), """
+            var out = {}, raw = window.__raw;
+            function mk(m) { var t = document.createElement('template'); raw.set.call(t, m); return raw.content.call(t); }
+            var host = document.createElement('div'); document.body.appendChild(host);
+            var ways = {
+              selectAdd: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s.add(o); },
+              optionsAdd: function () { var s = document.createElement('select'); host.appendChild(s); var o = document.createElement('option'); o.appendChild(mk('<iframe srcdoc="x"></iframe>')); s.options.add(o); },
+              tHead: function () { var tb = document.createElement('table'); host.appendChild(tb); tb.tHead = mk('<table><thead><tr><td><iframe srcdoc="x"></iframe></td></tr></thead></table>').firstChild.tHead; },
+              tFoot: function () { var tb = document.createElement('table'); host.appendChild(tb); tb.tFoot = mk('<table><tfoot><tr><td><iframe srcdoc="x"></iframe></td></tr></tfoot></table>').firstChild.tFoot; },
+              caption: function () { var tb = document.createElement('table'); host.appendChild(tb); tb.caption = mk('<table><caption><iframe srcdoc="x"></iframe></caption></table>').firstChild.caption; }
+            };
+            out.rawMakesOne = mk('<iframe></iframe>').firstChild ? 'yes' : 'no';
+            var had = [];
+            for (var k of Object.keys(ways)) {
+              await new Promise(function (ok) { setTimeout(ok, 200); });
+              var before = frames.length;
+              try { ways[k](); } catch (e) { out[k] = 'threw ' + e.message; continue; }
+              out[k] = frames.length > before ? 'had' : 'none';
+              if (out[k] === 'had') had.push(k);
+            }
+            out.had = had.join(',');
+            await new Promise(function (ok) { setTimeout(ok, 500); });
+            out.framesLater = frames.length;
+            return out;
+            """)
+        print("SECOND LAYER:", got)
+        XCTAssertEqual(got["rawMakesOne"] as? String, "yes", "the test's raw parser does make a frame element: \(got)")
+        for key in ["selectAdd", "optionsAdd", "tHead", "tFoot", "caption"] {
+            XCTAssertEqual(got[key] as? String, "none", "\(key): \(got)")
+        }
+        XCTAssertEqual(got["framesLater"] as? Int, 0, "\(got)")
+    }
+
+    /// The real page (Web/index.html, as packed) boots the same with the guard as without it: the same number of
+    /// nodes, the same errors (none expected), and in German the language pack still loads through document.write's one
+    /// allowance and translates.
+    func testTheRealPageBootsTheSame() {
+        let web = repoRoot().appendingPathComponent("Web")
+        let probe = """
+            window.__errors = [];
+            // script errors only (an ErrorEvent); a resource that fails to load on a file URL is counted apart
+            window.__failedLoads = 0;
+            window.addEventListener('error', function (e) { if (e instanceof ErrorEvent) window.__errors.push(String(e.message)); else window.__failedLoads++; }, true);
+            window.addEventListener('unhandledrejection', function (e) { window.__errors.push('rejection ' + String(e.reason)); });
+            var ce = console.error; console.error = function () { window.__errors.push('console ' + Array.prototype.join.call(arguments, ' ')); return ce.apply(console, arguments); };
+            Object.defineProperty(Navigator.prototype, 'languages', { get: function () { return ['de-DE']; } });
+            Object.defineProperty(Navigator.prototype, 'language', { get: function () { return 'de-DE'; } });
+            """
+        func boot(guarded: Bool) -> [String: Any] {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            config.userContentController.addUserScript(WKUserScript(source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if guarded {
+                WebHostController.blockWebRTC(config)
+                config.userContentController.addUserScript(WKUserScript(source: PagePasteGuard.script(wordlist: BIP39.english),
+                                                                        injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            }
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+            let waiter = Waiter()
+            waiters.append(waiter)
+            view.navigationDelegate = waiter
+            let done = expectation(description: "loaded")
+            waiter.finished = { waiter.finished = nil; done.fulfill() }
+            view.loadFileURL(web.appendingPathComponent("index.html"), allowingReadAccessTo: web)
+            wait(for: [done], timeout: 30)
+            let settled = expectation(description: "settled")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { settled.fulfill() }
+            wait(for: [settled], timeout: 10)
+            return js(view, """
+                var de = window.FoxyI18n ? window.FoxyI18n.tx('1 PAYMENT RECEIVED') : 'no i18n';
+                return { nodes: document.querySelectorAll('*').length, errors: window.__errors.join(' | '), failedLoads: window.__failedLoads,
+                         lang: window.FoxyI18n ? window.FoxyI18n.lang() : 'none', german: de,
+                         frames: frames.length };
+                """)
+        }
+        let plain = boot(guarded: false), guarded = boot(guarded: true)
+        print("REAL PAGE plain:", plain, "guarded:", guarded)
+        XCTAssertGreaterThan(plain["nodes"] as? Int ?? 0, 100, "the page booted: \(plain)")
+        XCTAssertEqual(guarded["nodes"] as? Int, plain["nodes"] as? Int, "\(guarded) against \(plain)")
+        XCTAssertEqual(guarded["errors"] as? String, plain["errors"] as? String, "\(guarded) against \(plain)")
+        XCTAssertEqual(guarded["errors"] as? String, "", "\(guarded)")
+        XCTAssertEqual(guarded["failedLoads"] as? Int, plain["failedLoads"] as? Int, "\(guarded) against \(plain)")
+        XCTAssertEqual(guarded["lang"] as? String, "de", "\(guarded)")
+        XCTAssertEqual(guarded["german"] as? String, "1 ZAHLUNG ERHALTEN", "the German pack loaded and translates: \(guarded)")
+        XCTAssertEqual(guarded["frames"] as? Int, 0, "\(guarded)")
+    }
+
+    /// The page's own tricks against the guard's code: a name whose toString answers 'div' to the check and 'iframe' to
+    /// WebKit; setters for array indexes on Array.prototype, which would swallow what the guard pushes on its lists; and
+    /// a document.write on a new document.
+    func testThePagesTricksMakeNoFrame() {
+        let got = js(page({ WebHostController.blockWebRTC($0) }, appFrames: true), """
+            var out = {}, XHTML = 'http://www.w3.org/1999/xhtml';
+            function flip(a, b) { var n = 0; return { toString: function () { n++; return n === 1 ? a : b; } }; }
+            function made(f) { try { var el = f(); return el && el.namespaceURI === XHTML && /^(iframe|object|embed|frame)$/.test(el.localName) ? 'frame' : 'other'; } catch (e) { return 'refused'; } }
+            out.flipCreate = made(function () { return document.createElement(flip('div', 'iframe')); });
+            out.flipCreateNS = made(function () { return document.createElementNS(XHTML, flip('div', 'iframe')); });
+            out.flipNamespace = made(function () { return document.createElementNS(flip('urn:x', XHTML), 'iframe'); });
+            for (var i = 0; i < 8; i++) Object.defineProperty(Array.prototype, String(i), { set: function () {}, get: function () { return undefined; }, configurable: true });
+            // read while the setters are there (no array of the test's own in between)
+            var t = document.createElement('template'); t.innerHTML = '<template><iframe srcdoc="x"></iframe></template><iframe></iframe><p><object></object></p>';
+            var c1 = t.content, inner = c1.querySelector('template');
+            var found = c1.querySelectorAll('iframe,object,embed,frame').length + (inner ? inner.content.querySelectorAll('iframe,object,embed,frame').length : 0);
+            var marked = !!c1.querySelector('p');
+            for (var j = 0; j < 8; j++) delete Array.prototype[j];
+            out.arraySetters = found;
+            out.marked = marked;
+            out.newDocWrite = (function () { try { var d = document.implementation.createHTMLDocument(''); d.open(); d.write('<iframe></iframe>'); return d.querySelectorAll('iframe').length ? 'frame' : 'none'; } catch (e) { return 'refused'; } })();
+            out.framesNow = frames.length;
+            return out;
+            """)
+        print("TRICKS:", got)
+        for key in ["flipCreate", "flipCreateNS"] {
+            XCTAssertNotEqual(got[key] as? String, "frame", "\(key): \(got)")
+        }
+        XCTAssertNotEqual(got["flipNamespace"] as? String, "frame", "\(got)")
+        XCTAssertEqual(got["arraySetters"] as? Int, 0, "\(got)")
+        XCTAssertEqual(got["marked"] as? Bool, true, "\(got)")
+        XCTAssertNotEqual(got["newDocWrite"] as? String, "frame", "\(got)")
+        XCTAssertEqual(got["framesNow"] as? Int, 0, "\(got)")
     }
 }

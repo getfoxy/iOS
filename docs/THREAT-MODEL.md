@@ -778,9 +778,26 @@ Snowflake the first choice on every later launch, anywhere.
   frame out from inside (its frameElement), wherever it is, and a frame whose
   navigation the app refuses is taken out from inside by the app, in its own
   script world (`takeOutFrame`). What a frame still has, for the moment it
-  lives: no WebRTC (WebKit's switch). WebRTCBlockTests proves each in a real
-  WKWebView. The cost: about one microsecond more per node put in the page
-  (20,000 put in and taken out: 4 ms without, 20 ms with, in the simulator).
+  lives: no WebRTC (WebKit's switch). The second review (R1) put a frame in
+  through select.add, options[i]= and the table setters, which no wrapper
+  catches; a check bypassed twice got a design change: (6) no frame element
+  exists at all. Every parser's answer has its frame elements taken out
+  before it is returned, in the page or detached, template contents at any
+  depth included (innerHTML, outerHTML, insertAdjacentHTML, DOMParser,
+  createContextualFragment, a template's content, XSLTProcessor, an
+  XMLHttpRequest's document, createDocument, createHTMLDocument, execCommand,
+  cloneNode, importNode, adoptNode); new documents share the page's
+  prototypes, so their createElement refuses too; createElement's name is
+  made a string once (a toString answering 'div' then 'iframe' had made a
+  frame); and a frame whose script runs after it was taken out makes no
+  shadow root. The insertion wrappers, select.add, options.add and the table
+  setters among them, are the second layer. What stays outside a script's
+  reach: a person's own paste or drop into an editable field, which WebKit
+  parses itself (watched, and culled before any input listener of the page's).
+  WebRTCBlockTests proves each in a real WKWebView. The cost: about one
+  microsecond more per node put in the page (20,000 put in and taken out:
+  4 ms without, 17 ms with, in the simulator), and about half a microsecond
+  more per innerHTML.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so

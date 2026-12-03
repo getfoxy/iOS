@@ -1010,6 +1010,14 @@ final class WebHostController: UIViewController {
     /// No frames in the page (the keeper, 2026-12-02, 6a): Foxy's page makes none, and a frame's first window is the one
     /// place no document-start script reaches (blockWebRTC). In every frame it runs in, before the page's own script:
     /// - document.createElement and createElementNS refuse iframe, frame, object and embed (an error, nothing made);
+    /// - no frame element EXISTS for the page to put anywhere (the second review of b30/security-fix, R1: a check bypassed
+    ///   twice gets a design change). Every parser's answer has its frame elements taken out before it is returned, in the
+    ///   page or detached, template contents included: the innerHTML and outerHTML setters (Element, ShadowRoot),
+    ///   insertAdjacentHTML, DOMParser, createContextualFragment, a template's content, XSLTProcessor, an XMLHttpRequest's
+    ///   document, DOMImplementation's createDocument and createHTMLDocument, execCommand, and every copy (cloneNode,
+    ///   importNode, adoptNode, which also refuse a frame itself). A new document shares this window's prototypes, so its
+    ///   createElement refuses too. So select.add, options[i]=, the table setters and any way of inserting not wrapped
+    ///   below have no frame to insert. What follows is the second layer;
     /// - any such element the parser adds (innerHTML and the rest) is taken out as soon as it is in the document or in a
     ///   shadow root made through attachShadow, which removes its window; a window read in the same moment it was added
     ///   is a window of a frame about to go, with no WebRTC (switchOffWebRTC) and nothing on screen to paste into;
@@ -1058,6 +1066,9 @@ final class WebHostController: UIViewController {
       var MO = MutationObserver, observe = MO.prototype.observe;
       var push = Array.prototype.push, ErrorC = Error, StringC = String;
       var addListener = EventTarget.prototype.addEventListener;
+      var qsaF = window.DocumentFragment && DocumentFragment.prototype.querySelectorAll;
+      var TP = window.HTMLTemplateElement && HTMLTemplateElement.prototype;
+      var contentGet = TP ? (getDesc(TP, 'content') || {}).get : null;
       function winGetter(name) { var d = getDesc(window, name); return d && d.get ? d.get : null; }
       var countGet = winGetter('length'), ownerGet = winGetter('frameElement'), topGet = winGetter('top');
       var origWrite = (D.write || (HD && HD.write));
@@ -1067,6 +1078,10 @@ final class WebHostController: UIViewController {
       // the one markup document.write may take: foxy-i18n.js's language pack, while the page loads
       var PACK = /^<script src="foxy-i18n-[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?\\.js"><\\/script>$/;
       var KEY = '__foxyNoFrames';
+      // an own element, defined, not set: a page's setter for an index on Array.prototype would take a pushed one
+      function put(list, v) {
+        defineProperty(list, list.length, { __proto__: null, value: v, writable: true, enumerable: true, configurable: true });
+      }
       function out(el) {
         try { var p = apply(parentGet, el, []); if (p) apply(removeChild, p, [el]); } catch (e) {}
       }
@@ -1088,9 +1103,39 @@ final class WebHostController: UIViewController {
         try {
           if (apply(typeGet, node, []) === 1 && isFrame[apply(localGet, node, [])]) out(node);
           var found = apply(qsa, node, [FRAMES]), list = [], i, n = apply(lengthGet, found, []);
-          for (i = 0; i < n; i++) apply(push, list, [found[i]]);
+          for (i = 0; i < n; i++) put(list, found[i]);
           for (i = 0; i < list.length; i++) out(list[i]);
         } catch (e) {}
+      }
+      // what a parser made, before the page has it: every frame element in it taken out, in template contents too (at any
+      // depth, by a list, not by recursion a deep nest could overflow), so none exists for the page to put anywhere
+      var PARSED = 'iframe,frame,object,embed,template';
+      function isFrameNode(node) {
+        try { return apply(typeGet, node, NONE) === 1 && isFrame[apply(localGet, node, NONE)] === 1; } catch (e) { return false; }
+      }
+      function scrub(root) {
+        if (root === null || (typeof root !== 'object' && typeof root !== 'function')) return;
+        var todo = [root];
+        while (todo.length > 0) {
+          var node = todo[todo.length - 1];
+          todo.length = todo.length - 1;
+          try {
+            var t = apply(typeGet, node, NONE);
+            if (t === 1) {
+              var name = apply(localGet, node, NONE);
+              if (isFrame[name] === 1) { out(node); continue; }
+              if (name === 'template' && contentGet) { try { put(todo, apply(contentGet, node, NONE)); } catch (e) {} }
+            }
+            var qsa = t === 1 ? qsaE : (t === 9 ? qsaD : (t === 11 ? qsaF : null));
+            if (!qsa) continue;
+            var found = apply(qsa, node, [PARSED]), n = apply(lengthGet, found, NONE), list = [], i;
+            for (i = 0; i < n; i++) put(list, found[i]);
+            for (i = 0; i < list.length; i++) {
+              if (isFrame[apply(localGet, list[i], NONE)] === 1) out(list[i]);
+              else if (contentGet) { try { put(todo, apply(contentGet, list[i], NONE)); } catch (e) {} }
+            }
+          } catch (e) {}
+        }
       }
       function seen(records) {
         for (var r = 0; r < records.length; r++) {
@@ -1114,10 +1159,11 @@ final class WebHostController: UIViewController {
           var all = apply(qsaD, document, ['*']), n = apply(lengthGet, all, []), roots = [], i;
           for (i = 0; i < n; i++) {
             var root = shadowGet ? apply(shadowGet, all[i], []) : null;
-            if (root) apply(push, roots, [root]);
+            if (root) put(roots, root);
           }
           for (i = 0; i < roots.length; i++) watch(roots[i]);
         } catch (e) {}
+        scrub(document);
         cull();
       }
       function refused(name) {
@@ -1133,23 +1179,32 @@ final class WebHostController: UIViewController {
         catch (e) {}
       }
       // a frame: take it out from inside, wherever it was put, and use the top window's watcher, which outlives it
+      // (a frame already taken out has no top: it is still a frame, and with no live watcher to tell, it makes no root)
       var top = null, topWatch = null;
       try { top = apply(topGet, window, []); } catch (e) {}
-      if (top && top !== window) {
+      var isTop = top === window;
+      if (!isTop) {
         try { var me = apply(ownerGet, window, []); if (me) out(me); } catch (e) {}
-        try { var api = getDesc(top, KEY); topWatch = api && api.value && api.value.watch; } catch (e) {}
+        if (top) { try { var api = getDesc(top, KEY); topWatch = api && api.value && api.value.watch; } catch (e) {} }
       } else {
         lock(window, KEY, freeze({ __proto__: null, watch: function (root) { watch(root); } }));
       }
-      lock(D, 'createElement', function createElement(name) {
-        if (isFrame[apply(lower, StringC(name), NONE)]) throw refused(name);
-        return apply(makeEl, this, arguments);
+      // the name is made a string once, here, and that string is what WebKit is given: an object whose toString answers
+      // 'div' first and 'iframe' after would otherwise pass the check and make a frame
+      lock(D, 'createElement', function createElement(name, options) {
+        if (arguments.length < 1) return apply(makeEl, this, arguments);
+        var s = StringC(name);
+        if (isFrame[apply(lower, s, NONE)]) throw refused(s);
+        return apply(makeEl, this, arguments.length < 2 ? [s] : [s, options]);
       });
-      lock(D, 'createElementNS', function createElementNS(ns, name) {
-        if (StringC(ns) === htmlNS && isFrame[named(name)]) throw refused(name);
-        return apply(makeElNS, this, arguments);
+      lock(D, 'createElementNS', function createElementNS(ns, name, options) {
+        if (arguments.length < 2) return apply(makeElNS, this, arguments);
+        var space = ns === null || ns === undefined ? ns : StringC(ns), s = StringC(name);
+        if (space === htmlNS && isFrame[named(s)]) throw refused(s);
+        return apply(makeElNS, this, arguments.length < 3 ? [space, s] : [space, s, options]);
       });
       lock(E, 'attachShadow', function attachShadow(init) {
+        if (!isTop && !topWatch) throw new ErrorC('Foxy makes no shadow root from a frame no live watcher sees');
         var root = apply(attach, this, arguments);
         watch(root);
         if (topWatch) { try { topWatch(root); } catch (e) {} }
@@ -1172,11 +1227,11 @@ final class WebHostController: UIViewController {
       lock(window, 'open', function open() { return null; });
       // every way of putting nodes in the page: any frame the window counts is taken out before the call returns, so no
       // statement of the page's comes between a frame being made and its going (frames[n] would hand it the first window)
-      function after(proto, name, open) {
+      function after(proto, name, open, scrubs) {
         var d = proto && getDesc(proto, name);
         if (!d || typeof d.value !== 'function') return;
         var orig = d.value;
-        var wrapped = function () { try { return apply(orig, this, arguments); } finally { cull(); } };
+        var wrapped = function () { try { return apply(orig, this, arguments); } finally { if (scrubs) scrub(this); cull(); } };
         if (open) {
           // execCommand: PagePasteGuard, after this script, puts its own in front of this one (it must be able to)
           try { defineProperty(proto, name, { __proto__: null, value: wrapped, writable: false, configurable: true, enumerable: !!d.enumerable }); }
@@ -1185,13 +1240,40 @@ final class WebHostController: UIViewController {
           lock(proto, name, wrapped);
         }
       }
-      function afterSet(proto, name) {
+      // parses: 'inner', what it parsed is in `this`; 'outer', in the node's parent, read before the call
+      function afterSet(proto, name, parses) {
         var d = proto && getDesc(proto, name);
         if (!d || !d.set) return;
         var set = d.set;
         try {
           defineProperty(proto, name, { __proto__: null, get: d.get, configurable: false, enumerable: !!d.enumerable,
-            set: function (v) { try { apply(set, this, [v]); } finally { cull(); } } });
+            set: function (v) {
+              var into = parses === 'inner' ? this : null;
+              if (parses === 'outer') { try { into = apply(parentGet, this, NONE); } catch (e) {} }
+              try { apply(set, this, [v]); } finally { if (into) scrub(into); cull(); }
+            } });
+        } catch (e) {}
+      }
+      // a call whose answer a parser made (or a copy of nodes): the answer scrubbed before it is returned; `node`, the one
+      // node it takes (importNode, adoptNode) or `this` (cloneNode), may not itself be a frame, which nothing could take out
+      function parsed(proto, name, node) {
+        var d = proto && getDesc(proto, name);
+        if (!d || typeof d.value !== 'function') return;
+        var orig = d.value;
+        lock(proto, name, function () {
+          if (node === 'this' ? isFrameNode(this) : (node === 'first' && isFrameNode(arguments[0]))) throw refused(name);
+          var r = apply(orig, this, arguments);
+          scrub(r);
+          return r;
+        });
+      }
+      function parsedGet(proto, name) {
+        var d = proto && getDesc(proto, name);
+        if (!d || !d.get) return;
+        var get = d.get;
+        try {
+          defineProperty(proto, name, { __proto__: null, set: d.set, configurable: false, enumerable: !!d.enumerable,
+            get: function () { var r = apply(get, this, NONE); if (r !== null && typeof r === 'object') scrub(r); return r; } });
         } catch (e) {}
       }
       var N = Node.prototype, CD = window.CharacterData && CharacterData.prototype, DT = window.DocumentType && DocumentType.prototype,
@@ -1199,16 +1281,45 @@ final class WebHostController: UIViewController {
           RG = window.Range && Range.prototype, HE = window.HTMLElement && HTMLElement.prototype;
       var calls = [[N, 'appendChild'], [N, 'insertBefore'], [N, 'replaceChild'],
         [E, 'append'], [E, 'prepend'], [E, 'before'], [E, 'after'], [E, 'replaceWith'], [E, 'replaceChildren'],
-        [E, 'insertAdjacentElement'], [E, 'insertAdjacentHTML'], [E, 'moveBefore'],
+        [E, 'insertAdjacentElement'], [E, 'moveBefore'],
         [CD, 'before'], [CD, 'after'], [CD, 'replaceWith'], [DT, 'before'], [DT, 'after'], [DT, 'replaceWith'],
         [D, 'append'], [D, 'prepend'], [D, 'replaceChildren'], [D, 'moveBefore'],
         [DF, 'append'], [DF, 'prepend'], [DF, 'replaceChildren'], [DF, 'moveBefore'],
-        [RG, 'insertNode'], [RG, 'surroundContents']];
-      for (var ci = 0; ci < calls.length; ci++) after(calls[ci][0], calls[ci][1], false);
-      after(D, 'execCommand', true);
-      if (HD) after(HD, 'execCommand', true);
-      var sets = [[E, 'innerHTML'], [E, 'outerHTML'], [HE, 'innerHTML'], [HE, 'outerHTML'], [SR, 'innerHTML'], [D, 'body'], [HD, 'body']];
-      for (var si = 0; si < sets.length; si++) afterSet(sets[si][0], sets[si][1]);
+        [RG, 'insertNode'], [RG, 'surroundContents'],
+        // the review of b30/security-fix (R1): these put a node in a select or a table (options[i]= and select[i]= cannot
+        // be wrapped; with no frame element to put, they have none to put)
+        [window.HTMLSelectElement && HTMLSelectElement.prototype, 'add'],
+        [window.HTMLOptionsCollection && HTMLOptionsCollection.prototype, 'add']];
+      for (var ci = 0; ci < calls.length; ci++) after(calls[ci][0], calls[ci][1], false, false);
+      // execCommand('insertHTML') parses into the document
+      after(D, 'execCommand', true, true);
+      if (HD) after(HD, 'execCommand', true, true);
+      var TB = window.HTMLTableElement && HTMLTableElement.prototype;
+      var sets = [[E, 'innerHTML', 'inner'], [E, 'outerHTML', 'outer'], [HE, 'innerHTML', 'inner'], [HE, 'outerHTML', 'outer'],
+        [SR, 'innerHTML', 'inner'], [D, 'body', null], [HD, 'body', null], [TB, 'tHead', null], [TB, 'tFoot', null], [TB, 'caption', null]];
+      for (var si = 0; si < sets.length; si++) afterSet(sets[si][0], sets[si][1], sets[si][2]);
+      var insertHTML = E.insertAdjacentHTML;
+      lock(E, 'insertAdjacentHTML', function insertAdjacentHTML(position, markup) {
+        if (arguments.length < 2) return apply(insertHTML, this, arguments);
+        var where = StringC(position), into = null;
+        var w = apply(lower, where, NONE);
+        if (w === 'beforebegin' || w === 'afterend') { try { into = apply(parentGet, this, NONE); } catch (e) {} }
+        var self = this;
+        try { return apply(insertHTML, self, [where, markup]); } finally { scrub(self); if (into) scrub(into); cull(); }
+      });
+      // every parser's answer, and every copy of nodes, has no frame element in it (the second review's design change: no
+      // frame element exists, wherever a page would put it)
+      var XP = window.XMLHttpRequest && XMLHttpRequest.prototype;
+      var XS = window.XSLTProcessor && XSLTProcessor.prototype;
+      var DI = window.DOMImplementation && DOMImplementation.prototype;
+      var DP = window.DOMParser && DOMParser.prototype;
+      var answers = [[DP, 'parseFromString', null], [RG, 'createContextualFragment', null], [XS, 'transformToFragment', null],
+        [XS, 'transformToDocument', null], [DI, 'createDocument', null], [DI, 'createHTMLDocument', null],
+        [D, 'importNode', 'first'], [D, 'adoptNode', 'first'], [N, 'cloneNode', 'this']];
+      for (var ai = 0; ai < answers.length; ai++) parsed(answers[ai][0], answers[ai][1], answers[ai][2]);
+      parsedGet(TP, 'content');
+      parsedGet(XP, 'responseXML');
+      parsedGet(XP, 'response');
       // no custom elements (the page defines none): their callbacks run inside the calls above, before cull
       if (window.CustomElementRegistry) {
         lock(CustomElementRegistry.prototype, 'define', function define() { throw new ErrorC('Foxy defines no custom elements'); });
@@ -1246,6 +1357,10 @@ final class WebHostController: UIViewController {
       try {
         apply(addListener, document, ['DOMContentLoaded', deep, { __proto__: null, capture: true }]);
         apply(addListener, window, ['load', deep, { __proto__: null, capture: true }]);
+        // a person's paste or drop into an editable field is the one parse no call of the page's makes: the first thing of
+        // the page's that can run after it is an input listener (this one is first) or a mutation observer (this script's
+        // watcher is the first made)
+        apply(addListener, window, ['input', cull, { __proto__: null, capture: true }]);
       } catch (e) {}
     }());
     """
