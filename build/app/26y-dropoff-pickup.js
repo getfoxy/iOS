@@ -71,8 +71,9 @@
   }
 
   /* Rules 2 and 3, another phone's card or a card with no owner, its payment made: what waits for it, offered now with LATER (the PIN is never asked before a payment
-   * for this). What it is, read again now: a pickup made meanwhile leaves nothing to offer. The pieces cannot be checked here before the
-   * PIN tap, so no amount is promised (as `fcPickupOffer`, once a card a day unless what was found changed). */
+   * for this). What it is, read again now: a pickup made meanwhile leaves nothing to offer. A drop-off cannot be checked here before the
+   * PIN tap, so no amount is promised for it; what is proved is said with its amount (as `fcPickupOffer`, once a card a day unless what
+   * was found changed). */
   fcDpStranger(ev) {
     const W = this.fcW ? this.fcW() : null;
     if (!W || (this.offlineNow && this.offlineNow())) return;
@@ -82,6 +83,14 @@
     if (said && said.amount === w.amount && Date.now() - said.at < 24 * 3600 * 1000) return;
     this._fcMayAsked[ev.card] = { at: Date.now(), amount: w.amount };
     const unit = w.unit === 'usd' ? 'usd' : 'sat';
+    /* (the proved part's amount on any phone: an owned card's sends, under its owner's mark; with a drop-off only the PIN tap can check
+     * beside it, that amount and "More may be waiting.", and the PIN tap is asked as for money not checked) */
+    const pv = w.proved || { amount: 0 };
+    if (!w.checked && pv.amount > 0) {
+      const pu = pv.unit === 'usd' ? 'usd' : 'sat';
+      this.fcDpFound({ proved: true, more: true, amount: this.fcPriceAll(pv.amount, pu, pv.also), add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, true) });
+      return;
+    }
     this.fcDpFound({ proved: !!w.checked, amount: this.fcPriceAll(w.amount, unit, w.also), add: () => this.fcPickupRun(ev.card, w.amount, unit, w.also, !w.checked) });
   }
 

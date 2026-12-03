@@ -2392,6 +2392,7 @@
     "Waiting a moment for their Lightning invoice.": "Ana jiran takardar biyansu ta Lightning na ɗan lokaci.",
     "Waiting for the change.": "Ana jiran canjin.",
     "Waiting to go onto this card.": "Yana jiran shiga wannan katin.",
+    "Waiting to go onto this card. More may be waiting.": "Yana jiran shiga wannan katin. Ƙarin kuɗi na iya jira.",
     "Waiting · tap to decide": "Yana jira · taɓa don yanke shawara",
     "Waiting<br>for payer": "Ana jiran<br>mai biya",
     "Waiting<br>for receiver": "Ana jiran<br>mai karɓa",

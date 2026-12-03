@@ -2392,6 +2392,7 @@
     "Waiting a moment for their Lightning invoice.": "Even wachten op hun Lightning-factuur.",
     "Waiting for the change.": "Wachten op het wisselgeld.",
     "Waiting to go onto this card.": "Wacht om op deze kaart te komen.",
+    "Waiting to go onto this card. More may be waiting.": "Wacht om op deze kaart te komen. Er staat misschien nog meer klaar.",
     "Waiting · tap to decide": "Wacht · tik om te beslissen",
     "Waiting<br>for payer": "Wachten<br>op betaler",
     "Waiting<br>for receiver": "Wachten<br>op ontvanger",

@@ -2392,6 +2392,7 @@
     "Waiting a moment for their Lightning invoice.": "Чекаємо мить на їхній рахунок Lightning.",
     "Waiting for the change.": "Очікування решти.",
     "Waiting to go onto this card.": "Очікують зарахування на цю картку.",
+    "Waiting to go onto this card. More may be waiting.": "Очікують зарахування на цю картку. Можливо, на вас чекають ще кошти.",
     "Waiting · tap to decide": "Очікує · торкніться, щоб вирішити",
     "Waiting<br>for payer": "Очікування<br>платника",
     "Waiting<br>for receiver": "Очікування<br>отримувача",

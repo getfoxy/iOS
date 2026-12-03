@@ -58,12 +58,12 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26u-header-warm.js` | 24 | `headerWarmOn`, `syncHeaderWarm` |
 | `26u-my-cards.js` | 305 | `fcTileRenewSecs`, `fcDayShort`, `cardButton`, `myCardsUnreadable`, `goMyCards`, `myCardWhen`, `myCardWarn`, `myCardsOrder`, `myCardBalance`, `myCardTile`, `myCardsVals`, `cardTagKeys`, `myCardsAdd`, `myCardOpen`, `myCardFc`, `fcLiveFirst`, `fcFromList`, `fcBackToList`, `myCardsRemovable`, `myCardsRemove` |
 | `26v-beta.js` | 87 | `betaNoticeMaybe`, `betaKeep`, `betaSet`, `betaSharing`, `betaToggle`, `goBetaReports`, `betaLoad`, `betaShow`, `betaNote`, `betaDeleteAsk` |
-| `26v-card-delivery.js` | 186 | `fcDropCan`, `fcDropDeposit`, `fcDropChoice`, `fcDropSend`, `fcDropLine`, `fcPickupOffer`, `fcDpFound`, `fcPriceAll`, `fcPickupRun` |
+| `26v-card-delivery.js` | 187 | `fcDropCan`, `fcDropDeposit`, `fcDropChoice`, `fcDropSend`, `fcDropLine`, `fcPickupOffer`, `fcDpFound`, `fcPriceAll`, `fcPickupRun` |
 | `26v-card-receipts.js` | 169 | `fcReceiptsHere`, `fcReceiptRows`, `fcReceiptMerge`, `fcReceiptLook`, `fcReceiptOpen`, `fcReceiptDetail`, `fcReceiptFoot` |
 | `26v-card-tap-log.js` | 75 | `fcTapLogBegin`, `fcTapLogEvent`, `fcTapLogStep`, `fcTapLogProgress`, `fcTapLogEnd` |
 | `26v-legal.js` | 14 | `legalShow` |
 | `26w-card-dropoff.js` | 144 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |
 | `26x-help-chat.js` | 441 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordRun`, `hcRefuseWithEarlier`, `hcAsk`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
-| `26y-dropoff-pickup.js` | 305 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
+| `26y-dropoff-pickup.js` | 314 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `27-render-mints-restore-backup.js` | 412 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

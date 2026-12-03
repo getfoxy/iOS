@@ -2392,6 +2392,7 @@
     "Waiting a moment for their Lightning invoice.": "Đang chờ một lát hóa đơn Lightning của họ.",
     "Waiting for the change.": "Đang chờ tiền thừa.",
     "Waiting to go onto this card.": "Đang chờ chuyển vào thẻ này.",
+    "Waiting to go onto this card. More may be waiting.": "Đang chờ chuyển vào thẻ này. Có thể còn tiền khác đang chờ.",
     "Waiting · tap to decide": "Đang chờ · chạm để quyết định",
     "Waiting<br>for payer": "Đang chờ<br>người trả",
     "Waiting<br>for receiver": "Đang chờ<br>người nhận",

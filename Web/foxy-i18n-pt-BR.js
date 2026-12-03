@@ -2392,6 +2392,7 @@
     "Waiting a moment for their Lightning invoice.": "Aguardando um instante pela fatura Lightning.",
     "Waiting for the change.": "Aguardando o troco.",
     "Waiting to go onto this card.": "Esperando para entrar neste cartão.",
+    "Waiting to go onto this card. More may be waiting.": "Esperando para entrar neste cartão. Pode haver mais esperando.",
     "Waiting · tap to decide": "Aguardando · toque para decidir",
     "Waiting<br>for payer": "Aguardando<br>quem paga",
     "Waiting<br>for receiver": "Aguardando<br>quem recebe",

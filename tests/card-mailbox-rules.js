@@ -33,6 +33,9 @@
  *      next read and no longer as waiting (its send on the card, MY CARDS saying what the card holds, nothing counted twice), and the
  *      maker's own next PIN tap writes nothing twice and ends its owed row. Both fail on the code before that decision (it offered
  *      nothing for another phone's card unless a payment was short).
+ *   N. on a friend's phone, money for an owned card that is all its owner's sends (under the owner's mark, proved) shows its amount, as
+ *      the owner's phone does; with a drop-off only the PIN tap can check beside it, the proved amount and "Waiting to go onto this card.
+ *      More may be waiting." (it said "Money may be waiting." with no amount for both).
  * B and C also check that the till holds what it was paid (review of b30 mailbox-fix L-a: with a till on another phone's words, the mint
  * refused its outputs and the card's balance alone said paid).
  * Every check of A to F fails on Build 29's code, and G to I on the first b30 mailbox commit's.
@@ -55,6 +58,7 @@ const SEVENTH = 'scheme spot photo card baby mountain device kick cradle pact jo
 const EIGHTH = 'cat swing flag economy stadium alone churn speed unique patch report train';
 const NINTH = 'void come effort suffer camp survey warrior heavy shoot primary clutch crush';
 const TENTH = 'panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich';
+const ELEVENTH = 'dignity pass list indicate nasty swamp pool script soccer toe leaf photo';
 const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 const WEEK = 604800;
 let failed = 0;
@@ -562,6 +566,50 @@ const fam = (a) => family(a);
     await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, () => null);
     await settle(); await settle();
     ok(card.balance() === 850 && owedTo(S, card.key) === 0, 'M  the maker’s next PIN tap writes nothing twice and its owed row ends', JSON.stringify({ card: card.balance(), owed: owedTo(S, card.key) }));
+    H.W._cardDelivery(false);
+  });
+
+  /* ---- N: the proved part's amount on a friend's phone (owner sends under the owner's mark) ---------------------------------------- */
+  await section('N proved amount', async () => {
+    kit.cardDeliveryOn();
+    const T = await phoneAt(ELEVENTH, 0, { sharedMint: H.mint });
+    T.W._cardDelivery(true);
+    H.W._cardDelivery(true);
+    const tip = Math.floor(Date.now() / 1000) - 600;
+    [H, S, T].forEach((c) => { c.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: kit.mineHeader(tip, kit.CHEAP), at: Date.now(), height: 800000 + (tip % 1000) })); c.W._cardProofMs = 0; });
+    const card = newCard(H, undefined, { floorBits: kit.CHEAP });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    await loadCard(S, card, 400, '1234');
+    await H.W.cardDropSend(card.key, 200, { unit: 'sat' });
+    await settle();
+    const t = app(T, { screen: 'confirm' });
+    const payFound = async (bal) => {
+      t.state.screen = 'confirm';
+      t.asking = 10;
+      T.nfc = card;
+      card.tap();
+      t.payByCard();
+      await payThrough(t, card, '1234', () => card.balance() < bal);
+      await until('the money found screen', () => !!fam(t) && fam(t).title === 'MONEY FOUND');
+      return fam(t);
+    };
+    // only the owner's send: its amount, as proved
+    const f1 = await payFound(400);
+    ok(f1 && f1.amount.replace(/\s/g, '') === '₿200' && f1.reason === 'Waiting to go onto this card.' && f1.has('ADD NOW'),
+       'N  a friend’s phone shows the amount of an owned card’s money that is all its owner’s sends: ₿200, "Waiting to go onto this card."', f1 && (f1.amount + ' | ' + f1.all));
+    if (f1) f1.press('ADD LATER');
+    await settle();
+    // and a drop-off beside it: the proved 200, and more may be waiting
+    later(T, 2 * 60 * 1000);
+    await brokenLoad(S, card, 300);
+    const f2 = await payFound(390);
+    ok(f2 && f2.amount.replace(/\s/g, '') === '₿200' && f2.reason === 'Waiting to go onto this card. More may be waiting.' && !/500/.test(f2.all),
+       'N  with a drop-off only the PIN tap can check beside it: the proved ₿200, and "More may be waiting."', f2 && (f2.amount + ' | ' + f2.all));
+    if (f2) f2.press('ADD LATER');
+    T.nfc = null;
+    await settle();
     H.W._cardDelivery(false);
   });
 

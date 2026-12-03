@@ -199,13 +199,17 @@
       return satsOf(d && d.amount) > 0;
     });
   }
-  // what waits, as the screens say it: { amount, unit, also, drops, owner, checked }
+  /* what waits, as the screens say it: { amount, unit, also, drops, owner, checked, proved }. `checked`: every drop of it is proved;
+   * `proved` ({ amount, unit, also }): the part that is, on any phone. On the owner's phone all of it (every piece rebuilt from the card's
+   * secret); anywhere else what box 0 held (the owner's sends and the drop-offs it checked: each message under the owner's mark, `cdOwnOk`,
+   * the mint's proof and UNSPENT, `cdCheckAll`). A drop-off in the hand-off box only the PIN tap can say is the card's (the keeper's
+   * coordinator, b30 mailbox-owned: a friend's phone showed no amount for owner sends) */
   function cdpWaiting(key) {
     var k = String(key || '').toLowerCase();
     var d = cdpDrops(k);
     var who = cdpOwner(k);
-    // (`checked`: the owner's phone rebuilt every piece from the card's secret; anywhere else only the PIN tap can say they are the card's)
-    return Object.assign(cdByUnit(d), { drops: d.length, owner: who, checked: who === 'mine' });
+    var proved = who === 'mine' ? d : d.filter(function (x) { return !(x && x.handoff); });
+    return Object.assign(cdByUnit(d), { drops: d.length, owner: who, checked: proved.length === d.length && d.length > 0 || who === 'mine', proved: cdByUnit(proved) });
   }
 
   /* A look in a card's boxes now (`cdpLookBoth`), or what one in flight finds; never while a card's sheet is up, and never with no route.
