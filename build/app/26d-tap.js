@@ -3571,7 +3571,7 @@
     const heard = fox ? this.foxHears('carryMove') : () => {};
     const walk = (W.carryHome && job.id)
       ? W.carryHome(job.id, job.terms.plan, heard)
-      : W.moveRun(job.terms.plan, heard).then(done => ({ state: 'home', sats: done && done.sats, done: done }),
+      : W.moveRun(job.terms.plan, heard, { warm: true }).then(done => ({ state: 'home', sats: done && done.sats, done: done }),
           e => ({ state: 'stuck', why: W.reason ? W.reason(e) : String((e && e.message) || e) }));
     return walk.then((r) => {
       const quiet = (r && r.state === 'home' && this.hushSweepEntries) ? this.hushSweepEntries() : Promise.resolve();

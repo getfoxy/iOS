@@ -476,6 +476,23 @@ cases.push(async () => {
   ok(/W\.quoteByCard\(this\._fcHeldWatch\)/.test(moved), 'Q4 a card payment that landed marks the invoice for the once-a-launch sweep (item 3)');
 }
 
+/* ---- every crossing a person waits on warms the far mint while the melt runs (2026-11-28: 3.3 s warmed, 12.9 and 18.6 s not) ---- */
+{
+  const runs = [
+    ['build/app/26d-tap.js', 'a tap\'s crossing'],
+    ['build/app/26a-transfer.js', 'TRANSFER'],
+    ['build/app/26n-card-withdraw-to.js', 'a card\'s WITHDRAW TO'],
+    ['build/app/07-history-tokens-mints.js', 'a token or change moved off a mint'],
+    ['build/wallet/04-lost-answers.js', 'a payment brought home'],
+  ];
+  for (const [file, what] of runs) {
+    const text = read(file);
+    const calls = text.split(/moveRun\(/).slice(1).filter((c) => !/^\s*plan, onStage, opts/.test(c)).map((c) => c.split('\n')[0]);
+    const cold = calls.filter((c) => !/warm: true/.test(c));
+    ok(calls.length > 0 && cold.length === 0, 'crossings: ' + what + ' warms the far mint while the melt runs (moveRun\'s warm)', JSON.stringify(cold));
+  }
+}
+
 (async () => {
   for (const c of cases) await c();
   console.log('\n' + passed + ' passed, ' + failed + ' failed');

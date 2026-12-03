@@ -6243,7 +6243,7 @@ class Component extends DCLogic {
     W.receiveToken(this.state.nmToken, { visit: true }).then(r => {
       // claimed at their mint: the first mint has answered
       if (fox) this.foxStep('nmMove', 'answered');
-      return W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}).then(done => this.hushSweepEntries().then(() => done)).then(done => {
+      return W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}, { warm: true }).then(done => this.hushSweepEntries().then(() => done)).then(done => {
         /* The move's own history entries are marked seen, and taken out of the
          * confirmation queue, before anything reloads history. walletReady ran
          * first, queued the claim at this mint as a payment received, and it
@@ -6416,7 +6416,7 @@ class Component extends DCLogic {
     // sitting on the source mint's balance afterwards.
     W.sweepQuote(from, left)
       // the change's mint as a visit: the person did not choose it (the wallet's `mintChosen`); `moveRun` saves home
-      .then(plan => W.connect(from, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {})))
+      .then(plan => W.connect(from, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('nmMove') : () => {}, { warm: true })))
       .then(r => this.hushSweepEntries()
         .then(() => done(r.sats, 'moved ' + r.sats + ', ' + (r.leftBehind || 0) + ' still left')))
       .catch(e => {
@@ -23042,7 +23042,7 @@ class Component extends DCLogic {
      * run from the destination it found nothing to spend (seen in the
      * simulator). */
     // a visit too: what is left at the mint it leaves is not a choice of it; `moveRun` saves the phone where it lands
-    W.connect(this.state.trFrom, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('trMove') : () => {})).then(done => {
+    W.connect(this.state.trFrom, null, null, { remember: false }).then(() => W.moveRun(plan, fox ? this.foxHears('trMove') : () => {}, { warm: true })).then(done => {
       if (fox) this.foxEnd('trMove', true); else this.hideMelt();
       this.setState({ trBusy: false, trPlan: null, trStep: '', trErr: '' });
       this.refreshBalance();
@@ -27638,7 +27638,7 @@ class Component extends DCLogic {
     const heard = fox ? this.foxHears('carryMove') : () => {};
     const walk = (W.carryHome && job.id)
       ? W.carryHome(job.id, job.terms.plan, heard)
-      : W.moveRun(job.terms.plan, heard).then(done => ({ state: 'home', sats: done && done.sats, done: done }),
+      : W.moveRun(job.terms.plan, heard, { warm: true }).then(done => ({ state: 'home', sats: done && done.sats, done: done }),
           e => ({ state: 'stuck', why: W.reason ? W.reason(e) : String((e && e.message) || e) }));
     return walk.then((r) => {
       const quiet = (r && r.state === 'home' && this.hushSweepEntries) ? this.hushSweepEntries() : Promise.resolve();
@@ -44221,7 +44221,8 @@ class Component extends DCLogic {
     ask(first, 3)
       .then((plan) => {
         if (fox) this.foxStep('wdMove', 'answered');
-        return W.moveRun(plan, fox ? this.foxHears('wdMove') : () => {}, { visit: true });
+        // (the far mint made ready while the melt runs, `warm`, as the crossing a tap makes is: 2026-11-28, 3.3 s warmed against 13 to 19 s not)
+        return W.moveRun(plan, fox ? this.foxHears('wdMove') : () => {}, { visit: true, warm: true });
       })
       .then((done) => {
         // saved there again only where the person chose it (09-melt-paste-switch.js `connectBack`)

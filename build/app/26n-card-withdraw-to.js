@@ -295,7 +295,8 @@
     ask(first, 3)
       .then((plan) => {
         if (fox) this.foxStep('wdMove', 'answered');
-        return W.moveRun(plan, fox ? this.foxHears('wdMove') : () => {}, { visit: true });
+        // (the far mint made ready while the melt runs, `warm`, as the crossing a tap makes is: 2026-11-28, 3.3 s warmed against 13 to 19 s not)
+        return W.moveRun(plan, fox ? this.foxHears('wdMove') : () => {}, { visit: true, warm: true });
       })
       .then((done) => {
         // saved there again only where the person chose it (09-melt-paste-switch.js `connectBack`)
