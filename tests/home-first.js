@@ -532,8 +532,9 @@ const USUAL_LAUNCH = ['[foxy] tor gate: the route is open, through Tor'];
     ok(film(first) && !seen(first), 'the fox plays on the first launch after install, and nothing is written down before a frame is seen');
     ok(!!vid && /foxy-splash-still\.png$/.test(vid.getAttribute('poster') || ''), 'the film carries the splash still as its poster', vid && vid.getAttribute('poster'));
     ok(!!last && last.style.opacity === '0', 'the standing fox is in the layer but not visible', last && last.style.cssText);
+    await sleep(250); // past the old code's 150 ms, so the old early 'covered' would be counted
     ok(covers(first) === 0, 'and the phone is not told the screen is covered in the first moment', String(covers(first)));
-    await sleep(700);
+    await sleep(450);
     ok(covers(first) === 1, 'it is told once the still is ready (or the short clock ends)', String(covers(first)));
     ok(!seen(first), 'still nothing written: no frame has played');
     vid.dispatchEvent(new first.w.Event('loadeddata'));
