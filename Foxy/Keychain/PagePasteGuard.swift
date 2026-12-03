@@ -30,7 +30,8 @@ enum PagePasteGuard {
         (function () {
           try {
             var LIST = \(json), FEWEST = \(SeedPhraseShape.fewest), EXACT = \(SeedPhraseShape.fewestExact), WINDOW = \(SeedPhraseShape.window), OFF = \(SeedPhraseShape.longestOff),
-                LONGEST = \(SeedPhraseShape.longestText), NOSTR = \(SeedPhraseShape.nostrKeyLetters);
+                LONGEST = \(SeedPhraseShape.longestText), NOSTR = \(SeedPhraseShape.nostrKeyLetters),
+                SPLIT = \(SeedPhraseShape.nostrKeyIgnored);
             // every built-in a paste or execCommand uses, taken now: a script in the page that replaces one later turns nothing
             // off (outside audit B4-H15). No regular expressions and no array methods after this point, for the same reason.
             var uncurry = Function.prototype.bind.bind(Function.prototype.call), apply = Reflect.apply, Str = String, Err = Error,
@@ -93,10 +94,15 @@ enum PagePasteGuard {
             // ncryptsec1 and at least NOSTR bech32 letters, either case)
             var B32 = makeMap(null), B32S = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
             for (var b = 0; b < B32S.length; b++) B32[slice(B32S, b, b + 1)] = 1;
+            // SeedPhraseShape.nostrKeyIgnored: spaces, breaks and zero-width characters, left out before the key is looked for
+            var GAP = makeMap(null);
+            for (var g = 0; g < SPLIT.length; g++) GAP[SPLIT[g]] = 1;
             function outright(t) {
               var x = Str(t || '');
               if (x.length > LONGEST) return true;
-              x = lower(x);
+              var kept = '';
+              for (var k = 0; k < x.length; k++) { if (GAP[code(x, k)] !== 1) kept += slice(x, k, k + 1); }
+              x = lower(kept);
               for (var i = 0; i + 5 <= x.length; i++) {
                 var at = slice(x, i, i + 5) === 'nsec1' ? i + 5 : (slice(x, i, i + 10) === 'ncryptsec1' ? i + 10 : -1);
                 if (at < 0) continue;

@@ -1013,31 +1013,76 @@ final class WebHostController: UIViewController {
     /// - any such element the parser adds (innerHTML and the rest) is taken out as soon as it is in the document or in a
     ///   shadow root made through attachShadow, which removes its window; a window read in the same moment it was added
     ///   is a window of a frame about to go, with no WebRTC (switchOffWebRTC) and nothing on screen to paste into;
-    /// - setHTMLUnsafe and Document.parseHTMLUnsafe are gone: their declarative shadow roots, closed ones too, would be
-    ///   out of the guard's sight;
+    /// - a frame's own copy of the script takes the frame out from inside (its frameElement), wherever the frame is: in
+    ///   a closed shadow root, one made by a frame's own attachShadow, or one the parser made (review b30/security M1);
+    /// - the top window takes out every child frame it counts (`window.length`) whenever anything is added, a shadow root
+    ///   is made, and when the page has loaded (WebKit does not count a frame in a shadow root there: the frame's own
+    ///   copy of the script is what takes that one out);
+    /// - a frame's attachShadow also tells the TOP window's watcher of the root it made: a frame's own watcher dies with
+    ///   it, and a page that kept a gone frame's attachShadow could otherwise make a root no live watcher sees (M1 b);
+    /// - document.write takes nothing but the language pack's script tag while the page loads (foxy-i18n.js, its one
+    ///   user); writeln and document.open refuse: the parser they reach makes declarative shadow roots, closed ones
+    ///   too, out of every watcher's sight (M1 a). setHTMLUnsafe, setHTML, Document.parseHTMLUnsafe and parseHTML are
+    ///   gone for the same reason;
+    /// - window.open answers null: `window.open('', name)` would hand back a named frame's window (M1 c; the page opens
+    ///   no windows, and the native createWebViewWith refuses one as well);
+    /// - no mutation event listener is taken: DOMNodeInserted runs the page's code in the moment a new frame's first
+    ///   window exists and this script has not yet run there, and the page could take its untouched built-ins (an
+    ///   attachShadow whose roots nothing watches, a createElement that makes frames);
+    /// - every way of putting nodes in the page (appendChild and the rest, innerHTML, outerHTML, insertAdjacentHTML,
+    ///   Range.insertNode, document.body, execCommand) takes out, before it returns, any frame it made that the window
+    ///   counts: a frame that loads something (srcdoc, src=) stays on a first window no document-start script reaches,
+    ///   and read through `frames[n]` in the next statement its untouched attachShadow made closed roots no watcher sees,
+    ///   in which a frame refused by the page policy (which then asks for no navigation the app could refuse) stayed for
+    ///   good (the fix's red team). customElements.define refuses (the page defines none): a custom element's callbacks
+    ///   run inside those calls, after the frame is made and before they return;
     /// - contentWindow, contentDocument and getSVGDocument of every frame element answer null.
     /// Every built-in it calls is taken before the page runs and called through Reflect.apply, as noWebRTC does.
     static let noFrames = """
     (function () {
       var apply = Reflect.apply, defineProperty = Object.defineProperty, getDesc = Object.getOwnPropertyDescriptor;
-      var D = Document.prototype, E = Element.prototype;
+      var freeze = Object.freeze, regexExec = RegExp.prototype.exec;
+      var D = Document.prototype, E = Element.prototype, HD = window.HTMLDocument && HTMLDocument.prototype;
       var makeEl = D.createElement, makeElNS = D.createElementNS;
-      var attach = E.attachShadow, qsaE = E.querySelectorAll;
+      var attach = E.attachShadow, qsaE = E.querySelectorAll, qsaR = window.ShadowRoot && ShadowRoot.prototype.querySelectorAll;
       var qsaD = D.querySelectorAll;
       var removeChild = Node.prototype.removeChild;
       var parentGet = getDesc(Node.prototype, 'parentNode').get;
       var localGet = getDesc(E, 'localName').get;
       var typeGet = getDesc(Node.prototype, 'nodeType').get;
+      var shadowGet = (getDesc(E, 'shadowRoot') || {}).get;
+      var readyGet = getDesc(D, 'readyState').get;
       var lower = String.prototype.toLowerCase, sliceStr = String.prototype.slice, lastIndexOf = String.prototype.lastIndexOf;
       var addedGet = getDesc(MutationRecord.prototype, 'addedNodes').get;
       var lengthGet = getDesc(NodeList.prototype, 'length').get;
       var MO = MutationObserver, observe = MO.prototype.observe;
       var push = Array.prototype.push, ErrorC = Error, StringC = String;
+      var addListener = EventTarget.prototype.addEventListener;
+      function winGetter(name) { var d = getDesc(window, name); return d && d.get ? d.get : null; }
+      var countGet = winGetter('length'), ownerGet = winGetter('frameElement'), topGet = winGetter('top');
+      var origWrite = (D.write || (HD && HD.write));
       var FRAMES = 'iframe,frame,object,embed';
       var isFrame = { __proto__: null, iframe: 1, frame: 1, object: 1, embed: 1 };
       var htmlNS = 'http://www.w3.org/1999/xhtml';
+      // the one markup document.write may take: foxy-i18n.js's language pack, while the page loads
+      var PACK = /^<script src="foxy-i18n-[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?\\.js"><\\/script>$/;
+      var KEY = '__foxyNoFrames';
       function out(el) {
         try { var p = apply(parentGet, el, []); if (p) apply(removeChild, p, [el]); } catch (e) {}
+      }
+      // every child frame this window counts, by its frame element: in the document or in any shadow root, open or closed
+      var NONE = [];
+      function cull() {
+        try {
+          var n = apply(countGet, window, NONE);
+          if (n === 0) return;
+          for (var i = n - 1; i >= 0; i--) {
+            var w = window[i], el = null;
+            if (!w) continue;
+            try { el = apply(ownerGet, w, []); } catch (e) {}
+            if (el) out(el);
+          }
+        } catch (e) {}
       }
       function sweep(node, qsa) {
         try {
@@ -1055,10 +1100,25 @@ final class WebHostController: UIViewController {
             if (node && apply(typeGet, node, []) === 1) sweep(node, qsaE);
           }
         }
+        cull();
       }
       var watcher = new MO(seen);
       function watch(root) {
         try { apply(observe, watcher, [root, { __proto__: null, childList: true, subtree: true }]); } catch (e) {}
+        if (qsaR) sweep(root, qsaR);
+        cull();
+      }
+      // open shadow roots the parser made, and every frame still counted: once the page has loaded
+      function deep() {
+        try {
+          var all = apply(qsaD, document, ['*']), n = apply(lengthGet, all, []), roots = [], i;
+          for (i = 0; i < n; i++) {
+            var root = shadowGet ? apply(shadowGet, all[i], []) : null;
+            if (root) apply(push, roots, [root]);
+          }
+          for (i = 0; i < roots.length; i++) watch(roots[i]);
+        } catch (e) {}
+        cull();
       }
       function refused(name) {
         return new ErrorC('Foxy makes no frames (' + apply(sliceStr, StringC(name), [0, 40]) + ')');
@@ -1072,8 +1132,17 @@ final class WebHostController: UIViewController {
         try { defineProperty(proto, name, { __proto__: null, value: value, writable: false, configurable: false, enumerable: false }); }
         catch (e) {}
       }
+      // a frame: take it out from inside, wherever it was put, and use the top window's watcher, which outlives it
+      var top = null, topWatch = null;
+      try { top = apply(topGet, window, []); } catch (e) {}
+      if (top && top !== window) {
+        try { var me = apply(ownerGet, window, []); if (me) out(me); } catch (e) {}
+        try { var api = getDesc(top, KEY); topWatch = api && api.value && api.value.watch; } catch (e) {}
+      } else {
+        lock(window, KEY, freeze({ __proto__: null, watch: function (root) { watch(root); } }));
+      }
       lock(D, 'createElement', function createElement(name) {
-        if (isFrame[apply(lower, StringC(name), [])]) throw refused(name);
+        if (isFrame[apply(lower, StringC(name), NONE)]) throw refused(name);
         return apply(makeEl, this, arguments);
       });
       lock(D, 'createElementNS', function createElementNS(ns, name) {
@@ -1083,12 +1152,80 @@ final class WebHostController: UIViewController {
       lock(E, 'attachShadow', function attachShadow(init) {
         var root = apply(attach, this, arguments);
         watch(root);
+        if (topWatch) { try { topWatch(root); } catch (e) {} }
         return root;
       });
+      var writeNot = function () { throw new ErrorC('Foxy writes no markup into the page'); };
+      var writePack = function write(markup) {
+        if (arguments.length === 1 && typeof markup === 'string' && this === document && origWrite
+            && apply(readyGet, document, []) === 'loading' && apply(regexExec, PACK, [markup]) !== null) {
+          return apply(origWrite, this, [markup]);
+        }
+        throw new ErrorC('Foxy writes no markup into the page');
+      };
+      var protos = HD ? [D, HD] : [D];
+      for (var p = 0; p < protos.length; p++) {
+        if (getDesc(protos[p], 'write')) lock(protos[p], 'write', writePack);
+        if (getDesc(protos[p], 'writeln')) lock(protos[p], 'writeln', writeNot);
+        if (getDesc(protos[p], 'open')) lock(protos[p], 'open', writeNot);
+      }
+      lock(window, 'open', function open() { return null; });
+      // every way of putting nodes in the page: any frame the window counts is taken out before the call returns, so no
+      // statement of the page's comes between a frame being made and its going (frames[n] would hand it the first window)
+      function after(proto, name, open) {
+        var d = proto && getDesc(proto, name);
+        if (!d || typeof d.value !== 'function') return;
+        var orig = d.value;
+        var wrapped = function () { try { return apply(orig, this, arguments); } finally { cull(); } };
+        if (open) {
+          // execCommand: PagePasteGuard, after this script, puts its own in front of this one (it must be able to)
+          try { defineProperty(proto, name, { __proto__: null, value: wrapped, writable: false, configurable: true, enumerable: !!d.enumerable }); }
+          catch (e) {}
+        } else {
+          lock(proto, name, wrapped);
+        }
+      }
+      function afterSet(proto, name) {
+        var d = proto && getDesc(proto, name);
+        if (!d || !d.set) return;
+        var set = d.set;
+        try {
+          defineProperty(proto, name, { __proto__: null, get: d.get, configurable: false, enumerable: !!d.enumerable,
+            set: function (v) { try { apply(set, this, [v]); } finally { cull(); } } });
+        } catch (e) {}
+      }
+      var N = Node.prototype, CD = window.CharacterData && CharacterData.prototype, DT = window.DocumentType && DocumentType.prototype,
+          DF = window.DocumentFragment && DocumentFragment.prototype, SR = window.ShadowRoot && ShadowRoot.prototype,
+          RG = window.Range && Range.prototype, HE = window.HTMLElement && HTMLElement.prototype;
+      var calls = [[N, 'appendChild'], [N, 'insertBefore'], [N, 'replaceChild'],
+        [E, 'append'], [E, 'prepend'], [E, 'before'], [E, 'after'], [E, 'replaceWith'], [E, 'replaceChildren'],
+        [E, 'insertAdjacentElement'], [E, 'insertAdjacentHTML'], [E, 'moveBefore'],
+        [CD, 'before'], [CD, 'after'], [CD, 'replaceWith'], [DT, 'before'], [DT, 'after'], [DT, 'replaceWith'],
+        [D, 'append'], [D, 'prepend'], [D, 'replaceChildren'], [D, 'moveBefore'],
+        [DF, 'append'], [DF, 'prepend'], [DF, 'replaceChildren'], [DF, 'moveBefore'],
+        [RG, 'insertNode'], [RG, 'surroundContents']];
+      for (var ci = 0; ci < calls.length; ci++) after(calls[ci][0], calls[ci][1], false);
+      after(D, 'execCommand', true);
+      if (HD) after(HD, 'execCommand', true);
+      var sets = [[E, 'innerHTML'], [E, 'outerHTML'], [HE, 'innerHTML'], [HE, 'outerHTML'], [SR, 'innerHTML'], [D, 'body'], [HD, 'body']];
+      for (var si = 0; si < sets.length; si++) afterSet(sets[si][0], sets[si][1]);
+      // no custom elements (the page defines none): their callbacks run inside the calls above, before cull
+      if (window.CustomElementRegistry) {
+        lock(CustomElementRegistry.prototype, 'define', function define() { throw new ErrorC('Foxy defines no custom elements'); });
+      }
+      // no mutation events: DOMNodeInserted runs the page's code in the moment a frame's first window exists and this
+      // script has not yet run in it, so the page could take that window's untouched built-ins (the fix's red team)
+      var MUTATION = { __proto__: null, DOMNodeInserted: 1, DOMNodeInsertedIntoDocument: 1, DOMNodeRemoved: 1,
+        DOMNodeRemovedFromDocument: 1, DOMSubtreeModified: 1, DOMAttrModified: 1, DOMCharacterDataModified: 1 };
+      lock(EventTarget.prototype, 'addEventListener', function addEventListener(type, listener, options) {
+        var t = StringC(type);
+        if (MUTATION[t] === 1) return;
+        return apply(addListener, this, arguments.length < 2 ? [t] : [t, listener, options]);
+      });
       var gone = function () { throw new ErrorC('Foxy parses no HTML with shadow roots'); };
-      if (E.setHTMLUnsafe) lock(E, 'setHTMLUnsafe', gone);
-      if (window.ShadowRoot && ShadowRoot.prototype.setHTMLUnsafe) lock(ShadowRoot.prototype, 'setHTMLUnsafe', gone);
-      if (Document.parseHTMLUnsafe) lock(Document, 'parseHTMLUnsafe', gone);
+      var parsers = [[E, 'setHTMLUnsafe'], [E, 'setHTML'], [Document, 'parseHTMLUnsafe'], [Document, 'parseHTML']];
+      if (window.ShadowRoot) { apply(push, parsers, [[ShadowRoot.prototype, 'setHTMLUnsafe']]); apply(push, parsers, [[ShadowRoot.prototype, 'setHTML']]); }
+      for (var q = 0; q < parsers.length; q++) if (parsers[q][0][parsers[q][1]]) lock(parsers[q][0], parsers[q][1], gone);
       var kinds = ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement', 'HTMLEmbedElement'];
       var nothing = function () { return null; };
       for (var k = 0; k < kinds.length; k++) {
@@ -1106,8 +1243,26 @@ final class WebHostController: UIViewController {
       }
       watch(document);
       sweep(document, qsaD);
+      try {
+        apply(addListener, document, ['DOMContentLoaded', deep, { __proto__: null, capture: true }]);
+        apply(addListener, window, ['load', deep, { __proto__: null, capture: true }]);
+      } catch (e) {}
     }());
     """
+
+    /// Takes a frame out of the page from inside it, for a frame whose navigation was just refused (decidePolicyFor; the
+    /// review of b30/security, M1, and the fix's red team). A frame that loads something (srcdoc, src=, an object's data)
+    /// stays on a first window that no document-start script reaches, so noFrames' copy never runs in it; and the page can
+    /// read that window the moment the frame is added and use its untouched attachShadow to make a closed shadow root no
+    /// watcher sees. Every such frame asks to navigate, so here it is taken out, wherever it is: by its own frameElement,
+    /// run in the app's own script world (`.defaultClient`), where nothing the page changed on that window is seen.
+    static func takeOutFrame(_ webView: WKWebView, _ frame: WKFrameInfo?) {
+        guard let frame, !frame.isMainFrame else { return }
+        webView.evaluateJavaScript(takeOutScript, in: frame, in: .defaultClient) { _ in }
+    }
+
+    static let takeOutScript =
+        "(function () { try { var f = window.frameElement; if (f && f.parentNode) f.parentNode.removeChild(f); } catch (e) {} return 0; }())"
 
     /// Removes the page's WebRTC constructors and navigator.mediaDevices from this frame, locked so a later script
     /// cannot put them back, and from every child frame read through contentWindow or contentDocument.
@@ -2239,6 +2394,15 @@ extension WebHostController: WKUIDelegate {
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         decisionHandler(.deny)
     }
+
+    /// No new window, for any frame (the keeper's decision 6a, review b30/security M1 c): the page opens none, and its
+    /// window.open answers null (noFrames). A request that reaches here anyway, a link or form with a target included, is
+    /// refused, so no web view is ever made that a script could keep.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        print("[foxy] the page asked for a new window; refused")
+        return nil
+    }
 }
 
 extension WebHostController: WKNavigationDelegate {
@@ -2318,6 +2482,7 @@ extension WebHostController: WKNavigationDelegate {
         guard PageNavigation.framesAllowed(targetIsMainFrame: navigationAction.targetFrame?.isMainFrame) else {
             print("[foxy] a frame's navigation was refused:", url.absoluteString.prefix(120))
             decisionHandler(.cancel)
+            Self.takeOutFrame(webView, navigationAction.targetFrame)
             return
         }
         if navigationAction.targetFrame?.isMainFrame == true,

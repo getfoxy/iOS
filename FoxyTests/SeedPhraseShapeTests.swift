@@ -122,6 +122,32 @@ final class SeedPhraseShapeTests: XCTestCase {
         XCTAssertNotNil(SeedPhraseShape.refusedOutright(wide + "a"))
     }
 
+    /// Review b30/security L3: a Nostr key cut up by spaces, line breaks or zero-width characters is still a key; ordinary
+    /// text with such characters in it is not refused.
+    func testANostrKeySplitBySpacesBreaksOrZeroWidthCharactersIsRefused() {
+        let nsec = "nsec1vl029mgpspedva04g90vltkh6fvh240zqtv9k0t9af8935ke9laqsnlfe5"
+        let ncrypt = "ncryptsec1qgg9947rlpvqu76pj5ecreduf9jxhselq2nae2kghhvd5g7dgjtcxfqtd67p9m0w57lspw8gsq6yphnm8623nsl8xn9j4jdzz84zm3frztj3z7s35vpzmqf6ksu8r89qk5z2zxfmu5gv8th8wclt0h4p"
+        func cut(_ text: String, _ gap: String, _ every: Int) -> String {
+            var out = "", n = 0
+            for c in text { if n > 0 && n % every == 0 { out += gap }; out.append(c); n += 1 }
+            return out
+        }
+        let split = [cut(nsec, " ", 4), cut(nsec, "\n", 21), cut(nsec, "\r\n\t", 9), cut(nsec, "\u{200B}", 1),
+                     cut(nsec, "\u{200C}\u{200D}", 3), cut(nsec, "\u{2060}", 7), cut(nsec, "\u{FEFF}", 5),
+                     cut(nsec, "\u{00A0}\u{3000}\u{202F}", 6), cut(ncrypt, " ", 8), "n s e c 1" + nsec.dropFirst(5),
+                     "ncrypt\u{200B}sec1" + ncrypt.dropFirst(10), "key:\n" + cut(nsec.uppercased(), " ", 10) + "\nbye"]
+        for text in split {
+            XCTAssertEqual(SeedPhraseShape.refusedOutright(text), "a Nostr secret key", text.debugDescription)
+        }
+        for text in ["nsec1 vl02 9mgp spedv a04g", "Nostr keys start with nsec1 followed by a run of letters",
+                     "Thanks for the coffee yesterday! Send the rest to alice@strike.me when you can.\nSee you\u{200B} soon.",
+                     "alice@\nstrike.me", "cashuB " + String(repeating: "a", count: 200)] {
+            XCTAssertNil(SeedPhraseShape.refusedOutright(text), text.debugDescription)
+        }
+        XCTAssertEqual(SeedPhraseShape.nostrKeyIgnored.count, 30)
+        XCTAssertTrue(SeedPhraseShape.nostrKeyIgnored.allSatisfy { $0 <= 0xFFFF }, "one UTF-16 unit each, as the page reads them")
+    }
+
     func testItReadsWordsAsTheRestoreScreenDoes() {
         XCTAssertEqual(SeedPhraseShape.parts("1. Abandon\n2.ABILITY, ﬁx"), ["abandon", "ability", "fix"])
         XCTAssertFalse(SeedPhraseShape.looksLikeOne(other.joined(separator: " "), wordlist: ["abandon"]), "no list, no answer")

@@ -2623,7 +2623,8 @@ function nativePhone(opts) {
       if (cand.words === words()) {
         raise();
         closeWindow();
-        phone.restoreStarted();
+        // only a candidate's first adoption starts a restore (SeedCandidates.firstAdoption, review b30/security L1)
+        if (!cand.adopted) { cand.adopted = true; phone.restoreStarted(); }
         return ok({ adopted: false, same: true });
       }
       if (phone.hooks.adopt && !phone.hooks.adopt(cand.words)) return no(SAYS.unchanged);
@@ -2643,7 +2644,7 @@ function nativePhone(opts) {
         if (why) return typeof why === 'string' ? no(why) : why;
       }
       raise();
-      phone.restoreStarted();
+      if (!cand.adopted) { cand.adopted = true; phone.restoreStarted(); }
       return ok({ adopted: true });
     },
     // handleSeedCandidateForget: known or not

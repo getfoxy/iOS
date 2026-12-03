@@ -103,7 +103,7 @@ answer for a third of them.
 | `price` | route | refused with "Foxy is not connected to Tor." unless Tor is up, or the person chose to continue without it |
 | `candles` | route | as `price` |
 | `mintRequest` | route + mint url | https, or http only for a `.onion`; never localhost, an IP literal in any form, a single-label name or the `.local` family; a `.onion` needs Tor; the answer stops at 4 MB; an `X-Request-Id` (sixteen random hex characters from the page, new per request) is sent only to a host both the page's `requestIdHosts` and the phone's list name, and the phone's list is filled only by a Debug build's `-FoxyRequestIdHosts` launch argument, so a Release build never sends one ; also ASK FOXY's two requests, to `https://getfoxy.io/api/chat/challenge` and `/api/chat/ask` (`build/app/26x-help-chat.js`): the page sends only the question (and `from`; `lang`, the app's language as `FoxyI18n.lang()` names it, always; `pick`, only for a listed question pressed: `en:` and a first question's English text, or `k:` and the key the server gave with that suggestion in `nextKeys`, a string of at most 200 characters, never shown; and a solved puzzle), on a circuit of that question's own, never while `routeOpen()` is false; with `foxyKeepCircuit` the wallet never asks a 429 again, and the chat asks once more, on the same circuit, only after checking again that the question is still wanted and `routeOpen()`; the card clock's block explorer questions (`build/wallet/08b-block-headers.js`) go with `foxyKeepCircuit` too, their 429 the answer |
-| `mintQuoteSubscribe` | route | (PERF-APP-06; the page sends a mint url, a quote id and the quote's circuit) ON in build 4 (instant pay), with the page's `MINT_PUSH`, both in one commit; off, it is refused before anything opens and the page does not ask; on: `wss` to the mint's own host at `/v1/ws` over Tor alone (`Route.startSocket`, on the relay sockets' session `TorService.webSocketSession` with their keepalive pings, `MintPushes`), a host already approved (never asked about), a quote id of letters, digits, `-` and `_`, on the quote's own circuit (the one its polls and its claim use, already tied together by the quote id; never the wallet's other traffic; what the mint learns from it is in MINT-PRIVACY.md); never over the open connection, even when the person chose it: no Tor, no socket; sockets keyed by mint and quote, at most four at once, fifteen minutes each, 16 KB a frame, more than four frames in a second, a refused subscribe, or Foxy put away or locked (`MintPushes.endAll`) and the socket is let go; only `FoxyWallet._quotePushed(quote, state, mint)` reaches the page, each state once and `CLOSED` at any end, and the page only asks the mint over HTTP on it: nothing is claimed or shown paid on the socket's word, and its poll keeps its own pace beside the socket, never slower (tests/instant-paid.js); a watch tries a socket at most three times, twenty seconds apart at least, only from a poll's pass |
+| `mintQuoteSubscribe` | route | (PERF-APP-06; the page sends a mint url, a quote id and the quote's circuit) ON in build 4 (instant pay), with the page's `MINT_PUSH`, both in one commit; off, it is refused before anything opens and the page does not ask; on: `wss` to the mint's own host at `/v1/ws` over Tor alone (`Route.startSocket`, on the relay sockets' session `TorService.webSocketSession` with their keepalive pings, `MintPushes`), a host already approved (never asked about), a quote id of letters, digits, `-` and `_`, on the quote's own circuit (the one its polls and its claim use, already tied together by the quote id; never the wallet's other traffic; what the mint learns from it is in MINT-PRIVACY.md); never over the open connection, even when the person chose it: no Tor, no socket; sockets keyed by mint and quote, at most four at once, fifteen minutes each, 16 KB a frame, more than four frames in a second, a refused subscribe, or Foxy put away or locked (`MintPushes.endAll`) and the socket is let go; only `FoxyWallet._quotePushed(quote, state, mint)` reaches the page, each state once and `CLOSED` at any end, and the page only asks the mint over HTTP on it: nothing is claimed or shown paid on the socket's word, and its poll keeps its own pace beside the socket, never slower (tests/instant-paid.js); a watch tries a socket at most three times, twenty seconds apart at least, only from a poll's pass. On new circuits (NEWNYM) every socket ends and opens again on the label's new circuit. **Accepted (L4, review of b30/security):** Tor's own rotation of a label's circuit, which is not NEWNYM, leaves an open socket on the old circuit while the quote's polls move to the new one for up to its fifteen minutes; the mint learns nothing it did not have, since the quote id ties the two together anyway |
 | `mintStop` | — | (Build 29) the page names one circuit label, sixteen to sixty-four hex characters as `mintRequest` takes them, and every GET of its own still out on that circuit is stopped (the onion's exchange dropped, the clearnet task cancelled) and answered as stopped; a POST is never on that list, so nothing that moves money (a swap, a melt, a mint, a restore) can be stopped this way; answers how many were stopped; used by the card clock for a source beaten by another or past its time (`headerStop`) |
 | `mintQuoteUnsubscribe` | — | closes that mint's socket for the quote (every socket for the quote when no mint is named), if one is open; nothing else |
 | `clipboard` | clipboard ask | only with Foxy in front and no native screen of Foxy's over the page, one read at a time, and answered empty without asking for two seconds after an empty read (`ClipboardAsk`), so a script cannot put Allow Paste up again and again; an ask made while Foxy is not yet in front after a focus given back (Face ID's sheet) waits for it, three seconds at most and one ask at most (a second is answered empty at once), and the whole guard is asked again in front before the read; it is answered empty if the time runs out, Foxy goes to the background or the page goes, and is never held after a trip to the background, while a Face ID prompt of Foxy's is out, or after one answered no (the lock may still be up); what it answers passes the seed-phrase filter first: a phrase, or anything that looks like one written down (ten or more list words within any 40, counting four-letter prefixes and words one letter off, `SeedPhraseShape`), reads as a clipboard with nothing on it |
@@ -120,7 +120,7 @@ answer for a third of them.
 | `restoreSecrets` | seed queue | the restore window: 1,000 past next for the saved seed, 0 to 20,000 for typed words |
 | `p2pkReserve` | seed queue | the index is written before its public keys are answered; 0 (a peek) to 64 at a time, and only public halves come back |
 | `p2pkPubkeys` | seed queue | public halves only, 1 to 300 at a time and no index past 20,000; moves nothing. This is the scan that finds which index a token in hand is locked to |
-| `p2pkKey` | seed queue | one lock key's private half, and only within 1,000 of the last index reserved or inside a range this app session's scan served. The chain code is never answered, because a normal BIP-32 child and its parent's chain code give every other index |
+| `p2pkKey` | seed queue | one lock key's private half, and only within 1,000 of the last index reserved or inside a range this app session's scan served. The chain code is never answered, because a normal BIP-32 child and its parent's chain code give every other index. A key a walk found moves the lock-key index past it only when it is near (at most 64 past, at the reservation pace), or far during the hour after a restore the person started: typed words adopted, at that candidate's first adoption only, so adopting the same words again does not start the hour over (B4-H13, the keeper 2026-12-02, 6b; review of b30/security, L1). **Accepted (L2):** a far find outside that hour leaves the index where it is, so a new request may reuse a key another phone on the same seed already used; that costs privacy (the two requests can be tied together), never money |
 | `seedShow` | screen queue + seed queue + presenter | one screen at a time, presented from the presenter, and not within 10 s of a cancelled read. The words are read behind Face ID or the passcode and never answered — only whether the quiz was finished |
 | `seedEnter` | screen queue + presenter | refused before the screen opens when two candidates are already held |
 | `seedAdopt` | one change + seed queue + seed alert | the Replace alert, then iOS asks for Face ID or the passcode, which a pasted lure cannot supply |
@@ -760,14 +760,27 @@ Snowflake the first choice on every later launch, anywhere.
   made through attachShadow; removes setHTMLUnsafe and parseHTMLUnsafe; and
   answers null for a frame's contentWindow and contentDocument. Native
   cancels every child frame's navigation (`PageNavigation.framesAllowed`),
-  and the page policy keeps frame-src 'none'. **What is left:** a frame the
-  parser makes lives until the guard's observer runs, at the end of the
-  script that made it; read as `frames[n]` in that moment it is a window with
-  no WebRTC (WebKit's switch) and nothing on screen to paste into. A script
-  that took pristine built-ins from that window in the same moment could make
-  a closed shadow root the guard does not see, and a frame inside it would
-  stay; it would still have no WebRTC, and the control is the pinned page
-  hash. WebRTCBlockTests proves the rest in a real WKWebView.
+  and the page policy keeps frame-src 'none'. The review of b30/security (M1)
+  kept frames three ways, and its fix's own red team two more; all are
+  closed: (1) document.write takes only the language pack's script tag while
+  the page loads, and writeln and document.open refuse, so no script reaches
+  the parser that makes declarative shadow roots (setHTMLUnsafe, setHTML,
+  parseHTMLUnsafe and parseHTML are gone); (2) a frame's attachShadow also
+  tells the top window's watcher, which outlives the frame; (3) window.open
+  answers null and the app's createWebViewWith refuses a new window; (4) a
+  frame that loads something (srcdoc, src=) has a first window no
+  document-start script reaches, and the page could read it in the next
+  statement through `frames[n]` and use its untouched attachShadow: every way
+  of putting nodes in the page now takes out, before it returns, any frame
+  the window counts, mutation events (DOMNodeInserted) are never listened
+  for, and custom elements are refused, so no page code runs between a frame
+  being made and its going; (5) a frame's own copy of `noFrames` takes the
+  frame out from inside (its frameElement), wherever it is, and a frame whose
+  navigation the app refuses is taken out from inside by the app, in its own
+  script world (`takeOutFrame`). What a frame still has, for the moment it
+  lives: no WebRTC (WebKit's switch). WebRTCBlockTests proves each in a real
+  WKWebView. The cost: about one microsecond more per node put in the page
+  (20,000 put in and taken out: 4 ms without, 20 ms with, in the simulator).
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so
@@ -1649,8 +1662,9 @@ Better to list these than to have them written up as discoveries.
     by long-press Paste into one of the page's text fields: WebKit hands that
     to the page with no prompt; a phrase is stopped there (`PagePasteGuard`),
     anything else goes through, as a paste into any web page does. A Nostr
-    secret key (nsec1, ncryptsec1) is stopped and answered as nothing as a
-    phrase is (the keeper, 2026-12-02, 6c), and so is clipboard text longer
+    secret key (nsec1, ncryptsec1), also when split by spaces, line breaks or
+    zero-width characters (review of b30/security, L3), is stopped and
+    answered as nothing as a phrase is (the keeper, 2026-12-02, 6c), and so is clipboard text longer
     than 262,144 characters. A frame the page makes (the only place WebKit
     injects no script) is taken out as soon as it is added (`noFrames`), so
     there is no window left for a paste to reach. The phone knows Foxy's lock

@@ -860,6 +860,32 @@ final class SeedActionsTests: XCTestCase {
         XCTAssertFalse(env.counters.restoreRunning())
     }
 
+    /// Review b30/security L1: the candidate is kept after its adoption (M6), so a page could call seedAdopt again with
+    /// the same words and start the hour over. Only the first adoption of a candidate starts a restore, for the same
+    /// words as saved and for new words alike.
+    func testAdoptingTheSameCandidateAgainDoesNotReopenTheRestore() throws {
+        var t: TimeInterval = 2_000_000_000
+        env.counters = CounterStore(directory: env.counters.directory, now: { Date(timeIntervalSince1970: t) })
+        let same = try env.candidates.add(saved)
+        XCTAssertEqual(run(SeedActions.adopt(same, env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        XCTAssertTrue(env.counters.restoreRunning())
+        t += CounterStore.restoreLasts - 60
+        XCTAssertEqual(run(SeedActions.adopt(same, env: env) { true }).text, #"{"adopted":false,"same":true}"#,
+                       "adopting again is still answered")
+        t += 120
+        XCTAssertFalse(env.counters.restoreRunning(), "the second adoption did not start the hour over")
+
+        // new words: the first adoption writes them and starts a restore; the kept candidate adopted again does not
+        let other = try env.candidates.add(typedOther)
+        XCTAssertEqual(run(SeedActions.adopt(other, env: env) { true }).text, #"{"adopted":true}"#)
+        XCTAssertTrue(env.counters.restoreRunning())
+        t += CounterStore.restoreLasts - 60
+        XCTAssertTrue(env.candidates.contains(other), "the candidate is kept after its write (M6)")
+        XCTAssertEqual(run(SeedActions.adopt(other, env: env) { true }).text, #"{"adopted":false,"same":true}"#)
+        t += 120
+        XCTAssertFalse(env.counters.restoreRunning(), "the kept candidate adopted again did not start the hour over")
+    }
+
     /// The honest callers that ask one index anywhere (p2pkKeyAt, lockPoolOfThisSeed, the till, card delivery and drop-off,
     /// the Foxy ID code): a one-index walk then its key, outside any restore, at an index far past `next`, and again after
     /// a relaunch, when nothing is served. And walkForLock's walk from 0 in steps of 300.

@@ -52,10 +52,22 @@ enum SeedPhraseShape {
     static let nostrKeyLetters = 50
     private static let bech32: Set<UInt8> = Set("qpzry9x8gf2tvdw0s3jn54khce6mua7l".utf8)
 
+    /// What the Nostr-key check leaves out before it looks (review b30/security L3): every Unicode White_Space character
+    /// (spaces of every width, tabs, line and paragraph breaks) and the invisible ones that split a word without showing,
+    /// U+200B to U+200D, U+2060 and U+FEFF. So an nsec cut up by a space, a line break or a zero-width character is still
+    /// seen. All are in the Basic Multilingual Plane, one UTF-16 unit each, and the page guard leaves out the same list
+    /// (PagePasteGuard, handed this one).
+    static let nostrKeyIgnored: [UInt32] = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680]
+        + Array(0x2000...0x200A) + [0x2028, 0x2029, 0x202F, 0x205F, 0x3000]
+        + [0x200B, 0x200C, 0x200D, 0x2060, 0xFEFF]
+    private static let nostrIgnoredSet = Set(nostrKeyIgnored)
+
     /// Why the page is never handed `text` whatever its words are, or nil: too long to look at, or a Nostr secret key.
     static func refusedOutright(_ text: String) -> String? {
         if text.utf16.count > longestText { return "longer than \(longestText) characters" }
-        let b = Array(text.lowercased().utf8)
+        var squeezed = String.UnicodeScalarView()
+        squeezed.append(contentsOf: text.unicodeScalars.lazy.filter { !nostrIgnoredSet.contains($0.value) })
+        let b = Array(String(squeezed).lowercased().utf8)
         for prefix in nostrKeyPrefixes.map({ Array($0.utf8) }) where b.count >= prefix.count + nostrKeyLetters {
             for at in 0...(b.count - prefix.count) where b[at..<at + prefix.count].elementsEqual(prefix) {
                 var n = 0

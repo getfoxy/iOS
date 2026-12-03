@@ -192,10 +192,16 @@ async function run() {
     const m = swift.match(/return """\n([\s\S]*?)\n\s*"""/);
     const shapeSrc = read('Foxy/Keychain/SeedPhraseShape.swift');
     const shape = (k) => /^\d+$/.exec(String((new RegExp('static let ' + k + ' = ([\\d_]+)').exec(shapeSrc) || [])[1]).split('_').join(''))[0];
+    // SeedPhraseShape.nostrKeyIgnored, read from the Swift and worked out as Swift would (arrays joined, ranges spelled out)
+    const splitExpr = (/static let nostrKeyIgnored: \[UInt32\] = ([\s\S]*?)\n\s*private static let/.exec(shapeSrc) || [])[1] || '[]';
+    const SPLIT = [].concat(...splitExpr.replace(/Array\((0x[0-9A-Fa-f]+)\.\.\.(0x[0-9A-Fa-f]+)\)/g, (_, a, b) => {
+      const out = []; for (let c = Number(a); c <= Number(b); c += 1) out.push(c); return JSON.stringify(out);
+    }).split(/\s*\+\s*/).map((part) => JSON.parse(part.replace(/0x[0-9A-Fa-f]+/g, (h) => String(Number(h))))));
     const guardJs = (wl) => m[1].split('\\(json)').join(JSON.stringify(wl)).split('\\(SeedPhraseShape.fewest)').join(shape('fewest'))
       .split('\\(SeedPhraseShape.fewestExact)').join(shape('fewestExact')).split('\\(SeedPhraseShape.window)').join(shape('window'))
       .split('\\(SeedPhraseShape.longestOff)').join(shape('longestOff'))
       .split('\\(SeedPhraseShape.longestText)').join(shape('longestText')).split('\\(SeedPhraseShape.nostrKeyLetters)').join(shape('nostrKeyLetters'))
+      .split('\\(SeedPhraseShape.nostrKeyIgnored)').join(JSON.stringify(SPLIT))
       .replace(/\\\\/g, '\\');
     const pageWith = (wl) => {
       const dom = new JSDOM('<body><input id="f"></body>', { runScripts: 'outside-only', url: 'https://foxy.test/' });
@@ -384,10 +390,33 @@ async function run() {
       const wr = pageWith(list);
       const rr = send(wr, ev(wr, 'paste', { clipboardData: dt({ 'text/plain': '', 'text/html': '<b>' + NCRYPT + '</b>' }) }));
       ok(rr.heard === 0 && !rr.went, 'and an ncryptsec as rich text only', JSON.stringify(rr));
+      // review b30/security L3: a key cut up by spaces, line breaks or zero-width characters is still a key
+      const cut = (text, gap, every) => text.match(new RegExp('.{1,' + every + '}', 'g')).join(gap);
+      const splitKeys = {
+        'an nsec in groups of four': cut(NSEC, ' ', 4), 'an nsec over three lines': cut(NSEC, '\n', 21),
+        'an nsec split by CRLF and tabs': cut(NSEC, '\r\n\t', 9), 'an nsec with a zero-width space in every gap': cut(NSEC, '\u200b', 1),
+        'an nsec with zero-width joiners and non-joiners': cut(NSEC, '\u200c\u200d', 3), 'an nsec with word joiners': cut(NSEC, '\u2060', 7),
+        'an nsec with byte-order marks': cut(NSEC, '\ufeff', 5), 'an nsec with no-break and ideographic spaces': cut(NSEC, '\u00a0\u3000\u202f', 6),
+        'an ncryptsec in groups of eight': cut(NCRYPT, ' ', 8), 'the prefix itself split': 'n s e c 1' + NSEC.slice(5),
+        'an ncryptsec prefix split by a zero-width space': 'ncrypt\u200bsec1' + NCRYPT.slice(10),
+      };
+      for (const [what, text] of Object.entries(splitKeys)) {
+        const r = paste(pageWith(list), text);
+        ok(r.heard === 0 && r.went === false, 'a paste of ' + what + ' is stopped', JSON.stringify(r));
+      }
+      const ws = pageWith(list);
+      const rs = send(ws, ev(ws, 'beforeinput', { inputType: 'insertFromPaste', data: cut(NSEC, '\u200b ', 2) }));
+      ok(rs.heard === 0 && !rs.went, 'and so is the input a split nsec makes', JSON.stringify(rs));
+      ok(SPLIT.length === 30 && [0x20, 0x0a, 0x0d, 0x09, 0xa0, 0x3000, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff].every((c) => SPLIT.indexOf(c) >= 0),
+        'the guard leaves out the phone’s own list of spaces, breaks and zero-width characters', JSON.stringify(SPLIT));
       const keyFine = {
         'an npub': 'npub10elfcs4fr0l0r8af98jlmgdh9c8tcxjvz9qkw038js35mp4dma8qzvjptg',
         'a sentence naming the prefix': 'never paste anything that starts with nsec1 into a website',
         'a short nsec1 fragment': 'nsec1vl029mgpspedva04g90vlt',
+        'a short nsec1 fragment split by spaces': 'nsec1 vl02 9mgp spedv a04g',
+        'a sentence after the prefix': 'Nostr keys start with nsec1 followed by a run of letters',
+        'an ordinary paragraph': 'Thanks for the coffee yesterday! Send the rest to alice@strike.me when you can.\nSee you\u200b soon.',
+        'a Lightning address split by a line': 'alice@\nstrike.me',
       };
       for (const [what, text] of Object.entries(keyFine)) {
         const r = paste(pageWith(list), text);

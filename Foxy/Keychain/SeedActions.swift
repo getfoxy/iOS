@@ -882,8 +882,10 @@ enum SeedActions {
             }
             env.counters.raiseReach(reachTo)
             // words the person typed on the phone's own restore screen (only seedEnter makes a candidate): a restore the
-            // phone started, so for a while a walk's find may move the lock index far (B4-H13, the keeper 2026-12-02, 6b)
-            env.counters.restoreStarted()
+            // phone started, so for a while a walk's find may move the lock index far (B4-H13, the keeper 2026-12-02, 6b).
+            // Only at the candidate's first adoption: the candidate is kept after it (M6), and adopting it again must not
+            // reopen the hour (review b30/security L1).
+            if env.candidates.firstAdoption(candidate) { env.counters.restoreStarted() }
             return .answer(json(["adopted": false, "same": true]))
         case .found(let saved):
             /* The files named for the seed saved now, and the record brought up to them as they are, before it is
@@ -984,7 +986,7 @@ enum SeedActions {
         }
         env.step(stepRaised)
         env.counters.raiseReach(reachTo)
-        env.counters.restoreStarted()
+        if env.candidates.firstAdoption(candidate) { env.counters.restoreStarted() }
         env.step(stepReached)
         print(deleted
               ? "[foxy] seed: replaced by typed words; the old counters could not be set aside, so they were deleted, and the new ones raised to what was served"
