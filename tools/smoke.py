@@ -523,6 +523,11 @@ needs = [
      and 'switchOffWebRTC(config.preferences)' in wv_src and 'static let noFrames' in wv_src
      and 'testAFramesFirstWindowHasNoWebRTCAndTheFrameGoes' in open(os.path.join('FoxyTests', 'WebRTCBlockTests.swift')).read(),
      "the WebRTC block is no longer added before the web view is made, lost its captured built-ins, WebKit's switch or the frame guard, or WebRTCBlockTests no longer checks a frame's first window"),
+    # the third review of b30/security-fix2 (F1, F2): a frame the parser put in the page fired its load inside the setter,
+    # before the scrub, and execCommand('insertHTML') parsed into a shadow root no scrub looked in
+    ('function away(context, owner, markup, set)' in wv_src and "if (apply(lower, c, NONE) !== 'copy') return false;" in wv_src
+     and "if (lower(c) !== 'copy') return false;" in open(os.path.join('Foxy', 'Keychain', 'PagePasteGuard.swift')).read(),
+     'a parse into the page is no longer done away from it, or execCommand runs more than copy (the page could read a frame\'s first window)'),
     ('webView.uiDelegate = self' in wv_src and 'decisionHandler(.deny)' in wv_src,
      'the page could ask for the camera or microphone again'),
     ('allowsLinkPreview = false' in wv_src, 'link previews are back on the web view'),

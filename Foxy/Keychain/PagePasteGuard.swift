@@ -10,7 +10,7 @@ import Foundation
 ///
 /// This script runs before any of the page's, in every frame WebKit injects into, as a WKUserScript at document start:
 /// - `Clipboard.prototype.read` and `readText` become refusals that cannot be put back (not writable, not configurable);
-/// - `execCommand('paste')` does nothing;
+/// - `execCommand` runs only `copy`, the one command the page uses: `paste`, `insertHTML` and every other does nothing;
 /// - a paste, a drop or the input either makes (`beforeinput`, insertFromPaste / insertFromDrop) whose text looks like a
 ///   phrase (`SeedPhraseShape`, the same rule, carried here with the list), in its plain text or its rich text with the tags
 ///   taken out, is stopped before any of the page's listeners hears of it and before the field takes it (R2-3); so is one
@@ -158,9 +158,11 @@ enum PagePasteGuard {
               var exec = Document.prototype.execCommand;
               Object.defineProperty(Document.prototype, 'execCommand', {
                 value: function (command) {
-                  // turned into text once, and that text is what runs: a name that reads "copy" here and "paste" later cannot
+                  // turned into text once, and that text is what runs: a name that reads "copy" here and "paste" later cannot.
+                  // The page uses only "copy"; every other command does nothing (the third review of b30/security-fix2, F2:
+                  // insertHTML parsed markup into an editable in a shadow root, out of every scrub's sight)
                   var c = Str(command), args = [c];
-                  if (lower(c) === 'paste') return false;
+                  if (lower(c) !== 'copy') return false;
                   for (var i = 1; i < arguments.length; i++) args[i] = arguments[i];
                   return apply(exec, this, args);
                 },

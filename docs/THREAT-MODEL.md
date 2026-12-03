@@ -414,7 +414,7 @@ What bounds the bridge:
   WebKit's own ways into the clipboard are closed to the page by a script run
   before any of the page's, in every frame (`PagePasteGuard`):
   `navigator.clipboard.read`/`readText` refuse and cannot be put back,
-  `execCommand('paste')` does nothing, and a paste into one of the page's text
+  execCommand runs only `copy` (`paste` and every other command does nothing), and a paste into one of the page's text
   fields that looks like a phrase is stopped before the page hears of it.
   Foxy's near-invisible system paste control laid over the page's button, with
   its placement checks run in a content world of the bridge's own, was removed
@@ -781,23 +781,60 @@ Snowflake the first choice on every later launch, anywhere.
   lives: no WebRTC (WebKit's switch). The second review (R1) put a frame in
   through select.add, options[i]= and the table setters, which no wrapper
   catches; a check bypassed twice got a design change: (6) no frame element
-  exists at all. Every parser's answer has its frame elements taken out
-  before it is returned, in the page or detached, template contents at any
-  depth included (innerHTML, outerHTML, insertAdjacentHTML, DOMParser,
-  createContextualFragment, a template's content, XSLTProcessor, an
-  XMLHttpRequest's document, createDocument, createHTMLDocument, execCommand,
-  cloneNode, importNode, adoptNode); new documents share the page's
-  prototypes, so their createElement refuses too; createElement's name is
-  made a string once (a toString answering 'div' then 'iframe' had made a
-  frame); and a frame whose script runs after it was taken out makes no
-  shadow root. The insertion wrappers, select.add, options.add and the table
-  setters among them, are the second layer. What stays outside a script's
-  reach: a person's own paste or drop into an editable field, which WebKit
-  parses itself (watched, and culled before any input listener of the page's).
-  WebRTCBlockTests proves each in a real WKWebView. The cost: about one
-  microsecond more per node put in the page (20,000 put in and taken out:
-  4 ms without, 17 ms with, in the simulator), and about half a microsecond
-  more per innerHTML.
+  is meant to exist at all. Every parser's answer has its frame elements
+  taken out before it is returned, in the page or detached, template
+  contents at any depth included (innerHTML, outerHTML, insertAdjacentHTML,
+  DOMParser, createContextualFragment, a template's content, XSLTProcessor,
+  an XMLHttpRequest's document, createDocument, createHTMLDocument,
+  cloneNode, importNode, adoptNode, and a Range's cloneContents and
+  extractContents); new documents share the page's prototypes, so their
+  createElement refuses too; createElement's name is made a string once (a
+  toString answering 'div' then 'iframe' had made a frame); and a frame
+  whose script runs after it was taken out makes no shadow root. The third
+  review (F1, F2) still made a lasting frame twice, so "no frame element
+  exists" was not true: (7) a frame the parser put in the page fired its
+  load event inside the innerHTML setter, before the scrub after it, and a
+  page listener read its first window there. A parse into a node in the
+  page (innerHTML on an element or a shadow root, outerHTML,
+  insertAdjacentHTML) is now done away from the page, into a new
+  unconnected element of the same name and document, where a frame gets no
+  window; that copy is scrubbed; only then are its nodes moved in (scripts
+  stay inert, as with innerHTML). (8) execCommand('insertHTML') parsed into
+  an editable inside a shadow root, where the scrub did not look:
+  execCommand now runs only 'copy', the one command the page uses, and the
+  scrub reaches into every shadow root the guard made, closed ones included
+  (clonable roots are refused). The insertion wrappers, select.add,
+  options.add and the table setters among them, are the second layer.
+
+  What this proves, and what it does not. WebRTCBlockTests proves, in a
+  real WKWebView on the simulator's WebKit, that each way found so far is
+  closed, and that the real page boots the same with the guard (German,
+  Arabic, Japanese and Chinese). It does not prove that no other way
+  exists. The frame guard is page script, in the page's own world, against
+  a page assumed hostile, and three reviews in a row each found a way past
+  it; every WebKit release can add a parser or an insertion point that it
+  does not wrap. Two things hold whatever the script misses: WebRTC is off
+  natively (WebKit's peerConnectionEnabled switch) in every window of every
+  frame, a frame's first window included, so a missed frame gives no IP
+  address through STUN; and native cancels every child frame's navigation,
+  with frame-src 'none'. What a missed frame would still give a hostile
+  page: a window with WebKit's untouched built-ins, so a text field and a
+  clipboard read with no `PagePasteGuard` in them (the system Paste there
+  is not checked for a recovery phrase). Removing the system Paste from the
+  web view natively would close that whatever way a frame got in; it is a
+  decision for the keeper (it takes long-press Paste and Command-V from
+  every page field). Outside a script's reach, too: a person's own paste or
+  drop into an editable field, which WebKit parses itself. The third review
+  saw rich text from another origin sanitized by WebKit (no frame made),
+  and text/html the page wrote in its own copy event keep its frames in
+  plain WebKit, where they loaded inside the paste; with the guard none was
+  left and no load was seen, but it was not shown why (the input cull is
+  not the proved reason). Drop, and a later WebKit, are not tested. The
+  cost, in the simulator: about one microsecond more per node put in the
+  page (20,000 put in and taken out: 4 ms without, 17 ms with), and an
+  innerHTML into the page about 3 microseconds more than a plain one (2,000:
+  2 ms without, 8 ms with; the guard before this fix took 5 ms); the
+  real page boots in the same time.
 - No link previews, long-press callout or text-selection menu outside text
   fields: Look Up, Translate and Search Web hand text to system services.
 - Tor refuses a request that arrives as a bare IP address (`SafeSocks 1`), so

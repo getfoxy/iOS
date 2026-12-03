@@ -991,10 +991,13 @@ final class WebRTCBlockTests: XCTestCase {
                       "parseFrameset", "parseShadow", "parseTemplate", "parseXmlNamespaced", "parseXhtml", "parseSvgForeign",
                       "htmlSvgForeign", "mathml", "svgUse", "xsltFragment", "xsltDocument", "blobHtmlDocument",
                       "blobXmlDocument", "createDocumentRoot", "createHTMLDocument", "cloneFromXml", "importFromXml",
-                      "adoptFromXml", "documentClone", "execCommand"]
+                      "adoptFromXml", "documentClone"]
         for key in routes {
             XCTAssertEqual(got[key] as? String, "frames=0 marked", "\(key): \(got)")
         }
+        // execCommand's insertHTML is refused outright now (the third review, F2: the page uses only 'copy'), so it puts
+        // in nothing at all, the mark included
+        XCTAssertEqual(got["execCommand"] as? String, "frames=0 unmarked", "execCommand: \(got)")
         for key in ["createInHTMLDocument", "createInXMLDocument", "createInNewDocument", "createInXmlDoc"] {
             XCTAssertEqual(got[key] as? String, "refused", "\(key): \(got)")
         }
@@ -1135,5 +1138,599 @@ final class WebRTCBlockTests: XCTestCase {
         XCTAssertEqual(got["marked"] as? Bool, true, "\(got)")
         XCTAssertNotEqual(got["newDocWrite"] as? String, "frame", "\(got)")
         XCTAssertEqual(got["framesNow"] as? Int, 0, "\(got)")
+    }
+
+    // MARK: third review (RV3) attacks
+
+    private static let rv3Policy = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self' blob: data:; script-src 'self' blob:; object-src 'none'; frame-src 'none'; connect-src 'self' blob: data:\">"
+
+    static var rv3Mode = 0 // 0 both, 1 noFrames only, 2 paste guard only
+    private func rv3Page(guarded: Bool = true) -> WKWebView {
+        page({ if guarded { if Self.rv3Mode != 2 { WebHostController.blockWebRTC($0) }
+            if Self.rv3Mode != 1 { $0.userContentController.addUserScript(WKUserScript(source: PagePasteGuard.script(wordlist: BIP39.english), injectionTime: .atDocumentStart, forMainFrameOnly: false)) } }
+        }, head: Self.rv3Policy, appFrames: true)
+    }
+
+    private static let rv3Helpers = """
+        var out = {};
+        var tick = function (ms) { return new Promise(function (ok) { setTimeout(ok, ms || 200); }); };
+        function pristine(w) { try { return /native/.test(Function.prototype.toString.call(w.Element.prototype.attachShadow)) ? 'pristine' : 'guarded'; } catch (e) { return 'err ' + e.message; } }
+        function grab(label) { var n = frames.length; return label + ':' + n + ':' + (n ? pristine(frames[n - 1]) : 'none'); }
+        // R1's move: a frame element in hand, put in the page by an insertion no wrapper sees
+        function move(el) {
+          var s = document.createElement('select'); document.body.appendChild(s);
+          var o = document.createElement('option'); o.appendChild(el);
+          var before = frames.length; s[0] = o;
+          return frames.length > before ? pristine(frames[frames.length - 1]) : 'none';
+        }
+        """
+
+    /// Every wrapper the design names is in place (not native) in this WebKit.
+    func testRV3EveryWrapperIsInPlace() {
+        let got = js(rv3Page(), Self.rv3Helpers + """
+            function nat(f) { try { return typeof f === 'function' && /\\[native code\\]/.test(Function.prototype.toString.call(f)); } catch (e) { return 'err'; } }
+            function g(o, n) { var d = Object.getOwnPropertyDescriptor(o, n); return d ? (d.get || d.value) : 'absent'; }
+            function s(o, n) { var d = Object.getOwnPropertyDescriptor(o, n); return d ? d.set : 'absent'; }
+            var list = {
+              createElement: g(Document.prototype, 'createElement'), createElementNS: g(Document.prototype, 'createElementNS'),
+              parseFromString: g(DOMParser.prototype, 'parseFromString'), contextual: g(Range.prototype, 'createContextualFragment'),
+              xsltFrag: g(XSLTProcessor.prototype, 'transformToFragment'), xsltDoc: g(XSLTProcessor.prototype, 'transformToDocument'),
+              createDocument: g(DOMImplementation.prototype, 'createDocument'), createHTMLDocument: g(DOMImplementation.prototype, 'createHTMLDocument'),
+              importNode: g(Document.prototype, 'importNode'), adoptNode: g(Document.prototype, 'adoptNode'), cloneNode: g(Node.prototype, 'cloneNode'),
+              content: g(HTMLTemplateElement.prototype, 'content'), responseXML: g(XMLHttpRequest.prototype, 'responseXML'), response: g(XMLHttpRequest.prototype, 'response'),
+              innerHTMLE: s(Element.prototype, 'innerHTML'), outerHTMLE: s(Element.prototype, 'outerHTML'), innerHTMLSR: s(ShadowRoot.prototype, 'innerHTML'),
+              insertAdjacentHTML: g(Element.prototype, 'insertAdjacentHTML'), execCommand: g(Document.prototype, 'execCommand'),
+              setHTMLUnsafe: g(Element.prototype, 'setHTMLUnsafe'), parseHTMLUnsafe: g(Document, 'parseHTMLUnsafe'),
+              write: g(Document.prototype, 'write'), open: g(Document.prototype, 'open'), wopen: g(window, 'open'),
+              rangeCloneContents: g(Range.prototype, 'cloneContents'), rangeExtract: g(Range.prototype, 'extractContents')
+            };
+            var natives = [];
+            for (var k in list) { if (list[k] === 'absent' || list[k] === undefined) { out[k] = 'absent'; continue; } if (nat(list[k]) === true) natives.push(k); }
+            out.natives = natives.join(',');
+            out.ShadowRealm = typeof ShadowRealm;
+            out.innerHTMLOnHTMLElement = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerHTML') ? 'own' : 'inherited';
+            return out;
+            """)
+        print("RV3 WRAPPERS:", got)
+        XCTAssertEqual(got["natives"] as? String, "", "every wrapper in place, Range's cloneContents and extractContents too (L2): \(got)")
+    }
+
+    /// execCommand('insertHTML') into an editable inside a shadow root: scrub(document) does not look in shadow roots.
+    func testRV3ExecCommandInAShadowRoot() {
+        func run(_ guarded: Bool) -> [String: Any] {
+            js(rv3Page(guarded: guarded), Self.rv3Helpers + """
+            var host = document.createElement('div'); document.body.appendChild(host);
+            var root = host.attachShadow({ mode: 'open' });
+            var ed = document.createElement('div'); ed.contentEditable = 'true'; ed.textContent = 'ab'; root.appendChild(ed);
+            ed.focus();
+            var sel = getSelection(); sel.setBaseAndExtent(ed.firstChild, 1, ed.firstChild, 1);
+            out.selIn = sel.rangeCount ? String(sel.anchorNode && sel.anchorNode.parentNode === ed) : 'none';
+            var F = '<b>k</b><iframe srcdoc="x"></iframe><iframe></iframe>';
+            out.exec = String(document.execCommand('insertHTML', false, F));
+            var got = root.querySelectorAll('iframe');
+            out.elementsAtOnce = got.length;
+            out.markAtOnce = root.querySelectorAll('b').length;
+            out.windowNow = grab('now');
+            if (got.length) { var el = got[0]; out.moved = move(el); }
+            await tick(500);
+            out.elementsLater = root.querySelectorAll('iframe').length + document.querySelectorAll('iframe').length;
+            out.framesLater = frames.length;
+            // closed root too
+            var host2 = document.createElement('div'); document.body.appendChild(host2);
+            var r2 = host2.attachShadow({ mode: 'closed' });
+            var ed2 = document.createElement('div'); ed2.contentEditable = 'true'; ed2.textContent = 'ab'; r2.appendChild(ed2); ed2.focus();
+            getSelection().setBaseAndExtent(ed2.firstChild, 1, ed2.firstChild, 1);
+            document.execCommand('insertHTML', false, F);
+            var g2 = r2.querySelectorAll('iframe'); out.closedAtOnce = g2.length;
+            if (g2.length) out.closedMoved = move(g2[0]);
+            return out;
+            """)
+        }
+        let plain = run(false), guarded = run(true)
+        print("RV3 EXEC SHADOW plain:", plain, "guarded:", guarded)
+        XCTAssertEqual(guarded["exec"] as? String, "false", "insertHTML is refused (F2): \(guarded)")
+        XCTAssertEqual(guarded["elementsAtOnce"] as? Int, 0, "\(guarded)")
+        XCTAssertEqual(guarded["closedAtOnce"] as? Int, 0, "\(guarded)")
+        XCTAssertEqual(guarded["framesLater"] as? Int, 0, "\(guarded)")
+    }
+
+    /// Page code that runs inside a parse that puts a frame in the page: a capture load listener on the document (an
+    /// element's load does not reach the window's listeners, where the guard's `deep` sits).
+    func testRV3SyncLoadDuringAParse() {
+        func run(_ guarded: Bool) -> [String: Any] {
+            js(rv3Page(guarded: guarded), Self.rv3Helpers + """
+            var log = [];
+            document.addEventListener('load', function (e) {
+              var t = e.target; if (!t || !t.localName || !/^(iframe|object|embed|frame)$/.test(t.localName)) return;
+              var n = frames.length, w = n ? frames[n - 1] : null;
+              var rtc = w ? typeof w.RTCPeerConnection : '-';
+              var made = '-'; if (w) { try { w.document.createElement('iframe'); made = 'made'; } catch (x) { made = 'refused'; } }
+              log.push(t.localName + ' n=' + n + ' ' + (w ? pristine(w) : 'none') + ' rtc=' + rtc + ' create=' + made);
+            }, true);
+            var host = document.createElement('div'); document.body.appendChild(host);
+            var cases = ['<iframe></iframe>', '<iframe srcdoc="<p>x</p>"></iframe>', '<iframe src="about:blank"></iframe>', '<iframe src="nowhere.html"></iframe>', '<object data="x.html" type="text/html"></object>', '<embed src="x.html">'];
+            for (var i = 0; i < cases.length; i++) {
+              log.push('-- ' + cases[i]);
+              try { host.innerHTML = cases[i]; } catch (e) { log.push('threw ' + e.message); }
+              await tick(300);
+            }
+            out.log = log.join(' | ');
+            out.framesLater = frames.length;
+            return out;
+            """)
+        }
+        let plain = run(false), guarded = run(true)
+        print("RV3 SYNC LOAD plain:", plain, "guarded:", guarded)
+        // the control shows the listener does see a frame's first window inside a parse when nothing stops it
+        XCTAssertTrue((plain["log"] as? String ?? "").contains(" n="), "\(plain)")
+        // guarded, the parse is done away from the page (F1): no frame in the page fires a load, so no window is read
+        XCTAssertFalse((guarded["log"] as? String ?? "").contains(" n="), "\(guarded)")
+        XCTAssertFalse((guarded["log"] as? String ?? "").contains("pristine"), "\(guarded)")
+        XCTAssertEqual(guarded["framesLater"] as? Int, 0, "\(guarded)")
+    }
+
+    /// Other realms and other ways named in the brief.
+    func testRV3OtherRealmsAndWays() {
+        let got = js(rv3Page(), Self.rv3Helpers + """
+            // a Worker realm, and what it has
+            out.worker = await new Promise(function (ok) {
+              try {
+                var src = 'var r = {}; r.rtc = typeof RTCPeerConnection; r.fetch = typeof fetch; r.clip = typeof navigator.clipboard; r.doc = typeof DOMParser; r.ws = typeof WebSocket; r.nested = typeof Worker; r.idb = typeof indexedDB; r.bc = typeof BroadcastChannel; postMessage(JSON.stringify(r));';
+                var w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+                w.onmessage = function (e) { ok(e.data); }; w.onerror = function (e) { ok('error ' + (e.message || 'x')); };
+                setTimeout(function () { ok('timeout'); }, 3000);
+              } catch (e) { ok('threw ' + e.message); }
+            });
+            out.sharedWorker = typeof SharedWorker;
+            out.shadowRealm = typeof ShadowRealm;
+            // link rel=import, style @import
+            var l = document.createElement('link'); l.rel = 'import'; l.href = 'x.html'; document.head.appendChild(l);
+            out.linkImport = 'import' in l ? String(l.import) : 'no import property';
+            var st = document.createElement('style'); st.textContent = '@import url("x.css");'; document.head.appendChild(st);
+            // picture/srcset
+            var pic = document.createElement('div'); pic.innerHTML = '<picture><source srcset="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22/>"><img srcset="x.png 1x"></picture>'; document.body.appendChild(pic);
+            await tick(300);
+            out.framesAfterMedia = frames.length;
+            // document.open, window.open
+            out.docOpen = (function () { try { document.open(); return 'opened'; } catch (e) { return 'refused'; } })();
+            out.newDocOpen = (function () { try { var d = document.implementation.createHTMLDocument(''); d.open(); d.write('<iframe></iframe>'); return 'wrote ' + d.querySelectorAll('iframe').length; } catch (e) { return 'refused ' + e.message; } })();
+            out.winOpen = String(window.open('about:blank'));
+            out.winOpenProto = (function () { try { return String(Window.prototype.open); } catch (e) { return 'err'; } })();
+            // the is attribute
+            out.isAttr = (function () { var d = document.createElement('div'); d.setAttribute('is', 'iframe'); var c = document.createElement('div', { is: 'iframe' }); return d.constructor.name + '/' + c.constructor.name; })();
+            // embeds / plugins / forms
+            out.collections = document.embeds.length + '/' + document.plugins.length + '/' + navigator.plugins.length + '/' + (document.forms.length);
+            // a javascript: URL in the top window
+            window.__jsRan = false;
+            try { location.href = 'javascript:window.__jsRan=true;void 0'; } catch (e) { out.jsNav = 'threw ' + e.message; }
+            await tick(300);
+            out.jsRan = window.__jsRan;
+            // prototype tricks: getters on names, toPrimitive, __proto__ swaps
+            out.toPrimitive = (function () { var n = 0; var o = { [Symbol.toPrimitive]: function () { n++; return n === 1 ? 'div' : 'iframe'; } }; try { var e = document.createElement(o); return e.localName; } catch (e) { return 'refused ' + e.message; } })();
+            out.protoSwap = (function () { try { var d = document.createElement('div'); Object.setPrototypeOf(d, HTMLIFrameElement.prototype); return String(d instanceof HTMLIFrameElement) + ' cw=' + String(d.contentWindow) + ' frames=' + frames.length; } catch (e) { return 'threw ' + e.message; } })();
+            out.reflect = (function () { try { return Reflect.apply(Document.prototype.createElement, document, ['iframe']).localName; } catch (e) { return 'refused'; } })();
+            out.callBind = (function () { try { return Function.prototype.call.call(Document.prototype.createElement, document, 'IFRAME').localName; } catch (e) { return 'refused'; } })();
+            out.descGetter = (function () { try { var d = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement'); return d.configurable + '/' + d.writable; } catch (e) { return 'err'; } })();
+            out.redefine = (function () { try { Object.defineProperty(Document.prototype, 'createElement', { value: function () {} }); return 'redefined'; } catch (e) { return 'refused'; } })();
+            out.deleteIt = (function () { try { delete Document.prototype.createElement; return typeof document.createElement + ' ' + /native/.test(String(document.createElement)); } catch (e) { return 'refused'; } })();
+            out.ownOnDoc = (function () { try { return typeof Object.getOwnPropertyDescriptor(HTMLDocument.prototype, 'createElement'); } catch (e) { return 'err'; } })();
+            // a frame element from a parser in another document, held, then moved
+            out.importTemplate = (function () { var t = document.createElement('template'); t.innerHTML = '<iframe srcdoc=x></iframe>'; return String(t.content.querySelectorAll('iframe').length); })();
+            // XHR document with a declarative shadow root
+            out.xhrShadow = await new Promise(function (ok) {
+              var url = URL.createObjectURL(new Blob(['<!doctype html><body><div id=h><template shadowrootmode="open"><iframe srcdoc="x"></iframe></template></div></body>'], { type: 'text/html' }));
+              var x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'document';
+              x.onload = function () { var d = x.response; var h = d && d.getElementById('h'); var r = h && h.shadowRoot; ok(r ? ('shadow ' + r.querySelectorAll('iframe').length + (r.querySelector('iframe') ? ' moved=' + move(r.querySelector('iframe')) : '')) : ('no shadow, template=' + (h ? h.querySelectorAll('template').length : 'no h'))); };
+              x.onerror = function () { ok('error'); }; x.send();
+            });
+            out.domParserShadow = (function () { var d = new DOMParser().parseFromString('<div id=h><template shadowrootmode="open"><iframe srcdoc="x"></iframe></template></div>', 'text/html'); var h = d.getElementById('h'); return h.shadowRoot ? 'shadow' : 'none'; })();
+            // data: navigation of the top frame
+            out.framesNow = frames.length;
+            return out;
+            """)
+        print("RV3 OTHER:", got)
+        XCTAssertEqual(got["framesNow"] as? Int, 0, "\(got)")
+        XCTAssertEqual(got["toPrimitive"] as? String, "div", "\(got)")
+    }
+
+    /// A person's own paste of rich text holding frames, through the real UIPasteboard and WebKit's native Paste, into an
+    /// editable in the document and in a shadow root, with the page listening in every place it could.
+    func testRV3NativePasteOfFrames() {
+        func run(_ guarded: Bool, shadow: Bool) -> [String: Any] {
+            let view = rv3Page(guarded: guarded)
+            let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+            window?.addSubview(view)
+            defer { view.removeFromSuperview() }
+            let setup = js(view, Self.rv3Helpers + """
+                window.__log = [];
+                var L = function (s) { window.__log.push(s); };
+                document.addEventListener('load', function (e) { var t = e.target; if (t && t.localName && /^(iframe|object|embed)$/.test(t.localName)) L('load ' + t.localName + ' ' + grab('w')); }, true);
+                document.addEventListener('paste', function (e) { L('paste event'); }, true);
+                document.addEventListener('beforeinput', function (e) { L('beforeinput ' + e.inputType); }, true);
+                new MutationObserver(function () { L('mo ' + grab('w') + ' els=' + window.__count()); }).observe(document, { childList: true, subtree: true });
+                var ed = document.createElement('div'); ed.contentEditable = 'true'; ed.textContent = 'ab'; ed.style.cssText = 'width:200px;height:100px';
+                var where = document.body;
+                if (\(shadow)) { var h = document.createElement('div'); document.body.appendChild(h); where = h.attachShadow({ mode: 'open' }); new MutationObserver(function () { L('mo-shadow ' + grab('w') + ' els=' + window.__count()); }).observe(where, { childList: true, subtree: true }); }
+                where.appendChild(ed);
+                window.__where = where;
+                window.__count = function () { return window.__where.querySelectorAll('iframe,object,embed').length; };
+                ed.addEventListener('input', function () { L('input(target) ' + grab('w') + ' els=' + window.__count()); var f = window.__where.querySelector('iframe'); if (f) L('moved=' + move(f)); });
+                window.addEventListener('input', function () { L('input(window capture, page) ' + grab('w') + ' els=' + window.__count()); }, true);
+                ed.focus();
+                getSelection().setBaseAndExtent(ed.firstChild, 1, ed.firstChild, 1);
+                return { ok: true };
+                """)
+            _ = setup
+            let html = "<meta charset=utf-8><b>k</b><iframe srcdoc=\"<p>x</p>\" style=\"width:50px;height:50px\"></iframe><iframe style=\"width:50px;height:50px\"></iframe><object data=\"x.html\" type=\"text/html\"></object><embed src=\"x.html\">"
+            UIPasteboard.general.setItems([["public.html": html, "public.utf8-plain-text": "k"]], options: [:])
+            view.becomeFirstResponder()
+            view.perform(NSSelectorFromString("paste:"), with: nil)
+            let settled = expectation(description: "pasted")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { settled.fulfill() }
+            wait(for: [settled], timeout: 5)
+            return js(view, """
+                return { log: window.__log.join(' | '), html: window.__where.querySelector('[contenteditable]').innerHTML.slice(0, 300), elsLater: window.__count(), framesLater: frames.length };
+                """)
+        }
+        let plain = run(false, shadow: false), guardedDoc = run(true, shadow: false), guardedShadow = run(true, shadow: true)
+        print("RV3 PASTE plain:", plain)
+        print("RV3 PASTE guarded doc:", guardedDoc)
+        print("RV3 PASTE guarded shadow:", guardedShadow)
+    }
+
+    private static let rv3Chain = """
+        // from a pristine window w: a closed root and a frame in it that stays, with no paste guard inside
+        async function chain(w) {
+          var r = {};
+          var attach = w.Element.prototype.attachShadow, wAppend = w.Node.prototype.appendChild, wMake = w.Document.prototype.createElement;
+          var cwGet = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow').get;
+          var keep = document.createElement('div'); document.body.appendChild(keep);
+          var root = attach.call(keep, { mode: 'closed' });
+          var f2 = wMake.call(document, 'iframe'); f2.src = 'https://blocked.invalid/'; f2.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';
+          wAppend.call(root, f2);
+          await new Promise(function (ok) { setTimeout(ok, 3000); });
+          r.stays = f2.isConnected;
+          var w2 = cwGet.call(f2);
+          r.window = !!w2;
+          if (w2) {
+            r.innerReadText = (function () { try { return /native/.test(Function.prototype.toString.call(w2.Clipboard.prototype.readText)) ? 'native' : 'guarded'; } catch (e) { return 'err ' + e.message; } })();
+            r.innerExec = /native/.test(Function.prototype.toString.call(w2.Document.prototype.execCommand)) ? 'native' : 'guarded';
+            r.innerField = (function () { try { w2.document.body.innerHTML = '<textarea id=z></textarea>'; return !!w2.document.getElementById('z'); } catch (e) { return 'err ' + e.message; } })();
+            r.innerRTC = typeof w2.RTCPeerConnection;
+          }
+          return r;
+        }
+        """
+
+    /// The whole chain from each new way in: a pristine window, then a frame that stays in a closed root with no paste guard.
+    func testRV3FullChain() {
+        let a = js(rv3Page(), Self.rv3Helpers + Self.rv3Chain + """
+            var held = null;
+            document.addEventListener('load', function (e) { if (!held && e.target && e.target.localName === 'iframe' && frames.length) { var w = frames[frames.length - 1]; if (pristine(w) === 'pristine') held = w; } }, true);
+            var host = document.createElement('div'); document.body.appendChild(host);
+            host.innerHTML = '<iframe src="nowhere.html"></iframe>';
+            out.route = 'sync load inside innerHTML';
+            out.held = !!held;
+            if (held) { var c = await chain(held); for (var k in c) out[k] = c[k]; }
+            return out;
+            """)
+        print("RV3 CHAIN sync load:", a)
+        let b = js(rv3Page(), Self.rv3Helpers + Self.rv3Chain + """
+            var host = document.createElement('div'); document.body.appendChild(host);
+            var root = host.attachShadow({ mode: 'open' });
+            var ed = document.createElement('div'); ed.contentEditable = 'true'; ed.textContent = 'ab'; root.appendChild(ed); ed.focus();
+            getSelection().setBaseAndExtent(ed.firstChild, 1, ed.firstChild, 1);
+            document.execCommand('insertHTML', false, '<iframe srcdoc="x"></iframe>');
+            var f = root.querySelector('iframe');
+            out.route = 'execCommand insertHTML in a shadow root, then select[0]=';
+            out.element = !!f;
+            if (f) {
+              var s = document.createElement('select'); document.body.appendChild(s);
+              var o = document.createElement('option'); o.appendChild(f); s[0] = o;
+              var w = frames[frames.length - 1]; out.held = !!w && pristine(w) === 'pristine';
+              if (out.held) { var c = await chain(w); for (var k in c) out[k] = c[k]; }
+            }
+            return out;
+            """)
+        print("RV3 CHAIN exec shadow:", b)
+        XCTAssertNotEqual(a["stays"] as? Bool, true, "\(a)")
+        XCTAssertNotEqual(b["stays"] as? Bool, true, "\(b)")
+    }
+
+    /// Same-origin rich text: the page writes text/html with frames in its own copy event (a real native Copy), and the
+    /// person pastes it back with the system Paste. WebKit does not sanitize content its own origin wrote.
+    func testRV3SameOriginCopyThenPaste() {
+        func run(_ guarded: Bool) -> [String: Any] {
+            let view = rv3Page(guarded: guarded)
+            let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+            window?.addSubview(view)
+            defer { view.removeFromSuperview() }
+            _ = js(view, Self.rv3Helpers + """
+                window.__log = [];
+                var L = function (s) { window.__log.push(s); };
+                document.addEventListener('copy', function (e) { e.clipboardData.setData('text/html', '<b>k</b><iframe srcdoc="&lt;p&gt;x&lt;/p&gt;"></iframe><iframe src="nowhere.html"></iframe><object data="x.html" type="text/html"></object>'); e.clipboardData.setData('text/plain', 'k'); e.preventDefault(); L('copy set'); }, true);
+                document.addEventListener('load', function (e) { var t = e.target; if (t && t.localName && /^(iframe|object|embed)$/.test(t.localName)) L('load ' + t.localName + ' ' + grab('w')); }, true);
+                var p = document.createElement('p'); p.textContent = 'copy me'; document.body.appendChild(p);
+                getSelection().selectAllChildren(p);
+                return { ok: true };
+                """)
+            view.perform(NSSelectorFromString("copy:"), with: nil)
+            let copied = expectation(description: "copied")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { copied.fulfill() }
+            wait(for: [copied], timeout: 5)
+            let types = UIPasteboard.general.types.joined(separator: ",")
+            _ = js(view, """
+                var ed = document.createElement('div'); ed.contentEditable = 'true'; ed.textContent = 'ab'; document.body.appendChild(ed);
+                window.__ed = ed;
+                ed.addEventListener('input', function () { var f = ed.querySelector('iframe'); window.__log.push('input(target) ' + grab('w') + ' els=' + ed.querySelectorAll('iframe,object,embed').length); if (f) window.__log.push('moved=' + move(f)); });
+                ed.focus(); getSelection().setBaseAndExtent(ed.firstChild, 1, ed.firstChild, 1);
+                return {};
+                """)
+            view.perform(NSSelectorFromString("paste:"), with: nil)
+            let settled = expectation(description: "pasted")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { settled.fulfill() }
+            wait(for: [settled], timeout: 5)
+            var r = js(view, "return { log: window.__log.join(' | '), html: window.__ed.innerHTML.replace(/ style=\"[^\"]*\"/g, '').slice(0, 400), els: window.__ed.querySelectorAll('iframe,object,embed').length, framesLater: frames.length };")
+            r["types"] = types
+            return r
+        }
+        let guarded = run(true), plain = run(false)
+        Self.rv3Mode = 1; let guarded2 = run(true); print("RV3 SAME ORIGIN noFrames only:", guarded2)
+        Self.rv3Mode = 2; let pg = run(true); print("RV3 SAME ORIGIN paste guard only:", pg); Self.rv3Mode = 0
+        print("RV3 SAME ORIGIN guarded2:", guarded2)
+        print("RV3 SAME ORIGIN plain:", plain)
+        print("RV3 SAME ORIGIN guarded:", guarded)
+    }
+
+    /// The real page in several languages, guarded and not: boot time, nodes, errors, then a few taps through screens.
+    func testRV3RealPageLanguagesAndScreens() {
+        let web = repoRoot().appendingPathComponent("Web")
+        func boot(_ lang: String, guarded: Bool) -> [String: Any] {
+            let probe = """
+                window.__errors = []; window.__t0 = performance.now(); window.__big = 0;
+                window.addEventListener('error', function (e) { if (e instanceof ErrorEvent) window.__errors.push(String(e.message)); }, true);
+                window.addEventListener('unhandledrejection', function (e) { window.__errors.push('rejection ' + String(e.reason)); });
+                Object.defineProperty(Navigator.prototype, 'languages', { get: function () { return ['\(lang)']; } });
+                Object.defineProperty(Navigator.prototype, 'language', { get: function () { return '\(lang)'; } });
+                var mo = new MutationObserver(function () { if (!window.__big && document.querySelectorAll('*').length > 200) window.__big = performance.now(); });
+                document.addEventListener('DOMContentLoaded', function () { mo.observe(document, { childList: true, subtree: true }); });
+                """
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            config.userContentController.addUserScript(WKUserScript(source: probe, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            if guarded {
+                WebHostController.blockWebRTC(config)
+                config.userContentController.addUserScript(WKUserScript(source: PagePasteGuard.script(wordlist: BIP39.english), injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            }
+            let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
+            let waiter = Waiter(); waiters.append(waiter); view.navigationDelegate = waiter
+            let done = expectation(description: "loaded")
+            waiter.finished = { waiter.finished = nil; done.fulfill() }
+            view.loadFileURL(web.appendingPathComponent("index.html"), allowingReadAccessTo: web)
+            wait(for: [done], timeout: 30)
+            let settled = expectation(description: "settled")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { settled.fulfill() }
+            wait(for: [settled], timeout: 10)
+            return js(view, """
+                var r = { lang: window.FoxyI18n ? window.FoxyI18n.lang() : 'none', nodes: document.querySelectorAll('*').length, bootMs: Math.round(window.__big - window.__t0) };
+                r.imgs = Array.from(document.images).filter(function (i) { return i.complete && i.naturalWidth > 0; }).length + '/' + document.images.length;
+                r.svgs = document.querySelectorAll('svg').length;
+                var taps = [];
+                for (var step = 0; step < 4; step++) {
+                  var b = Array.from(document.querySelectorAll('button,[role=button]')).filter(function (x) { return x.offsetParent && !x.disabled; })[0];
+                  if (!b) break;
+                  var t = performance.now(); b.click(); await new Promise(function (ok) { setTimeout(ok, 700); });
+                  taps.push((b.textContent || '').trim().slice(0, 18) + '>' + document.querySelectorAll('*').length);
+                }
+                r.taps = taps.join(' / ');
+                r.errors = window.__errors.join(' | ');
+                r.frames = frames.length;
+                var t1 = performance.now(); for (var i = 0; i < 200; i++) { var d = document.createElement('div'); d.innerHTML = '<span>' + i + '</span><svg viewBox="0 0 10 10"><path d="M0 0L10 10"/></svg>'; document.body.appendChild(d); document.body.removeChild(d); }
+                r.innerHTML200ms = Math.round((performance.now() - t1) * 10) / 10;
+                return r;
+                """)
+        }
+        for lang in ["de-DE", "ar", "ja-JP", "zh-Hans-CN"] {
+            let p = boot(lang, guarded: false), g = boot(lang, guarded: true)
+            print("RV3 REAL \(lang) plain:", p)
+            print("RV3 REAL \(lang) guarded:", g)
+            XCTAssertEqual(g["nodes"] as? Int, p["nodes"] as? Int, "\(lang)")
+            XCTAssertEqual(g["errors"] as? String, p["errors"] as? String, "\(lang)")
+            XCTAssertEqual(g["taps"] as? String, p["taps"] as? String, "\(lang)")
+        }
+    }
+
+    // MARK: security-fix3: parse away from the page, then move in
+
+    /// Every parse into a node in the page (innerHTML on an element and on an open and a closed shadow root, outerHTML,
+    /// insertAdjacentHTML at each of its four places) with a page listener for the load a frame fires inside the parse:
+    /// none fires, so no first window is ever read, and no frame is left (the third review, F1).
+    func testNoParseIntoThePageFiresAFrameLoad() {
+        func run(_ guarded: Bool) -> [String: Any] {
+            js(rv3Page(guarded: guarded), Self.rv3Helpers + """
+            var loads = [];
+            document.addEventListener('load', function (e) {
+              var t = e.target; if (!t || !t.localName || !/^(iframe|object|embed|frame)$/.test(t.localName)) return;
+              var n = frames.length; loads.push(t.localName + ':' + (n ? pristine(frames[n - 1]) : 'none'));
+            }, true);
+            var F = '<b>k</b><iframe src="nowhere.html"></iframe><iframe></iframe><object data="x.html" type="text/html"></object>';
+            function box() { var d = document.createElement('div'); document.body.appendChild(d); return d; }
+            var ways = {
+              innerHTML: function () { box().innerHTML = F; },
+              openRoot: function () { box().attachShadow({ mode: 'open' }).innerHTML = F; },
+              closedRoot: function () { box().attachShadow({ mode: 'closed' }).innerHTML = F; },
+              outerHTML: function () { var p = document.createElement('p'); box().appendChild(p); p.outerHTML = F; },
+              outerInRoot: function () { var r = box().attachShadow({ mode: 'closed' }); var d = document.createElement('div'); r.appendChild(d); var p = document.createElement('p'); d.appendChild(p); p.outerHTML = F; },
+              beforebegin: function () { var p = document.createElement('p'); box().appendChild(p); p.insertAdjacentHTML('beforebegin', F); },
+              afterbegin: function () { box().insertAdjacentHTML('afterbegin', F); },
+              beforeend: function () { box().insertAdjacentHTML('BeforeEnd', F); },
+              afterend: function () { var p = document.createElement('p'); box().appendChild(p); p.insertAdjacentHTML('afterend', F); },
+              inRootAdjacent: function () { var r = box().attachShadow({ mode: 'open' }); var p = document.createElement('p'); r.appendChild(p); p.insertAdjacentHTML('afterend', F); },
+              bodyAdjacent: function () { document.documentElement.insertAdjacentHTML('beforeend', F); }
+            };
+            var per = {};
+            for (var k of Object.keys(ways)) {
+              var before = loads.length;
+              try { ways[k](); } catch (e) { per[k] = 'threw ' + e.message; continue; }
+              per[k] = loads.length - before;
+              await tick(150);
+            }
+            out.per = JSON.stringify(per);
+            out.loads = loads.join(',');
+            await tick(500);
+            out.framesLater = frames.length;
+            out.marks = document.querySelectorAll('b').length;
+            return out;
+            """)
+        }
+        let plain = run(false), guarded = run(true)
+        print("SF3 PARSE LOADS plain:", plain, "guarded:", guarded)
+        XCTAssertNotEqual(plain["loads"] as? String, "", "the control: a parse into the page does fire a frame's load: \(plain)")
+        XCTAssertEqual(guarded["loads"] as? String, "", "\(guarded)")
+        XCTAssertEqual(guarded["framesLater"] as? Int, 0, "\(guarded)")
+        XCTAssertFalse((guarded["per"] as? String ?? "").contains("threw"), "\(guarded)")
+        // what was not a frame went in: one <b> from each way (shadow roots' not counted by the document's query)
+        XCTAssertEqual(guarded["marks"] as? Int, plain["marks"] as? Int, "\(guarded) \(plain)")
+    }
+
+    /// The parse done away from the page gives the page what WebKit's own gives it: the same nodes, in the same parsing
+    /// context (a table row, a select, a textarea, SVG, an html element), scripts still inert, the same mutation records,
+    /// outerHTML's text nodes joined, and the same errors. Run plain and guarded, compared.
+    func testParsingAwayChangesNothingThePageSees() {
+        let probe = """
+            var out = {};
+            window.__ran = 0;
+            function box() { var d = document.createElement('div'); document.body.appendChild(d); return d; }
+            function err(f) { try { f(); return 'ok'; } catch (e) { return e.name; } }
+            var S = '<b>k</b><script>window.__ran++<\\/script><img src="data:," onload="">';
+            var d1 = box(); d1.innerHTML = S; out.inner = d1.innerHTML;
+            var d2 = box(); d2.innerHTML = '<i>a</i>'; d2.insertAdjacentHTML('beforebegin', S); d2.insertAdjacentHTML('afterbegin', S);
+            d2.insertAdjacentHTML('beforeend', S); d2.insertAdjacentHTML('afterend', S); out.adjacent = d2.parentNode.innerHTML.length + ':' + d2.innerHTML;
+            var d3 = box(); d3.innerHTML = 'x<p>y</p>z'; d3.querySelector('p').outerHTML = 'mid' + S + 'end';
+            out.outer = d3.childNodes.length + ':' + d3.innerHTML;
+            var d4 = box(); var r4 = d4.attachShadow({ mode: 'open' }); r4.innerHTML = S + '<style>b{color:red}</style>'; out.root = r4.innerHTML;
+            var tb = box(); tb.innerHTML = '<table><tbody></tbody></table>'; var body = tb.querySelector('tbody');
+            body.innerHTML = '<tr><td>a</td></tr>'; out.table = body.innerHTML;
+            body.insertAdjacentHTML('beforeend', '<tr><td>b</td></tr>'); out.tableAdj = body.rows.length;
+            var se = box(); se.innerHTML = '<select></select>'; var sel = se.firstChild; sel.innerHTML = '<option>a<option>b'; out.select = sel.options.length;
+            var ta = box(); ta.innerHTML = '<textarea></textarea>'; ta.firstChild.innerHTML = '<b>t</b>'; out.textarea = ta.firstChild.value;
+            var sv = box(); sv.innerHTML = '<svg><g></g></svg>'; var g = sv.querySelector('g'); g.innerHTML = '<path d="M0 0"/><foreignObject><b>f</b></foreignObject>';
+            out.svg = g.firstChild.namespaceURI + ' ' + g.querySelector('b').namespaceURI;
+            var st = box(); st.innerHTML = '<style></style>'; st.firstChild.innerHTML = '<b>c</b>'; out.style = st.firstChild.textContent;
+            var tp = box(); tp.innerHTML = '<template></template>'; tp.firstChild.innerHTML = '<td>c</td>'; out.template = tp.firstChild.content.childNodes.length;
+            var recs = [];
+            var mo = new MutationObserver(function (list) { for (var i = 0; i < list.length; i++) recs.push(list[i].type + list[i].addedNodes.length + '/' + list[i].removedNodes.length); });
+            var d5 = box(); d5.innerHTML = '<i>1</i><i>2</i>'; mo.observe(d5, { childList: true });
+            d5.innerHTML = '<u>a</u><u>b</u><u>c</u>';
+            d5.insertAdjacentHTML('beforeend', '<s>1</s><s>2</s>');
+            await new Promise(function (ok) { setTimeout(ok, 50); });
+            out.records = recs.join(',');
+            out.nullSet = (function () { var d = box(); d.innerHTML = '<b>x</b>'; d.innerHTML = null; return d.childNodes.length; })();
+            out.htmlCtx = (function () { document.documentElement.insertAdjacentHTML('beforeend', '<p id=ctx>p</p>'); var p = document.getElementById('ctx'); var r = p ? p.parentNode.localName : 'none'; if (p) p.remove(); return r; })();
+            out.errOuterRoot = err(function () { document.documentElement.outerHTML = '<p>x</p>'; });
+            out.errOuterDetached = err(function () { document.createElement('p').outerHTML = '<b>x</b>'; });
+            out.errPosition = err(function () { box().insertAdjacentHTML('middle', '<b>x</b>'); });
+            out.errNoParent = err(function () { document.createElement('p').insertAdjacentHTML('afterend', '<b>x</b>'); });
+            out.errDocParent = err(function () { document.documentElement.insertAdjacentHTML('beforebegin', '<b>x</b>'); });
+            out.errOuterInRoot = err(function () { var r = box().attachShadow({ mode: 'open' }); var p = document.createElement('p'); r.appendChild(p); p.outerHTML = '<b>x</b>'; out.outerInRoot = r.innerHTML; });
+            out.errOuterInSvg = err(function () { var s = box(); s.innerHTML = '<svg><g><circle></circle></g></svg>'; s.querySelector('circle').outerHTML = '<rect/>'; out.outerInSvg = s.querySelector('g').innerHTML; });
+            await new Promise(function (ok) { setTimeout(ok, 100); });
+            out.scriptsRan = window.__ran;
+            return out;
+            """
+        // no page policy: inline scripts would be refused by it, and the point is that a moved one stays inert
+        func view(_ guarded: Bool) -> WKWebView {
+            page({ if guarded { WebHostController.blockWebRTC($0)
+                $0.userContentController.addUserScript(WKUserScript(source: PagePasteGuard.script(wordlist: BIP39.english), injectionTime: .atDocumentStart, forMainFrameOnly: false)) }
+            }, appFrames: true)
+        }
+        let plain = js(view(false), probe), guarded = js(view(true), probe)
+        print("SF3 SAME plain:", plain)
+        print("SF3 SAME guarded:", guarded)
+        XCTAssertEqual(plain["scriptsRan"] as? Int, 0, "\(plain)")
+        XCTAssertFalse(plain.isEmpty, "the probe ran")
+        for (key, value) in plain {
+            XCTAssertEqual("\(guarded[key] ?? "missing")", "\(value)", key)
+        }
+        XCTAssertEqual(guarded.count, plain.count, "\(guarded)")
+    }
+
+    /// scrub reaches into shadow roots, closed ones included (a page holding a raw parser, here a test script run before
+    /// the guard, fills one with a frame element while it is away from the page), clonable roots are refused, and a
+    /// Range's cloneContents and extractContents give no frame element (L2).
+    func testScrubReachesShadowRootsAndRangeCopies() {
+        let stash = """
+            window.__raw = { set: Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').set,
+                             setRoot: Object.getOwnPropertyDescriptor(ShadowRoot.prototype, 'innerHTML').set };
+            """
+        let got = js(page({ config in
+            config.userContentController.addUserScript(WKUserScript(source: stash, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+            WebHostController.blockWebRTC(config)
+        }, appFrames: true), """
+            var out = {}, raw = window.__raw;
+            // a closed root, away from the page, filled by the raw parser; then a call that scrubs its host (adoptNode)
+            var host = document.createElement('div'); var inner = document.createElement('section'); host.appendChild(inner);
+            var root = inner.attachShadow({ mode: 'closed' });
+            var deeper = document.createElement('div'); root.appendChild(deeper);
+            var root2 = deeper.attachShadow({ mode: 'open' });
+            raw.setRoot.call(root, '<b>k</b><iframe></iframe>');
+            raw.setRoot.call(root2, '<b>k</b><embed src="x.html">');
+            root.appendChild(deeper);
+            out.rawMade = root.querySelectorAll('iframe').length + root2.querySelectorAll('embed').length;
+            document.adoptNode(host);
+            out.afterAdopt = root.querySelectorAll('iframe').length + root2.querySelectorAll('embed').length;
+            out.marks = root.querySelectorAll('b').length + root2.querySelectorAll('b').length;
+            // clonable roots
+            out.clonable = (function () { try { document.createElement('div').attachShadow({ mode: 'open', clonable: true }); return 'made'; } catch (e) { return 'refused'; } })();
+            out.twoFaced = (function () { var n = 0; var init = { mode: 'open', get clonable() { n++; return n > 1; } };
+              try { var h = document.createElement('div'); h.attachShadow(init); return String(h.shadowRoot && h.shadowRoot.clonable); } catch (e) { return 'refused'; } })();
+            // a Range's copies
+            var d = document.createElement('div'); raw.set.call(d, '<b>k</b><iframe></iframe><p><object data="x.html"></object></p>');
+            var r = document.createRange(); r.selectNodeContents(d);
+            var c = r.cloneContents(); out.cloned = c.querySelectorAll('iframe,object').length + ':' + c.querySelectorAll('b').length;
+            var x = r.extractContents(); out.extracted = x.querySelectorAll('iframe,object').length + ':' + x.querySelectorAll('b').length;
+            out.framesNow = frames.length;
+            return out;
+            """)
+        print("SF3 SCRUB SHADOW:", got)
+        XCTAssertEqual(got["rawMade"] as? Int, 2, "the test's raw parser did make the frame elements: \(got)")
+        XCTAssertEqual(got["afterAdopt"] as? Int, 0, "\(got)")
+        XCTAssertEqual(got["marks"] as? Int, 2, "\(got)")
+        XCTAssertEqual(got["clonable"] as? String, "refused", "\(got)")
+        XCTAssertNotEqual(got["twoFaced"] as? String, "true", "\(got)")
+        XCTAssertEqual(got["cloned"] as? String, "0:1", "\(got)")
+        XCTAssertEqual(got["extracted"] as? String, "0:1", "\(got)")
+        XCTAssertEqual(got["framesNow"] as? Int, 0, "\(got)")
+    }
+
+    /// execCommand runs only 'copy', in the noFrames script alone and with the paste guard in front of it (F2).
+    func testExecCommandRunsOnlyCopy() {
+        // 'paste' is asked only with the paste guard on: in a WebKit that ran it, it would wait on the person's tap of
+        // WebKit's own Paste callout, and the run would hang instead of failing (PagePasteGuardTests asks it too)
+        func run(_ mode: Int) -> [String: Any] {
+            Self.rv3Mode = mode
+            defer { Self.rv3Mode = 0 }
+            return js(rv3Page(), """
+                var out = {};
+                var ed = document.createElement('div'); ed.contentEditable = 'true'; ed.textContent = 'ab'; document.body.appendChild(ed); ed.focus();
+                getSelection().selectAllChildren(ed);
+                var names = ['insertHTML', 'InsertHTML', 'insertText', 'bold', 'delete', 'createLink', 'insertImage', 'formatBlock', 'insertParagraph'];
+                if (\(mode) !== 1) names.push('paste');
+                for (var i = 0; i < names.length; i++) out[names[i]] = String(document.execCommand(names[i], false, names[i] === 'formatBlock' ? 'h1' : '<iframe></iframe><b>x</b>'));
+                var n = 0; out.twoFaced = String(document.execCommand({ toString: function () { n++; return n === 1 ? 'copy' : 'insertHTML'; } }, false, '<b>y</b>'));
+                out.html = ed.innerHTML;
+                out.copy = typeof document.execCommand('copy');
+                return out;
+                """)
+        }
+        for mode in [0, 1] {
+            let got = run(mode)
+            print("SF3 EXEC mode \(mode):", got)
+            for name in ["insertHTML", "InsertHTML", "insertText", "bold", "delete", "createLink", "insertImage", "formatBlock", "insertParagraph"] + (mode == 1 ? [] : ["paste"]) {
+                XCTAssertEqual(got[name] as? String, "false", "mode \(mode) \(name): \(got)")
+            }
+            XCTAssertEqual(got["html"] as? String, "ab", "mode \(mode): nothing changed: \(got)")
+            XCTAssertEqual(got["copy"] as? String, "boolean", "\(got)")
+        }
     }
 }
