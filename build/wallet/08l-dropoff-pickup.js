@@ -101,6 +101,8 @@
     /* Both due: two looks, one after the other, each a request of its own to a relay picked at random for it (FoxyBridge+CardMail.swift),
      * so no one relay is asked for the hand-off box (which anyone who knows the card's key can work out) beside box 0's boxes: a relay
      * that saw both together, working with any merchant that read the card, could tie the owner's sends to the card (review of b30 M2).
+     * And box 0's at a relay other than the one the hand-off look was just made at, where there is another (each look names its box,
+     * `box`, and the phone keeps the two apart, `cardMailAvoid`): one relay asked both in a row could tie them by timing (L-c).
      * Still one look as the phone tells it: one flow, one answer, one screen. The hand-off box first (a short payment's look holds the
      * screen about a second, FC_DP_LOOK_MS; box 0 may finish after it). */
     var run;

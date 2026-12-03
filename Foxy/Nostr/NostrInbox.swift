@@ -288,6 +288,17 @@ final class NostrInbox {
     var relaysWanted = 1
     /// How many relays have answered every REQ to its end so far.
     private(set) var relaysEnded = 0
+    /// For a `oneRelay` inbox: relays (by host, `RelayHealth.key`) tried only after every other one, so a card's box-0 look is not
+    /// made at the relay its hand-off look was just made at, where another relay is there (review of b30 mailbox-fix L-c). Set
+    /// before `open`.
+    var avoid: Set<String> = []
+    /// The relays (by host) this listen has opened so far, for a look after it to keep apart from (`avoid`).
+    var hostsTried: Set<String> { Set(order.prefix(tried).map { RelayHealth.key($0) }) }
+    /// `urls` in a random order, the ones `avoiding` names last.
+    static func ordered(_ urls: [URL], avoiding: Set<String>) -> [URL] {
+        let mixed = urls.shuffled()
+        return mixed.filter { !avoiding.contains(RelayHealth.key($0)) } + mixed.filter { avoiding.contains(RelayHealth.key($0)) }
+    }
     /// The REQs a relay cut short (a full page with no page left to ask for and
     /// more before it, `pageEnded`), by the relay's place and the REQ's.
     private var cutBy: [Int: [Int: Int]] = [:]
@@ -725,7 +736,7 @@ final class NostrInbox {
             }
         }
         if oneRelay {
-            order = urls.shuffled()
+            order = Self.ordered(urls, avoiding: avoid)
             tried = 0
             answer = done
             tryNextRelay()

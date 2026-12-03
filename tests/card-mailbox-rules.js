@@ -20,9 +20,14 @@
  *   I. a drop-off the mint says SPENT at a later look is no longer offered (M1);
  *   J. where both of a card's boxes are due, the look covers both, one after the other, each its own request: never the hand-off box's
  *      REQ beside box 0's in one request to one relay (review of b30 M2: a relay that saw both together, working with a merchant that
- *      read the card, could tie the owner's sends to the card);
+ *      read the card, could tie the owner's sends to the card); and each names its box to the phone, which asks box 0 at another relay
+ *      than the hand-off look just before it where there is one (review of b30 mailbox-fix L-c);
  *   K. a drop-off for an owned card that a till put on in a short payment: the owner's phone, which had found it, stops saying it waits
- *      at its next read of the card (review of b30 L1: nothing tells the owner sooner; the pieces stay UNSPENT at the mint on the card).
+ *      at its next read of the card (review of b30 L1: nothing tells the owner sooner; the pieces stay UNSPENT at the mint on the card);
+ *   L. a read with no proof of the card's key (a payment's) that lists a drop-off's pieces (a pretend card with the real one's key)
+ *      hides that drop-off no longer than its own look: the next read of the real card offers it again (review of b30 mailbox-fix L-b).
+ * B and C also check that the till holds what it was paid (review of b30 mailbox-fix L-a: with a till on another phone's words, the mint
+ * refused its outputs and the card's balance alone said paid).
  * Every check of A to F fails on Build 29's code, and G to I on the first b30 mailbox commit's.
  */
 const fs = require('fs');
@@ -34,11 +39,14 @@ const { nativePhone, PHONE_WORDS } = require('./harness');
 const { appOn, until, pad, family, card: upCard } = require('./flashcard-ui-kit');
 
 const THIRD = 'letter advice cage absurd amount doctor acoustic avoid letter advice cage above';
-const FOURTH = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
-const FIFTH = 'legal winner thank year wave sausage worth useful legal winner thank yellow';
+// (the tills' words are their own: a till on a seed another phone of the shared mint already used would have its first outputs refused
+// by the mint as already signed, and B and C would pass on the card's balance alone; review of b30 mailbox-fix L-a)
+const FOURTH = 'jelly better achieve collect unaware mountain thought cargo oxygen act hood bridge';
+const FIFTH = 'vessel ladder alter error federal sibling chat ability sun glass valve picture';
 const SIXTH = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 const SEVENTH = 'scheme spot photo card baby mountain device kick cradle pact join borrow';
 const EIGHTH = 'cat swing flag economy stadium alone churn speed unique patch report train';
+const NINTH = 'void come effort suffer camp survey warrior heavy shoot primary clutch crush';
 const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 const WEEK = 604800;
 let failed = 0;
@@ -68,6 +76,8 @@ const withRelays = (words, holder) => {
       holder.looks = (holder.looks || 0) + 1;
       // (each look's secrets, one list a look: whether one request named two boxes' kinds, A)
       (holder.asked = holder.asked || []).push([].concat.apply([], (m.asks || []).map((a) => a.secrets || [])));
+      // (and which box each look says it is in, for the phone to keep the two at different relays, J)
+      (holder.boxOf = holder.boxOf || []).push(m.box);
       if ((holder.paying || 0) > 0) holder.during = (holder.during || 0) + 1;
       const wanted = {};
       (m.asks || []).forEach((a) => (a.secrets || []).forEach((s) => { wanted[w.CashuTS.pointFromHex(G).multiply(BigInt('0x' + s)).toHex(true).slice(2).toLowerCase()] = true; }));
@@ -142,10 +152,10 @@ async function payThrough(t, card, pin, done) {
   }
 }
 // a read of the card with no PIN, and the looks after it to their end (or 3 s): a second look one after the first is waited for too
-async function readAndWait(P, card) {
+async function readAndWait(P, card, how) {
   const l0 = P.holder.looks || 0;
   card.tap();
-  await P.W.cardLook(card);
+  await P.W.cardLook(card, how);
   for (let i = 0; i < 300 && (P.holder.looks || 0) === l0; i++) await wait(10);
   for (let quiet = 0, n = P.holder.looks || 0; quiet < 20; quiet++) {
     await settle(); await wait(10);
@@ -202,7 +212,9 @@ const fam = (a) => family(a);
     await payThrough(t, card, '1234', () => card.balance() < 400);
     for (let i = 0; i < 200 && !(T.holder.looks > 0); i++) await wait(10);
     await settle(); await settle();
-    ok(card.balance() === 350 && T.holder.looks >= 1 && T.W.cardDropWaiting(card.key).amount === 0, 'B  a covered payment at the till: paid, looked after, nothing waits', JSON.stringify({ bal: card.balance(), looks: T.holder.looks }));
+    for (let i = 0; i < 300 && (await T.W.balanceSats()) < 50; i++) await wait(10);
+    const tillB1 = await T.W.balanceSats();
+    ok(card.balance() === 350 && tillB1 === 50 && T.holder.looks >= 1 && T.W.cardDropWaiting(card.key).amount === 0, 'B  a covered payment at the till: paid (the till holds the 50), looked after, nothing waits', JSON.stringify({ bal: card.balance(), till: tillB1, looks: T.holder.looks }));
     const owed = await brokenLoad(S, card, 300);
     later(T, 5 * 60 * 1000);
     if (upCard(t)) t.dismissCard(t._blockedKind);
@@ -219,7 +231,9 @@ const fam = (a) => family(a);
       pad(t).type('1234');
       await until('the payment', () => card.balance() !== 350);
       await settle(); await settle();
-      ok(card.balance() === 350 + 300 - 450, 'B  in one tap it went on and the payment was made', String(card.balance()));
+      for (let i = 0; i < 300 && (await T.W.balanceSats()) < 500; i++) await wait(10);
+      const tillB2 = await T.W.balanceSats();
+      ok(card.balance() === 350 + 300 - 450 && tillB2 === 50 + 450, 'B  in one tap it went on and the payment was made (the till holds the 450 too)', JSON.stringify({ card: card.balance(), till: tillB2 }));
     }
     T.nfc = null;
   });
@@ -241,7 +255,9 @@ const fam = (a) => family(a);
     await settle();
     T.hang = null;
     T.nfc = null;
-    ok(card.balance() === 440, 'C  a covered payment at the till is paid', String(card.balance()));
+    for (let i = 0; i < 300 && (await T.W.balanceSats()) < 60; i++) await wait(10);
+    const tillC = await T.W.balanceSats();
+    ok(card.balance() === 440 && tillC === 60, 'C  a covered payment at the till is paid (the till holds the 60)', JSON.stringify({ card: card.balance(), till: tillC }));
     ok(T.holder.looks >= 1 && !T.holder.during, 'C  the look in the card’s boxes comes only once the payment is done, never while it waits on the mint', JSON.stringify({ looks: T.holder.looks, during: T.holder.during }));
   });
 
@@ -400,12 +416,15 @@ const fam = (a) => family(a);
     card.tap();
     H2.W.cardSeenNote(await H2.W.cardLook(card, { mine: true }));
     await loadCard(H2, card, 300, '1234');
-    T.holder.asked = [];
+    T.holder.asked = []; T.holder.boxOf = [];
     const n = await readAndWait(T, card);
     const hs = handSecrets(T, card.key);
     const kinds = T.holder.asked.map((list) => ({ hand: list.some((x) => hs[x]), box0: list.some((x) => !hs[x]) }));
     ok(n >= 2 && kinds.some((k) => k.hand) && kinds.some((k) => k.box0), 'J  a friend’s phone reads a card whose boxes are both due: both looked in', JSON.stringify({ n, kinds }));
     ok(kinds.length > 0 && kinds.every((k) => k.hand !== k.box0), 'J  each request names one box’s kind only: the hand-off box never beside box 0 at one relay', JSON.stringify(kinds));
+    // (each says which box it is in, so the phone makes box 0's at a relay other than the hand-off look's just before, L-c)
+    const saidBox = kinds.map((k, i) => (k.hand ? 'hand' : 'zero') === T.holder.boxOf[i]);
+    ok(kinds.length > 0 && saidBox.every(Boolean), 'J  each look tells the phone which box it is in, for box 0 to be asked at another relay than the hand-off box', JSON.stringify(T.holder.boxOf));
   });
 
   /* ---- K: the owner's phone learns at its next read that a till put the drop-off on (review of b30 L1) ----------------------------- */
@@ -433,6 +452,35 @@ const fam = (a) => family(a);
     ok(H.W.cardDropWaiting(card.key).amount === 300, 'K  the owner’s phone has not been told yet (it learns at its next read)', JSON.stringify(H.W.cardDropWaiting(card.key)));
     await readAndWait(H, card);
     ok(H.W.cardDropWaiting(card.key).amount === 0, 'K  at its next read of the card, the owner’s phone no longer says it waits', JSON.stringify(H.W.cardDropWaiting(card.key)));
+  });
+
+  /* ---- L: a read with no proof adds nothing that lasts to what is known on the card (review of b30 mailbox-fix L-b) ---------------- */
+  await section('L unproved read', async () => {
+    const T = await phoneAt(NINTH, 0, { sharedMint: H.mint });
+    const card = await owned(400);
+    await readAndWait(T, card);
+    const owedL = await brokenLoad(S, card, 300);
+    later(T, 5 * 60 * 1000);
+    await readAndWait(T, card);
+    ok(owedL === 300 && T.W.cardDropWaiting(card.key).amount === 300, 'L  a friend’s phone finds the 300 dropped off', JSON.stringify(T.W.cardDropWaiting(card.key)));
+    // a pretend card with the real one's key that lists the drop-off's pieces (here a copy, the maker's pieces put on it alone)
+    const fake = card.copy();
+    await S.W.cardHandOffFresh(card.key);
+    fake.tap();
+    await S.W.cardWrite(fake, { pin: '1234' }).then((r) => r, () => null);
+    await settle(); await settle();
+    ok(fake.balance() === 700 && card.balance() === 400, 'L  the pretend card lists the 300; the real one does not hold it', JSON.stringify({ fake: fake.balance(), real: card.balance() }));
+    // read with no proof, as a payment reads a card
+    later(T, 60 * 1000);
+    await readAndWait(T, fake, { noAuth: true });
+    // (and the look after the next read hears nothing: what was found is still held, not dropped for the read with no proof)
+    const box = relay;
+    relay = [];
+    later(T, 60 * 1000);
+    await readAndWait(T, card);
+    relay = box;
+    ok(T.W.cardDropWaiting(card.key).amount === 300, 'L  the next read of the real card offers the 300 again: the read with no proof did not hide it for the session',
+       JSON.stringify(T.W.cardDropWaiting(card.key)));
   });
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall card-mailbox-rules checks pass');

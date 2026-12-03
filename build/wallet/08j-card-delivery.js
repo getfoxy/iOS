@@ -644,7 +644,11 @@
   }
 
   /* ---- a reader's side ---- */
-  // cards read in this session, for a look after the tap: { key: { card, at, onCard } }
+  /* cards read in this session, for a look after the tap: { key: { card, at, onCard, kept } }. `kept`: the pieces known on the card from
+   * a read that proved the card's key (AUTH) and from this phone's own writes, all this session; `onCard`: those and the last read's own
+   * listing, proved or not, for that read's look alone (review of b30 mailbox-fix L-b: a read with no proof is a payment's, and a pretend
+   * card with the real one's key could list a drop-off's nonces in it; kept all session, that hid the drop-off on this phone even after
+   * the real card was read) */
   var cdHandSeen = /** @type {Object<string, any>} */ ({});
   // what a look found and checked: { key: { at, drops } }, for this session alone
   var cdHandFound = /** @type {Object<string, {at: number, drops: Array<any>}>} */ ({});
@@ -653,14 +657,17 @@
   function cdHandOffNote(card) {
     if (!CARD_HANDOFF || !card || !card.key || !card.record || !card.record.mint || !card.info) return;
     // (each piece on the card by its nonce, with its C where the read gave it: `cdHandOffCheck` tells a twin from the piece itself)
-    /* (and every piece an earlier read or write here knew on it, this session: a nonce once on a card never waits for it again (spent from
+    /* (and every piece an earlier proved read or write here knew on it, this session (`kept`): a nonce once on a card never waits for it again (spent from
      * it, the mint says SPENT), and a read of a payment lists only the pieces it pays from, so a look after it found again as waiting
      * what the card held already, review of b30 M1) */
-    var was = cdHandSeen[card.key] && cdHandSeen[card.key].onCard;
-    var onCard = Object.assign({}, was || {}), sets = {};
-    (card.pieces || []).forEach(function (x) { if (x && x.nonce) onCard[x.nonce] = x.C ? String(x.C).toLowerCase() : true; if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
+    var kept = Object.assign({}, (cdHandSeen[card.key] && cdHandSeen[card.key].kept) || {});
+    var onCard = Object.assign({}, kept), sets = {};
+    (card.pieces || []).forEach(function (x) {
+      if (x && x.nonce) { onCard[x.nonce] = x.C ? String(x.C).toLowerCase() : true; if (card.proved) kept[x.nonce] = onCard[x.nonce]; }
+      if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true;
+    });
     (card.keysets || []).forEach(function (x) { if (x && x.keyset) sets[String(x.keyset).toLowerCase()] = true; });
-    cdHandSeen[card.key] = { at: Date.now(), onCard: onCard, sets: sets,
+    cdHandSeen[card.key] = { at: Date.now(), onCard: onCard, kept: kept, sets: sets,
       card: { key: card.key, record: { mint: canonicalMint(card.record.mint), unit: card.record.unit || 'sat', refundKey: String(card.record.refundKey || '').toLowerCase() },
               // (whether the card has an owner, for who may pick up what waits for it: 08l-dropoff-pickup.js `cdpOwner`)
               info: { units: !!card.info.units, limit: Number(card.info.limit) || 0, owner: !!card.info.owner } } };
@@ -704,7 +711,7 @@
     var p = cdHandOffPrep(cardKey);
     if (!p) return Promise.resolve(none);
     cdHandLookedAt[cardKey] = Date.now();
-    return cdLookDeep([{ secrets: p.secrets }], p.since, p.signers, {}, null, {}).then(function (deep) {
+    return cdLookDeep([{ secrets: p.secrets }], p.since, p.signers, {}, null, { box: 'hand' }).then(function (deep) {
       return cdHandOffFinish(cardKey, p, deep.bodies || [], !!(deep.whole || Object.keys(deep.cut).length || Object.keys(deep.still).length));
     });
   }
@@ -721,12 +728,16 @@
       /* (what earlier looks found and this one did not find again: kept only within an hour of its own find (`foundAt`, never stamped
        * again by a later look, so the hour runs out with a look at every tap), and only where no piece of it is on the card now nor
        * said SPENT by the mint since (`cdHandStill`), review of b30 M1) */
-      var had = ((cdHandFound[cardKey] && cdHandFound[cardKey].drops) || []).filter(function (d) { return cdHandStill(cardKey, d); });
+      /* (kept: held to what a proved read or a write here knew on the card, `cdOnCardKept`; what is offered now, to the last read too,
+       * proved or not, `cdHandStill`: a read with no proof hides a find no longer than until the next read, review of b30 mailbox-fix L-b) */
+      var keptOn = cdOnCardKept(cardKey);
+      var had = ((cdHandFound[cardKey] && cdHandFound[cardKey].drops) || []).filter(function (d) { return cdHandStill(cardKey, d, keptOn); });
       var ids = {};
-      var all = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return cdHandStill(cardKey, d); });
+      var kept = drops.concat(had).filter(function (d) { if (ids[d.id]) return false; ids[d.id] = true; return cdHandStill(cardKey, d, keptOn); });
       // (a twin between what this look found and what an earlier one did, or a piece in both: the larger kept, `cdHandOffPick`)
-      all = cdHandOffPick(all);
-      cdHandFound[cardKey] = { at: Date.now(), drops: all };
+      kept = cdHandOffPick(kept);
+      cdHandFound[cardKey] = { at: Date.now(), drops: kept };
+      var all = kept.filter(function (d) { return cdHandStill(cardKey, d); });
       var sums = cdByUnit(all);
       if (all.length) console.log('[foxy] card: ' + cardSaid(sums.amount, sums.unit || 'sat') + ' another phone made for this card is waiting for it; it goes on at its next tap here with the PIN');
       return { amount: sums.amount, unit: sums.unit, drops: all };
@@ -971,6 +982,10 @@
   function cdOnCardNow(cardKey) {
     return Object.assign({}, (cdInboxSeen[cardKey] && cdInboxSeen[cardKey].onCard) || {}, (cdHandSeen[cardKey] && cdHandSeen[cardKey].onCard) || {});
   }
+  // (only what a proved read or this phone's own write knew on the card, `kept`: what a drop-off's find is dropped for, L-b)
+  function cdOnCardKept(cardKey) {
+    return Object.assign({}, (cdHandSeen[cardKey] && cdHandSeen[cardKey].kept) || {});
+  }
   /* Whether money found for a card still waits for it: none of its pieces on the card as this phone knows it now (`cdOnCardNow`; the card
    * would answer 6A94 for them, and a till would ask the PIN for money it does not have), none said SPENT by the mint since
    * (`cdHandSpent`), and, for a drop-off, within an hour of its own find (`foundAt`). Review of b30 M1. */
@@ -985,11 +1000,14 @@
     if ((d.secs || []).some(function (x) { return !!cdHandSpent[String(x)]; })) return false;
     return true;
   }
-  /* What was found for a card, less what is on it now or spent (`cdHandStill`): run after every write here and every read. */
+  /* What was found for a card, less what is on it now or spent (`cdHandStill`): run after every write here and every read. A drop-off's
+   * find is dropped only for what a proved read or a write here knew on the card (`cdOnCardKept`); a read with no proof hides it from the
+   * screens and taps only until the next read (`cdHandStill` at each use, by `cdOnCardNow`), review of b30 mailbox-fix L-b. */
   function cdFoundPrune(cardKey) {
     var on = cdOnCardNow(cardKey);
+    var keptOn = cdOnCardKept(cardKey);
     var f = cdHandFound[cardKey];
-    if (f) f.drops = f.drops.filter(function (d) { return cdHandStill(cardKey, d, on); });
+    if (f) f.drops = f.drops.filter(function (d) { return cdHandStill(cardKey, d, keptOn); });
     var g = cdFound[cardKey];
     if (g && Array.isArray(g.drops)) g.drops = g.drops.filter(function (d) { var ns = d.nonces || []; return !(ns.length && ns.every(function (n) { return !!on[n]; })); });
   }
@@ -1281,11 +1299,17 @@
     try { cdSeenOnCard(card); } catch (e) { console.warn('[foxy] card: its sends for pickup were not held to what it holds: ' + ((e && e.message) || e)); }
     /* (and the drop-off look's record of the card, `cdHandSeen`: the read noted it (`cdHandOffNote`) before its pieces were listed, so a
      * look held what it heard to no pieces at all and offered as waiting what the card held already; review of b30 M1. What a listing
-     * names is added; nothing is taken off, as a nonce once on the card never waits for it again) */
+     * names is added; nothing is taken off, as a nonce once on the card never waits for it again. Kept past this read's look only from a
+     * read that proved the card's key, review of b30 mailbox-fix L-b) */
     var h = card && card.key && cdHandSeen[card.key];
     if (h) {
       h.onCard = h.onCard || {};
-      (card.pieces || []).forEach(function (x) { if (x && x.nonce) h.onCard[x.nonce] = x.C ? String(x.C).toLowerCase() : true; });
+      h.kept = h.kept || {};
+      (card.pieces || []).forEach(function (x) {
+        if (!x || !x.nonce) return;
+        h.onCard[x.nonce] = x.C ? String(x.C).toLowerCase() : true;
+        if (card.proved) h.kept[x.nonce] = h.onCard[x.nonce];
+      });
     }
     var s = card && cdInboxSeen[card.key];
     if (s && !card.bare) {
@@ -1440,8 +1464,10 @@
       cdHeardMost = CD_HEARD_WORK * Math.max(1, Math.min(4, asks.length));
       var want = Math.max(1, Math.min(3, Math.round(Number(o.relays) || 1)));
       var relays = 0, cutShort = false, cutAsks = /** @type {any} */ ([]), cutOldest = /** @type {Object<number, number>} */ ({});
-      var ask = { asks: asks.slice(0, 4) };
+      var ask = /** @type {any} */ ({ asks: asks.slice(0, 4) });
       if (want > 1) ask.relays = want;
+      // (which of a card's boxes: the phone makes a look in one at a relay the other's looks lately were not made at, L-c)
+      if (o.box === 'hand' || o.box === 'zero') ask.box = o.box;
       return bridgeAsk('cardMailLook', ask, 60000 * want).then(function (t) {
         // (the phone answers how many relays answered every REQ to its end, and " cut:" with the REQs a counted relay cut short)
         relays = parseInt(String(t), 10) || 0;
@@ -1577,7 +1603,7 @@
     cdLookedAt[cardKey] = Date.now();
     var prep = p, boxesAsked = p.secrets.length;
     // (a REQ a flood of newer wraps cut short is read again past the flood, `cdLookDeep`: one box-0 flood hides nothing older)
-    return cdLookDeep(p.reqs, p.since, p.signers, p.owners, null, {}).then(function (deep) {
+    return cdLookDeep(p.reqs, p.since, p.signers, p.owners, null, { box: 'zero' }).then(function (deep) {
       var bodies = deep.bodies;
       // (more messages than the cut keeps, however many of them are copies, is a flood too)
       var capped = deep.whole || Object.keys(deep.cut).length > 0 || Object.keys(deep.still).length > 0 || bodies.length > CD_PER_BOX * boxesAsked * (CD_DEEPER + 1);
@@ -1964,7 +1990,7 @@
     var hs = card && cdHandSeen[card.key], is = card && cdInboxSeen[card.key];
     ((wrote && wrote.pieces) || []).forEach(function (p) {
       if (!p || !p.nonce) return;
-      if (hs) { hs.onCard = hs.onCard || {}; hs.onCard[p.nonce] = p.C ? String(p.C).toLowerCase() : true; }
+      if (hs) { hs.onCard = hs.onCard || {}; hs.kept = hs.kept || {}; hs.onCard[p.nonce] = hs.kept[p.nonce] = p.C ? String(p.C).toLowerCase() : true; }
       if (is) { is.onCard = is.onCard || {}; is.onCard[p.nonce] = true; }
     });
     // (and none of it is offered as waiting any more, found before or after: an owed row's write too, 08a-flashcard.js, review of b30 M1)
