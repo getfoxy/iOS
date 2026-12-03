@@ -3052,7 +3052,7 @@
         if (!routeOpen()) return null;
         // to one of the sixteen keys of today (UTC), never to the delivery key itself
         var day = cidDay();
-        return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r)).then(function () {
+        return deliverOverNostr(cidDropTarget(r.to, day), cidBody(r), true).then(function () {
           var at = Date.now();
           // and once more, a while later, to one of tomorrow's: a receiver that listened today before it came asks only tomorrow's
           var fields = /** @type {any} */ ({ sentAt: r.sentAt || at, lastSentAt: at, aheadDay: day + 1, aheadAt: at + cidAheadDelay() });
@@ -3332,7 +3332,7 @@
          * behind it. A day this phone's clock cannot have meant is today's too. */
         var late = day !== today + 1;
         var to = late ? today : day;
-        return deliverOverNostr(cidDropTarget(r.to, to), cidBody(r)).then(function () {
+        return deliverOverNostr(cidDropTarget(r.to, to), cidBody(r), true).then(function () {
           cidOutboxAmend(r.id, late ? { aheadDay: today + 1, aheadAt: Date.now() + cidAheadDelay(), aheadSentAt: Date.now(), aheadTries: 0 }
                                     : { aheadAt: 0, aheadSentAt: Date.now(), aheadTries: 0 });
           sent += 1;

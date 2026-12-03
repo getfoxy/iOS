@@ -13,6 +13,8 @@
  *   wake      the wake's own listen only with the route open and the lock off (`cidWake`)
  *   now       a fresh delivery's swap goes on the circuit kept ready (`now`), with its spent check kept (no `noPrecheck`)
  *   log       the time from Foxy coming to the front to each payment landing is logged
+ *   flag      a payment to an Ecash ID's day keys, and only such a payment, tells the phone so (`ecashId`): only it waits
+ *             for the relays the ID's inbox reads (NostrDelivery `verdict`, review 2 of b30/return-speed, M1)
  */
 const fs = require('fs');
 const path = require('path');
@@ -250,6 +252,37 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
     ok(/a payment was taken in at[^\n]*\n\s*cidLandedSaid\('a payment landed'\);/.test(take), 'log: said as each payment is taken in');
     const sc = wallet('23-screen-capture.js');
     ok(/if \(trip\) cidFrontNow\(\);/.test(sc), 'log: the clock starts as Foxy comes to the front from a real trip away');
+  });
+
+  /* ---- flag: only a payment to an Ecash ID tells the phone so (review 2 of b30/return-speed, M1) ---- */
+  await section('flag', async () => {
+    const asked = [];
+    const D = liftAuto(wallet('07-request-delivery.js'), ['deliverOverNostr'], {
+      bridgeAsk: (action, body) => { asked.push({ action, body }); return Promise.resolve('2'); },
+      console: { log: () => {} },
+    });
+    await D.deliverOverNostr('nprofile1x', '{}', true);
+    await D.deliverOverNostr('nprofile1y', '{}');
+    ok(asked[0] && asked[0].body.ecashId === true, 'flag: a payment to an Ecash ID tells the phone so', JSON.stringify(asked[0]));
+    ok(asked[1] && !('ecashId' in asked[1].body) && Object.keys(asked[1].body).join() === 'target,body',
+      'flag: any other send goes as before, with no flag', JSON.stringify(asked[1]));
+    // the two sends to an Ecash ID's day keys (the first wrap and the next day's) say so, and no other send does
+    const sent = [];
+    const row = { id: 'r1', token: 'cashuB', E: 'e', to: 'aa', state: 'out', lockUntil: 9e9, aheadAt: 1, aheadDay: 6 };
+    const deps = {
+      cidSending: null, cidAheadSending: null, cidOutboxRows: () => [row], cidDue: () => true, cidAheadDue: () => true,
+      routeOpen: () => true, cidDay: () => 5, cidDropTarget: (to, day) => 'drop:' + to + ':' + day, cidBody: () => '{}',
+      deliverOverNostr: function () { sent.push(Array.prototype.slice.call(arguments)); return new Promise(() => {}); },
+    };
+    const C = liftAuto(wallet('08e-cashu-id.js'), ['cidDeliverAll', 'cidAheadAll'], deps);
+    C.cidDeliverAll(); C.cidAheadAll();
+    await wait(20);
+    ok(sent.length === 2 && sent.every((x) => /^drop:/.test(x[0]) && x[2] === true), 'flag: the first wrap and the next day’s go flagged', JSON.stringify(sent));
+    const all = ['07-request-delivery.js', '08d-till.js', '08e-cashu-id.js', '08j-card-delivery.js', '08k-card-dropoff.js', '20-helpers.js']
+      .map((f) => wallet(f)).join('\n');
+    const calls = all.match(/deliverOverNostr\([^\n]*/g) || [];
+    const flagged = calls.filter((c) => /,\s*true\)\.then/.test(c));
+    ok(flagged.length === 2 && flagged.every((c) => /cidDropTarget\(/.test(c)), 'flag: only the sends to an Ecash ID’s day keys are flagged', flagged.join(' | '));
   });
 
   console.log(failed ? '\n' + failed + ' failed' : '\nall return speed checks pass');

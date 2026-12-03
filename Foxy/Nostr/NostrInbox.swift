@@ -50,8 +50,9 @@ final class NostrInbox {
     /// WALLET) listens on every relay of its nprofile, damus too, as another wallet may post to only one of them (review of
     /// b30/return-speed, H1). A payment is not counted as sent on these alone (NostrDelivery `verdict`, M1).
     static let notListened: Set<String> = ["relay.damus.io"]
-    /// Whether the Ecash ID's day inbox listens on `url` (not one of `notListened`).
-    static func listened(_ url: URL) -> Bool { !notListened.contains((url.host ?? url.absoluteString).lowercased()) }
+    /// Whether the Ecash ID's day inbox listens on `url` (not one of `notListened`), its host read as every relay's is
+    /// (`NostrDelivery.relayName`: any case, a trailing dot; review 2 of b30/return-speed, LOW).
+    static func listened(_ url: URL) -> Bool { !notListened.contains(NostrDelivery.relayName(url)) }
     /// The relays the Ecash ID's day inbox listens on: `relays` less `notListened`.
     static var listenRelays: [String] {
         relays.filter { URL(string: $0).map(listened) ?? true }
@@ -104,7 +105,8 @@ final class NostrInbox {
      * once. Only a listen's opening counts, never a reconnect after its socket went (red team of b5/build29-log, M1: a blip
      * on one relay's circuit skipped it), and the record is cleared when the phone moves to another network
      * (`networkMoved`) and when Foxy itself switches Tor's network off and on (`torRestarted`: TorService `nudge`, which
-     * cuts every socket mid-listen and could count against a good relay; review of b30/return-speed, M2). It was cleared
+     * cuts every socket mid-listen and could count against a good relay; review of b30/return-speed, M2), after which no
+     * failure counts for `quietAfterRestart`, as a cut socket may say so late (review 2, LOW). It was cleared
      * whenever Tor's route opened, which Tor does on every return, so each return asked the skipped relay again from its
      * first second (Build 30, the keeper). It stays in the list and in every nprofile: payers still publish there. An inbox
      * whose every relay is skipped asks them all, as before, and one is never left with fewer than its `relaysWanted`
@@ -113,7 +115,7 @@ final class NostrInbox {
         static let shared: RelayHealth = {
             let h = RelayHealth()
             NotificationCenter.default.addObserver(forName: NostrInbox.networkMoved, object: nil, queue: .main) { _ in h.clear() }
-            NotificationCenter.default.addObserver(forName: NostrInbox.torRestarted, object: nil, queue: .main) { _ in h.clear() }
+            NotificationCenter.default.addObserver(forName: NostrInbox.torRestarted, object: nil, queue: .main) { _ in h.restarted() }
             return h
         }()
         /// Failed listens in a row, another relay taking its REQ each time, before a relay is skipped.
@@ -132,8 +134,17 @@ final class NostrInbox {
         }
         /// The phone moved to another network (`networkMoved`), or Foxy switched Tor's network off and on (`torRestarted`):
         /// every relay is asked again, every count from none. Not at a return, nor when Tor's route opens again on its own.
-        func clear() { fails = [:]; skippedUntil = [:] }
-        static func key(_ url: URL) -> String { (url.host ?? url.absoluteString).lowercased() }
+        func clear() { fails = [:]; skippedUntil = [:]; quietUntil = .distantPast }
+        /// After Foxy's own switch of Tor's network off and on, how long a listen's failure counts against no relay: a
+        /// socket the switch cut can say so a moment after the network is back on (review 2 of b30/return-speed, LOW).
+        static let quietAfterRestart: TimeInterval = 15
+        private var quietUntil: Date = .distantPast
+        /// Foxy switched Tor's network off and on (`torRestarted`): `clear`, and no failure counts for `quietAfterRestart`.
+        func restarted() {
+            clear()
+            quietUntil = now().addingTimeInterval(Self.quietAfterRestart)
+        }
+        static func key(_ url: URL) -> String { url.host == nil ? url.absoluteString.lowercased() : NostrDelivery.relayName(url) }
         func skips(_ url: URL) -> Bool { (skippedUntil[Self.key(url)] ?? .distantPast) > now() }
         /// The relay at `url` took a listen's first REQ: its count starts again.
         func answered(_ url: URL) { fails[Self.key(url)] = 0 }
@@ -142,7 +153,7 @@ final class NostrInbox {
         @discardableResult
         func failed(_ url: URL) -> Bool {
             let key = Self.key(url)
-            guard !skips(url) else { return false }
+            guard !skips(url), now() >= quietUntil else { return false }
             let n = fails[key, default: 0] + 1
             fails[key] = n
             guard n >= Self.failsToSkip else { return false }
@@ -156,13 +167,21 @@ final class NostrInbox {
         /// The relays to ask: `urls` less the ones skipped, or all of them where that would leave none. Never fewer than
         /// `wanted` (the inbox's `relaysWanted`) where `urls` has that many: skipped ones are asked again, in their order,
         /// to make it up. A listen that must hear two relays, with one of its two skipped, could only answer nothing for
-        /// half an hour (review of b30/return-speed, M2).
+        /// half an hour (review of b30/return-speed, M2). The ones not skipped come first, each part in `urls`' order: a
+        /// skipped relay made up is asked last (review 2, M3).
         func usable(_ urls: [URL], wanted: Int = 1) -> [URL] {
             var keep = urls.map { !skips($0) }
             guard keep.contains(true) else { return urls }
             var short = min(max(1, wanted), urls.count) - keep.filter { $0 }.count
             for i in urls.indices where short > 0 && !keep[i] { keep[i] = true; short -= 1 }
-            return urls.indices.filter { keep[$0] }.map { urls[$0] }
+            let kept = urls.indices.filter { keep[$0] }.map { urls[$0] }
+            return kept.filter { !skips($0) } + kept.filter { skips($0) }
+        }
+        /// A one-relay-at-a-time listen's order: the relays not skipped in a random order, then the skipped ones. Shuffled
+        /// together, a skipped relay was asked first on half of all returns, at the seconds a refusing relay costs, while a
+        /// good one waited (review 2 of b30/return-speed, M3).
+        func ordered(_ urls: [URL]) -> [URL] {
+            urls.filter { !skips($0) }.shuffled() + urls.filter { skips($0) }
         }
     }
     /// The record this inbox reads and writes: the run's, or a test's own.
@@ -763,7 +782,8 @@ final class NostrInbox {
             }
         }
         if oneRelay {
-            order = urls.shuffled()
+            // (a skipped relay that `usable` made up is asked after every good one: `ordered`)
+            order = health.ordered(urls)
             tried = 0
             answer = done
             tryNextRelay()

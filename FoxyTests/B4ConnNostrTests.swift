@@ -525,7 +525,8 @@ final class B4ConnNostrTests: XCTestCase {
         let began = Date()
         var accepted = -1
         var took: TimeInterval = 0
-        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits]) { r in
+        // (a payment to an Ecash ID: only such a payment is held to the listened relays, review 2 of b30/return-speed, M1)
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits], toEcashID: true) { r in
             if case .success(let a) = r { accepted = a.accepted.count }
             took = Date().timeIntervalSince(began)
             came.fulfill()
@@ -538,7 +539,7 @@ final class B4ConnNostrTests: XCTestCase {
         let again = expectation(description: "answered again")
         let began2 = Date()
         var took2: TimeInterval = 9
-        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits]) { _ in
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits], toEcashID: true) { _ in
             took2 = Date().timeIntervalSince(began2)
             again.fulfill()
         }
@@ -553,14 +554,16 @@ final class B4ConnNostrTests: XCTestCase {
         XCTAssertEqual(two.count, 2)
         health.failed(two[0]); health.failed(two[0])
         XCTAssertTrue(health.skips(two[0]))
-        XCTAssertEqual(health.usable(two, wanted: 2), two, "a listen that must hear two was left one")
+        // (the skipped one made up after the other: review 2 of b30/return-speed, M3)
+        XCTAssertEqual(health.usable(two, wanted: 2), [two[1], two[0]], "a listen that must hear two was left one")
         XCTAssertEqual(health.usable(two), [two[1]], "a listen that must hear one still skips")
         let three = NostrInbox.relays.compactMap(URL.init(string:))
         let other = NostrInbox.RelayHealth()
         other.failed(three[0]); other.failed(three[0])
         XCTAssertEqual(other.usable(three, wanted: 2), [three[1], three[2]])
         other.failed(three[1]); other.failed(three[1])
-        XCTAssertEqual(other.usable(three, wanted: 2), [three[0], three[2]], "made up from the skipped, in their order")
+        // (the one not skipped first, then the skipped one made up: review 2 of b30/return-speed, M3)
+        XCTAssertEqual(other.usable(three, wanted: 2), [three[2], three[0]], "made up from the skipped, in their order")
         XCTAssertEqual(other.usable(three), [three[2]])
         // the Ecash ID's day inbox, its one of two skipped, asks both
         var opened: [String] = []
@@ -590,6 +593,130 @@ final class B4ConnNostrTests: XCTestCase {
         let rest = tor[head.upperBound...]
         let end = try XCTUnwrap(rest.range(of: "\n    }\n"))
         XCTAssertEqual(rest[..<end.lowerBound].components(separatedBy: "postTorRestarted()").count - 1, 2)
+    }
+
+    // MARK: Review 2 of b30/return-speed
+
+    /// M1: a payment to any wallet but an Ecash ID (cashu.me, Minibits, a till, ANY WALLET, a request's inbox) keeps the
+    /// verdict and timing it had before Build 30: relay.damus.io counts. Taken by damus at once and by another relay only at
+    /// 6 s, it is answered at the grace after damus, not at 6 s; taken by damus and primal, at primal's answer.
+    func testAPaymentToAnyOtherWalletKeepsTheOldVerdictAndTiming() throws {
+        let (damus, primal, minibits) = ("wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.minibits.cash")
+        let slow = "wss://relay.slow-wallet.example"
+        standIn([damus: (0.05, nil), slow: (6, nil)])
+        let came = expectation(description: "answered")
+        let began = Date()
+        var took: TimeInterval = 99
+        var accepted: [String] = []
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, slow]) { r in
+            if case .success(let a) = r { accepted = a.accepted }
+            took = Date().timeIntervalSince(began)
+            came.fulfill()
+        }
+        wait(for: [came], timeout: 9)
+        XCTAssertEqual(accepted, [damus])
+        XCTAssertEqual(took, 0.05 + NostrDelivery.graceAfterFirst, accuracy: 0.8, "a send to another wallet waited for a relay not damus")
+        // (the slow relay's own answer within this test, not in another's)
+        drain(max(0, 6.3 - Date().timeIntervalSince(began)))
+        standIn([damus: (0.05, nil), primal: (0.1, nil), minibits: nil])
+        let again = expectation(description: "answered again")
+        let began2 = Date()
+        var took2: TimeInterval = 99
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits]) { _ in
+            took2 = Date().timeIntervalSince(began2)
+            again.fulfill()
+        }
+        wait(for: [again], timeout: 6)
+        XCTAssertLessThan(took2, 1.5, "damus and primal no longer made the quorum of a send to another wallet")
+    }
+
+    /// M2: for a payment to an Ecash ID, taken by no relay its inbox listens on (relay.damus.io alone) is refused, so the
+    /// payer keeps it and tries again; the verdict of every other payment is unchanged.
+    func testAnEcashIDPaymentOnlyDamusTookIsRefused() {
+        typealias D = NostrDelivery
+        XCTAssertEqual(D.verdict(accepted: 1, answered: 3, total: 3, graceOver: false, counted: 0, countable: 2), .refused,
+                       "taken by damus alone, an Ecash ID payment was answered sent")
+        XCTAssertNil(D.verdict(accepted: 1, answered: 1, total: 3, graceOver: true, counted: 0, countable: 2),
+                     "damus alone started the grace")
+        XCTAssertEqual(D.verdict(accepted: 2, answered: 3, total: 3, graceOver: false, counted: 1, countable: 2), .taken)
+        XCTAssertEqual(D.verdict(accepted: 1, answered: 3, total: 3, graceOver: false), .taken, "another wallet's verdict moved")
+        XCTAssertEqual(D.verdict(accepted: 0, answered: 3, total: 3, graceOver: false), .refused)
+    }
+
+    /// M2, through the send and the bridge: damus takes it, primal and minibits refuse. To an Ecash ID the answer is refused
+    /// (the bridge says no relay took it); to anyone else it is taken, as before. The page's flag reaches the send.
+    func testAnEcashIDSendOnlyDamusTookAnswersRefused() throws {
+        let (damus, primal, minibits) = ("wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.minibits.cash")
+        for toEcashID in [true, false] {
+            standIn([damus: (0.05, nil), primal: (0.1, "blocked"), minibits: (0.15, "blocked")])
+            let came = expectation(description: "answered")
+            var answer: NostrDelivery.Result?
+            NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits], toEcashID: toEcashID) { r in
+                if case .success(let a) = r { answer = a }
+                came.fulfill()
+            }
+            wait(for: [came], timeout: 5)
+            XCTAssertEqual(answer?.accepted, [damus])
+            XCTAssertEqual(answer?.verdict, toEcashID ? .refused : .taken, toEcashID ? "to an Ecash ID" : "to another wallet")
+        }
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+Delivery.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(bridge.range(of: "func handleNostrSend("))
+        let end = try XCTUnwrap(bridge.range(of: "func handleOnionPost(", range: start.upperBound..<bridge.endIndex))
+        let body = String(bridge[start.lowerBound..<end.lowerBound])
+        XCTAssertTrue(body.contains("toEcashID: (body[\"ecashId\"] as? Bool) == true"), "the page's flag does not reach the send")
+        XCTAssertTrue(body.contains("guard answer.verdict == .taken, !answer.accepted.isEmpty else {"), "the bridge answers by `accepted` alone")
+    }
+
+    /// M3: a one-relay-at-a-time listen (the Ecash ID's day inbox) whose two relays include a skipped one asks the good one
+    /// first, every time; the skipped one only after.
+    func testASkippedRelayIsNeverAskedFirstWhileAGoodOneIsThere() throws {
+        let two = NostrInbox.listenRelays.compactMap(URL.init(string:))
+        XCTAssertEqual(two.count, 2)
+        var firstSkipped = 0
+        for _ in 0..<40 {
+            let health = NostrInbox.RelayHealth()
+            health.failed(two[0]); health.failed(two[0])
+            XCTAssertTrue(health.skips(two[0]))
+            var opened: [String] = []
+            let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+            let i = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", pages: 1, onPayment: { _ in }))
+            i.health = health
+            i.relaysWanted = 2
+            i.listenOn = NostrInbox.listenRelays
+            i.connect = { url, _ in opened.append(url.host ?? ""); return Refusing() }
+            i.open { _ in }
+            XCTAssertTrue(waitFor(2) { opened.count == 2 })
+            if opened.first == two[0].host { firstSkipped += 1 }
+            i.close()
+        }
+        XCTAssertEqual(firstSkipped, 0, "the skipped relay was asked first in \(firstSkipped) of 40 listens")
+    }
+
+    /// LOW: a relay's host is matched as every relay's is (`NostrDelivery.relayName`): a trailing dot or capitals do not
+    /// make relay.damus.io a listened relay.
+    func testAListenedRelayIsMatchedByItsHostAsRead() throws {
+        for text in ["wss://relay.damus.io", "wss://relay.damus.io.", "wss://RELAY.Damus.IO.", "wss://relay.damus.io./"] {
+            XCTAssertFalse(NostrInbox.listened(try XCTUnwrap(URL(string: text))), "\(text) counted as a listened relay")
+        }
+        XCTAssertTrue(NostrInbox.listened(try XCTUnwrap(URL(string: "wss://relay.primal.net."))))
+    }
+
+    /// LOW: after Foxy's own switch of Tor's network off and on, a socket that the switch cut and that says so late counts
+    /// against no relay for a moment (`quietAfterRestart`); after that, failures count again.
+    func testASocketCutByFoxysTorRestartDoesNotCountLate() throws {
+        let url = try XCTUnwrap(URL(string: NostrInbox.relays[1]))
+        let shared = NostrInbox.RelayHealth.shared
+        var at = Date()
+        let saved = shared.now
+        shared.now = { at }
+        defer { shared.now = saved; shared.clear() }
+        NotificationCenter.default.post(name: NostrInbox.torRestarted, object: nil)
+        at = at.addingTimeInterval(2)
+        shared.failed(url); shared.failed(url)
+        XCTAssertFalse(shared.skips(url), "a failure just after Foxy's Tor restart counted against the relay")
+        at = at.addingTimeInterval(60)
+        shared.failed(url); shared.failed(url)
+        XCTAssertTrue(shared.skips(url), "failures long after the restart no longer count")
     }
 
     /// Today's REQs go first and stay open (`stayOpen`): one that ends frees no slot and is not closed, while an older
