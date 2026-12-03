@@ -93,7 +93,6 @@
     "ADD A NOTE": "ДОДАТИ НОТАТКУ",
     "ADD A TIP": "ДОДАТИ ЧАЙОВІ",
     "ADD ANOTHER CARD": "ДОДАТИ ЩЕ КАРТКУ",
-    "ADD IT NOW": "ДОДАТИ ЗАРАЗ",
     "ADD LATER": "ДОДАТИ ПІЗНІШЕ",
     "ADD NOW": "ДОДАТИ ЗАРАЗ",
     "ADD TO THE GROUP": "ДОДАТИ ДО ГРУПИ",

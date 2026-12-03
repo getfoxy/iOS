@@ -93,7 +93,6 @@
     "ADD A NOTE": "LISÄÄ MUISTIINPANO",
     "ADD A TIP": "LISÄÄ TIPPI",
     "ADD ANOTHER CARD": "LISÄÄ TOINEN KORTTI",
-    "ADD IT NOW": "LISÄÄ NYT",
     "ADD LATER": "LISÄÄ MYÖHEMMIN",
     "ADD NOW": "LISÄÄ NYT",
     "ADD TO THE GROUP": "LISÄÄ RYHMÄÄN",

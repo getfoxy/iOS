@@ -13,7 +13,7 @@
    *   4. no look, and so no pickup, with no route (`routeOpen`).
    *
    * When the boxes are looked in (the keeper, 2026-12-02, option D amended), one look in both of a card's boxes, its hand-off box and its
-   * box 0, together (`cdpLookBoth`):
+   * box 0, one after the other, each at a relay of its own (`cdpLookBoth`):
    *   - after every tap of a card, once the card is let go and the tap's payment is done (`cdpReadLook`): at the owner's phone and at any
    *     other phone not in a till, every time, with no wait; at a till, once in CD_HANDOFF_LOOK_MS (and CD_LOOK_AGAIN_MS) a card;
    *   - a payment the card is short of looks first, before it is paid, on any phone (the app's `fcDpShort`, `cdpLook` with `force`): at a
@@ -81,11 +81,11 @@
     setTimeout(tick, 0);
   }
 
-  /* One look in a card's boxes: its hand-off box (`cdHandOffPrep`) and its box 0 (`cdPickupPrep`), in one look of the phone's where both
-   * are due (FoxyBridge+CardMail.swift opens one inbox for the REQs of both), each box's messages held to its own keys as they arrive
-   * (`cdMail`: the hand-off box's by its look's own check, box 0's by the owner's mark), each box's bounds its own lane, and each box's
-   * flood pausing that box alone. `o.waits`: a till's after a covered payment, CD_HANDOFF_LOOK_MS and CD_LOOK_AGAIN_MS a card. Resolves
-   * { looked } (whether any box was looked in). One a card at a time, joined with either box's own look in flight. */
+  /* One look in a card's boxes: its hand-off box (`cdHandOffPrep`) and its box 0 (`cdPickupPrep`), one after the other where both are
+   * due, each its own request at its own relay (never both boxes' REQs to one relay), each box's messages held to its own keys as they
+   * arrive (`cdMail`), and each box's flood pausing that box alone. `o.waits`: a till's after a covered payment, CD_HANDOFF_LOOK_MS and
+   * CD_LOOK_AGAIN_MS a card. Resolves { looked } (whether any box was looked in). One a card at a time, joined with either box's own look
+   * in flight. */
   var cdpBoth = /** @type {Object<string, Promise<any>|undefined>} */ ({});
   function cdpLookBoth(key, o) {
     var opt = o || {};
@@ -98,42 +98,15 @@
     var hand = (opt.waits && now - (cdHandLookedAt[key] || 0) < CD_HANDOFF_LOOK_MS) ? null : cdHandOffPrep(key);
     var pick = (opt.waits && now - (cdLookedAt[key] || 0) < CD_LOOK_AGAIN_MS) ? null : cdPickupPrep(key);
     if (!hand && !pick) return Promise.resolve({ looked: false });
+    /* Both due: two looks, one after the other, each a request of its own to a relay picked at random for it (FoxyBridge+CardMail.swift),
+     * so no one relay is asked for the hand-off box (which anyone who knows the card's key can work out) beside box 0's boxes: a relay
+     * that saw both together, working with any merchant that read the card, could tie the owner's sends to the card (review of b30 M2).
+     * Still one look as the phone tells it: one flow, one answer, one screen. The hand-off box first (a short payment's look holds the
+     * screen about a second, FC_DP_LOOK_MS; box 0 may finish after it). */
     var run;
     if (!pick) run = cdHandOffLook(key);
     else if (!hand) run = cdPickupLook(key);
-    else {
-      cdHandLookedAt[key] = now;
-      cdLookedAt[key] = now;
-      var reqs = [{ secrets: hand.secrets, since: hand.since }].concat(pick.reqs);
-      // (the hand-off box's messages, by the look's own check: signed by that week's box key; anything else is box 0's, held to the owner)
-      var check = function (j) {
-        if (!j || j.type !== CD_HANDOFF_TYPE || j.j !== 0 || !Number.isInteger(j.W)) return null;
-        var S = hand.signers[j.W + '|0'];
-        if (!S) return null;
-        return { key: 'hand|' + j.W, lane: 'hand', ok: function () { return cdSigOk(j, S[0]) ? S[0] : ''; } };
-      };
-      var isHand = function (b) { try { var j = JSON.parse(b); return !!(j && j.type === CD_HANDOFF_TYPE); } catch (e) { return false; } };
-      var shared = cdLookDeep(reqs, Math.min(hand.since, pick.since), pick.signers, pick.owners, check, { lanes: 2 });
-      var hRun = shared.then(function (deep) {
-        var still = Object.keys(deep.still);
-        var capped = !!(deep.whole || deep.cut.hand || still.indexOf('0') >= 0);
-        return cdHandOffFinish(key, hand, (deep.bodies || []).filter(isHand), capped);
-      });
-      var pRun = shared.then(function (deep) {
-        var bodies = (deep.bodies || []).filter(function (b) { return !isHand(b); });
-        var still = Object.keys(deep.still).filter(function (i) { return i !== '0'; });
-        var capped = !!(deep.whole || deep.cut['box|0'] || still.length || bodies.length > CD_PER_BOX * pick.secrets.length * (CD_DEEPER + 1));
-        // (the hand-off box's checks first: both ask the mint, one after the other)
-        return hRun.then(null, function () { return null; }).then(function () { return cdPickupFinish(key, pick, bodies, capped); });
-      });
-      cdHandLooking[key] = hRun;
-      cdPickLooking[key] = pRun;
-      var doneH = function () { if (cdHandLooking[key] === hRun) delete cdHandLooking[key]; };
-      var doneP = function () { if (cdPickLooking[key] === pRun) delete cdPickLooking[key]; };
-      hRun.then(doneH, doneH);
-      pRun.then(doneP, doneP);
-      run = Promise.all([hRun.then(null, function () { return null; }), pRun.then(null, function () { return null; })]);
-    }
+    else run = cdHandOffLook(key).then(null, function () { return null; }).then(function () { return cdPickupLook(key); });
     var both = Promise.resolve(run).then(function () { return { looked: true }; }, function () { return { looked: true }; });
     cdpBoth[key] = both;
     var done = function () { if (cdpBoth[key] === both) delete cdpBoth[key]; };
@@ -211,8 +184,12 @@
       try { own = cdOwnerTapRows({ key: k, record: { refundKey: String((row && row.refundKey) || '') } }); } catch (e) { own = []; }
     }
     var seen = /** @type {Object<string, boolean>} */ ({});
-    return found.concat(handed, own).filter(function (d) {
-      var ns = Array.isArray(d && d.nonces) ? d.nonces : [];
+    /* (and what this phone knows is on the card now, whoever put it on: its last read, and every write here since, `cdOnCardNow`. A piece
+     * on the card is never offered as waiting, nor counted toward a short payment (`cdpCovers`, `cdLeftOf`), review of b30 M1 and L1) */
+    var onNow = cdOnCardNow(k);
+    return found.concat(handed, own).map(function (d) { return d ? cdLeftOf(d, onNow) : null; }).filter(function (d) {
+      if (!d) return false;
+      var ns = Array.isArray(d.nonces) ? d.nonces : [];
       if (ns.length && ns.every(function (n) { return seen[n] || onFile[n]; })) return false;
       ns.forEach(function (n) { seen[n] = true; });
       return satsOf(d && d.amount) > 0;

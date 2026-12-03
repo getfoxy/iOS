@@ -93,7 +93,6 @@
     "ADD A NOTE": "THÊM GHI CHÚ",
     "ADD A TIP": "THÊM TIỀN BOA",
     "ADD ANOTHER CARD": "THÊM THẺ KHÁC",
-    "ADD IT NOW": "THÊM NGAY",
     "ADD LATER": "THÊM SAU",
     "ADD NOW": "THÊM NGAY",
     "ADD TO THE GROUP": "THÊM VÀO NHÓM",

@@ -6,15 +6,24 @@
  *
  * Held, each on a card of the run's software:
  *   A. a friend's phone (not a till) looks at every tap: a drop-off made five minutes after its last look is found at the next read (it
- *      used to wait half an hour), and one look covers both of the card's boxes (it used to be two looks in a row);
+ *      used to wait half an hour);
  *   B. a till looks first where a payment is short, an owned card's included, whatever its waits: the PIN is asked to put it on and pay;
  *   C. a till pays a covered payment first and looks only once that payment is done (it used to look as soon as the card was let go, while
  *      the payment still waited on the mint);
  *   D. a short payment's look holds the screen about a second at the most (it was four);
  *   E. money only the card's PIN tap can check is offered as MONEY FOUND with no amount: "Money may be waiting.", ADD NOW, ADD LATER;
  *   F. a drop-off box a look found flooded is not looked in again for six hours, even at a phone that looks at every tap (it was looked in
- *      again half an hour on).
- * Every check here fails on Build 29's code.
+ *      again half an hour on);
+ *   G. money found for a card that is on the card since (its maker put it on) is no longer said to wait, and a till asks no PIN for it
+ *      (review of b30 M1);
+ *   H. a drop-off found once and not found again is offered for an hour from its own find, however many looks come after (M1);
+ *   I. a drop-off the mint says SPENT at a later look is no longer offered (M1);
+ *   J. where both of a card's boxes are due, the look covers both, one after the other, each its own request: never the hand-off box's
+ *      REQ beside box 0's in one request to one relay (review of b30 M2: a relay that saw both together, working with a merchant that
+ *      read the card, could tie the owner's sends to the card);
+ *   K. a drop-off for an owned card that a till put on in a short payment: the owner's phone, which had found it, stops saying it waits
+ *      at its next read of the card (review of b30 L1: nothing tells the owner sooner; the pieces stay UNSPENT at the mint on the card).
+ * Every check of A to F fails on Build 29's code, and G to I on the first b30 mailbox commit's.
  */
 const fs = require('fs');
 const path = require('path');
@@ -57,6 +66,8 @@ const withRelays = (words, holder) => {
     if (m.action === 'nostrSend') { relay.push({ to: bech32Bytes(m.target).slice(2, 34).toString('hex'), body: m.body }); return Promise.resolve(['3', null]); }
     if (m.action === 'cardMailLook') {
       holder.looks = (holder.looks || 0) + 1;
+      // (each look's secrets, one list a look: whether one request named two boxes' kinds, A)
+      (holder.asked = holder.asked || []).push([].concat.apply([], (m.asks || []).map((a) => a.secrets || [])));
       if ((holder.paying || 0) > 0) holder.during = (holder.during || 0) + 1;
       const wanted = {};
       (m.asks || []).forEach((a) => (a.secrets || []).forEach((s) => { wanted[w.CashuTS.pointFromHex(G).multiply(BigInt('0x' + s)).toHex(true).slice(2).toLowerCase()] = true; }));
@@ -130,15 +141,26 @@ async function payThrough(t, card, pin, done) {
     await new Promise((r) => setTimeout(r, 0));
   }
 }
-// a read of the card with no PIN, and the look after it to its end (or 3 s)
+// a read of the card with no PIN, and the looks after it to their end (or 3 s): a second look one after the first is waited for too
 async function readAndWait(P, card) {
   const l0 = P.holder.looks || 0;
   card.tap();
   await P.W.cardLook(card);
   for (let i = 0; i < 300 && (P.holder.looks || 0) === l0; i++) await wait(10);
+  for (let quiet = 0, n = P.holder.looks || 0; quiet < 20; quiet++) {
+    await settle(); await wait(10);
+    if ((P.holder.looks || 0) !== n) { n = P.holder.looks || 0; quiet = 0; }
+  }
   await settle(); await settle();
   return (P.holder.looks || 0) - l0;
 }
+// the secrets of a card's hand-off boxes of this week and the two before (08j-card-delivery.js `cdHandOffPrep`)
+const handSecrets = (P, key) => {
+  const W0 = Math.floor(Date.now() / 1000 / WEEK);
+  const out = {};
+  for (let k = 0; k < 4; k++) { const b = P.W._cardHandOffBox(key, W0 - k); if (b) out[b.b] = true; }
+  return out;
+};
 const fam = (a) => family(a);
 
 (async () => {
@@ -289,6 +311,128 @@ const fam = (a) => family(a);
     later(T, 6 * 3600 * 1000);
     const n3 = await readAndWait(T, card);
     ok(n3 === 1, 'F  and six hours on it is looked in again', String(n3));
+  });
+
+  /* ---- G: money on the card since is not offered, and a till asks no PIN for it (review of b30 M1) ----------------------------- */
+  await section('G on the card since', async () => {
+    const T = await phoneAt(SEVENTH, 0, { sharedMint: H.mint });
+    const card = await owned(400);
+    await readAndWait(T, card);
+    const owedA = await brokenLoad(S, card, 300);
+    later(T, 5 * 60 * 1000);
+    await readAndWait(T, card);
+    const w1 = T.W.cardDropWaiting(card.key);
+    ok(owedA === 300 && w1.amount === 300, 'G  a friend’s phone finds the 300 the maker dropped off', JSON.stringify(w1));
+    // the maker puts its own drop-off on the card: the mint's fresh word, then its PIN tap
+    await S.W.cardHandOffFresh(card.key);
+    card.tap();
+    await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, () => null);
+    await settle(); await settle();
+    ok(card.balance() === 700, 'G  the maker put it on: the card holds 700', String(card.balance()));
+    later(T, 10 * 60 * 1000);
+    await readAndWait(T, card);
+    const w2 = T.W.cardDropWaiting(card.key);
+    ok(w2.amount === 0, 'G  at the friend’s next read, what is on the card is no longer said to wait', JSON.stringify(w2));
+    T.W.cardDropTill(true);
+    const t = app(T, { screen: 'confirm' });
+    t.asking = 800;
+    T.nfc = card;
+    card.tap();
+    t.payByCard();
+    await until('a PIN pad or a refusal', () => !!pad(t) || (!!upCard(t) && upCard(t).title !== 'MONEY WAITING'));
+    ok(!pad(t) && card.balance() === 700, 'G  an 800 payment on the 700 card at a till: refused, no PIN asked for money that is on the card already', pad(t) ? 'PIN ASKED: ' + pad(t).sub : String(upCard(t) && upCard(t).title));
+    if (upCard(t)) t.dismissCard(t._blockedKind);
+    T.W.cardDropTill(false);
+    T.nfc = null;
+  });
+
+  /* ---- H: a find is kept for an hour from its own find (review of b30 M1) ------------------------------------------------------- */
+  await section('H own time', async () => {
+    const T = await phoneAt(EIGHTH, 0, { sharedMint: H.mint });
+    const card = await owned(100);
+    await readAndWait(T, card);
+    await brokenLoad(S, card, 300);
+    later(T, 5 * 60 * 1000);
+    await readAndWait(T, card);
+    ok(T.W.cardDropWaiting(card.key).amount === 300, 'H  a friend’s phone finds the 300 dropped off', JSON.stringify(T.W.cardDropWaiting(card.key)));
+    // the relay no longer gives the drop-off (it let it go): later looks find nothing new
+    const hs = {};
+    const W0 = Math.floor(Date.now() / 1000 / WEEK);
+    for (let k = 0; k < 4; k++) hs[T.W._cardHandOffBox(card.key, W0 - k).Q] = true;
+    relay = relay.filter((e) => !hs[e.to]);
+    later(T, 30 * 60 * 1000);
+    const nA = await readAndWait(T, card);
+    ok(nA >= 1 && T.W.cardDropWaiting(card.key).amount === 300, 'H  half an hour on, a look finds nothing new and the earlier find still waits', JSON.stringify({ nA, w: T.W.cardDropWaiting(card.key) }));
+    later(T, 31 * 60 * 1000);
+    const nB = await readAndWait(T, card);
+    ok(nB >= 1 && T.W.cardDropWaiting(card.key).amount === 0, 'H  an hour after its own find it is let go, though a look came in between', JSON.stringify({ nB, w: T.W.cardDropWaiting(card.key) }));
+  });
+
+  /* ---- I: what the mint says SPENT at a later look is let go (review of b30 M1) -------------------------------------------------- */
+  await section('I spent', async () => {
+    const T = await phoneAt(SIXTH, 0, { sharedMint: H.mint });
+    const card = await owned(100);
+    await readAndWait(T, card);
+    await brokenLoad(S, card, 300);
+    later(T, 5 * 60 * 1000);
+    await readAndWait(T, card);
+    ok(T.W.cardDropWaiting(card.key).amount === 300, 'I  a friend’s phone finds the 300 dropped off', JSON.stringify(T.W.cardDropWaiting(card.key)));
+    // the mint says every piece asked about is SPENT now
+    T.fate = (m) => (/\/v1\/checkstate$/.test(new URL(m.url).pathname) ? T.mint.handle(m).replace(/"UNSPENT"/g, '"SPENT"') : null);
+    later(T, 5 * 60 * 1000);
+    await readAndWait(T, card);
+    T.fate = null;
+    ok(T.W.cardDropWaiting(card.key).amount === 0, 'I  at the next look the mint says SPENT: no longer offered', JSON.stringify(T.W.cardDropWaiting(card.key)));
+  });
+
+  /* ---- J: two boxes, two requests (review of b30 M2) ------------------------------------------------------------------------------ */
+  await section('J two requests', async () => {
+    kit.cardDeliveryOn();
+    const H2 = await phoneAt(FIFTH, 20000);
+    H2.W._cardDelivery(true);
+    const T = await phoneAt(FOURTH, 0, { sharedMint: H2.mint });
+    T.W._cardDelivery(true);
+    // (a card's box 0 is read only from a card whose clock was set: both phones hold a block header, as tests/card-delivery.js)
+    const tip = Math.floor(Date.now() / 1000) - 600;
+    [H2, T].forEach((c) => { c.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: kit.mineHeader(tip, kit.CHEAP), at: Date.now(), height: 800000 + (tip % 1000) })); c.W._cardProofMs = 0; });
+    const card = newCard(H2, undefined, { floorBits: kit.CHEAP });
+    await H2.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H2.W.cardSeenNote(await H2.W.cardLook(card, { mine: true }));
+    await loadCard(H2, card, 300, '1234');
+    T.holder.asked = [];
+    const n = await readAndWait(T, card);
+    const hs = handSecrets(T, card.key);
+    const kinds = T.holder.asked.map((list) => ({ hand: list.some((x) => hs[x]), box0: list.some((x) => !hs[x]) }));
+    ok(n >= 2 && kinds.some((k) => k.hand) && kinds.some((k) => k.box0), 'J  a friend’s phone reads a card whose boxes are both due: both looked in', JSON.stringify({ n, kinds }));
+    ok(kinds.length > 0 && kinds.every((k) => k.hand !== k.box0), 'J  each request names one box’s kind only: the hand-off box never beside box 0 at one relay', JSON.stringify(kinds));
+  });
+
+  /* ---- K: the owner's phone learns at its next read that a till put the drop-off on (review of b30 L1) ----------------------------- */
+  await section('K owner learns', async () => {
+    const T = await phoneAt(THIRD, 0, { sharedMint: H.mint });
+    T.W.cardDropTill(true);
+    const card = await owned(200);
+    await brokenLoad(S, card, 300);
+    H.window.Date.now = ((real) => () => real() + 6 * 60 * 1000)(H.window.Date.now.bind(H.window.Date));
+    await H.W._cardDropOnConnect();
+    for (let i = 0; i < 300 && H.W.cardDropWaiting(card.key).amount === 0; i++) await wait(10);
+    ok(H.W.cardDropWaiting(card.key).amount === 300, 'K  the owner’s phone finds the 300 dropped off for its card', JSON.stringify(H.W.cardDropWaiting(card.key)));
+    // a till, short: puts it on and pays in one tap
+    const t = app(T, { screen: 'confirm' });
+    t.asking = 400;
+    T.nfc = card;
+    card.tap();
+    t.payByCard();
+    await until('a PIN pad or a refusal', () => !!pad(t) || (!!upCard(t) && upCard(t).title !== 'MONEY WAITING'));
+    if (pad(t)) { card.tap(); pad(t).type('1234'); await until('the payment', () => card.balance() !== 200); }
+    await settle(); await settle();
+    T.nfc = null;
+    T.W.cardDropTill(false);
+    ok(card.balance() === 100, 'K  the till put it on and was paid 400', String(card.balance()));
+    ok(H.W.cardDropWaiting(card.key).amount === 300, 'K  the owner’s phone has not been told yet (it learns at its next read)', JSON.stringify(H.W.cardDropWaiting(card.key)));
+    await readAndWait(H, card);
+    ok(H.W.cardDropWaiting(card.key).amount === 0, 'K  at its next read of the card, the owner’s phone no longer says it waits', JSON.stringify(H.W.cardDropWaiting(card.key)));
   });
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall card-mailbox-rules checks pass');

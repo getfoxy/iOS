@@ -93,7 +93,6 @@
     "ADD A NOTE": "メモを追加",
     "ADD A TIP": "チップを追加",
     "ADD ANOTHER CARD": "別のカードを追加",
-    "ADD IT NOW": "今すぐ追加",
     "ADD LATER": "あとで追加",
     "ADD NOW": "今すぐ追加",
     "ADD TO THE GROUP": "グループに追加",

@@ -93,7 +93,6 @@
     "ADD A NOTE": "메모 추가",
     "ADD A TIP": "팁 추가",
     "ADD ANOTHER CARD": "다른 카드 추가",
-    "ADD IT NOW": "지금 추가",
     "ADD LATER": "나중에 추가",
     "ADD NOW": "지금 추가",
     "ADD TO THE GROUP": "그룹에 추가",

@@ -93,7 +93,6 @@
     "ADD A NOTE": "添加备注",
     "ADD A TIP": "添加小费",
     "ADD ANOTHER CARD": "添加另一张卡片",
-    "ADD IT NOW": "立即添加",
     "ADD LATER": "稍后添加",
     "ADD NOW": "立即添加",
     "ADD TO THE GROUP": "添加到群组",

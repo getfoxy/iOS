@@ -93,7 +93,6 @@
     "ADD A NOTE": "إضافة ملاحظة",
     "ADD A TIP": "إضافة إكرامية",
     "ADD ANOTHER CARD": "إضافة بطاقة أخرى",
-    "ADD IT NOW": "أضِفها الآن",
     "ADD LATER": "أضِفها لاحقاً",
     "ADD NOW": "أضِفها الآن",
     "ADD TO THE GROUP": "إضافة إلى المجموعة",

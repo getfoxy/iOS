@@ -357,12 +357,10 @@ async function run(delivery) {
     ok(card3.balance() === 5 && T2.W.cardDropWaiting(card3.key).amount === 0, tag + '3  needed: it went on first and the payment was made', String(card3.balance()));
     ok((await books(all3, cards3, T2)) === b3, tag + '3  books off by nothing', (await books(all3, cards3, T2)) + ' vs ' + b3 + ' needed');
     // after a payment, CHECK: the PIN and the tap put it on
-    /* (the load first and then the drop-off: a maker's phone now looks at every tap (the keeper, 2026-12-02), so a PIN tap of S's after
-     * its own drop-off finds it with the mint's fresh word and puts it on, and nothing would be left waiting for T2) */
-    await loadCard(S, card3, 200, '5555');
     await brokenLoad(S, card3, 100, '5555');
     T2.window.Date.now = ((real) => () => real() + 31 * 60 * 1000)(T2.window.Date.now.bind(T2.window.Date));
     t._fcMayAsked = {};
+    await loadCard(S, card3, 200, '5555');
     const h2 = card3.balance();
     t.state.screen = 'confirm';
     t.asking = 20;
@@ -555,7 +553,7 @@ async function run(delivery) {
   });
 
   /* ---- 1c: the owner's own phone, a payment more than the card holds (Build 29; last, so its tap and its clock leave the other parts alone) -------------------------------------------------- *
-   * Not picked up in the payment (rule 1: the owner's own flows), but the refusal says money waits for the card and offers ADD IT NOW, the
+   * Not picked up in the payment (rule 1: the owner's own flows), but the refusal says money waits for the card and offers ADD NOW, the
    * owner's path: it said only "It holds ₿21". */
   await section(tag + '1c owner short', async () => {
     const cardO = newCard(H);
@@ -584,8 +582,8 @@ async function run(delivery) {
     a.payByCard();
     await until('the refusal over the till', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));
     const ct = upCard(a);
-    ok(!pad(a) && ct && !ct.has('ADD IT NOW') && !/waiting/i.test(ct.reason || '') && cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits,
-       tag + '1c  over a till the owner’s short payment is refused as before: no ADD IT NOW, no word of the money waiting, nothing picked up', ct && (ct.all || ct.reason));
+    ok(!pad(a) && ct && !ct.has('ADD NOW') && !/waiting/i.test(ct.reason || '') && cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits,
+       tag + '1c  over a till the owner’s short payment is refused as before: no ADD NOW, no word of the money waiting, nothing picked up', ct && (ct.all || ct.reason));
     if (upCard(a)) a.dismissCard(a._blockedKind);
     await settle();
     a.state.till = false;
@@ -595,13 +593,13 @@ async function run(delivery) {
     a.payByCard();
     await until('the refusal', () => !!pad(a) || (!!upCard(a) && /NOT ENOUGH/.test(upCard(a).title || '')));
     const c = upCard(a);
-    ok(!pad(a) && c && /^It holds ₿40\. ₿\d+ is waiting for your card\. Add it now with the card’s PIN, then pay again\./.test(c.reason || '') && c.has('ADD IT NOW') && c.has('CLOSE'),
-       tag + '1c  the refusal says money waits for the card, with ADD IT NOW; no PIN asked, nothing picked up in the payment', c && (c.all || c.reason));
+    ok(!pad(a) && c && /^It holds ₿40\. ₿\d+ is waiting for your card\. Add it now with the card’s PIN, then pay again\./.test(c.reason || '') && c.has('ADD NOW') && c.has('CLOSE'),
+       tag + '1c  the refusal says money waits for the card, with ADD NOW; no PIN asked, nothing picked up in the payment', c && (c.all || c.reason));
     ok(cardO.balance() === has && H.W.cardDropWaiting(cardO.key).amount === waits && (await books(all, cardsO, H)) === b0,
        tag + '1c  nothing was taken or put on; books off by nothing');
-    c.press('ADD IT NOW');
+    c.press('ADD NOW');
     await until('the PIN pad', () => !!pad(a));
-    ok(/^To put ₿/.test(pad(a).sub), tag + '1c  ADD IT NOW asks the card’s PIN to put it on (the owner’s own path)', pad(a).sub);
+    ok(/^To put ₿/.test(pad(a).sub), tag + '1c  ADD NOW asks the card’s PIN to put it on (the owner’s own path)', pad(a).sub);
     cardO.tap();
     pad(a).type('1234');
     await until('ON THE CARD', () => a.state.screen === 'paid');

@@ -93,7 +93,6 @@
     "ADD A NOTE": "FI ÀKỌSÍLẸ̀ KÚN",
     "ADD A TIP": "FI OWÓ ÌDÚPẸ́ KÚN",
     "ADD ANOTHER CARD": "FI KÁÀDÌ MÌÍRÀN KÚN",
-    "ADD IT NOW": "FI KÚN BÁYÌÍ",
     "ADD LATER": "FI KÚN NÍGBÀ MÍÌ",
     "ADD NOW": "FI KÚN BÁYÌÍ",
     "ADD TO THE GROUP": "FI KÚN ẸGBẸ́",

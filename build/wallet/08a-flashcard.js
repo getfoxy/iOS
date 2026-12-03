@@ -7953,6 +7953,8 @@
        * the error (`wrote`), so the screen can ask for the tap that finishes it
        * at once, as for any write cut short part way. */
       if (stopped && !done.length) {
+        // (what went on before the card left is on it for the look after this tap too, and no longer offered as waiting: review of b30 M1)
+        if (newly.length) { try { cdAfterWrite(card, [], { pieces: newly, done: [] }); } catch (xD0) {} }
         if (written > 0 && stopped && typeof stopped === 'object') { try { stopped.wrote = written; } catch (x) {} }
         // (and what of the change went on, proved or not yet: a change tap's rest, 26f-flashcard.js `fcChangeLeft`)
         if (wroteAmount > 0 && stopped && typeof stopped === 'object') { try { stopped.wroteAmount = wroteAmount; } catch (x) {} }
@@ -7982,8 +7984,9 @@
       out.pieces = newly;
       out.written = written;
       out.wroteAmount = wroteAmount;
-      // (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js)
-      if (tapRows.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
+      /* (what of the money sent for pickup went on: the owner's own sends marked on the card, 08j-card-delivery.js; and, for any write, an
+       * owed row's too, what went on is on the card for the look after this tap and is no longer offered as waiting, review of b30 M1) */
+      if (tapRows.length || newly.length) { try { cdAfterWrite(card, tapRows, out); } catch (xD) {} }
       out.loadMs = loadMs;
       // (this card's own time a piece, for its next loads' budget, `cardProvedMs`: a write of enough pieces with nothing taught in it)
       if (written >= CARD_PIECE_TIMED && !taught && loadMs > 0) cardPieceNote(card.key, loadMs / written);

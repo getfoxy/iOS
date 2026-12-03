@@ -93,7 +93,6 @@
     "ADD A NOTE": "NOT EKLE",
     "ADD A TIP": "BAHŞİŞ EKLE",
     "ADD ANOTHER CARD": "BAŞKA KART EKLE",
-    "ADD IT NOW": "ŞİMDİ EKLE",
     "ADD LATER": "SONRA EKLE",
     "ADD NOW": "ŞİMDİ EKLE",
     "ADD TO THE GROUP": "GRUBA EKLE",

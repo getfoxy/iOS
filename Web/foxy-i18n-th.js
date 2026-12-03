@@ -93,7 +93,6 @@
     "ADD A NOTE": "เพิ่มบันทึก",
     "ADD A TIP": "ให้ทิป",
     "ADD ANOTHER CARD": "เพิ่มบัตรอื่น",
-    "ADD IT NOW": "เพิ่มตอนนี้",
     "ADD LATER": "เพิ่มภายหลัง",
     "ADD NOW": "เพิ่มตอนนี้",
     "ADD TO THE GROUP": "เพิ่มเข้ากลุ่ม",

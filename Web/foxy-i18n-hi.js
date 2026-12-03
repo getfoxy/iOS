@@ -93,7 +93,6 @@
     "ADD A NOTE": "नोट जोड़ें",
     "ADD A TIP": "टिप दें",
     "ADD ANOTHER CARD": "एक और कार्ड जोड़ें",
-    "ADD IT NOW": "अभी जोड़ें",
     "ADD LATER": "बाद में जोड़ें",
     "ADD NOW": "अभी जोड़ें",
     "ADD TO THE GROUP": "ग्रुप में जोड़ें",

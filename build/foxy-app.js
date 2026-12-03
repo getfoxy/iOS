@@ -29835,12 +29835,12 @@ class Component extends DCLogic {
         chip: e.tries === 1 ? 'One more wrong PIN blocks this card for good.' : '' }, again),
       'blocked': () => ({ title: 'CARD BLOCKED',
         reason: 'Too many wrong PINs. This card can no longer pay until its owner sets a new PIN on it.' }),
-      /* (on its owner's phone with money waiting for it: said, with ADD IT NOW, the owner's own path to put it on; the payment is then
-       * made again, 26y-dropoff-pickup.js `fcDpShort`) */
+      /* (on its owner's phone with money waiting for it: said, with ADD NOW (the MONEY FOUND screen's words, b30), the owner's own path to
+       * put it on; the payment is then made again, 26y-dropoff-pickup.js `fcDpShort`) */
       'not-enough': () => ((e && e.ownWaiting && e.ownWaiting.amount > 0 && this.fcDpOwnerRun)
         ? { tone: 'warn', title: 'NOT ENOUGH ON THE CARD',
             reason: 'It holds ' + this.fcSats(e.balance, u) + '. ' + this.fcPriceAll(e.ownWaiting.amount, e.ownWaiting.unit, e.ownWaiting.also) + ' is waiting for your card. Add it now with the card’s PIN, then pay again.' + safe,
-            retry: 'ADD IT NOW', go: () => this.fcDpOwnerRun(e.ownWaiting.key), shut: { label: 'CLOSE' } }
+            retry: 'ADD NOW', go: () => this.fcDpOwnerRun(e.ownWaiting.key), shut: { label: 'CLOSE' } }
         : { tone: 'warn', title: 'NOT ENOUGH ON THE CARD',
             reason: 'It holds ' + this.fcSats(e.balance, u) + '.' + safe }),
       'other-mint': () => ({ tone: 'warn', title: 'A DIFFERENT MINT', reason: said }),
