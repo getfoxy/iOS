@@ -11,7 +11,8 @@
  *   1. the owner's phone, at a connect: MONEY WAITING for its card, ADD IT NOW, the PIN, the tap, ON THE CARD over the card's screen;
  *      LATER keeps it waiting, MY CARDS says so, and the tile offers it again;
  *   2. an owned card at another phone's payment: short and covered (put on first, in the payment's tap, and paid), short and not covered
- *      (refused as before, nothing picked up), not short (left alone, nothing offered);
+ *      (refused as before, nothing picked up), not short (offered once paid, as for a card with no owner: the keeper's decision 5 of
+ *      2026-12-03, option B; it was left alone, nothing offered);
  *   3. a card with no owner: needed (put on first and paid), not needed (offered after the payment, CHECK, the PIN, the tap), LATER;
  *   4. an offline till never looks; two cards: a pickup for one never writes the other; the mint saying spent writes nothing; a card lifted
  *      mid-pickup leaves what did not go on waiting. Books off by nothing at every step.
@@ -266,7 +267,7 @@ async function run(delivery) {
     const tb0 = await T.W.balanceSats();
     const have = card1.balance();
     const t = app(T, { screen: 'confirm' });
-    // not short: paid, nothing picked up, nothing offered
+    // not short: paid, nothing picked up in the payment, and what waits offered after it
     t.asking = 100;
     T.nfc = card1;
     card1.tap();
@@ -274,9 +275,16 @@ async function run(delivery) {
     await payThrough(t, card1, '1234', () => card1.balance() < have);
     await settle(); await settle();
     ok(card1.balance() === have - 100 && (await T.W.balanceSats()) === tb0 + 100, tag + '2  not short: paid 100', card1.balance() + ' ' + have);
+    /* (the keeper, 2026-12-03, decision 5 option B: "Always. Any phone collects an owned card's waiting money at any tap." It used to be
+     * left alone here, nothing offered; now it is offered once the payment is made, as for a card with no owner. LATER keeps it waiting
+     * for the short payments below) */
+    await famUp(t, 'MONEY FOUND');
     const W2 = T.W.cardDropWaiting(card1.key).amount;
-    ok(T.W.cardDropOwner(card1.key) === 'owned' && W2 >= owed && !(fam(t) && /WAITING|FOUND/.test(fam(t).title)),
-       tag + '2  not short: the till found what waits and left it alone, offering nothing', JSON.stringify({ who: T.W.cardDropOwner(card1.key), w: T.W.cardDropWaiting(card1.key), owed, f: fam(t) && fam(t).title }));
+    ok(T.W.cardDropOwner(card1.key) === 'owned' && W2 >= owed && fam(t).has('ADD NOW') && fam(t).has('ADD LATER') && fam(t).amount === '' && /Money may be waiting/.test(fam(t).all),
+       tag + '2  not short: the till found what waits for the owned card and, the payment made, offers it: ADD NOW or ADD LATER', JSON.stringify({ who: T.W.cardDropOwner(card1.key), w: T.W.cardDropWaiting(card1.key), owed, f: fam(t) && fam(t).all }));
+    fam(t).press('ADD LATER');
+    await settle();
+    ok(T.W.cardDropWaiting(card1.key).amount === W2 && card1.balance() === have - 100, tag + '2  ADD LATER: nothing written, and it still waits', JSON.stringify({ w: T.W.cardDropWaiting(card1.key), card: card1.balance() }));
     // short and not covered: refused as before
     const h1 = card1.balance();
     const b2 = await books(all, cards, T);

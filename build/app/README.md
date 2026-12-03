@@ -65,5 +65,5 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26w-card-dropoff.js` | 144 | `fcDropShareCan`, `fcDropMenuRows`, `fcDropShareAsk`, `fcDropShareGo`, `fcDropDeleteAsk`, `dropIdPasted`, `dropIdOffer`, `dropToNext` |
 | `26x-help-chat.js` | 441 | `hcNow`, `hcSet`, `hcOpen`, `hcStop`, `hcCircuit`, `hcScroll`, `hcAdd`, `hcRefuse`, `hcWordRun`, `hcRefuseWithEarlier`, `hcAsk`, `hcLang`, `hcSend`, `hcPuzzle`, `hcSolve`, `helpChatVals`, `captiveNow`, `captiveCard`, `routePillVals` |
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
-| `26y-dropoff-pickup.js` | 304 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
+| `26y-dropoff-pickup.js` | 305 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `27-render-mints-restore-backup.js` | 412 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

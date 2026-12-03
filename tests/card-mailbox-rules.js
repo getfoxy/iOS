@@ -26,6 +26,13 @@
  *      at its next read of the card (review of b30 L1: nothing tells the owner sooner; the pieces stay UNSPENT at the mint on the card);
  *   L. a read with no proof of the card's key (a payment's) that lists a drop-off's pieces (a pretend card with the real one's key)
  *      hides that drop-off no longer than its own look: the next read of the real card offers it again (review of b30 mailbox-fix L-b).
+ *   M. the keeper's decision 5 of 2026-12-03, option B ("Always. Any phone collects an owned card's waiting money at any tap."): a
+ *      friend's phone (not a till) that takes a covered payment from an owned card offers what waits for it once paid, a drop-off and the
+ *      owner's own send (delivery on) alike, dated pieces locked to the card with the owner's refund key; ADD NOW, the card's PIN and one
+ *      tap put all of it on with no word from the owner's phone. The owner's phone, which had found it waiting, sees it on the card at its
+ *      next read and no longer as waiting (its send on the card, MY CARDS saying what the card holds, nothing counted twice), and the
+ *      maker's own next PIN tap writes nothing twice and ends its owed row. Both fail on the code before that decision (it offered
+ *      nothing for another phone's card unless a payment was short).
  * B and C also check that the till holds what it was paid (review of b30 mailbox-fix L-a: with a till on another phone's words, the mint
  * refused its outputs and the card's balance alone said paid).
  * Every check of A to F fails on Build 29's code, and G to I on the first b30 mailbox commit's.
@@ -47,6 +54,7 @@ const SIXTH = 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 const SEVENTH = 'scheme spot photo card baby mountain device kick cradle pact join borrow';
 const EIGHTH = 'cat swing flag economy stadium alone churn speed unique patch report train';
 const NINTH = 'void come effort suffer camp survey warrior heavy shoot primary clutch crush';
+const TENTH = 'panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich';
 const G = '0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798';
 const WEEK = 604800;
 let failed = 0;
@@ -481,6 +489,80 @@ const fam = (a) => family(a);
     relay = box;
     ok(T.W.cardDropWaiting(card.key).amount === 300, 'L  the next read of the real card offers the 300 again: the read with no proof did not hide it for the session',
        JSON.stringify(T.W.cardDropWaiting(card.key)));
+  });
+
+  /* ---- M: a friend's phone collects an owned card's waiting money at a covered tap (the keeper, 2026-12-03, decision 5 option B) ---- */
+  await section('M friend collects', async () => {
+    kit.cardDeliveryOn();
+    const T = await phoneAt(TENTH, 0, { sharedMint: H.mint });
+    T.W._cardDelivery(true);
+    H.W._cardDelivery(true);
+    // (a card's box 0 is read only from a card whose clock was set: the phones hold a block header, as J and tests/card-delivery.js)
+    const tip = Math.floor(Date.now() / 1000) - 600;
+    [H, S, T].forEach((c) => { c.storage.setItem('foxy.flashcard.header', JSON.stringify({ hex: kit.mineHeader(tip, kit.CHEAP), at: Date.now(), height: 800000 + (tip % 1000) })); c.W._cardProofMs = 0; });
+    const card = newCard(H, undefined, { floorBits: kit.CHEAP });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+    card.tap();
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    await loadCard(S, card, 400, '1234');
+    const owedM = await brokenLoad(S, card, 300);
+    await H.W.cardDropSend(card.key, 200, { unit: 'sat' });
+    await settle();
+    const sent = () => H.W.cardDropRows().filter((r) => r.card === card.key);
+    const hb = await H.W.balanceSats();
+    // the owner's phone finds both waiting
+    later(H, 6 * 60 * 1000);
+    await H.W._cardDropOnConnect();
+    for (let i = 0; i < 300 && H.W.cardDropWaiting(card.key).amount < 500; i++) await wait(10);
+    ok(owedM === 300 && H.W.cardDropWaiting(card.key).amount === 500 && sent().length === 1 && sent()[0].state === 'out',
+       'M  the owner’s phone finds 500 waiting for its card: the maker’s 300 drop-off and its own 200 send', JSON.stringify({ owedM, w: H.W.cardDropWaiting(card.key), sent: sent().map((r) => r.state) }));
+    // a friend's phone, not a till: a covered payment of 50
+    const t = app(T, { screen: 'confirm' });
+    t.asking = 50;
+    T.nfc = card;
+    card.tap();
+    t.payByCard();
+    await payThrough(t, card, '1234', () => card.balance() < 400);
+    for (let i = 0; i < 300 && (await T.W.balanceSats()) < 50; i++) await wait(10);
+    await until('the money found screen', () => !!fam(t) && fam(t).title === 'MONEY FOUND');
+    const f = fam(t);
+    const wT = T.W.cardDropWaiting(card.key);
+    ok(card.balance() === 350 && (await T.W.balanceSats()) === 50 && T.W.cardDropOwner(card.key) === 'owned' && wT.amount === 500 && f && f.has('ADD NOW') && f.has('ADD LATER'),
+       'M  a friend’s phone paid 50 by an owned card, then offers the 500 waiting for it: MONEY FOUND, ADD NOW or ADD LATER',
+       JSON.stringify({ card: card.balance(), who: T.W.cardDropOwner(card.key), w: wT, f: f && f.all }));
+    if (f) {
+      f.press('ADD NOW');
+      await until('the PIN pad', () => !!pad(t));
+      card.tap();
+      pad(t).type('1234');
+      for (let i = 0; i < 600 && card.balance() === 350; i++) await wait(10);
+      await settle(); await settle();
+    }
+    T.nfc = null;
+    ok(card.balance() === 850 && T.W.cardDropWaiting(card.key).amount === 0 && (await T.W.balanceSats()) === 50,
+       'M  ADD NOW, the PIN and one tap at the friend’s phone put all 500 on the card (the drop-off and the owner’s send): nothing waits there now, and none of it is the friend’s',
+       JSON.stringify({ card: card.balance(), w: T.W.cardDropWaiting(card.key), friend: await T.W.balanceSats() }));
+    // the owner's phone, which had it as waiting: at its next read, on the card and no longer waiting, counted once
+    ok(H.W.cardDropWaiting(card.key).amount === 500, 'M  the owner’s phone has not been told yet (it learns at its next read)', JSON.stringify(H.W.cardDropWaiting(card.key)));
+    later(H, 10 * 60 * 1000);
+    await readAndWait(H, card, { mine: true });
+    H.W.cardSeenNote(await H.W.cardLook(card, { mine: true }));
+    await settle(); await settle();
+    const a = app(H, { screen: 'home' });
+    const row = H.W.cardsMine().filter((r) => r.key === card.key)[0];
+    const warn = row && a.myCardWarn ? (a.myCardWarn(row, Math.floor(Date.now() / 1000)) || {}).text : '';
+    const seenSat = ((H.W.cardSeen(card.key) || {}).sat || 0);
+    ok(H.W.cardDropWaiting(card.key).amount === 0 && seenSat === 850 && sent().length === 1 && sent()[0].state === 'oncard' && warn !== 'Money waiting for your card. Tap it to add.'
+       && (await H.W.balanceSats()) === hb,
+       'M  at its next read the owner’s phone shows it on the card (850), not as waiting: its send is on the card, MY CARDS says nothing waits, nothing counted twice',
+       JSON.stringify({ w: H.W.cardDropWaiting(card.key), seenSat, sent: sent().map((r) => r.state), warn, owner: (await H.W.balanceSats()) - hb }));
+    // the maker's own next PIN tap: nothing written twice, its owed row ends
+    await S.W.cardHandOffFresh(card.key);
+    card.tap();
+    await S.W.cardWrite(card, { pin: '1234' }).then((r) => r, () => null);
+    await settle(); await settle();
+    ok(card.balance() === 850 && owedTo(S, card.key) === 0, 'M  the maker’s next PIN tap writes nothing twice and its owed row ends', JSON.stringify({ card: card.balance(), owed: owedTo(S, card.key) }));
+    H.W._cardDelivery(false);
   });
 
   console.log(failed || until.failed ? '\n' + (failed + (until.failed || 0)) + ' FAILED' : '\nall card-mailbox-rules checks pass');

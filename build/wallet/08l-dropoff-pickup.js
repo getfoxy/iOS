@@ -8,8 +8,10 @@
    * once the mint has said UNSPENT for it within two minutes with no card held (`cdHandOffFresh`). This part only says whose card it is,
    * what waits, when the boxes are looked in, and joins the pickup to a payment's tap; the write is the existing one.
    *   1. the owner's phone looks in the boxes of every card it owns at each connect (`cdpOwnedSoon`), and tells the app what it found;
-   *   2. at another phone, an owned card's money is put on only where a payment is short and it covers it (`cdpPay`, the app's `fcDpShort`);
-   *   3. a card with no owner: the same where it is needed, and otherwise offered right after the payment (the app's `fcDpOffer`);
+   *   2. at another phone, an owned card's money as a card with no owner's, rule 3 (the keeper, 2026-12-03, decision 5 option B: "Always.
+   *      Any phone collects an owned card's waiting money at any tap."; it used to go on there only where a payment was short);
+   *   3. a card with no owner: put on first where a payment is short and it covers it (`cdpPay`, the app's `fcDpShort`), and otherwise
+   *      offered right after the payment (the app's `fcDpOffer`);
    *   4. no look, and so no pickup, with no route (`routeOpen`).
    *
    * When the boxes are looked in (the keeper, 2026-12-02, option D amended), one look in both of a card's boxes, its hand-off box and its
@@ -17,7 +19,7 @@
    *   - after every tap of a card, once the card is let go and the tap's payment is done (`cdpReadLook`): at the owner's phone and at any
    *     other phone not in a till, every time, with no wait; at a till, once in CD_HANDOFF_LOOK_MS (and CD_LOOK_AGAIN_MS) a card;
    *   - a payment the card is short of looks first, before it is paid, on any phone (the app's `fcDpShort`, `cdpLook` with `force`): at a
-   *     till for an owned card too (that case alone overrides rule 2), with about a second for it on the screen (the app's FC_DP_LOOK_MS);
+   *     till for an owned card too, with about a second for it on the screen (the app's FC_DP_LOOK_MS);
    *   - never more than once in CD_LOOK_CAPPED_MS for a box a look found flooded, never with no route, never with a card's sheet up. */
 
   // a look in flight for a card, so that the app's look and the one after the sheet are one (`cdpLook`)

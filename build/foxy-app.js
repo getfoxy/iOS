@@ -48361,10 +48361,11 @@ class Component extends DCLogic {
    *      is said with the one MONEY FOUND screen, ADD NOW or ADD LATER (`fcDpNotice`, `fcDpFound`). ADD NOW: the PIN, the tap, ON THE
    *      CARD, and DONE lands on that card's screen (`fcDpOwnerRun`, `fcDpLand`). ADD LATER leaves it waiting; MY CARDS' tile says so and
    *      offers it again when pressed (`fcDpTileWarn`, `fcDpTileTap`);
-   *   2. an owned card at any other phone: only where a payment is more than the card holds and what waits makes it enough, put on first
-   *      in the same tap as the payment, with the PIN (`fcDpShort`); never otherwise (`fcDpOffer` takes the offer and shows nothing);
-   *   3. a card with no owner: the same where the payment needs it; otherwise offered once the payment's own flow is over, with LATER
-   *      (`fcDpOffer`, `fcDpWhenFree`);
+   *   2. an owned card at any other phone, a friend's or a till (the keeper, 2026-12-03, decision 5 option B: "Always. Any phone collects
+   *      an owned card's waiting money at any tap."; it was left alone unless a payment was short): as a card with no owner, rule 3;
+   *   3. a card with no owner: where a payment is more than the card holds and what waits makes it enough, put on first in the same tap
+   *      as the payment, with the PIN (`fcDpShort`); otherwise offered once the payment's own flow is over, with LATER (`fcDpOffer`,
+   *      `fcDpWhenFree`);
    *   4. never with no route: the wallet does not look, and a short payment offline is refused as it always was.
    * The look never stands between the card arriving and its signing: it is made with the card gone (after a read, or after a refusal). */
 
@@ -48385,11 +48386,11 @@ class Component extends DCLogic {
     if (!W || !W.cardDropOwner || !ev || !ev.card) return false;
     const who = W.cardDropOwner(ev.card);
     if (who === 'mine') { this.fcDpNotice(ev); return true; }
-    /* (rule 2: another phone's card is left alone here, unless a payment needs it, `fcDpShort`: a payment it is short of looks first on any
-     * phone, a till's included, the keeper 2026-12-02) */
-    if (who === 'owned') { console.log('[foxy] card: money waits for a card another phone owns; left for it (picked up here only where a payment needs it)'); return true; }
-    if (who !== 'none') return false;
-    // (rule 3: a short payment's own pickup is under way for it)
+    /* (rule 2, the keeper 2026-12-03, decision 5 option B: "Always. Any phone collects an owned card's waiting money at any tap." Another
+     * phone's card is no longer left alone here: as a card with no owner, rule 3, on a friend's phone and at a till alike. Its PIN tap
+     * checks every piece against the card's own keys and refund key for its date, `cardWriteKeys`, so the owner's phone is not needed) */
+    if (who !== 'none' && who !== 'owned') return false;
+    // (rules 2 and 3: a short payment's own pickup is under way for it)
     if (this._fcDpShort === ev.card) return true;
     this.fcDpWhenFree(() => this.fcDpStranger(ev));
     return true;
@@ -48423,7 +48424,7 @@ class Component extends DCLogic {
     return (this._fcDpWait || []).length || (this._fcDpQueue || []).length ? false : stop();
   }
 
-  /* Rule 3, a card with no owner, its payment made: what waits for it, offered now with LATER (the PIN is never asked before a payment
+  /* Rules 2 and 3, another phone's card or a card with no owner, its payment made: what waits for it, offered now with LATER (the PIN is never asked before a payment
    * for this). What it is, read again now: a pickup made meanwhile leaves nothing to offer. The pieces cannot be checked here before the
    * PIN tap, so no amount is promised (as `fcPickupOffer`, once a card a day unless what was found changed). */
   fcDpStranger(ev) {
