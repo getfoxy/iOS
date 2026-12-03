@@ -4527,6 +4527,15 @@
     if (inStore(CARD_TAKEN, function (r) { return r.card === key; })) return true;
     // money sent to it for pickup that has not come back or gone on (08j-card-delivery.js)
     if (cdRows().some(function (r) { return r.card === key && (r.state === 'out' || r.state === 'kept'); })) return true;
+    /* a tail of an offline payment owed to it and not yet locked to it (08a2-offline-tail.js: owed, held, pile or making; once made it
+     * is a CARD_OWED row, above), and a payment's hold for it (K.held 'card out'): short-lived, but money of the card's all the same
+     * (review of b30/card-money, L2) */
+    if (cardTailRows().some(function (t) { return !!t && t.card === key && (t.state === 'owed' || t.state === 'held' || t.state === 'pile' || t.state === 'making'); })) return true;
+    var holds = load(K.held, {});
+    if (holds && typeof holds === 'object' && Object.keys(holds).some(function (id) {
+      var h = holds[id];
+      return !!h && h.kind === 'card out' && h.card === key && (h.proofs || []).length > 0;
+    })) return true;
     var row = cardsOnFile()[key];
     if (!row || row.takenBack) return false;
     var pieces = row.pieces && typeof row.pieces === 'object' ? row.pieces : {};
@@ -12568,7 +12577,9 @@
     try { cardLetGoOf(k).forEach(put); } catch (e) {}
     /* and the payments' own history entries (`cardSigned`, `cardSignedOfRow`): a note the store refused (full) left this phone's own
      * payment shown twice, once as paid at another phone (review of b4/card-history, follow-up) */
-    try { load(K.log, []).forEach(function (e) { if (e && e.cardSigned && (!e.card || e.card === k)) put(e.cardSigned); }); } catch (e) {}
+    /* (the entry's card, from its marks, or the card its signature was asked of, kept as the entry was written: an entry that names
+     * neither is no card's, never every card's, review of b30/card-money L3) */
+    try { load(K.log, []).forEach(function (e) { if (e && e.cardSigned && (e.card === k || e.cardSignedOf === k)) put(e.cardSigned); }); } catch (e) {}
     return { since: cardSignedSince(), digests: Object.keys(set) };
   }
 
@@ -12791,6 +12802,27 @@
    * levels and the split's own pair, each at most CARD_OUTPUTS_MOST, 12), a run of at most about 372 from this path, under the request
    * path's own lines (REQUEST_RUN_MOST, REQUEST_RUN_HARD), which read the same run. */
   var CARD_REFUSED_OUTS_MOST = 300;
+  /* The run a Build 29 page counted on each lost card's file (`refusedOuts`), added once to the mint's and unit's run, at the first
+   * connect after the upgrade, and the card's row marked (`refusedOutsMoved`) so it is never added again. Without it a phone part way
+   * through such a run when it upgraded began a fresh 300 on top of what it had already burned (review of b30/card-money, M1). Added
+   * before the mark is written: a mark the store refuses adds it again at the next connect, more and never less. */
+  function cardRefusedMigrate() {
+    var all = null;
+    try { all = cardsOnFile(); } catch (e) { all = null; }
+    if (!all || typeof all !== 'object') return;
+    var moved = false;
+    Object.keys(all).forEach(function (k) {
+      var row = all[k];
+      if (!row || typeof row !== 'object' || row.refusedOutsMoved) return;
+      var n = Math.floor(Number(row.refusedOuts) || 0);
+      var at = canonicalMint(String(row.mint || ''));
+      if (!(n > 0) || !at) return;
+      requestRunAdd(at, unitOf(row.unit) || 'sat', n);
+      row.refusedOutsMoved = Date.now();
+      moved = true;
+    });
+    if (moved && !save(CARDS, all)) console.warn('[foxy] a lost card\u2019s count of refused outputs was added to the run, and its mark could not be written; it is added again at the next connect');
+  }
   // the outputs a take-back row's swap was made with: its swap record's counters (`into` the row), or the card's own plan's sizes
   function cardRowOuts(back) {
     var id = String((back && back.id) || ''), n = 0, m = 0;
@@ -12839,7 +12871,7 @@
                  // made on a card's visit to its mint, as part of it (`cardVisit`)
                  cardVisit: !!cardAway || undefined,
                  // what the card signed, on the entry (`cardSignedHereOf`)
-                 cardSigned: cardSignedOfRow(row) || undefined };
+                 cardSigned: cardSignedOfRow(row) || undefined, cardSignedOf: row.card || undefined };
     if (u === 'sat') { told.keptSats = kept; told.changeSats = over; told.grossSats = gross; }
     else { told.keptAmount = kept; told.changeAmount = over; told.grossAmount = gross; }
     // what this phone has of it, in the row's unit: `amount`, and `sats` for a bitcoin card only

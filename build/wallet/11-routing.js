@@ -530,6 +530,7 @@
           console.log('[foxy] mint', hostOf(u), '\u2014 could not read what it says about itself');
         }
         migrateProofs();
+        cardRefusedMigrate();
         var firstTimeHere = rememberMint(u);
         // the phone's own mint from now, and so one the person chose (`mintsChosen`); a visit is neither
         if (!opts || opts.remember !== false) { save(K.mint, u); chooseMint(u); }

@@ -272,6 +272,101 @@ async function twoCards() {
   ok(rb.paused > 0, 'and the second card’s planted groups wait for the budget, said so', JSON.stringify({ paused: rb.paused, noAnswer: rb.noAnswer }));
 }
 
+/* ---- 7: many dates, one budget -----------------------------------------------------------------------------------------------
+ * A holder of the PIN plants pieces each with a date of its own: each date is a set of its own, and every set of a batch had its swap
+ * set out (its counters reserved) before any was sent, none held to the budget. 100 plants of 1,024 sats, 85 dates, no heal: one
+ * RESTORE made 1,020 refused outputs in a row, past the restore gap of 1,000, and with it every payment by message or by tap at that mint
+ * stopped (review of b30/card-money, H1). Now the budget is asked before each set's swap is set out: the run stays at 300 at most, in one
+ * RESTORE and in each one after, and a payment by message or by tap there goes at once, with no wait and no heal. */
+const SELECT = '00a404000bf04341534855434152440100';
+async function plantDated(H, card, amount, back) {
+  const crypto = require('crypto');
+  const { onCurveC } = require('./card-planted-kit');
+  card.tap();
+  await card.send(SELECT);
+  await card.send('b0400000' + '04' + '31323334');
+  const first = card.state.slots.filter((x) => x.status === 1)[0].data;
+  const date = parseInt(first.substr(154, 8), 16) - back;
+  const C = onCurveC(H.window);
+  const piece = first.substr(0, 16) + amount.toString(16).padStart(8, '0') + crypto.randomBytes(32).toString('hex') + C + date.toString(16).padStart(8, '0');
+  const said = await card.send('b0300102' + (177).toString(16) + piece + crypto.randomBytes(96).toString('hex') + '02');
+  card.tap();
+  return /9000$/.test(said) ? C.toLowerCase() : '';
+}
+const runAt = (H) => { let n = 0; try { Object.values(JSON.parse(H.storage.getItem('foxy.req.run') || '{}')).forEach((r) => { n = Math.max(n, Number(r && r.n) || 0); }); } catch (e) {} return n; };
+async function manyDates() {
+  const H = await funded({}, 20000); quiet(H);
+  const card = newCard(H);
+  await H.W.cardSetUp(card, { pin: '1234', recoverable: true });
+  card.tap();
+  await H.W.cardAdd(card, { sats: 2000, pin: '1234' });
+  const bad = new Set();
+  for (let i = 0; i < 100; i++) { const C = await plantDated(H, card, 1024, (i + 1) * 3600); if (C) bad.add(C); }
+  card.tap();
+  await H.W.cardLook(card, { mine: true, real: true });
+  const dates = new Set(Object.values(filedOf(H, card.key)).map((x) => x.date)).size;
+  const healBack = noHeal(H);
+  const w = watchSwaps(H, bad);
+  const back = later(H, 31 * DAY);
+  const b0 = await H.W.balanceSats();
+  const r1 = await res(H.W.cardTakeBack(card.key));
+  await settle();
+  const got = (await H.W.balanceSats()) - b0;
+  const run1 = runAt(H);
+  ok(dates > 40 && got === 2000 && w.most <= 300 && run1 <= 300,
+     'many dates: ' + bad.size + ' planted pieces of ' + dates + ' dates, no heal: one RESTORE brings the 2,000 back, and its refused swaps use at most 300 outputs in a row',
+     JSON.stringify({ dates, got, most: w.most, run: run1, err: r1.card }));
+  ok(!r1.card && r1.paused > 0, 'many dates: the sets past the budget had no swap set out, and are said as waiting', JSON.stringify({ card: r1.card, paused: r1.paused, noAnswer: r1.noAnswer }));
+  // (a payment by message or by tap there: `requestTurn` lets one go at once while the run and one swap fit REQUEST_RUN_MOST, 500)
+  ok(run1 + 113 <= 500, 'many dates: a payment by message or by tap at that mint goes at once after it, with no wait and no heal', 'run ' + run1);
+  const fresh1 = w.fresh;
+  for (let k = 0; k < 3; k++) { await res(H.W.cardTakeBack(card.key)); await settle(); }
+  await res(H.W.cardSettle()); await settle();
+  ok(w.most <= 300 && runAt(H) <= 300 && w.fresh === fresh1, 'many dates: three RESTOREs more and a settle with no heal set out no new swap: the run stays at most 300',
+     JSON.stringify({ most: w.most, run: runAt(H), newOutputs: w.fresh - fresh1 }));
+  // a swap signed at the mint ends the run (a heal), and the next RESTORE goes on with what waited, the run still at most 300
+  healBack();
+  const r5 = await res(H.W.cardTakeBack(card.key));
+  await settle();
+  back();
+  ok(!r5.card && w.fresh > fresh1 && w.most <= 300, 'many dates: once a heal ends the run, the next RESTORE takes more of what waited, and the run stays at most 300',
+     JSON.stringify({ card: r5.card, newOutputs: w.fresh - fresh1, most: w.most, paused: r5.paused }));
+}
+
+/* ---- 8: the run a Build 29 page counted on the card's file ----------------------------------------------------------------
+ * Build 29 counted the run on each lost card's file (`refusedOuts`). A phone part way through such a run when it upgraded began the
+ * mint's run afresh, a new 300 on top of what it had burned (review of b30/card-money, M1). Now the first connect after the upgrade adds
+ * it to the mint's run once, and the next RESTORE stays within what is left of the budget. */
+async function upgraded() {
+  const H = await funded({}, 20000); quiet(H);
+  const { card, bad } = await plantedCard(H, 32);
+  /* (its own 2,000 spent before it was lost, as its file says: nothing of its RESTORE lands to end the run, as in `twoCards`) */
+  const all = stored(H, CARDS, {});
+  Object.values(all[card.key].pieces).forEach((x) => { if (x.pv === 'own') x.spent = true; });
+  all[card.key].refusedOuts = 280;
+  H.storage.setItem(CARDS, JSON.stringify(all));
+  H.storage.removeItem('foxy.req.run');
+  const relaunch = async (from) => {
+    const K = page({ storage: snapOf(from), phone: from.phone, sharedMint: from.mint }); quiet(K);
+    if (!K.W.mintUrl) await res(K.W.connect(MINT, null, null, { remember: true }));
+    return K;
+  };
+  const K1 = await relaunch(H);
+  const run1 = runAt(K1);
+  const K2 = await relaunch(K1);
+  const run2 = runAt(K2);
+  ok(run1 === 280 && run2 === 280, 'upgrade: the run Build 29 counted on a lost card’s file is added to the mint’s run at the first launch, and only once',
+     JSON.stringify({ first: run1, second: run2 }));
+  noHeal(K2);
+  const w = watchSwaps(K2, bad);
+  const back = later(K2, 31 * DAY), bh = later(H, 31 * DAY);
+  const r = await res(K2.W.cardTakeBack(card.key));
+  await settle();
+  back(); bh();
+  ok(!r.card && runAt(K2) <= 300 && w.fresh <= 20, 'upgrade: the RESTORE after it burns no more than what is left of the 300',
+     JSON.stringify({ card: r.card, run: runAt(K2), newRefused: w.fresh, paused: r.paused }));
+}
+
 (async () => {
   if (process.env.FOXY_ONLY === 'budget') { await budget(); console.log(failed ? failed + ' failed' : 'all pass'); process.exit(failed ? 1 : 0); }
   // (one kill, for looking into it: FOXY_KILL=29)
@@ -284,6 +379,8 @@ async function twoCards() {
   if (!only || only === 'budget') await budget();
   if (!only || only === 'first') await countedFirst();
   if (!only || only === 'twoCards') await twoCards();
+  if (!only || only === 'dates') await manyDates();
+  if (!only || only === 'upgrade') await upgraded();
   if (!only || only === 'kill') {
     const bad = [];
     let n = 1;

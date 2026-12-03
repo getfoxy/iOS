@@ -983,9 +983,10 @@
             /* Not only where the answer named change. A mint that signs change without sending it, and a restore that
              * failed on this pass (a 5xx, a dropped circuit), read as "no change": the counters went and the unused
              * reserve was booked as fee (ONC-H1). Only a mint that refused the restore outright has none to give: a coded
-             * refusal, or a 400 with no code. A 408, 425 or 429 is "not now", and a 404 with no code of the mint's says nothing
-             * (a proxy's page, a mint with no NUT-09 route): each is asked again at the next follow. */
-            if (((q && q.change) || []).length || !mintRefusedOutright(e)) throw e;
+             * refusal, a 400 with no code, or a 404 with no code (`restoreRouteMissing`: the mint has no NUT-09 route, and asked for
+             * ever it was held on the list for good, review of b30/card-money L1). A 408, 425 or 429 is "not now", and is asked
+             * again at the next follow. */
+            if (((q && q.change) || []).length || !(mintRefusedOutright(e) || restoreRouteMissing(e))) throw e;
             return [];
           })
           : Promise.resolve([]);

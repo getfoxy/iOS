@@ -56,8 +56,8 @@
    * 429 are "not now" (asked too often, too soon, or too slowly), which the wallet tries again everywhere else: read as a
    * refusal, a restore turned away as busy cleared the counters and booked the whole reserve as fee (review of lows-b, 1).
    * Here only a coded refusal, the wallet's own definite one, or a 400 with no code is final. A 404 with no code of the mint's is
-   * no answer either: a proxy's page, or a mint with no route there (no NUT-09), has said nothing of the change, and read as a
-   * refusal it cleared the counters and booked the reserve as fee (backlog 478). It is asked again at the next follow. */
+   * no answer at a melt or a swap: a proxy's page has said nothing of what was done (backlog 478). At a restore it is the mint's
+   * having no restore route (`restoreRouteMissing`). */
   function mintRefusedOutright(e) {
     if (!mintRefused(e)) return false;
     if (e.definite || alreadySigned(e) || badSignatures(e) || mintCodeOf(e)) return true;
@@ -65,6 +65,16 @@
     if (e.code === 0 || (body && body.code === 0)) return true;
     var status = Number(e.status || (e.response && e.response.status)) || 0;
     return status === 400;
+  }
+  /* A NUT-09 restore answered 404 with no code of the mint's: the mint has no restore route, and so no change to give back by one. Final
+   * for the restore alone (16a-onchain.js `onchainFollow`), never for a melt or a swap, whose 404 says nothing (`mintRefusedOutright`).
+   * Read as no answer, a mint with no NUT-09 was asked for ever, and the change it can never give kept it on the list for good
+   * (`mintRemoveHolds`; review of b30/card-money, L1). */
+  function restoreRouteMissing(e) {
+    if (!e || e.definite || mintCodeOf(e)) return false;
+    var body = (e.body && typeof e.body === 'object') ? e.body : null;
+    if (e.code === 0 || (body && body.code === 0)) return false;
+    return Number(e.status || (e.response && e.response.status)) === 404;
   }
 
   /* What a melt cost beyond its amount: the inputs it spent (with the split's

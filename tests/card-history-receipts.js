@@ -251,6 +251,15 @@ const cardState = (key, history, fc) => ({ screen: 'history', stack: ['home', 'f
     ok(L.rows.filter((r) => r.cardReceipt).length === 0 && L.rows.filter((r) => /^−₿ 3\d\d$/.test(r.amtText)).length === 1
        && L.rows.filter((r) => /^−₿ 2\d\d$/.test(r.amtText)).length === 1,
        'each is in the card’s list once, as this phone’s own: none "Paid on this card" (its history entry keeps what the card signed)', said(L.rows));
+    /* and an entry naming no card is no card's: before, its hash counted for every card (review of b30/card-money, L3) */
+    const OTHER = '02' + 'cd'.repeat(32);
+    const own2 = H.W.cardSignedHere(card.key).digests;
+    const log = JSON.parse(H.storage.getItem('foxy.cashu.log') || '[]');
+    log.push({ dir: 'in', sats: 5, settled: true, state: 'success', memo: 'ecash', hash: 'no-card-test', cardSigned: '0123456789abcdef' });
+    H.storage.setItem('foxy.cashu.log', JSON.stringify(log));
+    ok(own2.length >= 2 && H.W.cardSignedHere(OTHER).digests.length === 0 && H.W.cardSignedHere(card.key).digests.indexOf('0123456789abcdef') < 0,
+       'what a card signed counts for that card alone, and an entry that names no card counts for none',
+       JSON.stringify({ own: own2.length, other: H.W.cardSignedHere(OTHER).digests, mine: H.W.cardSignedHere(card.key).digests.length }));
   });
 
   /* ---- 3: the list's rules ------------------------------------------------------------------------------------------------ */

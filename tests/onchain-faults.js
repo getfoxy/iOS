@@ -1798,9 +1798,31 @@ async function changeRestoreFails() {
    * refusal, the counters went and the reserve was booked as fee (review of lows-b, 1). */
   await changeRestoreFailsWith('Too Many Requests', 429, ' (429)');
   await changeRestoreFailsWith('Request Timeout', 408, ' (408)');
-  /* A 404 with no code of the mint's (a proxy's page, a mint with no NUT-09 route) has said nothing of the change either: read as
-   * "no change", the counters went and the reserve was booked as fee (backlog 478). */
-  await changeRestoreFailsWith('Not Found', 404, ' (404, no code)');
+  await changeRestore404();
+}
+
+/* A restore answered 404 with no code: the mint has no NUT-09 route, and no change to give by one. Read as no answer (b30/card-money,
+ * backlog 478), it was asked at every follow for ever and the change it can never give kept the mint on the list for good
+ * (`mintRemoveHolds`). The caller's decision on the review of b30/card-money, L1: a 404 at the restore route is the mint having no
+ * restore. The payout settles at once as paid, and nothing holds the mint; a melt's or a swap's 404 still says nothing. */
+async function changeRestore404() {
+  const p = await page({ splitFee: 0 });
+  const plan = planFor(p.m, 50000, 1000);
+  p.reset(60000);
+  p.m.meltThrows = 'the mint did not answer within 60s.';
+  try { await p.W.onchainPay(plan, 0); } catch (e) {}
+  const list = p.read(K.out, '[]');
+  list.forEach(r => { if (r.quote === 'oc-melt-1') r.outputs = [{ keysetId: '00b4cd27d8861a44', start: 70, count: 4 }]; });
+  p.storage.setItem(K.out, JSON.stringify(list));
+  p.m.follow = { state: 'PAID', outpoint: 'tx:1' };
+  p.m.restoreThrows = 'Not Found';
+  p.m.restoreStatus = 404;
+  const first = await p.W.onchainFollow('oc-melt-1');
+  const holds = p.W.mintRemoveHolds ? p.W.mintRemoveHolds('https://m.test') : ['?'];
+  check('a confirmed payout whose mint answers the change restore 404 with no code (no NUT-09) settles as paid at once',
+    first.state === 'PAID' && !p.W.onchainSending().some(r => r.quote === 'oc-melt-1'), JSON.stringify({ first, out: p.out('oc-melt-1') }));
+  check('and nothing of it holds the mint on the list',
+    !holds.some(w => /on-chain/.test(w)), JSON.stringify(holds));
 }
 
 async function changeRestoreFailsWith(why, status, label) {

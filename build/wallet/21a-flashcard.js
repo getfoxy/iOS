@@ -1365,7 +1365,15 @@
               }
               /* (a set worth no more than the mint charges to take it in can never come back: counted as `dust`, and the
                * other dates taken back, as `cdTakeBack` does. Nothing was signed or sent for it) */
-              return cardSwapPlan(uw, group).then(null, function (e) {
+              /* Room in the run for this set's outputs BEFORE its swap is set out: setting it out reserves its counters, sent or not, and
+               * every set of a batch is set out before any is sent. A set with no room gets no swap and no counters, and waits (`paused`)
+               * for a later RESTORE. One budget for every set, however many dates a holder of the PIN planted (review of b30/card-money,
+               * H1: 85 dates made 85 sets, and one RESTORE 1,020 refused outputs in a row, past the restore gap). */
+              return budgetFor(uw, u, cardGroupOuts(uw, group)).then(function (fits) {
+                if (fits) return cardSwapPlan(uw, group);
+                pausedFor(uw, u, group);
+                return null;
+              }).then(null, function (e) {
                 if (!(e && e.card === 'not-enough')) throw e;
                 why.dust += sumProofs(group);
                 console.log('[foxy] card: ' + cardSaid(sumProofs(group), u) + ' of a lost card is worth no more than the mint charges to take it back: left, and the rest taken back');
@@ -1380,7 +1388,10 @@
                 try { good = CT.isP2PKSpendAuthorised(one, undefined, plan.message) === true; } catch (e) { good = false; }
                 if (!good) throw cardError('too-soon', 'The mint would not take this phone’s key for that card yet.');
                 cardSwapWrite(plan, null);
-                out.push({ back: rowFor([one].concat(plan.inputs.slice(1)), 'cardback-' + plan.id), group: group });
+                var made = rowFor([one].concat(plan.inputs.slice(1)), 'cardback-' + plan.id);
+                // (its counters reserved and not yet counted in the run: `pendingOuts`, until it is sent)
+                plannedHere[made.id] = { back: made, k: requestRunKey(mintOf(uw), u), outs: Math.max(1, (plan.outputs || []).length) };
+                out.push({ back: made, group: group });
                 return null;
               });
             });
@@ -1398,9 +1409,43 @@
        * each time the budget is met, until one leaves no room (nothing to swap, the day's fees spent), and then not again in this
        * RESTORE. Resolves whether `outs` more fit. */
       var healGone = false;
+      /* The counters reserved by take-back swaps set out and not yet counted in the run (a format-4 card's are set out as its rows are
+       * signed, `signRows`, and counted only as each is first sent, `countRun`): this RESTORE's, and any row kept on disk from one before
+       * (a kill between the two), of any lost card at that mint and unit. A row sent and answered is in the run, and not here. */
+      var plannedHere = /** @type {Object<string, {back: any, k: string, outs: number}>} */ ({});
+      var pendingOuts = function (at, u) {
+        var k = requestRunKey(at, u), seen = {}, n = 0, files = cardsOnFile();
+        Object.keys(plannedHere).forEach(function (id) {
+          var e = plannedHere[id];
+          seen[id] = true;
+          if (e.k === k && !(Number(e.back.runCounted) > 0)) n += e.outs;
+        });
+        cardStore(CARD_TAKEN).forEach(function (t) {
+          if (!t || !t.id || seen[t.id] || !t.lost || !t.token || t.unrestored || t.superseded || Number(t.runCounted) > 0) return;
+          if (!cardAllFormat((files[t.card] || {}).format)) return;
+          if (requestRunKey(cardRowMint(t), cardRowUnit(t)) !== k) return;
+          n += cardRowOuts(t);
+        });
+        return n;
+      };
+      /* The most outputs a set of pieces' take-back swap can use (`cardSwapPlan`: CARD_OUTPUTS_MOST shaped, or the powers of two of its
+       * worth up to the mint's largest key), and never more than the budget itself, so that one set always fits a run that is empty. */
+      var cardGroupOuts = function (uw, group) {
+        var rest = Math.max(0, Math.floor(sumProofs(group))), top = cardMaxPiece(uw), d = 1, c = 0;
+        while (d * 2 <= rest && (!(top > 0) || d * 2 <= top)) d *= 2;
+        for (; d >= 1 && c <= CARD_REFUSED_OUTS_MOST; d /= 2) { while (rest >= d && c <= CARD_REFUSED_OUTS_MOST) { c += 1; rest -= d; } }
+        return Math.min(CARD_REFUSED_OUTS_MOST, Math.max(CARD_OUTPUTS_MOST, c));
+      };
+      var pausedSaid = false;
+      var pausedFor = function (uw, u, group) {
+        why.paused += sumProofs(group);
+        if (pausedSaid) return;
+        pausedSaid = true;
+        console.warn('[foxy] card: ' + (requestRunOf(mintOf(uw), u).n + pendingOuts(mintOf(uw), u)) + ' outputs refused or set out in a row at this mint: the rest of a lost card\u2019s take-back waits, so that a restore from the words still finds what comes after');
+      };
       var budgetFor = function (uw, u, outs) {
         var at = mintOf(uw);
-        var fits = function () { return requestRunOf(at, u).n + outs <= CARD_REFUSED_OUTS_MOST; };
+        var fits = function () { return requestRunOf(at, u).n + pendingOuts(at, u) + outs <= CARD_REFUSED_OUTS_MOST; };
         if (fits() || healGone || at !== hereMint) return Promise.resolve(fits());
         var h;
         try { h = Promise.resolve(FoxyWallet._requestHeal(u)); } catch (eH) { h = Promise.resolve(null); }
@@ -1434,8 +1479,18 @@
       var sendRow = function (uw, u, back, group, again) {
         firstId = firstId || back.id;
         held = held.concat(noncesIn(group));
-        var first = !(Number(back.runCounted) > 0);
-        return (first ? budgetFor(uw, u, cardRowOuts(back)) : Promise.resolve(true)).then(function () {
+        /* A row of a format-4 card had its swap set out, and its counters reserved, as it was signed (`signRows`, which checked the
+         * budget first): sending it uses no new counter, and may end the run. Any other card's row sets its swap out as it is first
+         * sent (`cardSwapTaken`): that first sending is held to the budget, and past it the row waits as it is, said `paused`, asked
+         * again at a later RESTORE (review of b30/card-money, H1: the budget's answer was not read). */
+        var first = !(Number(back.runCounted) > 0) && !cardAllFormat(row.format);
+        return (first ? budgetFor(uw, u, cardRowOuts(back)) : Promise.resolve(true)).then(function (fits) {
+          if (!fits) { pausedFor(uw, u, group); return null; }
+          return sendNow(uw, u, back, group, again);
+        });
+      };
+      var sendNow = function (uw, u, back, group, again) {
+        return Promise.resolve().then(function () {
           countRun(uw, u, back);
           return cardSwapTaken(Object.assign({}, back, { u: u }), again);
         }).then(function (got) {
@@ -1461,8 +1516,7 @@
             if (group.length > 1) {
               return budgetFor(uw, u, outs).then(function (fits) {
                 if (fits) return splitRow(uw, u, back, group);
-                console.warn('[foxy] card: ' + requestRunOf(mintOf(uw), u).n + ' outputs refused in a row at this mint: a lost card\u2019s take-back is not split again for now, so that a restore from the words still finds what comes after; it waits');
-                why.paused += sumProofs(group);
+                pausedFor(uw, u, group);
                 return null;
               });
             }

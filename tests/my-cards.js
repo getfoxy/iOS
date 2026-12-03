@@ -551,6 +551,24 @@ const setSeen = (ctx, key, o) => {
     H.W.cardSeenNote(noOwner(n2.key));
     ok(listed(n2.key), 'a card with a live Drop Off ID stays');
     if (g0 === null) H.storage.removeItem('foxy.card.dropoff'); else H.storage.setItem('foxy.card.dropoff', g0);
+    /* an offline payment's tail owed to it and not yet locked to it, or a payment's hold for it ('card out'): money of the card's, so it
+     * stays (review of b30/card-money, L2) */
+    const n2b = await owned(H, a, 0, 'TAILS');
+    const t0 = H.storage.getItem('foxy.flashcard.tails'), h0 = H.storage.getItem('foxy.cashu.held');
+    for (const st of ['owed', 'held', 'pile', 'making']) {
+      H.storage.setItem('foxy.flashcard.tails', JSON.stringify([{ id: 'tail-test', card: n2b.key, mint: 'https://m.test', unit: 'sat', n: 40, state: st, at: Date.now() }]));
+      H.W.cardSeenNote(noOwner(n2b.key));
+      ok(listed(n2b.key) && !(rowOf(n2b.key).removed > 0), 'a card with an offline payment\u2019s tail ' + st + ' for it stays');
+    }
+    if (t0 === null) H.storage.removeItem('foxy.flashcard.tails'); else H.storage.setItem('foxy.flashcard.tails', t0);
+    const heldNow = JSON.parse(h0 || '{}');
+    heldNow['cardout-test'] = { mint: 'https://m.test', unit: 'sat', kind: 'card out', card: n2b.key, proofs: [{ id: '00', amount: 64, secret: 's', C: '02' }], at: Date.now() };
+    H.storage.setItem('foxy.cashu.held', JSON.stringify(heldNow));
+    H.W.cardSeenNote(noOwner(n2b.key));
+    ok(listed(n2b.key) && !(rowOf(n2b.key).removed > 0), 'a card with a payment\u2019s hold for it (card out) stays');
+    if (h0 === null) H.storage.removeItem('foxy.cashu.held'); else H.storage.setItem('foxy.cashu.held', h0);
+    H.W.cardSeenNote(noOwner(n2b.key));
+    ok(!listed(n2b.key), 'and with neither, the same read takes it off');
     // another phone's now, on the card's proved word
     const n3 = await owned(H, a, 0, 'OTHER');
     const handedRead = { key: n3.key, proved: true, grantSaid: 'refused', bare: false, mine: false, info: { owner: true, pin: 'set', locked: false, version: '2.3' },
