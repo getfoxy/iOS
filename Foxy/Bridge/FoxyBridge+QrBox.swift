@@ -3,21 +3,26 @@ import Foundation
 /// A Cashu Card 3.3's daily mailbox: the notes payers post about money sent to the card's printed code (card33-qr SPEC.md 4, 6.2).
 ///
 /// `qrBoxAsk {box, since, untils, limit, most}` asks ONE box (a 32-byte x, the day's `box_day`, worked out by the page from the card's
-/// printed key V) on ONE Tor circuit of its own (a fresh SOCKS user name), at every relay of `QrBox.relays` in turn on that circuit,
-/// and closes it: no request ever names two boxes, so no relay learns from a request that two days belong to one card. Each relay is
-/// sent `["REQ", sub, {"kinds":[1059], "#p":[box], "since", "until"?, "limit"}]` with that relay's `until` (its cursor, from the
-/// page), and read to its EOSE, a CLOSED, `QrBox.patience` or `most` bytes, whichever comes first. The events come back raw:
+/// printed key V) on ONE Tor circuit of its own (a fresh SOCKS user name), at every relay of `QrBox.relays` at once, each its own
+/// stream on that one circuit, and closes it: no request ever names two boxes, so no relay learns from a request that two days belong
+/// to one card, and asking the relays together adds no link between boxes. Each relay is sent `["REQ", sub, {"kinds":[1059],
+/// "#p":[box], "since", "until"?, "limit"}]` with that relay's `until` (its cursor, from the page), and read to its EOSE, a CLOSED,
+/// `QrBox.patience` or its share of `most` (`most` divided among the relays: one flooded relay cannot crowd the others out), whichever
+/// comes first. The box is answered once every relay has ended or timed out: a box takes about as long as its slowest relay. The events come back raw:
 /// nothing is opened here (the page opens a note's outer wrap with the box's secret, which never comes here, and checks its work
 /// itself). Answers {"relays":[{"ok", "events", "full"}]} in the order of `QrBox.relays`: `full` where the relay sent `limit`
 /// events (it may have more before them).
 ///
 /// Nothing is kept; the circuit and every socket are let go when the answer goes. One ask at a time is not enforced: the page
 /// waits between its asks itself (jitter), and a till's ask of 17 boxes runs them side by side, each on its own circuit.
+///
+/// The events are merged by the page, which drops repeats by id.
 enum QrBox {
     /// The relays the payer's page posts to, in this order (the keeper's list of 2026-12-03: each posted to and read back over Tor).
     /// relay.damus.io is not among them (SPEC.md 4.1), nor nos.lol (Tor's exits cannot reach its host), nor relay.nostr.wirednet.jp
     /// (it refuses an event with a nonce tag, which every note's work is).
     static let relays = ["wss://relay.minibits.cash", "wss://nostr.bitcoiner.social", "wss://relay.primal.net", "wss://purplerelay.com"]
+    /// Each relay's own limit; the relays run together, so a box takes at most this (and the page waits `QR` 30 s for it).
     static let patience: TimeInterval = 20
     static let limitMost = 500
     static let mostBytes = 2 * 1024 * 1024
@@ -79,6 +84,67 @@ enum QrBox {
         }
     }
 
+    /// One box asked at every relay at once on `circuit`, sockets from `connect` (Route.startSocket, or a test's stand-ins). `done` gets
+    /// the results in the order of `relays`, once, when every relay has ended or `patience` has passed for it. Each relay may bring
+    /// `most / relays.count` bytes.
+    static func run(_ ask: Ask, relays: [String], circuit: String, patience: TimeInterval,
+                    connect: @escaping (URL, String) -> NostrRelaySocket?, queue: DispatchQueue = .main,
+                    done: @escaping ([(ok: Bool, events: [String], full: Bool)]) -> Void) {
+        var results = [(ok: Bool, events: [String], full: Bool)?](repeating: nil, count: relays.count)
+        var answered = false
+        let share = max(1, ask.most / max(1, relays.count))
+        func check() {
+            guard !answered, results.allSatisfy({ $0 != nil }) else { return }
+            answered = true
+            done(results.map { $0 ?? (false, [], false) })
+        }
+        queue.async {
+            if relays.isEmpty { check(); return }
+            for (index, address) in relays.enumerated() {
+                guard let url = URL(string: address), let socket = connect(url, circuit) else { results[index] = (false, [], false); continue }
+                let sub = MintCircuit.label(nil)
+                var events: [String] = []
+                var bytes = 0
+                var finished = false
+                let finish: (Bool) -> Void = { ok in
+                    queue.async {
+                        guard !finished else { return }
+                        finished = true
+                        socket.end()
+                        results[index] = (ok, events, events.count >= ask.limit)
+                        check()
+                    }
+                }
+                queue.asyncAfter(deadline: .now() + patience) { finish(false) }
+                func listen() {
+                    socket.receiveText { result in
+                        queue.async {
+                            guard !finished else { return }
+                            switch result {
+                            case .failure: finish(false)
+                            case .success(let text):
+                                switch heard(text, subscription: sub) {
+                                case .event(let json):
+                                    if bytes + json.utf8.count > share { finish(true); return }
+                                    bytes += json.utf8.count
+                                    events.append(json)
+                                    if events.count >= ask.limit { finish(true); return }
+                                    listen()
+                                case .end: finish(true)
+                                case .other: listen()
+                                }
+                            }
+                        }
+                    }
+                }
+                socket.sendText(req(subscription: sub, ask: ask, until: ask.untils[index])) { error in
+                    if error != nil { finish(false) } else { listen() }
+                }
+            }
+            check()
+        }
+    }
+
     /// The answer the page reads.
     static func answer(_ results: [(ok: Bool, events: [String], full: Bool)]) -> String {
         let parts = results.map { r in "{\"ok\":\(r.ok),\"full\":\(r.full),\"events\":[" + r.events.joined(separator: ",") + "]}" }
@@ -92,60 +158,11 @@ extension FoxyBridge {
             resolve(id: id, text: nil, error: "That is not a card's mailbox.")
             return
         }
-        // one circuit for this box at every relay, and for nothing else
-        let circuit = MintCircuit.label(nil)
-        var results: [(ok: Bool, events: [String], full: Bool)] = []
-        var bytes = 0
-        func next(_ index: Int) {
-            guard index < QrBox.relays.count, let url = URL(string: QrBox.relays[index]) else {
-                resolve(id: id, text: QrBox.answer(results), error: nil)
-                return
-            }
-            guard let opened = Route.startSocket(url, circuit: circuit) else {
-                results.append((false, [], false))
-                next(index + 1)
-                return
-            }
-            let socket = URLSessionRelaySocket(task: opened.task, session: opened.session)
-            let sub = MintCircuit.label(nil)
-            var events: [String] = []
-            var finished = false
-            let finish: (Bool) -> Void = { ok in
-                DispatchQueue.main.async {
-                    guard !finished else { return }
-                    finished = true
-                    socket.end()
-                    results.append((ok, events, events.count >= ask.limit))
-                    next(index + 1)
-                }
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + QrBox.patience) { finish(false) }
-            func listen() {
-                socket.receiveText { result in
-                    DispatchQueue.main.async {
-                        guard !finished else { return }
-                        switch result {
-                        case .failure: finish(false)
-                        case .success(let text):
-                            switch QrBox.heard(text, subscription: sub) {
-                            case .event(let json):
-                                if bytes + json.utf8.count > ask.most { finish(true); return }
-                                bytes += json.utf8.count
-                                events.append(json)
-                                if events.count >= ask.limit { finish(true); return }
-                                listen()
-                            case .end: finish(true)
-                            case .other: listen()
-                            }
-                        }
-                    }
-                }
-            }
-            socket.sendText(QrBox.req(subscription: sub, ask: ask, until: ask.untils[index])) { error in
-                if error != nil { finish(false) } else { listen() }
-            }
+        // one circuit for this box at every relay, all at once, and for nothing else
+        QrBox.run(ask, relays: QrBox.relays, circuit: MintCircuit.label(nil), patience: QrBox.patience,
+                  connect: { url, circuit in Route.startSocket(url, circuit: circuit).map { URLSessionRelaySocket(task: $0.task, session: $0.session) } }) { [weak self] results in
+            self?.resolve(id: id, text: QrBox.answer(results), error: nil)
         }
-        DispatchQueue.main.async { next(0) }
     }
 
     /// cardViewKey {op, key, V?, v?}: a card's viewing key kept, read or wiped in the keychain (CardViewKeys).

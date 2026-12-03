@@ -205,8 +205,8 @@
   /* One box asked on its own circuit, at every relay the phone holds for these notes (FoxyBridge+QrBox.swift): { relays: [{ ok, events,
    * full }] } in the phone's order, each relay's `until` the caller's (its cursor). `most`: bytes this ask may bring. */
   function qrBoxAsk(box, since, untils, most) {
-    // (the phone asks its relays one after another on the box's one circuit, each up to 20 s: four of them and a margin, 130 s for the whole ask)
-    return bridgeAsk('qrBoxAsk', { box: box, since: since, untils: untils, limit: QR_PAGE, most: most }, 130000).then(function (t) {
+    // (the phone asks its relays all at once on the box's one circuit, each up to 20 s: 30 s for the whole ask)
+    return bridgeAsk('qrBoxAsk', { box: box, since: since, untils: untils, limit: QR_PAGE, most: most }, 30000).then(function (t) {
       var j = null;
       try { j = JSON.parse(String(t)); } catch (e) { j = null; }
       if (!j || !Array.isArray(j.relays)) return { relays: [] };

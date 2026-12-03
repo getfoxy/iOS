@@ -44,8 +44,8 @@ final class QrBoxTests: XCTestCase {
         XCTAssertFalse(QrBox.relays.contains { $0.contains("wirednet") }, "relay.nostr.wirednet.jp refuses a nonce tag")
         XCTAssertFalse(QrBox.relays.contains { $0.contains("nos.lol") }, "nos.lol: Tor's exits cannot reach its host")
         XCTAssertFalse(QrBox.relays.contains { $0.contains("damus") }, "relay.damus.io is not among them (SPEC.md 4.1)")
-        // every relay of a box on one circuit, each read to its end or `patience`: the page waits for all of them
-        XCTAssertLessThan(Double(QrBox.relays.count) * QrBox.patience, 130, "the page's wait for one box (130 s) covers every relay's")
+        // every relay of a box at once on one circuit, each read to its end or `patience`: the page's 30 s wait covers the slowest
+        XCTAssertLessThan(QrBox.patience, 30, "the page's wait for one box (30 s) covers every relay's, all running together")
     }
 
     func testAViewingKeyIsKeptReadAndWipedForOneCard() {
@@ -62,5 +62,89 @@ final class QrBoxTests: XCTestCase {
         XCTAssertEqual(CardViewKeys.decode(kept)?.v, v)
         XCTAssertNil(CardViewKeys.decode("{\"V\":\"x\"}"))
         XCTAssertNotEqual(CardViewKeys.account(card), CardSecrets.account(card), "kept apart from the card's secret c")
+    }
+
+    /// A relay that answers one event and its end `after` seconds after the REQ, and notes the circuit it was asked on.
+    private final class StandIn: NostrRelaySocket {
+        let after: TimeInterval
+        let events: Int
+        var sub = ""
+        var reads = 0
+        init(after: TimeInterval, events: Int = 1) { self.after = after; self.events = events }
+        func sendText(_ text: String, _ done: @escaping (Error?) -> Void) {
+            if let data = text.data(using: .utf8), let list = try? JSONSerialization.jsonObject(with: data) as? [Any], let s = list[1] as? String { sub = s }
+            done(nil)
+        }
+        func receiveText(_ done: @escaping (Swift.Result<String, Error>) -> Void) {
+            reads += 1
+            let n = reads
+            let wait = n == 1 ? after : 0
+            DispatchQueue.global().asyncAfter(deadline: .now() + wait) {
+                if n <= self.events {
+                    let pad = String(repeating: "a", count: 100)
+                    done(.success("[\"EVENT\",\"\(self.sub)\",{\"kind\":1059,\"id\":\"\(n)-\(self.after)\",\"content\":\"\(pad)\"}]"))
+                } else {
+                    done(.success("[\"EOSE\",\"\(self.sub)\"]"))
+                }
+            }
+        }
+        func end() {}
+    }
+
+    /// The keeper, 2026-12-03: the relays of a box are asked at the same time, on the box's one circuit. Four relays each answering in
+    /// 3 s give a box in about 3 s, not 12.
+    func testTheRelaysOfABoxAreAskedTogetherOnItsOneCircuit() {
+        let ask = QrBox.check(["box": box, "since": now - 100, "limit": 500, "most": 524_288], now: now)!
+        var circuits: [String] = []
+        let lock = NSLock()
+        let relays = ["wss://a.example", "wss://b.example", "wss://c.example", "wss://d.example"]
+        let done = expectation(description: "the box")
+        let began = Date()
+        var got: [(ok: Bool, events: [String], full: Bool)] = []
+        QrBox.run(ask, relays: relays, circuit: "c1", patience: 20, connect: { _, circuit in
+            lock.lock(); circuits.append(circuit); lock.unlock()
+            return StandIn(after: 3)
+        }) { r in got = r; done.fulfill() }
+        wait(for: [done], timeout: 15)
+        let took = Date().timeIntervalSince(began)
+        XCTAssertLessThan(took, 4.5, "four relays of 3 s each, together: about 3 s (\(took))")
+        XCTAssertGreaterThanOrEqual(took, 2.9)
+        XCTAssertEqual(Set(circuits), ["c1"], "every relay on the box's one circuit")
+        XCTAssertEqual(circuits.count, 4)
+        XCTAssertEqual(got.count, 4)
+        XCTAssertTrue(got.allSatisfy { $0.ok && $0.events.count == 1 }, "every relay's answer kept, in the relays' order")
+    }
+
+    /// Each relay brings at most its share of the box's bytes: one flooded relay cannot crowd out the others.
+    func testEachRelayHasItsShareOfTheBytes() {
+        // about 150 bytes an event; 1,200 bytes for the box: 300 a relay, two events each at most
+        let ask = QrBox.check(["box": box, "since": now - 100, "limit": 500, "most": 1_200], now: now)!
+        let relays = ["wss://a.example", "wss://b.example", "wss://c.example", "wss://d.example"]
+        let done = expectation(description: "the box")
+        var got: [(ok: Bool, events: [String], full: Bool)] = []
+        var first = true
+        QrBox.run(ask, relays: relays, circuit: "c2", patience: 20, connect: { _, _ in
+            defer { first = false }
+            return StandIn(after: 0.1, events: first ? 400 : 1)
+        }) { r in got = r; done.fulfill() }
+        wait(for: [done], timeout: 15)
+        let total = got.flatMap { $0.events }.reduce(0) { $0 + $1.utf8.count }
+        XCTAssertLessThanOrEqual(total, 1_200)
+        XCTAssertLessThanOrEqual(got[0].events.reduce(0) { $0 + $1.utf8.count }, 300, "the flooded relay stops at its share")
+        XCTAssertTrue(got[1...].allSatisfy { $0.events.count == 1 }, "and the others still bring theirs")
+    }
+
+    /// A relay that never answers is let go at `patience`, and the box is answered with the others.
+    func testASilentRelayIsLetGoAtItsPatience() {
+        let ask = QrBox.check(["box": box, "since": now - 100, "limit": 500, "most": 524_288], now: now)!
+        let done = expectation(description: "the box")
+        let began = Date()
+        var got: [(ok: Bool, events: [String], full: Bool)] = []
+        QrBox.run(ask, relays: ["wss://a.example", "wss://b.example"], circuit: "c3", patience: 1, connect: { url, _ in
+            url.host == "a.example" ? StandIn(after: 0.1) : StandIn(after: 60)
+        }) { r in got = r; done.fulfill() }
+        wait(for: [done], timeout: 10)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertTrue(got[0].ok && !got[1].ok)
     }
 }
