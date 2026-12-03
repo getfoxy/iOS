@@ -4141,6 +4141,8 @@
    * held whatever came kept one payment's confirmation through the next
    * payment, and raised it, with its amount, when that one's change went back. */
   fcHoldConfirm(hash) {
+    // (the card that has just paid, for the till's BALANCE and GET CHANGE on its PAYMENT RECEIVED: 26zz-till-card.js)
+    try { const W0 = this.fcW ? this.fcW() : null; const last = W0 && W0.cardLastRead ? W0.cardLastRead() : null; this._fcPaidCard = { hash: String(hash || ''), key: (last && last.key) || '' }; } catch (e0) { this._fcPaidCard = null; }
     this._holdConfirmUntil = Date.now() + this.FC_HOLD_MS;
     this._holdConfirmFor = String(hash || '');
     clearTimeout(this._holdConfirmT);

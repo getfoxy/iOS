@@ -2806,6 +2806,51 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     shutCard();
   }
 
+  // ---- 28. the till's PAYMENT RECEIVED after a card's payment: BALANCE and GET CHANGE (the keeper, 2026-12-03) -------------------------
+  {
+    const W = stubWallet({ pin: '1234' });
+    await keeperTill(W); await noTips();
+    shutCard();
+    const KEY = '02' + 'cd'.repeat(32);
+    const text = () => textOf(w);
+    A._fcPaidCard = { hash: 'card-pay-1', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidUnit: 'sat', paidAmount: 700, paidHash: 'card-pay-1', payOut: false, paidSays: '', paidPlace: null }); await settle();
+    ok(/BALANCE/.test(text()) && /GET CHANGE/.test(text()) && !!w.document.querySelector('[data-paid-balance]') && !!w.document.querySelector('[data-paid-change]'),
+      '28a the till’s PAYMENT RECEIVED after a card paid: BALANCE and GET CHANGE beside DISMISS');
+    A.setState({ paidHash: 'another-pay' }); await settle();
+    ok(!w.document.querySelector('[data-paid-balance]'), '28b not on another payment’s PAYMENT RECEIVED');
+    // BALANCE: the PIN, then a held tap bound to the card that paid, the guest's read, its balance and history on the till's notice
+    const asked = [], tapped = [], guests = [], renews = [], writes = [];
+    const was = { pin: A.fcAskPin, tap: A.fcTap, w: A.fcW, wr: A.fcWriteRun };
+    A.fcAskPin = (o, then) => { asked.push(o); then('1234'); };
+    A.fcTap = (o, fn) => { tapped.push(o.flow); return Promise.resolve(fn({ say() {} }, () => {}, () => {})); };
+    A.fcW = () => Object.assign({}, W, {
+      cardGuestLook: (link, o) => { guests.push(o); return Promise.resolve({ key: KEY, units: { sat: { sum: 4200 } }, receipts: { list: [{ time: 1796000000, sats: 700, unit: 'sat' }] } }); },
+      cardRenew: (link, o) => { renews.push(o); return Promise.resolve({ owed: [{ amount: 3500 }], amount: 3500, unit: 'sat', hashes: [] }); },
+    });
+    A.fcWriteRun = (pin, o) => { writes.push({ pin, o }); };
+    A.setState({ paidHash: 'card-pay-1' }); await settle();
+    w.document.querySelector('[data-paid-balance]').click(); await settle(); await settle(); await settle();
+    ok(asked.length === 1 && tapped[0] === 'read' && guests.length === 1 && guests[0].only === KEY && guests[0].pin === '1234',
+      '28c BALANCE: the PIN, then a tap bound to the card that paid (any other card refused)', JSON.stringify({ asked: asked.length, tapped, guests }));
+    ok(/BALANCE/.test(card()) && /4,200|4200/.test(card()), '28d and its balance and history shown on the till’s own notice, no card screen', card().slice(0, 120));
+    ok(A.state.screen !== 'flashcard', '28e no road to the card’s screens in the till');
+    shutCard();
+    A._fcPaidCard = { hash: 'card-pay-2', key: KEY };
+    A.setState({ screen: 'paid', stack: ['amount'], paidHash: 'card-pay-2', payOut: false }); await settle();
+    w.document.querySelector('[data-paid-change]').click(); await settle(); await settle(); await settle();
+    ok(renews.length === 1 && renews[0].only === KEY && renews[0].pin === '1234' && tapped.indexOf('renew') >= 0,
+      '28f GET CHANGE: the PIN, then RENEW’s first tap bound to the card that paid', JSON.stringify(renews));
+    ok(writes.length === 1 && writes[0].o.only === KEY && writes[0].o.sats === 3500, '28g and the second tap puts its money back cut small, on that card alone', JSON.stringify(writes));
+    // the lock lets the PIN go: a flow bound with fcFlowStart is not live past the lock
+    const flow = A.fcFlowStart('1234', KEY);
+    if (A.lockNow) A.lockNow(); else if (A.pinLock) A.pinLock();
+    await settle();
+    ok(flow.card === KEY && (!flow.pin || !A.fcFlowLive(flow)), '28h the PIN is bound to the tapped card and let go with the lock', JSON.stringify({ card: flow.card, pin: !!flow.pin, live: A.fcFlowLive(flow) }));
+    A.fcAskPin = was.pin; A.fcTap = was.tap; A.fcW = was.w; A.fcWriteRun = was.wr;
+    shutCard();
+  }
+
   const errs = errors.filter((e) => !/never resolved|Not implemented/.test(e));
   ok(!errs.length, 'no errors on the page', errs.slice(0, 3).join(' | '));
   console.log('');

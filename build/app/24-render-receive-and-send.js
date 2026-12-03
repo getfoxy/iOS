@@ -443,6 +443,12 @@
       paidBadgeTick: s.recvResolved ? 'var(--acc)' : CTA_INK(s),
       paidLive: (s.recv && s.recv.live) !== 'gone',
       dismissPaid: () => this.paidDismiss(false),
+      // (the till, after a card's payment: BALANCE and GET CHANGE beside DISMISS, 26zz-till-card.js)
+      paidCardOn: !!(this.fcTillCardOn && this.fcTillCardOn(s)),
+      paidCardBalance: () => this.fcTillBalance(),
+      paidCardChange: () => this.fcTillChange(),
+      paidCardBalanceLabel: 'BALANCE',
+      paidCardChangeLabel: 'GET CHANGE',
       // the bulk RECEIVED's SEE HISTORY: DISMISS, and HISTORY over where it went, so back from HISTORY is there
       paidSeeHistory: () => this.paidDismiss(true),
     };
