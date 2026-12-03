@@ -279,8 +279,9 @@ const usdProof = (amount) => ({ ...proof(amount), id: USD_ID });
     return eq(row.units.usd && row.units.usd.amount, 100, 'usd found and unspent');
   });
 
+  // (its second batch, at 500: the walk's batches are 500 since build 30, BACKLOG 566)
   await test('a usd keyset that does not answer marks the row partial and keeps the sats', async () => {
-    const ctx = await wallet({ connect: false, restore: { [SAT_ID]: { 0: [8] }, [USD_ID]: { 0: [50], 100: 'fail' } } });
+    const ctx = await wallet({ connect: false, restore: { [SAT_ID]: { 0: [8] }, [USD_ID]: { 0: [50], 500: 'fail' } } });
     const rows = await scan(ctx);
     const row = rows[0];
     if (row.state !== 'done') return 'row ' + row.state;

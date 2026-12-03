@@ -496,7 +496,9 @@ function dearerAtA(c) {
     c.W.onSetAside((list) => told.push(...list));
     c.rewrite = (origin, path, method, body) => {
       if (mints.indexOf(origin) < 0 || path !== '/v1/restore') return undefined;
-      const outs = (body.outputs || []).slice(0, 100);
+      // (every output it is asked for: the walk's batches are 500 since build 30, BACKLOG 566; this answered 100 of each, which at
+      // 500 a batch was 200 in all, no more than the room, and so nothing left over to say)
+      const outs = (body.outputs || []).slice(0, 1000);
       return answer({ outputs: outs.map((x) => ({ id: x.id, amount: 1, B_: x.B_ })),
                       signatures: outs.map((x) => ({ id: x.id, amount: 1, C_: x.B_ })) });
     };
