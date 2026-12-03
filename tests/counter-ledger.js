@@ -29,13 +29,16 @@
  *   7  healrefused a mint that turns down this phone's own heals as well as forged payments: every forged payment past the line asked
  *                 a heal, and each refused heal burnt its outputs with no end; heals the mint has turned down since its last signed
  *                 swap there stop at REQUEST_HEAL_BURN_MOST, and the gap stays under 1,000
+ *   8  slots      counters reserved on one counter slot at a second address of the mint (or for a mint copying its keyset id) are
+ *                 empty at the first too: the run there counts them (review of card-money-fix3, M3), and a landing at the first past
+ *                 them ends them there
  *
  * Each scenario runs in a child process with a time limit. FOXY_WALLET_JS runs it against another joined wallet (on e1d65dc4, the
  * tip before this change: every scenario fails). */
 const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 
-const SCENARIOS = ['till', 'tillnoheal', 'migrate', 'rotate', 'mix', 'mixnoheal', 'healrefused'];
+const SCENARIOS = ['till', 'tillnoheal', 'migrate', 'rotate', 'mix', 'mixnoheal', 'healrefused', 'slots'];
 const LIMIT_MS = Number(process.env.FOXY_LEDGER_LIMIT_MS) || 1500000;
 
 if (!process.argv[2]) {
@@ -232,6 +235,8 @@ async function rotate() {
   // the page's own word for the run (`counterOutRun`): the retired keyset's ranges are left out, and nothing else is left
   const n = typeof H.W._runOf === 'function' ? H.W._runOf('sat') : runOf(H);
   ok(before > 0 && carried >= 400, '4  take-backs refused on the old keyset are counted, and so is a run carried from an older page', JSON.stringify({ before, carried }));
+  ok(ledgerOf(H).some((x) => x.k && x.k !== H.mint.keysetId()), '4  the retired keyset\u2019s ranges are kept, to count again should the mint list it active again (L1)',
+     JSON.stringify(ledgerOf(H).map((x) => x.k.slice(0, 8) + ':' + x.n)));
   ok(run1 === false && n <= 12 && t.gap() <= 12, '4  after the mint rotated its keys, landings on the new keyset leave no run behind (review M1)',
      JSON.stringify({ stopped: run1, run: n, gap: t.gap(), ledger: ledgerOf(H).map((x) => x.k.slice(0, 8) + ':' + x.n) }));
 }
@@ -359,8 +364,22 @@ async function healRefused() {
      JSON.stringify({ most: t.most, bad: bad.slice(0, 2), refused: t.refused, healsAsked: heals }));
 }
 
+// ---- 8: one slot, two addresses ----------------------------------------------------------------------------------------------------
+async function slots() {
+  const H = await funded({}, 2000); quiet(H);
+  const ks = H.mint.keysetId();
+  const led = JSON.parse(H.storage.getItem('foxy.counter.out') || '{"v":1,"q":0,"mig":true,"e":[]}');
+  const at = (m, s, n) => ({ q: ++led.q, m, u: 'sat', k: ks, s, n, kind: 'ordinary', ss: 'planted', at: Date.now() });
+  const far = 5000000;
+  led.e.push(at(MINT, far, 200), at('https://m2.test', far + 200, 600));
+  H.storage.setItem('foxy.counter.out', JSON.stringify(led));
+  const run = typeof H.W._runOf === 'function' ? H.W._runOf('sat') : -1;
+  ok(run >= 800, '8  ranges another address reserved on this mint\u2019s slot count in its run', 'run ' + run);
+}
+
 (async () => {
-  if (scenario === 'healrefused') await healRefused();
+  if (scenario === 'slots') await slots();
+  else if (scenario === 'healrefused') await healRefused();
   else if (scenario === 'till') await till(true);
   else if (scenario === 'tillnoheal') await till(false);
   else if (scenario === 'migrate') await migrate();

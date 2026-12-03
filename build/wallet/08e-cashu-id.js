@@ -1563,7 +1563,8 @@
             try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint }); } catch (x) {}
           }
         }
-        return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
+        // (held to the request rule: a replay of one taken already is refused, and burns, `requestTurned`)
+        return requestTurned(mint, unit, away, function () { return FoxyWallet.receiveToken(token, { memo: memo, away: away, runKind: 'ecash-id' }); }).then(function (r) {
           cidSeenAdd(proofs);
           cidInboxDrop(at);
           cidOfferDrop(at);
@@ -2554,7 +2555,7 @@
       return cidFromName(d.got).then(function (name) {
         var memo = 'From ' + (name || 'someone') + ', unblinded';
         var away = canonicalMint(mintUrl || '') !== mint;
-        return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away }).then(function (r) {
+        return requestTurned(mint, unit, away, function () { return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away, runKind: 'ecash-id' }); }).then(function (r) {
           cidSeenAdd(proofs);
           delete cidBareWaiting[key];
           cidInboxDrop(key);

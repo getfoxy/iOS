@@ -1265,7 +1265,10 @@
      * code's tips go by this, never by the cashier's word of when it sold (`tillSaleFiled`, neon CRIT-03). */
     var keptRow = tillInboxRows().filter(function (x) { return x.key === at; })[0];
     tillRec.arrived = keptRow && Number(keptRow.at) > 0 ? Math.min(Number(keptRow.at), Date.now()) : Date.now();
-    return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec }, codeHow)).then(function (r) {
+    // (held to the request rule: a cashier's delivery replayed after it was taken is refused, and burns, `requestTurned`)
+    return requestTurned(mint, unit, away, function () {
+      return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec, runKind: 'till' }, codeHow));
+    }).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
       tillInboxDrop(at);

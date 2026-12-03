@@ -11571,6 +11571,22 @@
    * swap holds the sizes of the card's change before the card is asked for
    * anything, and each blinded message as the card answers it: the signature is
    * over every one, and must never exist without the row having them. */
+  /* The most of this phone's own outputs a card payment of `group` can take (`cardSwapPlan`), for the room it asks before its counters are
+   * reserved: never fewer than the swap can use, and no more, so that a till taking honest payments with no route (no heal and no
+   * landing until it is online again) is not stopped sooner than the counters it really reserves require (review of
+   * b30/card-money-fix3, M1). Shaped, CARD_OUTPUTS_MOST (FEW for a holder's own taking-off) or the powers of two of all of it; cut
+   * exactly (a payment out, or a tail with no route), the powers of two of the price and of the rest. A count of powers of two is
+   * bounded by the number's length in bits, or, past the mint's largest piece, by how many of those it takes and that length. */
+  function cardPayOutsMost(w, group, want, cut, few) {
+    var top = cardMaxPiece(w), sum = Math.max(0, Math.floor(sumProofs(group)));
+    var bin = function (n) {
+      var len = function (x) { var b = 0; while (x > 0) { b += 1; x = Math.floor(x / 2); } return b; };
+      if (top > 0 && n >= top) return Math.floor(n / top) + len(top - 1);
+      return len(n);
+    };
+    var shaped = Math.max(few ? CARD_OUTPUTS_FEW : CARD_OUTPUTS_MOST, bin(sum));
+    return Math.max(1, cut && want > 0 ? Math.max(shaped, bin(want) + bin(sum)) : shaped);
+  }
   function cardSignGroup(t, card, w, group, progress, note, other, plain) {
     var slotOf = {};
     group.forEach(function (p) { slotOf[p.secret] = p.slot; });
@@ -11614,7 +11630,7 @@
     var roomFor = function () {
       if (burn) return Promise.resolve(true);
       var u = recordUnit(w), at = canonicalMint(mintOf(w));
-      var outs = Math.min(mintArrayCap(w), 2 * cardGroupOuts(w, group));
+      var outs = Math.min(mintArrayCap(w), cardPayOutsMost(w, group, wantN, exact || !!(note && note.offline), !!(note && note.lift)));
       var take = function () { room = cardRunClaim(w, u, 'till', outs, REQUEST_TAP_MOST); return !!room; };
       if (take() || at !== canonicalMint(String(mintUrl || ''))) return Promise.resolve(!!room);
       var h;

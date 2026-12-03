@@ -300,6 +300,22 @@
       look();
     });
   }
+  /* A take-in that can be refused, held to the request rule (`requestTurn`, `requestSwapOut`), as an ANY WALLET delivery is: an Ecash ID
+   * payment, TAKE IT ANYWAY, a cashier's delivery to the till. Their pieces are proved and locked to this phone, so only a replay of one
+   * already taken can be refused, and a new phone restored from the words has no list of those (review of b30/card-money-fix3, M2).
+   * Stopped, it rejects `foxyRunStop` with nothing reserved, and the caller keeps the delivery for later. */
+  function requestTurned(mint, unit, away, job) {
+    var heal = function () { return away ? null : FoxyWallet._requestHeal(unit); };
+    return requestTurn(mint, unit, heal).then(function (ready) {
+      if (ready === 'stop') {
+        var stopped = /** @type {any} */ (new Error('the run of counters refused swaps left unsigned at ' + hostOf(mint) + ' is stopped; not asked now'));
+        stopped.foxyRunStop = true;
+        stopped.unsent = true;
+        throw stopped;
+      }
+      return requestSwapOut(mint, unit, job, true);
+    });
+  }
   function reopenTaken(id, wasTaken, closed, refused, spent) {
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
@@ -2721,7 +2737,10 @@
         return true;
       });
       if (!list.length || list.length > PAYMENT_PROOFS_MAX || lockedProofs(list).length) return false;
-      if (dleqAudit(wallet, list).invalid) return false;
+      /* Only pieces whose mint's signature is proved here (every one's DLEQ): a refund is a swap like any other, and forged pieces with
+       * no DLEQ, sent again and again by a tap that names no request, burnt counters with no budget asked (review of
+       * b30/card-money-fix3, H1: 200 taps, a run of 1,005). */
+      if (!mintSigned(wallet, list)) return false;
       /* In the unit it came in, by its pieces as well as its label: a refund
        * of dollars goes back as dollars, by the dollar wallet, and a label
        * that does not match its pieces is not sent anywhere. */
@@ -2732,7 +2751,18 @@
       var hash = 'req-refused-' + (id || Date.now().toString(36)) + '-' + Date.now().toString(36);
       console.log('[foxy] a payment this phone will not keep is being sent back to the payer, locked to them');
       if (FoxyWallet.tapChangeDue) FoxyWallet.tapChangeDue();
-      FoxyWallet.receiveToken(token, { hash: hash, plain: true, memo: 'ecash, refused' }).then(function (r) {
+      /* And the request rule's turn, with a tap's line (REQUEST_TAP_MOST): its swap can still be refused (pieces spent since), and is
+       * held to the one budget; with no room, after one heal, nothing is taken and the pieces stay the payer's. */
+      var heal = function () { return FoxyWallet._requestHeal(u); };
+      requestTurn(at, u, heal, REQUEST_TAP_MOST).then(function (ready) {
+        if (ready === 'stop') {
+          console.warn('[foxy] a refused payment was not taken in to send back: ' + requestRunOf(at, u).n + ' counters in a row at '
+            + hostOf(at) + ' are reserved and not signed; the pieces stay the payer\u2019s');
+          return null;
+        }
+        return requestSwapOut(at, u, function () { return refundTake(); }, true);
+      }).then(null, function (x) { console.warn('[foxy] a refused payment could not be taken in to send back:', x && x.message); });
+      var refundTake = function () { return FoxyWallet.receiveToken(token, { hash: hash, plain: true, memo: 'ecash, refused' }).then(function (r) {
         var job = { id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), kind: 'refusal',
                     home: at, from: at, net: 0, ask: (r && r.sats) || 0, at: Date.now(), state: 'paid',
                     reqId: id, hash: hash, payerKey: key, kept: (r && r.sats) || 0, paidAt: Date.now() };
@@ -2749,7 +2779,7 @@
           + (out && out.handed ? ', handed over the link' : out && out.state === 'refunded' ? ', as a code to scan' : ''));
       }, function (x) {
         console.warn('[foxy] a refused payment could not be taken in to send back:', x && x.message);
-      });
+      }); };
       return true;
     } catch (x) {
       console.warn('[foxy] the refund of a refused payment could not be started:', x && x.message);

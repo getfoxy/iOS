@@ -6191,7 +6191,8 @@
       var v = null;
       try { v = JSON.parse(FoxyStore.getItem(COUNTER_OUT_KEY) || 'null'); } catch (e) { v = null; }
       var list = (v && typeof v === 'object' && Array.isArray(v.e)) ? v.e.filter(counterOutGood) : [];
-      led = { v: 1, q: Math.max(0, Number(v && v.q) || 0), mig: !!(v && v.mig), e: list };
+      led = { v: 1, q: Math.max(0, Number(v && v.q) || 0), mig: !!(v && v.mig), e: list,
+              land: (v && v.land && typeof v.land === 'object' && !Array.isArray(v.land)) ? v.land : {} };
       list.forEach(function (x) { if (Number(x.q) > led.q) led.q = Number(x.q); });
     }
     var old = null;
@@ -6268,10 +6269,16 @@
     if (!r || COUNTER_KINDS.indexOf(kind) < 0) return 0;
     var k = String(r.keysetId || '').toLowerCase(), s = Number(r.start), n = 0;
     var led = counterOutRead();
+    /* A kind once named stays (a claim's watch sees every reservation on its wallet, a heal's among them), but a heal's own naming wins:
+     * a heal named a till's would escape the heal cap (review of b30/card-money-fix3, L2). A heal's is written at once, so a kill does
+     * not lose it (L3); the others with the next write. */
     led.e.forEach(function (x) {
-      if (x.k === k && x.s === s && x.ss === COUNTER_OUT_SESSION && x.kind !== kind) { x.kind = kind; n += x.n; }
+      if (x.k !== k || x.s !== s || x.ss !== COUNTER_OUT_SESSION || x.kind === kind) return;
+      if (x.kind !== 'ordinary' && kind !== 'heal') return;
+      x.kind = kind;
+      n += x.n;
     });
-    if (n) counterOutWrite(led, 'later');
+    if (n) counterOutWrite(led, kind === 'heal' ? false : 'later');
     return n;
   }
   /* Outputs this phone made from its own seed at `counter` on `keysetId`, kept by blinded message for the mint's answer. */
@@ -6316,18 +6323,16 @@
    * one it cuts keeps its part after. A range with no start goes where it is placed before it (`lt`), or where it is another session's
    * and the counter signed is one this session reserved (`counterOutFloor`). Only at the mint that signed: another mint listing the same
    * keyset id (it is public, and a phone's counters for it are one sequence) signing there says nothing of what this one holds. */
-  /* (and, at the same write, the ranges of a keyset the mint lists as no longer active: it signs nothing more there, so nothing a restore
-   * could find lies after them, review of b30/card-money-fix2, M1; they are left out of the run already, `counterOutRun`) */
+  /* (and the highest counter this mint has signed on each slot, `land`: ranges another mint reserved on the slot before it are no run
+   * here, `counterOutRun`) */
   function counterOutLanded(top, mint) {
     var led = counterOutRead(), changed = false, at = canonicalMint(String(mint || ''));
-    var retired = /** @type {Object<string, any>} */ ({});
-    var setsAt = function (m) {
-      if (!(m in retired)) { try { retired[m] = keysetsOf(m); } catch (e) { retired[m] = null; } }
-      return retired[m];
-    };
+    if (!led.land || typeof led.land !== 'object') led.land = {};
+    Object.keys(top).forEach(function (k) {
+      var sl = counterSlot(k), key = at + '|' + sl;
+      if (sl && !(Number(led.land[key]) >= top[k])) { led.land[key] = top[k]; changed = true; }
+    });
     led.e = led.e.filter(function (x) {
-      var sets = x.k ? setsAt(x.m) : null;
-      if (sets && sets[x.k] && sets[x.k].active === false) { changed = true; return false; }
       var L = top[x.k];
       if (L === undefined || x.m !== at) return true;
       if (x.s !== null) {
@@ -6347,27 +6352,49 @@
     counterOutRead().e.forEach(function (x) { if (x.m === m && x.kind === kind && (!x.u || x.u === u)) n += x.n; });
     return n;
   }
-  /* The run at `mint` in `unit`: per keyset, the counters reserved after the last one signed, and the longest of them. Ranges of a keyset
-   * this phone knows in another unit are not this unit's; a range whose keyset's unit is not known is counted in every unit (counted
-   * high, never low). A keyset the mint lists and no longer keeps active signs nothing more: a run there hides nothing a restore could
-   * still find after it (review of b30/card-money-fix2, M1). */
+  /* The run at `mint` in `unit`: per counter slot (`counterSlot`: a 00 keyset's index, a 01 keyset's id, one sequence of the phone's
+   * counters), the counters reserved after the last one this mint signed there, and the longest of them. A restore walks a slot's
+   * counters at this mint, and counters reserved on it at another address, or for another mint listing the same keyset id or index,
+   * are empty here too: they count, unless this mint has signed past them (`land`, review of b30/card-money-fix3, M3). Ranges of a
+   * keyset this phone knows in another unit are not this unit's slots; one whose unit is not known is counted in every unit (high,
+   * never low). A keyset the mint lists as no longer active signs nothing more there: left out while it is so listed, and counted
+   * again should the mint list it active again (M1; L1). */
   function counterOutRun(mint, unit) {
     var m = canonicalMint(String(mint || '')), u = unitOf(unit) || 'sat';
     var led = counterOutRead();
-    var sets = null;
-    try { sets = keysetsOf(m); } catch (e) { sets = null; }
-    var per = /** @type {Object<string, number>} */ ({});
+    var setsOf = /** @type {Object<string, any>} */ ({});
+    var sets = function (at) {
+      if (!(at in setsOf)) { try { setsOf[at] = keysetsOf(at); } catch (e) { setsOf[at] = null; } }
+      return setsOf[at];
+    };
+    var retired = function (at, k) { var ss = sets(at); return !!(ss && ss[k] && ss[k].active === false); };
+    var slots = /** @type {Object<string, boolean>} */ ({});
+    var here = sets(m);
+    if (here) Object.keys(here).forEach(function (k) { if (here[k].unit === u && here[k].active !== false && counterSlot(k)) slots[counterSlot(k)] = true; });
     led.e.forEach(function (x) {
-      if (x.m !== m) return;
-      var xu = x.u || (x.k ? counterOutUnit(m, x.k) : '');
-      if (xu && xu !== u) return;
-      if (x.k && sets && sets[x.k] && sets[x.k].active === false) return;
-      per[x.k] = (per[x.k] || 0) + x.n;
+      if (x.m !== m || !x.k || !counterSlot(x.k)) return;
+      var xu = x.u || counterOutUnit(m, x.k);
+      if ((!xu || xu === u) && !retired(m, x.k)) slots[counterSlot(x.k)] = true;
     });
-    var most = 0, unk = per[''] || 0;
-    Object.keys(per).forEach(function (k) { if (k && per[k] > most) most = per[k]; });
-    // (a count from before with no keyset yet lies on the keyset that unit is signed in: added to the longest)
-    return most + unk;
+    var land = (led.land && typeof led.land === 'object') ? led.land : {};
+    var per = /** @type {Object<string, number>} */ ({}), carried = 0;
+    led.e.forEach(function (x) {
+      if (!x.k) { if (x.m === m && (!x.u || x.u === u)) carried += x.n; return; }
+      var sl = counterSlot(x.k);
+      if (!sl || !slots[sl] || retired(x.m, x.k)) return;
+      if (x.m === m) {
+        var xu = x.u || counterOutUnit(m, x.k);
+        if (xu && xu !== u) return;
+      } else {
+        var L = Number(land[m + '|' + sl]);
+        if (x.s !== null && isFinite(L) && x.s + x.n - 1 <= L) return;
+      }
+      per[sl] = (per[sl] || 0) + x.n;
+    });
+    var most = 0;
+    Object.keys(per).forEach(function (k) { if (per[k] > most) most = per[k]; });
+    // (a count from before with no keyset yet lies on the slot that unit is signed in: added to the longest)
+    return most + carried;
   }
 
   /* The phone's counters, as a wallet at `url` reserves them: the same store (`sharedCounters`), with each slot's first
@@ -12100,6 +12127,22 @@
       look();
     });
   }
+  /* A take-in that can be refused, held to the request rule (`requestTurn`, `requestSwapOut`), as an ANY WALLET delivery is: an Ecash ID
+   * payment, TAKE IT ANYWAY, a cashier's delivery to the till. Their pieces are proved and locked to this phone, so only a replay of one
+   * already taken can be refused, and a new phone restored from the words has no list of those (review of b30/card-money-fix3, M2).
+   * Stopped, it rejects `foxyRunStop` with nothing reserved, and the caller keeps the delivery for later. */
+  function requestTurned(mint, unit, away, job) {
+    var heal = function () { return away ? null : FoxyWallet._requestHeal(unit); };
+    return requestTurn(mint, unit, heal).then(function (ready) {
+      if (ready === 'stop') {
+        var stopped = /** @type {any} */ (new Error('the run of counters refused swaps left unsigned at ' + hostOf(mint) + ' is stopped; not asked now'));
+        stopped.foxyRunStop = true;
+        stopped.unsent = true;
+        throw stopped;
+      }
+      return requestSwapOut(mint, unit, job, true);
+    });
+  }
   function reopenTaken(id, wasTaken, closed, refused, spent) {
     var all = lockKeys(), changed = false;
     if (!wasTaken && all[id] && all[id].taken === String(id)) { delete all[id].taken; changed = true; }
@@ -14521,7 +14564,10 @@
         return true;
       });
       if (!list.length || list.length > PAYMENT_PROOFS_MAX || lockedProofs(list).length) return false;
-      if (dleqAudit(wallet, list).invalid) return false;
+      /* Only pieces whose mint's signature is proved here (every one's DLEQ): a refund is a swap like any other, and forged pieces with
+       * no DLEQ, sent again and again by a tap that names no request, burnt counters with no budget asked (review of
+       * b30/card-money-fix3, H1: 200 taps, a run of 1,005). */
+      if (!mintSigned(wallet, list)) return false;
       /* In the unit it came in, by its pieces as well as its label: a refund
        * of dollars goes back as dollars, by the dollar wallet, and a label
        * that does not match its pieces is not sent anywhere. */
@@ -14532,7 +14578,18 @@
       var hash = 'req-refused-' + (id || Date.now().toString(36)) + '-' + Date.now().toString(36);
       console.log('[foxy] a payment this phone will not keep is being sent back to the payer, locked to them');
       if (FoxyWallet.tapChangeDue) FoxyWallet.tapChangeDue();
-      FoxyWallet.receiveToken(token, { hash: hash, plain: true, memo: 'ecash, refused' }).then(function (r) {
+      /* And the request rule's turn, with a tap's line (REQUEST_TAP_MOST): its swap can still be refused (pieces spent since), and is
+       * held to the one budget; with no room, after one heal, nothing is taken and the pieces stay the payer's. */
+      var heal = function () { return FoxyWallet._requestHeal(u); };
+      requestTurn(at, u, heal, REQUEST_TAP_MOST).then(function (ready) {
+        if (ready === 'stop') {
+          console.warn('[foxy] a refused payment was not taken in to send back: ' + requestRunOf(at, u).n + ' counters in a row at '
+            + hostOf(at) + ' are reserved and not signed; the pieces stay the payer\u2019s');
+          return null;
+        }
+        return requestSwapOut(at, u, function () { return refundTake(); }, true);
+      }).then(null, function (x) { console.warn('[foxy] a refused payment could not be taken in to send back:', x && x.message); });
+      var refundTake = function () { return FoxyWallet.receiveToken(token, { hash: hash, plain: true, memo: 'ecash, refused' }).then(function (r) {
         var job = { id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), kind: 'refusal',
                     home: at, from: at, net: 0, ask: (r && r.sats) || 0, at: Date.now(), state: 'paid',
                     reqId: id, hash: hash, payerKey: key, kept: (r && r.sats) || 0, paidAt: Date.now() };
@@ -14549,7 +14606,7 @@
           + (out && out.handed ? ', handed over the link' : out && out.state === 'refunded' ? ', as a code to scan' : ''));
       }, function (x) {
         console.warn('[foxy] a refused payment could not be taken in to send back:', x && x.message);
-      });
+      }); };
       return true;
     } catch (x) {
       console.warn('[foxy] the refund of a refused payment could not be started:', x && x.message);
@@ -27565,6 +27622,22 @@
    * swap holds the sizes of the card's change before the card is asked for
    * anything, and each blinded message as the card answers it: the signature is
    * over every one, and must never exist without the row having them. */
+  /* The most of this phone's own outputs a card payment of `group` can take (`cardSwapPlan`), for the room it asks before its counters are
+   * reserved: never fewer than the swap can use, and no more, so that a till taking honest payments with no route (no heal and no
+   * landing until it is online again) is not stopped sooner than the counters it really reserves require (review of
+   * b30/card-money-fix3, M1). Shaped, CARD_OUTPUTS_MOST (FEW for a holder's own taking-off) or the powers of two of all of it; cut
+   * exactly (a payment out, or a tail with no route), the powers of two of the price and of the rest. A count of powers of two is
+   * bounded by the number's length in bits, or, past the mint's largest piece, by how many of those it takes and that length. */
+  function cardPayOutsMost(w, group, want, cut, few) {
+    var top = cardMaxPiece(w), sum = Math.max(0, Math.floor(sumProofs(group)));
+    var bin = function (n) {
+      var len = function (x) { var b = 0; while (x > 0) { b += 1; x = Math.floor(x / 2); } return b; };
+      if (top > 0 && n >= top) return Math.floor(n / top) + len(top - 1);
+      return len(n);
+    };
+    var shaped = Math.max(few ? CARD_OUTPUTS_FEW : CARD_OUTPUTS_MOST, bin(sum));
+    return Math.max(1, cut && want > 0 ? Math.max(shaped, bin(want) + bin(sum)) : shaped);
+  }
   function cardSignGroup(t, card, w, group, progress, note, other, plain) {
     var slotOf = {};
     group.forEach(function (p) { slotOf[p.secret] = p.slot; });
@@ -27608,7 +27681,7 @@
     var roomFor = function () {
       if (burn) return Promise.resolve(true);
       var u = recordUnit(w), at = canonicalMint(mintOf(w));
-      var outs = Math.min(mintArrayCap(w), 2 * cardGroupOuts(w, group));
+      var outs = Math.min(mintArrayCap(w), cardPayOutsMost(w, group, wantN, exact || !!(note && note.offline), !!(note && note.lift)));
       var take = function () { room = cardRunClaim(w, u, 'till', outs, REQUEST_TAP_MOST); return !!room; };
       if (take() || at !== canonicalMint(String(mintUrl || ''))) return Promise.resolve(!!room);
       var h;
@@ -35962,7 +36035,10 @@
      * code's tips go by this, never by the cashier's word of when it sold (`tillSaleFiled`, neon CRIT-03). */
     var keptRow = tillInboxRows().filter(function (x) { return x.key === at; })[0];
     tillRec.arrived = keptRow && Number(keptRow.at) > 0 ? Math.min(Number(keptRow.at), Date.now()) : Date.now();
-    return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec }, codeHow)).then(function (r) {
+    // (held to the request rule: a cashier's delivery replayed after it was taken is refused, and burns, `requestTurned`)
+    return requestTurned(mint, unit, away, function () {
+      return FoxyWallet.receiveToken(token, Object.assign({ till: true, memo: 'till', away: away, tillRec: tillRec, runKind: 'till' }, codeHow));
+    }).then(function (r) {
       tillSeenAdd(proofs);
       if (sale) tillSaleDrop(sale.pub);
       tillInboxDrop(at);
@@ -39194,7 +39270,8 @@
             try { FoxyWallet._onCashuIdArriving({ unit: unit, amount: coming, name: name, mint: mint }); } catch (x) {}
           }
         }
-        return FoxyWallet.receiveToken(token, { memo: memo, away: away }).then(function (r) {
+        // (held to the request rule: a replay of one taken already is refused, and burns, `requestTurned`)
+        return requestTurned(mint, unit, away, function () { return FoxyWallet.receiveToken(token, { memo: memo, away: away, runKind: 'ecash-id' }); }).then(function (r) {
           cidSeenAdd(proofs);
           cidInboxDrop(at);
           cidOfferDrop(at);
@@ -40185,7 +40262,7 @@
       return cidFromName(d.got).then(function (name) {
         var memo = 'From ' + (name || 'someone') + ', unblinded';
         var away = canonicalMint(mintUrl || '') !== mint;
-        return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away }).then(function (r) {
+        return requestTurned(mint, unit, away, function () { return FoxyWallet.receiveToken(encodeToken(mint, signed, unit), { memo: memo, away: away, runKind: 'ecash-id' }); }).then(function (r) {
           cidSeenAdd(proofs);
           delete cidBareWaiting[key];
           cidInboxDrop(key);
@@ -69564,4 +69641,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'd8f2fcd5876aa4eb91f698a0a98870974198a553eb80f8de5dfafe15f7340ffb';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '03f588bb0472766ac9db75aa851bc3052ed5092e180563b4d5f93e13e142eeac';

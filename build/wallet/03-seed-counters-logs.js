@@ -1748,7 +1748,8 @@
       var v = null;
       try { v = JSON.parse(FoxyStore.getItem(COUNTER_OUT_KEY) || 'null'); } catch (e) { v = null; }
       var list = (v && typeof v === 'object' && Array.isArray(v.e)) ? v.e.filter(counterOutGood) : [];
-      led = { v: 1, q: Math.max(0, Number(v && v.q) || 0), mig: !!(v && v.mig), e: list };
+      led = { v: 1, q: Math.max(0, Number(v && v.q) || 0), mig: !!(v && v.mig), e: list,
+              land: (v && v.land && typeof v.land === 'object' && !Array.isArray(v.land)) ? v.land : {} };
       list.forEach(function (x) { if (Number(x.q) > led.q) led.q = Number(x.q); });
     }
     var old = null;
@@ -1825,10 +1826,16 @@
     if (!r || COUNTER_KINDS.indexOf(kind) < 0) return 0;
     var k = String(r.keysetId || '').toLowerCase(), s = Number(r.start), n = 0;
     var led = counterOutRead();
+    /* A kind once named stays (a claim's watch sees every reservation on its wallet, a heal's among them), but a heal's own naming wins:
+     * a heal named a till's would escape the heal cap (review of b30/card-money-fix3, L2). A heal's is written at once, so a kill does
+     * not lose it (L3); the others with the next write. */
     led.e.forEach(function (x) {
-      if (x.k === k && x.s === s && x.ss === COUNTER_OUT_SESSION && x.kind !== kind) { x.kind = kind; n += x.n; }
+      if (x.k !== k || x.s !== s || x.ss !== COUNTER_OUT_SESSION || x.kind === kind) return;
+      if (x.kind !== 'ordinary' && kind !== 'heal') return;
+      x.kind = kind;
+      n += x.n;
     });
-    if (n) counterOutWrite(led, 'later');
+    if (n) counterOutWrite(led, kind === 'heal' ? false : 'later');
     return n;
   }
   /* Outputs this phone made from its own seed at `counter` on `keysetId`, kept by blinded message for the mint's answer. */
@@ -1873,18 +1880,16 @@
    * one it cuts keeps its part after. A range with no start goes where it is placed before it (`lt`), or where it is another session's
    * and the counter signed is one this session reserved (`counterOutFloor`). Only at the mint that signed: another mint listing the same
    * keyset id (it is public, and a phone's counters for it are one sequence) signing there says nothing of what this one holds. */
-  /* (and, at the same write, the ranges of a keyset the mint lists as no longer active: it signs nothing more there, so nothing a restore
-   * could find lies after them, review of b30/card-money-fix2, M1; they are left out of the run already, `counterOutRun`) */
+  /* (and the highest counter this mint has signed on each slot, `land`: ranges another mint reserved on the slot before it are no run
+   * here, `counterOutRun`) */
   function counterOutLanded(top, mint) {
     var led = counterOutRead(), changed = false, at = canonicalMint(String(mint || ''));
-    var retired = /** @type {Object<string, any>} */ ({});
-    var setsAt = function (m) {
-      if (!(m in retired)) { try { retired[m] = keysetsOf(m); } catch (e) { retired[m] = null; } }
-      return retired[m];
-    };
+    if (!led.land || typeof led.land !== 'object') led.land = {};
+    Object.keys(top).forEach(function (k) {
+      var sl = counterSlot(k), key = at + '|' + sl;
+      if (sl && !(Number(led.land[key]) >= top[k])) { led.land[key] = top[k]; changed = true; }
+    });
     led.e = led.e.filter(function (x) {
-      var sets = x.k ? setsAt(x.m) : null;
-      if (sets && sets[x.k] && sets[x.k].active === false) { changed = true; return false; }
       var L = top[x.k];
       if (L === undefined || x.m !== at) return true;
       if (x.s !== null) {
@@ -1904,27 +1909,49 @@
     counterOutRead().e.forEach(function (x) { if (x.m === m && x.kind === kind && (!x.u || x.u === u)) n += x.n; });
     return n;
   }
-  /* The run at `mint` in `unit`: per keyset, the counters reserved after the last one signed, and the longest of them. Ranges of a keyset
-   * this phone knows in another unit are not this unit's; a range whose keyset's unit is not known is counted in every unit (counted
-   * high, never low). A keyset the mint lists and no longer keeps active signs nothing more: a run there hides nothing a restore could
-   * still find after it (review of b30/card-money-fix2, M1). */
+  /* The run at `mint` in `unit`: per counter slot (`counterSlot`: a 00 keyset's index, a 01 keyset's id, one sequence of the phone's
+   * counters), the counters reserved after the last one this mint signed there, and the longest of them. A restore walks a slot's
+   * counters at this mint, and counters reserved on it at another address, or for another mint listing the same keyset id or index,
+   * are empty here too: they count, unless this mint has signed past them (`land`, review of b30/card-money-fix3, M3). Ranges of a
+   * keyset this phone knows in another unit are not this unit's slots; one whose unit is not known is counted in every unit (high,
+   * never low). A keyset the mint lists as no longer active signs nothing more there: left out while it is so listed, and counted
+   * again should the mint list it active again (M1; L1). */
   function counterOutRun(mint, unit) {
     var m = canonicalMint(String(mint || '')), u = unitOf(unit) || 'sat';
     var led = counterOutRead();
-    var sets = null;
-    try { sets = keysetsOf(m); } catch (e) { sets = null; }
-    var per = /** @type {Object<string, number>} */ ({});
+    var setsOf = /** @type {Object<string, any>} */ ({});
+    var sets = function (at) {
+      if (!(at in setsOf)) { try { setsOf[at] = keysetsOf(at); } catch (e) { setsOf[at] = null; } }
+      return setsOf[at];
+    };
+    var retired = function (at, k) { var ss = sets(at); return !!(ss && ss[k] && ss[k].active === false); };
+    var slots = /** @type {Object<string, boolean>} */ ({});
+    var here = sets(m);
+    if (here) Object.keys(here).forEach(function (k) { if (here[k].unit === u && here[k].active !== false && counterSlot(k)) slots[counterSlot(k)] = true; });
     led.e.forEach(function (x) {
-      if (x.m !== m) return;
-      var xu = x.u || (x.k ? counterOutUnit(m, x.k) : '');
-      if (xu && xu !== u) return;
-      if (x.k && sets && sets[x.k] && sets[x.k].active === false) return;
-      per[x.k] = (per[x.k] || 0) + x.n;
+      if (x.m !== m || !x.k || !counterSlot(x.k)) return;
+      var xu = x.u || counterOutUnit(m, x.k);
+      if ((!xu || xu === u) && !retired(m, x.k)) slots[counterSlot(x.k)] = true;
     });
-    var most = 0, unk = per[''] || 0;
-    Object.keys(per).forEach(function (k) { if (k && per[k] > most) most = per[k]; });
-    // (a count from before with no keyset yet lies on the keyset that unit is signed in: added to the longest)
-    return most + unk;
+    var land = (led.land && typeof led.land === 'object') ? led.land : {};
+    var per = /** @type {Object<string, number>} */ ({}), carried = 0;
+    led.e.forEach(function (x) {
+      if (!x.k) { if (x.m === m && (!x.u || x.u === u)) carried += x.n; return; }
+      var sl = counterSlot(x.k);
+      if (!sl || !slots[sl] || retired(x.m, x.k)) return;
+      if (x.m === m) {
+        var xu = x.u || counterOutUnit(m, x.k);
+        if (xu && xu !== u) return;
+      } else {
+        var L = Number(land[m + '|' + sl]);
+        if (x.s !== null && isFinite(L) && x.s + x.n - 1 <= L) return;
+      }
+      per[sl] = (per[sl] || 0) + x.n;
+    });
+    var most = 0;
+    Object.keys(per).forEach(function (k) { if (per[k] > most) most = per[k]; });
+    // (a count from before with no keyset yet lies on the slot that unit is signed in: added to the longest)
+    return most + carried;
   }
 
   /* The phone's counters, as a wallet at `url` reserves them: the same store (`sharedCounters`), with each slot's first
