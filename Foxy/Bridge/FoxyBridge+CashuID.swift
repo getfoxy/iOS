@@ -297,6 +297,8 @@ extension FoxyBridge {
             return
         }
         inbox.relaysWanted = Self.cashuIdRelaysWanted
+        // never relay.damus.io (`NostrInbox.notListened`): this inbox alone, which asks one relay at a time (Build 30)
+        inbox.listenOn = NostrInbox.listenRelays
         inbox.onPaymentFrom = { [weak self] body, index in self?.cashuIdArrived(body, index: index) }
         // with the wrap's id, which the page keeps in memory once it has handled it (`cidWraps`); and those it has, skipped
         inbox.onPaymentWrap = { [weak self] body, index, wrap in self?.cashuIdArrived(body, index: index, wrap: wrap) }

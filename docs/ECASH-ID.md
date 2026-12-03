@@ -207,7 +207,13 @@ One that fails, drops the socket, refuses a REQ (CLOSED), sends a NOTICE before
 ending them, or leaves thirty seconds without ending the next of them or
 sending a wrap (`relayDeadline`, counted from the first REQ having gone, so a
 slow circuit is not counted) is let go and the next is tried. A payment is
-still posted to all three.
+still posted to all three. Its sender counts it as sent once two relays this
+listen reads have taken it (relay.damus.io does not count toward the two), or
+once one of them has and the rest have answered or three seconds have passed
+(NostrDelivery `quorum`). Only this inbox leaves relay.damus.io out: the till's,
+a request's, the card box and ANY WALLET listen on every relay, damus too.
+A relay skipped for refusing listens is asked again where skipping it would
+leave this listen fewer than its two relays.
 
 **A REQ cut short is not heard.** A relay answers at most 500 wraps a page,
 and a REQ is read back eight pages. A REQ whose answer was cut (its last page

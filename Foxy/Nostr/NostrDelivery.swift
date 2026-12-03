@@ -30,7 +30,9 @@ enum NostrDelivery {
     static let mostRelays = 5
     static let patience: TimeInterval = 25
     /// How many relays must take a payment before it is answered as sent: two, as an Ecash ID's listen reads two relays
-    /// (FoxyBridge+CashuID.swift `relaysWanted`), or every relay where fewer were asked (REL-CONN-28).
+    /// (FoxyBridge+CashuID.swift `relaysWanted`), or every relay where fewer were asked (REL-CONN-28). Only relays the
+    /// Ecash ID's inbox listens on count (`NostrInbox.listened`): one taken by relay.damus.io and one other left a single
+    /// copy Foxy reads (review of b30/return-speed, M1). Where none of the relays asked is listened on, every one counts.
     static let quorum = 2
     /// With fewer than `quorum` taken, how long after the first relay took it the rest are waited for.
     static let graceAfterFirst: TimeInterval = 3
@@ -45,8 +47,13 @@ enum NostrDelivery {
     /// the network under the other relays' publishes, and a payment on one relay of three was missed by a receiver whose
     /// listen reads two (neon audit REL-CONN-28). Waiting for every relay held each send to the slowest's patience: one
     /// dead relay made it 25 s (Android). So: `quorum` relays, or one and then every answer or `graceAfterFirst`.
-    static func verdict(accepted: Int, answered: Int, total: Int, graceOver: Bool) -> Verdict? {
-        if accepted >= min(quorum, max(1, total)) { return .taken }
+    /// `counted` of `countable`: the relays among those that the Ecash ID's inbox listens on (`quorum`); all of them
+    /// where none is.
+    static func verdict(accepted: Int, answered: Int, total: Int, graceOver: Bool,
+                        counted: Int? = nil, countable: Int? = nil) -> Verdict? {
+        let toCount = countable ?? total
+        let count = toCount > 0 ? (counted ?? accepted) : accepted
+        if count >= min(quorum, max(1, toCount > 0 ? toCount : total)) { return .taken }
         if accepted >= 1, answered >= total || graceOver { return .taken }
         if answered >= total { return .refused }
         return nil
@@ -111,6 +118,10 @@ enum NostrDelivery {
 
         var result = Result()
         var left = urls.count
+        // the relays the Ecash ID's inbox listens on, which alone make the quorum (`quorum`); all where none is
+        let countable = urls.filter(NostrInbox.listened).count
+        let counts: (String) -> Bool = { relay in countable == 0 || (URL(string: relay).map(NostrInbox.listened) ?? true) }
+        var counted = 0
         var answered = false
         var grace: DispatchWorkItem?
         /* Every relay's publish is counted as out (`Route.hold`) until it answers or runs out of patience, after the
@@ -119,8 +130,8 @@ enum NostrDelivery {
         let release = Route.hold()
         let settle: (Bool) -> Void = { graceOver in
             // on the main queue; taken or refused, the result says which (`accepted` empty: refused)
-            guard !answered, verdict(accepted: result.accepted.count, answered: urls.count - left,
-                                     total: urls.count, graceOver: graceOver) != nil else { return }
+            guard !answered, verdict(accepted: result.accepted.count, answered: urls.count - left, total: urls.count,
+                                     graceOver: graceOver, counted: counted, countable: countable) != nil else { return }
             answered = true
             grace?.cancel()
             grace = nil
@@ -128,7 +139,7 @@ enum NostrDelivery {
         }
         let finish: (String, String?) -> Void = { relay, refusal in
             // on the main queue
-            if let refusal { result.refused[relay] = refusal } else { result.accepted.append(relay) }
+            if let refusal { result.refused[relay] = refusal } else { result.accepted.append(relay); if counts(relay) { counted += 1 } }
             left -= 1
             if left == 0 {
                 release()
@@ -136,7 +147,8 @@ enum NostrDelivery {
                 print("[foxy] nostr: in all, \(result.accepted.count) relay(s) took the payment, \(result.refused.count) did not")
                 #endif
             }
-            if refusal == nil, result.accepted.count == 1, !answered, left > 0 {
+            // the grace from the first counted relay that took it: one not counted alone holds it to every answer
+            if refusal == nil, counts(relay), counted == 1, !answered, left > 0 {
                 let work = DispatchWorkItem { settle(true) }
                 grace = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + graceAfterFirst, execute: work)

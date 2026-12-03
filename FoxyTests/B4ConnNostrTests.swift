@@ -304,8 +304,7 @@ final class B4ConnNostrTests: XCTestCase {
     /// while it stays in the nprofile. A listen where every relay fails counts against none of them.
     func testARelayThatRefusesTwoListensIsSkippedByEveryInbox() throws {
         let health = NostrInbox.RelayHealth()
-        // (one listened on: relay.damus.io, first in the list, is never listened on since Build 30)
-        let bad = try XCTUnwrap(NostrInbox.listenRelays.first)
+        let bad = try XCTUnwrap(NostrInbox.relays.first)
         var opened: [String] = []
         func inbox(_ refuseAll: Bool = false) throws -> NostrInbox {
             let i = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
@@ -343,7 +342,7 @@ final class B4ConnNostrTests: XCTestCase {
         XCTAssertTrue(waitFor(2) { ok == true })
         drain(0.4)
         XCTAssertFalse(opened.contains(bad), "a skipped relay was opened again")
-        XCTAssertEqual(Set(opened).count, NostrInbox.listenRelays.prefix(NostrInbox.mostRelays).count - 1, "the other relays are asked as before")
+        XCTAssertEqual(Set(opened).count, NostrInbox.relays.prefix(NostrInbox.mostRelays).count - 1, "the other relays are asked as before")
         XCTAssertTrue(try XCTUnwrap(third.nprofile).count > 0)
         third.close()
         // every relay skipped would leave none: then all are asked
@@ -360,7 +359,7 @@ final class B4ConnNostrTests: XCTestCase {
 
     func testABlipOnOneRelaysCircuitDoesNotSkipIt() throws {
         let health = NostrInbox.RelayHealth()
-        let victim = try XCTUnwrap(NostrInbox.listenRelays.first)
+        let victim = try XCTUnwrap(NostrInbox.relays.first)
         var blip = false
         var victimOpens = 0
         var wires: [String: Wire] = [:]
@@ -443,38 +442,154 @@ final class B4ConnNostrTests: XCTestCase {
 
     // MARK: Build 30, a return's Ecash ID listen
 
-    /// relay.damus.io is never listened on, but stays in every nprofile and in what a payment goes to.
-    func testDamusIsNotListenedOnButStaysInTheNprofileAndTheSendingList() throws {
+    /// relay.damus.io is never listened on by the Ecash ID's day inbox, but stays in every nprofile and in what a payment
+    /// goes to; and every other inbox (a request's, the till's, the card box, ANY WALLET) still listens there, as another
+    /// wallet may post to it alone (review of b30/return-speed, H1).
+    func testOnlyTheEcashIDDayInboxSkipsDamus() throws {
         XCTAssertTrue(NostrInbox.relays.contains("wss://relay.damus.io"), "a payer is no longer told to post there")
         XCTAssertTrue(NostrDelivery.fallbackRelays.contains("wss://relay.damus.io"), "a payment no longer goes there")
         XCTAssertFalse(NostrInbox.listenRelays.contains("wss://relay.damus.io"))
         XCTAssertEqual(NostrInbox.listenRelays.count, NostrInbox.relays.count - 1)
-        for _ in 0..<12 {
+        // a request's inbox: every relay, damus too
+        do {
             var opened: [String] = []
             let i = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
             i.health = NostrInbox.RelayHealth()
             i.connect = { url, _ in opened.append(url.host ?? ""); return Wire() }
             i.open { _ in }
             drain(0.05)
-            XCTAssertFalse(opened.isEmpty)
-            XCTAssertFalse(opened.contains("relay.damus.io"), "a request's inbox listened on relay.damus.io")
+            XCTAssertTrue(opened.contains("relay.damus.io"), "a request's inbox no longer listens on relay.damus.io")
             let profile = try XCTUnwrap(i.nprofile)
             XCTAssertEqual(profile, try XCTUnwrap(Bech32.nprofile(pubkey: i.pubkey, relays: Array(NostrInbox.relays.prefix(NostrInbox.mostRelays)))))
             i.close()
         }
-        // and the Ecash ID's, one relay at a time, picks among the listened ones only
+        // an inbox of several keys at every relay (the till's, ANY WALLET): damus too
+        do {
+            var opened: [String] = []
+            let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+            let i = try XCTUnwrap(NostrInbox(asks: wanted, label: "test every", pages: 1, everyRelay: true, onPayment: { _ in }))
+            i.health = NostrInbox.RelayHealth()
+            i.connect = { url, _ in opened.append(url.host ?? ""); return Wire() }
+            i.open { _ in }
+            drain(0.05)
+            XCTAssertTrue(opened.contains("relay.damus.io"), "an every-relay inbox no longer listens on relay.damus.io")
+            i.close()
+        }
+        // one relay at a time (the card box) by default: damus among them
+        XCTAssertEqual(try XCTUnwrap(NostrInbox(asks: [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1)],
+                                                label: "test box", pages: 1, onPayment: { _ in })).listenOn, NostrInbox.relays)
+        // the Ecash ID's day inbox, one relay at a time, picks among the listened ones only
         for _ in 0..<12 {
             var opened: [String] = []
             let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
             let i = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", pages: 1, onPayment: { _ in }))
             i.health = NostrInbox.RelayHealth()
             i.relaysWanted = 2
+            i.listenOn = NostrInbox.listenRelays
             i.connect = { url, _ in opened.append(url.host ?? ""); return Refusing() }
             i.open { _ in }
             drain(0.05)
+            XCTAssertFalse(opened.isEmpty)
             XCTAssertFalse(opened.contains("relay.damus.io"), "the Ecash ID's inbox asked relay.damus.io")
             i.close()
         }
+        // and only that inbox is told so in the app
+        let bridge = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bridge/FoxyBridge+CashuID.swift"), encoding: .utf8)
+        XCTAssertEqual(bridge.components(separatedBy: "listenOn = NostrInbox.listenRelays").count - 1, 1)
+        let day = try XCTUnwrap(bridge.range(of: "label: \"ecash id inbox\", pages: Self.cashuIdPages,\n                                     stablePads: true"))
+        let set = try XCTUnwrap(bridge.range(of: "inbox.listenOn = NostrInbox.listenRelays"))
+        XCTAssertLessThan(day.upperBound, set.lowerBound)
+        XCTAssertLessThan(bridge.distance(from: day.upperBound, to: set.lowerBound), 900, "not set on the day inbox")
+        for file in ["Foxy/Bridge/FoxyBridge+Till.swift", "Foxy/Bridge/FoxyBridge+CardMail.swift", "Foxy/Bridge/FoxyBridge+Delivery.swift"] {
+            let src = try String(contentsOf: repoRoot().appendingPathComponent(file), encoding: .utf8)
+            XCTAssertFalse(src.contains("listenRelays") || src.contains("notListened"), "\(file) skips relays")
+        }
+    }
+
+    /// M1 (review of b30/return-speed): only relays the Ecash ID's inbox listens on make a payment's quorum. Taken by
+    /// relay.damus.io and relay.primal.net, with relay.minibits.cash not answering, it waits the grace after primal: one
+    /// readable copy is not two.
+    func testAPaymentsQuorumCountsOnlyListenedRelays() throws {
+        typealias D = NostrDelivery
+        XCTAssertNil(D.verdict(accepted: 2, answered: 2, total: 3, graceOver: false, counted: 1, countable: 2),
+                     "damus and one other made the quorum")
+        XCTAssertEqual(D.verdict(accepted: 2, answered: 2, total: 3, graceOver: false, counted: 2, countable: 2), .taken)
+        XCTAssertEqual(D.verdict(accepted: 2, answered: 2, total: 3, graceOver: true, counted: 1, countable: 2), .taken)
+        XCTAssertEqual(D.verdict(accepted: 2, answered: 2, total: 2, graceOver: false, counted: 1, countable: 1), .taken,
+                       "the one listened relay asked is the whole quorum")
+        XCTAssertEqual(D.verdict(accepted: 1, answered: 1, total: 1, graceOver: false, counted: 0, countable: 0), .taken,
+                       "where no relay asked is listened on, each counts")
+        let (damus, primal, minibits) = ("wss://relay.damus.io", "wss://relay.primal.net", "wss://relay.minibits.cash")
+        standIn([damus: (0.05, nil), primal: (0.1, nil), minibits: nil])
+        let came = expectation(description: "answered")
+        let began = Date()
+        var accepted = -1
+        var took: TimeInterval = 0
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits]) { r in
+            if case .success(let a) = r { accepted = a.accepted.count }
+            took = Date().timeIntervalSince(began)
+            came.fulfill()
+        }
+        wait(for: [came], timeout: 8)
+        XCTAssertEqual(accepted, 2)
+        XCTAssertEqual(took, 0.1 + NostrDelivery.graceAfterFirst, accuracy: 1, "answered sent with one copy Foxy reads")
+        // primal and minibits: at the second, as before
+        standIn([damus: nil, primal: (0.05, nil), minibits: (0.1, nil)])
+        let again = expectation(description: "answered again")
+        let began2 = Date()
+        var took2: TimeInterval = 9
+        NostrDelivery.send(payload: "{}", receiver: try receiver(), relays: [damus, primal, minibits]) { _ in
+            took2 = Date().timeIntervalSince(began2)
+            again.fulfill()
+        }
+        wait(for: [again], timeout: 5)
+        XCTAssertLessThan(took2, 1.5)
+    }
+
+    /// M2 (review of b30/return-speed): a skip never leaves a listen fewer relays than it must hear (`relaysWanted`).
+    func testASkipNeverLeavesAListenFewerRelaysThanItWants() throws {
+        let health = NostrInbox.RelayHealth()
+        let two = NostrInbox.listenRelays.compactMap(URL.init(string:))
+        XCTAssertEqual(two.count, 2)
+        health.failed(two[0]); health.failed(two[0])
+        XCTAssertTrue(health.skips(two[0]))
+        XCTAssertEqual(health.usable(two, wanted: 2), two, "a listen that must hear two was left one")
+        XCTAssertEqual(health.usable(two), [two[1]], "a listen that must hear one still skips")
+        let three = NostrInbox.relays.compactMap(URL.init(string:))
+        let other = NostrInbox.RelayHealth()
+        other.failed(three[0]); other.failed(three[0])
+        XCTAssertEqual(other.usable(three, wanted: 2), [three[1], three[2]])
+        other.failed(three[1]); other.failed(three[1])
+        XCTAssertEqual(other.usable(three, wanted: 2), [three[0], three[2]], "made up from the skipped, in their order")
+        XCTAssertEqual(other.usable(three), [three[2]])
+        // the Ecash ID's day inbox, its one of two skipped, asks both
+        var opened: [String] = []
+        let wanted = [NostrInbox.Wanted(secrets: [try NostrCrypto.newKey()], since: 1_700_000_000)]
+        let i = try XCTUnwrap(NostrInbox(asks: wanted, label: "test ids", pages: 1, onPayment: { _ in }))
+        i.health = health
+        i.relaysWanted = 2
+        i.listenOn = NostrInbox.listenRelays
+        i.connect = { url, _ in opened.append(url.host ?? ""); return Refusing() }
+        i.open { _ in }
+        XCTAssertTrue(waitFor(2) { Set(opened).count == 2 }, "the skipped relay of two was not asked")
+        i.close()
+    }
+
+    /// M2: Foxy's own switch of Tor's network off and on clears the shared record, as it cut every socket a listen had.
+    func testFoxysOwnTorRestartClearsTheRelaysRecord() throws {
+        let url = try XCTUnwrap(URL(string: NostrInbox.relays[1]))
+        let shared = NostrInbox.RelayHealth.shared
+        defer { shared.clear() }
+        shared.failed(url); shared.failed(url)
+        XCTAssertTrue(shared.skips(url))
+        NotificationCenter.default.post(name: NostrInbox.torRestarted, object: nil)
+        XCTAssertFalse(shared.skips(url), "Foxy's Tor restart did not clear the record")
+        // and the nudge posts it, as it switches the network off and once it is back on
+        let tor = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Tor/TorService.swift"), encoding: .utf8)
+        let head = try XCTUnwrap(tor.range(of: "    private static func nudge() {"))
+        let rest = tor[head.upperBound...]
+        let end = try XCTUnwrap(rest.range(of: "\n    }\n"))
+        XCTAssertEqual(rest[..<end.lowerBound].components(separatedBy: "postTorRestarted()").count - 1, 2)
     }
 
     /// Today's REQs go first and stay open (`stayOpen`): one that ends frees no slot and is not closed, while an older

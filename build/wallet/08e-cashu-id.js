@@ -2106,7 +2106,8 @@
    * twice (a code shown again, a payer that pays twice) still opens what is locked to it, once per delivery. The
    * payment arrives on the ID's inbox as a NUT-18 payload with no E, and is taken as any ecash locked to this seed
    * (`cidPoolTake`, `receiveToken`) by its row; a key no ANY WALLET row names is refused, never walked for (`cidWalkSpend`). */
-  // NostrDelivery.fallbackRelays, the three the ID's inbox listens on (tests/cashu-id-any.js holds the two the same)
+  // NostrDelivery.fallbackRelays, the three the ANY WALLET inbox listens on, all at once (the ID's day inbox, one relay at a
+  // time, skips relay.damus.io: NostrInbox.notListened, Build 30); tests/cashu-id-any.js holds the two the same
   var CID_RELAYS = ['wss://relay.damus.io', 'wss://relay.primal.net', 'wss://relay.minibits.cash'];
   var CID_ANY = 'cid-any-';
   var CID_ANY_MINTS = 5;

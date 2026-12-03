@@ -2335,6 +2335,12 @@ enum TorService {
         }
     }
 
+    /// `NostrInbox.torRestarted`, on the main queue.
+    private static func postTorRestarted() {
+        let post = { NotificationCenter.default.post(name: NostrInbox.torRestarted, object: nil) }
+        if Thread.isMainThread { post() } else { DispatchQueue.main.async(execute: post) }
+    }
+
     /// Make a running daemon try again now rather than on its own backoff:
     /// switching its network off and on restarts its attempts to reach a relay.
     private static func nudge() {
@@ -2351,6 +2357,8 @@ enum TorService {
          * (askDirInfo): never assumed here, and a timeout never read as enough (REL-CONN-53; review M1). */
         circuitUp = false
         dirInfo = false
+        // every socket goes with the network: no relay is held to what this switch did to its listen (RelayHealth, M2)
+        postTorRestarted()
         setConf(ctrl, ["DisableNetwork=1"]) { _, _ in
             // Foxy went to the background, or a set-up began, while this was on
             // its way: the network stays as that left it. Switching it back on here
@@ -2359,6 +2367,7 @@ enum TorService {
             setConf(ctrl, ["DisableNetwork=0"]) { ok, _ in
                 guard gen == setUpGen, !parked else { return }
                 if !ok { print("[foxy] tor: could not switch the network back on") }
+                postTorRestarted()                // and again once it is back: a listen cut by the switch counted nothing
                 stallReset()                      // the stall clock from here, once data arrives again
                 askDirInfo(ctrl)
                 readSocksPort()
