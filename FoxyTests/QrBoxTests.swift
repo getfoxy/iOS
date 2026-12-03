@@ -39,8 +39,8 @@ final class QrBoxTests: XCTestCase {
         } else { XCTFail("an event of the box") }
         XCTAssertEqual(QrBox.answer([(true, ["{\"a\":1}"], false), (false, [], false)]),
                        "{\"relays\":[{\"ok\":true,\"full\":false,\"events\":[{\"a\":1}]},{\"ok\":false,\"full\":false,\"events\":[]}]}")
-        XCTAssertFalse(QrBox.relays.contains { $0.contains("damus") }, "relay.damus.io is not among them (SPEC.md 4.1)")
-        XCTAssertGreaterThanOrEqual(QrBox.relays.count, 3)
+        XCTAssertEqual(QrBox.relays, ["wss://relay.primal.net", "wss://relay.minibits.cash", "wss://relay.damus.io"], "the Ecash ID's three, which the page posts to")
+        XCTAssertFalse(QrBox.relays.contains { $0.contains("nos.lol") }, "nos.lol: Tor's exits cannot reach its host")
     }
 
     func testAViewingKeyIsKeptReadAndWipedForOneCard() {
