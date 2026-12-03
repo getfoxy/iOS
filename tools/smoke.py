@@ -2820,7 +2820,7 @@ else:
 # OnionInbox is the only thing in Foxy that listens. Tor forwards the onion's
 # port 80 to it, so it binds to 127.0.0.1 and nothing off the phone can reach
 # it directly; every other app on the phone can reach a loopback port, though,
-# which is why the path carries 128 random bits and anything else is answered
+# which is why the path carries 64 random bits and anything else is answered
 # 404 before a byte of body is read. The caps keep a payer from spending this
 # phone's memory, and close() must take the address down with the listener, or
 # an address for a request that is gone stays published.

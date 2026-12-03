@@ -208,6 +208,25 @@ final class NostrInboxTests: XCTestCase {
         XCTAssertEqual(named, [NostrInbox.relays[1]], "the skipped relay is not the one named; the next is")
     }
 
+    /// REVIEWER: the first relay refuses this listen (as relay.damus.io did every listen 2026-11-28); the request must not name it.
+    func testReviewerNamedRelayIsOneThatListens() throws {
+        let inbox = try XCTUnwrap(NostrInbox(onPayment: { _ in }))
+        defer { inbox.close() }
+        inbox.health = NostrInbox.RelayHealth()
+        let dead = URL(string: NostrInbox.relays[0])!.host!
+        inbox.connect = { url, _ in StandIn(url, refuses: url.host == dead) }
+        let opened = expectation(description: "open answers")
+        var answer: Bool?
+        inbox.open { ok in answer = ok; opened.fulfill() }
+        wait(for: [opened], timeout: 2)
+        let drained = expectation(description: "drained")
+        DispatchQueue.main.async { DispatchQueue.main.async { drained.fulfill() } }
+        wait(for: [drained], timeout: 2)
+        XCTAssertEqual(answer, true); XCTAssertTrue(inbox.isOpen)
+        let named = try XCTUnwrap(Bech32.nprofile(try XCTUnwrap(inbox.nprofile))).relays
+        XCTAssertNotEqual(named, [NostrInbox.relays[0]], "the request names the one relay that refused to listen")
+    }
+
     /// A closed inbox names nothing, so a request cannot go out pointing at a
     /// key nobody is listening on.
     func testAClosedInboxNamesNothing() throws {

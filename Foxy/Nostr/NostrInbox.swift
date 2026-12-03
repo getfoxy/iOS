@@ -663,7 +663,8 @@ final class NostrInbox {
     /// holding an older request that names three still reaches it.
     var hintRelay: String {
         let urls = Self.relays.prefix(Self.mostRelays).compactMap { URL(string: $0) }
-        let pick = health.usable(Array(urls)).first
+        let listening = Set(live.compactMap { relayURLs[$0]?.absoluteString })
+        let pick = urls.first { listening.contains($0.absoluteString) } ?? health.usable(Array(urls)).first
         return pick?.absoluteString ?? Self.relays.first ?? ""
     }
 
