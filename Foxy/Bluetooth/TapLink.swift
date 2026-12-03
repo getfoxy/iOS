@@ -723,7 +723,8 @@ final class TapReceiver: NSObject, CBPeripheralManagerDelegate {
             guard !adding else { return }
             let out = CBMutableCharacteristic(type: outId, properties: [.notify],
                                               value: nil, permissions: [.readable])
-            let into = CBMutableCharacteristic(type: inId, properties: [.write],
+            // and without response (build 30, SPD-15): a payer that sees it sends a payment's pieces but the last that way
+            let into = CBMutableCharacteristic(type: inId, properties: [.write, .writeWithoutResponse],
                                                value: nil, permissions: [.writeable])
             let nearL = CBMutableCharacteristic(type: nearId("left"), properties: [.notify],
                                                 value: nil, permissions: [.readable])
@@ -2254,21 +2255,51 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
 
     /// `question`: this is M12, and a write of one of its pieces that fails is
     /// the question failing, not the payment (`TapOutbox`).
+    /* Build 30 (SPD-15): a message of several pieces goes quicker where the receiver's characteristic takes writes
+     * without response (`TapOutbox.plan`): every piece but the last as a write without response, as fast as CoreBluetooth
+     * says it can take one (`canSendWriteWithoutResponse`, and `peripheralIsReady(toSendWriteWithoutResponse:)` when it
+     * can again), never more. That is the pacing the bug above lacked: nothing is handed to CoreBluetooth that it has not
+     * said it will keep. The last piece still goes with a response, so each message still ends in an acknowledged write
+     * and a refusal or a dropped link fails on it, judged as before; and the payment is still done only on the
+     * receiver's sealed answer. A receiver that does not offer it (one from before build 30, or Android) gets every
+     * piece with a response, as before. NEEDS A TWO-PHONE FIELD TEST before it ships. */
     private func write(_ message: Data, to p: CBPeripheral, question: Bool = false) {
-        outgoing.add(framed(message), size: max(20, p.maximumWriteValueLength(for: .withResponse)), question: question)
+        let frame = framed(message)
+        let plan = TapOutbox.plan(frameBytes: frame.count, question: question,
+                                  offersQuick: inCharacteristic(of: p)?.properties.contains(.writeWithoutResponse) == true,
+                                  withResponse: p.maximumWriteValueLength(for: .withResponse),
+                                  withoutResponse: p.maximumWriteValueLength(for: .withoutResponse))
+        outgoing.add(frame, size: plan.size, question: question, quick: plan.quick)
+        pumpWrites(to: p)
+    }
+
+    /// The receiver's characteristic the payer writes to, once found on `p`.
+    private func inCharacteristic(of p: CBPeripheral) -> CBCharacteristic? {
+        guard let s = service else { return nil }
+        return p.services?.first(where: { $0.uuid == CBUUID(nsuuid: s) })?
+            .characteristics?.first(where: { $0.uuid == CBUUID(nsuuid: TapCrypto.inCharacteristic(for: s)) })
+    }
+
+    /// CoreBluetooth can take a write without response again (`pumpWrites`' quick pieces).
+    func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral) {
+        guard p === target else { return }
         pumpWrites(to: p)
     }
 
     private func pumpWrites(to p: CBPeripheral) {
         guard !writing, !outgoing.isEmpty else { return }
-        guard p.state == .connected,
-              let s = service,
-              let ch = p.services?.first(where: { $0.uuid == CBUUID(nsuuid: s) })?
-                .characteristics?.first(where: { $0.uuid == CBUUID(nsuuid: TapCrypto.inCharacteristic(for: s)) })
-        else {
+        guard p.state == .connected, let ch = inCharacteristic(of: p) else {
             // nowhere to write a payment's pieces: told lost now, not left to wait for an answer nobody can give (REL-CONN-57)
             if sendDone != nil { outgoing.drop(); finishSend(.lost("That phone is no longer connected.")) }
             return
+        }
+        // the quick pieces, while CoreBluetooth says it will take one; when it will not, it says when it can again
+        while outgoing.nextIsQuick {
+            guard p.canSendWriteWithoutResponse else { return }
+            guard let piece = outgoing.take() else { return }
+            p.writeValue(piece, for: ch, type: .withoutResponse)
+            outgoing.written()
+            sentSoFar()
         }
         guard let piece = outgoing.take() else { return }
         writing = true
@@ -2334,14 +2365,18 @@ final class TapPayer: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
             stop()
             return
         }
-        // a payment of many pieces says how far it has got
+        sentSoFar()
+        pumpWrites(to: p)
+    }
+
+    /// A payment of many pieces says how far it has got.
+    private func sentSoFar() {
         if sendDone != nil, sendPieces > 12 {
             if let pct = sentSaid.step(done: sendPieces - outgoing.count, of: sendPieces) {
                 progress = pct
                 onStage(.sending)
             }
         }
-        pumpWrites(to: p)
     }
 
     // MARK: the payment, over the link that is already open

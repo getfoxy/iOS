@@ -807,4 +807,87 @@ final class TapOutboxTests: XCTestCase {
         XCTAssertEqual(back, frame)
         XCTAssertNil(out.take())
     }
+
+    // MARK: build 30, SPD-15: writes without response, all but each message's last piece
+
+    /// A receiver that offers writes without response: a payment of many pieces goes all but its last that way, at the
+    /// smaller of the two sizes, and the last piece of every message still goes with a response (the acknowledged write
+    /// a refusal or a dropped link fails on). The pieces still make the same message at the far end.
+    func testAPaymentGoesQuickButItsLastPieceIsAcknowledged() {
+        let body = Data((0..<4096).map { UInt8($0 & 0xff) })
+        let frame = Data([UInt8(body.count >> 8), UInt8(body.count & 0xff)]) + body
+        let plan = TapOutbox.plan(frameBytes: frame.count, question: false, offersQuick: true, withResponse: 512, withoutResponse: 182)
+        XCTAssertTrue(plan.quick)
+        XCTAssertEqual(plan.size, 182, "no piece larger than a write without response takes")
+        var out = TapOutbox()
+        out.add(frame, size: plan.size, quick: plan.quick)
+        out.add(Data([0, 1, 7]), size: plan.size, quick: true)      // a one-piece word behind it
+        var kinds: [Bool] = []
+        var bytes = TapProtocol.Bytes()
+        bytes.limit = TapProtocol.maxPayment
+        var done: [Data] = []
+        while !out.isEmpty {
+            kinds.append(out.nextIsQuick)
+            let piece = out.take()!
+            out.written()
+            if case .done(let m) = bytes.add(piece) { done.append(m); bytes = TapProtocol.Bytes(); bytes.limit = TapProtocol.maxPayment }
+        }
+        let pieces = (frame.count + 181) / 182
+        XCTAssertEqual(kinds.count, pieces + 1)
+        XCTAssertEqual(Array(kinds.prefix(pieces - 1)), Array(repeating: true, count: pieces - 1), "every piece but the last quick")
+        XCTAssertEqual(kinds[pieces - 1], false, "the payment's last piece goes with a response")
+        XCTAssertEqual(kinds[pieces], false, "a one-piece word goes with a response")
+        XCTAssertEqual(done, [body, Data([7])], "the far end reads the same messages")
+    }
+
+    /// The fallback: a receiver whose characteristic does not offer writes without response (a Foxy from before build 30,
+    /// Android) gets every piece with a response, at the size used before.
+    func testAReceiverThatDoesNotOfferItGetsEveryPieceWithAResponse() {
+        let plan = TapOutbox.plan(frameBytes: 4098, question: false, offersQuick: false, withResponse: 512, withoutResponse: 182)
+        XCTAssertFalse(plan.quick)
+        XCTAssertEqual(plan.size, 512, "the size used before build 30")
+        var out = TapOutbox()
+        out.add(Data(repeating: 1, count: 4098), size: plan.size, quick: plan.quick)
+        while !out.isEmpty {
+            XCTAssertFalse(out.nextIsQuick)
+            _ = out.take(); out.written()
+        }
+        // and an older receiver's small size floor is kept
+        XCTAssertEqual(TapOutbox.plan(frameBytes: 100, question: false, offersQuick: false, withResponse: 0, withoutResponse: 0).size, 20)
+    }
+
+    /// The question "what became of it" is never quick (its failure is judged apart, `TapWriteFailure`), nor is a message
+    /// of one piece, nor `add` without `quick`.
+    func testTheQuestionAndOnePieceWordsAreNeverQuick() {
+        XCTAssertFalse(TapOutbox.plan(frameBytes: 4098, question: true, offersQuick: true, withResponse: 512, withoutResponse: 182).quick)
+        XCTAssertEqual(TapOutbox.plan(frameBytes: 4098, question: true, offersQuick: true, withResponse: 512, withoutResponse: 182).size, 512)
+        XCTAssertFalse(TapOutbox.plan(frameBytes: 150, question: false, offersQuick: true, withResponse: 512, withoutResponse: 182).quick)
+        var out = TapOutbox()
+        out.add(Data(repeating: 2, count: 500), size: 100, question: true, quick: true)
+        out.add(Data(repeating: 3, count: 500), size: 100)
+        while !out.isEmpty {
+            XCTAssertFalse(out.nextIsQuick)
+            _ = out.take(); out.written()
+        }
+    }
+
+    /// The radio side, read from TapLink.swift (the simulator has no Bluetooth): the receiving characteristic offers
+    /// writes without response; a quick piece is written only while `canSendWriteWithoutResponse` says CoreBluetooth will
+    /// keep it, and the pump resumes on `peripheralIsReady(toSendWriteWithoutResponse:)`; every other write is with a
+    /// response; and a payment is still done only on the receiver's sealed answer.
+    func testTheRadioPacesQuickWritesAndKeepsTheAcknowledgedOnes() throws {
+        let text = try String(contentsOf: repoRoot().appendingPathComponent("Foxy/Bluetooth/TapLink.swift"), encoding: .utf8)
+        XCTAssertTrue(text.contains("CBMutableCharacteristic(type: inId, properties: [.write, .writeWithoutResponse]"))
+        let quickWrites = text.components(separatedBy: "type: .withoutResponse)").count - 1
+        XCTAssertEqual(quickWrites, 1, "one place writes without response")
+        let loop = try XCTUnwrap(text.range(of: "while outgoing.nextIsQuick {"))
+        let body = String(text[loop.upperBound...].prefix(400))
+        XCTAssertTrue(body.contains("guard p.canSendWriteWithoutResponse else { return }"), "a quick write not paced by CoreBluetooth")
+        XCTAssertLessThan(body.range(of: "canSendWriteWithoutResponse")!.lowerBound, body.range(of: ".withoutResponse)")!.lowerBound)
+        XCTAssertTrue(text.contains("func peripheralIsReady(toSendWriteWithoutResponse p: CBPeripheral)"))
+        XCTAssertTrue(text.contains("offersQuick: inCharacteristic(of: p)?.properties.contains(.writeWithoutResponse) == true"),
+                      "quick only where the receiver's characteristic offers it")
+        XCTAssertEqual(text.components(separatedBy: "p.writeValue(piece, for: ch, type: .withResponse)").count - 1, 1)
+        XCTAssertTrue(text.contains("finishSend(.answered(what))"), "the payment is done on the receiver's own answer")
+    }
 }

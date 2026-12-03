@@ -770,21 +770,44 @@ struct TapGuesses {
 /// was never marked, and when the payment's pieces went and the question's
 /// did not, the failure was read as the payment's and the payment was given
 /// up as lost while the receiver held it.
+///
+/// Quick pieces (build 30, SPD-15): with `quick`, every piece of a message but its last may go as a write without
+/// response, paced by CoreBluetooth's own `canSendWriteWithoutResponse`. The last piece of every message still goes with
+/// a response, so each message still ends in an acknowledged write: the link layer delivers in order, so that one
+/// response comes after every piece before it is in, and a write the receiver refuses or a link that dropped still fails
+/// on it, judged as before. The question is never quick. Success is never judged by these writes anyway: a payment is
+/// done on the receiver's own sealed answer (`finishSend(.answered)`).
 struct TapOutbox {
-    private var pieces: [(data: Data, question: Bool)] = []
+    private var pieces: [(data: Data, question: Bool, quick: Bool)] = []
     /// Whether the piece on its way now is the question's.
     private(set) var questionInFlight = false
 
     var isEmpty: Bool { pieces.isEmpty }
     var count: Int { pieces.count }
+    /// Whether the next piece may go without a response (`quick`, and not its message's last).
+    var nextIsQuick: Bool { pieces.first?.quick ?? false }
 
-    /// A framed message, in pieces of `size`.
-    mutating func add(_ frame: Data, size: Int, question: Bool = false) {
+    /// A framed message, in pieces of `size`. `quick`: all but its last piece may go without a response (never the
+    /// question's).
+    mutating func add(_ frame: Data, size: Int, question: Bool = false, quick: Bool = false) {
         var i = 0
         while i < frame.count {
-            pieces.append((frame.subdata(in: i..<min(i + size, frame.count)), question))
+            let end = min(i + size, frame.count)
+            pieces.append((frame.subdata(in: i..<end), question, quick && !question && end < frame.count))
             i += size
         }
+    }
+
+    /// How a message goes, by what the receiver's characteristic offers: quick only where it takes writes without
+    /// response (a receiver from before build 30, or Android's, does not, and every piece goes with a response as before),
+    /// and only for a message of more than one piece that is not the question. `size` is the piece size then: no larger
+    /// than either kind of write takes, so a message's pieces are the same size whichever way each goes.
+    static func plan(frameBytes: Int, question: Bool, offersQuick: Bool, withResponse: Int, withoutResponse: Int)
+        -> (quick: Bool, size: Int) {
+        let slow = max(20, withResponse)
+        guard offersQuick, !question else { return (false, slow) }
+        let size = max(20, min(withResponse, withoutResponse))
+        return frameBytes > size ? (true, size) : (false, slow)
     }
 
     /// The next piece to write, now on its way.
