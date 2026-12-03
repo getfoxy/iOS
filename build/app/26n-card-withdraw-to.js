@@ -58,7 +58,11 @@
     if (!(land > 0)) { put({ state: 'no', why: 'There is no price to work out what the dollars come to.' }); return; }
     Promise.resolve()
       // (`notWhileHeld`: each of its questions to a mint waits while a card is held, the withdrawal's tap among them; M3)
-      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
+      /* (`stillWanted`: once a mint is picked off the list, or the list is gone, a mint still being asked is asked no further: its
+       * invoice and the card's mint's fee quote for it were made for a crossing nobody would make, each on a new circuit, while the
+       * card was being withdrawn; the XS log, 2026-11-29) */
+      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true,
+        stillWanted: () => !!(this._fcWd && this._fcWd.run === run && (this.state.wdPick || this.state.fcPick)) }, w.unit === 'usd' ? { unit: 'usd' } : {})))
       .then((plan) => {
         // the fee in the card's own unit: sats over what lands, or the dollar quote's cents over what the invoice cost
         const fee = w.unit === 'usd' ? Math.max(0, Math.round(Number(plan.feeUnit) || 0)) : Math.max(0, Math.round(Number(plan.feeSats) || 0));
@@ -67,6 +71,7 @@
         console.log('[foxy] card: ' + (w.move ? 'TRANSFER TO ' : 'WITHDRAW TO ') + String(to).replace(/^https?:\/\//, '') + ' costs about ' + this.unitFigure(fee, w.unit));
         put({ state: 'ok', fee, rank });
       }, (e) => {
+        if (e && e.foxyNotWanted) { console.log('[foxy] card: ' + String(to).replace(/^https?:\/\//, '') + ' asked no further, another mint was picked'); return; }
         put({ state: 'no', why: (W.reason ? W.reason(e) : String((e && e.message) || e)) });
       });
   }

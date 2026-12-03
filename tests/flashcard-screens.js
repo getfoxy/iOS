@@ -3529,6 +3529,23 @@ const LIMIT_WARNING = 'A daily limit is the most this card will spend in one day
       ok(a.connects.slice(-1)[0] === CARD && a.toasts.some((t) => /Moved \u20bf 2993 to macadamia/.test(t)) && !a.melt,
          'then the phone comes back to the card\u2019s mint, and says what moved', JSON.stringify({ c: a.connects, t: a.toasts }));
     }
+    // 2026-12-02 (XS log of 29 Nov): once a mint is picked, a mint still being asked is asked no further (no invoice, no fee quote)
+    {
+      const a = phone([CARD, MB, MAC], { fees: { [MB]: 5 } });
+      a.fcWithdrawPin(0);
+      await settle();
+      const macQ = (a.asked.filter((x) => x.q.to === MAC)[0] || {}).q || {};
+      const before = typeof macQ.stillWanted === 'function' && macQ.stillWanted() === true;
+      a.later[MB]();
+      await settle();
+      list(a).mintRows[1].tap();
+      list(a).tillNext();
+      ok(before && !a.state.wdPick && macQ.stillWanted() === false,
+         'WITHDRAW TO: a mint still asking when another is picked is asked no further (its quote is no longer wanted)', JSON.stringify({ before, pick: a.state.wdPick, sw: typeof macQ.stillWanted }));
+      a.later[MAC]();
+      await settle();
+      ok(!a.toasts.length, 'and its late answer says nothing', JSON.stringify(a.toasts));
+    }
     // the card's own mint picked, a mint that cannot be reached, a row still asking, a typed amount
     {
       const a = phone([CARD, MB, MAC], { fees: { [MB]: 5 } });

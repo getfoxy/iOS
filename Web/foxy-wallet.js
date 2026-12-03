@@ -480,6 +480,18 @@
     var at = Number(e.at) || 0;
     return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
   }
+  /* An invoice whose screen a card paid directly (`quoteByCard`, the card's own pieces swapped in): the code was shown and can
+   * still be paid, so its record and key stay, but nobody is waiting on it. Asked once a launch, not on every return (the XS log,
+   * 2026-11-29: ten such invoices asked again on each return, each on its own old circuit), until five minutes past its expiry,
+   * when the sweep asks it as any other and drops it unpaid. One that holds anything is asked as before. */
+  function quoteSidelined(e) {
+    if (!e || !(Number(e.byCard) > 0)) return false;
+    if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED' || e.swap) return false;
+    if ((e.outputs && e.outputs.length) || (e.tillLocked && e.tillLocked.length) || (e.tillRelocked && e.tillRelocked.length)) return false;
+    if (splitHoldsQuote(e.quote)) return false;
+    var exp = Number(e.expiry) || 0;
+    return !(exp > 0) || exp + 300 >= Math.floor(Date.now() / 1000);
+  }
   /* Claimed invoices told to the page (`onSwept`), when there are any. */
   function toldSwept(claimed) {
     if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {
@@ -3173,7 +3185,12 @@
     } catch (e) {}
     var at = url === undefined ? mintUrl : url;
     // (said of the pile's own mint: pieces of another mint's pile, written while this wallet is open, say nothing of this mint)
-    checkIssued(list, 'store', w, at || '');
+    /* Only the pieces new to this pile (SPD-02): what is already in it was checked as it went in, so the first write after
+     * a launch no longer works out every DLEQ of the whole pile again (about 0.5 s on the first payment). The tripwire is
+     * the same for every piece that arrives; a stored piece that failed was reported when it was stored. */
+    var stored = /** @type {Object<string, boolean>} */ ({});
+    load(key, []).forEach(function (p) { if (p && p.secret) stored[p.secret] = true; });
+    checkIssued((list || []).filter(function (p) { return !(p && p.secret && stored[p.secret]); }), 'store', w, at || '');
     /* And only pieces of this pile's unit (hard rule 1, 08c-units.js): a
      * usd piece in the sat pile is cents counted as sats. Refused before the
      * write, so the record that would bring them back stays where it is. */
@@ -50319,6 +50336,34 @@
       return !!(w && w.kick(ms, opts));
     },
 
+    /* The watch on this invoice asks its mint nothing for `ms` (a minute at most; 0 lets it go now): a card has signed to pay
+     * the receive screen directly, so the invoice beside it is not the one being paid, and its questions only crowd the card's
+     * swap on the same mint (the XS log, 2026-11-29: a poll a second through a 26 s swap). Nothing else changes: the record
+     * stays, the socket stays, a kick (the socket's PAID, a payer's word) ends the hold at once, and the clock picks up where it
+     * was when the hold ends. False when nothing is watching it. */
+    /* The receive screen's invoice `quoteId` was not what paid it: a card paid the screen directly (26f-flashcard.js, `fcMoved`). Its
+     * record is kept, marked (`byCard`), and the sweep asks it once a launch until it has expired (`quoteSidelined`); not again this
+     * launch, since its screen's own watch asked it until the card paid. False where there is no such record. */
+    quoteByCard: function (quoteId) {
+      var id = String(quoteId || '');
+      if (!id) return false;
+      var hit = false;
+      var list = load(K.quotes, []).map(function (e) {
+        if (!e || e.quote !== id) return e;
+        hit = true;
+        return Object.assign({}, e, { byCard: Date.now() });
+      });
+      if (!hit) return false;
+      save(K.quotes, list);
+      quoteQuietAsked[id] = true;
+      return true;
+    },
+
+    watchHold: function (quoteId, ms) {
+      var w = FoxyWallet._watches && FoxyWallet._watches[String(quoteId || '')];
+      return !!(w && w.hold(ms));
+    },
+
     /* Watch a quote until it is paid, then CLAIM it. The claim is the step a
      * server-backed wallet does not have: until it runs, the sats sit at the
      * mint and this device holds nothing. */
@@ -50396,6 +50441,8 @@
       /* A kick on the word of the mint itself (`watchKick`'s `paid`): the next thing this watch does is the claim, not
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
+      // asked nothing until then (`watchHold`): a card is paying the screen directly
+      var heldUntil = 0;
       var mine = {
         /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
          * that names another is not this watch's). It never slows the poll, which keeps its own pace beside the socket
@@ -50424,8 +50471,19 @@
         // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
         works: function () { return socketWorks; },
         nextWait: function () { return nextDelay(); },
+        hold: function (ms) {
+          if (done || halted) return false;
+          var n = Math.max(0, Math.min(Number(ms) || 0, 60000));
+          heldUntil = n ? Date.now() + n : 0;
+          // let go: asked now, in place of the pass the hold put off
+          if (!n && !asking) { if (timer) clearTimeout(timer); timer = null; poll(); }
+          return true;
+        },
+        // whether it is held now (pay-speed reads it)
+        held: function () { return Date.now() < heldUntil; },
         kick: function (ms, ko) {
           if (done || halted) return false;
+          heldUntil = 0;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
           // never away: a claim from another mint goes through the pass that makes its wallet (`awayW`)
           if (ko && ko.paid && !awayFor() && !mintBusy(askedMint())) {
@@ -50637,6 +50695,8 @@
       function poll() {
         if (done || halted) return;
         timer = null;
+        /* Held (`watchHold`): no question while a card pays the screen; the pass is put off to the hold's end, and nothing else. */
+        if (Date.now() < heldUntil) { timer = setTimeout(poll, heldUntil - Date.now()); return; }
         pushLed = false;
         /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
          * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
@@ -51082,7 +51142,9 @@
          * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
         .filter(function (e) {
           return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
-        });
+        })
+        // nor, more than once a launch, an invoice a card paid the screen of instead (`quoteSidelined`)
+        .filter(function (e) { return !quoteSidelined(e) || !quoteQuietAsked[e.quote]; });
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
@@ -51101,7 +51163,7 @@
           }).then(function (q) {
             /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
              * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
-            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && (quoteQuiet(entry) || quoteSidelined(entry))) quoteQuietAsked[entry.quote] = true;
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
@@ -58910,6 +58972,8 @@
     },
 
     tagsFor: function (hash) { return load('foxy.txmeta', {})[hash] || {}; },
+    /* Every entry's tags at once, by hash: one read of the store for a list of entries (SPD-09). */
+    allTags: function () { var all = load('foxy.txmeta', {}); return all && typeof all === 'object' ? all : {}; },
 
     book: function () { return load('foxy.contacts', []); },
 
@@ -68894,4 +68958,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '48b37eb4ca5c2427414227fe00c3c2c6f3fb210c3c7621a9a1c11e1c0ec04065';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'dad2a7a38c8a1a3004e659c4b3ebd5f75208682b35ecbbf23794c930c86ed160';

@@ -479,6 +479,18 @@
     var at = Number(e.at) || 0;
     return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
   }
+  /* An invoice whose screen a card paid directly (`quoteByCard`, the card's own pieces swapped in): the code was shown and can
+   * still be paid, so its record and key stay, but nobody is waiting on it. Asked once a launch, not on every return (the XS log,
+   * 2026-11-29: ten such invoices asked again on each return, each on its own old circuit), until five minutes past its expiry,
+   * when the sweep asks it as any other and drops it unpaid. One that holds anything is asked as before. */
+  function quoteSidelined(e) {
+    if (!e || !(Number(e.byCard) > 0)) return false;
+    if (e.unclaimed || e.paid || e.state === 'PAID' || e.state === 'ISSUED' || e.swap) return false;
+    if ((e.outputs && e.outputs.length) || (e.tillLocked && e.tillLocked.length) || (e.tillRelocked && e.tillRelocked.length)) return false;
+    if (splitHoldsQuote(e.quote)) return false;
+    var exp = Number(e.expiry) || 0;
+    return !(exp > 0) || exp + 300 >= Math.floor(Date.now() / 1000);
+  }
   /* Claimed invoices told to the page (`onSwept`), when there are any. */
   function toldSwept(claimed) {
     if (claimed && claimed.length && typeof FoxyWallet._onSwept === 'function') {

@@ -7,6 +7,8 @@
  * a piece that differs in any of those, or whose fields only run into each other, is worked out again.
  * PERF-APP-06: a sweep that asked no mint anything is followed by no pause.
  * SPD-09: a history load reads the entries' tags once (`allTags`), not once a row (1.45 s at 500 rows).
+ * Q4 and item 3: a card that signed to pay the receive screen directly holds that screen's invoice watch (`watchHold`), and the
+ * invoice, kept, is asked once a launch until it expires (`quoteByCard`), not on every return.
  * SPD-02: a write to a pile checks the DLEQ of the pieces new to it only, not the whole pile again after a launch.
  * More cases are added below as the items land. The wallet's functions are lifted from build/wallet with their world
  * stubbed, as lowsa-till.js does.
@@ -250,6 +252,61 @@ const cases = [];
     ok(!P.asked.some((m) => m.action === 'mintQuoteSubscribe'), 'PERF-APP-06 a mint that does not say NUT-17 for mint quotes is never asked for a socket');
     stop();
   });
+  /* Q4 (the XS log, 2026-11-29): a card that has signed to pay the receive screen directly holds the screen's invoice watch:
+   * no question to the mint while the card's swap is with it; the record stays; a kick or a let-go asks again at once. */
+  cases.push(async () => {
+    const P = page({ nut17: false });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = false;
+    await W.seedReady(); await W.connect(MINT);
+    const inv = await W.invoice(100, '');
+    let paid = 0;
+    const stop = W.watch(inv.hash, () => { paid += 1; }, { early: true });
+    await wait(1200);
+    const g0 = P.quoteGets.length;
+    ok(g0 >= 1, 'Q4 the receive screen\'s watch asks every second at first', String(g0));
+    ok(typeof W.watchHold === 'function' && W.watchHold(inv.hash, 30000) === true, 'Q4 a card that has signed holds the invoice\'s watch');
+    await wait(2600);
+    const g1 = P.quoteGets.length;
+    ok(g1 - g0 <= 1, 'Q4 and while held the mint is asked nothing (at most the question already out)', String(g1 - g0));
+    const kept = (JSON.parse(P.window.FoxyStore.getItem('foxy.cashu.quotes') || '[]') || []).some((q) => q && q.quote === inv.hash);
+    ok(kept, 'Q4 the invoice\'s record stays for the sweep: the code was on screen and can still be paid');
+    W.watchHold(inv.hash, 0);
+    await wait(300);
+    ok(P.quoteGets.length > g1, 'Q4 let go (the card\'s payment did not go), it is asked again at once', String(P.quoteGets.length - g1));
+    W.watchHold(inv.hash, 30000);
+    P.mint().payQuote(inv.hash);
+    W.watchKick(inv.hash, 20000);
+    await wait(1500);
+    ok(paid === 1, 'Q4 and a kick (the socket\'s PAID, a payer\'s word) ends the hold: a payment to the code is still claimed', String(paid));
+    stop();
+  });
+  /* Item 3 (the XS log, 2026-11-29): an invoice whose screen a card paid instead is kept, but asked once a launch, not on every
+   * return; past its expiry it is asked once more and dropped unpaid; an invoice no card paid is swept as before. */
+  cases.push(async () => {
+    const P = page({ nut17: false });
+    const W = P.window.FoxyWallet;
+    W.MINT_PUSH = false;
+    await W.seedReady(); await W.connect(MINT);
+    const byCard = await W.invoice(100, '');
+    const plain = await W.invoice(200, '');
+    const quotes = () => JSON.parse(P.window.FoxyStore.getItem('foxy.cashu.quotes') || '[]') || [];
+    ok(typeof W.quoteByCard === 'function' && W.quoteByCard(byCard.hash) === true, 'item 3 the invoice a card paid the screen of instead is marked');
+    const asks = (h) => P.quoteGets.filter((u) => u.indexOf(h) >= 0).length;
+    await W._sweepQuotesOnce();
+    await W._sweepQuotesOnce();
+    ok(asks(byCard.hash) === 0 && asks(plain.hash) === 2, 'item 3 the return sweeps leave it alone; an invoice no card paid is asked each sweep',
+      JSON.stringify({ byCard: asks(byCard.hash), plain: asks(plain.hash) }));
+    ok(quotes().some((q) => q.quote === byCard.hash && q.byCard > 0), 'item 3 and its record (and its key) stay');
+    // past its expiry: asked once more, unpaid, and dropped
+    const exp = Number((quotes().filter((q) => q.quote === byCard.hash)[0] || {}).expiry) || 0;
+    const real = P.window.Date.now.bind(P.window.Date);
+    P.window.Date.now = () => real() + Math.max(0, exp * 1000 - real()) + 400000;
+    await W._sweepQuotesOnce();
+    P.window.Date.now = real;
+    ok(exp > 0 && asks(byCard.hash) === 1 && !quotes().some((q) => q.quote === byCard.hash), 'item 3 past its expiry it is asked once more and dropped unpaid',
+      JSON.stringify({ exp, asked: asks(byCard.hash) }));
+  });
   /* Before the switch (review of b4/pay, M3): only PAID or ISSUED proves the socket; its end (CLOSED, or any word but a
    * state) puts the poll back to its own pace at once; a push from another mint is not this watch's; the socket is let
    * go by mint and quote. The page's clock is moved by hand (`Date.now`), its timers are real. */
@@ -386,6 +443,38 @@ cases.push(async () => {
   ok(reads.one === 0 && reads.all === 1, 'SPD-09 and reads the tags from the store once for the whole load, not once a row', JSON.stringify(reads));
   global.window = saveWin; global.document = saveDoc;
 });
+
+/* ---- Q4 on the card's side: a card that signed to pay the receive screen directly holds its invoice; a failure lets it go ------ */
+{
+  const src = read('build/app/26f-flashcard.js');
+  const method = (sig) => {
+    const at = src.indexOf('\n  ' + sig);
+    if (at < 0) return null;
+    let i = src.indexOf('{', at + 3 + sig.length - 1), depth = 0;
+    for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}') { depth--; if (depth === 0) break; } }
+    return src.slice(at + 3, i + 1);
+  };
+  const hold = method('fcHoldInvoice() {'), let_ = method('fcLetInvoice() {');
+  if (!hold || !let_) ok(false, 'Q4 the card flow holds and lets go of the receive screen\'s invoice watch', 'no fcHoldInvoice / fcLetInvoice');
+  else {
+    const holds = [];
+    const W = { watchHold: (h, ms) => { holds.push([h, ms]); return true; } };
+    const a = new Function('return {' + hold + ',\n' + let_ + '}')();
+    Object.assign(a, { fcW: () => W, _watching: true, state: { screen: 'confirm', invoiceHash: 'q1' } });
+    a.fcHoldInvoice();
+    a.fcLetInvoice();
+    ok(JSON.stringify(holds) === JSON.stringify([['q1', 60000], ['q1', 0]]), 'Q4 the card flow holds the receive screen\'s invoice watch for a minute at most, and lets it go', JSON.stringify(holds));
+    const b = new Function('return {' + hold + '}')();
+    Object.assign(b, { fcW: () => W, _watching: false, state: { screen: 'confirm', invoiceHash: 'q2' } });
+    b.fcHoldInvoice();
+    ok(holds.length === 2, 'Q4 and holds nothing where no invoice is watched');
+  }
+  const failed = method('fcFailed(e, o) {') || '', moved = method('fcMoved(o) {') || '';
+  ok(/this\.fcHoldInvoice\(\)/.test(src) && /step === 'checking' \|\| step === 'mint'\) && !send && !share && !opt\.usd && !opt\.btc && !opt\.xm && !offline\) this\.fcHoldInvoice\(\)/.test(src),
+    'Q4 held once the card has signed, only for a payment straight to this screen (not into the invoice itself, a send, a share, offline)');
+  ok(/this\.fcLetInvoice\(\)/.test(failed.split('\n').slice(0, 6).join('\n')), 'Q4 a failed card payment lets the invoice be asked again, first thing');
+  ok(/W\.quoteByCard\(this\._fcHeldWatch\)/.test(moved), 'Q4 a card payment that landed marks the invoice for the once-a-launch sweep (item 3)');
+}
 
 (async () => {
   for (const c of cases) await c();

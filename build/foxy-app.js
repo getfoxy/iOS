@@ -14882,6 +14882,9 @@ class Component extends DCLogic {
     const stamp = W.historyStamp ? W.historyStamp() : null;
     W.transactions(500).then(all => {
       this._histStamp = stamp;
+      /* The entries' tags, read from the store once for this whole load (SPD-09): a read a row was 1.45 s at 500 rows. */
+      const tagsAll = W.allTags ? W.allTags() : null;
+      const tagsOf = (h) => (tagsAll ? (tagsAll[h] || {}) : (W.tagsFor(h) || {}));
       // One mint at a time: a balance belongs to a mint, so its history should
       // too. Entries written before mints were recorded carry none, and show
       // everywhere rather than vanishing.
@@ -14912,7 +14915,7 @@ class Component extends DCLogic {
         const d = this.txWhen(t);
         const key = d.toDateString() === now.toDateString() ? 'TODAY'
           : d.toDateString() === yest.toDateString() ? 'YESTERDAY' : 'EARLIER';
-        const meta = W.tagsFor(t.hash) || {};
+        const meta = tagsOf(t.hash);
         /* The take-back of a lost card (RESTORE LOST CARD, `lost`) is in home's list, the one list it can be in, and says what it
          * was: "From card" alone read as a card tapped here. */
         // a payment to an exchange from SEND > BANK ACCOUNT (26q-bank.js): "To Strike", whatever its address or invoice
@@ -15234,7 +15237,7 @@ class Component extends DCLogic {
          * announced as one: 3 sats sold, a confirmation for 4, and then a
          * second for 1 sat withdrawn. It is still
          * in the list, where it belongs; it just does not interrupt anybody. */
-        const tags = W.tagsFor(t.hash) || {};
+        const tags = tagsOf(t.hash);
         if (tags.change) { this.txIsNew(t.hash); return; }
         /* Money moved between this phone and a card somebody was holding to
          * it: a top-up, a withdrawal, a renewal, a lost card taken back. The
@@ -29781,6 +29784,8 @@ class Component extends DCLogic {
    */
   fcFailed(e, o) {
     const opt = o || {};
+    // the receive's invoice, held while the card paid (`fcHoldInvoice`), is asked again: the card's payment did not land
+    if (this._fcHeldWatch) this.fcLetInvoice();
     const kind = String((e && e.card) || '');
     const said = String((e && e.message) || 'That did not work.');
     // whatever is said next is said on its own: the screen of a tap that ended asking for the PIN, and no pad followed, goes
@@ -30198,8 +30203,34 @@ class Component extends DCLogic {
   /* Money has moved by a card and the screens catch up. A payment is
    * announced by the history pass like any other; a holder's own move is said
    * by the flow that made it (16-history-lists.js keeps the pass quiet). */
+  /* The receive screen's invoice watch held while a card that has signed pays the screen directly (`fcPayRun`'s `onPay`), for at most
+   * a minute; let go when that payment fails (`fcFailed`), and stopped with the receive when it lands (`fcMoved`, `closeReceive`). */
+  fcHoldInvoice() {
+    const W = this.fcW();
+    const hash = String((this.state && this.state.invoiceHash) || '');
+    if (!W || !W.watchHold || !hash || !this._watching || this.state.screen !== 'confirm') return;
+    if (W.watchHold(hash, 60000)) {
+      this._fcHeldWatch = hash;
+      console.log('[foxy] card: signed for this receive; its invoice is asked nothing while the mint answers the card');
+    }
+  }
+
+  fcLetInvoice() {
+    const hash = this._fcHeldWatch;
+    this._fcHeldWatch = '';
+    const W = this.fcW();
+    if (hash && W && W.watchHold) W.watchHold(hash, 0);
+  }
+
   fcMoved(o) {
     const opt = o || {};
+    /* A card paid this screen directly: its invoice is marked so (`quoteByCard`), kept, and asked once a launch until it expires, not on
+     * every return to Foxy (the XS log, 2026-11-29) */
+    if (this._fcHeldWatch && opt.paying && !opt.usd && !opt.btc && !opt.xm) {
+      const W = this.fcW();
+      try { if (W && W.quoteByCard) W.quoteByCard(this._fcHeldWatch); } catch (e) {}
+    }
+    this._fcHeldWatch = '';
     /* A dollar receive paid by a bitcoin card is not over when the card has paid: the receive screen stays, watching its
      * invoice, and the sats pay that invoice (`fcUsdPay`). A dollar card paid it in cents, and there is no invoice in it
      * (`fcPayRun` puts `usd` down for that). */
@@ -30892,6 +30923,11 @@ class Component extends DCLogic {
                    /* The payment's entry has a name from here, before the mint is asked: a share of a bill has it noted on its
                     * row, so that the share is ticked whenever the payment lands, however late (`fcShareNote`). */
                    if (share && info && info.hash && (step === 'checking' || step === 'mint')) this.fcShareNote(share, info.hash);
+                   /* The card has signed to pay this screen directly (its own pieces, swapped at this phone's mint): the receive's invoice
+                    * beside it is not what is being paid, and is asked nothing while the card's swap is with the mint (`watchHold`; the XS
+                    * log, 2026-11-29). Its record stays, and a socket's PAID still asks. A payment into the invoice itself (a dollar code
+                    * paid by sats, a bitcoin code by cents, a card at another mint) keeps its watch as it was. */
+                   if ((step === 'checking' || step === 'mint') && !send && !share && !opt.usd && !opt.btc && !opt.xm && !offline) this.fcHoldInvoice();
                    on(step, info);
                    /* (the card let go with a tail planned and no PIN: no PIN is asked for change pieces, the keeper 2026-11-27; the card's own change
                     * goes on with no PIN and the tail is dropped off for its next tap with the PIN, `fcChangeTail`. `fcTailPinStart` is no longer
@@ -43948,7 +43984,11 @@ class Component extends DCLogic {
     if (!(land > 0)) { put({ state: 'no', why: 'There is no price to work out what the dollars come to.' }); return; }
     Promise.resolve()
       // (`notWhileHeld`: each of its questions to a mint waits while a card is held, the withdrawal's tap among them; M3)
-      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true }, w.unit === 'usd' ? { unit: 'usd' } : {})))
+      /* (`stillWanted`: once a mint is picked off the list, or the list is gone, a mint still being asked is asked no further: its
+       * invoice and the card's mint's fee quote for it were made for a crossing nobody would make, each on a new circuit, while the
+       * card was being withdrawn; the XS log, 2026-11-29) */
+      .then(() => W.transferQuote(w.card, land, Object.assign({ to, quoteOnly: true, notWhileHeld: true,
+        stillWanted: () => !!(this._fcWd && this._fcWd.run === run && (this.state.wdPick || this.state.fcPick)) }, w.unit === 'usd' ? { unit: 'usd' } : {})))
       .then((plan) => {
         // the fee in the card's own unit: sats over what lands, or the dollar quote's cents over what the invoice cost
         const fee = w.unit === 'usd' ? Math.max(0, Math.round(Number(plan.feeUnit) || 0)) : Math.max(0, Math.round(Number(plan.feeSats) || 0));
@@ -43957,6 +43997,7 @@ class Component extends DCLogic {
         console.log('[foxy] card: ' + (w.move ? 'TRANSFER TO ' : 'WITHDRAW TO ') + String(to).replace(/^https?:\/\//, '') + ' costs about ' + this.unitFigure(fee, w.unit));
         put({ state: 'ok', fee, rank });
       }, (e) => {
+        if (e && e.foxyNotWanted) { console.log('[foxy] card: ' + String(to).replace(/^https?:\/\//, '') + ' asked no further, another mint was picked'); return; }
         put({ state: 'no', why: (W.reason ? W.reason(e) : String((e && e.message) || e)) });
       });
   }

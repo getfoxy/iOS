@@ -88,6 +88,34 @@
       return !!(w && w.kick(ms, opts));
     },
 
+    /* The watch on this invoice asks its mint nothing for `ms` (a minute at most; 0 lets it go now): a card has signed to pay
+     * the receive screen directly, so the invoice beside it is not the one being paid, and its questions only crowd the card's
+     * swap on the same mint (the XS log, 2026-11-29: a poll a second through a 26 s swap). Nothing else changes: the record
+     * stays, the socket stays, a kick (the socket's PAID, a payer's word) ends the hold at once, and the clock picks up where it
+     * was when the hold ends. False when nothing is watching it. */
+    /* The receive screen's invoice `quoteId` was not what paid it: a card paid the screen directly (26f-flashcard.js, `fcMoved`). Its
+     * record is kept, marked (`byCard`), and the sweep asks it once a launch until it has expired (`quoteSidelined`); not again this
+     * launch, since its screen's own watch asked it until the card paid. False where there is no such record. */
+    quoteByCard: function (quoteId) {
+      var id = String(quoteId || '');
+      if (!id) return false;
+      var hit = false;
+      var list = load(K.quotes, []).map(function (e) {
+        if (!e || e.quote !== id) return e;
+        hit = true;
+        return Object.assign({}, e, { byCard: Date.now() });
+      });
+      if (!hit) return false;
+      save(K.quotes, list);
+      quoteQuietAsked[id] = true;
+      return true;
+    },
+
+    watchHold: function (quoteId, ms) {
+      var w = FoxyWallet._watches && FoxyWallet._watches[String(quoteId || '')];
+      return !!(w && w.hold(ms));
+    },
+
     /* Watch a quote until it is paid, then CLAIM it. The claim is the step a
      * server-backed wallet does not have: until it runs, the sats sit at the
      * mint and this device holds nothing. */
@@ -165,6 +193,8 @@
       /* A kick on the word of the mint itself (`watchKick`'s `paid`): the next thing this watch does is the claim, not
        * a question. Taken by `settle(true)` when nothing is in flight, else by the answer to what is. */
       var sure = false;
+      // asked nothing until then (`watchHold`): a card is paying the screen directly
+      var heldUntil = 0;
       var mine = {
         /* The phone's socket said this quote's state (`_quotePushed`), from the mint it was opened to (`mint`; a push
          * that names another is not this watch's). It never slows the poll, which keeps its own pace beside the socket
@@ -193,8 +223,19 @@
         // whether the socket has proved itself, and the wait the watch's clock would take now (pay-speed reads both)
         works: function () { return socketWorks; },
         nextWait: function () { return nextDelay(); },
+        hold: function (ms) {
+          if (done || halted) return false;
+          var n = Math.max(0, Math.min(Number(ms) || 0, 60000));
+          heldUntil = n ? Date.now() + n : 0;
+          // let go: asked now, in place of the pass the hold put off
+          if (!n && !asking) { if (timer) clearTimeout(timer); timer = null; poll(); }
+          return true;
+        },
+        // whether it is held now (pay-speed reads it)
+        held: function () { return Date.now() < heldUntil; },
         kick: function (ms, ko) {
           if (done || halted) return false;
+          heldUntil = 0;
           fastUntil = Date.now() + Math.max(1000, Math.min(Number(ms) || 20000, 60000));
           // never away: a claim from another mint goes through the pass that makes its wallet (`awayW`)
           if (ko && ko.paid && !awayFor() && !mintBusy(askedMint())) {
@@ -406,6 +447,8 @@
       function poll() {
         if (done || halted) return;
         timer = null;
+        /* Held (`watchHold`): no question while a card pays the screen; the pass is put off to the hold's end, and nothing else. */
+        if (Date.now() < heldUntil) { timer = setTimeout(poll, heldUntil - Date.now()); return; }
         pushLed = false;
         /* the socket again, if it has gone and its rule allows (`pushStart`). Never the pass that stops asking: a throw in
          * it is only "no socket this time", and the poll below goes on and arms the next one as without instant pay. */
@@ -851,7 +894,9 @@
          * and not collected, outputs a claim reserved, a share of a bill, a swap's leg) is asked as before, every sweep. */
         .filter(function (e) {
           return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
-        });
+        })
+        // nor, more than once a launch, an invoice a card paid the screen of instead (`quoteSidelined`)
+        .filter(function (e) { return !quoteSidelined(e) || !quoteQuietAsked[e.quote]; });
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
@@ -870,7 +915,7 @@
           }).then(function (q) {
             /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
              * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
-            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && (quoteQuiet(entry) || quoteSidelined(entry))) quoteQuietAsked[entry.quote] = true;
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
