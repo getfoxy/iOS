@@ -554,6 +554,8 @@ cases.push(async () => {
   P.W._meltPushed(P.mq, 'PAID', MINT);
   for (let i = 0; i < 60 && melting(P).length; i++) await wait(50);
   ok(P.meltGets.length > gets2 && melting(P).length === 0, 'h: once the mint says PAID, the push\'s sweep settles it', JSON.stringify(melting(P)));
+  // (told once what the settle wrote is on disk: the hook waits for the store, as every hook that says money moved does)
+  for (let i = 0; i < 40 && !P.settled.length; i++) await wait(25);
   ok(P.settled.length === 1, 'h: the screen is told a melt settled', JSON.stringify(P.settled));
   ok(P.meltPosts.length === posts0 && posts0 === 1, 'h: one melt sent, never again on the socket\'s word', String(P.meltPosts.length));
   // after: the socket's words do nothing (nothing held)
