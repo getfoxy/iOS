@@ -1345,7 +1345,11 @@
       if (!(fresh.length || !mine || Number(mine.count) !== count)) return shown();
       // (kept only from a card that proved its key: a look whose proof was put off proves it first, still in the field, `cardProveLater`)
       if (!card.proofLater) { keep(); return shown(); }
-      return cardProveLater(card.key).then(function () { keep(); return shown(); });
+      // (a proof no longer this tap's to ask: shown, and nothing kept, `cardProveLaterOf`)
+      return cardProveLaterOf(card).then(function () { keep(); return shown(); }, function (e) {
+        if (e && e.card === 'unproved') return shown();
+        throw e;
+      });
     }, function (e) { if (e && e.card === 'not-a-card') throw e; return card; });
   }
 
@@ -1810,6 +1814,19 @@
     var later = cardLater;
     if (!later || (key && later.key !== key)) return Promise.resolve();
     return later.prove();
+  }
+  /* The proof put off for the card `c` (`c.proofLater`), asked now, for what is kept or acted on only from a card that proved its key.
+   * Unlike `cardProveLater`, where the card's proof was put off and is no longer this tap's to ask (`cardLater` let go by a read on
+   * another link, or another card's), it rejects (`unproved`): resolving there proved nothing, `c.proofLater` stayed, and a caller that
+   * asks again once it resolves (`cardVisitLimits`) asked for ever (review of b30/speed5, L3). Resolves where nothing was put off. */
+  function cardProveLaterOf(c) {
+    if (!c || !c.proofLater) return Promise.resolve();
+    var later = cardLater;
+    if (!later || later.key !== c.key) {
+      return Promise.reject(cardError('unproved', 'The card\u2019s key was not proved in this tap.'));
+    }
+    // (proved: this card is, whichever copy of the look `c` is)
+    return later.prove().then(function () { delete c.proofLater; });
   }
   // the commands `apdus` asked on `link`: the proof put off first, unless every one may go to a card not proved in this tap
   function cardProofFirst(link, apdus) {
@@ -4177,7 +4194,12 @@
        * (`away`); the keys asked before the tap (`cardKeysAhead`) are what spare a tap that needs them. */
       var need = {};
       read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
-      cardPayKeysLater(w, Object.keys(need));
+      /* A tap made while the keys asked before it are still on their way (`cardKeysAhead`) waits for them, CARD_KEYS_AHEAD_WAIT_MS at
+       * most, rather than be refused with "try again" a moment before they come (review of b30/speed5, L4). Only an ask already out
+       * is waited for: none is made while the card is held. */
+      return cardKeysAheadWait(Object.keys(need)).then(function () {
+        cardPayKeysLater(w, Object.keys(need).filter(function (id) { return !keysOf({ id: id }); }));
+      });
     }).then(function () {
       var bad = [], away = [], unproved = [], unread = [], proven = 0, none = 0, own = 0;
       read.forEach(function (x) {
@@ -4294,6 +4316,23 @@
   var CARD_KEYS_AHEAD_MOST = 8;
   var CARD_KEYS_AHEAD_EVERY_MS = 10 * 60 * 1000;
   var cardKeysAheadAt = /** @type {Object<string, number>} */ ({});
+  // the asks `cardKeysAhead` has out, by keyset id, until each is answered or given up
+  var cardKeysAheadOut = /** @type {Object<string, Promise<void>>} */ ({});
+  /* A second at most: the holder sets a tap's pace, and a card is never held long for the mint (the card speed rule). Long enough for
+   * an answer already on its way over Tor; one that is not here by then comes for the next tap. */
+  var CARD_KEYS_AHEAD_WAIT_MS = 1000;
+  /* The asks for the keys of `ids` that `cardKeysAhead` has out, waited for CARD_KEYS_AHEAD_WAIT_MS at most. Never rejects; resolves
+   * whether there was one to wait for. */
+  function cardKeysAheadWait(ids) {
+    var out = (ids || []).map(function (id) { return cardKeysAheadOut[id]; }).filter(Boolean);
+    if (!out.length) return Promise.resolve(false);
+    var began = Date.now();
+    return withTimeout(Promise.all(out), CARD_KEYS_AHEAD_WAIT_MS, 'the keys asked before the tap').then(function () { return true; }, function () { return true; })
+      .then(function (v) {
+        console.log('[foxy] card: the keys asked before the tap were still on their way; waited ' + (Date.now() - began) + ' ms for them');
+        return v;
+      });
+  }
   function cardKeysAhead() {
     var ws = [];
     try { ws.push(need()); } catch (e) { /* no mint */ }
@@ -4311,7 +4350,11 @@
       ids.forEach(function (id) { cardKeysAheadAt[id] = now; });
       asked += ids.length;
       console.log('[foxy] card: the keys of ' + ids.length + ' keyset(s) the mint lists and this phone has not loaded, asked before the tap');
-      return cardPayKeys(w, ids);
+      var going = cardPayKeys(w, ids);
+      ids.forEach(function (id) { cardKeysAheadOut[id] = going; });
+      return going.then(function () {
+        ids.forEach(function (id) { if (cardKeysAheadOut[id] === going) delete cardKeysAheadOut[id]; });
+      });
     })).then(function () { return asked; }, function () { return asked; });
   }
 
@@ -7170,7 +7213,7 @@
     // a card kept before an agreed rate was: the rate it holds now, at this first owner's read (as the phone takes it, `cardSaw`)
     var agreed = cardRateAgreed(c.key);
     // (taken as agreed only from a card that proved its key: a look whose proof was put off proves it first, `cardProveLater`)
-    if (!(agreed > 0) && had > 0 && c.proofLater) return cardProveLater(c.key).then(function () { return cardVisitLimits(t, c, price, asked); });
+    if (!(agreed > 0) && had > 0 && c.proofLater) return cardProveLaterOf(c).then(function () { return cardVisitLimits(t, c, price, asked); });
     if (!(agreed > 0) && had > 0) { cardRateAgreedNote(c.key, had); agreed = had; }
     /* the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved,
      * written even where the card holds it already, so that the phone uses the yes and keeps the rate as the one agreed (CardOwner.way) */

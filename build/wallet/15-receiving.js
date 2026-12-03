@@ -94,8 +94,9 @@
      * stays, the socket stays, a kick (the socket's PAID, a payer's word) ends the hold at once, and the clock picks up where it
      * was when the hold ends. False when nothing is watching it. */
     /* The receive screen's invoice `quoteId` was not what paid it: a card paid the screen directly (26f-flashcard.js, `fcMoved`). Its
-     * record is kept, marked (`byCard`), and the sweep asks it once a launch until it has expired (`quoteSidelined`); not again this
-     * launch, since its screen's own watch asked it until the card paid. False where there is no such record. */
+     * record is kept, marked (`byCard`), and the sweep asks it at its next pass and then once in QUOTE_SIDELINED_AGAIN_MS until it has
+     * expired (`quoteSidelined`), so a payment made to the code after the card paid is claimed in this launch. False where there is
+     * no such record. */
     quoteByCard: function (quoteId) {
       var id = String(quoteId || '');
       if (!id) return false;
@@ -107,7 +108,7 @@
       });
       if (!hit) return false;
       save(K.quotes, list);
-      quoteQuietAsked[id] = true;
+      delete quoteSideAsked[id];
       return true;
     },
 
@@ -895,8 +896,11 @@
         .filter(function (e) {
           return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
         })
-        // nor, more than once a launch, an invoice a card paid the screen of instead (`quoteSidelined`)
-        .filter(function (e) { return !quoteSidelined(e) || !quoteQuietAsked[e.quote]; });
+        // nor, more than once in QUOTE_SIDELINED_AGAIN_MS, an invoice a card paid the screen of instead (`quoteSidelined`)
+        .filter(function (e) {
+          var heard = quoteSideAsked[e.quote] || 0;
+          return !quoteSidelined(e) || !(heard > 0 && Date.now() - heard < QUOTE_SIDELINED_AGAIN_MS);
+        });
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
@@ -915,7 +919,8 @@
           }).then(function (q) {
             /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
              * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
-            if (q && q.state === 'UNPAID' && (quoteQuiet(entry) || quoteSidelined(entry))) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && quoteSidelined(entry)) quoteSideAsked[entry.quote] = Date.now();
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */

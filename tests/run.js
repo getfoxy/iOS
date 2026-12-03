@@ -1080,6 +1080,26 @@ const eq = (got, want, what) =>
     return eq(JSON.stringify(b.counters), JSON.stringify(a.counters), 'counters');
   });
 
+  /* Review of b30/speed5, L2: the batch of 500 (the default since build 30) asks ahead too. Its gap (RESTORE_GAP, 1,000 counters) is two
+   * batches, so a walk has at most two out at once, never a batch past the last one a walk of one batch after another asks, and finds
+   * the same pieces and counters. */
+  await test('PERF-APP-11 at the default batch of 500 a restore asks ahead within its gap, and asks the same batches as one after another', async () => {
+    const one = aheadMint({ 0: 2, 500: 1 });
+    one.W.RESTORE_BATCH = 0;
+    one.W.RESTORE_AHEAD = 1;
+    const rowsOne = await one.W.scanSeed({ candidate: await typedOnPhone(one, WORDS) }, ['https://m.test']);
+    const many = aheadMint({ 0: 2, 500: 1 });
+    many.W.RESTORE_BATCH = 0;
+    const rowsMany = await many.W.scanSeed({ candidate: await typedOnPhone(many, WORDS) }, ['https://m.test']);
+    const a = rowsOne.find(r => r.state === 'done'), b = rowsMany.find(r => r.state === 'done');
+    if (!a || !b) return 'rows: ' + JSON.stringify([rowsOne, rowsMany].map(r => r.map(x => x.state)));
+    if (JSON.stringify(one.st.calls) !== JSON.stringify([0, 500, 1000, 1500])) return 'one at a time, batches of 500 from 0 to 1,500: ' + one.st.calls;
+    if (many.st.most !== 2) return 'asked ahead ' + many.st.most + ' at once, wanted 2 (the gap is two batches of 500)';
+    if (JSON.stringify([...many.st.calls].sort((x, y) => x - y)) !== JSON.stringify(one.st.calls)) return 'batches: ' + many.st.calls + ' vs ' + one.st.calls;
+    if (b.count !== a.count || b.count !== 3) return 'proofs ' + b.count + ' vs ' + a.count;
+    return eq(JSON.stringify(b.counters), JSON.stringify(a.counters), 'counters');
+  });
+
   await test('PERF-APP-11 a 429 sends the rest of the walk back to one batch at a time', async () => {
     const m = aheadMint({ 0: 1 }, { busyAt: 200 });
     const rows = await m.W.scanSeed({ candidate: await typedOnPhone(m, WORDS) }, ['https://m.test']);

@@ -13,6 +13,7 @@
  *   D  a look that would file a piece this phone has not filed for the card (the lost-card take-back) proves the key first; a device
  *      that cannot has nothing filed
  *   E  a new page (nothing proved while it has been up) proves at its first look
+ *   F  a look whose put-off proof is no longer this tap's to ask: its limits and receipts are refused, never asked for ever (review L3)
  *
  * What it runs (08a-flashcard.js): `cardLook`'s put-off proof (`proveLaterNow`, `cardKeysProved`, `cardHoldsFor`, `cardLater`), the
  * guard every command passes on its way to the card (`cardTalk`, `cardProofFirst`, `cardInsOf`, `CARD_UNPROVED_INS`), the proof asked
@@ -148,6 +149,46 @@ const filed = (H, key) => (JSON.parse(H.storage.getItem('foxy.flashcard.cards') 
       await P.W.cardSession('x', (link) => P.W.cardLook(link, { mine: true, change: true, real: true, proveLater: true })).then(() => null, () => null);
       ok(count(c, '15') === 1, 'E: a page that has proved nothing while it has been up proves the key at its first look', String(count(c, '15')));
     }
+  }
+
+  /* ---- F ---- (review of b30/speed5, L3)
+   * A look whose proof was put off, where the proof is no longer this tap's to ask (`cardLater` let go by a read on another link):
+   * `cardVisitLimits` asked `cardProveLater`, which resolved having proved nothing, and asked itself again, for ever (a loop of promises
+   * that froze the page); the receipts were filed with no proof. Now it is refused (`cardProveLaterOf`, `unproved`): the limits are left
+   * as they are and nothing is filed, and the card is still shown. The functions are lifted from 08a-flashcard.js with their world
+   * stubbed. */
+  {
+    const fs = require('fs');
+    const src = fs.readFileSync(require('path').join(__dirname, '..', 'build', 'wallet', '08a-flashcard.js'), 'utf8');
+    const fnSrc = (name) => {
+      const m = new RegExp('^([ \\t]*)function ' + name + '\\s*\\(', 'm').exec(src);
+      if (!m) throw new Error('no function ' + name);
+      const end = src.indexOf('\n' + m[1] + '}', m.index);
+      return src.slice(m.index, end + m[1].length + 2);
+    };
+    const varLine = (v) => { const m = new RegExp('^  var ' + v + ' = .*;$', 'm').exec(src); if (!m) throw new Error('no var ' + v); return m[0]; };
+    let rounds = 0;
+    const saved = [];
+    const deps = {
+      cardRateAgreed: () => { rounds += 1; if (rounds > 50) throw new Error('cardVisitLimits asked itself again more than fifty times'); return 0; },
+      cardRateAgreedNote: () => {}, cardLimitWrite: () => Promise.resolve(), cardPriceFor: () => 0, cardRateOf: () => 0, cardRateWithin: () => true,
+      cardError: (kind, message) => Object.assign(new Error(message), { card: kind }),
+      cardReceiptsAll: () => ({}), cardIs123: () => true, cardCommand: () => '00', CARD_INS: { log: '1b' },
+      cardReceiptsOf: () => ({ count: 1, list: [{ time: 1, told: 0, sats: 5, hash: 'h', out: false }] }),
+      save: (k, v) => { saved.push(k); return true; }, CARD_RECEIPTS: 'foxy.flashcard.receipts', CARD_RECEIPTS_KEPT: 64, console: { log() {}, warn() {} },
+    };
+    const names = ['cardProveLater', 'cardProveLaterOf', 'cardVisitLimits', 'cardReceiptsRead'];
+    const body = varLine('cardLater') + '\n' + names.map((n) => { try { return fnSrc(n); } catch (e) { return ''; } }).join('\n')
+      + '\nreturn { ' + names.map((n) => n + ': typeof ' + n + ' === "function" ? ' + n + ' : null').join(', ') + ' };';
+    const F = new Function(...Object.keys(deps), body)(...Object.values(deps));
+    const card = { key: '02' + 'ab'.repeat(32), proofLater: true, mine: true, info: { rateSaid: true, rate: 95000, quick: true, headers: false }, record: { unit: 'sat' } };
+    const limits = await F.cardVisitLimits({}, card, 100000).then((x) => ({ x }), (e) => ({ e }));
+    ok(rounds <= 2 && limits.e && limits.e.card === 'unproved',
+       'F: the limits of a look whose put-off proof is no longer this tap\'s are refused, not asked again for ever', JSON.stringify({ rounds, e: limits.e && (limits.e.card || limits.e.message) }));
+    const t = { ask: () => Promise.resolve({ sw: '9000', data: '' }) };
+    const got = await F.cardReceiptsRead(t, card).then((x) => ({ x }), (e) => ({ e }));
+    ok(got.x === card && card.receipts && card.receipts.fresh === 1 && saved.indexOf('foxy.flashcard.receipts') < 0,
+       'F: and its receipts are shown and not filed', JSON.stringify({ e: got.e && (got.e.card || got.e.message), saved }));
   }
 
   console.log(failed ? '\n' + failed + ' failed' : '\nall passed');

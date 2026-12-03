@@ -472,6 +472,12 @@
   var QUOTE_QUIET_MS = 60 * 60 * 1000;
   var QUOTE_GONE_MS = 7 * 24 * 3600 * 1000;
   var quoteQuietAsked = /** @type {!Object<string, boolean>} */ ({});
+  /* An invoice a card paid the screen of (`quoteSidelined`): when the sweep last heard it UNPAID, by quote. Asked at the first sweep
+   * after the card paid, and then not again for QUOTE_SIDELINED_AGAIN_MS: someone may still pay the code that was on the screen,
+   * and that payment is claimed in this launch, at the first return sweep after it, not only at the next launch (review of
+   * b30/speed5, L5); and ten such invoices are not asked on every return. */
+  var QUOTE_SIDELINED_AGAIN_MS = 10 * 60 * 1000;
+  var quoteSideAsked = /** @type {!Object<string, number>} */ ({});
   /* An invoice record that is old, has no expiry known, and holds nothing: not paid and not collected, no outputs a claim
    * reserved (it may be ISSUED), not marked paid, no till's outputs, no share of a bill being collected, no swap's leg.
    * A record written with no time (`at`) is as old as any. */
@@ -484,7 +490,7 @@
     return !(at > 0) || Date.now() - at > QUOTE_QUIET_MS;
   }
   /* An invoice whose screen a card paid directly (`quoteByCard`, the card's own pieces swapped in): the code was shown and can
-   * still be paid, so its record and key stay, but nobody is waiting on it. Asked once a launch, not on every return (the XS log,
+   * still be paid, so its record and key stay, but nobody is waiting on it. Asked once in QUOTE_SIDELINED_AGAIN_MS, not on every return (the XS log,
    * 2026-11-29: ten such invoices asked again on each return, each on its own old circuit), until five minutes past its expiry,
    * when the sweep asks it as any other and drops it unpaid. One that holds anything is asked as before. */
   function quoteSidelined(e) {
@@ -3188,12 +3194,12 @@
     } catch (e) {}
     var at = url === undefined ? mintUrl : url;
     // (said of the pile's own mint: pieces of another mint's pile, written while this wallet is open, say nothing of this mint)
-    /* Only the pieces new to this pile (SPD-02): what is already in it was checked as it went in, so the first write after
-     * a launch no longer works out every DLEQ of the whole pile again (about 0.5 s on the first payment). The tripwire is
-     * the same for every piece that arrives; a stored piece that failed was reported when it was stored. */
-    var stored = /** @type {Object<string, boolean>} */ ({});
-    load(key, []).forEach(function (p) { if (p && p.secret) stored[p.secret] = true; });
-    checkIssued((list || []).filter(function (p) { return !(p && p.secret && stored[p.secret]); }), 'store', w, at || '');
+    /* Only the pieces not marked as checked (SPD-02, and the review of b30/speed5, M1: `dleqMarks`, 02-dleq-lock-holds-imports.js):
+     * the first write after a launch no longer works out every DLEQ of the whole pile again (about 0.5 s on the first payment), and
+     * a piece already in the pile that was never checked (its keys not loaded when it was stored, the old pile moved, a restore at
+     * a mint the phone was not on) is checked here, as every write did before. */
+    var marks = dleqMarks(key);
+    checkIssued((list || []).filter(function (p) { return !dleqMarked(marks, p); }), 'store', w, at || '');
     /* And only pieces of this pile's unit (hard rule 1, 08c-units.js): a
      * usd piece in the sat pile is cents counted as sats. Refused before the
      * write, so the record that would bring them back stays where it is. */
@@ -3208,6 +3214,7 @@
       if (stay.length) list = (list || []).concat(stay);
     }
     mustSave(key, list || []);
+    dleqMarksKeep(key, list || [], marks);
   }
 
   /* Every pile in storage, as { key, mint, unit }. The legacy pile with no
@@ -3289,7 +3296,9 @@
    * reported, not deleted. A token from someone else is checked before it is
    * swapped, and refused if a DLEQ it carries fails. A proof with no DLEQ is
    * accepted, as in Nutshell and cashu.me: many mints do not include one. */
-  var dleqSeen = {};
+  /* The pieces checked here this session, by secret: their C where the DLEQ held, '!' and their C where it failed. Only a piece
+   * with the same secret and C is taken as checked (a piece that comes back with another C is checked again). */
+  var dleqSeen = /** @type {Object<string, string>} */ (Object.create(null));
   var dleqQuiet = {};
 
   function keysetFor(w, id) {
@@ -3461,10 +3470,15 @@
   function checkIssued(list, where, w, mint) {
     var ww = w || wallet;
     if (!ww) return;
-    var fresh = (list || []).filter(function (p) { return p && p.secret && !dleqSeen[p.secret]; });
+    var fresh = (list || []).filter(function (p) { return p && p.secret && !dleqSeenNow(p); });
     if (!fresh.length) return;
-    var r = dleqAudit(ww, fresh);
-    fresh.forEach(function (p) { if (p.dleq && keysetFor(ww, p.id)) dleqSeen[p.secret] = 1; });
+    var bad = /** @type {Array<string>} */ ([]);
+    var r = dleqAudit(ww, fresh, bad);
+    var failed = /** @type {Object<string, boolean>} */ (Object.create(null));
+    bad.forEach(function (s) { failed[s] = true; });
+    fresh.forEach(function (p) {
+      if (p.dleq && keysetFor(ww, p.id)) dleqSeen[String(p.secret)] = (failed[p.secret] ? '!' : '') + String(p.C);
+    });
     var host = hostOf(mint || mintOf(ww) || mintUrl || '');
     if (r.invalid) {
       reportInvalidDleq(host, r.invalid, where);
@@ -3472,6 +3486,114 @@
       dleqQuiet[host] = 1;
       console.warn('[foxy] DLEQ: ' + host + ' issues proofs without a DLEQ; its signatures cannot be checked');
     }
+  }
+
+  // this piece, as it is now, was checked this session (`checkIssued`), whatever the verdict
+  function dleqSeenNow(p) {
+    var v = dleqSeen[String(p.secret)];
+    return typeof v === 'string' && (v === String(p.C) || v === '!' + String(p.C));
+  }
+
+  /* ---- which stored pieces have had their DLEQ checked (review of b30/speed5, M1) ----------------------------------------------
+   *
+   * A write to a pile checks the pieces it has not checked before, not the whole pile again after every launch (SPD-02: about half
+   * a second on the first payment). What "checked before" means is written down, beside each pile, so it holds across launches:
+   * the pieces whose DLEQ held against the mint's keys, by secret and the start of C (`dleqMarkOf`). Every piece not marked is
+   * checked at the next write, as before: one stored while its keyset's keys were not loaded (`unknown`), the old single pile moved
+   * (`migrateProofs`), what a restore found at a mint the phone was not on, anything written by a path that checks nothing. And once
+   * a launch, off the payment path, every pile's unmarked pieces are checked by the keys this phone has for that mint
+   * (`dleqSweepSoon`). A piece whose DLEQ failed is never marked: it is reported again at the next launch, as it always was.
+   * Not money and not a record anything is recovered from: a mark lost costs one more check, never a check skipped. */
+  var DLEQ_OK = 'foxy.cashu.dleqok';
+  // the marks of the pile `pileKey`: foxy.cashu.dleqok followed by what follows foxy.cashu.proofs in the pile's key
+  function dleqOkKey(pileKey) {
+    var k = String(pileKey || '');
+    return DLEQ_OK + (k.indexOf(K.proofs) === 0 ? k.slice(K.proofs.length) : '.' + k);
+  }
+  // twenty hex digits of C after its prefix: 80 bits, a mark no other point is made to match, and a fifth of the size of C
+  function dleqMarkOf(C) { return String(C || '').slice(2, 22); }
+  function dleqMarks(pileKey) {
+    var m = load(dleqOkKey(pileKey), null);
+    return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+  }
+  function dleqMarked(marks, p) {
+    return !!(p && typeof p.secret === 'string' && typeof p.C === 'string' && p.C.length > 22
+      && Object.prototype.hasOwnProperty.call(marks, p.secret) && marks[p.secret] === dleqMarkOf(p.C));
+  }
+  /* The pile `pileKey` holds `list` now: its marks are the pieces of it marked before (`had`) and those checked this session and found
+   * good, and nothing else. Written only where they changed; with nothing marked, taken away. */
+  function dleqMarksKeep(pileKey, list, had) {
+    if (storageNewer) return;
+    var marks = had || dleqMarks(pileKey);
+    var out = /** @type {Object<string, string>} */ ({}), n = 0, changed = false;
+    (list || []).forEach(function (p) {
+      if (!p || typeof p.secret !== 'string' || typeof p.C !== 'string' || p.C.length <= 22) return;
+      var was = dleqMarked(marks, p);
+      if (!was && dleqSeen[p.secret] !== p.C) return;
+      if (Object.prototype.hasOwnProperty.call(out, p.secret)) return;
+      out[p.secret] = dleqMarkOf(p.C);
+      n += 1;
+      if (!was) changed = true;
+    });
+    if (!changed && Object.keys(marks).length === n) return;
+    if (!n) { try { FoxyStore.removeItem(dleqOkKey(pileKey)); } catch (e) {} return; }
+    save(dleqOkKey(pileKey), out);
+  }
+
+  /* Once a launch, some time after the first connect and never while a payment holds the pieces or a card is held: the pieces of
+   * every pile not marked as checked, checked by the keys this phone has for that pile's mint (the wallet it is on, or the keys kept
+   * for a mint it is not on, `tillKeysAt`), a few at a time with a pause between, and marked. A piece whose keys are not here is
+   * left for a later write or launch. `FoxyWallet._dleqSweepDelay` sets the wait (tests); without the phone, none runs. */
+  var DLEQ_SWEEP_MS = 15000;
+  var DLEQ_SWEEP_STEP = 8;
+  var dleqSwept = /** @type {?Promise<number>} */ (null);
+  function dleqSweepSoon() {
+    if (dleqSwept) return dleqSwept;
+    var said = FoxyWallet._dleqSweepDelay;
+    var ms = (typeof said === 'number') ? said : (bridged() ? DLEQ_SWEEP_MS : -1);
+    if (!(ms >= 0)) return Promise.resolve(0);
+    dleqSwept = new Promise(function (ok) { setTimeout(ok, ms); }).then(dleqSweep).then(null, function (e) {
+      console.warn('[foxy] DLEQ: the check of the stored pieces stopped:', (e && e.message) || e);
+      return 0;
+    });
+    return dleqSwept;
+  }
+  // resolves once no payment holds the pieces and no card is held
+  function dleqIdle() {
+    var busy = proofDepth > 0;
+    try { busy = busy || !cardIsFree(); } catch (e) {}
+    return busy ? new Promise(function (ok) { setTimeout(ok, 500); }).then(dleqIdle) : Promise.resolve();
+  }
+  // resolves how many pieces were checked
+  function dleqSweep() {
+    var checked = 0;
+    var began = Date.now();
+    return piles().reduce(function (chain, pl) {
+      return chain.then(function () {
+        var w = null;
+        try { w = tillKeysAt(pl.mint, pl.unit); } catch (e) { w = null; }
+        if (!w) return undefined;
+        var step = function () {
+          return dleqIdle().then(function () {
+            // read, checked and marked with nothing in between: a write to the pile can only come before or after
+            var list = load(pl.key, []);
+            if (!Array.isArray(list)) return undefined;
+            var marks = dleqMarks(pl.key);
+            var todo = list.filter(function (p) {
+              return p && typeof p.secret === 'string' && p.dleq && !dleqMarked(marks, p) && !dleqSeenNow(p) && keysetFor(w, p.id);
+            }).slice(0, DLEQ_SWEEP_STEP);
+            if (todo.length) { checkIssued(todo, 'stored', w, pl.mint); checked += todo.length; }
+            dleqMarksKeep(pl.key, list, marks);
+            if (!todo.length) return undefined;
+            return new Promise(function (ok) { setTimeout(ok, 20); }).then(step);
+          });
+        };
+        return step();
+      });
+    }, Promise.resolve()).then(function () {
+      if (checked) console.log('[foxy] DLEQ: ' + checked + ' stored piece(s) not checked before, checked now (' + (Date.now() - began) + ' ms)');
+      return checked;
+    });
   }
 
   /* One at a time through the proof list.
@@ -17082,7 +17204,11 @@
       if (!(fresh.length || !mine || Number(mine.count) !== count)) return shown();
       // (kept only from a card that proved its key: a look whose proof was put off proves it first, still in the field, `cardProveLater`)
       if (!card.proofLater) { keep(); return shown(); }
-      return cardProveLater(card.key).then(function () { keep(); return shown(); });
+      // (a proof no longer this tap's to ask: shown, and nothing kept, `cardProveLaterOf`)
+      return cardProveLaterOf(card).then(function () { keep(); return shown(); }, function (e) {
+        if (e && e.card === 'unproved') return shown();
+        throw e;
+      });
     }, function (e) { if (e && e.card === 'not-a-card') throw e; return card; });
   }
 
@@ -17547,6 +17673,19 @@
     var later = cardLater;
     if (!later || (key && later.key !== key)) return Promise.resolve();
     return later.prove();
+  }
+  /* The proof put off for the card `c` (`c.proofLater`), asked now, for what is kept or acted on only from a card that proved its key.
+   * Unlike `cardProveLater`, where the card's proof was put off and is no longer this tap's to ask (`cardLater` let go by a read on
+   * another link, or another card's), it rejects (`unproved`): resolving there proved nothing, `c.proofLater` stayed, and a caller that
+   * asks again once it resolves (`cardVisitLimits`) asked for ever (review of b30/speed5, L3). Resolves where nothing was put off. */
+  function cardProveLaterOf(c) {
+    if (!c || !c.proofLater) return Promise.resolve();
+    var later = cardLater;
+    if (!later || later.key !== c.key) {
+      return Promise.reject(cardError('unproved', 'The card\u2019s key was not proved in this tap.'));
+    }
+    // (proved: this card is, whichever copy of the look `c` is)
+    return later.prove().then(function () { delete c.proofLater; });
   }
   // the commands `apdus` asked on `link`: the proof put off first, unless every one may go to a card not proved in this tap
   function cardProofFirst(link, apdus) {
@@ -19914,7 +20053,12 @@
        * (`away`); the keys asked before the tap (`cardKeysAhead`) are what spare a tap that needs them. */
       var need = {};
       read.forEach(function (x) { if (cardDleqOf(x.raw) && !keysOf(x.p)) need[String(x.p.id)] = true; });
-      cardPayKeysLater(w, Object.keys(need));
+      /* A tap made while the keys asked before it are still on their way (`cardKeysAhead`) waits for them, CARD_KEYS_AHEAD_WAIT_MS at
+       * most, rather than be refused with "try again" a moment before they come (review of b30/speed5, L4). Only an ask already out
+       * is waited for: none is made while the card is held. */
+      return cardKeysAheadWait(Object.keys(need)).then(function () {
+        cardPayKeysLater(w, Object.keys(need).filter(function (id) { return !keysOf({ id: id }); }));
+      });
     }).then(function () {
       var bad = [], away = [], unproved = [], unread = [], proven = 0, none = 0, own = 0;
       read.forEach(function (x) {
@@ -20031,6 +20175,23 @@
   var CARD_KEYS_AHEAD_MOST = 8;
   var CARD_KEYS_AHEAD_EVERY_MS = 10 * 60 * 1000;
   var cardKeysAheadAt = /** @type {Object<string, number>} */ ({});
+  // the asks `cardKeysAhead` has out, by keyset id, until each is answered or given up
+  var cardKeysAheadOut = /** @type {Object<string, Promise<void>>} */ ({});
+  /* A second at most: the holder sets a tap's pace, and a card is never held long for the mint (the card speed rule). Long enough for
+   * an answer already on its way over Tor; one that is not here by then comes for the next tap. */
+  var CARD_KEYS_AHEAD_WAIT_MS = 1000;
+  /* The asks for the keys of `ids` that `cardKeysAhead` has out, waited for CARD_KEYS_AHEAD_WAIT_MS at most. Never rejects; resolves
+   * whether there was one to wait for. */
+  function cardKeysAheadWait(ids) {
+    var out = (ids || []).map(function (id) { return cardKeysAheadOut[id]; }).filter(Boolean);
+    if (!out.length) return Promise.resolve(false);
+    var began = Date.now();
+    return withTimeout(Promise.all(out), CARD_KEYS_AHEAD_WAIT_MS, 'the keys asked before the tap').then(function () { return true; }, function () { return true; })
+      .then(function (v) {
+        console.log('[foxy] card: the keys asked before the tap were still on their way; waited ' + (Date.now() - began) + ' ms for them');
+        return v;
+      });
+  }
   function cardKeysAhead() {
     var ws = [];
     try { ws.push(need()); } catch (e) { /* no mint */ }
@@ -20048,7 +20209,11 @@
       ids.forEach(function (id) { cardKeysAheadAt[id] = now; });
       asked += ids.length;
       console.log('[foxy] card: the keys of ' + ids.length + ' keyset(s) the mint lists and this phone has not loaded, asked before the tap');
-      return cardPayKeys(w, ids);
+      var going = cardPayKeys(w, ids);
+      ids.forEach(function (id) { cardKeysAheadOut[id] = going; });
+      return going.then(function () {
+        ids.forEach(function (id) { if (cardKeysAheadOut[id] === going) delete cardKeysAheadOut[id]; });
+      });
     })).then(function () { return asked; }, function () { return asked; });
   }
 
@@ -22907,7 +23072,7 @@
     // a card kept before an agreed rate was: the rate it holds now, at this first owner's read (as the phone takes it, `cardSaw`)
     var agreed = cardRateAgreed(c.key);
     // (taken as agreed only from a card that proved its key: a look whose proof was put off proves it first, `cardProveLater`)
-    if (!(agreed > 0) && had > 0 && c.proofLater) return cardProveLater(c.key).then(function () { return cardVisitLimits(t, c, price, asked); });
+    if (!(agreed > 0) && had > 0 && c.proofLater) return cardProveLaterOf(c).then(function () { return cardVisitLimits(t, c, price, asked); });
     if (!(agreed > 0) && had > 0) { cardRateAgreedNote(c.key, had); agreed = had; }
     /* the rate the keeper just said yes to (the phone's question for the rate alone, `cardApprove`): that rate, and nothing else moved,
      * written even where the card holds it already, so that the phone uses the yes and keeps the rate as the one agreed (CardOwner.way) */
@@ -48004,6 +48169,8 @@
         var firstTimeHere = rememberMint(u);
         // the phone's own mint from now, and so one the person chose (`mintsChosen`); a visit is neither
         if (!opts || opts.remember !== false) { save(K.mint, u); chooseMint(u); }
+        // once a launch, some time from now and off the payment path: stored pieces never checked are checked (`dleqSweepSoon`)
+        dleqSweepSoon();
         /* Offline, everything below is a request. The wallet is built, the
          * balance is readable and locked ecash can be taken; nothing is swept
          * and nothing is probed until there is a route to do it over. */
@@ -48789,10 +48956,10 @@
                * restore means ecash that is there and not found. */
               /* 500 a batch where the mint takes that many (Forge says 1,000), not 100: the same counters walked and the same
                * gap (RESTORE_GAP, counted in counters) in a fifth of the requests, each a round trip over Tor and a hit on the
-               * mint's per-address limit. 100 still at an onion, whose answers come through OnionPost, which takes 64 KB at
-               * most (about 200 signatures). */
-              var onionMint = /\.onion(:\d+)?$/i.test(String(host || ''));
-              var size = Math.min(FoxyWallet.RESTORE_BATCH || (onionMint ? 100 : 500), mintArrayCap(ww));
+               * mint's per-address limit. An onion mint too: a restore is a POST, and only GETs to an onion go through OnionPost
+               * (FoxyBridge.swift `sendMintRequest`); a POST's answer is read up to Route.largestAnswer (4 MB), and 500
+               * signatures are about 150 KB. A mint that takes fewer says so (NUT-06, `mintArrayCap`). */
+              var size = Math.min(FoxyWallet.RESTORE_BATCH || 500, mintArrayCap(ww));
               var start = 0, empty = 0, last = null, found = [], aside = [], loose = null, looseSeen = false;
               /* This mint's own keyset, as far as anything shows: this phone has used it here (`keysetHomesKnown`). A
                * proved signature in the walk shows it as well (`finish`). */
@@ -49228,8 +49395,8 @@
           if (Array.isArray(r.dleqInvalid)) {
             var bad = {};
             r.dleqInvalid.forEach(function (s) { bad[s] = 1; });
-            var failing = list.filter(function (p) { return bad[p.secret] && !dleqSeen[p.secret]; });
-            failing.forEach(function (p) { dleqSeen[p.secret] = 1; });
+            var failing = list.filter(function (p) { return bad[p.secret] && dleqSeen[String(p.secret)] !== '!' + String(p.C); });
+            failing.forEach(function (p) { dleqSeen[String(p.secret)] = '!' + String(p.C); });
             if (failing.length) reportInvalidDleq(r.host || hostOf(r.url), failing.length, 'restore');
             return;
           }
@@ -50516,8 +50683,9 @@
      * stays, the socket stays, a kick (the socket's PAID, a payer's word) ends the hold at once, and the clock picks up where it
      * was when the hold ends. False when nothing is watching it. */
     /* The receive screen's invoice `quoteId` was not what paid it: a card paid the screen directly (26f-flashcard.js, `fcMoved`). Its
-     * record is kept, marked (`byCard`), and the sweep asks it once a launch until it has expired (`quoteSidelined`); not again this
-     * launch, since its screen's own watch asked it until the card paid. False where there is no such record. */
+     * record is kept, marked (`byCard`), and the sweep asks it at its next pass and then once in QUOTE_SIDELINED_AGAIN_MS until it has
+     * expired (`quoteSidelined`), so a payment made to the code after the card paid is claimed in this launch. False where there is
+     * no such record. */
     quoteByCard: function (quoteId) {
       var id = String(quoteId || '');
       if (!id) return false;
@@ -50529,7 +50697,7 @@
       });
       if (!hit) return false;
       save(K.quotes, list);
-      quoteQuietAsked[id] = true;
+      delete quoteSideAsked[id];
       return true;
     },
 
@@ -51317,8 +51485,11 @@
         .filter(function (e) {
           return Number(e.expiry) > 0 || !quoteQuiet(e) || !quoteQuietAsked[e.quote];
         })
-        // nor, more than once a launch, an invoice a card paid the screen of instead (`quoteSidelined`)
-        .filter(function (e) { return !quoteSidelined(e) || !quoteQuietAsked[e.quote]; });
+        // nor, more than once in QUOTE_SIDELINED_AGAIN_MS, an invoice a card paid the screen of instead (`quoteSidelined`)
+        .filter(function (e) {
+          var heard = quoteSideAsked[e.quote] || 0;
+          return !quoteSidelined(e) || !(heard > 0 && Date.now() - heard < QUOTE_SIDELINED_AGAIN_MS);
+        });
       if (!pending.length) return Promise.resolve([]);
 
       var claimed = [];
@@ -51337,7 +51508,8 @@
           }).then(function (q) {
             /* Answered UNPAID: an old quiet one is not asked again this launch. Not on any other answer (PAID, ISSUED, a state
              * this does not know), which goes on as before, nor when nothing was asked (no route), asked at the next sweep. */
-            if (q && q.state === 'UNPAID' && (quoteQuiet(entry) || quoteSidelined(entry))) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && quoteQuiet(entry)) quoteQuietAsked[entry.quote] = true;
+            if (q && q.state === 'UNPAID' && quoteSidelined(entry)) quoteSideAsked[entry.quote] = Date.now();
             /* ISSUED is claimed, but not necessarily by an answer that arrived.
              * It used to be dropped here in silence, and a claim whose answer
              * was lost left its sats reachable only by a full seed restore. */
@@ -69189,6 +69361,8 @@
   FoxyWallet._cardWhenFree = function (fn, ms) { return cardWhenFree(fn, ms); };
   FoxyWallet._cardHoldFor = function (link) { cardHeldOpen(link); return function () { cardHeldClose(link); }; };
   FoxyWallet._cardHeldAsks = function () { return cardHeldAsks.slice(); };
+  // (for the suites: the once-a-launch check of stored pieces never checked, run now; resolves how many it checked)
+  FoxyWallet._dleqSweep = function () { return dleqSweep(); };
   // (for the suites: the pieces this phone just wrote, forgotten, as a minute later, `cardWroteNote`)
   FoxyWallet._cardWroteClear = function () { cardWroteHere = {}; };
   window.FoxyWallet = FoxyWallet;
@@ -69196,4 +69370,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'aff5b1377460e0d80a0410ac59edd0d1610d1e0d7e4c93c4a29c5abfa33a59c5';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'dd1213c4be431f7a1d20123d26072dcf5a60fc4e69503a3b1c4bde81a965f806';

@@ -318,6 +318,8 @@
   FoxyWallet._cardWhenFree = function (fn, ms) { return cardWhenFree(fn, ms); };
   FoxyWallet._cardHoldFor = function (link) { cardHeldOpen(link); return function () { cardHeldClose(link); }; };
   FoxyWallet._cardHeldAsks = function () { return cardHeldAsks.slice(); };
+  // (for the suites: the once-a-launch check of stored pieces never checked, run now; resolves how many it checked)
+  FoxyWallet._dleqSweep = function () { return dleqSweep(); };
   // (for the suites: the pieces this phone just wrote, forgotten, as a minute later, `cardWroteNote`)
   FoxyWallet._cardWroteClear = function () { cardWroteHere = {}; };
   window.FoxyWallet = FoxyWallet;

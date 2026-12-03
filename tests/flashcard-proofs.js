@@ -832,7 +832,9 @@ async function forge(ctx, card, o) {
       'ozone drill grab fiber curtain grace pudding thank cruise elder eight picnic',
       'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong',
       'vessel ladder alter error federal sibling chat ability sun glass valve picture',
-      'letter advice cage absurd amount doctor acoustic avoid letter advice cage above'];
+      'letter advice cage absurd amount doctor acoustic avoid letter advice cage above',
+      'scheme spot photo card baby mountain device kick cradle pact join borrow',
+      'hamster diagram private dutch cause delay private meat slide toddler razor book'];
     const till = () => funded({ sharedMint: HB.mint, words: TILLS.shift() }, 0);
     const status = (card, i) => card.state.slots[i].status;
     // nothing but reads: no PIN, no BEGIN, no signature of either kind, no load
@@ -892,6 +894,8 @@ async function forge(ctx, card, o) {
     const F = await poisoned();
     const G = await poisoned();
     const K = await poisoned();
+    const M = await poisoned();
+    const N = await poisoned();
     const L = await loaded(HB, 2000);
     const plain = await loaded(HB, 600, undefined, true);
     HB.mint.rotate();
@@ -968,6 +972,45 @@ async function forge(ctx, card, o) {
       T.fate = null;
       ok(paid.sats === 1500 && B.real.filter((p) => status(B.card, p.i) === 2).every((p) => atMint(p.nonce)),
          'and the real pieces pay 1,500: every one the card signed for is spent at the mint too', JSON.stringify({ paid: paid.sats, refused: paid.card }));
+    }
+
+    /* Review of b30/speed5, L4: a tap made while the keys asked before it (`cardKeysAhead`, as the sheet opens) are still on their way
+     * waits for them, a second at most (`cardKeysAheadWait`, CARD_KEYS_AHEAD_WAIT_MS), rather than be refused with "try again" a moment
+     * before they come; one that does not come in that second is refused as before, the card held about a second longer and no more.
+     * Nothing is asked of the mint while the card is held. */
+    {
+      const T = await till();
+      T.late = (m) => (new URL(m.url).pathname === '/v1/keys/' + oldId ? 400 : 0);
+      T.heldMint.length = 0;
+      const ahead = T.W.cardKeysAhead();
+      // (the ask leaves as the sheet opens, a moment before the card is held; its answer comes 400 ms later, after the tap began)
+      await new Promise((r) => setTimeout(r, 50));
+      M.card.tap();
+      const began = Date.now();
+      const no = await T.W.cardPay(M.card, { sats: 3000, pin: '1234' }).then(() => null, (e) => e);
+      const took = Date.now() - began;
+      await ahead;
+      T.late = null;
+      ok(no && no.card === 'not-enough' && no.fake === 1 && untouched(M.card, M.real) && status(M.card, M.fake.i) === 1 && !atMint(M.fake.nonce)
+         && !T.heldMint.some((x) => /^\/v1\/keys/.test(x)),
+         'L4: a tap made before the keys asked ahead have come waits for them: the pieces are checked, and the piece nobody signed is caught, not refused with try again',
+         JSON.stringify({ refused: no && no.card, fake: no && no.fake, ms: took, held: T.heldMint }));
+    }
+    {
+      const T = await till();
+      T.late = (m) => (new URL(m.url).pathname === '/v1/keys/' + oldId ? 3000 : 0);
+      const ahead = T.W.cardKeysAhead();
+      await new Promise((r) => setTimeout(r, 50));
+      N.card.tap();
+      N.card.sent.length = 0;
+      const began = Date.now();
+      const no = await T.W.cardPay(N.card, { sats: 3000, pin: '1234' }).then(() => null, (e) => e);
+      const took = Date.now() - began;
+      await ahead;
+      T.late = null;
+      ok(no && no.card === 'no-route' && /Try again/.test(no.message) && onlyReads(N.card) && untouched(N.card, N.real) && took < 2500,
+         'L4: keys asked ahead that do not come within a second: refused with try again as before, the card held no more than about a second longer',
+         JSON.stringify({ refused: no && no.card, ms: took }));
     }
 
     // keys that never answer: waited for the whole time and no longer, asked once, and refused the same way

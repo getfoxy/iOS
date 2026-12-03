@@ -8,9 +8,11 @@
  * PERF-APP-06: a sweep that asked no mint anything is followed by no pause.
  * SPD-09: a history load reads the entries' tags once (`allTags`), not once a row (1.45 s at 500 rows).
  * Q4 and item 3: a card that signed to pay the receive screen directly holds that screen's invoice watch (`watchHold`), and the
- * invoice, kept, is asked once a launch until it expires (`quoteByCard`, `quoteSidelined`), not on every return.
+ * invoice, kept, is asked at the next sweep and then once in ten minutes until it expires (`quoteByCard`, `quoteSidelined`), not on
+ * every return; a payment to it after the card paid is claimed in this launch (review L5).
  * Crossings: every one a person waits on warms the far mint (moveRun's warm), a payment brought home too (`carryGo`).
- * SPD-02: a write to a pile checks the DLEQ of the pieces new to it only, not the whole pile again after a launch.
+ * SPD-02: a write to a pile checks the DLEQ of the pieces not marked as checked, not the whole pile again after a launch; and
+ * (review M1) every stored piece is checked once: the unmarked at the next write, and every pile once a launch (`dleqSweep`).
  * More cases are added below as the items land. The wallet's functions are lifted from build/wallet with their world
  * stubbed, as lowsa-till.js does.
  */
@@ -282,8 +284,10 @@ const cases = [];
     ok(paid === 1, 'Q4 and a kick (the socket\'s PAID, a payer\'s word) ends the hold: a payment to the code is still claimed', String(paid));
     stop();
   });
-  /* Item 3 (the XS log, 2026-11-29): an invoice whose screen a card paid instead is kept, but asked once a launch, not on every
-   * return; past its expiry it is asked once more and dropped unpaid; an invoice no card paid is swept as before. */
+  /* Item 3 (the XS log, 2026-11-29): an invoice whose screen a card paid instead is kept, but not asked on every return: at the
+   * first sweep after the card paid, and then once in QUOTE_SIDELINED_AGAIN_MS; past its expiry it is asked once more and dropped
+   * unpaid; an invoice no card paid is swept as before. Review of b30/speed5, L5: a payment made to its code after the card paid is
+   * claimed in this launch, at the first return sweep after it (it was asked again only at the next launch). */
   cases.push(async () => {
     const P = page({ nut17: false });
     const W = P.window.FoxyWallet;
@@ -291,22 +295,43 @@ const cases = [];
     await W.seedReady(); await W.connect(MINT);
     const byCard = await W.invoice(100, '');
     const plain = await W.invoice(200, '');
+    const late = await W.invoice(300, '');
     const quotes = () => JSON.parse(P.window.FoxyStore.getItem('foxy.cashu.quotes') || '[]') || [];
     ok(typeof W.quoteByCard === 'function' && W.quoteByCard(byCard.hash) === true, 'item 3 the invoice a card paid the screen of instead is marked');
     const asks = (h) => P.quoteGets.filter((u) => u.indexOf(h) >= 0).length;
     await W._sweepQuotesOnce();
     await W._sweepQuotesOnce();
-    ok(asks(byCard.hash) === 0 && asks(plain.hash) === 2, 'item 3 the return sweeps leave it alone; an invoice no card paid is asked each sweep',
+    await W._sweepQuotesOnce();
+    ok(asks(byCard.hash) === 1 && asks(plain.hash) === 3, 'item 3 the return sweeps ask it once, not on every return; an invoice no card paid is asked each sweep',
       JSON.stringify({ byCard: asks(byCard.hash), plain: asks(plain.hash) }));
     ok(quotes().some((q) => q.quote === byCard.hash && q.byCard > 0), 'item 3 and its record (and its key) stay');
-    // past its expiry: asked once more, unpaid, and dropped
-    const exp = Number((quotes().filter((q) => q.quote === byCard.hash)[0] || {}).expiry) || 0;
+    // L5: paid after the card paid, and claimed at the very next sweep
+    ok(W.quoteByCard(late.hash) === true, 'L5 a second invoice a card paid the screen of');
+    P.mint().payQuote(late.hash);
+    const claimed = await W._sweepQuotesOnce();
+    ok(asks(late.hash) >= 1 && (claimed || []).some((c) => c && c.quote === late.hash) && !quotes().some((q) => q.quote === late.hash && !q.paid && q.state !== 'ISSUED' && !q.claimed),
+      'L5 a payment to its code made after the card paid is claimed at the next return sweep, in this launch', JSON.stringify({ asked: asks(late.hash), claimed }));
+    // L5: paid after its first ask: asked again, and claimed, once QUOTE_SIDELINED_AGAIN_MS has gone
+    P.mint().payQuote(byCard.hash);
     const real = P.window.Date.now.bind(P.window.Date);
+    P.window.Date.now = () => real() + 9 * 60 * 1000;
+    await W._sweepQuotesOnce();
+    const within = asks(byCard.hash);
+    P.window.Date.now = () => real() + 11 * 60 * 1000;
+    const claimed2 = await W._sweepQuotesOnce();
+    P.window.Date.now = real;
+    ok(within === 1 && asks(byCard.hash) >= 2 && (claimed2 || []).some((c) => c && c.quote === byCard.hash),
+      'L5 one paid after it was heard unpaid is asked again ten minutes on, not sooner, and claimed in this launch', JSON.stringify({ within, asked: asks(byCard.hash), claimed2 }));
+    // past its expiry: asked once more, unpaid, and dropped
+    const third = await W.invoice(400, '');
+    W.quoteByCard(third.hash);
+    await W._sweepQuotesOnce();
+    const exp = Number((quotes().filter((q) => q.quote === third.hash)[0] || {}).expiry) || 0;
     P.window.Date.now = () => real() + Math.max(0, exp * 1000 - real()) + 400000;
     await W._sweepQuotesOnce();
     P.window.Date.now = real;
-    ok(exp > 0 && asks(byCard.hash) === 1 && !quotes().some((q) => q.quote === byCard.hash), 'item 3 past its expiry it is asked once more and dropped unpaid',
-      JSON.stringify({ exp, asked: asks(byCard.hash) }));
+    ok(exp > 0 && asks(third.hash) === 2 && !quotes().some((q) => q.quote === third.hash), 'item 3 past its expiry it is asked once more and dropped unpaid',
+      JSON.stringify({ exp, asked: asks(third.hash) }));
   });
   /* Before the switch (review of b4/pay, M3): only PAID or ISSUED proves the socket; its end (CLOSED, or any word but a
    * state) puts the poll back to its own pace at once; a push from another mint is not this watch's; the socket is let
@@ -380,29 +405,148 @@ const cases = [];
   });
 }
 
-/* ---- SPD-02: the first write after a launch checks only the pieces new to the pile -------------------------------- */
-{
-  const stored = {};
-  const checked = [];
-  const deps = {
-    proofKey: (url, unit) => 'foxy.proofs:' + url + ':' + (unit || 'sat'),
-    load: (k, d) => (k in stored ? stored[k].slice() : d),
-    mustSave: (k, v) => { stored[k] = v.slice(); },
-    checkIssued: (list) => { checked.push(list.map((p) => p.secret)); },
-    unitGuard: () => {}, keptOutAt: () => null, unitOf: (u) => u || 'sat', satsOf: (n) => n, mintUrl: 'https://m.example',
-  };
-  const F = lift(wallet('01-storage-and-piles.js'), ['setProofs'], deps);
-  const pile = [];
-  for (let i = 0; i < 200; i++) pile.push({ id: '00aa', amount: 1, secret: 's' + i, C: '02' });
-  stored['foxy.proofs:https://m.example:sat'] = pile;           // the pile as a launch finds it
-  const kept = pile.slice(10);                                  // a payment: ten pieces go, two of change come
-  F.setProofs(kept.concat([{ id: '00aa', amount: 1, secret: 'new1', C: '02' }, { id: '00aa', amount: 1, secret: 'new2', C: '02' }]), 'https://m.example');
-  ok(checked.length === 1 && checked[0].length === 2 && checked[0].join() === 'new1,new2',
-    'SPD-02 the first write after a launch checks the two new pieces, not the 192 the pile already held', JSON.stringify(checked.map((c) => c.length)));
-  checked.length = 0;
-  F.setProofs([{ id: '00aa', amount: 1, secret: 'x1', C: '02' }], 'https://other.example');
-  ok(checked.length === 1 && checked[0].join() === 'x1', 'SPD-02 a piece going into an empty pile is still checked', JSON.stringify(checked));
-}
+/* ---- SPD-02 and its review (M1): a write checks the pieces not marked as checked; every stored piece is checked once --------
+ * The marks are kept beside each pile across launches (`dleqMarks`), so the first write after a launch checks the pieces new to
+ * the pile and not the whole pile again; a piece that was never checked (its keys not loaded when it was stored, the old single
+ * pile moved by `migrateProofs`, a restore at a mint the phone was not on) is checked at the next write, or by the once-a-launch
+ * check of every pile (`dleqSweep`), and one whose DLEQ failed is never marked, so each launch reports it again.
+ * A launch is a new lift of the functions (nothing in memory) on the same store. */
+cases.push(async () => {
+  const MINT = 'https://m.example', OTHER = 'https://other.example';
+  const store = {};
+  const FoxyStore = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+  const load = (k, d) => { const r = FoxyStore.getItem(k); try { return r ? JSON.parse(r) : d; } catch (e) { return d; } };
+  const save = (k, v) => { FoxyStore.setItem(k, JSON.stringify(v)); return true; };
+  const K = { proofs: 'foxy.cashu.proofs' };
+  const pileOf = (url, unit) => K.proofs + '.' + url + (unit && unit !== 'sat' ? '@' + unit : '');
+  const KS = { id: '00aa', keys: { 1: '02' + 'k'.repeat(64) } };
+  const nodeCrypto = require('crypto');
+  const C = (s) => '02' + nodeCrypto.createHash('sha256').update(s).digest('hex');
+  const piece = (secret, o) => Object.assign({ id: KS.id, amount: 1, secret, C: C(secret), dleq: { e: 'e', s: 's', r: 'r' } }, o);
+  let asked = [], reported = [], keysLoaded = true, busy = false;
+  const kept = {};                                               // the keys kept for mints the phone is not on (`tillKeysAt`)
+  function launch() {
+    const CashuTS = { hasValidDleq: (p) => { asked.push(p.secret); return !/^bad/.test(p.secret); } };
+    const deps = {
+      window: { CashuTS }, TextEncoder, console: { log() {}, warn() {}, error() {} },
+      sha256: (bytes) => Array.from(nodeCrypto.createHash('sha256').update(Buffer.from(bytes)).digest()),
+      hexOf: (bytes) => Buffer.from(Array.from(bytes)).toString('hex'),
+      keysetFor: (w, id) => ((w && w.keys && (w.mint !== MINT || keysLoaded) && id === KS.id) ? KS : null),
+      wallet: { keys: true, mint: MINT }, mintUrl: MINT, mintOf: (w) => w && w.mint, hostOf: (u) => String(u || ''),
+      reportInvalidDleq: (host, n, where) => { reported.push(host + ':' + n + ':' + where); },
+      load, save, mustSave: save, FoxyStore, K, storageNewer: false, proofKey: (url, unit) => pileOf(url || MINT, unit),
+      piles: () => Object.keys(store).filter((k) => k.indexOf(K.proofs + '.') === 0).map((k) => {
+        const rest = k.slice(K.proofs.length + 1); const m = /^(.*)@([a-z]+)$/.exec(rest);
+        return { key: k, mint: m ? m[1] : rest, unit: m ? m[2] : 'sat' };
+      }),
+      tillKeysAt: (mint) => (mint === MINT ? { keys: true, mint: MINT } : (kept[mint] ? { keys: true, mint } : null)),
+      proofDepth: 0, cardIsFree: () => !busy, bridged: () => false, FoxyWallet: { _dleqSweepDelay: 0 },
+    };
+    const D = lift(wallet('02-dleq-lock-holds-imports.js'), ['dleqVerdictKey', 'dleqAudit', 'checkIssued', 'dleqSeenNow', 'dleqOkKey',
+      'dleqMarkOf', 'dleqMarks', 'dleqMarked', 'dleqMarksKeep', 'migrateProofs', 'dleqSweepSoon', 'dleqIdle', 'dleqSweep'], deps,
+    ['dleqSeen', 'dleqQuiet', 'DLEQ_SEEN_MAX', 'dleqVerdicts', 'DLEQ_OK', 'DLEQ_SWEEP_MS', 'DLEQ_SWEEP_STEP', 'dleqSwept']);
+    const F = lift(wallet('01-storage-and-piles.js'), ['setProofs'], Object.assign({}, deps, D, {
+      unitGuard: () => {}, keptOutAt: () => null, unitOf: (u) => u || 'sat', satsOf: (n) => n,
+    }));
+    return Object.assign({}, D, F);
+  }
+  const fresh = () => { asked = []; reported = []; };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // a pile of 200 that a launch finds with its marks: a payment's write checks the two new pieces only
+  {
+    const L1 = launch();
+    const pile = [];
+    for (let i = 0; i < 200; i++) pile.push(piece('s' + i));
+    L1.setProofs(pile, MINT);
+    ok(asked.length === 200, 'SPD-02 a pile written the first time has every piece checked', String(asked.length));
+    fresh();
+    const L2 = launch();
+    L2.setProofs(pile.slice(10).concat([piece('new1'), piece('new2')]), MINT);
+    ok(asked.join() === 'new1,new2', 'SPD-02 the first write after a launch checks the two new pieces, not the 190 the pile already held and had checked',
+      String(asked.length));
+    fresh();
+    L2.setProofs([piece('x1')], OTHER);
+    ok(asked.join() === 'x1', 'SPD-02 a piece going into an empty pile is still checked', asked.join());
+    const marks = load('foxy.cashu.dleqok.' + MINT, {});
+    ok(Object.keys(marks).length === 192 && !('s0' in marks) && marks.new1 === C('new1').slice(2, 22),
+      'SPD-02 the marks are the pieces in the pile now, each by its secret and the start of its C', String(Object.keys(marks).length));
+    // the same secret with another C is checked again
+    fresh();
+    const L3 = launch();
+    L3.setProofs(pile.slice(10, 199).concat([piece('new1'), piece('new2'), piece('s199', { C: C('another') })]), MINT);
+    ok(asked.join() === 's199', 'M1 a piece whose C is not the one marked is checked again', asked.join());
+    L3.setProofs([], MINT);
+    ok(load('foxy.cashu.dleqok.' + MINT, null) === null, 'M1 a pile emptied takes its marks away');
+    L3.setProofs([], OTHER);
+  }
+
+  // M1: a piece stored while its keyset's keys were not loaded is checked at the first write after they are
+  {
+    fresh();
+    keysLoaded = false;
+    const L1 = launch();
+    L1.setProofs([piece('u1'), piece('badu2')], MINT);
+    ok(asked.length === 0, 'M1 a piece whose keys are not loaded is not worked out as it is stored (unknown)', asked.join());
+    keysLoaded = true;
+    const L2 = launch();
+    L2.setProofs([piece('u1'), piece('badu2'), piece('n1')], MINT);
+    ok(asked.slice().sort().join() === 'badu2,n1,u1' && reported.length === 1 && /:1:store$/.test(reported[0]),
+      'M1 the next write with the keys loaded checks it, and reports the one that fails', JSON.stringify({ asked, reported }));
+    fresh();
+    const L3 = launch();
+    L3.setProofs([piece('u1'), piece('badu2'), piece('n1'), piece('n2')], MINT);
+    ok(asked.slice().sort().join() === 'badu2,n2' && reported.length === 1,
+      'M1 a piece whose DLEQ failed is never marked: each launch reports it again, as before', JSON.stringify({ asked, reported }));
+    L3.setProofs([], MINT);
+  }
+
+  // M1: the old single pile, moved under the mint by migrateProofs, is checked at the next write
+  {
+    fresh();
+    save(K.proofs, [piece('m1'), piece('m2'), piece('badm3')]);
+    const L1 = launch();
+    L1.migrateProofs();
+    ok(asked.length === 0 && load(pileOf(MINT), []).length === 3, 'M1 migrateProofs moves the old pile and checks nothing', asked.join());
+    L1.setProofs(load(pileOf(MINT), []).concat([piece('m4')]), MINT);
+    ok(asked.slice().sort().join() === 'badm3,m1,m2,m4' && reported.length === 1,
+      'M1 the pieces it moved are checked at the next write, and the one that fails is reported', JSON.stringify({ asked, reported }));
+    L1.setProofs([], MINT);
+  }
+
+  // M1: what a restore found at a mint the phone is not on (written by the restore, unchecked) is checked once a launch, off the payment path
+  {
+    fresh();
+    kept[OTHER] = true;
+    save(pileOf(OTHER), Array.from({ length: 20 }, (_, i) => piece('r' + i)).concat([piece('badr')]));
+    save(pileOf(MINT), [piece('h1')]);
+    const L1 = launch();
+    busy = true;                                                  // a card is held: the check waits for it
+    const going = L1.dleqSweepSoon();
+    ok(L1.dleqSweepSoon() === going, 'M1 the check of every pile is made once a launch');
+    await wait(150);
+    ok(asked.length === 0, 'M1 and not while a card is held', asked.join());
+    busy = false;
+    const n = await going;
+    ok(n === 22 && asked.length === 22 && reported.length === 1 && /^https:\/\/other\.example:1:stored$/.test(reported[0]),
+      'M1 once free, it checks every unmarked piece of every pile, the restore\'s at a mint the phone is not on by the keys kept for it, and reports the one that fails',
+      JSON.stringify({ n, asked: asked.length, reported }));
+    ok(Object.keys(load('foxy.cashu.dleqok.' + OTHER, {})).length === 20, 'M1 and marks what held', String(Object.keys(load('foxy.cashu.dleqok.' + OTHER, {})).length));
+    fresh();
+    const L2 = launch();
+    const n2 = await L2.dleqSweep();
+    L2.setProofs(load(pileOf(OTHER), []).concat([piece('r99')]), OTHER);
+    ok(n2 === 1 && asked.join() === 'badr,r99', 'M1 at the next launch only the piece that failed is checked again, and a write checks only what is new',
+      JSON.stringify({ n2, asked }));
+    // keys not kept for a mint: its pile is left for a later launch, nothing is marked
+    fresh();
+    delete kept[OTHER];
+    save(pileOf(OTHER), [piece('z1')]);
+    const L3 = launch();
+    const n3 = await L3.dleqSweep();
+    ok(n3 === 0 && asked.length === 0 && !('z1' in load('foxy.cashu.dleqok.' + OTHER, {})), 'M1 a pile whose mint\'s keys are not here is left as it is, nothing marked', JSON.stringify({ n3, asked }));
+  }
+});
 
 /* ---- SPD-09: a history load reads the entries' tags from the store once, not once a row ---------------------------- */
 cases.push(async () => {
