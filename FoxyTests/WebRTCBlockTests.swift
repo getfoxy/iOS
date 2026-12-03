@@ -2152,4 +2152,352 @@ final class WebRTCBlockTests: XCTestCase {
         XCTAssertEqual("\(got["afterImport"] ?? "missing")", "0", "\(got)")
         XCTAssertEqual("\(got["afterClone"] ?? "missing")", "0", "\(got)")
     }
+
+    // MARK: fifth review (RV5) attacks
+
+    /// Is `el` a frame element, by the prototypes saved before any change, or by its local name.
+    private static let rv5Helpers = """
+        var FP = [HTMLIFrameElement.prototype, HTMLFrameElement.prototype, HTMLObjectElement.prototype, HTMLEmbedElement.prototype];
+        var gp = Object.getPrototypeOf;
+        // what WebKit makes a frame of: an HTML-namespace element whose local name is exactly one of the four (its
+        // prototype is only a label: a div given an iframe's prototype makes no window)
+        function isF(el) { try { return el && el.nodeType === 1 && el.namespaceURI === 'http://www.w3.org/1999/xhtml' && /^(iframe|frame|object|embed)$/.test(el.localName); } catch (e) { return false; } }
+        // every frame-like element anywhere under n: template contents and open shadow roots included
+        function deepCount(n) {
+          var c = 0, todo = [n];
+          while (todo.length) {
+            var x = todo.pop(); if (!x) continue;
+            if (x.nodeType === 1) { if (isF(x)) c++; if (x.localName === 'template' && x.content) todo.push(x.content); if (x.shadowRoot) todo.push(x.shadowRoot); }
+            var k = x.firstChild; while (k) { todo.push(k); k = k.nextSibling; }
+          }
+          return c;
+        }
+        """
+
+    /// Names: Unicode case folding, the Turkish dotted and dotless i, full-width letters, NUL, whitespace, zero-width
+    /// characters, prefixes; every creator, then the parser's own name quirks, then every other tag that might make a
+    /// browsing context. Guarded: no frame element is had and frames.length never moves.
+    func testRV5NamesAndParserQuirks() {
+        func run(_ guarded: Bool) -> [String: Any] {
+            js(rv3Page(guarded: guarded), Self.rv3Helpers + Self.rv5Helpers + """
+            var made = [], tried = 0, held = null;
+            document.addEventListener('load', function (e) { var n = frames.length; if (!held && n && pristine(frames[n - 1]) === 'pristine') held = frames[n - 1]; }, true);
+            var bases = ['iframe', 'frame', 'object', 'embed'];
+            var names = [];
+            bases.forEach(function (b) {
+              names.push(b.toUpperCase(), b.replace('i', '\\u0130'), b.replace('i', '\\u0131'), b.replace('e', '\\u0435'),
+                b.replace(/./g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) + 0xFEE0); }),
+                b + '\\u0000', ' ' + b, b + ' ', b + '\\t', b.slice(0, 1) + '\\u200B' + b.slice(1), b + '\\uFEFF', '\\uFEFF' + b,
+                'a:' + b, 'A:' + b.toUpperCase(), ':' + b, b + ':', 'x:y:' + b, 'xmlns:' + b, 'xml:' + b, 'html:' + b, b + '/x');
+            });
+            names.push('\\u212Aiframe', 'i\\u0307frame', 'applet', 'portal', 'fencedframe', 'attachment', 'model', 'webview', 'frameset', 'layer', 'ilayer');
+            var spaces = ['http://www.w3.org/1999/xhtml', null, '', 'http://www.w3.org/2000/svg', 'http://www.w3.org/1998/Math/MathML'];
+            var host = document.createElement('div'); document.body.appendChild(host);
+            names.forEach(function (n) {
+              var tries = [function () { return document.createElement(n); }];
+              spaces.forEach(function (ns) { tries.push(function () { return document.createElementNS(ns, n); }); });
+              tries.forEach(function (t, i) {
+                tried++;
+                var el = null; try { el = t(); } catch (e) { return; }
+                var f0 = frames.length;
+                try { host.appendChild(el); } catch (e) {}
+                if (isF(el) || frames.length > f0) made.push(JSON.stringify(n) + '#' + i + (frames.length > f0 ? ' window' : ' element'));
+              });
+            });
+            // the parser's own quirks, by every parse the page has
+            var marks = ['<iframe/x>', '<iframe/>', '<iframe\\u0000>', '<IFRAME SRC=nowhere.html>', '<iframe\\t\\n>', '<iframe\\f>',
+              '<\\u0130frame>', '<\\u0131frame>', '<iframe\\u200B>', '</iframe><iframe>', '<!--><iframe>-->', '<![CDATA[<iframe>]]>',
+              '<svg><foreignObject><iframe></iframe></foreignObject></svg>', '<svg><desc><iframe></iframe></desc></svg>', '<svg><title><embed></title></svg>',
+              '<math><mtext><iframe></iframe></mtext></math>', '<math><annotation-xml encoding="text/html"><iframe></iframe></annotation-xml></math>',
+              '<table><iframe></iframe></table>', '<table><tr><embed></tr></table>', '<select><iframe></iframe></select>', '<select><option><object></object></option></select>',
+              '<template><iframe></iframe></template>', '<template><template><embed></template></template>', '<frameset><frame></frameset>',
+              '<noscript><iframe></iframe></noscript>', '<object><embed></object>', '<object data="x.html"><param name=a></object>',
+              '<applet></applet>', '<portal src="x.html"></portal>', '<fencedframe></fencedframe>', '<attachment></attachment>', '<model></model>',
+              '<div is="iframe"></div>', '<a:iframe xmlns:a="http://www.w3.org/1999/xhtml"></a:iframe>', '<svg><a:iframe xmlns:a="http://www.w3.org/1999/xhtml"/></svg>',
+              '<div><template shadowrootmode="open"><iframe></iframe></template></div>', '<div><template shadowrootmode="closed"><embed></template></div>',
+              '<xmp><iframe></xmp><iframe>', '<textarea></textarea><iframe>', '<plaintext><iframe>'];
+            var parses = {
+              inner: function (m) { var d = document.createElement('div'); document.body.appendChild(d); d.innerHTML = m; return d; },
+              adjacent: function (m) { var d = document.createElement('div'); document.body.appendChild(d); d.insertAdjacentHTML('beforeend', m); return d; },
+              outer: function (m) { var d = document.createElement('div'); document.body.appendChild(d); var s = document.createElement('span'); d.appendChild(s); s.outerHTML = m; return d; },
+              contextual: function (m) { var r = document.createRange(); r.selectNodeContents(document.body); var f = r.createContextualFragment(m); var d = document.createElement('div'); d.appendChild(f); document.body.appendChild(d); return d; },
+              domHTML: function (m) { var doc = new DOMParser().parseFromString('<body>' + m, 'text/html'); var d = document.createElement('div'); d.appendChild(document.adoptNode(doc.body)); document.body.appendChild(d); return d; },
+              domXHTML: function (m) { var doc = new DOMParser().parseFromString('<html xmlns="http://www.w3.org/1999/xhtml"><body>' + m.replace(/<(\\w+)([^>]*)>(?!.*<\\/\\1)/g, '<$1$2/>') + '</body></html>', 'application/xhtml+xml'); var d = document.createElement('div'); d.appendChild(document.importNode(doc.documentElement, true)); document.body.appendChild(d); return d; },
+              shadow: function (m) { var h = document.createElement('div'); document.body.appendChild(h); var r = h.attachShadow({ mode: 'open' }); r.innerHTML = m; return r; },
+              closedDetached: function (m) { var h = document.createElement('div'); var r = h.attachShadow({ mode: 'closed' }); r.innerHTML = m; document.body.appendChild(h); return r; },
+              templateThenImport: function (m) { var t = document.createElement('template'); t.innerHTML = m; var d = document.createElement('div'); d.appendChild(document.importNode(t.content, true)); document.body.appendChild(d); return d; },
+              createdDoc: function (m) { var doc = document.implementation.createHTMLDocument(''); doc.body.innerHTML = m; var d = document.createElement('div'); d.appendChild(document.adoptNode(doc.body)); document.body.appendChild(d); return d; }
+            };
+            var parsedMade = [];
+            marks.forEach(function (m) {
+              Object.keys(parses).forEach(function (k) {
+                var f0 = frames.length, where = null;
+                try { where = parses[k](m); } catch (e) { return; }
+                var c = where ? deepCount(where) : 0;
+                if (c || frames.length > f0) parsedMade.push(k + ' ' + JSON.stringify(m) + ' els=' + c + ' windows=' + (frames.length - f0));
+              });
+            });
+            await tick(800);
+            out.tried = tried;
+            out.made = made.length + ': ' + made.slice(0, 30).join(' | ');
+            out.parsedMade = parsedMade.length + ': ' + parsedMade.slice(0, 40).join(' | ');
+            out.held = !!held;
+            out.deepInPage = deepCount(document);
+            out.framesLater = frames.length;
+            return out;
+            """)
+        }
+        let plain = run(false), guarded = run(true)
+        print("RV5 NAMES plain:", plain)
+        print("RV5 NAMES guarded:", guarded)
+        XCTAssertTrue("\(guarded["made"] ?? "")".hasPrefix("0:"), "\(guarded)")
+        XCTAssertTrue("\(guarded["parsedMade"] ?? "")".hasPrefix("0:"), "\(guarded)")
+        XCTAssertEqual(guarded["held"] as? Bool, false, "\(guarded)")
+        XCTAssertEqual(guarded["framesLater"] as? Int, 0, "\(guarded)")
+    }
+
+    /// The prototype check: a real element given a frame's prototype, a frame-named unknown element given an ordinary
+    /// one, prototype-less elements, a Proxy, and the frame constructors' prototypes changed by the page.
+    func testRV5PrototypeTricks() {
+        func run(_ guarded: Bool) -> [String: Any] {
+            js(rv3Page(guarded: guarded), Self.rv3Helpers + Self.rv5Helpers + """
+            var log = [];
+            function tryIt(label, f) { var f0 = frames.length; try { var r = f(); log.push(label + ': ' + r + ' windows=' + (frames.length - f0)); } catch (e) { log.push(label + ' threw ' + e.message); } }
+            // the page changes the frame prototypes' own chain and the constructors before it tries
+            try { Object.setPrototypeOf(HTMLIFrameElement.prototype, HTMLDivElement.prototype); log.push('iframe proto chain changed'); } catch (e) { log.push('chain threw ' + e.message); }
+            try { window.HTMLIFrameElement = function () {}; } catch (e) {}
+            try { Object.defineProperty(window, 'HTMLObjectElement', { value: HTMLDivElement }); } catch (e) {}
+            tryIt('div as iframe proto', function () { var d = document.createElement('div'); Object.setPrototypeOf(d, FP[0]); document.body.appendChild(d); return 'connected=' + d.isConnected; });
+            tryIt('null proto div', function () { var d = document.createElement('div'); Object.setPrototypeOf(d, null); Node.prototype.appendChild.call(document.body, d); return 'ok'; });
+            tryIt('proxy append', function () { var d = document.createElement('div'); document.body.appendChild(new Proxy(d, {})); return 'ok'; });
+            tryIt('proxy as context', function () { var d = document.createElement('div'); document.body.appendChild(d); var p = new Proxy(d, { getPrototypeOf: function () { return HTMLDivElement.prototype; } }); Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML').set.call(p, '<iframe></iframe>'); return 'els=' + deepCount(d); });
+            tryIt('createElement then setPrototypeOf null', function () { var el = document.createElement('iframe'); return 'got ' + !!el; });
+            tryIt('string object name', function () { var n = new String('iframe'); var el = document.createElement(n); return 'got ' + isF(el); });
+            tryIt('toString flip', function () { var k = 0; var n = { toString: function () { return k++ ? 'iframe' : 'div'; } }; var el = document.createElement(n); return 'got ' + isF(el) + ' ' + el.localName; });
+            tryIt('Symbol.toPrimitive flip', function () { var k = 0; var n = {}; n[Symbol.toPrimitive] = function () { return k++ ? 'iframe' : 'div'; }; var el = document.createElementNS('http://www.w3.org/1999/xhtml', n); return 'got ' + isF(el); });
+            tryIt('options is getter', function () { var el = document.createElement('div', { get is() { return 'iframe'; } }); return 'got ' + isF(el); });
+            tryIt('Option/Image/Audio', function () { return [new Option(), new Image(), new Audio()].map(isF).join(','); });
+            tryIt('new Document createElementNS', function () { var d = new Document(); var el = d.createElementNS('http://www.w3.org/1999/xhtml', 'iframe'); return 'got ' + isF(el); });
+            tryIt('XMLDocument createElement', function () { var d = document.implementation.createDocument('http://www.w3.org/1999/xhtml', 'html', null); var el = d.createElement('iframe'); return 'got ' + isF(el); });
+            tryIt('Reflect.construct HTMLIFrameElement', function () { var el = Reflect.construct(gp(FP[0]) && FP[0].constructor, []); return 'got ' + isF(el); });
+            tryIt('Document.prototype.createElement descriptor', function () { var d = Object.getOwnPropertyDescriptor(Document.prototype, 'createElement'); return 'writable=' + d.writable + ' configurable=' + d.configurable; });
+            await tick(500);
+            out.log = log.join(' | ');
+            out.deepInPage = deepCount(document);
+            out.framesLater = frames.length;
+            return out;
+            """)
+        }
+        let plain = run(false), guarded = run(true)
+        print("RV5 PROTO plain:", plain)
+        print("RV5 PROTO guarded:", guarded)
+        XCTAssertEqual(guarded["framesLater"] as? Int, 0, "\(guarded)")
+        XCTAssertEqual(guarded["deepInPage"] as? Int, 0, "\(guarded)")
+        XCTAssertFalse("\(guarded["log"] ?? "")".contains("got true"), "\(guarded)")
+    }
+
+    private func onScreen(_ view: WKWebView) {
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first
+        view.frame = CGRect(x: 0, y: 100, width: 390, height: 500)
+        window?.addSubview(view)
+    }
+
+    private func settle(_ seconds: Double) {
+        let e = expectation(description: "settle")
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { e.fulfill() }
+        wait(for: [e], timeout: seconds + 5)
+    }
+
+    private func contentView(_ view: WKWebView) -> UIView? {
+        view.scrollView.subviews.first { String(describing: type(of: $0)).contains("WKContentView") }
+    }
+
+    private static let rv5Editable = """
+        window.__log = [];
+        var L = function (s) { window.__log.push(s); };
+        document.addEventListener('load', function (e) { var t = e.target; if (t && t.localName && /^(iframe|object|embed|frame)$/.test(t.localName)) L('load ' + t.localName + ' ' + grab('w')); }, true);
+        var ed = document.createElement('div'); ed.contentEditable = 'true'; ed.textContent = 'ab'; ed.style.cssText = 'width:300px;height:100px';
+        document.body.appendChild(ed); window.__ed = ed;
+        ed.focus(); getSelection().setBaseAndExtent(ed.firstChild, 1, ed.firstChild, 1);
+        """
+
+    /// A person's own paste: a web archive on the pasteboard (read before public.html), claiming this page's origin and
+    /// another; then undo and redo of a same-origin paste with frames in it (redo puts back the very nodes taken out).
+    func testRV5NativePasteArchiveAndRedo() {
+        func archive(_ url: String) -> Data {
+            let html = "<b>k</b><iframe srcdoc=\"<p>x</p>\" style=\"width:50px;height:50px\"></iframe><iframe src=\"nowhere.html\"></iframe><object data=\"x.html\" type=\"text/html\"></object><embed src=\"x.html\">"
+            let a: [String: Any] = ["WebMainResource": ["WebResourceData": Data(html.utf8), "WebResourceFrameName": "", "WebResourceMIMEType": "text/html",
+                                                         "WebResourceTextEncodingName": "UTF-8", "WebResourceURL": url]]
+            return (try? PropertyListSerialization.data(fromPropertyList: a, format: .binary, options: 0)) ?? Data()
+        }
+        func pasteArchive(_ guarded: Bool, _ url: String) -> [String: Any] {
+            let view = rv3Page(guarded: guarded)
+            onScreen(view); defer { view.removeFromSuperview() }
+            _ = js(view, Self.rv3Helpers + Self.rv5Editable + "return {};")
+            let data = archive(url)
+            UIPasteboard.general.setItems([["com.apple.webarchive": data, "Apple Web Archive pasteboard type": data, "public.utf8-plain-text": "k"]], options: [:])
+            view.perform(NSSelectorFromString("paste:"), with: nil)
+            settle(2)
+            return js(view, Self.rv5Helpers + "return { log: window.__log.join(' | '), html: window.__ed.innerHTML.slice(0, 300), els: deepCount(document), framesLater: frames.length };")
+        }
+        func redo(_ guarded: Bool) -> [String: Any] {
+            let view = rv3Page(guarded: guarded)
+            onScreen(view); defer { view.removeFromSuperview() }
+            _ = js(view, Self.rv3Helpers + """
+                document.addEventListener('copy', function (e) { e.clipboardData.setData('text/html', '<b>k</b><iframe srcdoc="&lt;p&gt;x&lt;/p&gt;"></iframe><iframe src="nowhere.html"></iframe><object data="x.html" type="text/html"></object><embed src="x.html">'); e.clipboardData.setData('text/plain', 'k'); e.preventDefault(); }, true);
+                var p = document.createElement('p'); p.textContent = 'copy me'; document.body.appendChild(p);
+                getSelection().selectAllChildren(p);
+                return {};
+                """)
+            view.perform(NSSelectorFromString("copy:"), with: nil)
+            settle(1)
+            _ = js(view, Self.rv3Helpers + Self.rv5Editable + "return {};")
+            view.perform(NSSelectorFromString("paste:"), with: nil)
+            settle(1.5)
+            let after = js(view, Self.rv5Helpers + "return { html: window.__ed.innerHTML.slice(0, 200), els: deepCount(document), frames: frames.length };")
+            let um = contentView(view)?.undoManager ?? view.undoManager
+            let canUndo = um?.canUndo ?? false
+            um?.undo(); settle(1)
+            let afterUndo = js(view, Self.rv5Helpers + "return { html: window.__ed.innerHTML.slice(0, 200), els: deepCount(document), frames: frames.length };")
+            let canRedo = um?.canRedo ?? false
+            um?.redo(); settle(1.5)
+            var r = js(view, Self.rv5Helpers + "return { log: window.__log.join(' | '), html: window.__ed.innerHTML.slice(0, 300), els: deepCount(document), framesLater: frames.length };")
+            r["afterPaste"] = "\(after)"; r["afterUndo"] = "\(afterUndo)"; r["canUndo"] = canUndo; r["canRedo"] = canRedo
+            return r
+        }
+        let rows: [(String, [String: Any])] = [
+            ("archive same-origin plain", pasteArchive(false, "https://foxy.test/")),
+            ("archive same-origin guarded", pasteArchive(true, "https://foxy.test/")),
+            ("archive other-origin plain", pasteArchive(false, "https://evil.example/")),
+            ("archive other-origin guarded", pasteArchive(true, "https://evil.example/")),
+            ("redo plain", redo(false)), ("redo guarded", redo(true))]
+        for (k, v) in rows { print("RV5 PASTE \(k):", v) }
+        for (k, v) in rows where k.hasSuffix("guarded") {
+            XCTAssertFalse("\(v["log"] ?? "")".contains("pristine"), "\(k): \(v)")
+            XCTAssertEqual(v["els"] as? Int, 0, "\(k): \(v)")
+        }
+    }
+
+    /// The system Paste refused natively (the decision waiting on the keeper), as a WKWebView subclass would refuse it.
+    final class RV5NoPasteWebView: WKWebView {
+        override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+            if action == #selector(UIResponderStandardEditActions.paste(_:)) || action == NSSelectorFromString("pasteAndMatchStyle:") { return false }
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    /// WebKit's own DOM paste callout from navigator.clipboard.readText, in a window with no paste guard (as an unguarded
+    /// frame's would be): does refusing paste: on the web view also refuse it? Pending is what is wanted; 'read:' is the
+    /// clipboard handed to the page. The person's tap on the callout is stood in for by the paste: action sent the way
+    /// UIKit sends a menu's action (to the first responder that says it can), and also straight to the content view.
+    func testRV5ReadTextCalloutWithNativeRefusal() {
+        func run(_ refuse: Bool, tap: Bool, hold: Double = 4, press: Bool = false) -> [String: Any] {
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = .nonPersistent()
+            let view: WKWebView = refuse ? RV5NoPasteWebView(frame: .zero, configuration: config) : WKWebView(frame: .zero, configuration: config)
+            let waiter = Waiter(); waiters.append(waiter); view.navigationDelegate = waiter
+            let done = expectation(description: "loaded")
+            waiter.finished = { waiter.finished = nil; done.fulfill() }
+            view.loadHTMLString("<!doctype html><html><head><meta name=viewport content='width=device-width'></head><body><textarea id=t style='width:300px;height:80px'></textarea></body></html>", baseURL: URL(string: "https://foxy.test/"))
+            wait(for: [done], timeout: 20)
+            onScreen(view); defer { view.removeFromSuperview() }
+            UIPasteboard.general.setItems([["public.utf8-plain-text": "abandon ability able about above absent absorb abstract absurd abuse access accident"]], options: [:])
+            // not waited on: while WebKit's paste callout is up the page's process waits for the person
+            view.evaluateJavaScript("window.__r = 'pending'; document.getElementById('t').focus(); navigator.clipboard.readText().then(function (t) { window.__r = 'read:' + t.slice(0, 20); }, function (e) { window.__r = 'err:' + e.name; }); 0") { _, _ in }
+            print("RV5 READTEXT SHOT", refuse ? "refused" : "plain", tap ? "tap" : "notap", Date().timeIntervalSince1970)
+            settle(hold)
+            let cv = contentView(view)
+            let pasteSel = #selector(UIResponderStandardEditActions.paste(_:))
+            var r: [String: Any] = [:]
+            r["contentCan"] = cv.map { $0.canPerformAction(pasteSel, withSender: nil) as Any } ?? "nocv"
+            r["webCan"] = view.canPerformAction(pasteSel, withSender: nil)
+            r["target"] = cv?.target(forAction: pasteSel, withSender: nil).map { String(describing: type(of: $0)) } ?? "none"
+            if tap { r["sent"] = UIApplication.shared.sendAction(pasteSel, to: nil, from: nil, for: nil) }
+            if press { r["pressed"] = Self.rv5PressPaste() }
+            settle(1.5)
+            let got = expectation(description: "read")
+            view.evaluateJavaScript("String(window.__r)") { v, e in r["result"] = v ?? "js error \(String(describing: e))"; got.fulfill() }
+            r["result"] = "still pending: the page waits on the callout"
+            _ = XCTWaiter.wait(for: [got], timeout: 30)
+            return r
+        }
+        // RV5_PERSON_TAPS=1: only the refused web view, held 40 s for a person (or the simulator's own tap) on the callout
+        let person = ProcessInfo.processInfo.environment["RV5_PERSON_TAPS"] == "1" || FileManager.default.fileExists(atPath: "/tmp/rv5-person-taps")
+        let rows: [(String, [String: Any])] = person ? [("refused, the person taps the callout", run(true, tap: false, hold: 40))] :
+            [("plain, callout's Paste pressed", run(false, tap: false, press: true)), ("refused, callout's Paste pressed", run(true, tap: false, press: true)),
+             ("refused, menu action sent", run(true, tap: true))]
+        for (k, v) in rows { print("RV5 READTEXT \(k):", v) }
+    }
+
+    /// Presses the callout's own Paste as a person's tap would, through accessibility (what VoiceOver does): the view
+    /// that says "Paste" in any window on screen.
+    static func rv5PressPaste() -> String {
+        var found: [String] = []
+        func walk(_ v: UIView) {
+            if v.accessibilityLabel == "Paste" || (v as? UILabel)?.text == "Paste" || (v as? UIButton)?.currentTitle == "Paste" {
+                var target: UIView? = v
+                var done = false
+                while let t = target, !done {
+                    if let cell = t as? UICollectionViewCell {
+                        var up = cell.superview
+                        while let u = up, !(u is UICollectionView) { up = u.superview }
+                        if let list = up as? UICollectionView, let ip = list.indexPath(for: cell) {
+                            if list.delegate?.collectionView?(list, shouldSelectItemAt: ip) ?? true {
+                                list.selectItem(at: ip, animated: false, scrollPosition: [])
+                                list.delegate?.collectionView?(list, didSelectItemAt: ip)
+                                found.append("selected " + String(describing: type(of: cell))); done = true; break
+                            }
+                        }
+                    }
+                    if t.accessibilityActivate() { found.append("activated " + String(describing: type(of: t))); done = true }
+                    else if let c = t as? UIControl { c.sendActions(for: .touchUpInside); found.append("touchUpInside " + String(describing: type(of: c))); done = true }
+                    target = t.superview
+                }
+                if !done { found.append("seen " + String(describing: type(of: v))) }
+            }
+            for sub in v.subviews { walk(sub) }
+        }
+        for scene in UIApplication.shared.connectedScenes { for w in (scene as? UIWindowScene)?.windows ?? [] { walk(w) } }
+        return found.isEmpty ? "no Paste on screen" : found.joined(separator: ", ")
+    }
+
+    /// The archive paste with each layer alone: which one stops it.
+    func testRV5ArchivePasteByLayer() {
+        let html = "<b>k</b><iframe src=\"nowhere.html\"></iframe><embed src=\"x.html\">"
+        let a: [String: Any] = ["WebMainResource": ["WebResourceData": Data(html.utf8), "WebResourceFrameName": "", "WebResourceMIMEType": "text/html",
+                                                     "WebResourceTextEncodingName": "UTF-8", "WebResourceURL": "https://evil.example/"]]
+        let data = (try? PropertyListSerialization.data(fromPropertyList: a, format: .binary, options: 0)) ?? Data()
+        for mode in [1, 2] {
+            Self.rv3Mode = mode
+            let view = rv3Page(guarded: true)
+            onScreen(view)
+            _ = js(view, Self.rv3Helpers + Self.rv5Editable + "return {};")
+            UIPasteboard.general.setItems([["com.apple.webarchive": data, "public.utf8-plain-text": "k"]], options: [:])
+            view.perform(NSSelectorFromString("paste:"), with: nil)
+            settle(2)
+            let r = js(view, Self.rv5Helpers + "return { log: window.__log.join(' | '), html: window.__ed.innerHTML.slice(0, 120), els: deepCount(document), framesLater: frames.length };")
+            view.removeFromSuperview()
+            print("RV5 ARCHIVE mode \(mode == 1 ? "noFrames only" : "paste guard only"):", r)
+        }
+        Self.rv3Mode = 0
+    }
+
+    /// Is there any way to stand in for a drop? (Testing SPI on the web view or its content view.)
+    func testRV5DropSPIProbe() {
+        let view = rv3Page(guarded: true)
+        var names: [String] = []
+        var classes: [AnyClass] = [WKWebView.self]
+        if let cv = contentView(view), let c = object_getClass(cv) { classes.append(c) }
+        for cls in classes {
+            var count: UInt32 = 0
+            if let list = class_copyMethodList(cls, &count) {
+                for i in 0..<Int(count) {
+                    let n = NSStringFromSelector(method_getName(list[i]))
+                    if n.range(of: "simulate|DataInteraction|[dD]rop", options: .regularExpression) != nil { names.append("\(cls).\(n)") }
+                }
+                free(list)
+            }
+        }
+        print("RV5 DROP SPI:", names.prefix(60).joined(separator: " "))
+    }
 }
