@@ -110,6 +110,50 @@ async function run(version, slowOwn) {
     R.W._tapCosts = undefined;
     void kit;
   }
+  /* (outside review of Build 31, H4) GET CHANGE made in several swaps, a later one refused by the mint: what the first swaps filed for the
+   * card is owed to it already, so the error says only the rest came off and is in the till (`withdrew`); PUT IT BACK (TAP CARD, `fcSwapOn`)
+   * makes that rest alone, and the card ends with what it had: the till never pays the filed chunk twice. */
+  {
+    const H = await funded({}, 9000);
+    const R = await funded({ sharedMint: H.mint, words: OTHER_WORDS }, 9000);
+    R.W._tapCosts = { loadOwn: 6000 };
+    const card = newCard(H, undefined, { version: '3.3' });
+    await H.W.cardSetUp(card, { pin: '1234', recoverable: true, only: card.key });
+    await binaryLoad(H, card, 6000);
+    await settle();
+    online(R);
+    const sum = () => amounts(card).reduce((a, b) => a + b, 0);
+    const before = sum();
+    const tillBefore = Number(await R.W.balanceSats());
+    const orig = H.mint.handle.bind(H.mint);
+    let swaps = 0;
+    // (1: the big piece taken off, 2: the first chunk of change, 3: the second, refused)
+    H.mint.handle = function (m) {
+      if (String(m.url || '').indexOf('/v1/swap') >= 0) { swaps += 1; if (swaps === 3) return '500\n' + JSON.stringify({ detail: 'test: mint unreachable for this one' }); }
+      return orig(m);
+    };
+    card.tap(); card.sent.length = 0;
+    const e = await R.W.cardChangeFill(card, { pin: '1234', only: card.key }).then((x) => ({ ok: x }), (err) => err);
+    H.mint.handle = orig;
+    await settle();
+    const owed = R.W.cardOwed().filter((x) => x.card === card.key);
+    const owedSum = owed.reduce((n, x) => n + (Number(x.sats) || Number(x.amount) || 0), 0);
+    const tookOff = before - sum();
+    ok(swaps === 3 && !e.ok && owed.length === 1 && owedSum > 0 && e.withdrew === tookOff - owedSum,
+      '6  a later swap of GET CHANGE refused: the error says only what is not filed for the card came off', JSON.stringify({ swaps, withdrew: e.withdrew, tookOff, owedSum, rows: owed.length }));
+    // PUT IT BACK: what `fcSwapOn(e.withdrew)` does, made for the card, then one write of everything owed
+    card.tap();
+    const seen = await R.W.cardLook(card);
+    if (e.withdrew > 0) await R.W.cardPrepare(seen, e.withdrew, { unit: 'sat', only: card.key }).then(null, () => null);
+    card.tap();
+    await R.W.cardWrite(card, { pin: '1234', only: card.key }).then(null, () => null);
+    await settle();
+    const tillAfter = Number(await R.W.balanceSats());
+    // (the till's own inputs to the refused swap stay held until the mint is asked of them, a piece or two: never the filed chunk again)
+    ok(sum() === before && tillBefore - tillAfter < owedSum, '6b PUT IT BACK leaves the card with what it had, and the till pays nothing twice',
+      JSON.stringify({ before, after: sum(), tillLoss: tillBefore - tillAfter }));
+    R.W._tapCosts = undefined;
+  }
   // a card of 3.2: as RENEW, all of it comes off
   {
     const { card, before, r } = await run('3.2');

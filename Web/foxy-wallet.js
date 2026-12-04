@@ -71293,11 +71293,21 @@
         var parts = [];
         for (var at = 0; at < dens.length; at += chunk) parts.push(dens.slice(at, at + chunk));
         console.log('[foxy] card: ' + dens.length + ' pieces made in ' + parts.length + ' swaps of at most ' + chunk);
+        /* (outside review of Build 31, H4: a later swap that fails leaves the earlier ones filed and owed to the card; the error says which
+         * and how much, `filedRows` and `filedSum`, so the caller never makes them again from its own money) */
+        var filedList = /** @type {any[]} */ ([]);
         return parts.reduce(function (chain, part) {
           return chain.then(function (list) {
-            return makeSome(part.reduce(function (a, b) { return a + b; }, 0), part).then(fileMade).then(function (m) { return list.concat([m]); });
+            return makeSome(part.reduce(function (a, b) { return a + b; }, 0), part).then(fileMade).then(function (m) { filedList.push(m); return list.concat([m]); });
           });
-        }, Promise.resolve(/** @type {any[]} */ ([]))).then(function (list) {
+        }, Promise.resolve(/** @type {any[]} */ ([]))).then(null, function (e) {
+          if (filedList.length && e && typeof e === 'object') {
+            e.filedRows = filedList.map(function (m) { return m.id; });
+            e.filedHashes = filedList.map(function (m) { return m.hash; });
+            e.filedSum = filedList.reduce(function (n, m) { return n + satsOf(m.amount); }, 0);
+          }
+          throw e;
+        }).then(function (list) {
           var sum = list.reduce(function (n, m) { return n + satsOf(m.amount); }, 0);
           return Object.assign({}, list[0], cardGot(unit, sum), { rows: list.map(function (m) { return m.id; }), hashes: list.map(function (m) { return m.hash; }),
                                                                  sizes: list.map(function (m) { return m.pieces; }), pieces: list.reduce(function (n, m) { return n + m.pieces; }, 0) });
@@ -72107,7 +72117,17 @@
       var failed = function (e) {
         if (e && typeof e === 'object') {
           e.hashes = hashes;
-          if (off && off.amount > 0) { e.withdrew = off.amount; e.unit = off.unit; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
+          /* (outside review of Build 31, H4: a later swap refused after earlier ones were filed for the card: those rows are owed to it and go
+           * on at its next tap, so only the rest came off and is in this phone; PUT IT BACK makes that rest alone, never the filed chunks
+           * again. The filed rows are marked as left, as on the way that works, so a card with a printed code gets them by its mailbox.) */
+          var filed = Array.isArray(e.filedRows) ? e.filedRows : [];
+          if (filed.length) {
+            (e.filedHashes || []).forEach(function (h) { if (h && hashes.indexOf(h) < 0) hashes.push(h); });
+            var leftKey = (off && off.card && off.card.key) || o.only || '';
+            if (leftKey && qrRow(leftKey).V) { try { qrLeftSoon(leftKey, filed); } catch (eL) { console.warn('[foxy] card: GET CHANGE rows not marked as left: ' + ((eL && eL.message) || eL)); } }
+          }
+          var rest = off ? off.amount - Math.max(0, Number(e.filedSum) || 0) : 0;
+          if (off && rest > 0) { e.withdrew = rest; e.unit = off.unit; e.stage = 'off'; if (off.card && !e.after) e.after = off.card; }
         }
         throw e;
       };
