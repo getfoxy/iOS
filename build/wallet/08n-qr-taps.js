@@ -625,7 +625,8 @@
       });
       return Promise.resolve('filed');
     }
-    if (note.kind === 'l') return Promise.resolve(qrFileLeft(key, outer.E, note, budget));
+    // (an L note filed after a turn of the page's own: a look that opens many holds it for one note's proofs at a time, review 3 LOW 3)
+    if (note.kind === 'l') return qrSleep(0).then(function () { return qrFileLeft(key, outer.E, note, budget); });
     var keyOf = qrKeyOf(note.unit);
     var cheap = note.proofs.every(function (p) { return p.a <= 1048576 && !!keyOf(p.id, p.a); });
     if (!cheap) return Promise.resolve('junk');
@@ -1563,16 +1564,30 @@
   function qrLyOf(Y) { return String(Y).slice(2, 18); }
   /* The Ys this phone already holds for a card from L notes (every entry's pieces, and the short hashes of every piece ever taken in), and
    * of the rows it keeps for the card: a pickup's, or one on its way to the mailbox. */
+  /* (review 3 LOW 3: each owed row's token decoded and its secrets hashed to the curve once, not once a note and once an entry: by the
+   * token's own text, `qrTokLy`, kept only for the tokens the store still holds) */
+  var qrTokLy = /** @type {Object<string, Array<string>>} */ ({});
   function qrLeftYsHeld(key, row) {
     var o = /** @type {Object<string, boolean>} */ ({});
     (row.ly || []).forEach(function (h) { o[h] = true; });
     Object.keys(row.loads).forEach(function (E) { (row.loads[E].pieces || []).forEach(function (p) { o[qrLyOf(p.Y)] = true; }); });
+    var kept = /** @type {Object<string, Array<string>>} */ ({});
     cardStore(CARD_OWED).forEach(function (r) {
-      if (!r || r.card !== key || !(r.qr || r.mb) || !r.token) return;
-      var tok = null;
-      try { tok = FoxyWallet.tokenInfo(r.token); } catch (e) { tok = null; }
-      ((tok && tok.proofs) || []).forEach(function (pr) { try { o[qrLyOf(qrY(String(pr.secret)))] = true; } catch (e2) {} });
+      if (!r || !r.token || !(r.qr || r.mb)) return;
+      var t = String(r.token);
+      // (another card's rows: what is known of them kept, nothing worked out for them here)
+      if (r.card !== key) { if (qrTokLy[t]) kept[t] = qrTokLy[t]; return; }
+      var ls = qrTokLy[t] || kept[t];
+      if (!ls) {
+        ls = [];
+        var tok = null;
+        try { tok = FoxyWallet.tokenInfo(t); } catch (e) { tok = null; }
+        ((tok && tok.proofs) || []).forEach(function (pr) { try { ls.push(qrLyOf(qrY(String(pr.secret)))); } catch (e2) {} });
+      }
+      kept[t] = ls;
+      ls.forEach(function (h) { o[h] = true; });
     });
+    qrTokLy = kept;
     return o;
   }
   /* The fields of a secret in the exact form a card's locked piece has (P2PK, a nonce, a key, a date with its refund key, SIG_ALL or not, in

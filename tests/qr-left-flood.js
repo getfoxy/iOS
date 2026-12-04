@@ -75,10 +75,23 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
     S.storage.setItem('foxy.flashcard.owed', JSON.stringify(rows2));
     await S.W.cardQrLeftovers(card.key, [], { now: true });
   };
+  /* (review 3 LOW 3: the longest the page went without a turn of its own while the looks filed the notes, counted in this process's own
+   * time, `cpuUsage`, so a machine busy with other work does not count against the code) */
+  const held = { cpu: 0, wall: 0 };
   const look = async () => {
+    let lastW = Date.now(), lastC = process.cpuUsage(), on = true;
+    const beat = () => {
+      const w = Date.now(), c = process.cpuUsage();
+      held.wall = Math.max(held.wall, w - lastW);
+      held.cpu = Math.max(held.cpu, Math.round((c.user + c.system - lastC.user - lastC.system) / 1000));
+      lastW = w; lastC = c;
+      if (on) setTimeout(beat, 0);
+    };
+    setTimeout(beat, 0);
     H.W._qr().edit(card.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
     await H.W.cardQrLook(card.key, { mint: MINT });
     await settle(H);
+    on = false;
   };
   const mbRows = () => owedRows(H, card.key).filter((x) => x.fromMailbox);
   await lockedRows(16, 30, false);
@@ -92,6 +105,7 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   const bytes = mbRows().reduce((n, x) => n + String(x.token || '').length, 0);
   const loads = Object.keys(H.W._qr().row(card.key).loads).length;
   ok(mbRows().length <= 8 && bytes <= 48 * 1024 && loads <= 32, 'S15 14 notes of distinct pieces: at most 8 rows of notes, 48 KB, 32 entries', JSON.stringify({ rows: mbRows().length, bytes, loads }));
+  ok(held.cpu < 250, 'S17 the page is let breathe while the looks file 44 notes: no turn held 250 ms or more', JSON.stringify(held));
   // S16: an L note with no work stamp is never opened on the card's own phone either
   const opens0 = H.W._qrOpens || 0;
   const wrapped = require('./qr-kit').kit(H.window);
@@ -99,6 +113,56 @@ const owedRows = (P, key) => JSON.parse(P.storage.getItem('foxy.flashcard.owed')
   rel.events.push(wrapped.junk(card.qrKeys().V, Math.floor(Date.now() / 1000 / 86400), { bits: 20 }));
   await look();
   ok((H.W._qrOpens || 0) === opens0 + 1, 'S16 a note with no work stamp is not opened on the card’s own phone (one with 20 bits is)', String((H.W._qrOpens || 0) - opens0));
+  /* S18 (review 3 LOW 3, the reviewer's probe-evict): on the card's own phone before any PIN tap, a real 16 for the card, then 24 notes in the
+   * card's form locked to another key; the PIN tap opens them all, and the look after it files them. No turn of the page held 250 ms. */
+  {
+    const rel2 = relays(2);
+    const H2 = await phoneWithCard({ relays: rel2 });
+    const card2 = newCard(H2, undefined, { floorBits: CHEAP, version: '3.3' });
+    await H2.W.cardSetUp(card2, { pin: '1234', recoverable: true });
+    card2.tap(); await H2.W.cardLook(card2, { mine: true });
+    const S2 = await phoneWithCard({ relays: rel2, words: 'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong' });
+    const k2 = card2.qrKeys();
+    S2.W._qr().edit(card2.key, (r) => { r.V = k2.V; r.W = k2.W; r.mint = MINT; });
+    const D2 = Math.floor(Date.now() / 1000) + 40 * 86400;
+    const gk2 = card2.groupKeys(D2);
+    const post = async (amount, lock, n) => {
+      const rs = [];
+      for (let i = 0; i < n; i++) {
+        const m = await S2.W.sendToken(amount, Object.assign({ unit: 'sat', sigAll: true }, lock));
+        const tok = typeof m === 'string' ? m : (m.token || m.text || m.encoded);
+        rs.push({ id: 'p' + Date.now() + '-' + i, card: card2.key, token: tok, kind: 'load', qr: 'p' + i, at: 0, unit: 'sat', sats: amount, amount });
+      }
+      S2.storage.setItem('foxy.flashcard.owed', JSON.stringify(rs));
+      await S2.W.cardQrLeftovers(card2.key, [], { now: true });
+    };
+    const held2 = { cpu: 0, wall: 0 };
+    const look2 = async () => {
+      let lastW = Date.now(), lastC = process.cpuUsage(), on = true;
+      const beat = () => {
+        const w = Date.now(), c = process.cpuUsage();
+        held2.wall = Math.max(held2.wall, w - lastW);
+        held2.cpu = Math.max(held2.cpu, Math.round((c.user + c.system - lastC.user - lastC.system) / 1000));
+        lastW = w; lastC = c;
+        if (on) setTimeout(beat, 0);
+      };
+      setTimeout(beat, 0);
+      H2.W._qr().edit(card2.key, (r) => { r.lookAt = 0; Object.keys(r.days).forEach((d) => { r.days[d].done = false; r.days[d].cur = []; }); });
+      await H2.W.cardQrLook(card2.key, { mint: MINT });
+      await settle(H2);
+      on = false;
+    };
+    await post(16, { lockTo: gk2.P, lockUntil: D2, refundTo: gk2.R }, 1);
+    await look2();
+    await post(1, { lockTo: require('./qr-kit').G, lockUntil: D2, refundTo: gk2.R }, 24);
+    await look2();
+    card2.tap();
+    await H2.W.cardQrTap(card2, { pin: '1234', only: card2.key }).catch(() => null);
+    held2.cpu = 0; held2.wall = 0;
+    await look2();
+    const ly = (H2.W._qr().row(card2.key).ly || []).length;
+    ok(held2.cpu < 250 && ly >= 20, 'S18 the look after a PIN tap that opened 25 notes lets the page breathe: no turn held 250 ms or more', JSON.stringify({ held: held2, ly }));
+  }
   console.log(failed ? failed + ' check(s) failed, ' + passed + ' passed' : 'all ' + passed + ' checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });

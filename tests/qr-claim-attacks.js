@@ -272,16 +272,24 @@ function swiftRelays(count, o) {
       const plain = JSON.stringify({ k: 'p', mint: MINT, unit: 'sat', L: (day + 15) * DAY, R: K.c33(K.mulG(K.scalar(crypto.randomBytes(32)))), proofs });
       rel.events.push(K.wrap(V, day, K.seal(kEnc, E, day, plain), { bits: 0 }));
     }
-    // the longest the page went without a turn of its own while the look ran
-    let last = Date.now(), longest = 0, on = true;
-    const beat = () => { const n = Date.now(); longest = Math.max(longest, n - last); last = n; if (on) setTimeout(beat, 0); };
+    /* the longest the page went without a turn of its own while the look ran: counted in this process's own time (`cpuUsage`), with the
+     * clock's beside it. (Review 3 LOW 3: H4b failed once at 993 ms in a full run on a busy machine and passed alone; the look's longest
+     * turn is about 90 ms here. Time the process was not running is the machine's, not the code's.) */
+    let last = Date.now(), lastC = process.cpuUsage(), longest = 0, longestWall = 0, on = true;
+    const beat = () => {
+      const n = Date.now(), c = process.cpuUsage();
+      longestWall = Math.max(longestWall, n - last);
+      longest = Math.max(longest, Math.round((c.user + c.system - lastC.user - lastC.system) / 1000));
+      last = n; lastC = c;
+      if (on) setTimeout(beat, 0);
+    };
     setTimeout(beat, 0);
     const t0 = Date.now();
     await H.W.cardQrLook(card.key, { mint: MINT, kind: 'routine', tap: true });
     const ms = Date.now() - t0;
     on = false;
     ok(ms / N < 60, 'H4a a junk P note costs the viewer little: checked cheaply, dropped at its first bad piece', (ms / N).toFixed(0) + ' ms a note');
-    ok(longest < 250, 'H4b and the page is let breathe while it works', longest + ' ms the longest held');
+    ok(longest < 250, 'H4b and the page is let breathe while it works', longest + ' ms the longest held (' + longestWall + ' ms by the clock)');
     const t1 = Date.now();
     await H.W.cardQrLook(card.key, { mint: MINT, kind: 'routine', tap: true });
     ok(Date.now() - t1 < Math.max(200, ms / 4), 'H4c the same notes are not worked through again at the next look', (Date.now() - t1) + ' ms');
