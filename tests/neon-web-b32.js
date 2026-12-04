@@ -248,7 +248,10 @@ function win(W) {
     ok(queued.length === 1 && /req-old8/.test(queued[0]) && /onchain-x/.test(queued[0]) && !(a._tillHeldQr || []).length && !(a._tillHeldPaid || []).length,
       'B4-H11: the till’s end says what either hold kept', JSON.stringify(queued));
     a.state = { till: { role: 'cashier' }, screen: 'confirm' };
-    ok(a.tillForeignRequest({ id: 'old7', stage: 'paid' }) === false, 'B4-H11: a cashier’s till is left as it was');
+    /* (was "a cashier's till is left as it was": B4-H11 is the cashier's till's too since Build 32, VERIFY-E H12 and the keeper's
+     * 2026-12-04 decision; tests/till-ui.js 36 holds both roles to it) */
+    ok(a.tillForeignRequest({ id: 'old7', stage: 'paid' }) === true && a.tillForeignRequest({ id: 'now1', stage: 'paid' }) === false,
+      'B4-H11: a cashier’s till tells another request from the sale’s as well (H12)');
   }
   {
     const toasts = [];

@@ -1144,6 +1144,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const W = stubWallet({});
     await cashierTill(W);
     A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    // (the sale's own requests, as its screen made them: B4-H11 at a cashier's till takes only those as the sale's, VERIFY-E H12)
+    A._tillSale = { key: A.tillSaleKey(), ids: ['r1', 'rA', 'rB', 'rQ', 'rX', 'rY'] };
     // U1: the wallet's clock answers NOT PAID; its 'failed' for that id takes the card down, and says so
     const a1 = walletAsk(60);
     A.requestPaidHere({ stage: 'ask', till: true, purpose: 'till', id: 'r1', words, decide: a1.decide }); await settle();
@@ -1201,6 +1203,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       mint: KEEPER_MINT, till: true, who: 'cashier', tillSent: false, forKeeper: true }, o);
     W.rows = [row({ hash: 'till-fpNo', tillNotSale: true })];
     A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
+    // (the sale's own request, as its screen made it: B4-H11 at a cashier's till, VERIFY-E H12)
+    A._tillSale = { key: A.tillSaleKey(), ids: ['rq1', 'rq9'] };
     A.requestPaidHere({ stage: 'failed', till: true, purpose: 'till', id: 'rq1', tillNotSale: true, refused: 'x' }); await settle(); await settle();
     const afterNo = said.slice();
     W.rows = [row({ hash: 'till-rq1', sats: 5000, at: Math.floor((Date.now() + 3000) / 1000) }), row({ hash: 'till-fpNo', tillNotSale: true })];
@@ -1531,8 +1535,10 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     W.cardSession = wasSess;
     ok(begun === 1, 'a cashier’s receive: the card button’s way in begins the payment', String(begun));
     A.fcPayBegin = wasBegin;
-    A.setState({ screen: 'fcXmConfirm', stack: ['amount', 'confirm'] }); await settle();
-    ok(tillAmount(), 'a cashier: no card’s charge screen either');
+    A.setState({ screen: 'fcXmConfirm', stack: ['amount', 'confirm'], fcXm: null }); await settle();
+    // (the keeper, 2026-12-04: a card from another of the code's mints crosses to pay the till's invoice, its fee shown first)
+    eq(A.state.screen, 'fcXmConfirm', 'a cashier: a card’s crossing charge screen is the till’s too (the keeper, 2026-12-04)');
+    A.setState(A.homeState()); await settle();
     A.setState({ screen: 'fcOuConfirm', stack: ['amount', 'confirm'], fcOu: null }); await settle();
     eq(A.state.screen, 'fcOuConfirm', 'a cashier: a card’s total in its other currency is not thrown out by the till');
     A.setState(A.homeState()); await settle();
@@ -3301,7 +3307,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const wasDecode = W.decodeRequest;
     W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
     A.setState({ screen: 'confirm', stack: ['amount'] }); await settle();
-    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale1' } };
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale1', sale: A.tillSaleKey() } };
     const said = [];
     const wasAnnounce = A.announcePayment;
     A.requestPaidHere({ stage: 'arrived', id: 'old9', purpose: 'receive', unit: 'sat', sats: 100 }); await settle();
@@ -3330,11 +3336,11 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const wasDecode = W.decodeRequest;
     W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
     A.setState({ screen: 'confirm', stack: ['amount'], amount: '5', unit: 'USD' }); await settle();
-    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale3' } };
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale3', sale: A.tillSaleKey() } };
     // the app goes to the background and comes back: `_creqs` emptied (inboxWake), and the code's request made again
     A.inboxWake(); await settle();
     const emptied = !(A._creqs && A._creqs['m|500|receive|$0'] && A._creqs['m|500|receive|$0'].text === 'creq-sale3');
-    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale4' } };
+    A._creqs = { 'm|500|receive|$0': { text: 'creq-sale4', sale: A.tillSaleKey() } };
     A.setState({ stack: ['amount'] }); await settle();
     ok(emptied && A.state.screen === 'confirm' && A.tillForeignRequest({ id: 'sale3', stage: 'paid' }) === false,
       'B4-H11 after the background: a request the sale made before the trip is still the sale’s own', JSON.stringify({ emptied, screen: A.state.screen }));
@@ -3344,10 +3350,49 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     // the next sale: the last sale's requests are not its own
     shutCard();
     A.setState({ screen: 'confirm', stack: ['amount'], amount: '7', unit: 'USD' }); await settle();
-    A._creqs = { 'm|700|receive|$0': { text: 'creq-sale5' } };
+    A._creqs = { 'm|700|receive|$0': { text: 'creq-sale5', sale: A.tillSaleKey() } };
     A.setState({ stack: ['amount'] }); await settle();
     ok(A.tillForeignRequest({ id: 'sale3', stage: 'paid' }) === true && A.tillForeignRequest({ id: 'sale4', stage: 'paid' }) === true
       && A.tillForeignRequest({ id: 'sale5', stage: 'paid' }) === false, 'B4-H11: and the next sale counts only its own requests', '');
+    W.decodeRequest = wasDecode;
+    A._tillHeldQr = []; A._paidQueue = [];
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle(); shutCard();
+  }
+
+
+  /* ---- 36. B4-H11 on both tills (VERIFY-E H12, the keeper 2026-12-04): only the current sale's requests count; a request of an earlier
+   * sale, the same amount or not, never pays the next; at a cashier's till the till's money that is not the sale's is held while its code
+   * is up; a card's payment of the sale is the sale's own. Each fails on d19e85a2. ------------------------------------------------------ */
+  for (const role of ['keeper', 'cashier']) {
+    const W = stubWallet({});
+    if (role === 'keeper') { await keeperTill(W); await noTips(); } else await cashierTill(W);
+    shutCard();
+    const wasDecode = W.decodeRequest;
+    W.decodeRequest = (t) => ({ id: String(t).replace(/^creq-/, '') });
+    const pre = role === 'keeper' ? 'req-' : 'till-';
+    // sale 1: $1, its request on screen; then paid another way and over (its code down)
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '1', unit: 'USD' }); await settle();
+    A._creqs = Object.assign({}, A._creqs || {}, { 'm|1250|till|$0': { text: 'creq-one1', sale: A.tillSaleKey() } });
+    ok(A.tillForeignRequest({ id: 'one1', stage: 'paid' }) === false, 'H12 (' + role + '): the sale’s own request is its own');
+    A.setState({ screen: 'paid', stack: [] }); await settle();
+    ok(!(A._creqs && A._creqs['m|1250|till|$0']), 'H12 (' + role + '): the sale over, its requests are let go', JSON.stringify(Object.keys(A._creqs || {})));
+    // sale 2, the same amount: the old request is not this sale's, and is never handed out for it
+    A.setState({ screen: 'confirm', stack: ['amount'], amount: '1', unit: 'USD' }); await settle();
+    ok(A.tillReqStale({ text: 'creq-one1', sale: '0|1|USD' }) === true, 'H12 (' + role + '): a request kept for an earlier sale of the same amount is not handed out again');
+    A._creqs = Object.assign({}, A._creqs || {}, { 'stale|x': { text: 'creq-one1', sale: '0|1|USD' }, 'm|1250|till|$0': { text: 'creq-two2', sale: A.tillSaleKey() } });
+    ok(A.tillForeignRequest({ id: 'one1', stage: 'paid' }) === true && A.tillForeignRequest({ id: 'two2', stage: 'paid' }) === false,
+      'H12 (' + role + '): a stale request of the last sale never pays this one', JSON.stringify(A.tillSaleReqIds()));
+    ok(A.tillHoldsPaid({ dir: 'in', hash: pre + 'one1', sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === true
+      && A.tillHoldsPaid({ dir: 'in', hash: pre + 'two2', sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === false,
+      'H12 (' + role + '): its PAYMENT RECEIVED waits while the code is up; the sale’s own is said');
+    // a card's payment of this sale: its own, held or not
+    A.tillSaleCard('card-abc' + role);
+    ok(A.tillHoldsPaid({ dir: 'in', hash: 'card-abc' + role, sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === false,
+      'H12 (' + role + '): a card’s payment of the sale is the sale’s own');
+    ok(A.tillHoldsPaid({ dir: 'in', hash: 'card-other' + role, sats: 1250, till: role === 'cashier', forKeeper: role === 'cashier' }) === true,
+      'H12 (' + role + '): and another card’s row is not');
     W.decodeRequest = wasDecode;
     A._tillHeldQr = []; A._paidQueue = [];
     shutCard();
@@ -3361,11 +3406,11 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
    * own balance. CHECK BALANCE stays. ------------------------------------------------------------------------------------------------- */
   {
     const W = stubWallet({ pin: '1234' });
-    await cashierTill(W);
+    await cashierTill(W, passOf({ mints: [KEEPER_MINT, 'https://second.example.org'] }));
     shutCard();
     const KEY34 = '02' + 'cd'.repeat(32);
     const seen = { asked: [], xm: 0, ou: 0 };
-    let says = null;
+    let says = null, noSale34 = false;
     const was = { w: A.fcW, tap: A.fcTap, decode: W.decodeRequest, privacy: W.privacy, xm: A.fcXmBegin, ou: A.fcOtherUnit };
     W.decodeRequest = (t) => (/^creqA\d+$/.test(String(t)) ? { id: 'req-' + t, amount: 6112, unit: 'sat' } : null);
     const Wc = Object.assign({}, W, {
@@ -3373,7 +3418,7 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       cardPay: (link, o) => {
         seen.asked.push(Object.assign({}, o));
         if (says) return Promise.reject(says);
-        return Promise.resolve({ amount: 6112, sats: 6112, unit: 'sat', hash: 'card-cashier-34', key: KEY34 });
+        return Promise.resolve(Object.assign({ amount: 6112, sats: 6112, unit: 'sat', hash: 'card-cashier-34', key: KEY34 }, noSale34 ? { notSale: true } : {}));
       },
     });
     A.fcW = () => Wc;
@@ -3399,8 +3444,25 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
     says = Object.assign(new Error('That card’s money is at another mint.'), { card: 'other-mint', mint: 'https://x.test', key: KEY34 });
     A.payByCard(); await settle(); await settle();
-    ok(seen.xm === 0 && /A DIFFERENT MINT/.test(card()), '34e a card at another mint: A DIFFERENT MINT, never paid from its mint at a cashier’s till', card().slice(0, 80));
+    ok(seen.xm === 0 && /A DIFFERENT MINT/.test(card()), '34e a card at a mint the code does not list: A DIFFERENT MINT, never paid from its mint at a cashier’s till', card().slice(0, 80));
     ok(/CHECK BALANCE/.test(card()) && !/GET CHANGE/.test(card()), '34f the failure screen: CHECK BALANCE, and no GET CHANGE', card().slice(0, 200));
+    shutCard();
+    // (34k, review of b32/cashier-card M1) a card payment the keeper has as no sale: the code stays up, NOT PAID said, no PAYMENT RECEIVED
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    await wait(50); await settle();
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    noSale34 = true; toasts = []; says = null;
+    A.payByCard(); await settle(); await settle(); await settle(); await wait(100); await settle();
+    noSale34 = false;
+    ok(A.state.screen === 'confirm' && toasts.some((m) => m === 'Not paid. The sale still asks its whole price.'),
+      '34k a card payment filed as no sale: the sale’s code stays up and NOT PAID is said', JSON.stringify({ screen: A.state.screen, toasts }));
+    shutCard();
+    // (34j, the keeper 2026-12-04) a card from another of the code's mints: it crosses, paying the till's invoice, its fee shown first
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    says = Object.assign(new Error('That card’s money is at another mint.'), { card: 'other-mint', mint: 'https://second.example.org', key: KEY34 });
+    const xm0 = seen.xm;
+    A.payByCard(); await settle(); await settle();
+    ok(seen.xm === xm0 + 1, '34j a card from another of the code’s mints crosses to pay the till’s invoice, its fee shown first', String(seen.xm - xm0));
     shutCard();
     A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
     says = Object.assign(new Error('This card holds dollars.'), { card: 'other-unit', cardUnit: 'usd', key: KEY34 });

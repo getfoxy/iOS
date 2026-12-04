@@ -985,8 +985,17 @@
       this._tillLater = [];
       setTimeout(() => later.forEach((x) => { try { x.fn(); } catch (e) { console.warn('[foxy] till: kept for after it:', (e && e.message) || e); } }), 0);
     }
-    // the requests of the sale whose code is up, kept until it goes down, a trip to the background included (`tillSaleNote`)
-    if (!s.till || !this.tillQrUp()) this._tillSale = null; else this.tillSaleNote();
+    /* The sale: from its code going up to its end (paid, left, a new amount), a card's crossing confirmation and the price a tap asks
+     * included. At its end its requests are let go, every one (`forgetRequests`), and the next sale's are new: a request of an earlier
+     * sale, the same amount or not, is never this sale's (VERIFY-E H12, B4-H11's stale `_creqs`). */
+    const saleLive = !!s.till && (this.tillQrUp() || ['fcXmConfirm', 'fcOuConfirm', 'priceConfirm'].indexOf(s.screen) >= 0);
+    if (this._tillSaleLive && !saleLive) {
+      this._tillSaleN = (Number(this._tillSaleN) || 0) + 1;
+      if (this.forgetRequests) this.forgetRequests();
+    }
+    this._tillSaleLive = saleLive;
+    // the requests of the sale whose code is up, kept until it ends, a trip to the background included (`tillSaleNote`)
+    if (!saleLive) this._tillSale = null; else if (this.tillQrUp()) this.tillSaleNote();
     if (!s.till) return;
     // the sale's code down: an arrival held while it was up is said (B4-H11)
     if ((this._tillHeldQr || []).length && !this.tillQrUp()) this.tillQrHeldLetGo();
@@ -1012,7 +1021,8 @@
       || (s.screen === 'switchMint' && !!s.tillList) || (s.screen === 'tillTips' && !!this._tillTipsFlow);
     /* And the price a payer's tap asks the till to agree to (26d-tap.js `tapPriceOffered`, PRICE CONFIRM): thrown out, an
      * offline payment in dollars to a till in sats never went (red team 2026-11-22, POS-H12). */
-    if (!kept && !(s.till.role === 'keeper' && s.screen === 'fcXmConfirm') && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
+    // (a cashier's as well, for a card from another of its code's mints, the keeper 2026-12-04)
+    if (!kept && s.screen !== 'fcXmConfirm' && s.screen !== 'fcOuConfirm' && s.screen !== 'priceConfirm') {
       console.log('[foxy] till: ' + s.screen + ' is not a screen the till has; back to its SET AMOUNT');
       this.setState(this.homeState());
       return;
@@ -1056,8 +1066,12 @@
       return !this.tillSaleOwn(ev, hash);
     }
     if (role !== 'cashier') return false;
-    if (ev.till || ev.forKeeper) return false;
-    return !(row && (row.till || row.forKeeper));
+    // the cashier's own money, arriving in the shift: held for its end (POS-C4)
+    if (!(ev.till || ev.forKeeper || (row && (row.till || row.forKeeper)))) return true;
+    /* The till's money, the keeper's: with the sale's code up, only the sale's own is said over it (B4-H11 at a cashier's till,
+     * VERIFY-E H12): a payment to an earlier sale's request raised PAYMENT RECEIVED over this sale's code. Held while it is up. */
+    if (!this.tillQrUp()) return false;
+    return !this.tillSaleOwn(ev, hash);
   }
 
   // a sale's QR on the till's receive screen
@@ -1081,8 +1095,25 @@
     const h = String(hash || '');
     if (ev && ev.force && !ev.again) return true;
     if (h && s.invoiceHash && h === String(s.invoiceHash)) return true;
-    const req = /^req-(.+)$/.exec(h);
+    // a card's payment of this sale, named as the card signed (`tillSaleCard`)
+    if (h && (this._tillCardPaid || []).indexOf(h) >= 0) return true;
+    // (a keeper's rows are `req-<id>`, a cashier's `till-<id>`, 08d-till.js `tillTake`)
+    const req = /^(?:req|till)-(.+)$/.exec(h);
     return !!req && this.tillSaleReqIds().indexOf(req[1]) >= 0;
+  }
+
+  /* A card's payment at this till, named as the card signed for the request on screen (26f-flashcard.js `fcPayRun`): the sale's own, so
+   * its PAYMENT RECEIVED is never held as another's (review of b32/cashier-card); one held already is said now. */
+  tillSaleCard(hash) {
+    const h = String(hash || '');
+    if (!h || !this.state || !this.state.till) return;
+    this._tillCardPaid = (this._tillCardPaid || []).filter((x) => x !== h).concat([h]).slice(-8);
+    const held = this._tillHeldQr || [];
+    const mine = held.filter((q) => q && String(q.hash || '') === h);
+    if (!mine.length) return;
+    this._tillHeldQr = held.filter((q) => !(q && String(q.hash || '') === h));
+    this._paidQueue = (this._paidQueue || []).concat(mine);
+    if (this.nextPaidScreen) this.nextPaidScreen();
   }
 
   /* The ids of every Cashu request made for the sale whose code is up: those on the receive screen now (12-receive.js `railRequest`,
@@ -1093,8 +1124,10 @@
     const W = window.FoxyWallet;
     const all = this._creqs || {};
     const ids = [];
+    // (only this sale's, as each was made: `tillReqStamp`)
+    const key = this.tillSaleKey();
     Object.keys(all).forEach((k) => {
-      const text = all[k] && all[k].text;
+      const text = all[k] && all[k].sale === key && all[k].text;
       if (!text || !W || !W.decodeRequest) return;
       let r = null;
       try { r = W.decodeRequest(String(text)); } catch (e) { r = null; }
@@ -1104,16 +1137,25 @@
     return ids.concat(kept.filter((id) => ids.indexOf(id) < 0));
   }
 
-  // which sale the code up is for: its amount and unit as typed (a new amount is a new sale)
+  // which sale the code up is for: its count (a new one at each sale's end, `syncTill`), and its amount and unit as typed (a new amount, or a tip on it, is a new sale)
   tillSaleKey() {
     const s = this.state || {};
-    return String(s.amount || '') + '|' + String(s.unit || '');
+    return String(Number(this._tillSaleN) || 0) + '|' + String(s.amount || '') + '|' + String(s.unit || '');
+  }
+
+  /* The sale a request is made for, kept with it in `_creqs` (12-receive.js `railRequest`, `tapOnlyRequest`, `tillTwinRequest`): '' outside
+   * the till. One kept for another sale is not handed out again (`tillReqStale`), and is never this sale's (`tillSaleReqIds`). */
+  tillReqStamp() {
+    return this.state && this.state.till ? this.tillSaleKey() : '';
+  }
+  tillReqStale(have) {
+    return !!(this.state && this.state.till && have && have.text && have.sale !== this.tillSaleKey());
   }
 
   /* The requests made for the sale whose code is up, noted as they are on screen and as `_creqs` is emptied (12-receive.js `inboxWake`),
    * and forgotten as the code goes down or another sale's comes up (`syncTill`). */
   tillSaleNote() {
-    if (!this.tillQrUp() || this.tillRole() !== 'keeper') return;
+    if (!this.tillQrUp() || !this.tillRole()) return;
     const key = this.tillSaleKey();
     if (!this._tillSale || this._tillSale.key !== key) this._tillSale = { key, ids: [] };
     const t = this._tillSale;
@@ -1123,14 +1165,16 @@
   /* A payment to a request of this keeper's that is not on the sale's screen, with the sale's code up (12-receive.js
    * `requestPaidHere`, B4-H11): it is taken, and the sale's code stays up; its PAYMENT RECEIVED waits (`tillHoldsPaid`). */
   tillForeignRequest(ev) {
-    if (this.tillRole() !== 'keeper' || !this.tillQrUp() || !ev || !ev.id) return false;
+    if (!this.tillRole() || !this.tillQrUp() || !ev || !ev.id) return false;
     return this.tillSaleReqIds().indexOf(String(ev.id)) < 0;
   }
 
   tillHoldPaid(ev) {
     // (not the sale's own, by no way of the phone's own: held only while the sale's code is up, B4-H11)
     const row0 = window.FoxyWallet && window.FoxyWallet.tillRowOf ? window.FoxyWallet.tillRowOf(String(ev.hash || ev.tokenHash || '')) : null;
-    const qrOnly = this.tillRole() === 'keeper' && !(!ev.till && !(row0 && row0.till) && this.tillOwnWay(ev, row0));
+    // (and at a cashier's till the till's own money, not the sale's: B4-H11 there too)
+    const qrOnly = this.tillRole() === 'keeper' ? !(!ev.till && !(row0 && row0.till) && this.tillOwnWay(ev, row0))
+      : !!(ev.till || ev.forKeeper || (row0 && (row0.till || row0.forKeeper)));
     const held = qrOnly ? (this._tillHeldQr = this._tillHeldQr || []) : (this._tillHeldPaid = this._tillHeldPaid || []);
     const hash = String(ev.hash || ev.tokenHash || '');
     if (hash) {

@@ -19,8 +19,15 @@
     const W = window.FoxyWallet;
     if (!W || !W.decodeRequest || !this.tapOnlyRequest || s.screen !== 'confirm') return '';
     const usdReq = !!(this.twoUnitsOn && this.twoUnitsOn() && this.walletNow('receive') === 'usd');
+    /* The request the tap offer and, on the CASHU rail, the QR are (26d-tap.js `tapOffering`): one request for the sale, paired with its
+     * other half at a till in both (`tillTwinRequest`), so a card, a tap and a scan never pay it as two sales and a card in the other
+     * currency finds its half (review of b32/cashier-card, M1 and M2). */
     let text = '';
     try {
+      const off = this.tapOffering ? this.tapOffering() : null;
+      if (off && off.req) text = String(off.req);
+    } catch (e) { text = ''; }
+    if (!text) try {
       if (usdReq) text = this.tapOnlyRequest(Math.round(Number(s.recvAmount != null ? s.recvAmount : (this.centsTyped ? this.centsTyped() : 0)) || 0), undefined, 'usd');
       else text = this.tapOnlyRequest(Math.round(Number((!s.invoiceIsAddress && W.amountOf && W.amountOf(s.invoice)) || this.wantedSats()) || 0));
     } catch (e) { text = ''; }
