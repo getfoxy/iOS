@@ -36,7 +36,7 @@ if (require('v8').getHeapStatistics().heap_size_limit < 6000 * 1024 * 1024) {
   process.exit(r.status === null ? 1 : r.status);
 }
 const { funded, newCard, binaryLoad, settle, OTHER_WORDS, MINT } = require('./flashcard-kit');
-const { booksWrong } = require('./harness');
+const { booksWrong, noBooks } = require('./harness');
 
 let failed = 0;
 const ok = (good, name, detail) => {
@@ -611,6 +611,49 @@ const racedOn = (groups, road) => groups.length >= 1 && groups.every((g) => g.le
       ok(held.swaps === 1 && held.failed === 2 && bal === before - 333 && openSwapsOf(H) === 0 && !books.length,
          'P a locked send the mint made, answered ' + (say === 'silent' ? 'nothing' : '"spent"') + ', its lookups 503: not sent again, it waits with its record and is found (one payment of 333)',
          JSON.stringify({ swaps: held.swaps, failed: held.failed, r, before, bal, open: openSwapsOf(H), books: books.join(' | ').slice(0, 100) }));
+    }
+    /* (and a locked send NOT made, refused "spent" because one of its pieces was stale (spent before, an old copy of the pile
+     * written back), with its lookups answering 503 (review of 727cd72f, MEDIUM, the reviewer's stale-locked.js). At 727cd72f
+     * every input was held and the unspent 512 never came back: 296 for 808, 8704 held, the record kept for good. Now the inputs'
+     * states say it was not made, nothing is held, and it ends as it does with the lookups answering.) */
+    {
+      const out = {};
+      // (blind: the inputs' states can't be had at the send either, so it is held, and the next settle gives the unspent back:
+      // `finishLockedSend`, which a relaunch runs too)
+      for (const mode of ['up', 'down', 'blind']) {
+        const fail503 = mode !== 'up';
+        hush();
+        const H = await funded({}, 9000);
+        const ls = H.window.localStorage;
+        const keys = []; for (let i = 0; i < ls.length; i++) keys.push(ls.key(i));
+        const snap = {}; keys.forEach((k) => { snap[k] = ls.getItem(k); });
+        const pileKeys = keys.filter((k) => /proof/i.test(k));
+        await H.W.sendToken(4500, {}).then(() => null, () => null);
+        // (the old copy written back also drops the 3692 change the send above filed: the books are off by that, on purpose)
+        pileKeys.forEach((k) => ls.setItem(k, snap[k]));
+        noBooks(H, 'an old copy of the pile written back, its change lost with it, to make a stale piece');
+        let restores = 0;
+        H.hold = (m, at, reply) => {
+          const path = new URL(m.url).pathname;
+          if ((fail503 && /\/v1\/restore$/.test(path)) || (mode === 'blind' && /\/v1\/checkstate$/.test(path))) {
+            if (/restore$/.test(path)) restores += 1;
+            setTimeout(() => reply('503\n<html>Service Unavailable</html>'), 10);
+            return true;
+          }
+          return false;
+        };
+        const r = await H.W.sendToken(8500, { lockTo: G_PUB }).then((x) => ({ token: !!x.token }), (e) => ({ err: String(e.message).slice(0, 60), unasked: !!e.foxyLockedUnasked }));
+        H.hold = null;
+        await recover(H);
+        loud();
+        const held = JSON.parse(ls.getItem('foxy.cashu.held') || '{}');
+        const heldSats = Object.values(held).reduce((n, h) => n + ((h && h.proofs) || []).reduce((a, q) => a + Number(q.amount || 0), 0), 0);
+        out[mode] = { r, restores, bal: await H.W.balanceSats(), heldSats, open: openSwapsOf(H) };
+      }
+      const same = (x) => x.restores > 0 && x.heldSats === 0 && x.open === 0 && x.bal === out.up.bal;
+      ok(same(out.down) && same(out.blind) && out.blind.r.unasked && out.up.heldSats === 0,
+         'P a locked send not made, refused "spent" for a stale piece, its lookups 503 (and its pieces\' states too, then asked at the next settle): nothing held, no record left, the balance as with the lookups answering',
+         JSON.stringify(out));
     }
     ok(lost.length === 0 && cases === 36, 'P the made copy answered 408 or 425, the other refused as spent, signed, outputs pending or issued (' + cases + ' cases: plain send, locked send, a Lightning claim, in both orders): the money found, nothing lost, the books off by 0',
        lost.slice(0, 4).join(' | '));

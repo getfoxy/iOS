@@ -10037,7 +10037,9 @@
     return chain.then(function () { return all; });
   }
 
-  function restoreLocked(w, rec) {
+  /* `said` (optional): filled with what the mint answered, `answered` and how many outputs it had `signed`, so a caller can
+   * tell "signed none" (asked, and not made) from "would not say" (`finishLockedSend`). */
+  function restoreLocked(w, rec, said) {
     var rows = (rec && Array.isArray(rec.locked) ? rec.locked : []).filter(function (r) {
       return r && r.B_ && r.id && r.secret && r.r && satsOf(r.amount) > 0;
     });
@@ -10051,6 +10053,7 @@
       .then(function (res) {
         var sigs = (res && res.signatures) || [];
         var back = (res && res.outputs) || [];
+        if (said) { said.answered = true; said.signed = sigs.length; }
         /* Whole means every one of ours, not merely as many as we asked for.
          * A mint that answers with one output repeated passes a count test,
          * every lookup below succeeds, and the same proof is built again and
@@ -10370,7 +10373,8 @@
   /** @returns {Promise<any>} */
   function finishLockedSend(w, rec) {
     var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
-    return restoreLocked(w, rec).then(function (made) {
+    var said = { answered: false, signed: 0 };
+    return restoreLocked(w, rec, said).then(function (made) {
       if (!made) {
         /* Not signed, or not whole, or the mint would not say. Whether the
          * swap happened is the inputs' to tell: all unspent means the mint
@@ -10378,17 +10382,40 @@
          * can still rebuild the payment, so it is never dropped on its age. */
         if (!ins.length) return { state: 'kept' };
         return statesOf(w, ins).then(function (states) {
-          var unspent = states.length === ins.length
-            && states.every(function (st) { return st === 'UNSPENT'; });
-          if (!unspent) {
-            console.warn('[foxy] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept');
-            return { state: 'kept' };
+          var whole = states.length === ins.length;
+          var unspent = whole && states.every(function (st) { return st === 'UNSPENT'; });
+          var pending = !whole || states.some(function (st) { return st === 'PENDING'; });
+          var spent = /** @type {Object<string, boolean>} */ ({});
+          var someUnspent = false;
+          ins.forEach(function (p, i) { if (states[i] === 'UNSPENT') someUnspent = true; else spent[p.secret] = true; });
+          if (unspent) {
+            // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
+            releaseHeld(rec.id, true);
+            dropSwap(rec.id);
+            console.log('[foxy] a locked payment that never answered was never made by the mint: its pieces are unspent and back in the balance');
+            return { state: 'never' };
           }
-          // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
-          releaseHeld(rec.id, true);
-          dropSwap(rec.id);
-          console.log('[foxy] a locked payment that never answered was never made by the mint: its pieces are unspent and back in the balance');
-          return { state: 'never' };
+          /* Some unspent and none pending: a swap is all or nothing, so this one was never made, and the spent pieces were
+           * spent some other way (a stale piece in the pile). The unspent ones back, the spent ones out of the pile and the
+           * hold, then the record (review of 727cd72f, MEDIUM: the unspent piece was held for good). */
+          if (!pending && someUnspent) {
+            releaseHeld(rec.id, true, spent);
+            dropInputsOf(rec, spent);
+            dropSwap(rec.id);
+            console.log('[foxy] a locked payment that never answered was never made by the mint: some of its pieces were spent elsewhere and are let go; the rest are back in the balance');
+            return { state: 'never' };
+          }
+          /* All spent, none pending, and the mint asked and signing none of its outputs: spent some other way, never by
+           * this send. Ended, not asked about at every sweep (the same review, LOW). */
+          if (!pending && said.answered && said.signed === 0) {
+            dropInputsOf(rec);
+            releaseHeld(rec.id, false);
+            dropSwap(rec.id);
+            console.log('[foxy] a locked payment that never answered was never made: its pieces were all spent elsewhere, and its record is let go');
+            return { state: 'never' };
+          }
+          console.warn('[foxy] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept');
+          return { state: 'kept' };
         });
       }
       return restoreRanges(w, rec.outputs, 'the locked send\u2019s change', 1000).then(function (rows) {
@@ -11246,11 +11273,28 @@
        * a request with no answer's do (`holdInputs`, which keeps a refusal's in the pile), and the refusal is marked
        * (`foxyLockedUnasked`) so the send is not made again from other pieces (`retryWithoutSpent`): the mint may have made
        * this one, and the next settle looks for it (review of C1, the C1 verifier: 8334 for 8667). */
+      /* First the inputs' states (NUT-07, on the lookup's own circuit): a swap is all or nothing, so one of them unspent and
+       * none pending says this send was not made, and a piece in it was spent some other way (a stale piece). Then nothing is
+       * held, the record goes, and the refusal is left to `retryWithoutSpent` as before (review of 727cd72f, MEDIUM: held,
+       * the unspent piece was never given back). States that cannot be had either: held, as above. */
       var lockedUnasked = function () {
-        holdInputs(rec);
-        try { e.foxyLockedUnasked = true; } catch (xL) {}
-        console.warn('[foxy] ' + label + ': "spent", and the mint could not be asked whether this send made it; it waits with its record');
-        throw e;
+        var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
+        var hold = function () {
+          holdInputs(rec);
+          try { e.foxyLockedUnasked = true; } catch (xL) {}
+          console.warn('[foxy] ' + label + ': "spent", and the mint could not be asked whether this send made it; it waits with its record');
+          throw e;
+        };
+        if (!ins.length) return hold();
+        return statesOf(w2, ins).then(function (states) {
+          var none = states.length === ins.length && !states.some(function (st) { return st === 'PENDING'; });
+          if (none && states.some(function (st) { return st === 'UNSPENT'; })) {
+            dropSwap(rec.id);
+            console.warn('[foxy] ' + label + ': "spent", and some of its pieces are unspent: not made; a piece was spent elsewhere');
+            throw e;
+          }
+          return hold();
+        }, function () { return hold(); });
       };
       var w2 = onCircuit(w);
       console.warn('[foxy] ' + label + ': no answer from the mint (' + String((e && e.message) || e).slice(0, 60) +
@@ -76044,4 +76088,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '08a9c118afeb507e7089b540e4bdaf36708d47c93fa0cce3c22351098d7c0f6c';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = 'dec9ac5fb7111f81d2c0ff6d57a13b7adffa1899dbcb8c5ef06602e5c43aa797';
