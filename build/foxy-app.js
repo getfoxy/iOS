@@ -4021,6 +4021,8 @@ class Component extends DCLogic {
     /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
      * screen lock they ran after Foxy was put away (outside red team 2) */
     this._fcFlowGen = (this._fcFlowGen || 0) + 1;
+    // and a return's inbox waits: the phone closed both inboxes; the next return decides them again (12-receive.js `inboxWakeStop`, M1)
+    if (this.inboxWakeStop) this.inboxWakeStop();
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
@@ -9239,6 +9241,8 @@ class Component extends DCLogic {
     /* and the card PINs kept for a screen's TRY AGAIN: asked again once the app is unlocked (26f-flashcard.js `fcPinsForget`, red team CRD-H5);
      * it raises the one PIN number too, so every held PIN the page keeps reads '' from here (`fcPinRead`) */
     if (this.fcPinsForget) this.fcPinsForget();
+    // and a return's inbox waits, which a return decides again after the lock is up (12-receive.js `inboxWakeArm`, M1)
+    if (this.inboxWakeStop) this.inboxWakeStop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;
@@ -11252,22 +11256,56 @@ class Component extends DCLogic {
      * together tie the codes to this phone's own Ecash ID at the relays. One of them waits 5 to 60 seconds, at random (red
      * team 2026-11-22, DEP-T5). Which one (Build 30, the keeper): with a till's screen open, the Ecash ID's, as before, for
      * the sale; with none, the till's, so a payment to the Ecash ID that came while Foxy was away lands in seconds. */
+    /* Which one waits, and how long, was decided as Foxy came back (`inboxWakeArm`, in `watchWake`), before the lock came off
+     * and before the route returned; decided here, after the unlock, both had already opened (M1). A wake with no return
+     * before it decides now. */
+    const armed = this._wakeArmed || this.inboxWakeArm();
+    this._wakeArmed = null;
+    const tillWaits = armed.wait > 0 && !armed.tillScreen;
+    const cidWaits = armed.wait > 0 && armed.tillScreen;
+    // (-1: the till's listen is the armed wait's, `_tillListenT`; what the till has to send goes at once)
+    if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
+    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`)
+    if (this.cidWake && !cidWaits) this.cidWake();
+  }
+
+  /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
+   * comes off and before the route returns (outside review of Build 31, M1). It was decided only in `inboxWake`, after the
+   * unlock: the unlock's own Ecash ID listen (`cashuIdGateOpened`) and the route's till catch-up (`tillCatchUp`) had gone
+   * already, with no wait, and on a keeper's till the two inboxes opened in the same moment. Whichever waits keeps its gate
+   * shut until its wait ends (`_cashuIdGate` for the Ecash ID, `_tillGate` for the till); the other is not held back at all,
+   * so nothing is slower than before. Resolves nothing; returns what it decided. */
+  inboxWakeArm() {
+    this.inboxWakeStop();
     const wait = this.cidWake ? this.cidWakeWait() : 0;
     const tillScreen = !!(this.state && this.state.till);
+    const armed = this._wakeArmed = { wait, tillScreen };
+    if (!(wait > 0)) return armed;
+    if (tillScreen) {
+      this._cidWakeT = setTimeout(() => {
+        this._cidWakeT = null;
+        if (this.cidWake) this.cidWake();
+        // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
+        const W = window.FoxyWallet;
+        if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
+      }, wait);
+    } else {
+      this._tillListenT = setTimeout(() => {
+        this._tillListenT = null;
+        const W = window.FoxyWallet;
+        try { if (W && W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
+      }, wait);
+    }
+    return armed;
+  }
+
+  // the return's waits let go (Foxy put away, or the lock going up): what they held is decided afresh at the next return
+  inboxWakeStop() {
     clearTimeout(this._cidWakeT);
     this._cidWakeT = null;
-    if (this.tillWake) this.tillWake(wait > 0 && !tillScreen ? wait : 0);
-    if (this.cidWake) {
-      if (wait > 0 && tillScreen) {
-        this._cidWakeT = setTimeout(() => {
-          this._cidWakeT = null;
-          this.cidWake();
-          // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
-          const W = window.FoxyWallet;
-          if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
-        }, wait);
-      } else this.cidWake();
-    }
+    clearTimeout(this._tillListenT);
+    this._tillListenT = null;
+    this._wakeArmed = null;
   }
 
   // how long one of the two inboxes waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too
@@ -13414,6 +13452,10 @@ class Component extends DCLogic {
     /* What holds the Ecash ID's listen back (08e-cashu-id.js `cidListenIfOpen`): the lock up, or the wake's own wait for it
      * running (12-receive.js `inboxWake`). The route's return and the sweeps' catch-up listen at once otherwise. */
     W._cashuIdGate = () => !this._pinLocked && !this._cidWakeT;
+    /* And the till's inbox (08d-till.js `tillCatchUp`): held back only while the return's wait for it runs (12-receive.js
+     * `inboxWakeArm`, M1), so it never opens in the same moment as the Ecash ID's. Not by the lock: a keeper's till takes
+     * its cashiers' sales under the lock as before. */
+    W._tillGate = () => !this._tillListenT;
     // money waiting for a card read here, found in its boxes once it was let go; and a pickup proof heard (26v-card-delivery.js)
     W._onCardWaiting = (v) => { if (this.fcPickupOffer) this.fcPickupOffer(v); };
     // (money sent to a 3.3 card's printed code: 26z-qr-claim.js `fcQrOffer`)
@@ -13631,6 +13673,9 @@ class Component extends DCLogic {
         console.log('[foxy] wake:', away + 's in the background');
         // A phone handed over while Foxy was in the background: lock first.
         this.pinLock();
+        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
+         * (12-receive.js `inboxWakeArm`, M1) */
+        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The lock is the page's own cover, and the phone's comes off it now.
          * The connection screen waits for the unlock, so until then nothing
          * said the page had the screen: the splash sat over the PIN pad for
@@ -44063,7 +44108,7 @@ class Component extends DCLogic {
    * not reached its keeper yet (`tillDeliver`). The wallet asks both itself at every connect, and making a code opens its
    * inbox, so the return is the one moment left to this. */
   /* `listenAfter`: milliseconds the till's inbox waits before it listens again (12-receive.js `inboxWake`: the Ecash ID's
-   * goes first where no till's screen is open, DEP-T5); 0 at once. What the till has to send goes at once either way. */
+   * goes first where no till's screen is open, DEP-T5); 0 at once; below 0, the return's armed wait listens (`inboxWakeArm`). What the till has to send goes at once either way. */
   tillWake(listenAfter) {
     const W = window.FoxyWallet;
     if (!W) return;
@@ -44074,11 +44119,14 @@ class Component extends DCLogic {
       Promise.resolve(this.tillResume()).catch(() => {});
     }
     const listen = () => { try { if (W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {} };
-    clearTimeout(this._tillListenT);
-    this._tillListenT = null;
     const after = Number(listenAfter) || 0;
-    if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
-    else listen();
+    // (below 0: the return's wait armed already listens when it ends, 12-receive.js `inboxWakeArm`; left as it is)
+    if (after >= 0) {
+      clearTimeout(this._tillListenT);
+      this._tillListenT = null;
+      if (after > 0) this._tillListenT = setTimeout(() => { this._tillListenT = null; listen(); }, after);
+      else listen();
+    }
     try { if (W.tillDeliver) Promise.resolve(W.tillDeliver()).catch(() => {}); } catch (e) {}
   }
 

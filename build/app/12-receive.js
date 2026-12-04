@@ -405,22 +405,56 @@
      * together tie the codes to this phone's own Ecash ID at the relays. One of them waits 5 to 60 seconds, at random (red
      * team 2026-11-22, DEP-T5). Which one (Build 30, the keeper): with a till's screen open, the Ecash ID's, as before, for
      * the sale; with none, the till's, so a payment to the Ecash ID that came while Foxy was away lands in seconds. */
+    /* Which one waits, and how long, was decided as Foxy came back (`inboxWakeArm`, in `watchWake`), before the lock came off
+     * and before the route returned; decided here, after the unlock, both had already opened (M1). A wake with no return
+     * before it decides now. */
+    const armed = this._wakeArmed || this.inboxWakeArm();
+    this._wakeArmed = null;
+    const tillWaits = armed.wait > 0 && !armed.tillScreen;
+    const cidWaits = armed.wait > 0 && armed.tillScreen;
+    // (-1: the till's listen is the armed wait's, `_tillListenT`; what the till has to send goes at once)
+    if (this.tillWake) this.tillWake(tillWaits ? -1 : 0);
+    // (the Ecash ID's, when it waits, is the armed wait's own: `_cidWakeT`)
+    if (this.cidWake && !cidWaits) this.cidWake();
+  }
+
+  /* The return's wait for one of its two inboxes (DEP-T5), decided the moment Foxy comes back (`watchWake`), before the lock
+   * comes off and before the route returns (outside review of Build 31, M1). It was decided only in `inboxWake`, after the
+   * unlock: the unlock's own Ecash ID listen (`cashuIdGateOpened`) and the route's till catch-up (`tillCatchUp`) had gone
+   * already, with no wait, and on a keeper's till the two inboxes opened in the same moment. Whichever waits keeps its gate
+   * shut until its wait ends (`_cashuIdGate` for the Ecash ID, `_tillGate` for the till); the other is not held back at all,
+   * so nothing is slower than before. Resolves nothing; returns what it decided. */
+  inboxWakeArm() {
+    this.inboxWakeStop();
     const wait = this.cidWake ? this.cidWakeWait() : 0;
     const tillScreen = !!(this.state && this.state.till);
+    const armed = this._wakeArmed = { wait, tillScreen };
+    if (!(wait > 0)) return armed;
+    if (tillScreen) {
+      this._cidWakeT = setTimeout(() => {
+        this._cidWakeT = null;
+        if (this.cidWake) this.cidWake();
+        // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
+        const W = window.FoxyWallet;
+        if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
+      }, wait);
+    } else {
+      this._tillListenT = setTimeout(() => {
+        this._tillListenT = null;
+        const W = window.FoxyWallet;
+        try { if (W && W.tillListen) Promise.resolve(W.tillListen()).catch(() => {}); } catch (e) {}
+      }, wait);
+    }
+    return armed;
+  }
+
+  // the return's waits let go (Foxy put away, or the lock going up): what they held is decided afresh at the next return
+  inboxWakeStop() {
     clearTimeout(this._cidWakeT);
     this._cidWakeT = null;
-    if (this.tillWake) this.tillWake(wait > 0 && !tillScreen ? wait : 0);
-    if (this.cidWake) {
-      if (wait > 0 && tillScreen) {
-        this._cidWakeT = setTimeout(() => {
-          this._cidWakeT = null;
-          this.cidWake();
-          // the wake's wait was the Ecash ID's gate too (`_cashuIdGate`): a listen the route's return held back goes now
-          const W = window.FoxyWallet;
-          if (W && W.cashuIdGateOpened) W.cashuIdGateOpened();
-        }, wait);
-      } else this.cidWake();
-    }
+    clearTimeout(this._tillListenT);
+    this._tillListenT = null;
+    this._wakeArmed = null;
   }
 
   // how long one of the two inboxes waits on a return (`inboxWake`): 0, or 5 to 60 seconds where the till's inbox opens too

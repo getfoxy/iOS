@@ -176,6 +176,7 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
   await section('till', async () => {
     const recv = app('12-receive.js');
     const R = new Function('return class { ' + methodSrc(recv, 'inboxWake') + methodSrc(recv, 'cidWakeWait')
+      + methodSrc(recv, 'inboxWakeArm') + methodSrc(recv, 'inboxWakeStop')
       + methodSrc(app('26m-till.js'), 'tillWake') + ' }')();
     const timers = [];
     const realSet = global.setTimeout;
@@ -212,6 +213,81 @@ const up = (W) => W._privacy({ tor: 'up', progress: 100, everUp: true });
       r.inboxWake();
       ok(said.join() === 'till listen,till send,cid' && timers.length === 0, 'till: with no cashier codes, both at once', said.join());
     } finally { global.setTimeout = realSet; }
+  });
+
+  /* ---- M1 (outside review of Build 31): a locked return to a keeper's till opens the two inboxes apart ----
+   * The return as watchWake runs it (lifted whole): the lock goes up, the route comes back under it (the wallet's own
+   * tillCatchUp, lifted, and the Ecash ID's listen owed), then the unlock (its cashuIdGateOpened) and wakeWork's inboxWake.
+   * The gates are the boot's own expressions. Before any wait has run, only one of the two inboxes may have been asked. */
+  await section('M1', async () => {
+    const recv = app('12-receive.js');
+    const has = (n) => new RegExp('^  ' + n + '\\(', 'm').test(recv);
+    const R = new Function('return class { ' + methodSrc(app('15-paid-wake-keyboard.js'), 'watchWake') + methodSrc(recv, 'inboxWake')
+      + methodSrc(recv, 'cidWakeWait') + (has('inboxWakeArm') ? methodSrc(recv, 'inboxWakeArm') + methodSrc(recv, 'inboxWakeStop') : '')
+      + methodSrc(app('26m-till.js'), 'tillWake') + ' }')();
+    const boot = app('15-paid-wake-keyboard.js');
+    const gateOf = (name) => {
+      const m = new RegExp('W\\.' + name + ' = \\(\\) => ([^;]+);').exec(boot);
+      return m ? new Function('return function () { return ' + m[1] + '; }')() : null;
+    };
+    const cidGate = gateOf('_cashuIdGate'), tillGate = gateOf('_tillGate');
+    const tillSrc = wallet('08d-till.js');
+    const timers = [];
+    const realSet = global.setTimeout, realClear = global.clearTimeout;
+    const tick = (ms) => new Promise((res) => realSet(res, ms));
+    global.setTimeout = (f, ms) => { const t = { f, ms, live: true }; timers.push(t); return t; };
+    global.clearTimeout = (t) => { if (t && typeof t === 'object') t.live = false; };
+    try {
+      for (const tillScreen of [true, false]) {
+        timers.length = 0;
+        const said = [];
+        let wake = null, unlock = null, owed = false;
+        const r = new R();
+        const W = {
+          onResume: (f) => { wake = f; }, tillPasses: () => [{ id: 'x' }],
+          tillListen: () => { said.push('till'); }, tillDeliver: () => {},
+          cashuIdGateOpened: () => { if (owed && W._cashuIdGate()) { owed = false; said.push('cid'); } },
+        };
+        W._cashuIdGate = () => cidGate.call(r);
+        if (tillGate) W._tillGate = () => tillGate.call(r);
+        global.window = { crypto: globalThis.crypto, FoxyWallet: W, webkit: { messageHandlers: { foxy: {} } } };
+        const deps = { FoxyWallet: W, tillOutboxRows: () => [], tillUnsent: () => false, tillPassRows: () => [{ id: 'x' }], tillInboxRows: () => [],
+          writeOffPending: () => false, console };
+        const T = liftAuto(tillSrc, ['tillCatchUp'].concat(/function tillGateOpen\(/.test(tillSrc) ? ['tillGateOpen'] : []), deps);
+        r.state = tillScreen ? { till: { role: 'keeper' }, screen: 'till' } : { till: null, screen: 'home' };
+        r.syncInbox = () => {};
+        r.reqEarlyEnd = () => {}; r.fcSheetGone = () => {}; r.riderWhenSeen = () => {};
+        r.pinLock = function () { if (this.inboxWakeStop) this.inboxWakeStop(); this._pinLocked = true; };
+        r.pinUnlocked = () => new Promise((res) => { unlock = res; });
+        // the route back under the lock: the till catches up (wallet), the Ecash ID's listen is owed (its gate is shut by the lock)
+        r.setUpAfterReturn = () => { T.tillCatchUp(); if (!W._cashuIdGate()) owed = true; else said.push('cid'); };
+        r.wakeWork = function () { this.inboxWake(); };
+        r.cidWake = () => { if (!r._pinLocked) said.push('cid'); };
+        r.watchWake();
+        wake(40);
+        await tick(0);
+        // the unlock (10-pin.js `unlocked`): the gate first, then wakeWork
+        r._pinLocked = false;
+        W.cashuIdGateOpened();
+        unlock();
+        await tick(5);
+        const now = said.slice();
+        const both = now.indexOf('till') >= 0 && now.indexOf('cid') >= 0;
+        ok(!both, 'M1: a locked return ' + (tillScreen ? 'to a keeper’s till screen' : 'with cashier codes and no till screen')
+          + ': the two inboxes are not opened in the same moment', JSON.stringify(now));
+        const waiting = timers.filter((x) => x.live && x.ms >= 5000 && x.ms <= 60000);
+        waiting.forEach((x) => { x.live = false; x.f(); });
+        ok(said.indexOf('till') >= 0 && said.indexOf('cid') >= 0, 'M1: and both are open once the wait has run', JSON.stringify(said));
+        // put away: the wait is let go (`putAway` → `inboxWakeStop`)
+        wake(40);
+        const live = timers.filter((x) => x.live && x.ms >= 5000);
+        if (r.inboxWakeStop) r.inboxWakeStop();
+        ok(live.length === 1 && !live[0].live && !r._cidWakeT && !r._tillListenT, 'M1: put away, the return’s wait is let go', String(live.length));
+      }
+    } finally { global.setTimeout = realSet; global.clearTimeout = realClear; }
+    ok(/if \(this\.inboxWakeStop\) this\.inboxWakeStop\(\);/.test(methodSrc(app('07-history-tokens-mints.js'), 'putAway'))
+      && /if \(this\.inboxWakeStop\) this\.inboxWakeStop\(\);/.test(methodSrc(app('10-pin.js'), 'pinLock')),
+      'M1: putAway and pinLock let the return’s waits go');
   });
 
   /* ---- wake: the wake's own listen only with the route open and the lock off ---- */

@@ -917,6 +917,8 @@
     /* and the card PINs kept for a screen's TRY AGAIN: asked again once the app is unlocked (26f-flashcard.js `fcPinsForget`, red team CRD-H5);
      * it raises the one PIN number too, so every held PIN the page keeps reads '' from here (`fcPinRead`) */
     if (this.fcPinsForget) this.fcPinsForget();
+    // and a return's inbox waits, which a return decides again after the lock is up (12-receive.js `inboxWakeArm`, M1)
+    if (this.inboxWakeStop) this.inboxWakeStop();
     if (this._pinLocked) return;
     this._pinLocked = true;
     this._lockedOnce = true;

@@ -503,6 +503,8 @@
     /* and a card flow's own timers, which hold its PIN, do nothing once they fire (`fcFlowLive`), as at the lock (10-pin.js): with no
      * screen lock they ran after Foxy was put away (outside red team 2) */
     this._fcFlowGen = (this._fcFlowGen || 0) + 1;
+    // and a return's inbox waits: the phone closed both inboxes; the next return decides them again (12-receive.js `inboxWakeStop`, M1)
+    if (this.inboxWakeStop) this.inboxWakeStop();
     this._putAwayAt = Date.now();
     // one pile merge a put-away at most (`mergeAfterTidy`), and a pile big enough for one is put-away work of its own
     this._mergedAway = false;
