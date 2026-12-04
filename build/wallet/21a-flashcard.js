@@ -1973,7 +1973,7 @@
             return makeSome(part.reduce(function (a, b) { return a + b; }, 0), part).then(fileMade).then(function (m) { return list.concat([m]); });
           });
         }, Promise.resolve(/** @type {any[]} */ ([]))).then(function (list) {
-          var sum = list.reduce(function (n, m) { return n + (Number(m.amount) || 0); }, 0);
+          var sum = list.reduce(function (n, m) { return n + satsOf(m.amount); }, 0);
           return Object.assign({}, list[0], cardGot(unit, sum), { rows: list.map(function (m) { return m.id; }), hashes: list.map(function (m) { return m.hash; }),
                                                                  sizes: list.map(function (m) { return m.pieces; }), pieces: list.reduce(function (n, m) { return n + m.pieces; }, 0) });
         });

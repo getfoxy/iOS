@@ -2297,8 +2297,9 @@
     // (said on the tap's talk once the card takes it: what wants the PIN given in the tap, teaching its keysets, can then be asked)
     var shown = function (d) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; if (card) card.pinGivenAs = pinHex + '/' + p2; return d; };
     // (given already in this selection, as the same PIN for the same purpose: not sent again, `cardLook`'s `pinFirst`; each read is a card
-    // object of its own, made after its SELECT)
-    if (card && card.pinGivenAs === pinHex + '/' + p2) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
+    // object of its own, made after its SELECT; a card of 3.3 alone: a card before it is shown its PIN as it was before 3.3, every time
+    // a flow gives it, tests/flashcard-counts.js's pinned 2.3 lists)
+    if (card && cardFast33(card) && card.pinGivenAs === pinHex + '/' + p2) { if (p2 === 1) t.pinPaid = true; else t.pinShown = true; return Promise.resolve(); }
     var send = function (apdu) {
       if (card && card.info && card.info.owner) return t.want(apdu, 'its PIN');
       /* on a card with no owner 63CX counts the wrong tries in a row, not the tries left: it never blocks, its next try waits longer */

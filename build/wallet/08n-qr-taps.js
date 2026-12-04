@@ -51,9 +51,11 @@
   function qrNowS() { return Math.floor(Date.now() / 1000); }
   function qrMono() { try { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : 0; } catch (e) { return 0; } }
   function qrRand(lo, hi) {
-    var b = new Uint32Array(1);
+    // (four random bytes as one 32-bit number; a Uint8Array, as the rest of the wallet uses)
+    var b = new Uint8Array(4);
     (window.crypto || window.msCrypto).getRandomValues(b);
-    return lo + Math.floor((b[0] / 4294967296) * (hi - lo + 1));
+    var n = b[0] * 16777216 + b[1] * 65536 + b[2] * 256 + b[3];
+    return lo + Math.floor((n / 4294967296) * (hi - lo + 1));
   }
   // (tests: the waits made 0, `FoxyWallet._qrGaps`)
   function qrGapMs(kind) { return (QR_TESTS && FoxyWallet._qrNoGaps) ? 0 : qrRand(QR_GAP[kind][0], QR_GAP[kind][1]); }
@@ -917,7 +919,7 @@
     var a = Math.max(0, Math.floor(Number(amount) || 0));
     if (a <= 0) return [];
     var have = [];
-    try { have = ((card && (card.slots || card.pieces)) || []).filter(function (x) { return x && Number(x.amount) > 0; }).map(function (x) { return { amount: Number(x.amount) }; }); } catch (e) { have = []; }
+    try { have = ((card && (card.slots || card.pieces)) || []).filter(function (x) { return x && satsOf(x.amount) > 0; }).map(function (x) { return { amount: satsOf(x.amount) }; }); } catch (e) { have = []; }
     var tiers = [];
     try { tiers = shortOf(have, true).slice().sort(function (x, y) { return x - y; }); } catch (e2) { tiers = []; }
     var best = qrSplit(a, cap);
@@ -942,7 +944,7 @@
     // (the limit on one payment as the card said it in this tap, `card.info`; unknown on an owned card, whose PIN is not told it: review 3 M2)
     var tapMost = Number(card && card.info && card.info.tapLimit) || 0;
     var have = [];
-    try { have = ((card && (card.slots || card.pieces)) || []).filter(function (x) { return x && Number(x.amount) > 0; }).map(function (x) { return { amount: Number(x.amount) }; }); } catch (e) { have = []; }
+    try { have = ((card && (card.slots || card.pieces)) || []).filter(function (x) { return x && satsOf(x.amount) > 0; }).map(function (x) { return { amount: satsOf(x.amount) }; }); } catch (e) { have = []; }
     var tiers = [];
     try { tiers = shortOf(have, true).slice().sort(function (x, y) { return x - y; }); } catch (e2) { tiers = []; }
     var till = [], tsum = 0;
@@ -1003,7 +1005,7 @@
       if (!ids.length) return null;
       var ks = keysetFor(wallet, ids[0]);
       var meta = (typeof ks.toMintKeys === 'function' ? ks.toMintKeys() : null) || {};
-      return { id: String(ids[0]).toLowerCase(), short: cardShortId(ids[0]), ppk: Number(meta.input_fee_ppk || ks.fee || 0) || 0, keys: ks.keys };
+      return { id: String(ids[0]).toLowerCase(), short: cardShortId(ids[0]), ppk: satsOf(meta.input_fee_ppk || ks.fee || 0), keys: ks.keys };
     } catch (e) { return null; }
   }
 
@@ -1256,7 +1258,7 @@
   function qrTestSet(id) {
     var k = FoxyWallet._qrMintKeys[id];
     var keys = Object.keys(k.keys).map(function (a) { return { amount: String(a), K: String(k.keys[a]).toLowerCase() }; })
-      .sort(function (a, b) { return Number(a.amount) - Number(b.amount); });
+      .sort(function (a, b) { return satsOf(a.amount) - satsOf(b.amount); });
     var tail = String(id).slice(0, 2) === '01' ? '|unit:' + k.unit + (Number(k.ppk) ? '|input_fee_ppk:' + k.ppk : '') : '';
     var wire = keys.map(function (x) { return cardKeyAmountHex(x.amount) + x.K; });
     return { id: id, keyset: cardShortId(id), version: parseInt(String(id).slice(0, 2), 16), tail: qrHex(qrText(tail)), unit: k.unit, keys: keys, wire: wire,
@@ -1417,11 +1419,11 @@
     return qrAsk(mint + '/v1/restore', 'POST', { outputs: left.map(function (x) { return { amount: x.amount, id: x.id, B_: x.B_ }; }) }).then(function (j) {
       var got = (j && j.outputs) || [], sigs = (j && (j.signatures || j.promises)) || [];
       var by = {};
-      got.forEach(function (o, i) { if (o && sigs[i] && Number(o.amount) === Number(sigs[i].amount)) by[String(o.B_).toLowerCase()] = sigs[i]; });
+      got.forEach(function (o, i) { if (o && sigs[i] && satsOf(o.amount) > 0 && satsOf(o.amount) === satsOf(sigs[i].amount)) by[String(o.B_).toLowerCase()] = sigs[i]; });
       var any = false;
       qrSetClaim(key, cid, function (x) {
         var all = Array.isArray(x.sigs) ? x.sigs.slice() : [];
-        x.outs.forEach(function (y, i) { if (!y.filed && by[y.B_] && Number(by[y.B_].amount) === y.amount) { all[i] = by[y.B_]; any = true; } });
+        x.outs.forEach(function (y, i) { if (!y.filed && by[y.B_] && satsOf(by[y.B_].amount) === y.amount) { all[i] = by[y.B_]; any = true; } });
         x.sigs = all;
       }, true);
       return any ? qrTillFile(key, cid) : 0;
@@ -1491,7 +1493,7 @@
       var p = list[i], d = p && p.dleq;
       var hx = function (v) { var h = String(v || '').toLowerCase(); return /^[0-9a-f]{64}$/.test(h) ? h : ''; };
       if (!d || !hx(d.e) || !hx(d.s) || !hx(d.r)) return null;
-      out.push({ id: String(p.id).toLowerCase(), a: Number(p.amount), x: String(p.secret), C: String(p.C).toLowerCase(), e: hx(d.e), s: hx(d.s), r: hx(d.r) });
+      out.push({ id: String(p.id).toLowerCase(), a: satsOf(p.amount), x: String(p.secret), C: String(p.C).toLowerCase(), e: hx(d.e), s: hx(d.s), r: hx(d.r) });
     }
     return out;
   }
@@ -2064,7 +2066,7 @@
     if (!Array.isArray(sigs) || sigs.length !== c.outs.length) return false;
     return sigs.every(function (s, i) {
       return s && /^0[23][0-9a-f]{64}$/.test(String(s.C_)) && s.dleq && /^[0-9a-f]{64}$/.test(String(s.dleq.e)) && /^[0-9a-f]{64}$/.test(String(s.dleq.s))
-        && Number(s.amount) === c.outs[i].amount;
+        && satsOf(s.amount) === c.outs[i].amount;
     });
   }
   /* NUT-09 restore by the claim's B_ (lowercase), on a new circuit: what the mint signed is kept and the claim goes on at the next tap;
