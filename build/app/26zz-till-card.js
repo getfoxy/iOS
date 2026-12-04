@@ -84,10 +84,17 @@
     if (!key) return [];
     const pills = [
       { label: 'CHECK BALANCE', tap: () => this.fcTillBalance(key) },
-      { label: 'GET CHANGE', tap: () => this.fcTillChange(key) },
+      { label: 'GET CHANGE', tap: () => this.fcTillChange(key), glow: this.fcTillChangeGlow(key) },
     ];
     if (this.fcTillPickupKey && this.fcTillPickupKey(key)) pills.push({ label: 'PICKUP MONEY', tap: () => this.fcTillPickup(key), glow: this.fcTillChangeWaits(last) });
     return pills;
+  }
+  /* GET CHANGE lit (the keeper, 2026-12-03): the card's last payment here left its drawer short (a big piece broken, change of more than
+   * four pieces, or refused for no piece that fits), judged by the wallet from that payment alone (`cardDrawerShort`); nothing read for it. */
+  fcTillChangeGlow(key) {
+    const W = this.fcW ? this.fcW() : null;
+    const k = key || (this._fcPaidCard && this._fcPaidCard.key) || '';
+    return !!(W && W.cardDrawerShort && k && W.cardDrawerShort(k));
   }
   // the card a till's PICKUP MONEY is for: the card just tapped, where it has a printed code; '' otherwise
   fcTillPickupKey(key) {

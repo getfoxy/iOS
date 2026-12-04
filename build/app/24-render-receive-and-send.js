@@ -449,6 +449,8 @@
       paidCardChange: () => this.fcTillChange(),
       paidCardBalanceLabel: 'CHECK BALANCE',
       paidCardChangeLabel: 'GET CHANGE',
+      // (lit, in the same pulse as PICKUP MONEY's, where this payment left the card's drawer short, `fcTillChangeGlow`)
+      paidCardChangeAnim: (this.fcTillCardOn && this.fcTillCardOn(s) && this.fcTillChangeGlow && this.fcTillChangeGlow()) ? 'receivePulse 2.4s ease-in-out infinite' : 'none',
       // (and PICKUP MONEY, for a card with a printed code: the till looks in its mailbox only when its holder asks)
       paidPickupOn: !!(this.fcTillPickupOn && this.fcTillPickupOn(s)),
       paidPickup: () => this.fcTillPickupFromPaid(),

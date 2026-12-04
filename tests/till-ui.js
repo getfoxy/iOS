@@ -2965,6 +2965,25 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     qr = true;
     A.setState({ paidAmount: 704 }); await settle();
     ok(!lit(w.document.querySelector('[data-paid-pickup]')), '29m a printed code and nothing owed: PICKUP MONEY, not lit');
+    /* ---- 29n-29q: GET CHANGE lit where the payment left the card's drawer short, as the wallet judged it from that payment alone
+     * (`cardDrawerShort`; the keeper, 2026-12-03) ---- */
+    let short = true;
+    const wasW3 = A.fcW;
+    A.fcW = () => Object.assign({}, wasW3(), { cardDrawerShort: (k) => short && k === KEY });
+    A.setState({ paidAmount: 705 }); await settle();
+    ok(lit(w.document.querySelector('[data-paid-change]')), '29n PAYMENT RECEIVED after a payment that left the drawer short: GET CHANGE lit', (w.document.querySelector('[data-paid-change]') || { getAttribute: () => 'none' }).getAttribute('style'));
+    short = false;
+    A.setState({ paidAmount: 706 }); await settle();
+    ok(!lit(w.document.querySelector('[data-paid-change]')), '29o and not lit where it did not');
+    if (A.paidDismiss) A.paidDismiss(false);
+    short = true;
+    A.fcFailed({ card: 'inexact', message: 'No piece fits.', balance: 100 }, { paying: true }); await settle();
+    ok(lit(pill('GET CHANGE')), '29p the failure screen of a payment refused for no piece that fits: GET CHANGE lit');
+    shutCard();
+    short = false;
+    A.fcFailed({ card: 'not-enough', message: 'Not enough on the card.', balance: 100 }, { paying: true }); await settle();
+    ok(!lit(pill('GET CHANGE')), '29q not lit after a payment that did not leave it short');
+    shutCard();
     A.fcW = wasW2;
     if (A.paidDismiss) A.paidDismiss(false);
     shutCard();

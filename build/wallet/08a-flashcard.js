@@ -11516,6 +11516,23 @@
   /* (2.3) The keyset the card makes it in is named to it (SPEND_ALL_CHANGE, `cardChangeKeyset`): the mint's in use, which need not be the
    * pieces' own (a mint that has moved on since they were loaded). None at all where that keyset is not one the card was taught, or the
    * mint does not prove its signatures (`cardMintProves`): change the card can never put on is never made. */
+  /* ---- a payment that left the drawer short (the keeper, 2026-12-03): the till's GET CHANGE glows after it ----------------------
+   * Judged from what that payment already showed, nothing more read: a big piece broken (the change at least the price: a piece of twice
+   * the price or more paid it), change of more than CARD_SHORT_PIECES pieces, or a payment refused for no piece that fits (`inexact`,
+   * `too-many`, `too-many-pieces`). One payment at a time: each payment's start clears the last one's (`cardShortClear`). */
+  var CARD_SHORT_PIECES = 4;
+  var cardShortSeen = /** @type {Object<string, boolean>} */ ({});
+  function cardShortJudge(w, back, want) {
+    if (!(back > 0)) return false;
+    return back >= want || cardPlainPieces(back, cardMaxPiece(w)) > CARD_SHORT_PIECES;
+  }
+  function cardShortClear() { cardShortSeen = {}; }
+  function cardShortRefused(e) {
+    var k = e && e.card;
+    if (!(k === 'inexact' || k === 'too-many' || k === 'too-many-pieces')) return;
+    if (lastCardRead && lastCardRead.key) cardShortSeen[lastCardRead.key] = true;
+  }
+
   function cardOwnChangeCut(w, card, group, back) {
     var inUse = cardChangeKeyset(w, card, group);
     if (!inUse) return [];
@@ -14645,6 +14662,8 @@
       }
       if (o.all) want = worth - fee;
       if (!(want > 0) || worth - fee < want) throw cardError('not-enough', 'The card holds ' + cardSaid(card.balance, cu) + '.', { balance: card.balance, cardUnit: cu });
+      // (whether this payment leaves the card's drawer short, for the till's GET CHANGE, `cardShortJudge`)
+      cardShortSeen[card.key] = cardShortJudge(w, worth - fee - want, want);
       /* The plan, said to the screen before the card is asked to sign: whether this payment leaves change to come back to the card (the
        * pieces chosen are worth more than the price and the fee), and the wait the card will make, in ms. The screen behind the sheet
        * chooses its animation by it (26h-tap-anim.js): one tap, or PAYING, MAKING CHANGE and a second tap for ADDING CHANGE. Said only:

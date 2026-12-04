@@ -30,7 +30,7 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `21-render-values.js` | 745 | `renderVals`, `renderValsBase`, `renderFieldLog`, `renderContext` |
 | `22-render-shell-and-dialogs.js` | 55 | `renderShell`, `renderNote` |
 | `23-render-home-and-amount.js` | 869 | `renderHome`, `renderHomeTwo`, `bluetoothAskThen`, `goReceiveAmount`, `goHistoryIn`, `swapStart`, `keypadLocked`, `usdKeypad`, `keypadStale`, `keypadWallet`, `torBannerVals`, `shieldVals`, `shieldWatch`, `renderAmount` |
-| `24-render-receive-and-send.js` | 1322 | `renderReceive`, `renderPaid`, `renderPaidRest`, `paidBulkVals`, `paidBulkTotal`, `paidBulkRows`, `paidBulkWhen`, `renderPaidBase`, `paidDismiss`, `paidDismissingNow`, `renderSend`, `renderSent`, `sendBehindOther`, `renderSentBase`, `renderToken`, `renderTokenBase`, `priceSpec`, `priceAnswer`, `crossSpec`, `crossAnswer`, `peerRateRow`, `requestSpec` |
+| `24-render-receive-and-send.js` | 1324 | `renderReceive`, `renderPaid`, `renderPaidRest`, `paidBulkVals`, `paidBulkTotal`, `paidBulkRows`, `paidBulkWhen`, `renderPaidBase`, `paidDismiss`, `paidDismissingNow`, `renderSend`, `renderSent`, `sendBehindOther`, `renderSentBase`, `renderToken`, `renderTokenBase`, `priceSpec`, `priceAnswer`, `crossSpec`, `crossAnswer`, `peerRateRow`, `requestSpec` |
 | `25-render-confirm-and-blocked.js` | 395 | `renderConfirmShell`, `cfMoreToggle`, `cfPayLook`, `renderBlocked`, `renderCurrency` |
 | `26-render-history-and-contacts.js` | 1178 | `renderHistoryAway`, `renderHistory`, `histFindVals`, `histBookWords`, `segLook`, `renderTxDetail`, `txProof`, `txProofPending`, `histRowTwo`, `renderContacts`, `ctPayOne` |
 | `26a-transfer.js` | 400 | `goTransfer`, `trHeldAt`, `trPick`, `trPickTo`, `trFromSats`, `trFromText`, `trNext`, `quoteTransfer`, `trMoveLess`, `runTransfer`, `trCancel`, `trLook`, `transferSpec`, `transferSpecUsd` |
@@ -67,5 +67,5 @@ The parts are pieces of one file, not separate modules: they share one scope, so
 | `26x-language.js` | 157 | `langMode`, `langValue`, `langOpen`, `langChoose` |
 | `26y-dropoff-pickup.js` | 313 | `fcDpOffer`, `fcDpWhenFree`, `fcDpStep`, `fcDpStranger`, `fcDpNotice`, `fcDpNext`, `fcDpOwnerRun`, `fcDpLand`, `fcDpTileWarn`, `fcDpTileTap`, `fcDpShort`, `fcDpTake`, `fcDpAfterError`, `fcDpNeed` |
 | `26z-qr-claim.js` | 149 | `fcQrOffer`, `fcQrSums`, `fcQrNewUnit`, `fcQrRun`, `fcQrNewUnitAsk`, `fcQrFinishWhenSwapped`, `fcQrFinish`, `fcQrAfterSetUp`, `fcQrResetWarn`, `fcQrGivenAway` |
-| `26zz-till-card.js` | 177 | `fcTillCardOn`, `fcTillBalance`, `fcTillBalanceShow`, `fcTillChange`, `fcTillFailPills`, `fcTillPickupKey`, `fcTillChangeWaits`, `fcTillPickupOn`, `fcTillPickupFromPaid`, `fcTillPickup` |
+| `26zz-till-card.js` | 184 | `fcTillCardOn`, `fcTillBalance`, `fcTillBalanceShow`, `fcTillChange`, `fcTillFailPills`, `fcTillChangeGlow`, `fcTillPickupKey`, `fcTillChangeWaits`, `fcTillPickupOn`, `fcTillPickupFromPaid`, `fcTillPickup` |
 | `27-render-mints-restore-backup.js` | 412 | `renderMints`, `renderNewMint`, `renderRestore`, `renderBackup` |

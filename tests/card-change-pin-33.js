@@ -112,6 +112,19 @@ async function binaryLoad(ctx, card, sats) {
     ok(e && e.card === 'too-many-pieces' && /too many of the card/.test(e.message), '5  BEGIN 6A92 is said as too many pieces', JSON.stringify(e && { card: e.card, message: e.message }));
   }
 
+  // 6. whether a payment left the drawer short, judged from that payment alone (GET CHANGE lit at the till)
+  {
+    online(R);
+    card.tap();
+    const p1 = await R.W.cardPay(card, { sats: 1, pin: '1234' }).then((r) => r, (e) => ({ refused: e && e.card }));
+    const s1 = R.W.cardDrawerShort(card.key);
+    await settle();
+    card.tap();
+    const left = card.balance();
+    const p2 = await R.W.cardPay(card, { sats: left, pin: '1234', all: true }).then((r) => r, (e) => ({ refused: e && e.card }));
+    const s2 = R.W.cardDrawerShort(card.key);
+    ok(!p1.refused && s1 === true && !p2.refused && s2 === false, '6  a big piece broken for 1 leaves the drawer short; the whole of it paid does not', JSON.stringify({ p1: p1.refused || 'paid', s1, p2: p2.refused || 'paid', s2, left }));
+  }
   console.log(failed ? failed + ' check(s) failed' : 'all checks passed');
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.log('THREW ' + ((e && e.stack) || e)); process.exit(1); });
