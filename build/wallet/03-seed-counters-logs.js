@@ -2363,6 +2363,29 @@
     var ms = FoxyWallet._twinApartMs !== undefined ? Number(FoxyWallet._twinApartMs) || 0 : 300 + Math.floor(Math.random() * 1200);
     setTimeout(function () { whenNoCard(function () { if (raceWanted()) warmTwin(); }); }, ms);
   }
+  /* (Build 31, second extension) A twin at another mint, opened as a crossing begins there (`quoteRoad`), for the landing's claim raced at
+   * that mint: { label, at } by mint, handed out once, let go after `spareFor()`. Its question is the keysets', as the far road's. */
+  var farTwins = /** @type {Object<string, { label: string, at: number }>} */ (Object.create(null));
+  function warmFarTwin(at) {
+    // (nothing opened ahead for a crossing where its roads are not, `_quoteWarmOff`, as `quoteRoad`)
+    if (FoxyWallet._spareOff || FoxyWallet._raceOff || FoxyWallet._quoteWarmOff || !at || !bridged() || !routeOpen()) return;
+    var ms = FoxyWallet._twinApartMs !== undefined ? Number(FoxyWallet._twinApartMs) || 0 : 300 + Math.floor(Math.random() * 1200);
+    setTimeout(function () {
+      var r = farTwins[at];
+      if (r && Date.now() - r.at < spareFor()) return;
+      var label = newCircuitLabel();
+      openRoad(at, label).then(function (okd) { if (okd) farTwins[at] = { label: label, at: Date.now() }; });
+    }, ms);
+  }
+  // the twin for a request to mint `at`: the connected mint's, or one opened there for a crossing
+  function twinFor(at) {
+    var here = wallet ? mintOf(wallet) : '';
+    var t = at && at === here ? takeTwin() : '';
+    if (t) return t;
+    var r = farTwins[at];
+    delete farTwins[at];
+    return (r && Date.now() - r.at < spareFor()) ? r.label : '';
+  }
   /* The twin's label for a card payment's swap, or '' where none is ready. Handed out once; another is opened behind it. */
   function takeTwin() {
     if (!twinReady()) return '';
@@ -2677,7 +2700,9 @@
   function raceable(o) {
     if (String((o && o.method) || '').toUpperCase() !== 'POST') return false;
     var path = String((o && o.endpoint) || '').split(/[?#]/)[0].replace(/\/+$/, '');
-    return /\/v1\/(swap|checkstate|restore)$/.test(path);
+    /* (and, Build 31's second extension, a claim: NUT-04's mint with a paid quote, `/v1/mint/{method}`, its outputs the seed's and on the
+     * invoice's record before it leaves; a second copy is refused as issued or signed already. Never a quote or its polls) */
+    return /\/v1\/(swap|checkstate|restore)$/.test(path) || /\/v1\/mint\/[a-z0-9_]+$/.test(path);
   }
   /* Whether a copy's failure leaves its fate open: nothing heard (a transport's failure, a timeout), or a word that says nothing of the
    * swap (5xx, 429, 408, 425), or a refusal the other copy may have caused (spent, pending, signed already). Only a refusal of the
@@ -2689,8 +2714,9 @@
     if (!(st > 0)) return true;
     if (st >= 500 || st === 429 || st === 408 || st === 425) return true;
     var c = Number(e.code || (e.body && e.body.code)) || 0;
-    if (c === 11001 || c === 11002 || c === 10002) return true;
-    return /spent|pending|already/i.test(String(e.message || (e.body && e.body.detail) || ''));
+    // (and a claim's copy: the quote issued already, 20002, or pending, 20005)
+    if (c === 11001 || c === 11002 || c === 10002 || c === 20002 || c === 20005) return true;
+    return /spent|pending|already|issued/i.test(String(e.message || (e.body && e.body.detail) || ''));
   }
   /* The one error a race of copies of one request ends with, every copy having failed (`errs`, first copy first): never a refusal of one
    * copy while another's fate is open (review of 29d6c7e8, H1: the spare refused 403 by a firewall, the twin's swap made and its answer
@@ -2821,12 +2847,14 @@
      * answer lost (review of 29d6c7e8, M1). A swap no record guards is never raced. Spent checks and restores only read. */
     var gated = false;
     var request = function (o) {
-      var swap = isSwapRequest(o && o.method, o && o.endpoint);
+      var path = String((o && o.endpoint) || '').split(/[?#]/)[0].replace(/\/+$/, '');
+      var moves = isSwapRequest(o && o.method, o && o.endpoint) || /\/v1\/mint\/[a-z0-9_]+$/.test(path);
       var passed = gated;
-      if (swap) gated = false;
-      // (at the connected mint only: the twin is a circuit to it, and nowhere else)
-      if (!FoxyWallet._raceOff && raceable(o) && (!swap || passed) && (race || cardHolding.length > 0) && !!wallet && mintOfEndpoint(o.endpoint) === mintOf(wallet)) {
-        if (!twinOf) twinOf = takeTwin();
+      if (moves) gated = false;
+      /* (the twin of the mint asked: the connected mint's, or one opened at another mint as a crossing began, `twinFor`; a claim races
+       * only on a view its caller marked, a person's wait with its outputs on the record first) */
+      if (!FoxyWallet._raceOff && raceable(o) && (!moves || passed) && (race || cardHolding.length > 0) && !!wallet) {
+        if (!twinOf) twinOf = twinFor(mintOfEndpoint(o.endpoint));
         if (twinOf && twinOf !== label) return racedAsk(o, label, twinOf);
       }
       return FoxyWallet.nativeRequest(Object.assign({}, o, { foxyCircuit: label }));
@@ -2872,7 +2900,9 @@
             }
             if (k === 'swap' || k === 'melt') sentInputs = ins;
             // (the gate passed, for a swap its record guards: it may be raced, `gated`)
-            gated = k === 'swap' && !!onSwap && !!ins;
+            /* (a claim, `mint`: its ranges are on its invoice's or move note's record before cashu-ts calls this, or `refusal` stopped it
+             * above, `refuseOn`; raced only where the caller marked the view, `claim`'s and `claimQuote`'s `how.now`) */
+            gated = (k === 'swap' && !!onSwap && !!ins) || ((k === 'mint' || k === 'mintBatch') && race);
             return v.apply(this, arguments);
           };
         }

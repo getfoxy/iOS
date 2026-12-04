@@ -9205,7 +9205,9 @@
   function cardPickupWalletNow(mint) {
     if (cardHolding.length) { cardHeldAsks.push('a card\u2019s mint, for its change'); console.warn('[foxy] card: a card\u2019s mint was asked while a card was held'); }
     var label = 'pickup:' + hexOf(Array.prototype.slice.call(window.crypto.getRandomValues(new Uint8Array(8))));
-    if (wallet && canonicalMint(mintOf(wallet)) === canonicalMint(mint)) return Promise.resolve(onLabel(wallet, label, { race: true }));
+    /* (never raced: the pickup queue and a card's delivery run with nobody waiting; PICKUP MONEY and GET CHANGE race at their own call,
+     * `raceView`; re-review of cae6b1f8, N2) */
+    if (wallet && canonicalMint(mintOf(wallet)) === canonicalMint(mint)) return Promise.resolve(onLabel(wallet, label));
     var ow = newWallet(mint, {});
     // (its info, keysets and keys asked on this asking's own circuit too: the mint never sees them on another of this phone's)
     var m0 = ow.mint;
@@ -10829,8 +10831,18 @@
         if (!settled && secondOut) console.log('[foxy] card: the first asking of a payment\u2019s swap failed (' + String((e && e.message) || e).slice(0, 80) + '); the second\u2019s word is waited for');
         end();
       });
+      var waitedOn = false;
       var second = function () {
         timer = null;
+        /* (the first asking raced on two circuits already, `racedAsk`: a third copy on a circuit built now goes only at CARD_SWAP_AGAIN_MS
+         * from the start, never at the held 1.2 s on top of the pair, which sent three identical swaps for half the held payments;
+         * re-review of cae6b1f8, N1) */
+        var raced = !!((first && first.foxyTwin) || (w && w.foxyTwin));
+        if (raced && !waitedOn && !settled) {
+          waitedOn = true;
+          var more = Number(FoxyWallet._cardSwapRacedAgainMs) > 0 ? Number(FoxyWallet._cardSwapRacedAgainMs) : Math.max(0, CARD_SWAP_AGAIN_MS - wait);
+          if (more > 0) { timer = setTimeout(second, more); return; }
+        }
         // (its one timer has fired: nothing of it is left to stop)
         var gone = askAgainStops.indexOf(letGo);
         if (gone >= 0) askAgainStops.splice(gone, 1);
@@ -16175,7 +16187,7 @@
     // the card's mint hears of the payment a moment after this one says paid (`moveRun`): asked again for a few seconds
     var claimPatiently = function (left) {
       return Promise.resolve().then(function () { return unitWalletOn(need(), cu); }).then(function (uw) {
-        return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw });
+        return FoxyWallet.claimQuote(quoteId, plan.issue, plan.mintQuote.foxyLock, cu === 'sat' ? undefined : { w: uw }, { now: true });
       }).catch(function (e) {
         var notYet = quoteNotPaidYet(e);
         if (!notYet || left <= 0) throw e;

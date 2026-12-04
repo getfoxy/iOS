@@ -518,6 +518,8 @@
     /* For the tests (Build 31): the twin kept ready beside the spare, its label or ''; and whether the road's keeper has a tick armed. */
     _twin: function () { return twinReady() ? /** @type {{ label: string }} */ (twin).label : ''; },
     _keepArmed: function () { return !!keepT; },
+    // (the suites: the twin kept at another mint for a crossing's landing, its label or '')
+    _farTwin: function (url) { var r = farTwins[canonicalMint(String(url || ''))]; return r ? r.label : ''; },
     // (the suites: a card held as a wallet call holds one, until the returned call; and the five minutes a card's screen holds the road for, over)
     _cardHeldTest: function () { var link = {}; cardHeldOpen(link); return function () { cardHeldClose(link, true); }; },
     _holdOver: function () { spareHoldUntil = 0; },

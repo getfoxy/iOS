@@ -192,12 +192,13 @@ const only = (n) => !process.env.FOXY_RACE_ONLY || process.env.FOXY_RACE_ONLY.sp
     const r = await R.W.cardPay(card, { sats: 1000, pin: '1234' }).then((x) => x, (e) => ({ refused: (e && (e.card || e.message)) || String(e) }));
     await wait(400); await settle();
     loud();
-    // (a third, Build 29's asking again on a circuit built then, goes only where neither has answered by its time, 120 ms here)
     const two = swaps.slice(0, 2);
     ok(!!spare && !!twin && spare !== twin && two.length === 2 && new Set(two.map((s) => s.circuit)).size === 2
        && two.every((s) => s.circuit === spare || s.circuit === twin),
        '2 the swap went on the spare and the twin together, both opened ahead', JSON.stringify({ spare: !!spare, twin: !!twin, swaps: swaps.map((s) => s.circuit === spare ? 'spare' : s.circuit === twin ? 'twin' : 'other') }));
     ok(swaps.length >= 2 && swaps.every((x) => x.body === swaps[0].body), '2 every copy is the very same body: the same outputs, the same counters');
+    // (and no third copy at the held 1.2 s on top of the raced pair, 120 ms here: re-review of cae6b1f8, N1)
+    ok(swaps.length === 2, '2 raced: no third copy on top of the pair before 3 s', swaps.length + ' copies');
     ok(!r.refused && r.sats === 1000 && paidEntries(R, 1000).length === 1 && (await R.W.balanceSats()) === 1000 && card.balance() < had,
        '2 paid once: one entry, the till holds 1,000', JSON.stringify({ r: r.refused || r.sats, entries: paidEntries(R, 1000).length, bal: await R.W.balanceSats() }));
     ok(!openSwaps(R).length && !failedEntries(R).length && !R.W.cardAskedOpen() && R.W._askAgainOpen() === 0,

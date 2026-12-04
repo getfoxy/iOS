@@ -1630,6 +1630,9 @@
     const W = window.FoxyWallet;
     const run = {};
     this._tapPaying = run;
+    /* (Build 31) the payer's swap during the tap is a person's wait: the spare and the twin are kept ready while the pay-by-tap screen is
+     * up (`warmRoad`'s hold, `raceWanted`), so that swap goes out raced on both (`viewNow`) */
+    if (this.warmRoad) this.warmRoad({ hold: true });
     // a new listen is not paused: a RESUME card for the one before goes
     if (this._tapPayPaused) { this._tapPayPaused = null; if (this.dismissCard) this.dismissCard('tapPayPaused'); }
     this._tapSearchAt = Date.now();

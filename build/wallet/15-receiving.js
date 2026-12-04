@@ -399,7 +399,8 @@
         // at the mint that made it, by the wallet the poll asked with when the phone is elsewhere
         var away = awayFor() && awayW ? awayW : null;
         // two handlers, not then().catch(): only the mint's failure is the mint's failure
-        FoxyWallet.claim(quoteId, away ? { w: away } : undefined).then(function (got) {
+        // (the screen's watch: a person waits on it, so its claim is raced, `claim`'s `how`)
+        FoxyWallet.claim(quoteId, away ? { w: away } : undefined, { now: true }).then(function (got) {
           tell(onPaid, paidSay(got, awaySay(!!away)));
         }, function (e) {
           if (onWord && quoteNotPaidYet(e)) {
@@ -586,7 +587,9 @@
     /* `away`: { w } — a wallet made for the mint that issued it, when the phone is on another (`awayWallet`): an
      * invoice made on a visit and paid once the phone was home was asked about only on that mint, and its sats sat
      * there as a PAID quote until somebody switched there by hand. */
-    claim: function (quoteId, away) {
+    /* `how`: { now } where a person waits on this claim (the receive screen's watch): its NUT-04 mint is raced on the spare and the twin
+     * (Build 31), its outputs on the invoice's record before either copy leaves. A sweep's, a relaunch's, a till's locked one: never. */
+    claim: function (quoteId, away, how) {
       /* One claim per invoice, however many things ask.
        *
        * The screen's watcher and the resume sweep can both see the same
@@ -599,14 +602,14 @@
        * same id now shares the first answer. */
       var going = claiming[quoteId];
       if (going) return going;
-      var answer = FoxyWallet._claimOnce(quoteId, away);
+      var answer = FoxyWallet._claimOnce(quoteId, away, how);
       claiming[quoteId] = answer;
       var done = function () { delete claiming[quoteId]; };
       answer.then(done, done);
       return answer;
     },
 
-    _claimOnce: function (quoteId, away) {
+    _claimOnce: function (quoteId, away, how) {
       var w;
       try { w = onCircuit(away && away.w ? away.w : need(), 'quote:' + quoteId); }
       catch (e) {
@@ -678,6 +681,8 @@
        * quote claimed by the sat wallet is refused by the mint, and its cents
        * would never be sats anyway. */
       var unit = recordUnit(entry);
+      // (a person waits, and the invoice is not a till's locked one: raced, `claim`'s `how`)
+      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
       return unitWalletOn(w, unit).then(function (w) {
       // a till's invoice: minted locked to the keeper, into the outbox and not the pile (08d-till.js)
       if (entry.lockPub) return tillClaimQuote(w, entry, quoteId, archived, unit);
