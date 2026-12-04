@@ -549,6 +549,32 @@ async function done(w, cond, what) {
        JSON.stringify({ card: c.balance(), owed: owedTo(w, c).length, sheets: begins(w), ends: w.R.ends.map((e) => e.outcome) }));
   }
   {
+    /* 16d (candidate 10, D270/D272): the card answers 6A8F to the till-made change's loads under the PIN to pay (a keyset not the payment's,
+     * past the bound): none of the change is lost or left stuck: it is owed to the card here whole, and a later PIN tap puts it on. */
+    const w = await world();
+    const c = await aCard(w, 4096, 0, '3.3');
+    mintAfter(w, c, 40);
+    const send0 = c.send.bind(c);
+    let refuse = true;
+    c.send = (a) => (refuse && /^b03001/.test(String(a).toLowerCase()) ? Promise.resolve('6a8f') : send0(a));
+    pay(w, c, 1);
+    await until('16d the pad', () => !!pad(w.till));
+    pad(w.till).type('1234');
+    await done(w, () => true);
+    await wait(300); await settle();
+    const rows = owedTo(w, c).filter((r) => !r.stuck);
+    const owed = rows.reduce((n, r) => n + (Number(r.sats) || Number(r.amount) || 0), 0);
+    ok(c.balance() + owed === 4095, '16d the card refuses the till-made change (6A8F): all of it owed to the card here, none lost or stuck',
+       JSON.stringify({ card: c.balance(), owed, rows: owedTo(w, c).map((r) => ({ sats: r.sats, stuck: !!r.stuck, why: r.why })) }));
+    refuse = false;
+    c.send = send0;
+    c.tap();
+    const wrote = await w.R.W.cardWrite(c, { pin: '1234', only: c.key }).then((x) => x, (e) => ({ failed: (e && e.card) || String(e) }));
+    await settle();
+    ok(c.balance() === 4095 && owedTo(w, c).filter((r) => !r.stuck).length === 0, '16e and the next tap with the PIN puts it on: 4,095 on the card',
+       JSON.stringify({ card: c.balance(), wrote: wrote.failed || wrote.amount, owed: owedTo(w, c).length }));
+  }
+  {
     // (and with no PIN, a card 3.3 makes its own change as before: held, LOAD_CHANGE, no LOAD_PROOF)
     const w = await world();
     const c = await aCard(w, 4096, undefined, '3.3');
