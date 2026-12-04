@@ -141,15 +141,27 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     await H.W.cardSetUp(D, { pin: '6071', recoverable: true, anyCard: true });
     D.tap();
     const keep = await H.W.cardLook(D, { pinFirst: Buffer.from('6071', 'ascii').toString('hex'), only: D.key });
-    // (the needle as bytes alone: as a string it would be in the heap itself)
-    const needle = Buffer.concat([Buffer.from(Buffer.from('6071', 'ascii').toString('hex'), 'ascii'), Buffer.from([0x2f, 0x30])]);
+    // (the needles as bytes alone: as a string they would be in the heap themselves)
+    const asciiHex = (buf) => Buffer.from(Array.from(buf).flatMap((b) => [(b >> 4).toString(16).charCodeAt(0), (b & 15).toString(16).charCodeAt(0)]));
+    const pinBytes = Buffer.from('6071', 'ascii');
+    const needle = Buffer.concat([asciiHex(pinBytes), Buffer.from([0x2f, 0x30])]);
+    /* (and the coordinator's hardening: no unsalted sha256(PIN ‖ card key), which 4 to 8 digits would let anyone who reads the closure
+     * work back by trying every PIN; the mark is salted with a page-start random salt kept nowhere else) */
+    // (the hash's 64 hex digits alone: the mark is the hash joined to "/0", a joined string whose parts the heap keeps apart)
+    const unsalted = asciiHex(require('crypto').createHash('sha256').update(Buffer.concat([pinBytes, Buffer.from(D.key, 'hex')])).digest());
     const v8 = require('v8');
-    let found = false, tail = Buffer.alloc(0);
+    let found = false, foundUnsalted = false, tail = Buffer.alloc(0);
     await new Promise((res, rej) => {
       const snap = v8.getHeapSnapshot();
-      snap.on('data', (chunk) => { const t = Buffer.concat([tail, chunk]); if (t.indexOf(needle) >= 0) found = true; tail = t.subarray(Math.max(0, t.length - needle.length)); });
+      snap.on('data', (chunk) => {
+        const t = Buffer.concat([tail, chunk]);
+        if (t.indexOf(needle) >= 0) found = true;
+        if (t.indexOf(unsalted) >= 0) foundUnsalted = true;
+        tail = t.subarray(Math.max(0, t.length - Math.max(needle.length, unsalted.length)));
+      });
       snap.on('end', res); snap.on('error', rej);
     });
+    ok(!foundUnsalted, 'LOW-2 nor its unsalted hash with the card key: the mark is salted per page start', JSON.stringify({ foundUnsalted }));
     ok(keep && keep.pinGivenAs === '1/0' && !found, 'LOW-2 with the card object alive, the PIN’s hex is nowhere in the heap as "<hex>/0"', JSON.stringify({ given: keep && keep.pinGivenAs, found }));
   }
 

@@ -2292,11 +2292,15 @@
    * under it. `key0`: the PIN key and its sixteen bytes asked before a payment was begun, GET_NONCE giving a payment up.) */
   /* (review M9) The PIN a card object's selection was given, kept off the object itself: the card goes back to the page (`fcWithdrew`,
    * `_fcCard`) and outlives a put-away, so it carries only that a PIN was given and for what (`pinGivenAs`, '1/' + P2). Held here, by the
-   * object, for as long as the object lives: not the PIN's hex but a hash of it with the card's key (`cardPinGivenMark`), which says
+   * object, for as long as the object lives: not the PIN's hex but a salted hash of it with the card's key (`cardPinGivenMark`), which says
    * whether the same PIN is given again and nothing of the PIN itself (b32 review LOW-2). */
   var cardPinGivenHex = new WeakMap();
+  /* (and salted with 32 random bytes made once as the page starts and kept nowhere else, never stored: a 4-to-8-digit PIN's hash under the
+   * card's key alone could be worked back by trying every PIN; under this salt it cannot without the salt, which lives in this closure
+   * only and is new at every page start. The cost is the same one hash) */
+  var cardPinGivenSalt = (function () { var b = new Uint8Array(32); window.crypto.getRandomValues(b); return Array.prototype.slice.call(b); }());
   function cardPinGivenMark(card, pinHex, p2) {
-    return hexOf(sha256(cardBytesOf(String(pinHex || '')).concat(cardBytesOf(String((card && card.key) || ''))))) + '/' + p2;
+    return hexOf(sha256(cardPinGivenSalt.concat(cardBytesOf(String(pinHex || '')), cardBytesOf(String((card && card.key) || ''))))) + '/' + p2;
   }
   function cardVerify(t, card, pinHex, purpose, key0) {
     // no PIN given: none is shown (a card with no PIN asks for none, and one with a PIN that has an allowance may sign without it; the card says if it will not)
