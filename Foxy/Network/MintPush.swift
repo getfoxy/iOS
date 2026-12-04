@@ -83,7 +83,9 @@ enum MintPush {
     static func refused(_ frame: String) -> Bool {
         guard frame.utf8.count <= largestFrame, let data = frame.data(using: .utf8),
               let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
-        return o["error"] != nil && o["method"] == nil
+        // ("error": null is a JSON-RPC answer with no error: not a refusal, outside review of Build 31, L10)
+        guard let error = o["error"], !(error is NSNull) else { return false }
+        return o["method"] == nil
     }
 
     /// The state a frame from the mint says for `quote` on `subId`: a NUT-17 notification for that subscription whose

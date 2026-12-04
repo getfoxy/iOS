@@ -488,14 +488,14 @@
         console.log('[foxy] wake:', away + 's in the background');
         // A phone handed over while Foxy was in the background: lock first.
         this.pinLock();
-        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
-         * (12-receive.js `inboxWakeArm`, M1) */
-        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The lock is the page's own cover, and the phone's comes off it now.
          * The connection screen waits for the unlock, so until then nothing
          * said the page had the screen: the splash sat over the PIN pad for
          * the four seconds of the phone's backstop, on every return. */
         if (this._pinLocked && window.FoxyGate && window.FoxyGate.uncover) window.FoxyGate.uncover();
+        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
+         * (12-receive.js `inboxWakeArm`, M1) */
+        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The one Face ID of this visit: once past the lock, whose Face ID
          * unlock covers it, the seed is read now rather than when a payment
          * first needs it (FoxyWallet.openSeedForVisit). */

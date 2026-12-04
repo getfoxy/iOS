@@ -9149,6 +9149,9 @@ class Component extends DCLogic {
    * it depends on. */
   pinConfirmWarning(pin, onDone) {
     const W = window.FoxyWallet;
+    // onDone answered once, whichever way the card goes
+    let told = false;
+    const done = (yes) => { if (told) return; told = true; if (onDone) onDone(yes); };
     this.pinDismiss();
     this.blockedCard('pinWarn', {
       tone: 'warn',
@@ -9162,7 +9165,9 @@ class Component extends DCLogic {
        * likeliest reason a PIN "was set" and then never appeared. It says so
        * now, because a lock the user believes is on and is not is worse than
        * no lock at all. */
-      onClose: () => { if (!W.pinIsSet()) this.toast('No PIN was set.', true); },
+      /* And whoever waits on the set-up is told it was given up (outside review of Build 31, L12): the till's SECURE FOXY card,
+       * held back while the PIN was set, never came back. */
+      onClose: () => { if (!W.pinIsSet()) { this.toast('No PIN was set.', true); done(false); } },
       go: () => {
         try {
           W.pinSet(pin);
@@ -9172,10 +9177,10 @@ class Component extends DCLogic {
            * the PIN screen never appearing, under a menu that said Face ID
            * was off. MENU > SECURITY > FACE ID LOCK is the one place a face is turned on
            * or off (faceLock, 22-screen-lock.js). */
-          if (onDone) onDone(true);
+          done(true);
         } catch (e) {
           this.toast(W.reason(e), true);
-          if (onDone) onDone(false);
+          done(false);
         }
       },
     });
@@ -13673,14 +13678,14 @@ class Component extends DCLogic {
         console.log('[foxy] wake:', away + 's in the background');
         // A phone handed over while Foxy was in the background: lock first.
         this.pinLock();
-        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
-         * (12-receive.js `inboxWakeArm`, M1) */
-        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The lock is the page's own cover, and the phone's comes off it now.
          * The connection screen waits for the unlock, so until then nothing
          * said the page had the screen: the splash sat over the PIN pad for
          * the four seconds of the phone's backstop, on every return. */
         if (this._pinLocked && window.FoxyGate && window.FoxyGate.uncover) window.FoxyGate.uncover();
+        /* and the wait of one of the two inboxes decided now, before the unlock and the route's return can open either
+         * (12-receive.js `inboxWakeArm`, M1) */
+        if (this.inboxWakeArm) this.inboxWakeArm();
         /* The one Face ID of this visit: once past the lock, whose Face ID
          * unlock covers it, the seed is read now rather than when a payment
          * first needs it (FoxyWallet.openSeedForVisit). */

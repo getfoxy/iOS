@@ -295,6 +295,9 @@ final class MintPushesTests: XCTestCase {
         XCTAssertEqual(p.count, 0)
         XCTAssertFalse(MintPush.refused("{\"jsonrpc\":\"2.0\",\"result\":{\"status\":\"OK\"},\"id\":0}"))
         XCTAssertFalse(MintPush.refused("not json"))
+        // outside review of Build 31, L10: an answer with "error": null is no refusal, and the socket is kept
+        XCTAssertFalse(MintPush.refused("{\"jsonrpc\":\"2.0\",\"result\":{\"status\":\"OK\"},\"error\":null,\"id\":0}"))
+        XCTAssertTrue(MintPush.refused("{\"jsonrpc\":\"2.0\",\"error\":\"no\",\"id\":0}"))
     }
 
     /// Instant pay: a socket that stays quiet is kept (its watch polls beside it at its own pace), with its one clock.

@@ -336,6 +336,25 @@ const PIN = { 'foxy.pin.v1': JSON.stringify({ salt: 'aa', hash: 'bb' }) };
          t.toasts.join('|') + ' / faceLock ' + t.W.faceLock());
     }
 
+    // outside review of Build 31, L12: the warning closed with no PIN set tells whoever waits that the set-up was given up, once
+    {
+      const t = mount({}, 'yes');
+      const said = [];
+      t.app.pinConfirmWarning('4917', (v) => { said.push(v); });
+      t.cards[0].onClose();
+      t.cards[0].onClose();
+      await settle();
+      ok(t.W.pinIsSet() === false && JSON.stringify(said) === '[false]' && t.toasts.join('|') === 'No PIN was set.|No PIN was set.',
+         'the PIN warning closed with no PIN set answers onDone(false), once (the till’s SECURE FOXY card comes back)', JSON.stringify(said));
+      const u = mount({}, 'yes');
+      const said2 = [];
+      u.app.pinConfirmWarning('4917', (v) => { said2.push(v); });
+      u.cards[0].go();
+      u.cards[0].onClose();
+      await settle();
+      ok(JSON.stringify(said2) === '[true]', '  and one set, then closed, answers true alone', JSON.stringify(said2));
+    }
+
     // what the PIN is said to be for, at the moment it is chosen
     {
       const off = mount({ 'foxy.secure.choice': '"none"' }, 'yes');

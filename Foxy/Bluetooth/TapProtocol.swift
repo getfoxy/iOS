@@ -873,8 +873,9 @@ struct TapWritePump {
     private var stalled = false
     private var misses = 0
 
-    /// A new payment's counts start from nothing.
-    mutating func resetCounts() { stalls = 0; readyCame = false; wentSlow = 0; quickWritten = 0 }
+    /// A new payment's counts start from nothing, and so does its stall: misses left from a payment that ended mid-stall made the
+    /// next one fall back to acknowledged writes a retry early (outside review of Build 31, L12).
+    mutating func resetCounts() { stalls = 0; readyCame = false; wentSlow = 0; quickWritten = 0; stalled = false; misses = 0 }
 
     /// Nothing is called back from inside: the caller says how far the payment has got once this returns.
     mutating func pump(_ out: inout TapOutbox, into sink: TapWriteSink, wake: Wake = .go) -> Step {

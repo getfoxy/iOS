@@ -264,4 +264,30 @@ final class TapRadioTests: XCTestCase {
             .first { !$0.isEmpty && !$0.hasPrefix("//") }
         XCTAssertEqual(firstCode?.hasPrefix("guard addAnswer.answers(service) else {"), true, "didAdd acts before it checks the service")
     }
+    // MARK: Outside review of Build 31, L12: a new payment starts the write pump's stall from nothing
+
+    private final class StuckSink: TapWriteSink {
+        var canSendQuick = false
+        var writes: [Bool] = []
+        func writeQuick(_ piece: Data) { writes.append(true) }
+        func writeAcknowledged(_ piece: Data) { writes.append(false) }
+    }
+
+    /// A payment that ended mid-stall, two misses in, left them on the pump: the next payment's first stall went slow after one
+    /// miss, not `missesBeforeSlow`. `resetCounts` (called at each new payment, TapLink) now starts the stall over too.
+    func testANewPaymentStartsTheStallFromNothing() {
+        var pump = TapWritePump()
+        let sink = StuckSink()
+        var out = TapOutbox()
+        out.add(Data(repeating: 1, count: 400), size: 100, quick: true)
+        XCTAssertEqual(pump.pump(&out, into: sink, wake: .go), .stalled)
+        for _ in 0..<(TapWritePump.missesBeforeSlow - 1) { XCTAssertEqual(pump.pump(&out, into: sink, wake: .retry), .stalled) }
+        // the payment ends here (its link let go); a new one begins on the same pump
+        pump.resetCounts()
+        var next = TapOutbox()
+        next.add(Data(repeating: 2, count: 400), size: 100, quick: true)
+        XCTAssertEqual(pump.pump(&next, into: sink, wake: .go), .stalled)
+        XCTAssertEqual(pump.pump(&next, into: sink, wake: .retry), .stalled, "one miss into a new payment must not send it slow")
+        XCTAssertEqual(pump.stalls, 1, "the new payment's first stall is counted as its own")
+    }
 }
