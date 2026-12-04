@@ -2436,6 +2436,9 @@
     /* A card's pieces this swap spends (a receive bound by a card's signature): their secrets, for asking the mint whether they are
      * spent when such a swap's record has found nothing for long (15-receiving.js). Nothing that can be spent. */
     if (meta && Array.isArray(meta.spends)) rec.spends = meta.spends.filter(function (x) { return typeof x === 'string'; }).slice(0, 200);
+    /* A card's payment at a cashier's till (08d-till.js `tillKeeperFile`): its outputs are the keeper's, locked to the sale's key,
+     * and a recovery files them for the keeper under the entry's name, never as this phone's receive (15-receiving.js `swapEntry`). */
+    if (meta && meta.forKeeper === true) rec.forKeeper = true;
     /* The history entry a send will write when it has its token (`sendToken`):
      * with the token written down under it, a relaunch that finds this record
      * as well knows the send finished (`swapFinished`), and adds nothing. */

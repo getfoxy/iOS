@@ -10978,6 +10978,15 @@
     // what this phone's own outputs come to: the rest, with the part of the change the card is not asked to make
     var own = net - cc;
     if (change.length && !(own > 0)) return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
+    /* (`o.keeper`, a cashier's till: this phone's outputs are the price, locked to the sale's key, and nothing else. Change this phone
+     * would make of its own outputs (the card making less than all of it, or none) would be the cashier's to spend before it went back
+     * to the card: such a payment is not set out, and the card is asked nothing. 08d-till.js `tillKeeperFile`) */
+    if (o.keeper) {
+      if (!TILL_LOCK.test(String(o.keeper.lock || '').toLowerCase()) || !(o.want > 0) || own !== o.want) {
+        console.warn('[foxy] till: a card payment at a cashier’s till would leave ' + (own - (Number(o.want) || 0)) + ' of change for this phone to make; not set out');
+        return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
+      }
+    }
     var ranges = [];
     var saw = function (r) {
       if (!r || !r.keysetId || !(Number(r.count) > 0)) return;
@@ -10990,6 +10999,8 @@
     return Promise.resolve().then(function () {
       // a token gathers the pieces of one keyset together: read back from one, they are in the order the swap will have them
       var token = encodeToken(mintOf(w), bare, unit);
+      // (a cashier's till: the price in powers of two, locked to the keeper, and the card's change after it, `cardKeeperPrepare`)
+      if (o.keeper) return cardKeeperPrepare(w, token, cardBinary(own, cardMaxPiece(w)), change, String(o.keeper.lock).toLowerCase());
       // shaped as any receipt is, to fill this phone's own pile (`receiveToken`)
       /* As many of the pool's missing pieces as leave the whole swap at
        * CARD_OUTPUTS_MOST outputs or fewer, counting the powers of two the
@@ -11062,6 +11073,13 @@
                    leaves: sumProofs(inputs) - cc });
       // (this phone's own outputs made with no counter: their secrets and blinding factors, kept on the swap's row before the card signs)
       if (pre.foxyFree) plan.free = pre.foxyFree.slice(0, outs.length).map(lockedRow);
+      // (and locked to the keeper's sale key: the swap's row says so, and every road that brings them back files them for the keeper)
+      if (pre.foxyKeeper) {
+        plan.keeper = pre.foxyKeeper;
+        if (!plan.free || plan.free.length !== outs.length || plan.free.some(function (r) { return !r; })) {
+          throw cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.');
+        }
+      }
       cardSealPlan(plan);
       return plan;
     }, function (e) { off(); throw e; });
@@ -11080,6 +11098,25 @@
     var data = amounts.map(function (a) { return outputFromSecret(Math.round(Number(a)), ks, cardFreeSecret()); });
     return w.prepareSwapToReceive(token, { keysetId: ks }, { type: 'custom', data: data }).then(function (pre) {
       try { pre.foxyFree = data; } catch (e) {}
+      return pre;
+    });
+  }
+  /* A card payment's swap at a cashier's till (08d-till.js, the keeper's decision of 4 December): this phone's outputs, of `amounts` in
+   * that order, locked to `lock` (the sale's key, NUT-11) with random secrets and blinding factors, as `cardFreePrepare` makes its own:
+   * no counter of this phone's is taken, and what they are is kept on the swap's row before the card is asked to sign (`free`), so a
+   * lost answer is found by them (NUT-09 by blinded message). Then the card's own change, `change`, with stand-ins the card's blinded
+   * messages take the place of. Nothing of it is ever this phone's to spend. */
+  function cardKeeperPrepare(w, token, amounts, change, lock) {
+    var CT = window.CashuTS;
+    var ks = '';
+    try { ks = String((w.getOutputKeyset && w.getOutputKeyset().id) || w.keysetId || ''); } catch (e) { ks = String(w.keysetId || ''); }
+    if (!ks || !amounts.length) return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
+    var mine = amounts.map(function (a) { return CT.OutputData.createSingleP2PKData({ pubkey: lock }, Math.round(Number(a)), ks); });
+    var stands = (change || []).map(function (a) { return outputFromSecret(Math.round(Number(a)), ks, cardFreeSecret()); });
+    var data = mine.concat(stands);
+    if (data.length > mintArrayCap(w)) return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
+    return w.prepareSwapToReceive(token, { keysetId: ks }, { type: 'custom', data: data }).then(function (pre) {
+      try { pre.foxyFree = data; pre.foxyKeeper = { lock: lock }; } catch (e) {}
       return pre;
     });
   }
@@ -11102,7 +11139,12 @@
     if (!Array.isArray(have)) have = [];
     var seen = /** @type {Object<string, boolean>} */ ({});
     have.forEach(function (s) { seen[s] = true; });
-    (list || []).forEach(function (p) { if (p && p.secret && !seen[p.secret]) { seen[p.secret] = true; have.push(String(p.secret)); } });
+    /* (never a piece locked to a key: a cashier's till's outputs are the keeper's, filed for it and never in the pile, 08d-till.js
+     * `tillKeeperFile`, and nothing here swaps them) */
+    (list || []).forEach(function (p) {
+      if (p && typeof p.secret === 'string' && p.secret.replace(/^\s+/, '').charAt(0) === '[') return;
+      if (p && p.secret && !seen[p.secret]) { seen[p.secret] = true; have.push(String(p.secret)); }
+    });
     /* Written through the store's reserve, and refused it throws: the pieces are not filed unmarked, where a restore's overwrite could
      * take them for the seed's and `_cardReseed` would never swap them (review of b30/card-money-fix3, L1). The swap's record stays, and
      * its outputs are asked of the mint again by their blinded messages (`restoreRanges`' `free`) when there is room. */
@@ -11213,6 +11255,8 @@
   function cardSwapRowOf(plan, asked) {
     var row = /** @type {any} */ ({ id: plan.id, keyset: plan.keyset, counter: plan.counter, amounts: plan.amounts, digest: plan.digest, at: Date.now() });
     if (Array.isArray(plan.free) && plan.free.length) row.free = plan.free;
+    // (a cashier's till: the outputs are locked to the keeper's sale key, 08d-till.js `tillKeeperFile`; read by `receiveToken`)
+    if (plan.keeper && plan.keeper.lock) row.keeper = { lock: String(plan.keeper.lock) };
     // for reading only: the keyset names the unit, and a swap is set out from that alone
     if (plan.unit) row.unit = plan.unit;
     if (asked) row.asked = asked;
@@ -11489,7 +11533,8 @@
     }).then(function (done) {
       var mine = ((done && done.keep) || []).filter(function (p) { return marks.indexOf(p) < 0; });
       // (made with no counter: no seed's, marked so before they are filed, `cardFreeNote`)
-      if (Array.isArray(spec.free) && spec.free.length && mine.length) cardFreeNote(mine);
+      // (a cashier's till's are the keeper's, filed for it and never in the pile: not marked, `tillKeeperFile`)
+      if (Array.isArray(spec.free) && spec.free.length && mine.length && !spec.keeper) cardFreeNote(mine);
       if (!marks.length || (superseded && superseded())) return mine;
       // owed to the card before anything else is done with the answer
       var row = cardBlindRow(spec, caught, w, true);
@@ -12522,8 +12567,10 @@
      * 3 December): nothing is reserved at the tap, so a till with no signal takes every payment the holder makes, and the budget is
      * asked only when the swap is posted online (`cardKeptPost`), where nothing is reserved either. */
     var free = !!(note && note.offline);
+    // (a cashier's till: this phone's outputs locked to the keeper's sale key, made with no counter either, `cardKeeperPrepare`)
+    var keeper = (note && note.keeper && !burn) ? note.keeper : null;
     var roomFor = function () {
-      if (burn || free) return Promise.resolve(true);
+      if (burn || free || keeper) return Promise.resolve(true);
       var u = recordUnit(w), at = canonicalMint(mintOf(w));
       var outs = Math.min(mintArrayCap(w), cardPayOutsMost(w, group, wantN, exact || !!(note && note.offline), !!(note && note.lift)));
       var take = function () { room = cardRunClaim(w, u, 'till', outs, REQUEST_TAP_MOST); return !!room; };
@@ -12544,7 +12591,9 @@
                                                                   // (with no route, the tail it may leave, made here once online: `cardTailPick`)
                                                                   tailMost: (note && note.offline && card.offlineChange) ? Math.max(0, Number(card.offlineTailMost) || 0) : 0 } : (exact ? { want: wantN, exact: true } : {}),
                                                          // (a holder's own taking-off: six outputs at the most, `CARD_OUTPUTS_FEW`)
-                                                         (note && note.lift) ? { few: true } : {}));
+                                                         (note && note.lift) ? { few: true } : {},
+                                                         // (a cashier's till: the price alone, locked to the keeper, `cardKeeperPrepare`)
+                                                         keeper ? { keeper: keeper, want: wantN } : {}));
       return Promise.resolve(planned).then(function (p) { roomEnd(); return p; }, function (e) { roomEnd(); throw e; });
     }).then(function (plan) {
       mark('set out');
@@ -15091,6 +15140,23 @@
      * (`cardOutHold`) for the payment they are about to make, and for nothing else. Only a payment, with a route to the mint:
      * never all of a card, its owner's lifting of the limit, a tap held for a write after, or a payment kept with no route. */
     if (o.holdFor && (o.all || o.lift || o.hold || o.offline || o.trusted)) return Promise.reject(cardError('bad-amount', 'A card pays out of this phone only as a payment.'));
+    /* A cashier's till (08d-till.js, the keeper 2026-12-04): a card's payment here is the keeper's. It pays the request on screen
+     * (`o.tillReq`, its id), with a route, and its swap makes this phone's outputs locked to that sale's key and nothing else
+     * (`cardKeeperPrepare`): never a hold for a payment out of this phone, all of a card, a tap held for a write, or a payment kept
+     * with no route, and never a payment whose change this phone would make. A payment at a cashier's till that names no request
+     * of its code's is not begun. */
+    var keeperOn = memo === 'card' && !!tillCashierNow();
+    var keeperSale = /** @type {any} */ (null);
+    if (keeperOn) {
+      if (!routeOpen()) {
+        try { need(); } catch (eK) { return Promise.reject(eK); }
+        return Promise.reject(cardError('no-route', 'There is no connection to the mint, so the card was not asked for anything.'));
+      }
+      if (o.all || o.lift || o.hold || o.holdFor || o.swapLater || !tillCardSale(o.tillReq, 'sat')) {
+        console.warn('[foxy] till: a card payment at a cashier\u2019s till that is not for a request of its code; not begun');
+        return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
+      }
+    }
     var w;
     /* No route: refused, as it always was, unless this is a payment the screen
      * asked for with no route (`o.offline`; `o.trusted`, its old name, is the
@@ -15369,6 +15435,11 @@
         want = ask.amount;
         if (ask.terms) keepOpts = Object.assign({}, o, { terms: ask.terms });
       }
+      // (a cashier's till: the sale in the card's unit where the till asks one, its main otherwise, `tillCardSale`)
+      if (keeperOn) {
+        keeperSale = tillCardSale(o.tillReq, cu);
+        if (!keeperSale) throw cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.');
+      }
       /* A bitcoin card is paid with the sat wallet itself, at once, as ever; a dollar card with the dollar wallet, and with no
        * route only where this phone holds the mint's dollar keys already (nothing is asked of the mint for them, which with no
        * route is half a minute of nothing at a till). */
@@ -15408,7 +15479,8 @@
        * it all, shaped to the drawer (`cardHoldFits`' count, `cardChangeCut`), and it goes on by the fast PIN load in the same held tap.
        * A payment with no PIN, and a card before 3.3, as before. */
       card.shaped33 = false;
-      if (ownChange && !offline && !!pin && cardFast33(card) && Math.round(Number(o.holdThrough) || 0) > 0 && !o.hold && !o.holdFor && !o.swapLater
+      // (never at a cashier's till, whose change this phone never makes: `keeperSale`)
+      if (ownChange && !keeperSale && !offline && !!pin && cardFast33(card) && Math.round(Number(o.holdThrough) || 0) > 0 && !o.hold && !o.holdFor && !o.swapLater
           && !o.lift && !!link && typeof link.release === 'function' && !link.released) {
         ownChange = false;
         card.shaped33 = true;
@@ -15916,6 +15988,8 @@
                      cardFig(cu, o.all ? plan.net : want));
         // paying out of this phone: what the swap gives is held for the payment (`cardSwapTaken`), and a late answer goes back to the card (`cardSettle`)
         if (o.holdFor) kept.send = true;
+        // (a cashier's till: the keeper's, `tillKeeperFile`)
+        if (keeperSale) kept.keeper = true;
         // (held for this phone's own payment of its invoice: kept by it if that payment is not made, `cardOutKeep`)
         if (o.holdFor && o.holdKeep) kept.tillKeeps = true;
         /* With no route: the outputs as they were signed for and the swap's row, for the kept payment's record (`cardKeepSigned`),
@@ -15931,6 +16005,8 @@
         if (swapCopy) Object.defineProperty(kept, 'swapCopy', { value: swapCopy, enumerable: false });
         return kept;
       }, { want: want, all: !!o.all, memo: memo, own: ownChange, exact: !!o.holdFor, proved: offline, offline: offline, lift: !!o.lift,
+           // (a cashier's till: this phone's outputs locked to the sale's key, `cardKeeperPrepare`)
+           keeper: keeperSale ? { lock: keeperSale.lock } : undefined,
            // (card 3.3 by its price: the unit, and what the card picked, `cardPriceStart`)
            unit: cu, priced: priced },
       /* (a cheaper set is had only by a card before 1.12, `cardRefillPick`, and a card keeps the mint's proofs from 1.20: there is
@@ -15972,7 +16048,7 @@
         row = Object.assign({ id: 'card-' + piecesFingerprint(signed), token: token, worth: worth - fee, over: Math.max(0, worth - fee - want - cc0), cardChange: cc0,
                 all: !!o.all, card: card.key, memo: memo, at: Date.now(), limited: !!(card.day && card.day.limited), pg: CARD_PAGE,
                 // paying out of this phone (`o.holdFor`): what the swap gives is held for the payment (`cardSwapTaken`)
-                send: !!o.holdFor }, (o.holdFor && o.holdKeep) ? { tillKeeps: true } : {}, cardFig(cu, want));
+                send: !!o.holdFor }, (o.holdFor && o.holdKeep) ? { tillKeeps: true } : {}, keeperSale ? { keeper: true } : {}, cardFig(cu, want));
         // written down before the card is let go: from here this row is the only copy of the right to spend the pieces (and the held one is part of it)
         mustSave(CARD_TAKEN, cardStore(CARD_TAKEN).filter(function (x) { return !(x && held && x.id === held.id); }).concat([row]));
       }
@@ -16854,6 +16930,14 @@
     // (and a tap that held its card put the card's own change on first, which marks the entry given back: the tail is still to make, `cardHoldTail`)
     if (settledState && o.ownFirst && viaCard > 0) settledState = false;
     if (already || settledState) return Promise.resolve(answer(0, { owed: owed, kept: false }));
+    /* A cashier's till (08d-till.js `tillKeeperFile`): what the swap made is the keeper's, in the outbox, and this phone's own pile is
+     * the cashier's, never the card's change. Nothing is made here: a payment at a cashier's till leaves no change of this phone's to
+     * make (`cardSwapPlan`'s `keeper`), and pieces a card signed for a payment that was not made went to the keeper, marked no sale,
+     * for the keeper to give back. */
+    if (row.keeper || (entry && entry.forKeeper)) {
+      console.warn('[foxy] till: ' + cardSaid(owed, u) + ' a card is owed at a cashier\u2019s till is with the keeper; none of it is made from this phone');
+      return Promise.resolve(answer(0, { owed: owed, kept: true, keeper: true }));
+    }
     var back = changeFromPile(w, owed, u);
     if (!(back > 0)) {
       keptHere();

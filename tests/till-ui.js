@@ -1005,7 +1005,8 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const inv = W.calls.invoices[W.calls.invoices.length - 1];
     ok(inv && inv.opts && inv.opts.lockPub === LOCK, 'an invoice: its ecash locked to the keeper’s key', JSON.stringify(inv && inv.opts));
     const v = V();
-    eq(v.recvCardShown, false, 'no CARD at a cashier’s till');
+    // (the keeper, 2026-12-04: a cashier's till takes a card, online, its ecash locked to the keeper: section 33)
+    eq(v.recvCardShown, true, 'CARD at a cashier’s till, online');
     let sheet = 0;
     const was = A.chooseFrom;
     A.chooseFrom = (title, rows) => { sheet += 1; A._sheetRows = typeof rows === 'function' ? rows() : rows; };
@@ -1523,9 +1524,12 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
     const wasBegin = A.fcPayBegin;
     A.fcPayBegin = () => { begun += 1; };
     A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat' }); await settle();
-    eq(V().recvCardShown, false, 'a cashier’s receive: no CARD');
-    A.payByCard(); A.setState({ recvUnit: 'usd' }); A.payByCard(); await settle();
-    ok(begun === 0 && !stage(), 'a cashier’s receive: the card button’s way in begins nothing', String(begun));
+    eq(V().recvCardShown, true, 'a cashier’s receive: CARD, online (the keeper, 2026-12-04)');
+    const wasSess = W.cardSession;
+    W.cardSession = W.cardSession || (() => null);
+    A.payByCard(); await settle();
+    W.cardSession = wasSess;
+    ok(begun === 1, 'a cashier’s receive: the card button’s way in begins the payment', String(begun));
     A.fcPayBegin = wasBegin;
     A.setState({ screen: 'fcXmConfirm', stack: ['amount', 'confirm'] }); await settle();
     ok(tillAmount(), 'a cashier: no card’s charge screen either');
@@ -2677,13 +2681,13 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
         'the till in bitcoin at a mint of two balances: no WALLET chip, the NETWORK chip alone', JSON.stringify([v.recvChipsOne, v.recvChipsTwo, chip('Wallet'), chip('Network')]));
       W.twoUnits = wasTwo; W.mintUnits = wasUnits;
     }
-    // a cashier's: CARD was not there, so the button is greyed and does nothing
+    // a cashier's (the keeper, 2026-12-04): CARD is there online, so the button is lit and pays by card
     await cashierTill(W);
     A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier', recvRail: 'LIGHTNING' }); await settle();
     v = V();
-    ok(v.recvCardShown === false && v.recvBigDim === '0.35' && v.recvBigLabel === 'PAY WITH FOXY CARD', 'a cashier’s: PAY WITH FOXY CARD greyed, as CARD was absent', JSON.stringify([v.recvBigDim, v.recvCardShown]));
+    ok(v.recvCardShown === true && v.recvBigDim === '1' && v.recvBigLabel === 'PAY WITH FOXY CARD', 'a cashier’s: PAY WITH FOXY CARD lit, as CARD is there', JSON.stringify([v.recvBigDim, v.recvCardShown]));
     v.recvBigTap(); await settle();
-    ok(paid === 1 && shared === 1, 'and tapped, it begins nothing', JSON.stringify([paid, shared]));
+    ok(paid === 2 && shared === 1, 'and tapped, it pays by card', JSON.stringify([paid, shared]));
     eq(rounds(), [], 'nor any round button');
     A.payByCard = wasPay; W.share = wasShare;
     A.setState(A.homeState()); await settle();
@@ -3346,6 +3350,73 @@ const textOf = (w) => (w.document.getElementById('dc-root') || w.document.body).
       && A.tillForeignRequest({ id: 'sale5', stage: 'paid' }) === false, 'B4-H11: and the next sale counts only its own requests', '');
     W.decodeRequest = wasDecode;
     A._tillHeldQr = []; A._paidQueue = [];
+    shutCard();
+    A.setState(A.homeState()); await settle();
+    A.tillEnd(); await settle(); shutCard();
+  }
+
+  /* ---- 34. a card pays a cashier's till (the keeper, 2026-12-04): CARD there online, the payment naming the request on screen (the wallet
+   * locks the card's ecash to its sale's key and sends it to the keeper, tests/flashcard-cashier.js); no CARD with no route; never a payment
+   * from the card's own mint or in its other currency by a melt; and no GET CHANGE, which would take the card's money through this phone's
+   * own balance. CHECK BALANCE stays. ------------------------------------------------------------------------------------------------- */
+  {
+    const W = stubWallet({ pin: '1234' });
+    await cashierTill(W);
+    shutCard();
+    const KEY34 = '02' + 'cd'.repeat(32);
+    const seen = { asked: [], xm: 0, ou: 0 };
+    let says = null;
+    const was = { w: A.fcW, tap: A.fcTap, decode: W.decodeRequest, privacy: W.privacy, xm: A.fcXmBegin, ou: A.fcOtherUnit };
+    W.decodeRequest = (t) => (/^creqA\d+$/.test(String(t)) ? { id: 'req-' + t, amount: 6112, unit: 'sat' } : null);
+    const Wc = Object.assign({}, W, {
+      cardOnline: () => true, cardOwed: () => [], pendingMelts: () => [], cardLastRead: () => ({ key: KEY34 }), cardDrawerShort: () => false,
+      cardPay: (link, o) => {
+        seen.asked.push(Object.assign({}, o));
+        if (says) return Promise.reject(says);
+        return Promise.resolve({ amount: 6112, sats: 6112, unit: 'sat', hash: 'card-cashier-34', key: KEY34 });
+      },
+    });
+    A.fcW = () => Wc;
+    A.fcTap = (o, fn) => Promise.resolve().then(() => fn({ one: {} }, () => {}, () => {}));
+    A.fcXmBegin = () => { seen.xm += 1; };
+    A.fcOtherUnit = () => { seen.ou += 1; };
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    ok(V().recvCardShown === true, '34a a cashier’s receive, online: CARD');
+    const reqId = A.fcTillReq();
+    ok(/^req-creqA\d+$/.test(reqId), '34b the request on screen is the one a card pays', reqId);
+    A.payByCard(); await settle(); await settle(); await settle();
+    const a0 = seen.asked[0] || {};
+    ok(seen.asked.length === 1 && a0.tillReq === reqId && !a0.holdFor && !a0.offline, '34c CARD: the wallet’s card payment names that request, never a hold or a payment kept with no route',
+      JSON.stringify({ n: seen.asked.length, tillReq: a0.tillReq, holdFor: a0.holdFor, offline: a0.offline }));
+    // (PAYMENT RECEIVED for that card, as the wallet's entry raises it: `fcTillCardOn`)
+    A._fcPaidCard = { key: KEY34, hash: 'card-cashier-34' };
+    A.setState({ screen: 'paid', paidHash: 'card-cashier-34', payOut: false }); await settle();
+    ok(V().paidCardOn === true && V().paidCardChangeOn === false && /display:\s*none/.test((w.document.querySelector('[data-paid-change]') || { getAttribute: () => 'display:none' }).getAttribute('style') || '') && !!w.document.querySelector('[data-paid-balance]'),
+      '34d PAYMENT RECEIVED: CHECK BALANCE for the card, and no GET CHANGE at a cashier’s till', JSON.stringify({ on: V().paidCardOn, change: V().paidCardChangeOn }));
+    if (A.paidDismiss) A.paidDismiss(false);
+    shutCard(); await settle();
+    // a card at another mint, or one in its other currency: said as the read found it, and nothing more is asked of it
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    says = Object.assign(new Error('That card’s money is at another mint.'), { card: 'other-mint', mint: 'https://x.test', key: KEY34 });
+    A.payByCard(); await settle(); await settle();
+    ok(seen.xm === 0 && /A DIFFERENT MINT/.test(card()), '34e a card at another mint: A DIFFERENT MINT, never paid from its mint at a cashier’s till', card().slice(0, 80));
+    ok(/CHECK BALANCE/.test(card()) && !/GET CHANGE/.test(card()), '34f the failure screen: CHECK BALANCE, and no GET CHANGE', card().slice(0, 200));
+    shutCard();
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    says = Object.assign(new Error('This card holds dollars.'), { card: 'other-unit', cardUnit: 'usd', key: KEY34 });
+    A.payByCard(); await settle(); await settle();
+    ok(seen.ou === 0 && /THIS CARD HOLDS DOLLARS/.test(card()), '34g a dollar card at a cashier’s till in bitcoin: said, never paid by a melt', card().slice(0, 80));
+    shutCard();
+    says = null;
+    // no route: no CARD, and the button's way in begins nothing
+    W.privacy = () => ({ tor: 'up', progress: 100, everUp: true, unprotected: false, offline: true, network: 'none', orbot: 'none', vpn: false });
+    A.setState({ amount: '1000', unit: 'SATS', screen: 'confirm', stack: ['amount'], recvUnit: 'sat', invoice: 'lnbc-cashier-34', recvRail: 'LIGHTNING' }); await settle();
+    const n0 = seen.asked.length;
+    ok(V().recvCardShown === false, '34h with no route: no CARD at a cashier’s till');
+    A.payByCard(); await settle();
+    ok(seen.asked.length === n0, '34i and the card button’s way in asks nothing of a card', String(seen.asked.length - n0));
+    W.privacy = was.privacy;
+    A.fcW = was.w; A.fcTap = was.tap; W.decodeRequest = was.decode; A.fcXmBegin = was.xm; A.fcOtherUnit = was.ou;
     shutCard();
     A.setState(A.homeState()); await settle();
     A.tillEnd(); await settle(); shutCard();

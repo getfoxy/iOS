@@ -2777,6 +2777,9 @@
     cardChangeFill: function (link, opts) {
       var unbound = cardPinUnbound(opts);
       if (unbound) return Promise.reject(unbound);
+      /* (never at a cashier's till: the card's big pieces would be this phone's own until the load taps, and a cashier's phone holds
+       * nothing of anybody's it could spend, 08d-till.js; the app offers none there, 26zz-till-card.js `fcTillChangeOn`) */
+      if (tillCashierNow()) return Promise.reject(cardNotSent('Foxy could not set out the swap for this payment, so the card was not asked to sign.'));
       var o = opts || {};
       var hashes = [], off = /** @type {any} */ (null);
       var failed = function (e) {

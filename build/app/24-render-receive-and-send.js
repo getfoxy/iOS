@@ -44,9 +44,10 @@
     const usdSats = usdPx > 0 ? Math.round(usdCents / 100 / usdPx * 1e8) : 0;
     // a till that takes both has no WALLET chip: it receives in its main, and a tap is offered either (26m-till.js, `tillMain`)
     const tillBoth = !!(this.tillBoth && this.tillBoth());
-    /* Not at a cashier's till: a card's pieces are swapped into the phone that reads them, and a cashier's phone holds
-     * nothing of the keeper's (26m-till.js). */
-    const cardOk = !(this.tillRole && this.tillRole() === 'cashier') && (!usdIn || (!!s.invoice && !s.invoiceIsAddress) || !this.offlineNow()
+    /* At a cashier's till (the keeper, 2026-12-04), online only: a card's pieces are swapped into ecash locked to the keeper, which
+     * goes to the keeper as the till's other payments do (08d-till.js `tillKeeperFile`), and with no route there is no swap. */
+    const cashierTill = !!(this.tillRole && this.tillRole() === 'cashier');
+    const cardOk = cashierTill ? !this.offlineNow() : (!usdIn || (!!s.invoice && !s.invoiceIsAddress) || !this.offlineNow()
       || !!(window.FoxyWallet && window.FoxyWallet.cardOffline && window.FoxyWallet.cardOffline()));
     /* In the till the screen is for the payer in front of it: no NOTE, COPY, SCAN or CARD under the code, and the big button
      * is PAY WITH FOXY CARD, which does what CARD does, greyed and doing nothing where CARD would not be there. */
@@ -447,6 +448,9 @@
       paidCardOn: !!(this.fcTillCardOn && this.fcTillCardOn(s)),
       paidCardBalance: () => this.fcTillBalance(),
       paidCardChange: () => this.fcTillChange(),
+      // (never at a cashier's till: GET CHANGE takes the card's money through this phone's own balance, `fcTillChangeOn`)
+      paidCardChangeOn: !!(this.fcTillChangeOn && this.fcTillChangeOn()),
+      paidCardChangeDisplay: (this.fcTillChangeOn && !this.fcTillChangeOn()) ? 'none' : 'flex',
       paidCardBalanceLabel: 'CHECK BALANCE',
       paidCardChangeLabel: 'GET CHANGE',
       // (lit, in the same pulse as PICKUP MONEY's, where this payment left the card's drawer short, `fcTillChangeGlow`)

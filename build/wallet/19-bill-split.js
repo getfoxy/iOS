@@ -1155,6 +1155,8 @@
        * refuses a token that is not in its wallet's unit — and filed in that
        * unit's pile at the mint, never the sat pile. */
       var intoMint, intoWallet, guard;
+      // a card's payment at a cashier's till: its swap's row says its outputs are the keeper's (08d-till.js `tillKeeperFile`)
+      var forKeeper = false;
       /* The entry this receive writes, named before its swap and kept on the swap's record (`entry`): a kill after the pieces are
        * in the pile and before the entry is written leaves the record, and the recovery writes the entry under this name from it,
        * once (`recoverSwaps`, 15-receiving.js). Unnamed, a payment landed in the pile with no entry for good. */
@@ -1239,6 +1241,16 @@
            * keyset the row names. Only the exact pieces a card signed find a row (`cardSwapFor` holds them to the fingerprint of
            * the whole set). */
           var fixed = cardSwapFor(incomingProofs);
+          /* A card's payment at a cashier's till swaps only into the outputs the card signed for, locked to the keeper (08a-flashcard.js
+           * `cardKeeperPrepare`): anything else would be the cashier's own money, and is never asked of the mint here. */
+          /* (never met: a cashier's card rows are made with their swap's row, 08a-flashcard.js `cardSwapRowOf`. Said as no answer yet, so
+           * the card's row is kept, never as a refusal) */
+          if (opts && opts.keeper && !(fixed && fixed.keeper)) {
+            console.error('[foxy] till: a card payment for the keeper has no swap locked to the keeper on record; not sent');
+            throw new Error('The card has signed and the mint has not answered yet.');
+          }
+          /* (and the row alone says so, whoever asks: a claim swapped at a later tap, a row taken up again; `opts.keeper` or not) */
+          forKeeper = !!(fixed && fixed.keeper);
           /* The card's own change (software 1.12) is in that swap too, as outputs this phone has no part in: the amount the record
            * keeps is what the token came to for this phone, so that what is not found of it later is the mint's fee and not the card's change. */
           var forCard = (fixed && fixed.change && Array.isArray(fixed.change.outs)) ? fixed.change.outs.reduce(function (n, x) { return n + satsOf(x.amount); }, 0) : 0;
@@ -1252,7 +1264,9 @@
             fixed: fixed ? [cardSpecRange(fixed)] : undefined,
             spends: fixed ? incomingProofs.map(function (p) { return String(p.secret); }) : undefined,
             // a cashier's payment at this phone's till: what the cashier said of its sale (08d-till.js `tillSaleRec`)
-            till: (opts && opts.till && opts.tillRec) || undefined });
+            till: (opts && opts.till && opts.tillRec) || undefined,
+            // a card's payment at this phone's till as a cashier: its outputs are the keeper's (08d-till.js `tillKeeperFile`)
+            forKeeper: forKeeper || undefined });
           /* `superseded`: whether the swap was found at the mint while its request was still out (`swapGuard`). The
            * request may yet return, and what it would do then is not done: the card's own change is had from the mint
            * by the payment's entry, from the swap's row, which is left where it is. */
@@ -1300,6 +1314,16 @@
         // kept with no route: no proofs were swapped, so there is nothing to file
         if (fresh && fresh.kept) return fresh;
         var got = sumProofs(fresh);
+        /* A card's payment at a cashier's till: the keeper's, filed for the keeper under the card's row's name and sent (08d-till.js
+         * `tillKeeperFile`), never into this phone's pile, and no entry of this phone's own beside the till's row. The swap's record
+         * is let go only once it is filed: a filing refused throws, and the recovery files it later from the record. */
+        if (forKeeper) {
+          tillKeeperFile(fresh, intoMint, unit, { hash: entryHash });
+          try { noteTaken(tok.proofs, got); } catch (eTk) {}
+          guard.done();
+          return { sats: unit === 'sat' ? got : null, unit: unit, amount: got, mint: tok.mint, host: hostOf(tok.mint), switched: switched,
+                   hash: entryHash, till: true };
+        }
         /* Held for a payment out of this phone: the pieces that make the amount kept go to one side, out of the pile, before
          * the swap's record is let go, and only the rest (the change this phone makes for the card) is filed in the pile. */
         var toPile = holdAs ? cardOutHold(holdAs, fresh, intoMint, Math.round(Number(unit === 'sat' ? opts.keptSats : opts.keptAmount) || 0), unit) : fresh;
