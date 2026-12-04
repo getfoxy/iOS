@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import Foxy
 
@@ -263,6 +264,33 @@ final class QrBoxTests: XCTestCase {
         XCTAssertEqual(opened.map { String(decoding: $0, as: UTF8.self) }, inner)
         // and a second note of the same inner is another throwaway key
         XCTAssertNotEqual(try QrNote.stamp(box: box, inner: inner, now: now, bits: 8).pubkey, ev.pubkey)
+    }
+
+    /// The stamp's work loop (`QrNote.grind`): the same n as the plain loop over `workHash` finds, for many commitments, and allocation-free
+    /// fast. 20 bits is about a million tries: well under the 0.8 to 5.4 s the allocating loop took in a Debug build.
+    func testTheGrindFindsTheSameNAndIsFast() throws {
+        for seed in 0..<24 {
+            let c = [UInt8](SHA256.hash(data: Data("grind \(seed)".utf8)))
+            var plain: UInt64 = 0
+            while QrNote.zeroBits(QrNote.workHash(c, plain)) < 10 { plain += 1 }
+            XCTAssertEqual(QrNote.grind(c, bits: 10), plain, "seed \(seed)")
+        }
+        // timed: eight 20-bit grinds, by the cost of one try (a grind's length is luck: about 0.69 × 2^20 tries at the median)
+        var tries: UInt64 = 0
+        var secs = 0.0
+        for seed in 0..<8 {
+            let c = [UInt8](SHA256.hash(data: Data("timed \(seed)".utf8)))
+            let t0 = CFAbsoluteTimeGetCurrent()
+            let n = QrNote.grind(c, bits: 20)
+            secs += CFAbsoluteTimeGetCurrent() - t0
+            tries += n + 1
+            XCTAssertGreaterThanOrEqual(QrNote.zeroBits(QrNote.workHash(c, n)), 20)
+        }
+        let perTry = secs / Double(tries)
+        let median = perTry * 0.693 * 1_048_576
+        print("[foxy] qr stamp: \(Int(perTry * 1e9)) ns a try, a 20-bit stamp's median \(Int(median * 1000)) ms (\(tries) tries, this build)")
+        // the allocating loop was about 4,000 ns a try in this Debug build on the simulator (2.9 s at the median)
+        XCTAssertLessThan(perTry, 1.5e-6, "under 1.5 µs a try in a Debug build on the simulator")
     }
 
     /// The commitment and the work hash as the shared vectors have them (note Q's event, `work_commit`, `work_hash`: ref.py outer_event).

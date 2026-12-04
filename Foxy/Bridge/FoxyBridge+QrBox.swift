@@ -1,3 +1,4 @@
+import CommonCrypto
 import CryptoKit
 import Foundation
 
@@ -253,6 +254,37 @@ enum QrNote {
         [UInt8](SHA256.hash(data: Data(c + u64(n))))
     }
 
+    /// The work loop with no allocation per try (it allocated three times a try, 0.8 to 5.4 s for 20 bits in a Debug build): one fixed
+    /// 40-byte buffer, c then u64(n) big-endian written in place, CommonCrypto's SHA-256 into one fixed 32-byte buffer, the zero bits
+    /// counted where they lie. The n it finds is the first n from 0 that `workHash` would accept: the same n, only sooner.
+    static func grind(_ c: [UInt8], bits: Int) -> UInt64 {
+        precondition(c.count == 32)
+        var buf = [UInt8](repeating: 0, count: 40)
+        var out = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+        var n: UInt64 = 0
+        buf.withUnsafeMutableBufferPointer { b in
+            out.withUnsafeMutableBufferPointer { o in
+                for i in 0..<32 { b[i] = c[i] }
+                let bp = b.baseAddress!, op = o.baseAddress!
+                while true {
+                    var v = n
+                    for i in stride(from: 39, through: 32, by: -1) { bp[i] = UInt8(truncatingIfNeeded: v); v >>= 8 }
+                    _ = CC_SHA256(bp, 40, op)
+                    var z = 0
+                    for i in 0..<32 {
+                        let byte = op[i]
+                        if byte == 0 { z += 8; if z >= bits { break }; continue }
+                        z += byte.leadingZeroBitCount
+                        break
+                    }
+                    if z >= bits { return }
+                    n &+= 1
+                }
+            }
+        }
+        return n
+    }
+
     static func u64(_ v: UInt64) -> [UInt8] { (0..<8).map { UInt8(truncatingIfNeeded: v >> (56 - 8 * UInt64($0))) } }
 
     /// The stamp: the one place a note's work is done (SPEC.md 4.1 of 2026-12-03; NIP-13 on the id before). n is ground from 0 until
@@ -265,8 +297,7 @@ enum QrNote {
         let content = try NostrCrypto.encrypt(Array(inner.utf8), conversationKey: NostrCrypto.conversationKey(secret: key, peer: box))
         let boxHex = NostrEvent.hex(box)
         let c = workCommit(pubkey: pubBytes, box: box, createdAt: now, content: content)
-        var n: UInt64 = 0
-        while zeroBits(workHash(c, n)) < bits { n += 1 }
+        let n = grind(c, bits: bits)
         let event = NostrEvent.withID(NostrEvent.Event(id: "", pubkey: pub, createdAt: now, kind: 1059,
                                                        tags: [["p", boxHex], ["work", NostrEvent.hex(u64(n))]], content: content, sig: ""))
         return try NostrEvent.signed(event, with: key)
