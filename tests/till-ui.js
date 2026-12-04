@@ -66,13 +66,22 @@ const { loadReal, openMenuSection, openAllMenuSections } = require('./harness');
 
 let failed = 0;
 let passed = 0;
+// The watchdog is for a scenario that never finishes, not for the whole run: the suite has grown past two minutes on a
+// loaded machine (it fired after 29a-29f with every check passing), so it waits 120 s from the last check, not from the start.
+let watchdog = null;
+const armWatchdog = () => {
+  if (watchdog) clearTimeout(watchdog);
+  watchdog = setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000);
+  watchdog.unref();
+};
+armWatchdog();
 const ok = (good, name, detail) => {
   console.log((good ? 'ok    ' : 'FAIL  ') + name + (good || detail === undefined ? '' : ' — ' + detail));
   if (good) passed += 1; else failed += 1;
+  armWatchdog();
 };
 const eq = (got, want, name) => ok(JSON.stringify(got) === JSON.stringify(want), name,
   'got ' + JSON.stringify(got) + ', wanted ' + JSON.stringify(want));
-setTimeout(() => { console.log('WATCHDOG: a scenario never finished'); process.exit(2); }, 120000).unref();
 
 // ---- the page, as render-snapshots.js builds it -------------------------------------------------
 const shell = JSON.parse(fs.readFileSync(path.join(ROOT, 'build', 'shell', 'page.json'), 'utf8'));
