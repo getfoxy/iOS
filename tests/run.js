@@ -9,6 +9,14 @@
  * keeping them means those bugs cannot come back quietly.
  */
 'use strict';
+/* Every test's page stays in this one process to the end. Build 30 held 4,184 MB at its last check after a full collection, and
+ * Build 31 (its printed-code and mint-race tests, a little more per page) 4,426 MB, past node's default 4 GB heap: it ran out
+ * partway, at a different test each time. The same climb in both trees, the pages and not one page growing: as
+ * tests/store-prefix.js and tests/swap-race-calls.js do, it runs again in a child given more. */
+if (require('v8').getHeapStatistics().heap_size_limit < 6000 * 1024 * 1024) {
+  const r = require('child_process').spawnSync(process.execPath, ['--max-old-space-size=8192', __filename, ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
+  process.exit(r.status === null ? 1 : r.status);
+}
 /* Every test runs against the phone (harness.js's nativePhone), which keeps
  * the seed, its words and the counters, as the app does: the wallet has no
  * other seed path. */
