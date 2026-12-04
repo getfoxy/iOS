@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|drops|fee|till|limit|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|stamp|drops|fee|till|limit|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -12,6 +12,9 @@
  *   quotes M3: a quote the mint does not know is junk after one answer, never asked again;
  *   cpu    H4: a junk P note costs little: checked cheaply, dropped at its first bad piece, the page let breathe;
  *   queue  M2: a flood seen after a real note never pushes it out of the till's queue;
+ *   stamp  4.1 of 2026-12-03 (the work on a fixed-size commitment): a till queues only a note whose own stamp has 20 bits; a good stamp
+ *          under a third tag, the tags reordered, or the same stamp at another second (a second event id under one stamp), and an old
+ *          note with NIP-13 work on its id, are never queued, and no key agreement is spent on them;
  *   drops  M4: a drop by another reader is forgotten here after its 10-minute check; an owned card at a till that is not its owner's
  *               phone is not given up there, quietly;
  *   fee    LOW: a claim's fee is the inputs' keysets';
@@ -298,6 +301,41 @@ function swiftRelays(count, o) {
     const r1 = await tap(H, card);
     await settle(H);
     ok(r1.opened >= 1 && H.W.cardQrWaiting(card.key).verified.sat === 64, 'M2b and the next PIN tap opens it first');
+  }
+
+  /* ---- stamp (4.1 of 2026-12-03) ---- */
+  if (only === 'all' || only === 'stamp') {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await holderCard(H);
+    const K = kit(H.window);
+    await tap(H, card);
+    const V = card.qrKeys().V, day = today();
+    const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+    const idOf = (ev) => sha(JSON.stringify([0, ev.pubkey, ev.created_at, ev.kind, ev.tags, ev.content]));
+    const control = K.junk(V, day, { bits: 20 });
+    const third = K.junk(V, day, { bits: 20, tags: (box, n) => [['p', box], ['work', n], ['t', 'x']] });
+    const swapped = K.junk(V, day, { bits: 20, tags: (box, n) => [['work', n], ['p', box]] });
+    const moved = K.junk(V, day, { bits: 20 });
+    moved.created_at += 1; moved.id = idOf(moved);
+    // an old note: NIP-13 work of 20 bits on its id (the form before 2026-12-03)
+    const old = K.junk(V, day, { bits: 0 });
+    const head = '[0,"' + old.pubkey + '",' + old.created_at + ',1059,[["p","' + old.tags[0][1] + '"],["nonce","', tail = '","20"]],' + JSON.stringify(old.content) + ']';
+    let k = 0;
+    for (; ; k++) { const h = crypto.createHash('sha256').update(head + k + tail).digest(); if (h[0] === 0 && h[1] === 0 && h[2] < 16) break; }
+    old.tags = [['p', old.tags[0][1]], ['nonce', String(k), '20']]; old.id = idOf(old);
+    const Q = H.W._qr();
+    ok([third, swapped, moved, old].every((ev) => Q.workBits(ev) < 20) && Q.workBits(control) >= 20 && Q.zeroBits(old.id) >= 20,
+      'S0  the reader counts 20 bits on the good stamp alone (third tag, reordered, a second later, NIP-13 on the id: under 20)',
+      [control, third, swapped, moved, old].map((ev) => Q.workBits(ev)).join(','));
+    const sent = (c, ins) => c.sent.filter((a) => a.slice(0, 4) === 'b0' + ins);
+    const before = sent(card, '1f').filter((a) => a.slice(4, 6) === '02').length;
+    rel.events.push(third, swapped, moved, old, control);
+    await H.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+    const q = Q.row(card.key).queue, bx = Q.boxOf(V, day), want = Q.outerOpen(control, bx.box, bx.b);
+    ok(q.length === 1 && !!want && q[0].E === want.E, 'S1  a till queues only the note with its own 20-bit stamp; a reused or reshaped stamp and NIP-13 work are never queued', q.length + ' ' + (q[0] && want && q[0].E === want.E));
+    await tap(H, card);
+    ok(sent(card, '1f').filter((a) => a.slice(4, 6) === '02').length - before === 1, 'S2  and it spends one key agreement, on that note alone');
   }
 
   /* ---- drops (M4) ---- */

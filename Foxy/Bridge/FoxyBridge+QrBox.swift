@@ -20,7 +20,8 @@ import Foundation
 enum QrBox {
     /// The relays the payer's page posts to, in this order (the keeper's list of 2026-12-03: each posted to and read back over Tor).
     /// relay.damus.io is not among them (SPEC.md 4.1), nor nos.lol (Tor's exits cannot reach its host), nor relay.nostr.wirednet.jp
-    /// (it refuses an event with a nonce tag, which every note's work is).
+    /// (it refused an event with a nonce tag, which every note's NIP-13 work was; since 2026-12-03 the work is the `work` tag, SPEC.md 4.1,
+    /// and no relay here checks it: the reader counts it, `qrWorkBits`).
     static let relays = ["wss://relay.minibits.cash", "wss://nostr.bitcoiner.social", "wss://relay.primal.net", "wss://purplerelay.com"]
     /// Each relay's own limit; the relays run together, so a box takes at most this (and the page waits `QR` 30 s for it).
     static let patience: TimeInterval = 20
