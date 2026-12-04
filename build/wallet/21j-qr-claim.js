@@ -82,9 +82,11 @@
     cardQrSettle: function () { var p = qrPendingWork.splice(0); return Promise.all(p.map(function (x) { return Promise.resolve(x).then(null, function () { return null; }); })).then(function () { return p.length; }); },
     // what a claim of this phone's swapped and not yet on the card owes it (FINISH puts it on), and whether a pickup is not settled yet
     cardQrOwed: function (cardKey) {
-      return qrRow(String(cardKey || '').toLowerCase()).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) {
+      var key = String(cardKey || '').toLowerCase();
+      // (and the till's pickups made here for the card, not yet on it: "Tap to load" with the PIN puts them on, `qrTillRows`)
+      return qrRow(key).claims.filter(function (c) { return c.state === 'swapped'; }).reduce(function (s, c) {
         return s + c.outs.filter(function (x) { return !x.loaded; }).reduce(function (a, x) { return a + x.amount; }, 0);
-      }, 0);
+      }, 0) + qrTillRows(key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
     },
     cardQrBusy: function (cardKey) { return qrRow(String(cardKey || '').toLowerCase()).claims.some(function (c) { return c.state !== 'done' && c.state !== 'forgotten'; }); },
     // (tests: the pure parts, `QR_TESTS` only)

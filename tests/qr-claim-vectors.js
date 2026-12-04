@@ -117,7 +117,8 @@ const ok = (good, name, detail) => { if (good) { passed += 1; console.log('ok   
     for (const x of claim.outputs) {
       const K = w.mint.keys[x.id][String(x.amount)];
       const wide = (h) => c.window.CashuTS.pointFromHex(h).toHex(false);
-      const ans = await card.send('b027' + (8 + x.i).toString(16).padStart(2, '0') + '02c2' + wide(x.C_) + wide(K) + x.dleq_e + x.dleq_s + '53');
+      // (card 3.3 candidate 4: the claim's rows at LOAD_CHANGE P1 = 10 + i, after the sixteen change openings)
+      const ans = await card.send('b027' + (16 + x.i).toString(16).padStart(2, '0') + '02c2' + wide(x.C_) + wide(K) + x.dleq_e + x.dleq_s + '53');
       loaded = loaded && ans.slice(-4) === '9000' && ans.slice(4, 4 + 162).includes(x.C.slice(2));
     }
     const want = claim.outputs.reduce((a, x) => a + x.amount, 0);

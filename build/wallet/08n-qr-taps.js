@@ -37,6 +37,11 @@
   var QR_ROW_AT = 16;
   var QR_INPUTS_MOST = 16, QR_INPUTS_SLOW = 14, QR_OUTPUTS_MOST = 16, QR_CONVERT_OUTS = 10, QR_CONVERT_LONG = 16, QR_OPENS_TAP = 8;
   var QR_KA_TAP = 16, QR_CHANGE_FREE = 8, QR_LOADS_TAP = 6;
+  /* PICKUP MONEY with the PIN (the keeper, 2026-12-03; card 3.3, D267): the claim's outputs made by the till (CLAIM_OUTPUT P1 = 01, under
+   * the PIN given to read), up to 45 to fill the drawer as GET CHANGE does, and put on by the fast PIN load (LOAD_PROOF with the mint's
+   * proof, `cardWriteOwed`), split across "Tap to load" taps by GET CHANGE's rule (`cardFillTapCap`). The same trust as GET CHANGE: the
+   * till holds the pieces' secrets until they are on the card. A tap with no PIN keeps the card's own outputs. */
+  var QR_TILL_OUTS_MOST = 45;
   var QR_FIRST_DAYS = 31, QR_FIRST_SOON = 16, QR_TILL_DAYS = 14, QR_TILL_LATE = [29, 30, 31];
   var QR_BOX_MOST = 512 * 1024, QR_LOOK_MOST = 2 * 1024 * 1024, QR_TILL_BOX_MOST = 128 * 1024, QR_PAGE = 500;
   var QR_QUOTES_LOOK = 32;
@@ -743,6 +748,8 @@
     try { slow = Number(cardProvedMs()) >= 120; } catch (e) { slow = false; }
     return dated && slow ? QR_INPUTS_SLOW : QR_INPUTS_MOST;
   }
+  // whether this tap's claim is made of the till's outputs: "Tap to sign" (PICKUP MONEY) with the PIN on a card 3.3
+  function qrTillOuts(card, opts) { return !!(opts && opts.add && opts.pin && cardFast33(card) && card.pinGiven); }
   /* The next claim for a card as read: { E, deposit, inputs, outputs (amounts, largest first), unit, keyset (the mint's active one of
    * that unit, full id), fee } or null. Verified, pending and late deposits only (never the payer's window), the earliest L first;
    * pieces UNSPENT and not taken by a claim of this phone's. Every output at most the day's limit (in the deposit's unit, at the card's
@@ -754,7 +761,7 @@
     var info = card.info || {};
     var freeRoom = Math.max(0, (Number(info.empty) || 0) - QR_CHANGE_FREE);
     var loadsLeft = Number(info.loadsLeft) > 0 ? Number(info.loadsLeft) : 300;
-    var nMost = Math.min(QR_OUTPUTS_MOST, freeRoom, loadsLeft);
+    var nMost = Math.min(o.till ? QR_TILL_OUTS_MOST : QR_OUTPUTS_MOST, freeRoom, loadsLeft);
     if (nMost < 1) return null;
     // (a piece the mint said is unspent; in "Tap to add" also one checked offline and not asked of the mint yet, never one said spent)
     var usable = function (p) { return p.state === 'UNSPENT' || (!!o.offline && p.state === ''); };
@@ -779,7 +786,7 @@
         // (shaped as small change where its pieces go on by the fast load under the PIN, "Tap to sign" then "Tap to load"; elsewhere as
         // few as the amount needs, each a slower load with no PIN, six a tap)
         var outs = o.offline ? qrShapeOuts(sum - fee, cap, nMost, card) : qrSplit(sum - fee, cap);
-        if (sum > fee && outs.length <= nMost) return { E: d.E, deposit: d, inputs: take, outputs: outs, unit: d.unit, keyset: ks.id, fee: fee, cls: qrClassOf(d.L, now) };
+        if (sum > fee && outs.length <= nMost) return { E: d.E, deposit: d, inputs: take, outputs: outs, unit: d.unit, keyset: ks.id, fee: fee, cls: qrClassOf(d.L, now), till: !!o.till };
         take = take.slice(0, take.length - 1);
       }
     }
@@ -927,7 +934,8 @@
       if (out.owed) return null;
       // 5. one claim
       row = qrRow(card.key);
-      var plan = qrPlan(card, row, opts.add ? { offline: true } : undefined);
+      // ("Tap to sign" at a till, with the PIN, on a card 3.3: the till makes the outputs, up to 45, `QR_TILL_OUTS_MOST`)
+      var plan = qrPlan(card, row, opts.add ? { offline: true, till: qrTillOuts(card, opts) } : undefined);
       if (!plan || ka < 2) return null;
       ka -= 2;
       return qrClaimRun(t, card, plan, opts, out);
@@ -1001,7 +1009,11 @@
     var ks = /** @type {any} */ (qrOutputKeyset(plan.unit));
     if (!ks) return Promise.reject(cardError('qr-keys', 'That money can’t go on this card. Nothing was put on it.'));
     var outs = [];
+    var lock = /** @type {any} */ (null);
     return qrTeach(t, card, ks.id, plan.unit, opts).then(function () {
+      // (the till's outputs: locked to the card's keys for the claim's date, given by the card under this PIN, as a load's are)
+      return plan.till ? cardGroupKeys(t, card, D, true).then(function (k) { lock = k; }) : null;
+    }).then(function () {
       var data = qrE65(d.E) + qrHex(qrU32(d.L)) + d.R + qrHex(qrU32(D));
       return t.want(cardCommand(QR_INS.begin, 1, data, 0x21), 'to begin a pickup');
     }).then(function (Kp) {
@@ -1013,6 +1025,11 @@
       return plan.outputs.reduce(function (c, a) {
         return c.then(function () {
           var K = String(ks.keys[String(a)] || '').toLowerCase();
+          if (plan.till) {
+            var o1 = qrTillOutput(card, lock, D, a);
+            outs.push({ amount: a, id: ks.id, B_: o1.B_, K: K, secret: o1.secret, r: o1.r });
+            return t.want(cardCommand(QR_INS.output, 1, qrHex(qrU32(a)) + o1.B_), 'to take a piece');
+          }
           return t.want(cardCommand(QR_INS.output, 0, qrHex(qrU32(a)) + K + ks.short, 0x21), 'to make a piece').then(function (B) {
             var b = String(B).toLowerCase();
             if (!qrPoint33(b)) throw cardError('refused', 'That money can’t go on this card. Nothing was put on it.');
@@ -1026,12 +1043,16 @@
       var signWall = Date.now(), signMono = qrMono();
       var msg = qrText(qrClaimMessage(plan.inputs, outs));
       if (!qrSigOk(sig, msg, d.Kp)) throw cardError('refused', 'That money can’t go on this card. Nothing was put on it.');
-      return t.want(cardCommand(QR_INS.read, 0, '', 0), 'to say its pickup').then(function (rec) {
+      /* (a claim of the till's outputs leaves no record on the card to read: named here by its signature, which is this claim's alone;
+       * each output keeps its secret and r, the pieces being made here) */
+      var read = plan.till ? Promise.resolve('') : t.want(cardCommand(QR_INS.read, 0, '', 0), 'to say its pickup');
+      return read.then(function (rec) {
         var h = String(rec || '').toLowerCase();
-        var cid = h.length >= 270 ? h.substr(68, 64) : '';
+        var cid = plan.till ? qrHex(sha256(qrText('CashuCard/till-claim' + String(sig).toLowerCase()))) : h.length >= 270 ? h.substr(68, 64) : '';
         var claim = { cid: cid, E: d.E, mode: 'P', D: D, unit: plan.unit, inputs: plan.inputs.map(function (p) { return { id: p.id, amount: p.a, secret: p.secret, C: p.C, Y: p.Y }; }),
-                      outs: outs.map(function (x, i) { return { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K }; }), sig: String(sig).toLowerCase(),
-                      signWall: signWall, signMono: signMono, boot: QR_BOOT, sender: true, state: 'signed', till: !!opts.till, warm: !!opts.add, at: signWall };
+                      outs: outs.map(function (x, i) { return plan.till ? { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K, secret: x.secret, r: x.r } : { i: i, amount: x.amount, id: x.id, B_: x.B_, K: x.K }; }),
+                      sig: String(sig).toLowerCase(), signWall: signWall, signMono: signMono, boot: QR_BOOT, sender: true, state: 'signed', till: !!opts.till, warm: !!opts.add, at: signWall };
+        if (plan.till) { claim.tillOuts = true; claim.tillCap = cardFillTapCap(card); }
         // (kept before the swap can go: F-M1, F-M2)
         qrEdit(card.key, function (r) { r.claims = r.claims.filter(function (c) { return c.cid !== cid; }).concat([claim]); }, true);
         out.claimed = { amount: outs.reduce(function (s, x) { return s + x.amount; }, 0), unit: plan.unit, cls: plan.cls };
@@ -1042,6 +1063,49 @@
     });
   }
 
+  /* One output the till makes for a claim (D267): a fresh nonce, the card's secret for it under the claim's date (`cardSecret`, the form
+   * the card rebuilds at LOAD_PROOF), a fresh blinding factor r, and B_ = Y + r·G. */
+  function qrTillOutput(card, lock, D, amount) {
+    var nb = new Uint8Array(32), rb = new Uint8Array(32);
+    window.crypto.getRandomValues(nb); window.crypto.getRandomValues(rb);
+    var nonce = qrHex(Array.prototype.slice.call(nb));
+    var secret = cardSecret(nonce, lock.key, D, lock.refund, card.info && card.info.format);
+    var r = qrScalar(Array.prototype.slice.call(rb));
+    return { secret: secret, r: qr64(r), B_: qrC(qrPt(qrY(secret)).add(qrMulG(r))), amount: amount };
+  }
+  /* A claim of the till's outputs the mint signed (its swap, or a restore): each piece unblinded here (C = C_ − r·K) and held to the mint's
+   * proof, then filed for the card as GET CHANGE's pieces are (CARD_OWED, `cardChangeFill`'s rows: as many pieces a row as one "Tap to load"
+   * holds, `tillCap`), each with its proof (e, s, r) so the card keeps it. Filed before the claim is marked done; filed once. */
+  function qrTillFile(key, cid) {
+    var c = qrClaimOf(key, cid);
+    if (!c || !c.tillOuts || c.filed) return 0;
+    var sigs = c.sigs || [];
+    var proofs = [];
+    c.outs.forEach(function (x, i) {
+      var sg = sigs[i];
+      if (!sg || !sg.dleq || !x.secret || !x.r) return;
+      try {
+        var r = BigInt('0x' + x.r) % qrN, K = String(x.K || qrMintKey(x.id, x.amount, c.unit)).toLowerCase(), Y = qrY(x.secret);
+        var C = qrC(qrPt(String(sg.C_).toLowerCase()).subtract(qrPt(K).multiply(r)));
+        if (!qrDleqOk(Y, C, K, r, sg.dleq.e, sg.dleq.s)) { console.warn('[foxy] card: a piece of a pickup came back without a proof that holds; not filed'); return; }
+        proofs.push({ id: x.id, amount: x.amount, secret: x.secret, C: C, dleq: { e: String(sg.dleq.e).toLowerCase(), s: String(sg.dleq.s).toLowerCase(), r: x.r } });
+      } catch (e) { console.warn('[foxy] card: a piece of a pickup could not be made: ' + ((e && e.message) || e)); }
+    });
+    var mint = String(qrRow(key).mint || '');
+    var cap = Math.max(1, Number(c.tillCap) || QR_TILL_OUTS_MOST);
+    var rows = [];
+    for (var at = 0; at < proofs.length; at += cap) {
+      var some = proofs.slice(at, at + cap);
+      var n = some.reduce(function (a, p) { return a + p.amount; }, 0);
+      rows.push(Object.assign({ id: cid.slice(0, 48) + ':' + (at / cap), card: key, token: encodeToken(mint, some, c.unit), kind: 'load', forHash: cid, qr: cid, at: Date.now() }, cardFig(c.unit, n)));
+    }
+    if (rows.length) mustSave(CARD_OWED, cardStore(CARD_OWED).filter(function (r) { return !(r && r.qr === cid); }).concat(rows));
+    qrSetClaim(key, cid, function (x) { x.filed = true; x.state = 'done'; x.outs.forEach(function (y) { delete y.secret; delete y.r; }); }, true);
+    console.log('[foxy] card: a pickup of ' + proofs.length + ' piece(s) made for the card, in ' + rows.length + ' load(s); on at "Tap to load"');
+    return proofs.length;
+  }
+  // the rows of the till's pickups this phone holds for a card, not yet on it, in the order they were made
+  function qrTillRows(key) { return cardStore(CARD_OWED).filter(function (r) { return r && r.card === key && r.qr && !r.stuck; }); }
   /* A claim owed on the card. This phone's, swapped: its rows go on now (no PIN needed, this tap has it anyway). This phone's, refused
    * and restored with nothing signed: dropped (a held tap, or the owner's proof). Anyone else's: its record and rows read (the PIN shows
    * them all), kept for restore only (never sent: F-M2). */
@@ -1118,8 +1182,9 @@
   function qrDroppedTap(t, card, info5, out) {
     var row = qrRow(card.key);
     // (a forgotten claim the mint was found to have signed is reopened too, while c and the record are unchanged: 5.7)
-    var due = row.claims.filter(function (c) { return (c.state === 'dropped' && (c.checked === 'unsigned' || c.checked === 'signed')) || (c.state === 'forgotten' && c.checked === 'signed'); });
-    var known = row.claims.filter(function (c) { return c.state === 'dropped'; }).length;
+    // (a claim of the till's outputs left nothing on the card: settled here alone, `qrRestore`)
+    var due = row.claims.filter(function (c) { return !c.tillOuts && ((c.state === 'dropped' && (c.checked === 'unsigned' || c.checked === 'signed')) || (c.state === 'forgotten' && c.checked === 'signed')); });
+    var known = row.claims.filter(function (c) { return c.state === 'dropped' && !c.tillOuts; }).length;
     // (dropped by another reader, review M4: its rows read with the PIN, and forgotten here once a check 10 minutes on finds nothing)
     var others = (info5.dropped > known && card.pinGiven) ? qrForeignDrops(t, card) : Promise.resolve(null);
     if (!info5.dropped && !due.length) return Promise.resolve(null);
@@ -1315,6 +1380,7 @@
         if (x.state === 'dropped' || x.state === 'forgotten') x.checked = 'signed'; else x.state = 'swapped';
       }, true);
       qrDepositTaken(key, c);
+      if (c.tillOuts) qrTillFile(key, cid);
       return 'swapped';
     }, function (e) {
       delete qrSending[cid];
@@ -1363,8 +1429,14 @@
         if (signed.some(Boolean)) { x.sigs = signed; x.checked = 'signed'; if (x.state !== 'dropped' && x.state !== 'forgotten') x.state = 'swapped'; }
         else if (x.state === 'dropped') x.checked = (Date.now() - Number(x.droppedAt || 0) >= QR_FORGET_AFTER_MS) ? (x.inputsPending ? 'pending' : 'unsigned') : 'early';
         else if (x.state === 'signed' || x.state === 'sent' || x.state === 'restore') x.state = 'refused';
+        /* (a claim of the till's outputs: nothing of it is on the card to drop or forget there. Refused, it is dropped here at once and
+         * checked as any drop is, 10 minutes on (`qrForgetCheck`): forgotten here where the mint signed none of it) */
+        if (x.tillOuts && !signed.some(Boolean)) {
+          if (x.state === 'refused') { x.state = 'dropped'; x.droppedAt = Date.now(); }
+          else if (x.state === 'dropped' && x.checked === 'unsigned') x.state = 'forgotten';
+        }
       }, true);
-      if (signed.some(Boolean)) qrDepositTaken(key, c);
+      if (signed.some(Boolean)) { qrDepositTaken(key, c); if (c.tillOuts) qrTillFile(key, cid); }
       else qrRefusedCheck(key, c);
       return signed.some(Boolean) ? 'signed' : 'unsigned';
     }, function () { return null; });
@@ -1503,9 +1575,26 @@
         });
       }, Promise.resolve(null));
     }).then(function () {
+      /* (the till's pickups, D267: its pieces with their proofs by the fast PIN load, as GET CHANGE's "Tap to load" puts them on, as many
+       * rows as one tap holds by GET CHANGE's rule (`cardFillTapCap`), the rest at the next "Tap to load") */
+      var mine = qrTillRows(card.key);
+      if (!mine.length) return null;
+      var cap = cardFillTapCap(card), ids = [], n = 0;
+      mine.forEach(function (r) {
+        var k = 0;
+        try { k = ((FoxyWallet.tokenInfo(r.token) || {}).proofs || []).length; } catch (e) { k = 1; }
+        if (!ids.length || (ids.length === mine.indexOf(r) && n + k <= cap)) { ids.push(r.id); n += k; }
+      });
+      card.fastPlain = true;
+      return cardWriteOwed(t, card, opts.progress, ids).then(function (w) {
+        out.loaded += Number(w.written) || 0;
+        out.proved = (out.proved || 0) + (Number(w.written) || 0);
+        [{ unit: w.unit, amount: w.amount }].concat(w.also || []).forEach(function (x) { if (x && x.amount > 0) out.added[x.unit === 'usd' ? 'usd' : 'sat'] += x.amount; });
+      });
+    }).then(function () {
       out.left = qrRow(card.key).claims.filter(function (x) { return x.state === 'swapped'; }).reduce(function (s, x) {
         return s + x.outs.filter(function (y) { return !y.loaded; }).reduce(function (a, y) { return a + y.amount; }, 0);
-      }, 0);
+      }, 0) + qrTillRows(card.key).reduce(function (s, r) { return s + cardRowAmt(r); }, 0);
       return out;
     });
   }

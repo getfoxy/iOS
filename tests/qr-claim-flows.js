@@ -424,7 +424,11 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     ok(firstDays.length === 16, 'K3  the first look starts with its latest 16 days');
   }
 
-  /* ---- P: the till's pickup in three taps (the keeper, 2026-12-03) ------------------------------------------------------------ */
+  /* ---- P: the till's pickup in three taps (the keeper, 2026-12-03) ------------------------------------------------------------
+   * Since Build 31 (the keeper, 2026-12-03: "PICKUP MONEY (PIN) uses till-made outputs + LOAD_PROOF ... fills drawer up to 45 pieces like
+   * GET CHANGE"; card 3.3 D267): "Tap to sign" signs over outputs the till made (CLAIM_OUTPUT P1 = 01, no row on the card), and "Tap to
+   * load" puts them on by LOAD_PROOF with the mint's proof under the same PIN. P6, P7, P9, P10, P13 to P23 say that rule now; before it
+   * the card made at most 16 outputs, owed them as rows, and they went on by LOAD_CHANGE's fast form. */
   {
     const rel = relays(4);
     const H = await phoneWithCard({ relays: rel });
@@ -459,9 +463,16 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     // (the swap may already have gone, the card let go: it is the only request, and none was made while the card was held)
     ok(T.circuits.slice(before).every((c) => c.path === '/v1/swap') && heldInSign.length === 0, 'P5  nothing asked of the mint before the card signed, nor while it was held', JSON.stringify({ after: T.circuits.slice(before).map((c) => c.path), held: heldInSign }));
     const claim = T.W._qr().row(card.key).claims.find((c) => c.cid === r2.cid);
-    ok(claim && claim.outs.length <= 16 && claim.outs.length > 8 - 8, 'P6  up to 16 new pieces, shaped: ' + (claim ? claim.outs.map((o) => o.amount).join(' ') : ''), claim && claim.outs.length);
+    const s2 = card.sent;
+    const tillOuts = s2.filter((a) => a.slice(0, 6) === 'b02a01').length;
+    ok(claim && claim.outs.length > 16 && claim.outs.length <= 45 && tillOuts === claim.outs.length && !s2.some((a) => a.slice(0, 6) === 'b02a00') && !s2.some((a) => a.slice(0, 6) === 'b02c00'),
+      'P6  the till makes the outputs (CLAIM_OUTPUT P1 = 01), up to 45 to fill the drawer: ' + (claim ? claim.outs.map((o) => o.amount).join(' ') : ''), JSON.stringify({ n: claim && claim.outs.length, tillOuts }));
+    ok(card.state.qr && card.state.qr.record === null && card.state.qr.ring.some((e) => e.state === 'finished') && (await info5(card)).owed === 0,
+      'P6b the card owes no row: its ring entry finished, nothing to load by LOAD_CHANGE', JSON.stringify(card.state.qr && card.state.qr.ring));
     await settle(T);
-    ok(T.W._qr().row(card.key).claims.find((c) => c.cid === r2.cid).state === 'swapped' && T.circuits.slice(before).filter((c) => c.path === '/v1/swap').length === 1, 'P7  the swap with no card held, once');
+    const owedRows = () => JSON.parse(T.storage.getItem('foxy.flashcard.owed') || '[]').filter((x) => x && x.card === card.key && x.qr);
+    ok(T.W._qr().row(card.key).claims.find((c) => c.cid === r2.cid).state === 'done' && T.circuits.slice(before).filter((c) => c.path === '/v1/swap').length === 1 && owedRows().length >= 1 && T.W.cardQrOwed(card.key) === 216,
+      'P7  the swap with no card held, once; its pieces made here and kept for the card (216 owed, for "Tap to load")', JSON.stringify({ rows: owedRows().length, owed: T.W.cardQrOwed(card.key) }));
     ok(!T.circuits.slice(before).some((c) => c.path === '/v1/checkstate'), 'P8  no separate check at the mint: the swap is the check');
     const swapCircuit = (T.circuits.slice(before).find((c) => c.path === '/v1/swap') || {}).circuit;
     ok(warmed === true && !!warmCircuit && swapCircuit === warmCircuit, 'P8b the swap goes on the circuit kept warm since money was found', JSON.stringify({ warmed, warmCircuit, swapCircuit }));
@@ -470,10 +481,12 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const r3 = await tapOf(() => T.W.cardQrLoadFast(card, opts));
     held.load = r3.held;
     const s3 = card.sent;
-    ok(r3.fast === claim.outs.length && r3.left === 0 && r3.added.sat === 216 && card.balance() - bal === 216, 'P9  "Tap to load": every piece by the fast load, 216 added', JSON.stringify(r3) + ' ' + (card.balance() - bal));
-    // (candidate 5: the fast load of several, LOAD_CHANGE P2 = 12, P1 = FF, two pieces a command)
-    const fast3 = s3.filter((a) => a.slice(0, 4) === 'b027' && a.slice(6, 8) === '12');
-    ok(s3.some((a) => a.slice(0, 6) === 'b02c04') && fast3.length === Math.ceil(claim.outs.length / 2) && fast3.every((a) => a.slice(4, 6) === 'ff'), 'P10 CLAIM_READ P1 = 04 and LOAD_CHANGE P2 = 12, P1 = FF, two pieces a command', JSON.stringify(fast3.map((a) => a.slice(0, 10))));
+    ok(r3.proved === claim.outs.length && r3.left === 0 && r3.added.sat === 216 && card.balance() - bal === 216, 'P9  "Tap to load": every piece by the fast PIN load, 216 added', JSON.stringify(r3) + ' ' + (card.balance() - bal));
+    // (LOAD_PROOF with the mint's proof, the 33-byte C, a piece a command: every piece on the card keeps its proof)
+    const L3 = s3.filter((a) => a.slice(0, 4) === 'b030');
+    const unproved = card.state.slots.map((x, i) => (x && x.status === 1 && !(card.state.dleq && card.state.dleq[i]) ? i : -1)).filter((i) => i >= 0);
+    ok(L3.length === claim.outs.length && L3.every((a) => a.slice(4, 6) === '01' && (parseInt(a.slice(6, 8), 16) & 8) === 0) && !s3.some((a) => a.slice(0, 4) === 'b027') && unproved.length === 0,
+      'P10 LOAD_PROOF P1 = 01 under the PIN, no LOAD_CHANGE; every piece keeps the mint\u2019s proof', JSON.stringify({ L: L3.length, unproved: unproved.length }));
     ok(taps === 3, 'P11 exactly three taps after the PIN: search, sign, load', String(taps));
     // (and none in any of the three: the till's spare circuit, opened again after the swap took it, waits for the card to be let go)
     ok(T.heldMint.length === 0, 'P11b no mint request while any of the three taps held the card', JSON.stringify(T.heldMint));
@@ -487,11 +500,12 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
     const r4 = await tapOf(() => T.W.cardQrAdd(card, opts));
     await settle(T);
-    ok(r4.claimed && (await info5(card)).owed > 0, 'P13 left before "Tap to load": the pieces owed on the card', JSON.stringify(r4));
+    ok(r4.claimed && (await info5(card)).owed === 0 && T.W.cardQrOwed(card.key) === 96, 'P13 left before "Tap to load": the pieces kept on the till for the card, nothing owed on it', JSON.stringify({ r4, owed: T.W.cardQrOwed(card.key) }));
     const bal2 = card.balance();
-    await tap(T, card); await settle(T);
-    for (let k = 0; k < 3 && (await info5(card)).owed > 0; k++) await load(T, card);
-    ok(card.balance() - bal2 === 96 && (await info5(card)).owed === 0, 'P14 and put on at the card’s next PIN tap', String(card.balance() - bal2));
+    const nl = await load(T, card);
+    ok(card.balance() === bal2 && T.W.cardQrOwed(card.key) === 96, 'P13b a tap with no PIN puts none of them on (LOAD_PROOF wants the PIN)', JSON.stringify(nl));
+    await tapOf(() => T.W.cardQrLoadFast(card, opts));
+    ok(card.balance() - bal2 === 96 && T.W.cardQrOwed(card.key) === 0, 'P14 and put on at the next "Tap to load" with the PIN', String(card.balance() - bal2));
   }
   {
     // P15-P23: the swap after "Tap to sign" refused, its answer lost, or timed out (a card with no owner: its holder's PIN drops and forgets)
@@ -517,23 +531,23 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     };
     H.fate = spentAll;
     const ra = await post([32]);
-    ok(ra.claimed && stateOf(ra.cid) === 'refused', 'P15 a swap refused (a spent piece): restored, nothing signed, refused', stateOf(ra.cid));
+    ok(ra.claimed && stateOf(ra.cid) === 'dropped', 'P15 a swap refused (a spent piece): restored, nothing signed, dropped here', stateOf(ra.cid));
     let i5 = await info5(card);
-    ok(i5.owed > 0, 'P16 the card still owes the claim’s rows until the next PIN tap');
-    card.tap(); const rd = await H.W.cardQrSearch(card, opts);
+    ok(i5.owed === 0 && i5.dropped === 0, 'P16 the card owes nothing for it: the till made the outputs, and nothing of it is on the card', JSON.stringify(i5));
+    card.tap(); await H.W.cardQrSearch(card, opts);
     const rd2 = await tap(H, card);
     i5 = await info5(card);
-    ok(rd.owed && rd2.dropped === 1 && i5.owed === 0 && i5.dropped === 1, 'P17 dropped at the next PIN tap: the ring holds it dropped, the card owes nothing', JSON.stringify({ rd2, i5 }));
+    ok(rd2.dropped === 0 && !card.sent.some((a) => a.slice(0, 6) === 'b05102') && i5.owed === 0 && i5.dropped === 0, 'P17 no RESET_CARD drop at the next PIN tap: there is nothing on the card to drop', JSON.stringify({ rd2, i5 }));
     const rf = await later();
     H.fate = null;
     i5 = await info5(card);
-    ok(rf.forgotten === 1 && !rf.claimed && i5.dropped === 0 && i5.owed === 0, 'P18 forgotten after the 10-minute check, nothing claimed again (the money was spent): the card free to reset, as before', JSON.stringify(rf));
+    ok(stateOf(ra.cid) === 'forgotten' && !rf.claimed && i5.dropped === 0 && i5.owed === 0, 'P18 forgotten after the 10-minute check, nothing claimed again (the money was spent): the card free to reset, as before', JSON.stringify({ rf, state: stateOf(ra.cid) }));
     // the answer lost: the mint swapped, the phone never heard; the restore finds what it signed
     H.hang = () => ({ reach: true, failAfter: 20 });
     const rb = await post([16]);
     H.hang = null;
     await settle(H);
-    ok(rb.claimed && stateOf(rb.cid) === 'swapped', 'P19 a swap whose answer is lost: the restore finds what the mint signed', stateOf(rb.cid));
+    ok(rb.claimed && stateOf(rb.cid) === 'done' && H.W.cardQrOwed(card.key) === 16, 'P19 a swap whose answer is lost: the restore finds what the mint signed, made here for the card', stateOf(rb.cid));
     const bal = card.balance();
     card.tap(); const lb = await H.W.cardQrLoadFast(card, opts);
     ok(card.balance() - bal === 16 && lb.added.sat === 16 && lb.left === 0, 'P20 and "Tap to load" puts it on: 16 added', JSON.stringify(lb));
@@ -543,11 +557,11 @@ const why = (p) => p.then(() => 'went through', (e) => (e && e.card) || (e && e.
     const rc = await post([8]);
     H.hang = null;
     for (let k = 0; k < 10 && stateOf(rc.cid) === 'sent'; k++) await settle(H);
-    ok(rc.claimed && stateOf(rc.cid) === 'refused', 'P21 a swap that times out, never reaching the mint: restored, nothing signed, refused', stateOf(rc.cid));
+    ok(rc.claimed && stateOf(rc.cid) === 'dropped', 'P21 a swap that times out, never reaching the mint: restored, nothing signed, dropped here', stateOf(rc.cid));
     const rc2 = await tap(H, card);
-    ok(rc2.dropped === 1, 'P22 dropped at the next PIN tap', JSON.stringify(rc2));
+    ok(!rc2.claimed && stateOf(rc.cid) === 'dropped', 'P22 not claimed again before its 10-minute check', JSON.stringify(rc2));
     const rc3 = await later();
-    ok(rc3.forgotten === 1 && rc3.claimed && rc3.claimed.amount === 8, 'P23 forgotten after the check, and the money the mint never took claimed again from its note', JSON.stringify(rc3));
+    ok(stateOf(rc.cid) === 'forgotten' && rc3.claimed && rc3.claimed.amount === 8, 'P23 forgotten after the check, and the money the mint never took claimed again from its note', JSON.stringify(rc3));
     H.W._qrSwapWaitMs = 0;
   }
 

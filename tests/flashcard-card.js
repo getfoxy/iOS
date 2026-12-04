@@ -835,6 +835,7 @@ function makeCard(opts) {
   const QR_V = QR_ON ? qrEven(o.v || crypto.randomBytes(32).toString('hex')) : 0n;
   const QR_Wx = QR_ON ? G.multiply(QR_W).toHex(true).slice(2) : '';
   const QR_Vx = QR_ON ? G.multiply(QR_V).toHex(true).slice(2) : '';
+  const QR_TILL_OUT_MOST = 45;
   const QR_ROWS = 16, QR_RING = 8, QR_KA_TAP = 16, QR_KA_DAY = 256, QR_CLAIM_LOADS = 150;
   const qrFreshRows = () => Array.from({ length: QR_ROWS }, () => ({ state: 'empty' }));
   if (QR_ON) {
@@ -1033,6 +1034,21 @@ function makeCard(opts) {
           return out.B + '9000';
         }
         if (!x.k) return '6985';
+        /* D267, P1 = 01: an output the till made, amount (4) ‖ B_ (33), only under the PIN given to read in this tap (6982 with none, or a
+         * PIN to pay alone); no row, no r, no answer. A claim's outputs are all the card's or all the till's (6A80); 45 at the most (6A92) */
+        if (p1 === 1) {
+          if (!pinGiven() || s.payPin) { qrGiveUp(); return '6982'; }
+          if (data.length !== 37) { qrGiveUp(); return '6700'; }
+          const a1 = data.readUInt32BE(0);
+          if (a1 === 0 || !isCompressed(data.subarray(4, 37)) || (x.outs.length && !x.till)) { qrGiveUp(); return '6a80'; }
+          if (x.outs.length >= QR_TILL_OUT_MOST) { qrGiveUp(); return '6a92'; }
+          if (x.outs.length === 0) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
+          x.till = true;
+          x.outs.push({ amount: a1, B: hex(data.subarray(4, 37)) });
+          return '9000';
+        }
+        if (p1 !== 0) { qrGiveUp(); return '6a86'; }
+        if (x.till) { qrGiveUp(); return '6a80'; }
         if (data.length !== 45) { qrGiveUp(); return '6700'; }
         const amount = data.readUInt32BE(0);
         if (amount === 0 || !isCompressed(data.subarray(4, 37))) { qrGiveUp(); return '6a80'; }
@@ -1075,6 +1091,24 @@ function makeCard(opts) {
           return '9000';
         }
         if (!x.outs.length) { qrGiveUp(); return '6985'; }
+        /* D267: a claim of the till's outputs owes no row. Signed as any claim; then the ring entry written finished, the counter stepped, and
+         * nothing else: no record, and the day of loads not counted (the till's LOAD_PROOF counts them) */
+        if (x.till) {
+          if (!pinGiven() || s.payPin) { qrGiveUp(); return '6982'; }
+          if (qrDropped() >= 2) { qrGiveUp(); return '6a84'; }
+          if (q.ring.length >= QR_RING && !q.ring.some((e) => e.state === 'finished' || e.state === 'forgotten')) { qrGiveUp(); return '6a84'; }
+          const msgT = x.inputs + x.outs.map((y) => String(y.amount) + y.B).join('');
+          const sigT = CT.schnorrSignDigest(own(sha256(Buffer.from(msgT, 'utf8'))), own(Buffer.from(qrHex64(x.key), 'hex')));
+          if (o.qrFailSign) { qrGiveUp(); return '6f00'; }
+          const kb = Buffer.alloc(4); kb.writeUInt32BE(q.counter + 1);
+          const cidT = hex(sha256(Buffer.concat([ascii('CashuCard/qr-claim'), Buffer.from(x.E, 'hex'), Buffer.from(x.hin, 'hex'), kb])));
+          if (q.ring.length >= QR_RING) q.ring.splice(q.ring.findIndex((e) => e.state === 'finished' || e.state === 'forgotten'), 1);
+          q.ring.push({ cid: cidT, E: x.E, D: x.D, n: x.outs.length, state: 'finished', loaded: 0 });
+          q.counter += 1;
+          s.tillClaims = (s.tillClaims || 0) + 1;
+          qrSession = null;
+          return (typeof sigT === 'string' ? sigT : hex(sigT)) + '9000';
+        }
         const n = x.outs.length;
         // the day of loads with room for n, and the claim loads of that day at most 150
         const pastDay = windowIsOver(s.marks.loadDay, DAY);
@@ -2030,6 +2064,8 @@ function makeCard(opts) {
         if (!pinCheck(hex(pin))) return failPin();
         if (s.marks.wrong !== 0) { s.marks.wrong = 0; s.marks.owed = 0; }
         s.verified = true;
+        // (3.3: P2 = 01 is the PIN to pay alone; P2 = 00 the PIN to read and pay. A claim of the till's outputs wants the second, D267)
+        s.payPin = V33 && p2 === 1;
         // it arms the allowance only in a time in the field that signed no payment, and only where it was not armed
         // (3.0: the PIN alone arms nothing, D208)
         if (!V30 && !tapSigned() && s.armed !== 1) { s.armed = 1; s.tapArmed = true; }

@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|drops|fee|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|drops|fee|till|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -14,7 +14,8 @@
  *   queue  M2: a flood seen after a real note never pushes it out of the till's queue;
  *   drops  M4: a drop by another reader is forgotten here after its 10-minute check; an owned card at a till that is not its owner's
  *               phone is not given up there, quietly;
- *   fee    LOW: a claim's fee is the inputs' keysets'. */
+ *   fee    LOW: a claim's fee is the inputs' keysets';
+ *   till   D267: a claim of outputs the till made only under the PIN given to read (a PIN to pay alone, 6982; no PIN, no claim). */
 const crypto = require('crypto');
 const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
@@ -340,6 +341,40 @@ function swiftRelays(count, o) {
     owned.sent.length = 0;
     const rt = await tap(T, owned).then((x) => x, (e) => ({ error: e && (e.card || e.message) }));
     ok(!rt.error && !owned.sent.some((a) => a.slice(0, 6) === 'b05102'), 'M4d an owned card at a till that is not its owner’s phone: not given up there, quietly', JSON.stringify(rt));
+  }
+
+  /* ---- till (D267): a claim of the till's outputs only under the PIN given to read ---- */
+  if (only === 'all' || only === 'till') {
+    const rel = relays(2);
+    const H = await phoneWithCard({ relays: rel });
+    const card = await ownedCard(H);
+    const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+    const K = kit(H.window);
+    const d = await K.deposit(H, card.qrKeys(), [64, 32]);
+    rel.events.push(...d.events);
+    const opts = { pin: '1234', only: card.key };
+    card.tap(); await T.W.cardQrSearch(card, opts);
+    await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+    // (the PIN given to pay alone, VERIFY_PIN P2 = 01: the card refuses the till's outputs, 6982, and signs nothing)
+    const send0 = card.send.bind(card);
+    const seen = [];
+    card.send = (a) => { const x = String(a).toLowerCase(); const y = x.slice(0, 4) === 'b040' ? x.slice(0, 6) + '01' + x.slice(8) : x; return send0(y).then((r) => { seen.push(y.slice(0, 6) + ' ' + r.slice(-4)); return r; }); };
+    card.tap();
+    const counter0 = card.state.qr.counter;
+    const e1 = await T.W.cardQrAdd(card, opts).then(() => null, (e) => e);
+    card.send = send0;
+    ok(!!e1 && seen.includes('b02a01 6982') && card.state.qr.counter === counter0 && !seen.some((x) => x.slice(0, 4) === 'b02b'),
+      'T1 a PIN given to pay alone: the till\u2019s outputs refused 6982, nothing signed', JSON.stringify({ e: e1 && (e1.card || e1.message), seen: seen.filter((x) => x.slice(0, 4) === 'b02a' || x.slice(0, 4) === 'b02b').slice(0, 3) }));
+    // (with no PIN in the tap: the claim is not even begun, CLAIM_BEGIN 6982; the card's own CLAIM_OUTPUT P1 = 01 never reached)
+    card.tap();
+    await card.send('00a404000bf04341534855434152440100');
+    const noPinBegin = await card.send('b028010000');
+    const noPinOut = await card.send('b02a0100' + '25' + '00000040' + '02' + '11'.repeat(32));
+    ok(noPinBegin.slice(-4) !== '9000' && noPinOut.slice(-4) !== '9000', 'T2 with no PIN: no claim begun, no till output taken', noPinBegin.slice(-4) + ' ' + noPinOut.slice(-4));
+    // (and with the PIN to read: signed, the till's outputs, nothing owed on the card)
+    card.tap();
+    const r = await T.W.cardQrAdd(card, opts);
+    ok(r.claimed && r.claimed.amount === 96 && card.state.qr.record === null && card.state.qr.counter === counter0 + 1, 'T3 with the PIN to read: the till\u2019s outputs signed, no row owed on the card', JSON.stringify({ claimed: r.claimed, counter: card.state.qr.counter }));
   }
 
   /* ---- fee (LOW) ---- */
