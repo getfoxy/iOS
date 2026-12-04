@@ -373,8 +373,18 @@ function swiftRelays(count, o) {
     ok(noPinBegin.slice(-4) !== '9000' && noPinOut.slice(-4) !== '9000', 'T2 with no PIN: no claim begun, no till output taken', noPinBegin.slice(-4) + ' ' + noPinOut.slice(-4));
     // (and with the PIN to read: signed, the till's outputs, nothing owed on the card)
     card.tap();
+    // (a slow tap: its read and PIN taken to cost 7 of the 8 s, so a "Tap to load" holds few pieces, GET CHANGE's rule)
+    T.W._tapCosts = { loadOwn: 7000 };
     const r = await T.W.cardQrAdd(card, opts);
     ok(r.claimed && r.claimed.amount === 96 && card.state.qr.record === null && card.state.qr.counter === counter0 + 1, 'T3 with the PIN to read: the till\u2019s outputs signed, no row owed on the card', JSON.stringify({ claimed: r.claimed, counter: card.state.qr.counter }));
+    await settle(T);
+    const bal = card.balance();
+    const cap = T.W._qr().row(card.key).claims.find((c) => c.cid === r.cid).tillCap;
+    const each = [];
+    for (let k = 0; k < 10; k++) { card.tap(); const l = await T.W.cardQrLoadFast(card, opts); each.push({ left: l.left, proved: l.proved }); if (!(l.left > 0)) break; }
+    T.W._tapCosts = undefined;
+    ok(each.length > 1 && each[0].left > 0 && each.every((x) => x.proved > 0 && x.proved <= cap) && each[each.length - 1].left === 0 && card.balance() - bal === 96,
+      'T4 "Tap to load" holds what one tap holds (GET CHANGE\u2019s rule); the rest goes on at the next', JSON.stringify({ cap, each, added: card.balance() - bal }));
   }
 
   /* ---- fee (LOW) ---- */
