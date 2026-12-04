@@ -1,7 +1,7 @@
 'use strict';
 /* qr-claim-attacks.js — the red team of qr/phone (b30/REVIEW-qr-phone.md), its attacks ported as checks, and the fixes' own.
  *
- *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|drops|fee|till|all]
+ *     node tests/qr-claim-attacks.js [race|hide|store|quotes|cpu|queue|drops|fee|till|limit|all]
  *
  *   race   H1: a swap whose answer comes after its claim was dropped: no restore while the swap is in flight, the claim not dropped, and
  *               an answer after a drop taken as a signed restore: reopened, and the money on the card, nothing left dropped;
@@ -15,7 +15,9 @@
  *   drops  M4: a drop by another reader is forgotten here after its 10-minute check; an owned card at a till that is not its owner's
  *               phone is not given up there, quietly;
  *   fee    LOW: a claim's fee is the inputs' keysets';
- *   till   D267: a claim of outputs the till made only under the PIN given to read (a PIN to pay alone, 6982; no PIN, no claim). */
+ *   till   D267: a claim of outputs the till made only under the PIN given to read (a PIN to pay alone, 6982; no PIN, no claim);
+ *   limit  the keeper, 2026-12-03: such a claim counts against the card's day and its limit on one payment; past them, the card's own
+ *          outputs (said before by the day the card shows, or after the card's 6A8F, in the same tap). */
 const crypto = require('crypto');
 const { funded, newCard, CHEAP, mineHeader, MINT, OTHER_WORDS } = require('./flashcard-kit');
 const { kit, qrPhone, relays, DAY } = require('./qr-kit');
@@ -385,6 +387,53 @@ function swiftRelays(count, o) {
     T.W._tapCosts = undefined;
     ok(each.length > 1 && each[0].left > 0 && each.every((x) => x.proved > 0 && x.proved <= cap) && each[each.length - 1].left === 0 && card.balance() - bal === 96,
       'T4 "Tap to load" holds what one tap holds (GET CHANGE\u2019s rule); the rest goes on at the next', JSON.stringify({ cap, each, added: card.balance() - bal }));
+  }
+
+  /* ---- limit (the keeper, 2026-12-03): a claim of the till's outputs counts against the card's day and its limit on one payment ---- */
+  if (only === 'all' || only === 'till' || only === 'limit') {
+    const pickup = async (setUp) => {
+      const rel = relays(2);
+      const H = await phoneWithCard({ relays: rel });
+      const card = await ownedCard(H);
+      const T = await phoneWithCard({ relays: rel, words: OTHER_WORDS });
+      const K = kit(H.window);
+      const d = await K.deposit(H, card.qrKeys(), [64, 32]);
+      rel.events.push(...d.events);
+      setUp(card);
+      const opts = { pin: '1234', only: card.key };
+      card.tap(); await T.W.cardQrSearch(card, opts);
+      await T.W.cardQrLook(card.key, { mint: MINT, kind: 'till' });
+      card.tap(); card.sent.length = 0;
+      const r = await T.W.cardQrAdd(card, opts).then((x) => x, (e) => ({ failed: (e && (e.card || e.message)) || String(e) }));
+      const sent = card.sent.slice();
+      await settle(T);
+      const bal = card.balance();
+      card.tap(); const l = await T.W.cardQrLoadFast(card, opts);
+      return { r, sent, l, added: card.balance() - bal, card, T };
+    };
+    // L1: the day's limit as the card says it (64 left) under the deposit (96): the card's own outputs from the start, loaded fast with the tag
+    {
+      const x = await pickup((card) => { card.state.record.limit = 64; card.state.spent = 0; card.state.windowStart = 0; });
+      const tillOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a01').length, ownOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a00').length;
+      ok(x.r.claimed && x.r.claimed.amount === 96 && tillOuts === 0 && ownOuts >= 1 && ownOuts <= 16 && x.added === 96 && x.l.fast === ownOuts && x.card.state.spent === 0,
+        'L1 over what is left of the day: the card\u2019s own outputs (at most 16), loaded by the fast load with its tag; the day not charged',
+        JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, tillOuts, ownOuts, added: x.added, fast: x.l.fast, spent: x.card.state.spent }));
+    }
+    // L2: a limit on one payment the till cannot read (32): the card refuses the till's outputs 6A8F, and the same tap claims with its own
+    {
+      const x = await pickup((card) => { card.state.tapLimit = 32; });
+      const refused = x.sent.filter((a) => a.slice(0, 6) === 'b02a01').length;
+      const ownOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a00').length;
+      ok(x.r.claimed && x.r.claimed.amount === 96 && refused >= 1 && ownOuts >= 1 && x.added === 96,
+        'L2 the card refuses the till\u2019s outputs over its limit (6A8F): claimed with its own outputs in the same tap, nothing said',
+        JSON.stringify({ claimed: x.r.claimed, failed: x.r.failed, refused, ownOuts, added: x.added }));
+    }
+    // L3: within the day (1,000 left): the till's outputs, and the day charged with the claim
+    {
+      const x = await pickup((card) => { card.state.record.limit = 1000; card.state.spent = 0; card.state.windowStart = 0; });
+      const tillOuts = x.sent.filter((a) => a.slice(0, 6) === 'b02a01').length;
+      ok(x.r.claimed && tillOuts > 0 && x.added === 96 && x.card.state.spent === 96, 'L3 within the day: the till\u2019s outputs, the day charged 96', JSON.stringify({ tillOuts, added: x.added, spent: x.card.state.spent }));
+    }
   }
 
   /* ---- fee (LOW) ---- */

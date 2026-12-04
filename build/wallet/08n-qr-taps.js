@@ -748,6 +748,16 @@
     try { slow = Number(cardProvedMs()) >= 120; } catch (e) { slow = false; }
     return dated && slow ? QR_INPUTS_SLOW : QR_INPUTS_MOST;
   }
+  /* Whether a claim of the till's outputs would pass what is left of the card's day (`cardDayOf`, as the card said it in this tap), counted
+   * in the card's unit; another unit is left to the card, which refuses it 6A8F (the claim then made of its own outputs, `qrTap`) */
+  function qrTillOverLimit(card, plan) {
+    var day = cardDayOf(card.info || {});
+    if (!day.limited || day.left === null) return false;
+    var cu = (card.record && card.record.unit) === 'usd' ? 'usd' : 'sat';
+    if (plan.unit !== cu) return false;
+    var sum = plan.outputs.reduce(function (a, b) { return a + b; }, 0);
+    return sum > day.left;
+  }
   // whether this tap's claim is made of the till's outputs: "Tap to sign" (PICKUP MONEY) with the PIN on a card 3.3
   function qrTillOuts(card, opts) { return !!(opts && opts.add && opts.pin && cardFast33(card) && card.pinGiven); }
   /* The next claim for a card as read: { E, deposit, inputs, outputs (amounts, largest first), unit, keyset (the mint's active one of
@@ -936,9 +946,20 @@
       row = qrRow(card.key);
       // ("Tap to sign" at a till, with the PIN, on a card 3.3: the till makes the outputs, up to 45, `QR_TILL_OUTS_MOST`)
       var plan = qrPlan(card, row, opts.add ? { offline: true, till: qrTillOuts(card, opts) } : undefined);
+      /* (the keeper, 2026-12-03: a claim of the till's outputs counts against the card's day and its limit on one payment. Past what is left
+       * of the day as the card said it, the card's own outputs instead, at most 16, loaded fast at "Tap to load"; nothing new is shown) */
+      if (plan && plan.till && qrTillOverLimit(card, plan)) plan = qrPlan(card, row, { offline: true });
       if (!plan || ka < 2) return null;
       ka -= 2;
-      return qrClaimRun(t, card, plan, opts, out);
+      return qrClaimRun(t, card, plan, opts, out).then(null, function (e) {
+        // (refused at the till's outputs for a limit, 6A8F, the claim given up by the card: the card's own outputs in this same tap)
+        if (!(plan.till && e && e.card === 'limit' && ka >= 2)) throw e;
+        console.log('[foxy] card: the till\u2019s outputs are over the card\u2019s limit; claimed with the card\u2019s own outputs instead');
+        var plan2 = qrPlan(card, qrRow(card.key), { offline: true });
+        if (!plan2) return null;
+        ka -= 2;
+        return qrClaimRun(t, card, plan2, opts, out);
+      });
     }).then(function () {
       // 6. converts, after any claim: at most 2 a tap, of 10 outputs or fewer in an ordinary tap (none in "Tap to add", kept short)
       if (opts.add) return null;

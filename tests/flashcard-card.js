@@ -1042,6 +1042,13 @@ function makeCard(opts) {
           const a1 = data.readUInt32BE(0);
           if (a1 === 0 || !isCompressed(data.subarray(4, 37)) || (x.outs.length && !x.till)) { qrGiveUp(); return '6a80'; }
           if (x.outs.length >= QR_TILL_OUT_MOST) { qrGiveUp(); return '6a92'; }
+          /* (the keeper, 2026-12-03: a claim of the till's outputs counts against the card's day and its limit on one payment, as a payment
+           * does: past what is left of the day, or past the limit on one payment, 6A8F, the payment path's word, and the claim given up.
+           * Counted in the card's unit: the till's outputs name no keyset) */
+          const tillSum = (x.tillSum || 0) + a1;
+          if (s.record.limit !== 0 && tillSum > s.record.limit - (dayIsOver() ? 0 : s.spent)) { qrGiveUp(); return '6a8f'; }
+          if (s.tapLimit && tillSum > s.tapLimit) { qrGiveUp(); return '6a8f'; }
+          x.tillSum = tillSum;
           if (x.outs.length === 0) x.hin = hex(sha256(Buffer.from(x.inputs, 'utf8')));
           x.till = true;
           x.outs.push({ amount: a1, B: hex(data.subarray(4, 37)) });
@@ -1106,6 +1113,11 @@ function makeCard(opts) {
           q.ring.push({ cid: cidT, E: x.E, D: x.D, n: x.outs.length, state: 'finished', loaded: 0 });
           q.counter += 1;
           s.tillClaims = (s.tillClaims || 0) + 1;
+          // (and the day charged with it, as a payment's is: a day over begins again here)
+          if (s.record.limit !== 0) {
+            if (dayIsOver() || s.windowStart === 0) { s.windowStart = s.now; s.spent = 0; }
+            s.spent += x.tillSum || 0;
+          }
           qrSession = null;
           return (typeof sigT === 'string' ? sigT : hex(sigT)) + '9000';
         }
