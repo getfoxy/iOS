@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "这笔付款超过了卡片单次贴卡可花的金额。",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "这笔付款仍在进行中。Foxy 正在保管这笔 ecash，铸币厂回应后会结算。请勿再次支付。",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "这笔付款太小，无法锁定给保管人。其记录保存在这部手机上。",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "这笔付款可能已经成功，Foxy 正在向铸币厂核对。重试前请先查看历史记录。",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "这笔付款需要卡上太多的小块。请试一个更小的金额。",
     "This payment was requested on another device, so only that one can claim it.": "这笔付款是在另一台设备上请求的，因此只有那台设备能领取。",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "这笔付款的兑换无法按卡片签名时的样子列出，因此未发送。",

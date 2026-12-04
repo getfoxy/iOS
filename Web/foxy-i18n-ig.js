@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Ịkwụ ụgwọ a karịrị ihe kaadị nwere ike ịkwụ n'otu metụ.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Ịkwụ ụgwọ a ka na-aga. Foxy na-ejide ecash ma ga-emezu ya mgbe mint zara. Ekwula nke a ọzọ.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Ịkwụ ụgwọ a dị ntakịrị ịkpuchi maka onye na-edebe ya. A na-edebe ndekọ ya n'ekwentị a.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Ịkwụ ụgwọ a nwere ike ịgawo, Foxy na-elele ya na mint. Lelee akụkọ gị tupu ịnwa ọzọ.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Ịkwụ ụgwọ a chọrọ iberibe kaadị ahụ karịrị akarị. Nwaa ego pere mpe.",
     "This payment was requested on another device, so only that one can claim it.": "A rịọrọ ịkwụ ụgwọ a na ngwaọrụ ọzọ, ya mere ọ bụ naanị ya nwere ike iwere ya.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Enweghị ike ịtọlite mgbanwe ịkwụ ụgwọ a dị ka kaadị bịanyere aka na ya, ya mere e zigaghị ya.",

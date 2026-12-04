@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Tämä maksu ylittää sen, minkä kortti voi kuluttaa yhdellä kosketuksella.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Tämä maksu on yhä menossa. Foxy pitää ecashia ja vahvistaa sen, kun mint vastaa. Älä maksa tätä uudelleen.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Tämä maksu on liian pieni lukittavaksi pitäjälle. Sen tietue säilyy tässä puhelimessa.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Tämä maksu on voinut mennä läpi, ja Foxy tarkistaa sen mintiltä. Tarkista historiasi, ennen kuin yrität uudelleen.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Tämä maksu tarvitsee liian monta kortin palaa. Kokeile pienempää summaa.",
     "This payment was requested on another device, so only that one can claim it.": "Tätä maksua pyydettiin toisella laitteella, joten vain se voi lunastaa sen.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Tämän maksun vaihtoa ei voitu laatia sellaisena kuin kortti allekirjoitti sen, joten sitä ei lähetetty.",

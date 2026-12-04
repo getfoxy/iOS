@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Lagpas ang bayad na ito sa kayang gastusin ng card sa isang pagdikit.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Dumadaan pa ang bayad na ito. Hawak ng Foxy ang ecash at isi-settle ito kapag sumagot ang mint. Huwag itong bayaran ulit.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Masyadong maliit ang bayad na ito para i-lock sa may-ari. Nakatabi sa phone na ito ang talaan nito.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Maaaring natuloy na ang bayad na ito, at sinusuri ito ng Foxy sa mint. Suriin ang kasaysayan mo bago subukan ulit.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Masyadong maraming piraso ng card ang kailangan ng bayad na ito. Subukan ang mas maliit na halaga.",
     "This payment was requested on another device, so only that one can claim it.": "Hiniling ang bayad na ito sa ibang device, kaya iyon lang ang makakakuha nito.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Hindi maihanda ang swap ng bayad na ito ayon sa pinirmahan ng card, kaya hindi ito ipinadala.",

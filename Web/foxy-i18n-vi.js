@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Thanh toán này vượt mức thẻ tiêu được trong một lần chạm.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Thanh toán này vẫn đang thực hiện. Foxy giữ ecash và sẽ quyết toán khi Mint trả lời. Đừng trả lại.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Thanh toán này quá nhỏ để khóa vào chủ quầy. Bản ghi của nó được giữ trên điện thoại này.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Thanh toán này có thể đã thành công, và Foxy đang kiểm tra với Mint. Hãy kiểm tra lịch sử trước khi thử lại.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Khoản thanh toán này cần quá nhiều mảnh của thẻ. Hãy thử số tiền nhỏ hơn.",
     "This payment was requested on another device, so only that one can claim it.": "Thanh toán này được yêu cầu trên thiết bị khác, nên chỉ thiết bị đó nhận được.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Lần đổi của thanh toán này không sắp xếp được như thẻ đã ký, nên chưa gửi.",

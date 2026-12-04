@@ -1561,9 +1561,7 @@
     return chain.then(function () { return all; });
   }
 
-  /* `said` (optional): filled with what the mint answered, `answered` and how many outputs it had `signed`, so a caller can
-   * tell "signed none" (asked, and not made) from "would not say" (`finishLockedSend`). */
-  function restoreLocked(w, rec, said) {
+  function restoreLocked(w, rec) {
     var rows = (rec && Array.isArray(rec.locked) ? rec.locked : []).filter(function (r) {
       return r && r.B_ && r.id && r.secret && r.r && satsOf(r.amount) > 0;
     });
@@ -1577,7 +1575,6 @@
       .then(function (res) {
         var sigs = (res && res.signatures) || [];
         var back = (res && res.outputs) || [];
-        if (said) { said.answered = true; said.signed = sigs.length; }
         /* Whole means every one of ours, not merely as many as we asked for.
          * A mint that answers with one output repeated passes a count test,
          * every lookup below succeeds, and the same proof is built again and
@@ -1897,8 +1894,7 @@
   /** @returns {Promise<any>} */
   function finishLockedSend(w, rec) {
     var ins = (Array.isArray(rec.inputs) ? rec.inputs : []).filter(function (p) { return p && p.secret; });
-    var said = { answered: false, signed: 0 };
-    return restoreLocked(w, rec, said).then(function (made) {
+    return restoreLocked(w, rec).then(function (made) {
       if (!made) {
         /* Not signed, or not whole, or the mint would not say. Whether the
          * swap happened is the inputs' to tell: all unspent means the mint
@@ -1909,9 +1905,12 @@
           var whole = states.length === ins.length;
           var unspent = whole && states.every(function (st) { return st === 'UNSPENT'; });
           var pending = !whole || states.some(function (st) { return st === 'PENDING'; });
+          /* Only 'SPENT' counts as spent: a state missing or unknown ('', or anything not UNSPENT, SPENT or PENDING) keeps the
+           * record and removes nothing (review of 577b0add, LOW: a live piece dropped from the pile on a short answer). */
+          var unknown = !whole || states.some(function (st) { return st !== 'UNSPENT' && st !== 'SPENT' && st !== 'PENDING'; });
           var spent = /** @type {Object<string, boolean>} */ ({});
           var someUnspent = false;
-          ins.forEach(function (p, i) { if (states[i] === 'UNSPENT') someUnspent = true; else spent[p.secret] = true; });
+          ins.forEach(function (p, i) { if (states[i] === 'UNSPENT') someUnspent = true; else if (states[i] === 'SPENT') spent[p.secret] = true; });
           if (unspent) {
             // the pieces back first, then the record: a refused write leaves the record, never pieces held with none (STR-H9)
             releaseHeld(rec.id, true);
@@ -1922,22 +1921,16 @@
           /* Some unspent and none pending: a swap is all or nothing, so this one was never made, and the spent pieces were
            * spent some other way (a stale piece in the pile). The unspent ones back, the spent ones out of the pile and the
            * hold, then the record (review of 727cd72f, MEDIUM: the unspent piece was held for good). */
-          if (!pending && someUnspent) {
+          if (!pending && !unknown && someUnspent) {
             releaseHeld(rec.id, true, spent);
             dropInputsOf(rec, spent);
             dropSwap(rec.id);
             console.log('[foxy] a locked payment that never answered was never made by the mint: some of its pieces were spent elsewhere and are let go; the rest are back in the balance');
             return { state: 'never' };
           }
-          /* All spent, none pending, and the mint asked and signing none of its outputs: spent some other way, never by
-           * this send. Ended, not asked about at every sweep (the same review, LOW). */
-          if (!pending && said.answered && said.signed === 0) {
-            dropInputsOf(rec);
-            releaseHeld(rec.id, false);
-            dropSwap(rec.id);
-            console.log('[foxy] a locked payment that never answered was never made: its pieces were all spent elsewhere, and its record is let go');
-            return { state: 'never' };
-          }
+          /* All spent: kept, never ended on the mint's word that it signed none of the outputs. One empty restore (a replica
+           * behind, a proxy's 200, a restore that misses a keyset) ended a payment the mint had made, and it was gone (review of
+           * 577b0add, HIGH). */
           console.warn('[foxy] a locked payment the mint took the pieces for could not be rebuilt yet; its record is kept');
           return { state: 'kept' };
         });

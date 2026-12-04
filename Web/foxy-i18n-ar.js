@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "هذه الدفعة تتجاوز ما تستطيع البطاقة إنفاقه في تقريب واحد.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "هذه الدفعة ما زالت قيد الإتمام. يحتفظ Foxy بـ ecash وسيسوّيها عندما يجيب المينت. لا تدفعها مرة أخرى.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "هذه الدفعة أصغر من أن تُقفل لصاحب الصندوق. سجلها محفوظ على هذا الهاتف.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "ربما تمت هذه الدفعة، ويتحقق Foxy من ذلك مع المينت. تحقق من سجلك قبل المحاولة مرة أخرى.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "تحتاج هذه الدفعة إلى عدد كبير جدًا من قطع البطاقة. جرّب مبلغًا أصغر.",
     "This payment was requested on another device, so only that one can claim it.": "طُلبت هذه الدفعة على جهاز آخر، لذلك ذلك الجهاز وحده يستطيع استردادها.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "تعذّر ترتيب مبادلة هذه الدفعة كما وقّعت عليها البطاقة، لذلك لم تُرسل.",

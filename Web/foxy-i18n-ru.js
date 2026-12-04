@@ -2183,6 +2183,7 @@
     "This payment is over what the card can spend in one tap.": "Этот платёж превышает то, что карта может потратить за одно касание.",
     "This payment is still going through. Foxy is holding the ecash and will settle it when the mint answers. Do not pay this again.": "Этот платёж ещё проходит. Foxy удерживает ecash и рассчитает его, когда минт ответит. Не платите это снова.",
     "This payment is too small to lock to the keeper. Its record is kept on this phone.": "Этот платёж слишком мал, чтобы заблокировать его на хранителя. Запись о нём хранится на этом телефоне.",
+    "This payment may have gone through, and Foxy is checking with the mint. Check your history before trying again.": "Возможно, этот платёж прошёл, и Foxy проверяет это в минте. Проверьте историю, прежде чем повторять.",
     "This payment needs too many of the card’s pieces. Try a smaller amount.": "Для этого платежа нужно слишком много частей с карты. Попробуйте сумму поменьше.",
     "This payment was requested on another device, so only that one can claim it.": "Этот платёж был запрошен на другом устройстве, поэтому получить его может только оно.",
     "This payment’s swap could not be set out as the card signed for it, so it was not sent.": "Обмен для этого платежа не удалось подготовить так, как подписала карта, поэтому он не отправлен.",
