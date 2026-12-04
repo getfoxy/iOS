@@ -84,6 +84,25 @@ final class RouteTests: XCTestCase {
         XCTAssertFalse(Route.warmUsable(age: 1, sameListener: false))
     }
 
+    /// Build 31: the page's twin circuit (`warm: "twin"`) is kept in a slot of its own beside the spare's (`true`), never in its
+    /// place; anything else the page might send is no warm request. And the twin's slot replaces only the twin's (source).
+    func testTheTwinIsKeptInASlotOfItsOwn() throws {
+        XCTAssertEqual(Route.warmSlot(true), Route.spareSlot)
+        XCTAssertEqual(Route.warmSlot(NSNumber(value: true)), Route.spareSlot, "as the page's JSON true arrives")
+        XCTAssertEqual(Route.warmSlot("twin"), Route.twinSlot)
+        XCTAssertNotEqual(Route.spareSlot, Route.twinSlot)
+        XCTAssertNil(Route.warmSlot(false))
+        XCTAssertNil(Route.warmSlot(nil))
+        XCTAssertNil(Route.warmSlot("spare2"))
+        XCTAssertNil(Route.warmSlot(1.5))
+        let root = repoRoot()
+        let src = try String(contentsOf: root.appendingPathComponent("Foxy/Network/Route.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(src.components(separatedBy: "private static func startWarm(").dropFirst().first)
+        XCTAssertTrue(start.prefix(1400).contains("before = all[slot]; all[slot] = kept"), "a newer warm one replaces its own slot's only")
+        let bridge = try String(contentsOf: root.appendingPathComponent("Foxy/Bridge/FoxyBridge.swift"), encoding: .utf8)
+        XCTAssertTrue(bridge.contains("let slot = Route.warmSlot(body[\"warm\"])"), "the bridge reads the slot the page asked for")
+    }
+
     func testMintAddressesAreHttpsOrHttpToAnOnion() {
         XCTAssertNil(Route.urlProblem(url("https://mint.minibits.cash/Bitcoin")))
         XCTAssertNil(Route.urlProblem(url("HTTPS://Mint.Example.com:3338/v1/info")))

@@ -485,6 +485,7 @@ check "flashcard change: all of it made by the card up to its free openings, pai
 check "flashcard: the PIN before the change tap, one change tap for a tail" 1 node tests/flashcard-pin-before-change.js
 # a card that makes all of a payment's change is held for it: the swap with the card held, its change on in the same sheet (the keeper, 2026-11-27)
 check "flashcard: one tap for a payment and its change" 1 node tests/flashcard-hold-through.js
+check "flashcard: a card payment's swap raced on two circuits kept ready" 1 node tests/flashcard-swap-race.js
 check "flashcard: a PIN after a no-PIN change tap goes to the card that refused; card sheets count down (B4-H07, B4-H06)" 1 node tests/flashcard-pin-bound.js
 check "tap progress bar" 1 node tests/tap-progress.js
 check "tap animations pacing" 1 node tests/tap-anim-pacing.js

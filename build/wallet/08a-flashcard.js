@@ -10774,9 +10774,17 @@
    * still be met. */
   var CARD_SWAP_AGAIN_MS = 3000;
   var CARD_SWAP_AGAIN_HELD_MS = 1200;
+  /* (Build 31) Raced: where a second circuit is kept ready at the mint beside the spare (`takeTwin`, 03-seed-counters-logs.js), the second
+   * asking goes on it at once, not after a silence on a circuit built then: the swap goes out on two built circuits together and the first
+   * answer that is the swap made is the answer. Nothing else changes: the very same request (`pre`), so the same counters and outputs
+   * whichever is answered and never a second reservation; the swap's record written once, before either leaves (`swapGuard`); the answer
+   * taken once (`settled`); a refusal of either waited past while the other is out; and where both fail, the first's failure is the swap's,
+   * a lost answer then found by the record's restore of those blinded messages (NUT-09), as ever. No twin ready: as before. */
   function cardSwapHedged(w, pre, superseded) {
     var held = cardHolding.length > 0;
-    var wait = Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
+    var twinRoad = '';
+    try { if (recordIsOpen(w) && !(typeof superseded === 'function' && superseded())) twinRoad = takeTwin(); } catch (eT) { twinRoad = ''; }
+    var wait = twinRoad ? 0 : Number(FoxyWallet._cardSwapAgainMs) > 0 ? Number(FoxyWallet._cardSwapAgainMs) : (held ? CARD_SWAP_AGAIN_HELD_MS : CARD_SWAP_AGAIN_MS);
     /* the first asking's road: the job's own; or, where the mint has not answered on that yet, the spare kept ready, which the mint has
      * answered on and no other job has had (`takeSpare`: one spare to one job, and another opened behind it). Never a circuit another job
      * was answered on: at a till that chained every customer's swap to one circuit, and to the till's own traffic (red team of 803b45cc) */
@@ -10825,7 +10833,7 @@
         if (!settled && secondOut) console.log('[foxy] card: the first asking of a payment\u2019s swap failed (' + String((e && e.message) || e).slice(0, 80) + '); the second\u2019s word is waited for');
         end();
       });
-      timer = setTimeout(function () {
+      var second = function () {
         timer = null;
         // (its one timer has fired: nothing of it is left to stop)
         var gone = askAgainStops.indexOf(letGo);
@@ -10834,11 +10842,15 @@
         // (the swap found made at the mint already, while its request is out, `swapGuard`: nothing to send again)
         try { if (typeof superseded === 'function' && superseded()) return; } catch (eS) {}
         var other = null;
-        try { other = onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
+        try { other = twinRoad ? onLabel(w, twinRoad) : onCircuit(w, 'swap-again:' + Date.now()); } catch (e0) { other = null; }
         if (!other || other === w || typeof other.completeSwap !== 'function' || !recordIsOpen(w)) return;
         secondOut = true;
-        console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
-        try { torSilentAsked(); } catch (e1) {}
+        if (twinRoad) {
+          console.log('[foxy] card: a payment\u2019s swap is sent on two circuits kept ready at once' + (held ? ' (the card held for its change)' : '') + '; the first answer is taken');
+        } else {
+          console.log('[foxy] card: a payment\u2019s swap has not answered in ' + wait + ' ms' + (held ? ' (the card held for its change)' : '') + '; the same swap is sent again on another circuit');
+          try { torSilentAsked(); } catch (e1) {}
+        }
         /* (the record of what this swap makes is written already, by the first asking's job, `swapGuard`: the same outputs, so the view
          * the second goes on is opened by it for this one call, `recordOpen`, and shut when it is answered) */
         shutSecond = recordOpen(other);
@@ -10848,7 +10860,9 @@
           if (!settled) console.log('[foxy] card: the second asking of a payment\u2019s swap was refused (' + String((e2 && e2.message) || e2).slice(0, 80) + ')' + (firstOut ? '; the first\u2019s answer is waited for' : ''));
           end();
         });
-      }, wait);
+      };
+      // (raced: sent in the same turn as the first, not a timer's turn behind it, which a busy page made up to a tenth of a second)
+      if (twinRoad) second(); else timer = setTimeout(second, wait);
     });
   }
 

@@ -1978,11 +1978,14 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         /* The page's spare circuit being opened (`warmSpare`): its connection is
          * kept for the job that takes the circuit (Route.start `warm`), and a
          * return's diary says when it was asked and when the mint answered. */
-        let warm = (body["warm"] as? Bool) == true && body["circuit"] as? String == circuit
+        /* (Build 31: or the twin beside it, `warm: "twin"`, kept in a slot of its own, Route.warmSlot) */
+        let slot = Route.warmSlot(body["warm"])
+        let warm = slot != nil && body["circuit"] as? String == circuit
         /* A job's own label, the page's (`onCircuit`): its connection to this host is kept a few seconds for its next
          * request (Route.start `pool`). A label made here, for a request that came with none, is nobody's job. */
         let job = body["circuit"] as? String == circuit
-        let sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job)
+        let sent = Sent(url: url, method: method, circuit: circuit, began: Date(), mark: mark, warm: warm, job: job,
+                        slot: slot ?? Route.spareSlot)
         #if canImport(Tor)
         if warm { TorService.spareAsked(circuit) }
         #endif
@@ -2002,6 +2005,8 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         var warm = false
         /// The circuit is a job's, the page's own label (Route.start `pool`).
         var job = false
+        /// Which warm slot (Route.spareSlot, Route.twinSlot), where `warm`.
+        var slot = Route.spareSlot
 
         /// The diary's line for this request, in every build (NetDiary).
         func diary(_ outcome: String) {
@@ -2083,7 +2088,7 @@ final class FoxyBridge: NSObject, WKScriptMessageHandler {
         // a question may be stopped by its circuit (`mintStop`); kept before it leaves, so its answer always finds it to let go
         let taskBox = Locked<URLSessionDataTask?>(nil)
         if sent.method == "GET" { Self.keepStoppable(id, circuit: sent.circuit) { taskBox.value?.cancel() } }
-        let mintTask = Route.start(mreq, circuit: sent.circuit, warm: sent.warm, pool: sent.job) { data, response, error in
+        let mintTask = Route.start(mreq, circuit: sent.circuit, warm: sent.warm, warmSlot: sent.slot, pool: sent.job) { data, response, error in
             Self.letGoStoppable(id)
             // the session stopped reading at Route.largestAnswer (RedirectGuard)
             if error is AnswerTooLarge {

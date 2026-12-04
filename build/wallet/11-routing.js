@@ -104,7 +104,9 @@
        * while it is still being opened (`takeSpare`), rather than asking Tor for a new one a second behind it.
        * A wallet built from storage is left to its connect, which opens one itself. */
       if (!wasUp && privacy.tor === 'up') {
-        if (wallet && !wallet.foxyFromCache) warmSpare(); else warmSpareSoon();
+        if (wallet && !wallet.foxyFromCache) { warmSpare(); if (raceWanted()) warmTwin(); } else warmSpareSoon();
+        // (Build 31) and the road kept open for a card's tap, where one may come (`keepWake`): the twin is opened by its first tick or a screen
+        keepWake();
       }
       // and the newest Bitcoin block header is fetched for the cards, if the one kept is old (08b-block-headers.js)
       if (!wasUp && privacy.tor === 'up') headerLater();
