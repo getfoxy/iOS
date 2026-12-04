@@ -48994,6 +48994,8 @@ class Component extends DCLogic {
     /* (a crossing made for another code is that payment's, never this one's; the same code scanned again after CANCEL pays from what
      * crossed for it, and crosses no second time) */
     if (this._qrpCrossed && this._qrpCrossed.text !== String(text || '').trim()) this._qrpCrossed = null;
+    // (the road to the mint warmed with a spare held, so the deposit's swap, made by sendToken, goes on a circuit already up)
+    if (this.warmRoad) this.warmRoad({ hold: true });
     return true;
   }
 

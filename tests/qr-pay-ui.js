@@ -139,8 +139,13 @@ async function settle() { for (let i = 0; i < 8; i++) await wait(15); }
   {
     const W = stubWallet();
     await fresh(W);
+    const warms = [];
+    const warm0 = W.warm;
+    W.warm = (m, o) => { warms.push(o || null); return Promise.resolve(true); };
     ok(A.acceptTarget(CODE) === true && A.state.screen === 'amount' && A.state.flow === 'send' && A.state.recipientKind === 'qrcard',
       '1  the scan of a card’s code opens SET AMOUNT for it', JSON.stringify([A.state.screen, A.state.recipientKind]));
+    ok(warms.some((o) => o && o.hold === true), '1b and the road to the mint warmed with a spare held (the deposit’s swap is raced from it)', JSON.stringify(warms));
+    W.warm = warm0;
     await settle();
     ok(V().amountSubtitle === 'How much to send to this Foxy Card?', '2  asking how much to send to this Foxy Card', V().amountSubtitle);
     A.setState({ amount: '300', unit: 'SATS' });
