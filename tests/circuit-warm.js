@@ -45,7 +45,7 @@ function page() {
         if (!mint) return reply(w, m.id, null, 'no such mint in this test');
         const label = m.circuit || ('anon-' + (++anon));
         if (!built.has(label)) built.set(label, sleep(lat.build));
-        const row = { at: Date.now(), method: m.method, mint: canon(u.origin), path: u.pathname, label: m.circuit || '', warm: !!m.warm, ms: 0 };
+        const row = { at: Date.now(), method: m.method, mint: canon(u.origin), path: u.pathname, label: m.circuit || '', warm: !!m.warm, twin: m.warm === 'twin', ms: 0 };
         log.push(row);
         const answer = lat.answer;
         // a circuit that goes nowhere (`ctx.hang`): the request is written down and never answered
@@ -287,7 +287,10 @@ async function run() {
     p.lat.build = 200; p.lat.answer = 20;
     W._spareOff = false;
     // (`warmOnly`: the spare's own question, not a connect's reads)
-    const keysets = (n, warmOnly) => since(p, n).filter((r) => is(r, 'GET', HOME, '/v1/keysets') && (!warmOnly || r.warm)).length;
+    /* (the spare's alone: the twin beside it, Build 31, is opened only where a card's tap may come, and is counted on its own below) */
+    const keysets = (n, warmOnly) => since(p, n).filter((r) => is(r, 'GET', HOME, '/v1/keysets') && !r.twin && (!warmOnly || r.warm)).length;
+    const twins = (n) => since(p, n).filter((r) => is(r, 'GET', HOME, '/v1/keysets') && r.twin).length;
+    const n00 = p.log.length;
     await W.warmMint();
     const L = W._spare();
     ok(!!L, 'a circuit is kept ready');
@@ -332,6 +335,7 @@ async function run() {
     await W.connect(HOME, null, null, {});
     await sleep(300);
     ok(keysets(n, true) === 0, 'still capped: a connect again opens none behind it', keysets(n, true) + ' opened');
+    ok(twins(n00) === 0, 'no twin opened before a card\u2019s screen asked (Build 31)', twins(n00) + ' opened');
     // a card's screen asking for the road (`hold`, within five minutes) keeps the count from holding the next one back
     n = p.log.length;
     const held = await W.warm(undefined, { hold: true });
@@ -341,6 +345,7 @@ async function run() {
     p.window.Date.now = realNow;
     ok(held === true && byWarm === 1 && keysets(n, true) === 2 && !!W._spare(),
        'with a card’s screen up (`hold`), the one behind the connect is opened again', (keysets(n, true) - byWarm) + ' opened behind it');
+    ok(twins(n) >= 1, 'and with it the twin beside the spare (Build 31)', twins(n) + ' opened');
     n = p.log.length;
     ok(await W.warmMint() === true, 'a screen that will ask the mint something still opens one');
     n = p.log.length;
