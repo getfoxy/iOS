@@ -578,7 +578,18 @@
             if (Number(r.backNext) > Date.now()) return null;
             var key = qrpKeys(r.e, r.W, r.V);
             if (key.R !== r.R) { console.warn('[foxy] card code: a receipt does not give the key its payment comes back to'); return null; }
-            return cardSwapPlan(uw, live).then(function (plan) {
+            /* Room in the one budget every take-back asks BEFORE its swap reserves counters (08a-flashcard.js `cardRunClaim`, as 08j's
+             * money not picked up): a refused take-back's counters stay on the ledger of counters reserved until a landing after them.
+             * With no room the row waits for a later look. A set worth no more than the fee asks none: its plan is refused first. */
+            var feeL = swapFeeFor(uw, live);
+            var claim = null;
+            if (sumProofs(live) - (isFinite(feeL) && feeL > 0 ? feeL : 0) > 0) {
+              claim = cardRunClaim(uw, r.unit, 'take-back', cardGroupOuts(uw, live), CARD_REFUSED_OUTS_MOST);
+              if (!claim) { console.warn('[foxy] card code: money not picked up waits to come back: the run of counters the mint signed nothing for is at its budget'); return null; }
+            }
+            var planned = cardSwapPlan(uw, live);
+            planned.then(function () { runClaimEnd(claim); }, function () { runClaimEnd(claim); });
+            return planned.then(function (plan) {
               var by = CT.signP2PKProofs([plan.inputs[0]], key.rPay, undefined, plan.message)[0];
               var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
                                               witness: typeof by.witness === 'string' ? by.witness : JSON.stringify(by.witness) });

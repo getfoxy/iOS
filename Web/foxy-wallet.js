@@ -7604,7 +7604,7 @@
   function viewNow(w) {
     var label = takeSpare();
     warmSpareSoon();
-    return onLabel(w, label || circuitFor(''), { race: true });
+    return onLabel(w, label || newCircuitLabel(), { race: true });
   }
 
   function needNow() {
@@ -7698,7 +7698,7 @@
    * card's pickup asked for at its tap (08a-flashcard.js) */
   function raceView(w) {
     if (!w) return w;
-    return onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
+    return onLabel(w, w.foxyCircuit || newCircuitLabel(), { race: true });
   }
   function raceable(o) {
     if (String((o && o.method) || '').toUpperCase() !== 'POST') return false;
@@ -7747,6 +7747,16 @@
     for (var i = 1; i < list.length; i++) {
       var r = raceOpenness(list[i]);
       if (r > rank) { best = list[i]; rank = r; }
+    }
+    /* A refusal the other copy may have caused (3) beside a copy turned away with 408, 425 or 429 (2): a front end that answers 408 after
+     * passing the request on (Envoy's stream idle timeout) leaves the made copy's fate open, and the refusal may be of its making; neither
+     * answer may decide. Said as no answer (no status), so the record looks for the payment first: NUT-09, `findLocked` (outside review
+     * of Build 31, C1: a locked send lost 512 sats for good, a plain send stranded them, a claim made on the twin ended at 0 of 600). */
+    if (rank === 3 && list.some(function (x) { return raceOpenness(x) === 2; })) {
+      var unsure = /** @type {any} */ (new Error('Neither copy of the request was answered with what became of it.'));
+      unsure.foxyRaceUnsure = true;
+      unsure.foxyRaceErrs = list;
+      return unsure;
     }
     return best;
   }
@@ -11208,7 +11218,12 @@
        * key's in a take-back) keeps its record, marked spent and not restored (`unrestored`), and is asked again at later settles
        * (`_recoverSwapsOnce`); any other is let go, as before, once asked. A locked send's outputs are no seed's, and are not asked. */
       var spentOurs = !locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id) && !!(rec.outputs && rec.outputs.length);
-      if (!spentOurs && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      /* A locked send told "spent": the mint is asked for the payment first (`findLocked`, NUT-09), as for no answer at all; this very
+       * swap may be what spent its inputs (a raced copy, or a request delivered twice), and its outputs are random, no restore from the
+       * words brings them back. Found, it is the payment; not found, it is let go as before (`notRestored`). One NUT-09 more, only when a
+       * locked send is refused as spent (outside review of Build 31, C1, the reviewer's change 1). */
+      var spentLocked = locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id);
+      if (!spentOurs && !spentLocked && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
       var notRestored = function () {
         if (fixed) {
           rec.unrestored = rec.unrestored || Math.floor(Date.now() / 1000);
@@ -11241,7 +11256,7 @@
             // Unspent but not what this swap made: the record stays, nothing is added.
             if (got.signed && !got.live.length) { dropSwap(rec.id); releaseHeld(rec.id, false); }
             // "already spent", and nothing at its counters: kept where its outputs are bound, else let go (`notRestored`)
-            else if (spentOurs && !got.signed) return notRestored();
+            else if ((spentOurs || spentLocked) && !got.signed) return notRestored();
             else if (!got.signed) holdInputs(rec, e);
             throw e;
           }
@@ -52415,7 +52430,18 @@
             if (Number(r.backNext) > Date.now()) return null;
             var key = qrpKeys(r.e, r.W, r.V);
             if (key.R !== r.R) { console.warn('[foxy] card code: a receipt does not give the key its payment comes back to'); return null; }
-            return cardSwapPlan(uw, live).then(function (plan) {
+            /* Room in the one budget every take-back asks BEFORE its swap reserves counters (08a-flashcard.js `cardRunClaim`, as 08j's
+             * money not picked up): a refused take-back's counters stay on the ledger of counters reserved until a landing after them.
+             * With no room the row waits for a later look. A set worth no more than the fee asks none: its plan is refused first. */
+            var feeL = swapFeeFor(uw, live);
+            var claim = null;
+            if (sumProofs(live) - (isFinite(feeL) && feeL > 0 ? feeL : 0) > 0) {
+              claim = cardRunClaim(uw, r.unit, 'take-back', cardGroupOuts(uw, live), CARD_REFUSED_OUTS_MOST);
+              if (!claim) { console.warn('[foxy] card code: money not picked up waits to come back: the run of counters the mint signed nothing for is at its budget'); return null; }
+            }
+            var planned = cardSwapPlan(uw, live);
+            planned.then(function () { runClaimEnd(claim); }, function () { runClaimEnd(claim); });
+            return planned.then(function (plan) {
               var by = CT.signP2PKProofs([plan.inputs[0]], key.rPay, undefined, plan.message)[0];
               var one = /** @type {any} */ ({ id: plan.inputs[0].id, amount: plan.inputs[0].amount, secret: plan.inputs[0].secret, C: plan.inputs[0].C,
                                               witness: typeof by.witness === 'string' ? by.witness : JSON.stringify(by.witness) });
@@ -57205,7 +57231,7 @@
        * would never be sats anyway. */
       var unit = recordUnit(entry);
       // (a person waits, and the invoice is not a till's locked one: raced, `claim`'s `how`)
-      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || circuitFor(''), { race: true });
+      if (how && how.now && !entry.lockPub) w = onLabel(w, w.foxyCircuit || newCircuitLabel(), { race: true });
       return unitWalletOn(w, unit).then(function (w) {
       // a till's invoice: minted locked to the keeper, into the outbox and not the pile (08d-till.js)
       if (entry.lockPub) return tillClaimQuote(w, entry, quoteId, archived, unit);
@@ -75895,4 +75921,4 @@
 /* GENERATED by tools/pack-index.py — do not edit. The build stamp: the sha256 of the joined
  * Web/foxy-wallet.js with this value blanked, the same as the page's meta foxy-wallet-stamp
  * (docs/BUILDING.md, "The build stamp"). */
-if (window.FoxyWallet) window.FoxyWallet.buildStamp = '0b9855c8e3af7483dc2b5830475cc5ddee8ebe6e6677aa387b8a89a7c5b9223f';
+if (window.FoxyWallet) window.FoxyWallet.buildStamp = '9501dd5aa152370fbd6004fd20cd8b9b708c41e416781d6010139e2d4134be81';

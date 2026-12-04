@@ -2744,7 +2744,12 @@
        * key's in a take-back) keeps its record, marked spent and not restored (`unrestored`), and is asked again at later settles
        * (`_recoverSwapsOnce`); any other is let go, as before, once asked. A locked send's outputs are no seed's, and are not asked. */
       var spentOurs = !locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id) && !!(rec.outputs && rec.outputs.length);
-      if (!spentOurs && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
+      /* A locked send told "spent": the mint is asked for the payment first (`findLocked`, NUT-09), as for no answer at all; this very
+       * swap may be what spent its inputs (a raced copy, or a request delivered twice), and its outputs are random, no restore from the
+       * words brings them back. Found, it is the payment; not found, it is let go as before (`notRestored`). One NUT-09 more, only when a
+       * locked send is refused as spent (outside review of Build 31, C1, the reviewer's change 1). */
+      var spentLocked = locked && spentSaid(e) && !neverSent(e) && swapKept(rec.id);
+      if (!spentOurs && !spentLocked && !(fixed && alreadySigned(e) && swapKept(rec.id)) && (mintRefused(e) || neverSent(e) || !swapKept(rec.id))) { dropSwap(rec.id); throw e; }
       var notRestored = function () {
         if (fixed) {
           rec.unrestored = rec.unrestored || Math.floor(Date.now() / 1000);
@@ -2777,7 +2782,7 @@
             // Unspent but not what this swap made: the record stays, nothing is added.
             if (got.signed && !got.live.length) { dropSwap(rec.id); releaseHeld(rec.id, false); }
             // "already spent", and nothing at its counters: kept where its outputs are bound, else let go (`notRestored`)
-            else if (spentOurs && !got.signed) return notRestored();
+            else if ((spentOurs || spentLocked) && !got.signed) return notRestored();
             else if (!got.signed) holdInputs(rec, e);
             throw e;
           }
